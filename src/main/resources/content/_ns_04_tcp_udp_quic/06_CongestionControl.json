@@ -1,5 +1,1350 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Dlaczego nowe połączenie jest wolne",
+      "image": "netsec/ns04-06-lab.svg",
+      "imageAlt": "Wykres wyników labu: pobranie 10 MB przy RTT 80 ms i łączu 100 Mb/s trwa około 1518 ms na nowym połączeniu, 963 ms na rozgrzanym, 1053 ms po dwóch sekundach bezczynności z tcp_slow_start_after_idle równym 1 i 964 ms przy wartości 0. Fizyczne minimum około 920 ms.",
+      "body": "Kontrola przepływu (lekcja 05) chroni **odbiorcę**. Ale między nadawcą a odbiorcą jest jeszcze **sieć** — routery z kolejkami, łącza współdzielone z tysiącami innych połączeń. Gdyby każdy wysyłał tyle, ile pozwala odbiorca, kolejki by się przepełniły, a Internet zatkałby się stratami (tak zdarzyło się w 1986 r. — „congestion collapse”). Dlatego nadawca utrzymuje drugie okno — **okno przeciążenia (cwnd)** — i ostrożnie sprawdza, ile sieć zniesie.\n\nMa to bezpośredni, mierzalny skutek dla Twojej aplikacji. W labie (RTT 80 ms, łącze 100 Mb/s) to samo pobranie 10 MB trwało **ok. 1518 ms na nowym połączeniu** i **963 ms na rozgrzanym** (fizyczne minimum ≈ 920 ms). Różnica ok. 550 ms to **slow start**: nowe połączenie zaczyna od ok. 14 KB w locie i podwaja okno co RTT. Co więcej, po **2 sekundach bezczynności** Linux domyślnie resetuje okno — pobranie trwało znowu dłużej (1053 ms), chyba że wyłączysz `tcp_slow_start_after_idle`.\n\nW tej lekcji: cwnd vs rwnd, **slow start**, **congestion avoidance i AIMD**, reakcja na stratę (Reno ×0,5, CUBIC ×0,7), **CUBIC i BBR**, **ECN**, dlaczego pula połączeń i HTTP/2 przyspieszają duże odpowiedzi API, oraz **Performance Lab z planu**. Cele: Network+ N10-009 (wydajność, przeciążenie, QoS), CCNA v2 (TCP — mechanizmy), CySA+ (anomalie wydajności).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Słownik: kontrola przeciążenia",
+      "body": "- **cwnd (congestion window)** — limit danych w locie wyliczany przez **nadawcę** na podstawie sygnałów z sieci. Okno efektywne = min(cwnd, rwnd).\n- **initcwnd** — okno początkowe: dziś **10 segmentów** (RFC 6928) ≈ 14 KB. Linux: `ip route … initcwnd`.\n- **Slow start** — cwnd rośnie o 1 MSS za każdy potwierdzony segment, czyli **podwaja się co RTT** (wzrost wykładniczy), aż do progu **ssthresh** albo pierwszej straty. Nazwa myląca: to najszybsza faza wzrostu.\n- **ssthresh** — próg przejścia ze slow startu do unikania przeciążenia; ustawiany po stracie.\n- **Congestion avoidance** — ostrożny wzrost: Reno +1 MSS na RTT (liniowo); CUBIC — według funkcji sześciennej czasu od ostatniej straty.\n- **AIMD (Additive Increase, Multiplicative Decrease)** — dodawaj powoli, zmniejszaj gwałtownie; zapewnia sprawiedliwy podział łącza między połączenia.\n- **Reakcja na stratę**: Reno — cwnd ×0,5; **CUBIC** — cwnd ×0,7 (β = 0,7); po timeoucie RTO — powrót do slow startu od małego okna.\n- **CUBIC** — domyślny algorytm Linuksa, Windowsa i macOS; dobrze wykorzystuje łącza z dużym BDP.\n- **BBR (Bottleneck Bandwidth and RTT)** — algorytm Google oparty na modelu łącza: mierzy przepustowość wąskiego gardła i minimalne RTT, nie traktuje każdej straty jako sygnału przeciążenia; ogranicza kolejki (mniej bufferbloat).\n- **ECN (Explicit Congestion Notification, RFC 3168)** — router oznacza pakiet bitem CE zamiast go porzucać; odbiorca odsyła ECE, nadawca zmniejsza cwnd i potwierdza CWR.\n- **Bufferbloat** — zbyt duże bufory w urządzeniach: zamiast strat rośnie opóźnienie (setki ms). Leczy się aktywnym zarządzaniem kolejką (AQM: fq_codel, CAKE) i ECN.\n- **slow_start_after_idle** — Linux (`net.ipv4.tcp_slow_start_after_idle=1` domyślnie) zmniejsza cwnd po bezczynności dłuższej niż RTO — rozgrzane, ale bezczynne połączenie znowu „rusza od zera”.\n- **Pacing** — rozkładanie wysyłki w czasie zamiast paczek (BBR, qdisc fq) — mniej strat w płytkich buforach.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Nowy kierowca na nieznanej autostradzie",
+      "body": "Nadawca to kierowca ciężarówek, który nie zna natężenia ruchu na trasie.\n- Pierwszego dnia wysyła **10 ciężarówek** (initcwnd). Wszystkie dojechały? Następnym razem 20, potem 40, 80… (**slow start** — wykładniczo, bo nie wie, ile autostrada zniesie).\n- Gdy jakaś ciężarówka utknie w korku i nie dojedzie (**strata**), uznaje, że przesadził: zmniejsza flotę do 70% (**CUBIC**; ostrożniejszy przewoźnik Reno — o połowę) i odtąd dokłada pojazdy powoli (**congestion avoidance**).\n- Mądrzejszy przewoźnik (**BBR**) nie czeka na korek: mierzy, ile ciężarówek na godzinę przejeżdża przez najwęższy most i jak długo trwa przejazd pustą drogą, i wysyła dokładnie tyle, by most był zajęty, ale bez kolejki.\n- **ECN** to drogowskaz „zator za 5 km” — kierowca zwalnia, zanim ktokolwiek utknie.\n- **Pula połączeń** to stały przewoźnik, który zna już trasę i jeździ pełną flotą od razu. **Nowe połączenie** to nowy przewoźnik zaczynający od 10 ciężarówek. A jeśli stały przewoźnik zrobi sobie przerwę, Linux domyślnie każe mu znowu zacząć ostrożnie (**slow start after idle**).\n- Wszyscy przewoźnicy stosujący te same zasady dzielą autostradę **sprawiedliwie** — to sens AIMD.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Slow start w liczbach: ile RTT trwa rozpędzanie",
+      "image": "netsec/ns04-06-growth.svg",
+      "imageAlt": "Wykres okna przeciążenia w czasie: wykładniczy wzrost w slow start do progu ssthresh, potem powolny wzrost w fazie unikania przeciążenia, a po każdej stracie redukcja do 70 procent przy CUBIC (50 procent przy Reno), co daje kształt piły.",
+      "body": "Bez strat cwnd podwaja się co RTT, a po k RTT nadawca wysłał łącznie initcwnd × (2^k − 1) segmentów. Łącze 100 Mb/s przy RTT 80 ms ma BDP ≈ 690 segmentów — slow start dochodzi do niego po 7 RTT. Model z lekcji przewiduje 1412 ms dla 10 MB na nowym połączeniu (zmierzono ok. 1500–1650 ms) i 919 ms na rozgrzanym (zmierzono 963 ms).",
+      "code": "RTT nr | cwnd [seg] | wysłano łącznie [seg] | ≈ KB\n     1 |         10 |                    10 | 14\n     2 |         20 |                    30 | 42\n     3 |         40 |                    70 | 99\n     4 |         80 |                   150 | 212\n     5 |        160 |                   310 | 438\n     6 |        320 |                   630 | 891\n     7 |        640 |                  1270 | 1796\n\nOdpowiedź 20 KB (14 seg.) na nowym połączeniu: 2 RTT przesyłu (10 + 4 seg.) — stąd p50 43 ms przy RTT 20 ms w lekcji 04.\nOdpowiedź 100 KB (≈ 71 seg.): 4 RTT; przy RTT 80 ms to ok. 320 ms samego przesyłu + handshake + TLS.\n\nPomiar w labie (10 MB, RTT 80 ms, 100 Mb/s, CUBIC):\n  nowe połączenie        1646 / 1518 / 1509 ms\n  rozgrzane, od razu      964 /  963 /  963 ms\n  po 2 s bezczynności    1175 / 1053 / 1050 ms   (slow_start_after_idle=1, domyślnie)\n  po 2 s bezczynności     965 /  964 /  964 ms   (slow_start_after_idle=0)"
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Sprawdź i ustaw algorytm, okno początkowe i zachowanie po bezczynności",
+      "body": "Te ustawienia dotyczą **nadawcy** — serwera, który wysyła duże odpowiedzi. Na typowym serwerze aplikacyjnym zwykle nic nie zmieniasz; warto jednak wiedzieć, gdzie patrzeć, gdy duże odpowiedzi przez WAN są wolne.",
+      "code": "sysctl net.ipv4.tcp_available_congestion_control   # w labie (WSL 6.6): reno cubic\nsysctl net.ipv4.tcp_congestion_control             # cubic\nsysctl net.ipv4.tcp_slow_start_after_idle          # 1 = reset cwnd po bezczynności\nsysctl net.ipv4.tcp_ecn                            # 2 = ECN, gdy druga strona poprosi\n\n# BBR (jeśli jądro ma moduł): zwykle razem z kolejką fq (pacing)\nmodprobe tcp_bbr && sysctl -w net.core.default_qdisc=fq net.ipv4.tcp_congestion_control=bbr\n# Długo żyjące połączenia z przerwami (pule, gRPC): nie resetuj okna po bezczynności\nsysctl -w net.ipv4.tcp_slow_start_after_idle=0\n# Okno początkowe dla trasy (ostrożnie; domyślne 10 jest dobrym standardem)\nip route change default via 10.0.0.1 initcwnd 10\n\n# Obserwacja połączenia\nss -ti dst 10.9.0.2       # cubic … cwnd:27 ssthresh:… rtt:… delivery_rate … busy: … rwnd_limited/sndbuf_limited"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Performance Lab z planu: 10 MB na nowym i rozgrzanym połączeniu przy RTT 80 ms",
+      "image": "netsec/ns04-06-timeout.svg",
+      "imageAlt": "Porównanie algorytmów: Reno reaguje na straty, dodaje jeden segment na RTT i połowi okno; CUBIC rośnie funkcją sześcienną i redukuje okno do 70 procent; BBR modeluje przepustowość i minimalne RTT zamiast czekać na straty. Algorytm wybiera nadawca.",
+      "body": "Lab sprawdzony w kontenerze `eclipse-temurin:25` (namespace'y cli/srv), program `PerfLab`.\n\n1. Łącze: `tc qdisc add dev vB root netem delay 40ms rate 100mbit limit 1000` w srv i to samo na vA w cli → RTT 80 ms, wąskie gardło 100 Mb/s.\n2. Serwer: `ip netns exec srv java PerfLab.java server &` (endpoint /data, 10 MiB).\n3. Klient: `ip netns exec cli java PerfLab.java client http://10.9.0.2:8080/data 2000` — trzy pobrania przez **jedno** połączenie keep-alive (HTTP/1.1): nowe, od razu drugie, trzecie po 2 s przerwy.\n4. Wynik (mediana z 3 przebiegów): **1518 ms → 963 ms → 1053 ms**. Teoretyczne minimum: 10 MiB × 8 / 100 Mb/s ≈ 839 ms + 1 RTT ≈ 920 ms.\n5. Ustaw `ip netns exec srv sysctl -w net.ipv4.tcp_slow_start_after_idle=0` i powtórz: trzecie pobranie **964 ms** — okno przetrwało bezczynność.\n6. Sprawdź algorytmy: `sysctl net.ipv4.tcp_available_congestion_control`. W jądrze WSL dostępne były tylko reno i cubic — na pełnym Linuksie z modułem `tcp_bbr` porównaj CUBIC i BBR (szczególnie przy `netem loss 1%`, gdzie BBR zwykle utrzymuje wyższą przepustowość).\n7. Opcjonalnie: `ss -ti` w trakcie transferu — obserwuj rosnące `cwnd`; w Wiresharku Statistics → TCP Stream Graphs → Throughput / Stevens: wyraźnie widać wykładnicze „rozpędzanie” na początku nowego połączenia.\n8. Wnioski: dla dużych odpowiedzi przez WAN **reużywaj połączeń** (pula, HTTP/2), rozważ `tcp_slow_start_after_idle=0` na serwerach z długimi połączeniami, kompresuj odpowiedzi (mniej RTT slow startu).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Strata, opóźnienie i sprawiedliwość — co warto wiedzieć",
+      "image": "netsec/ns04-06-ecn.svg",
+      "imageAlt": "Mechanizm ECN: nadawca oznacza pakiety jako ECN-capable, router z aktywnym zarządzaniem kolejką przy rosnącej kolejce oznacza pakiet jako Congestion Experienced, odbiorca odsyła flagę ECE w ACK, nadawca zmniejsza okno i ustawia CWR — bez utraty pakietu.",
+      "body": "- **Strata = sygnał przeciążenia** (CUBIC, Reno). Jedna strata zmniejsza cwnd do 70% (CUBIC): z 690 segmentów do 482; Reno do 345. Losowe straty niezwiązane z przeciążeniem (Wi-Fi, błędy linii) także obniżają przepustowość — tu BBR bywa wyraźnie lepszy.\n- **Timeout RTO** cofa do slow startu z cwnd ≈ 1 segment — dlatego timeouty (lekcja 04) są tak kosztowne dla transferu.\n- **Bufferbloat**: duże bufory w routerach domowych i LTE sprawiają, że CUBIC wypełnia je przed pierwszą stratą — RTT rośnie z 20 do 300+ ms, a interaktywny ruch (wideorozmowy, gry, API) cierpi. AQM (fq_codel, CAKE) i BBR ograniczają kolejki.\n- **Sprawiedliwość**: N połączeń CUBIC na wspólnym łączu dostaje mniej więcej po 1/N. Aplikacja otwierająca 10 połączeń do pobierania (download managery) „zabiera” więcej pasma — działa, ale nie jest fair.\n- **Okno przeciążenia jest per połączenie** — dlatego HTTP/2 (jedno, rozgrzane połączenie) jest zwykle wydajniejszy niż wiele krótkich połączeń HTTP/1.1, a HTTP/3/QUIC ma własną kontrolę przeciążenia w przestrzeni użytkownika (lekcja 11).\n- **Algorytm wybiera nadawca**: pobierasz z S3 lub z API — liczy się algorytm po stronie serwera; wysyłasz duże pliki z Javy — liczy się Twój serwer.",
+      "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "PerfLab: nowe, rozgrzane i „ostygłe” połączenie (przetestowany)",
+      "body": "Klient używa jednego `HttpClient` z HTTP/1.1, więc trzy kolejne żądania idą tym samym połączeniem keep-alive — dzięki temu widać czysty wpływ okna przeciążenia: pierwsze żądanie płaci za handshake i slow start, drugie korzysta z rozpędzonego okna, trzecie — po bezczynności — zależy od `tcp_slow_start_after_idle` na serwerze.",
+      "code": "import com.sun.net.httpserver.HttpServer;\nimport java.net.InetSocketAddress;\nimport java.net.URI;\nimport java.net.http.*;\nimport java.time.Duration;\n\n// Performance Lab 04/06: ten sam plik 10 MB na nowym, rozgrzanym i „ostygłym” (po bezczynności) połączeniu.\n// java PerfLab.java server                       → /data zwraca 10 MB\n// java PerfLab.java client http://10.9.0.2:8080/data 2000   (2000 = ms bezczynności przed 3. pobraniem)\npublic class PerfLab {\n    public static void main(String[] args) throws Exception {\n        if (args[0].equals(\"server\")) {\n            byte[] body = new byte[10 * 1024 * 1024];\n            HttpServer srv = HttpServer.create(new InetSocketAddress(8080), 128);\n            srv.createContext(\"/data\", ex -> {\n                ex.sendResponseHeaders(200, body.length);\n                try (var out = ex.getResponseBody()) { out.write(body); }\n            });\n            srv.start();\n            return;\n        }\n        HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();   // jedno połączenie keep-alive\n        HttpRequest req = HttpRequest.newBuilder(URI.create(args[1])).timeout(Duration.ofSeconds(60)).build();\n        long idle = Long.parseLong(args[2]);\n        System.out.printf(\"nowe połączenie (handshake + slow start): %5d ms%n\", fetch(client, req));\n        System.out.printf(\"rozgrzane, od razu:                       %5d ms%n\", fetch(client, req));\n        Thread.sleep(idle);\n        System.out.printf(\"po %d ms bezczynności:                  %5d ms%n\", idle, fetch(client, req));\n    }\n\n    static long fetch(HttpClient c, HttpRequest r) throws Exception {\n        long t0 = System.nanoTime();\n        c.send(r, HttpResponse.BodyHandlers.discarding());\n        return (System.nanoTime() - t0) / 1_000_000;\n    }\n}"
+    },
+    {
+      "type": "USAGE",
+      "heading": "Kontrola przeciążenia w pracy developera i obrońcy",
+      "body": "**Jako Java developer:**\n- **Pule połączeń i HTTP/2** to najtańsza optymalizacja dużych odpowiedzi przez WAN: w labie ~550 ms zysku na 10 MB przy RTT 80 ms. Krótkie odpowiedzi (kilka KB) mieszczą się w initcwnd — tam zysk to głównie brak handshake'u (lekcja 02).\n- **Kompresja odpowiedzi** (gzip/br w Spring Boot: `server.compression.enabled=true`) zmniejsza liczbę segmentów, a więc i liczbę RTT slow startu.\n- **Paginacja i strumieniowanie**: pierwsza strona wyników w 14 KB pojawia się po 1 RTT danych — użytkownik widzi coś szybciej.\n- **gRPC/WebSocket/pule do baz**: połączenia z przerwami w ruchu tracą okno przez `slow_start_after_idle` — rozważ zmianę na serwerach wysyłających (np. serwer plików, gateway).\n- **Testy wydajności przez WAN**: mierz osobno pierwsze żądanie i kolejne; „rozgrzanie” to nie tylko JIT, ale też okna TCP.\n\n**Jako obrońca / SRE:**\n- Nagły spadek przepustowości przy niezmienionym RTT i bez retransmisji → szukaj ograniczenia okna (rwnd/bufory); ze wzrostem RTT i retransmisjami → przeciążenie lub bufferbloat na ścieżce.\n- **Ataki wolumetryczne** wykorzystują protokoły bez kontroli przeciążenia (UDP — lekcja 10): TCP sam zwalnia przy przeciążeniu, UDP nie. Dlatego QoS i limity na brzegu dotyczą głównie UDP.\n- **QoS** (Network+): priorytetyzacja ruchu interaktywnego i AQM na łączach brzegowych ograniczają wpływ dużych transferów (backupy) na ruch aplikacyjny.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Częste błędy",
+      "body": "- **„Slow start jest wolny”** — to faza najszybszego (wykładniczego) wzrostu; „wolne” jest tylko to, że zaczyna od małego okna.\n- **Mierzenie wydajności jednym żądaniem** — pierwsze żądanie płaci za handshake, TLS i slow start; wyniki „zimne” i „ciepłe” mogą różnić się o kilkadziesiąt procent.\n- **Otwieranie nowego połączenia na każde duże pobranie** — każde zaczyna od 14 KB w locie.\n- **Mylenie cwnd z rwnd** — mały bufor odbiorcy (lekcja 05) i przeciążenie sieci dają podobny objaw (wolny transfer), ale inne lekarstwo.\n- **Włączanie BBR „bo jest szybszy”** bez testów — w sieciach z płytkimi buforami i mieszanym ruchem może być niesprawiedliwy wobec CUBIC; testuj na swojej ścieżce.\n- **Podnoszenie initcwnd bez umiaru** — przy wielu nowych połączeniach naraz zwiększa straty na wąskich gardłach.\n- **Ignorowanie bufferbloat** — „Internet działa, tylko wideorozmowy lagują podczas backupu” to klasyczny objaw zbyt dużych kolejek.\n- **Zakładanie, że algorytm klienta przyspieszy pobieranie** — przy pobieraniu wysyła serwer.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Źle: duże pliki przez nowe połączenie za każdym razem",
+      "body": "Usługa raportowa pobiera kilkadziesiąt dużych plików z innego regionu (RTT 80 ms), tworząc nowego klienta na każde pobranie i wyłączając keep-alive. Każde pobranie płaci za handshake TCP i TLS oraz za pełny slow start.",
+      "code": "for (String key : reportKeys) {                                  // np. 50 plików po 10 MB\n    HttpClient client = HttpClient.newHttpClient();             // nowe połączenie (i TLS) za każdym razem\n    HttpRequest req = HttpRequest.newBuilder(URI.create(storageUrl + key)).build();\n    Path out = Files.createTempFile(\"rep\", \".csv\");\n    client.send(req, BodyHandlers.ofFile(out));                 // ~0,5 s straty na slow start przy RTT 80 ms\n}                                                                // brak kompresji, brak równoległości z limitem\n// Dodatkowo na serwerze: tcp_slow_start_after_idle=1 i przerwy między plikami → nawet reużyte połączenie „stygnie”"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Dobrze: jedno rozgrzane połączenie, HTTP/2, kompresja i ograniczona równoległość",
+      "body": "Jeden klient (pula, HTTP/2 multipleksuje żądania w jednym połączeniu z rozpędzonym oknem), żądanie kompresji, ograniczona liczba równoległych pobrań (semafor), timeouty.",
+      "code": "HttpClient client = HttpClient.newBuilder()\n        .version(HttpClient.Version.HTTP_2)\n        .connectTimeout(Duration.ofSeconds(3))\n        .build();                                                // jeden na aplikację\n\nSemaphore parallel = new Semaphore(4);                           // nie zalewaj łącza 50 strumieniami naraz\nList<CompletableFuture<Path>> all = reportKeys.stream().map(key -> {\n    parallel.acquireUninterruptibly();\n    HttpRequest req = HttpRequest.newBuilder(URI.create(storageUrl + key))\n            .header(\"Accept-Encoding\", \"gzip\")                   // mniej bajtów = mniej RTT slow startu\n            .timeout(Duration.ofMinutes(2)).build();\n    return client.sendAsync(req, BodyHandlers.ofFile(tmp(key)))\n            .thenApply(HttpResponse::body)\n            .whenComplete((p, e) -> parallel.release());\n}).toList();\nCompletableFuture.allOf(all.toArray(CompletableFuture[]::new)).join();\n// Serwer plików (nadawca): rozważ tcp_slow_start_after_idle=0, BBR + fq po testach na własnej ścieżce"
+    },
+    {
+      "type": "WHEN_TO_USE",
+      "heading": "Co zmieniać, a co zostawić",
+      "body": "- **Zawsze** (aplikacja): reużywaj połączeń (pule, HTTP/2), kompresuj duże odpowiedzi, mierz zimne i ciepłe żądania osobno.\n- **Serwery wysyłające duże dane przez WAN** (pliki, media, backup, replikacja): rozważ `tcp_slow_start_after_idle=0` i BBR + qdisc fq — po teście A/B na realnej ścieżce.\n- **Sieci domowe/brzegowe z lagami pod obciążeniem**: AQM (fq_codel, CAKE), ECN — leczą bufferbloat.\n- **Centra danych**: DCTCP/ECN, mniejsze rto_min (lekcja 04), duże initcwnd tylko w kontrolowanej sieci.\n- **Nie ruszaj** algorytmu na zwykłych serwerach aplikacyjnych bez pomiaru — CUBIC jest dobrym domyślnym wyborem.\n- **Diagnoza wolnego transferu**: (1) okno odbiorcy i bufory (lekcja 05), (2) straty i retransmisje (lekcja 04), (3) cwnd i RTT pod obciążeniem (ta lekcja), (4) aplikacja (czy w ogóle wysyła dane szybciej).",
+      "code": null
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Podsumowanie",
+      "body": "- **cwnd** chroni sieć (wylicza nadawca), **rwnd** chroni odbiorcę; wysyłane jest min(cwnd, rwnd).\n- **Slow start**: od initcwnd = 10 segmentów (≈ 14 KB), ×2 co RTT do ssthresh lub straty; potem **congestion avoidance** (AIMD).\n- Strata: **Reno ×0,5**, **CUBIC ×0,7**; timeout RTO → powrót do slow startu. **BBR** modeluje przepustowość i minimalne RTT zamiast reagować na każdą stratę. **ECN** sygnalizuje przeciążenie bez straty.\n- Lab (10 MB, RTT 80 ms, 100 Mb/s): **nowe połączenie ~1518 ms, rozgrzane 963 ms** (minimum ≈ 920 ms); po 2 s bezczynności **1053 ms** przy `slow_start_after_idle=1`, **964 ms** przy 0.\n- Dla developera: **pule połączeń i HTTP/2**, kompresja, ograniczona równoległość; mierz zimne i ciepłe żądania osobno.\n- Algorytm i ustawienia (`tcp_congestion_control`, `tcp_slow_start_after_idle`, initcwnd) dotyczą **nadawcy**; zmieniaj je tylko po teście na realnej ścieżce.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Nowe połączenie, initcwnd = 10, brak strat. Ile wynosi cwnd na początku RTT nr 2 i ile segmentów wysłano łącznie po 1 RTT?",
+      "hint": "cwnd = 10 · 2^k; łącznie 10 · (2^k − 1).",
+      "solution": "cwnd = 20 segmentów; łącznie 10 segmentów (≈ 14 KB przy MSS 1448)."
+    },
+    {
+      "prompt": "Nowe połączenie, initcwnd = 10, brak strat. Ile wynosi cwnd na początku RTT nr 3 i ile segmentów wysłano łącznie po 2 RTT?",
+      "hint": "cwnd = 10 · 2^k; łącznie 10 · (2^k − 1).",
+      "solution": "cwnd = 40 segmentów; łącznie 30 segmentów (≈ 42 KB przy MSS 1448)."
+    },
+    {
+      "prompt": "Nowe połączenie, initcwnd = 10, brak strat. Ile wynosi cwnd na początku RTT nr 4 i ile segmentów wysłano łącznie po 3 RTT?",
+      "hint": "cwnd = 10 · 2^k; łącznie 10 · (2^k − 1).",
+      "solution": "cwnd = 80 segmentów; łącznie 70 segmentów (≈ 99 KB przy MSS 1448)."
+    },
+    {
+      "prompt": "Nowe połączenie, initcwnd = 10, brak strat. Ile wynosi cwnd na początku RTT nr 5 i ile segmentów wysłano łącznie po 4 RTT?",
+      "hint": "cwnd = 10 · 2^k; łącznie 10 · (2^k − 1).",
+      "solution": "cwnd = 160 segmentów; łącznie 150 segmentów (≈ 212 KB przy MSS 1448)."
+    },
+    {
+      "prompt": "Nowe połączenie, initcwnd = 10, brak strat. Ile wynosi cwnd na początku RTT nr 6 i ile segmentów wysłano łącznie po 5 RTT?",
+      "hint": "cwnd = 10 · 2^k; łącznie 10 · (2^k − 1).",
+      "solution": "cwnd = 320 segmentów; łącznie 310 segmentów (≈ 438 KB przy MSS 1448)."
+    },
+    {
+      "prompt": "Nowe połączenie, initcwnd = 10, brak strat. Ile wynosi cwnd na początku RTT nr 8 i ile segmentów wysłano łącznie po 7 RTT?",
+      "hint": "cwnd = 10 · 2^k; łącznie 10 · (2^k − 1).",
+      "solution": "cwnd = 1280 segmentów; łącznie 1270 segmentów (≈ 1796 KB przy MSS 1448)."
+    },
+    {
+      "prompt": "Łącze 100 Mb/s, RTT 80 ms. Ile segmentów (MSS 1448) wynosi BDP i po ilu RTT slow start (od 10) dojdzie do tej wartości?",
+      "hint": "BDP / MSS; log2(BDP / 10) w górę.",
+      "solution": "BDP ≈ 690 segmentów; slow start potrzebuje ok. 7 RTT (≈ 560 ms)."
+    },
+    {
+      "prompt": "Łącze 1 Gb/s, RTT 10 ms. Ile segmentów (MSS 1448) wynosi BDP i po ilu RTT slow start (od 10) dojdzie do tej wartości?",
+      "hint": "BDP / MSS; log2(BDP / 10) w górę.",
+      "solution": "BDP ≈ 863 segmentów; slow start potrzebuje ok. 7 RTT (≈ 70 ms)."
+    },
+    {
+      "prompt": "Łącze 50 Mb/s, RTT 200 ms. Ile segmentów (MSS 1448) wynosi BDP i po ilu RTT slow start (od 10) dojdzie do tej wartości?",
+      "hint": "BDP / MSS; log2(BDP / 10) w górę.",
+      "solution": "BDP ≈ 863 segmentów; slow start potrzebuje ok. 7 RTT (≈ 1400 ms)."
+    },
+    {
+      "prompt": "Łącze 1 Gb/s, RTT 80 ms. Ile segmentów (MSS 1448) wynosi BDP i po ilu RTT slow start (od 10) dojdzie do tej wartości?",
+      "hint": "BDP / MSS; log2(BDP / 10) w górę.",
+      "solution": "BDP ≈ 6906 segmentów; slow start potrzebuje ok. 10 RTT (≈ 800 ms)."
+    },
+    {
+      "prompt": "cwnd = 690 segmentów, wykryto stratę (fast retransmit). Jakie będzie cwnd po redukcji dla CUBIC?",
+      "hint": "CUBIC × 0,7; Reno × 0,5.",
+      "solution": "482 segmentów."
+    },
+    {
+      "prompt": "cwnd = 690 segmentów, wykryto stratę (fast retransmit). Jakie będzie cwnd po redukcji dla Reno?",
+      "hint": "CUBIC × 0,7; Reno × 0,5.",
+      "solution": "345 segmentów."
+    },
+    {
+      "prompt": "cwnd = 100 segmentów, wykryto stratę (fast retransmit). Jakie będzie cwnd po redukcji dla CUBIC?",
+      "hint": "CUBIC × 0,7; Reno × 0,5.",
+      "solution": "70 segmentów."
+    },
+    {
+      "prompt": "cwnd = 40 segmentów, wykryto stratę (fast retransmit). Jakie będzie cwnd po redukcji dla Reno?",
+      "hint": "CUBIC × 0,7; Reno × 0,5.",
+      "solution": "20 segmentów."
+    },
+    {
+      "prompt": "cwnd = 1000 segmentów, wykryto stratę (fast retransmit). Jakie będzie cwnd po redukcji dla CUBIC?",
+      "hint": "CUBIC × 0,7; Reno × 0,5.",
+      "solution": "700 segmentów."
+    },
+    {
+      "prompt": "cwnd = 200 segmentów, wykryto stratę (fast retransmit). Jakie będzie cwnd po redukcji dla Reno?",
+      "hint": "CUBIC × 0,7; Reno × 0,5.",
+      "solution": "100 segmentów."
+    },
+    {
+      "prompt": "Odpowiedź 14 KB na nowym, dopiero co zestawionym połączeniu (initcwnd 10, łącze szybkie, RTT 80 ms). Ile RTT zajmie samo przesłanie odpowiedzi?",
+      "hint": "Ile rund slow startu: 10, 20, 40… segmentów.",
+      "solution": "10 segmentów → 1 RTT (≈ 80 ms), nie licząc handshake i TLS."
+    },
+    {
+      "prompt": "Odpowiedź 100 KB na nowym, dopiero co zestawionym połączeniu (initcwnd 10, łącze szybkie, RTT 80 ms). Ile RTT zajmie samo przesłanie odpowiedzi?",
+      "hint": "Ile rund slow startu: 10, 20, 40… segmentów.",
+      "solution": "71 segmentów → 4 RTT (≈ 320 ms), nie licząc handshake i TLS."
+    },
+    {
+      "prompt": "Odpowiedź 1024 KB na nowym, dopiero co zestawionym połączeniu (initcwnd 10, łącze szybkie, RTT 50 ms). Ile RTT zajmie samo przesłanie odpowiedzi?",
+      "hint": "Ile rund slow startu: 10, 20, 40… segmentów.",
+      "solution": "725 segmentów → 7 RTT (≈ 350 ms), nie licząc handshake i TLS."
+    },
+    {
+      "prompt": "Wykonaj Performance Lab z planu: 10 MB przy RTT 80 ms i 100 Mb/s na nowym i rozgrzanym połączeniu; dodaj pobranie po 2 s bezczynności z tcp_slow_start_after_idle=1 i 0.",
+      "hint": "PerfLab, netem rate + delay.",
+      "solution": "Wynik referencyjny (mediana z 3): nowe 1518 ms, rozgrzane 963 ms, po bezczynności 1053 ms (ssai=1) i 964 ms (ssai=0). Teoretyczne minimum ≈ 920 ms. Model z lekcji: 1412 ms (nowe) i 919 ms (rozgrzane). Różnica ~550 ms to handshake i ok. 7 RTT slow startu do BDP ≈ 690 segmentów."
+    },
+    {
+      "prompt": "Dlaczego po 2 s przerwy rozgrzane połączenie znowu pobierało dłużej i jak to zmienić?",
+      "hint": "tcp_slow_start_after_idle.",
+      "solution": "Linux domyślnie (tcp_slow_start_after_idle=1) po bezczynności dłuższej niż RTO zmniejsza cwnd (cwnd restart), zakładając, że warunki w sieci mogły się zmienić — połączenie znów musi się rozpędzać. Ustawienie 0 na serwerze (nadawcy) zachowuje okno: 964 ms zamiast 1053 ms w labie. Ma to sens dla długo żyjących połączeń z przerwami (pule, gRPC, HTTP/2 do CDN), na ścieżkach o stabilnych warunkach."
+    },
+    {
+      "prompt": "Wyjaśnij różnicę między kontrolą przepływu a kontrolą przeciążenia, podając, kto ustala każde okno.",
+      "hint": "rwnd vs cwnd.",
+      "solution": "Kontrola przepływu chroni odbiorcę: okno rwnd ogłasza odbiorca w każdym ACK (wolne miejsce w buforze). Kontrola przeciążenia chroni sieć: okno cwnd wylicza nadawca na podstawie sygnałów (potwierdzenia, straty, ECN, pomiary RTT/przepustowości w BBR). Nadawca może mieć w locie min(rwnd, cwnd)."
+    },
+    {
+      "prompt": "Czym jest bufferbloat i jak go rozpoznasz z perspektywy użytkownika oraz w pomiarach?",
+      "hint": "Rosnące RTT pod obciążeniem.",
+      "solution": "Zbyt duże bufory w urządzeniach (router domowy, modem, kolejki LTE) przyjmują pakiety zamiast je porzucać; CUBIC zapełnia je przed pierwszą stratą, więc opóźnienie rośnie (np. z 20 do 300–1000 ms) przy pełnym wykorzystaniu łącza. Objaw: przy dużym pobieraniu/wysyłaniu „laguje” wszystko interaktywne. Pomiar: ping (lub test bufferbloat) bez obciążenia i pod obciążeniem — duża różnica RTT. Leczenie: AQM (fq_codel, CAKE) z ograniczeniem pasma tuż poniżej łącza, ECN, BBR po stronie serwerów."
+    },
+    {
+      "prompt": "Jak działa ECN i jakie warunki muszą być spełnione, by zadziałał?",
+      "hint": "Negocjacja, AQM, ECE/CWR.",
+      "solution": "Strony negocjują ECN w handshake (SYN z ECE+CWR, SYN-ACK z ECE); pakiety danych są oznaczane w nagłówku IP jako ECT. Router z AQM przy rosnącej kolejce zamiast porzucać oznacza pakiet CE. Odbiorca odsyła flagę ECE w ACK, nadawca zmniejsza cwnd (jak po stracie) i ustawia CWR. Warunki: obsługa po obu stronach (Linux tcp_ecn=1 inicjuje, 2 tylko akceptuje), routery z AQM oznaczające CE i brak urządzeń czyszczących bity ECN."
+    },
+    {
+      "prompt": "BBR a CUBIC: w jakim scenariuszu BBR da wyraźnie lepszą przepustowość i na co uważać przy wdrożeniu?",
+      "hint": "Losowe straty, duży BDP.",
+      "solution": "Na ścieżkach z losowymi stratami niezwiązanymi z przeciążeniem (Wi-Fi, LTE, długie łącza międzykontynentalne) CUBIC przy każdej stracie zmniejsza okno, a BBR utrzymuje tempo zgodne ze zmierzoną przepustowością wąskiego gardła — przepustowość bywa wielokrotnie wyższa i kolejki mniejsze. Uwaga: BBR (zwłaszcza v1) bywa niesprawiedliwy wobec CUBIC na wspólnych łączach z płytkimi buforami i może zwiększać straty; wymaga pacingu (qdisc fq lub wbudowany). Wdrażaj na serwerach wysyłających po teście A/B."
+    },
+    {
+      "prompt": "Dlaczego HTTP/2 z jednym połączeniem bywa szybszy niż 6 równoległych połączeń HTTP/1.1, a kiedy może być wolniejszy?",
+      "hint": "Jedno rozgrzane okno vs head-of-line blocking.",
+      "solution": "Jedno połączenie HTTP/2 ma jeden handshake TCP+TLS i jedno rozpędzone okno przeciążenia współdzielone przez wszystkie strumienie — nowe żądania korzystają z pełnego okna od razu. Sześć połączeń HTTP/1.1 to sześć handshake’ów i sześć slow startów (choć łącznie mogą szybciej zdobyć pasmo). HTTP/2 przegrywa przy stratach: utrata jednego segmentu wstrzymuje wszystkie strumienie (head-of-line blocking w TCP) — tu pomaga HTTP/3/QUIC (lekcja 11)."
+    },
+    {
+      "prompt": "Twój test wydajności API przez WAN pokazuje, że pierwsze żądanie z każdej instancji klienta trwa 3× dłużej niż kolejne. Wymień trzy przyczyny sieciowe i jedną niesieciową.",
+      "hint": "Handshake, TLS, slow start, JIT.",
+      "solution": "Sieciowe: (1) handshake TCP (1 RTT), (2) handshake TLS (1–2 RTT) i weryfikacja certyfikatu (OCSP), (3) slow start dla większych odpowiedzi; dodatkowo pierwsze zapytanie DNS. Niesieciowa: rozgrzewanie JVM (JIT, ładowanie klas, inicjalizacja puli połączeń do bazy po stronie serwera). Rozwiązanie w teście: osobne raportowanie pierwszego żądania, faza rozgrzewki, pula połączeń."
+    },
+    {
+      "prompt": "Policz teoretyczne minimum czasu pobrania 10 MiB przez łącze 100 Mb/s przy RTT 80 ms i porównaj z pomiarem 963 ms na rozgrzanym połączeniu.",
+      "hint": "Czas serializacji + 1 RTT.",
+      "solution": "Serializacja: 10 × 1 048 576 B × 8 / 100 000 000 b/s ≈ 839 ms; plus 1 RTT (żądanie + pierwszy bajt odpowiedzi) ≈ 80 ms → ok. 920 ms. Zmierzone 963 ms — ok. 4–5% więcej: narzut nagłówków TCP/IP (ok. 3% przy MSS 1448), nagłówki HTTP, przetwarzanie po stronie Javy. Łącze było praktycznie w pełni wykorzystane."
+    },
+    {
+      "prompt": "Dlaczego atak wolumetryczny po UDP jest groźniejszy dla współdzielonego łącza niż duży transfer TCP?",
+      "hint": "Brak kontroli przeciążenia.",
+      "solution": "TCP reaguje na straty i ECN zmniejszając cwnd — wiele połączeń TCP dzieli łącze mniej więcej sprawiedliwie i „ustępuje” przy przeciążeniu. UDP nie ma wbudowanej kontroli przeciążenia: źródło (np. odbite odpowiedzi DNS/NTP przy amplifikacji) wysyła z pełną szybkością niezależnie od strat, wypierając ruch TCP. Dlatego ochrona przed DDoS polega na filtrowaniu i limitowaniu po stronie operatora/scrubbingu, a QoS na brzegu ogranicza UDP."
+    },
+    {
+      "prompt": "Jakie pola w ss -ti pozwalają ocenić, czy transfer ogranicza kontrola przeciążenia?",
+      "hint": "cwnd, ssthresh, delivery_rate, busy.",
+      "solution": "cwnd i ssthresh (czy okno jest małe, czy niedawno nastąpiła redukcja), rtt i minrtt (wzrost RTT względem minimum = kolejki/bufferbloat), retrans i lost (straty), delivery_rate i pacing_rate (faktyczna przepustowość), busy oraz rwnd_limited/sndbuf_limited — jeśli ograniczeń okna odbiorcy i bufora brak, a cwnd × MSS / RTT ≈ delivery_rate, transfer ogranicza kontrola przeciążenia."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Slow start od initcwnd = 10, bez strat. Jakie cwnd po 0 RTT?",
+      "options": {
+        "A": "20",
+        "B": "1",
+        "C": "10",
+        "D": "11"
+      },
+      "correct": "C",
+      "explanation": "10 · 2^k."
+    },
+    {
+      "question": "Slow start od initcwnd = 10, bez strat. Jakie cwnd po 1 RTT?",
+      "options": {
+        "A": "21",
+        "B": "10",
+        "C": "40",
+        "D": "20"
+      },
+      "correct": "D",
+      "explanation": "10 · 2^k."
+    },
+    {
+      "question": "Slow start od initcwnd = 10, bez strat. Jakie cwnd po 2 RTT?",
+      "options": {
+        "A": "40",
+        "B": "30",
+        "C": "80",
+        "D": "20"
+      },
+      "correct": "A",
+      "explanation": "10 · 2^k."
+    },
+    {
+      "question": "Slow start od initcwnd = 10, bez strat. Jakie cwnd po 3 RTT?",
+      "options": {
+        "A": "160",
+        "B": "80",
+        "C": "40",
+        "D": "30"
+      },
+      "correct": "B",
+      "explanation": "10 · 2^k."
+    },
+    {
+      "question": "Slow start od initcwnd = 10, bez strat. Jakie cwnd po 4 RTT?",
+      "options": {
+        "A": "160",
+        "B": "40",
+        "C": "50",
+        "D": "320"
+      },
+      "correct": "A",
+      "explanation": "10 · 2^k."
+    },
+    {
+      "question": "Slow start od initcwnd = 10, bez strat. Jakie cwnd po 5 RTT?",
+      "options": {
+        "A": "50",
+        "B": "60",
+        "C": "320",
+        "D": "640"
+      },
+      "correct": "C",
+      "explanation": "10 · 2^k."
+    },
+    {
+      "question": "Slow start od initcwnd = 10, bez strat. Jakie cwnd po 6 RTT?",
+      "options": {
+        "A": "1280",
+        "B": "70",
+        "C": "60",
+        "D": "640"
+      },
+      "correct": "D",
+      "explanation": "10 · 2^k."
+    },
+    {
+      "question": "Slow start od initcwnd = 10, bez strat. Jakie cwnd po 8 RTT?",
+      "options": {
+        "A": "80",
+        "B": "2560",
+        "C": "90",
+        "D": "5120"
+      },
+      "correct": "B",
+      "explanation": "10 · 2^k."
+    },
+    {
+      "question": "Ile segmentów wyśle łącznie nowe połączenie w pierwszych 1 RTT slow startu (initcwnd 10)?",
+      "options": {
+        "A": "10",
+        "B": "11",
+        "C": "20",
+        "D": "25"
+      },
+      "correct": "A",
+      "explanation": "10 · (2^k − 1)."
+    },
+    {
+      "question": "Ile segmentów wyśle łącznie nowe połączenie w pierwszych 2 RTT slow startu (initcwnd 10)?",
+      "options": {
+        "A": "65",
+        "B": "40",
+        "C": "30",
+        "D": "20"
+      },
+      "correct": "C",
+      "explanation": "10 · (2^k − 1)."
+    },
+    {
+      "question": "Ile segmentów wyśle łącznie nowe połączenie w pierwszych 3 RTT slow startu (initcwnd 10)?",
+      "options": {
+        "A": "80",
+        "B": "40",
+        "C": "30",
+        "D": "70"
+      },
+      "correct": "D",
+      "explanation": "10 · (2^k − 1)."
+    },
+    {
+      "question": "Ile segmentów wyśle łącznie nowe połączenie w pierwszych 4 RTT slow startu (initcwnd 10)?",
+      "options": {
+        "A": "40",
+        "B": "150",
+        "C": "80",
+        "D": "160"
+      },
+      "correct": "B",
+      "explanation": "10 · (2^k − 1)."
+    },
+    {
+      "question": "Ile segmentów wyśle łącznie nowe połączenie w pierwszych 5 RTT slow startu (initcwnd 10)?",
+      "options": {
+        "A": "50",
+        "B": "160",
+        "C": "320",
+        "D": "310"
+      },
+      "correct": "D",
+      "explanation": "10 · (2^k − 1)."
+    },
+    {
+      "question": "Ile segmentów wyśle łącznie nowe połączenie w pierwszych 7 RTT slow startu (initcwnd 10)?",
+      "options": {
+        "A": "70",
+        "B": "1270",
+        "C": "640",
+        "D": "1280"
+      },
+      "correct": "B",
+      "explanation": "10 · (2^k − 1)."
+    },
+    {
+      "question": "Ile RTT slow startu (od 10 segmentów) potrzeba, by dojść do BDP łącza 100 Mb/s przy RTT 80 ms (MSS 1448)?",
+      "options": {
+        "A": "0",
+        "B": "1",
+        "C": "7",
+        "D": "3"
+      },
+      "correct": "C",
+      "explanation": "BDP ≈ 690 segmentów."
+    },
+    {
+      "question": "Ile RTT slow startu (od 10 segmentów) potrzeba, by dojść do BDP łącza 1 Gb/s przy RTT 10 ms (MSS 1448)?",
+      "options": {
+        "A": "7",
+        "B": "0",
+        "C": "3",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "BDP ≈ 863 segmentów."
+    },
+    {
+      "question": "Ile RTT slow startu (od 10 segmentów) potrzeba, by dojść do BDP łącza 50 Mb/s przy RTT 200 ms (MSS 1448)?",
+      "options": {
+        "A": "7",
+        "B": "0",
+        "C": "1",
+        "D": "3"
+      },
+      "correct": "A",
+      "explanation": "BDP ≈ 863 segmentów."
+    },
+    {
+      "question": "Ile RTT slow startu (od 10 segmentów) potrzeba, by dojść do BDP łącza 1 Gb/s przy RTT 80 ms (MSS 1448)?",
+      "options": {
+        "A": "1",
+        "B": "10",
+        "C": "3",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "BDP ≈ 6906 segmentów."
+    },
+    {
+      "question": "Ile RTT slow startu (od 10 segmentów) potrzeba, by dojść do BDP łącza 10 Mb/s przy RTT 20 ms (MSS 1448)?",
+      "options": {
+        "A": "3",
+        "B": "0",
+        "C": "5",
+        "D": "1"
+      },
+      "correct": "D",
+      "explanation": "BDP ≈ 17 segmentów."
+    },
+    {
+      "question": "Ile RTT slow startu (od 10 segmentów) potrzeba, by dojść do BDP łącza 10 Gb/s przy RTT 1 ms (MSS 1448)?",
+      "options": {
+        "A": "3",
+        "B": "1",
+        "C": "7",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "BDP ≈ 863 segmentów."
+    },
+    {
+      "question": "cwnd = 690, strata wykryta przez fast retransmit. cwnd po redukcji (CUBIC)?",
+      "options": {
+        "A": "482",
+        "B": "1",
+        "C": "690",
+        "D": "345"
+      },
+      "correct": "A",
+      "explanation": "CUBIC × 0,7, Reno × 0,5."
+    },
+    {
+      "question": "cwnd = 690, strata wykryta przez fast retransmit. cwnd po redukcji (Reno)?",
+      "options": {
+        "A": "1",
+        "B": "690",
+        "C": "482",
+        "D": "345"
+      },
+      "correct": "D",
+      "explanation": "CUBIC × 0,7, Reno × 0,5."
+    },
+    {
+      "question": "cwnd = 100, strata wykryta przez fast retransmit. cwnd po redukcji (CUBIC)?",
+      "options": {
+        "A": "50",
+        "B": "1",
+        "C": "70",
+        "D": "100"
+      },
+      "correct": "C",
+      "explanation": "CUBIC × 0,7, Reno × 0,5."
+    },
+    {
+      "question": "cwnd = 100, strata wykryta przez fast retransmit. cwnd po redukcji (Reno)?",
+      "options": {
+        "A": "1",
+        "B": "50",
+        "C": "70",
+        "D": "100"
+      },
+      "correct": "B",
+      "explanation": "CUBIC × 0,7, Reno × 0,5."
+    },
+    {
+      "question": "cwnd = 40, strata wykryta przez fast retransmit. cwnd po redukcji (CUBIC)?",
+      "options": {
+        "A": "1",
+        "B": "20",
+        "C": "28",
+        "D": "40"
+      },
+      "correct": "C",
+      "explanation": "CUBIC × 0,7, Reno × 0,5."
+    },
+    {
+      "question": "cwnd = 1000, strata wykryta przez fast retransmit. cwnd po redukcji (Reno)?",
+      "options": {
+        "A": "500",
+        "B": "1",
+        "C": "1000",
+        "D": "700"
+      },
+      "correct": "A",
+      "explanation": "CUBIC × 0,7, Reno × 0,5."
+    },
+    {
+      "question": "cwnd = 1000, strata wykryta przez fast retransmit. cwnd po redukcji (CUBIC)?",
+      "options": {
+        "A": "1000",
+        "B": "1",
+        "C": "500",
+        "D": "700"
+      },
+      "correct": "D",
+      "explanation": "CUBIC × 0,7, Reno × 0,5."
+    },
+    {
+      "question": "cwnd = 16, strata wykryta przez fast retransmit. cwnd po redukcji (Reno)?",
+      "options": {
+        "A": "11",
+        "B": "8",
+        "C": "16",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "CUBIC × 0,7, Reno × 0,5."
+    },
+    {
+      "question": "Performance Lab (10 MB, RTT 80 ms, 100 Mb/s): czas pobrania 10 MB na nowym połączeniu (mediana)?",
+      "options": {
+        "A": "ok. 1518 ms",
+        "B": "ok. 5 s",
+        "C": "ok. 920 ms",
+        "D": "ok. 963 ms"
+      },
+      "correct": "A",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Performance Lab (10 MB, RTT 80 ms, 100 Mb/s): czas na rozgrzanym połączeniu?",
+      "options": {
+        "A": "ok. 1518 ms",
+        "B": "ok. 80 ms",
+        "C": "ok. 2 s",
+        "D": "ok. 963 ms"
+      },
+      "correct": "D",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Performance Lab (10 MB, RTT 80 ms, 100 Mb/s): czas po 2 s bezczynności przy slow_start_after_idle=1?",
+      "options": {
+        "A": "ok. 1518 ms",
+        "B": "ok. 1053 ms",
+        "C": "ok. 963 ms",
+        "D": "ok. 3 s"
+      },
+      "correct": "B",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Performance Lab (10 MB, RTT 80 ms, 100 Mb/s): czas po 2 s bezczynności przy slow_start_after_idle=0?",
+      "options": {
+        "A": "ok. 1518 ms",
+        "B": "ok. 500 ms",
+        "C": "ok. 964 ms",
+        "D": "ok. 1053 ms"
+      },
+      "correct": "C",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Performance Lab (10 MB, RTT 80 ms, 100 Mb/s): teoretyczne minimum dla 10 MiB przy 100 Mb/s i RTT 80 ms?",
+      "options": {
+        "A": "ok. 920 ms",
+        "B": "ok. 100 ms",
+        "C": "ok. 80 ms",
+        "D": "ok. 10 s"
+      },
+      "correct": "A",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Performance Lab (10 MB, RTT 80 ms, 100 Mb/s): algorytmy dostępne w jądrze WSL w labie?",
+      "options": {
+        "A": "cubic, bbr, dctcp",
+        "B": "tylko bbr",
+        "C": "żaden",
+        "D": "reno i cubic"
+      },
+      "correct": "D",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Performance Lab (10 MB, RTT 80 ms, 100 Mb/s): domyślny algorytm w labie?",
+      "options": {
+        "A": "reno",
+        "B": "cubic",
+        "C": "bbr",
+        "D": "vegas"
+      },
+      "correct": "B",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Performance Lab (10 MB, RTT 80 ms, 100 Mb/s): domyślna wartość tcp_slow_start_after_idle?",
+      "options": {
+        "A": "2",
+        "B": "0",
+        "C": "1",
+        "D": "10"
+      },
+      "correct": "C",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Kto wylicza okno przeciążenia (cwnd)?",
+      "options": {
+        "A": "Odbiorca",
+        "B": "Serwer DNS",
+        "C": "Router",
+        "D": "Nadawca"
+      },
+      "correct": "D",
+      "explanation": "Na podstawie sygnałów z sieci."
+    },
+    {
+      "question": "Co chroni kontrola przeciążenia?",
+      "options": {
+        "A": "Bufor odbiorcy",
+        "B": "Sieć (kolejki, wspólne łącza)",
+        "C": "Dysk",
+        "D": "Pamięć JVM"
+      },
+      "correct": "B",
+      "explanation": "Kontrola przepływu chroni odbiorcę."
+    },
+    {
+      "question": "Okno efektywne nadawcy to:",
+      "options": {
+        "A": "max(cwnd, rwnd)",
+        "B": "cwnd + rwnd",
+        "C": "min(cwnd, rwnd)",
+        "D": "zawsze cwnd"
+      },
+      "correct": "C",
+      "explanation": "Oba ograniczenia."
+    },
+    {
+      "question": "Ile wynosi typowe initcwnd?",
+      "options": {
+        "A": "10 segmentów (ok. 14 KB)",
+        "B": "1 MB",
+        "C": "64 KB",
+        "D": "1 segment"
+      },
+      "correct": "A",
+      "explanation": "RFC 6928."
+    },
+    {
+      "question": "Jak rośnie cwnd w slow start?",
+      "options": {
+        "A": "Nie rośnie",
+        "B": "Podwaja się co RTT",
+        "C": "O 1 MSS na RTT",
+        "D": "Liniowo o 10%"
+      },
+      "correct": "B",
+      "explanation": "Wykładniczo."
+    },
+    {
+      "question": "Jak rośnie cwnd w congestion avoidance (Reno)?",
+      "options": {
+        "A": "Podwaja się co RTT",
+        "B": "Rośnie o 70%",
+        "C": "Spada",
+        "D": "O ok. 1 MSS na RTT"
+      },
+      "correct": "D",
+      "explanation": "Additive increase."
+    },
+    {
+      "question": "Co oznacza AIMD?",
+      "options": {
+        "A": "Automatic Interface Mode Detection",
+        "B": "ACK-Induced Multiplexed Delivery",
+        "C": "Additive Increase, Multiplicative Decrease",
+        "D": "Adaptive IP MTU Discovery"
+      },
+      "correct": "C",
+      "explanation": "Sprawiedliwy podział."
+    },
+    {
+      "question": "Do ilu procent CUBIC zmniejsza cwnd po stracie?",
+      "options": {
+        "A": "70%",
+        "B": "10%",
+        "C": "0%",
+        "D": "50%"
+      },
+      "correct": "A",
+      "explanation": "β = 0,7."
+    },
+    {
+      "question": "Do ilu procent Reno zmniejsza cwnd po stracie (fast recovery)?",
+      "options": {
+        "A": "0%",
+        "B": "70%",
+        "C": "90%",
+        "D": "50%"
+      },
+      "correct": "D",
+      "explanation": "Połowa."
+    },
+    {
+      "question": "Co dzieje się z cwnd po timeoucie RTO?",
+      "options": {
+        "A": "Nic",
+        "B": "Podwojenie",
+        "C": "Powrót do slow startu od bardzo małego okna",
+        "D": "Redukcja do 70%"
+      },
+      "correct": "C",
+      "explanation": "Kosztowne."
+    },
+    {
+      "question": "Czym jest ssthresh?",
+      "options": {
+        "A": "Maksymalnym MTU",
+        "B": "Progiem przejścia ze slow startu do congestion avoidance",
+        "C": "Rozmiarem bufora odbiorcy",
+        "D": "Limitem portów"
+      },
+      "correct": "B",
+      "explanation": "Ustalany po stracie."
+    },
+    {
+      "question": "Który algorytm jest domyślny w Linuksie?",
+      "options": {
+        "A": "CUBIC",
+        "B": "Vegas",
+        "C": "Reno",
+        "D": "BBR"
+      },
+      "correct": "A",
+      "explanation": "Także Windows i macOS."
+    },
+    {
+      "question": "Na czym opiera się BBR?",
+      "options": {
+        "A": "Na DNS",
+        "B": "Tylko na stratach",
+        "C": "Na modelu łącza: przepustowości wąskiego gardła i minimalnym RTT",
+        "D": "Na liczbie portów"
+      },
+      "correct": "C",
+      "explanation": "Google."
+    },
+    {
+      "question": "Gdzie BBR zwykle wygrywa z CUBIC?",
+      "options": {
+        "A": "Przy UDP",
+        "B": "Nigdzie",
+        "C": "W sieci bez strat i z małym RTT zawsze",
+        "D": "Na ścieżkach z losowymi stratami i dużym BDP"
+      },
+      "correct": "D",
+      "explanation": "Straty ≠ przeciążenie."
+    },
+    {
+      "question": "Czego BBR potrzebuje do dobrego działania?",
+      "options": {
+        "A": "Pacingu (np. qdisc fq)",
+        "B": "IPv6",
+        "C": "MTU 9000",
+        "D": "Wyłączonego SACK"
+      },
+      "correct": "A",
+      "explanation": "Rozkładanie wysyłki."
+    },
+    {
+      "question": "Jak sprawdzić dostępne algorytmy w Linuksie?",
+      "options": {
+        "A": "ip route show",
+        "B": "sysctl net.ipv4.tcp_available_congestion_control",
+        "C": "ss -ltn",
+        "D": "ethtool -k"
+      },
+      "correct": "B",
+      "explanation": "W labie: reno cubic."
+    },
+    {
+      "question": "Kto decyduje o algorytmie przy pobieraniu pliku z S3?",
+      "options": {
+        "A": "Router domowy",
+        "B": "Twoja aplikacja Java",
+        "C": "DNS",
+        "D": "Serwer (nadawca danych)"
+      },
+      "correct": "D",
+      "explanation": "Algorytm nadawcy."
+    },
+    {
+      "question": "Co robi ECN?",
+      "options": {
+        "A": "Wyłącza retransmisje",
+        "B": "Szyfruje ruch",
+        "C": "Pozwala routerowi zasygnalizować przeciążenie bez porzucania pakietu",
+        "D": "Zwiększa MTU"
+      },
+      "correct": "C",
+      "explanation": "RFC 3168."
+    },
+    {
+      "question": "Który bit ustawia router przy przeciążeniu w ECN?",
+      "options": {
+        "A": "RST",
+        "B": "CE (Congestion Experienced) w nagłówku IP",
+        "C": "SYN",
+        "D": "DF"
+      },
+      "correct": "B",
+      "explanation": "Odbiorca odsyła ECE."
+    },
+    {
+      "question": "Jaką flagą TCP odbiorca informuje nadawcę o oznaczeniu CE?",
+      "options": {
+        "A": "ECE",
+        "B": "URG",
+        "C": "CWR",
+        "D": "PSH"
+      },
+      "correct": "A",
+      "explanation": "Nadawca odpowiada CWR."
+    },
+    {
+      "question": "Co oznacza tcp_ecn=2 w Linuksie?",
+      "options": {
+        "A": "Wyłącz ECN",
+        "B": "Akceptuj ECN, gdy druga strona go zaproponuje",
+        "C": "Używaj tylko w IPv6",
+        "D": "Zawsze wymuszaj ECN"
+      },
+      "correct": "B",
+      "explanation": "Domyślne."
+    },
+    {
+      "question": "Czym jest bufferbloat?",
+      "options": {
+        "A": "Zbyt dużym MTU",
+        "B": "Przepełnieniem dysku",
+        "C": "Wyciekiem pamięci",
+        "D": "Wzrostem opóźnienia przez zbyt duże bufory zamiast strat"
+      },
+      "correct": "D",
+      "explanation": "Lagi pod obciążeniem."
+    },
+    {
+      "question": "Co leczy bufferbloat?",
+      "options": {
+        "A": "Większe bufory",
+        "B": "Wyłączenie TCP",
+        "C": "AQM (fq_codel, CAKE) i ECN",
+        "D": "Większe initcwnd"
+      },
+      "correct": "C",
+      "explanation": "Krótkie kolejki."
+    },
+    {
+      "question": "Co robi tcp_slow_start_after_idle=1?",
+      "options": {
+        "A": "Zmniejsza cwnd po bezczynności dłuższej niż RTO",
+        "B": "Zwiększa initcwnd",
+        "C": "Wyłącza keepalive",
+        "D": "Wyłącza slow start"
+      },
+      "correct": "A",
+      "explanation": "Domyślne."
+    },
+    {
+      "question": "Kiedy warto ustawić tcp_slow_start_after_idle=0?",
+      "options": {
+        "A": "Na routerach",
+        "B": "Na serwerach wysyłających przez długo żyjące połączenia z przerwami",
+        "C": "Na każdym laptopie",
+        "D": "Nigdy"
+      },
+      "correct": "B",
+      "explanation": "Pule, gRPC, CDN."
+    },
+    {
+      "question": "Dlaczego pula połączeń przyspiesza duże odpowiedzi przez WAN?",
+      "options": {
+        "A": "Połączenie ma już rozpędzone okno i nie potrzebuje handshake",
+        "B": "Bo zwiększa MTU",
+        "C": "Bo zmniejsza RTT",
+        "D": "Bo omija TCP"
+      },
+      "correct": "A",
+      "explanation": "Lab: ~550 ms."
+    },
+    {
+      "question": "Dlaczego kompresja odpowiedzi zmniejsza wpływ slow startu?",
+      "options": {
+        "A": "Bo zwiększa cwnd",
+        "B": "Bo wyłącza ACK",
+        "C": "Mniej segmentów = mniej rund slow startu",
+        "D": "Nie zmniejsza"
+      },
+      "correct": "C",
+      "explanation": "gzip/br."
+    },
+    {
+      "question": "Odpowiedź 14 KB na nowym połączeniu zmieści się w:",
+      "options": {
+        "A": "Jednym bajcie",
+        "B": "Trzech RTT",
+        "C": "Żadnym oknie",
+        "D": "Pierwszym oknie (initcwnd 10 segmentów)"
+      },
+      "correct": "D",
+      "explanation": "10 × 1448 B."
+    },
+    {
+      "question": "Czy nazwa „slow start” oznacza, że to najwolniejsza faza wzrostu okna?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie — to wzrost wykładniczy, wolny jest tylko punkt startu",
+        "C": "Tylko w BBR",
+        "D": "Tylko w IPv6"
+      },
+      "correct": "B",
+      "explanation": "Myląca nazwa."
+    },
+    {
+      "question": "Czym był „congestion collapse” z 1986 r.?",
+      "options": {
+        "A": "Atakiem DDoS",
+        "B": "Awarią DNS",
+        "C": "Błędem BGP",
+        "D": "Załamaniem przepustowości Internetu przez brak kontroli przeciążenia"
+      },
+      "correct": "D",
+      "explanation": "Początek algorytmów Jacobsona."
+    },
+    {
+      "question": "Dlaczego wiele równoległych połączeń TCP „zabiera” więcej pasma?",
+      "options": {
+        "A": "Każde ma własne cwnd, a AIMD dzieli łącze na połączenia, nie na aplikacje",
+        "B": "Nie zabierają",
+        "C": "Bo omijają kontrolę przeciążenia",
+        "D": "Bo używają UDP"
+      },
+      "correct": "A",
+      "explanation": "Download managery."
+    },
+    {
+      "question": "Okno przeciążenia jest utrzymywane:",
+      "options": {
+        "A": "Przez router",
+        "B": "Wspólnie dla hosta",
+        "C": "Osobno dla każdego połączenia",
+        "D": "Przez DNS"
+      },
+      "correct": "C",
+      "explanation": "Dlatego HTTP/2 pomaga."
+    },
+    {
+      "question": "Dlaczego HTTP/2 może cierpieć przy stratach?",
+      "options": {
+        "A": "Utrata segmentu wstrzymuje wszystkie strumienie w jednym połączeniu TCP",
+        "B": "Nie cierpi",
+        "C": "Bo nie ma kontroli przeciążenia",
+        "D": "Bo używa UDP"
+      },
+      "correct": "A",
+      "explanation": "Head-of-line blocking."
+    },
+    {
+      "question": "Który protokół przenosi kontrolę przeciążenia do przestrzeni użytkownika?",
+      "options": {
+        "A": "ARP",
+        "B": "ICMP",
+        "C": "TCP",
+        "D": "QUIC (HTTP/3)"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 11."
+    },
+    {
+      "question": "Co to jest pacing?",
+      "options": {
+        "A": "Zmiana MSS",
+        "B": "Kompresja nagłówków",
+        "C": "Rozkładanie wysyłki segmentów w czasie zamiast paczek",
+        "D": "Szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "Mniej strat w płytkich buforach."
+    },
+    {
+      "question": "Jak ustawić initcwnd dla trasy w Linuksie?",
+      "options": {
+        "A": "sysctl net.ipv4.initcwnd",
+        "B": "ip route change … initcwnd N",
+        "C": "ethtool -K initcwnd",
+        "D": "ss -initcwnd"
+      },
+      "correct": "B",
+      "explanation": "Per trasa."
+    },
+    {
+      "question": "Dlaczego nie zwiększać initcwnd bez umiaru?",
+      "options": {
+        "A": "Bo spowalnia DNS",
+        "B": "Nie ma przeciwwskazań",
+        "C": "Bo wyłącza TLS",
+        "D": "Wiele nowych połączeń naraz może przeciążyć wąskie gardło i zwiększyć straty"
+      },
+      "correct": "D",
+      "explanation": "Kompromis."
+    },
+    {
+      "question": "Pole „cwnd:27” w ss -ti oznacza:",
+      "options": {
+        "A": "27 KB okna odbiorcy",
+        "B": "27 segmentów dozwolonych w locie przez kontrolę przeciążenia",
+        "C": "27 ms RTT",
+        "D": "27 retransmisji"
+      },
+      "correct": "B",
+      "explanation": "Segmenty."
+    },
+    {
+      "question": "Wzrost RTT pod obciążeniem przy braku strat sugeruje:",
+      "options": {
+        "A": "Kolejki/bufferbloat na ścieżce",
+        "B": "Zero window",
+        "C": "Błąd certyfikatu",
+        "D": "Brak DNS"
+      },
+      "correct": "A",
+      "explanation": "minrtt vs rtt."
+    },
+    {
+      "question": "Wolny transfer bez strat, z dużym oknem odbiorcy i małym cwnd — co sprawdzić?",
+      "options": {
+        "A": "Zero window",
+        "B": "Pełny dysk klienta",
+        "C": "Czy połączenie nie jest świeże/bezczynne (slow start) i jakie są sygnały przeciążenia",
+        "D": "Port efemeryczny"
+      },
+      "correct": "C",
+      "explanation": "ss -ti."
+    },
+    {
+      "question": "Co wpływa na sprawiedliwy podział łącza między połączeniami TCP?",
+      "options": {
+        "A": "AIMD — wszyscy rosną powoli i redukują multiplikatywnie",
+        "B": "TLS",
+        "C": "DNS",
+        "D": "Losowe porty"
+      },
+      "correct": "A",
+      "explanation": "Konwergencja."
+    },
+    {
+      "question": "Dlaczego ataki wolumetryczne często używają UDP?",
+      "options": {
+        "A": "Bo TCP jest szybszy",
+        "B": "Bo UDP jest szyfrowany",
+        "C": "Bo UDP ma handshake",
+        "D": "UDP nie ma kontroli przeciążenia i nie zwalnia przy stratach"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 10."
+    },
+    {
+      "question": "QoS na łączu brzegowym pomaga, bo:",
+      "options": {
+        "A": "Zwiększa pasmo",
+        "B": "Szyfruje ruch",
+        "C": "Priorytetyzuje ruch interaktywny względem masowych transferów",
+        "D": "Wyłącza TCP"
+      },
+      "correct": "C",
+      "explanation": "Network+."
+    },
+    {
+      "question": "DCTCP stosuje się głównie w:",
+      "options": {
+        "A": "Sieciach 2G",
+        "B": "Centrach danych z ECN",
+        "C": "Łączach satelitarnych",
+        "D": "Sieciach domowych"
+      },
+      "correct": "B",
+      "explanation": "Krótkie kolejki."
+    },
+    {
+      "question": "Co mierzy delivery_rate w ss -ti?",
+      "options": {
+        "A": "Liczbę portów",
+        "B": "Ostatnio zmierzoną szybkość dostarczania danych",
+        "C": "RTO",
+        "D": "Rozmiar bufora"
+      },
+      "correct": "B",
+      "explanation": "Przepustowość."
+    },
+    {
+      "question": "Pierwsze żądanie w teście wydajności jest wolniejsze także dlatego, że:",
+      "options": {
+        "A": "Połączenie przechodzi handshake i slow start",
+        "B": "TCP nie ma okna",
+        "C": "DNS nie działa",
+        "D": "Serwer jest zawsze zimny"
+      },
+      "correct": "A",
+      "explanation": "Mierz osobno."
+    },
+    {
+      "question": "Jak Wireshark pokazuje rozpędzanie się połączenia?",
+      "options": {
+        "A": "Protocol Hierarchy",
+        "B": "Endpoints",
+        "C": "TCP Stream Graphs → Stevens / Throughput",
+        "D": "Expert Info DNS"
+      },
+      "correct": "C",
+      "explanation": "Wykres wykładniczy na starcie."
+    },
+    {
+      "question": "Losowe straty na Wi-Fi a CUBIC:",
+      "options": {
+        "A": "Wyłączają TCP",
+        "B": "Nie mają wpływu",
+        "C": "Zwiększają przepustowość",
+        "D": "Obniżają przepustowość, bo CUBIC traktuje je jak przeciążenie"
+      },
+      "correct": "D",
+      "explanation": "BBR odporniejszy."
+    },
+    {
+      "question": "Co dzieje się, gdy wiele połączeń rozpoczyna slow start jednocześnie (np. po restarcie usługi)?",
+      "options": {
+        "A": "Mogą chwilowo przeciążyć wąskie gardło (burst) i spowodować straty",
+        "B": "TCP to blokuje",
+        "C": "Nic",
+        "D": "Zwiększa to przepustowość bez skutków"
+      },
+      "correct": "A",
+      "explanation": "Thundering herd."
+    },
+    {
+      "question": "Czy algorytm kontroli przeciążenia można ustawić per gniazdo w Linuksie?",
+      "options": {
+        "A": "Tylko w Windows",
+        "B": "Tak — opcja TCP_CONGESTION (w Javie przez natywne biblioteki, np. Netty epoll)",
+        "C": "Tylko w IPv6",
+        "D": "Nie, tylko globalnie"
+      },
+      "correct": "B",
+      "explanation": "setsockopt."
+    },
+    {
+      "question": "Strumień 10 MB przez łącze 100 Mb/s trwa minimalnie ok.:",
+      "options": {
+        "A": "8,4 s",
+        "B": "84 s",
+        "C": "0,084 s",
+        "D": "0,84 s serializacji"
+      },
+      "correct": "D",
+      "explanation": "10 MiB × 8 / 100 Mb/s."
+    },
+    {
+      "question": "Narzut nagłówków TCP/IP przy MSS 1448 wynosi ok.:",
+      "options": {
+        "A": "0%",
+        "B": "50%",
+        "C": "3–4%",
+        "D": "30%"
+      },
+      "correct": "C",
+      "explanation": "52 B na 1448 B danych (z TS)."
+    },
+    {
+      "question": "Co zrobić, gdy duże pobrania między regionami są wolne mimo pul połączeń?",
+      "options": {
+        "A": "Wyłączyć TCP",
+        "B": "Zmniejszyć MTU do 576",
+        "C": "Sprawdzić bufory/okna (lekcja 05), straty i RTT, rozważyć BBR na nadawcy, równoległe strumienie",
+        "D": "Wyłączyć keep-alive"
+      },
+      "correct": "C",
+      "explanation": "Diagnoza warstwowa."
+    },
+    {
+      "question": "Jakie zjawisko pokazuje „piła” na wykresie cwnd?",
+      "options": {
+        "A": "Zero window",
+        "B": "Zamykanie połączeń",
+        "C": "Retransmisje SYN",
+        "D": "Cykliczny wzrost i redukcję po stratach (AIMD)"
+      },
+      "correct": "D",
+      "explanation": "Sawtooth."
+    },
+    {
+      "question": "Czy ECN całkowicie zastępuje straty jako sygnał?",
+      "options": {
+        "A": "Tylko w UDP",
+        "B": "Nie — działa tylko, gdy wspierają go strony i routery z AQM",
+        "C": "Tak",
+        "D": "Tylko w IPv4"
+      },
+      "correct": "B",
+      "explanation": "Uzupełnienie."
+    },
+    {
+      "question": "Najprostsza zmiana w aplikacji Java przyspieszająca wiele dużych pobrań z jednego serwera:",
+      "options": {
+        "A": "Jeden współdzielony HttpClient (HTTP/2) zamiast nowego na każde pobranie",
+        "B": "Większy heap",
+        "C": "Wyłączenie GC",
+        "D": "Zmiana portu"
+      },
+      "correct": "A",
+      "explanation": "Rozgrzane okno."
+    },
+    {
+      "question": "Co oznacza „sprawiedliwość” (fairness) w kontekście TCP?",
+      "options": {
+        "A": "Połączenia na wspólnym wąskim gardle dostają zbliżony udział pasma",
+        "B": "Równe ISN",
+        "C": "Równe MTU",
+        "D": "Równe porty"
+      },
+      "correct": "A",
+      "explanation": "Cel AIMD."
+    },
+    {
+      "question": "BBR v1 bywa krytykowany za:",
+      "options": {
+        "A": "Brak działania w Linuksie",
+        "B": "Używanie UDP",
+        "C": "Brak pacingu",
+        "D": "Niesprawiedliwość wobec CUBIC i większe straty przy płytkich buforach"
+      },
+      "correct": "D",
+      "explanation": "Testuj."
+    },
+    {
+      "question": "Wynik 1053 ms po bezczynności zamiast 963 ms wynika z:",
+      "options": {
+        "A": "Utraty pakietów",
+        "B": "Nowego handshake TLS",
+        "C": "Resetu okna przeciążenia po bezczynności",
+        "D": "Zmiany trasy"
+      },
+      "correct": "C",
+      "explanation": "slow_start_after_idle."
+    },
+    {
+      "question": "Różnica ok. 550 ms między nowym a rozgrzanym połączeniem w labie wynika głównie z:",
+      "options": {
+        "A": "Retransmisji SYN",
+        "B": "Handshake i ok. 7 RTT slow startu",
+        "C": "DNS",
+        "D": "Garbage collectora"
+      },
+      "correct": "B",
+      "explanation": "RTT 80 ms."
+    },
+    {
+      "question": "Po ilu RTT slow start dochodzi do ok. 690 segmentów (BDP 100 Mb/s × 80 ms)?",
+      "options": {
+        "A": "20",
+        "B": "1",
+        "C": "3",
+        "D": "ok. 7"
+      },
+      "correct": "D",
+      "explanation": "10 · 2^7 = 1280 > 690."
+    },
+    {
+      "question": "Które RFC opisuje ECN?",
+      "options": {
+        "A": "RFC 3168",
+        "B": "RFC 2018",
+        "C": "RFC 1918",
+        "D": "RFC 6298"
+      },
+      "correct": "A",
+      "explanation": "Explicit Congestion Notification."
+    },
+    {
+      "question": "Które RFC zwiększyło okno początkowe do 10 segmentów?",
+      "options": {
+        "A": "RFC 9000",
+        "B": "RFC 793",
+        "C": "RFC 6928",
+        "D": "RFC 7323"
+      },
+      "correct": "C",
+      "explanation": "IW10."
+    },
+    {
+      "question": "Co oznacza flaga CWR wysłana przez nadawcę?",
+      "options": {
+        "A": "Że zamyka połączenie",
+        "B": "Że zmniejszył okno w odpowiedzi na ECE",
+        "C": "Że wznawia slow start zawsze",
+        "D": "Że zmienia MSS"
+      },
+      "correct": "B",
+      "explanation": "Congestion Window Reduced."
+    }
+  ]
 }
