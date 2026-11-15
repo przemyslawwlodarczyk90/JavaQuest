@@ -1,0 +1,95 @@
+import com.sun.net.httpserver.HttpServer;
+import java.io.*;
+import java.net.*;
+import java.net.http.*;
+import java.time.Duration;
+import jdk.net.ExtendedSocketOptions;
+
+// Failure Lab 04/08: (1) „pierwsze żądanie po przerwie pada” przez idle timeout NAT/LB, (2) Nagle + delayed ACK.
+// java KeepLab.java server                                  → HTTP :8080 i serwer „write-write-read” :9000
+// java KeepLab.java idle http://10.9.0.2:8080/ 8000         → żądanie, 8 s ciszy, drugie żądanie tym samym klientem
+// java KeepLab.java nagle 10.9.0.2 9000 on|off              → 200 wymian: dwa małe write() + read(); średni czas
+// java KeepLab.java tcpka 10.9.0.2 9000 on|off 8000        → wymiana, 8 s ciszy, wymiana; z TCP keepalive co 2 s lub bez
+public class KeepLab {
+    public static void main(String[] args) throws Exception {
+        switch (args[0]) {
+            case "server" -> server();
+            case "idle" -> idle(URI.create(args[1]), Long.parseLong(args[2]));
+            case "nagle" -> nagle(args[1], Integer.parseInt(args[2]), args[3].equals("off"));
+            case "tcpka" -> tcpKeepalive(args[1], Integer.parseInt(args[2]), args[3].equals("on"), Long.parseLong(args[4]));
+            default -> throw new IllegalArgumentException(args[0]);
+        }
+    }
+
+    static void server() throws IOException {
+        HttpServer http = HttpServer.create(new InetSocketAddress(8080), 128);
+        http.createContext("/", ex -> { ex.sendResponseHeaders(200, 2); try (var o = ex.getResponseBody()) { o.write("ok".getBytes()); } });
+        http.start();
+        try (ServerSocket ss = new ServerSocket(9000)) {
+            while (true) {
+                Socket s = ss.accept();
+                Thread.ofVirtual().start(() -> {
+                    try (s; DataInputStream in = new DataInputStream(s.getInputStream()); OutputStream out = s.getOutputStream()) {
+                        byte[] req = new byte[200];
+                        while (true) { in.readFully(req); out.write(1); out.flush(); }   // odpowiada dopiero po całym żądaniu
+                    } catch (IOException ignored) { }
+                });
+            }
+        }
+    }
+
+    static void idle(URI uri, long idleMs) throws Exception {
+        HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+        HttpRequest req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).build();
+        for (int i = 1; i <= 2; i++) {
+            long t0 = System.nanoTime();
+            try {
+                int code = client.send(req, HttpResponse.BodyHandlers.ofString()).statusCode();
+                System.out.printf("żądanie %d: HTTP %d po %d ms%n", i, code, (System.nanoTime() - t0) / 1_000_000);
+            } catch (IOException e) {
+                System.out.printf("żądanie %d: %s: %s po %d ms%n", i, e.getClass().getSimpleName(), e.getMessage(), (System.nanoTime() - t0) / 1_000_000);
+            }
+            if (i == 1) Thread.sleep(idleMs);                       // „noc bez ruchu”
+        }
+    }
+
+    static void tcpKeepalive(String host, int port, boolean keepalive, long idleMs) throws Exception {
+        try (Socket s = new Socket(host, port)) {
+            if (keepalive) {
+                s.setKeepAlive(true);                                         // SO_KEEPALIVE
+                s.setOption(ExtendedSocketOptions.TCP_KEEPIDLE, 2);           // pierwsza sonda po 2 s ciszy
+                s.setOption(ExtendedSocketOptions.TCP_KEEPINTERVAL, 2);       // kolejne co 2 s
+                s.setOption(ExtendedSocketOptions.TCP_KEEPCOUNT, 3);          // 3 nieudane → zerwij
+            }
+            s.setSoTimeout(5000);
+            OutputStream out = s.getOutputStream(); InputStream in = s.getInputStream();
+            byte[] req = new byte[200];
+            for (int i = 1; i <= 2; i++) {
+                long t0 = System.nanoTime();
+                try {
+                    out.write(req); out.flush(); in.read();
+                    System.out.printf("keepalive=%s, wymiana %d: OK po %d ms%n", keepalive, i, (System.nanoTime() - t0) / 1_000_000);
+                } catch (IOException e) {
+                    System.out.printf("keepalive=%s, wymiana %d: %s po %d ms%n", keepalive, i, e, (System.nanoTime() - t0) / 1_000_000);
+                }
+                if (i == 1) Thread.sleep(idleMs);
+            }
+        }
+    }
+
+    static void nagle(String host, int port, boolean noDelay) throws Exception {
+        try (Socket s = new Socket(host, port)) {
+            s.setTcpNoDelay(noDelay);                               // false = Nagle włączony (domyślnie)
+            OutputStream out = s.getOutputStream();                 // bez BufferedOutputStream: każdy write() to osobny segment
+            InputStream in = s.getInputStream();
+            byte[] header = new byte[100], body = new byte[100];
+            int n = 200; long t0 = System.nanoTime();
+            for (int i = 0; i < n; i++) {
+                out.write(header);                                  // write …
+                out.write(body);                                    // … write …
+                in.read();                                          // … read: klasyczny wzorzec, który trafia na Nagle + delayed ACK
+            }
+            System.out.printf("TCP_NODELAY=%s: średnio %.2f ms na wymianę%n", noDelay, (System.nanoTime() - t0) / 1e6 / n);
+        }
+    }
+}
