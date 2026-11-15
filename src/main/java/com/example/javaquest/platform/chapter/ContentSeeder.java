@@ -79,7 +79,8 @@ class ContentSeeder {
         }
         var keptChapters = new java.util.HashSet<String>();
         lessons.forEach((key, lesson) -> {
-            if (!EVOLVING_TRACKS.contains(lesson.getChapter().getTrack()) || seeded.contains(key)) return;
+            if (!EVOLVING_TRACKS.contains(lesson.getChapter().getTrack()) || seeded.contains(key)
+                    || Lesson.CHAPTER_REVIEW_SLUG.equals(lesson.getSlug())) return;
             if (lessonRepository.countMaterials(lesson) > 0 || lessonRepository.countContentBlocks(lesson) > 0) keptChapters.add(key.get(0));
             else lessonRepository.delete(lesson);
         });

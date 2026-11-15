@@ -1,7 +1,15 @@
 package com.example.javaquest.platform.content;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 
+import com.example.javaquest.platform.chapter.ChapterSeedData;
+import com.example.javaquest.platform.chapter.CourseTrack;
 import com.example.javaquest.platform.chapter.Lesson;
 import com.example.javaquest.platform.chapter.LessonRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -69,25 +77,109 @@ class LessonContentLoader {
     // pamieci sesji, "flush()" sam w sobie tylko wysyla SQL, nie zwalnia PersistenceContext.
     @Transactional
     void load() throws IOException {
-        int processedSinceClear = 0;
+        Map<String, List<Lesson>> lessonsByChapter = new HashMap<>();
         for (Lesson lesson : lessonRepository.findAllWithChapter()) {
-            if (contentBlockRepository.existsByLessonId(lesson.getId())) {
+            lessonsByChapter.computeIfAbsent(lesson.getChapter().getSlug(), slug -> new ArrayList<>()).add(lesson);
+        }
+        Map<String, ChapterSeedData.ChapterSeed> reviewChapters = new HashMap<>();
+        for (var chapter : ChapterSeedData.CHAPTERS) {
+            if (supportsReviews(chapter.track()) && !chapter.lessonSlugs().contains("01_FinalTraining")) {
+                reviewChapters.put(chapter.slug(), chapter);
+            }
+        }
+
+        for (var entry : lessonsByChapter.entrySet()) {
+            loadChapter(entry.getKey(), entry.getValue(), reviewChapters.get(entry.getKey()));
+        }
+    }
+
+    private void loadChapter(String chapterSlug, List<Lesson> lessons, ChapterSeedData.ChapterSeed reviewSeed)
+            throws IOException {
+        lessons.sort(Comparator.comparingInt(Lesson::getSortOrder));
+        List<LessonContentFile> sources = new ArrayList<>();
+        Lesson existingReview = null;
+        int processedSinceClear = 0;
+        for (Lesson lesson : lessons) {
+            if (Lesson.CHAPTER_REVIEW_SLUG.equals(lesson.getSlug())) {
+                existingReview = lesson;
                 continue;
             }
-            String resourcePath = "content/%s/%s.json".formatted(lesson.getChapter().getSlug(), lesson.getSlug());
-            ClassPathResource resource = new ClassPathResource(resourcePath);
+            boolean alreadyLoaded = contentBlockRepository.existsByLessonId(lesson.getId());
+            boolean reviewSource = reviewSeed != null && reviewSeed.lessonSlugs().contains(lesson.getSlug());
+            if (alreadyLoaded && !reviewSource) {
+                continue;
+            }
+            ClassPathResource resource = new ClassPathResource(
+                    "content/%s/%s.json".formatted(chapterSlug, lesson.getSlug()));
             if (!resource.exists()) {
                 continue;
             }
-            LessonContentFile file = objectMapper.readValue(resource.getInputStream(), LessonContentFile.class);
-            persist(lesson, file);
+            LessonContentFile file;
+            try (var input = resource.getInputStream()) {
+                file = objectMapper.readValue(input, LessonContentFile.class);
+            }
+            if (!alreadyLoaded) {
+                persist(lesson, file);
+            }
+            if (reviewSource && complete(file)) {
+                sources.add(file);
+            }
 
-            processedSinceClear++;
-            if (processedSinceClear >= SESSION_CLEAR_BATCH_SIZE) {
+            if (++processedSinceClear >= SESSION_CLEAR_BATCH_SIZE) {
                 entityManager.flush();
                 entityManager.clear();
                 processedSinceClear = 0;
             }
+        }
+        if (reviewSeed != null && !sources.isEmpty() && sources.size() == reviewSeed.lessonSlugs().size()) {
+            if (existingReview == null || !contentBlockRepository.existsByLessonId(existingReview.getId())) {
+                persistReview(reviewSeed, sources);
+            }
+        } else if (existingReview != null && lessonRepository.countMaterials(existingReview) == 0) {
+            lessonRepository.delete(existingReview);
+        }
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private static boolean supportsReviews(CourseTrack track) {
+        return switch (track) {
+            case JAVA, JAVASCRIPT, REACT, LINUX -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean complete(LessonContentFile file) {
+        return !file.theory().isEmpty() && !file.exercises().isEmpty() && !file.quiz().isEmpty();
+    }
+
+    private void persistReview(ChapterSeedData.ChapterSeed chapter, List<LessonContentFile> sources) {
+        var source = lessonRepository.findByChapterSlugAndSlug(chapter.slug(), chapter.lessonSlugs().getFirst())
+                .orElseThrow();
+        String title = "Powtórka rozdziału";
+        int order = chapter.lessonSlugs().size();
+        var review = lessonRepository.findByChapterSlugAndSlug(chapter.slug(), Lesson.CHAPTER_REVIEW_SLUG)
+                .orElseGet(() -> new Lesson(source.getChapter(), Lesson.CHAPTER_REVIEW_SLUG, title, order));
+        review.synchronize(title, order);
+        lessonRepository.save(review);
+
+        var exercises = sources.stream().flatMap(file -> file.exercises().stream()).toList();
+        var questions = sources.stream().flatMap(file -> file.quiz().stream()).toList();
+        var intro = new LessonContentFile.TheoryBlockJson("INTRO", title,
+                "Quiz losuje pytania z całej puli %d pytań. W zakładce Zadania znajdziesz %d zadań "
+                        .formatted(questions.size(), exercises.size())
+                        + "ze wszystkich lekcji w losowej kolejności. Otwórz zakładkę ponownie, by przetasować zadania.",
+                null, null, null);
+        persist(review, new LessonContentFile(List.of(intro), exercises, List.of()));
+
+        // Próby zapisują numery pytań, więc dodanie lekcji lub zmiana kolejności nie może ich przesunąć.
+        var used = new HashSet<Integer>();
+        for (var question : questions) {
+            int number = objectMapper.valueToTree(question).hashCode();
+            while (!used.add(number)) {
+                number++;
+            }
+            persistQuestion(review, number, question);
         }
     }
 
@@ -95,7 +187,7 @@ class LessonContentLoader {
         int order = 0;
         for (LessonContentFile.TheoryBlockJson block : file.theory()) {
             contentBlockRepository.save(new ContentBlock(
-                    lesson, order++, ContentBlockType.valueOf(block.type()), block.heading(), block.body(),
+                    lesson, order++, blockType(block), block.heading(), block.body(),
                     block.code(), block.image(), block.imageAlt()));
         }
 
@@ -107,11 +199,23 @@ class LessonContentLoader {
 
         order = 0;
         for (LessonContentFile.QuizQuestionJson question : file.quiz()) {
-            quizQuestionRepository.save(new QuizQuestion(
-                    lesson, order++, question.question(), question.code(),
-                    question.options().get("A"), question.options().get("B"),
-                    question.options().get("C"), question.options().get("D"),
-                    question.correct(), question.explanation()));
+            persistQuestion(lesson, order++, question);
         }
+    }
+
+    private static ContentBlockType blockType(LessonContentFile.TheoryBlockJson block) {
+        // Lekcje sieci używają także typu EXAMPLE dla przykładów opisowych i ilustrowanych.
+        if ("EXAMPLE".equals(block.type())) {
+            return block.image() == null ? ContentBlockType.USAGE : ContentBlockType.VISUAL_EXAMPLE;
+        }
+        return ContentBlockType.valueOf(block.type());
+    }
+
+    private void persistQuestion(Lesson lesson, int number, LessonContentFile.QuizQuestionJson question) {
+        quizQuestionRepository.save(new QuizQuestion(
+                lesson, number, question.question(), question.code(),
+                question.options().get("A"), question.options().get("B"),
+                question.options().get("C"), question.options().get("D"),
+                question.correct(), question.explanation()));
     }
 }

@@ -1,5 +1,8 @@
 package com.example.javaquest.platform.content;
 
+import com.example.javaquest.platform.chapter.ChapterSeedData;
+import com.example.javaquest.platform.chapter.CourseTrack;
+import com.example.javaquest.platform.chapter.Lesson;
 import com.example.javaquest.platform.user.User;
 import com.example.javaquest.platform.user.UserRepository;
 import com.example.javaquest.web.JavaQuestApplication;
@@ -62,10 +65,12 @@ class LinuxCourseApiRegressionTest {
             String slug = chapter.path("slug").asText();
             JsonNode lessons = read("/api/chapters/" + slug + "/lessons", token);
             try (var files = Files.list(Path.of("src/main/resources/content", slug))) {
-                assertThat(lessons.size()).isEqualTo((int) files.filter(p -> p.toString().endsWith(".json")).count());
+                int reviews = lessons.get(lessons.size() - 1).path("slug").asText().equals(Lesson.CHAPTER_REVIEW_SLUG) ? 1 : 0;
+                assertThat(lessons.size() - reviews).isEqualTo((int) files.filter(p -> p.toString().endsWith(".json")).count());
             }
             assertThat(chapter.path("lessonCount").asInt()).isEqualTo(lessons.size());
             for (JsonNode lesson : lessons) {
+                if (Lesson.CHAPTER_REVIEW_SLUG.equals(lesson.path("slug").asText())) continue;
                 compare(slug, lesson.path("slug").asText(), token);
                 checked++;
             }
@@ -77,6 +82,50 @@ class LinuxCourseApiRegressionTest {
             JsonNode lesson = read("/api/chapters/" + slug + "/lessons", token).get(0);
             compare(slug, lesson.path("slug").asText(), token);
         }
+
+        verifyChapterReviews(token);
+    }
+
+    private void verifyChapterReviews(String token) throws Exception {
+        var tracks = java.util.EnumSet.of(CourseTrack.JAVA, CourseTrack.JAVASCRIPT, CourseTrack.REACT, CourseTrack.LINUX);
+        var covered = java.util.EnumSet.noneOf(CourseTrack.class);
+        for (var chapter : ChapterSeedData.CHAPTERS) {
+            if (!tracks.contains(chapter.track()) || chapter.lessonSlugs().contains("01_FinalTraining")) continue;
+            int quizzes = 0;
+            var expectedExercises = new java.util.ArrayList<String>();
+            boolean complete = !chapter.lessonSlugs().isEmpty();
+            for (String slug : chapter.lessonSlugs()) {
+                var file = new ClassPathResource("content/" + chapter.slug() + "/" + slug + ".json");
+                if (!file.exists()) {
+                    complete = false;
+                    break;
+                }
+                var content = mapper.readTree(file.getContentAsByteArray());
+                if (content.path("theory").isEmpty() || content.path("exercises").isEmpty() || content.path("quiz").isEmpty()) {
+                    complete = false;
+                    break;
+                }
+                quizzes += content.path("quiz").size();
+                content.path("exercises").forEach(ex -> expectedExercises.add(ex.path("prompt").asText()));
+            }
+            String route = "/api/chapters/" + chapter.slug() + "/lessons";
+            JsonNode lessons = read(route, token);
+            var slugs = new java.util.ArrayList<String>();
+            lessons.forEach(lesson -> slugs.add(lesson.path("slug").asText()));
+            if (complete) {
+                covered.add(chapter.track());
+                assertThat(slugs).as(chapter.slug()).endsWith(Lesson.CHAPTER_REVIEW_SLUG);
+                String review = route + "/" + Lesson.CHAPTER_REVIEW_SLUG;
+                assertThat(read(review + "/quiz", token).path("questionCount").asInt()).isEqualTo(quizzes);
+                var prompts = new java.util.ArrayList<String>();
+                read(review + "/exercises", token).forEach(ex -> prompts.add(ex.path("prompt").asText()));
+                assertThat(prompts).containsExactlyElementsOf(expectedExercises);
+            } else {
+                assertThat(slugs).as(chapter.slug()).doesNotContain(Lesson.CHAPTER_REVIEW_SLUG);
+            }
+        }
+        assertThat(covered).containsExactlyElementsOf(tracks);
+        assertThat(read("/api/critical-topics", token).toString()).doesNotContain("tools-linux");
     }
 
     private void compare(String chapter, String lesson, String token) throws Exception {

@@ -55,10 +55,12 @@ class ReactCourseApiRegressionTest {
             assertThat(slug).startsWith("_react_");
             JsonNode list = read("/api/chapters/" + slug + "/lessons", token);
             try (var files = Files.list(Path.of("src/main/resources/content", slug))) {
-                assertThat(list.size()).as(slug).isEqualTo((int) files.filter(p -> p.toString().endsWith(".json")).count());
+                int reviews = list.get(list.size() - 1).path("slug").asText().equals("ChapterReview") ? 1 : 0;
+                assertThat(list.size() - reviews).as(slug)
+                        .isEqualTo((int) files.filter(p -> p.toString().endsWith(".json")).count());
+                lessons += list.size() - reviews;
             }
             assertThat(chapter.path("lessonCount").asInt()).isEqualTo(list.size());
-            lessons += list.size();
         }
         assertThat(lessons).isEqualTo(184);
     }

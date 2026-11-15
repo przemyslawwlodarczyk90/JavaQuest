@@ -21,6 +21,8 @@ import jakarta.persistence.UniqueConstraint;
 @Table(name = "lessons", uniqueConstraints = @UniqueConstraint(columnNames = {"chapter_id", "slug"}))
 public class Lesson {
 
+    public static final String CHAPTER_REVIEW_SLUG = "ChapterReview";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -53,7 +55,7 @@ public class Lesson {
         return id;
     }
 
-    void synchronize(String title, int sortOrder) {
+    public void synchronize(String title, int sortOrder) {
         this.title = title;
         this.sortOrder = sortOrder;
     }

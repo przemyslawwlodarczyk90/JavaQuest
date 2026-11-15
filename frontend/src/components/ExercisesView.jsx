@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { useParams } from 'react-router-dom'
 
-// Pytania otwarte (tor OCP): kolejnosc losowana raz na wejscie do zakladki, bez pisania kodu.
+// OCP i powtórki rozdziałów tasują zadania przy każdym wejściu do zakładki.
 function shuffled(items) {
   const copy = [...items]
   for (let i = copy.length - 1; i > 0; i--) {
@@ -11,7 +12,9 @@ function shuffled(items) {
 }
 
 export default function ExercisesView({ exercises: source, openQuestions = false }) {
-  const [exercises] = useState(() => (openQuestions ? shuffled(source) : source))
+  const { lessonSlug } = useParams()
+  const shuffle = openQuestions || lessonSlug === 'ChapterReview'
+  const [exercises] = useState(() => (shuffle ? shuffled(source) : source))
   const [index, setIndex] = useState(0)
   const [answer, setAnswer] = useState('')
   const [showHint, setShowHint] = useState(false)
