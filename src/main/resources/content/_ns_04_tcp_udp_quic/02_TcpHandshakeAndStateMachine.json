@@ -1,5 +1,1350 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Zanim wyślesz pierwszy bajt: uzgodnienie połączenia",
+      "image": "netsec/ns04-02-handshake.svg",
+      "imageAlt": "Wymiana trzech segmentów z przechwytu w labie: SYN klienta z losowym ISN 3368035312 i opcjami MSS 1460, SACK, znaczniki czasu, skalowanie okna 7; SYN-ACK serwera z ISN 128997693 i ack 3368035313; ACK klienta z ack 128997694. Stany: SYN_SENT, SYN_RECEIVED, ESTABLISHED.",
+      "body": "Każde `connect()` w Javie — do bazy, do Kafki, do API — zaczyna się od **three-way handshake**: SYN → SYN-ACK → ACK. To jeden pełny RTT, zanim aplikacja wyśle choćby bajt, a przy TLS dochodzą kolejne. W handshake'u strony uzgadniają **początkowe numery sekwencyjne (ISN)** i **opcje**, które obowiązują do końca połączenia: rozmiar segmentu (MSS), skalowanie okna, SACK, znaczniki czasu.\n\nTo również miejsce, w którym rodzi się większość wyjątków sieciowych Javy. **Connection refused** to odpowiedź RST w kilka milisekund. **Connect timed out** to cisza — SYN-y wysyłane w próżnię, aż minie timeout. Bez ustawionego timeoutu wątek potrafi czekać **ponad 2 minuty** na Linuksie (zmierzyliśmy 131–135 s) i ok. **21 s** na Windowsie.\n\nW tej lekcji: przebieg handshake'u na prawdziwym przechwycie, dlaczego ISN jest losowy, opcje negocjowane w SYN, **pełna maszyna stanów TCP (RFC 9293)**, kolejka SYN, **SYN flood i SYN cookies**, retransmisje SYN i czas `connect()`, oraz **Packet Lab z planu**: przechwycisz handshake i porównasz port zamknięty (RST), odrzucany (REJECT) i filtrowany (DROP) — z wyjątkami Javy zmierzonymi w labie. Cele: Network+ N10-009 (TCP, flagi, porty), CCNA v2 (TCP vs UDP, handshake), Security+ (SYN flood, skanowanie portów jako wskaźnik), CySA+ (analiza pakietów).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Słownik: handshake i stany",
+      "body": "- **Flagi TCP**: **SYN** (synchronizacja numerów, start), **ACK** (pole ack jest ważne), **FIN** (koniec wysyłania), **RST** (natychmiastowe przerwanie / odmowa), **PSH** (przekaż od razu aplikacji), **URG** (rzadko używane), **ECE/CWR** (ECN, lekcja 06). W tcpdump: S, S. (SYN-ACK), . (ACK), F, R, P.\n- **ISN (Initial Sequence Number)** — początkowy numer sekwencyjny każdej strony; 32-bitowy, generowany **nieprzewidywalnie** (RFC 6528: funkcja skrótu z krotki, sekretu i zegara).\n- **Three-way handshake**: SYN (seq = ISN_k) → SYN-ACK (seq = ISN_s, ack = ISN_k + 1) → ACK (ack = ISN_s + 1). SYN i FIN zużywają po jednym numerze sekwencyjnym.\n- **Opcje w SYN**: **MSS** (największy ładunek segmentu, typowo 1460 przy MTU 1500), **Window Scale** (mnożnik okna 2^n, RFC 7323), **SACK Permitted** (selektywne potwierdzenia, RFC 2018), **Timestamps** (pomiar RTT, ochrona przed zawinięciem numerów, RFC 7323), opcjonalnie **TFO** (TCP Fast Open, RFC 7413). Opcja nieuzgodniona w SYN/SYN-ACK nie może być użyta później.\n- **Stany** (RFC 9293 — aktualna specyfikacja TCP z 2022 r., zastąpiła RFC 793): CLOSED, LISTEN, SYN_SENT, SYN_RECEIVED, ESTABLISHED, FIN_WAIT_1, FIN_WAIT_2, CLOSE_WAIT, CLOSING, LAST_ACK, TIME_WAIT.\n- **Połączenie półotwarte** — serwer w SYN_RECEIVED czeka na ACK; trzymane w **kolejce SYN**.\n- **SYN flood** — zalewanie serwera SYN-ami (często ze sfałszowanych adresów), by wypełnić kolejkę SYN.\n- **SYN cookies** — gdy kolejka SYN jest pełna, serwer nie zapamiętuje stanu, tylko koduje go w swoim ISN; prawdziwy klient odsyła ACK z ack = cookie + 1 i serwer odtwarza połączenie. Linux: `net.ipv4.tcp_syncookies=1` (domyślnie; włączane przy przepełnieniu).\n- **RST (reset)** — odpowiedź na SYN do portu, na którym nikt nie nasłuchuje (port zamknięty), albo przerwanie istniejącego połączenia.\n- **DROP vs REJECT** — firewall może pakiet porzucić po cichu (DROP → klient czeka do timeoutu) albo odrzucić z odpowiedzią (RST lub ICMP → klient dostaje błąd od razu).\n- **Retransmisja SYN** — brak SYN-ACK po RTO (początkowo 1 s) powoduje ponowne wysłanie SYN; liczba prób: Linux `tcp_syn_retries` (domyślnie 6), Windows TcpMaxConnectRetransmissions (2).",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Telefon z przedstawieniem się",
+      "body": "Handshake to początek rozmowy telefonicznej, w której obie strony muszą się upewnić, że słyszą siebie nawzajem:\n- **SYN**: „Halo, tu Ania, będę numerować swoje zdania od 3368035312. Mówię zdaniami do 1460 słów” (ISN + MSS).\n- **SYN-ACK**: „Słyszę Cię, czekam na Twoje zdanie nr 3368035313. Ja jestem Bartek, numeruję od 128997693” (ack + własny ISN).\n- **ACK**: „Słyszę Cię, czekam na Twoje 128997694” — od tej chwili obie strony wiedzą, że łączność działa **w obie strony**.\n- Numeracja zaczyna się od **losowej** liczby, żeby ktoś podsłuchujący z boku nie mógł wtrącić się z fałszywym zdaniem, zgadując numer (atak na przewidywalne ISN z lat 90.).\n- **Connection refused** to „abonent nie przyjmuje połączeń” — szybka, jasna odpowiedź (RST). **Timeout** to sygnał, który dzwoni w pustkę: nie wiesz, czy numer nie istnieje, czy ktoś wyciszył telefon (DROP), więc próbujesz ponownie po 1 s, 2 s, 4 s…\n- **SYN flood** to tysiące głuchych telefonów, które zajmują wszystkie linie centrali; **SYN cookies** to centrala, która nie trzyma linii dla dzwoniących, tylko daje im numer zwrotny z zaszytą informacją — oddzwoni tylko ten, kto naprawdę słyszał odpowiedź.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Maszyna stanów TCP — co oznacza każdy stan w ss",
+      "image": "netsec/ns04-02-states.svg",
+      "imageAlt": "Uproszczona maszyna stanów TCP: CLOSED, przez connect do SYN_SENT lub przez listen do LISTEN i SYN_RECEIVED, następnie ESTABLISHED; zamykanie aktywne FIN_WAIT_1, FIN_WAIT_2, TIME_WAIT; zamykanie pasywne CLOSE_WAIT i LAST_ACK, potem CLOSED.",
+      "body": "Stany zobaczysz w `ss -tan` (Linux) lub `netstat -an` (Windows). Ich **liczebność** to szybka diagnoza — poniżej typowe obrazy i co znaczą (zamykanie połączeń szczegółowo w lekcji 07):",
+      "code": "$ ss -tan | awk 'NR>1 {print $1}' | sort | uniq -c | sort -rn\n   1840 ESTAB          normalna praca: otwarte połączenia\n    512 TIME-WAIT      ta strona zamykała pierwsza; dużo = brak keep-alive (lekcja 07)\n    220 CLOSE-WAIT     druga strona zamknęła, a NASZA aplikacja nie zamknęła gniazda → wyciek w kodzie!\n    150 SYN-RECV       półotwarte po stronie serwera; nagły wzrost = SYN flood lub zgubione ACK\n     40 SYN-SENT       klient czeka na SYN-ACK: cel nie odpowiada (DROP, zła trasa, host wyłączony)\n     12 LISTEN         gniazda nasłuchujące\n      3 FIN-WAIT-2     zamknęliśmy, czekamy na FIN drugiej strony\n\n# stany w Wiresharku: filtry\ntcp.flags.syn == 1 && tcp.flags.ack == 0     # tylko SYN (nowe połączenia, skany)\ntcp.flags.reset == 1                         # wszystkie RST\ntcp.analysis.retransmission && tcp.flags.syn == 1   # retransmitowane SYN = cel milczy"
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Timeout połączenia w kliencie Java: każda biblioteka ma swój",
+      "body": "Domyślne zachowanie wielu klientów to „czekaj tyle, ile system” — czyli minuty. Ustawiaj **connect timeout** jawnie i **odróżniaj go od innych timeoutów**: oczekiwania na wolne połączenie z puli, odczytu i całego żądania.",
+      "code": "// Czysty socket\nSocket s = new Socket();\ns.connect(new InetSocketAddress(\"db.internal\", 5432), 2_000);     // connect timeout 2 s (bez niego: ~2 min na Linuksie)\ns.setSoTimeout(5_000);                                             // read timeout — to coś innego!\n\n// java.net.http.HttpClient\nHttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();\n\n// PostgreSQL JDBC (sekundy!) + HikariCP\njdbc:postgresql://db.internal:5432/app?connectTimeout=2&socketTimeout=30\nhikari.connection-timeout=3000      // ile wątek czeka na WOLNE połączenie z puli — nie handshake TCP\n\n// Spring WebClient (Reactor Netty)\nHttpClient.create().option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 2000)"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Packet Lab z planu: handshake i porty otwarty / zamknięty / filtrowany",
+      "image": "netsec/ns04-02-evidence.svg",
+      "imageAlt": "Tabela z labu: port otwarty — pełny handshake w 13 ms; zamknięty — RST i ConnectException Connection refused natychmiast; REJECT z ICMP port unreachable — również Connection refused; REJECT z ICMP host prohibited — NoRouteToHostException; DROP — retransmisje SYN i SocketTimeoutException po 8 sekundach.",
+      "body": "Lab sprawdzony w kontenerze `eclipse-temurin:25` (jądro 6.6). Dwa namespace'y: klient 10.9.0.1 i serwer 10.9.0.2.\n\n1. `docker run --rm -it --privileged -v \"$PWD:/lab\" eclipse-temurin:25 bash` → `apt-get update && apt-get install -y iproute2 iptables python3 tcpdump`.\n2. Topologia: `ip netns add cli; ip netns add srv; ip link add vA type veth peer name vB; ip link set vA netns cli; ip link set vB netns srv`, adresy 10.9.0.1/24 i 10.9.0.2/24, interfejsy w górę.\n3. Serwer: `ip netns exec srv python3 -m http.server 8080 --bind 10.9.0.2 &`; port 9999 zostaw pusty (zamknięty); `ip netns exec srv iptables -A INPUT -p tcp --dport 9090 -j DROP` (filtrowany).\n4. Przechwyt: `ip netns exec cli tcpdump -ni vA -w /lab/handshake.pcap tcp &`.\n5. Sonda: `ip netns exec cli java /lab/HandshakeProbe.java 10.9.0.2 8080 9999 9090`. Wynik z labu: 8080 **otwarty po 13 ms**; 9999 **ConnectException: Connection refused po 0 ms**; 9090 **SocketTimeoutException: Connect timed out po 8009 ms**.\n6. W Wiresharku (lub `tcpdump -r`) odczytaj w SYN: `mss 1460, sackOK, TS val … ecr 0, nop, wscale 7`, okno 64240. Dla 9999: `[S]` i od razu `[R.]` z `ack = ISN + 1`. Dla 9090: ten sam SYN (ten sam seq!) powtarzany — na jądrze 6.6 co 1 s (`tcp_syn_linear_timeouts=4`), na starszych 1, 2, 4… s.\n7. Rozszerzenie: dodaj reguły `REJECT --reject-with icmp-port-unreachable` (Java: Connection refused), `icmp-host-prohibited` (NoRouteToHostException), `icmp-net-unreachable` (SocketException: Network is unreachable) — wszystkie trzy wyniki zmierzone w labie. Spróbuj też połączyć się z nieistniejącym adresem w tej samej podsieci (10.9.0.77): po ok. 3 s nieudanych zapytań ARP — `NoRouteToHostException`.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Ile trwa connect() do celu, który milczy",
+      "image": "netsec/ns04-02-retries.svg",
+      "imageAlt": "Oś czasu retransmisji SYN: Linux klasycznie wysyła SYN w 0, 1, 3, 7, 15, 31, 63 s i zgłasza błąd po ok. 127–131 s; Linux 6.x z liniowymi timeoutami co 1 s na początku, błąd zmierzony po 135 s; przy tcp_syn_retries 2 błąd po 7 s; Windows wysyła SYN w 0, 3 i 9 s i kończy po ok. 21 s.",
+      "body": "- Gdy SYN-ACK nie przychodzi, klient ponawia SYN po RTO. Klasycznie RTO zaczyna od 1 s i podwaja się: wysyłki w 0, 1, 3, 7, 15, 31, 63 s, błąd ok. 127 s po starcie (`tcp_syn_retries=6`; zmierzyliśmy 131 s).\n- Nowsze jądra Linuksa (np. 6.6) mają `net.ipv4.tcp_syn_linear_timeouts=4` — pierwsze retransmisje co 1 s (zmierzone: 0, 1, 2, 3, 4, 5, 7 s), potem wykładniczo; łącznie zmierzyliśmy **135 s**.\n- `tcp_syn_retries=2` → wysyłki 0, 1, 3 s, błąd po 7 s (zmierzone 7,1 s).\n- **Windows**: wysyłki w 0, 3, 9 s, błąd po ok. **21 s**.\n- Serwer też ponawia **SYN-ACK** (`tcp_synack_retries=5`) — dlatego zgubiony ACK klienta nie zrywa połączenia od razu.\n- Wniosek: **connect timeout w aplikacji** (1–3 s w sieci wewnętrznej, 3–10 s przez Internet) jest jedynym sensownym sposobem na kontrolę — zmienianie sysctl na serwerach aplikacyjnych to ostateczność.\n- Jedna utrata SYN = **co najmniej 1 s** opóźnienia nawiązania połączenia. To dlatego przy 1% utraty pakietów p99 czasu odpowiedzi skacze o ponad sekundę (lekcja 04), a pule połączeń są tak ważne.",
+      "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "HandshakeProbe: z wyjątku do odpowiedzi na SYN (przetestowany)",
+      "body": "Sonda z labu klasyfikuje wynik `connect()` na podstawie typu wyjątku. Zwróć uwagę na kolejność `catch`: `SocketTimeoutException` i `ConnectException` dziedziczą po `IOException`, `NoRouteToHostException` po `SocketException`. W logach produkcyjnych zawsze zapisuj **czas do błędu** — 0 ms i 8000 ms to dwie zupełnie różne diagnozy.",
+      "code": "import java.io.IOException;\r\nimport java.net.*;\r\n\r\n// Packet Lab 04/02: port otwarty vs zamknięty (RST) vs filtrowany (DROP) — co widzi aplikacja Java.\r\n// java HandshakeProbe.java 10.9.0.2 8080 9999 9090\r\npublic class HandshakeProbe {\r\n    public static void main(String[] args) {\r\n        String host = args[0];\r\n        for (int i = 1; i < args.length; i++) {\r\n            int port = Integer.parseInt(args[i]);\r\n            long t0 = System.nanoTime();\r\n            try (Socket s = new Socket()) {\r\n                s.connect(new InetSocketAddress(host, port), 8000);          // connect timeout 8 s\r\n                System.out.printf(\"port %-5d OTWARTY   po %4d ms  (lokalnie %s:%d)%n\", port, ms(t0),\r\n                        s.getLocalAddress().getHostAddress(), s.getLocalPort());\r\n            } catch (SocketTimeoutException e) {\r\n                System.out.printf(\"port %-5d FILTROWANY po %4d ms  %s: %s  → SYN bez odpowiedzi (DROP)%n\",\r\n                        port, ms(t0), e.getClass().getSimpleName(), e.getMessage());\r\n            } catch (ConnectException e) {\r\n                System.out.printf(\"port %-5d ZAMKNIĘTY po %4d ms  %s: %s  → odmowa: RST lub ICMP port-unreachable%n\",\r\n                        port, ms(t0), e.getClass().getSimpleName(), e.getMessage());\r\n            } catch (NoRouteToHostException e) {\r\n                System.out.printf(\"port %-5d NIEOSIĄGALNY po %4d ms  %s: %s  → ICMP host-unreachable/prohibited lub brak odpowiedzi ARP%n\",\r\n                        port, ms(t0), e.getClass().getSimpleName(), e.getMessage());\r\n            } catch (IOException e) {\r\n                System.out.printf(\"port %-5d BŁĄD      po %4d ms  %s: %s%n\", port, ms(t0), e.getClass().getSimpleName(), e.getMessage());\r\n            }\r\n        }\r\n    }\r\n\r\n    static long ms(long t0) { return (System.nanoTime() - t0) / 1_000_000; }\r\n}"
+    },
+    {
+      "type": "USAGE",
+      "heading": "Handshake w codziennej pracy developera i obrońcy",
+      "body": "**Jako Java developer:**\n- **Koszt nowego połączenia**: 1 RTT na TCP + 1 RTT na TLS 1.3 (2 RTT na TLS 1.2) + 1 RTT na żądanie. Przy RTT 80 ms (Europa–USA) to 3 RTT = 240 ms do pierwszego bajtu odpowiedzi; przy połączeniu z puli — 80 ms. Pule połączeń i keep-alive to nie mikrooptymalizacja.\n- **Kubernetes i rolling update**: pod, który już nie przyjmuje połączeń (port zamknięty), odpowiada RST → klient dostaje `Connection refused`; usunięty pod z nieaktualnym wpisem w Service → SYN w próżnię i timeout. Właściwe readiness probes i preStop eliminują oba.\n- **Health checki load balancera** często są tylko handshake'iem TCP — „zdrowy” serwer może mieć zawieszoną aplikację. Sprawdzaj HTTP `/actuator/health`.\n- **Różne timeouty**: connect timeout (handshake), pool timeout (oczekiwanie na połączenie z puli), read timeout (cisza w trakcie), request timeout (całość) — każdy chroni przed czym innym.\n\n**Jako obrońca:**\n- **SYN flood**: rośnie liczba SYN-RECV, w logach jądra „possible SYN flooding on port … Sending cookies”. Obrona: SYN cookies (domyślnie włączone), ochrona DDoS u dostawcy/CDN, limity w firewallu, `tcp_max_syn_backlog`.\n- **Skanowanie portów** wygląda jak seria SYN do wielu portów z jednego źródła (odpowiedzi RST dla zamkniętych). To wskaźnik rekonesansu w SIEM/IDS (np. reguły Suricaty, Zeek `conn.log` ze stanami S0 i REJ).\n- **DROP na brzegu, REJECT wewnątrz**: na granicy z Internetem DROP nie zdradza skanerom, co istnieje; wewnątrz sieci REJECT daje aplikacjom szybki, czytelny błąd zamiast minutowych timeoutów.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Częste błędy i mity",
+      "body": "- **Brak connect timeout** — domyślne `new Socket(host, port)` lub klient bez konfiguracji czeka 2+ minuty na Linuksie; wątki puli się kończą i awaria jednej zależności kładzie cały serwis.\n- **„Connection refused” = firewall** — zwykle nie: to RST od hosta, na którym nikt nie nasłuchuje (aplikacja nie wystartowała, zły port, bind na 127.0.0.1). Firewall z DROP daje timeout; z REJECT — refused lub `No route to host`.\n- **„Timeout = serwer przeciążony”** — częściej: zły adres, brak trasy powrotnej, security group/firewall z DROP, wyłączony host.\n- **Mylenie Hikari connectionTimeout z timeoutem TCP** — pierwszy dotyczy czekania na wolne połączenie w puli.\n- **Zakładanie, że ACK w handshake'u niesie dane** — może (TFO, a nawet zwykły ACK z danymi żądania), więc w Wiresharku pierwszy segment z danymi bywa trzecim pakietem.\n- **Przewidywalne ISN** — dawne systemy generowały ISN zgodnie z prostym licznikiem, co umożliwiało wstrzykiwanie fałszywych segmentów bez podsłuchu; dziś losowość ISN (RFC 6528) jest obowiązkowa — nie „optymalizuj” tego w żadnym stosie.\n- **Health check TCP jako dowód zdrowia** — handshake obsługuje jądro, nawet gdy JVM wisi w pełnym GC.\n- **Wyłączanie SYN cookies „bo psują opcje”** — współczesne jądra kodują opcje w znaczniku czasu; korzyść ochrony przewyższa koszt.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Źle: klient bez timeoutów i bez rozróżniania błędów",
+      "body": "Typowy kod „integracyjny”: brak timeoutów, ten sam retry dla każdego błędu, utrata informacji o przyczynie.",
+      "code": "public String call(String host, int port, String msg) {\n    for (int i = 0; i < 5; i++) {\n        try (Socket s = new Socket(host, port)) {          // connect bez timeoutu: do ~2 min na Linuksie\n            s.getOutputStream().write(msg.getBytes());\n            return new String(s.getInputStream().readAllBytes());   // read bez timeoutu: może wisieć wiecznie\n        } catch (IOException e) {\n            log.warn(\"błąd sieci, ponawiam\");                // bez typu wyjątku i czasu — diagnoza niemożliwa\n        }                                                    // natychmiastowy retry: 5 × 2 min = 10 min wątku\n    }\n    throw new IllegalStateException(\"nie działa\");\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Dobrze: jawne timeouty, klasyfikacja i sensowny retry",
+      "body": "Connect i read timeout, log z typem wyjątku i czasem, retry tylko dla błędów przejściowych i z odstępem. Odmowa (RST) do jednej instancji to sygnał, by spróbować innej, a nie młotkować tę samą.",
+      "code": "public String call(InetSocketAddress addr, String msg) throws IOException {\n    IOException last = null;\n    for (int attempt = 1; attempt <= 3; attempt++) {\n        long t0 = System.nanoTime();\n        try (Socket s = new Socket()) {\n            s.connect(addr, 2_000);                                   // handshake maks. 2 s\n            s.setSoTimeout(5_000);                                    // odpowiedź maks. 5 s ciszy\n            s.getOutputStream().write(msg.getBytes(StandardCharsets.UTF_8));\n            return new String(s.getInputStream().readAllBytes(), StandardCharsets.UTF_8);\n        } catch (SocketTimeoutException | ConnectException | NoRouteToHostException e) {\n            last = e;\n            log.warn(\"connect {} próba {}: {} po {} ms\", addr, attempt, e, (System.nanoTime() - t0) / 1_000_000);\n            sleepWithJitter(200L * (1L << attempt));                  // 400, 800, 1600 ms ± losowo\n        }\n    }\n    throw last;\n}"
+    },
+    {
+      "type": "WHEN_TO_USE",
+      "heading": "Jak dobrać timeouty i reakcję na błędy połączenia",
+      "body": "- **Connect timeout**: w sieci wewnętrznej/klastrze 0,5–2 s (handshake trwa zwykle < 10 ms, a pojedyncza utrata SYN to i tak 1 s); przez Internet 3–10 s. Krócej niż RTO SYN (1 s) — tylko jeśli masz alternatywny cel.\n- **Read timeout**: wg SLA zależności (p99 + zapas), nie „na wszelki wypadek 60 s”.\n- **Connection refused** (szybka odmowa): nie ponawiaj w tej samej instancji natychmiast — zmień instancję (load balancing po stronie klienta) lub użyj backoffu; często oznacza wdrożenie albo restart.\n- **Connect timed out**: zależność lub sieć milczy — circuit breaker (np. Resilience4j), żeby nie zużywać wątków na kolejne próby.\n- **NoRouteToHost / Network unreachable**: problem konfiguracji sieci (trasy, ARP, firewall REJECT z ICMP) — alarmuj zespół platformy, retry nic nie da.\n- **SYN cookies, tcp_max_syn_backlog** — konfiguracja serwerów brzegowych i load balancerów; na typowym serwerze aplikacyjnym za LB zostaw domyślne.\n- **DROP vs REJECT** w politykach firewalla: DROP na granicy z Internetem, REJECT w sieciach wewnętrznych i dla ruchu wychodzącego aplikacji.",
+      "code": null
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Podsumowanie",
+      "body": "- Handshake: **SYN (seq=ISN_k) → SYN-ACK (seq=ISN_s, ack=ISN_k+1) → ACK (ack=ISN_s+1)**; kosztuje 1 RTT, TLS dodaje 1–2 RTT.\n- **ISN jest losowy** (RFC 6528) — ochrona przed wstrzykiwaniem segmentów i pomyleniem starych pakietów z nowym połączeniem.\n- Opcje (**MSS, Window Scale, SACK, Timestamps**) negocjuje się tylko w SYN/SYN-ACK.\n- Stany (RFC 9293): LISTEN, SYN_SENT, SYN_RECEIVED, ESTABLISHED, FIN_WAIT_1/2, CLOSE_WAIT, LAST_ACK, TIME_WAIT; liczności w `ss` to szybka diagnoza (CLOSE_WAIT = wyciek w aplikacji, SYN-RECV = flood, SYN-SENT = cel milczy).\n- **Odpowiedzi na SYN**: SYN-ACK (otwarty), RST lub ICMP port-unreachable (`Connection refused`, natychmiast), ICMP host-prohibited (`NoRouteToHostException`), cisza/DROP (`Connect timed out` po timeoucie).\n- Bez timeoutu `connect()` czeka ok. **2 min** na Linuksie i **21 s** na Windowsie — zawsze ustawiaj connect timeout i odróżniaj go od timeoutu puli i odczytu.\n- **SYN flood** wypełnia kolejkę SYN; **SYN cookies** pozwalają obsłużyć prawdziwych klientów bez trzymania stanu.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Klient wysyła SYN z seq=3368035312, serwer wybiera ISN=128997693. Podaj seq i ack w SYN-ACK oraz ack w ACK klienta.",
+      "hint": "SYN zużywa 1 numer; arytmetyka modulo 2^32.",
+      "solution": "SYN-ACK: seq=128997693, ack=3368035313. ACK: seq=3368035313, ack=128997694."
+    },
+    {
+      "prompt": "Klient wysyła SYN z seq=1000, serwer wybiera ISN=5000. Podaj seq i ack w SYN-ACK oraz ack w ACK klienta.",
+      "hint": "SYN zużywa 1 numer; arytmetyka modulo 2^32.",
+      "solution": "SYN-ACK: seq=5000, ack=1001. ACK: seq=1001, ack=5001."
+    },
+    {
+      "prompt": "Klient wysyła SYN z seq=4294967295, serwer wybiera ISN=77. Podaj seq i ack w SYN-ACK oraz ack w ACK klienta.",
+      "hint": "SYN zużywa 1 numer; arytmetyka modulo 2^32.",
+      "solution": "SYN-ACK: seq=77, ack=0. ACK: seq=0, ack=78."
+    },
+    {
+      "prompt": "Klient wysyła SYN z seq=0, serwer wybiera ISN=4294967295. Podaj seq i ack w SYN-ACK oraz ack w ACK klienta.",
+      "hint": "SYN zużywa 1 numer; arytmetyka modulo 2^32.",
+      "solution": "SYN-ACK: seq=4294967295, ack=1. ACK: seq=1, ack=0."
+    },
+    {
+      "prompt": "Linux w trybie klasycznym (RTO 1 s, podwajane), tcp_syn_retries=1, cel milczy. Kiedy zostaną wysłane SYN-y i po ilu sekundach connect() bez timeoutu aplikacji zgłosi błąd?",
+      "hint": "Wysyłki co RTO, RTO × 2; po ostatniej jeszcze jedno RTO.",
+      "solution": "Wysyłki: 0, 1 s; błąd po ok. 3 s."
+    },
+    {
+      "prompt": "Linux w trybie klasycznym (RTO 1 s, podwajane), tcp_syn_retries=3, cel milczy. Kiedy zostaną wysłane SYN-y i po ilu sekundach connect() bez timeoutu aplikacji zgłosi błąd?",
+      "hint": "Wysyłki co RTO, RTO × 2; po ostatniej jeszcze jedno RTO.",
+      "solution": "Wysyłki: 0, 1, 3, 7 s; błąd po ok. 15 s."
+    },
+    {
+      "prompt": "Linux w trybie klasycznym (RTO 1 s, podwajane), tcp_syn_retries=6, cel milczy. Kiedy zostaną wysłane SYN-y i po ilu sekundach connect() bez timeoutu aplikacji zgłosi błąd?",
+      "hint": "Wysyłki co RTO, RTO × 2; po ostatniej jeszcze jedno RTO.",
+      "solution": "Wysyłki: 0, 1, 3, 7, 15, 31, 63 s; błąd po ok. 127 s."
+    },
+    {
+      "prompt": "RTT 80 ms, nowe połączenie HTTPS z TLS 1.3. Ile RTT i ile ms minie do pierwszego bajtu odpowiedzi (pomijając czas serwera)? A przy połączeniu z puli?",
+      "hint": "TCP 1 RTT + TLS + żądanie 1 RTT.",
+      "solution": "3 RTT ≈ 240 ms; z puli (połączenie i TLS już zestawione) 1 RTT ≈ 80 ms."
+    },
+    {
+      "prompt": "RTT 80 ms, nowe połączenie HTTPS z TLS 1.2. Ile RTT i ile ms minie do pierwszego bajtu odpowiedzi (pomijając czas serwera)? A przy połączeniu z puli?",
+      "hint": "TCP 1 RTT + TLS + żądanie 1 RTT.",
+      "solution": "4 RTT ≈ 320 ms; z puli (połączenie i TLS już zestawione) 1 RTT ≈ 80 ms."
+    },
+    {
+      "prompt": "RTT 2 ms, nowe połączenie HTTPS z TLS 1.3. Ile RTT i ile ms minie do pierwszego bajtu odpowiedzi (pomijając czas serwera)? A przy połączeniu z puli?",
+      "hint": "TCP 1 RTT + TLS + żądanie 1 RTT.",
+      "solution": "3 RTT ≈ 6 ms; z puli (połączenie i TLS już zestawione) 1 RTT ≈ 2 ms."
+    },
+    {
+      "prompt": "Wykonaj Packet Lab z planu: przechwyć handshake do portu otwartego, zamkniętego i filtrowanego; odczytaj opcje z SYN i porównaj zachowanie Javy.",
+      "hint": "HandshakeProbe + tcpdump.",
+      "solution": "Wynik referencyjny z labu: 8080 — S, S., . (opcje w SYN: mss 1460, sackOK, TS, nop, wscale 7; okno 64240), Java połączyła się po 13 ms. 9999 — S, potem natychmiast R. z ack = ISN+1; ConnectException: Connection refused po 0 ms. 9090 (DROP) — ten sam SYN (identyczny seq) powtarzany co 1 s na jądrze 6.6, brak odpowiedzi; SocketTimeoutException: Connect timed out po 8009 ms (timeout 8 s). Wniosek: szybka odmowa = host żyje, cisza = filtr/brak hosta/brak trasy."
+    },
+    {
+      "prompt": "Dlaczego ISN jest losowy? Opisz zagrożenie, przed którym chroni, i drugi powód techniczny.",
+      "hint": "Wstrzykiwanie segmentów, stare duplikaty.",
+      "solution": "Przy przewidywalnym ISN atakujący bez podsłuchu może sfałszować segmenty z adresem zaufanego hosta i trafić w okno numerów — wstrzyknąć dane lub zestawić połączenie w jego imieniu (klasyczny atak z lat 90. na usługi ufające adresom IP). Losowy ISN (RFC 6528: skrót z krotki, sekretu i zegara) sprawia, że trzeba zgadnąć 32 bity. Drugi powód: segmenty z poprzedniego wcielenia tej samej krotki nie zostaną wzięte za dane nowego połączenia."
+    },
+    {
+      "prompt": "W ss na serwerze API widzisz 2000 połączeń w SYN-RECV i komunikat „possible SYN flooding on port 443. Sending cookies.” w dmesg. Co się dzieje i co robisz?",
+      "hint": "Kolejka SYN, cookies, DDoS.",
+      "solution": "Kolejka SYN przepełniona — prawdopodobnie SYN flood (często ze sfałszowanych adresów) lub masowa utrata ACK. Jądro przeszło na SYN cookies, więc prawdziwi klienci nadal mogą się łączyć. Działania: potwierdź źródła (tcpdump, rozkład adresów, TTL), włącz/zwiększ ochronę u dostawcy (AWS Shield, Cloudflare), limity w firewallu, ewentualnie zwiększ tcp_max_syn_backlog; zgłoś incydent; po zdarzeniu — alert na metrykę SYN-RECV i liczbę wysłanych cookies (nstat TcpExtSyncookiesSent)."
+    },
+    {
+      "prompt": "Aplikacja zgłasza „Connection refused” do usługi w Kubernetes zaraz po wdrożeniu nowej wersji. Wyjaśnij mechanizm i naprawę.",
+      "hint": "RST z poda bez nasłuchu, readiness.",
+      "solution": "Ruch trafił do poda, w którym kontener działa, ale aplikacja jeszcze nie otworzyła portu (lub już go zamknęła przy wyłączaniu) — jądro odpowiada na SYN RST, a Java zgłasza ConnectException. Naprawa: readiness probe sprawdzająca gotowość aplikacji (HTTP), preStop z krótkim opóźnieniem i graceful shutdown (server.shutdown=graceful), żeby endpoint zniknął z Service, zanim proces przestanie nasłuchiwać; po stronie klienta — retry idempotentnych żądań z backoffem."
+    },
+    {
+      "prompt": "Wyjaśnij różnicę między connectTimeout PostgreSQL JDBC a connection-timeout HikariCP. Która wartość zadziała, gdy baza jest za firewallem z DROP?",
+      "hint": "Handshake vs oczekiwanie na pulę.",
+      "solution": "connectTimeout (JDBC, w sekundach) ogranicza nawiązanie połączenia TCP/uwierzytelnienie z bazą — przy DROP to on przerwie próbę. Hikari connection-timeout to czas, jaki wątek aplikacji czeka na wolne połączenie z puli (gdy wszystkie są zajęte lub pula próbuje dopiero otworzyć nowe). Przy DROP oba się przenikają: Hikari czeka na połączenie, które sterownik próbuje otworzyć — bez connectTimeout sterownik czeka na systemowy timeout, a Hikari zgłosi „Connection is not available, request timed out”. Ustaw oba: connectTimeout < connection-timeout."
+    },
+    {
+      "prompt": "Policz MSS dla MTU 1500, 9001 (jumbo w AWS) i 1420 (WireGuard), zakładając IPv4 i TCP bez opcji.",
+      "hint": "MTU − 40.",
+      "solution": "MSS = MTU − 20 (IP) − 20 (TCP): 1460, 8961, 1380. Przy IPv6 odejmij 60: 1440, 8941, 1360. Wartość ogłaszana w SYN to MSS, a nie MTU; znaczniki czasu zabierają z każdego segmentu kolejne 12 B ładunku."
+    },
+    {
+      "prompt": "Dlaczego health check TCP (sam handshake) jest słabszy niż HTTP /actuator/health? Podaj scenariusz, w którym daje fałszywie dobry wynik.",
+      "hint": "Handshake obsługuje jądro.",
+      "solution": "Handshake realizuje jądro i kolejka accept — połączenie zostanie zestawione nawet wtedy, gdy JVM jest w długim pełnym GC, wszystkie wątki Tomcata wiszą na bazie albo aplikacja jest w stanie błędu. Health check TCP zwróci „zdrowy”, load balancer będzie kierował ruch, a użytkownicy dostaną timeouty. Check HTTP przechodzi przez całą aplikację (i może sprawdzać zależności), więc wykrywa te stany."
+    },
+    {
+      "prompt": "Jak w Zeek (conn.log) lub w Wiresharku odróżnić skan portów od normalnego ruchu? Jakie wskaźniki przekażesz do SIEM?",
+      "hint": "S0, REJ, wiele portów.",
+      "solution": "Skan SYN: jedno źródło wysyła SYN do wielu portów/hostów w krótkim czasie, większość bez handshake: w Zeek stany S0 (SYN bez odpowiedzi — filtrowane) i REJ (odpowiedź RST — zamknięte), krótkie czasy, brak danych. W Wiresharku: Statistics → Conversations/Endpoints, filtr tcp.flags.syn==1 && tcp.flags.ack==0 z liczbą unikalnych tcp.dstport. Wskaźniki do SIEM: źródłowy IP, liczba unikalnych portów/hostów na minutę, odsetek S0/REJ, przedział czasu; korelacja z późniejszymi udanymi połączeniami z tego samego źródła."
+    },
+    {
+      "prompt": "Opisz, jak działają SYN cookies, i dlaczego chronią przed SYN flood ze sfałszowanych adresów.",
+      "hint": "Stan w ISN.",
+      "solution": "Przy przepełnionej kolejce SYN serwer nie zapamiętuje połączenia, tylko wylicza swój ISN jako kryptograficzny skrót z krotki, sekretu, czasu i zakodowanego MSS (cookie) i wysyła SYN-ACK. Prawdziwy klient odsyła ACK z ack = cookie + 1 — serwer weryfikuje skrót i dopiero wtedy tworzy połączenie (od razu w ESTABLISHED). Sfałszowane źródła nigdy nie odbiorą SYN-ACK, więc nie odeślą poprawnego ACK — nie zużywają pamięci serwera."
+    },
+    {
+      "prompt": "Na Windows aplikacja Java bez connect timeoutu zgłasza błąd po ok. 21 s, a ta sama na Linuksie po ok. 2 minutach. Wyjaśnij różnicę.",
+      "hint": "Liczba retransmisji i RTO.",
+      "solution": "Windows domyślnie ponawia SYN 2 razy (TcpMaxConnectRetransmissions) z początkowym RTO 3 s podwajanym: wysyłki w 0, 3, 9 s i rezygnacja po ok. 21 s. Linux ponawia 6 razy (tcp_syn_retries) z RTO 1 s podwajanym (lub na początku liniowo w nowszych jądrach) — łącznie ok. 127–135 s. Aplikacja nie powinna polegać na żadnej z tych wartości — connect timeout ustawia się jawnie."
+    },
+    {
+      "prompt": "Wymień trzy sposoby, w jakie może „zniknąć” SYN-ACK, i jak to rozpoznasz w przechwycie po stronie klienta.",
+      "hint": "Trasa powrotna, firewall, kolejka.",
+      "solution": "Brak trasy powrotnej lub asymetryczny routing przez stanowy firewall (SYN-ACK porzucony, bo firewall nie widział SYN) — klient widzi tylko retransmisje SYN; serwer z pełną kolejką SYN bez cookies porzuca SYN — j.w.; firewall/security group po stronie klienta blokujący ruch przychodzący — przechwyt na interfejsie klienta może pokazać SYN-ACK (przechwyt jest przed filtrem INPUT), ale gniazdo go nie dostaje. Rozróżnisz, przechwytując po obu stronach i na pośrednich punktach."
+    },
+    {
+      "prompt": "Dlaczego w Wiresharku numer seq pierwszego segmentu z danymi po handshake wynosi 1, skoro ISN był 3368035312?",
+      "hint": "Numery względne.",
+      "solution": "Wireshark domyślnie pokazuje numery względne (relative): odejmuje ISN danej strony. SYN ma relative seq 0, a ponieważ SYN zużywa jeden numer, pierwszy bajt danych ma seq 1 (absolutnie 3368035313). Ustawienie Protocols → TCP → Relative sequence numbers albo pole tcp.seq_raw pokazuje wartości bezwzględne."
+    },
+    {
+      "prompt": "Jak bezpiecznie zmierzyć w produkcji, ile połączeń kończy się Connection refused, a ile timeoutem, bez przechwytywania pakietów?",
+      "hint": "Metryki klienta, nstat.",
+      "solution": "Po stronie aplikacji: metryki per typ wyjątku i cel (Micrometer counter z tagami exception i host), histogram czasu do błędu. Po stronie systemu: nstat -az TcpAttemptFails (nieudane próby połączeń), TcpOutRsts i TcpExtTCPTimeouts, ss -tan state syn-sent (bieżące oczekiwania). Na brzegu: logi firewalla (DROP/REJECT) i flow logi chmury (REJECT w VPC Flow Logs)."
+    },
+    {
+      "prompt": "Czym różni się TCP Fast Open od zwykłego handshake i jakie ma ograniczenie bezpieczeństwa?",
+      "hint": "Dane w SYN, cookie, replay.",
+      "solution": "TFO (RFC 7413) pozwala klientowi, który wcześniej otrzymał od serwera cookie, wysłać dane już w SYN — serwer może je przekazać aplikacji przed zakończeniem handshake, oszczędzając 1 RTT przy kolejnych połączeniach. Ograniczenia: dane w SYN mogą zostać powtórzone (duplikat SYN), więc nadają się tylko dla operacji idempotentnych; middleboxy bywają niekompatybilne, dlatego TFO jest mało rozpowszechnione — podobny kompromis ma 0-RTT w TLS 1.3 i QUIC (lekcja 11)."
+    },
+    {
+      "prompt": "Klient łączy się z bazą przez NAT bramy, a połączenia w puli „umierają” po nocy i pierwsze zapytanie rano wisi. Czy to problem handshake? Jak to odróżnisz?",
+      "hint": "Nie — idle timeout; lekcja 08.",
+      "solution": "To nie handshake: połączenie było zestawione, ale NAT/firewall usunął jego wpis po czasie bezczynności, więc rano pakiety giną (albo dostają RST). W przechwycie zobaczysz retransmisje danych w istniejącym połączeniu (bez SYN), a w Javie Read timed out lub Connection reset, nie Connect timed out. Rozwiązanie: keepalive TCP lub walidacja/odświeżanie połączeń w puli (Hikari keepaliveTime, maxLifetime krótszy niż idle timeout NAT) — szczegóły w lekcji 08."
+    },
+    {
+      "prompt": "Zaprojektuj test integracyjny (Testcontainers lub ToxiProxy), który sprawdzi, że klient poprawnie obsługuje port zamknięty i cel milczący.",
+      "hint": "RST vs DROP, asercje czasu.",
+      "solution": "Przypadek 1: połączenie z portem, na którym nic nie nasłuchuje (np. zatrzymany kontener) — oczekuj ConnectException w czasie < 100 ms i poprawnego przełączenia na drugą instancję. Przypadek 2: ToxiProxy z toksycznością timeout lub kontener z regułą iptables DROP — oczekuj SocketTimeoutException po ok. skonfigurowanym connect timeout (np. 2 s ± 200 ms), aktywacji circuit breakera i braku zablokowanych wątków (asercja na liczbie aktywnych wątków puli). Mierz czas, nie tylko typ wyjątku."
+    },
+    {
+      "prompt": "W przechwycie z labu SYN ma opcję wscale 7 i win 64240, a ACK klienta ma win 502. Jakie jest rzeczywiste okno w ACK i dlaczego w SYN okno nie jest skalowane?",
+      "hint": "Okno × 2^wscale; skalowanie dopiero po handshake.",
+      "solution": "Mnożnik 2^7 = 128, więc w ACK okno = 502 × 128 = 64256 B (≈ wartość z SYN). W samym SYN i SYN-ACK pole okna nie jest skalowane (RFC 7323) — skalowanie obowiązuje dopiero, gdy obie strony je uzgodniły, czyli od segmentów po handshake. Wireshark pokazuje oba pola: tcp.window_size_value (surowe) i tcp.window_size (przeliczone), o ile widział handshake."
+    },
+    {
+      "prompt": "Przyporządkuj wyjątki Javy z labu do reguł firewalla po stronie serwera: REJECT icmp-port-unreachable, REJECT tcp-reset, REJECT icmp-host-prohibited, REJECT icmp-net-unreachable, DROP.",
+      "hint": "Wyniki zmierzone w labie.",
+      "solution": "icmp-port-unreachable → ConnectException: Connection refused; tcp-reset → ConnectException: Connection refused (tak samo jak zamknięty port); icmp-host-prohibited → NoRouteToHostException: No route to host; icmp-net-unreachable → SocketException: Network is unreachable; DROP → SocketTimeoutException: Connect timed out (po czasie connect timeout). Wszystkie odmowy przychodzą w ~0 ms, DROP kosztuje pełny timeout."
+    },
+    {
+      "prompt": "Na serwerze aplikacyjnym rośnie liczba połączeń w CLOSE_WAIT do bazy — tysiące po kilku godzinach. Czy to problem sieci? Gdzie szukać przyczyny?",
+      "hint": "Strona pasywna nie zamknęła gniazda.",
+      "solution": "CLOSE_WAIT oznacza, że druga strona (baza lub proxy) przysłała FIN, a NASZA aplikacja nie wywołała close() na gnieździe. To błąd w kodzie lub bibliotece: niezamknięte połączenie/strumień (brak try-with-resources), wyciek z puli, połączenia porzucone po wyjątku. Sieć jest w porządku. Diagnoza: ss -tanp state close-wait (proces, cel), zrzut sterty/wątków, logi wycieków puli (Hikari leakDetectionThreshold). Szczegóły w lekcji 07."
+    },
+    {
+      "prompt": "Połączenie z nieistniejącym adresem w tej samej podsieci (10.9.0.77) kończy się po ok. 3 s NoRouteToHostException, a z nieistniejącym adresem w Internecie — timeoutem. Dlaczego?",
+      "hint": "ARP vs routing.",
+      "solution": "Adres w tej samej podsieci jest osiągany bezpośrednio: jądro musi poznać MAC przez ARP. Po kilku nieudanych zapytaniach ARP (ok. 3 s) sąsiad jest oznaczany jako nieosiągalny (FAILED), a gniazdo dostaje EHOSTUNREACH → NoRouteToHostException. Dla adresu w innej sieci pakiet idzie do bramy (której MAC jest znany), a dalej znika po drodze — nikt nie odsyła błędu, więc klient retransmituje SYN do timeoutu."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "SYN klienta: seq=1000. Serwer wybiera ISN=5000. Jakie ack będzie w SYN-ACK?",
+      "options": {
+        "A": "1002",
+        "B": "1000",
+        "C": "5001",
+        "D": "1001"
+      },
+      "correct": "D",
+      "explanation": "ISN klienta + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=1000, SYN-ACK serwera: seq=5000. Jakie ack wyśle klient w trzecim segmencie?",
+      "options": {
+        "A": "5002",
+        "B": "5001",
+        "C": "5000",
+        "D": "1001"
+      },
+      "correct": "B",
+      "explanation": "ISN serwera + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=3368035312. Serwer wybiera ISN=128997693. Jakie ack będzie w SYN-ACK?",
+      "options": {
+        "A": "3368035314",
+        "B": "3368035312",
+        "C": "3368035313",
+        "D": "128997694"
+      },
+      "correct": "C",
+      "explanation": "ISN klienta + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=3368035312, SYN-ACK serwera: seq=128997693. Jakie ack wyśle klient w trzecim segmencie?",
+      "options": {
+        "A": "128997694",
+        "B": "3368035313",
+        "C": "128997693",
+        "D": "128997695"
+      },
+      "correct": "A",
+      "explanation": "ISN serwera + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=4294967295. Serwer wybiera ISN=77. Jakie ack będzie w SYN-ACK?",
+      "options": {
+        "A": "78",
+        "B": "4294967295",
+        "C": "0",
+        "D": "4294967297"
+      },
+      "correct": "C",
+      "explanation": "ISN klienta + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=4294967295, SYN-ACK serwera: seq=77. Jakie ack wyśle klient w trzecim segmencie?",
+      "options": {
+        "A": "4294967296",
+        "B": "78",
+        "C": "77",
+        "D": "79"
+      },
+      "correct": "B",
+      "explanation": "ISN serwera + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=0. Serwer wybiera ISN=4294967295. Jakie ack będzie w SYN-ACK?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "0",
+        "D": "4294967296"
+      },
+      "correct": "A",
+      "explanation": "ISN klienta + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=0, SYN-ACK serwera: seq=4294967295. Jakie ack wyśle klient w trzecim segmencie?",
+      "options": {
+        "A": "4294967297",
+        "B": "1",
+        "C": "4294967295",
+        "D": "0"
+      },
+      "correct": "D",
+      "explanation": "ISN serwera + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=123456. Serwer wybiera ISN=654321. Jakie ack będzie w SYN-ACK?",
+      "options": {
+        "A": "123458",
+        "B": "654322",
+        "C": "123457",
+        "D": "123456"
+      },
+      "correct": "C",
+      "explanation": "ISN klienta + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=123456, SYN-ACK serwera: seq=654321. Jakie ack wyśle klient w trzecim segmencie?",
+      "options": {
+        "A": "654322",
+        "B": "654321",
+        "C": "654323",
+        "D": "123457"
+      },
+      "correct": "A",
+      "explanation": "ISN serwera + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=2147483647. Serwer wybiera ISN=1. Jakie ack będzie w SYN-ACK?",
+      "options": {
+        "A": "2147483647",
+        "B": "2",
+        "C": "2147483649",
+        "D": "2147483648"
+      },
+      "correct": "D",
+      "explanation": "ISN klienta + 1 (mod 2^32)."
+    },
+    {
+      "question": "SYN klienta: seq=2147483647, SYN-ACK serwera: seq=1. Jakie ack wyśle klient w trzecim segmencie?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "2147483648",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "ISN serwera + 1 (mod 2^32)."
+    },
+    {
+      "question": "Linux klasycznie (RTO 1 s, podwajane), tcp_syn_retries=1, cel milczy. Po ilu sekundach connect() bez timeoutu zgłosi błąd?",
+      "options": {
+        "A": "ok. 7 s",
+        "B": "ok. 1 s",
+        "C": "ok. 3 s",
+        "D": "ok. 63 s"
+      },
+      "correct": "C",
+      "explanation": "Suma 1 + 2 + 4 + … (r+1 składników)."
+    },
+    {
+      "question": "Linux klasycznie (RTO 1 s, podwajane), tcp_syn_retries=2, cel milczy. Po ilu sekundach connect() bez timeoutu zgłosi błąd?",
+      "options": {
+        "A": "ok. 7 s",
+        "B": "ok. 2 s",
+        "C": "ok. 3 s",
+        "D": "ok. 15 s"
+      },
+      "correct": "A",
+      "explanation": "Suma 1 + 2 + 4 + … (r+1 składników)."
+    },
+    {
+      "question": "Linux klasycznie (RTO 1 s, podwajane), tcp_syn_retries=3, cel milczy. Po ilu sekundach connect() bez timeoutu zgłosi błąd?",
+      "options": {
+        "A": "ok. 3 s",
+        "B": "ok. 31 s",
+        "C": "ok. 7 s",
+        "D": "ok. 15 s"
+      },
+      "correct": "D",
+      "explanation": "Suma 1 + 2 + 4 + … (r+1 składników)."
+    },
+    {
+      "question": "Linux klasycznie (RTO 1 s, podwajane), tcp_syn_retries=4, cel milczy. Po ilu sekundach connect() bez timeoutu zgłosi błąd?",
+      "options": {
+        "A": "ok. 15 s",
+        "B": "ok. 31 s",
+        "C": "ok. 63 s",
+        "D": "ok. 4 s"
+      },
+      "correct": "B",
+      "explanation": "Suma 1 + 2 + 4 + … (r+1 składników)."
+    },
+    {
+      "question": "Linux klasycznie (RTO 1 s, podwajane), tcp_syn_retries=5, cel milczy. Po ilu sekundach connect() bez timeoutu zgłosi błąd?",
+      "options": {
+        "A": "ok. 5 s",
+        "B": "ok. 31 s",
+        "C": "ok. 63 s",
+        "D": "ok. 127 s"
+      },
+      "correct": "C",
+      "explanation": "Suma 1 + 2 + 4 + … (r+1 składników)."
+    },
+    {
+      "question": "Linux klasycznie (RTO 1 s, podwajane), tcp_syn_retries=6, cel milczy. Po ilu sekundach connect() bez timeoutu zgłosi błąd?",
+      "options": {
+        "A": "ok. 6 s",
+        "B": "ok. 63 s",
+        "C": "ok. 255 s",
+        "D": "ok. 127 s"
+      },
+      "correct": "D",
+      "explanation": "Suma 1 + 2 + 4 + … (r+1 składników)."
+    },
+    {
+      "question": "Kiedy klasyczny Linux wysyła SYN przy tcp_syn_retries=3 do milczącego celu?",
+      "options": {
+        "A": "0, 1, 3, 7 s",
+        "B": "0, 2, 4, 6 s",
+        "C": "0, 1, 2, 3 s",
+        "D": "0, 3, 9 s"
+      },
+      "correct": "A",
+      "explanation": "RTO 1, 2, 4."
+    },
+    {
+      "question": "Ile trwa domyślnie nieudany connect() na Windows?",
+      "options": {
+        "A": "ok. 2 min",
+        "B": "ok. 21 s",
+        "C": "ok. 75 s",
+        "D": "ok. 3 s"
+      },
+      "correct": "B",
+      "explanation": "SYN w 0, 3, 9 s."
+    },
+    {
+      "question": "RTT 80 ms, nowe połączenie HTTPS z TLS 1.3. Ile ms do pierwszego bajtu odpowiedzi (bez czasu serwera)?",
+      "options": {
+        "A": "320 ms",
+        "B": "240 ms",
+        "C": "160 ms",
+        "D": "80 ms"
+      },
+      "correct": "B",
+      "explanation": "TCP 1 RTT + TLS (1.3: 1, 1.2: 2) + żądanie 1 RTT."
+    },
+    {
+      "question": "RTT 80 ms, nowe połączenie HTTPS z TLS 1.2. Ile ms do pierwszego bajtu odpowiedzi (bez czasu serwera)?",
+      "options": {
+        "A": "240 ms",
+        "B": "400 ms",
+        "C": "320 ms",
+        "D": "80 ms"
+      },
+      "correct": "C",
+      "explanation": "TCP 1 RTT + TLS (1.3: 1, 1.2: 2) + żądanie 1 RTT."
+    },
+    {
+      "question": "RTT 20 ms, nowe połączenie HTTPS z TLS 1.3. Ile ms do pierwszego bajtu odpowiedzi (bez czasu serwera)?",
+      "options": {
+        "A": "40 ms",
+        "B": "20 ms",
+        "C": "80 ms",
+        "D": "60 ms"
+      },
+      "correct": "D",
+      "explanation": "TCP 1 RTT + TLS (1.3: 1, 1.2: 2) + żądanie 1 RTT."
+    },
+    {
+      "question": "RTT 150 ms, nowe połączenie HTTPS z TLS 1.2. Ile ms do pierwszego bajtu odpowiedzi (bez czasu serwera)?",
+      "options": {
+        "A": "600 ms",
+        "B": "150 ms",
+        "C": "450 ms",
+        "D": "750 ms"
+      },
+      "correct": "A",
+      "explanation": "TCP 1 RTT + TLS (1.3: 1, 1.2: 2) + żądanie 1 RTT."
+    },
+    {
+      "question": "RTT 50 ms, nowe połączenie HTTP bez TLS. Ile ms do pierwszego bajtu odpowiedzi (bez czasu serwera)?",
+      "options": {
+        "A": "200 ms",
+        "B": "150 ms",
+        "C": "100 ms",
+        "D": "50 ms"
+      },
+      "correct": "C",
+      "explanation": "TCP 1 RTT + TLS (1.3: 1, 1.2: 2) + żądanie 1 RTT."
+    },
+    {
+      "question": "RTT 100 ms, nowe połączenie HTTPS z TLS 1.3. Ile ms do pierwszego bajtu odpowiedzi (bez czasu serwera)?",
+      "options": {
+        "A": "400 ms",
+        "B": "100 ms",
+        "C": "200 ms",
+        "D": "300 ms"
+      },
+      "correct": "D",
+      "explanation": "TCP 1 RTT + TLS (1.3: 1, 1.2: 2) + żądanie 1 RTT."
+    },
+    {
+      "question": "Co zgłosi Java przy connect (timeout 8 s), gdy: port zamknięty (nikt nie nasłuchuje)?",
+      "options": {
+        "A": "ConnectException: Connection refused",
+        "B": "NoRouteToHostException: No route to host",
+        "C": "SocketTimeoutException: Connect timed out",
+        "D": "SocketException: Network is unreachable"
+      },
+      "correct": "A",
+      "explanation": "Wyniki zmierzone w labie."
+    },
+    {
+      "question": "Co zgłosi Java przy connect (timeout 8 s), gdy: firewall DROP na porcie?",
+      "options": {
+        "A": "ConnectException: Connection refused",
+        "B": "SocketTimeoutException: Connect timed out",
+        "C": "SocketException: Network is unreachable",
+        "D": "NoRouteToHostException: No route to host"
+      },
+      "correct": "B",
+      "explanation": "Wyniki zmierzone w labie."
+    },
+    {
+      "question": "Co zgłosi Java przy connect (timeout 8 s), gdy: REJECT --reject-with tcp-reset?",
+      "options": {
+        "A": "ConnectException: Connection refused",
+        "B": "NoRouteToHostException: No route to host",
+        "C": "SocketException: Network is unreachable",
+        "D": "SocketTimeoutException: Connect timed out"
+      },
+      "correct": "A",
+      "explanation": "Wyniki zmierzone w labie."
+    },
+    {
+      "question": "Co zgłosi Java przy connect (timeout 8 s), gdy: REJECT --reject-with icmp-port-unreachable?",
+      "options": {
+        "A": "NoRouteToHostException: No route to host",
+        "B": "ConnectException: Connection refused",
+        "C": "SocketException: Network is unreachable",
+        "D": "SocketTimeoutException: Connect timed out"
+      },
+      "correct": "B",
+      "explanation": "Wyniki zmierzone w labie."
+    },
+    {
+      "question": "Co zgłosi Java przy connect (timeout 8 s), gdy: REJECT --reject-with icmp-host-prohibited?",
+      "options": {
+        "A": "SocketException: Network is unreachable",
+        "B": "ConnectException: Connection refused",
+        "C": "SocketTimeoutException: Connect timed out",
+        "D": "NoRouteToHostException: No route to host"
+      },
+      "correct": "D",
+      "explanation": "Wyniki zmierzone w labie."
+    },
+    {
+      "question": "Co zgłosi Java przy connect (timeout 8 s), gdy: REJECT --reject-with icmp-net-unreachable?",
+      "options": {
+        "A": "ConnectException: Connection refused",
+        "B": "NoRouteToHostException: No route to host",
+        "C": "SocketException: Network is unreachable",
+        "D": "SocketTimeoutException: Connect timed out"
+      },
+      "correct": "C",
+      "explanation": "Wyniki zmierzone w labie."
+    },
+    {
+      "question": "Co zgłosi Java przy connect (timeout 8 s), gdy: nieistniejący adres w tej samej podsieci (brak odpowiedzi ARP)?",
+      "options": {
+        "A": "SocketException: Network is unreachable",
+        "B": "NoRouteToHostException: No route to host",
+        "C": "SocketTimeoutException: Connect timed out",
+        "D": "ConnectException: Connection refused"
+      },
+      "correct": "B",
+      "explanation": "Wyniki zmierzone w labie."
+    },
+    {
+      "question": "Co zgłosi Java przy connect (timeout 8 s), gdy: host w Internecie wyłączony, brak odpowiedzi?",
+      "options": {
+        "A": "SocketException: Network is unreachable",
+        "B": "ConnectException: Connection refused",
+        "C": "SocketTimeoutException: Connect timed out",
+        "D": "NoRouteToHostException: No route to host"
+      },
+      "correct": "C",
+      "explanation": "Wyniki zmierzone w labie."
+    },
+    {
+      "question": "Stan klienta po wysłaniu SYN, przed SYN-ACK to:",
+      "options": {
+        "A": "ESTABLISHED",
+        "B": "SYN_RECEIVED",
+        "C": "LISTEN",
+        "D": "SYN_SENT"
+      },
+      "correct": "D",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Stan serwera po otrzymaniu SYN i wysłaniu SYN-ACK to:",
+      "options": {
+        "A": "SYN_RECEIVED",
+        "B": "LISTEN",
+        "C": "SYN_SENT",
+        "D": "ESTABLISHED"
+      },
+      "correct": "A",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Stan gniazda serwera po listen() to:",
+      "options": {
+        "A": "SYN_SENT",
+        "B": "CLOSED",
+        "C": "LISTEN",
+        "D": "ESTABLISHED"
+      },
+      "correct": "C",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Stan strony, która zamknęła pierwsza i otrzymała już FIN drugiej strony to:",
+      "options": {
+        "A": "TIME_WAIT",
+        "B": "LISTEN",
+        "C": "CLOSE_WAIT",
+        "D": "LAST_ACK"
+      },
+      "correct": "A",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Stan strony, która otrzymała FIN, a aplikacja jeszcze nie wywołała close() to:",
+      "options": {
+        "A": "FIN_WAIT_2",
+        "B": "CLOSE_WAIT",
+        "C": "TIME_WAIT",
+        "D": "SYN_SENT"
+      },
+      "correct": "B",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Stan po wysłaniu własnego FIN, przed otrzymaniem ACK to:",
+      "options": {
+        "A": "CLOSE_WAIT",
+        "B": "LAST_ACK",
+        "C": "FIN_WAIT_2",
+        "D": "FIN_WAIT_1"
+      },
+      "correct": "D",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Stan po otrzymaniu ACK na nasz FIN, ale przed FIN drugiej strony to:",
+      "options": {
+        "A": "CLOSE_WAIT",
+        "B": "TIME_WAIT",
+        "C": "FIN_WAIT_2",
+        "D": "FIN_WAIT_1"
+      },
+      "correct": "C",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Stan strony pasywnej po wysłaniu własnego FIN to:",
+      "options": {
+        "A": "LAST_ACK",
+        "B": "FIN_WAIT_1",
+        "C": "CLOSE_WAIT",
+        "D": "TIME_WAIT"
+      },
+      "correct": "A",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Normalny stan wymiany danych to:",
+      "options": {
+        "A": "TIME_WAIT",
+        "B": "SYN_SENT",
+        "C": "LISTEN",
+        "D": "ESTABLISHED"
+      },
+      "correct": "D",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Duża liczba tego stanu na serwerze oznacza zwykle wyciek gniazd w aplikacji to:",
+      "options": {
+        "A": "TIME_WAIT",
+        "B": "CLOSE_WAIT",
+        "C": "LISTEN",
+        "D": "ESTABLISHED"
+      },
+      "correct": "B",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Nagły wzrost tego stanu na serwerze może oznaczać SYN flood to:",
+      "options": {
+        "A": "SYN_SENT",
+        "B": "SYN_RECEIVED",
+        "C": "CLOSE_WAIT",
+        "D": "FIN_WAIT_2"
+      },
+      "correct": "B",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Wiele połączeń klienta w tym stanie oznacza, że cel nie odpowiada na SYN to:",
+      "options": {
+        "A": "TIME_WAIT",
+        "B": "SYN_RECEIVED",
+        "C": "SYN_SENT",
+        "D": "LAST_ACK"
+      },
+      "correct": "C",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Stan, w którym nie ma żadnego połączenia (punkt startowy i końcowy) to:",
+      "options": {
+        "A": "CLOSED",
+        "B": "ESTABLISHED",
+        "C": "LISTEN",
+        "D": "TIME_WAIT"
+      },
+      "correct": "A",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Stan trwający na Linuksie 60 s po aktywnym zamknięciu to:",
+      "options": {
+        "A": "CLOSE_WAIT",
+        "B": "FIN_WAIT_2",
+        "C": "LAST_ACK",
+        "D": "TIME_WAIT"
+      },
+      "correct": "D",
+      "explanation": "RFC 9293."
+    },
+    {
+      "question": "Ile segmentów liczy uzgodnienie połączenia TCP?",
+      "options": {
+        "A": "Trzy: SYN, SYN-ACK, ACK",
+        "B": "Cztery",
+        "C": "Dwa: SYN, ACK",
+        "D": "Jeden"
+      },
+      "correct": "A",
+      "explanation": "Three-way handshake."
+    },
+    {
+      "question": "Ile RTT kosztuje sam handshake TCP przed wysłaniem danych?",
+      "options": {
+        "A": "3 RTT",
+        "B": "1 RTT",
+        "C": "2 RTT",
+        "D": "0 RTT"
+      },
+      "correct": "B",
+      "explanation": "Dane mogą iść z trzecim segmentem."
+    },
+    {
+      "question": "Ile dodatkowych RTT dodaje pełny handshake TLS 1.3?",
+      "options": {
+        "A": "3 RTT",
+        "B": "2 RTT",
+        "C": "0 RTT",
+        "D": "1 RTT"
+      },
+      "correct": "D",
+      "explanation": "TLS 1.2: 2 RTT."
+    },
+    {
+      "question": "Dlaczego ack w SYN-ACK to ISN klienta + 1?",
+      "options": {
+        "A": "Bo pierwszy bajt danych ma numer 0",
+        "B": "Bo tak każe IP",
+        "C": "Bo flaga SYN zużywa jeden numer sekwencyjny",
+        "D": "Bo serwer dodaje losową wartość"
+      },
+      "correct": "C",
+      "explanation": "Podobnie FIN."
+    },
+    {
+      "question": "Który dokument jest aktualną specyfikacją TCP?",
+      "options": {
+        "A": "RFC 2616",
+        "B": "RFC 9293",
+        "C": "RFC 9000",
+        "D": "RFC 793"
+      },
+      "correct": "B",
+      "explanation": "Z 2022 r., zastąpił RFC 793."
+    },
+    {
+      "question": "Dlaczego ISN musi być nieprzewidywalny?",
+      "options": {
+        "A": "Przyspiesza transmisję",
+        "B": "Zmniejsza MTU",
+        "C": "Jest wymagany przez DNS",
+        "D": "Utrudnia wstrzykiwanie sfałszowanych segmentów i podszywanie się"
+      },
+      "correct": "D",
+      "explanation": "RFC 6528."
+    },
+    {
+      "question": "Gdzie negocjuje się MSS, window scale i SACK?",
+      "options": {
+        "A": "W segmentach SYN i SYN-ACK",
+        "B": "W ICMP",
+        "C": "W FIN",
+        "D": "W każdym segmencie"
+      },
+      "correct": "A",
+      "explanation": "Tylko na starcie."
+    },
+    {
+      "question": "Co oznacza opcja „sackOK” w SYN?",
+      "options": {
+        "A": "Okno jest zerowe",
+        "B": "Połączenie jest szyfrowane",
+        "C": "Nadawca obsługuje selektywne potwierdzenia (SACK)",
+        "D": "Pakiet jest fragmentem"
+      },
+      "correct": "C",
+      "explanation": "RFC 2018."
+    },
+    {
+      "question": "Co oznacza „wscale 7”?",
+      "options": {
+        "A": "7 retransmisji",
+        "B": "TTL 7",
+        "C": "Pole okna będzie mnożone przez 2^7 = 128",
+        "D": "Okno ma 7 bajtów"
+      },
+      "correct": "C",
+      "explanation": "RFC 7323."
+    },
+    {
+      "question": "Jaki MSS ogłosi host z MTU 1500 (IPv4)?",
+      "options": {
+        "A": "1440",
+        "B": "1460",
+        "C": "1480",
+        "D": "1500"
+      },
+      "correct": "B",
+      "explanation": "MTU − 40."
+    },
+    {
+      "question": "Do czego służą znaczniki czasu TCP (TS val/ecr)?",
+      "options": {
+        "A": "Do logowania w SIEM",
+        "B": "Do szyfrowania",
+        "C": "Do synchronizacji zegara systemowego",
+        "D": "Do pomiaru RTT i ochrony przed zawinięciem numerów sekwencyjnych"
+      },
+      "correct": "D",
+      "explanation": "PAWS."
+    },
+    {
+      "question": "Jak tcpdump oznacza SYN-ACK?",
+      "options": {
+        "A": "[S.]",
+        "B": "[F.]",
+        "C": "[S]",
+        "D": "[R.]"
+      },
+      "correct": "A",
+      "explanation": "Kropka = ACK."
+    },
+    {
+      "question": "Jak tcpdump oznacza reset z potwierdzeniem?",
+      "options": {
+        "A": "[P.]",
+        "B": "[R.]",
+        "C": "[.]",
+        "D": "[S.]"
+      },
+      "correct": "B",
+      "explanation": "Odpowiedź na SYN do zamkniętego portu."
+    },
+    {
+      "question": "Co host odsyła na SYN do portu, na którym nikt nie nasłuchuje?",
+      "options": {
+        "A": "SYN-ACK",
+        "B": "ICMP Echo Reply",
+        "C": "RST",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Port zamknięty."
+    },
+    {
+      "question": "Co klient widzi, gdy firewall robi DROP na SYN?",
+      "options": {
+        "A": "Brak odpowiedzi i retransmisje SYN do timeoutu",
+        "B": "SYN-ACK bez danych",
+        "C": "Natychmiastowy RST",
+        "D": "ICMP port unreachable"
+      },
+      "correct": "A",
+      "explanation": "Cisza."
+    },
+    {
+      "question": "Czym różni się REJECT od DROP?",
+      "options": {
+        "A": "DROP jest szybszy dla klienta",
+        "B": "Niczym",
+        "C": "REJECT działa tylko w UDP",
+        "D": "REJECT odsyła odpowiedź (RST lub ICMP), DROP porzuca po cichu"
+      },
+      "correct": "D",
+      "explanation": "Szybki błąd vs timeout."
+    },
+    {
+      "question": "Gdzie zwykle stosuje się DROP, a gdzie REJECT?",
+      "options": {
+        "A": "DROP wszędzie",
+        "B": "Odwrotnie",
+        "C": "REJECT tylko na serwerach DNS",
+        "D": "DROP na granicy z Internetem, REJECT wewnątrz sieci"
+      },
+      "correct": "D",
+      "explanation": "Kompromis ukrycia i diagnozy."
+    },
+    {
+      "question": "Jaki filtr Wiresharka pokaże tylko pierwsze SYN-y?",
+      "options": {
+        "A": "tcp.flags.syn == 1 && tcp.flags.ack == 0",
+        "B": "tcp.len > 0",
+        "C": "tcp.flags.reset == 1",
+        "D": "tcp.flags.fin == 1"
+      },
+      "correct": "A",
+      "explanation": "Bez SYN-ACK."
+    },
+    {
+      "question": "Jaki filtr pokaże retransmitowane SYN-y?",
+      "options": {
+        "A": "tcp.window_size == 0",
+        "B": "icmp",
+        "C": "tcp.analysis.retransmission && tcp.flags.syn == 1",
+        "D": "tcp.flags.push == 1"
+      },
+      "correct": "C",
+      "explanation": "Cel milczy."
+    },
+    {
+      "question": "Co to jest SYN flood?",
+      "options": {
+        "A": "Duża liczba FIN",
+        "B": "Zalewanie serwera SYN-ami, by wypełnić kolejkę połączeń półotwartych",
+        "C": "Zbyt duże MTU",
+        "D": "Atak na DNS"
+      },
+      "correct": "B",
+      "explanation": "DoS warstwy 4."
+    },
+    {
+      "question": "Jak działają SYN cookies?",
+      "options": {
+        "A": "Serwer koduje stan połączenia w swoim ISN zamiast trzymać go w kolejce",
+        "B": "Wysyła ciasteczko HTTP",
+        "C": "Wyłącza retransmisje",
+        "D": "Szyfruje SYN"
+      },
+      "correct": "A",
+      "explanation": "Stan odtwarzany z ACK."
+    },
+    {
+      "question": "Domyślna wartość net.ipv4.tcp_syncookies na Linuksie:",
+      "options": {
+        "A": "0 — wyłączone",
+        "B": "1 — cookies używane przy przepełnieniu kolejki SYN",
+        "C": "Brak takiego parametru",
+        "D": "2 — zawsze"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzone w labie."
+    },
+    {
+      "question": "Domyślna wartość net.ipv4.tcp_syn_retries:",
+      "options": {
+        "A": "3",
+        "B": "15",
+        "C": "6",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzone w labie."
+    },
+    {
+      "question": "Domyślna wartość net.ipv4.tcp_synack_retries:",
+      "options": {
+        "A": "1",
+        "B": "15",
+        "C": "6",
+        "D": "5"
+      },
+      "correct": "D",
+      "explanation": "Serwer ponawia SYN-ACK."
+    },
+    {
+      "question": "Co wprowadza tcp_syn_linear_timeouts w nowszych jądrach?",
+      "options": {
+        "A": "Pierwsze retransmisje SYN co stałe RTO (1 s) zamiast podwajania",
+        "B": "Szyfruje SYN",
+        "C": "Zmienia MSS",
+        "D": "Wyłącza retransmisje"
+      },
+      "correct": "A",
+      "explanation": "Zmierzone: 0, 1, 2, 3, 4, 5, 7 s."
+    },
+    {
+      "question": "Jaki komunikat w dmesg sygnalizuje przepełnienie kolejki SYN?",
+      "options": {
+        "A": "„Out of memory”",
+        "B": "„NETDEV WATCHDOG”",
+        "C": "„possible SYN flooding on port … Sending cookies”",
+        "D": "„nf_conntrack: table full”"
+      },
+      "correct": "C",
+      "explanation": "Sygnał dla SOC."
+    },
+    {
+      "question": "Który licznik pokazuje wysłane SYN cookies?",
+      "options": {
+        "A": "IpForwDatagrams",
+        "B": "TcpExtSyncookiesSent (nstat)",
+        "C": "TcpPassiveOpens",
+        "D": "TcpOutRsts"
+      },
+      "correct": "B",
+      "explanation": "nstat -az."
+    },
+    {
+      "question": "Jak w Zeek conn.log wygląda próba połączenia bez odpowiedzi?",
+      "options": {
+        "A": "Stan REJ",
+        "B": "Stan SF",
+        "C": "Stan RSTO",
+        "D": "Stan S0"
+      },
+      "correct": "D",
+      "explanation": "SF = normalne zakończenie."
+    },
+    {
+      "question": "Jak w Zeek conn.log wygląda odrzucenie RST?",
+      "options": {
+        "A": "Stan SF",
+        "B": "Stan REJ",
+        "C": "Stan S0",
+        "D": "Stan OTH"
+      },
+      "correct": "B",
+      "explanation": "Port zamknięty."
+    },
+    {
+      "question": "Skan portów w ruchu sieciowym to najczęściej:",
+      "options": {
+        "A": "Wiele FIN z serwera",
+        "B": "Duże pakiety UDP",
+        "C": "Retransmisje danych",
+        "D": "Wiele SYN z jednego źródła do wielu portów, mało pełnych połączeń"
+      },
+      "correct": "D",
+      "explanation": "Wskaźnik rekonesansu."
+    },
+    {
+      "question": "Dlaczego health check TCP może zwrócić „zdrowy” dla zawieszonej aplikacji?",
+      "options": {
+        "A": "Nie może",
+        "B": "Bo health check używa UDP",
+        "C": "Handshake obsługuje jądro, nie aplikacja",
+        "D": "Bo TCP jest szyfrowany"
+      },
+      "correct": "C",
+      "explanation": "Używaj HTTP health."
+    },
+    {
+      "question": "Co oznacza hikari connection-timeout?",
+      "options": {
+        "A": "Czas oczekiwania wątku na wolne połączenie z puli",
+        "B": "Czas życia połączenia",
+        "C": "Czas zapytania SQL",
+        "D": "Czas handshake TCP"
+      },
+      "correct": "A",
+      "explanation": "Inny niż connectTimeout JDBC."
+    },
+    {
+      "question": "W jakich jednostkach podaje się connectTimeout w URL PostgreSQL JDBC?",
+      "options": {
+        "A": "W sekundach",
+        "B": "W minutach",
+        "C": "W RTT",
+        "D": "W milisekundach"
+      },
+      "correct": "A",
+      "explanation": "Częsta pomyłka."
+    },
+    {
+      "question": "Co robi Socket.setSoTimeout(5000)?",
+      "options": {
+        "A": "Ustawia keepalive",
+        "B": "Ustawia timeout odczytu (read), nie połączenia",
+        "C": "Zamyka gniazdo po 5 s",
+        "D": "Ustawia connect timeout"
+      },
+      "correct": "B",
+      "explanation": "Connect timeout podaje się w connect()."
+    },
+    {
+      "question": "Jak ustawić connect timeout w java.net.http.HttpClient?",
+      "options": {
+        "A": "HttpRequest.timeout()",
+        "B": "Nie da się",
+        "C": "System.setProperty(\"timeout\")",
+        "D": "HttpClient.newBuilder().connectTimeout(Duration)"
+      },
+      "correct": "D",
+      "explanation": "Request timeout to inna rzecz."
+    },
+    {
+      "question": "Pojedyncza utrata SYN opóźnia nawiązanie połączenia o co najmniej:",
+      "options": {
+        "A": "ok. 1 ms",
+        "B": "ok. 1 min",
+        "C": "ok. 1 s (początkowe RTO)",
+        "D": "ok. 200 ms"
+      },
+      "correct": "C",
+      "explanation": "Wpływ na p99."
+    },
+    {
+      "question": "Co to jest połączenie półotwarte (half-open) w kontekście handshake?",
+      "options": {
+        "A": "Połączenie bez TLS",
+        "B": "Połączenie po FIN jednej strony",
+        "C": "Połączenie UDP",
+        "D": "Serwer wysłał SYN-ACK i czeka na ACK"
+      },
+      "correct": "D",
+      "explanation": "Kolejka SYN."
+    },
+    {
+      "question": "Czym jest TCP Fast Open?",
+      "options": {
+        "A": "Zwiększeniem MSS",
+        "B": "Wysyłaniem danych już w SYN przy kolejnych połączeniach (z cookie)",
+        "C": "Wyłączeniem handshake",
+        "D": "Szybszym zamykaniem połączeń"
+      },
+      "correct": "B",
+      "explanation": "RFC 7413."
+    },
+    {
+      "question": "Jakie ryzyko niosą dane w SYN (TFO) i 0-RTT?",
+      "options": {
+        "A": "Brak",
+        "B": "Utrata szyfrowania",
+        "C": "Możliwość powtórzenia (replay) — tylko dla operacji idempotentnych",
+        "D": "Zbyt duże pakiety"
+      },
+      "correct": "C",
+      "explanation": "Duplikaty."
+    },
+    {
+      "question": "Wireshark pokazuje seq=1 dla pierwszego bajtu danych, bo:",
+      "options": {
+        "A": "Używa numerów względnych (od ISN)",
+        "B": "To błąd przechwytu",
+        "C": "Pomija SYN",
+        "D": "ISN zawsze wynosi 0"
+      },
+      "correct": "A",
+      "explanation": "tcp.seq_raw = wartość bezwzględna."
+    },
+    {
+      "question": "Pole okna w samym SYN jest:",
+      "options": {
+        "A": "Nieskalowane — skalowanie działa po handshake",
+        "B": "Zawsze 65535",
+        "C": "Skalowane przez wscale",
+        "D": "Zawsze 0"
+      },
+      "correct": "A",
+      "explanation": "RFC 7323."
+    },
+    {
+      "question": "Co oznacza RST w trakcie istniejącego połączenia?",
+      "options": {
+        "A": "Zmianę okna",
+        "B": "Natychmiastowe przerwanie; Java zgłosi Connection reset",
+        "C": "Normalne zamknięcie",
+        "D": "Prośbę o retransmisję"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 07 i 09."
+    },
+    {
+      "question": "W Kubernetes Connection refused tuż po wdrożeniu najczęściej oznacza:",
+      "options": {
+        "A": "Pełny dysk",
+        "B": "Wygasły certyfikat",
+        "C": "Ruch trafił do poda, którego aplikacja jeszcze/już nie nasłuchuje",
+        "D": "Błąd DNS"
+      },
+      "correct": "C",
+      "explanation": "Readiness i graceful shutdown."
+    },
+    {
+      "question": "Który typ wyjątku ma sens ponawiać w INNEJ instancji usługi?",
+      "options": {
+        "A": "IllegalArgumentException",
+        "B": "SSLHandshakeException z powodu złego certyfikatu",
+        "C": "NullPointerException",
+        "D": "ConnectException: Connection refused"
+      },
+      "correct": "D",
+      "explanation": "Instancja nie przyjmuje połączeń."
+    },
+    {
+      "question": "Przy których błędach retry zwykle nie pomoże?",
+      "options": {
+        "A": "NoRouteToHost / Network unreachable — problem konfiguracji sieci",
+        "B": "Chwilowe przeciążenie",
+        "C": "Krótkotrwała utrata pakietów",
+        "D": "Restart jednej instancji"
+      },
+      "correct": "A",
+      "explanation": "Eskaluj."
+    },
+    {
+      "question": "Co mierzyć w logach, by odróżnić odmowę od ciszy?",
+      "options": {
+        "A": "Numer portu klienta",
+        "B": "Wersję JDK",
+        "C": "Czas od startu connect() do wyjątku",
+        "D": "Rozmiar pakietu"
+      },
+      "correct": "C",
+      "explanation": "0 ms vs pełny timeout."
+    },
+    {
+      "question": "Firewall stanowy przepuszcza SYN-ACK, bo:",
+      "options": {
+        "A": "Przepuszcza wszystko",
+        "B": "Ma regułę dla portu 0",
+        "C": "SYN-ACK nie jest filtrowany",
+        "D": "Widział wcześniej SYN wychodzący i śledzi połączenie (conntrack)"
+      },
+      "correct": "D",
+      "explanation": "Asymetria routingu to psuje."
+    },
+    {
+      "question": "Dlaczego asymetryczny routing przez stanowy firewall psuje handshake?",
+      "options": {
+        "A": "Bo wyłącza SACK",
+        "B": "Firewall widzi tylko SYN-ACK bez SYN i odrzuca go jako nieznane połączenie",
+        "C": "Bo zmienia MSS",
+        "D": "Nie psuje"
+      },
+      "correct": "B",
+      "explanation": "Stan INVALID."
+    },
+    {
+      "question": "Opcja NOP w SYN służy do:",
+      "options": {
+        "A": "Wyrównania kolejnych opcji do granicy 4 bajtów",
+        "B": "Oznaczenia końca połączenia",
+        "C": "Szyfrowania",
+        "D": "Wyłączenia opcji"
+      },
+      "correct": "A",
+      "explanation": "No-Operation."
+    },
+    {
+      "question": "Pierwszy SYN w labie miał win 64240. Skąd ta liczba?",
+      "options": {
+        "A": "MTU × 40",
+        "B": "Losowa wartość",
+        "C": "Maksymalne okno TCP",
+        "D": "44 × 1460 (wielokrotność MSS) — domyślne okno początkowe Linuksa"
+      },
+      "correct": "D",
+      "explanation": "64240 = 44 × 1460."
+    },
+    {
+      "question": "Ile mniej więcej trwa nieudany ARP, zanim Java zgłosi NoRouteToHostException dla adresu w tej samej podsieci?",
+      "options": {
+        "A": "ok. 0 ms",
+        "B": "ok. 3 s",
+        "C": "ok. 21 s",
+        "D": "ok. 2 min"
+      },
+      "correct": "B",
+      "explanation": "Zmierzone w labie (3072 ms)."
+    },
+    {
+      "question": "Co ogłasza strona w opcji MSS?",
+      "options": {
+        "A": "MTU interfejsu",
+        "B": "Liczbę retransmisji",
+        "C": "Największy ładunek TCP, jaki chce odbierać w jednym segmencie",
+        "D": "Rozmiar okna"
+      },
+      "correct": "C",
+      "explanation": "Każda strona ogłasza swój."
+    }
+  ]
 }
