@@ -1,0 +1,75 @@
+import java.io.*;
+import java.net.*;
+import javax.net.ssl.*;
+
+// Debug Lab 04/09: każdy scenariusz wywołuje inny wyjątek sieciowy Javy — wynik, czas i warstwa.
+// java ExceptionLab.java servers            → serwery „złośliwe”: 9100 nie odpowiada, 9101 RST po żądaniu, 9102 zamyka od razu
+// java ExceptionLab.java client 10.9.0.2    → uruchamia wszystkie scenariusze
+public class ExceptionLab {
+    public static void main(String[] args) throws Exception {
+        if (args[0].equals("servers")) { servers(); return; }
+        String h = args[1];
+        run("port zamknięty (nikt nie nasłuchuje)", () -> connect(h, 9999, 3000));
+        run("port filtrowany (iptables DROP)", () -> connect(h, 9090, 3000));
+        run("REJECT icmp-host-prohibited", () -> connect(h, 9091, 3000));
+        run("adres bez trasy (brak default route)", () -> connect("198.51.100.7", 80, 3000));
+        run("nazwa nie do rozwiązania (DNS niedostępny)", () -> InetAddress.getByName("nie-ma-takiej-nazwy.invalid"));
+        run("serwer przyjmuje, ale milczy (read timeout 2 s)", () -> {
+            try (Socket s = connect(h, 9100, 3000)) { s.setSoTimeout(2000); s.getOutputStream().write(1); s.getInputStream().read(); }
+        });
+        run("serwer resetuje po żądaniu (RST)", () -> {
+            try (Socket s = connect(h, 9101, 3000)) { s.getOutputStream().write("GET\n".getBytes()); s.getInputStream().read(); }
+        });
+        run("zapis do zamkniętego połączenia", () -> {
+            try (Socket s = connect(h, 9102, 3000)) {
+                Thread.sleep(300);                                          // serwer już zamknął (FIN)
+                for (int i = 0; i < 50; i++) { s.getOutputStream().write(new byte[8192]); Thread.sleep(20); }
+            }
+        });
+        run("TLS do portu HTTP (nie-TLS)", () -> tls(h, 8080));
+        run("TLS z certyfikatem self-signed", () -> tls(h, 8443));
+    }
+
+    interface Step { void go() throws Exception; }
+
+    static void run(String name, Step step) {
+        long t0 = System.nanoTime();
+        try { step.go(); System.out.printf("%-48s OK%n", name); }
+        catch (Exception e) {
+            System.out.printf("%-48s %5d ms  %s: %s%n", name, (System.nanoTime() - t0) / 1_000_000, e.getClass().getName(), e.getMessage());
+        }
+    }
+
+    static Socket connect(String host, int port, int timeout) throws IOException {
+        Socket s = new Socket();
+        s.connect(new InetSocketAddress(host, port), timeout);
+        return s;
+    }
+
+    static void tls(String host, int port) throws IOException {
+        SSLSocketFactory f = (SSLSocketFactory) SSLSocketFactory.getDefault();
+        try (SSLSocket s = (SSLSocket) f.createSocket()) {
+            s.connect(new InetSocketAddress(host, port), 3000);
+            s.setSoTimeout(3000);
+            s.startHandshake();
+        }
+    }
+
+    static void servers() throws IOException {
+        serve(9100, s -> Thread.sleep(60_000));                             // przyjmuje i milczy
+        serve(9101, s -> { s.getInputStream().read(); s.setSoLinger(true, 0); s.close(); });   // RST
+        serve(9102, Socket::close);                                         // FIN od razu
+    }
+
+    interface Handler { void handle(Socket s) throws Exception; }
+
+    static void serve(int port, Handler h) throws IOException {
+        ServerSocket ss = new ServerSocket(port);
+        Thread.ofPlatform().start(() -> {
+            while (true) {
+                try { Socket s = ss.accept(); Thread.ofVirtual().start(() -> { try { h.handle(s); } catch (Exception ignored) { } }); }
+                catch (IOException e) { return; }
+            }
+        });
+    }
+}
