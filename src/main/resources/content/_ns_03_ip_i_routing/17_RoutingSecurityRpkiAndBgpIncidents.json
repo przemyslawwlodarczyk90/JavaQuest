@@ -1,5 +1,1350 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Internet działa na zaufaniu — i dlatego bywa porywany",
+      "image": "netsec/ns03-17-authorization.svg",
+      "imageAlt": "Łańcuch RPKI: kotwica zaufania RIR podpisuje certyfikat zasobów firmy, ten podpisuje ROA z prefiksem, maxLength i ASN; obiekty są w repozytorium, walidator pobiera je, sprawdza podpisy i tworzy VRP, które router otrzymuje protokołem RTR i używa do walidacji pochodzenia tras.",
+      "body": "W lekcji 16 widziałeś, że BGP przyjmuje ogłoszenie „przeze mnie dojdziesz do 192.0.2.0/24” na słowo honoru. Pierwotny protokół nie ma żadnego mechanizmu, który sprawdziłby, czy ogłaszający **ma prawo** do prefiksu. Skutki znasz z nagłówków:\n- **2008 — YouTube**: operator z Pakistanu, wykonując krajową blokadę, ogłosił bardziej szczegółowy prefiks YouTube'a (/24 z jego /22); ogłoszenie wyciekło do świata i przez ok. 2 godziny YouTube był niedostępny globalnie.\n- **2018 — Amazon Route 53**: przejęte na ok. 2 godziny prefiksy serwerów DNS Amazona; fałszywy DNS kierował użytkowników portfela kryptowalut na podstawioną stronę — skradziono kryptowaluty.\n- **2019 — route leak przez Verizon**: trasy wygenerowane przez optymalizator BGP przeciekły przez małą firmę do dużego operatora; ruch do Cloudflare, AWS i innych utknął w małej sieci.\n- **2020 — Rostelecom**: tysiące prefiksów m.in. Akamai, Cloudflare, AWS ogłoszonych z niewłaściwego AS.\n- **2022 — KlaySwap**: przejęcie prefiksu serwerów, z których serwowano popularną bibliotekę JavaScript (SDK) — podmieniony skrypt kradł kryptowaluty użytkowników.\n- **2024 — 1.1.1.1**: ogłoszenie 1.1.1.1/32 z obcego AS i przeciek 1.1.1.0/24; sieci stosujące walidację RPKI odrzuciły fałszywą trasę, inne nie.\n- **2021 — Facebook** to przypomnienie, że największą awarię potrafi wywołać **własny** błąd (lekcja 16), a nie atak.\n\nOdpowiedzią jest **RPKI (Resource Public Key Infrastructure)**: kryptograficzny rejestr „kto ma prawo ogłaszać jaki prefiks”, i **ROV (Route Origin Validation, RFC 6811)**, czyli odrzucanie tras, które tę deklarację łamią. W tej lekcji: łańcuch RPKI, ROA i maxLength, algorytm ROV (zaimplementujesz go w Javie), konfiguracja walidatora i routera, granice ROV (forged origin, route leaks, ASPA), MANRS, filtrowanie i ochrona sesji (TCP-AO), monitoring jako kontrola wykrywająca oraz **zadanie z planu**: status RPKI prefiksów dostawcy w RIPEstat i skutki nieważnej ROA. Cele: Security+ SY0-701/801 (zagrożenia infrastruktury, kontrole wykrywające i prewencyjne), Network+ (bezpieczeństwo routingu), CCNA (koncepcje bezpieczeństwa sieci).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Słownik bezpieczeństwa routingu",
+      "body": "- **RPKI** — PKI dla zasobów internetowych: certyfikaty X.509 poświadczają, że posiadacz kontroluje dane bloki adresów i numery AS (architektura: RFC 6480).\n- **Trust Anchor (TA)** — korzeń zaufania; jest ich pięć — po jednym na każdy **RIR**: RIPE NCC (Europa), ARIN, APNIC, LACNIC, AFRINIC.\n- **ROA (Route Origin Authorization)** — podpisany obiekt: „prefiks P może być ogłaszany przez AS X, do długości maxLength” (RFC 6482, zaktualizowany przez RFC 9582).\n- **maxLength** — najdłuższy prefiks, jaki wolno ogłosić z tej ROA. Brak = długość prefiksu ROA. RFC 9319 zaleca **unikać luźnego maxLength** — każdy dozwolony, a nieogłaszany sub-prefiks to furtka dla forged-origin hijacku.\n- **ROA AS0** — ROA z ASN 0 oznacza „tej przestrzeni nikt nie powinien ogłaszać” (np. nieużywane bloki); każda trasa w tym zakresie jest Invalid.\n- **Walidator / Relying Party (RP)** — oprogramowanie, które pobiera obiekty z repozytoriów (rsync, RRDP), sprawdza podpisy, manifesty i CRL i tworzy listę **VRP**: Routinator, rpki-client, FORT.\n- **VRP (Validated ROA Payload)** — zweryfikowana krotka (prefiks, maxLength, ASN), której używa router.\n- **RTR (RPKI-to-Router, RFC 8210)** — prosty protokół, którym walidator przekazuje VRP do routerów (port IANA 323; Routinator domyślnie 3323).\n- **ROV (Route Origin Validation, RFC 6811)** — klasyfikacja każdej trasy jako **Valid**, **Invalid** albo **NotFound**.\n- **Origin AS** — ostatni AS w AS_PATH (właściciel). **Nie mylić** z atrybutem ORIGIN (IGP/EGP/INCOMPLETE).\n- **Hijack** — ogłoszenie cudzego prefiksu; **sub-prefix hijack** — bardziej szczegółowego; **forged-origin hijack** — z doklejonym prawdziwym AS na końcu AS_PATH, żeby oszukać ROV.\n- **Route leak (RFC 7908)** — propagacja trasy wbrew relacjom (klient przekazuje trasy dostawcy innemu dostawcy).\n- **ASPA (Autonomous System Provider Authorization)** — nowszy obiekt RPKI: „moimi dostawcami są AS Y i Z”; pozwala wykrywać route leaks i część forged-origin. **BGPsec (RFC 8205)** — podpisywanie całej ścieżki; praktycznie niewdrożony.\n- **IRR** (RIPE DB, RADB) — bazy obiektów route/as-set, z których operatorzy budują filtry prefiksów (np. narzędziem bgpq4); bez kryptografii, ale powszechne.\n- **MANRS** — inicjatywa „Mutually Agreed Norms for Routing Security”: filtrowanie, anti-spoofing, koordynacja, walidacja globalna.\n- **TCP-AO (RFC 5925)** — uwierzytelnianie segmentów sesji BGP, następca TCP-MD5.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Księga wieczysta dla adresów",
+      "body": "Prefiks to działka, AS to właściciel, ogłoszenie BGP to tablica „tu buduje firma X”.\n- Bez RPKI każdy może wbić na cudzej działce tablicę „to moje” — i kierowcy (routery) jej uwierzą. Jeśli wbije tablicę na **mniejszym** kawałku działki (sub-prefiks), kierowcy wybiorą jego, bo „bardziej szczegółowe” wygrywa.\n- **RPKI** to **księga wieczysta**: notariusz (RIR, Trust Anchor) poświadcza, że działka należy do firmy X, a firma wystawia pełnomocnictwo (**ROA**): „na działce 192.0.2.0/24 może budować tylko wykonawca AS64496, a działkę wolno dzielić najwyżej do /24” (**maxLength**).\n- **Walidator** to urzędnik, który co kilka minut przepisuje z ksiąg aktualną listę pełnomocnictw (**VRP**) i rozdaje ją policji drogowej (routerom).\n- **ROV** to kontrola tablic: zgodna z księgą — **Valid**; działka jest w księdze, ale tablica się nie zgadza — **Invalid**; działki w księdze nie ma — **NotFound** (nie wiemy, więc nie karzemy).\n- **Forged origin** to oszust, który pisze na tablicy „buduje oszust **dla** firmy X” — urzędnik patrzy tylko na ostatnie nazwisko i przepuszcza. Dlatego potrzebny jest kolejny rejestr: „firma X współpracuje wyłącznie z podwykonawcami Y i Z” (**ASPA**).\n- **Route leak** to podwykonawca, który zaczyna kierować na działkę cały ruch miasta, choć nie ma do tego umowy — z księgą wszystko się zgadza, łamie umowę, nie własność.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Algorytm ROV na przykładach",
+      "image": "netsec/ns03-17-results.svg",
+      "imageAlt": "Schemat walidacji pochodzenia trasy: jeśli żaden VRP nie obejmuje prefiksu — NotFound; jeśli obejmuje i któryś ma ten sam ASN różny od zera oraz maxLength nie mniejszy niż długość trasy — Valid; w przeciwnym razie Invalid.",
+      "body": "Dwa pytania w ustalonej kolejności: (1) czy jakikolwiek VRP **obejmuje** prefiks trasy — jeśli nie, **NotFound**; (2) czy któryś z obejmujących VRP **pasuje** — ten sam ASN (różny od 0) i długość trasy ≤ maxLength — jeśli tak, **Valid**, w przeciwnym razie **Invalid**. Wyniki poniżej policzył model z tej lekcji (ten sam algorytm co program w Javie):",
+      "code": "ROA: 192.0.2.0/24, maxLength 24, AS64496\n  trasa 192.0.2.0/24         AS_PATH 3356 64496   → Valid    (pasuje VRP 192.0.2.0/24-24 AS64496)\nROA: 192.0.2.0/24, maxLength 24, AS64496\n  trasa 192.0.2.0/25         AS_PATH 3356 64496   → Invalid  (prefiks dłuższy niż maxLength)\nROA: 192.0.2.0/24, maxLength 24, AS64496\n  trasa 192.0.2.0/24         AS_PATH 174 64666    → Invalid  (origin AS nie zgadza się z żadnym VRP)\nROA: 192.0.2.0/24, maxLength 24, AS64496\n  trasa 192.0.2.128/25       AS_PATH 1299 64666   → Invalid  (origin AS nie zgadza się z żadnym VRP)\nROA: 192.0.2.0/24, maxLength 24, AS64496\n  trasa 192.0.0.0/16         AS_PATH 3356 64496   → NotFound (żaden VRP nie obejmuje prefiksu)\nROA: 192.0.2.0/24, maxLength 24, AS64496\n  trasa 192.0.2.0/24         AS_PATH 64666 64496  → Valid    (pasuje VRP 192.0.2.0/24-24 AS64496)\nROA: 198.51.100.0/22, maxLength 24, AS64500\n  trasa 198.51.101.0/24      AS_PATH 5617 64500   → Valid    (pasuje VRP 198.51.100.0/22-24 AS64500)\nROA: 198.51.100.0/22, maxLength 24, AS64500\n  trasa 198.51.103.0/25      AS_PATH 5617 64500   → Invalid  (prefiks dłuższy niż maxLength)\nROA: 2001:db8::/32, maxLength 48, AS64496\n  trasa 2001:db8:abcd::/56   AS_PATH 6939 64496   → Invalid  (prefiks dłuższy niż maxLength)\nROA AS0: 203.0.113.0/24, maxLength 24, AS0 (przestrzeń nieużywana)\n  trasa 203.0.113.0/24       AS_PATH 3356 64496   → Invalid  (ROA AS0 — tej przestrzeni nikt nie powinien ogłaszać)\nDwie ROA: 198.51.100.0/22 maxLength 22 AS64501 oraz 198.51.100.0/24 maxLength 24 AS64500\n  trasa 198.51.100.0/24      AS_PATH 1299 64501   → Invalid  (prefiks dłuższy niż maxLength)\nDwie ROA: 198.51.100.0/22 maxLength 22 AS64501 oraz 198.51.100.0/24 maxLength 24 AS64500\n  trasa 198.51.100.0/22      AS_PATH 1299 64501   → Valid    (pasuje VRP 198.51.100.0/22-22 AS64501)"
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Walidator Routinator + ROV w FRR",
+      "body": "Typowe wdrożenie u operatora lub w firmie z własnym AS: **dwa niezależne walidatory** (np. Routinator i rpki-client — różne implementacje chronią przed błędem jednej) i routery pobierające VRP przez RTR. Polityka zalecana dziś przez MANRS i większość operatorów: **odrzucaj Invalid**, Valid i NotFound przyjmuj normalnie. FRR musi mieć załadowany moduł rpki (bgpd uruchomiony z `-M rpki`).",
+      "code": "# Walidator w kontenerze (RTR na 3323, HTTP/metryki na 8323)\ndocker run -d --name routinator --restart unless-stopped -p 3323:3323 -p 8323:8323 nlnetlabs/routinator\ndocker exec routinator routinator validate --asn 13335 --prefix 1.1.1.0/24    # jaki stan ma ta para?\ncurl -s http://localhost:8323/status | head                                  # świeżość danych, liczba VRP\ncurl -s http://localhost:8323/metrics | grep -i \"vrps_total\"                  # do Prometheusa → alert przy spadku\n\n! FRR (bgpd z -M rpki)\nrpki\n rpki cache tcp 192.0.2.53 3323 preference 1          ! walidator 1\n rpki cache tcp 192.0.2.54 3323 preference 2          ! walidator 2 (inna implementacja)\nexit\n!\nroute-map OD-OPERATORA deny 10\n match rpki invalid                                   ! ROV: Invalid odrzucamy\nroute-map OD-OPERATORA permit 20                      ! Valid i NotFound — dalej zwykła polityka\n!\nrouter bgp 64496\n neighbor 198.51.100.1 remote-as 64510\n address-family ipv4 unicast\n  neighbor 198.51.100.1 route-map OD-OPERATORA in\n exit-address-family\n\n# Weryfikacja\nvtysh -c \"show rpki cache-connection\"                 # czy sesje RTR działają\nvtysh -c \"show rpki prefix-table\" | head              # VRP otrzymane z walidatora\nvtysh -c \"show bgp ipv4 unicast 1.1.1.0/24\"           # stan walidacji przy ścieżce"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Zadanie z planu: status RPKI prefiksów dostawcy w RIPEstat",
+      "body": "Wybierz dostawcę, z którego korzysta Twoja aplikacja (chmura, CDN, dostawca API płatności) i sprawdź, czy jego prefiksy są chronione.\n\n1. **Ustal prefiksy i origin AS.** `dig +short api.dostawca.example` → adres; w RIPEstat (stat.ripe.net) wpisz adres — widget „Routing Status” pokaże ogłaszający prefiks i origin AS. Alternatywnie `whois -h whois.cymru.com \" -v <adres>\"`.\n2. **Sprawdź walidację.** W RIPEstat widget „RPKI Validation” albo zapytanie API:\n   `curl -s \"https://stat.ripe.net/data/rpki-validation/data.json?resource=AS13335&prefix=1.1.1.0/24\" | jq .data.status`\n   Wynik: valid / invalid / unknown (= NotFound) oraz lista pasujących ROA z maxLength.\n3. **Przejrzyj wszystkie prefiksy AS.** Widget „Announced Prefixes” + walidacja każdego (lub bgp.tools — kolumna RPKI). Zanotuj: ile prefiksów Valid, ile NotFound, czy są Invalid.\n4. **Oceń maxLength.** Czy ROA mają minimalny maxLength (RFC 9319), czy np. /16 z maxLength /24 przy ogłaszanym tylko /16? Luźny maxLength = możliwy forged-origin sub-prefix hijack.\n5. **Porównaj z lokalnym walidatorem.** `routinator validate --asn <AS> --prefix <prefiks>` — wynik powinien być ten sam (różnice = nieświeże dane).\n6. **Opisz skutki nieważnej ROA** (część zadania z planu): jeśli właściciel opublikuje ROA z błędnym ASN lub za krótkim maxLength, jego **prawdziwe** ogłoszenia staną się Invalid. Sieci stosujące ROV (dziś większość dużych operatorów tranzytowych i chmur) odrzucą je — klienci z tych sieci stracą dostęp, choć „nic się nie zmieniło w BGP”. Częściowa niedostępność zależna od sieci klienta to typowy podpis tego błędu.\n7. **Wniosek dla zespołu**: dostawcy z prefiksami NotFound są bardziej podatni na hijack — to argument w ocenie ryzyka dostawcy (vendor risk) i za stosowaniem TLS z weryfikacją certyfikatu wszędzie.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Granice ROV i co je uzupełnia",
+      "image": "netsec/ns03-17-limits.svg",
+      "imageAlt": "Tabela scenariuszy dla prefiksu 192.0.2.0/24 z ROA dla AS64496: hijack obcym origin AS i sub-prefix hijack są Invalid i zostaną odrzucone; zbyt szczegółowy prefiks tego samego AS też Invalid; forged origin z doklejonym prawdziwym AS i route leak są Valid i przechodzą — pomagają ASPA, role BGP i monitoring; błędna ROA właściciela unieważnia własne trasy.",
+      "body": "- **ROV sprawdza tylko parę (prefiks, origin AS)**. Atakujący, który dopisze prawdziwy AS na końcu ścieżki (**forged origin**), przejdzie — chyba że ogłasza dłuższy prefiks niż maxLength. Dlatego minimalny maxLength ma znaczenie.\n- **Route leak** zwykle zachowuje prawdziwy origin → **Valid**. Pomagają: filtry na sesjach klientów (tylko ich prefiksy z IRR/RPKI), **peerlock** (nie przyjmuj od klientów tras z AS-ami wielkich operatorów w ścieżce), **role BGP i atrybut OTC (RFC 9234)**, **ASPA**.\n- **NotFound nie znaczy „bezpieczne”** — tylko „brak deklaracji”. Ok. połowa przestrzeni nadal nie ma ROA (pokrycie stale rośnie, zwłaszcza w regionie RIPE NCC).\n- **Działanie ROV zależy od innych sieci**. Twoje ROA chronią Cię tylko u tych operatorów, którzy odrzucają Invalid; Twoja polityka ROV chroni Twoich użytkowników przed cudzymi hijackami.\n- **Dostępność walidatora**: gdy router traci wszystkie sesje RTR, po wygaśnięciu danych przestaje klasyfikować trasy (wszystko staje się NotFound) — ochrona znika po cichu. Dwa walidatory + alert.\n- **Ochrona sesji** (lekcja 16): TCP-AO/MD5, GTSM, max-prefix, filtry — RPKI ich nie zastępuje.\n- **Kontrole wykrywające**: RPKI jest prewencją; monitoring ogłoszeń (RIPE RIS Live, BGPStream, BGPalerter, bgp.tools) wykrywa to, czego prewencja nie złapie, i to, że ktoś inny Cię nie filtruje.",
+      "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Walidator ROV w Javie (IPv4 i IPv6, przetestowany)",
+      "body": "Pełny algorytm RFC 6811 mieści się w kilkudziesięciu liniach. Prefiks to para (bity sieci jako `BigInteger`, długość) — dzięki temu ten sam kod obsługuje IPv4 i IPv6. Zwróć uwagę na trzy detale: `InetAddress.getByName` z literałem IP nie wykonuje zapytania DNS; ROA AS0 nigdy nie daje Valid; wystarczy **jeden** pasujący VRP. Uruchom: `java RovValidator.java` — oczekiwany wynik: VALID, INVALID (maxLength), INVALID (obcy AS), VALID, INVALID, VALID, INVALID (/64 > 48), INVALID (AS0), NOT_FOUND. W produkcji takie sprawdzenie przydaje się np. w narzędziu, które przed zmianą ROA symuluje wpływ na wszystkie aktualnie ogłaszane trasy.",
+      "code": "import java.math.BigInteger;\nimport java.net.InetAddress;\nimport java.util.List;\n\n// Walidacja pochodzenia trasy (Route Origin Validation) wg RFC 6811 — IPv4 i IPv6.\n// java RovValidator.java\npublic class RovValidator {\n    enum State { VALID, INVALID, NOT_FOUND }\n\n    record Prefix(BigInteger net, int len, int bits) {\n        static Prefix parse(String cidr) throws Exception {\n            String[] p = cidr.split(\"/\");\n            byte[] raw = InetAddress.getByName(p[0]).getAddress();      // literał IP — bez zapytania DNS\n            int len = Integer.parseInt(p[1]), bits = raw.length * 8;\n            return new Prefix(new BigInteger(1, raw).shiftRight(bits - len), len, bits);\n        }\n        boolean covers(Prefix inner) {                                   // czy inner leży w this (lub jest równy)\n            return bits == inner.bits && inner.len >= len && inner.net.shiftRight(inner.len - len).equals(net);\n        }\n    }\n\n    record Vrp(Prefix prefix, int maxLength, long asn) {\n        static Vrp of(String cidr, int maxLength, long asn) throws Exception { return new Vrp(Prefix.parse(cidr), maxLength, asn); }\n    }\n\n    static State validate(String routePrefix, long originAs, List<Vrp> vrps) throws Exception {\n        Prefix route = Prefix.parse(routePrefix);\n        boolean covered = false;\n        for (Vrp v : vrps) {\n            if (!v.prefix().covers(route)) continue;\n            covered = true;\n            if (v.asn() != 0 && v.asn() == originAs && route.len() <= v.maxLength()) return State.VALID;\n        }\n        return covered ? State.INVALID : State.NOT_FOUND;\n    }\n\n    public static void main(String[] args) throws Exception {\n        List<Vrp> vrps = List.of(\n            Vrp.of(\"192.0.2.0/24\", 24, 64496),\n            Vrp.of(\"198.51.100.0/22\", 24, 64500),\n            Vrp.of(\"2001:db8::/32\", 48, 64496),\n            Vrp.of(\"203.0.113.0/24\", 24, 0));                             // AS0: tej przestrzeni nikt nie ogłasza\n        Object[][] routes = {\n            {\"192.0.2.0/24\", 64496L}, {\"192.0.2.0/25\", 64496L}, {\"192.0.2.0/24\", 64666L},\n            {\"198.51.101.0/24\", 64500L}, {\"198.51.100.0/25\", 64500L}, {\"2001:db8:10::/48\", 64496L},\n            {\"2001:db8:10::/64\", 64496L}, {\"203.0.113.0/24\", 64496L}, {\"8.8.8.0/24\", 15169L}};\n        for (Object[] r : routes)\n            System.out.printf(\"%-20s AS%-6d → %s%n\", r[0], r[1], validate((String) r[0], (Long) r[1], vrps));\n    }\n}"
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie to dotyka Java developera i obrońcy",
+      "image": "netsec/ns03-17-response.svg",
+      "imageAlt": "Pięć kroków reakcji na alert BGP: wykryj (monitoring nowego origin, sub-prefiksu, widoczności), potwierdź z wielu kolektorów i sond usługi, ogranicz ogłaszając bardziej szczegółowe prefiksy, eskaluj do NOC operatorów z dowodami, zamknij poprawką ROA i raportem. Lista błędów do uniknięcia.",
+      "body": "**Jako Java developer:**\n- **TLS jest Twoją ostatnią linią obrony.** Przy hijacku ruch trafia do obcej sieci — jeśli klient weryfikuje certyfikat i nazwę hosta (domyślnie w `HttpClient`), atakujący bez ważnego certyfikatu dostanie tylko błąd handshake'u. Nigdy nie wyłączaj weryfikacji („trust all”), nawet „tymczasowo”.\n- **Certyfikaty DV a BGP**: hijack prefiksu serwera może pozwolić atakującemu przejść walidację domeny u CA. Dlatego Let's Encrypt i inne CA weryfikują domenę z wielu punktów sieci (multi-perspective validation), a Ty możesz ograniczyć wystawców rekordem **CAA** w DNS.\n- **Skrypty z cudzych serwerów** (przypadek KlaySwap): skrypt ładowany z cudzego serwera może zostać podmieniony — **Subresource Integrity** (atrybut integrity) w frontendzie, przypinanie wersji i weryfikacja sum w buildzie.\n- **Objawy w aplikacji**: nagłe `SSLHandshakeException` (certyfikat nie pasuje), wzrost RTT do jednego dostawcy, timeouty tylko z części sieci klientów — sprawdź routing, zanim zaczniesz debugować kod.\n\n**Jako obrońca:**\n- Utwórz **ROA dla wszystkich prefiksów firmy** (panel RIR — w Europie hosted RPKI w portalu RIPE NCC), z minimalnym maxLength, także dla AS-ów dostawców ochrony DDoS, którzy ogłaszają Twoje prefiksy w razie ataku.\n- **ROA AS0** dla bloków, których nie używasz.\n- Monitoring: BGPalerter (alerty o nowym origin, sub-prefiksie, utracie widoczności, Invalid) → SIEM/on-call.\n- Wymagaj od operatorów ROV i filtrów (MANRS) — to kryterium w ocenie dostawcy; zgłaszaj incydenty z dowodami (kroki na ilustracji).",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Najczęstsze błędy przy wdrażaniu RPKI",
+      "body": "- **Zapomniany drugi ASN** — prefiks ogłaszany także przez dostawcę ochrony DDoS, drugi AS firmy lub chmurę (BYOIP) bez ROA dla tych AS → w razie przełączenia trasy są Invalid i znikają u połowy Internetu.\n- **Za luźny maxLength** (/16 z maxLength /24) — pozwala na forged-origin sub-prefix hijack; RFC 9319: ROA powinna odpowiadać faktycznie ogłaszanym prefiksom.\n- **Za ciasny maxLength** — ROA /22 bez maxLength, a firma ogłasza /24 dla ruchu w regionie → własne /24 są Invalid.\n- **Zmiana ROA bez symulacji** — publikacja błędnej ROA działa w kilka–kilkanaście minut na całym świecie; sprawdź najpierw wpływ (walidator, narzędzia RIR pokazują, które ogłaszane trasy staną się Invalid).\n- **Migracja operatora w złej kolejności** — usunięcie starej ROA przed przełączeniem lub brak nowej ROA przed pierwszym ogłoszeniem. Poprawnie: dodaj ROA dla nowego AS → potwierdź → przełącz → usuń starą.\n- **Jeden walidator, bez monitoringu** — awaria lub nieświeże dane po cichu wyłączają ROV.\n- **Mylenie origin AS z sąsiadem** — origin to OSTATNI AS w AS_PATH, sąsiad to pierwszy.\n- **„Valid = bezpieczne”** — route leak i forged origin też bywają Valid.\n- **Wygasłe certyfikaty / niedziałające repozytorium** przy delegated RPKI (własny CA) — ROA znikają, trasy stają się NotFound. Hosted RPKI u RIR zdejmuje ten obowiązek z firmy.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Źle: ROA i polityka, które dają fałszywe poczucie bezpieczeństwa",
+      "body": "Firma „wdrożyła RPKI” — ROA istnieje, router ma rpki — ale każdy element ma dziurę.",
+      "code": "# ROA w portalu RIR\nPrefiks 198.51.100.0/22   maxLength 24   AS64500      # ogłaszany jest tylko /22 → osiem /24 do przejęcia (forged origin)\n# brak ROA dla AS dostawcy DDoS (AS64520), który ogłasza /24 w razie ataku → w kryzysie ruch znika\n\n! FRR\nrpki\n rpki cache tcp 192.0.2.53 3323 preference 1          ! jedyny walidator, bez monitoringu\nexit\nroute-map OD-OPERATORA permit 10\n match rpki invalid\n set local-preference 50                              ! Invalid tylko „mniej lubiany” — przy braku innej trasy i tak wygra\nroute-map OD-OPERATORA permit 20\n!\n! brak filtrów prefiksów od klientów, brak max-prefix, brak monitoringu ogłoszeń,\n! brak procedury: kto i jak zmienia ROA"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Dobrze: minimalne ROA, odrzucanie Invalid, nadmiarowość i monitoring",
+      "body": "Każdy prefiks ma ROA dokładnie na to, co jest ogłaszane, plus wpisy dla AS-ów, które legalnie mogą ogłaszać firmę. Invalid jest odrzucany. Dwa walidatory i alarm. Monitoring jako kontrola wykrywająca.",
+      "code": "# ROA (minimalne, RFC 9319)\n198.51.100.0/22   maxLength 22   AS64500              # agregat\n198.51.101.0/24   maxLength 24   AS64500              # /24 ogłaszany dla regionu\n198.51.100.0/22   maxLength 24   AS64520              # dostawca DDoS: ogłasza /24 tylko w razie ataku (świadoma decyzja)\n203.0.113.0/24    maxLength 24   AS0                  # nieużywany blok: nikt nie ma go ogłaszać\n\n! FRR\nrpki\n rpki cache tcp 192.0.2.53 3323 preference 1          ! Routinator\n rpki cache tcp 192.0.2.54 3323 preference 2          ! rpki-client (inna implementacja)\nexit\nroute-map OD-OPERATORA deny 10\n match rpki invalid\nroute-map OD-OPERATORA permit 20\n\n# BGPalerter — config.yml (fragment) + prefixes.yml\n#   198.51.100.0/22: { asn: [64500], ignoreMorespecifics: false, description: \"produkcja\" }\n#   monitory: hijack, newprefix, visibility, rpki (Invalid/brak ROA), path (nieoczekiwany sąsiad)\n#   raporty → Slack/e-mail/syslog → SIEM, dyżur on-call\n# Prometheus: alert, gdy liczba VRP spada o >10% lub dane walidatora starsze niż 1 h\n# Procedura zmian ROA: zgłoszenie zmiany, symulacja wpływu, okno, weryfikacja z RIPEstat"
+    },
+    {
+      "type": "WHEN_TO_USE",
+      "heading": "Co wdrożyć, w zależności od tego, kim jesteś",
+      "body": "- **Firma bez własnego AS (adresy od operatora, chmura)** — nie tworzysz ROA (robi to operator/chmura). Twoje działania: TLS z weryfikacją wszędzie, CAA w DNS, SRI dla skryptów z CDN, wybór dostawców z ROA i ROV, monitoring dostępności z wielu regionów.\n- **Firma z własnymi adresami PI / BYOIP w chmurze** — ROA dla każdego prefiksu (także dla AS chmury przy BYOIP — AWS, Azure i GCP wymagają ROA dla swojego AS), minimalny maxLength, ROA AS0 dla nieużywanych bloków, monitoring BGPalerter.\n- **Firma z własnym AS i sesjami BGP** — wszystko powyżej + ROV „odrzucaj Invalid” na routerach brzegowych, dwa walidatory, filtry i max-prefix, TCP-AO/MD5 i GTSM, logi sesji do SIEM.\n- **Operator / ISP** — dodatkowo filtry klientów z IRR/RPKI (bgpq4), peerlock, role BGP (RFC 9234), ASPA gdy dostępne, BCP 38 (anti-spoofing), działania MANRS, kontakt NOC w PeeringDB.\n- **Nie warto**: tworzyć własnego CA RPKI (delegated) bez zespołu, który utrzyma repozytorium 24/7 — hosted RPKI u RIR jest prostsze i bezpieczniejsze.",
+      "code": null
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Podsumowanie",
+      "body": "- BGP z natury ufa ogłoszeniom — stąd hijacki (YouTube 2008, Route 53 2018, KlaySwap 2022) i route leaks (2019).\n- **RPKI**: Trust Anchor (5 RIR) → certyfikat zasobów → **ROA** (prefiks, maxLength, ASN) → repozytorium → **walidator** (Routinator, rpki-client, FORT) → **VRP** → router przez **RTR**.\n- **ROV (RFC 6811)**: brak pokrywającego VRP → **NotFound**; pokrycie i dopasowanie (ASN ≠ 0, długość ≤ maxLength) → **Valid**; pokrycie bez dopasowania → **Invalid**. Jeden pasujący VRP wystarczy.\n- Polityka: **odrzucaj Invalid**; NotFound to nie „bezpieczne”, tylko „nieznane”.\n- **Granice**: forged origin i route leaks bywają Valid → minimalny maxLength (RFC 9319), ASPA, role BGP (RFC 9234), peerlock, filtry IRR, monitoring.\n- **Ryzyka własne**: zapomniany ASN dostawcy DDoS lub chmury, zła kolejność przy migracji, jeden walidator — Twoja ROA potrafi wyłączyć Ci Internet.\n- **Dla developera**: TLS z weryfikacją, CAA, SRI i monitoring z wielu regionów chronią aplikację, gdy routing zawiedzie.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.0/24, AS_PATH 3356 64496. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Valid — pasuje VRP 192.0.2.0/24-24 AS64496. Origin AS = 64496 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.0/25, AS_PATH 3356 64496. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Invalid — prefiks dłuższy niż maxLength. Origin AS = 64496 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.0/24, AS_PATH 174 64666. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Invalid — origin AS nie zgadza się z żadnym VRP. Origin AS = 64666 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.128/25, AS_PATH 1299 64666. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Invalid — origin AS nie zgadza się z żadnym VRP. Origin AS = 64666 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.0.0/16, AS_PATH 3356 64496. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "NotFound — żaden VRP nie obejmuje prefiksu. Origin AS = 64496 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.0/24, AS_PATH 64666 64496. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Valid — pasuje VRP 192.0.2.0/24-24 AS64496. Origin AS = 64496 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA: 198.51.100.0/22, maxLength 24, AS64500. Trasa 198.51.101.0/24, AS_PATH 5617 64500. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Valid — pasuje VRP 198.51.100.0/22-24 AS64500. Origin AS = 64500 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA: 198.51.100.0/22, maxLength 24, AS64500. Trasa 198.51.103.0/25, AS_PATH 5617 64500. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Invalid — prefiks dłuższy niż maxLength. Origin AS = 64500 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA: 2001:db8::/32, maxLength 48, AS64496. Trasa 2001:db8:abcd::/48, AS_PATH 6939 64496. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Valid — pasuje VRP 2001:db8::/32-48 AS64496. Origin AS = 64496 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA: 2001:db8::/32, maxLength 48, AS64496. Trasa 2001:db8:abcd::/56, AS_PATH 6939 64496. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Invalid — prefiks dłuższy niż maxLength. Origin AS = 64496 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "ROA AS0: 203.0.113.0/24, maxLength 24, AS0 (przestrzeń nieużywana). Trasa 203.0.113.0/24, AS_PATH 3356 64496. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Invalid — ROA AS0 — tej przestrzeni nikt nie powinien ogłaszać. Origin AS = 64496 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "Migracja: dwie ROA 192.0.2.0/24 maxLength 24 — AS64496 i AS64511. Trasa 192.0.2.0/24, AS_PATH 3356 64511. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Valid — pasuje VRP 192.0.2.0/24-24 AS64511. Origin AS = 64511 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "Dwie ROA: 198.51.100.0/22 maxLength 22 AS64501 oraz 198.51.100.0/24 maxLength 24 AS64500. Trasa 198.51.100.0/24, AS_PATH 1299 64501. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Invalid — prefiks dłuższy niż maxLength. Origin AS = 64501 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "Dwie ROA: 198.51.100.0/22 maxLength 22 AS64501 oraz 198.51.100.0/24 maxLength 24 AS64500. Trasa 198.51.100.0/22, AS_PATH 1299 64501. Jaki stan ROV i dlaczego?",
+      "hint": "Najpierw pokrycie, potem dopasowanie: ASN (≠ 0) i długość ≤ maxLength.",
+      "solution": "Valid — pasuje VRP 198.51.100.0/22-22 AS64501. Origin AS = 64501 (ostatni w AS_PATH)."
+    },
+    {
+      "prompt": "Wykonaj zadanie z planu: sprawdź w RIPEstat status RPKI wszystkich prefiksów wybranego dostawcy (np. AS13335) i opisz skutki nieważnej ROA.",
+      "hint": "Announced Prefixes + RPKI Validation, API rpki-validation.",
+      "solution": "Przykładowy wynik dla dużego CDN: wszystkie prefiksy Valid, ROA z maxLength równym ogłaszanej długości lub /24; brak Invalid. Skutki nieważnej ROA (np. ROA z błędnym ASN po migracji): prawdziwe ogłoszenia stają się Invalid, sieci stosujące ROV (większość dużych tranzytów i chmur) je odrzucają — część klientów traci dostęp, inni (bez ROV) dalej działają; objaw to niedostępność zależna od sieci klienta, rozwiązanie — poprawienie ROA (propagacja w kilkanaście minut) i procedura zmian z symulacją wpływu."
+    },
+    {
+      "prompt": "Firma ma 198.51.100.0/22 i ROA z maxLength 24, ale ogłasza tylko /22. Opisz atak, który umożliwia ta ROA, i poprawkę.",
+      "hint": "Forged origin + sub-prefiks.",
+      "solution": "Atakujący ogłasza 198.51.101.0/24 z AS_PATH kończącą się na prawdziwym AS64500 (forged origin). ROV: VRP obejmuje, ASN zgadza się, /24 ≤ 24 → Valid. /24 jest bardziej szczegółowy niż /22, więc wygrywa w tablicach routingu — ruch do części adresów trafia do atakującego. Poprawka: maxLength 22 (ROA dokładnie na ogłaszany prefiks, RFC 9319); wtedy /24 będzie Invalid i odrzucony przez sieci z ROV. Jeśli /24 bywają potrzebne — osobne ROA tylko dla tych /24."
+    },
+    {
+      "prompt": "Zaplanuj zmianę operatora z AS64496 na AS64511 dla prefiksu 192.0.2.0/24 tak, by nie stracić dostępności u sieci stosujących ROV.",
+      "hint": "Dwie ROA na czas migracji.",
+      "solution": "Kroki: 1) dodaj ROA 192.0.2.0/24 maxLength 24 AS64511 (stara zostaje); 2) odczekaj propagację (co najmniej kilkadziesiąt minut) i potwierdź w RIPEstat oraz lokalnym walidatorze, że para (192.0.2.0/24, AS64511) jest Valid; 3) przełącz ogłoszenia na nowego operatora, sprawdź widoczność w kolektorach; 4) po zakończeniu okna i potwierdzeniu, że stary AS nie ogłasza prefiksu, usuń starą ROA. Przez cały czas oba ogłoszenia są Valid."
+    },
+    {
+      "prompt": "Dlaczego route leak z 2019 roku nie zostałby zatrzymany przez ROV, a co by go zatrzymało?",
+      "hint": "Origin bez zmian.",
+      "solution": "W przecieku trasy miały prawdziwy origin AS (a nawet były bardziej szczegółowe trasy z optymalizatora, ale z poprawnym origin) — ROV sprawdza tylko parę prefiks + origin, więc wynik byłby Valid (lub NotFound bez ROA; w części przypadków bardziej szczegółowe prefiksy byłyby Invalid przez maxLength). Zatrzymałyby go: filtry prefiksów i max-prefix na sesji z klientem u dużego operatora, peerlock, role BGP z atrybutem OTC (RFC 9234), ASPA (klient nie jest dostawcą dla dostawcy), wyłączenie eksportu tras z optymalizatorów."
+    },
+    {
+      "prompt": "Opisz, jak zbudujesz monitoring prefiksów firmy z BGPalerter i co dokładnie ma trafić do SIEM.",
+      "hint": "prefixes.yml, monitory, reporty.",
+      "solution": "BGPalerter z danymi RIPE RIS Live; prefixes.yml: każdy prefiks z dozwolonymi ASN, ignoreMorespecifics: false, grupa (dyżur). Monitory: hijack (inny origin), newprefix (nowy sub-prefiks), visibility (spadek widoczności, np. po własnym błędzie), path (nieoczekiwane AS w ścieżce), rpki (Invalid lub brak ROA). Reporty: syslog/HTTP do SIEM i komunikator dyżuru. W SIEM: czas UTC, prefiks, obserwowany origin i AS_PATH, liczba kolektorów, typ alertu, oczekiwany stan; korelacja z sondami syntetycznymi aplikacji (DNS, TCP, TLS) i z kalendarzem zmian sieciowych."
+    },
+    {
+      "prompt": "Wyjaśnij różnicę między stanem ROV a polityką routera. Podaj dwie różne polityki i ich skutki.",
+      "hint": "Klasyfikacja vs decyzja.",
+      "solution": "Stan (Valid/Invalid/NotFound) to wynik klasyfikacji według VRP. Polityka to decyzja w route-map: (a) „deny Invalid” — trasa Invalid nie trafia do tablicy; przy hijacku zostaje tylko prawdziwa trasa (lub żadna, jeśli prawdziwej nie ma); zalecane. (b) „Invalid → niższy LOCAL_PREF” — Invalid przegrywa z inną ścieżką do TEGO SAMEGO prefiksu, ale sub-prefix hijack i tak wygrywa przez longest prefix match, a gdy innej ścieżki brak, Invalid jest używany — ochrona iluzoryczna; bywa etapem przejściowym przy wdrożeniu (najpierw tylko logowanie i analiza wpływu)."
+    },
+    {
+      "prompt": "Co się stanie z ochroną ROV, gdy router straci połączenie RTR z jedynym walidatorem? Jak to wykryć i jak temu zapobiec?",
+      "hint": "Wygasanie danych, NotFound.",
+      "solution": "Router przez pewien czas (expire interval z RTR, typowo do 2 h) używa ostatnich VRP; po wygaśnięciu kasuje je i wszystkie trasy stają się NotFound — Invalid przestają być odrzucane, ochrona znika po cichu, bez awarii ruchu. Wykrywanie: monitoring „show rpki cache-connection”, liczby VRP na routerze, metryk walidatora (czas ostatniej aktualizacji). Zapobieganie: dwa walidatory w różnych lokalizacjach i różnych implementacjach, alerty, procedura odtworzenia."
+    },
+    {
+      "prompt": "Jak TLS chroni aplikację Java przed skutkami hijacku prefiksu serwera API, a czego nie chroni?",
+      "hint": "Poufność i integralność vs dostępność.",
+      "solution": "Jeśli klient weryfikuje łańcuch certyfikatu i nazwę hosta, atakujący, który przejął ruch, nie przedstawi ważnego certyfikatu dla domeny API — handshake kończy się SSLHandshakeException, dane i tokeny nie wyciekają (poufność, integralność, uwierzytelnienie serwera). TLS nie chroni dostępności (usługa jest niedostępna dla przejętej części Internetu), nie chroni przed atakującym, który zdobył certyfikat DV dzięki hijackowi podczas walidacji domeny (stąd multi-perspective validation w CA i CAA), ani przed ruchem bez TLS (np. DNS bez DNSSEC)."
+    },
+    {
+      "prompt": "Dlaczego zaleca się dwa walidatory różnych implementacji (np. Routinator i rpki-client)?",
+      "hint": "Błąd oprogramowania, awaria, nieświeże dane.",
+      "solution": "Błąd w jednej implementacji (parsowanie obiektów, obsługa nowego typu, crash przy uszkodzonym repozytorium) albo awaria serwera nie powinny wyłączać ROV ani — gorzej — produkować błędnej listy VRP. Router z dwoma źródłami RTR przełączy się na drugie; porównywanie liczby VRP z obu walidatorów wykrywa anomalie (np. nagły spadek po błędzie repozytorium RIR)."
+    },
+    {
+      "prompt": "Przy BYOIP (przeniesieniu własnych adresów do AWS) dostawca wymaga ROA. Dlaczego i dla jakiego AS?",
+      "hint": "Chmura ogłasza Twój prefiks.",
+      "solution": "Po BYOIP prefiks firmy jest ogłaszany do Internetu przez AS chmury (np. AS16509 Amazon). Bez ROA autoryzującej ten AS (a przy istniejącej ROA tylko dla AS firmy) ogłoszenie byłoby Invalid i odrzucane przez sieci z ROV. Dlatego tworzysz ROA: prefiks, maxLength zgodny z tym, co chmura ogłasza (np. /24), ASN chmury — i dopiero potem uruchamiasz ogłaszanie. Proces jest zarazem dowodem, że kontrolujesz prefiks."
+    },
+    {
+      "prompt": "Ułóż szablon zgłoszenia incydentu BGP do NOC operatora, który ogłasza Twój prefiks.",
+      "hint": "Fakty, czas UTC, dowody.",
+      "solution": "Temat: „Unauthorized announcement of 198.51.100.0/24 (AS64500) from AS64666”. Treść: czas pierwszej obserwacji (UTC); prefiks; prawowity origin AS i link do ROA (stan Valid dla AS64500, Invalid dla AS64666); obserwowane AS_PATH z co najmniej dwóch kolektorów (RIPE RIS, RouteViews) z linkami; wpływ (niedostępność usługi X z sieci Y); prośba: wycofanie ogłoszenia i sprawdzenie filtrów na sesji klienta; kontakt 24/7. Bez oskarżeń o intencję. Kontakty NOC: PeeringDB, whois (abuse-c), grupy operatorskie."
+    },
+    {
+      "prompt": "Dlaczego NotFound jest akceptowany przez routery, a nie odrzucany jak Invalid?",
+      "hint": "Pokrycie ROA nie jest pełne.",
+      "solution": "Duża część przestrzeni adresowej nadal nie ma ROA (pokrycie wynosi ok. połowy prefiksów i rośnie). Odrzucanie NotFound odcięłoby ogromną część Internetu. NotFound oznacza tylko „właściciel nie złożył deklaracji” — nie ma podstaw, by uznać trasę za fałszywą. Invalid oznacza sprzeczność z deklaracją właściciela, dlatego jest odrzucany."
+    },
+    {
+      "prompt": "Wymień trzy kontrole prewencyjne i dwie wykrywające dla bezpieczeństwa routingu w firmie z własnym AS (terminologia Security+).",
+      "hint": "Prewencja vs detekcja.",
+      "solution": "Prewencyjne: ROA z minimalnym maxLength (i ROA AS0), ROV „deny Invalid” na routerach brzegowych, filtry prefiksów i max-prefix na sesjach, TCP-AO i GTSM, ACL na port 179. Wykrywające: monitoring ogłoszeń (BGPalerter/RIS Live, bgp.tools), logowanie zmian sesji BGP i metryk walidatora do SIEM, sondy syntetyczne usług z wielu regionów. Korygujące: procedura reakcji (ogłoszenie bardziej szczegółowych prefiksów, eskalacja do NOC)."
+    },
+    {
+      "prompt": "Policz: ile prefiksów /24 może zostać przejętych metodą forged-origin przy ROA 10.0.0.0/16 (dla przykładu) z maxLength 24, jeśli firma ogłasza tylko /16?",
+      "hint": "2^(24−16).",
+      "solution": "Wszystkie 256 prefiksy /24 (oraz /17–/23) są „dozwolone” przez ROA, a nie są ogłaszane — każdy z nich atakujący może ogłosić z doklejonym prawdziwym AS i dostanie Valid; bardziej szczegółowy prefiks wygra longest prefix match. Przy maxLength 16 wszystkie byłyby Invalid."
+    },
+    {
+      "prompt": "Jak ograniczyć ryzyko, że Twoja aplikacja (frontend) wczyta podmieniony skrypt z CDN po przejęciu prefiksu serwera, z którego go pobiera (jak KlaySwap)?",
+      "hint": "SRI, self-hosting, CSP.",
+      "solution": "Subresource Integrity: <script src=... integrity=\"sha384-...\" crossorigin> — przeglądarka odrzuci zmieniony plik. Hostowanie krytycznych bibliotek u siebie (z weryfikacją sum w buildzie, lockfile). Content-Security-Policy ograniczająca źródła skryptów. TLS z HSTS (podmiana wymagałaby też certyfikatu). Monitoring integralności zasobów i alerty z raportów CSP."
+    },
+    {
+      "prompt": "Czym różni się IRR od RPKI i dlaczego operatorzy używają obu?",
+      "hint": "Kryptografia vs zasięg i historia.",
+      "solution": "IRR (RIPE DB, RADB, inne) to bazy obiektów route/route6 i as-set utrzymywane przez właścicieli i operatorów; część baz nie weryfikuje uprawnień (można w nich zarejestrować cudzy prefiks), dane bywają nieaktualne. RPKI jest kryptograficznie powiązane z przydziałem RIR — mocniejszy dowód, ale opisuje tylko origin. Operatorzy budują filtry prefiksów dla klientów z IRR (bgpq4 z as-set), uzupełniając je ROV — IRR daje listę „co klient może ogłaszać”, RPKI weryfikuje „kto jest właścicielem”."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "[01] ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.0/24, AS_PATH 3356 64496. Jaki stan ROV?",
+      "options": {
+        "A": "NotFound",
+        "B": "Invalid",
+        "C": "Valid",
+        "D": "Zależy od LOCAL_PREF"
+      },
+      "correct": "C",
+      "explanation": "pasuje VRP 192.0.2.0/24-24 AS64496."
+    },
+    {
+      "question": "[02] ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.0/25, AS_PATH 3356 64496. Jaki stan ROV?",
+      "options": {
+        "A": "NotFound",
+        "B": "Zależy od LOCAL_PREF",
+        "C": "Valid",
+        "D": "Invalid"
+      },
+      "correct": "D",
+      "explanation": "prefiks dłuższy niż maxLength."
+    },
+    {
+      "question": "[03] ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.0/24, AS_PATH 174 64666. Jaki stan ROV?",
+      "options": {
+        "A": "Valid",
+        "B": "Invalid",
+        "C": "NotFound",
+        "D": "Zależy od LOCAL_PREF"
+      },
+      "correct": "B",
+      "explanation": "origin AS nie zgadza się z żadnym VRP."
+    },
+    {
+      "question": "[04] ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.128/25, AS_PATH 1299 64666. Jaki stan ROV?",
+      "options": {
+        "A": "Invalid",
+        "B": "Valid",
+        "C": "Zależy od LOCAL_PREF",
+        "D": "NotFound"
+      },
+      "correct": "A",
+      "explanation": "origin AS nie zgadza się z żadnym VRP."
+    },
+    {
+      "question": "[05] ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.0.0/16, AS_PATH 3356 64496. Jaki stan ROV?",
+      "options": {
+        "A": "Valid",
+        "B": "NotFound",
+        "C": "Zależy od LOCAL_PREF",
+        "D": "Invalid"
+      },
+      "correct": "B",
+      "explanation": "żaden VRP nie obejmuje prefiksu."
+    },
+    {
+      "question": "[06] ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 198.51.100.0/24, AS_PATH 3356 64496. Jaki stan ROV?",
+      "options": {
+        "A": "NotFound",
+        "B": "Zależy od LOCAL_PREF",
+        "C": "Valid",
+        "D": "Invalid"
+      },
+      "correct": "A",
+      "explanation": "żaden VRP nie obejmuje prefiksu."
+    },
+    {
+      "question": "[07] ROA: 192.0.2.0/24, maxLength 24, AS64496. Trasa 192.0.2.0/24, AS_PATH 64666 64496. Jaki stan ROV?",
+      "options": {
+        "A": "Zależy od LOCAL_PREF",
+        "B": "NotFound",
+        "C": "Invalid",
+        "D": "Valid"
+      },
+      "correct": "D",
+      "explanation": "pasuje VRP 192.0.2.0/24-24 AS64496."
+    },
+    {
+      "question": "[08] ROA: 198.51.100.0/22, maxLength 24, AS64500. Trasa 198.51.100.0/22, AS_PATH 5617 64500. Jaki stan ROV?",
+      "options": {
+        "A": "NotFound",
+        "B": "Invalid",
+        "C": "Valid",
+        "D": "Zależy od LOCAL_PREF"
+      },
+      "correct": "C",
+      "explanation": "pasuje VRP 198.51.100.0/22-24 AS64500."
+    },
+    {
+      "question": "[09] ROA: 198.51.100.0/22, maxLength 24, AS64500. Trasa 198.51.101.0/24, AS_PATH 5617 64500. Jaki stan ROV?",
+      "options": {
+        "A": "NotFound",
+        "B": "Invalid",
+        "C": "Zależy od LOCAL_PREF",
+        "D": "Valid"
+      },
+      "correct": "D",
+      "explanation": "pasuje VRP 198.51.100.0/22-24 AS64500."
+    },
+    {
+      "question": "[10] ROA: 198.51.100.0/22, maxLength 24, AS64500. Trasa 198.51.103.0/25, AS_PATH 5617 64500. Jaki stan ROV?",
+      "options": {
+        "A": "NotFound",
+        "B": "Zależy od LOCAL_PREF",
+        "C": "Invalid",
+        "D": "Valid"
+      },
+      "correct": "C",
+      "explanation": "prefiks dłuższy niż maxLength."
+    },
+    {
+      "question": "[11] ROA: 198.51.100.0/22, maxLength 24, AS64500. Trasa 198.51.102.0/23, AS_PATH 5617 64502. Jaki stan ROV?",
+      "options": {
+        "A": "Zależy od LOCAL_PREF",
+        "B": "Invalid",
+        "C": "NotFound",
+        "D": "Valid"
+      },
+      "correct": "B",
+      "explanation": "origin AS nie zgadza się z żadnym VRP."
+    },
+    {
+      "question": "[12] ROA: 2001:db8::/32, maxLength 48, AS64496. Trasa 2001:db8::/32, AS_PATH 6939 64496. Jaki stan ROV?",
+      "options": {
+        "A": "Valid",
+        "B": "Zależy od LOCAL_PREF",
+        "C": "NotFound",
+        "D": "Invalid"
+      },
+      "correct": "A",
+      "explanation": "pasuje VRP 2001:db8::/32-48 AS64496."
+    },
+    {
+      "question": "[13] ROA: 2001:db8::/32, maxLength 48, AS64496. Trasa 2001:db8:abcd::/48, AS_PATH 6939 64496. Jaki stan ROV?",
+      "options": {
+        "A": "Valid",
+        "B": "NotFound",
+        "C": "Invalid",
+        "D": "Zależy od LOCAL_PREF"
+      },
+      "correct": "A",
+      "explanation": "pasuje VRP 2001:db8::/32-48 AS64496."
+    },
+    {
+      "question": "[14] ROA: 2001:db8::/32, maxLength 48, AS64496. Trasa 2001:db8:abcd::/56, AS_PATH 6939 64496. Jaki stan ROV?",
+      "options": {
+        "A": "NotFound",
+        "B": "Zależy od LOCAL_PREF",
+        "C": "Valid",
+        "D": "Invalid"
+      },
+      "correct": "D",
+      "explanation": "prefiks dłuższy niż maxLength."
+    },
+    {
+      "question": "[15] ROA: 2001:db8::/32, maxLength 48, AS64496. Trasa 2001:db9::/32, AS_PATH 6939 64496. Jaki stan ROV?",
+      "options": {
+        "A": "Invalid",
+        "B": "NotFound",
+        "C": "Zależy od LOCAL_PREF",
+        "D": "Valid"
+      },
+      "correct": "B",
+      "explanation": "żaden VRP nie obejmuje prefiksu."
+    },
+    {
+      "question": "[16] ROA: 2001:db8::/32, maxLength 48, AS64496. Trasa 2001:db8:1::/48, AS_PATH 6939 64497. Jaki stan ROV?",
+      "options": {
+        "A": "Valid",
+        "B": "NotFound",
+        "C": "Invalid",
+        "D": "Zależy od LOCAL_PREF"
+      },
+      "correct": "C",
+      "explanation": "origin AS nie zgadza się z żadnym VRP."
+    },
+    {
+      "question": "[17] ROA AS0: 203.0.113.0/24, maxLength 24, AS0 (przestrzeń nieużywana). Trasa 203.0.113.0/24, AS_PATH 3356 64496. Jaki stan ROV?",
+      "options": {
+        "A": "Zależy od LOCAL_PREF",
+        "B": "Invalid",
+        "C": "NotFound",
+        "D": "Valid"
+      },
+      "correct": "B",
+      "explanation": "ROA AS0 — tej przestrzeni nikt nie powinien ogłaszać."
+    },
+    {
+      "question": "[18] ROA AS0: 203.0.113.0/24, maxLength 24, AS0 (przestrzeń nieużywana). Trasa 203.0.113.0/25, AS_PATH 3356 64499. Jaki stan ROV?",
+      "options": {
+        "A": "Invalid",
+        "B": "Zależy od LOCAL_PREF",
+        "C": "NotFound",
+        "D": "Valid"
+      },
+      "correct": "A",
+      "explanation": "ROA AS0 — tej przestrzeni nikt nie powinien ogłaszać."
+    },
+    {
+      "question": "[19] Migracja: dwie ROA 192.0.2.0/24 maxLength 24 — AS64496 i AS64511. Trasa 192.0.2.0/24, AS_PATH 3356 64511. Jaki stan ROV?",
+      "options": {
+        "A": "Invalid",
+        "B": "Zależy od LOCAL_PREF",
+        "C": "Valid",
+        "D": "NotFound"
+      },
+      "correct": "C",
+      "explanation": "pasuje VRP 192.0.2.0/24-24 AS64511."
+    },
+    {
+      "question": "[20] Migracja: dwie ROA 192.0.2.0/24 maxLength 24 — AS64496 i AS64511. Trasa 192.0.2.0/24, AS_PATH 3356 64496. Jaki stan ROV?",
+      "options": {
+        "A": "Zależy od LOCAL_PREF",
+        "B": "NotFound",
+        "C": "Invalid",
+        "D": "Valid"
+      },
+      "correct": "D",
+      "explanation": "pasuje VRP 192.0.2.0/24-24 AS64496."
+    },
+    {
+      "question": "[21] Migracja: dwie ROA 192.0.2.0/24 maxLength 24 — AS64496 i AS64511. Trasa 192.0.2.0/24, AS_PATH 3356 64512. Jaki stan ROV?",
+      "options": {
+        "A": "Zależy od LOCAL_PREF",
+        "B": "Valid",
+        "C": "NotFound",
+        "D": "Invalid"
+      },
+      "correct": "D",
+      "explanation": "origin AS nie zgadza się z żadnym VRP."
+    },
+    {
+      "question": "[22] Dwie ROA: 198.51.100.0/22 maxLength 22 AS64501 oraz 198.51.100.0/24 maxLength 24 AS64500. Trasa 198.51.100.0/24, AS_PATH 1299 64500. Jaki stan ROV?",
+      "options": {
+        "A": "Valid",
+        "B": "Zależy od LOCAL_PREF",
+        "C": "NotFound",
+        "D": "Invalid"
+      },
+      "correct": "A",
+      "explanation": "pasuje VRP 198.51.100.0/24-24 AS64500."
+    },
+    {
+      "question": "[23] Dwie ROA: 198.51.100.0/22 maxLength 22 AS64501 oraz 198.51.100.0/24 maxLength 24 AS64500. Trasa 198.51.100.0/24, AS_PATH 1299 64501. Jaki stan ROV?",
+      "options": {
+        "A": "Valid",
+        "B": "NotFound",
+        "C": "Invalid",
+        "D": "Zależy od LOCAL_PREF"
+      },
+      "correct": "C",
+      "explanation": "prefiks dłuższy niż maxLength."
+    },
+    {
+      "question": "[24] Dwie ROA: 198.51.100.0/22 maxLength 22 AS64501 oraz 198.51.100.0/24 maxLength 24 AS64500. Trasa 198.51.101.0/24, AS_PATH 1299 64501. Jaki stan ROV?",
+      "options": {
+        "A": "Valid",
+        "B": "Invalid",
+        "C": "NotFound",
+        "D": "Zależy od LOCAL_PREF"
+      },
+      "correct": "B",
+      "explanation": "prefiks dłuższy niż maxLength."
+    },
+    {
+      "question": "[25] Dwie ROA: 198.51.100.0/22 maxLength 22 AS64501 oraz 198.51.100.0/24 maxLength 24 AS64500. Trasa 198.51.100.0/22, AS_PATH 1299 64501. Jaki stan ROV?",
+      "options": {
+        "A": "Zależy od LOCAL_PREF",
+        "B": "Invalid",
+        "C": "Valid",
+        "D": "NotFound"
+      },
+      "correct": "C",
+      "explanation": "pasuje VRP 198.51.100.0/22-22 AS64501."
+    },
+    {
+      "question": "[01] Dlaczego trasa 192.0.2.0/24 z origin AS64496 ma stan Valid (ROA: 192.0.2.0/24, maxLength 24, AS64496)?",
+      "options": {
+        "A": "żaden VRP nie obejmuje prefiksu",
+        "B": "pasuje VRP",
+        "C": "prefiks dłuższy niż maxLength",
+        "D": "origin AS nie zgadza się z żadnym VRP"
+      },
+      "correct": "B",
+      "explanation": "Valid."
+    },
+    {
+      "question": "[02] Dlaczego trasa 192.0.2.0/25 z origin AS64496 ma stan Invalid (ROA: 192.0.2.0/24, maxLength 24, AS64496)?",
+      "options": {
+        "A": "pasuje VRP",
+        "B": "żaden VRP nie obejmuje prefiksu",
+        "C": "origin AS nie zgadza się z żadnym VRP",
+        "D": "prefiks dłuższy niż maxLength"
+      },
+      "correct": "D",
+      "explanation": "Invalid."
+    },
+    {
+      "question": "[03] Dlaczego trasa 192.0.2.0/24 z origin AS64666 ma stan Invalid (ROA: 192.0.2.0/24, maxLength 24, AS64496)?",
+      "options": {
+        "A": "origin AS nie zgadza się z żadnym VRP",
+        "B": "prefiks dłuższy niż maxLength",
+        "C": "żaden VRP nie obejmuje prefiksu",
+        "D": "pasuje VRP"
+      },
+      "correct": "A",
+      "explanation": "Invalid."
+    },
+    {
+      "question": "[04] Dlaczego trasa 192.0.2.128/25 z origin AS64666 ma stan Invalid (ROA: 192.0.2.0/24, maxLength 24, AS64496)?",
+      "options": {
+        "A": "origin AS nie zgadza się z żadnym VRP",
+        "B": "żaden VRP nie obejmuje prefiksu",
+        "C": "prefiks dłuższy niż maxLength",
+        "D": "pasuje VRP"
+      },
+      "correct": "A",
+      "explanation": "Invalid."
+    },
+    {
+      "question": "[06] Dlaczego trasa 198.51.100.0/24 z origin AS64496 ma stan NotFound (ROA: 192.0.2.0/24, maxLength 24, AS64496)?",
+      "options": {
+        "A": "pasuje VRP",
+        "B": "prefiks dłuższy niż maxLength",
+        "C": "żaden VRP nie obejmuje prefiksu",
+        "D": "origin AS nie zgadza się z żadnym VRP"
+      },
+      "correct": "C",
+      "explanation": "NotFound."
+    },
+    {
+      "question": "[07] Dlaczego trasa 192.0.2.0/24 z origin AS64496 ma stan Valid (ROA: 192.0.2.0/24, maxLength 24, AS64496)?",
+      "options": {
+        "A": "żaden VRP nie obejmuje prefiksu",
+        "B": "origin AS nie zgadza się z żadnym VRP",
+        "C": "prefiks dłuższy niż maxLength",
+        "D": "pasuje VRP"
+      },
+      "correct": "D",
+      "explanation": "Valid."
+    },
+    {
+      "question": "[08] Dlaczego trasa 198.51.100.0/22 z origin AS64500 ma stan Valid (ROA: 198.51.100.0/22, maxLength 24, AS64500)?",
+      "options": {
+        "A": "origin AS nie zgadza się z żadnym VRP",
+        "B": "pasuje VRP",
+        "C": "żaden VRP nie obejmuje prefiksu",
+        "D": "prefiks dłuższy niż maxLength"
+      },
+      "correct": "B",
+      "explanation": "Valid."
+    },
+    {
+      "question": "[09] Dlaczego trasa 198.51.101.0/24 z origin AS64500 ma stan Valid (ROA: 198.51.100.0/22, maxLength 24, AS64500)?",
+      "options": {
+        "A": "origin AS nie zgadza się z żadnym VRP",
+        "B": "prefiks dłuższy niż maxLength",
+        "C": "pasuje VRP",
+        "D": "żaden VRP nie obejmuje prefiksu"
+      },
+      "correct": "C",
+      "explanation": "Valid."
+    },
+    {
+      "question": "[11] Dlaczego trasa 198.51.102.0/23 z origin AS64502 ma stan Invalid (ROA: 198.51.100.0/22, maxLength 24, AS64500)?",
+      "options": {
+        "A": "prefiks dłuższy niż maxLength",
+        "B": "origin AS nie zgadza się z żadnym VRP",
+        "C": "pasuje VRP",
+        "D": "żaden VRP nie obejmuje prefiksu"
+      },
+      "correct": "B",
+      "explanation": "Invalid."
+    },
+    {
+      "question": "[12] Dlaczego trasa 2001:db8::/32 z origin AS64496 ma stan Valid (ROA: 2001:db8::/32, maxLength 48, AS64496)?",
+      "options": {
+        "A": "prefiks dłuższy niż maxLength",
+        "B": "origin AS nie zgadza się z żadnym VRP",
+        "C": "żaden VRP nie obejmuje prefiksu",
+        "D": "pasuje VRP"
+      },
+      "correct": "D",
+      "explanation": "Valid."
+    },
+    {
+      "question": "[13] Dlaczego trasa 2001:db8:abcd::/48 z origin AS64496 ma stan Valid (ROA: 2001:db8::/32, maxLength 48, AS64496)?",
+      "options": {
+        "A": "pasuje VRP",
+        "B": "origin AS nie zgadza się z żadnym VRP",
+        "C": "prefiks dłuższy niż maxLength",
+        "D": "żaden VRP nie obejmuje prefiksu"
+      },
+      "correct": "A",
+      "explanation": "Valid."
+    },
+    {
+      "question": "[14] Dlaczego trasa 2001:db8:abcd::/56 z origin AS64496 ma stan Invalid (ROA: 2001:db8::/32, maxLength 48, AS64496)?",
+      "options": {
+        "A": "prefiks dłuższy niż maxLength",
+        "B": "pasuje VRP",
+        "C": "żaden VRP nie obejmuje prefiksu",
+        "D": "origin AS nie zgadza się z żadnym VRP"
+      },
+      "correct": "A",
+      "explanation": "Invalid."
+    },
+    {
+      "question": "[16] Dlaczego trasa 2001:db8:1::/48 z origin AS64497 ma stan Invalid (ROA: 2001:db8::/32, maxLength 48, AS64496)?",
+      "options": {
+        "A": "żaden VRP nie obejmuje prefiksu",
+        "B": "prefiks dłuższy niż maxLength",
+        "C": "origin AS nie zgadza się z żadnym VRP",
+        "D": "pasuje VRP"
+      },
+      "correct": "C",
+      "explanation": "Invalid."
+    },
+    {
+      "question": "[17] Dlaczego trasa 203.0.113.0/24 z origin AS64496 ma stan Invalid (ROA AS0: 203.0.113.0/24, maxLength 24, AS0 (przestrzeń nieużywana))?",
+      "options": {
+        "A": "pasuje VRP",
+        "B": "ROA AS0 — tej przestrzeni nikt nie powinien ogłaszać",
+        "C": "origin AS nie zgadza się z żadnym VRP",
+        "D": "prefiks dłuższy niż maxLength"
+      },
+      "correct": "B",
+      "explanation": "Invalid."
+    },
+    {
+      "question": "[18] Dlaczego trasa 203.0.113.0/25 z origin AS64499 ma stan Invalid (ROA AS0: 203.0.113.0/24, maxLength 24, AS0 (przestrzeń nieużywana))?",
+      "options": {
+        "A": "prefiks dłuższy niż maxLength",
+        "B": "origin AS nie zgadza się z żadnym VRP",
+        "C": "pasuje VRP",
+        "D": "ROA AS0 — tej przestrzeni nikt nie powinien ogłaszać"
+      },
+      "correct": "D",
+      "explanation": "Invalid."
+    },
+    {
+      "question": "AS_PATH „3356 64496”. Który AS ROV porówna z VRP?",
+      "options": {
+        "A": "AS3356",
+        "B": "AS routera, który waliduje",
+        "C": "Wszystkie AS-y z AS_PATH",
+        "D": "AS64496"
+      },
+      "correct": "D",
+      "explanation": "Origin AS to ostatni w AS_PATH."
+    },
+    {
+      "question": "AS_PATH „64666 64496”. Który AS ROV porówna z VRP?",
+      "options": {
+        "A": "AS routera, który waliduje",
+        "B": "Wszystkie AS-y z AS_PATH",
+        "C": "AS64496",
+        "D": "AS64666"
+      },
+      "correct": "C",
+      "explanation": "Origin AS to ostatni w AS_PATH."
+    },
+    {
+      "question": "AS_PATH „174 3356 64500”. Który AS ROV porówna z VRP?",
+      "options": {
+        "A": "AS174",
+        "B": "AS64500",
+        "C": "Wszystkie AS-y z AS_PATH",
+        "D": "AS3356"
+      },
+      "correct": "B",
+      "explanation": "Origin AS to ostatni w AS_PATH."
+    },
+    {
+      "question": "AS_PATH „6939 1299 64511 64511”. Który AS ROV porówna z VRP?",
+      "options": {
+        "A": "AS64511",
+        "B": "AS6939",
+        "C": "Wszystkie AS-y z AS_PATH",
+        "D": "AS1299"
+      },
+      "correct": "A",
+      "explanation": "Origin AS to ostatni w AS_PATH."
+    },
+    {
+      "question": "AS_PATH „5617 64499”. Który AS ROV porówna z VRP?",
+      "options": {
+        "A": "AS routera, który waliduje",
+        "B": "AS64499",
+        "C": "Wszystkie AS-y z AS_PATH",
+        "D": "AS5617"
+      },
+      "correct": "B",
+      "explanation": "Origin AS to ostatni w AS_PATH."
+    },
+    {
+      "question": "Który dokument definiuje Route Origin Validation?",
+      "options": {
+        "A": "RFC 4271",
+        "B": "RFC 1918",
+        "C": "RFC 6811",
+        "D": "RFC 8205"
+      },
+      "correct": "C",
+      "explanation": "Trzy stany."
+    },
+    {
+      "question": "Jakie trzy stany zwraca ROV?",
+      "options": {
+        "A": "Valid, Invalid, NotFound",
+        "B": "Allow, Deny, Log",
+        "C": "Green, Yellow, Red",
+        "D": "Accepted, Rejected, Pending"
+      },
+      "correct": "A",
+      "explanation": "RFC 6811."
+    },
+    {
+      "question": "Co zawiera ROA?",
+      "options": {
+        "A": "Hasło sesji BGP",
+        "B": "Adres routera brzegowego",
+        "C": "Pełną AS_PATH",
+        "D": "Prefiks, maxLength i ASN uprawniony do ogłaszania"
+      },
+      "correct": "D",
+      "explanation": "Podpisana autoryzacja pochodzenia."
+    },
+    {
+      "question": "Ile jest kotwic zaufania (Trust Anchor) RPKI?",
+      "options": {
+        "A": "Trzynaście, jak serwerów root DNS",
+        "B": "Pięć — po jednej na każdy RIR",
+        "C": "Jedna — IANA",
+        "D": "Tyle, ilu operatorów Tier 1"
+      },
+      "correct": "B",
+      "explanation": "RIPE NCC, ARIN, APNIC, LACNIC, AFRINIC."
+    },
+    {
+      "question": "Który RIR obsługuje Europę (w tym Polskę)?",
+      "options": {
+        "A": "ARIN",
+        "B": "APNIC",
+        "C": "LACNIC",
+        "D": "RIPE NCC"
+      },
+      "correct": "D",
+      "explanation": "Hosted RPKI w portalu RIPE NCC."
+    },
+    {
+      "question": "Co robi walidator RPKI (relying party)?",
+      "options": {
+        "A": "Pobiera obiekty RPKI, weryfikuje podpisy i tworzy listę VRP",
+        "B": "Przydziela numery AS",
+        "C": "Szyfruje sesje BGP",
+        "D": "Ogłasza prefiksy do Internetu"
+      },
+      "correct": "A",
+      "explanation": "Routinator, rpki-client, FORT."
+    },
+    {
+      "question": "Czym jest VRP?",
+      "options": {
+        "A": "Typem sesji VPN",
+        "B": "Kluczem prywatnym RIR",
+        "C": "Zweryfikowaną krotką prefiks–maxLength–ASN",
+        "D": "Wirtualnym routerem"
+      },
+      "correct": "C",
+      "explanation": "Validated ROA Payload."
+    },
+    {
+      "question": "Którym protokołem router otrzymuje VRP?",
+      "options": {
+        "A": "BGP UPDATE",
+        "B": "RTR (RPKI-to-Router, RFC 8210)",
+        "C": "DNS",
+        "D": "SNMP"
+      },
+      "correct": "B",
+      "explanation": "Router nie sprawdza kryptografii sam."
+    },
+    {
+      "question": "Na jakim porcie domyślnie nasłuchuje RTR Routinatora?",
+      "options": {
+        "A": "3323",
+        "B": "179",
+        "C": "53",
+        "D": "443"
+      },
+      "correct": "A",
+      "explanation": "IANA rezerwuje 323; Routinator domyślnie 3323."
+    },
+    {
+      "question": "Co oznacza ROA z ASN 0?",
+      "options": {
+        "A": "Że prefiks jest prywatny RFC 1918",
+        "B": "Że każdy może go ogłaszać",
+        "C": "Że ROA wygasła",
+        "D": "Że prefiksu nikt nie powinien ogłaszać"
+      },
+      "correct": "D",
+      "explanation": "Ochrona nieużywanej przestrzeni."
+    },
+    {
+      "question": "Co się dzieje, gdy ROA pomija maxLength?",
+      "options": {
+        "A": "maxLength = 32",
+        "B": "ROA jest nieważna",
+        "C": "maxLength równa się długości prefiksu z ROA",
+        "D": "maxLength = 24"
+      },
+      "correct": "C",
+      "explanation": "Najbezpieczniejsza wartość."
+    },
+    {
+      "question": "Co zaleca RFC 9319 w sprawie maxLength?",
+      "options": {
+        "A": "Nie używać ROA",
+        "B": "Unikać luźnego maxLength; ROA powinna odpowiadać faktycznie ogłaszanym prefiksom",
+        "C": "Zawsze ustawiać /32",
+        "D": "Zawsze ustawiać /24"
+      },
+      "correct": "B",
+      "explanation": "Forged-origin sub-prefix hijack."
+    },
+    {
+      "question": "Ile pasujących VRP potrzeba, by trasa była Valid?",
+      "options": {
+        "A": "Zero",
+        "B": "Wszystkie obejmujące",
+        "C": "Jeden",
+        "D": "Co najmniej dwa"
+      },
+      "correct": "C",
+      "explanation": "Wystarczy jedno dopasowanie."
+    },
+    {
+      "question": "Jaka polityka ROV jest dziś zalecana przez MANRS i dużych operatorów?",
+      "options": {
+        "A": "Odrzucać Valid z długą AS_PATH",
+        "B": "Odrzucać NotFound",
+        "C": "Przyjmować wszystko i tylko logować",
+        "D": "Odrzucać Invalid, przyjmować Valid i NotFound"
+      },
+      "correct": "D",
+      "explanation": "NotFound to brak deklaracji."
+    },
+    {
+      "question": "Dlaczego obniżenie LOCAL_PREF dla Invalid nie chroni przed sub-prefix hijackiem?",
+      "options": {
+        "A": "Bo bardziej szczegółowy prefiks wygrywa w tablicy routingu niezależnie od LOCAL_PREF",
+        "B": "Chroni w pełni",
+        "C": "Bo RPKI tego zabrania",
+        "D": "Bo LOCAL_PREF nie istnieje w eBGP"
+      },
+      "correct": "A",
+      "explanation": "Longest prefix match."
+    },
+    {
+      "question": "Co to jest forged-origin hijack?",
+      "options": {
+        "A": "Zmiana hasła sesji",
+        "B": "Ogłoszenie z AS0",
+        "C": "Ogłoszenie prefiksu prywatnego",
+        "D": "Ogłoszenie z doklejonym prawdziwym origin AS na końcu AS_PATH"
+      },
+      "correct": "D",
+      "explanation": "Oszukuje ROV."
+    },
+    {
+      "question": "Czy ROV zatrzyma typowy route leak?",
+      "options": {
+        "A": "Tylko w IPv6",
+        "B": "Tak, jeśli AS_PATH jest długa",
+        "C": "Zwykle nie — origin AS pozostaje prawdziwy",
+        "D": "Tak, zawsze"
+      },
+      "correct": "C",
+      "explanation": "Pomagają ASPA, RFC 9234, filtry."
+    },
+    {
+      "question": "Co opisuje obiekt ASPA?",
+      "options": {
+        "A": "Adresy serwerów DNS",
+        "B": "Listę dostawców (upstreamów) danego AS",
+        "C": "Klucz sesji BGP",
+        "D": "Listę prefiksów firmy"
+      },
+      "correct": "B",
+      "explanation": "Wykrywa leaks i część forged-origin."
+    },
+    {
+      "question": "Co wprowadza RFC 9234?",
+      "options": {
+        "A": "Role BGP i atrybut OTC przeciw route leaks",
+        "B": "Protokół RTR",
+        "C": "Format ROA",
+        "D": "BGPsec"
+      },
+      "correct": "A",
+      "explanation": "Only To Customer."
+    },
+    {
+      "question": "Dlaczego BGPsec (RFC 8205) praktycznie nie jest używany?",
+      "options": {
+        "A": "Bo jest zakazany",
+        "B": "Wymaga podpisów na każdym skoku i wsparcia w całej ścieżce — duży koszt i brak korzyści przy częściowym wdrożeniu",
+        "C": "Bo zastąpił go TLS",
+        "D": "Bo działa tylko w IPv4"
+      },
+      "correct": "B",
+      "explanation": "ASPA jest prostszą alternatywą."
+    },
+    {
+      "question": "Czym jest route leak wg RFC 7908?",
+      "options": {
+        "A": "Propagacją ogłoszeń poza zamierzony zakres wynikający z relacji",
+        "B": "Wyciekiem kluczy RPKI",
+        "C": "Ogłoszeniem AS0",
+        "D": "Utratą pakietów"
+      },
+      "correct": "A",
+      "explanation": "Np. od dostawcy do dostawcy."
+    },
+    {
+      "question": "Co się stało z YouTube w 2008 roku?",
+      "options": {
+        "A": "Awaria DNSSEC",
+        "B": "Wygasła domena",
+        "C": "Bardziej szczegółowy prefiks ogłoszony przez obcy AS przejął ruch globalnie",
+        "D": "Atak DDoS na serwery"
+      },
+      "correct": "C",
+      "explanation": "Sub-prefix hijack."
+    },
+    {
+      "question": "Jaki był cel przejęcia prefiksów Route 53 w 2018 roku?",
+      "options": {
+        "A": "Test operatora",
+        "B": "Wyłączenie poczty",
+        "C": "Kopanie kryptowalut",
+        "D": "Podstawienie odpowiedzi DNS i kradzież kryptowalut"
+      },
+      "correct": "D",
+      "explanation": "DNS jako cel hijacku."
+    },
+    {
+      "question": "Co pokazał incydent KlaySwap (2022)?",
+      "options": {
+        "A": "Że TLS jest zbędny",
+        "B": "Że AS0 nie działa",
+        "C": "Że ROV szkodzi",
+        "D": "Hijack prefiksu serwera biblioteki JS pozwolił podmienić skrypt w aplikacji"
+      },
+      "correct": "D",
+      "explanation": "SRI i kontrola zależności."
+    },
+    {
+      "question": "Co było przyczyną awarii Facebooka w 2021 roku?",
+      "options": {
+        "A": "Własny błąd konfiguracji, po którym wycofano trasy do serwerów DNS",
+        "B": "Hijack z zagranicy",
+        "C": "Błędna ROA",
+        "D": "Atak na RPKI"
+      },
+      "correct": "A",
+      "explanation": "Nie każdy incydent to atak."
+    },
+    {
+      "question": "Co dzieje się z ochroną ROV, gdy router traci sesje RTR na dłużej niż czas wygaśnięcia danych?",
+      "options": {
+        "A": "Nic się nie zmienia",
+        "B": "Router sam weryfikuje podpisy",
+        "C": "VRP wygasają, wszystkie trasy stają się NotFound i Invalid nie są odrzucane",
+        "D": "Router odrzuca cały ruch"
+      },
+      "correct": "C",
+      "explanation": "Cicha utrata ochrony."
+    },
+    {
+      "question": "Dlaczego warto mieć dwa walidatory różnych implementacji?",
+      "options": {
+        "A": "Bo RTR wymaga dwóch",
+        "B": "Odporność na awarię i błąd jednej implementacji",
+        "C": "Żeby szyfrować VRP",
+        "D": "Żeby podwoić liczbę ROA"
+      },
+      "correct": "B",
+      "explanation": "Routinator + rpki-client."
+    },
+    {
+      "question": "Czym różni się origin AS od atrybutu ORIGIN?",
+      "options": {
+        "A": "ORIGIN to pierwszy AS",
+        "B": "Origin AS to ostatni AS w AS_PATH; ORIGIN to IGP/EGP/INCOMPLETE",
+        "C": "To to samo",
+        "D": "Origin AS to Router ID"
+      },
+      "correct": "B",
+      "explanation": "Częsta pomyłka."
+    },
+    {
+      "question": "Który AS walidujesz w trasie z AS_PATH „3356 64496”?",
+      "options": {
+        "A": "AS64496",
+        "B": "AS3356",
+        "C": "Oba",
+        "D": "Żaden"
+      },
+      "correct": "A",
+      "explanation": "Ostatni."
+    },
+    {
+      "question": "Co trzeba zrobić przed włączeniem ochrony DDoS, w której dostawca ogłasza Twój prefiks ze swojego AS?",
+      "options": {
+        "A": "Usunąć wszystkie ROA",
+        "B": "Ustawić AS0",
+        "C": "Wyłączyć ROV",
+        "D": "Dodać ROA dla AS dostawcy"
+      },
+      "correct": "D",
+      "explanation": "Inaczej ogłoszenie będzie Invalid."
+    },
+    {
+      "question": "Przy BYOIP w chmurze ROA musi autoryzować:",
+      "options": {
+        "A": "Tylko AS firmy",
+        "B": "AS0",
+        "C": "AS dostawcy chmury, który ogłasza Twój prefiks",
+        "D": "Każdy AS"
+      },
+      "correct": "C",
+      "explanation": "Np. AS16509."
+    },
+    {
+      "question": "Poprawna kolejność migracji ROA przy zmianie operatora:",
+      "options": {
+        "A": "Przełącz → dodaj nową",
+        "B": "Dodaj nową ROA → potwierdź → przełącz → usuń starą",
+        "C": "Usuń starą → przełącz → dodaj nową",
+        "D": "Ustaw AS0 na czas migracji"
+      },
+      "correct": "B",
+      "explanation": "Bez okna Invalid."
+    },
+    {
+      "question": "Co oznacza stan NotFound?",
+      "options": {
+        "A": "Trasa nie istnieje",
+        "B": "Prefiks jest fałszywy",
+        "C": "Walidator nie działa",
+        "D": "Brak ROA obejmującej prefiks — właściciel nie złożył deklaracji"
+      },
+      "correct": "D",
+      "explanation": "Nie „bezpieczne”, tylko „nieznane”."
+    },
+    {
+      "question": "Do czego służy IRR (np. RIPE DB, RADB)?",
+      "options": {
+        "A": "Do rejestrowania obiektów route/as-set, z których buduje się filtry prefiksów",
+        "B": "Do szyfrowania BGP",
+        "C": "Do podpisywania ROA",
+        "D": "Do przydziału adresów IPv6"
+      },
+      "correct": "A",
+      "explanation": "bgpq4."
+    },
+    {
+      "question": "Czym jest MANRS?",
+      "options": {
+        "A": "Firmą CDN",
+        "B": "Typem ROA",
+        "C": "Inicjatywą norm bezpieczeństwa routingu (filtrowanie, anti-spoofing, koordynacja, walidacja)",
+        "D": "Protokołem routingu"
+      },
+      "correct": "C",
+      "explanation": "Mutually Agreed Norms for Routing Security."
+    },
+    {
+      "question": "Co chroni TCP-AO?",
+      "options": {
+        "A": "Rekordy DNS",
+        "B": "Pochodzenie prefiksów",
+        "C": "Integralność i autentyczność segmentów sesji BGP",
+        "D": "Treść HTTP"
+      },
+      "correct": "C",
+      "explanation": "Następca TCP-MD5."
+    },
+    {
+      "question": "Które narzędzie monitoruje Twoje prefiksy i alarmuje o hijacku?",
+      "options": {
+        "A": "Wireshark",
+        "B": "BGPalerter (z danymi RIPE RIS Live)",
+        "C": "JMeter",
+        "D": "nmap"
+      },
+      "correct": "B",
+      "explanation": "Kontrola wykrywająca."
+    },
+    {
+      "question": "RPKI w terminologii Security+ to głównie kontrola:",
+      "options": {
+        "A": "Prewencyjna (techniczna)",
+        "B": "Wykrywająca",
+        "C": "Odstraszająca",
+        "D": "Fizyczna"
+      },
+      "correct": "A",
+      "explanation": "Monitoring to detekcja."
+    },
+    {
+      "question": "Monitoring ogłoszeń BGP to kontrola:",
+      "options": {
+        "A": "Kompensacyjna",
+        "B": "Fizyczna",
+        "C": "Prewencyjna",
+        "D": "Wykrywająca"
+      },
+      "correct": "D",
+      "explanation": "Wykrywa to, czego prewencja nie złapie."
+    },
+    {
+      "question": "Jak TLS z weryfikacją certyfikatu pomaga przy hijacku prefiksu API?",
+      "options": {
+        "A": "Blokuje ogłoszenie BGP",
+        "B": "Przywraca poprawną trasę",
+        "C": "Nie pomaga wcale",
+        "D": "Atakujący bez ważnego certyfikatu nie podszyje się pod serwer — klient zgłosi błąd handshake"
+      },
+      "correct": "D",
+      "explanation": "Poufność tak, dostępność nie."
+    },
+    {
+      "question": "Czego TLS nie zapewni przy hijacku?",
+      "options": {
+        "A": "Uwierzytelnienia serwera",
+        "B": "Dostępności usługi",
+        "C": "Poufności",
+        "D": "Integralności"
+      },
+      "correct": "B",
+      "explanation": "Ruch i tak trafia w złe miejsce."
+    },
+    {
+      "question": "Dlaczego CA weryfikują domenę z wielu punktów sieci?",
+      "options": {
+        "A": "Żeby obniżyć koszty",
+        "B": "Żeby przyspieszyć wydanie",
+        "C": "Żeby hijack BGP w jednym miejscu nie pozwolił zdobyć certyfikatu DV",
+        "D": "Bo wymaga tego DNSSEC"
+      },
+      "correct": "C",
+      "explanation": "Multi-perspective validation."
+    },
+    {
+      "question": "Który rekord DNS ogranicza, jakie CA mogą wystawić certyfikat dla domeny?",
+      "options": {
+        "A": "CAA",
+        "B": "MX",
+        "C": "PTR",
+        "D": "SRV"
+      },
+      "correct": "A",
+      "explanation": "Uzupełnienie ochrony."
+    },
+    {
+      "question": "Co chroni frontend przed podmienionym skryptem z cudzego serwera?",
+      "options": {
+        "A": "Cookie SameSite",
+        "B": "Subresource Integrity (atrybut integrity z hashem)",
+        "C": "CORS",
+        "D": "HTTP/2"
+      },
+      "correct": "B",
+      "explanation": "Przeglądarka sprawdza hash."
+    },
+    {
+      "question": "Objaw błędnej ROA właściciela to najczęściej:",
+      "options": {
+        "A": "Niedostępność usługi tylko z sieci stosujących ROV",
+        "B": "Błędy 500 aplikacji",
+        "C": "Wolniejszy DNS",
+        "D": "Niedostępność dla wszystkich"
+      },
+      "correct": "A",
+      "explanation": "Zależne od sieci klienta."
+    },
+    {
+      "question": "Co sprawdza zapytanie RIPEstat rpki-validation?",
+      "options": {
+        "A": "Stan sesji BGP",
+        "B": "Certyfikat TLS",
+        "C": "Czas odpowiedzi serwera",
+        "D": "Stan walidacji pary prefiks + origin AS i pasujące ROA"
+      },
+      "correct": "D",
+      "explanation": "resource=AS…&prefix=…"
+    },
+    {
+      "question": "Co pokazuje „show rpki cache-connection” w FRR?",
+      "options": {
+        "A": "Stan OSPF",
+        "B": "Tablicę ARP",
+        "C": "Stan połączeń RTR z walidatorami",
+        "D": "Listę ROA w RIR"
+      },
+      "correct": "C",
+      "explanation": "Czy ochrona działa."
+    },
+    {
+      "question": "Którą klauzulą route-map w FRR odrzucisz trasy Invalid?",
+      "options": {
+        "A": "deny z „match rpki invalid”",
+        "B": "set community no-export",
+        "C": "match as-path ^$",
+        "D": "permit z „set local-preference 0”"
+      },
+      "correct": "A",
+      "explanation": "Polityka zalecana."
+    },
+    {
+      "question": "Czym jest hosted RPKI?",
+      "options": {
+        "A": "Typem sesji BGP",
+        "B": "Usługą DNS",
+        "C": "Własnym serwerem walidatora",
+        "D": "Prowadzeniem CA i publikacją ROA przez RIR w jego portalu"
+      },
+      "correct": "D",
+      "explanation": "Prostsze niż delegated."
+    },
+    {
+      "question": "Czym ryzykuje firma z delegated RPKI (własny CA)?",
+      "options": {
+        "A": "Utratą numeru AS",
+        "B": "Wygaśnięciem certyfikatów lub awarią repozytorium — ROA znikają",
+        "C": "Blokadą IPv6",
+        "D": "Niczym"
+      },
+      "correct": "B",
+      "explanation": "Wymaga utrzymania 24/7."
+    },
+    {
+      "question": "Jaki skutek ma ROA 10.0.0.0/16 maxLength 24 przy ogłaszanym tylko /16?",
+      "options": {
+        "A": "Żaden",
+        "B": "Wszystkie trasy są Invalid",
+        "C": "Wszystkie nieogłaszane /17–/24 mogą być przejęte forged-origin z wynikiem Valid",
+        "D": "Prefiks staje się NotFound"
+      },
+      "correct": "C",
+      "explanation": "RFC 9319."
+    },
+    {
+      "question": "Peerlock to:",
+      "options": {
+        "A": "Typ ROA",
+        "B": "Szyfrowanie sesji peeringowych",
+        "C": "Blokada portu 179",
+        "D": "Odrzucanie od klientów tras zawierających w AS_PATH dużych operatorów, z którymi masz peering"
+      },
+      "correct": "D",
+      "explanation": "Przeciw route leaks."
+    },
+    {
+      "question": "BCP 38 dotyczy:",
+      "options": {
+        "A": "Walidacji ROA",
+        "B": "Filtrowania pakietów ze sfałszowanym adresem źródłowym (anti-spoofing)",
+        "C": "Formatu AS_PATH",
+        "D": "DNSSEC"
+      },
+      "correct": "B",
+      "explanation": "Ingress filtering."
+    },
+    {
+      "question": "Gdzie w FRR wskazuje się walidator RPKI?",
+      "options": {
+        "A": "W router ospf",
+        "B": "W ip prefix-list",
+        "C": "W sekcji rpki: „rpki cache tcp <adres> <port> preference <n>”",
+        "D": "W line vty"
+      },
+      "correct": "C",
+      "explanation": "bgpd musi mieć moduł -M rpki."
+    },
+    {
+      "question": "Po co ROA AS0 dla nieużywanego bloku?",
+      "options": {
+        "A": "Żeby każde ogłoszenie tego bloku było Invalid i odrzucane",
+        "B": "Żeby przyspieszyć routing",
+        "C": "Żeby włączyć IPv6",
+        "D": "Żeby zwolnić blok w RIR"
+      },
+      "correct": "A",
+      "explanation": "Squatting nieużywanej przestrzeni."
+    }
+  ]
 }
