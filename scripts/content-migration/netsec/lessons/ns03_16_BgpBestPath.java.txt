@@ -1,0 +1,48 @@
+import java.util.*;
+
+public class BgpBestPath {
+    enum Origin { IGP, EGP, INCOMPLETE }
+    record Path(String name, List<Integer> asPath, int localPref, Origin origin, int med, boolean ebgp, int igpMetric, String routerId) {
+        int firstAs() { return asPath.isEmpty() ? 0 : asPath.get(0); }
+    }
+
+    // Uproszczony proces wyboru (kolejność jak w FRR/Cisco, bez weight i „najstarszej trasy”)
+    static final Comparator<Path> BEST = Comparator
+            .comparingInt((Path p) -> -p.localPref())                    // 1. wyższy LOCAL_PREF
+            .thenComparingInt(p -> p.asPath().size())                    // 2. krótsza AS_PATH
+            .thenComparing(Path::origin)                                 // 3. IGP < EGP < INCOMPLETE
+            .thenComparingInt(p -> p.ebgp() ? 0 : 1)                     // 5. eBGP przed iBGP
+            .thenComparingInt(Path::igpMetric)                           // 6. niższa metryka IGP do next hop
+            .thenComparingLong(p -> ip(p.routerId()));                   // 7. najniższy Router ID
+    // MED (krok 4) porównujemy tylko między ścieżkami od tego samego sąsiedniego AS — osobno:
+    static Path best(List<Path> paths) {
+        List<Path> c = new ArrayList<>(paths);
+        int maxLp = c.stream().mapToInt(Path::localPref).max().orElse(100);
+        c.removeIf(p -> p.localPref() < maxLp);
+        int minLen = c.stream().mapToInt(p -> p.asPath().size()).min().orElse(0);
+        c.removeIf(p -> p.asPath().size() > minLen);
+        Origin bestOrigin = c.stream().map(Path::origin).min(Comparator.naturalOrder()).orElseThrow();
+        c.removeIf(p -> p.origin() != bestOrigin);
+        Map<Integer, Integer> minMed = new HashMap<>();
+        c.forEach(p -> minMed.merge(p.firstAs(), p.med(), Math::min));
+        c.removeIf(p -> p.med() > minMed.get(p.firstAs()));          // MED w obrębie tego samego sąsiedniego AS
+        return c.stream().min(BEST).orElseThrow();
+    }
+
+    static long ip(String s) { long v = 0; for (String o : s.split("[.]")) v = v * 256 + Integer.parseInt(o); return v; }
+
+    public static void main(String[] args) {
+        List<Path> paths = List.of(
+            new Path("przez Orange", List.of(5617, 3356, 15169), 100, Origin.IGP, 0, true, 0, "192.0.2.1"),
+            new Path("przez IXP",    List.of(15169),             100, Origin.IGP, 0, true, 0, "192.0.2.9"),
+            new Path("przez Cogent", List.of(174, 15169),        100, Origin.IGP, 0, true, 0, "192.0.2.5"));
+        System.out.println("najlepsza: " + best(paths).name());                    // przez IXP (najkrótsza AS_PATH)
+        List<Path> withPolicy = new ArrayList<>(paths);
+        withPolicy.set(0, new Path("przez Orange", List.of(5617, 3356, 15169), 200, Origin.IGP, 0, true, 0, "192.0.2.1"));
+        System.out.println("z LOCAL_PREF 200: " + best(withPolicy).name());        // przez Orange — polityka wygrywa z długością
+        List<Path> med = List.of(
+            new Path("łącze A", List.of(3356, 15169), 100, Origin.IGP, 50, true, 0, "192.0.2.1"),
+            new Path("łącze B", List.of(3356, 15169), 100, Origin.IGP, 10, true, 0, "192.0.2.2"));
+        System.out.println("MED: " + best(med).name());                            // łącze B (niższy MED, ten sam AS 3356)
+    }
+}

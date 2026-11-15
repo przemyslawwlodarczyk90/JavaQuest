@@ -1,5 +1,1350 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Jak Internet wie, którędy wysłać Twój pakiet",
+      "image": "netsec/ns03-16-internet.svg",
+      "imageAlt": "Schemat Internetu jako sieci systemów autonomicznych: dwa operatorzy tranzytowi Tier 1 połączeni peeringiem, ISP, chmura i CDN połączone w punkcie wymiany ruchu IXP, firma z multihomingiem podłączona do ISP i CDN. Linie ciągłe oznaczają tranzyt, przerywane peering.",
+      "body": "W lekcjach 07–08 tablicę routingu wypełniałeś ręcznie (routing statyczny), w lekcji 14 zrobił to za Ciebie **OSPF** wewnątrz jednej organizacji. Ale żaden router w Polsce nie ma ręcznie wpisanej trasy do serwerów Google w Kalifornii — a mimo to pakiet z Twojej aplikacji Java tam trafia. Robi to **BGP (Border Gateway Protocol, RFC 4271)**: protokół, którym ok. 75 tysięcy niezależnych sieci — **systemów autonomicznych (AS)** — mówi sobie nawzajem „przeze mnie dojdziesz do tych prefiksów”.\n\nBGP nie szuka najszybszej drogi jak OSPF. To protokół **polityk i umów biznesowych**: operator wybiera ścieżkę, za którą mniej płaci, a nie tę z najmniejszym opóźnieniem. Dlatego ruch z Warszawy do Krakowa potrafi przejść przez Frankfurt, a „ping do chmury” zmienia się po zmianie operatora. BGP to też najbardziej kruchy element Internetu: jeden błędny wpis potrafi przekierować ruch całego kraju (route leak, hijack) albo — jak u Facebooka w październiku 2021 — sprawić, że firma sama zniknie z Internetu.\n\nDla Java developera BGP nie jest egzotyką: używają go **Calico i MetalLB** w Kubernetes, połączenia **AWS Direct Connect / Azure ExpressRoute / VPN site-to-site** z dynamicznym routingiem, sieci centrów danych **leaf-spine** (RFC 7938) i każdy **CDN z anycastem**.\n\nW tej lekcji: routing statyczny vs dynamiczny, IGP vs EGP, systemy autonomiczne i numery AS, sesje BGP, **AS_PATH** i ochrona przed pętlą, **proces wyboru najlepszej ścieżki** (z implementacją w Javie), polityki (LOCAL_PREF, prepending, MED, communities), eBGP i iBGP, anycast, route leaks i hijacking, wstęp do RPKI (szczegóły w lekcji 17) oraz **zadanie z planu**: w looking glass prześledź, jak ogłaszany jest prefiks dużego dostawcy chmury. Cele: Network+ N10-009 (protokoły routingu, BGP), CCNA v2 (porównanie protokołów, AD), Security+ (zagrożenia infrastruktury sieciowej).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Słownik routingu dynamicznego i BGP",
+      "body": "- **Routing statyczny** — trasy wpisane ręcznie; przewidywalny, zero narzutu, ale nie reaguje na awarie (bez dodatków jak IP SLA).\n- **Routing dynamiczny** — routery wymieniają informacje i same przeliczają trasy po zmianach.\n- **IGP (Interior Gateway Protocol)** — routing **wewnątrz** jednej organizacji: OSPF, IS-IS, (RIP, EIGRP). Cel: najkrótsza/najtańsza ścieżka, szybka zbieżność.\n- **EGP (Exterior Gateway Protocol)** — routing **między** organizacjami; dziś praktycznie jedyny to **BGP-4**.\n- **Typy algorytmów**: **distance vector** (RIP — „sąsiad mówi, ile skoków”, max 15), **link state** (OSPF, IS-IS — każdy zna mapę), **path vector** (BGP — ogłoszenie niesie listę AS-ów na ścieżce).\n- **System autonomiczny (AS)** — zbiór sieci pod jedną administracją z jedną polityką routingu; numer **ASN** przydziela RIR (w Europie RIPE NCC). 2-bajtowe 1–65535, 4-bajtowe do 4 294 967 295 (RFC 6793). Prywatne: **64512–65534** i 4200000000–4294967294; do dokumentacji: **64496–64511** (RFC 5398).\n- **Prefiks** — blok adresów ogłaszany w BGP (np. 142.250.0.0/15). W globalnej tablicy przyjmuje się zwykle nie dłuższe niż **/24 (IPv4)** i **/48 (IPv6)**.\n- **Sesja BGP (peer, neighbor)** — połączenie **TCP na porcie 179** między dwoma routerami, skonfigurowane ręcznie po obu stronach (BGP nie odkrywa sąsiadów sam).\n- **eBGP / iBGP** — sesja między różnymi AS / wewnątrz jednego AS.\n- **UPDATE** — komunikat ogłaszający nowe prefiksy z atrybutami albo wycofujący je (**withdraw**).\n- **Atrybuty ścieżki**: **AS_PATH** (lista AS-ów), **NEXT_HOP**, **LOCAL_PREF** (preferencja wewnątrz AS), **MED** (podpowiedź dla sąsiada), **ORIGIN** (IGP/EGP/INCOMPLETE), **COMMUNITY** (etykiety polityk).\n- **Tranzyt** — płatna usługa „dostarczę ruch do całego Internetu”; **peering** — wzajemna wymiana ruchu własnych klientów, zwykle bez opłat, często w **IXP** (np. PLIX, EPIX, DE-CIX).\n- **Multihoming** — podłączenie AS do co najmniej dwóch operatorów (redundancja i sterowanie ruchem).\n- **Anycast** — ten sam prefiks ogłaszany z wielu miejsc; ruch trafia do „najbliższego” wg BGP.\n- **Route leak** — ogłoszenie tras dalej, niż pozwalają umowy (np. klient przekazuje trasy jednego dostawcy drugiemu); **hijack** — ogłoszenie cudzego prefiksu (błąd lub atak).\n- **RPKI / ROA / ROV** — kryptograficzne potwierdzenie, który AS może ogłaszać dany prefiks, i odrzucanie ogłoszeń nieważnych (lekcja 17).",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Firmy kurierskie i umowy między nimi",
+      "body": "Wyobraź sobie świat, w którym nie ma jednej poczty, tylko tysiące **firm kurierskich (AS-ów)**. Każda obsługuje swój teren i ma swoich klientów (prefiksy).\n- Firmy zawierają **umowy**: mała firma **płaci** dużej za doręczanie paczek w całym kraju (**tranzyt**), dwie podobne firmy wymieniają się paczkami swoich klientów za darmo (**peering**) na wspólnym terminalu (**IXP**).\n- Każda firma wysyła sąsiadom **komunikaty**: „przeze mnie doręczysz do ulic X, Y, Z — przez firmy A → B → C” (**UPDATE z AS_PATH**). Firma, która w liście widzi samą siebie, odrzuca komunikat (**ochrona przed pętlą**).\n- Kierownik zmiany **wybiera trasę wg zasad firmy**, a nie wg mapy: najpierw „naszych preferowanych partnerów” (**LOCAL_PREF**), potem „trasę przez najmniej firm” (**długość AS_PATH**), dalej drobne kryteria. Najkrótsza fizycznie droga przegrywa z tańszą umową.\n- Jeśli nie chcesz, żeby paczki do Ciebie szły przez drogi magazyn zapasowy, w komunikacie przez niego **dopisujesz się kilka razy** — trasa „wygląda na dłuższą” (**prepending**).\n- **Hijack** to firma, która ogłasza „doręczam na ulicę Kwiatową 1–50” zamiast prawdziwego właściciela „Kwiatowa 1–100” — bardziej szczegółowa obietnica wygrywa i paczki trafiają do niej (**longest prefix match**).\n- **RPKI** to rejestr notarialny: „ulicę Kwiatową obsługuje wyłącznie firma 64500” — kurierzy sprawdzający rejestr odrzucą fałszywą obietnicę.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "AS_PATH krok po kroku — skąd router wie, przez kogo idzie trasa",
+      "image": "netsec/ns03-16-aspath.svg",
+      "imageAlt": "Propagacja ogłoszenia prefiksu 142.250.0.0/15 z AS 15169 przez AS 3356 i AS 64510 do AS 64500; każdy AS dopisuje swój numer na początku AS_PATH. Ochrona przed pętlą: odrzucenie ogłoszenia z własnym numerem AS. Prepending: wydłużenie AS_PATH na łączu zapasowym, aby ruch przychodził łączem głównym.",
+      "body": "Google (AS 15169) ogłasza 142.250.0.0/15. Każdy AS, który przekazuje ogłoszenie dalej przez eBGP, **dopisuje swój numer na początku** AS_PATH. Pierwszy numer to sąsiad, od którego mamy trasę, **ostatni to AS pochodzenia (origin AS)** — właściciel prefiksu. Tak samo czytasz wynik `show ip bgp` i dane z looking glass:",
+      "code": "AS 15169 ogłasza 142.250.0.0/15          AS_PATH: 15169\nAS 3356 przekazuje dalej                 AS_PATH: 3356 15169\nAS 64510 (Twój ISP) przekazuje dalej     AS_PATH: 64510 3356 15169\nAS 64500 (Ty) widzi                      AS_PATH: 64510 3356 15169   → next hop: router ISP\n\nPętla:      AS 64500 dostaje AS_PATH \"3356 64500 15169\" → hasLoop = true → odrzuca\nPrepending: AS 64500 ogłasza łączem zapasowym AS_PATH \"64500 64500 64500\"\n            reszta Internetu widzi przez zapas ścieżkę dłuższą o 2 → wybiera łącze główne\n\nPrzykładowy wiersz \"show ip bgp\" (Cisco / FRR):\n     Network            Next Hop        Metric LocPrf Weight Path\n *>  142.250.0.0/15     198.51.100.1         0    100      0 64510 3356 15169 i\n *                      203.0.113.1          0    100      0 64511 1299 15169 i\n \"*\" = ważna, \">\" = najlepsza (instalowana w tablicy routingu), \"i\" na końcu = ORIGIN IGP"
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "eBGP w FRR: sesja, ogłoszenie prefiksu i proste polityki",
+      "body": "FRR (Free Range Routing) to otwartoźródłowy router dla Linuksa — ten sam, którego używa Calico, wiele przełączników SONiC/Cumulus i laby w kontenerach. Poniżej firma AS 64500 z dwoma operatorami: główny AS 64510 (LOCAL_PREF 200 na trasach od niego), zapasowy AS 64511 (prepending na ogłoszeniach wychodzących). Na Cisco IOS składnia jest prawie identyczna (`router bgp`, `neighbor … remote-as`, `route-map`).",
+      "code": "router bgp 64500\n bgp router-id 192.0.2.1\n neighbor 198.51.100.1 remote-as 64510          ! operator główny\n neighbor 198.51.100.1 description ISP-GLOWNY\n neighbor 203.0.113.1 remote-as 64511           ! operator zapasowy\n neighbor 203.0.113.1 description ISP-ZAPAS\n !\n address-family ipv4 unicast\n  network 192.0.2.0/24                          ! nasz prefiks (musi być w tablicy routingu!)\n  neighbor 198.51.100.1 route-map OD-GLOWNEGO in\n  neighbor 198.51.100.1 route-map DO-ISP out\n  neighbor 203.0.113.1  route-map DO-ZAPASU out\n  neighbor 203.0.113.1  route-map OD-ZAPASU in\n exit-address-family\n!\nip prefix-list NASZE seq 10 permit 192.0.2.0/24\n!\nroute-map OD-GLOWNEGO permit 10\n set local-preference 200                       ! wychodzimy łączem głównym\nroute-map OD-ZAPASU permit 10                   ! (FRR: bez route-map in eBGP nie przyjmie nic — RFC 8212)\nroute-map DO-ISP permit 10\n match ip address prefix-list NASZE             ! ogłaszamy WYŁĄCZNIE swoje prefiksy\nroute-map DO-ZAPASU permit 10\n match ip address prefix-list NASZE\n set as-path prepend 64500 64500                ! do nas wchodzą łączem głównym\n\n# Weryfikacja:\nvtysh -c \"show bgp summary\"                     # stan sesji, liczba odebranych prefiksów\nvtysh -c \"show bgp ipv4 unicast 8.8.8.0/24\"     # wszystkie ścieżki i która jest najlepsza\nvtysh -c \"show bgp neighbors 198.51.100.1 advertised-routes\""
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Zadanie z planu: prześledź w looking glass, jak ogłaszany jest prefiks chmury",
+      "body": "**Looking glass** to publiczny podgląd tablicy BGP routerów operatorów — możesz zobaczyć Internet „oczami” routera w Amsterdamie czy Nowym Jorku. Prześledź prefiks, pod którym działa Twój ulubiony serwis w chmurze (przykład: AWS AS 16509, Google AS 15169, Microsoft AS 8075, Cloudflare AS 13335).\n\n1. **Znajdź prefiks i AS pochodzenia.** `dig +short api.twojaaplikacja.example` → adres, potem `whois -h whois.cymru.com \" -v 8.8.8.8\"` albo wyszukaj adres w **bgp.tools** / **bgp.he.net** / **RIPEstat**: zobaczysz najdłuższy ogłaszany prefiks (np. 8.8.8.0/24) i origin AS (15169).\n2. **Sprawdź, ile prefiksów ogłasza AS.** W bgp.he.net zakładka „Prefixes v4/v6” — duzi dostawcy chmury ogłaszają tysiące prefiksów, często bardziej szczegółowe /24 dla poszczególnych regionów.\n3. **Zajrzyj do RouteViews** (kolektor tras z setek sesji): `telnet route-views.routeviews.org` (login rviews), potem `show ip bgp 8.8.8.0/24` — dostaniesz dziesiątki ścieżek z różnych sieci świata. Odczytaj AS_PATH, zaznaczoną najlepszą (`>`) i atrybuty.\n4. **Porównaj z widokiem z Polski** — looking glass polskiego operatora lub RIPE RIS (ris.ripe.net, „Looking Glass”). Czy ścieżka idzie przez IXP (krótka, np. 1–2 AS), czy przez tranzyt?\n5. **Zweryfikuj RPKI.** RIPEstat → „RPKI Validation” albo w bgp.tools: czy dla pary prefiks + origin AS istnieje ROA i status jest **Valid**? (szczegóły — lekcja 17).\n6. **Połącz z traceroute.** `mtr -z 8.8.8.8` (lub `traceroute -A`) pokazuje numer AS przy każdym skoku — porównaj kolejne AS-y z AS_PATH z looking glass. Zwróć uwagę: traceroute pokazuje ruch **w jedną stronę**, odpowiedź może wracać inną drogą (routing asymetryczny).\n7. **Zapisz wnioski**: prefiks, origin AS, liczba widocznych ścieżek, typowa długość AS_PATH, czy jest anycast (ten sam prefiks z wielu lokalizacji — np. różne „najbliższe” węzły w traceroute z różnych krajów), status RPKI.\n\nDla ćwiczenia „na żywo” uruchom lab: dwa kontenery z FRR (`frrouting/frr`) w jednej sieci Dockera, konfiguracja z bloku wyżej z AS 64500 i 64510 — obserwuj, jak sesja przechodzi przez stany **Idle → Connect/Active → OpenSent → OpenConfirm → Established** (`show bgp summary`, `debug bgp neighbor-events`).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "eBGP vs iBGP, zbieżność i dystans administracyjny",
+      "body": "- **eBGP** (różne AS) — domyślnie sąsiad musi być bezpośrednio podłączony (TTL 1), next hop zmienia się na własny adres, AS_PATH jest wydłużana. **Dystans administracyjny 20** — wygrywa z OSPF (110).\n- **iBGP** (ten sam AS) — rozprowadza trasy z Internetu między routerami brzegowymi i rdzeniem. AS_PATH się nie zmienia, więc ochronę przed pętlą zapewnia zasada **„trasy z iBGP nie przekazuje się innym sąsiadom iBGP”** → potrzebna **pełna siatka (full mesh)** sesji albo **route reflectors**. Next hop domyślnie się **nie** zmienia (stąd `next-hop-self` na routerze brzegowym). **AD 200** — przegrywa z każdym IGP.\n- **IGP dalej jest potrzebny**: BGP niesie prefiksy Internetu, a OSPF/IS-IS mówi, jak dojść do next hopów i adresów loopback routerów (lekcja 14).\n- **Timery**: KEEPALIVE co 60 s, **hold time 180 s** (Cisco, profil „traditional” FRR); profil „datacenter” FRR: 3/9 s. Wykrycie awarii po 3 minutach to wieczność — w praktyce stosuje się **BFD** (detekcja w milisekundach) albo zanik łącza fizycznego.\n- **Zbieżność BGP jest wolna** — globalna tablica to ok. **1 mln prefiksów IPv4 i ponad 200 tys. IPv6**; przeliczenie i propagacja zmian w Internecie trwają od sekund do minut. W tym czasie ruch może krążyć lub ginąć — dla aplikacji Java wygląda to jak seria timeoutów do jednego regionu.\n- **Typowy brzeg firmy nie potrzebuje pełnej tablicy** — wystarczy trasa domyślna od każdego operatora albo „default + trasy klientów operatora”.\n- **Bezpieczeństwo sesji**: hasło TCP-MD5 (RFC 2385) lub nowsze **TCP-AO** (RFC 5925), **GTSM / ttl-security** (RFC 5082: przyjmuj tylko pakiety z TTL 255 — sesji nie da się „zaatakować” z daleka), **maximum-prefix**, filtry prefiksów, ACL na port 179 od nieznanych źródeł.",
+      "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Proces wyboru najlepszej ścieżki — zaimplementowany w Javie",
+      "image": "netsec/ns03-16-bestpath.svg",
+      "imageAlt": "Kolejność wyboru najlepszej ścieżki BGP: weight, LOCAL_PREF, trasa lokalna, długość AS_PATH, ORIGIN, MED przy tym samym sąsiednim AS, eBGP przed iBGP, metryka IGP do next hop, najniższy Router ID. LOCAL_PREF steruje ruchem wychodzącym, AS_PATH prepending i MED — przychodzącym.",
+      "body": "Router porównuje ścieżki do **tego samego prefiksu** kryterium po kryterium — **pierwsza różnica rozstrzyga**. Poniższy program (przetestowany na JDK 25) implementuje uproszczoną kolejność FRR/Cisco bez weight. Zwróć uwagę na **MED**: porównuje się go tylko między ścieżkami od tego samego sąsiedniego AS, więc nie da się go wyrazić jako zwykłego `Comparator` — jest osobnym etapem filtrowania. Uruchom: `java BgpBestPath.java`.",
+      "code": "import java.util.*;\r\n\r\npublic class BgpBestPath {\r\n    enum Origin { IGP, EGP, INCOMPLETE }\r\n    record Path(String name, List<Integer> asPath, int localPref, Origin origin, int med, boolean ebgp, int igpMetric, String routerId) {\r\n        int firstAs() { return asPath.isEmpty() ? 0 : asPath.get(0); }\r\n    }\r\n\r\n    // Uproszczony proces wyboru (kolejność jak w FRR/Cisco, bez weight i „najstarszej trasy”)\r\n    static final Comparator<Path> BEST = Comparator\r\n            .comparingInt((Path p) -> -p.localPref())                    // 1. wyższy LOCAL_PREF\r\n            .thenComparingInt(p -> p.asPath().size())                    // 2. krótsza AS_PATH\r\n            .thenComparing(Path::origin)                                 // 3. IGP < EGP < INCOMPLETE\r\n            .thenComparingInt(p -> p.ebgp() ? 0 : 1)                     // 5. eBGP przed iBGP\r\n            .thenComparingInt(Path::igpMetric)                           // 6. niższa metryka IGP do next hop\r\n            .thenComparingLong(p -> ip(p.routerId()));                   // 7. najniższy Router ID\r\n    // MED (krok 4) porównujemy tylko między ścieżkami od tego samego sąsiedniego AS — osobno:\r\n    static Path best(List<Path> paths) {\r\n        List<Path> c = new ArrayList<>(paths);\r\n        int maxLp = c.stream().mapToInt(Path::localPref).max().orElse(100);\r\n        c.removeIf(p -> p.localPref() < maxLp);\r\n        int minLen = c.stream().mapToInt(p -> p.asPath().size()).min().orElse(0);\r\n        c.removeIf(p -> p.asPath().size() > minLen);\r\n        Origin bestOrigin = c.stream().map(Path::origin).min(Comparator.naturalOrder()).orElseThrow();\r\n        c.removeIf(p -> p.origin() != bestOrigin);\r\n        Map<Integer, Integer> minMed = new HashMap<>();\r\n        c.forEach(p -> minMed.merge(p.firstAs(), p.med(), Math::min));\r\n        c.removeIf(p -> p.med() > minMed.get(p.firstAs()));          // MED w obrębie tego samego sąsiedniego AS\r\n        return c.stream().min(BEST).orElseThrow();\r\n    }\r\n\r\n    static long ip(String s) { long v = 0; for (String o : s.split(\"[.]\")) v = v * 256 + Integer.parseInt(o); return v; }\r\n\r\n    public static void main(String[] args) {\r\n        List<Path> paths = List.of(\r\n            new Path(\"przez Orange\", List.of(5617, 3356, 15169), 100, Origin.IGP, 0, true, 0, \"192.0.2.1\"),\r\n            new Path(\"przez IXP\",    List.of(15169),             100, Origin.IGP, 0, true, 0, \"192.0.2.9\"),\r\n            new Path(\"przez Cogent\", List.of(174, 15169),        100, Origin.IGP, 0, true, 0, \"192.0.2.5\"));\r\n        System.out.println(\"najlepsza: \" + best(paths).name());                    // przez IXP (najkrótsza AS_PATH)\r\n        List<Path> withPolicy = new ArrayList<>(paths);\r\n        withPolicy.set(0, new Path(\"przez Orange\", List.of(5617, 3356, 15169), 200, Origin.IGP, 0, true, 0, \"192.0.2.1\"));\r\n        System.out.println(\"z LOCAL_PREF 200: \" + best(withPolicy).name());        // przez Orange — polityka wygrywa z długością\r\n        List<Path> med = List.of(\r\n            new Path(\"łącze A\", List.of(3356, 15169), 100, Origin.IGP, 50, true, 0, \"192.0.2.1\"),\r\n            new Path(\"łącze B\", List.of(3356, 15169), 100, Origin.IGP, 10, true, 0, \"192.0.2.2\"));\r\n        System.out.println(\"MED: \" + best(med).name());                            // łącze B (niższy MED, ten sam AS 3356)\r\n    }\r\n}"
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie spotkasz BGP jako developer i jako obrońca",
+      "image": "netsec/ns03-16-anycast.svg",
+      "imageAlt": "Porównanie: anycast — ten sam prefiks ogłaszany z wielu lokalizacji kieruje użytkowników do najbliższej kopii; hijack — ogłoszenie bardziej szczegółowych prefiksów /25 przejmuje ruch do /24 właściciela dzięki zasadzie najdłuższego prefiksu. Obrona: RPKI, filtrowanie, monitoring.",
+      "body": "**Jako Java developer:**\n- **Kubernetes**: Calico ogłasza przez BGP podsieci podów do routerów centrum danych; **MetalLB w trybie BGP** ogłasza adresy Service typu LoadBalancer (każdy węzeł to sąsiad BGP, ruch rozkłada ECMP).\n- **Chmura hybrydowa**: AWS Direct Connect, Site-to-Site VPN z dynamicznym routingiem, Transit Gateway, Azure ExpressRoute, GCP Cloud Router — wszystkie wymieniają trasy przez BGP (często z prywatnym ASN, np. 64512 po stronie AWS). Gdy „nagle nie ma połączenia z on-prem”, pierwsze pytanie brzmi: czy sesja BGP jest Established i czy prefiksy są ogłaszane.\n- **Anycast i CDN**: 1.1.1.1, 8.8.8.8, Cloudflare, Route 53 — jeden adres, wiele lokalizacji. Zmiana trasy BGP w trakcie długiego połączenia TCP/WebSocket może przenieść je do innej lokalizacji (RST) — przewiduj reconnect.\n- **Opóźnienia i koszty**: inna ścieżka AS = inny RTT i czasem inny koszt transferu (egress). Pomiary latencji z różnych regionów czytaj razem z AS_PATH.\n- **Awarie**: wycofanie tras (Facebook 2021, wiele awarii chmur) wygląda w aplikacji jak `UnknownHostException` (DNS niedostępny) albo `connect timed out` do całego regionu.\n\n**Jako obrońca (blue team):**\n- Monitorowanie własnych prefiksów: alerty o nowym origin AS lub bardziej szczegółowym prefiksie (bgp.tools, Cloudflare Radar Route Leak Detection, BGPalerter od NTT, RIPE RIS Live).\n- ROA w RPKI dla prefiksów firmy (u RIR), wymaganie ROV i filtrów od operatorów; MANRS jako zbiór dobrych praktyk.\n- Hardening routerów brzegowych: filtry in/out, max-prefix, GTSM, uwierzytelnianie sesji, logowanie zmian stanu sesji do SIEM.\n- **Blackholing (RTBH)**: przy DDoS ogłoszenie atakowanego /32 z community BLACKHOLE (65535:666, RFC 7999) — operator porzuca ruch przed Twoim łączem (kosztem niedostępności tego adresu).",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Częste błędy i nieporozumienia",
+      "body": "- **„BGP wybiera najszybszą ścieżkę”** — nie. Wybiera wg polityk i długości AS_PATH; o opóźnieniu nic nie wie.\n- **„Krótsza AS_PATH zawsze wygra”** — tylko przy równym LOCAL_PREF (i weight). Prepending nie przekona sąsiada, który ustawił sobie LOCAL_PREF.\n- **Zapominanie o longest prefix match** — wybór najlepszej ścieżki BGP dotyczy ścieżek do **tego samego** prefiksu. Bardziej szczegółowy prefiks (np. /25 przy /24) wygrywa w tablicy routingu niezależnie od atrybutów — na tym polega hijack i… celowe sterowanie ruchem.\n- **Ogłaszanie wszystkiego wszystkim** — brak filtra out u klienta z dwoma operatorami = **route leak**: Twój AS staje się tranzytem między operatorami (incydenty typu Verizon/DQE 2019).\n- **Prefiks w `network` bez trasy w tablicy routingu** — BGP go nie ogłosi (potrzebna trasa, np. statyczna do Null0 dla agregatu).\n- **Zbyt długie prefiksy** — /25–/32 zwykle są odrzucane przez operatorów; najmniejsza ogłaszana jednostka w IPv4 to /24.\n- **iBGP bez next-hop-self i bez IGP** — trasy są widoczne, ale „niedostępne” (next hop nieosiągalny).\n- **Hold time 180 s bez BFD** — trzy minuty czarnej dziury po awarii, której nie wykrywa łącze fizyczne.\n- **MED porównywany między różnymi operatorami** — domyślnie tylko dla tego samego sąsiedniego AS; `always-compare-med` zmienia to i bywa źródłem niespodzianek.\n- **Traceroute jako dowód ścieżki powrotnej** — routing w Internecie jest często **asymetryczny**.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Źle: multihoming bez filtrów i zabezpieczeń",
+      "body": "Typowy „działa, więc zostawiamy” — sesje do dwóch operatorów bez polityk. Firma przekazuje trasy od jednego operatora drugiemu i staje się tranzytem dla obcego ruchu.",
+      "code": "router bgp 64500\n neighbor 198.51.100.1 remote-as 64510\n neighbor 203.0.113.1  remote-as 64511\n address-family ipv4 unicast\n  redistribute connected               ! ogłasza WSZYSTKIE sieci podłączone (także prywatne, zarządzania)\n  redistribute static\n  neighbor 198.51.100.1 activate       ! brak route-map out → trasy od AS 64511 idą do AS 64510 (route leak)\n  neighbor 203.0.113.1  activate       ! brak route-map in  → przyjmujemy każdy prefiks, także fałszywy\n  ! brak maximum-prefix                → pełna tablica (1 mln tras) może wyczerpać pamięć routera\n  ! brak password / ttl-security       → sesja podatna na reset spoofowanym TCP RST\n  ! brak RPKI                          → hijack przyjmowany bez zastrzeżeń\n exit-address-family"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Dobrze: ogłaszam tylko swoje, przyjmuję z kontrolą, chronię sesję",
+      "body": "Zasada: **out** — tylko własne prefiksy (prefix-list + filtr AS_PATH „pochodzące ode mnie”), **in** — odrzucaj bogony, zbyt długie prefiksy, własne prefiksy wracające z zewnątrz i nieważne RPKI; sesje z hasłem, GTSM i limitem prefiksów; zmiany stanu do SIEM.",
+      "code": "router bgp 64500\n bgp router-id 192.0.2.1\n neighbor 198.51.100.1 remote-as 64510\n neighbor 198.51.100.1 password <sekret>\n neighbor 198.51.100.1 ttl-security hops 1            ! GTSM (RFC 5082)\n neighbor 198.51.100.1 bfd                            ! szybka detekcja awarii\n address-family ipv4 unicast\n  network 192.0.2.0/24\n  neighbor 198.51.100.1 route-map OD-ISP in\n  neighbor 198.51.100.1 route-map DO-ISP out\n  neighbor 198.51.100.1 maximum-prefix 1100000 90 restart 30\n exit-address-family\n!\nbgp as-path access-list TYLKO-MOJE seq 5 permit ^$    ! pusta AS_PATH = trasy pochodzące z mojego AS\nip prefix-list NASZE seq 10 permit 192.0.2.0/24\nip prefix-list ZLE   seq 10 permit 192.0.2.0/24 le 32 ! moje prefiksy wracające z zewnątrz\nip prefix-list ZLE   seq 20 permit 10.0.0.0/8 le 32   ! bogony (RFC 1918, 100.64/10, 127/8 …)\nip prefix-list ZLE   seq 30 permit 0.0.0.0/0 ge 25    ! dłuższe niż /24\n!\nroute-map DO-ISP permit 10\n match ip address prefix-list NASZE\n match as-path TYLKO-MOJE\nroute-map OD-ISP deny 5\n match rpki invalid                                   ! ROV (wymaga rpki cache — lekcja 17)\nroute-map OD-ISP deny 10\n match ip address prefix-list ZLE\nroute-map OD-ISP permit 20\n set local-preference 200\n!\nlog syslog informational                              ! \"%ADJCHANGE\" / \"neighbor Down\" → SIEM"
+    },
+    {
+      "type": "WHEN_TO_USE",
+      "heading": "Statyczny, OSPF czy BGP?",
+      "body": "- **Routing statyczny** — mała sieć, jedno wyjście do Internetu, trasa do VPN z jednym tunelem, „ostatnia deska ratunku” (floating static z wyższym AD). Zero narzutu, ale ręczna obsługa awarii.\n- **OSPF / IS-IS (IGP)** — wewnątrz organizacji z wieloma routerami i redundantnymi łączami: szybka zbieżność, najkrótsza ścieżka, mało polityk. Lekcja 14.\n- **eBGP** — gdy łączysz się z **innym AS**: multihoming do kilku operatorów z własną pulą adresów (PI/PA) i ASN, połączenia z chmurą (Direct Connect, ExpressRoute, VPN z dynamicznym routingiem), peering w IXP, anycast własnej usługi.\n- **BGP wewnątrz centrum danych** — fabryki leaf-spine (RFC 7938: eBGP między warstwami, każdy przełącznik własny prywatny ASN), Kubernetes (Calico, MetalLB, Cilium) — BGP skaluje się do ogromnej liczby tras i daje precyzyjne polityki.\n- **Nie potrzebujesz BGP**, jeśli masz jednego operatora i adresy od niego (PA) — operator ogłasza je w swoim agregacie, Tobie wystarczy trasa domyślna.\n- **Dla aplikacji**: zamiast liczyć na szybkość zbieżności BGP, projektuj odporność wyżej — wiele regionów, DNS/GSLB z health checkami, krótkie timeouty i retry.",
+      "code": null
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Podsumowanie",
+      "body": "- **Statyczny** routing = ręcznie, **dynamiczny** = protokół. **IGP** (OSPF, IS-IS) działa wewnątrz organizacji, **EGP** (BGP) między **systemami autonomicznymi**.\n- BGP to protokół **path vector** na **TCP 179**; sąsiedzi konfigurowani ręcznie; stany sesji Idle → Connect/Active → OpenSent → OpenConfirm → **Established**.\n- **AS_PATH** = lista AS-ów, przez które przeszło ogłoszenie; ostatni to **origin AS**; własny numer w AS_PATH = **pętla, odrzuć**.\n- **Wybór najlepszej ścieżki**: (weight) → **LOCAL_PREF** (wyższy) → trasa lokalna → **krótsza AS_PATH** → ORIGIN (IGP < EGP < ?) → **MED** (niższy, ten sam sąsiedni AS) → eBGP przed iBGP → niższa metryka IGP → niższy Router ID.\n- Ruch **wychodzący** sterujesz LOCAL_PREF, **przychodzący** — prepending, MED, communities, bardziej szczegółowymi prefiksami.\n- **AD**: eBGP 20, iBGP 200. iBGP wymaga full mesh lub route reflectorów i działającego IGP.\n- **Longest prefix match** działa przed atrybutami BGP — podstawa **anycastu**, sterowania ruchem i **hijacków**.\n- Obrona: filtry in/out, max-prefix, GTSM i uwierzytelnianie sesji, **RPKI/ROV**, monitoring własnych prefiksów (lekcja 17).\n- Dla developera: BGP siedzi w Kubernetes (Calico, MetalLB), w łączach do chmury i w każdym CDN; awaria BGP wygląda w Javie jak `UnknownHostException` i timeouty — odporność buduj na poziomie aplikacji i wielu regionów.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Trzy ścieżki do 142.250.0.0/15 bez żadnej polityki. Ścieżki: przez Orange: AS_PATH [5617 3356 15169], RID 192.0.2.1; przez IXP: AS_PATH [15169], RID 192.0.2.9; przez Cogent: AS_PATH [174 15169], RID 192.0.2.5. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: przez IXP. Rozstrzyga kryterium: długość AS_PATH."
+    },
+    {
+      "prompt": "Jak wyżej, ale na ścieżce przez Orange ustawiono LOCAL_PREF 200. Ścieżki: przez Orange: AS_PATH [5617 3356 15169], LOCAL_PREF 200, RID 192.0.2.1; przez IXP: AS_PATH [15169], RID 192.0.2.9; przez Cogent: AS_PATH [174 15169], RID 192.0.2.5. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: przez Orange. Rozstrzyga kryterium: LOCAL_PREF."
+    },
+    {
+      "prompt": "Dwa łącza do tego samego operatora AS 3356, MED 50 i MED 10. Ścieżki: łącze A: AS_PATH [3356 15169], MED 50, RID 192.0.2.1; łącze B: AS_PATH [3356 15169], MED 10, RID 192.0.2.2. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: łącze B. Rozstrzyga kryterium: MED (ten sam sąsiedni AS)."
+    },
+    {
+      "prompt": "Dwie ścieżki o równej długości, ORIGIN IGP i INCOMPLETE. Ścieżki: przez AS 174: AS_PATH [174 64496], ORIGIN INCOMPLETE, RID 192.0.2.1; przez AS 1299: AS_PATH [1299 64496], RID 192.0.2.7. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: przez AS 1299. Rozstrzyga kryterium: ORIGIN."
+    },
+    {
+      "prompt": "Ścieżka eBGP od operatora i ta sama trasa przez iBGP od drugiego routera brzegowego. Ścieżki: eBGP od AS 1299: AS_PATH [1299 16509], RID 192.0.2.20; iBGP od R2: AS_PATH [1299 16509], iBGP, RID 10.255.0.2. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: eBGP od AS 1299. Rozstrzyga kryterium: eBGP przed iBGP."
+    },
+    {
+      "prompt": "Dwie ścieżki iBGP z identycznymi atrybutami, metryka IGP do next hop 20 i 10. Ścieżki: iBGP przez R2: AS_PATH [3356 13335], iBGP, IGP 20, RID 10.255.0.2; iBGP przez R3: AS_PATH [3356 13335], iBGP, IGP 10, RID 10.255.0.3. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: iBGP przez R3. Rozstrzyga kryterium: metryka IGP do next hop."
+    },
+    {
+      "prompt": "Pełny remis aż do Router ID: 10.0.0.9 i 10.0.0.3. Ścieżki: sąsiad 10.0.0.9: AS_PATH [64511 64497], RID 10.0.0.9; sąsiad 10.0.0.3: AS_PATH [64510 64497], RID 10.0.0.3. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: sąsiad 10.0.0.3. Rozstrzyga kryterium: najniższy Router ID sąsiada."
+    },
+    {
+      "prompt": "Ścieżka z prependingiem 64500 64500 64500 i zwykła przez innego operatora. Ścieżki: łącze zapasowe: AS_PATH [64510 64500 64500 64500], RID 192.0.2.1; łącze główne: AS_PATH [64511 64500], RID 192.0.2.4. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: łącze główne. Rozstrzyga kryterium: długość AS_PATH."
+    },
+    {
+      "prompt": "Krótsza ścieżka z LOCAL_PREF 80 (drogi tranzyt) i dłuższa z domyślnym 100. Ścieżki: drogi tranzyt: AS_PATH [1299 8075], LOCAL_PREF 80, RID 192.0.2.1; tani operator: AS_PATH [5617 3356 8075], RID 192.0.2.6. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: tani operator. Rozstrzyga kryterium: LOCAL_PREF."
+    },
+    {
+      "prompt": "MED różny, ale ścieżki od różnych sąsiednich AS (3356 z MED 0, 1299 z MED 500), dalej remis aż do Router ID. Ścieżki: przez AS 3356: AS_PATH [3356 15169], MED 0, RID 192.0.2.30; przez AS 1299: AS_PATH [1299 15169], MED 500, RID 192.0.2.10. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: przez AS 1299. Rozstrzyga kryterium: najniższy Router ID sąsiada."
+    },
+    {
+      "prompt": "Weight 32768 (trasa lokalna na Cisco) kontra dowolna ścieżka eBGP. Ścieżki: trasa z network (lokalna): AS_PATH [pusta], weight 32768, RID 192.0.2.1; eBGP od sąsiada: AS_PATH [64511], RID 192.0.2.8. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: trasa z network (lokalna). Rozstrzyga kryterium: weight (Cisco, lokalnie)."
+    },
+    {
+      "prompt": "Ścieżka ORIGIN EGP i ścieżka ORIGIN INCOMPLETE o tej samej długości. Ścieżki: ORIGIN EGP: AS_PATH [174 64499], ORIGIN EGP, RID 192.0.2.1; ORIGIN INCOMPLETE: AS_PATH [3356 64499], ORIGIN INCOMPLETE, RID 192.0.2.3. Którą ścieżkę wybierze router i które kryterium rozstrzyga?",
+      "hint": "Porównuj kryteria po kolei: weight, LOCAL_PREF, lokalna, długość AS_PATH, ORIGIN, MED (ten sam sąsiedni AS), eBGP/iBGP, IGP, Router ID.",
+      "solution": "Wygrywa: ORIGIN EGP. Rozstrzyga kryterium: ORIGIN."
+    },
+    {
+      "prompt": "Router w AS 64500 otrzymuje ogłoszenie z AS_PATH „3356 64500 15169”. Czy je przyjmie? Jaki jest origin AS?",
+      "hint": "Własny numer w AS_PATH = pętla.",
+      "solution": "Odrzuci — AS_PATH zawiera 64500 (pętla). Origin AS: 15169 (ostatni na liście)."
+    },
+    {
+      "prompt": "Router w AS 64500 otrzymuje ogłoszenie z AS_PATH „1299 174 16509”. Czy je przyjmie? Jaki jest origin AS?",
+      "hint": "Własny numer w AS_PATH = pętla.",
+      "solution": "Przyjmie — brak własnego numeru w AS_PATH. Origin AS: 16509 (ostatni na liście)."
+    },
+    {
+      "prompt": "W tablicy są trasy: 203.0.113.0/24 → AS 64500 (właściciel), 203.0.113.0/25 → AS 64666 (hijack), 203.0.113.128/25 → AS 64666 (hijack), 0.0.0.0/0 → trasa domyślna. Dokąd trafi pakiet do 203.0.113.10 i dlaczego atrybuty BGP nie mają tu znaczenia?",
+      "hint": "Longest prefix match przed wyborem ścieżki.",
+      "solution": "Do AS 64666 (hijack) — najdłuższy pasujący prefiks to 203.0.113.0/25. Wybór najlepszej ścieżki BGP porównuje tylko ścieżki do tego samego prefiksu; /25 i /24 to różne wpisy, a w tablicy routingu wygrywa dłuższy prefiks."
+    },
+    {
+      "prompt": "W tablicy są trasy: 203.0.113.0/24 → AS 64500 (właściciel), 203.0.113.0/25 → AS 64666 (hijack), 203.0.113.128/25 → AS 64666 (hijack), 0.0.0.0/0 → trasa domyślna. Dokąd trafi pakiet do 203.0.113.200 i dlaczego atrybuty BGP nie mają tu znaczenia?",
+      "hint": "Longest prefix match przed wyborem ścieżki.",
+      "solution": "Do AS 64666 (hijack) — najdłuższy pasujący prefiks to 203.0.113.128/25. Wybór najlepszej ścieżki BGP porównuje tylko ścieżki do tego samego prefiksu; /25 i /24 to różne wpisy, a w tablicy routingu wygrywa dłuższy prefiks."
+    },
+    {
+      "prompt": "Wykonaj zadanie z planu: w looking glass (RouteViews, RIPE RIS lub bgp.tools) prześledź prefiks, pod którym działa wybrany serwis dużego dostawcy chmury. Zapisz prefiks, origin AS, przykładowe AS_PATH, liczbę ścieżek i status RPKI.",
+      "hint": "dig → whois.cymru.com / bgp.tools → show ip bgp <prefiks> na route-views.",
+      "solution": "Przykład dla 8.8.8.8: najdłuższy prefiks 8.8.8.0/24, origin AS 15169 (Google). Na route-views widać kilkadziesiąt ścieżek, zwykle o długości 2–3 AS (np. „3356 15169”, „6939 15169”, „1299 15169”) — Google peeruje bezpośrednio z większością dużych sieci. Ten sam prefiks jest ogłaszany z wielu lokalizacji (anycast) — traceroute z różnych krajów kończy się w różnych miastach. RPKI: istnieje ROA dla AS 15169, status Valid. Wnioski dla aplikacji: krótka ścieżka AS = zwykle niski RTT; awaria jednej lokalizacji anycast jest maskowana przez BGP."
+    },
+    {
+      "prompt": "Porównaj routing statyczny, OSPF i BGP pod względem: kto wylicza trasy, reakcji na awarię, skalowalności i zastosowania.",
+      "hint": "Ręcznie, link state, path vector.",
+      "solution": "Statyczny: administrator, brak reakcji na awarię (bez IP SLA/floating static), skala — kilka tras, zastosowanie — małe sieci, trasa domyślna. OSPF: każdy router liczy SPF z mapy topologii (link state), zbieżność w sekundach lub poniżej, skala — setki/tysiące routerów w jednej organizacji (obszary), metryka koszt łącza. BGP: path vector, decyzje wg polityk i AS_PATH, wolna zbieżność (sekundy–minuty, hold 180 s bez BFD), skala — cały Internet (ok. 1 mln prefiksów IPv4), zastosowanie — między organizacjami, multihoming, chmura, DC fabric."
+    },
+    {
+      "prompt": "Opisz stany sesji BGP i podaj, co najczęściej oznacza sesja „utknięta” w stanie Active.",
+      "hint": "Idle, Connect, Active, OpenSent, OpenConfirm, Established.",
+      "solution": "Idle (czeka na start) → Connect (próba zestawienia TCP 179) → Active (próba nieudana, ponawia i nasłuchuje) → OpenSent (wysłano OPEN) → OpenConfirm (odebrano OPEN, czeka na KEEPALIVE) → Established (wymiana UPDATE). Utknięcie w Active = TCP 179 się nie zestawia: zły adres sąsiada, brak trasy do niego, firewall/ACL blokujący 179, druga strona nie ma skonfigurowanej sesji, multihop eBGP bez ebgp-multihop/ttl-security. Wiadomość NOTIFICATION w logu (np. bad peer AS, hold timer expired) wskazuje błąd po zestawieniu TCP."
+    },
+    {
+      "prompt": "Wyjaśnij, czym jest route leak, i opisz incydent, w którym mała sieć stała się tranzytem dla dużej części Internetu. Jakie filtry by temu zapobiegły?",
+      "hint": "Klient przekazuje trasy dostawcy innemu dostawcy.",
+      "solution": "Route leak: AS ogłasza trasy dalej, niż wynika z relacji biznesowych — typowo klient z dwoma dostawcami przekazuje trasy od jednego drugiemu, a ten (bez filtrów na kliencie) propaguje je do Internetu. W czerwcu 2019 firma-klient dwóch operatorów przekazała Verizonowi bardziej szczegółowe trasy otrzymane od drugiego dostawcy (wygenerowane u niego przez optymalizator BGP), a Verizon bez filtrów rozpropagował je dalej — ruch do dużych serwisów (m.in. Cloudflare) przeszedł przez małą sieć i utonął. Zapobieganie: filtr out u klienta (tylko własne prefiksy, AS_PATH ^$), filtry prefiksów i max-prefix u dostawcy na sesji klienta (z IRR/RPKI), RFC 8212 (domyślne odrzucanie bez polityki), w przyszłości ASPA i role BGP (RFC 9234, atrybut OTC)."
+    },
+    {
+      "prompt": "Twoja aplikacja w AWS eu-central-1 łączy się z bazą on-prem przez Site-to-Site VPN z BGP. Po pracach w serwerowni połączenia od rana kończą się „connect timed out”. Jak zdiagnozujesz problem od strony BGP?",
+      "hint": "Stan sesji, ogłaszane i odbierane prefiksy, tablice routingu VPC.",
+      "solution": "Sprawdź w konsoli AWS status tunelu i BGP (UP/DOWN, liczba odebranych tras). Po stronie on-prem: show bgp summary (Established?), advertised-routes do AWS — czy prefiks podsieci bazy jest nadal ogłaszany (np. zniknęła trasa w tablicy, którą eksportował network, zmieniona route-map lub prefix-list), received-routes od AWS (CIDR VPC). W VPC: tablica routingu podsieci aplikacji — czy ma propagowaną trasę do sieci on-prem przez VGW/TGW (route propagation). Typowe przyczyny: przeniesiona podsieć bez aktualizacji prefix-listy, za długi prefiks, przekroczony limit tras na sesji VPN (AWS: 100 tras), wygaśnięcie hold timera przez firewall blokujący 179 w tunelu."
+    },
+    {
+      "prompt": "Dlaczego iBGP wymaga pełnej siatki lub route reflectorów? Policz liczbę sesji iBGP w pełnej siatce dla 10 i 50 routerów.",
+      "hint": "Zasada split horizon iBGP; n(n−1)/2.",
+      "solution": "iBGP nie zmienia AS_PATH, więc nie wykryje pętli — dlatego trasy z iBGP nie przekazuje się innym sąsiadom iBGP. Każdy router musi więc mieć sesję z każdym: n(n−1)/2 sesji — dla 10 routerów 45, dla 50 routerów 1225. Route reflector (RFC 4456) może odbijać trasy do klientów (z atrybutami ORIGINATOR_ID i CLUSTER_LIST chroniącymi przed pętlą) — wtedy każdy klient potrzebuje tylko sesji do 1–2 reflektorów."
+    },
+    {
+      "prompt": "Jak działa anycast przez BGP i dlaczego jest skuteczny przeciw DDoS? Jaką pułapkę stanowi dla długich połączeń TCP?",
+      "hint": "Ten sam prefiks z wielu lokalizacji.",
+      "solution": "Ten sam prefiks (np. 1.1.1.0/24) ogłaszany jest z wielu lokalizacji tym samym origin AS; każda sieć wybiera najlepszą ścieżkę wg BGP, więc użytkownicy trafiają do różnych, zwykle bliskich węzłów. DDoS z botnetu rozkłada się na wszystkie lokalizacje — żadna nie przyjmuje całości, a lokalizację przeciążoną można wycofać. Pułapka: zmiana tras BGP w trakcie długiego połączenia TCP (WebSocket, gRPC stream) może skierować pakiety do innego węzła, który nie zna połączenia i odpowie RST — klient musi umieć się ponownie połączyć. Dlatego anycast jest naturalny dla UDP/DNS i krótkich połączeń HTTP."
+    },
+    {
+      "prompt": "Opisz, co się stało w awarii Facebooka 4 października 2021 od strony BGP i DNS, i jakie wnioski płyną dla projektowania systemów.",
+      "hint": "Wycofane trasy do serwerów DNS.",
+      "solution": "Polecenie wykonane podczas prac utrzymaniowych odcięło szkieletową sieć łączącą centra danych. Serwery DNS Facebooka, które przy utracie łączności z DC same wycofują swoje ogłoszenia BGP (by nie kierować ruchu do niezdrowej lokalizacji), zrobiły to jednocześnie — prefiksy z autorytatywnymi DNS zniknęły z Internetu. Resolvery na świecie zwracały SERVFAIL, aplikacje — UnknownHostException; wewnętrzne narzędzia i dostęp fizyczny też zależały od tej samej sieci, więc naprawa trwała ok. 6 godzin. Wnioski: automaty samoleczące potrzebują bezpiecznika „nie wycofuj wszystkiego naraz”, narzędzia awaryjne i dostęp out-of-band nie mogą zależeć od produkcji, DNS warto mieć u więcej niż jednego dostawcy/w niezależnej sieci."
+    },
+    {
+      "prompt": "Policz, ile prefiksów /24 można ogłosić z bloku /20 i dlaczego firma czasem ogłasza zarówno agregat /20, jak i wybrane /24.",
+      "hint": "2^(24−20).",
+      "solution": "Blok /20 zawiera 16 prefiksy /24. Agregat /20 zapewnia osiągalność całości (i mniejszy wpływ na globalną tablicę), a bardziej szczegółowe /24 pozwalają sterować ruchem (np. /24 dla usług w regionie A ogłaszane tylko przez łącze A — longest prefix match ściągnie ruch tam) oraz utrudniają hijack — ktoś ogłaszający cały /20 lub jego część /21–/23 przegra z Twoimi /24. Koszt: więcej wpisów w tablicy Internetu, dlatego dłuższe niż /24 są odrzucane."
+    },
+    {
+      "prompt": "Napisz w Javie metodę hasLoop(List<Integer> asPath, int myAs) i prepend(List<Integer> asPath, int as, int times), a potem pokaż wynik dla AS_PATH [64510, 3356] i prependingu 3 razy AS 64500.",
+      "hint": "List.contains, Collections.nCopies.",
+      "solution": "static boolean hasLoop(List<Integer> p, int me) { return p.contains(me); }\nstatic List<Integer> prepend(List<Integer> p, int as, int n) { var r = new ArrayList<Integer>(Collections.nCopies(n, as)); r.addAll(p); return r; }\nprepend([64510, 3356], 64500, 3) = [64500, 64500, 64500, 64510, 3356]; hasLoop([64510, 3356], 64500) = false."
+    },
+    {
+      "prompt": "Jak skonfigurujesz monitoring prefiksów firmy, aby wykryć hijack lub nieplanowane wycofanie? Co powinien zawierać alert do SOC?",
+      "hint": "BGPalerter, RIS Live, bgp.tools, Cloudflare Radar.",
+      "solution": "Narzędzie (np. BGPalerter z danymi RIPE RIS Live, alerty bgp.tools/Cloudflare Radar) z listą prefiksów firmy, dozwolonymi origin AS i oczekiwanymi długościami. Wykrywane zdarzenia: nowy origin AS (hijack/błąd), bardziej szczegółowy prefiks (sub-prefix hijack), zmiana upstreamów, wycofanie prefiksu (widoczność spada poniżej progu), status RPKI Invalid. Alert do SOC: prefiks, obserwowany origin AS i AS_PATH, liczba kolektorów, które to widzą, czas pierwszej obserwacji, oczekiwany stan, sugerowane działanie (kontakt z NOC operatora, ogłoszenie bardziej szczegółowych prefiksów, eskalacja). Zdarzenia sesji z routerów (ADJCHANGE) — do SIEM."
+    },
+    {
+      "prompt": "Dlaczego LOCAL_PREF steruje ruchem wychodzącym, a prepending i MED — przychodzącym? Podaj przykład dla firmy z łączem głównym i zapasowym.",
+      "hint": "Kto podejmuje decyzję.",
+      "solution": "LOCAL_PREF jest atrybutem wewnątrz Twojego AS — wpływa na wybór ścieżki przez Twoje routery, czyli na to, którędy ruch WYCHODZI (np. trasy od operatora głównego LOCAL_PREF 200, od zapasowego 100). Ruchem PRZYCHODZĄCYM decydują routery innych AS-ów — możesz je tylko „przekonać”: prepending wydłuża AS_PATH ogłoszeń przez zapas, MED podpowiada sąsiadowi z kilkoma łączami, którego użyć, community operatora (np. „ustaw u siebie LOCAL_PREF 50”) przekazuje prośbę, a bardziej szczegółowy prefiks przez łącze główne wygrywa zawsze (LPM)."
+    },
+    {
+      "prompt": "Jakie zabezpieczenia sesji BGP wdrożysz na routerze brzegowym i przed czym każde chroni?",
+      "hint": "MD5/TCP-AO, GTSM, max-prefix, filtry, RPKI, ACL.",
+      "solution": "TCP-MD5 lub TCP-AO — przed wstrzyknięciem spoofowanych segmentów (np. RST zrywający sesję) i nieautoryzowanym sąsiadem. GTSM/ttl-security — odrzuca pakiety sesji z TTL < 254, więc atakujący spoza bezpośredniego łącza nie dotrze do procesu BGP. ACL na TCP 179 tylko od adresów sąsiadów. maximum-prefix — przed zalaniem tablicy (błąd sąsiada, pełna tablica zamiast default). Filtry prefiksów i AS_PATH in/out — przed route leak i przyjmowaniem bogonów/własnych prefiksów. RPKI ROV — przed hijackiem origin. BFD — szybkie wykrycie awarii. Logowanie zmian sesji do SIEM."
+    },
+    {
+      "prompt": "Wyjaśnij, czym są BGP communities, i podaj trzy przykłady ich użycia (w tym jedno defensywne).",
+      "hint": "Etykiety 32-bitowe ASN:wartość, well-known.",
+      "solution": "Community to etykieta dołączona do trasy (standardowa 32-bit zapisywana ASN:wartość, RFC 1997; large community 3×32 bity, RFC 8092 — dla 4-bajtowych ASN). Pozwala przekazać intencję polityki zamiast konfigurować ją ręcznie u sąsiada. Przykłady: well-known NO_EXPORT (nie ogłaszaj poza swój AS/konfederację); community operatora „prepend 2× do peerów w DE” lub „ustaw LOCAL_PREF 50” (sterowanie ruchem przychodzącym); BLACKHOLE 65535:666 (RFC 7999) — defensywnie przy DDoS: ogłaszasz atakowany /32 z tym community, operator porzuca ruch do niego na swoim brzegu (RTBH), chroniąc Twoje łącze i resztę adresów."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Trzy ścieżki do 142.250.0.0/15 bez żadnej polityki. przez Orange: AS_PATH [5617 3356 15169], RID 192.0.2.1; przez IXP: AS_PATH [15169], RID 192.0.2.9; przez Cogent: AS_PATH [174 15169], RID 192.0.2.5. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "żadną — trasa zostanie odrzucona",
+        "B": "przez Cogent",
+        "C": "przez IXP",
+        "D": "przez Orange"
+      },
+      "correct": "C",
+      "explanation": "Rozstrzyga: długość AS_PATH."
+    },
+    {
+      "question": "Jak wyżej, ale na ścieżce przez Orange ustawiono LOCAL_PREF 200. przez Orange: AS_PATH [5617 3356 15169], LOCAL_PREF 200, RID 192.0.2.1; przez IXP: AS_PATH [15169], RID 192.0.2.9; przez Cogent: AS_PATH [174 15169], RID 192.0.2.5. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "przez Orange",
+        "B": "żadną — trasa zostanie odrzucona",
+        "C": "przez IXP",
+        "D": "przez Cogent"
+      },
+      "correct": "A",
+      "explanation": "Rozstrzyga: LOCAL_PREF."
+    },
+    {
+      "question": "Dwa łącza do tego samego operatora AS 3356, MED 50 i MED 10. łącze A: AS_PATH [3356 15169], MED 50, RID 192.0.2.1; łącze B: AS_PATH [3356 15169], MED 10, RID 192.0.2.2. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "łącze A",
+        "B": "wszystkie naraz (ECMP domyślnie)",
+        "C": "żadną — trasa zostanie odrzucona",
+        "D": "łącze B"
+      },
+      "correct": "D",
+      "explanation": "Rozstrzyga: MED (ten sam sąsiedni AS)."
+    },
+    {
+      "question": "Dwie ścieżki o równej długości, ORIGIN IGP i INCOMPLETE. przez AS 174: AS_PATH [174 64496], ORIGIN INCOMPLETE, RID 192.0.2.1; przez AS 1299: AS_PATH [1299 64496], RID 192.0.2.7. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "przez AS 174",
+        "B": "przez AS 1299",
+        "C": "żadną — trasa zostanie odrzucona",
+        "D": "wszystkie naraz (ECMP domyślnie)"
+      },
+      "correct": "B",
+      "explanation": "Rozstrzyga: ORIGIN."
+    },
+    {
+      "question": "Ścieżka eBGP od operatora i ta sama trasa przez iBGP od drugiego routera brzegowego. eBGP od AS 1299: AS_PATH [1299 16509], RID 192.0.2.20; iBGP od R2: AS_PATH [1299 16509], iBGP, RID 10.255.0.2. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "żadną — trasa zostanie odrzucona",
+        "B": "wszystkie naraz (ECMP domyślnie)",
+        "C": "eBGP od AS 1299",
+        "D": "iBGP od R2"
+      },
+      "correct": "C",
+      "explanation": "Rozstrzyga: eBGP przed iBGP."
+    },
+    {
+      "question": "Dwie ścieżki iBGP z identycznymi atrybutami, metryka IGP do next hop 20 i 10. iBGP przez R2: AS_PATH [3356 13335], iBGP, IGP 20, RID 10.255.0.2; iBGP przez R3: AS_PATH [3356 13335], iBGP, IGP 10, RID 10.255.0.3. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "wszystkie naraz (ECMP domyślnie)",
+        "B": "iBGP przez R3",
+        "C": "iBGP przez R2",
+        "D": "żadną — trasa zostanie odrzucona"
+      },
+      "correct": "B",
+      "explanation": "Rozstrzyga: metryka IGP do next hop."
+    },
+    {
+      "question": "Pełny remis aż do Router ID: 10.0.0.9 i 10.0.0.3. sąsiad 10.0.0.9: AS_PATH [64511 64497], RID 10.0.0.9; sąsiad 10.0.0.3: AS_PATH [64510 64497], RID 10.0.0.3. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "żadną — trasa zostanie odrzucona",
+        "B": "wszystkie naraz (ECMP domyślnie)",
+        "C": "sąsiad 10.0.0.9",
+        "D": "sąsiad 10.0.0.3"
+      },
+      "correct": "D",
+      "explanation": "Rozstrzyga: najniższy Router ID sąsiada."
+    },
+    {
+      "question": "Ścieżka z prependingiem 64500 64500 64500 i zwykła przez innego operatora. łącze zapasowe: AS_PATH [64510 64500 64500 64500], RID 192.0.2.1; łącze główne: AS_PATH [64511 64500], RID 192.0.2.4. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "łącze główne",
+        "B": "łącze zapasowe",
+        "C": "żadną — trasa zostanie odrzucona",
+        "D": "wszystkie naraz (ECMP domyślnie)"
+      },
+      "correct": "A",
+      "explanation": "Rozstrzyga: długość AS_PATH."
+    },
+    {
+      "question": "Krótsza ścieżka z LOCAL_PREF 80 (drogi tranzyt) i dłuższa z domyślnym 100. drogi tranzyt: AS_PATH [1299 8075], LOCAL_PREF 80, RID 192.0.2.1; tani operator: AS_PATH [5617 3356 8075], RID 192.0.2.6. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "drogi tranzyt",
+        "B": "żadną — trasa zostanie odrzucona",
+        "C": "tani operator",
+        "D": "wszystkie naraz (ECMP domyślnie)"
+      },
+      "correct": "C",
+      "explanation": "Rozstrzyga: LOCAL_PREF."
+    },
+    {
+      "question": "MED różny, ale ścieżki od różnych sąsiednich AS (3356 z MED 0, 1299 z MED 500), dalej remis aż do Router ID. przez AS 3356: AS_PATH [3356 15169], MED 0, RID 192.0.2.30; przez AS 1299: AS_PATH [1299 15169], MED 500, RID 192.0.2.10. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "wszystkie naraz (ECMP domyślnie)",
+        "B": "przez AS 1299",
+        "C": "przez AS 3356",
+        "D": "żadną — trasa zostanie odrzucona"
+      },
+      "correct": "B",
+      "explanation": "Rozstrzyga: najniższy Router ID sąsiada."
+    },
+    {
+      "question": "Weight 32768 (trasa lokalna na Cisco) kontra dowolna ścieżka eBGP. trasa z network (lokalna): AS_PATH [pusta], weight 32768, RID 192.0.2.1; eBGP od sąsiada: AS_PATH [64511], RID 192.0.2.8. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "wszystkie naraz (ECMP domyślnie)",
+        "B": "żadną — trasa zostanie odrzucona",
+        "C": "eBGP od sąsiada",
+        "D": "trasa z network (lokalna)"
+      },
+      "correct": "D",
+      "explanation": "Rozstrzyga: weight (Cisco, lokalnie)."
+    },
+    {
+      "question": "Ścieżka ORIGIN EGP i ścieżka ORIGIN INCOMPLETE o tej samej długości. ORIGIN EGP: AS_PATH [174 64499], ORIGIN EGP, RID 192.0.2.1; ORIGIN INCOMPLETE: AS_PATH [3356 64499], ORIGIN INCOMPLETE, RID 192.0.2.3. Którą ścieżkę wybierze router?",
+      "options": {
+        "A": "ORIGIN EGP",
+        "B": "żadną — trasa zostanie odrzucona",
+        "C": "ORIGIN INCOMPLETE",
+        "D": "wszystkie naraz (ECMP domyślnie)"
+      },
+      "correct": "A",
+      "explanation": "Rozstrzyga: ORIGIN."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: trzy ścieżki do 142.250.0.0/15 bez żadnej polityki?",
+      "options": {
+        "A": "ORIGIN",
+        "B": "trasa lokalnie wygenerowana",
+        "C": "długość AS_PATH",
+        "D": "LOCAL_PREF"
+      },
+      "correct": "C",
+      "explanation": "Wygrywa: przez IXP."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: jak wyżej, ale na ścieżce przez Orange ustawiono LOCAL_PREF 200?",
+      "options": {
+        "A": "weight (Cisco, lokalnie)",
+        "B": "długość AS_PATH",
+        "C": "trasa lokalnie wygenerowana",
+        "D": "LOCAL_PREF"
+      },
+      "correct": "D",
+      "explanation": "Wygrywa: przez Orange."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: dwa łącza do tego samego operatora AS 3356, MED 50 i MED 10?",
+      "options": {
+        "A": "eBGP przed iBGP",
+        "B": "MED (ten sam sąsiedni AS)",
+        "C": "ORIGIN",
+        "D": "długość AS_PATH"
+      },
+      "correct": "B",
+      "explanation": "Wygrywa: łącze B."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: dwie ścieżki o równej długości, ORIGIN IGP i INCOMPLETE?",
+      "options": {
+        "A": "ORIGIN",
+        "B": "trasa lokalnie wygenerowana",
+        "C": "długość AS_PATH",
+        "D": "MED (ten sam sąsiedni AS)"
+      },
+      "correct": "A",
+      "explanation": "Wygrywa: przez AS 1299."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: ścieżka eBGP od operatora i ta sama trasa przez iBGP od drugiego routera brzegowego?",
+      "options": {
+        "A": "MED (ten sam sąsiedni AS)",
+        "B": "metryka IGP do next hop",
+        "C": "ORIGIN",
+        "D": "eBGP przed iBGP"
+      },
+      "correct": "D",
+      "explanation": "Wygrywa: eBGP od AS 1299."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: dwie ścieżki iBGP z identycznymi atrybutami, metryka IGP do next hop 20 i 10?",
+      "options": {
+        "A": "najniższy Router ID sąsiada",
+        "B": "metryka IGP do next hop",
+        "C": "MED (ten sam sąsiedni AS)",
+        "D": "eBGP przed iBGP"
+      },
+      "correct": "B",
+      "explanation": "Wygrywa: iBGP przez R3."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: pełny remis aż do Router ID: 10.0.0.9 i 10.0.0.3?",
+      "options": {
+        "A": "metryka IGP do next hop",
+        "B": "MED (ten sam sąsiedni AS)",
+        "C": "najniższy Router ID sąsiada",
+        "D": "eBGP przed iBGP"
+      },
+      "correct": "C",
+      "explanation": "Wygrywa: sąsiad 10.0.0.3."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: ścieżka z prependingiem 64500 64500 64500 i zwykła przez innego operatora?",
+      "options": {
+        "A": "długość AS_PATH",
+        "B": "ORIGIN",
+        "C": "LOCAL_PREF",
+        "D": "trasa lokalnie wygenerowana"
+      },
+      "correct": "A",
+      "explanation": "Wygrywa: łącze główne."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: krótsza ścieżka z LOCAL_PREF 80 (drogi tranzyt) i dłuższa z domyślnym 100?",
+      "options": {
+        "A": "LOCAL_PREF",
+        "B": "długość AS_PATH",
+        "C": "weight (Cisco, lokalnie)",
+        "D": "trasa lokalnie wygenerowana"
+      },
+      "correct": "A",
+      "explanation": "Wygrywa: tani operator."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: mED różny, ale ścieżki od różnych sąsiednich AS (3356 z MED 0, 1299 z MED 500), dalej remis aż do Router ID?",
+      "options": {
+        "A": "eBGP przed iBGP",
+        "B": "MED (ten sam sąsiedni AS)",
+        "C": "metryka IGP do next hop",
+        "D": "najniższy Router ID sąsiada"
+      },
+      "correct": "D",
+      "explanation": "Wygrywa: przez AS 1299."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: weight 32768 (trasa lokalna na Cisco) kontra dowolna ścieżka eBGP?",
+      "options": {
+        "A": "długość AS_PATH",
+        "B": "LOCAL_PREF",
+        "C": "weight (Cisco, lokalnie)",
+        "D": "trasa lokalnie wygenerowana"
+      },
+      "correct": "C",
+      "explanation": "Wygrywa: trasa z network (lokalna)."
+    },
+    {
+      "question": "Które kryterium rozstrzyga wybór w scenariuszu: ścieżka ORIGIN EGP i ścieżka ORIGIN INCOMPLETE o tej samej długości?",
+      "options": {
+        "A": "trasa lokalnie wygenerowana",
+        "B": "ORIGIN",
+        "C": "MED (ten sam sąsiedni AS)",
+        "D": "długość AS_PATH"
+      },
+      "correct": "B",
+      "explanation": "Wygrywa: ORIGIN EGP."
+    },
+    {
+      "question": "Router w AS 64500 dostaje ogłoszenie z AS_PATH „3356 64500 15169”. Co zrobi?",
+      "options": {
+        "A": "Odrzuci, bo AS_PATH jest dłuższa niż 2",
+        "B": "Przyjmie — brak własnego AS w AS_PATH",
+        "C": "Odrzuci — własny AS w AS_PATH (pętla)",
+        "D": "Przyjmie i usunie swój numer z AS_PATH"
+      },
+      "correct": "C",
+      "explanation": "Ochrona przed pętlą w eBGP."
+    },
+    {
+      "question": "Router w AS 64500 dostaje ogłoszenie z AS_PATH „1299 174 16509”. Co zrobi?",
+      "options": {
+        "A": "Odrzuci — własny AS w AS_PATH (pętla)",
+        "B": "Odrzuci, bo AS_PATH jest dłuższa niż 2",
+        "C": "Przyjmie i usunie swój numer z AS_PATH",
+        "D": "Przyjmie — brak własnego AS w AS_PATH"
+      },
+      "correct": "D",
+      "explanation": "Ochrona przed pętlą w eBGP."
+    },
+    {
+      "question": "Router w AS 64500 dostaje ogłoszenie z AS_PATH „64510 64500”. Co zrobi?",
+      "options": {
+        "A": "Odrzuci — własny AS w AS_PATH (pętla)",
+        "B": "Przyjmie — brak własnego AS w AS_PATH",
+        "C": "Przyjmie i usunie swój numer z AS_PATH",
+        "D": "Odrzuci, bo AS_PATH jest dłuższa niż 2"
+      },
+      "correct": "A",
+      "explanation": "Ochrona przed pętlą w eBGP."
+    },
+    {
+      "question": "Router w AS 64510 dostaje ogłoszenie z AS_PATH „64511 3356 13335”. Co zrobi?",
+      "options": {
+        "A": "Odrzuci, bo AS_PATH jest dłuższa niż 2",
+        "B": "Przyjmie — brak własnego AS w AS_PATH",
+        "C": "Odrzuci — własny AS w AS_PATH (pętla)",
+        "D": "Przyjmie i usunie swój numer z AS_PATH"
+      },
+      "correct": "B",
+      "explanation": "Ochrona przed pętlą w eBGP."
+    },
+    {
+      "question": "Router w AS 64496 dostaje ogłoszenie z AS_PATH „174 64496 64496 64497”. Co zrobi?",
+      "options": {
+        "A": "Odrzuci — własny AS w AS_PATH (pętla)",
+        "B": "Przyjmie i usunie swój numer z AS_PATH",
+        "C": "Odrzuci, bo AS_PATH jest dłuższa niż 2",
+        "D": "Przyjmie — brak własnego AS w AS_PATH"
+      },
+      "correct": "A",
+      "explanation": "Ochrona przed pętlą w eBGP."
+    },
+    {
+      "question": "Router w AS 64512 dostaje ogłoszenie z AS_PATH „5617 8075”. Co zrobi?",
+      "options": {
+        "A": "Odrzuci — własny AS w AS_PATH (pętla)",
+        "B": "Przyjmie i usunie swój numer z AS_PATH",
+        "C": "Przyjmie — brak własnego AS w AS_PATH",
+        "D": "Odrzuci, bo AS_PATH jest dłuższa niż 2"
+      },
+      "correct": "C",
+      "explanation": "Ochrona przed pętlą w eBGP."
+    },
+    {
+      "question": "Router w AS 65003 dostaje ogłoszenie z AS_PATH „65001 65002 65004”. Co zrobi?",
+      "options": {
+        "A": "Przyjmie i usunie swój numer z AS_PATH",
+        "B": "Przyjmie — brak własnego AS w AS_PATH",
+        "C": "Odrzuci, bo AS_PATH jest dłuższa niż 2",
+        "D": "Odrzuci — własny AS w AS_PATH (pętla)"
+      },
+      "correct": "B",
+      "explanation": "Ochrona przed pętlą w eBGP."
+    },
+    {
+      "question": "Router w AS 65002 dostaje ogłoszenie z AS_PATH „65001 65002”. Co zrobi?",
+      "options": {
+        "A": "Przyjmie — brak własnego AS w AS_PATH",
+        "B": "Przyjmie i usunie swój numer z AS_PATH",
+        "C": "Odrzuci, bo AS_PATH jest dłuższa niż 2",
+        "D": "Odrzuci — własny AS w AS_PATH (pętla)"
+      },
+      "correct": "D",
+      "explanation": "Ochrona przed pętlą w eBGP."
+    },
+    {
+      "question": "AS_PATH „64510 3356 15169”. Który AS jest właścicielem (origin) prefiksu?",
+      "options": {
+        "A": "AS 64510",
+        "B": "Nie da się tego odczytać z AS_PATH",
+        "C": "AS 3356",
+        "D": "AS 15169"
+      },
+      "correct": "D",
+      "explanation": "Origin AS to ostatni numer na liście."
+    },
+    {
+      "question": "AS_PATH „1299 16509”. Który AS jest właścicielem (origin) prefiksu?",
+      "options": {
+        "A": "Nie da się tego odczytać z AS_PATH",
+        "B": "AS routera, który pokazuje trasę",
+        "C": "AS 16509",
+        "D": "AS 1299"
+      },
+      "correct": "C",
+      "explanation": "Origin AS to ostatni numer na liście."
+    },
+    {
+      "question": "AS_PATH „5617 174 13335”. Który AS jest właścicielem (origin) prefiksu?",
+      "options": {
+        "A": "AS 13335",
+        "B": "AS 174",
+        "C": "Nie da się tego odczytać z AS_PATH",
+        "D": "AS 5617"
+      },
+      "correct": "A",
+      "explanation": "Origin AS to ostatni numer na liście."
+    },
+    {
+      "question": "AS_PATH „6939 8075”. Który AS jest właścicielem (origin) prefiksu?",
+      "options": {
+        "A": "AS 6939",
+        "B": "AS 8075",
+        "C": "Nie da się tego odczytać z AS_PATH",
+        "D": "AS routera, który pokazuje trasę"
+      },
+      "correct": "B",
+      "explanation": "Origin AS to ostatni numer na liście."
+    },
+    {
+      "question": "AS_PATH „64511 64511 64511 64500”. Który AS jest właścicielem (origin) prefiksu?",
+      "options": {
+        "A": "AS 64511",
+        "B": "AS routera, który pokazuje trasę",
+        "C": "AS 64500",
+        "D": "Nie da się tego odczytać z AS_PATH"
+      },
+      "correct": "C",
+      "explanation": "Origin AS to ostatni numer na liście."
+    },
+    {
+      "question": "AS_PATH „3356 2914 714”. Który AS jest właścicielem (origin) prefiksu?",
+      "options": {
+        "A": "AS 2914",
+        "B": "AS 3356",
+        "C": "Nie da się tego odczytać z AS_PATH",
+        "D": "AS 714"
+      },
+      "correct": "D",
+      "explanation": "Origin AS to ostatni numer na liście."
+    },
+    {
+      "question": "AS 64500 ogłasza swój prefiks do AS 64510 z route-map „set as-path prepend 64500”. Jaką AS_PATH zobaczy AS 64510?",
+      "options": {
+        "A": "64500 64500",
+        "B": "64510 64500 64500",
+        "C": "64500",
+        "D": "64500 64500 64500"
+      },
+      "correct": "A",
+      "explanation": "Przy eBGP router i tak dopisuje swój AS raz, a prepending dodaje kolejne kopie."
+    },
+    {
+      "question": "AS 64500 ogłasza swój prefiks do AS 64511 z route-map „set as-path prepend 64500 64500”. Jaką AS_PATH zobaczy AS 64511?",
+      "options": {
+        "A": "64500 64500",
+        "B": "64500 64500 64500",
+        "C": "64511 64500 64500 64500",
+        "D": "64500 64500 64500 64500"
+      },
+      "correct": "B",
+      "explanation": "Przy eBGP router i tak dopisuje swój AS raz, a prepending dodaje kolejne kopie."
+    },
+    {
+      "question": "AS 64500 ogłasza swój prefiks do AS 64510 z route-map „set as-path prepend 64500 64500 64500”. Jaką AS_PATH zobaczy AS 64510?",
+      "options": {
+        "A": "64500 64500 64500",
+        "B": "64510 64500 64500 64500 64500",
+        "C": "64500 64500 64500 64500",
+        "D": "64500 64500 64500 64500 64500"
+      },
+      "correct": "C",
+      "explanation": "Przy eBGP router i tak dopisuje swój AS raz, a prepending dodaje kolejne kopie."
+    },
+    {
+      "question": "AS 64497 ogłasza swój prefiks do AS 3356 z route-map „set as-path prepend 64497 64497”. Jaką AS_PATH zobaczy AS 3356?",
+      "options": {
+        "A": "64497 64497 64497",
+        "B": "64497 64497 64497 64497",
+        "C": "64497 64497",
+        "D": "3356 64497 64497 64497"
+      },
+      "correct": "A",
+      "explanation": "Przy eBGP router i tak dopisuje swój AS raz, a prepending dodaje kolejne kopie."
+    },
+    {
+      "question": "AS 65010 ogłasza swój prefiks do AS 65020 z route-map „set as-path prepend 65010”. Jaką AS_PATH zobaczy AS 65020?",
+      "options": {
+        "A": "65020 65010 65010",
+        "B": "65010",
+        "C": "65010 65010 65010",
+        "D": "65010 65010"
+      },
+      "correct": "D",
+      "explanation": "Przy eBGP router i tak dopisuje swój AS raz, a prepending dodaje kolejne kopie."
+    },
+    {
+      "question": "AS 64499 ogłasza swój prefiks do AS 1299 z route-map „set as-path prepend 64499 64499 64499 64499”. Jaką AS_PATH zobaczy AS 1299?",
+      "options": {
+        "A": "1299 64499 64499 64499 64499 64499",
+        "B": "64499 64499 64499 64499 64499",
+        "C": "64499 64499 64499 64499 64499 64499",
+        "D": "64499 64499 64499 64499"
+      },
+      "correct": "B",
+      "explanation": "Przy eBGP router i tak dopisuje swój AS raz, a prepending dodaje kolejne kopie."
+    },
+    {
+      "question": "Tablica: 203.0.113.0/24 → AS 64500, 203.0.113.0/25 → AS 64666. Dokąd trafi pakiet do 203.0.113.77?",
+      "options": {
+        "A": "Do trasy z krótszą AS_PATH",
+        "B": "Zostanie odrzucony (brak trasy)",
+        "C": "AS 64666 (203.0.113.0/25)",
+        "D": "AS 64500 (203.0.113.0/24)"
+      },
+      "correct": "C",
+      "explanation": "Longest prefix match — najdłuższy pasujący prefiks wygrywa niezależnie od atrybutów BGP."
+    },
+    {
+      "question": "Tablica: 203.0.113.0/24 → AS 64500, 203.0.113.0/25 → AS 64666. Dokąd trafi pakiet do 203.0.113.130?",
+      "options": {
+        "A": "Zostanie odrzucony (brak trasy)",
+        "B": "Do trasy z krótszą AS_PATH",
+        "C": "AS 64666 (203.0.113.0/25)",
+        "D": "AS 64500 (203.0.113.0/24)"
+      },
+      "correct": "D",
+      "explanation": "Longest prefix match — najdłuższy pasujący prefiks wygrywa niezależnie od atrybutów BGP."
+    },
+    {
+      "question": "Tablica: 198.51.100.0/22 → AS 64501, 198.51.101.0/24 → AS 64666. Dokąd trafi pakiet do 198.51.101.5?",
+      "options": {
+        "A": "Do trasy z krótszą AS_PATH",
+        "B": "AS 64666 (198.51.101.0/24)",
+        "C": "Zostanie odrzucony (brak trasy)",
+        "D": "AS 64501 (198.51.100.0/22)"
+      },
+      "correct": "B",
+      "explanation": "Longest prefix match — najdłuższy pasujący prefiks wygrywa niezależnie od atrybutów BGP."
+    },
+    {
+      "question": "Tablica: 198.51.100.0/22 → AS 64501, 198.51.101.0/24 → AS 64666. Dokąd trafi pakiet do 198.51.102.5?",
+      "options": {
+        "A": "AS 64501 (198.51.100.0/22)",
+        "B": "Do trasy z krótszą AS_PATH",
+        "C": "Zostanie odrzucony (brak trasy)",
+        "D": "AS 64666 (198.51.101.0/24)"
+      },
+      "correct": "A",
+      "explanation": "Longest prefix match — najdłuższy pasujący prefiks wygrywa niezależnie od atrybutów BGP."
+    },
+    {
+      "question": "Tablica: 0.0.0.0/0 → trasa domyślna, 8.8.8.0/24 → AS 15169. Dokąd trafi pakiet do 8.8.8.8?",
+      "options": {
+        "A": "Do trasy z krótszą AS_PATH",
+        "B": "Zostanie odrzucony (brak trasy)",
+        "C": "trasa domyślna (0.0.0.0/0)",
+        "D": "AS 15169 (8.8.8.0/24)"
+      },
+      "correct": "D",
+      "explanation": "Longest prefix match — najdłuższy pasujący prefiks wygrywa niezależnie od atrybutów BGP."
+    },
+    {
+      "question": "Tablica: 0.0.0.0/0 → trasa domyślna, 8.8.8.0/24 → AS 15169. Dokąd trafi pakiet do 8.8.4.4?",
+      "options": {
+        "A": "Do trasy z krótszą AS_PATH",
+        "B": "AS 15169 (8.8.8.0/24)",
+        "C": "trasa domyślna (0.0.0.0/0)",
+        "D": "Zostanie odrzucony (brak trasy)"
+      },
+      "correct": "C",
+      "explanation": "Longest prefix match — najdłuższy pasujący prefiks wygrywa niezależnie od atrybutów BGP."
+    },
+    {
+      "question": "Tablica: 192.0.2.0/24 → AS 64500, 192.0.2.128/26 → AS 64666, 192.0.2.0/25 → AS 64500. Dokąd trafi pakiet do 192.0.2.150?",
+      "options": {
+        "A": "AS 64666 (192.0.2.128/26)",
+        "B": "AS 64500 (192.0.2.0/25)",
+        "C": "AS 64500 (192.0.2.0/24)",
+        "D": "Zostanie odrzucony (brak trasy)"
+      },
+      "correct": "A",
+      "explanation": "Longest prefix match — najdłuższy pasujący prefiks wygrywa niezależnie od atrybutów BGP."
+    },
+    {
+      "question": "Tablica: 192.0.2.0/24 → AS 64500, 192.0.2.128/26 → AS 64666, 192.0.2.0/25 → AS 64500. Dokąd trafi pakiet do 192.0.2.100?",
+      "options": {
+        "A": "AS 64500 (192.0.2.0/24)",
+        "B": "AS 64500 (192.0.2.0/25)",
+        "C": "Zostanie odrzucony (brak trasy)",
+        "D": "AS 64666 (192.0.2.128/26)"
+      },
+      "correct": "B",
+      "explanation": "Longest prefix match — najdłuższy pasujący prefiks wygrywa niezależnie od atrybutów BGP."
+    },
+    {
+      "question": "Ile sesji iBGP potrzeba w pełnej siatce dla 4 routerów?",
+      "options": {
+        "A": "4",
+        "B": "3",
+        "C": "12",
+        "D": "6"
+      },
+      "correct": "D",
+      "explanation": "n(n−1)/2."
+    },
+    {
+      "question": "Ile sesji iBGP potrzeba w pełnej siatce dla 5 routerów?",
+      "options": {
+        "A": "10",
+        "B": "20",
+        "C": "5",
+        "D": "4"
+      },
+      "correct": "A",
+      "explanation": "n(n−1)/2."
+    },
+    {
+      "question": "Ile sesji iBGP potrzeba w pełnej siatce dla 10 routerów?",
+      "options": {
+        "A": "9",
+        "B": "10",
+        "C": "45",
+        "D": "90"
+      },
+      "correct": "C",
+      "explanation": "n(n−1)/2."
+    },
+    {
+      "question": "Ile sesji iBGP potrzeba w pełnej siatce dla 20 routerów?",
+      "options": {
+        "A": "380",
+        "B": "190",
+        "C": "20",
+        "D": "19"
+      },
+      "correct": "B",
+      "explanation": "n(n−1)/2."
+    },
+    {
+      "question": "Ile prefiksów /24 mieści się w bloku /22?",
+      "options": {
+        "A": "5",
+        "B": "8",
+        "C": "2",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "2^(24−22)."
+    },
+    {
+      "question": "Ile prefiksów /24 mieści się w bloku /20?",
+      "options": {
+        "A": "32",
+        "B": "8",
+        "C": "16",
+        "D": "4"
+      },
+      "correct": "C",
+      "explanation": "2^(24−20)."
+    },
+    {
+      "question": "Ile prefiksów /24 mieści się w bloku /21?",
+      "options": {
+        "A": "4",
+        "B": "8",
+        "C": "3",
+        "D": "16"
+      },
+      "correct": "B",
+      "explanation": "2^(24−21)."
+    },
+    {
+      "question": "Ile prefiksów /24 mieści się w bloku /16?",
+      "options": {
+        "A": "256",
+        "B": "512",
+        "C": "128",
+        "D": "8"
+      },
+      "correct": "A",
+      "explanation": "2^(24−16)."
+    },
+    {
+      "question": "Jakiego transportu i portu używa BGP?",
+      "options": {
+        "A": "Protokół IP 89",
+        "B": "TCP 89",
+        "C": "TCP 179",
+        "D": "UDP 179"
+      },
+      "correct": "C",
+      "explanation": "Sesja BGP to zwykłe połączenie TCP."
+    },
+    {
+      "question": "Jaki typ algorytmu reprezentuje BGP?",
+      "options": {
+        "A": "Path vector",
+        "B": "Distance vector z licznikiem skoków",
+        "C": "Link state",
+        "D": "Hybrydowy EIGRP"
+      },
+      "correct": "A",
+      "explanation": "Ogłoszenie niesie listę AS."
+    },
+    {
+      "question": "Do której grupy protokołów należy OSPF?",
+      "options": {
+        "A": "EGP, path vector",
+        "B": "EGP, link state",
+        "C": "IGP, distance vector",
+        "D": "IGP, link state"
+      },
+      "correct": "D",
+      "explanation": "Wewnątrz AS, mapa topologii."
+    },
+    {
+      "question": "Jaki jest dystans administracyjny eBGP na Cisco?",
+      "options": {
+        "A": "200",
+        "B": "20",
+        "C": "1",
+        "D": "110"
+      },
+      "correct": "B",
+      "explanation": "Wygrywa z OSPF."
+    },
+    {
+      "question": "Jaki jest dystans administracyjny iBGP na Cisco?",
+      "options": {
+        "A": "120",
+        "B": "20",
+        "C": "110",
+        "D": "200"
+      },
+      "correct": "D",
+      "explanation": "Przegrywa z każdym IGP."
+    },
+    {
+      "question": "Co to jest system autonomiczny (AS)?",
+      "options": {
+        "A": "Zbiór sieci pod jedną administracją z jedną polityką routingu",
+        "B": "Podsieć /24",
+        "C": "Strefa DNS",
+        "D": "Pojedynczy router brzegowy"
+      },
+      "correct": "A",
+      "explanation": "Identyfikowany ASN."
+    },
+    {
+      "question": "Który zakres to prywatne 2-bajtowe numery AS?",
+      "options": {
+        "A": "64496–64511",
+        "B": "1–1023",
+        "C": "64512–65534",
+        "D": "65535–65551"
+      },
+      "correct": "C",
+      "explanation": "64496–64511 to dokumentacja (RFC 5398)."
+    },
+    {
+      "question": "Do czego służą numery AS 64496–64511?",
+      "options": {
+        "A": "Do operatorów Tier 1",
+        "B": "Do dokumentacji i przykładów (RFC 5398)",
+        "C": "Do IPv6",
+        "D": "Do sieci prywatnych w produkcji"
+      },
+      "correct": "B",
+      "explanation": "Jak 192.0.2.0/24 dla adresów."
+    },
+    {
+      "question": "Jaki jest najdłuższy prefiks IPv4 zwykle akceptowany w globalnej tablicy?",
+      "options": {
+        "A": "/32",
+        "B": "/16",
+        "C": "/28",
+        "D": "/24"
+      },
+      "correct": "D",
+      "explanation": "Dłuższe są filtrowane."
+    },
+    {
+      "question": "Jaki jest najdłuższy prefiks IPv6 zwykle akceptowany w globalnej tablicy?",
+      "options": {
+        "A": "/128",
+        "B": "/48",
+        "C": "/64",
+        "D": "/32"
+      },
+      "correct": "B",
+      "explanation": "Odpowiednik /24."
+    },
+    {
+      "question": "Czy BGP sam odkrywa sąsiadów?",
+      "options": {
+        "A": "Nie — sąsiadów konfiguruje się ręcznie po obu stronach",
+        "B": "Tak, przez ARP",
+        "C": "Tak, przez DNS",
+        "D": "Tak, przez multicast 224.0.0.5"
+      },
+      "correct": "A",
+      "explanation": "neighbor … remote-as."
+    },
+    {
+      "question": "Jaki stan sesji oznacza, że BGP wymienia trasy?",
+      "options": {
+        "A": "Active",
+        "B": "Connect",
+        "C": "Established",
+        "D": "OpenSent"
+      },
+      "correct": "C",
+      "explanation": "Ostatni stan maszyny."
+    },
+    {
+      "question": "Co zwykle oznacza sesja BGP długo w stanie Active?",
+      "options": {
+        "A": "Nie udaje się zestawić TCP 179 do sąsiada",
+        "B": "Sesja działa poprawnie",
+        "C": "Trwa wymiana UPDATE",
+        "D": "Sąsiad wysłał za dużo tras"
+      },
+      "correct": "A",
+      "explanation": "Firewall, adres, brak konfiguracji po drugiej stronie."
+    },
+    {
+      "question": "Którym komunikatem BGP ogłasza się i wycofuje prefiksy?",
+      "options": {
+        "A": "KEEPALIVE",
+        "B": "HELLO",
+        "C": "UPDATE",
+        "D": "OPEN"
+      },
+      "correct": "C",
+      "explanation": "Withdraw też jest w UPDATE."
+    },
+    {
+      "question": "Który komunikat BGP zgłasza błąd i zamyka sesję?",
+      "options": {
+        "A": "ROUTE-REFRESH",
+        "B": "KEEPALIVE",
+        "C": "UPDATE",
+        "D": "NOTIFICATION"
+      },
+      "correct": "D",
+      "explanation": "Np. hold timer expired."
+    },
+    {
+      "question": "Jakie są domyślne timery BGP na Cisco?",
+      "options": {
+        "A": "Keepalive 1 s, hold 3 s",
+        "B": "Keepalive 60 s, hold 180 s",
+        "C": "Hello 3 s, hold 10 s",
+        "D": "Hello 10 s, dead 40 s"
+      },
+      "correct": "B",
+      "explanation": "Stąd potrzeba BFD."
+    },
+    {
+      "question": "Co skraca czas wykrycia awarii sąsiada BGP do milisekund?",
+      "options": {
+        "A": "BFD",
+        "B": "MED",
+        "C": "Prepending",
+        "D": "Route reflector"
+      },
+      "correct": "A",
+      "explanation": "Bidirectional Forwarding Detection."
+    },
+    {
+      "question": "Który atrybut steruje ruchem WYCHODZĄCYM z Twojego AS?",
+      "options": {
+        "A": "MED",
+        "B": "ORIGIN",
+        "C": "AS_PATH prepending",
+        "D": "LOCAL_PREF"
+      },
+      "correct": "D",
+      "explanation": "Decydują Twoje routery."
+    },
+    {
+      "question": "Którą techniką najprościej zniechęcić Internet do wchodzenia łączem zapasowym?",
+      "options": {
+        "A": "Wyższy LOCAL_PREF na zapasie",
+        "B": "Dłuższy hold time",
+        "C": "AS_PATH prepending na łączu zapasowym",
+        "D": "Niższy Router ID"
+      },
+      "correct": "C",
+      "explanation": "Ścieżka wygląda na dłuższą."
+    },
+    {
+      "question": "Jaki LOCAL_PREF jest domyślny?",
+      "options": {
+        "A": "0",
+        "B": "100",
+        "C": "255",
+        "D": "32768"
+      },
+      "correct": "B",
+      "explanation": "Wyższy wygrywa."
+    },
+    {
+      "question": "Jaki weight ma na Cisco trasa wygenerowana lokalnie?",
+      "options": {
+        "A": "0",
+        "B": "65535",
+        "C": "100",
+        "D": "32768"
+      },
+      "correct": "D",
+      "explanation": "Weight jest lokalny dla routera."
+    },
+    {
+      "question": "Jaki MED jest lepszy?",
+      "options": {
+        "A": "Równy 100",
+        "B": "Parzysty",
+        "C": "Niższy",
+        "D": "Wyższy"
+      },
+      "correct": "C",
+      "explanation": "Jak metryka."
+    },
+    {
+      "question": "Kiedy domyślnie porównuje się MED?",
+      "options": {
+        "A": "Tylko dla iBGP",
+        "B": "Tylko między ścieżkami od tego samego sąsiedniego AS",
+        "C": "Zawsze",
+        "D": "Nigdy"
+      },
+      "correct": "B",
+      "explanation": "always-compare-med to zmienia."
+    },
+    {
+      "question": "Która kolejność ORIGIN jest preferowana?",
+      "options": {
+        "A": "IGP < EGP < INCOMPLETE",
+        "B": "INCOMPLETE < EGP < IGP",
+        "C": "EGP < IGP < INCOMPLETE",
+        "D": "Wszystkie równe"
+      },
+      "correct": "A",
+      "explanation": "Niższy kod wygrywa."
+    },
+    {
+      "question": "Dlaczego iBGP potrzebuje pełnej siatki lub route reflectorów?",
+      "options": {
+        "A": "Bo iBGP używa UDP",
+        "B": "Trasy z iBGP nie są przekazywane innym sąsiadom iBGP",
+        "C": "Bo iBGP nie ma AS_PATH",
+        "D": "Bo OSPF tego wymaga"
+      },
+      "correct": "B",
+      "explanation": "AS_PATH nie zmienia się w AS."
+    },
+    {
+      "question": "Do czego służy next-hop-self na routerze brzegowym?",
+      "options": {
+        "A": "Ustawia własny adres jako next hop tras przekazywanych przez iBGP",
+        "B": "Szyfruje sesję",
+        "C": "Wydłuża AS_PATH",
+        "D": "Ukrywa Router ID"
+      },
+      "correct": "A",
+      "explanation": "Inaczej next hop operatora może być nieosiągalny."
+    },
+    {
+      "question": "Czym jest route leak?",
+      "options": {
+        "A": "Zbyt długim hold time",
+        "B": "Utratą pakietów na łączu",
+        "C": "Przekazaniem tras dalej, niż pozwalają relacje (np. od dostawcy do dostawcy)",
+        "D": "Wyciekiem hasła sesji"
+      },
+      "correct": "C",
+      "explanation": "Klient staje się tranzytem."
+    },
+    {
+      "question": "Czym jest prefix hijack?",
+      "options": {
+        "A": "Zmianą MED",
+        "B": "Przepełnieniem tablicy ARP",
+        "C": "Awarią BFD",
+        "D": "Ogłoszeniem prefiksu przez AS, który nie jest jego właścicielem"
+      },
+      "correct": "D",
+      "explanation": "Błąd lub atak."
+    },
+    {
+      "question": "Dlaczego sub-prefix hijack (/25 przy /24) przejmuje ruch nawet przy dłuższej AS_PATH?",
+      "options": {
+        "A": "Bo krótsze prefiksy są odrzucane",
+        "B": "Bo w tablicy routingu wygrywa najdłuższy pasujący prefiks",
+        "C": "Bo RPKI tak każe",
+        "D": "Bo /25 ma wyższy LOCAL_PREF"
+      },
+      "correct": "B",
+      "explanation": "LPM przed atrybutami."
+    },
+    {
+      "question": "Co potwierdza ROA w RPKI?",
+      "options": {
+        "A": "Że sesja ma hasło",
+        "B": "Że prefiks ma rekord DNS",
+        "C": "Że dany AS może ogłaszać dany prefiks (z maksymalną długością)",
+        "D": "Że AS_PATH jest najkrótsza"
+      },
+      "correct": "C",
+      "explanation": "Szczegóły w lekcji 17."
+    },
+    {
+      "question": "Co to jest anycast?",
+      "options": {
+        "A": "Multicast w IPv6",
+        "B": "Wysyłanie do wszystkich hostów w podsieci",
+        "C": "Wiele adresów na jednym hoście",
+        "D": "Ogłaszanie tego samego prefiksu z wielu lokalizacji"
+      },
+      "correct": "D",
+      "explanation": "1.1.1.1, 8.8.8.8."
+    },
+    {
+      "question": "Jaka pułapka anycastu dotyczy długich połączeń TCP?",
+      "options": {
+        "A": "Zmiana trasy może przenieść połączenie do innego węzła i zakończyć się RST",
+        "B": "TTL rośnie",
+        "C": "Port zmienia się losowo",
+        "D": "Anycast nie działa z TCP"
+      },
+      "correct": "A",
+      "explanation": "Klient powinien umieć się połączyć ponownie."
+    },
+    {
+      "question": "Co zapewnia GTSM (ttl-security)?",
+      "options": {
+        "A": "Walidację RPKI",
+        "B": "Przyjmowanie pakietów sesji tylko z TTL bliskim 255, czyli od bezpośredniego sąsiada",
+        "C": "Szyfrowanie UPDATE",
+        "D": "Krótszy hold time"
+      },
+      "correct": "B",
+      "explanation": "RFC 5082."
+    },
+    {
+      "question": "Przed czym chroni maximum-prefix?",
+      "options": {
+        "A": "Przed DDoS na HTTP",
+        "B": "Przed pętlą AS_PATH",
+        "C": "Przed zalaniem routera nadmiarem tras od sąsiada",
+        "D": "Przed spoofingiem DNS"
+      },
+      "correct": "C",
+      "explanation": "Np. pełna tablica zamiast default."
+    },
+    {
+      "question": "Co mówi RFC 8212 o sesjach eBGP?",
+      "options": {
+        "A": "Hold time musi wynosić 3 s",
+        "B": "Wszystkie trasy należy przyjmować",
+        "C": "eBGP musi używać UDP",
+        "D": "Bez skonfigurowanej polityki nie przyjmuj ani nie ogłaszaj tras"
+      },
+      "correct": "D",
+      "explanation": "Domyślne odrzucanie, np. w FRR."
+    },
+    {
+      "question": "Do czego służy community 65535:666 (BLACKHOLE)?",
+      "options": {
+        "A": "Prośba do operatora o porzucanie ruchu do prefiksu (obrona przed DDoS)",
+        "B": "Do zwiększenia LOCAL_PREF",
+        "C": "Do szyfrowania sesji",
+        "D": "Do oznaczenia trasy domyślnej"
+      },
+      "correct": "A",
+      "explanation": "RFC 7999, RTBH."
+    },
+    {
+      "question": "Gdzie w Kubernetes spotkasz BGP?",
+      "options": {
+        "A": "kubectl logs",
+        "B": "ConfigMap",
+        "C": "Calico i MetalLB w trybie BGP",
+        "D": "CoreDNS"
+      },
+      "correct": "C",
+      "explanation": "Ogłaszanie podsieci podów i adresów Service."
+    },
+    {
+      "question": "Jak awaria BGP z wycofaniem prefiksów DNS objawia się w aplikacji Java?",
+      "options": {
+        "A": "OutOfMemoryError",
+        "B": "NullPointerException",
+        "C": "ClassNotFoundException",
+        "D": "UnknownHostException i timeouty do całej usługi"
+      },
+      "correct": "D",
+      "explanation": "Np. Facebook 2021."
+    },
+    {
+      "question": "Które narzędzie pokazuje numery AS przy skokach traceroute?",
+      "options": {
+        "A": "arp -a",
+        "B": "mtr -z (lub traceroute -A)",
+        "C": "ping -a",
+        "D": "dig +trace"
+      },
+      "correct": "B",
+      "explanation": "Porównaj z AS_PATH."
+    },
+    {
+      "question": "Czym jest looking glass?",
+      "options": {
+        "A": "Publicznym podglądem tablicy BGP routera operatora",
+        "B": "Narzędziem do szyfrowania BGP",
+        "C": "Rejestrem domen",
+        "D": "Monitorem logów aplikacji"
+      },
+      "correct": "A",
+      "explanation": "RouteViews, RIPE RIS, bgp.he.net."
+    }
+  ]
 }
