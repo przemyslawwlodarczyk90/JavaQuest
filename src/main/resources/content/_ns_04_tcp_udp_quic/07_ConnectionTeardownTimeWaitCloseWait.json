@@ -1,5 +1,1350 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Połączenie trzeba umieć zakończyć",
+      "image": "netsec/ns04-07-states.svg",
+      "imageAlt": "Sekwencja zamknięcia: strona A wysyła FIN i przechodzi do FIN_WAIT_1, po ACK do FIN_WAIT_2; strona B po otrzymaniu FIN jest w CLOSE_WAIT, aż aplikacja wywoła close i wyśle FIN (LAST_ACK); A potwierdza i przechodzi do TIME_WAIT na 60 sekund. TIME_WAIT ma strona zamykająca pierwsza, CLOSE_WAIT strona, która dostała FIN.",
+      "body": "Otwarcie połączenia to trzy segmenty. Zamknięcie — zwykle cztery, bo **każdy kierunek zamyka się osobno**: strona, która skończyła wysyłać, wysyła **FIN**, a druga potwierdza i zamyka swój kierunek, kiedy sama skończy. Po drodze pojawiają się stany, które znasz z `ss` i z incydentów: **TIME_WAIT** i **CLOSE_WAIT**.\n\nTo jedna z najbardziej praktycznych lekcji dla Java developera. Tysiące połączeń w **CLOSE_WAIT** to niemal zawsze **błąd w Twoim kodzie**: druga strona już się rozłączyła, a aplikacja nie wywołała `close()` — gniazda, deskryptory i pamięć wyciekają, aż do „Too many open files”. Tysiące połączeń w **TIME_WAIT** to zwykle skutek zamykania połączeń po każdym żądaniu (brak keep-alive). Do tego **RST**: twarde przerwanie, które w Javie widać jako „Connection reset”.\n\nWszystko sprawdziliśmy w labie: 200 żądań do serwera, który zamyka połączenie po odpowiedzi. Klient bez `close()` → **200 × CLOSE-WAIT** u klienta i **200 × FIN-WAIT-2** na serwerze. Klient z try-with-resources → **0** u klienta i **200 × TIME-WAIT** na serwerze (to serwer zamykał pierwszy). Klient z `SO_LINGER(0)` → **RST**, zero stanów po obu stronach.\n\nW tej lekcji: czterofazowe zamknięcie i **half-close**, **RST** i jego przyczyny, **TIME_WAIT** — po co istnieje i kto go ma, **CLOSE_WAIT** jako wyciek zasobów, `SO_LINGER(0)`, nadmiar TIME_WAIT przy braku keep-alive oraz **Debug Lab z planu**. Cele: Network+ N10-009 (TCP, rozwiązywanie problemów), CCNA v2 (TCP — sesje), CySA+ (analiza stanów połączeń).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Słownik zamykania połączeń",
+      "body": "- **FIN** — „skończyłem wysyłać”; zużywa jeden numer sekwencyjny, druga strona potwierdza go ACK. Po otrzymaniu FIN `read()` w Javie zwraca **-1** (EOF).\n- **Zamknięcie aktywne** — strona, która pierwsza wysyła FIN (wywołała `close()`): FIN_WAIT_1 → FIN_WAIT_2 → **TIME_WAIT** → CLOSED.\n- **Zamknięcie pasywne** — strona, która dostała FIN: **CLOSE_WAIT** (czeka, aż aplikacja wywoła `close()`) → LAST_ACK → CLOSED.\n- **Half-close** — jeden kierunek zamknięty, drugi otwarty: `socket.shutdownOutput()` wysyła FIN, ale nadal można czytać.\n- **TIME_WAIT** — stan strony zamykającej aktywnie przez **2×MSL**; w Linuksie stałe **60 s**. Cele: (1) móc powtórzyć ostatni ACK, gdyby zginął, (2) przeczekać spóźnione segmenty starego połączenia, zanim ta sama krotka zostanie użyta ponownie.\n- **CLOSE_WAIT** — druga strona zamknęła, nasza aplikacja jeszcze nie. Trwa **bez limitu czasu** — jądro czeka na aplikację.\n- **FIN_WAIT_2** — wysłaliśmy FIN i dostaliśmy ACK, czekamy na FIN drugiej strony; dla gniazd, które aplikacja już zamknęła (osierocone), Linux kończy go po `tcp_fin_timeout` (domyślnie 60 s).\n- **LAST_ACK** — strona pasywna wysłała własny FIN i czeka na ostatni ACK.\n- **RST (reset)** — natychmiastowe przerwanie bez uzgadniania: odpowiedź na segment do nieistniejącego połączenia, `close()` z nieprzeczytanymi danymi w buforze, `SO_LINGER(0)`, timeout bezczynności load balancera/firewalla, restart procesu. Odbiorca RST porzuca stan od razu (bez TIME_WAIT).\n- **SO_LINGER** — opcja gniazda: `setSoLinger(true, 0)` sprawia, że `close()` wysyła RST i porzuca niewysłane dane; `setSoLinger(true, n)` każe `close()` czekać do n s na wysłanie danych.\n- **Gniazdo osierocone (orphan)** — zamknięte przez aplikację, ale jeszcze obsługiwane przez jądro (FIN_WAIT, LAST_ACK, TIME_WAIT).",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kończenie rozmowy telefonicznej",
+      "body": "Rozmowa (połączenie) ma dwa kierunki: Ty mówisz, rozmówca mówi.\n- „To wszystko z mojej strony” (**FIN**). Rozmówca: „Rozumiem” (**ACK**) — ale może jeszcze coś dopowiedzieć (**half-close**). Gdy skończy: „Ja też kończę” (**FIN**), Ty: „Dobrze, pa” (**ACK**).\n- Po ostatnim „pa” jeszcze chwilę trzymasz słuchawkę przy uchu (**TIME_WAIT**) — jeśli rozmówca nie usłyszał Twojego „pa” i powtórzy „ja też kończę”, możesz odpowiedzieć ponownie. Trzyma słuchawkę ten, kto **pierwszy** powiedział „to wszystko”.\n- **CLOSE_WAIT** to sytuacja, w której rozmówca dawno się pożegnał, a Ty nadal siedzisz z otwartą linią, bo zapomniałeś odłożyć słuchawkę. Linia jest zajęta, rachunek rośnie — i nikt poza Tobą tego nie naprawi.\n- **RST** to rzucenie słuchawką w pół zdania: rozmowa kończy się od razu, bez pożegnań, a to, co jeszcze miało być powiedziane, przepada.\n- **Load balancer z idle timeout** to centrala, która po kilku minutach ciszy po cichu rozłącza linię — następne Twoje „halo” trafia w pustkę albo w komunikat „połączenie przerwane” (RST).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Trzy sposoby zamknięcia — wynik z labu",
+      "image": "netsec/ns04-07-lab.svg",
+      "imageAlt": "Wyniki labu dla 200 żądań: wariant bez zamykania gniazd daje 200 połączeń CLOSE-WAIT u klienta i 200 FIN-WAIT-2 na serwerze; wariant z try-with-resources nie zostawia nic u klienta, a serwer ma 200 TIME-WAIT; wariant z SO_LINGER 0 wysyła RST i nie zostawia stanów po żadnej stronie.",
+      "body": "Serwer `python3 -m http.server` (HTTP/1.0) zamyka połączenie zaraz po wysłaniu odpowiedzi — jest stroną **aktywną**. Klient `CloseLab` wykonuje 200 żądań w trzech wariantach; po 5 s liczymy stany `ss -tan` po obu stronach oraz flagi pierwszego połączenia z przechwytu.",
+      "code": "wariant  | klient (ss -tan)  | serwer (ss -tan)  | flagi pierwszego połączenia\n---------+-------------------+-------------------+-------------------------------------------\nleak     | 200 CLOSE-WAIT    | 200 FIN-WAIT-2    | S  S.  .  P.  .  P.  .  P.  .  F.         (klient nie odpowiada FIN)\nfixed    | —                 | 200 TIME-WAIT     | S  S.  .  P.  .  P.  .  P.  .  F.  F.  .  (czyste zamknięcie)\nlinger   | —                 | —                 | S  S.  .  P.  .  P.  .  P.  .  F.  R.     (RST zamiast FIN)\n\nWnioski:\n- CLOSE-WAIT jest po stronie, która NIE wywołała close() — tu klient (wyciek w kodzie).\n- Serwer w FIN-WAIT-2 czeka na FIN klienta; osierocone gniazda Linux sprząta po tcp_fin_timeout (60 s).\n- TIME-WAIT trafił do serwera, bo to on zamykał pierwszy (HTTP/1.0 bez keep-alive).\n- RST od klienta kasuje stan serwera natychmiast — bez TIME-WAIT, ale też bez gwarancji dostarczenia danych."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Zamykanie w Javie: try-with-resources i half-close",
+      "image": "netsec/ns04-07-half-close.svg",
+      "imageAlt": "Half-close: klient wysyła żądanie i wywołuje shutdownOutput, co wysyła FIN; serwer czyta do końca danych, przetwarza i wysyła odpowiedź, po czym zamyka; klient czyta odpowiedź do końca i zamyka gniazdo. close zamyka oba kierunki, shutdownOutput tylko wysyłanie.",
+      "body": "Każdy zasób sieciowy zamykaj w `try-with-resources` — także obiekty klientów HTTP, które „trzymają” połączenie (odpowiedzi, strumienie, encje). Half-close przydaje się w prostych protokołach „wyślij wszystko, potem czytaj”.",
+      "code": "// 1. Gniazdo: close() zawsze, także po wyjątku\ntry (Socket s = new Socket()) {\n    s.connect(addr, 2000);\n    s.setSoTimeout(5000);\n    s.getOutputStream().write(request);\n    s.shutdownOutput();                              // FIN: „koniec żądania”, ale czytamy dalej (half-close)\n    byte[] response = s.getInputStream().readAllBytes();   // do EOF (-1) = FIN serwera\n}\n\n// 2. java.net.http — strumień odpowiedzi trzeba zamknąć (inaczej połączenie nie wróci do puli)\nHttpResponse<InputStream> resp = client.send(req, BodyHandlers.ofInputStream());\ntry (InputStream body = resp.body()) {\n    process(body);\n}\n\n// 3. Apache HttpClient 5 / OkHttp — zamykaj odpowiedź\ntry (CloseableHttpResponse r = httpClient.execute(get)) { EntityUtils.consume(r.getEntity()); }\ntry (Response r = okHttp.newCall(request).execute()) { return r.body().string(); }"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Debug Lab z planu: serwis z tysiącami CLOSE_WAIT",
+      "image": "netsec/ns04-07-diagnosis.svg",
+      "imageAlt": "Tabela diagnozy: dużo TIME_WAIT dotyczy strony zamykającej pierwsza i zwykle oznacza brak keep-alive; rosnące CLOSE_WAIT to wyciek w naszej aplikacji; dużo FIN_WAIT_2 oznacza wyciek po drugiej stronie; LAST_ACK — utrata pakietów; RST zamiast FIN — przerwanie połączenia, w Javie Connection reset.",
+      "body": "Odtwórz incydent i znajdź przyczynę tak, jak na produkcji. Lab sprawdzony w kontenerze `eclipse-temurin:25` (namespace'y cli/srv).\n\n1. Serwer: `ip netns exec srv python3 -m http.server 8080 --bind 10.9.0.2 &` (zamyka po każdej odpowiedzi).\n2. „Wadliwy serwis”: `ip netns exec cli java -Dhold=60000 CloseLab.java leak 200 10.9.0.2 8080 &`.\n3. **Objaw**: `ip netns exec cli ss -tan state close-wait | wc -l` → **200** (w produkcji: rośnie z każdą godziną). Po stronie serwera: `ss -tan state fin-wait-2` → 200.\n4. **Który proces?** `ss -tanp state close-wait` → kolumna `users:((\"java\",pid=…,fd=…))`; liczba deskryptorów: `ls /proc/<pid>/fd | wc -l`, limit: `cat /proc/<pid>/limits | grep \"open files\"`.\n5. **Gdzie w kodzie?** Zrzut sterty (`jcmd <pid> GC.heap_dump`) i wyszukanie obiektów `Socket`/`SocketImpl` oraz ścieżki referencji (tu: statyczna lista `leaked`); w realnych aplikacjach — niezamknięte `ResponseBody`/`InputStream`/`CloseableHttpResponse`. Pomocne: OkHttp loguje „A connection to … was leaked”, Hikari — `leakDetectionThreshold`.\n6. **Naprawa**: try-with-resources wokół odpowiedzi/gniazda (`CloseLab fixed`). Wynik: u klienta 0 stanów, na serwerze 200 × TIME-WAIT, które znikną po 60 s.\n7. **Porównanie z RST**: `CloseLab linger` — klient odpowiada na FIN serwera RST-em, żadna ze stron nie ma stanów. Szybko, ale ryzykownie (utrata danych) — nie jako „naprawa” wycieku.\n8. **Zapobieganie**: alert na liczbę CLOSE_WAIT per proces (node_exporter `node_sockstat` + skrypt / eksporter), test obciążeniowy z kontrolą deskryptorów, reguły statycznej analizy (SpotBugs/Sonar: OBL_UNSATISFIED_OBLIGATION, „resources should be closed”).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "TIME_WAIT bez paniki: kiedy to problem, a kiedy nie",
+      "body": "- **TIME_WAIT jest normalny** i chroni poprawność TCP. Na serwerze HTTP z keep-alive jest go mało; bez keep-alive — liczba ≈ tempo zamknięć × 60 s (np. 500 zamknięć/s → ok. 30 000 gniazd w TIME_WAIT).\n- **Koszt** TIME_WAIT po stronie serwera jest niewielki (mała struktura w jądrze, port nasłuchu jest wspólny). **Po stronie klienta** każdy TIME_WAIT blokuje krotkę z portem efemerycznym → wyczerpanie portów (lekcja 01).\n- **Kto ma TIME_WAIT?** Ten, kto zamyka pierwszy. HTTP/1.1 z keep-alive — zwykle klient zamyka bezczynne połączenia z puli; serwer zamyka po `Connection: close` lub po swoim timeoucie keep-alive.\n- **Lekarstwa** w kolejności: keep-alive i pula połączeń (mniej zamknięć), `net.ipv4.tcp_tw_reuse=1` dla połączeń wychodzących, szerszy zakres portów. **Nie** `tcp_tw_recycle` (usunięty) i **nie** `SO_LINGER(0)` jako „sposób na TIME_WAIT”.\n- **CLOSE_WAIT nie mija sam** — jądro nie ma dla niego timeoutu. Jedyne lekarstwo to `close()` w aplikacji (albo restart procesu, który zamknie deskryptory).\n- **RST przy close() z nieprzeczytanymi danymi**: jeśli zamykasz gniazdo, a w buforze odbiorczym leżą nieprzeczytane bajty, Linux wysyła RST zamiast FIN (RFC 2525). Druga strona może wtedy stracić część odpowiedzi — czytaj do końca lub świadomie przerywaj.\n- **Load balancery**: AWS ALB zamyka bezczynne połączenia po 60 s (domyślnie), NLB po 350 s bez powiadomienia — kolejny pakiet klienta dostaje RST. Klient Javy widzi „Connection reset” przy pierwszym żądaniu po przerwie (lekcja 08).",
+      "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "CloseLab: wyciek, poprawka i RST (przetestowany)",
+      "body": "Trzy warianty klienta w jednym pliku. Wariant `leak` symuluje typowy wyciek — referencja do gniazda trafia do kolekcji (cache, mapa sesji, lista „do sprzątnięcia później”) i nikt nie woła `close()`. Uwaga: wyciek widać tylko, dopóki proces żyje — po zakończeniu JVM system zamknie wszystkie deskryptory, dlatego w labie `-Dhold` trzyma proces przy życiu.",
+      "code": "import java.io.*;\nimport java.net.*;\nimport java.nio.charset.StandardCharsets;\nimport java.util.*;\n\n// Debug Lab 04/07: kto ma TIME_WAIT, skąd się bierze CLOSE_WAIT, czym różni się close() od zamknięcia przez RST.\n// Serwer HTTP/1.0 (np. python3 -m http.server) zamyka połączenie po odpowiedzi.\n// java CloseLab.java leak   200 10.9.0.2 8080   — czyta odpowiedź, ale NIE zamyka gniazda (wyciek → CLOSE_WAIT)\n// java CloseLab.java fixed  200 10.9.0.2 8080   — try-with-resources\n// java CloseLab.java linger 200 10.9.0.2 8080   — SO_LINGER(0): close() wysyła RST zamiast FIN\npublic class CloseLab {\n    static final List<Socket> leaked = new ArrayList<>();          // referencje trzymane „gdzieś w aplikacji”\n\n    public static void main(String[] args) throws Exception {\n        String mode = args[0];\n        int n = Integer.parseInt(args[1]);\n        InetSocketAddress addr = new InetSocketAddress(args[2], Integer.parseInt(args[3]));\n        for (int i = 0; i < n; i++) {\n            switch (mode) {\n                case \"leak\" -> {\n                    Socket s = new Socket();\n                    s.connect(addr, 2000);\n                    request(s);                                    // serwer odpowiada i zamyka (FIN) …\n                    leaked.add(s);                                 // … a my nigdy nie wołamy close()\n                }\n                case \"fixed\" -> {\n                    try (Socket s = new Socket()) {                // close() zawsze, także po wyjątku\n                        s.connect(addr, 2000);\n                        request(s);\n                    }\n                }\n                case \"linger\" -> {\n                    try (Socket s = new Socket()) {\n                        s.setSoLinger(true, 0);                    // zamknięcie „twarde”: RST, bez TIME_WAIT\n                        s.connect(addr, 2000);\n                        request(s);\n                    }\n                }\n                default -> throw new IllegalArgumentException(mode);\n            }\n        }\n        System.out.printf(\"%s: wykonano %d żądań, otwartych (wyciekłych) gniazd: %d%n\", mode, n, leaked.size());\n        Thread.sleep(Long.getLong(\"hold\", 3000));                  // czas na ss -tan\n    }\n\n    static void request(Socket s) throws IOException {\n        OutputStream out = s.getOutputStream();\n        out.write(\"GET / HTTP/1.0\\r\\nHost: lab\\r\\n\\r\\n\".getBytes(StandardCharsets.US_ASCII));\n        out.flush();\n        s.getInputStream().readAllBytes();                         // czyta do EOF — serwer wysłał FIN\n    }\n}"
+    },
+    {
+      "type": "USAGE",
+      "heading": "Zamykanie połączeń w pracy developera i obrońcy",
+      "body": "**Jako Java developer:**\n- **CLOSE_WAIT w klientach HTTP**: niezamknięte `InputStream` z `HttpURLConnection`, `CloseableHttpResponse` w Apache HttpClient, `ResponseBody` w OkHttp, `BodyHandlers.ofInputStream()` w java.net.http. Połączenie nie wraca do puli i nie jest zamykane — gdy serwer je zamknie, u Ciebie zostaje CLOSE_WAIT.\n- **Bazy danych**: połączenia JDBC wyjęte z puli i niezwrócone (brak `close()` na `Connection`) — Hikari wykryje to `leakDetectionThreshold`, a po zamknięciu przez bazę zobaczysz CLOSE_WAIT.\n- **Graceful shutdown** (Spring Boot `server.shutdown=graceful`): serwer przestaje przyjmować nowe żądania, kończy trwające i zamyka połączenia FIN-em — klienci nie dostają RST w połowie odpowiedzi.\n- **Keep-alive po obu stronach**: timeout keep-alive serwera powinien być **dłuższy** niż czas bezczynności połączeń w puli klienta — wtedy zamyka klient (TIME_WAIT u klienta, ale bez wyścigów i RST przy ponownym użyciu).\n- **Long-polling, WebSocket, gRPC**: zamykaj strumienie jawnie; obsłuż EOF (-1) jako sygnał końca, a nie błąd.\n\n**Jako obrońca / SRE:**\n- **Monitoring**: liczba gniazd per stan (`ss -s`, node_exporter `node_sockstat_TCP_tw`, `node_netstat_Tcp_CurrEstab`), CLOSE_WAIT per proces, deskryptory vs limit.\n- **RST w przechwycie**: ustal, kto go wysłał (adres źródłowy, TTL — urządzenie pośrednie ma inny TTL niż serwer). IPS i firewalle też „wstrzykują” RST, by zrywać zakazane połączenia — to normalne narzędzie obrony, ale bywa źródłem tajemniczych „Connection reset”.\n- **Ataki**: zalewanie RST/FIN (ochrona: RFC 5961, losowe porty i ISN), wyczerpywanie zasobów połączeniami trzymanymi w FIN_WAIT_2/CLOSE_WAIT po stronie serwera (limity, timeouty).",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Częste błędy",
+      "body": "- **„CLOSE_WAIT to problem sieci/serwera”** — to stan po **naszej** stronie: druga strona zamknęła, nasza aplikacja nie. Szukaj w kodzie.\n- **„TIME_WAIT trzeba wyeliminować”** — to element poprawności TCP; problemem jest dopiero wyczerpanie portów u klienta.\n- **SO_LINGER(0) „na TIME_WAIT”** — zamienia zamknięcie w RST: dane w buforze przepadają, druga strona widzi „Connection reset”.\n- **Mylenie tcp_fin_timeout z TIME_WAIT** — to limit dla osieroconych FIN_WAIT_2; TIME_WAIT w Linuksie to stałe 60 s.\n- **Zamykanie strumienia zamiast całej odpowiedzi** lub odwrotnie — w bibliotekach HTTP zamknięcie strumienia treści zwraca połączenie do puli; porzucenie odpowiedzi bez czytania i bez zamykania = wyciek.\n- **Ignorowanie EOF** — pętla `while (true) in.read(buf)` bez sprawdzenia -1 kręci się w nieskończoność po FIN drugiej strony (100% CPU, CLOSE_WAIT).\n- **Keep-alive serwera krótszy niż pula klienta** — klient wysyła żądanie na połączeniu, które serwer właśnie zamyka → wyścig, „Connection reset” lub „NoHttpResponseException”.\n- **close() bez przeczytania odpowiedzi** — przy nieprzeczytanych danych jądro wyśle RST; serwer może zalogować błędy „broken pipe”.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Źle: odpowiedź HTTP, której nikt nie zamyka",
+      "body": "Klasyczny wyciek: metoda sprawdza tylko status i porzuca odpowiedź. Połączenie nie wraca do puli, a gdy serwer je zamknie (timeout keep-alive), u nas zostaje CLOSE_WAIT. Po kilku dniach — „Too many open files”.",
+      "code": "public boolean isAvailable(String sku) throws IOException {\n    CloseableHttpResponse resp = httpClient.execute(new HttpGet(inventoryUrl + sku));   // Apache HttpClient\n    return resp.getCode() == 200;                    // brak close(), treść nieprzeczytana → połączenie „wisi”\n}\n\npublic String fetch(URL url) throws IOException {\n    HttpURLConnection c = (HttpURLConnection) url.openConnection();\n    InputStream in = c.getInputStream();\n    String first = new BufferedReader(new InputStreamReader(in)).readLine();\n    return first;                                     // strumień nigdy nie zamknięty\n}\n// ss -tanp state close-wait | grep java | wc -l   → 1200, 2400, 4800 … rośnie z każdym dniem"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Dobrze: try-with-resources, konsumpcja treści i alarm",
+      "body": "Odpowiedź zamykana zawsze; treść skonsumowana (połączenie wraca do puli zamiast być zrywane); metryka deskryptorów i alert, zanim zabraknie limitu.",
+      "code": "public boolean isAvailable(String sku) throws IOException {\n    try (CloseableHttpResponse resp = httpClient.execute(new HttpGet(inventoryUrl + sku))) {\n        EntityUtils.consume(resp.getEntity());        // dociągnij treść → połączenie wraca do puli\n        return resp.getCode() == 200;\n    }\n}\n\npublic String fetch(URL url) throws IOException {\n    HttpURLConnection c = (HttpURLConnection) url.openConnection();\n    c.setConnectTimeout(2000); c.setReadTimeout(5000);\n    try (InputStream in = c.getInputStream()) {\n        return new String(in.readAllBytes(), StandardCharsets.UTF_8);\n    }\n}\n\n// Micrometer: process.files.open / process.files.max (ProcessorMetrics/FileDescriptorMetrics)\n// Alert: process_files_open_files / process_files_max_files > 0.8\n// Linux: liczba CLOSE_WAIT per proces → eksporter lub cron + node_exporter textfile"
+    },
+    {
+      "type": "WHEN_TO_USE",
+      "heading": "Jak zamykać: close, shutdownOutput, SO_LINGER",
+      "body": "- **close() w try-with-resources** — domyślnie, zawsze. Zamyka oba kierunki FIN-em; jądro dośle dane z bufora.\n- **shutdownOutput()** — gdy protokół wymaga sygnału „koniec danych” przy dalszym czytaniu odpowiedzi (proste protokoły, przesyłanie plików bez długości).\n- **SO_LINGER(true, n)** — gdy `close()` musi poczekać na dostarczenie danych (rzadko; blokuje wątek).\n- **SO_LINGER(true, 0) / RST** — świadome przerwanie połączenia z klientem naruszającym protokół lub przy natychmiastowym zwalnianiu zasobów (np. testy, proxy przerywające upstream po timeoucie). Nie jako „optymalizacja TIME_WAIT”.\n- **Keep-alive i pule** — gdy łączysz się wielokrotnie z tym samym serwerem; zamykaj bezczynne połączenia z puli przed timeoutem serwera/LB.\n- **Graceful shutdown** — zawsze przy wdrożeniach (Spring `server.shutdown=graceful`, preStop w Kubernetes).",
+      "code": null
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Podsumowanie",
+      "body": "- Zamknięcie TCP to **FIN w każdą stronę** osobno (zwykle 4 segmenty); możliwy **half-close** (`shutdownOutput`).\n- **Aktywna strona**: FIN_WAIT_1 → FIN_WAIT_2 → **TIME_WAIT (60 s w Linuksie)**; **pasywna**: **CLOSE_WAIT** → LAST_ACK.\n- **TIME_WAIT** ma ten, kto zamyka pierwszy; jest normalny — problemem bywa tylko wyczerpanie portów u klienta (lekarstwo: keep-alive, pula, tcp_tw_reuse).\n- **CLOSE_WAIT** = nasza aplikacja nie zamknęła gniazda; nie ma timeoutu — to wyciek do naprawienia w kodzie (try-with-resources, zamykanie odpowiedzi HTTP i połączeń JDBC).\n- **RST** przerywa natychmiast: brak gniazda, `SO_LINGER(0)`, `close()` z nieprzeczytanymi danymi, timeout LB/firewalla; w Javie „Connection reset”.\n- Lab: leak → 200 CLOSE-WAIT (klient) / 200 FIN-WAIT-2 (serwer); fixed → 200 TIME-WAIT na serwerze; linger → RST i brak stanów.\n- Diagnoza: `ss -tan state …`, `ss -tanp` (PID), deskryptory w `/proc/<pid>/fd`, zrzut sterty, alert na otwarte pliki.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Serwer zamyka połączenia jako pierwszy w tempie 500/s (TIME_WAIT 60 s). Ile gniazd w TIME_WAIT będzie średnio w stanie ustalonym?",
+      "hint": "Prawo Little’a: tempo × czas.",
+      "solution": "500 × 60 = 30000 gniazd w TIME_WAIT."
+    },
+    {
+      "prompt": "Serwer zamyka połączenia jako pierwszy w tempie 100/s (TIME_WAIT 60 s). Ile gniazd w TIME_WAIT będzie średnio w stanie ustalonym?",
+      "hint": "Prawo Little’a: tempo × czas.",
+      "solution": "100 × 60 = 6000 gniazd w TIME_WAIT."
+    },
+    {
+      "prompt": "Serwer zamyka połączenia jako pierwszy w tempie 2000/s (TIME_WAIT 60 s). Ile gniazd w TIME_WAIT będzie średnio w stanie ustalonym?",
+      "hint": "Prawo Little’a: tempo × czas.",
+      "solution": "2000 × 60 = 120000 gniazd w TIME_WAIT."
+    },
+    {
+      "prompt": "Serwer zamyka połączenia jako pierwszy w tempie 50/s (TIME_WAIT 120 s). Ile gniazd w TIME_WAIT będzie średnio w stanie ustalonym?",
+      "hint": "Prawo Little’a: tempo × czas.",
+      "solution": "50 × 120 = 6000 gniazd w TIME_WAIT."
+    },
+    {
+      "prompt": "Serwer zamyka połączenia jako pierwszy w tempie 1000/s (TIME_WAIT 60 s). Ile gniazd w TIME_WAIT będzie średnio w stanie ustalonym?",
+      "hint": "Prawo Little’a: tempo × czas.",
+      "solution": "1000 × 60 = 60000 gniazd w TIME_WAIT."
+    },
+    {
+      "prompt": "Serwer zamyka połączenia jako pierwszy w tempie 20/s (TIME_WAIT 60 s). Ile gniazd w TIME_WAIT będzie średnio w stanie ustalonym?",
+      "hint": "Prawo Little’a: tempo × czas.",
+      "solution": "20 × 60 = 1200 gniazd w TIME_WAIT."
+    },
+    {
+      "prompt": "Serwer zamyka połączenia jako pierwszy w tempie 300/s (TIME_WAIT 60 s). Ile gniazd w TIME_WAIT będzie średnio w stanie ustalonym?",
+      "hint": "Prawo Little’a: tempo × czas.",
+      "solution": "300 × 60 = 18000 gniazd w TIME_WAIT."
+    },
+    {
+      "prompt": "Usługa „gubi” 10 połączeń na minutę (CLOSE_WAIT), limit deskryptorów procesu to 1024. Po jakim czasie (w przybliżeniu, pomijając inne deskryptory) pojawi się „Too many open files”?",
+      "hint": "limit / tempo wycieku.",
+      "solution": "1024 / 10 ≈ 102 min ≈ 1,7 h. CLOSE_WAIT nie wygasa — bez naprawy awaria jest pewna."
+    },
+    {
+      "prompt": "Usługa „gubi” 3 połączeń na minutę (CLOSE_WAIT), limit deskryptorów procesu to 65536. Po jakim czasie (w przybliżeniu, pomijając inne deskryptory) pojawi się „Too many open files”?",
+      "hint": "limit / tempo wycieku.",
+      "solution": "65536 / 3 ≈ 21845 min ≈ 364,1 h. CLOSE_WAIT nie wygasa — bez naprawy awaria jest pewna."
+    },
+    {
+      "prompt": "Usługa „gubi” 50 połączeń na minutę (CLOSE_WAIT), limit deskryptorów procesu to 4096. Po jakim czasie (w przybliżeniu, pomijając inne deskryptory) pojawi się „Too many open files”?",
+      "hint": "limit / tempo wycieku.",
+      "solution": "4096 / 50 ≈ 82 min ≈ 1,4 h. CLOSE_WAIT nie wygasa — bez naprawy awaria jest pewna."
+    },
+    {
+      "prompt": "Jakie stany przejdą obie strony? Klient zamyka pierwszy połączenie z serwerem (HTTP/1.1, klient zamyka bezczynne połączenia puli).",
+      "hint": "Aktywna: FIN_WAIT, TIME_WAIT; pasywna: CLOSE_WAIT, LAST_ACK.",
+      "solution": "Klient: FIN_WAIT_1 → FIN_WAIT_2 → TIME_WAIT (60 s). Serwer: CLOSE_WAIT (krótko, do close()) → LAST_ACK → CLOSED."
+    },
+    {
+      "prompt": "Jakie stany przejdą obie strony? Serwer HTTP/1.0 zamyka po odpowiedzi, klient poprawnie zamyka gniazdo po EOF.",
+      "hint": "Aktywna: FIN_WAIT, TIME_WAIT; pasywna: CLOSE_WAIT, LAST_ACK.",
+      "solution": "Serwer: FIN_WAIT_1 → FIN_WAIT_2 → TIME_WAIT. Klient: CLOSE_WAIT (do close()) → LAST_ACK → CLOSED. W labie: 200 × TIME-WAIT na serwerze."
+    },
+    {
+      "prompt": "Jakie stany przejdą obie strony? Serwer zamyka po odpowiedzi, klient nigdy nie wywołuje close().",
+      "hint": "Aktywna: FIN_WAIT, TIME_WAIT; pasywna: CLOSE_WAIT, LAST_ACK.",
+      "solution": "Klient: CLOSE_WAIT bez końca (wyciek). Serwer: FIN_WAIT_2 — osierocone gniazdo sprzątnięte po tcp_fin_timeout (60 s). W labie: 200 CLOSE-WAIT / 200 FIN-WAIT-2."
+    },
+    {
+      "prompt": "Jakie stany przejdą obie strony? Klient ustawia SO_LINGER(0) i zamyka po odebraniu odpowiedzi.",
+      "hint": "Aktywna: FIN_WAIT, TIME_WAIT; pasywna: CLOSE_WAIT, LAST_ACK.",
+      "solution": "Klient wysyła RST: obie strony od razu CLOSED, brak TIME_WAIT. Ewentualne dane w buforach przepadają."
+    },
+    {
+      "prompt": "Jakie stany przejdą obie strony? Obie strony wywołują close() jednocześnie.",
+      "hint": "Aktywna: FIN_WAIT, TIME_WAIT; pasywna: CLOSE_WAIT, LAST_ACK.",
+      "solution": "Jednoczesne zamknięcie: obie w FIN_WAIT_1, obie dostają FIN → CLOSING → po ACK → TIME_WAIT po obu stronach."
+    },
+    {
+      "prompt": "Wykonaj Debug Lab z planu: odtwórz CLOSE_WAIT w kliencie Javy, znajdź proces i miejsce w kodzie, napraw try-with-resources i porównaj stany po obu stronach.",
+      "hint": "CloseLab leak/fixed/linger, ss -tanp, heap dump.",
+      "solution": "Wynik referencyjny: leak — 200 × CLOSE-WAIT u klienta (ss -tanp pokazuje proces java i deskryptory), 200 × FIN-WAIT-2 na serwerze; w zrzucie sterty 200 obiektów Socket trzymanych przez statyczną listę. fixed — 0 stanów u klienta, 200 × TIME-WAIT na serwerze (zniknie po 60 s). linger — RST od klienta, brak stanów po obu stronach. Przyczyna: brak close(); naprawa: try-with-resources; zapobieganie: alert na CLOSE_WAIT i otwarte pliki, analiza statyczna."
+    },
+    {
+      "prompt": "Dlaczego TIME_WAIT trwa 2×MSL i dlaczego w Linuksie to 60 s?",
+      "hint": "Ostatni ACK, stare duplikaty.",
+      "solution": "TIME_WAIT zabezpiecza dwie rzeczy: jeśli ostatni ACK zginie, druga strona powtórzy FIN, a my musimy umieć odpowiedzieć (inaczej dostałaby RST); oraz spóźnione segmenty starego połączenia muszą wygasnąć w sieci, zanim ta sama krotka zostanie użyta ponownie — inaczej mogłyby zostać przyjęte jako dane nowego połączenia. MSL (Maximum Segment Lifetime) to szacowany maksymalny czas życia segmentu; Linux przyjmuje stałe TCP_TIMEWAIT_LEN = 60 s."
+    },
+    {
+      "prompt": "Na serwerze aplikacyjnym jest 25 000 połączeń w TIME_WAIT do bazy PostgreSQL. Czy to problem i co zrobisz?",
+      "hint": "Kto zamyka, porty efemeryczne.",
+      "solution": "To serwer aplikacyjny (klient bazy) zamyka połączenia pierwszy — prawdopodobnie brak puli lub pula z bardzo krótkim maxLifetime/idleTimeout, albo kod otwierający nowe połączenie na każde zapytanie. Problem: 25 000 krotek do jednego celu (IP:5432) to blisko limitu 28 232 portów efemerycznych — jeszcze trochę ruchu i pojawi się BindException: Cannot assign requested address. Działania: pula (HikariCP) z rozsądnym maxLifetime (np. 30 min), sprawdzenie, czy kod nie omija puli, ewentualnie tcp_tw_reuse=1."
+    },
+    {
+      "prompt": "Twój serwis loguje „java.net.SocketException: Connection reset” przy pierwszym żądaniu po kilku minutach przerwy do usługi za AWS NLB. Wyjaśnij mechanizm.",
+      "hint": "Idle timeout, RST.",
+      "solution": "NLB śledzi połączenia i po 350 s bezczynności usuwa je ze swojej tablicy bez powiadamiania stron. Klient nadal ma połączenie w puli (ESTABLISHED). Gdy wysyła żądanie, NLB nie zna połączenia i odpowiada RST → „Connection reset”. Naprawa: zamykanie bezczynnych połączeń w puli przed upływem timeoutu (np. idle 60 s), TCP keepalive krótszy niż 350 s albo retry dla idempotentnych żądań (lekcja 08)."
+    },
+    {
+      "prompt": "Wyjaśnij, dlaczego close() może wysłać RST zamiast FIN, i pokaż, jak tego uniknąć w kliencie HTTP.",
+      "hint": "Nieprzeczytane dane.",
+      "solution": "Linux (zgodnie z RFC 2525) wysyła RST, jeśli aplikacja zamyka gniazdo, a w buforze odbiorczym są jeszcze nieprzeczytane dane — sygnalizuje drugiej stronie, że dane nie zostały przyjęte. Klient HTTP, który czyta tylko nagłówki/status i zamyka połączenie, wywołuje RST, a serwer może zalogować „broken pipe”/„connection reset”. Unikanie: dociągnięcie treści (EntityUtils.consume, body().close() w OkHttp, readAllBytes) albo świadome przerwanie żądania (abort) tam, gdzie treść jest ogromna i niepotrzebna."
+    },
+    {
+      "prompt": "Jak ustalić z przechwytu, kto wysłał RST: serwer, load balancer czy firewall?",
+      "hint": "Adresy, TTL, czas.",
+      "solution": "Sprawdź adres źródłowy i port RST (czy pochodzi z adresu serwera, czy VIP LB), wartość TTL w nagłówku IP (inne niż w pozostałych pakietach serwera → urządzenie pośrednie), numer sekwencyjny (urządzenia wstrzykujące RST często mają nietypowe seq/ack), czas względem ostatniej aktywności (RST tuż po przerwie = idle timeout). Porównaj przechwyty po obu stronach LB/firewalla oraz logi urządzeń (np. „TCP reset-both” w firewallu)."
+    },
+    {
+      "prompt": "Pętla odczytu w Javie po zamknięciu połączenia przez serwer zużywa 100% CPU. Dlaczego i jak to naprawić?",
+      "hint": "EOF -1.",
+      "solution": "Po otrzymaniu FIN read() zwraca -1 natychmiast przy każdym wywołaniu. Pętla typu while (true) { int n = in.read(buf); if (n > 0) process(); } nie sprawdza -1, więc kręci się bez blokowania — 100% CPU, a gniazdo zostaje w CLOSE_WAIT. Naprawa: while ((n = in.read(buf)) != -1) { … } i close() po wyjściu z pętli (try-with-resources)."
+    },
+    {
+      "prompt": "Wyjaśnij, czemu ustawienie keep-alive timeout serwera krótszego niż idle timeout puli klienta prowadzi do błędów.",
+      "hint": "Wyścig przy ponownym użyciu.",
+      "solution": "Serwer zamyka bezczynne połączenie (FIN) po swoim timeoucie, ale klient jeszcze trzyma je w puli jako dostępne. Jeśli klient wyśle żądanie w momencie, gdy FIN jest w drodze lub już dotarł (CLOSE_WAIT u klienta, a pula tego nie sprawdziła), serwer odpowie RST albo zamknie bez odpowiedzi — klient dostaje „Connection reset” lub NoHttpResponseException. Zasada: idle timeout puli klienta krótszy niż keep-alive serwera/LB; walidacja połączeń przed użyciem; retry idempotentnych żądań."
+    },
+    {
+      "prompt": "Czym różni się „Connection reset” od „Broken pipe” w Javie? (zapowiedź lekcji 09)",
+      "hint": "Odczyt vs zapis po RST.",
+      "solution": "„Connection reset” — zgłaszane zwykle przy odczycie, gdy przyszedł RST (połączenie przerwane przez drugą stronę lub urządzenie pośrednie). „Broken pipe” — przy zapisie do połączenia, które druga strona już zamknęła/zresetowała (system zwraca EPIPE). Oba oznaczają, że połączenie nie istnieje po drugiej stronie; różni się moment wykrycia."
+    },
+    {
+      "prompt": "Jak graceful shutdown w Spring Boot wpływa na zamykanie połączeń z klientami podczas wdrożenia?",
+      "hint": "Kończenie żądań, FIN zamiast RST.",
+      "solution": "Przy server.shutdown=graceful serwer przestaje przyjmować nowe połączenia/żądania, czeka (spring.lifecycle.timeout-per-shutdown-phase) na zakończenie trwających i dopiero wtedy zamyka gniazda — klienci dostają kompletne odpowiedzi i FIN. Bez tego zabicie procesu powoduje, że jądro wysyła RST na otwarte połączenia, a klienci widzą „Connection reset” lub urwane odpowiedzi. W Kubernetes dochodzi preStop sleep, by endpoint zniknął z Service przed zamknięciem."
+    },
+    {
+      "prompt": "Jak zbudować alert wykrywający wyciek CLOSE_WAIT, zanim dojdzie do awarii?",
+      "hint": "Trend, per proces, deskryptory.",
+      "solution": "Metryki: liczba gniazd CLOSE_WAIT per proces (np. skrypt ss -tanp state close-wait co minutę → textfile collector node_exportera), process_files_open_files i process_files_max_files z Micrometer. Alert: CLOSE_WAIT > 100 przez 15 min albo stały wzrost (deriv > 0 przez godzinę), otwarte pliki > 80% limitu. W runbooku: ss -tanp, identyfikacja celu (adres drugiej strony wskazuje bibliotekę/klienta), heap dump, naprawa w kodzie."
+    },
+    {
+      "prompt": "Dlaczego RST jest używany przez systemy IPS i firewalle, i jak to wygląda z perspektywy aplikacji?",
+      "hint": "Aktywne zrywanie połączeń.",
+      "solution": "Urządzenia IPS/NGFW, wykrywając zakazany ruch (sygnatura ataku, kategoria URL, polityka DLP), mogą wstrzyknąć RST do obu stron, natychmiast zrywając sesję — to skuteczna kontrola prewencyjna. Aplikacja widzi „Connection reset” w losowym momencie transferu. Rozpoznanie: RST z adresem serwera, ale innym TTL i nietypowym seq; logi IPS z tym samym czasem i krotką. Developer zgłasza zespołowi bezpieczeństwa, zamiast „naprawiać” retry."
+    },
+    {
+      "prompt": "Ile czasu gniazdo osierocone może pozostać w FIN_WAIT_2 i od czego to zależy?",
+      "hint": "tcp_fin_timeout.",
+      "solution": "Dla gniazd, które aplikacja już zamknęła (osieroconych), Linux ogranicza FIN_WAIT_2 parametrem net.ipv4.tcp_fin_timeout (domyślnie 60 s) — potem gniazdo jest usuwane. Jeśli aplikacja wykonała tylko shutdownOutput (half-close) i nadal trzyma gniazdo, FIN_WAIT_2 może trwać dowolnie długo, bo strona czeka na dane drugiej strony."
+    },
+    {
+      "prompt": "Zaplanuj test integracyjny, który wykryje wyciek połączeń HTTP w kodzie klienta przed wdrożeniem.",
+      "hint": "Licznik połączeń, wiele wywołań.",
+      "solution": "Uruchom serwer testowy (MockWebServer/WireMock) zamykający połączenia po odpowiedzi lub z krótkim keep-alive; wykonaj np. 1000 wywołań metody klienta; sprawdź, że liczba otwartych deskryptorów procesu (UnixOperatingSystemMXBean.getOpenFileDescriptorCount) nie rośnie liniowo, a pula ma oczekiwaną liczbę połączeń (metryki puli). Dodatkowo włącz w testach wykrywanie wycieków biblioteki (OkHttp, Hikari leakDetectionThreshold) i reguły analizy statycznej."
+    },
+    {
+      "prompt": "Opisz, co zobaczysz w ss na kliencie i serwerze, gdy klient wywoła shutdownOutput(), a serwer jeszcze przetwarza żądanie.",
+      "hint": "Half-close.",
+      "solution": "Klient: FIN_WAIT_2 (wysłał FIN, dostał ACK, nadal czyta). Serwer: CLOSE_WAIT — to normalne, bo serwer przeczytał EOF żądania i dopiero przygotowuje odpowiedź. Po wysłaniu odpowiedzi i close() serwer przechodzi do LAST_ACK, klient po FIN serwera do TIME_WAIT."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Strona zamyka 500 połączeń/s jako pierwsza, TIME_WAIT trwa 60 s. Ile gniazd w TIME_WAIT w stanie ustalonym?",
+      "options": {
+        "A": "60000",
+        "B": "60",
+        "C": "30000",
+        "D": "500"
+      },
+      "correct": "C",
+      "explanation": "tempo × czas."
+    },
+    {
+      "question": "Strona zamyka 100 połączeń/s jako pierwsza, TIME_WAIT trwa 60 s. Ile gniazd w TIME_WAIT w stanie ustalonym?",
+      "options": {
+        "A": "100",
+        "B": "6000",
+        "C": "60",
+        "D": "12000"
+      },
+      "correct": "B",
+      "explanation": "tempo × czas."
+    },
+    {
+      "question": "Strona zamyka 2000 połączeń/s jako pierwsza, TIME_WAIT trwa 60 s. Ile gniazd w TIME_WAIT w stanie ustalonym?",
+      "options": {
+        "A": "120000",
+        "B": "2000",
+        "C": "60",
+        "D": "240000"
+      },
+      "correct": "A",
+      "explanation": "tempo × czas."
+    },
+    {
+      "question": "Strona zamyka 50 połączeń/s jako pierwsza, TIME_WAIT trwa 120 s. Ile gniazd w TIME_WAIT w stanie ustalonym?",
+      "options": {
+        "A": "50",
+        "B": "12000",
+        "C": "120",
+        "D": "6000"
+      },
+      "correct": "D",
+      "explanation": "tempo × czas."
+    },
+    {
+      "question": "Strona zamyka 1000 połączeń/s jako pierwsza, TIME_WAIT trwa 60 s. Ile gniazd w TIME_WAIT w stanie ustalonym?",
+      "options": {
+        "A": "60",
+        "B": "60000",
+        "C": "1000",
+        "D": "120000"
+      },
+      "correct": "B",
+      "explanation": "tempo × czas."
+    },
+    {
+      "question": "Strona zamyka 20 połączeń/s jako pierwsza, TIME_WAIT trwa 60 s. Ile gniazd w TIME_WAIT w stanie ustalonym?",
+      "options": {
+        "A": "2400",
+        "B": "60",
+        "C": "20",
+        "D": "1200"
+      },
+      "correct": "D",
+      "explanation": "tempo × czas."
+    },
+    {
+      "question": "Strona zamyka 300 połączeń/s jako pierwsza, TIME_WAIT trwa 60 s. Ile gniazd w TIME_WAIT w stanie ustalonym?",
+      "options": {
+        "A": "36000",
+        "B": "60",
+        "C": "18000",
+        "D": "300"
+      },
+      "correct": "C",
+      "explanation": "tempo × czas."
+    },
+    {
+      "question": "Strona zamyka 10 połączeń/s jako pierwsza, TIME_WAIT trwa 60 s. Ile gniazd w TIME_WAIT w stanie ustalonym?",
+      "options": {
+        "A": "600",
+        "B": "10",
+        "C": "1200",
+        "D": "60"
+      },
+      "correct": "A",
+      "explanation": "tempo × czas."
+    },
+    {
+      "question": "Wyciek 10 gniazd CLOSE_WAIT na minutę, limit deskryptorów 1024. Po ilu minutach zabraknie deskryptorów?",
+      "options": {
+        "A": "ok. 102 min",
+        "B": "Nigdy — CLOSE_WAIT wygasa po 60 s",
+        "C": "ok. 2 min",
+        "D": "ok. 10240 min"
+      },
+      "correct": "A",
+      "explanation": "CLOSE_WAIT nie wygasa."
+    },
+    {
+      "question": "Wyciek 3 gniazd CLOSE_WAIT na minutę, limit deskryptorów 65536. Po ilu minutach zabraknie deskryptorów?",
+      "options": {
+        "A": "Nigdy — CLOSE_WAIT wygasa po 60 s",
+        "B": "ok. 196608 min",
+        "C": "ok. 364 min",
+        "D": "ok. 21845 min"
+      },
+      "correct": "D",
+      "explanation": "CLOSE_WAIT nie wygasa."
+    },
+    {
+      "question": "Wyciek 50 gniazd CLOSE_WAIT na minutę, limit deskryptorów 4096. Po ilu minutach zabraknie deskryptorów?",
+      "options": {
+        "A": "Nigdy — CLOSE_WAIT wygasa po 60 s",
+        "B": "ok. 82 min",
+        "C": "ok. 1 min",
+        "D": "ok. 204800 min"
+      },
+      "correct": "B",
+      "explanation": "CLOSE_WAIT nie wygasa."
+    },
+    {
+      "question": "Wyciek 100 gniazd CLOSE_WAIT na minutę, limit deskryptorów 65536. Po ilu minutach zabraknie deskryptorów?",
+      "options": {
+        "A": "Nigdy — CLOSE_WAIT wygasa po 60 s",
+        "B": "ok. 6553600 min",
+        "C": "ok. 655 min",
+        "D": "ok. 11 min"
+      },
+      "correct": "C",
+      "explanation": "CLOSE_WAIT nie wygasa."
+    },
+    {
+      "question": "Wyciek 1 gniazd CLOSE_WAIT na minutę, limit deskryptorów 1024. Po ilu minutach zabraknie deskryptorów?",
+      "options": {
+        "A": "Nigdy — CLOSE_WAIT wygasa po 60 s",
+        "B": "ok. 1024 min",
+        "C": "ok. 2048 min",
+        "D": "ok. 17 min"
+      },
+      "correct": "B",
+      "explanation": "CLOSE_WAIT nie wygasa."
+    },
+    {
+      "question": "Wyciek 20 gniazd CLOSE_WAIT na minutę, limit deskryptorów 8192. Po ilu minutach zabraknie deskryptorów?",
+      "options": {
+        "A": "ok. 410 min",
+        "B": "ok. 163840 min",
+        "C": "Nigdy — CLOSE_WAIT wygasa po 60 s",
+        "D": "ok. 7 min"
+      },
+      "correct": "A",
+      "explanation": "CLOSE_WAIT nie wygasa."
+    },
+    {
+      "question": "Strona, która pierwsza wywołała close() i dostała ACK na swój FIN, czeka na FIN drugiej strony — jaki to stan?",
+      "options": {
+        "A": "FIN_WAIT_1",
+        "B": "CLOSE_WAIT",
+        "C": "FIN_WAIT_2",
+        "D": "TIME_WAIT"
+      },
+      "correct": "C",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Strona zamykająca pierwsza po wymianie obu FIN — jaki to stan?",
+      "options": {
+        "A": "FIN_WAIT_1",
+        "B": "FIN_WAIT_2",
+        "C": "CLOSE_WAIT",
+        "D": "TIME_WAIT"
+      },
+      "correct": "D",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Strona, która dostała FIN, a aplikacja nie wywołała close() — jaki to stan?",
+      "options": {
+        "A": "CLOSE_WAIT",
+        "B": "FIN_WAIT_2",
+        "C": "FIN_WAIT_1",
+        "D": "TIME_WAIT"
+      },
+      "correct": "A",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Strona pasywna po wysłaniu własnego FIN — jaki to stan?",
+      "options": {
+        "A": "FIN_WAIT_2",
+        "B": "TIME_WAIT",
+        "C": "LAST_ACK",
+        "D": "FIN_WAIT_1"
+      },
+      "correct": "C",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Strona aktywna tuż po wysłaniu FIN — jaki to stan?",
+      "options": {
+        "A": "CLOSE_WAIT",
+        "B": "FIN_WAIT_1",
+        "C": "FIN_WAIT_2",
+        "D": "TIME_WAIT"
+      },
+      "correct": "B",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Obie strony wysłały FIN jednocześnie i każda dostała FIN przed ACK — jaki to stan?",
+      "options": {
+        "A": "FIN_WAIT_1",
+        "B": "FIN_WAIT_2",
+        "C": "TIME_WAIT",
+        "D": "CLOSING"
+      },
+      "correct": "D",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Stan po otrzymaniu RST — jaki to stan?",
+      "options": {
+        "A": "CLOSED",
+        "B": "FIN_WAIT_1",
+        "C": "FIN_WAIT_2",
+        "D": "TIME_WAIT"
+      },
+      "correct": "A",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Stan u klienta w labie (wariant leak) — jaki to stan?",
+      "options": {
+        "A": "TIME_WAIT",
+        "B": "CLOSE_WAIT",
+        "C": "FIN_WAIT_1",
+        "D": "FIN_WAIT_2"
+      },
+      "correct": "B",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Stan na serwerze w labie (wariant leak) — jaki to stan?",
+      "options": {
+        "A": "CLOSE_WAIT",
+        "B": "TIME_WAIT",
+        "C": "FIN_WAIT_2",
+        "D": "FIN_WAIT_1"
+      },
+      "correct": "C",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Stan na serwerze w labie (wariant fixed) — jaki to stan?",
+      "options": {
+        "A": "CLOSE_WAIT",
+        "B": "FIN_WAIT_2",
+        "C": "FIN_WAIT_1",
+        "D": "TIME_WAIT"
+      },
+      "correct": "D",
+      "explanation": "Maszyna stanów TCP."
+    },
+    {
+      "question": "Kto ma TIME_WAIT?",
+      "options": {
+        "A": "Load balancer",
+        "B": "Zawsze klient",
+        "C": "Zawsze serwer",
+        "D": "Strona, która zamknęła połączenie pierwsza"
+      },
+      "correct": "D",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Kto jest „winny” CLOSE_WAIT?",
+      "options": {
+        "A": "Jądro",
+        "B": "Sieć",
+        "C": "Aplikacja po stronie, na której występuje — nie wywołała close()",
+        "D": "Druga strona"
+      },
+      "correct": "C",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Kto ma TIME_WAIT przy serwerze HTTP/1.0 zamykającym po odpowiedzi?",
+      "options": {
+        "A": "Nikt",
+        "B": "Serwer",
+        "C": "Klient",
+        "D": "Obie strony"
+      },
+      "correct": "B",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Kto ma TIME_WAIT, gdy klient zamyka bezczynne połączenie z puli?",
+      "options": {
+        "A": "Klient",
+        "B": "DNS",
+        "C": "Serwer",
+        "D": "Nikt"
+      },
+      "correct": "A",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Po której stronie zostaje stan po RST?",
+      "options": {
+        "A": "Po stronie odbiorcy w CLOSE_WAIT",
+        "B": "Po żadnej — obie usuwają połączenie",
+        "C": "Po obu w TIME_WAIT",
+        "D": "Po stronie wysyłającej RST w TIME_WAIT"
+      },
+      "correct": "B",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Kto sprząta osierocone gniazda w FIN_WAIT_2?",
+      "options": {
+        "A": "Load balancer",
+        "B": "Nikt — trwają wiecznie",
+        "C": "Aplikacja",
+        "D": "Jądro po tcp_fin_timeout (60 s)"
+      },
+      "correct": "D",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Kto sprząta CLOSE_WAIT?",
+      "options": {
+        "A": "Druga strona",
+        "B": "Router",
+        "C": "Tylko aplikacja (close()) lub zakończenie procesu",
+        "D": "Jądro po 60 s"
+      },
+      "correct": "C",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Kto może wysłać RST w imieniu serwera?",
+      "options": {
+        "A": "Urządzenie pośrednie (LB, firewall, IPS)",
+        "B": "Tylko DNS",
+        "C": "Nikt",
+        "D": "Tylko serwer"
+      },
+      "correct": "A",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Kto ma CLOSE_WAIT podczas half-close, gdy klient wywołał shutdownOutput()?",
+      "options": {
+        "A": "Klient",
+        "B": "Obie strony",
+        "C": "Serwer — normalnie, dopóki nie odeśle odpowiedzi i nie zamknie",
+        "D": "Nikt"
+      },
+      "correct": "C",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Kto ma FIN_WAIT_2 podczas half-close klienta?",
+      "options": {
+        "A": "Router",
+        "B": "Serwer",
+        "C": "Nikt",
+        "D": "Klient"
+      },
+      "correct": "D",
+      "explanation": "Kto zamyka, ten…"
+    },
+    {
+      "question": "Jak wyglądały flagi pierwszego połączenia w wariancie „leak” labu?",
+      "options": {
+        "A": "S R.",
+        "B": "S S. . P. . P. . P. . F.",
+        "C": "S S. . P. . F. R.",
+        "D": "S S. . P. . F. F. ."
+      },
+      "correct": "B",
+      "explanation": "Przechwyt z labu."
+    },
+    {
+      "question": "Jak wyglądały flagi pierwszego połączenia w wariancie „fixed” labu?",
+      "options": {
+        "A": "S S. . P. . P. . P. . F. F. .",
+        "B": "S S. . P. . F.",
+        "C": "S S. R.",
+        "D": "S S. . P. . F. R."
+      },
+      "correct": "A",
+      "explanation": "Przechwyt z labu."
+    },
+    {
+      "question": "Jak wyglądały flagi pierwszego połączenia w wariancie „linger” labu?",
+      "options": {
+        "A": "S S. . P. . P. . P. . F. R.",
+        "B": "S S. . P. . F. F. .",
+        "C": "S R.",
+        "D": "S S. . P. . F."
+      },
+      "correct": "A",
+      "explanation": "Przechwyt z labu."
+    },
+    {
+      "question": "Ile gniazd CLOSE-WAIT miał klient po 200 żądaniach w wariancie leak?",
+      "options": {
+        "A": "1",
+        "B": "100",
+        "C": "200",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Każde żądanie = wyciek."
+    },
+    {
+      "question": "Ile gniazd TIME-WAIT miał serwer w wariancie fixed?",
+      "options": {
+        "A": "1",
+        "B": "0",
+        "C": "400",
+        "D": "200"
+      },
+      "correct": "D",
+      "explanation": "Serwer zamykał pierwszy."
+    },
+    {
+      "question": "Ile stanów zostało po obu stronach w wariancie linger?",
+      "options": {
+        "A": "1",
+        "B": "0",
+        "C": "400",
+        "D": "200"
+      },
+      "correct": "B",
+      "explanation": "RST kasuje połączenie."
+    },
+    {
+      "question": "Ile segmentów liczy typowe zamknięcie połączenia TCP?",
+      "options": {
+        "A": "Dwa",
+        "B": "Trzy zawsze",
+        "C": "Cztery (FIN, ACK, FIN, ACK)",
+        "D": "Jeden RST"
+      },
+      "correct": "C",
+      "explanation": "Bywa 3, gdy ACK i FIN połączone."
+    },
+    {
+      "question": "Co oznacza FIN?",
+      "options": {
+        "A": "Zmianę okna",
+        "B": "Nadawca zakończył wysyłanie danych",
+        "C": "Natychmiastowe przerwanie",
+        "D": "Prośbę o retransmisję"
+      },
+      "correct": "B",
+      "explanation": "Kierunek zamknięty."
+    },
+    {
+      "question": "Co zwraca read() w Javie po otrzymaniu FIN?",
+      "options": {
+        "A": "-1 (EOF)",
+        "B": "Ostatni bajt ponownie",
+        "C": "0",
+        "D": "Wyjątek Connection reset"
+      },
+      "correct": "A",
+      "explanation": "Koniec strumienia."
+    },
+    {
+      "question": "Ile trwa TIME_WAIT w Linuksie?",
+      "options": {
+        "A": "2 s",
+        "B": "tcp_fin_timeout, konfigurowalne",
+        "C": "240 s",
+        "D": "60 s"
+      },
+      "correct": "D",
+      "explanation": "TCP_TIMEWAIT_LEN."
+    },
+    {
+      "question": "Do czego służy TIME_WAIT? (dwa cele)",
+      "options": {
+        "A": "Brak celu",
+        "B": "Retransmisja SYN i DNS",
+        "C": "Powtórzenie ostatniego ACK i wygaszenie starych segmentów przed ponownym użyciem krotki",
+        "D": "Szyfrowanie i kompresja"
+      },
+      "correct": "C",
+      "explanation": "2×MSL."
+    },
+    {
+      "question": "Czy CLOSE_WAIT wygasa samoczynnie?",
+      "options": {
+        "A": "Tak, po 2 h",
+        "B": "Nie — trwa, dopóki aplikacja nie zamknie gniazda",
+        "C": "Tak, po 60 s",
+        "D": "Tak, po tcp_fin_timeout"
+      },
+      "correct": "B",
+      "explanation": "Wyciek."
+    },
+    {
+      "question": "Co oznacza tcp_fin_timeout?",
+      "options": {
+        "A": "Limit czasu osieroconych gniazd w FIN_WAIT_2",
+        "B": "Czas TIME_WAIT",
+        "C": "Czas handshake",
+        "D": "Czas CLOSE_WAIT"
+      },
+      "correct": "A",
+      "explanation": "Częsta pomyłka."
+    },
+    {
+      "question": "Najczęstsza przyczyna tysięcy CLOSE_WAIT w serwisie Java:",
+      "options": {
+        "A": "Brak DNS",
+        "B": "Wolna sieć",
+        "C": "Zbyt małe MTU",
+        "D": "Niezamknięte odpowiedzi HTTP / strumienie / połączenia"
+      },
+      "correct": "D",
+      "explanation": "try-with-resources."
+    },
+    {
+      "question": "Objaw długotrwałego wycieku CLOSE_WAIT:",
+      "options": {
+        "A": "„SSLHandshakeException”",
+        "B": "„Too many open files”",
+        "C": "„UnknownHostException”",
+        "D": "„Connection refused”"
+      },
+      "correct": "B",
+      "explanation": "Deskryptory."
+    },
+    {
+      "question": "Polecenie pokazujące proces z CLOSE_WAIT:",
+      "options": {
+        "A": "ss -tanp state close-wait",
+        "B": "dig +trace",
+        "C": "ip route",
+        "D": "arp -a"
+      },
+      "correct": "A",
+      "explanation": "Kolumna users."
+    },
+    {
+      "question": "Co robi socket.shutdownOutput()?",
+      "options": {
+        "A": "Wyłącza Nagle",
+        "B": "Zamyka oba kierunki",
+        "C": "Wysyła FIN, ale pozwala dalej czytać (half-close)",
+        "D": "Wysyła RST"
+      },
+      "correct": "C",
+      "explanation": "Półzamknięcie."
+    },
+    {
+      "question": "Co robi setSoLinger(true, 0) przy close()?",
+      "options": {
+        "A": "Nic",
+        "B": "Wyłącza TIME_WAIT bez skutków ubocznych",
+        "C": "Czeka do skutku na wysłanie",
+        "D": "Wysyła RST i porzuca niewysłane dane"
+      },
+      "correct": "D",
+      "explanation": "Twarde zamknięcie."
+    },
+    {
+      "question": "Dlaczego SO_LINGER(0) nie jest dobrym „lekarstwem” na TIME_WAIT?",
+      "options": {
+        "A": "Jest dobrym lekarstwem",
+        "B": "Bo zamienia zamknięcie w RST z możliwą utratą danych i błędami po drugiej stronie",
+        "C": "Bo nie działa w Javie",
+        "D": "Bo zwiększa TIME_WAIT"
+      },
+      "correct": "B",
+      "explanation": "Keep-alive i pule."
+    },
+    {
+      "question": "Kiedy Linux wysyła RST przy close()?",
+      "options": {
+        "A": "Zawsze",
+        "B": "Tylko w IPv6",
+        "C": "Gdy w buforze odbiorczym są nieprzeczytane dane",
+        "D": "Nigdy"
+      },
+      "correct": "C",
+      "explanation": "RFC 2525."
+    },
+    {
+      "question": "Dlaczego klient HTTP powinien dociągać treść odpowiedzi przed zamknięciem?",
+      "options": {
+        "A": "Nie powinien",
+        "B": "Bo TLS tego wymaga",
+        "C": "Bo inaczej nie ma statusu",
+        "D": "By połączenie wróciło do puli i nie skończyło się RST"
+      },
+      "correct": "D",
+      "explanation": "EntityUtils.consume."
+    },
+    {
+      "question": "Co zrobić z odpowiedzią OkHttp?",
+      "options": {
+        "A": "Zamknąć (try-with-resources na Response)",
+        "B": "Wywołać System.gc()",
+        "C": "Nic",
+        "D": "Ustawić SO_LINGER"
+      },
+      "correct": "A",
+      "explanation": "Inaczej „connection leaked”."
+    },
+    {
+      "question": "Co zrobić z CloseableHttpResponse (Apache)?",
+      "options": {
+        "A": "Nic",
+        "B": "Zostawić GC",
+        "C": "Zamknąć w try-with-resources po skonsumowaniu encji",
+        "D": "Zamknąć klienta za każdym razem"
+      },
+      "correct": "C",
+      "explanation": "Wyciek połączeń."
+    },
+    {
+      "question": "Co zrobić z HttpResponse<InputStream> z java.net.http?",
+      "options": {
+        "A": "Zamknąć strumień body()",
+        "B": "Zamknąć HttpClient",
+        "C": "Ustawić timeout",
+        "D": "Nic"
+      },
+      "correct": "A",
+      "explanation": "Inaczej połączenie wisi."
+    },
+    {
+      "question": "Co wykrywa Hikari leakDetectionThreshold?",
+      "options": {
+        "A": "Wolne zapytania",
+        "B": "Brak indeksów",
+        "C": "Błędy DNS",
+        "D": "Połączenia JDBC wyjęte z puli i niezwrócone w zadanym czasie"
+      },
+      "correct": "D",
+      "explanation": "Wycieki połączeń."
+    },
+    {
+      "question": "Pętla while(true) in.read(buf) bez sprawdzania -1 po FIN drugiej strony powoduje:",
+      "options": {
+        "A": "Zero window",
+        "B": "100% CPU i CLOSE_WAIT",
+        "C": "Connection refused",
+        "D": "Brak efektu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzaj EOF."
+    },
+    {
+      "question": "RST od AWS NLB po 350 s bezczynności klient widzi jako:",
+      "options": {
+        "A": "Brak błędu",
+        "B": "UnknownHostException",
+        "C": "Connect timed out",
+        "D": "Connection reset przy kolejnym żądaniu"
+      },
+      "correct": "D",
+      "explanation": "Idle timeout."
+    },
+    {
+      "question": "Domyślny idle timeout AWS ALB:",
+      "options": {
+        "A": "350 s",
+        "B": "60 s",
+        "C": "5 s",
+        "D": "2 h"
+      },
+      "correct": "B",
+      "explanation": "Konfigurowalny."
+    },
+    {
+      "question": "Jak ustawić idle timeout puli klienta względem keep-alive serwera?",
+      "options": {
+        "A": "Tak samo",
+        "B": "Bez znaczenia",
+        "C": "Krócej niż timeout serwera/LB",
+        "D": "Dłużej"
+      },
+      "correct": "C",
+      "explanation": "Unikaj wyścigu."
+    },
+    {
+      "question": "Co robi graceful shutdown w Spring Boot?",
+      "options": {
+        "A": "Kończy trwające żądania i zamyka połączenia FIN-em zamiast RST",
+        "B": "Restartuje JVM",
+        "C": "Zmienia port",
+        "D": "Wysyła RST wszystkim"
+      },
+      "correct": "A",
+      "explanation": "server.shutdown=graceful."
+    },
+    {
+      "question": "Co się dzieje z otwartymi połączeniami, gdy proces Javy zostanie zabity (kill -9)?",
+      "options": {
+        "A": "Pozostają w CLOSE_WAIT na zawsze",
+        "B": "Jądro zamyka deskryptory — często z RST",
+        "C": "Przechodzą do innego procesu",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Klienci widzą reset."
+    },
+    {
+      "question": "Jak odróżnić RST od urządzenia pośredniego?",
+      "options": {
+        "A": "Inny TTL, nietypowe seq, czas po bezczynności, logi LB/firewalla",
+        "B": "Po porcie 80",
+        "C": "Nie da się",
+        "D": "Po rozmiarze 1500"
+      },
+      "correct": "A",
+      "explanation": "Analiza przechwytu."
+    },
+    {
+      "question": "Czy duża liczba TIME_WAIT na serwerze HTTP jest zwykle groźna?",
+      "options": {
+        "A": "Tak, blokuje port 443",
+        "B": "Tak, zawsze",
+        "C": "Tak, spowalnia DNS",
+        "D": "Zwykle nie — mały koszt; problemem jest wyczerpanie portów u klienta"
+      },
+      "correct": "D",
+      "explanation": "Kontekst."
+    },
+    {
+      "question": "Dlaczego TIME_WAIT u klienta bywa problemem?",
+      "options": {
+        "A": "Nie bywa",
+        "B": "Bo blokuje DNS",
+        "C": "Blokuje krotki z portami efemerycznymi — możliwe wyczerpanie portów",
+        "D": "Bo zużywa CPU"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 01."
+    },
+    {
+      "question": "Lekarstwo nr 1 na nadmiar TIME_WAIT u klienta:",
+      "options": {
+        "A": "Wyłączenie TCP",
+        "B": "tcp_tw_recycle",
+        "C": "Keep-alive i pula połączeń",
+        "D": "SO_LINGER(0)"
+      },
+      "correct": "C",
+      "explanation": "Mniej zamknięć."
+    },
+    {
+      "question": "Co daje tcp_tw_reuse=1?",
+      "options": {
+        "A": "Pozwala bezpiecznie ponownie użyć krotki w TIME_WAIT dla nowych połączeń wychodzących",
+        "B": "Nic",
+        "C": "Skraca TIME_WAIT do 1 s wszędzie",
+        "D": "Wyłącza FIN"
+      },
+      "correct": "A",
+      "explanation": "Wymaga znaczników czasu."
+    },
+    {
+      "question": "Co stało się z tcp_tw_recycle?",
+      "options": {
+        "A": "Zastąpił tcp_tw_reuse",
+        "B": "Usunięty z Linuksa w 4.12 (psuł klientów za NAT)",
+        "C": "Działa tylko w IPv6",
+        "D": "Jest domyślnie włączony"
+      },
+      "correct": "B",
+      "explanation": "Nie używaj."
+    },
+    {
+      "question": "Stan FIN_WAIT_2 na serwerze w dużej liczbie oznacza zwykle:",
+      "options": {
+        "A": "Atak SYN flood",
+        "B": "Błędny DNS",
+        "C": "Zero window",
+        "D": "Wyciek (CLOSE_WAIT) po stronie klientów"
+      },
+      "correct": "D",
+      "explanation": "Druga strona nie zamyka."
+    },
+    {
+      "question": "Stan LAST_ACK w dużej liczbie może oznaczać:",
+      "options": {
+        "A": "Utratę ostatnich ACK lub zniknięcie drugiej strony",
+        "B": "Wyciek po naszej stronie",
+        "C": "Prawidłową pracę",
+        "D": "Brak portów"
+      },
+      "correct": "A",
+      "explanation": "Rzadki."
+    },
+    {
+      "question": "Czym jest gniazdo osierocone (orphan)?",
+      "options": {
+        "A": "Gniazdo UDP",
+        "B": "Gniazdo bez portu",
+        "C": "Zamknięte przez aplikację, ale wciąż obsługiwane przez jądro",
+        "D": "Gniazdo w LISTEN"
+      },
+      "correct": "C",
+      "explanation": "FIN_WAIT, TIME_WAIT."
+    },
+    {
+      "question": "Czy IPS może zerwać połączenie RST-em?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak — to typowa akcja blokująca",
+        "C": "Tylko w IPv6",
+        "D": "Tylko UDP"
+      },
+      "correct": "B",
+      "explanation": "Wstrzyknięty RST."
+    },
+    {
+      "question": "Jak przechwycić zamknięcia połączeń w Wiresharku?",
+      "options": {
+        "A": "dns",
+        "B": "icmp",
+        "C": "tcp.flags.syn == 1",
+        "D": "tcp.flags.fin == 1 || tcp.flags.reset == 1"
+      },
+      "correct": "D",
+      "explanation": "Filtr."
+    },
+    {
+      "question": "Metryka Micrometer pokazująca otwarte deskryptory procesu:",
+      "options": {
+        "A": "http.server.requests",
+        "B": "jvm.threads.live",
+        "C": "process.files.open",
+        "D": "system.cpu.usage"
+      },
+      "correct": "C",
+      "explanation": "Plus process.files.max."
+    },
+    {
+      "question": "Liczba gniazd TIME_WAIT w node_exporter:",
+      "options": {
+        "A": "node_cpu_seconds_total",
+        "B": "node_memory_MemFree_bytes",
+        "C": "node_load1",
+        "D": "node_sockstat_TCP_tw"
+      },
+      "correct": "D",
+      "explanation": "sockstat."
+    },
+    {
+      "question": "Co to jest MSL?",
+      "options": {
+        "A": "Minimum Send Length",
+        "B": "Maximum Segment Lifetime — maks. czas życia segmentu w sieci",
+        "C": "MSS w Linuksie",
+        "D": "Maks. liczba sesji"
+      },
+      "correct": "B",
+      "explanation": "TIME_WAIT = 2×MSL."
+    },
+    {
+      "question": "Jednoczesne zamknięcie przez obie strony prowadzi przez stan:",
+      "options": {
+        "A": "CLOSING",
+        "B": "CLOSE_WAIT po obu stronach",
+        "C": "SYN_RECEIVED",
+        "D": "LISTEN"
+      },
+      "correct": "A",
+      "explanation": "Rzadkie."
+    },
+    {
+      "question": "Czy po FIN druga strona może jeszcze wysyłać dane?",
+      "options": {
+        "A": "Tylko ACK",
+        "B": "Tak — jej kierunek pozostaje otwarty do jej FIN",
+        "C": "Nie",
+        "D": "Tylko RST"
+      },
+      "correct": "B",
+      "explanation": "Half-close."
+    },
+    {
+      "question": "W którym stanie jest serwer, gdy klient zrobił half-close, a serwer jeszcze przetwarza?",
+      "options": {
+        "A": "CLOSE_WAIT (normalnie)",
+        "B": "TIME_WAIT",
+        "C": "LISTEN",
+        "D": "SYN_SENT"
+      },
+      "correct": "A",
+      "explanation": "Nie zawsze wyciek."
+    },
+    {
+      "question": "„Connection reset” w Javie oznacza zwykle:",
+      "options": {
+        "A": "Brak trasy",
+        "B": "Zły certyfikat",
+        "C": "Odebrano RST — druga strona lub urządzenie przerwało połączenie",
+        "D": "Timeout połączenia"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 09."
+    },
+    {
+      "question": "„Broken pipe” w Javie oznacza zwykle:",
+      "options": {
+        "A": "Zero window",
+        "B": "Brak DNS",
+        "C": "Pełny dysk",
+        "D": "Zapis do połączenia, które druga strona już zamknęła/zresetowała"
+      },
+      "correct": "D",
+      "explanation": "EPIPE."
+    },
+    {
+      "question": "Dlaczego warto alertować na trend CLOSE_WAIT, a nie tylko na awarię?",
+      "options": {
+        "A": "Bo CLOSE_WAIT znika sam",
+        "B": "Bo to wymóg RFC",
+        "C": "Wyciek narasta powoli — można naprawić przed wyczerpaniem deskryptorów",
+        "D": "Nie warto"
+      },
+      "correct": "C",
+      "explanation": "Wczesne wykrycie."
+    },
+    {
+      "question": "Narzędzie do znalezienia w JVM, kto trzyma wyciekłe gniazda:",
+      "options": {
+        "A": "Zrzut sterty (jcmd GC.heap_dump) i analiza referencji",
+        "B": "nslookup",
+        "C": "traceroute",
+        "D": "ping"
+      },
+      "correct": "A",
+      "explanation": "Eclipse MAT, VisualVM."
+    },
+    {
+      "question": "Reguła analizy statycznej wykrywająca niezamknięte zasoby:",
+      "options": {
+        "A": "PMD UnusedImports",
+        "B": "SpotBugs OBL_UNSATISFIED_OBLIGATION / Sonar „Resources should be closed”",
+        "C": "Checkstyle LineLength",
+        "D": "Brak takich reguł"
+      },
+      "correct": "B",
+      "explanation": "Zapobieganie."
+    },
+    {
+      "question": "Dlaczego wyciek widać tylko, gdy proces żyje?",
+      "options": {
+        "A": "Bo ss nie działa",
+        "B": "Widać zawsze",
+        "C": "Bo jądro ukrywa stany",
+        "D": "Po zakończeniu procesu system zamyka wszystkie jego deskryptory"
+      },
+      "correct": "D",
+      "explanation": "W labie -Dhold."
+    },
+    {
+      "question": "W którym miejscu zamknięcia uczestniczy aplikacja strony pasywnej?",
+      "options": {
+        "A": "Musi wywołać close(), by wysłać własny FIN",
+        "B": "Tylko w TIME_WAIT",
+        "C": "Tylko przy RST",
+        "D": "Nigdzie — robi to jądro"
+      },
+      "correct": "A",
+      "explanation": "Stąd CLOSE_WAIT."
+    },
+    {
+      "question": "Czy klient z pulą HTTP/1.1 keep-alive i serwer z krótszym timeoutem keep-alive mogą mieć problem?",
+      "options": {
+        "A": "Tylko w UDP",
+        "B": "Tylko w HTTP/2",
+        "C": "Tak — wyścig: żądanie na połączeniu, które serwer zamyka",
+        "D": "Nie"
+      },
+      "correct": "C",
+      "explanation": "NoHttpResponseException."
+    },
+    {
+      "question": "Czy FIN zużywa numer sekwencyjny?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak — jeden",
+        "C": "Tak — tyle co MSS",
+        "D": "Tylko w IPv6"
+      },
+      "correct": "B",
+      "explanation": "Jak SYN."
+    },
+    {
+      "question": "O ile wzrośnie ack po otrzymaniu samego FIN (bez danych)?",
+      "options": {
+        "A": "O 2",
+        "B": "O 0",
+        "C": "O MSS",
+        "D": "O 1"
+      },
+      "correct": "D",
+      "explanation": "FIN zajmuje numer."
+    },
+    {
+      "question": "Czy RST jest potwierdzany ACK-iem?",
+      "options": {
+        "A": "Tak, zawsze",
+        "B": "Tylko w IPv6",
+        "C": "Nie — odbiorca po prostu usuwa połączenie",
+        "D": "Tak, trzema ACK"
+      },
+      "correct": "C",
+      "explanation": "Brak uzgadniania."
+    },
+    {
+      "question": "Co odpowie host na segment do połączenia, którego nie zna (np. po restarcie)?",
+      "options": {
+        "A": "FIN",
+        "B": "Nic, zawsze milczy",
+        "C": "SYN-ACK",
+        "D": "RST"
+      },
+      "correct": "D",
+      "explanation": "Brak stanu."
+    },
+    {
+      "question": "Restart serwera bez graceful shutdown — co zobaczą klienci z otwartymi połączeniami?",
+      "options": {
+        "A": "Connection reset lub urwane odpowiedzi",
+        "B": "UnknownHostException",
+        "C": "Nic",
+        "D": "Connect timed out"
+      },
+      "correct": "A",
+      "explanation": "RST."
+    },
+    {
+      "question": "Co oznacza stan CLOSE_WAIT po stronie serwera przy kliencie, który zniknął?",
+      "options": {
+        "A": "Prawidłowy LISTEN",
+        "B": "Klient wysłał FIN, a serwer jeszcze nie zamknął gniazda",
+        "C": "Klient jest w TIME_WAIT na serwerze",
+        "D": "Atak SYN flood"
+      },
+      "correct": "B",
+      "explanation": "Sprawdź kod serwera."
+    },
+    {
+      "question": "Który stan może trwać wiele godzin bez działania aplikacji?",
+      "options": {
+        "A": "SYN_SENT",
+        "B": "TIME_WAIT",
+        "C": "FIN_WAIT_2 osierocony",
+        "D": "CLOSE_WAIT"
+      },
+      "correct": "D",
+      "explanation": "Brak timeoutu."
+    },
+    {
+      "question": "Jak ss pokazuje wszystkie stany z liczbami?",
+      "options": {
+        "A": "arp -n",
+        "B": "netstat -r",
+        "C": "ss -tan | awk … | sort | uniq -c (lub ss -s dla podsumowania)",
+        "D": "ip -s link"
+      },
+      "correct": "C",
+      "explanation": "Szybka diagnoza."
+    },
+    {
+      "question": "Dlaczego w Kubernetes stosuje się preStop przed zamknięciem poda?",
+      "options": {
+        "A": "By zwiększyć TIME_WAIT",
+        "B": "By endpoint zniknął z Service, zanim aplikacja zacznie zamykać połączenia",
+        "C": "By wyłączyć TLS",
+        "D": "By przyspieszyć start"
+      },
+      "correct": "B",
+      "explanation": "Unikanie RST i refused."
+    },
+    {
+      "question": "Co zrobi klient Javy, który dostał FIN, przeczytał -1 i wywołał close()?",
+      "options": {
+        "A": "Wyśle własny FIN i przejdzie do LAST_ACK",
+        "B": "Wyśle RST",
+        "C": "Nic",
+        "D": "Przejdzie do TIME_WAIT"
+      },
+      "correct": "A",
+      "explanation": "Strona pasywna."
+    }
+  ]
 }
