@@ -1,5 +1,1350 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Utrata pakietu nie psuje średniej — psuje ogon",
+      "image": "netsec/ns04-04-p99.svg",
+      "imageAlt": "Wykres słupkowy wyników labu: bez strat p50 43 ms i p99 47 ms z pulą, 64 i 70 ms przy nowym połączeniu; przy 5 procentach strat z pulą p50 83 ms i p99 659 ms, bez puli p50 66 ms i p99 1337 ms; 37 żądań ponad sekundę z powodu utraconych SYN.",
+      "body": "TCP naprawia utratę pakietów w sposób niewidoczny dla aplikacji: segment ginie, nadawca go powtarza, a Java dostaje komplet bajtów. Pytanie brzmi tylko: **ile to trwa**. Jeżeli strata zostanie zauważona po duplikatach ACK, kosztuje ok. jeden RTT. Jeżeli trzeba czekać na **timeout (RTO)**, kosztuje setki milisekund, a dla utraconego SYN — pełną sekundę.\n\nZmierzyliśmy to w labie (400 żądań po 20 KB, RTT 20 ms). Bez strat p99 wynosiło 47 ms. Przy **5% strat** i połączeniach z puli p99 wzrosło do **659 ms**, a przy nowym połączeniu na każde żądanie do **1337 ms** — 37 żądań przekroczyło sekundę. Mediana prawie się nie zmieniła. To dlatego „u mnie działa” (średnio) i „klienci zgłaszają timeouty” (ogon) mogą być prawdziwe jednocześnie.\n\nW tej lekcji: jak TCP mierzy RTT i liczy **RTO** (RFC 6298 i zmierzony wariant Linuksa), **exponential backoff**, **algorytm Karna**, **duplikaty ACK i fast retransmit**, SACK/RACK i **Tail Loss Probe**, retransmisje fałszywe (spurious), ile trwa `connect()` przy utracie SYN i dlaczego połączenie z milczącym odbiorcą umiera dopiero po ok. **15 minutach**, oraz **Failure Lab z planu**: netem loss 5%, filtr `tcp.analysis.retransmission` i wpływ na p99 API. Cele: Network+ N10-009 (wydajność, utrata pakietów, narzędzia), CCNA v2 (TCP — niezawodność), CySA+ (analiza ruchu i wydajności).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Słownik: retransmisje i timery",
+      "body": "- **RTT (Round-Trip Time)** — czas od wysłania segmentu do otrzymania potwierdzającego go ACK.\n- **SRTT** — wygładzone RTT: SRTT ← 7/8·SRTT + 1/8·R. **RTTVAR** — wygładzona zmienność: RTTVAR ← 3/4·RTTVAR + 1/4·|SRTT − R| (RFC 6298).\n- **RTO (Retransmission Timeout)** — po ilu ms bez ACK nadawca powtarza najstarszy niepotwierdzony segment. RFC 6298: RTO = max(1 s, SRTT + 4·RTTVAR). **Linux**: RTO ≈ SRTT + max(4·RTTVAR, 200 ms) — zmierzyliśmy `ss -ti`: RTT 20,8 ms → rto 224, RTT 100,7 → 304, RTT 200,8 → 404. Maksimum 120 s.\n- **Exponential backoff** — po każdym kolejnym timeoucie RTO się podwaja (do 120 s).\n- **Algorytm Karna** — z segmentów retransmitowanych nie bierze się próbek RTT (nie wiadomo, którą kopię potwierdzono); znaczniki czasu TCP usuwają tę niejednoznaczność.\n- **Duplikat ACK** — powtórzony ACK po segmencie poza kolejnością (lekcja 03).\n- **Fast retransmit** (RFC 5681) — retransmisja po 3 duplikatach ACK bez czekania na RTO; **fast recovery** — kontynuacja wysyłania w trakcie naprawy.\n- **SACK-based recovery** (RFC 6675) i **RACK-TLP** (RFC 8985) — współczesne wykrywanie strat na podstawie SACK i czasu (Linux domyślnie używa RACK).\n- **TLP (Tail Loss Probe)** — gdy brak ACK po ok. 2 SRTT, nadawca wysyła sondę (ostatni segment), by wywołać SACK i uniknąć długiego RTO, gdy zginął **koniec** odpowiedzi.\n- **Spurious retransmission** — zbędna retransmisja (oryginał dotarł, ACK się spóźnił); wykrywana przez D-SACK, F-RTO (RFC 5682) i znaczniki czasu.\n- **tcp_retries2** — ile razy Linux retransmituje dane, zanim zerwie połączenie (domyślnie 15 → ok. 924,6 s). **tcp_syn_retries** — dla SYN (lekcja 02).\n- **TCP_USER_TIMEOUT** — opcja gniazda ograniczająca, jak długo niepotwierdzone dane mogą czekać, zanim połączenie zostanie zerwane.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kurier, który czeka na podpis",
+      "body": "Kurier (nadawca) wysyła paczki i czeka na potwierdzenia odbioru (ACK).\n- Z doświadczenia wie, ile zwykle trwa droga tam i z powrotem (**SRTT**) i jak bardzo bywa zmienna (**RTTVAR**). Ustala sobie limit: „jeśli po tylu minutach nie ma podpisu, wysyłam ponownie” (**RTO**) — z zapasem, żeby nie wysyłać dubli przy pierwszym korku.\n- Jeśli odbiorca dostał paczki 4, 5 i 6, ale nie 3, dzwoni trzy razy: „wciąż czekam na trójkę!” (**duplikaty ACK**). Kurier nie czeka do limitu, tylko od razu wysyła trójkę (**fast retransmit**).\n- Gorzej, gdy zginęła **ostatnia** paczka — odbiorca nie ma powodu dzwonić, bo nie wie, że coś jeszcze miało przyjść. Kurier czeka do limitu (**RTO**). Sprytny kurier po krótkim czasie wysyła jeszcze raz ostatnią paczkę „na próbę” (**Tail Loss Probe**).\n- Jeśli i druga próba przepadnie, kurier czeka dwa razy dłużej, potem cztery razy (**backoff**) — żeby nie zasypywać zakorkowanej drogi kolejnymi paczkami.\n- Gdy podpis przyjdzie po drugiej wysyłce, kurier nie wie, której paczki dotyczy — więc nie liczy tego czasu do swojej średniej (**Karn**), chyba że na potwierdzeniu jest godzina nadania (**znaczniki czasu**).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Jak RTO reaguje na skok opóźnienia",
+      "image": "netsec/ns04-04-rto.svg",
+      "imageAlt": "Wykres: próbki RTT około 100 ms z jednym skokiem do 400 ms, wygładzone SRTT oraz RTO Linuksa, które po skoku wzrasta do około 520 ms i powoli opada. Wzory RFC 6298: SRTT, RTTVAR, RTO oraz wariant Linuksa z minimum 200 ms ponad SRTT.",
+      "body": "Te same próbki RTT przeliczone oboma wariantami (model z lekcji i program w Javie dają identyczne liczby). Zwróć uwagę: wg RFC 6298 przy RTT rzędu 100 ms RTO stoi na minimum 1 s; Linux ma minimum 200 ms ponad SRTT, więc reaguje szybciej. Jedna próbka 400 ms podnosi RTO do ok. 523 ms i zanika po kilku kolejnych próbkach.",
+      "code": "RTT [ms]  | SRTT     RTTVAR   | RTO Linux  | RTO RFC 6298\n     100  |     100      50   |       300  |     1000\n     120  |   102.5    42.5   |     302.5  |     1000\n      90  |  100.94      35   |    300.94  |     1000\n     110  |  102.07   28.52   |    302.07  |     1000\n     400  |  139.31   95.87   |    522.79  |     1000\n     100  |   134.4   81.73   |    461.32  |     1000\n     100  |   130.1    69.9   |    409.68  |     1000\n     100  |  126.34   59.95   |    366.12  |     1000\n\nPomiar (ss -ti) w labie:  rtt:20.839 → rto:224   rtt:100.696 → rto:304   rtt:200.782 → rto:404\nKolejne timeouty bez ACK (backoff): 366 → 732 → 1464 → 2928 → 5856 ms …"
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Obserwuj retransmisje bez Wiresharka: ss i nstat",
+      "body": "Zanim sięgniesz po przechwyt, sprawdź liczniki jądra. `ss -ti` pokazuje RTT, RTO i retransmisje **każdego połączenia**, a `nstat` — globalne liczniki od ostatniego odczytu. Te same liczby wystawia node_exporter (`node_netstat_Tcp_RetransSegs`), więc nadają się na alerty.",
+      "code": "$ ss -tin dst 10.9.0.2\nESTAB 0 0 10.9.0.1:51234 10.9.0.2:8080\n     cubic wscale:7,7 rto:224 rtt:20.8/0.09 mss:1448 cwnd:10 bytes_acked:20412\n     retrans:0/3 lost:0 rcv_rtt:21 …        # retrans: bieżące / łącznie w tym połączeniu\n\n$ nstat -az TcpRetransSegs TcpExtTCPFastRetrans TcpExtTCPTimeouts TcpExtTCPLossProbes TcpExtTCPSynRetrans\nTcpRetransSegs        360    # wszystkie retransmitowane segmenty\nTcpExtTCPFastRetrans  295    # naprawione szybko (dup ACK / SACK / RACK)\nTcpExtTCPTimeouts      19    # naprawione dopiero po RTO — najdroższe\nTcpExtTCPLossProbes    79    # sondy TLP\nTcpExtTCPSynRetrans     0    # powtórzone SYN (1 s każdy!)\n\n# Prometheus: odsetek retransmisji\nrate(node_netstat_Tcp_RetransSegs[5m]) / rate(node_netstat_Tcp_OutSegs[5m])"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Failure Lab z planu: netem loss 5% i p99 odpowiedzi API",
+      "image": "netsec/ns04-04-backoff.svg",
+      "imageAlt": "Porównanie: fast retransmit — gdy ginie segment w środku, odbiorca wysyła trzy duplikaty ACK i nadawca powtarza segment po około jednym RTT; timeout RTO — gdy ginie ostatni segment, SYN lub ACK, brak sygnału i czekanie minimum około 200 ms (dla SYN 1 s) z podwajaniem; Tail Loss Probe łagodzi ten przypadek.",
+      "body": "Lab sprawdzony w kontenerze `eclipse-temurin:25`: namespace'y `cli` (10.9.0.1) i `srv` (10.9.0.2), program `RetransLab` z bloku „kod praktyczny”.\n\n1. Opóźnienie w obie strony (RTT ok. 20 ms): `ip netns exec srv tc qdisc add dev vB root netem delay 10ms` i to samo dla `vA` w `cli`.\n2. Serwer: `ip netns exec srv java RetransLab.java server &` (endpoint `/data`, 20 000 B).\n3. Pomiar bazowy: `ip netns exec cli java RetransLab.java client http://10.9.0.2:8080/data 400 pooled`, potem `… fresh`. Wynik: **p50 43 / p99 47 ms** (pula), **64 / 70 ms** (nowe połączenie — dodatkowy RTT na handshake).\n4. Straty: `tc qdisc replace … netem delay 10ms loss 5%` po obu stronach. Przed każdym pomiarem `nstat -n` (zeruje odczyt).\n5. Wynik z pulą: **p50 83, p90 292, p99 659 ms**; serwer: 360 retransmisji, w tym 295 fast, 19 timeoutów RTO, 79 sond TLP.\n6. Wynik bez puli: **p50 66, p90 543, p99 1337 ms, max 3380 ms**, **37 żądań ≥ 1 s**; klient: 39 powtórzonych SYN — każdy to co najmniej 1 s.\n7. Przechwyt i filtry: `tcpdump -w loss.pcap` w `cli`, w Wiresharku `tcp.analysis.retransmission`, `tcp.analysis.fast_retransmission`, `tcp.analysis.duplicate_ack`; kolumna `tcp.analysis.ack_rtt`. Statistics → TCP Stream Graphs → Stevens pokaże „schodki” przy retransmisjach.\n8. Wnioski do zapisania: która część strat była naprawiana szybko, a która po RTO; jak pula połączeń zmniejsza wpływ (brak utraconych SYN); jaki read timeout jest bezpieczny (dłuższy niż kilka RTO, ale krótszy niż budżet SLA).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Liczby, które warto znać na pamięć",
+      "image": "netsec/ns04-04-karn.svg",
+      "imageAlt": "Dwuznaczność pomiaru RTT: oryginalny segment wysłany w chwili 0, retransmisja po 300 ms, ACK w 340 ms — nie wiadomo, czy RTT wynosi 340 czy 40 ms. Algorytm Karna pomija takie próbki; znaczniki czasu TCP rozwiązują problem.",
+      "body": "- **Minimalne RTO Linuksa**: 200 ms ponad SRTT (`tcp_rto_min`, można obniżyć per trasa: `ip route change … rto_min 50ms` — w centrach danych). W sieci lokalnej to „wieczność” wobec RTT < 1 ms — jeden timeout to +200 ms do odpowiedzi.\n- **Utracony SYN**: 1 s (RFC 6298 dla SYN), potem backoff — dlatego połączenia z puli są odporniejsze.\n- **Prawdopodobieństwo**: przy niezależnej utracie p i odpowiedzi z k pakietów szansa na co najmniej jedną stratę = 1 − (1 − p)^k. Dla p = 1% i k = 14 (20 KB): 13,1%; dla p = 5%: 51,2%. Dlatego nawet 1% strat wyraźnie podnosi p95/p99.\n- **Połączenie z milczącym odbiorcą** (zniknął host, zerwany NAT): Linux retransmituje dane `tcp_retries2=15` razy z backoffem od 200 ms do 120 s — zrywa połączenie dopiero po ok. **924,6 s (15,4 min)**. Bez read timeoutu wątek Javy czeka tyle samo.\n- **Retransmisje w okolicach 1–2%** na serwerze to sygnał do zbadania; powyżej kilku procent — wyraźna degradacja.\n- **Karn**: próbki RTT z retransmitowanych segmentów są pomijane, a podwojone RTO zostaje do pierwszej „czystej” próbki — znaczniki czasu pozwalają mierzyć mimo retransmisji.",
+      "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "RetransLab: pomiar p50/p99 przy stratach (przetestowany)",
+      "body": "Jeden plik: tryb `server` (com.sun.net.httpserver, keep-alive) i `client`, który wysyła N żądań po kolei przez **wspólny** `HttpClient` (pula, keep-alive) albo przez **nowego** klienta na każde żądanie (nowe połączenie, nowy SYN). Wynik to percentyle czasu odpowiedzi i liczba żądań ≥ 1 s. Pod nim estymator RTO z tej lekcji — ten sam algorytm, który liczy jądro.",
+      "code": "import com.sun.net.httpserver.HttpServer;\nimport java.net.InetSocketAddress;\nimport java.net.URI;\nimport java.net.http.*;\nimport java.time.Duration;\nimport java.util.*;\n\n// Failure Lab 04/04: wpływ utraty pakietów (retransmisji, RTO) na p50/p99 czasu odpowiedzi API.\n// java RetransLab.java server                      → API na :8080, /data zwraca 20 000 B\n// java RetransLab.java client http://10.9.0.2:8080/data 400 pooled|fresh\npublic class RetransLab {\n    public static void main(String[] args) throws Exception {\n        if (args[0].equals(\"server\")) {\n            byte[] body = new byte[20_000];\n            HttpServer srv = HttpServer.create(new InetSocketAddress(8080), 128);\n            srv.createContext(\"/data\", ex -> {\n                ex.sendResponseHeaders(200, body.length);\n                try (var out = ex.getResponseBody()) { out.write(body); }\n            });\n            srv.start();\n            return;\n        }\n        URI uri = URI.create(args[1]);\n        int n = Integer.parseInt(args[2]);\n        boolean fresh = args[3].equals(\"fresh\");\n        HttpClient shared = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();\n        long[] ms = new long[n];\n        int errors = 0;\n        for (int i = 0; i < n; i++) {\n            HttpClient c = fresh ? HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build() : shared;\n            long t0 = System.nanoTime();\n            try {\n                c.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).build(), HttpResponse.BodyHandlers.ofByteArray());\n            } catch (Exception e) { errors++; }\n            ms[i] = (System.nanoTime() - t0) / 1_000_000;\n            if (fresh) c.close();                                   // JDK 21+: zamyka połączenia tego klienta\n        }\n        Arrays.sort(ms);\n        System.out.printf(\"%-6s n=%d  p50=%d ms  p90=%d ms  p99=%d ms  max=%d ms  >=1000 ms: %d  błędy: %d%n\",\n                fresh ? \"fresh\" : \"pooled\", n, ms[n / 2], ms[n * 90 / 100], ms[n * 99 / 100], ms[n - 1],\n                Arrays.stream(ms).filter(v -> v >= 1000).count(), errors);\n    }\n}\n\n// ------------------------------------------------------------\n// Estymator RTO wg RFC 6298 (alfa = 1/8, beta = 1/4, K = 4) w dwóch wariantach:\r\n//   RFC:   RTO = max(1 s, SRTT + 4·RTTVAR)\r\n//   Linux: RTO ≈ SRTT + max(4·RTTVAR, 200 ms)  — zgodne z pomiarem ss -ti (RTT 20,8 ms → rto 224 ms)\r\n// java RtoEstimator.java\r\npublic class RtoEstimator {\r\n    private double srtt = -1, rttvar;\r\n    private final boolean linux;\r\n    private final double maxRto = 120_000;\r\n\r\n    RtoEstimator(boolean linux) { this.linux = linux; }\r\n\r\n    /** Nowa próbka RTT (ms). Karn: NIE podawaj próbek z segmentów retransmitowanych (chyba że są znaczniki czasu). */\r\n    double sample(double rttMs) {\r\n        if (srtt < 0) { srtt = rttMs; rttvar = rttMs / 2; }                    // pierwsza próbka\r\n        else {\r\n            rttvar = 0.75 * rttvar + 0.25 * Math.abs(srtt - rttMs);              // najpierw zmienność (ze starym SRTT)\r\n            srtt = 0.875 * srtt + 0.125 * rttMs;                                 // potem wygładzona średnia\r\n        }\r\n        return rto();\r\n    }\r\n\r\n    double rto() {\r\n        double v = linux ? srtt + Math.max(4 * rttvar, 200) : Math.max(1000, srtt + 4 * rttvar);\r\n        return Math.min(maxRto, v);\r\n    }\r\n\r\n    /** Timeout: RTO podwaja się (exponential backoff) aż do maxRto. */\r\n    double backoff(int timeouts) { return Math.min(maxRto, rto() * Math.pow(2, timeouts)); }\r\n\r\n    public static void main(String[] args) {\r\n        double[] rtts = {100, 120, 90, 110, 400, 100, 100, 100};                // łącze międzykontynentalne, jeden skok do 400 ms\r\n        RtoEstimator rfc = new RtoEstimator(false), linux = new RtoEstimator(true);\r\n        for (double r : rtts)\r\n            System.out.printf(\"RTT %5.1f ms → RTO RFC 6298: %7.2f ms | Linux: %7.2f ms (SRTT %.2f, RTTVAR %.2f)%n\",\r\n                    r, rfc.sample(r), linux.sample(r), linux.srtt, linux.rttvar);\r\n        System.out.printf(\"kolejne timeouty bez ACK (Linux): %.0f, %.0f, %.0f, %.0f ms%n\",\r\n                linux.backoff(0), linux.backoff(1), linux.backoff(2), linux.backoff(3));\r\n    }\r\n}"
+    },
+    {
+      "type": "USAGE",
+      "heading": "Retransmisje w pracy developera i obrońcy",
+      "body": "**Jako Java developer:**\n- **SLA na p99, nie na średniej**: utrata pakietów, RTO i utracone SYN-y dokładają setki ms i sekundy w ogonie. Monitoruj percentyle (Micrometer histogramy, `http.server.requests`), nie tylko średnią.\n- **Read timeout a RTO**: timeout krótszy niż ~2–3 RTO (np. 300 ms przy RTT 100 ms przez WAN) zamieni zwykłą, naprawialną stratę w błąd aplikacji. Ustal timeout z p99 zależności + zapas na jedną retransmisję.\n- **Retry z budżetem**: ponowienie żądania po timeoucie powtarza to, co TCP i tak próbuje naprawić; stosuj backoff z losowością, limit prób i tylko dla operacji idempotentnych (Resilience4j Retry + TimeLimiter).\n- **Hedged requests** dla krytycznych odczytów: po przekroczeniu p95 wyślij drugie żądanie do innej repliki i weź szybszą odpowiedź (technika z „The Tail at Scale”).\n- **Połączenie z martwym hostem**: bez read timeoutu (lub TCP_USER_TIMEOUT, keepalive — lekcja 08) wątek wisi ok. 15 minut, zanim jądro zerwie połączenie.\n\n**Jako obrońca / SRE:**\n- Nagły wzrost `TcpRetransSegs` na wielu hostach naraz: problem sieci (łącze, przeciążony switch, DDoS w pobliżu); na jednym hoście — karta, kabel, sterownik lub sam host.\n- Wysoki odsetek **TcpExtTCPTimeouts** wobec FastRetrans: straty na końcach odpowiedzi lub utrata ACK — sprawdź ścieżkę powrotną.\n- Retransmisje w przechwycie bywają skutkiem ataku (zalanie łącza) albo urządzenia IPS porzucającego pakiety — koreluj z logami firewalla i NetFlow.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Częste błędy",
+      "body": "- **Patrzenie na średnią** — 5% strat prawie nie zmieniło mediany (43 → 83 ms), a p99 wzrosło 14×.\n- **Read timeout równy „typowemu czasowi odpowiedzi”** — każda retransmisja po RTO kończy się błędem i retry, które zwiększa obciążenie.\n- **Mylenie retransmisji TCP z retry w aplikacji** — TCP powtarza segmenty w ramach połączenia; retry aplikacji tworzy nowe żądanie (często nowe połączenie, nowy SYN).\n- **„Retransmisje w Wiresharku = problem sieci”** — pojedyncze, w tym spurious, są normalne; patrz na odsetek i wpływ na czas.\n- **Zbyt agresywne obniżanie tcp_rto_min w Internecie** — więcej fałszywych retransmisji i dodatkowe obciążenie łącza; ma sens w kontrolowanej sieci DC.\n- **Wyłączanie SACK lub znaczników czasu** „dla wydajności” — pogarsza odzyskiwanie i pomiar RTT.\n- **Test z netem tylko w jedną stronę** — utrata ACK też jest stratą; testuj oba kierunki.\n- **Brak TCP_USER_TIMEOUT/keepalive przy długich połączeniach** (gRPC stream, WebSocket, JDBC) — „martwe” połączenia wiszą minutami.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Źle: timeout bez zapasu i retry, który dobija zależność",
+      "body": "Timeout ustawiony „na p50”, natychmiastowy retry bez limitu i bez sprawdzenia idempotentności. Każda strata pakietu kończy się błędem, a każdy błąd — kolejną falą żądań.",
+      "code": "HttpClient client = HttpClient.newHttpClient();\nHttpRequest req = HttpRequest.newBuilder(URI.create(\"https://payments.internal/charge\"))\n        .timeout(Duration.ofMillis(80))                         // p50 = 60 ms → każda retransmisja (RTO ≥ 200 ms) = timeout\n        .POST(BodyPublishers.ofString(body)).build();           // POST bez klucza idempotencji\n\nfor (int i = 0; ; i++) {                                         // bez limitu prób\n    try { return client.send(req, BodyHandlers.ofString()); }\n    catch (HttpTimeoutException e) { /* od razu jeszcze raz */ } // burza ponowień, możliwe podwójne obciążenie karty\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Dobrze: timeout z zapasem na retransmisję, budżet ponowień, idempotencja",
+      "body": "Timeout dobrany z p99 zależności i zapasem na jedną retransmisję (RTO), maksymalnie 3 próby z wykładniczym odstępem i losowością, klucz idempotencji dla POST, metryka retry.",
+      "code": "HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();   // jeden bean\n\nRetryConfig cfg = RetryConfig.custom()\n        .maxAttempts(3)\n        .intervalFunction(IntervalFunction.ofExponentialRandomBackoff(Duration.ofMillis(100), 2.0, 0.5))\n        .retryExceptions(HttpTimeoutException.class, ConnectException.class)\n        .build();\nRetry retry = Retry.of(\"payments\", cfg);                         // metryki: resilience4j.retry.calls\n\nString idempotencyKey = UUID.randomUUID().toString();            // ten sam klucz we wszystkich próbach\nHttpRequest req = HttpRequest.newBuilder(URI.create(\"https://payments.internal/charge\"))\n        .timeout(Duration.ofMillis(600))                        // p99 zależności 250 ms + zapas na RTO\n        .header(\"Idempotency-Key\", idempotencyKey)\n        .POST(BodyPublishers.ofString(body)).build();\n\nHttpResponse<String> resp = Retry.decorateCheckedSupplier(retry, () -> client.send(req, BodyHandlers.ofString())).get();"
+    },
+    {
+      "type": "WHEN_TO_USE",
+      "heading": "Co stroić, a czego nie ruszać",
+      "body": "- **Najpierw aplikacja**: pula połączeń (eliminuje SYN i handshake TLS), timeouty z zapasem, retry z budżetem, histogramy p99 — to daje najwięcej i nie wymaga roota.\n- **ss -ti / nstat / node_exporter** — zawsze przy podejrzeniu sieci; alert na odsetek retransmisji i na TcpExtTCPTimeouts.\n- **Przechwyt (Wireshark)** — gdy liczniki potwierdzają problem i trzeba ustalić, gdzie i kiedy giną pakiety (przechwyt po obu stronach).\n- **rto_min per trasa** — tylko w sieci DC z RTT < 1 ms i kontrolą nad oboma końcami (np. ruch między mikroserwisami w jednej strefie).\n- **TCP_USER_TIMEOUT** (Netty epoll: `EpollChannelOption.TCP_USER_TIMEOUT`) i keepalive — dla długich połączeń, by martwe wykrywać w sekundach zamiast 15 minut.\n- **tcp_retries2** — obniżanie globalne (np. do 8 ≈ 100 s) rozważ na serwerach, które muszą szybko porzucać martwych klientów; ostrożnie w sieciach z długimi przerwami (Wi-Fi, mobilne).\n- **Nie ruszaj** algorytmów odzyskiwania (RACK, SACK, F-RTO) — domyślne ustawienia jądra są dobre.",
+      "code": null
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Podsumowanie",
+      "body": "- TCP mierzy RTT i liczy **RTO**: SRTT ← 7/8·SRTT + 1/8·R, RTTVAR ← 3/4·RTTVAR + 1/4·|SRTT − R|; RFC: max(1 s, SRTT + 4·RTTVAR); **Linux ≈ SRTT + max(4·RTTVAR, 200 ms)** (zmierzone).\n- Bez ACK RTO się **podwaja** (do 120 s); **Karn** — nie mierz RTT na retransmisjach (chyba że ze znacznikami czasu).\n- **Fast retransmit** po 3 duplikatach ACK (i SACK/RACK) kosztuje ~1 RTT; **timeout RTO** — setki ms; **utracony SYN** — 1 s; **TLP** ratuje utratę końcówki odpowiedzi.\n- Lab: 5% strat → p99 659 ms z pulą i 1337 ms bez puli (37/400 żądań ≥ 1 s); mediana prawie bez zmian — **strata żyje w ogonie**.\n- Połączenie z milczącym odbiorcą Linux zrywa po ok. **924,6 s** (`tcp_retries2=15`) — aplikacja potrzebuje własnych timeoutów.\n- Narzędzia: `ss -ti` (rto, rtt, retrans), `nstat` (TcpRetransSegs, TCPTimeouts, TCPFastRetrans, TCPLossProbes, TCPSynRetrans), Wireshark `tcp.analysis.retransmission`.\n- Dla developera: pula połączeń, timeouty z zapasem na retransmisję, retry z budżetem i idempotencją, SLA na p99.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Próbki RTT: 100 ms. Policz SRTT, RTTVAR i RTO po każdej próbce wg wariantu Linuksa (SRTT + max(4·RTTVAR, 200 ms)).",
+      "hint": "Pierwsza próbka: SRTT = R, RTTVAR = R/2; dalej najpierw RTTVAR (ze starym SRTT), potem SRTT.",
+      "solution": "1) SRTT 100, RTTVAR 50, RTO 300 ms."
+    },
+    {
+      "prompt": "Próbki RTT: 100 ms. Policz SRTT, RTTVAR i RTO po każdej próbce wg RFC 6298 (minimum 1 s).",
+      "hint": "Pierwsza próbka: SRTT = R, RTTVAR = R/2; dalej najpierw RTTVAR (ze starym SRTT), potem SRTT.",
+      "solution": "1) SRTT 100, RTTVAR 50, RTO 1000 ms."
+    },
+    {
+      "prompt": "Próbki RTT: 20, 20 ms. Policz SRTT, RTTVAR i RTO po każdej próbce wg wariantu Linuksa (SRTT + max(4·RTTVAR, 200 ms)).",
+      "hint": "Pierwsza próbka: SRTT = R, RTTVAR = R/2; dalej najpierw RTTVAR (ze starym SRTT), potem SRTT.",
+      "solution": "1) SRTT 20, RTTVAR 10, RTO 220 ms; 2) SRTT 20, RTTVAR 7.5, RTO 220 ms."
+    },
+    {
+      "prompt": "Próbki RTT: 100, 140 ms. Policz SRTT, RTTVAR i RTO po każdej próbce wg wariantu Linuksa (SRTT + max(4·RTTVAR, 200 ms)).",
+      "hint": "Pierwsza próbka: SRTT = R, RTTVAR = R/2; dalej najpierw RTTVAR (ze starym SRTT), potem SRTT.",
+      "solution": "1) SRTT 100, RTTVAR 50, RTO 300 ms; 2) SRTT 105, RTTVAR 47.5, RTO 305 ms."
+    },
+    {
+      "prompt": "Próbki RTT: 200, 200, 600 ms. Policz SRTT, RTTVAR i RTO po każdej próbce wg wariantu Linuksa (SRTT + max(4·RTTVAR, 200 ms)).",
+      "hint": "Pierwsza próbka: SRTT = R, RTTVAR = R/2; dalej najpierw RTTVAR (ze starym SRTT), potem SRTT.",
+      "solution": "1) SRTT 200, RTTVAR 100, RTO 600 ms; 2) SRTT 200, RTTVAR 75, RTO 500 ms; 3) SRTT 250, RTTVAR 156.25, RTO 875 ms."
+    },
+    {
+      "prompt": "Próbki RTT: 50, 50, 50 ms. Policz SRTT, RTTVAR i RTO po każdej próbce wg RFC 6298 (minimum 1 s).",
+      "hint": "Pierwsza próbka: SRTT = R, RTTVAR = R/2; dalej najpierw RTTVAR (ze starym SRTT), potem SRTT.",
+      "solution": "1) SRTT 50, RTTVAR 25, RTO 1000 ms; 2) SRTT 50, RTTVAR 18.75, RTO 1000 ms; 3) SRTT 50, RTTVAR 14.06, RTO 1000 ms."
+    },
+    {
+      "prompt": "RTO wynosi 200 ms, a kolejne retransmisje też giną. Po ilu ms od wysłania oryginału nastąpią kolejne 5 retransmisje?",
+      "hint": "Każdy timeout podwaja RTO; licz sumy narastająco.",
+      "solution": "200 ms, 600 ms, 1400 ms, 3000 ms, 6200 ms."
+    },
+    {
+      "prompt": "RTO wynosi 366 ms, a kolejne retransmisje też giną. Po ilu ms od wysłania oryginału nastąpią kolejne 4 retransmisje?",
+      "hint": "Każdy timeout podwaja RTO; licz sumy narastająco.",
+      "solution": "366 ms, 1098 ms, 2562 ms, 5490 ms."
+    },
+    {
+      "prompt": "RTO wynosi 1000 ms, a kolejne retransmisje też giną. Po ilu ms od wysłania oryginału nastąpią kolejne 4 retransmisje?",
+      "hint": "Każdy timeout podwaja RTO; licz sumy narastająco.",
+      "solution": "1000 ms, 3000 ms, 7000 ms, 15000 ms."
+    },
+    {
+      "prompt": "Niezależna utrata 1% pakietów, odpowiedź wymaga 14 pakietów. Jakie jest prawdopodobieństwo, że co najmniej jeden zginie?",
+      "hint": "1 − (1 − p)^k.",
+      "solution": "1 − (1 − 0.01)^14 ≈ 13,1%."
+    },
+    {
+      "prompt": "Niezależna utrata 5% pakietów, odpowiedź wymaga 14 pakietów. Jakie jest prawdopodobieństwo, że co najmniej jeden zginie?",
+      "hint": "1 − (1 − p)^k.",
+      "solution": "1 − (1 − 0.05)^14 ≈ 51,2%."
+    },
+    {
+      "prompt": "Niezależna utrata 1% pakietów, odpowiedź wymaga 100 pakietów. Jakie jest prawdopodobieństwo, że co najmniej jeden zginie?",
+      "hint": "1 − (1 − p)^k.",
+      "solution": "1 − (1 − 0.01)^100 ≈ 63,4%."
+    },
+    {
+      "prompt": "Niezależna utrata 0.1% pakietów, odpowiedź wymaga 700 pakietów. Jakie jest prawdopodobieństwo, że co najmniej jeden zginie?",
+      "hint": "1 − (1 − p)^k.",
+      "solution": "1 − (1 − 0.001)^700 ≈ 50,4%."
+    },
+    {
+      "prompt": "Niezależna utrata 2% pakietów, odpowiedź wymaga 50 pakietów. Jakie jest prawdopodobieństwo, że co najmniej jeden zginie?",
+      "hint": "1 − (1 − p)^k.",
+      "solution": "1 − (1 − 0.02)^50 ≈ 63,6%."
+    },
+    {
+      "prompt": "Wykonaj Failure Lab z planu: netem loss 5% (oba kierunki, RTT 20 ms), 400 żądań po 20 KB z pulą i bez; zmierz p50/p99, policz retransmisje i opisz wnioski.",
+      "hint": "RetransLab + nstat + Wireshark.",
+      "solution": "Wynik referencyjny: bez strat p50/p99 = 43/47 ms (pula) i 64/70 ms (bez puli). Z 5% strat: pula 83/659 ms (p90 292), serwer 360 retransmisji (295 fast, 19 RTO, 79 TLP); bez puli 66/1337 ms (max 3380), 37 żądań ≥ 1 s, 39 powtórzonych SYN. Wnioski: strata żyje w ogonie; pula eliminuje koszt utraconych SYN; read timeout musi mieć zapas na RTO; alertuj na p99 i odsetek retransmisji."
+    },
+    {
+      "prompt": "Dlaczego bez strat p50 wynosi 43 ms, choć RTT to 20 ms (odpowiedź 20 KB z puli)?",
+      "hint": "Okno przeciążenia — lekcja 06.",
+      "solution": "Odpowiedź 20 000 B to ok. 14 segmentów, a nowe (lub dawno nieużywane) połączenie zaczyna od okna przeciążenia 10 segmentów (initcwnd). Serwer wysyła 10 segmentów, czeka na ACK (1 RTT), potem resztę — razem ok. 2 RTT ≈ 40 ms plus narzut. Przy nowym połączeniu dochodzi handshake (3. RTT): 64 ms. Szczegóły slow start w lekcji 06."
+    },
+    {
+      "prompt": "Wyjaśnij, czemu utrata ostatniego segmentu odpowiedzi jest dla TCP gorsza niż utrata segmentu w środku i co robi Tail Loss Probe.",
+      "hint": "Brak duplikatów ACK.",
+      "solution": "Po zgubionym segmencie w środku przychodzą kolejne, odbiorca wysyła duplikaty ACK/SACK i nadawca naprawia stratę po ~1 RTT (fast retransmit). Gdy ginie ostatni segment, nie ma kolejnych danych, więc nie ma duplikatów — nadawca czekałby na RTO (≥ 200 ms). TLP po ok. 2 SRTT bez ACK wysyła sondę (ostatni segment lub nowe dane); odpowiedź SACK/ACK ujawnia stratę i pozwala naprawić ją szybką ścieżką. W labie: 79 sond TLP."
+    },
+    {
+      "prompt": "Twoja usługa ma read timeout 100 ms do API w innym regionie (RTT 70 ms, p99 90 ms). Przy 0,5% strat rośnie liczba błędów. Dlaczego i jaki timeout zaproponujesz?",
+      "hint": "RTO Linuksa ≥ SRTT + 200 ms.",
+      "solution": "Każda strata naprawiana po RTO dodaje co najmniej ~270 ms (SRTT 70 + 200), a fast retransmit ~70 ms — timeout 100 ms zamienia każdą stratę na błąd. Propozycja: timeout ≥ p99 + jedna retransmisja po RTO, np. 400–500 ms, z jednym retry z backoffem dla idempotentnych żądań; ewentualnie hedged request po p95. Monitoruj odsetek timeoutów i p99."
+    },
+    {
+      "prompt": "Aplikacja Java wysyła dane do serwera, który nagle zniknął (wyłączony bez FIN/RST). Jak długo write()/read() może nie zgłaszać błędu na Linuksie i jak to skrócić?",
+      "hint": "tcp_retries2, TCP_USER_TIMEOUT, read timeout.",
+      "solution": "Wysłane dane są retransmitowane tcp_retries2=15 razy z backoffem od RTO (≥ 200 ms) do 120 s — połączenie zostaje zerwane po ok. 924,6 s; read() bez timeoutu czeka tyle samo (lub dłużej, jeśli nic nie wysyłamy — wtedy aż do keepalive). Skrócenie: setSoTimeout / timeout żądania w kliencie, TCP_USER_TIMEOUT (Netty epoll), TCP keepalive z krótkimi parametrami (lekcja 08), globalnie niższe tcp_retries2 na serwerze."
+    },
+    {
+      "prompt": "W Wiresharku widzisz [TCP Spurious Retransmission]. Co to znaczy i kiedy staje się problemem?",
+      "hint": "Oryginał dotarł, ACK opóźniony.",
+      "solution": "Nadawca powtórzył segment, który odbiorca już miał — zwykle RTO upłynął, bo ACK się spóźnił (kolejka, zmiana trasy, delayed ACK) lub zginął. Odbiorca odpowiada D-SACK, a algorytmy (F-RTO, Eifel/znaczniki czasu) cofają niepotrzebne zmniejszenie okna. Pojedyncze są nieszkodliwe; seria oznacza RTO za niskie względem zmienności RTT (np. zbyt agresywne rto_min) albo silne opóźnienia ACK — marnuje to pasmo i obniża przepustowość."
+    },
+    {
+      "prompt": "Policz z liczników nstat z labu (pula, 5% strat), jaki odsetek retransmisji był naprawiany szybko, a jaki po timeoucie.",
+      "hint": "295 fast, 19 RTO, 79 TLP, 360 łącznie.",
+      "solution": "Fast retransmit: 295/360 ≈ 82%; sondy TLP: 79 zdarzeń (część retransmisji to sondy); timeouty RTO: 19 zdarzeń. Większość strat naprawiona w ~1 RTT; najdroższe były timeouty (≥ ~220 ms każdy) — to one tworzą p99 ok. 659 ms. Odsetek retransmitowanych segmentów można policzyć jako TcpRetransSegs / TcpOutSegs."
+    },
+    {
+      "prompt": "Jak zbudujesz alert w Prometheusie wykrywający problem z siecią na podstawie retransmisji? Podaj zapytanie i próg.",
+      "hint": "node_netstat_Tcp_RetransSegs / OutSegs.",
+      "solution": "Zapytanie: rate(node_netstat_Tcp_RetransSegs[5m]) / rate(node_netstat_Tcp_OutSegs[5m]) > 0.02 przez 10 minut (2% segmentów retransmitowanych) z etykietą instance; drugi alert na rate(node_netstat_TcpExt_TCPTimeouts[5m]) rosnące skokowo. Korelacja: jeśli alert dotyczy wielu hostów w jednej strefie — sieć; jednego hosta — host/karta. Dodaj p99 czasu odpowiedzi usług, żeby ocenić wpływ."
+    },
+    {
+      "prompt": "Opisz algorytm Karna i wyjaśnij, czemu znaczniki czasu TCP pozwalają go „obejść”.",
+      "hint": "Dwuznaczność próbki.",
+      "solution": "Po retransmisji nadawca nie wie, czy ACK dotyczy oryginału, czy kopii — próbka RTT mogłaby być zawyżona (od oryginału) albo zaniżona (od kopii). Karn: nie aktualizuj SRTT/RTTVAR próbkami z retransmitowanych segmentów i zachowaj podwojone RTO do pierwszej poprawnej próbki. Opcja Timestamps: nadawca wpisuje TS val, odbiorca odsyła go w TS ecr — wiadomo, którą kopię potwierdzono, więc próbka jest jednoznaczna."
+    },
+    {
+      "prompt": "Czym różni się fast retransmit oparty na 3 duplikatach ACK od RACK (RFC 8985)?",
+      "hint": "Liczenie duplikatów vs czas.",
+      "solution": "Klasyczny fast retransmit uznaje segment za utracony po 3 duplikatach ACK — zawodzi przy małej liczbie segmentów w locie (brak 3 duplikatów) i przy zmianie kolejności pakietów (fałszywe alarmy). RACK (Recent ACKnowledgment) uznaje segment za utracony, gdy potwierdzono segment wysłany później, a od wysłania utraconego minęło więcej niż RTT plus okno tolerancji na zmianę kolejności — działa niezależnie od liczby duplikatów; z TLP tworzy RACK-TLP, domyślny w Linuksie."
+    },
+    {
+      "prompt": "Dlaczego test opóźnienia/strat z netem tylko na interfejsie serwera nie oddaje rzeczywistości? Jak przygotować wiarygodny test?",
+      "hint": "Oba kierunki, rozkład strat.",
+      "solution": "netem na egress serwera gubi tylko dane serwera, a ACK i żądania klienta przechodzą bez strat — w rzeczywistości straty dotyczą obu kierunków (utrata ACK wywołuje inne zachowanie, np. RTO bez dziur w danych). Wiarygodny test: netem po obu stronach (lub na routerze pośrednim), realistyczny rozkład (loss z korelacją, np. „loss 1% 25%” dla paczek), jitter, test na wielu połączeniach i z obciążeniem, pomiar percentyli, a nie średnich."
+    },
+    {
+      "prompt": "Twój serwis jest w tej samej strefie co baza (RTT 0,3 ms), ale przy rzadkich stratach zapytania trwają +200 ms. Skąd te 200 ms i co można zrobić?",
+      "hint": "Minimalne RTO Linuksa.",
+      "solution": "RTO Linuksa ≈ SRTT + max(4·RTTVAR, 200 ms) — przy RTT 0,3 ms timeout wynosi ok. 200 ms, więc strata naprawiana po RTO dodaje ok. 200 ms. Możliwości: zbadać przyczynę strat (przeciążone kolejki, karta), obniżyć rto_min dla trasy do bazy (ip route change <sieć> via … rto_min 20ms) — tylko w kontrolowanej sieci DC, skorzystać z hedged requests dla odczytów, pilnować, by straty były naprawiane fast retransmitem (więcej danych w locie, TLP)."
+    },
+    {
+      "prompt": "Wyjaśnij, dlaczego pula połączeń zmniejszyła p99 z 1337 ms do 659 ms w labie, choć straty były takie same.",
+      "hint": "Brak handshake, brak utraconych SYN.",
+      "solution": "Przy nowym połączeniu na każde żądanie każde żądanie zaczyna się od SYN — utrata SYN (lub SYN-ACK) kosztuje minimum 1 s (RTO dla SYN), a to zdarzyło się 39 razy na 400 żądań (≈ 37 żądań ≥ 1 s). Połączenie z puli ma już zmierzone RTT (krótsze RTO ≈ 220 ms), nie potrzebuje handshake i ma większe okno przeciążenia. Dodatkowo mniej pakietów na żądanie = mniejsza szansa na stratę."
+    },
+    {
+      "prompt": "Na serwerze Linux widzisz rto:1000 dla połączenia, które dopiero wysłało SYN-ACK, a po kilku wymianach rto:224. Dlaczego?",
+      "hint": "Początkowe RTO.",
+      "solution": "Przed pierwszą próbką RTT jądro używa początkowego RTO = 1 s (RFC 6298, TCP_TIMEOUT_INIT). Po pierwszych pomiarach RTT (np. 20,8 ms) RTO spada do SRTT + max(4·RTTVAR, 200 ms) ≈ 224 ms. Dlatego straty na początku połączenia (SYN, SYN-ACK, pierwsze dane) są najdroższe."
+    },
+    {
+      "prompt": "Dlaczego retry w aplikacji przy timeoucie może pogorszyć sytuację podczas problemu sieciowego? Jak temu zapobiec?",
+      "hint": "Wzmocnienie ruchu.",
+      "solution": "Podczas strat odpowiedzi i tak docierają, tylko później — natychmiastowy retry dubluje żądania (serwer wykonuje je dwa razy), zwiększa ruch na i tak przeciążonym łączu i powoduje kolejne straty i timeouty (retry storm). Zapobieganie: limit prób, wykładniczy backoff z losowością, retry budget (np. ≤ 10% ruchu), circuit breaker, idempotencja, timeout z zapasem na jedną retransmisję TCP."
+    },
+    {
+      "prompt": "Odczytaj z wiersza ss -ti: „rto:304 rtt:100.696/0.119 retrans:0/7 lost:0”. Co oznaczają pola i czy połączenie ma problem?",
+      "hint": "rto, rtt/rttvar, retrans bieżące/łącznie.",
+      "solution": "rto:304 — bieżący timeout retransmisji 304 ms (≈ SRTT 100,7 + 200 ms minimum Linuksa); rtt:100.696/0.119 — wygładzone RTT 100,7 ms i jego zmienność 0,119 ms (bardzo stabilne łącze); retrans:0/7 — teraz 0 niepotwierdzonych retransmisji, łącznie 7 w historii połączenia; lost:0 — brak segmentów uznanych obecnie za utracone. Problemu nie ma, o ile 7 retransmisji to mały ułamek wysłanych segmentów (porównaj z segs_out)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Pierwsza próbka RTT = 100 ms. Jakie RTO wyliczy Linux (SRTT + max(4·RTTVAR, 200 ms))?",
+      "options": {
+        "A": "100 ms",
+        "B": "200 ms",
+        "C": "300 ms",
+        "D": "500 ms"
+      },
+      "correct": "C",
+      "explanation": "Pierwsza próbka: SRTT = R, RTTVAR = R/2."
+    },
+    {
+      "question": "Pierwsza próbka RTT = 20 ms. Jakie RTO wyliczy Linux (SRTT + max(4·RTTVAR, 200 ms))?",
+      "options": {
+        "A": "40 ms",
+        "B": "420 ms",
+        "C": "20 ms",
+        "D": "220 ms"
+      },
+      "correct": "D",
+      "explanation": "Pierwsza próbka: SRTT = R, RTTVAR = R/2."
+    },
+    {
+      "question": "Pierwsza próbka RTT = 300 ms. Jakie RTO wyliczy Linux (SRTT + max(4·RTTVAR, 200 ms))?",
+      "options": {
+        "A": "300 ms",
+        "B": "900 ms",
+        "C": "600 ms",
+        "D": "1100 ms"
+      },
+      "correct": "B",
+      "explanation": "Pierwsza próbka: SRTT = R, RTTVAR = R/2."
+    },
+    {
+      "question": "Pierwsza próbka RTT = 1 ms. Jakie RTO wyliczy Linux (SRTT + max(4·RTTVAR, 200 ms))?",
+      "options": {
+        "A": "201 ms",
+        "B": "2 ms",
+        "C": "401 ms",
+        "D": "1 ms"
+      },
+      "correct": "A",
+      "explanation": "Pierwsza próbka: SRTT = R, RTTVAR = R/2."
+    },
+    {
+      "question": "Pierwsza próbka RTT = 100 ms. Jakie RTO wyliczy RFC 6298 (min. 1 s)?",
+      "options": {
+        "A": "1000 ms",
+        "B": "100 ms",
+        "C": "200 ms",
+        "D": "1200 ms"
+      },
+      "correct": "A",
+      "explanation": "Pierwsza próbka: SRTT = R, RTTVAR = R/2."
+    },
+    {
+      "question": "Pierwsza próbka RTT = 400 ms. Jakie RTO wyliczy RFC 6298 (min. 1 s)?",
+      "options": {
+        "A": "400 ms",
+        "B": "800 ms",
+        "C": "1400 ms",
+        "D": "1200 ms"
+      },
+      "correct": "D",
+      "explanation": "Pierwsza próbka: SRTT = R, RTTVAR = R/2."
+    },
+    {
+      "question": "Pierwsza próbka RTT = 50 ms. Jakie RTO wyliczy Linux (SRTT + max(4·RTTVAR, 200 ms))?",
+      "options": {
+        "A": "100 ms",
+        "B": "450 ms",
+        "C": "250 ms",
+        "D": "50 ms"
+      },
+      "correct": "C",
+      "explanation": "Pierwsza próbka: SRTT = R, RTTVAR = R/2."
+    },
+    {
+      "question": "Pierwsza próbka RTT = 1000 ms. Jakie RTO wyliczy RFC 6298 (min. 1 s)?",
+      "options": {
+        "A": "3200 ms",
+        "B": "3000 ms",
+        "C": "2000 ms",
+        "D": "1000 ms"
+      },
+      "correct": "B",
+      "explanation": "Pierwsza próbka: SRTT = R, RTTVAR = R/2."
+    },
+    {
+      "question": "Próbki RTT: 100, potem 140 ms. Jakie jest SRTT po drugiej próbce?",
+      "options": {
+        "A": "140 ms",
+        "B": "120 ms",
+        "C": "105 ms",
+        "D": "100 ms"
+      },
+      "correct": "C",
+      "explanation": "SRTT = 7/8·SRTT + 1/8·R."
+    },
+    {
+      "question": "Próbki RTT: 100, potem 60 ms. Jakie jest SRTT po drugiej próbce?",
+      "options": {
+        "A": "95 ms",
+        "B": "100 ms",
+        "C": "60 ms",
+        "D": "80 ms"
+      },
+      "correct": "A",
+      "explanation": "SRTT = 7/8·SRTT + 1/8·R."
+    },
+    {
+      "question": "Próbki RTT: 20, potem 30 ms. Jakie jest SRTT po drugiej próbce?",
+      "options": {
+        "A": "25 ms",
+        "B": "21,25 ms",
+        "C": "30 ms",
+        "D": "20 ms"
+      },
+      "correct": "B",
+      "explanation": "SRTT = 7/8·SRTT + 1/8·R."
+    },
+    {
+      "question": "Próbki RTT: 200, potem 600 ms. Jakie jest SRTT po drugiej próbce?",
+      "options": {
+        "A": "400 ms",
+        "B": "200 ms",
+        "C": "600 ms",
+        "D": "250 ms"
+      },
+      "correct": "D",
+      "explanation": "SRTT = 7/8·SRTT + 1/8·R."
+    },
+    {
+      "question": "Próbki RTT: 50, potem 70 ms. Jakie jest SRTT po drugiej próbce?",
+      "options": {
+        "A": "52,5 ms",
+        "B": "70 ms",
+        "C": "60 ms",
+        "D": "50 ms"
+      },
+      "correct": "A",
+      "explanation": "SRTT = 7/8·SRTT + 1/8·R."
+    },
+    {
+      "question": "Próbki RTT: 80, potem 120 ms. Jakie jest SRTT po drugiej próbce?",
+      "options": {
+        "A": "100 ms",
+        "B": "85 ms",
+        "C": "80 ms",
+        "D": "120 ms"
+      },
+      "correct": "B",
+      "explanation": "SRTT = 7/8·SRTT + 1/8·R."
+    },
+    {
+      "question": "Próbki RTT: 10, potem 30 ms. Jakie jest SRTT po drugiej próbce?",
+      "options": {
+        "A": "10 ms",
+        "B": "30 ms",
+        "C": "12,5 ms",
+        "D": "20 ms"
+      },
+      "correct": "C",
+      "explanation": "SRTT = 7/8·SRTT + 1/8·R."
+    },
+    {
+      "question": "Próbki RTT: 300, potem 100 ms. Jakie jest SRTT po drugiej próbce?",
+      "options": {
+        "A": "200 ms",
+        "B": "100 ms",
+        "C": "300 ms",
+        "D": "275 ms"
+      },
+      "correct": "D",
+      "explanation": "SRTT = 7/8·SRTT + 1/8·R."
+    },
+    {
+      "question": "RTO = 200 ms. Jaki timeout obowiązuje po 3 kolejnych nieudanych retransmisjach?",
+      "options": {
+        "A": "200 ms",
+        "B": "800 ms",
+        "C": "1600 ms",
+        "D": "3200 ms"
+      },
+      "correct": "C",
+      "explanation": "Podwajanie: RTO · 2^k."
+    },
+    {
+      "question": "RTO = 224 ms. Jaki timeout obowiązuje po 2 kolejnych nieudanych retransmisjach?",
+      "options": {
+        "A": "896 ms",
+        "B": "224 ms",
+        "C": "672 ms",
+        "D": "1792 ms"
+      },
+      "correct": "A",
+      "explanation": "Podwajanie: RTO · 2^k."
+    },
+    {
+      "question": "RTO = 1000 ms. Jaki timeout obowiązuje po 3 kolejnych nieudanych retransmisjach?",
+      "options": {
+        "A": "4000 ms",
+        "B": "8000 ms",
+        "C": "1000 ms",
+        "D": "16000 ms"
+      },
+      "correct": "B",
+      "explanation": "Podwajanie: RTO · 2^k."
+    },
+    {
+      "question": "RTO = 300 ms. Jaki timeout obowiązuje po 4 kolejnych nieudanych retransmisjach?",
+      "options": {
+        "A": "1500 ms",
+        "B": "300 ms",
+        "C": "9600 ms",
+        "D": "4800 ms"
+      },
+      "correct": "D",
+      "explanation": "Podwajanie: RTO · 2^k."
+    },
+    {
+      "question": "RTO = 500 ms. Jaki timeout obowiązuje po 1 kolejnych nieudanych retransmisjach?",
+      "options": {
+        "A": "500 ms",
+        "B": "1000 ms",
+        "C": "700 ms",
+        "D": "2000 ms"
+      },
+      "correct": "B",
+      "explanation": "Podwajanie: RTO · 2^k."
+    },
+    {
+      "question": "RTO = 366 ms. Jaki timeout obowiązuje po 3 kolejnych nieudanych retransmisjach?",
+      "options": {
+        "A": "1464 ms",
+        "B": "366 ms",
+        "C": "5856 ms",
+        "D": "2928 ms"
+      },
+      "correct": "D",
+      "explanation": "Podwajanie: RTO · 2^k."
+    },
+    {
+      "question": "Niezależna utrata 1% i 14 pakietów. Szansa na co najmniej jedną stratę?",
+      "options": {
+        "A": "13,1%",
+        "B": "21,0%",
+        "C": "1,0%",
+        "D": "86,9%"
+      },
+      "correct": "A",
+      "explanation": "1 − (1 − p)^k."
+    },
+    {
+      "question": "Niezależna utrata 5% i 14 pakietów. Szansa na co najmniej jedną stratę?",
+      "options": {
+        "A": "48,8%",
+        "B": "5,0%",
+        "C": "51,2%",
+        "D": "100,0%"
+      },
+      "correct": "C",
+      "explanation": "1 − (1 − p)^k."
+    },
+    {
+      "question": "Niezależna utrata 1% i 30 pakietów. Szansa na co najmniej jedną stratę?",
+      "options": {
+        "A": "26,0%",
+        "B": "74,0%",
+        "C": "45,0%",
+        "D": "1,0%"
+      },
+      "correct": "A",
+      "explanation": "1 − (1 − p)^k."
+    },
+    {
+      "question": "Niezależna utrata 5% i 50 pakietów. Szansa na co najmniej jedną stratę?",
+      "options": {
+        "A": "100,0%",
+        "B": "7,7%",
+        "C": "92,3%",
+        "D": "5,0%"
+      },
+      "correct": "C",
+      "explanation": "1 − (1 − p)^k."
+    },
+    {
+      "question": "Niezależna utrata 0,1% i 700 pakietów. Szansa na co najmniej jedną stratę?",
+      "options": {
+        "A": "0,1%",
+        "B": "49,6%",
+        "C": "100,0%",
+        "D": "50,4%"
+      },
+      "correct": "D",
+      "explanation": "1 − (1 − p)^k."
+    },
+    {
+      "question": "Niezależna utrata 2% i 50 pakietów. Szansa na co najmniej jedną stratę?",
+      "options": {
+        "A": "100,0%",
+        "B": "63,6%",
+        "C": "2,0%",
+        "D": "36,4%"
+      },
+      "correct": "B",
+      "explanation": "1 − (1 − p)^k."
+    },
+    {
+      "question": "Niezależna utrata 1% i 100 pakietów. Szansa na co najmniej jedną stratę?",
+      "options": {
+        "A": "36,6%",
+        "B": "1,0%",
+        "C": "100,0%",
+        "D": "63,4%"
+      },
+      "correct": "D",
+      "explanation": "1 − (1 − p)^k."
+    },
+    {
+      "question": "Niezależna utrata 10% i 10 pakietów. Szansa na co najmniej jedną stratę?",
+      "options": {
+        "A": "10,0%",
+        "B": "65,1%",
+        "C": "34,9%",
+        "D": "100,0%"
+      },
+      "correct": "B",
+      "explanation": "1 − (1 − p)^k."
+    },
+    {
+      "question": "Wynik Failure Lab (400 × 20 KB, RTT 20 ms): p99 przy 0% strat z pulą?",
+      "options": {
+        "A": "1337 ms",
+        "B": "659 ms",
+        "C": "47 ms",
+        "D": "200 ms"
+      },
+      "correct": "C",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Wynik Failure Lab (400 × 20 KB, RTT 20 ms): p99 przy 5% strat z pulą?",
+      "options": {
+        "A": "659 ms",
+        "B": "83 ms",
+        "C": "47 ms",
+        "D": "1337 ms"
+      },
+      "correct": "A",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Wynik Failure Lab (400 × 20 KB, RTT 20 ms): p99 przy 5% strat bez puli?",
+      "options": {
+        "A": "1337 ms",
+        "B": "659 ms",
+        "C": "70 ms",
+        "D": "3380 ms"
+      },
+      "correct": "A",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Wynik Failure Lab (400 × 20 KB, RTT 20 ms): p50 przy 5% strat z pulą?",
+      "options": {
+        "A": "43 ms",
+        "B": "659 ms",
+        "C": "83 ms",
+        "D": "292 ms"
+      },
+      "correct": "C",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Wynik Failure Lab (400 × 20 KB, RTT 20 ms): liczba żądań ≥ 1 s przy 5% strat bez puli (na 400)?",
+      "options": {
+        "A": "4",
+        "B": "200",
+        "C": "0",
+        "D": "37"
+      },
+      "correct": "D",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Wynik Failure Lab (400 × 20 KB, RTT 20 ms): liczba powtórzonych SYN przy 5% strat bez puli?",
+      "options": {
+        "A": "745",
+        "B": "39",
+        "C": "0",
+        "D": "360"
+      },
+      "correct": "B",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Wynik Failure Lab (400 × 20 KB, RTT 20 ms): liczba timeoutów RTO na serwerze przy 5% strat z pulą?",
+      "options": {
+        "A": "0",
+        "B": "79",
+        "C": "295",
+        "D": "19"
+      },
+      "correct": "D",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Wynik Failure Lab (400 × 20 KB, RTT 20 ms): liczba fast retransmit na serwerze przy 5% strat z pulą?",
+      "options": {
+        "A": "19",
+        "B": "79",
+        "C": "295",
+        "D": "745"
+      },
+      "correct": "C",
+      "explanation": "Pomiar z labu w Dockerze."
+    },
+    {
+      "question": "Co oznacza RTO?",
+      "options": {
+        "A": "Czas handshake",
+        "B": "Czas oczekiwania na ACK, po którym segment jest retransmitowany",
+        "C": "Czas życia pakietu",
+        "D": "Rozmiar okna"
+      },
+      "correct": "B",
+      "explanation": "Retransmission Timeout."
+    },
+    {
+      "question": "Który dokument opisuje obliczanie RTO?",
+      "options": {
+        "A": "RFC 6298",
+        "B": "RFC 9000",
+        "C": "RFC 793",
+        "D": "RFC 2018"
+      },
+      "correct": "A",
+      "explanation": "SRTT, RTTVAR."
+    },
+    {
+      "question": "Wagi w RFC 6298 dla SRTT i RTTVAR to:",
+      "options": {
+        "A": "alfa = 1/8, beta = 1/4",
+        "B": "alfa = 1, beta = 0",
+        "C": "alfa = 1/2, beta = 1/2",
+        "D": "alfa = 1/4, beta = 1/8"
+      },
+      "correct": "A",
+      "explanation": "K = 4."
+    },
+    {
+      "question": "Minimalne RTO wg RFC 6298 to:",
+      "options": {
+        "A": "10 ms",
+        "B": "3 s",
+        "C": "1 s",
+        "D": "200 ms"
+      },
+      "correct": "C",
+      "explanation": "Linux stosuje inne minimum."
+    },
+    {
+      "question": "Jak Linux liczy RTO (zmierzone w labie)?",
+      "options": {
+        "A": "max(1 s, SRTT + 4·RTTVAR)",
+        "B": "Zawsze 200 ms",
+        "C": "2 × SRTT",
+        "D": "SRTT + max(4·RTTVAR, 200 ms)"
+      },
+      "correct": "D",
+      "explanation": "ss -ti: rtt 20,8 → rto 224."
+    },
+    {
+      "question": "Maksymalne RTO w Linuksie:",
+      "options": {
+        "A": "60 s",
+        "B": "120 s",
+        "C": "1 s",
+        "D": "Bez limitu"
+      },
+      "correct": "B",
+      "explanation": "TCP_RTO_MAX."
+    },
+    {
+      "question": "Co dzieje się z RTO po timeoucie?",
+      "options": {
+        "A": "Nie zmienia się",
+        "B": "Wraca do 200 ms",
+        "C": "Podwaja się (exponential backoff)",
+        "D": "Spada o połowę"
+      },
+      "correct": "C",
+      "explanation": "Do 120 s."
+    },
+    {
+      "question": "Na czym polega algorytm Karna?",
+      "options": {
+        "A": "Wysyła 3 duplikaty ACK",
+        "B": "Nie używa próbek RTT z segmentów retransmitowanych",
+        "C": "Podwaja okno",
+        "D": "Szyfruje ACK"
+      },
+      "correct": "B",
+      "explanation": "Dwuznaczność próbki."
+    },
+    {
+      "question": "Co usuwa dwuznaczność próbek RTT po retransmisji?",
+      "options": {
+        "A": "Opcja znaczników czasu TCP",
+        "B": "Nagle",
+        "C": "ECN",
+        "D": "SACK"
+      },
+      "correct": "A",
+      "explanation": "TS ecr wskazuje kopię."
+    },
+    {
+      "question": "Po ilu duplikatach ACK klasycznie następuje fast retransmit?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "10",
+        "D": "3"
+      },
+      "correct": "D",
+      "explanation": "RFC 5681."
+    },
+    {
+      "question": "Ile mniej więcej kosztuje strata naprawiona przez fast retransmit?",
+      "options": {
+        "A": "120 s",
+        "B": "Około 1 RTT",
+        "C": "Nic",
+        "D": "Minimum 1 s"
+      },
+      "correct": "B",
+      "explanation": "Szybka ścieżka."
+    },
+    {
+      "question": "Kiedy strata wymaga czekania na RTO?",
+      "options": {
+        "A": "Gdy działa SACK",
+        "B": "Zawsze",
+        "C": "Gdy nie przychodzą duplikaty ACK — np. zginął ostatni segment, SYN lub wszystkie ACK",
+        "D": "Nigdy"
+      },
+      "correct": "C",
+      "explanation": "Wolna ścieżka."
+    },
+    {
+      "question": "Co robi Tail Loss Probe?",
+      "options": {
+        "A": "Wysyła RST",
+        "B": "Zmniejsza MSS",
+        "C": "Zamyka połączenie",
+        "D": "Po ok. 2 SRTT bez ACK wysyła sondę, by wywołać SACK i uniknąć RTO"
+      },
+      "correct": "D",
+      "explanation": "RFC 8985."
+    },
+    {
+      "question": "Co to jest RACK?",
+      "options": {
+        "A": "Wykrywanie strat na podstawie czasu i potwierdzeń późniejszych segmentów",
+        "B": "Algorytm kontroli przeciążenia",
+        "C": "Protokół routingu",
+        "D": "Typ ramki Ethernet"
+      },
+      "correct": "A",
+      "explanation": "Domyślny w Linuksie."
+    },
+    {
+      "question": "Ile kosztuje utrata SYN?",
+      "options": {
+        "A": "Nic — SYN się nie gubi",
+        "B": "200 ms",
+        "C": "1 RTT",
+        "D": "Co najmniej 1 s"
+      },
+      "correct": "D",
+      "explanation": "Początkowe RTO."
+    },
+    {
+      "question": "Dlaczego pula połączeń zmniejszyła p99 w labie?",
+      "options": {
+        "A": "Brak handshake, więc brak sekundowych opóźnień z utraconych SYN",
+        "B": "Bo używa UDP",
+        "C": "Bo zwiększa MTU",
+        "D": "Bo wyłącza retransmisje"
+      },
+      "correct": "A",
+      "explanation": "39 SYN-retrans bez puli."
+    },
+    {
+      "question": "Strata pakietów najsilniej wpływa na:",
+      "options": {
+        "A": "Liczbę żądań",
+        "B": "Rozmiar odpowiedzi",
+        "C": "Ogon rozkładu (p95/p99)",
+        "D": "Medianę"
+      },
+      "correct": "C",
+      "explanation": "Mediana prawie bez zmian."
+    },
+    {
+      "question": "Co to jest spurious retransmission?",
+      "options": {
+        "A": "Duplikat ACK",
+        "B": "Zbędna retransmisja segmentu, który już dotarł",
+        "C": "Retransmisja RST",
+        "D": "Utrata SYN"
+      },
+      "correct": "B",
+      "explanation": "Opóźniony ACK."
+    },
+    {
+      "question": "Co pozwala wykryć zbędne retransmisje?",
+      "options": {
+        "A": "ARP",
+        "B": "D-SACK, F-RTO, znaczniki czasu",
+        "C": "DNS",
+        "D": "ICMP"
+      },
+      "correct": "B",
+      "explanation": "I cofnąć zmniejszenie okna."
+    },
+    {
+      "question": "Który licznik nstat liczy timeouty retransmisji?",
+      "options": {
+        "A": "TcpExtTCPFastRetrans",
+        "B": "IpInDiscards",
+        "C": "TcpExtTCPTimeouts",
+        "D": "TcpActiveOpens"
+      },
+      "correct": "C",
+      "explanation": "Najdroższe zdarzenia."
+    },
+    {
+      "question": "Który licznik liczy wszystkie retransmitowane segmenty?",
+      "options": {
+        "A": "TcpInErrs",
+        "B": "TcpOutRsts",
+        "C": "TcpExtListenDrops",
+        "D": "TcpRetransSegs"
+      },
+      "correct": "D",
+      "explanation": "Odsetek względem OutSegs."
+    },
+    {
+      "question": "Który licznik liczy powtórzone SYN?",
+      "options": {
+        "A": "TcpExtTCPSynRetrans",
+        "B": "TcpExtSyncookiesSent",
+        "C": "TcpAttemptFails",
+        "D": "TcpExtTCPLossProbes"
+      },
+      "correct": "A",
+      "explanation": "Sekundowe opóźnienia."
+    },
+    {
+      "question": "Co pokazuje pole „retrans:0/7” w ss -ti?",
+      "options": {
+        "A": "7 ms RTT",
+        "B": "0 bieżących i 7 łącznych retransmisji w połączeniu",
+        "C": "7% strat",
+        "D": "0 bajtów w locie"
+      },
+      "correct": "B",
+      "explanation": "Bieżące/łącznie."
+    },
+    {
+      "question": "Co pokazuje „rtt:100.696/0.119” w ss -ti?",
+      "options": {
+        "A": "RTO i RTT",
+        "B": "Okno i MSS",
+        "C": "SRTT 100,696 ms i zmienność 0,119 ms",
+        "D": "RTT min/max"
+      },
+      "correct": "C",
+      "explanation": "rtt/rttvar."
+    },
+    {
+      "question": "Filtr Wiresharka pokazujący retransmisje:",
+      "options": {
+        "A": "tcp.analysis.retransmission",
+        "B": "tcp.flags.reset == 1",
+        "C": "tcp.window_size == 0",
+        "D": "tcp.len == 0"
+      },
+      "correct": "A",
+      "explanation": "Także fast."
+    },
+    {
+      "question": "Filtr pokazujący szybkie retransmisje:",
+      "options": {
+        "A": "tcp.analysis.keep_alive",
+        "B": "tcp.flags.syn == 1",
+        "C": "tcp.analysis.zero_window",
+        "D": "tcp.analysis.fast_retransmission"
+      },
+      "correct": "D",
+      "explanation": "Po dup ACK."
+    },
+    {
+      "question": "Który wykres Wiresharka pokazuje „schodki” retransmisji?",
+      "options": {
+        "A": "TCP Stream Graph → Stevens / tcptrace",
+        "B": "I/O Graph z DNS",
+        "C": "Flow Graph ICMP",
+        "D": "Endpoints"
+      },
+      "correct": "A",
+      "explanation": "Statistics."
+    },
+    {
+      "question": "Ile trwa, zanim Linux zerwie połączenie z milczącym odbiorcą przy tcp_retries2=15?",
+      "options": {
+        "A": "Ok. 21 s",
+        "B": "Ok. 2 min",
+        "C": "Nigdy",
+        "D": "Ok. 924,6 s (ok. 15 min)"
+      },
+      "correct": "D",
+      "explanation": "200 ms podwajane do 120 s."
+    },
+    {
+      "question": "Co oznacza tcp_retries2?",
+      "options": {
+        "A": "Liczbę keepalive",
+        "B": "Liczbę retransmisji danych, po której połączenie jest zrywane",
+        "C": "Rozmiar bufora",
+        "D": "Liczbę SYN"
+      },
+      "correct": "B",
+      "explanation": "Domyślnie 15."
+    },
+    {
+      "question": "Do czego służy TCP_USER_TIMEOUT?",
+      "options": {
+        "A": "Zmienia MSS",
+        "B": "Ustawia connect timeout",
+        "C": "Ogranicza czas, przez jaki dane mogą pozostać niepotwierdzone, zanim połączenie zostanie zerwane",
+        "D": "Wyłącza Nagle"
+      },
+      "correct": "C",
+      "explanation": "Netty epoll: EpollChannelOption.TCP_USER_TIMEOUT."
+    },
+    {
+      "question": "Gdzie ma sens obniżanie rto_min?",
+      "options": {
+        "A": "Nigdzie",
+        "B": "W Internecie publicznym",
+        "C": "Na łączach satelitarnych",
+        "D": "W sieci centrum danych z RTT < 1 ms i kontrolą obu końców"
+      },
+      "correct": "D",
+      "explanation": "ip route … rto_min."
+    },
+    {
+      "question": "Czym grozi zbyt niskie RTO w Internecie?",
+      "options": {
+        "A": "Fałszywymi retransmisjami i dodatkowym obciążeniem",
+        "B": "Utratą DNS",
+        "C": "Większym MTU",
+        "D": "Niczym"
+      },
+      "correct": "A",
+      "explanation": "Spurious."
+    },
+    {
+      "question": "Read timeout krótszy od RTO przy stratach powoduje:",
+      "options": {
+        "A": "Brak retransmisji",
+        "B": "Szybsze odpowiedzi",
+        "C": "Zamianę naprawialnych strat w błędy aplikacji",
+        "D": "Większe okno"
+      },
+      "correct": "C",
+      "explanation": "Dobierz z zapasem."
+    },
+    {
+      "question": "Jak dobrać read timeout do zależności?",
+      "options": {
+        "A": "Nieskończony",
+        "B": "p99 zależności + zapas na co najmniej jedną retransmisję po RTO",
+        "C": "1 ms",
+        "D": "Równy medianie"
+      },
+      "correct": "B",
+      "explanation": "Z budżetem SLA."
+    },
+    {
+      "question": "Co to są hedged requests?",
+      "options": {
+        "A": "Żądania przez UDP",
+        "B": "Żądania bez timeoutu",
+        "C": "Żądania z podpisem",
+        "D": "Wysłanie drugiego żądania do innej repliki po przekroczeniu np. p95 i użycie szybszej odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "„The Tail at Scale”."
+    },
+    {
+      "question": "Dlaczego retry bez backoffu bywa szkodliwy?",
+      "options": {
+        "A": "Nie jest szkodliwy",
+        "B": "Wzmacnia ruch podczas problemu (retry storm)",
+        "C": "Bo TCP go blokuje",
+        "D": "Bo wymaga TLS"
+      },
+      "correct": "B",
+      "explanation": "Backoff + jitter + limit."
+    },
+    {
+      "question": "Retry żądań POST wymaga:",
+      "options": {
+        "A": "HTTP/1.0",
+        "B": "Nowego portu",
+        "C": "Idempotencji (np. klucza Idempotency-Key)",
+        "D": "Wyłączenia TLS"
+      },
+      "correct": "C",
+      "explanation": "Unikanie podwójnych operacji."
+    },
+    {
+      "question": "Odsetek retransmisji w Prometheusie liczysz jako:",
+      "options": {
+        "A": "rate(Tcp_RetransSegs) / rate(Tcp_OutSegs)",
+        "B": "Tcp_CurrEstab",
+        "C": "TcpExtTCPTimeouts × 100",
+        "D": "rate(Tcp_InSegs)"
+      },
+      "correct": "A",
+      "explanation": "node_exporter."
+    },
+    {
+      "question": "Wzrost retransmisji na wielu hostach jednocześnie wskazuje raczej na:",
+      "options": {
+        "A": "Problem sieci (łącze, switch, przeciążenie)",
+        "B": "Błąd DNS",
+        "C": "Błąd jednej aplikacji",
+        "D": "Wyciek pamięci JVM"
+      },
+      "correct": "A",
+      "explanation": "Korelacja."
+    },
+    {
+      "question": "Wzrost retransmisji na jednym hoście wskazuje raczej na:",
+      "options": {
+        "A": "Błąd BGP",
+        "B": "Awarię Internetu",
+        "C": "Atak na DNS",
+        "D": "Problem tego hosta (karta, kabel, sterownik, obciążenie)"
+      },
+      "correct": "D",
+      "explanation": "Lokalnie."
+    },
+    {
+      "question": "Czemu netem warto stosować po obu stronach?",
+      "options": {
+        "A": "Bo netem działa tylko tak",
+        "B": "Bo utrata ACK i żądań to też straty, z innym skutkiem",
+        "C": "Bo inaczej nie ma opóźnienia",
+        "D": "Nie trzeba"
+      },
+      "correct": "B",
+      "explanation": "Realizm testu."
+    },
+    {
+      "question": "Polecenie dodające 5% strat i 10 ms opóźnienia na interfejsie eth0:",
+      "options": {
+        "A": "iptables -A OUTPUT -j LOSS",
+        "B": "ip link set eth0 loss 5",
+        "C": "tc qdisc add dev eth0 root netem delay 10ms loss 5%",
+        "D": "ethtool -K eth0 loss on"
+      },
+      "correct": "C",
+      "explanation": "netem."
+    },
+    {
+      "question": "Jakie RTO ma połączenie przed pierwszą próbką RTT?",
+      "options": {
+        "A": "120 s",
+        "B": "0",
+        "C": "200 ms",
+        "D": "1 s (początkowe)"
+      },
+      "correct": "D",
+      "explanation": "TCP_TIMEOUT_INIT."
+    },
+    {
+      "question": "Dlaczego początek połączenia jest najbardziej wrażliwy na straty?",
+      "options": {
+        "A": "Bo RTO jest jeszcze wysokie (1 s) i mało danych w locie, by wywołać duplikaty ACK",
+        "B": "Bo nie ma numerów sekwencyjnych",
+        "C": "Nie jest",
+        "D": "Bo TLS wyłącza retransmisje"
+      },
+      "correct": "A",
+      "explanation": "SYN, pierwsze dane."
+    },
+    {
+      "question": "Czym jest fast recovery?",
+      "options": {
+        "A": "Szyfrowaniem",
+        "B": "Kompresją",
+        "C": "Kontynuacją wysyłania podczas naprawy straty bez powrotu do slow start",
+        "D": "Szybkim zamykaniem"
+      },
+      "correct": "C",
+      "explanation": "RFC 5681."
+    },
+    {
+      "question": "Które RFC opisuje odzyskiwanie strat oparte na SACK?",
+      "options": {
+        "A": "RFC 6298",
+        "B": "RFC 6675",
+        "C": "RFC 1918",
+        "D": "RFC 4271"
+      },
+      "correct": "B",
+      "explanation": "SACK-based recovery."
+    },
+    {
+      "question": "Które RFC opisuje RACK-TLP?",
+      "options": {
+        "A": "RFC 793",
+        "B": "RFC 2018",
+        "C": "RFC 6298",
+        "D": "RFC 8985"
+      },
+      "correct": "D",
+      "explanation": "2021."
+    },
+    {
+      "question": "Czy retransmisja TCP jest widoczna dla aplikacji Javy?",
+      "options": {
+        "A": "Tak, jako wyjątek",
+        "B": "Nie bezpośrednio — tylko jako większe opóźnienie (lub błąd po timeoucie)",
+        "C": "Tak, w logach JVM",
+        "D": "Tak, jako zdublowane dane"
+      },
+      "correct": "B",
+      "explanation": "Strumień pozostaje kompletny."
+    },
+    {
+      "question": "Czy TCP powtórzy dane po stronie aplikacji (np. drugie żądanie HTTP)?",
+      "options": {
+        "A": "Nie — powtarza segmenty w ramach połączenia, nie żądania aplikacji",
+        "B": "Tylko dla GET",
+        "C": "Tylko w HTTP/2",
+        "D": "Tak, zawsze"
+      },
+      "correct": "A",
+      "explanation": "Retry to sprawa aplikacji."
+    },
+    {
+      "question": "Co oznacza wysoki odsetek TCPTimeouts względem FastRetrans?",
+      "options": {
+        "A": "Błąd DNS",
+        "B": "Brak strat",
+        "C": "Straty, których nie da się wykryć duplikatami (końce odpowiedzi, utrata ACK, małe okna)",
+        "D": "Zbyt duże okno"
+      },
+      "correct": "C",
+      "explanation": "Sprawdź ścieżkę powrotną."
+    },
+    {
+      "question": "Utrata ACK (a nie danych) powoduje zwykle:",
+      "options": {
+        "A": "Brak skutków",
+        "B": "Timeout RTO i spurious retransmission, jeśli ACK nie dotrze w porę",
+        "C": "Zmianę ISN",
+        "D": "Natychmiastowy RST"
+      },
+      "correct": "B",
+      "explanation": "Kumulatywny ACK pomaga."
+    },
+    {
+      "question": "Dlaczego kumulatywny ACK łagodzi utratę pojedynczych ACK?",
+      "options": {
+        "A": "Kolejny ACK potwierdza też wcześniejsze dane",
+        "B": "Nie łagodzi",
+        "C": "Bo ACK nie ginie",
+        "D": "Bo ACK jest szyfrowany"
+      },
+      "correct": "A",
+      "explanation": "Odporność."
+    },
+    {
+      "question": "Co mierzy kolumna tcp.analysis.ack_rtt w Wiresharku?",
+      "options": {
+        "A": "Czas handshake TLS",
+        "B": "TTL",
+        "C": "Czas między segmentem a potwierdzającym go ACK",
+        "D": "Czas DNS"
+      },
+      "correct": "C",
+      "explanation": "Próbki RTT."
+    },
+    {
+      "question": "Przy RTT 0,3 ms strata naprawiona po RTO Linuksa dodaje ok.:",
+      "options": {
+        "A": "0,3 ms",
+        "B": "2 min",
+        "C": "1 s",
+        "D": "200 ms"
+      },
+      "correct": "D",
+      "explanation": "Minimum ponad SRTT."
+    },
+    {
+      "question": "Wzór na szansę co najmniej jednej straty wśród k pakietów:",
+      "options": {
+        "A": "p^k",
+        "B": "p · k zawsze dokładnie",
+        "C": "1 − (1 − p)^k",
+        "D": "1 − p"
+      },
+      "correct": "C",
+      "explanation": "Niezależne straty."
+    },
+    {
+      "question": "Dlaczego większe odpowiedzi są bardziej narażone na opóźnienia przy stratach?",
+      "options": {
+        "A": "Nie są",
+        "B": "Bo mają mniejsze RTO",
+        "C": "Bo nie mają ACK",
+        "D": "Więcej pakietów = większa szansa, że któryś zginie"
+      },
+      "correct": "D",
+      "explanation": "1 − (1 − p)^k."
+    },
+    {
+      "question": "Co robi exponential backoff na zatłoczonym łączu?",
+      "options": {
+        "A": "Zmienia trasę",
+        "B": "Ogranicza tempo ponownych prób, dając sieci czas na odciążenie",
+        "C": "Zwiększa ruch",
+        "D": "Wyłącza TCP"
+      },
+      "correct": "B",
+      "explanation": "Stabilność Internetu."
+    },
+    {
+      "question": "Narzędzie do symulacji strat w testach Javy bez roota:",
+      "options": {
+        "A": "ToxiProxy (np. toksyczność timeout/limit_data/latency)",
+        "B": "ping",
+        "C": "nslookup",
+        "D": "jstack"
+      },
+      "correct": "A",
+      "explanation": "Testcontainers + ToxiProxy."
+    },
+    {
+      "question": "Co zwykle widać w Wiresharku przy utracie danych w środku transferu?",
+      "options": {
+        "A": "Tylko RST",
+        "B": "Tylko SYN",
+        "C": "Duplikaty ACK z SACK, potem (fast) retransmisję",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 03 i 04."
+    },
+    {
+      "question": "Utrata ostatniego segmentu bez TLP oznacza czekanie na:",
+      "options": {
+        "A": "RTO",
+        "B": "3 duplikaty ACK",
+        "C": "DNS",
+        "D": "FIN"
+      },
+      "correct": "A",
+      "explanation": "Brak sygnału."
+    },
+    {
+      "question": "Wartość tcp_retries2 domyślnie wynosi:",
+      "options": {
+        "A": "3",
+        "B": "6",
+        "C": "120",
+        "D": "15"
+      },
+      "correct": "D",
+      "explanation": "Ok. 15 minut."
+    },
+    {
+      "question": "Pierwsze RTO po próbce 20,8 ms na Linuksie wyniosło w labie:",
+      "options": {
+        "A": "41,6 ms",
+        "B": "224 ms",
+        "C": "1000 ms",
+        "D": "20,8 ms"
+      },
+      "correct": "B",
+      "explanation": "ss -ti."
+    }
+  ]
 }
