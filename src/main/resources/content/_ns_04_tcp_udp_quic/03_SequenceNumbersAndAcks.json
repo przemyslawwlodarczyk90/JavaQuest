@@ -1,5 +1,1350 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Jak TCP wie, czego brakuje",
+      "image": "netsec/ns04-03-range.svg",
+      "imageAlt": "Strumień 30 bajtów podzielony na trzy segmenty po 10 bajtów: A z seq 1, B z seq 11, C z seq 21. Zakres seq 1:11 oznacza bajty od 1 do 10. Po odebraniu A i B odbiorca wysyła kumulatywne ack 21. SYN i FIN zużywają po jednym numerze, każdy kierunek ma osobny licznik, numery zawijają się po 2 do 32.",
+      "body": "TCP obiecuje aplikacji **uporządkowany, kompletny strumień bajtów** — choć pod spodem pakiety giną, przychodzą w złej kolejności albo w dwóch kopiach. Cała ta magia opiera się na dwóch liczbach w nagłówku: **numerze sekwencyjnym (seq)** i **numerze potwierdzenia (ack)**. Kluczowe zdanie tej lekcji: **TCP numeruje bajty, nie segmenty**.\n\nGdy umiesz czytać seq i ack, przechwyt przestaje być ścianą liczb. Widzisz, ile bajtów odpowiedzi już przyszło, gdzie jest dziura, który segment trzeba było powtórzyć i czy problem leży w sieci, czy w aplikacji. Ta wiedza przyda się też w kodzie: skoro TCP to **strumień bajtów**, nie ma w nim granic wiadomości — `read()` w Javie może zwrócić pół Twojego komunikatu albo półtora. A **ACK oznacza, że dane dotarły do jądra odbiorcy**, nie że aplikacja je przetworzyła.\n\nW tej lekcji: numeracja bajtów i zakresy półotwarte, numery względne i bezwzględne, kumulatywne ACK, dane poza kolejnością i duplikaty, **SACK** (RFC 2018) z prawdziwego przechwytu, zawijanie numerów, filtry analizy Wiresharka, odbiorca TCP zaimplementowany w Javie oraz **Packet Lab z planu**: prześledź transfer pliku, policz bajty po seq/ack i znajdź brakujący segment. Cele: Network+ N10-009 (TCP — niezawodność), CCNA v2 (TCP: sekwencjonowanie, potwierdzenia), CySA+ (analiza pakietów).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Słownik: seq, ack, SACK",
+      "body": "- **Numer sekwencyjny (seq)** — numer **pierwszego bajtu danych** w segmencie (32 bity). Kolejny segment zaczyna się od seq + len.\n- **Długość (len)** — liczba bajtów danych w segmencie (nagłówki się nie liczą). Typowo do MSS (1460 B, a z opcją znaczników czasu 1448 B).\n- **Zakres półotwarty** `seq a:b` (tcpdump) — bajty od a do b − 1; len = b − a.\n- **Numer potwierdzenia (ack)** — numer **następnego bajtu, którego odbiorca oczekuje**; potwierdza wszystkie bajty przed nim. Ważny, gdy ustawiona jest flaga ACK.\n- **Potwierdzenie kumulatywne** — jeden ACK potwierdza całą ciągłą część strumienia; dziura zatrzymuje ACK na swoim początku.\n- **Dane poza kolejnością (out-of-order)** — segment z seq większym niż oczekiwany; odbiorca trzyma go w buforze, ale ack nie rośnie.\n- **Duplikat ACK (dup ACK)** — ACK z tym samym numerem co poprzedni, wysłany w odpowiedzi na segment poza kolejnością; sygnał „coś przede mną zginęło”. Trzy duplikaty to klasyczny próg **fast retransmit** (lekcja 04).\n- **SACK (Selective Acknowledgment, RFC 2018)** — opcja z listą bloków {lewa:prawa} odebranych **poza** ciągłą częścią; pierwszy blok zawiera najnowszy segment; mieszczą się 3 bloki (4 bez znaczników czasu). Wymaga uzgodnienia „SACK permitted” w handshake.\n- **D-SACK (RFC 2883)** — SACK zgłaszający dane odebrane **dwa razy**; pozwala nadawcy wykryć zbędne retransmisje.\n- **Numery względne** — numer minus ISN danego kierunku; Wireshark i tcpdump pokazują je domyślnie (seq 1 = pierwszy bajt danych).\n- **Zawinięcie (wraparound)** — po 2^32 − 1 następuje 0; porównania robi się modulo 2^32. Przy szybkich łączach chroni przed pomyłkami **PAWS** (znaczniki czasu, RFC 7323).\n- **Strumień bajtów** — TCP nie zachowuje granic wywołań `write()`: jeden zapis może przyjść w kilku odczytach, a kilka zapisów — w jednym.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Książka wysyłana kartkami",
+      "body": "Wysyłasz komuś książkę, wyrywając po kilka stron i wkładając do kopert (segmentów). **Nie numerujesz kopert, tylko strony**: na kopercie piszesz „strony 1–10”, „11–20”…\n- Odbiorca odpisuje: „mam wszystko do strony 20, czekam na **21**” — to **ACK** (następna oczekiwana strona). Jedna kartka potwierdza wiele kopert naraz (**kumulatywnie**).\n- Jeśli koperta „21–30” zaginie, a dotrze „31–40”, odbiorca dalej pisze „czekam na 21” (**duplikat ACK**) — ale może dodać: „mam też 31–40” (**SACK**). Nadawca wie, że wystarczy dosłać tylko 21–30.\n- Dwie osoby piszące do siebie prowadzą **osobne numeracje** — Ty liczysz swoje strony, druga strona swoje.\n- Numeracja nie zaczyna się od 1, tylko od losowej strony (ISN, lekcja 02); dla wygody narzędzia przeliczają ją na „od 1” (**numery względne**).\n- Odbiorca czyta książkę ciągiem stron — **nie wie, gdzie kończyły się Twoje rozdziały** (granice wiadomości). Jeśli chcesz, żeby wiedział, musisz je oznaczyć w tekście (ramkowanie: długość, separator).\n- Kartka „mam strony do 20” znaczy, że strony leżą na biurku odbiorcy — **nie że je przeczytał** (ACK ≠ przetworzenie w aplikacji).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Prawdziwy przechwyt: dziura, duplikaty ACK, SACK i retransmisja",
+      "image": "netsec/ns04-03-sack.svg",
+      "imageAlt": "Sekwencja z przechwytu: po segmencie 398406–399854 przychodzi segment 443294–444742 za dziurą; klient wysyła duplikaty ACK 399854 z rosnącym blokiem SACK; po trzecim duplikacie nadawca może wykonać fast retransmit; retransmisja 399854–401302 przesuwa ACK do 401302 z dwoma blokami SACK.",
+      "body": "Transfer pliku 1 MB przez łącze z opóźnieniem 10 ms i losową utratą 2% (netem), przechwycony po stronie klienta. MSS wynosi 1448 B (1460 minus 12 B opcji znaczników czasu). Zwróć uwagę: ACK zatrzymuje się na 399854, a prawa krawędź bloku SACK rośnie o 1448 z każdym kolejnym segmentem. Po retransmisji ACK przesuwa się o jeden segment, a SACK pokazuje już **dwa** odebrane bloki — w strumieniu są dwie dziury.",
+      "code": "# Fragmenty przechwytu z labu 04/03 (Docker, netns, netem delay 10ms loss 2%, plik 1 MB, numery względne tcpdump)\n# S→K = serwer do klienta (dane), K→S = ACK klienta\nS→K Flags [.], seq 392614:394062, ack 86, length 1448\nS→K Flags [.], seq 394062:395510, ack 86, length 1448\nS→K Flags [.], seq 395510:396958, ack 86, length 1448\nS→K Flags [.], seq 396958:398406, ack 86, length 1448\nS→K Flags [P.], seq 398406:399854, ack 86, length 1448\nS→K Flags [.], seq 443294:444742, ack 86, length 1448\nK→S Flags [.], ack 399854, sack 1 {443294:444742}, length 0\nS→K Flags [.], seq 444742:446190, ack 86, length 1448\nK→S Flags [.], ack 399854, sack 1 {443294:446190}, length 0\nS→K Flags [P.], seq 446190:447638, ack 86, length 1448\nK→S Flags [.], ack 399854, sack 1 {443294:447638}, length 0\nS→K Flags [.], seq 447638:449086, ack 86, length 1448\nK→S Flags [.], ack 399854, sack 1 {443294:449086}, length 0\n...\nS→K Flags [.], seq 657598:659046, ack 86, length 1448\nS→K Flags [P.], seq 659046:660494, ack 86, length 1448\nS→K Flags [.], seq 399854:401302, ack 86, length 1448\nK→S Flags [.], ack 401302, sack 2 {465014:660494}{443294:450534}, length 0\nS→K Flags [.], seq 401302:402750, ack 86, length 1448\nK→S Flags [.], ack 402750, sack 2 {465014:660494}{443294:450534}, length 0\nS→K Flags [.], seq 402750:404198, ack 86, length 1448\nK→S Flags [.], ack 404198, sack 2 {465014:660494}{443294:450534}, length 0"
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Strumień bajtów w Javie: ramkowanie wiadomości",
+      "body": "Skoro TCP nie zna granic wiadomości, protokół aplikacyjny musi je oznaczyć: **prefiks długości** (jak w Kafce, gRPC, PostgreSQL), **separator** (linie w Redis/SMTP, `\\r\\n\\r\\n` w nagłówkach HTTP/1.1) albo stała długość. Klasyczny błąd: `in.read(buf)` w nadziei, że zwróci cały komunikat.",
+      "code": "// ŹLE: read() zwraca TYLE, ILE AKURAT JEST w buforze jądra — może 3 bajty z 10 000\nbyte[] buf = new byte[10_000];\nint n = in.read(buf);                       // n może być < 10_000 nawet przy działającym połączeniu\nprocess(Arrays.copyOf(buf, n));             // przetwarzasz pół komunikatu\n\n// DOBRZE: ramka = 4 bajty długości + treść\nvoid send(DataOutputStream out, byte[] msg) throws IOException {\n    out.writeInt(msg.length);\n    out.write(msg);\n    out.flush();\n}\nbyte[] receive(DataInputStream in) throws IOException {\n    int len = in.readInt();                 // dokładnie 4 bajty (czeka na komplet)\n    if (len < 0 || len > 16 * 1024 * 1024) throw new IOException(\"podejrzana długość \" + len);  // limit = ochrona pamięci\n    return in.readNBytes(len);              // dokładnie len bajtów (lub EOF)\n}"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Packet Lab z planu: policz bajty i znajdź brakujący segment",
+      "image": "netsec/ns04-03-gap.svg",
+      "imageAlt": "Oś bajtów z przechwytu w labie: dane do 399854 odebrane w kolejności, dziura od 399854 do 443294, blok odebrany 443294–450534, druga dziura 450534–465014, kolejny blok od 465014. ACK klienta wynosi 399854, a opcja SACK zawiera bloki 465014–660494 i 443294–450534.",
+      "body": "Lab sprawdzony w kontenerze `eclipse-temurin:25` z dwoma namespace'ami (jak w lekcji 02).\n\n1. Przygotuj: `apt-get install -y iproute2 iptables python3 tcpdump curl ethtool`, namespace'y `cli` (10.9.0.1) i `srv` (10.9.0.2) połączone parą veth.\n2. Wyłącz offloady, żeby widzieć segmenty o rozmiarze MSS: `ethtool -K vB tso off gso off gro off` (i to samo dla vA). Z włączonymi offloadami tcpdump pokaże „segmenty” po kilkadziesiąt KB — sklejone przez kartę/jądro.\n3. Zakłócenia: `ip netns exec srv tc qdisc add dev vB root netem delay 10ms loss 2%`.\n4. Serwer: plik 1 MB (`head -c 1000000 /dev/urandom > /tmp/www/file.bin`) i `python3 -m http.server 8080`.\n5. Przechwyt i transfer: `tcpdump -ni vA -w transfer.pcap tcp port 8080 &`, potem `curl -o /dev/null http://10.9.0.2:8080/file.bin`. Statystyka netem po teście: `tc -s qdisc show dev vB` (u nas: 703 pakiety, 4 porzucone).\n6. **Policz bajty**: ostatni ACK klienta minus 1 = liczba bajtów odpowiedzi (nagłówki HTTP + plik). Sprawdź: ok. 205 B nagłówków + 1 000 000 B treści.\n7. **Znajdź dziurę**: w Wiresharku `tcp.analysis.duplicate_ack` lub `tcp.options.sack_le`; w tcpdump `grep sack`. Pierwszy ACK z SACK: `ack 399854, sack 1 {443294:444742}` → brakuje bajtów 399854–443294 = **43 440 B = 30 segmentów po 1448 B**.\n8. **Znajdź retransmisję**: segment z seq 399854 pojawia się w przechwycie drugi raz (filtr `tcp.analysis.retransmission`). Po nim `ack 401302` i SACK z dwoma blokami → druga dziura 450534–465014 (10 segmentów).\n9. Wniosek: dziury mogą być większe niż „utracone pakiety” z licznika netem — część segmentów porzuciła też kolejka odbiorcza przy wysyłaniu paczkami. **Przechwyt pokazuje skutek, nie przyczynę** — dlatego warto przechwytywać po obu stronach.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Arytmetyka numerów i pułapki interpretacji",
+      "image": "netsec/ns04-03-relative.svg",
+      "imageAlt": "Porównanie numerów bezwzględnych i względnych z przechwytu w labie: SYN klienta 3034112111 to względnie 0, żądanie GET 85 bajtów to seq 1:86, odpowiedź serwera seq 1:206, ACK klienta 206. Względny numer to bezwzględny minus ISN danego kierunku.",
+      "body": "- **Następny seq** = seq + len (mod 2^32). Przykład z zawinięciem: seq 4294966796 + 1000 B → następny seq = 500.\n- **Bajty przesłane w kierunku** = ostatni ACK drugiej strony − (ISN + 1) — z numerami względnymi po prostu ack − 1.\n- **Seq w segmencie bez danych** (czysty ACK) nie zmienia się — kolejny segment z danymi ma ten sam seq.\n- **SYN i FIN** zajmują po 1 numerze: dlatego po FIN klienta ack serwera rośnie o 1, choć nie było danych.\n- **Zawinięcie**: 2^32 B = 4 GiB. Przy 10 Gb/s licznik obiega w ok. 3.4 s — dlatego opcja znaczników czasu (PAWS) jest standardem.\n- Wireshark oznacza zdarzenia: **[TCP Previous segment not captured]** (dziura — mogła zginąć w sieci ALBO tylko w przechwycie), **[TCP Dup ACK #n]**, **[TCP Out-Of-Order]**, **[TCP Retransmission]**, **[TCP Fast Retransmission]**, **[TCP ACKed unseen segment]** (ACK potwierdza coś, czego przechwyt nie zawiera — utrata w przechwycie, nie w sieci).\n- **Przechwyt po stronie odbiorcy** pokazuje dziury i duplikaty ACK; **po stronie nadawcy** — retransmisje i to, czy ACK wracały. Pełny obraz wymaga obu.\n- **Offloady** (TSO/GSO/GRO) sprawiają, że na hoście widzisz segmenty większe niż MTU — to nie błąd sieci.",
+      "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Odbiorca TCP w Javie: kumulatywny ACK i bloki SACK (przetestowany)",
+      "body": "Miniaturowy odbiorca składa strumień z segmentów `[start, end)` przychodzących w dowolnej kolejności. Bufor danych poza kolejnością to `TreeMap` (start → end) z łączeniem sąsiednich bloków; ACK to pierwszy brakujący bajt; SACK to do 3 bloków, najnowszy pierwszy. Program odtwarza fragment przechwytu z labu — wynik (`ack 399854, sack {465014:469358}{443294:450534}`, a po retransmisji `ack 401302`) jest identyczny z tym, co wysłało jądro Linuksa. Uruchom: `java ReceiverSim.java`.",
+      "code": "import java.util.*;\n\n// Odbiorca TCP w miniaturze: składa strumień bajtów, liczy kumulatywny ACK i bloki SACK (RFC 2018).\n// java ReceiverSim.java  — odtwarza fragment przechwytu z labu 04/03\npublic class ReceiverSim {\n    private long ack;                                              // pierwszy brakujący bajt\n    private final TreeMap<Long, Long> outOfOrder = new TreeMap<>(); // start → end bloków powyżej ack\n    private final Deque<Long> recent = new ArrayDeque<>();          // starty bloków, najnowszy pierwszy\n\n    ReceiverSim(long initialAck) { this.ack = initialAck; }\n\n    String receive(long start, long end) {\n        if (end <= ack) return \"ack \" + ack + \" (duplikat — już potwierdzone)\";\n        if (start <= ack) ack = end;\n        else {\n            Map.Entry<Long, Long> prev = outOfOrder.floorEntry(start);    // sklej z sąsiednimi blokami\n            if (prev != null && prev.getValue() >= start) { start = prev.getKey(); end = Math.max(end, prev.getValue()); outOfOrder.remove(prev.getKey()); }\n            Map.Entry<Long, Long> next;\n            while ((next = outOfOrder.ceilingEntry(start)) != null && next.getKey() <= end) {\n                end = Math.max(end, next.getValue()); outOfOrder.remove(next.getKey()); recent.remove(next.getKey());\n            }\n            outOfOrder.put(start, end);\n            recent.remove(start);\n            recent.addFirst(start);                                      // RFC 2018: blok z najnowszym segmentem pierwszy\n        }\n        while (!outOfOrder.isEmpty() && outOfOrder.firstKey() <= ack) {  // dziura wypełniona → ACK skacze\n            Map.Entry<Long, Long> first = outOfOrder.pollFirstEntry();\n            recent.remove(first.getKey());\n            ack = Math.max(ack, first.getValue());\n        }\n        StringBuilder sb = new StringBuilder(\"ack \" + ack);\n        int shown = 0;\n        for (long s : recent) {\n            if (shown++ == 3) break;                                     // z opcją TS mieszczą się 3 bloki\n            sb.append(shown == 1 ? \", sack \" : \"\").append('{').append(s).append(':').append(outOfOrder.get(s)).append('}');\n        }\n        return sb.toString();\n    }\n\n    public static void main(String[] args) {\n        ReceiverSim r = new ReceiverSim(392614);\n        long mss = 1448;\n        for (long s = 392614; s < 399854; s += mss) System.out.println(r.receive(s, s + mss));\n        for (long s = 443294; s < 450534; s += mss) System.out.println(r.receive(s, s + mss));  // dziura 399854–443294\n        for (long s = 465014; s < 469358; s += mss) System.out.println(r.receive(s, s + mss));  // druga dziura\n        System.out.println(\"retransmisja → \" + r.receive(399854, 401302));\n    }\n}"
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie te liczby pomagają w codziennej pracy",
+      "body": "**Jako Java developer:**\n- **„Odpowiedź urywa się w połowie”**: w przechwycie sprawdź ostatni ACK klienta i Content-Length — wiesz od razu, ile bajtów doszło i czy brakuje końca (serwer przerwał), czy środka (utrata, retransmisje).\n- **Własne protokoły na socketach** (integracje z bankami, terminale, IoT, legacy po TCP): zawsze ramkowanie i `readNBytes`/`readFully` — błąd „czasem przychodzi pół wiadomości” wychodzi dopiero pod obciążeniem lub przez WAN.\n- **ACK ≠ przetworzenie**: dane potwierdzone przez TCP mogą zginąć, gdy aplikacja odbiorcy padnie przed ich obsłużeniem. Dlatego istnieją potwierdzenia aplikacyjne: `acks=all` w Kafce, odpowiedź HTTP 2xx, potwierdzenia w AMQP, idempotentne retry.\n- **Netty/NIO**: `ByteBuf` zbiera bajty, a dekodery (`LengthFieldBasedFrameDecoder`, `LineBasedFrameDecoder`) robią ramkowanie — to ta sama zasada co w bloku z kodem.\n\n**Jako obrońca / analityk:**\n- **Wstrzykiwanie segmentów i reset**: atakujący bez podsłuchu musi trafić w okno numerów sekwencyjnych; dlatego losowy ISN, akceptowanie RST tylko w oknie (RFC 5961) i szyfrowanie (TLS) chronią przed przejęciem lub zerwaniem sesji.\n- **IDS i ewazja**: nakładające się segmenty z różną treścią to klasyczna technika omijania IDS — sensory (Suricata, Zeek) składają strumień tak jak odbiorca; anomalie typu „overlap with different data” są alertem.\n- **Analiza incydentu**: z seq/ack w pcap odtworzysz, ile danych naprawdę wyciekło lub ile ich przesłano (Follow TCP Stream, Statistics → Conversations).",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Częste błędy interpretacji",
+      "body": "- **„Seq to numer pakietu”** — nie, numer pierwszego bajtu. Dwa kolejne segmenty po 1448 B mają seq różniące się o 1448, nie o 1.\n- **Mylenie kierunków** — seq klienta i ack serwera dotyczą tego samego strumienia (klient → serwer); seq serwera i ack klienta — drugiego. Filtruj po kierunku (`ip.src==`), zanim zaczniesz liczyć.\n- **„Previous segment not captured” = utrata w sieci** — niekoniecznie; przechwyt mógł zgubić pakiet (przeciążony tcpdump, SPAN). Jeśli kolejny ACK potwierdza ten zakres bez retransmisji — dane dotarły.\n- **Liczenie nagłówków do len** — len to tylko dane TCP; nagłówki IP/TCP i opcje są poza numeracją.\n- **Zakładanie, że jeden write() = jeden segment = jeden read()** — Nagle, MSS, bufory i offloady łączą i dzielą dane dowolnie.\n- **Ufanie numerom względnym bez SYN w przechwycie** — „0” ustawi się w innym miejscu; porównuj `tcp.seq_raw`.\n- **Mylenie retransmisji z duplikatem** — retransmisja to ten sam seq wysłany ponownie przez nadawcę; duplikat ACK to powtórzony ack od odbiorcy.\n- **Wyłączanie SACK „dla bezpieczeństwa”** po starych podatnościach (SACK Panic, 2019) — poprawki są w jądrach od lat; bez SACK wydajność przy stratach wyraźnie spada.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Źle: protokół „linii” bez ramkowania i bez limitów",
+      "body": "Kod działa lokalnie, bo każda wiadomość mieści się w jednym segmencie i przychodzi naraz. Przez WAN, przy dużych wiadomościach lub pod obciążeniem pęka.",
+      "code": "// Odbiorca zakłada, że jeden read() = jedna wiadomość JSON\ntry (Socket s = server.accept()) {\n    byte[] buf = new byte[4096];\n    int n;\n    while ((n = s.getInputStream().read(buf)) > 0) {\n        String json = new String(buf, 0, n, UTF_8);       // może być pół JSON-a lub dwa sklejone\n        handle(objectMapper.readValue(json, Order.class));  // JsonParseException „losowo” w produkcji\n    }\n}\n// Nadawca: out.write(json.getBytes()) bez długości, bez separatora, bez flush przy wielu małych wiadomościach\n// Dodatkowo brak limitu rozmiaru — przy innym ramkowaniu klient może zażądać bufora 2 GB"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Dobrze: ramka z długością, readNBytes i limit",
+      "body": "Każda wiadomość ma 4-bajtowy prefiks długości; odbiorca czyta dokładnie tyle bajtów, ile zapowiedziano, z limitem chroniącym pamięć. Alternatywa w Netty: `LengthFieldBasedFrameDecoder(maxFrameLength, 0, 4, 0, 4)`.",
+      "code": "static final int MAX_FRAME = 1 << 20;   // 1 MiB\n\nvoid serve(Socket s) throws IOException {\n    s.setSoTimeout(30_000);\n    DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));\n    while (true) {\n        int len;\n        try { len = in.readInt(); } catch (EOFException eof) { return; }      // klient zamknął — koniec\n        if (len <= 0 || len > MAX_FRAME) throw new ProtocolException(\"zła długość ramki: \" + len);\n        byte[] payload = in.readNBytes(len);\n        if (payload.length != len) throw new EOFException(\"ramka urwana: \" + payload.length + \"/\" + len);\n        handle(objectMapper.readValue(payload, Order.class));\n    }\n}\n\nvoid sendOrder(DataOutputStream out, Order o) throws IOException {\n    byte[] json = objectMapper.writeValueAsBytes(o);\n    out.writeInt(json.length);\n    out.write(json);\n    out.flush();\n}"
+    },
+    {
+      "type": "WHEN_TO_USE",
+      "heading": "Kiedy schodzić do poziomu seq/ack",
+      "body": "- **Odpowiedzi urwane lub niekompletne** (różnica między Content-Length a odebranymi bajtami) — sprawdź ostatni ACK i FIN/RST.\n- **Wolne transfery przy działającym łączu** — szukaj duplikatów ACK, SACK i retransmisji (lekcja 04) oraz okna (lekcja 05).\n- **Spór „sieć czy aplikacja”** — jeśli wszystkie dane są potwierdzone szybko, a odpowiedź przychodzi późno, problem jest w aplikacji; jeśli są dziury i retransmisje — w sieci.\n- **Własne protokoły TCP** — zawsze ramkowanie, limit długości, timeouty i testy z dzieleniem danych (np. ToxiProxy z toksycznością „slicer”).\n- **Analiza bezpieczeństwa** — rekonstrukcja strumieni, wykrywanie nakładających się segmentów, ocena ilości przesłanych danych.\n- **Nie potrzebujesz** liczyć seq ręcznie przy zwykłym debugowaniu HTTP — Follow TCP Stream, kolumny tcp.analysis i wykresy Wiresharka (lekcja 12) zrobią to szybciej; ręczna arytmetyka jest po to, by rozumieć, co pokazują.",
+      "code": null
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Podsumowanie",
+      "body": "- **seq** = numer pierwszego bajtu segmentu; **ack** = następny oczekiwany bajt; TCP numeruje **bajty**, każdy kierunek osobno.\n- Zakres `seq a:b` to bajty a…b−1; następny seq = seq + len (mod 2^32); SYN i FIN zużywają po 1 numerze.\n- ACK jest **kumulatywny** — dziura zatrzymuje go na swoim początku; segmenty poza kolejnością wywołują **duplikaty ACK**.\n- **SACK** (RFC 2018) dopisuje bloki odebrane za dziurą (najnowszy pierwszy, do 3 bloków) — nadawca powtarza tylko brakujące dane. Z labu: `ack 399854, sack {443294:444742}` → brakowało 43 440 B.\n- Numery **względne** = bezwzględne − ISN; bez SYN w przechwycie bywają mylące.\n- Wireshark: `tcp.analysis.duplicate_ack`, `retransmission`, `lost_segment`, `ack_lost_segment` — rozróżniaj utratę w sieci od utraty w przechwycie.\n- Dla developera: TCP to **strumień bez granic wiadomości** — ramkuj (długość/separator) i czytaj `readNBytes`; **ACK ≠ przetworzenie** — potrzebne są potwierdzenia aplikacyjne.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Odbiorca czeka na bajt 1. Segmenty po 1000 B od seq 1 przychodzą w kolejności A[1:1001], B[1001:2001], C[2001:3001]. Podaj ACK (i ewentualne bloki SACK) po każdym segmencie.",
+      "hint": "ACK = pierwszy brakujący bajt; SACK = bloki za dziurą, najnowszy pierwszy (maks. 3).",
+      "solution": "1) ack 1001; 2) ack 2001; 3) ack 3001."
+    },
+    {
+      "prompt": "Odbiorca czeka na bajt 1. A[1:1001], potem C[2001:3001], potem B[1001:2001]. Podaj ACK (i ewentualne bloki SACK) po każdym segmencie.",
+      "hint": "ACK = pierwszy brakujący bajt; SACK = bloki za dziurą, najnowszy pierwszy (maks. 3).",
+      "solution": "1) ack 1001; 2) ack 1001, sack {2001:3001}; 3) ack 3001."
+    },
+    {
+      "prompt": "Odbiorca czeka na bajt 1. A[1:1001], D[3001:4001], C[2001:3001], B[1001:2001]. Podaj ACK (i ewentualne bloki SACK) po każdym segmencie.",
+      "hint": "ACK = pierwszy brakujący bajt; SACK = bloki za dziurą, najnowszy pierwszy (maks. 3).",
+      "solution": "1) ack 1001; 2) ack 1001, sack {3001:4001}; 3) ack 1001, sack {2001:4001}; 4) ack 4001."
+    },
+    {
+      "prompt": "Odbiorca czeka na bajt 1. A[1:1001], B[1001:2001], ponownie A[1:1001] (retransmisja zbędna). Podaj ACK (i ewentualne bloki SACK) po każdym segmencie.",
+      "hint": "ACK = pierwszy brakujący bajt; SACK = bloki za dziurą, najnowszy pierwszy (maks. 3).",
+      "solution": "1) ack 1001; 2) ack 2001; 3) ack 2001 (duplikat)."
+    },
+    {
+      "prompt": "Odbiorca czeka na bajt 1. A[1:1449], C[2897:4345], E[5793:7241], B[1449:2897]. Podaj ACK (i ewentualne bloki SACK) po każdym segmencie.",
+      "hint": "ACK = pierwszy brakujący bajt; SACK = bloki za dziurą, najnowszy pierwszy (maks. 3).",
+      "solution": "1) ack 1449; 2) ack 1449, sack {2897:4345}; 3) ack 1449, sack {5793:7241}{2897:4345}; 4) ack 4345, sack {5793:7241}."
+    },
+    {
+      "prompt": "Odbiorca czeka na bajt 500. Od seq 500: [500:1000], [1500:2000], [2500:3000], [3500:4000], [1000:1500]. Podaj ACK (i ewentualne bloki SACK) po każdym segmencie.",
+      "hint": "ACK = pierwszy brakujący bajt; SACK = bloki za dziurą, najnowszy pierwszy (maks. 3).",
+      "solution": "1) ack 1000; 2) ack 1000, sack {1500:2000}; 3) ack 1000, sack {2500:3000}{1500:2000}; 4) ack 1000, sack {3500:4000}{2500:3000}{1500:2000}; 5) ack 2000, sack {3500:4000}{2500:3000}."
+    },
+    {
+      "prompt": "Odbiorca czeka na bajt 1. Od seq 1: [2001:3001], [4001:5001], [1:1001], [1001:2001], [3001:4001]. Podaj ACK (i ewentualne bloki SACK) po każdym segmencie.",
+      "hint": "ACK = pierwszy brakujący bajt; SACK = bloki za dziurą, najnowszy pierwszy (maks. 3).",
+      "solution": "1) ack 1, sack {2001:3001}; 2) ack 1, sack {4001:5001}{2001:3001}; 3) ack 1001, sack {4001:5001}{2001:3001}; 4) ack 3001, sack {4001:5001}; 5) ack 5001."
+    },
+    {
+      "prompt": "Odbiorca czeka na bajt 1. Od seq 1: [1:500], [600:900], [500:600], [900:1200]. Podaj ACK (i ewentualne bloki SACK) po każdym segmencie.",
+      "hint": "ACK = pierwszy brakujący bajt; SACK = bloki za dziurą, najnowszy pierwszy (maks. 3).",
+      "solution": "1) ack 500; 2) ack 500, sack {600:900}; 3) ack 900; 4) ack 1200."
+    },
+    {
+      "prompt": "Odbiorca czeka na bajt 1000. Od seq 1000: [1500:2000], [2000:2500], [1000:1500] — dwa segmenty za dziurą stykają się ze sobą. Podaj ACK (i ewentualne bloki SACK) po każdym segmencie.",
+      "hint": "ACK = pierwszy brakujący bajt; SACK = bloki za dziurą, najnowszy pierwszy (maks. 3).",
+      "solution": "1) ack 1000, sack {1500:2000}; 2) ack 1000, sack {1500:2500}; 3) ack 2500."
+    },
+    {
+      "prompt": "Segment ma seq 1 i 1448 B danych. Jaki zakres bajtów zawiera i jaki seq będzie miał następny segment?",
+      "hint": "Zakres półotwarty, mod 2^32.",
+      "solution": "Bajty 1…1448 (tcpdump: seq 1:1449); następny seq = 1449."
+    },
+    {
+      "prompt": "Segment ma seq 5001 i 536 B danych. Jaki zakres bajtów zawiera i jaki seq będzie miał następny segment?",
+      "hint": "Zakres półotwarty, mod 2^32.",
+      "solution": "Bajty 5001…5536 (tcpdump: seq 5001:5537); następny seq = 5537."
+    },
+    {
+      "prompt": "Segment ma seq 4294966796 i 1000 B danych. Jaki zakres bajtów zawiera i jaki seq będzie miał następny segment?",
+      "hint": "Zakres półotwarty, mod 2^32.",
+      "solution": "Bajty 4294966796…499 (tcpdump: seq 4294966796:500); następny seq = 500."
+    },
+    {
+      "prompt": "Segment ma seq 4294967295 i 1 B danych. Jaki zakres bajtów zawiera i jaki seq będzie miał następny segment?",
+      "hint": "Zakres półotwarty, mod 2^32.",
+      "solution": "Bajty 4294967295…4294967295 (tcpdump: seq 4294967295:0); następny seq = 0."
+    },
+    {
+      "prompt": "ISN serwera = 1756662189. Klient wysłał ack 1756662395 (bezwzględnie). Jaki to ack względny i ile bajtów danych serwera klient już odebrał?",
+      "hint": "Względny = bezwzględny − ISN (mod 2^32); SYN zajmuje 1.",
+      "solution": "Ack względny = 206; odebrano 205 B danych (pierwszy bajt danych ma numer ISN + 1)."
+    },
+    {
+      "prompt": "ISN serwera = 3034112111. Klient wysłał ack 3034112197 (bezwzględnie). Jaki to ack względny i ile bajtów danych serwera klient już odebrał?",
+      "hint": "Względny = bezwzględny − ISN (mod 2^32); SYN zajmuje 1.",
+      "solution": "Ack względny = 86; odebrano 85 B danych (pierwszy bajt danych ma numer ISN + 1)."
+    },
+    {
+      "prompt": "ISN serwera = 4000000000. Klient wysłał ack 10000000 (bezwzględnie). Jaki to ack względny i ile bajtów danych serwera klient już odebrał?",
+      "hint": "Względny = bezwzględny − ISN (mod 2^32); SYN zajmuje 1.",
+      "solution": "Ack względny = 304967296; odebrano 304967295 B danych (pierwszy bajt danych ma numer ISN + 1)."
+    },
+    {
+      "prompt": "Wykonaj Packet Lab z planu: prześledź transfer pliku 1 MB przez łącze z netem loss 2%, policz bajty po seq/ack i znajdź brakujące segmenty.",
+      "hint": "Ostatni ACK, filtry duplicate_ack i retransmission, SACK.",
+      "solution": "Wynik referencyjny: ostatni ACK klienta ≈ 1 000 206 (względnie) → 205 B nagłówków HTTP + 1 000 000 B pliku. Pierwsza dziura: ack 399854 z sack {443294:444742} → brakuje 399854–443294 = 43 440 B = 30 segmentów po 1448 B; druga dziura 450534–465014 = 14 480 B (10 segmentów), widoczna jako drugi blok SACK. Retransmisja 399854:401302 przesuwa ACK do 401302. netem zgłosił 4 porzucone pakiety — reszta dziur to porzucenia w kolejce odbiorczej przy paczkach; przechwyt pokazuje skutek, nie przyczynę."
+    },
+    {
+      "prompt": "Dlaczego MSS w przechwycie wynosi 1448, a nie 1460?",
+      "hint": "Opcja znaczników czasu.",
+      "solution": "Obie strony uzgodniły w SYN opcję Timestamps; każdy segment niesie ją w nagłówku TCP (10 B + 2 B wyrównania NOP = 12 B). MSS ogłoszony w SYN (1460) nie uwzględnia opcji, więc rzeczywisty ładunek = 1460 − 12 = 1448 B."
+    },
+    {
+      "prompt": "Twoja aplikacja dostaje „JsonParseException: Unexpected end-of-input” tylko na produkcji przy dużych zamówieniach. Wyjaśnij przyczynę na poziomie TCP i napraw kod.",
+      "hint": "Strumień bez granic, read().",
+      "solution": "Kod zakłada, że jedno read() zwraca całą wiadomość. TCP dostarcza strumień bajtów: duże wiadomości są dzielone na wiele segmentów (MSS ~1448 B) i read() zwraca to, co akurat jest w buforze — lokalnie wiadomość przychodzi w całości, przez WAN — w kawałkach. Naprawa: ramkowanie (prefiks długości + readNBytes/readFully, albo separator i czytanie do niego), limit długości ramki, ewentualnie gotowy protokół (HTTP, gRPC) zamiast własnego."
+    },
+    {
+      "prompt": "Wireshark pokazuje [TCP Previous segment not captured], a zaraz potem [TCP ACKed unseen segment]. Czy w sieci zginęły dane?",
+      "hint": "Utrata w przechwycie.",
+      "solution": "Najpewniej nie: odbiorca potwierdził zakres, którego nie ma w przechwycie — czyli dane dotarły do odbiorcy, a zgubił je tylko mechanizm przechwytywania (przeciążony tcpdump, port SPAN, bufor). Utrata w sieci wyglądałaby inaczej: duplikaty ACK, SACK i retransmisja tego zakresu."
+    },
+    {
+      "prompt": "Opisz, czym różni się potwierdzenie TCP od potwierdzenia w Kafce (acks=all) i dlaczego aplikacje potrzebują tego drugiego.",
+      "hint": "ACK jądra vs zapis i replikacja.",
+      "solution": "ACK TCP oznacza tylko, że bajty dotarły do bufora jądra odbiorcy (brokera). Broker może paść, zanim je przetworzy lub zapisze. Kafka acks=all wysyła odpowiedź producentowi dopiero, gdy wpis jest w logu lidera i zreplikowany na wszystkie repliki w ISR — to potwierdzenie aplikacyjne trwałości. Bez niego producent mógłby uznać wiadomość za zapisaną, choć zginęła."
+    },
+    {
+      "prompt": "Dlaczego wyłączenie SACK (net.ipv4.tcp_sack=0) pogarsza transfer przy stratach? Pokaż na przykładzie z labu.",
+      "hint": "Nadawca nie wie, co dotarło.",
+      "solution": "Bez SACK odbiorca może tylko powtarzać ack 399854. Nadawca wie, że brakuje „od 399854”, ale nie wie, że 443294–450534 i dalsze bloki dotarły; musi retransmitować ostrożnie po jednym segmencie na RTT albo powtarzać dane, które odbiorca już ma (go-back-N). Przy dwóch dziurach (30 i 10 segmentów) i RTT 20 ms odzyskiwanie trwa wiele RTT dłużej i marnuje przepustowość; SACK pozwala od razu wysłać tylko brakujące zakresy."
+    },
+    {
+      "prompt": "Jak policzyć z przechwytu, ile danych wysłał podejrzany host w sesji TCP (np. przy podejrzeniu eksfiltracji)?",
+      "hint": "Ostatni ACK drugiej strony, Conversations.",
+      "solution": "Dla kierunku host → cel: (ostatni ack celu) − (ISN hosta + 1), z uwzględnieniem zawinięć dla bardzo dużych transferów; w Wiresharku Statistics → Conversations → TCP (bajty A→B) albo kolumna tcp.ack dla ostatniego segmentu drugiej strony. Uwaga: liczba potwierdzonych bajtów TCP obejmuje także TLS (nagłówki rekordów), więc to górne oszacowanie ładunku aplikacji."
+    },
+    {
+      "prompt": "Jak działa atak „RST injection” i jak RFC 5961 utrudnia go bez podsłuchu?",
+      "hint": "Okno numerów, challenge ACK.",
+      "solution": "Atakujący wysyła sfałszowany RST z adresami i portami ofiar, licząc, że trafi w akceptowane okno numerów — wtedy połączenie zostaje zerwane (np. sesje BGP przed hasłami). RFC 5961 wymaga, by RST był przyjmowany tylko przy seq dokładnie równym oczekiwanemu; RST w oknie, ale nie dokładnie trafiony, powoduje wysłanie „challenge ACK” — prawdziwy nadawca odpowie poprawnym RST, a ślepy atakujący nie. Dodatkowo losowe porty i ISN, TCP-AO/TLS."
+    },
+    {
+      "prompt": "Wireshark oznacza segment jako [TCP Retransmission], ale aplikacja działała szybko. Kiedy retransmisja jest nieszkodliwa lub „fałszywa”?",
+      "hint": "Spurious retransmission, D-SACK.",
+      "solution": "Gdy oryginał dotarł, a tylko ACK się spóźnił lub zginął — nadawca po RTO powtórzył dane niepotrzebnie (spurious retransmission). Odbiorca zgłasza wtedy D-SACK (RFC 2883) z blokiem zawierającym zduplikowany zakres, a Wireshark może pokazać [TCP Spurious Retransmission]. Pojedyncze takie zdarzenia są normalne; seria oznacza zbyt agresywne RTO lub opóźnienia ACK (lekcja 04 i 08)."
+    },
+    {
+      "prompt": "Zaimplementuj w myślach (lub w Javie) metodę seqLessThan(a, b) porównującą numery sekwencyjne z zawinięciem.",
+      "hint": "Różnica jako int ze znakiem.",
+      "solution": "W Javie: static boolean seqLessThan(int a, int b) { return (a - b) < 0; } — odejmowanie 32-bitowe z przepełnieniem daje wynik ze znakiem; a jest „przed” b, jeśli różnica jest ujemna (działa, dopóki odległość < 2^31). Np. a = 0xFFFFFF00, b = 0x00000100: a − b = −512 → a < b, choć jako liczby bez znaku a > b. Tak robi jądro (makro before())."
+    },
+    {
+      "prompt": "Na co wskazuje sytuacja: ACK klienta rośnie szybko i bez dziur, ale między ostatnim ACK a odpowiedzią serwera mija 2 s?",
+      "hint": "Sieć vs aplikacja.",
+      "solution": "Sieć dostarczyła żądanie w całości i szybko (ACK bez dziur, bez retransmisji). Opóźnienie powstaje po stronie serwera: aplikacja przetwarza żądanie (baza, zewnętrzne API, GC, kolejka wątków). Kolejny krok to tracing/metryki aplikacji, nie sieć. Odwrotna sytuacja — dziury i retransmisje — wskazywałaby na sieć."
+    },
+    {
+      "prompt": "W przechwycie po stronie klienta nie widać żadnych retransmisji, ale Wireshark pokazuje wiele [TCP Dup ACK]. Jak to możliwe i gdzie przechwycić ruch, by zobaczyć retransmisje?",
+      "hint": "Retransmisje widać u nadawcy.",
+      "solution": "Duplikaty ACK wysyła odbiorca (klient) — widzi je jego przechwyt. Retransmisje wysyła nadawca (serwer); po stronie klienta widać je tylko wtedy, gdy dotrą — i Wireshark rozpozna je po powtórzonym seq. Jeśli retransmisje też giną albo przyszły jako segmenty, które zapełniły dziurę bez oznaczenia (np. przechwyt zaczęty w środku), nie zobaczysz ich. Przechwyć po stronie serwera (lub na obu końcach naraz) i porównaj czasy."
+    },
+    {
+      "prompt": "Wyjaśnij, czemu odbiorca z dziurą w strumieniu nie przekazuje aplikacji Javy danych spoza kolejności, choć ma je w buforze. Jaki ma to skutek dla opóźnień (head-of-line blocking)?",
+      "hint": "Uporządkowany strumień.",
+      "solution": "TCP gwarantuje uporządkowany strumień: aplikacja może dostać bajt N dopiero po wszystkich wcześniejszych. Dane za dziurą czekają w buforze jądra, aż retransmisja ją wypełni — read() w Javie blokuje się, choć część danych już dotarła. To head-of-line blocking na poziomie transportu: utrata jednego segmentu opóźnia wszystko, co za nim, także niezależne żądania multipleksowane w jednym połączeniu HTTP/2. QUIC (lekcja 11) rozwiązuje to osobnymi strumieniami."
+    },
+    {
+      "prompt": "Dlaczego segmenty w przechwycie na hoście bywają większe niż MTU (np. length 26064) i jak to wyłączyć w labie?",
+      "hint": "Offloady TSO/GSO/GRO.",
+      "solution": "Karta sieciowa lub jądro dzieli duże bufory na segmenty dopiero przy wysyłce (TSO/GSO) i skleja przychodzące segmenty przed stosem (GRO/LRO); tcpdump widzi dane przed podziałem lub po sklejeniu. To nie błąd sieci. W labie: ethtool -K <iface> tso off gso off gro off (po obu stronach). W produkcji zostaw offloady włączone — oszczędzają CPU; w analizie pamiętaj o ich istnieniu albo przechwytuj na urządzeniu pośrednim (SPAN/TAP)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [1:1001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "2001",
+        "B": "1000",
+        "C": "1001",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "ack 1001."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [1:1001), [1001:2001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "1",
+        "B": "3001",
+        "C": "1001",
+        "D": "2001"
+      },
+      "correct": "D",
+      "explanation": "ack 2001."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [1:1001), [2001:3001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "1",
+        "B": "1001",
+        "C": "3001",
+        "D": "2001"
+      },
+      "correct": "B",
+      "explanation": "ack 1001, sack {2001:3001}."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [2001:3001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "1",
+        "B": "3001",
+        "C": "1001",
+        "D": "2001"
+      },
+      "correct": "A",
+      "explanation": "ack 1, sack {2001:3001}."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [1:1001), [2001:3001), [1001:2001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "3001",
+        "B": "2001",
+        "C": "4001",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "ack 3001."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [1:1001), [3001:4001), [2001:3001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "1",
+        "B": "2001",
+        "C": "3001",
+        "D": "1001"
+      },
+      "correct": "D",
+      "explanation": "ack 1001, sack {2001:4001}."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 500. Przyszły kolejno: [500:1000), [1000:1500), [500:1000). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "1000",
+        "B": "2500",
+        "C": "1500",
+        "D": "500"
+      },
+      "correct": "C",
+      "explanation": "ack 1500 (duplikat)."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [1:1449), [1449:2897), [4345:5793). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "3897",
+        "B": "2897",
+        "C": "5793",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "ack 2897, sack {4345:5793}."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 100. Przyszły kolejno: [200:300), [100:200). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "200",
+        "B": "1300",
+        "C": "300",
+        "D": "100"
+      },
+      "correct": "C",
+      "explanation": "ack 300."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [1001:2001), [2001:3001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "1001",
+        "B": "1",
+        "C": "2001",
+        "D": "3001"
+      },
+      "correct": "B",
+      "explanation": "ack 1, sack {1001:3001}."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [1:501), [1001:1501), [501:1001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "1501",
+        "B": "1",
+        "C": "1001",
+        "D": "2501"
+      },
+      "correct": "A",
+      "explanation": "ack 1501."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 7000. Przyszły kolejno: [7000:8448), [9896:11344), [8448:9896). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "7000",
+        "B": "9896",
+        "C": "12344",
+        "D": "11344"
+      },
+      "correct": "D",
+      "explanation": "ack 11344."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [1:1001), [1:1001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "1",
+        "B": "1001",
+        "C": "2001",
+        "D": "1000"
+      },
+      "correct": "B",
+      "explanation": "ack 1001 (duplikat)."
+    },
+    {
+      "question": "Odbiorca czekał na bajt 1. Przyszły kolejno: [3001:4001), [1:1001), [1001:2001). Jaki ACK wyśle po ostatnim?",
+      "options": {
+        "A": "2001",
+        "B": "1001",
+        "C": "3001",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "ack 2001, sack {3001:4001}."
+    },
+    {
+      "question": "Odbiorca czekał na 1; przyszły [1:1001), [2001:3001). Jakie bloki SACK (w kolejności) dołączy do ostatniego ACK?",
+      "options": {
+        "A": "{1:3001}",
+        "B": "{1001:3001}",
+        "C": "{2001:3001}",
+        "D": "brak SACK"
+      },
+      "correct": "C",
+      "explanation": "Najnowszy blok pierwszy, maks. 3 (z TS)."
+    },
+    {
+      "question": "Odbiorca czekał na 1; przyszły [1:1001), [2001:3001), [3001:4001). Jakie bloki SACK (w kolejności) dołączy do ostatniego ACK?",
+      "options": {
+        "A": "{1001:4001}",
+        "B": "{1:4001}",
+        "C": "brak SACK",
+        "D": "{2001:4001}"
+      },
+      "correct": "D",
+      "explanation": "Najnowszy blok pierwszy, maks. 3 (z TS)."
+    },
+    {
+      "question": "Odbiorca czekał na 1; przyszły [1:1001), [2001:3001), [4001:5001). Jakie bloki SACK (w kolejności) dołączy do ostatniego ACK?",
+      "options": {
+        "A": "brak SACK",
+        "B": "{4001:5001}{2001:3001}",
+        "C": "{1:5001}",
+        "D": "{2001:3001}{4001:5001}"
+      },
+      "correct": "B",
+      "explanation": "Najnowszy blok pierwszy, maks. 3 (z TS)."
+    },
+    {
+      "question": "Odbiorca czekał na 1; przyszły [1:1001), [4001:5001), [2001:3001). Jakie bloki SACK (w kolejności) dołączy do ostatniego ACK?",
+      "options": {
+        "A": "{1:3001}",
+        "B": "brak SACK",
+        "C": "{2001:3001}{4001:5001}",
+        "D": "{4001:5001}{2001:3001}"
+      },
+      "correct": "C",
+      "explanation": "Najnowszy blok pierwszy, maks. 3 (z TS)."
+    },
+    {
+      "question": "Odbiorca czekał na 392614; przyszły [392614:394062), [443294:444742). Jakie bloki SACK (w kolejności) dołączy do ostatniego ACK?",
+      "options": {
+        "A": "{443294:444742}",
+        "B": "{394062:444742}",
+        "C": "{392614:444742}",
+        "D": "brak SACK"
+      },
+      "correct": "A",
+      "explanation": "Najnowszy blok pierwszy, maks. 3 (z TS)."
+    },
+    {
+      "question": "Odbiorca czekał na 392614; przyszły [392614:394062), [443294:444742), [444742:446190). Jakie bloki SACK (w kolejności) dołączy do ostatniego ACK?",
+      "options": {
+        "A": "{394062:446190}",
+        "B": "brak SACK",
+        "C": "{392614:446190}",
+        "D": "{443294:446190}"
+      },
+      "correct": "D",
+      "explanation": "Najnowszy blok pierwszy, maks. 3 (z TS)."
+    },
+    {
+      "question": "Odbiorca czekał na 1; przyszły [2001:3001), [5001:6001), [8001:9001), [11001:12001). Jakie bloki SACK (w kolejności) dołączy do ostatniego ACK?",
+      "options": {
+        "A": "{11001:12001}{8001:9001}{5001:6001}",
+        "B": "{1:12001}",
+        "C": "{5001:6001}{8001:9001}{11001:12001}",
+        "D": "brak SACK"
+      },
+      "correct": "A",
+      "explanation": "Najnowszy blok pierwszy, maks. 3 (z TS)."
+    },
+    {
+      "question": "Odbiorca czekał na 1; przyszły [1001:2001). Jakie bloki SACK (w kolejności) dołączy do ostatniego ACK?",
+      "options": {
+        "A": "{0:1}",
+        "B": "{1001:2001}",
+        "C": "brak SACK",
+        "D": "{1:2001}"
+      },
+      "correct": "B",
+      "explanation": "Najnowszy blok pierwszy, maks. 3 (z TS)."
+    },
+    {
+      "question": "Segment: seq 1, 1448 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "1448",
+        "B": "1450",
+        "C": "2",
+        "D": "1449"
+      },
+      "correct": "D",
+      "explanation": "seq + len (mod 2^32)."
+    },
+    {
+      "question": "Segment: seq 1001, 500 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "1502",
+        "B": "1500",
+        "C": "1501",
+        "D": "1002"
+      },
+      "correct": "C",
+      "explanation": "seq + len (mod 2^32)."
+    },
+    {
+      "question": "Segment: seq 5001, 536 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "5538",
+        "B": "5002",
+        "C": "5536",
+        "D": "5537"
+      },
+      "correct": "D",
+      "explanation": "seq + len (mod 2^32)."
+    },
+    {
+      "question": "Segment: seq 4294966796, 1000 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "4294966797",
+        "B": "4294967797",
+        "C": "500",
+        "D": "4294967795"
+      },
+      "correct": "C",
+      "explanation": "seq + len (mod 2^32)."
+    },
+    {
+      "question": "Segment: seq 4294967295, 1 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "0",
+        "B": "4294967295",
+        "C": "4294967296",
+        "D": "4294967297"
+      },
+      "correct": "A",
+      "explanation": "seq + len (mod 2^32)."
+    },
+    {
+      "question": "Segment: seq 100, 0 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "99",
+        "B": "100",
+        "C": "107",
+        "D": "101"
+      },
+      "correct": "B",
+      "explanation": "Czysty ACK nie zużywa numerów."
+    },
+    {
+      "question": "Segment: seq 3034112112, 85 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "3034112196",
+        "B": "3034112113",
+        "C": "3034112197",
+        "D": "3034112198"
+      },
+      "correct": "C",
+      "explanation": "seq + len (mod 2^32)."
+    },
+    {
+      "question": "Segment: seq 1756662190, 205 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "1756662394",
+        "B": "1756662191",
+        "C": "1756662396",
+        "D": "1756662395"
+      },
+      "correct": "D",
+      "explanation": "seq + len (mod 2^32)."
+    },
+    {
+      "question": "Segment: seq 2147483647, 2 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "2147483649",
+        "B": "2147483648",
+        "C": "2147483658",
+        "D": "2147483650"
+      },
+      "correct": "A",
+      "explanation": "seq + len (mod 2^32)."
+    },
+    {
+      "question": "Segment: seq 1, 65535 B danych. Jaki seq ma następny segment z danymi?",
+      "options": {
+        "A": "65535",
+        "B": "65536",
+        "C": "65537",
+        "D": "2"
+      },
+      "correct": "B",
+      "explanation": "seq + len (mod 2^32)."
+    },
+    {
+      "question": "ISN kierunku = 1756662189. Jaki numer względny odpowiada bezwzględnemu 1756662395?",
+      "options": {
+        "A": "205",
+        "B": "207",
+        "C": "206",
+        "D": "1756662395"
+      },
+      "correct": "C",
+      "explanation": "bezwzględny − ISN (mod 2^32)."
+    },
+    {
+      "question": "ISN kierunku = 3034112111. Jaki numer względny odpowiada bezwzględnemu 3034112197?",
+      "options": {
+        "A": "3034112197",
+        "B": "85",
+        "C": "87",
+        "D": "86"
+      },
+      "correct": "D",
+      "explanation": "bezwzględny − ISN (mod 2^32)."
+    },
+    {
+      "question": "ISN kierunku = 1000. Jaki numer względny odpowiada bezwzględnemu 2449?",
+      "options": {
+        "A": "1449",
+        "B": "2449",
+        "C": "1448",
+        "D": "1450"
+      },
+      "correct": "A",
+      "explanation": "bezwzględny − ISN (mod 2^32)."
+    },
+    {
+      "question": "ISN kierunku = 4294967000. Jaki numer względny odpowiada bezwzględnemu 704?",
+      "options": {
+        "A": "1001",
+        "B": "1000",
+        "C": "4294966295",
+        "D": "704"
+      },
+      "correct": "B",
+      "explanation": "bezwzględny − ISN (mod 2^32)."
+    },
+    {
+      "question": "ISN kierunku = 500. Jaki numer względny odpowiada bezwzględnemu 501?",
+      "options": {
+        "A": "0",
+        "B": "1",
+        "C": "2",
+        "D": "501"
+      },
+      "correct": "B",
+      "explanation": "bezwzględny − ISN (mod 2^32)."
+    },
+    {
+      "question": "ISN kierunku = 123456789. Jaki numer względny odpowiada bezwzględnemu 123466789?",
+      "options": {
+        "A": "10001",
+        "B": "9999",
+        "C": "10000",
+        "D": "123466789"
+      },
+      "correct": "C",
+      "explanation": "bezwzględny − ISN (mod 2^32)."
+    },
+    {
+      "question": "Ile bajtów obejmuje zakres seq 1:1449 (tcpdump)?",
+      "options": {
+        "A": "1448",
+        "B": "1447",
+        "C": "1449",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Zakres półotwarty: b − a."
+    },
+    {
+      "question": "Ile bajtów obejmuje zakres seq 399854:443294 (tcpdump)?",
+      "options": {
+        "A": "43441",
+        "B": "443294",
+        "C": "43439",
+        "D": "43440"
+      },
+      "correct": "D",
+      "explanation": "Zakres półotwarty: b − a."
+    },
+    {
+      "question": "Ile bajtów obejmuje zakres seq 450534:465014 (tcpdump)?",
+      "options": {
+        "A": "465014",
+        "B": "14480",
+        "C": "14481",
+        "D": "14479"
+      },
+      "correct": "B",
+      "explanation": "Zakres półotwarty: b − a."
+    },
+    {
+      "question": "Ile bajtów obejmuje zakres seq 443294:444742 (tcpdump)?",
+      "options": {
+        "A": "444742",
+        "B": "1449",
+        "C": "1447",
+        "D": "1448"
+      },
+      "correct": "D",
+      "explanation": "Zakres półotwarty: b − a."
+    },
+    {
+      "question": "Ile bajtów obejmuje zakres seq 1:86 (tcpdump)?",
+      "options": {
+        "A": "85",
+        "B": "0",
+        "C": "86",
+        "D": "84"
+      },
+      "correct": "A",
+      "explanation": "Zakres półotwarty: b − a."
+    },
+    {
+      "question": "Ile bajtów obejmuje zakres seq 465014:660494 (tcpdump)?",
+      "options": {
+        "A": "195479",
+        "B": "660494",
+        "C": "195480",
+        "D": "195481"
+      },
+      "correct": "C",
+      "explanation": "Zakres półotwarty: b − a."
+    },
+    {
+      "question": "Co numeruje TCP?",
+      "options": {
+        "A": "Pakiety IP",
+        "B": "Ramki Ethernet",
+        "C": "Segmenty",
+        "D": "Bajty danych"
+      },
+      "correct": "D",
+      "explanation": "Kluczowa zasada."
+    },
+    {
+      "question": "Co oznacza ack = 5001?",
+      "options": {
+        "A": "Odebrano bajt 5001",
+        "B": "Odebrano wszystko do bajtu 5000, oczekiwany jest 5001",
+        "C": "Odebrano segment nr 5001",
+        "D": "Brakuje 5001 segmentów"
+      },
+      "correct": "B",
+      "explanation": "Następny oczekiwany."
+    },
+    {
+      "question": "Potwierdzenie TCP jest:",
+      "options": {
+        "A": "Kumulatywne — potwierdza ciągłą część strumienia",
+        "B": "Indywidualne dla każdego segmentu",
+        "C": "Tylko dla SYN",
+        "D": "Losowe"
+      },
+      "correct": "A",
+      "explanation": "SACK uzupełnia."
+    },
+    {
+      "question": "Czy jeden ACK może potwierdzić kilka segmentów?",
+      "options": {
+        "A": "Tylko z SACK",
+        "B": "Nie",
+        "C": "Tak",
+        "D": "Tylko w UDP"
+      },
+      "correct": "C",
+      "explanation": "Kumulatywność."
+    },
+    {
+      "question": "Czym jest duplikat ACK?",
+      "options": {
+        "A": "ACK z tym samym numerem co poprzedni, wysłany po segmencie poza kolejnością",
+        "B": "ACK z flagą RST",
+        "C": "Drugi SYN",
+        "D": "Retransmisja danych"
+      },
+      "correct": "A",
+      "explanation": "Sygnał dziury."
+    },
+    {
+      "question": "Ile duplikatów ACK to klasyczny próg fast retransmit?",
+      "options": {
+        "A": "Zero",
+        "B": "Jeden",
+        "C": "Dziesięć",
+        "D": "Trzy"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 04."
+    },
+    {
+      "question": "Co zawiera blok SACK?",
+      "options": {
+        "A": "Numer portu",
+        "B": "Brakujące bajty",
+        "C": "Zakres bajtów odebranych za dziurą",
+        "D": "Rozmiar okna"
+      },
+      "correct": "C",
+      "explanation": "Lewa i prawa krawędź."
+    },
+    {
+      "question": "Który blok SACK jest pierwszy na liście?",
+      "options": {
+        "A": "Najstarszy",
+        "B": "Ten z najnowszym odebranym segmentem",
+        "C": "Największy",
+        "D": "Najmniejszy"
+      },
+      "correct": "B",
+      "explanation": "RFC 2018."
+    },
+    {
+      "question": "Ile bloków SACK zmieści się przy opcji znaczników czasu?",
+      "options": {
+        "A": "1",
+        "B": "3",
+        "C": "4",
+        "D": "8"
+      },
+      "correct": "B",
+      "explanation": "Bez TS: 4."
+    },
+    {
+      "question": "Gdzie uzgadnia się użycie SACK?",
+      "options": {
+        "A": "W SYN/SYN-ACK (SACK permitted)",
+        "B": "W każdym ACK",
+        "C": "W ICMP",
+        "D": "W FIN"
+      },
+      "correct": "A",
+      "explanation": "Opcja sackOK."
+    },
+    {
+      "question": "Do czego służy D-SACK?",
+      "options": {
+        "A": "Do skalowania okna",
+        "B": "Do zamykania",
+        "C": "Do zgłaszania danych odebranych dwukrotnie",
+        "D": "Do szyfrowania"
+      },
+      "correct": "C",
+      "explanation": "RFC 2883, wykrywa zbędne retransmisje."
+    },
+    {
+      "question": "Co oznacza zapis seq 1001:2001 w tcpdump?",
+      "options": {
+        "A": "Segmenty 1001 i 2001",
+        "B": "2001 bajtów",
+        "C": "Bajty 1001…2001",
+        "D": "Bajty 1001…2000 (1000 B)"
+      },
+      "correct": "D",
+      "explanation": "Zakres półotwarty."
+    },
+    {
+      "question": "Czy czysty ACK (bez danych) zmienia numer sekwencyjny nadawcy?",
+      "options": {
+        "A": "Tak, o MSS",
+        "B": "Tak, o 1",
+        "C": "Tylko z SACK",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "len = 0."
+    },
+    {
+      "question": "Które flagi zużywają numer sekwencyjny?",
+      "options": {
+        "A": "ACK i PSH",
+        "B": "SYN i FIN",
+        "C": "RST i URG",
+        "D": "Żadne"
+      },
+      "correct": "B",
+      "explanation": "Po 1."
+    },
+    {
+      "question": "Czy seq klienta i seq serwera są powiązane?",
+      "options": {
+        "A": "Tak, sumują się do 2^32",
+        "B": "Tak, różnią się o 1",
+        "C": "Nie — każdy kierunek ma własną numerację",
+        "D": "Tak, są równe"
+      },
+      "correct": "C",
+      "explanation": "Dwa liczniki."
+    },
+    {
+      "question": "Ile bitów ma numer sekwencyjny?",
+      "options": {
+        "A": "32",
+        "B": "64",
+        "C": "16",
+        "D": "48"
+      },
+      "correct": "A",
+      "explanation": "Zawija się po 2^32."
+    },
+    {
+      "question": "Po ilu bajtach zawija się numer sekwencyjny?",
+      "options": {
+        "A": "2^64",
+        "B": "Nigdy",
+        "C": "2^16 (64 KiB)",
+        "D": "2^32 (4 GiB)"
+      },
+      "correct": "D",
+      "explanation": "Modulo."
+    },
+    {
+      "question": "Co chroni przed pomyleniem starych segmentów po zawinięciu na szybkich łączach?",
+      "options": {
+        "A": "ECN",
+        "B": "Nagle",
+        "C": "PAWS — znaczniki czasu (RFC 7323)",
+        "D": "SACK"
+      },
+      "correct": "C",
+      "explanation": "Protection Against Wrapped Sequences."
+    },
+    {
+      "question": "Numer względny w Wiresharku to:",
+      "options": {
+        "A": "Numer bezwzględny minus ISN danego kierunku",
+        "B": "Numer pakietu w pliku",
+        "C": "Numer bajtu w pliku pcap",
+        "D": "Losowa wartość"
+      },
+      "correct": "A",
+      "explanation": "Domyślne wyświetlanie."
+    },
+    {
+      "question": "Jak zobaczyć numery bezwzględne w Wiresharku?",
+      "options": {
+        "A": "Nie da się",
+        "B": "Pole tcp.seq_raw lub wyłączenie „Relative sequence numbers”",
+        "C": "Tylko w tshark",
+        "D": "Filtr tcp.abs"
+      },
+      "correct": "B",
+      "explanation": "tcpdump: -S."
+    },
+    {
+      "question": "Jakiej opcji tcpdump użyć, by pokazać bezwzględne seq?",
+      "options": {
+        "A": "-A",
+        "B": "-v",
+        "C": "-n",
+        "D": "-S"
+      },
+      "correct": "D",
+      "explanation": "Absolute."
+    },
+    {
+      "question": "Dlaczego MSS w labie wynosił 1448, a nie 1460?",
+      "options": {
+        "A": "Opcja znaczników czasu zajmuje 12 B w każdym segmencie",
+        "B": "Bo tak każe IPv6",
+        "C": "Bo SACK zajmuje 12 B",
+        "D": "Bo MTU było 1488"
+      },
+      "correct": "A",
+      "explanation": "1460 − 12."
+    },
+    {
+      "question": "Co oznacza [TCP Previous segment not captured]?",
+      "options": {
+        "A": "Koniec połączenia",
+        "B": "W przechwycie brakuje wcześniejszych danych — utrata w sieci lub w przechwycie",
+        "C": "Retransmisję",
+        "D": "Zero window"
+      },
+      "correct": "B",
+      "explanation": "Sprawdź, czy był ACK."
+    },
+    {
+      "question": "Co oznacza [TCP ACKed unseen segment]?",
+      "options": {
+        "A": "Utratę w sieci",
+        "B": "Atak",
+        "C": "ACK potwierdza dane, których nie ma w przechwycie — zgubił je przechwyt",
+        "D": "Błąd checksum"
+      },
+      "correct": "C",
+      "explanation": "Dane dotarły."
+    },
+    {
+      "question": "Który filtr pokaże duplikaty ACK?",
+      "options": {
+        "A": "tcp.flags.ack == 2",
+        "B": "tcp.analysis.duplicate_ack",
+        "C": "tcp.dup",
+        "D": "tcp.analysis.window_full"
+      },
+      "correct": "B",
+      "explanation": "Wireshark."
+    },
+    {
+      "question": "Który filtr pokaże retransmisje?",
+      "options": {
+        "A": "tcp.flags.reset == 1",
+        "B": "tcp.len == 0",
+        "C": "tcp.analysis.retransmission",
+        "D": "tcp.analysis.zero_window"
+      },
+      "correct": "C",
+      "explanation": "Także fast."
+    },
+    {
+      "question": "Co pokazuje [TCP Out-Of-Order]?",
+      "options": {
+        "A": "Zero window",
+        "B": "Zamknięcie połączenia",
+        "C": "Utratę ACK",
+        "D": "Segment o niższym seq niż już widziane, ale nie retransmisję wg heurystyki"
+      },
+      "correct": "D",
+      "explanation": "Zmiana kolejności."
+    },
+    {
+      "question": "Gdzie przechwytywać, by zobaczyć retransmisje nadawcy?",
+      "options": {
+        "A": "Po stronie nadawcy (lub na obu końcach)",
+        "B": "Nigdzie",
+        "C": "Na serwerze DNS",
+        "D": "Tylko u odbiorcy"
+      },
+      "correct": "A",
+      "explanation": "Odbiorca widzi skutki."
+    },
+    {
+      "question": "Dlaczego tcpdump na hoście pokazuje segmenty większe niż MTU?",
+      "options": {
+        "A": "Bo to błąd jądra",
+        "B": "Bo MTU jest ignorowane",
+        "C": "Bo to jumbo frames zawsze",
+        "D": "Offloady TSO/GSO/GRO dzielą lub sklejają dane poza tcpdumpem"
+      },
+      "correct": "D",
+      "explanation": "ethtool -K."
+    },
+    {
+      "question": "Czym jest TCP z punktu widzenia aplikacji?",
+      "options": {
+        "A": "Zbiorem datagramów",
+        "B": "Ciągiem wiadomości",
+        "C": "Uporządkowanym strumieniem bajtów bez granic wiadomości",
+        "D": "Plikiem"
+      },
+      "correct": "C",
+      "explanation": "Ramkowanie po stronie aplikacji."
+    },
+    {
+      "question": "Co zwraca InputStream.read(byte[]) na gnieździe?",
+      "options": {
+        "A": "Jedną wiadomość",
+        "B": "Tyle bajtów, ile jest dostępnych (od 1 do rozmiaru bufora) albo −1 przy EOF",
+        "C": "Zawsze pełny bufor",
+        "D": "Jeden segment TCP"
+      },
+      "correct": "B",
+      "explanation": "Częsty błąd."
+    },
+    {
+      "question": "Która metoda czyta dokładnie N bajtów?",
+      "options": {
+        "A": "readNBytes(n) / DataInputStream.readFully",
+        "B": "available()",
+        "C": "skip()",
+        "D": "read()"
+      },
+      "correct": "A",
+      "explanation": "Albo EOF."
+    },
+    {
+      "question": "Najprostszy sposób ramkowania binarnego:",
+      "options": {
+        "A": "Wyłączenie Nagle",
+        "B": "Prefiks długości (np. 4 bajty) przed treścią",
+        "C": "Osobne połączenie na wiadomość zawsze",
+        "D": "Losowe opóźnienie"
+      },
+      "correct": "B",
+      "explanation": "Kafka, gRPC."
+    },
+    {
+      "question": "Po co limit długości ramki po stronie odbiorcy?",
+      "options": {
+        "A": "Żeby złośliwy lub błędny nadawca nie wymusił alokacji ogromnego bufora",
+        "B": "Bo wymaga tego TLS",
+        "C": "Nie jest potrzebny",
+        "D": "Żeby przyspieszyć TCP"
+      },
+      "correct": "A",
+      "explanation": "Ochrona pamięci."
+    },
+    {
+      "question": "Który dekoder Netty realizuje ramkowanie z prefiksem długości?",
+      "options": {
+        "A": "IdleStateHandler",
+        "B": "HttpObjectAggregator",
+        "C": "LengthFieldBasedFrameDecoder",
+        "D": "StringDecoder"
+      },
+      "correct": "C",
+      "explanation": "Netty."
+    },
+    {
+      "question": "Co oznacza ACK TCP z perspektywy aplikacji odbiorcy?",
+      "options": {
+        "A": "Dane są na dysku",
+        "B": "Aplikacja zapisała dane",
+        "C": "Transakcja zatwierdzona",
+        "D": "Dane są w buforze jądra — niekoniecznie przetworzone przez aplikację"
+      },
+      "correct": "D",
+      "explanation": "Potrzebne potwierdzenia aplikacyjne."
+    },
+    {
+      "question": "Przykład potwierdzenia aplikacyjnego:",
+      "options": {
+        "A": "TCP keepalive",
+        "B": "Opcja SACK",
+        "C": "acks=all w producencie Kafki",
+        "D": "Flaga PSH"
+      },
+      "correct": "C",
+      "explanation": "Trwałość."
+    },
+    {
+      "question": "Co to jest head-of-line blocking w TCP?",
+      "options": {
+        "A": "Utrata segmentu wstrzymuje dostarczenie aplikacji wszystkich dalszych danych",
+        "B": "Blokada portu",
+        "C": "Brak DNS",
+        "D": "Pełna kolejka accept"
+      },
+      "correct": "A",
+      "explanation": "QUIC to rozwiązuje."
+    },
+    {
+      "question": "Czy odbiorca przekaże aplikacji dane za dziurą przed jej wypełnieniem?",
+      "options": {
+        "A": "Tak, jeśli SACK",
+        "B": "Tak, od razu",
+        "C": "Tylko w HTTP/2",
+        "D": "Nie — czekają w buforze"
+      },
+      "correct": "D",
+      "explanation": "Uporządkowany strumień."
+    },
+    {
+      "question": "Co robi nadawca z informacją SACK?",
+      "options": {
+        "A": "Zamyka połączenie",
+        "B": "Retransmituje tylko brakujące zakresy",
+        "C": "Zwiększa MSS",
+        "D": "Ignoruje ją"
+      },
+      "correct": "B",
+      "explanation": "Wydajne odzyskiwanie."
+    },
+    {
+      "question": "Jak SACK wpływa na odzyskiwanie po wielu stratach w jednym oknie?",
+      "options": {
+        "A": "Nie ma wpływu",
+        "B": "Wyłącza retransmisje",
+        "C": "Znacząco je przyspiesza — nadawca zna wszystkie dziury",
+        "D": "Spowalnia"
+      },
+      "correct": "C",
+      "explanation": "Bez SACK: jedna dziura na RTT."
+    },
+    {
+      "question": "Czym była podatność SACK Panic (2019)?",
+      "options": {
+        "A": "Błędem w obsłudze SACK w jądrze Linuksa umożliwiającym DoS — dawno załatanym",
+        "B": "Atakiem na DNS",
+        "C": "Wadą protokołu wymagającą wyłączenia SACK na zawsze",
+        "D": "Błędem w Javie"
+      },
+      "correct": "A",
+      "explanation": "CVE-2019-11477."
+    },
+    {
+      "question": "RFC 5961 utrudnia ślepe RST, bo:",
+      "options": {
+        "A": "Wyłącza RST",
+        "B": "Szyfruje RST",
+        "C": "Wymaga TLS",
+        "D": "Wymaga dokładnego seq; RST w oknie wywołuje challenge ACK"
+      },
+      "correct": "D",
+      "explanation": "Ochrona sesji."
+    },
+    {
+      "question": "Nakładające się segmenty z różną treścią w ruchu to:",
+      "options": {
+        "A": "Objaw zero window",
+        "B": "Możliwa próba ominięcia IDS — sygnał alarmowy",
+        "C": "Normalne retransmisje",
+        "D": "Keepalive"
+      },
+      "correct": "B",
+      "explanation": "Suricata/Zeek."
+    },
+    {
+      "question": "Jak policzyć bajty wysłane przez serwer w sesji (numery względne)?",
+      "options": {
+        "A": "Ostatni seq klienta",
+        "B": "Ostatni ack klienta − 1",
+        "C": "Suma okien",
+        "D": "Liczba pakietów × 1500"
+      },
+      "correct": "B",
+      "explanation": "SYN zajmuje numer 0→1."
+    },
+    {
+      "question": "Ile segmentów po 1448 B mieści dziura 43 440 B?",
+      "options": {
+        "A": "30",
+        "B": "29",
+        "C": "43",
+        "D": "31"
+      },
+      "correct": "A",
+      "explanation": "Z labu."
+    },
+    {
+      "question": "W przechwycie z labu ACK stał na 399854, a SACK rósł o 1448 z każdym ACK. Dlaczego?",
+      "options": {
+        "A": "Nadawca retransmitował",
+        "B": "Odbiorca zmniejszał okno",
+        "C": "Kolejne segmenty za dziurą rozszerzały odebrany blok",
+        "D": "To błąd przechwytu"
+      },
+      "correct": "C",
+      "explanation": "Prawa krawędź rośnie."
+    },
+    {
+      "question": "Po retransmisji 399854:401302 ACK wyniósł 401302, a nie 443294. Dlaczego?",
+      "options": {
+        "A": "Bo SACK był wyłączony",
+        "B": "Bo serwer zmienił ISN",
+        "C": "Bo ACK jest losowy",
+        "D": "Wypełniono tylko początek dziury — reszta 401302–443294 dalej brakowała"
+      },
+      "correct": "D",
+      "explanation": "Dziura miała 30 segmentów."
+    },
+    {
+      "question": "Dane z bloku SACK mogą zostać przez odbiorcę porzucone (reneging). Co z tego wynika dla nadawcy?",
+      "options": {
+        "A": "Może je od razu usunąć",
+        "B": "Nadawca nie może usunąć tych danych z bufora, dopóki nie potwierdzi ich kumulatywny ACK",
+        "C": "Musi zamknąć połączenie",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "SACK jest podpowiedzią."
+    },
+    {
+      "question": "Co pokazuje Follow TCP Stream w Wiresharku?",
+      "options": {
+        "A": "Statystyki DNS",
+        "B": "Listę pakietów ICMP",
+        "C": "Tylko nagłówki",
+        "D": "Złożony strumień danych aplikacji w obu kierunkach"
+      },
+      "correct": "D",
+      "explanation": "Rekonstrukcja."
+    },
+    {
+      "question": "Pole „Bytes in flight” w analizie Wiresharka oznacza:",
+      "options": {
+        "A": "Rozmiar okna odbiorcy",
+        "B": "Dane w buforze aplikacji",
+        "C": "Dane wysłane, a jeszcze niepotwierdzone",
+        "D": "Rozmiar pliku"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 05/06."
+    },
+    {
+      "question": "Jak w Javie bezpiecznie porównać numery sekwencyjne z zawinięciem?",
+      "options": {
+        "A": "(a − b) < 0 na typie int",
+        "B": "a < b na long bez maski",
+        "C": "Math.max(a, b)",
+        "D": "Nie da się"
+      },
+      "correct": "A",
+      "explanation": "Arytmetyka ze znakiem."
+    },
+    {
+      "question": "Wszystkie dane potwierdzone szybko, odpowiedź przyszła po 2 s. Gdzie szukać przyczyny?",
+      "options": {
+        "A": "W sieci",
+        "B": "W MTU",
+        "C": "W DNS",
+        "D": "W aplikacji serwera"
+      },
+      "correct": "D",
+      "explanation": "Sieć zrobiła swoje."
+    },
+    {
+      "question": "Który wiersz przechwytu świadczy o utracie danych w sieci (a nie w przechwycie)?",
+      "options": {
+        "A": "FIN od klienta",
+        "B": "Duplikaty ACK z SACK i późniejsza retransmisja tego zakresu",
+        "C": "ACKed unseen segment",
+        "D": "Pojedynczy SYN"
+      },
+      "correct": "B",
+      "explanation": "Odbiorca naprawdę nie miał danych."
+    },
+    {
+      "question": "Czym jest „spurious retransmission”?",
+      "options": {
+        "A": "Zbędna retransmisja danych, które już dotarły",
+        "B": "Zmiana okna",
+        "C": "RST od firewalla",
+        "D": "Utrata SYN"
+      },
+      "correct": "A",
+      "explanation": "Opóźniony ACK."
+    },
+    {
+      "question": "Co zrobi odbiorca, gdy dostanie segment w całości już potwierdzony?",
+      "options": {
+        "A": "Przekaże aplikacji drugi raz",
+        "B": "Wyśle RST",
+        "C": "Odrzuci dane i wyśle ACK (ew. z D-SACK)",
+        "D": "Zamknie połączenie"
+      },
+      "correct": "C",
+      "explanation": "Duplikat."
+    }
+  ]
 }
