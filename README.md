@@ -1,248 +1,110 @@
 <div align="center">
+  <img src="frontend/public/favicon.svg" width="76" height="76" alt="" />
 
-# 🧭 JavaQuest
+  <h1>JavaQuest</h1>
 
-**Interaktywna platforma do nauki programowania — teoria, zadania i quizy, które uczą na długo, a nie tylko na jutro.**
+  <p><strong>Platforma do nauki programowania z quizami i systemem powtórek.</strong></p>
 
-![Java](https://img.shields.io/badge/Java-21-b5502a?logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.4-6db33f?logo=springboot&logoColor=white)
-![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=black)
-![Vite](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql&logoColor=white)
-![Status](https://img.shields.io/badge/status-w%20budowie-d59a3c)
+  <p>
+    <img src="https://img.shields.io/badge/Java-21-b5502a?logo=openjdk&logoColor=white" alt="Java 21" />
+    <img src="https://img.shields.io/badge/Spring_Boot-3.4-4d8332?logo=springboot&logoColor=white" alt="Spring Boot 3.4" />
+    <img src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" alt="React 19" />
+    <img src="https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
+  </p>
 
-[Kursy](#-kursy) · [Jak się tu uczy](#-jak-się-tu-uczy) · [Mastery](#-mastery--gwiazdki-które-się-starzeją) · [Szybki start](#-szybki-start) · [API](#-api) · [Architektura](#-architektura) · [Dokumentacja](#-mapa-dokumentacji)
-
+  <p><a href="#szybki-start">Uruchom lokalnie</a> · <a href="#co-sprawdzić-po-uruchomieniu">Zobacz aplikację</a> · <a href="#architektura">Przejdź do kodu</a></p>
 </div>
 
----
+JavaQuest zaczął się jako moje repetytorium Javy. Rozwinąłem go w aplikację full-stack, która łączy sześć kursów, serwerowy silnik quizów i model utrwalania wiedzy oparty na historii prób. Katalog i lekcje możesz przeglądać od razu w **trybie gościa**.
 
-JavaQuest zaczął się jako moja osobista encyklopedia i repetytorium Javy — lekcja po lekcji, od
-zmiennych po mikroserwisy. Dziś to **pełna aplikacja webowa** (Spring Boot + React), która serwuje
-ten kurs i cztery kolejne, z kontem użytkownika, postępem i quizami ocenianymi po stronie serwera.
+## Co sprawdzić po uruchomieniu
 
-## 📚 Kursy
+1. **Otwórz lekcję HashMap.** Porównaj teorię, zadania z podpowiedziami i podgląd quizu z maksymalnie trzema pytaniami. [HashMap w lokalnej aplikacji](http://localhost:8082/rozdzial/_03_collections/08_HashMap)
+2. **Wejdź w „Powtórkę rozdziału”.** To ostatnia lekcja ukończonego rozdziału Javy, JavaScriptu, Reacta lub Linuksa. Quiz korzysta z puli całego rozdziału, a zakładka „Zadania” tasuje ćwiczenia przy każdym wejściu. [Powtórka kolekcji w lokalnej aplikacji](http://localhost:8082/rozdzial/_03_collections/ChapterReview)
+3. **Załóż lokalne konto.** Rozpocznij quiz, odśwież stronę i wznów próbę. Po odpowiedzi zobaczysz wyjaśnienie, a po ukończeniu wynik. Konto zapisuje również ukończone lekcje, punkty i tematy do powtórki.
 
-Przełącznik na panelu głównym — sześć równoległych torów na jednym backendzie:
+## Co kryje się pod interfejsem
 
-| Tor | Rozdziały | Lekcje | Pytania quizowe | Zadania | Stan |
-|---|---:|---:|---:|---:|---|
-| ☕ **Java** (domyślny) | 41 | 760 | ~68 800 | ~20 900 | ✅ kompletny |
-| 🟨 **JavaScript** | 14 | 90 | ~9 000 | ~2 700 | ✅ kompletny |
-| ⚛️ **React** | 24 | 174 | — | — | 🚧 zarys, lekcje w przygotowaniu |
-| 🐧 **Linux** | 46 | 437 | — | — | 🚧 teoria w toku |
-| 🎓 **OCP Java 21** | 14 | 38 | 2 026 | 500 | ✅ kompletny |
-| 🌐 **Sieci i Security** | 27 | 231 | — | — | 🚧 zarys, lekcje w przygotowaniu |
+| Mechanizm | Jak działa |
+| --- | --- |
+| **Quiz z rotacją pytań** | Nowa próba obejmuje do 20 pytań. Losowanie uwzględnia wcześniejsze błędy i pytania jeszcze niewidziane. Backend zapisuje odpowiedzi, wznawia otwartą próbę i ocenia wynik. [Kod silnika](src/main/java/com/example/javaquest/platform/quiz/QuizService.java) |
+| **Mastery i plan powtórek** | Historia zaliczonych prób oraz bieżący czas wyznaczają poziom opanowania lekcji. Zaliczanie po odpowiednim odstępie może podnieść poziom. Dłuższa przerwa może go obniżyć. Wstrzykiwany `Clock` pozwala testować te granice. [Reguły](src/main/java/com/example/javaquest/platform/mastery/MasteryPolicy.java) |
+| **Powtórki rozdziałów** | Przy starcie loader składa pulę pytań i zadań z lekcji danego rozdziału. Powtórka powstaje, gdy wszystkie jego lekcje mają teorię, zadania i quiz. [Importer treści](src/main/java/com/example/javaquest/platform/content/LessonContentLoader.java) |
+| **Gość i konto** | Publiczny odczyt udostępnia kursy, treści i podgląd quizu. Oceniane próby, postęp i dane konta wymagają uwierzytelnienia. [Konfiguracja dostępu](src/main/java/com/example/javaquest/platform/auth/SecurityConfig.java) |
 
-Kurs Javy prowadzi od podstaw języka, przez OOP, kolekcje, wielowątkowość, JDBC, Hibernate i cały
-ekosystem Springa (Boot, Data JPA, Security, testy, WebFlux, messaging, Cloud), aż po algorytmy,
-architekturę i bazy NoSQL.
+## Kursy
 
-Tor **OCP Java 21** przygotowuje do egzaminu Oracle Certified Professional: Java SE 21 Developer
-(1Z0-830): lekcja wprowadzająca, bank 2 026 autorskich pytań w formacie egzaminu (ściąga reguł
-w każdej lekcji, kod pytań sprawdzony kompilatorem JDK z `--release 21`) oraz „Test wiedzy Java” —
-500 pytań otwartych z całego ekosystemu (JVM, SQL i transakcje, Spring, testy), wyświetlanych
-w losowej kolejności. Źródła treści i narzędzia: `scripts/content-migration/ocp/`.
+| Kurs | Zakres |
+| --- | --- |
+| **Java** | Od składni i kolekcji po współbieżność, bazy danych, Springa i architekturę. |
+| **JavaScript** | Język, asynchroniczność, moduły i środowisko przeglądarki. |
+| **React** | Komponenty, stan, routing, formularze, integracja z API i przykłady w JSX oraz TSX. |
+| **Linux** | Terminal, administracja, Bash, usługi, kontenery i wdrożenie aplikacji Spring Boot. |
+| **OCP Java 21** | Trening do egzaminu 1Z0-830 z pytaniami testowymi i otwartymi. |
+| **Sieci i cyberbezpieczeństwo** | Rozwijany kurs z diagramami i scenariuszami diagnostycznymi. Gotowe materiały obejmują m.in. Ethernet, IP, TCP i DNS. |
 
-Każda lekcja to:
+## Szybki start
 
-- 📖 **Teoria** — bloki w stałym standardzie: wstęp, definicje, analogie, przykłady kodu,
-  „źle / dobrze”, pułapki, notatki;
-- 🛠️ **Zadania** — z podpowiedzią i rozwiązaniem do odsłonięcia;
-- ❓ **Quiz** — pula zwykle **100 pytań ABCD** z wyjaśnieniem każdej odpowiedzi.
+**Wymagania** JDK 21 lub nowszy oraz Node.js 20.19+ z linii 20 albo Node.js 22.12 lub nowszy. Maven Wrapper jest w repozytorium.
 
-Dodatkowo zakładka **„Krytyczne tematy”** zbiera zagadnienia najważniejsze w codziennej pracy
-Java Developera.
+<details open>
+<summary><strong>Windows · PowerShell</strong></summary>
 
-## 🧠 Jak się tu uczy
+```powershell
+Push-Location frontend
+npm ci
+npm run build
+Pop-Location
 
-Platforma jest projektowana pod **długoterminowe zapamiętywanie**, a nie zbieranie punktów:
-
-| Idea | Jak jest zrealizowana |
-|---|---|
-| **Retrieval practice** | quiz to ćwiczenie przypominania, nie egzamin — natychmiastowy feedback i wyjaśnienie po każdej odpowiedzi, bez kar za błędy |
-| **Rotacja pytań** | z puli ~100 serwer losuje 20, najpierw te, których jeszcze nie widziałeś; kolejność zawsze inna |
-| **Powrót do błędów** | do 5 pytań, na które ostatnio odpowiedziałeś źle, wraca w kolejnym losowaniu |
-| **Spacing** | kolejne gwiazdki dają tylko powtórki po przerwie — trzy zaliczenia z rzędu niczego nie dają |
-| **Mastery learning** | zaliczenie od 80% poprawnych (16 / 20), niezaliczony quiz = nowe losowanie |
-| **Bez presji** | nie ma streaków, leaderboardu ani zablokowanych rozdziałów — każda lekcja jest zawsze otwarta |
-
-## ⭐ Mastery — gwiazdki, które się starzeją
-
-Przy każdej lekcji widać jej **stan opanowania**:
-
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.mainClass=com.example.javaquest.web.JavaQuestApplication" "-Dspring-boot.run.profiles=h2" "-Dspring-boot.run.arguments=--app.mail.confirmation-required=false"
 ```
-HashMap        ★★☆
-TreeMap        ★☆☆   Warto powtórzyć
-LinkedHashMap  ☆☆☆   Proponowana następna
-```
-
-Gwiazdki to **aktualnie potwierdzona wiedza**, nie XP. Zdobywa się je wyłącznie zaliczonym quizem,
-a kolejne tylko powtórką po przerwie:
-
-```
- ☆☆☆ ──zaliczony quiz──▶ ★☆☆ ──powtórka następnego dnia──▶ ★★☆ ──powtórka po tygodniu──▶ ★★★
-                           ▲                                  │  ▲                          │
-                           └──────── długo bez powtórki ──────┘  └── długo bez powtórki ────┘
-                                     (★ to podłoga)                (powtórka przywraca ★)
-```
-
-- **Quiz zawsze można rozwiązać.** Zaliczenie „za wcześnie” jest zapisane, ale gwiazdki nie rusza.
-- **Błędy nic nie zabierają** — gwiazdka może zniknąć tylko przez długi brak powtórek.
-- **Nie zobaczysz żadnych dat ani liczników** — tylko stan wiedzy i neutralne „Warto powtórzyć”.
-- Ćwiczenia programistyczne nie dają gwiazdek (platforma nie wykonuje kodu, a kliknięciu
-  „zrobione” nie ufamy). Checkbox „Zrobiłem tę lekcję” zostaje — to osobna, prywatna notatka.
-
-<details>
-<summary><b>Szczegóły dla dewelopera</b></summary>
-
-- Mastery **nie jest zapisywane** — to deterministyczna funkcja historii zaliczonych podejść
-  (`quiz_attempts`) i bieżącego czasu z wstrzykiwanego `Clock`. Brak schedulera, brak migracji
-  przy zmianie reguł, nie da się przyznać gwiazdki dwa razy.
-- Wszystkie interwały w jednym miejscu: `MasteryProperties` / `platform.mastery.*`:
-
-  | Parametr | Domyślnie | Znaczenie |
-  |---|---|---|
-  | `min-questions` | 10 | podejście z mniejszą liczbą pytań nie jest zdarzeniem mastery |
-  | `spacing-level1` | 20h | ★ → ★★ |
-  | `spacing-level2` | 6d | ★★ → ★★★ |
-  | `spacing-level3` | 30d | odświeżenie ★★★ (reset starzenia) |
-  | `retention-level3` | 60d | ★★★ bez powtórki → ★★ |
-  | `retention-level2` | 30d | ★★ bez powtórki → ★ |
 
 </details>
 
-## 🚀 Szybki start
-
-**Wymagania:** JDK 21+, Node.js 20+, Docker (opcjonalnie — jest tryb H2 w pamięci).
+<details>
+<summary><strong>Linux · macOS</strong></summary>
 
 ```bash
-# 1. Baza danych (PostgreSQL 16 zgodny z domyślną konfiguracją)
-docker compose up -d
+(cd frontend && npm ci && npm run build)
 
-# 2. Sekrety: skopiuj wzór i uzupełnij hasło SMTP + sekret JWT
-cp src/main/resources/javaquest-platform-secrets.properties.example \
-   src/main/resources/javaquest-platform-secrets.properties
-
-# 3. Frontend → src/main/resources/static
-cd frontend && npm install && npm run build && cd ..
-
-# 4. Backend (port 8082)
-./mvnw spring-boot:run -Dspring-boot.run.mainClass=com.example.javaquest.web.JavaQuestApplication
+./mvnw spring-boot:run \
+  -Dspring-boot.run.mainClass=com.example.javaquest.web.JavaQuestApplication \
+  -Dspring-boot.run.profiles=h2 \
+  -Dspring-boot.run.arguments=--app.mail.confirmation-required=false
 ```
 
-Aplikacja: **http://localhost:8082** · Swagger UI: **http://localhost:8082/swagger-ui.html**
+</details>
 
-| Wariant | Jak |
-|---|---|
-| Bez Dockera / Postgresa | dodaj `--spring.profiles.active=h2` (baza w pamięci, dane znikają po restarcie) |
-| Frontend z hot-reloadem | `cd frontend && npm run dev` |
-| Bez wysyłki maili (dev) | `app.mail.confirmation-required=false` w pliku secrets — konto aktywne od razu |
-| Windows | `mvnw.cmd spring-boot:run "-Dspring-boot.run.mainClass=com.example.javaquest.web.JavaQuestApplication"` |
+Po zakończeniu importu treści otwórz [JavaQuest na porcie 8082](http://localhost:8082). Profil H2 trzyma dane w pamięci, więc lokalne konta i postęp znikają po zatrzymaniu procesu. Podane polecenie pozwala zarejestrować konto bez konfiguracji SMTP.
 
-### 🔐 Konto i logowanie
+**PostgreSQL** uruchomisz przez `docker compose up -d`. Pomiń wtedy argument `spring-boot.run.profiles=h2`. Konfigurację SMTP i stały sekret JWT możesz ustawić w lokalnym pliku na podstawie [wzoru konfiguracji](src/main/resources/javaquest-platform-secrets.properties.example).
 
-Cały `/api/**` wymaga tokenu JWT (poza rejestracją, logowaniem, potwierdzeniem i resetem hasła).
-
-```
-rejestracja ──▶ mail z linkiem /potwierdz?token=… (24 h) ──▶ aktywacja ──▶ logowanie (JWT, 7 dni)
-```
-
-Konfiguracja platformy żyje w `src/main/resources/javaquest-platform.properties` (baza, Hibernate
-`ddl-auto=update`, SMTP Gmail, JWT, quiz, mastery). Hasło SMTP (*hasło aplikacji* Google) i sekret
-JWT trzymaj w `javaquest-platform-secrets.properties` — plik jest w `.gitignore`.
-
-## 🔌 API
-
-| Metoda | Ścieżka | Opis |
-|---|---|---|
-| `POST` | `/api/auth/register` · `/login` · `/forgot-password` · `/reset-password` | konto |
-| `GET` | `/api/auth/confirm?token=` · `/api/auth/me` | aktywacja, bieżący użytkownik |
-| `GET` | `/api/chapters?track=JAVA\|JAVASCRIPT\|REACT\|LINUX\|OCP` | rozdziały toru |
-| `GET` | `/api/chapters/{c}/lessons` | lekcje rozdziału |
-| `GET` | `/api/chapters/{c}/lessons/{l}/theory` · `/exercises` | treść lekcji |
-| `GET` | `/api/chapters/{c}/lessons/{l}/quiz` | stan quizu + mastery lekcji |
-| `POST` | `/api/chapters/{c}/lessons/{l}/quiz/attempts` | start (lub wznowienie) podejścia |
-| `POST` | `/api/chapters/{c}/lessons/{l}/quiz/attempts/{id}/answers` | odpowiedź na jedno pytanie |
-| `GET` | `/api/mastery[?track=]` | gwiazdki wszystkich lekcji użytkownika |
-| `GET` | `/api/mastery/reviews[?track=]` | lekcje, przy których powtórka teraz coś da |
-| `GET` · `PUT` | `/api/progress` · `/api/chapters/{c}/lessons/{l}/progress` | checkbox „zrobione” |
-| `GET` | `/api/critical-topics` | krytyczne tematy Java Developera |
-
-Quiz jest odporny na typowe sztuczki: pytania i wynik liczy serwer, poprawna odpowiedź wraca dopiero
-po udzieleniu własnej, odpowiedzi nie da się zmienić, otwartego podejścia nie da się porzucić i
-wylosować od nowa, a równoległe wysłanie tej samej odpowiedzi kończy się `409` (blokada optymistyczna).
-
-## 🏗️ Architektura
+## Architektura
 
 ```mermaid
 flowchart LR
-    subgraph Przeglądarka
-        UI["React 19 + Vite<br/>frontend/"]
-    end
-    subgraph "Spring Boot :8082"
-        SEC["Spring Security<br/>filtr JWT"]
-        API["REST: auth · chapter · content<br/>quiz · mastery · progress · topics"]
-        LOAD["Start: ContentReset → ContentSeeder<br/>→ LessonContentLoader"]
-    end
-    JSON[("content/*.json<br/>1 287 lekcji")]
-    DB[("PostgreSQL / H2")]
-    UI -- "fetch + Bearer JWT" --> SEC --> API
-    API --> DB
-    JSON --> LOAD --> DB
+    Browser["React · Vite"] -->|"REST /api · JWT dla konta"| Spring["Spring Boot"]
+    Spring --> Quiz["Quiz · Mastery · Postęp"]
+    Spring --> Catalog["Katalog · Treść lekcji"]
+    Quiz --> DB[("PostgreSQL / H2")]
+    Catalog --> DB
+    JSON["Lekcje JSON"] --> Loader["Import i składanie powtórek"]
+    Loader --> DB
 ```
 
-- **Treść jest pochodną plików** `src/main/resources/content/<rozdział>/<lekcja>.json` — przy każdym
-  starcie tabele treści są czyszczone i zasiewane od nowa (edycja JSON-a = restart, bez migracji).
-- **Dane użytkownika są trwałe** (`app_user`, tokeny, `lesson_progress`, `quiz_attempts`,
-  `quiz_attempt_questions`) i wskazują lekcje **kluczami naturalnymi** (slug rozdziału + lekcji, numer
-  pytania), więc przeżywają każdy reseed treści.
-- Platforma żyje w `com.example.javaquest.platform.*` (domena) i `com.example.javaquest.web`
-  (bootstrap) — celowo odizolowana od kodu lekcji kursu, który ma własne konteksty Springa.
+Spring Boot serwuje produkcyjny build Reacta i API na tym samym porcie. Przy starcie aplikacja odtwarza treść kursów z JSON. Dane kont, postęp użytkowników i historia prób są przechowywane osobno od importowanych materiałów.
 
-```
-javaQuest/
-├── frontend/                       React + Vite (strony, komponenty, kontekst postępu)
-├── src/main/java/com/example/javaquest/
-│   ├── web/                        punkt wejścia aplikacji, SPA fallback
-│   ├── platform/
-│   │   ├── auth/  user/            rejestracja, JWT, maile, reset hasła
-│   │   ├── chapter/  content/      rozdziały, lekcje, ładowanie treści z JSON
-│   │   ├── quiz/                   losowanie, ocena, historia podejść
-│   │   ├── mastery/                gwiazdki: polityka, konfiguracja, endpointy
-│   │   ├── progress/  topics/      checkbox „zrobione”, krytyczne tematy
-│   └── liveCodeVersion/            kod źródłowy lekcji kursu Java (podstawa programowa)
-├── src/main/resources/content/     treść lekcji wszystkich torów (JSON)
-└── dodatkowe materiały/            materiały źródłowe kursów JS i Linux
-```
+- [Frontend](frontend/src) · React, React Router i Vite
+- [Backend platformy](src/main/java/com/example/javaquest/platform) · Spring Web, Spring Security, JPA i Hibernate
+- [Treść kursów](src/main/resources/content) · teoria, ćwiczenia i banki pytań
+- [Testy platformy](src/test/java/com/example/javaquest/platform) · JUnit 5, AssertJ, MockMvc i H2
+- [Swagger UI w lokalnej aplikacji](http://localhost:8082/swagger-ui.html) · kontrakty API
 
-## 🧪 Testy
+## Testy
 
 ```bash
-./mvnw test -Dtest='MasteryPolicyTest,MasteryServiceTest,QuizRulesTest,QuizMasteryIntegrationTest,LessonContentFilesTest'
+./mvnw test -Dtest=MasteryPolicyTest,QuizRulesTest,QuizMasteryIntegrationTest,LinuxCourseApiRegressionTest,ReactCourseApiRegressionTest,OcpCourseApiRegressionTest
+(cd frontend && npm ci && npm run test:api)
 ```
 
-| Test | Co sprawdza |
-|---|---|
-| `MasteryPolicyTest` | zdobywanie, spacing, anty-farming, starzenie, odzyskiwanie, granice interwałów |
-| `MasteryServiceTest` | niezależność użytkowników, lekcji i torów JAVA / JAVASCRIPT / LINUX, kolejka powtórek |
-| `QuizRulesTest` | próg zaliczenia, losowanie, preferencja niewidzianych, powrót błędnych pytań |
-| `QuizMasteryIntegrationTest` | pełny przepływ quiz → gwiazdki na H2 z przestawianym zegarem, 409 przy powtórnej odpowiedzi |
-| `LessonContentFilesTest` | poprawność wszystkich plików treści lekcji |
-
-Testy czasu nigdy nie używają realnego zegara — `Clock` jest wstrzykiwany.
-
-## 🧰 Stos technologiczny
-
-**Backend:** Java 21 · Spring Boot 3.4 (Web, Data JPA, Security, Mail, Validation) · Hibernate ·
-JJWT · springdoc-openapi · PostgreSQL 16 / H2 · JUnit 5 · Mockito · AssertJ
-**Frontend:** React 19 · React Router 7 · Vite 8 · oxlint
-**Narzędzia:** Maven Wrapper · Docker Compose · Git
-
----
-
-<div align="center">
-
-🚧 Projekt rozwijany lekcja po lekcji — kolejne w drodze.
-
-</div>
+W PowerShell użyj `.\mvnw.cmd` oraz przekaż cały argument `-Dtest=...` w cudzysłowie. Testy integracyjne sprawdzają m.in. dostęp gościa, zapis wyniku i pule powtórek na podstawie materiałów źródłowych.
