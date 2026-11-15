@@ -1,5 +1,1350 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss rozdziału: cztery usterki, zero wskazówek",
+      "image": "netsec/ns03-18-topology.svg",
+      "imageAlt": "Topologia Boss Lab: klient 10.1.0.130 w LAN 10.1.0.0/24, router R1 (10.1.0.1, 172.16.12.1/30), R2 (172.16.12.2/30, 172.16.23.1/30), R3 z NAT (172.16.23.2/30, 203.0.113.1/24) i serwer 203.0.113.10 z HTTP na porcie 8080. Łącze R2–R3 ma MTU 1400. Cel: check.sh 5 na 5.",
+      "body": "Zgłoszenie z produkcji brzmi zawsze tak samo: **„aplikacja nie łączy się z serwerem”**. Nikt nie powie Ci, że winna jest maska, brak trasy powrotnej, NAT czy MTU — musisz to udowodnić sam, pakiet po pakiecie.\n\nTen Boss łączy cały rozdział: **adresację i maski** (04–06), **tablice routingu i trasy statyczne** (07–08), **NAT** (09), **ICMP i traceroute** (10), **MTU i Path MTU Discovery** (11). Budujesz w Linuksie pięć przestrzeni nazw sieciowych (**network namespaces** — te same, na których stoją kontenery Dockera i pody Kubernetes): klient, trzy routery i serwer HTTP. Skrypt `setup.sh` wprowadza **cztery ukryte usterki**. Twoje zadanie:\n\n1. doprowadzić `check.sh` do wyniku **5/5**,\n2. dla każdej usterki zapisać **objaw → dowód → przyczynę → poprawkę**,\n3. zebrać **pcap dowodowy** (tcpdump) dla co najmniej dwóch usterek,\n4. uruchomić sondę Java i powiązać wyjątki z warstwami.\n\nNie czytaj `setup.sh` w poszukiwaniu odpowiedzi — w prawdziwej sieci nie ma skryptu, który zdradza, co zepsuto. Używaj wyłącznie narzędzi diagnostycznych. Rozwiązanie jest na końcu lekcji (blok „Rozwiązanie”) — zajrzyj tam dopiero po własnej próbie.\n\nCele: Network+ N10-009 domena 5 (metodologia rozwiązywania problemów, narzędzia), CCNA v2 (weryfikacja routingu IPv4, NAT), CySA+ (analiza ruchu jako dowód).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Zasady gry i słownik dowodów",
+      "body": "- **Objaw** — co widzi użytkownik lub aplikacja: „Network is unreachable”, timeout połączenia, wiszące pobieranie.\n- **Dowód** — obserwacja, którą każdy może powtórzyć: wyjście `ip route`, licznik reguły `iptables -v`, linia z `tcpdump`. Hipoteza bez dowodu to zgadywanie.\n- **Przyczyna źródłowa** — najmniejsza zmiana konfiguracji, która tłumaczy objaw (a nie „restart pomógł”).\n- **Network namespace** — osobny stos sieciowy jądra Linuksa (interfejsy, trasy, reguły iptables). `ip netns exec r2 <polecenie>` uruchamia polecenie „wewnątrz” routera R2; `ip -n r2 …` to skrót dla poleceń ip.\n- **veth** — wirtualny kabel: para interfejsów, co wejdzie jednym końcem, wyjdzie drugim.\n- **Droga powrotna** — trasa, którą wraca odpowiedź; routing jest **niezależny w każdą stronę** i każdy router decyduje sam.\n- **`ip route get <adres>`** — pyta jądro: „którędy wysłałbyś pakiet do tego adresu?”. Najszybszy test tablicy routingu.\n- **Liczniki reguł** — `iptables -L -v -n` i `-t nat -L -v -n` pokazują, ile pakietów pasowało do każdej reguły. Licznik 0 przy regule, która „powinna działać”, to mocny dowód.\n- **`ping -M do -s N`** — ping z ustawionym DF i ładunkiem N bajtów; pakiet IP ma N + 28 B (ICMP 8 + IP 20). Narzędzie do mierzenia MTU ścieżki.\n- **Czarna dziura PMTUD** — za duże pakiety z DF są porzucane, a ICMP „Fragmentation Needed” nie dociera do nadawcy (lekcja 11).\n- **pcap dowodowy** — zapis `tcpdump -w plik.pcap` z miejsca, w którym widać problem; dołączasz go do opisu incydentu.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "List, który nie dotarł",
+      "body": "Wysyłasz list (pakiet) przez cztery urzędy pocztowe (routery). Odpowiedź nie przychodzi. Gdzie szukać?\n- **Zła maska** — myślisz, że skrzynka pocztowa (brama) stoi na innej ulicy niż Twoja, więc nawet nie wychodzisz z domu: „nie mam jak tam dojść”.\n- **Brak drogi powrotnej** — list dociera, adresat odpisuje, ale urząd w połowie drogi nie zna Twojej ulicy i odsyła odpowiedź „gdzieś dalej”, a tamten urząd odsyła ją z powrotem. List krąży, aż zniszczy się od stempli (TTL).\n- **Brak NAT** — wysyłasz list z adresem zwrotnym „pokój 130 w biurowcu”, bez nazwy ulicy. Adresat nie wie, dokąd odpisać. Recepcja (NAT) miała podmieniać adres zwrotny na adres biurowca — ale tylko dla pokojów 1–127.\n- **Czarna dziura PMTUD** — krótkie kartki przechodzą, ale paczka nie mieści się w okienku jednego urzędu. Urzędnik powinien odesłać „paczka za duża, max 1400” — tylko że ma zakaz wysyłania jakiejkolwiek korespondencji (blokada ICMP). Nadawca wysyła tę samą paczkę w nieskończoność.\n- **tcpdump** to kamera przy okienku: zamiast pytać „czy list przeszedł?”, oglądasz nagranie.",
+      "code": null
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Uruchom lab (izolowany kontener, 2 minuty)",
+      "body": "Lab działa w dowolnym Linuksie z uprawnieniami root; najbezpieczniej w jednorazowym kontenerze uprzywilejowanym (namespace'y nie dotkną Twojego systemu):\n\n1. `docker run --rm -it --privileged -v \"$PWD:/lab\" debian:12 bash`\n2. W kontenerze: `apt-get update && apt-get install -y iproute2 iptables procps python3 curl iputils-ping tcpdump traceroute`\n3. Zapisz `setup.sh` i `check.sh` (poniżej i w bloku „kod podstawowy”), uruchom `bash setup.sh`, potem `bash check.sh` — startujesz od **0/5**.\n4. Pomocnik: `x() { ip netns exec \"$@\"; }` — wtedy `x r2 ip route`, `x client ping 10.1.0.1`.\n5. Pracuj metodą z następnego bloku, zapisuj każdą obserwację.\n6. pcap: `x r2 tcpdump -ni b0 -w /lab/petla.pcap icmp &`, wykonaj test, `kill %1` — plik otworzysz w Wiresharku na hoście.\n\nPo zakończeniu `exit` — kontener i wszystkie namespace'y znikają. (Wersja z FRR zamiast tras statycznych: zainstaluj `frr` i uruchom OSPF jak w lekcji 14 — usterka 2 przybiera wtedy postać „LAN nieogłoszony w OSPF”.)",
+      "code": "#!/usr/bin/env bash\n# setup.sh — Boss 03/18 „Gdzie zniknął mój pakiet?” (root, iproute2, iptables, python3, curl)\n# Uruchamiaj WYŁĄCZNIE w maszynie/kontenerze labowym:  docker run --rm -it --privileged debian:12\n# apt-get update && apt-get install -y iproute2 iptables procps python3 curl iputils-ping tcpdump\nset -euo pipefail\nx() { ip netns exec \"$@\"; }\nfor ns in client r1 r2 r3 server; do ip netns add $ns; ip -n $ns link set lo up; done\nlink() {   # para veth: tworzona pod tymczasowymi nazwami, przenoszona i nazywana w namespace'ach\n  ip link add vtmpA type veth peer name vtmpB\n  ip link set vtmpA netns $1; ip -n $1 link set vtmpA name $2\n  ip link set vtmpB netns $3; ip -n $3 link set vtmpB name $4\n}\nlink client eth0 r1 lan0; link r1 wan0 r2 a0; link r2 b0 r3 a0; link r3 wan0 server eth0\nfor p in client:eth0 r1:lan0 r1:wan0 r2:a0 r2:b0 r3:a0 r3:wan0 server:eth0; do ip -n ${p%%:*} link set ${p#*:} up; done\nip -n r2 link set b0 mtu 1400; ip -n r3 link set a0 mtu 1400          # łącze R2–R3 to „tunel”\nfor r in r1 r2 r3; do x $r sysctl -qw net.ipv4.ip_forward=1; done\n\nip -n client addr add 10.1.0.130/25 dev eth0\nip -n client route add default via 10.1.0.1 2>/dev/null || true\nip -n r1 addr add 10.1.0.1/24 dev lan0\nip -n r1 addr add 172.16.12.1/30 dev wan0\nip -n r1 route add default via 172.16.12.2\nip -n r2 addr add 172.16.12.2/30 dev a0\nip -n r2 addr add 172.16.23.1/30 dev b0\nip -n r2 route add default via 172.16.23.2\nip -n r3 addr add 172.16.23.2/30 dev a0\nip -n r3 addr add 203.0.113.1/24 dev wan0\nip -n r3 route add 10.1.0.0/24 via 172.16.23.1\nx r3 iptables -t nat -A POSTROUTING -o wan0 -s 10.1.0.0/25 -j MASQUERADE\nx r3 iptables -A OUTPUT -p icmp -j DROP\nip -n server addr add 203.0.113.10/24 dev eth0                         # brak trasy domyślnej — jak w Internecie\n\nmkdir -p /tmp/boss-www && echo \"ok\" > /tmp/boss-www/small.txt\nhead -c 200000 /dev/urandom > /tmp/boss-www/big.bin\nx server python3 -m http.server 8080 --bind 203.0.113.10 --directory /tmp/boss-www > /tmp/boss-srv.log 2>&1 &\nsleep 1; echo \"Lab gotowy. Cel: ./check.sh = 5/5 OK.\""
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Metoda: skok po skoku, w obie strony",
+      "image": "netsec/ns03-18-method.svg",
+      "imageAlt": "Metoda diagnozy w sześciu krokach: adres i maska, pierwszy skok i ARP, kolejne skoki z ping i traceroute, droga powrotna z ip route get i tcpdump, translacja NAT z licznikami reguł, rozmiar pakietu z ping -M do i dużą odpowiedzią HTTP.",
+      "body": "Nie skacz od razu do „to pewnie firewall”. Idź od siebie w stronę celu i przy każdym skoku sprawdzaj **oba kierunki**. Każdy test, który przechodzi, wyklucza całą klasę przyczyn. Przykładowa sekwencja poleceń dla tego labu:",
+      "code": "x client ip -br addr; x client ip route                 # 1. adres, maska, trasa domyślna\nx client ping -c1 10.1.0.1; x client ip neigh            # 2. brama i ARP\nx client traceroute -n 203.0.113.10                      # 3. kolejne skoki (\"*\" = brak ICMP z danego skoku)\nx client ping -c1 172.16.12.2                            #    pojedyncze routery\nfor r in r1 r2 r3; do echo $r; x $r ip route get 10.1.0.130; done   # 4. droga powrotna\nx r2 tcpdump -lni b0 -v icmp                             #    ta sama odpowiedź z malejącym TTL = pętla\nx server tcpdump -lni eth0 icmp or tcp port 8080         # 5. jaki adres źródłowy widzi serwer?\nx r3 iptables -t nat -L POSTROUTING -v -n                #    liczniki reguł NAT\nx client ping -c1 -M do -s 1472 203.0.113.10             # 6. rozmiar: 1472 + 28 = 1500\nx client ping -c1 -M do -s 1372 203.0.113.10             #    1372 + 28 = 1400\nx client curl -v -m10 -o /dev/null http://203.0.113.10:8080/big.bin\nx r3 iptables -L -v -n                                   #    co filtruje sam router?"
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Test akceptacyjny check.sh",
+      "body": "`check.sh` jest Twoją definicją „naprawione”. Kolejność testów odpowiada kolejności warstw: najpierw pierwszy skok, potem dalsze routery, potem cel, a na końcu **duża** odpowiedź HTTP — bo „ping działa” nie znaczy „aplikacja działa”. Wynik 4/5 z czerwonym tylko ostatnim testem to klasyczny podpis problemu z MTU.",
+      "code": "#!/usr/bin/env bash\n# check.sh — test akceptacyjny Bossa 03/18\nx() { ip netns exec \"$@\"; }\npass=0\nt() { if eval \"$2\" >/dev/null 2>&1; then echo \"OK   $1\"; pass=$((pass+1)); else echo \"FAIL $1\"; fi; }\nt \"klient → brama R1 (10.1.0.1)\"        \"x client ping -c1 -W1 10.1.0.1\"\nt \"klient → R2 (172.16.12.2)\"           \"x client ping -c1 -W1 172.16.12.2\"\nt \"klient → serwer (ICMP)\"              \"x client ping -c1 -W1 203.0.113.10\"\nt \"HTTP mała odpowiedź (small.txt)\"     \"x client curl -sf -m5 http://203.0.113.10:8080/small.txt\"\nt \"HTTP duża odpowiedź (200 000 B)\"     \"[ \\\"\\$(x client curl -s -m10 -o /dev/null -w '%{size_download}' http://203.0.113.10:8080/big.bin)\\\" = 200000 ]\"\necho \"Wynik: $pass/5\"; [ $pass -eq 5 ]"
+    },
+    {
+      "type": "NOTE",
+      "heading": "Wskazówki bez spoilerów",
+      "body": "- **„Network is unreachable” natychmiast** (bez czekania) oznacza, że pakiet nawet nie opuścił hosta — jądro nie znalazło trasy. Szukaj u siebie: adres, maska, trasa domyślna. Policz, czy brama mieści się w Twojej podsieci.\n- **Router odpowiada, następny nie** — nie zakładaj, że „następny nie działa”. Twój ping do R2 dociera; pytanie brzmi, czy **odpowiedź R2** wie, jak wrócić. Sprawdź `ip route get` na routerze, który nie odpowiada.\n- **Timeout bez żadnego ICMP** — pakiet gdzieś utonął. Postaw tcpdump **na drugim końcu**: jeśli żądanie dociera do celu, problem jest na drodze powrotnej albo w translacji adresów.\n- **Adres prywatny po stronie „Internetu”** — serwer w Internecie nie ma tras do 10.0.0.0/8; jeśli widzi taki adres źródłowy, NAT nie zadziałał. Licznik reguły powie Ci, czy pasowała.\n- **Małe działa, duże wisi** — prawie zawsze MTU. Policz MTU ścieżki pingami z DF; sprawdź, czy routery mogą wysyłać ICMP.\n- **Gwiazdka w traceroute** nie oznacza awarii — tylko to, że dany skok nie odesłał ICMP Time Exceeded. Ale router, który nie odsyła *żadnych* ICMP, nie odeśle też „Fragmentation Needed”.\n- **Jedna zmiana na raz** i po każdej `check.sh` — inaczej nie wiesz, co naprawiło problem.",
+      "code": null
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Sonda Java: z wyjątku do warstwy (przetestowana na każdym etapie labu)",
+      "image": "netsec/ns03-18-pmtud.svg",
+      "imageAlt": "Sekwencja czarnej dziury PMTUD: klient wysyła SYN z MSS 1460 i żądanie GET; małe nagłówki HTTP wracają, ale segment 1500 bajtów z DF nie mieści się na łączu MTU 1400 przy R3, a komunikat ICMP Fragmentation Needed jest blokowany przez regułę OUTPUT na R3; serwer retransmituje bez końca, curl kończy się timeoutem.",
+      "body": "Aplikacja Java widzi te same usterki jako różne wyjątki — jeśli umiesz je czytać, wiesz, od której warstwy zacząć. Uruchom w namespace klienta: `x client java PacketDetective.java` (obraz `eclipse-temurin:25` + pakiety z kroku 2). Wyniki zmierzone w labie:\n\n- start: oba pliki → SocketException „Network is unreachable” (natychmiast),\n- po naprawie maski: oba → ConnectException „HTTP connect timed out” (po 2 s),\n- po naprawie trasy i NAT: small.txt → OK, HTTP 200; big.bin → brak pełnej odpowiedzi w 5 s,\n- po naprawie ICMP: oba OK (big.bin 200 000 B),\n- port zamknięty (9999): ConnectException po RST (natychmiast).\n\nWażny szczegół: `HttpRequest.timeout()` pilnuje czasu do **nagłówków** odpowiedzi — przy czarnej dziurze PMTUD nagłówki przychodzą, a treść utyka, więc bez limitu na całą wymianę (`sendAsync(...).get(5, SECONDS)`) wątek wisi bez końca.",
+      "code": "import java.net.*;\r\nimport java.net.http.*;\r\nimport java.time.Duration;\r\nimport java.util.concurrent.*;\r\n\r\n// Sonda „gdzie zniknął mój pakiet?” — klasyfikuje objaw po stronie klienta Java.\r\n// java PacketDetective.java [http://203.0.113.10:8080]\r\npublic class PacketDetective {\r\n    public static void main(String[] args) throws Exception {\r\n        String base = args.length > 0 ? args[0] : \"http://203.0.113.10:8080\";\r\n        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();\r\n        for (String path : new String[] {\"/small.txt\", \"/big.bin\"}) {\r\n            long t0 = System.nanoTime();\r\n            HttpRequest req = HttpRequest.newBuilder(URI.create(base + path)).build();\r\n            try {\r\n                // timeout CAŁEJ odpowiedzi (z treścią) — HttpRequest.timeout() pilnuje tylko nagłówków\r\n                HttpResponse<byte[]> r = http.sendAsync(req, HttpResponse.BodyHandlers.ofByteArray()).get(5, TimeUnit.SECONDS);\r\n                System.out.printf(\"%-10s OK   HTTP %d, %d B, %d ms%n\", path, r.statusCode(), r.body().length, (System.nanoTime() - t0) / 1_000_000);\r\n            } catch (TimeoutException e) {\r\n                System.out.printf(\"%-10s ERR  brak pełnej odpowiedzi w 5 s → połączenie jest, dane utknęły: MTU/PMTUD (małe działa?), przeciążony serwer%n\", path);\r\n            } catch (ExecutionException e) {\r\n                System.out.printf(\"%-10s ERR  %s → %s%n\", path, describe(e.getCause()), diagnose(e.getCause()));\r\n            }\r\n        }\r\n        System.exit(0);   // nie czekaj na wiszące wymiany HTTP\r\n    }\r\n\r\n    static Throwable root(Throwable t) { while (t.getCause() != null) t = t.getCause(); return t; }\r\n\r\n    static String describe(Throwable t) {\r\n        Throwable r = root(t).getMessage() != null ? root(t) : t;   // korzeń bywa pusty (ClosedChannelException)\r\n        return r.getClass().getSimpleName() + \": \" + r.getMessage();\r\n    }\r\n\r\n    static String diagnose(Throwable t) {\r\n        Throwable r = root(t);\r\n        String msg = String.valueOf(r.getMessage());\r\n        if (t instanceof HttpConnectTimeoutException)\r\n            return \"SYN bez odpowiedzi: brak drogi powrotnej, brak NAT, firewall DROP po drodze\";\r\n        if (msg.contains(\"unreachable\") || r instanceof NoRouteToHostException)\r\n            return \"nie wyszło z hosta lub ICMP unreachable: zła maska, brak trasy domyślnej\";\r\n        if (t instanceof ConnectException || r instanceof ConnectException)\r\n            return \"RST: host osiągalny, ale port zamknięty (lub REJECT)\";\r\n        return \"inny błąd — sprawdź tcpdump po obu stronach\";\r\n    }\r\n}"
+    },
+    {
+      "type": "USAGE",
+      "heading": "Te same usterki w Twojej codziennej pracy",
+      "image": "netsec/ns03-18-loop.svg",
+      "imageAlt": "Pętla routingu na drodze powrotnej: R2 nie ma trasy do 10.1.0.0/24 i wysyła odpowiedź trasą domyślną do R3, a R3 odsyła ją do R2; tcpdump na R2 pokazuje tę samą odpowiedź z TTL 64, potem 63. Naprawa: trasa do 10.1.0.0/24 przez R1 na R2.",
+      "body": "- **Zła maska**: ręcznie skonfigurowany kontener lub VM, błędny zakres w DHCP, podsieć Dockera nachodząca na sieć firmową (lekcja 06) — aplikacja „nie widzi” bazy w sąsiedniej sieci.\n- **Brak drogi powrotnej**: nowa podsieć w VPC dodana do tablicy tylko po jednej stronie peeringu/VPN, sieć on-prem nieogłoszona przez BGP do chmury (lekcja 16), pod w Kubernetes z CIDR-em, którego nie zna router — połączenie wychodzi, odpowiedź nie wraca. Security Group/NSG są stanowe, ale **tablice routingu nie**.\n- **NAT nie obejmuje podsieci**: nowa podsieć prywatna w AWS bez trasy 0.0.0.0/0 do NAT Gateway; reguła MASQUERADE z węższym prefiksem po rozbudowie sieci; Docker z `iptables: false`. Objaw w Javie: `HTTP connect timed out` do zewnętrznego API, podczas gdy z innej podsieci działa.\n- **Czarna dziura PMTUD**: VPN/IPsec, WireGuard, VXLAN w overlayu Kubernetes, GRE — każdy tunel zmniejsza MTU; do tego „hardening” blokujący cały ICMP. Objaw: małe żądania REST działają, duże odpowiedzi JSON, upload pliku albo handshake TLS z dużym łańcuchem certyfikatów wiszą.\n- **Jako obrońca**: pcap i liczniki reguł to **dowody** w raporcie z incydentu; polityka „blokuj cały ICMP” jest antywzorcem (RFC 4890 dla IPv6 wprost wymienia komunikaty, których filtrować nie wolno) — przepuszczaj typy niezbędne (3/4 Fragmentation Needed, 11 Time Exceeded, 0/8 z limitem).",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki podczas walki z Bossem",
+      "body": "- **Naprawianie objawu zamiast przyczyny** — dodanie trasy domyślnej na serwerze „żeby odpowiedzi wracały” maskuje brak NAT. W Internecie nikt nie doda trasy do Twojej sieci prywatnej.\n- **Testowanie tylko pingiem** — ping 84-bajtowy przejdzie przez czarną dziurę PMTUD. Zawsze testuj też duży transfer.\n- **Patrzenie tylko w jedną stronę** — trasa „tam” działa (trasa domyślna), więc „routing jest OK”. Sprawdź `ip route get` adresu klienta na każdym routerze.\n- **Mylenie podsieci z zakresem** — 10.1.0.0/25 to tylko adresy 10.1.0.0–10.1.0.127; adres .130 do niej nie należy (należy do 10.1.0.128/25: 10.1.0.128 – 10.1.0.255).\n- **Wyłączenie całego firewalla „na chwilę”** — naprawi czarną dziurę, ale zostawi router bez ochrony i bez wiedzy, która reguła była winna. Szukaj konkretnej reguły po licznikach.\n- **Kilka zmian naraz** — jeśli po trzech zmianach działa, nie wiesz, która była potrzebna, a dwie pozostałe mogą być nowymi usterkami.\n- **tcpdump w złym miejscu** — przechwytywanie na kliencie nie pokaże, czy żądanie dotarło do serwera. Stawiaj sondy na obu końcach i na podejrzanym skoku.\n- **Zapomniany `-n`** — tcpdump i traceroute próbują rozwiązywać nazwy DNS (którego w labie nie ma) i „wiszą”, myląc diagnozę.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Źle: „naprawy”, które przechodzą check.sh albo psują dowody",
+      "body": "Każda z tych zmian sprawi, że część testów zrobi się zielona, ale żadna nie usuwa przyczyny — a niektóre otwierają nowe dziury.",
+      "code": "x server ip route add default via 203.0.113.1      # „serwer już widzi klienta” — maskuje brak NAT; w Internecie niemożliwe\nx client ip route add default via 10.1.0.1 onlink  # wymusza bramę spoza podsieci — działa, ale maska dalej zła (DHCP i tak ją nadpisze)\nx r3 iptables -F; x r3 iptables -P OUTPUT ACCEPT    # cały firewall R3 wyczyszczony — PMTUD działa, ochrona zniknęła\nx r2 ip route replace default via 172.16.12.1       # default R2 w stronę R1 — wraca do klienta, ale ruch do Internetu krąży R1↔R2\nfor i in client r1 r2 r3 server; do x $i ip link set dev lo mtu 9000; done   # zmiana MTU na złym interfejsie: nic nie daje\nip link set eth0 mtu 1400                           # na HOŚCIE, nie w namespace — zmieniasz sieć swojej maszyny\n# brak notatek: „coś zmieniłem i działa” — nie ma dowodu, nie ma lekcji na przyszłość"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Rozwiązanie: cztery usterki z dowodami (zajrzyj po własnej próbie)",
+      "body": "**1. Zła maska klienta (/25 zamiast /24)** (lekcje 03/04, 03/07)\n- Objaw: ping 10.1.0.1 → „connect: Network is unreachable”; brak trasy domyślnej w ip route.\n- Dowód: ip -n client addr: 10.1.0.130/25 → podsieć 10.1.0.128–10.1.0.255; brama 10.1.0.1 leży poza nią, więc jądro odrzuciło „default via 10.1.0.1”.\n- Przyczyna: Klient uważa bramę za hosta w innej sieci — nie może wysłać do niej ramki (ARP tylko w obrębie podsieci).\n- Poprawka: Adres 10.1.0.130/24 + trasa domyślna (w realu: poprawić zakres DHCP).\n\n**2. Brak trasy powrotnej na R2** (lekcje 03/07, 03/08, 03/10)\n- Objaw: klient pinguje R1, ale nie R2 ani nic dalej; tcpdump na r2 b0 pokazuje tę samą odpowiedź krążącą z malejącym TTL.\n- Dowód: ip -n r2 route: tylko trasy podłączone i default via 172.16.23.2 — brak 10.1.0.0/24; R3 ma 10.1.0.0/24 via R2 → pętla R2↔R3 aż do TTL 0 (ICMP Time Exceeded).\n- Przyczyna: Routing jest jednokierunkowy: trasa „tam” istnieje (domyślne), „z powrotem” — nie.\n- Poprawka: ip route add 10.1.0.0/24 via 172.16.12.1 na R2 (w realu: ogłoszenie LAN-u w OSPF).\n\n**3. NAT obejmuje tylko 10.1.0.0/25** (lekcje 03/09)\n- Objaw: ping do serwera bez odpowiedzi; tcpdump na serwerze: „IP 10.1.0.130 > 203.0.113.10” — adres prywatny w „Internecie”.\n- Dowód: iptables -t nat -L POSTROUTING -v -n na R3: reguła -s 10.1.0.0/25 ma licznik 0 pakietów dla ruchu klienta; serwer nie ma trasy do 10.0.0.0/8.\n- Przyczyna: Źródło 10.1.0.130 nie pasuje do 10.1.0.0/25 (to zakres .0–.127).\n- Poprawka: Reguła MASQUERADE dla -s 10.1.0.0/24.\n\n**4. Czarna dziura PMTUD** (lekcje 03/10, 03/11)\n- Objaw: ping i small.txt działają, big.bin „wisi” po nagłówkach; ping -M do -s 1372 przechodzi, a -s 1373 z klienta kończy się komunikatem od R2 „Frag needed (mtu = 1400)” — w kierunku od klienta ICMP działa, od serwera R3 milczy.\n- Dowód: Łącze R2–R3 ma MTU 1400; serwer wysyła segmenty 1500 B z DF; R3 musi odesłać ICMP „Fragmentation Needed”, ale reguła OUTPUT -p icmp -j DROP je zjada; tcpdump na serwerze: te same retransmisje 1500 B.\n- Przyczyna: Blokowanie całego ICMP psuje Path MTU Discovery.\n- Poprawka: Przepuść ICMP typ 3 kod 4 (i Time Exceeded) z R3, opcjonalnie MSS clamping.\n\nPo poprawkach `check.sh` daje **5/5**, a log serwera pokazuje klienta jako **203.0.113.1** (adres po NAT). Uwaga z testu: MSS clamping na R3 (`--clamp-mss-to-pmtu`) sam też usuwa czarną dziurę dla TCP, bo Linux bierze mniejsze z MTU tras w obu kierunkach — ale nie pomoże UDP ani ICMP, dlatego podstawą jest przepuszczenie ICMP typ 3 kod 4.",
+      "code": "# 1. Maska klienta: /25 → /24 (brama 10.1.0.1 była poza podsiecią 10.1.0.128/25)\nip -n client addr del 10.1.0.130/25 dev eth0\nip -n client addr add 10.1.0.130/24 dev eth0\nip -n client route add default via 10.1.0.1\n# 2. R2 nie zna drogi powrotnej do LAN-u klienta (ruch wraca trasą domyślną do R3 → pętla do TTL 0)\nip -n r2 route add 10.1.0.0/24 via 172.16.12.1\n# 3. NAT na R3 obejmował tylko 10.1.0.0/25 — klient .130 wychodził z adresem prywatnym\nip netns exec r3 iptables -t nat -R POSTROUTING 1 -o wan0 -s 10.1.0.0/24 -j MASQUERADE\n# 4. R3 blokował WŁASNE ICMP (także „Fragmentation Needed”) → czarna dziura PMTUD na łączu MTU 1400\nip netns exec r3 iptables -D OUTPUT -p icmp -j DROP\nip netns exec r3 iptables -A OUTPUT -p icmp --icmp-type fragmentation-needed -j ACCEPT   # jeśli polityka wymaga filtrowania ICMP\nip netns exec r3 iptables -A OUTPUT -p icmp --icmp-type time-exceeded -j ACCEPT\nip netns exec r3 iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu   # pas i szelki"
+    },
+    {
+      "type": "WHEN_TO_USE",
+      "heading": "Kiedy sięgać po którą technikę",
+      "body": "- **`ip -br addr` + liczenie podsieci** — zawsze na początku i zawsze, gdy błąd pojawia się natychmiast (`Network is unreachable`).\n- **`ip route get`** — gdy ping do jednego routera działa, a do następnego nie; sprawdzaj na każdym skoku dla adresu **źródłowego** (droga powrotna).\n- **tcpdump na obu końcach** — gdy jest timeout bez komunikatu ICMP; rozstrzyga „nie dotarło” vs „dotarło, ale nie wróciło”.\n- **Liczniki iptables/nft** — gdy podejrzewasz NAT lub filtr; zeruj (`-Z`), wykonaj test, odczytaj.\n- **`ping -M do -s` i duży transfer** — gdy małe działa, a duże nie; przy każdym tunelu i VPN.\n- **traceroute -n** — orientacyjnie do mapy skoków; gwiazdki interpretuj ostrożnie (filtr ICMP ≠ awaria).\n- **Sonda w Javie / logi aplikacji** — gdy masz dostęp tylko do aplikacji: typ wyjątku wskazuje warstwę (natychmiastowy błąd = lokalnie, connect timeout = SYN bez odpowiedzi, RST = port zamknięty, timeout odczytu przy działającym połączeniu = dane giną po drodze).",
+      "code": null
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Podsumowanie: czego nauczył Cię Boss",
+      "body": "- Diagnoza to **łańcuch dowodów**: objaw → hipoteza → test → dowód → poprawka → `check.sh`.\n- **Maska** decyduje, kto jest „lokalny”: brama musi leżeć w Twojej podsieci (10.1.0.130/25 to sieć 10.1.0.128/25, brama 10.1.0.1 jest poza nią).\n- **Routing jest jednokierunkowy** — każdy router musi znać drogę **powrotną**; brak trasy przy obecnej trasie domyślnej daje pętlę i ICMP Time Exceeded.\n- **NAT** musi obejmować wszystkie podsieci wychodzące; adres prywatny po stronie publicznej = translacja nie zadziałała (licznik reguły = 0).\n- **MTU**: tunel 1400 + zablokowany ICMP = czarna dziura PMTUD — małe działa, duże wisi. Przepuszczaj ICMP 3/4, rozważ MSS clamping.\n- **Java**: `Network is unreachable` (lokalnie), `HTTP connect timed out` (SYN bez odpowiedzi), `ConnectException` z RST (port zamknięty), zawieszona treść odpowiedzi (MTU) — i zawsze limit czasu na **całą** wymianę.\n- Artefakty Bossa: opis czterech przyczyn, poprawki, pcap dowodowy, `check.sh` 5/5. Następny rozdział: TCP, UDP i QUIC od środka.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Objaw w labie: ping 10.1.0.1 → „connect: Network is unreachable”; brak trasy domyślnej w ip route. Jak zebrać dowód i jaka jest przyczyna?",
+      "hint": "Metoda skok po skoku, oba kierunki.",
+      "solution": "Usterka: Zła maska klienta (/25 zamiast /24). Dowód: ip -n client addr: 10.1.0.130/25 → podsieć 10.1.0.128–10.1.0.255; brama 10.1.0.1 leży poza nią, więc jądro odrzuciło „default via 10.1.0.1”. Przyczyna: Klient uważa bramę za hosta w innej sieci — nie może wysłać do niej ramki (ARP tylko w obrębie podsieci). Poprawka: Adres 10.1.0.130/24 + trasa domyślna (w realu: poprawić zakres DHCP)."
+    },
+    {
+      "prompt": "Objaw w labie: klient pinguje R1, ale nie R2 ani nic dalej; tcpdump na r2 b0 pokazuje tę samą odpowiedź krążącą z malejącym TTL. Jak zebrać dowód i jaka jest przyczyna?",
+      "hint": "Metoda skok po skoku, oba kierunki.",
+      "solution": "Usterka: Brak trasy powrotnej na R2. Dowód: ip -n r2 route: tylko trasy podłączone i default via 172.16.23.2 — brak 10.1.0.0/24; R3 ma 10.1.0.0/24 via R2 → pętla R2↔R3 aż do TTL 0 (ICMP Time Exceeded). Przyczyna: Routing jest jednokierunkowy: trasa „tam” istnieje (domyślne), „z powrotem” — nie. Poprawka: ip route add 10.1.0.0/24 via 172.16.12.1 na R2 (w realu: ogłoszenie LAN-u w OSPF)."
+    },
+    {
+      "prompt": "Objaw w labie: ping do serwera bez odpowiedzi; tcpdump na serwerze: „IP 10.1.0.130 > 203.0.113.10” — adres prywatny w „Internecie”. Jak zebrać dowód i jaka jest przyczyna?",
+      "hint": "Metoda skok po skoku, oba kierunki.",
+      "solution": "Usterka: NAT obejmuje tylko 10.1.0.0/25. Dowód: iptables -t nat -L POSTROUTING -v -n na R3: reguła -s 10.1.0.0/25 ma licznik 0 pakietów dla ruchu klienta; serwer nie ma trasy do 10.0.0.0/8. Przyczyna: Źródło 10.1.0.130 nie pasuje do 10.1.0.0/25 (to zakres .0–.127). Poprawka: Reguła MASQUERADE dla -s 10.1.0.0/24."
+    },
+    {
+      "prompt": "Objaw w labie: ping i small.txt działają, big.bin „wisi” po nagłówkach; ping -M do -s 1372 przechodzi, a -s 1373 z klienta kończy się komunikatem od R2 „Frag needed (mtu = 1400)” — w kierunku od klienta ICMP działa, od serwera R3 milczy. Jak zebrać dowód i jaka jest przyczyna?",
+      "hint": "Metoda skok po skoku, oba kierunki.",
+      "solution": "Usterka: Czarna dziura PMTUD. Dowód: Łącze R2–R3 ma MTU 1400; serwer wysyła segmenty 1500 B z DF; R3 musi odesłać ICMP „Fragmentation Needed”, ale reguła OUTPUT -p icmp -j DROP je zjada; tcpdump na serwerze: te same retransmisje 1500 B. Przyczyna: Blokowanie całego ICMP psuje Path MTU Discovery. Poprawka: Przepuść ICMP typ 3 kod 4 (i Time Exceeded) z R3, opcjonalnie MSS clamping."
+    },
+    {
+      "prompt": "Host ma adres 10.1.0.130/25 i bramę 10.1.0.1. Czy brama jest w jego podsieci? Podaj zakres podsieci hosta.",
+      "hint": "Wyznacz adres sieci i broadcast dla prefiksu hosta.",
+      "solution": "Podsieć 10.1.0.128/25: 10.1.0.128 – 10.1.0.255. Brama 10.1.0.1 jest POZA podsiecią — jądro odrzuci trasę domyślną („Nexthop has invalid gateway”), a połączenia skończą się „Network is unreachable”."
+    },
+    {
+      "prompt": "Host ma adres 10.1.0.130/24 i bramę 10.1.0.1. Czy brama jest w jego podsieci? Podaj zakres podsieci hosta.",
+      "hint": "Wyznacz adres sieci i broadcast dla prefiksu hosta.",
+      "solution": "Podsieć 10.1.0.0/24: 10.1.0.0 – 10.1.0.255. Brama 10.1.0.1 jest w tej podsieci — konfiguracja poprawna."
+    },
+    {
+      "prompt": "Host ma adres 192.168.10.70/26 i bramę 192.168.10.1. Czy brama jest w jego podsieci? Podaj zakres podsieci hosta.",
+      "hint": "Wyznacz adres sieci i broadcast dla prefiksu hosta.",
+      "solution": "Podsieć 192.168.10.64/26: 192.168.10.64 – 192.168.10.127. Brama 192.168.10.1 jest POZA podsiecią — jądro odrzuci trasę domyślną („Nexthop has invalid gateway”), a połączenia skończą się „Network is unreachable”."
+    },
+    {
+      "prompt": "Host ma adres 172.16.5.20/22 i bramę 172.16.4.1. Czy brama jest w jego podsieci? Podaj zakres podsieci hosta.",
+      "hint": "Wyznacz adres sieci i broadcast dla prefiksu hosta.",
+      "solution": "Podsieć 172.16.4.0/22: 172.16.4.0 – 172.16.7.255. Brama 172.16.4.1 jest w tej podsieci — konfiguracja poprawna."
+    },
+    {
+      "prompt": "Host ma adres 10.0.0.200/27 i bramę 10.0.0.193. Czy brama jest w jego podsieci? Podaj zakres podsieci hosta.",
+      "hint": "Wyznacz adres sieci i broadcast dla prefiksu hosta.",
+      "solution": "Podsieć 10.0.0.192/27: 10.0.0.192 – 10.0.0.223. Brama 10.0.0.193 jest w tej podsieci — konfiguracja poprawna."
+    },
+    {
+      "prompt": "Reguła NAT: MASQUERADE -s 10.1.0.0/25. Czy pakiet od 10.1.0.130 zostanie przetłumaczony?",
+      "hint": "Czy adres źródłowy mieści się w prefiksie reguły?",
+      "solution": "10.1.0.0/25 obejmuje 10.1.0.0 – 10.1.0.127. 10.1.0.130 NIE mieści się — wyjdzie z adresem prywatnym, a odpowiedzi nie wrócą."
+    },
+    {
+      "prompt": "Reguła NAT: MASQUERADE -s 10.1.0.0/24. Czy pakiet od 10.1.0.130 zostanie przetłumaczony?",
+      "hint": "Czy adres źródłowy mieści się w prefiksie reguły?",
+      "solution": "10.1.0.0/24 obejmuje 10.1.0.0 – 10.1.0.255. 10.1.0.130 mieści się — zostanie przetłumaczony."
+    },
+    {
+      "prompt": "Reguła NAT: MASQUERADE -s 10.20.0.0/20. Czy pakiet od 10.20.17.5 zostanie przetłumaczony?",
+      "hint": "Czy adres źródłowy mieści się w prefiksie reguły?",
+      "solution": "10.20.0.0/20 obejmuje 10.20.0.0 – 10.20.15.255. 10.20.17.5 NIE mieści się — wyjdzie z adresem prywatnym, a odpowiedzi nie wrócą."
+    },
+    {
+      "prompt": "Reguła NAT: MASQUERADE -s 192.168.0.0/16. Czy pakiet od 192.168.200.9 zostanie przetłumaczony?",
+      "hint": "Czy adres źródłowy mieści się w prefiksie reguły?",
+      "solution": "192.168.0.0/16 obejmuje 192.168.0.0 – 192.168.255.255. 192.168.200.9 mieści się — zostanie przetłumaczony."
+    },
+    {
+      "prompt": "Ścieżka ma MTU 1500. Jaki największy ładunek przejdzie w ping -M do -s N i jakie MSS powinien ogłaszać TCP (IPv4, bez opcji)?",
+      "hint": "IP 20 + ICMP 8; IP 20 + TCP 20.",
+      "solution": "N = 1500 − 28 = 1472 B; MSS = 1500 − 40 = 1460 B."
+    },
+    {
+      "prompt": "Ścieżka ma MTU 1400. Jaki największy ładunek przejdzie w ping -M do -s N i jakie MSS powinien ogłaszać TCP (IPv4, bez opcji)?",
+      "hint": "IP 20 + ICMP 8; IP 20 + TCP 20.",
+      "solution": "N = 1400 − 28 = 1372 B; MSS = 1400 − 40 = 1360 B."
+    },
+    {
+      "prompt": "Ścieżka ma MTU 1420. Jaki największy ładunek przejdzie w ping -M do -s N i jakie MSS powinien ogłaszać TCP (IPv4, bez opcji)?",
+      "hint": "IP 20 + ICMP 8; IP 20 + TCP 20.",
+      "solution": "N = 1420 − 28 = 1392 B; MSS = 1420 − 40 = 1380 B."
+    },
+    {
+      "prompt": "Ścieżka ma MTU 1280. Jaki największy ładunek przejdzie w ping -M do -s N i jakie MSS powinien ogłaszać TCP (IPv4, bez opcji)?",
+      "hint": "IP 20 + ICMP 8; IP 20 + TCP 20.",
+      "solution": "N = 1280 − 28 = 1252 B; MSS = 1280 − 40 = 1240 B."
+    },
+    {
+      "prompt": "Wykonaj Boss Lab z planu: uruchom setup.sh, doprowadź check.sh do 5/5, zapisz objaw, dowód, przyczynę i poprawkę każdej usterki, zbierz pcap dla co najmniej dwóch.",
+      "hint": "Metoda z bloku wizualnego, jedna zmiana na raz.",
+      "solution": "Oczekiwany przebieg: 0/5 → (maska /24) 1/5 → (trasa 10.1.0.0/24 na R2) 2/5 → (NAT dla /24) 4/5 → (ICMP 3/4 z R3) 5/5. Pcapy: petla.pcap z r2 b0 (ta sama odpowiedź echo reply z TTL 64, 63…), nat.pcap z server eth0 (źródło 10.1.0.130 przed naprawą, 203.0.113.1 po), pmtud.pcap z server eth0 (retransmisje segmentów 1500 B bez ACK). Opis czterech usterek jak w bloku „Rozwiązanie”."
+    },
+    {
+      "prompt": "Dlaczego po naprawie maski klient pinguje R1, ale nie R2, skoro R2 ma trasę domyślną?",
+      "hint": "Trasa domyślna R2 prowadzi w złą stronę.",
+      "solution": "Żądanie do R2 dociera (R1 ma trasę domyślną do R2). R2 wysyła odpowiedź do 10.1.0.130 — nie ma trasy do 10.1.0.0/24, więc używa trasy domyślnej do R3. R3 ma trasę 10.1.0.0/24 via R2 i odsyła pakiet z powrotem. Pakiet krąży R2↔R3, TTL maleje do 0, router porzuca go i wysyła ICMP Time Exceeded do nadawcy odpowiedzi (R2). Klient nie dostaje nic."
+    },
+    {
+      "prompt": "Wyjaśnij, dlaczego traceroute z klienta pokazuje gwiazdkę na trzecim skoku, a mimo to dochodzi do celu (po naprawie trzech pierwszych usterek).",
+      "hint": "Kto wysyła ICMP Time Exceeded.",
+      "solution": "Trzeci skok to R3 — sondzie z TTL 3 kończy się TTL na R3, który powinien odesłać ICMP Time Exceeded, ale reguła OUTPUT -p icmp -j DROP blokuje wszystkie ICMP generowane przez R3. Sonda z TTL 4 przechodzi przez R3 (FORWARD nie jest blokowany) i dociera do serwera. Gwiazdka nie oznacza awarii skoku — tylko brak ICMP; tu jest jednak wskazówką, że R3 nie wyśle też „Fragmentation Needed”."
+    },
+    {
+      "prompt": "Uruchom PacketDetective na każdym etapie labu i przyporządkuj wyjątki do usterek.",
+      "hint": "Natychmiast / connect timeout / brak treści.",
+      "solution": "Start: SocketException „Network is unreachable” natychmiast (maska — brak trasy na kliencie). Po masce: ConnectException „HTTP connect timed out” (SYN dociera do serwera bez NAT lub odpowiedź krąży — brak SYN-ACK). Po trasie i NAT: small.txt OK, big.bin — brak pełnej odpowiedzi w 5 s (PMTUD). Po ICMP: oba OK. Port 9999: ConnectException po RST — host osiągalny, port zamknięty."
+    },
+    {
+      "prompt": "Dlaczego HttpRequest.timeout() nie chroni przed czarną dziurą PMTUD i jak to naprawić w kodzie produkcyjnym?",
+      "hint": "Timeout do nagłówków.",
+      "solution": "Timeout żądania w java.net.http obejmuje oczekiwanie na nagłówki odpowiedzi; przy czarnej dziurze PMTUD nagłówki (mały segment) docierają, a duże segmenty treści giną — odczyt treści czeka bez końca. Naprawa: limit na całą wymianę (sendAsync(...).orTimeout(...) lub get(timeout)), w innych klientach — read/socket timeout na każdy odczyt (Apache HttpClient, OkHttp readTimeout, JDBC socketTimeout), plus metryki czasu całkowitego."
+    },
+    {
+      "prompt": "Zaproponuj trzy sposoby zapobiegania czarnej dziurze PMTUD w sieci z tunelami i oceń każdy.",
+      "hint": "ICMP, MSS clamping, MTU interfejsów.",
+      "solution": "Przepuszczanie ICMP typ 3 kod 4 (IPv6: Packet Too Big) na routerach i firewallach — rozwiązanie właściwe, działa dla każdego protokołu. MSS clamping na routerze tunelu — naprawia TCP bez zmian na hostach, nie pomaga UDP/QUIC. Obniżenie MTU na hostach/kontenerach (np. MTU sieci overlay = MTU fizyczne − narzut) — przewidywalne, wymaga spójnej konfiguracji. Dodatkowo PLPMTUD (RFC 4821/8899, Linux tcp_mtu_probing) — nadawca sam sonduje rozmiar bez zależności od ICMP."
+    },
+    {
+      "prompt": "Przeprojektuj lab tak, żeby usterkę 2 można było odtworzyć z OSPF (FRR) zamiast tras statycznych. Jak brzmiałaby przyczyna i dowód?",
+      "hint": "Sieć LAN nieogłoszona.",
+      "solution": "R1, R2, R3 z FRR i OSPF area 0 na łączach /30; na R1 brak „network 10.1.0.0/24 area 0” (lub interfejs lan0 nie objęty OSPF). Dowód: vtysh -c \"show ip ospf database\" i \"show ip route ospf\" na R2 — brak 10.1.0.0/24; R3 ma statyczną/domyślną. Poprawka: dodać LAN do OSPF jako passive-interface (ogłaszany, bez sąsiedztw na porcie klientów)."
+    },
+    {
+      "prompt": "Napisz raport z incydentu (5–7 zdań) dla usterki NAT, jakby zdarzyła się w produkcji po rozbudowie sieci biura.",
+      "hint": "Oś czasu, wpływ, przyczyna, dowód, działania.",
+      "solution": "Przykład: „Od 09:12 nowi pracownicy (adresy 10.1.0.128–255 przydzielane od dziś przez DHCP) nie mieli dostępu do Internetu; pozostali bez zakłóceń. Wpływ: ok. 40 osób, 2 h. Przyczyna: reguła MASQUERADE na routerze brzegowym obejmowała tylko 10.1.0.0/25, a zakres DHCP rozszerzono do /24. Dowód: tcpdump na łączu do ISP pokazał pakiety ze źródłem 10.1.0.1xx; licznik reguły NAT nie rósł dla tych adresów. Naprawa 11:05: reguła dla 10.1.0.0/24. Działania: przegląd zmian sieci obejmujący NAT, ACL i trasy; test akceptacyjny z adresem z nowego zakresu.”"
+    },
+    {
+      "prompt": "Jak bezpiecznie zebrać pcap dowodowy w produkcji (a nie w labie)?",
+      "hint": "Filtr, limit, ochrona danych.",
+      "solution": "Uzgodnij zakres i zgodę (dane osobowe w ruchu!), przechwytuj z precyzyjnym filtrem BPF (host, port, protokół), ogranicz rozmiar (-c, -C/-W rotacja, -s snaplen np. 128 B dla samych nagłówków), zapisz do pliku (-w) zamiast wypisywać, zanotuj czas, interfejs i miejsce, policz sumę SHA-256 pliku, przechowuj zgodnie z polityką (dostęp ograniczony, retencja), usuń po zamknięciu incydentu. W chmurze — VPC Traffic Mirroring lub flow logs zamiast pełnych pakietów, gdy wystarczą metadane."
+    },
+    {
+      "prompt": "Dlaczego Boss każe uruchamiać lab w kontenerze --privileged, a nie bezpośrednio na laptopie? Jakie ryzyka ogranicza ta decyzja?",
+      "hint": "Izolacja zmian.",
+      "solution": "Lab modyfikuje tablice routingu, reguły iptables, sysctl i tworzy interfejsy; w kontenerze wszystko dzieje się we własnych namespace'ach kontenera i znika po exit. Na laptopie błędne polecenie (np. ip link set eth0 mtu 1400 albo iptables -F bez ip netns exec) zmieniłoby sieć hosta, mogło odciąć VPN firmowy lub zostawić trwałe zmiany. --privileged jest potrzebne do tworzenia namespace'ów i reguł — dlatego kontener ma być jednorazowy i nie powinien uruchamiać niezaufanego kodu."
+    },
+    {
+      "prompt": "Na podstawie labu opisz różnicę między ICMP Destination Unreachable a brakiem jakiejkolwiek odpowiedzi i jak każde z nich objawia się w Javie.",
+      "hint": "REJECT vs DROP, unreachable vs timeout.",
+      "solution": "Destination Unreachable (lub TCP RST) to szybka, jednoznaczna informacja: Java rzuca od razu NoRouteToHostException / ConnectException („Connection refused”) / SocketException „Network is unreachable”. Brak odpowiedzi (DROP, pętla, brak NAT, czarna dziura) daje tylko upływ czasu: HttpConnectTimeoutException / SocketTimeoutException — po czasie równym timeoutowi. Dlatego REJECT jest przyjaźniejszy dla aplikacji wewnątrz sieci, a DROP stosuje się na brzegu wobec nieznanego ruchu; a timeouty w kodzie muszą być zawsze ustawione."
+    },
+    {
+      "prompt": "Policz, ile prefiksów /25 i ile adresów hostów ma sieć 10.1.0.0/24 i pokaż, jak zakres DHCP 10.1.0.100–10.1.0.200 „rozjeżdża się” z regułą NAT dla /25.",
+      "hint": "Granica .127/.128.",
+      "solution": "10.1.0.0/24 = dwa /25: 10.1.0.0/25 (hosty .1–.126, broadcast .127) i 10.1.0.128/25 (hosty .129–.254, broadcast .255). Zakres DHCP .100–.200 obejmuje 28 adresów w pierwszej połówce (.100–.127; .127 i tak jest broadcastem /25, ale w sieci /24 to zwykły host) i 73 w drugiej (.128–.200). Reguła -s 10.1.0.0/25 przetłumaczy tylko .100–.127 — ok. 72% klientów DHCP straci Internet."
+    },
+    {
+      "prompt": "Zaproponuj testy automatyczne (CI), które wychwyciłyby każdą z czterech usterek przed wdrożeniem zmian w sieci.",
+      "hint": "Test na każdą warstwę i duży transfer.",
+      "solution": "Maska: walidacja konfiguracji (brama w podsieci — np. skrypt z Python ipaddress lub Batfish) dla każdego zakresu DHCP. Droga powrotna: test dwukierunkowy z hostów w każdej podsieci (ping + ip route get na routerach; Batfish „reachability” w obie strony). NAT: test z adresu z KAŻDEJ podsieci (w tym najwyższego adresu zakresu DHCP) do zewnętrznego celu + sprawdzenie, że źródło po stronie publicznej jest adresem NAT. MTU: ping -M do -s (MTU−28) przez każdy tunel i pobranie pliku > 100 kB; plus lint reguł firewalla wykrywający „DROP całego ICMP”. Całość jako check.sh w pipeline na środowisku testowym (np. containerlab)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Host 10.1.0.130/25, brama 10.1.0.1. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Tak, brama może być w dowolnej sieci prywatnej",
+        "B": "Nie — brama musi mieć adres .254",
+        "C": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała",
+        "D": "Tak — brama jest w podsieci hosta"
+      },
+      "correct": "C",
+      "explanation": "Podsieć hosta: 10.1.0.128 – 10.1.0.255."
+    },
+    {
+      "question": "Host 10.1.0.130/24, brama 10.1.0.1. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Tak, brama może być w dowolnej sieci prywatnej",
+        "B": "Tak — brama jest w podsieci hosta",
+        "C": "Nie — brama musi mieć adres .254",
+        "D": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała"
+      },
+      "correct": "B",
+      "explanation": "Podsieć hosta: 10.1.0.0 – 10.1.0.255."
+    },
+    {
+      "question": "Host 10.1.0.20/25, brama 10.1.0.1. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała",
+        "B": "Tak, brama może być w dowolnej sieci prywatnej",
+        "C": "Nie — brama musi mieć adres .254",
+        "D": "Tak — brama jest w podsieci hosta"
+      },
+      "correct": "D",
+      "explanation": "Podsieć hosta: 10.1.0.0 – 10.1.0.127."
+    },
+    {
+      "question": "Host 192.168.1.200/26, brama 192.168.1.129. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała",
+        "B": "Tak, brama może być w dowolnej sieci prywatnej",
+        "C": "Nie — brama musi mieć adres .254",
+        "D": "Tak — brama jest w podsieci hosta"
+      },
+      "correct": "A",
+      "explanation": "Podsieć hosta: 192.168.1.192 – 192.168.1.255."
+    },
+    {
+      "question": "Host 192.168.1.200/26, brama 192.168.1.193. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała",
+        "B": "Nie — brama musi mieć adres .254",
+        "C": "Tak — brama jest w podsieci hosta",
+        "D": "Tak, brama może być w dowolnej sieci prywatnej"
+      },
+      "correct": "C",
+      "explanation": "Podsieć hosta: 192.168.1.192 – 192.168.1.255."
+    },
+    {
+      "question": "Host 172.16.0.50/28, brama 172.16.0.49. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała",
+        "B": "Tak — brama jest w podsieci hosta",
+        "C": "Tak, brama może być w dowolnej sieci prywatnej",
+        "D": "Nie — brama musi mieć adres .254"
+      },
+      "correct": "B",
+      "explanation": "Podsieć hosta: 172.16.0.48 – 172.16.0.63."
+    },
+    {
+      "question": "Host 172.16.0.50/28, brama 172.16.0.33. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Tak — brama jest w podsieci hosta",
+        "B": "Tak, brama może być w dowolnej sieci prywatnej",
+        "C": "Nie — brama musi mieć adres .254",
+        "D": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała"
+      },
+      "correct": "D",
+      "explanation": "Podsieć hosta: 172.16.0.48 – 172.16.0.63."
+    },
+    {
+      "question": "Host 10.10.10.10/30, brama 10.10.10.9. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Tak — brama jest w podsieci hosta",
+        "B": "Tak, brama może być w dowolnej sieci prywatnej",
+        "C": "Nie — brama musi mieć adres .254",
+        "D": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała"
+      },
+      "correct": "A",
+      "explanation": "Podsieć hosta: 10.10.10.8 – 10.10.10.11."
+    },
+    {
+      "question": "Host 10.10.10.10/30, brama 10.10.10.13. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała",
+        "B": "Tak, brama może być w dowolnej sieci prywatnej",
+        "C": "Tak — brama jest w podsieci hosta",
+        "D": "Nie — brama musi mieć adres .254"
+      },
+      "correct": "A",
+      "explanation": "Podsieć hosta: 10.10.10.8 – 10.10.10.11."
+    },
+    {
+      "question": "Host 172.20.5.5/22, brama 172.20.4.1. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Nie — brama musi mieć adres .254",
+        "B": "Tak, brama może być w dowolnej sieci prywatnej",
+        "C": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała",
+        "D": "Tak — brama jest w podsieci hosta"
+      },
+      "correct": "D",
+      "explanation": "Podsieć hosta: 172.20.4.0 – 172.20.7.255."
+    },
+    {
+      "question": "Host 172.20.5.5/23, brama 172.20.3.1. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Tak, brama może być w dowolnej sieci prywatnej",
+        "B": "Tak — brama jest w podsieci hosta",
+        "C": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała",
+        "D": "Nie — brama musi mieć adres .254"
+      },
+      "correct": "C",
+      "explanation": "Podsieć hosta: 172.20.4.0 – 172.20.5.255."
+    },
+    {
+      "question": "Host 10.0.255.10/16, brama 10.0.0.1. Czy konfiguracja jest poprawna?",
+      "options": {
+        "A": "Tak, brama może być w dowolnej sieci prywatnej",
+        "B": "Tak — brama jest w podsieci hosta",
+        "C": "Nie — brama jest poza podsiecią, trasa domyślna nie zadziała",
+        "D": "Nie — brama musi mieć adres .254"
+      },
+      "correct": "B",
+      "explanation": "Podsieć hosta: 10.0.0.0 – 10.0.255.255."
+    },
+    {
+      "question": "Jaki zakres adresów obejmuje podsieć hosta 10.1.0.130/25?",
+      "options": {
+        "A": "10.1.0.0 – 10.1.1.255",
+        "B": "10.1.0.128 – 10.1.0.255",
+        "C": "10.1.0.128 – 10.1.0.191",
+        "D": "10.1.0.0 – 10.1.0.255"
+      },
+      "correct": "B",
+      "explanation": "Prefiks /25 = blok 128 adresów."
+    },
+    {
+      "question": "Jaki zakres adresów obejmuje podsieć hosta 10.1.0.130/26?",
+      "options": {
+        "A": "10.1.0.128 – 10.1.0.159",
+        "B": "10.1.0.128 – 10.1.0.255",
+        "C": "10.1.0.128 – 10.1.0.191",
+        "D": "10.1.0.0 – 10.1.0.255"
+      },
+      "correct": "C",
+      "explanation": "Prefiks /26 = blok 64 adresów."
+    },
+    {
+      "question": "Jaki zakres adresów obejmuje podsieć hosta 10.1.0.130/27?",
+      "options": {
+        "A": "10.1.0.128 – 10.1.0.159",
+        "B": "10.1.0.128 – 10.1.0.191",
+        "C": "10.1.0.128 – 10.1.0.143",
+        "D": "10.1.0.128 – 10.1.0.255"
+      },
+      "correct": "A",
+      "explanation": "Prefiks /27 = blok 32 adresów."
+    },
+    {
+      "question": "Jaki zakres adresów obejmuje podsieć hosta 192.168.5.77/28?",
+      "options": {
+        "A": "192.168.5.64 – 192.168.5.95",
+        "B": "192.168.5.72 – 192.168.5.79",
+        "C": "192.168.5.64 – 192.168.5.127",
+        "D": "192.168.5.64 – 192.168.5.79"
+      },
+      "correct": "D",
+      "explanation": "Prefiks /28 = blok 16 adresów."
+    },
+    {
+      "question": "Jaki zakres adresów obejmuje podsieć hosta 172.16.12.2/30?",
+      "options": {
+        "A": "172.16.12.0 – 172.16.12.15",
+        "B": "172.16.12.0 – 172.16.12.3",
+        "C": "172.16.12.0 – 172.16.12.7",
+        "D": "172.16.12.2 – 172.16.12.3"
+      },
+      "correct": "B",
+      "explanation": "Prefiks /30 = blok 4 adresów."
+    },
+    {
+      "question": "Jaki zakres adresów obejmuje podsieć hosta 172.16.23.1/30?",
+      "options": {
+        "A": "172.16.23.0 – 172.16.23.7",
+        "B": "172.16.23.0 – 172.16.23.15",
+        "C": "172.16.23.0 – 172.16.23.3",
+        "D": "172.16.23.0 – 172.16.23.1"
+      },
+      "correct": "C",
+      "explanation": "Prefiks /30 = blok 4 adresów."
+    },
+    {
+      "question": "Jaki zakres adresów obejmuje podsieć hosta 10.20.17.5/20?",
+      "options": {
+        "A": "10.20.16.0 – 10.20.31.255",
+        "B": "10.20.0.0 – 10.20.31.255",
+        "C": "10.20.16.0 – 10.20.23.255",
+        "D": "10.20.0.0 – 10.20.63.255"
+      },
+      "correct": "A",
+      "explanation": "Prefiks /20 = blok 4096 adresów."
+    },
+    {
+      "question": "Jaki zakres adresów obejmuje podsieć hosta 203.0.113.10/24?",
+      "options": {
+        "A": "203.0.112.0 – 203.0.113.255",
+        "B": "203.0.112.0 – 203.0.115.255",
+        "C": "203.0.113.0 – 203.0.113.127",
+        "D": "203.0.113.0 – 203.0.113.255"
+      },
+      "correct": "D",
+      "explanation": "Prefiks /24 = blok 256 adresów."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 10.1.0.0/25 -o wan0 -j MASQUERADE. Czy pakiet od 10.1.0.130 zostanie przetłumaczony?",
+      "options": {
+        "A": "Tylko przy włączonym ip_forward na serwerze",
+        "B": "Tylko jeśli to ICMP",
+        "C": "Tak",
+        "D": "Nie — wyjdzie z adresem prywatnym"
+      },
+      "correct": "D",
+      "explanation": "10.1.0.0/25 = 10.1.0.0 – 10.1.0.127."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 10.1.0.0/25 -o wan0 -j MASQUERADE. Czy pakiet od 10.1.0.100 zostanie przetłumaczony?",
+      "options": {
+        "A": "Tylko jeśli to ICMP",
+        "B": "Tak",
+        "C": "Tylko przy włączonym ip_forward na serwerze",
+        "D": "Nie — wyjdzie z adresem prywatnym"
+      },
+      "correct": "B",
+      "explanation": "10.1.0.0/25 = 10.1.0.0 – 10.1.0.127."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 10.1.0.0/24 -o wan0 -j MASQUERADE. Czy pakiet od 10.1.0.130 zostanie przetłumaczony?",
+      "options": {
+        "A": "Tylko przy włączonym ip_forward na serwerze",
+        "B": "Tylko jeśli to ICMP",
+        "C": "Tak",
+        "D": "Nie — wyjdzie z adresem prywatnym"
+      },
+      "correct": "C",
+      "explanation": "10.1.0.0/24 = 10.1.0.0 – 10.1.0.255."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 10.1.0.0/24 -o wan0 -j MASQUERADE. Czy pakiet od 10.1.1.5 zostanie przetłumaczony?",
+      "options": {
+        "A": "Nie — wyjdzie z adresem prywatnym",
+        "B": "Tak",
+        "C": "Tylko przy włączonym ip_forward na serwerze",
+        "D": "Tylko jeśli to ICMP"
+      },
+      "correct": "A",
+      "explanation": "10.1.0.0/24 = 10.1.0.0 – 10.1.0.255."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 10.20.0.0/20 -o wan0 -j MASQUERADE. Czy pakiet od 10.20.17.5 zostanie przetłumaczony?",
+      "options": {
+        "A": "Tylko przy włączonym ip_forward na serwerze",
+        "B": "Tylko jeśli to ICMP",
+        "C": "Nie — wyjdzie z adresem prywatnym",
+        "D": "Tak"
+      },
+      "correct": "C",
+      "explanation": "10.20.0.0/20 = 10.20.0.0 – 10.20.15.255."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 10.20.0.0/20 -o wan0 -j MASQUERADE. Czy pakiet od 10.20.15.250 zostanie przetłumaczony?",
+      "options": {
+        "A": "Tylko jeśli to ICMP",
+        "B": "Tylko przy włączonym ip_forward na serwerze",
+        "C": "Nie — wyjdzie z adresem prywatnym",
+        "D": "Tak"
+      },
+      "correct": "D",
+      "explanation": "10.20.0.0/20 = 10.20.0.0 – 10.20.15.255."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 192.168.0.0/16 -o wan0 -j MASQUERADE. Czy pakiet od 192.168.200.9 zostanie przetłumaczony?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie — wyjdzie z adresem prywatnym",
+        "C": "Tylko jeśli to ICMP",
+        "D": "Tylko przy włączonym ip_forward na serwerze"
+      },
+      "correct": "A",
+      "explanation": "192.168.0.0/16 = 192.168.0.0 – 192.168.255.255."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 172.16.0.0/12 -o wan0 -j MASQUERADE. Czy pakiet od 172.32.0.1 zostanie przetłumaczony?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie — wyjdzie z adresem prywatnym",
+        "C": "Tylko przy włączonym ip_forward na serwerze",
+        "D": "Tylko jeśli to ICMP"
+      },
+      "correct": "B",
+      "explanation": "172.16.0.0/12 = 172.16.0.0 – 172.31.255.255."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 172.16.0.0/12 -o wan0 -j MASQUERADE. Czy pakiet od 172.31.255.1 zostanie przetłumaczony?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko jeśli to ICMP",
+        "C": "Nie — wyjdzie z adresem prywatnym",
+        "D": "Tylko przy włączonym ip_forward na serwerze"
+      },
+      "correct": "A",
+      "explanation": "172.16.0.0/12 = 172.16.0.0 – 172.31.255.255."
+    },
+    {
+      "question": "Reguła: iptables -t nat -A POSTROUTING -s 10.1.0.128/25 -o wan0 -j MASQUERADE. Czy pakiet od 10.1.0.127 zostanie przetłumaczony?",
+      "options": {
+        "A": "Tylko przy włączonym ip_forward na serwerze",
+        "B": "Nie — wyjdzie z adresem prywatnym",
+        "C": "Tak",
+        "D": "Tylko jeśli to ICMP"
+      },
+      "correct": "B",
+      "explanation": "10.1.0.128/25 = 10.1.0.128 – 10.1.0.255."
+    },
+    {
+      "question": "Ścieżka ma MTU 1500. Jaki największy ładunek N przejdzie w „ping -M do -s N” (IPv4)?",
+      "options": {
+        "A": "1460",
+        "B": "1480",
+        "C": "1492",
+        "D": "1472"
+      },
+      "correct": "D",
+      "explanation": "IP 20 B + ICMP 8 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 1500. Jakie MSS powinien użyć TCP (IPv4, bez opcji)?",
+      "options": {
+        "A": "1440",
+        "B": "1472",
+        "C": "1460",
+        "D": "1480"
+      },
+      "correct": "C",
+      "explanation": "IP 20 B + TCP 20 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 1400. Jaki największy ładunek N przejdzie w „ping -M do -s N” (IPv4)?",
+      "options": {
+        "A": "1372",
+        "B": "1380",
+        "C": "1392",
+        "D": "1360"
+      },
+      "correct": "A",
+      "explanation": "IP 20 B + ICMP 8 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 1400. Jakie MSS powinien użyć TCP (IPv4, bez opcji)?",
+      "options": {
+        "A": "1380",
+        "B": "1372",
+        "C": "1360",
+        "D": "1340"
+      },
+      "correct": "C",
+      "explanation": "IP 20 B + TCP 20 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 1420. Jaki największy ładunek N przejdzie w „ping -M do -s N” (IPv4)?",
+      "options": {
+        "A": "1412",
+        "B": "1392",
+        "C": "1380",
+        "D": "1400"
+      },
+      "correct": "B",
+      "explanation": "IP 20 B + ICMP 8 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 1420. Jakie MSS powinien użyć TCP (IPv4, bez opcji)?",
+      "options": {
+        "A": "1392",
+        "B": "1400",
+        "C": "1360",
+        "D": "1380"
+      },
+      "correct": "D",
+      "explanation": "IP 20 B + TCP 20 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 1280. Jaki największy ładunek N przejdzie w „ping -M do -s N” (IPv4)?",
+      "options": {
+        "A": "1272",
+        "B": "1260",
+        "C": "1240",
+        "D": "1252"
+      },
+      "correct": "D",
+      "explanation": "IP 20 B + ICMP 8 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 1280. Jakie MSS powinien użyć TCP (IPv4, bez opcji)?",
+      "options": {
+        "A": "1220",
+        "B": "1240",
+        "C": "1260",
+        "D": "1252"
+      },
+      "correct": "B",
+      "explanation": "IP 20 B + TCP 20 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 1450. Jaki największy ładunek N przejdzie w „ping -M do -s N” (IPv4)?",
+      "options": {
+        "A": "1442",
+        "B": "1430",
+        "C": "1422",
+        "D": "1410"
+      },
+      "correct": "C",
+      "explanation": "IP 20 B + ICMP 8 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 1450. Jakie MSS powinien użyć TCP (IPv4, bez opcji)?",
+      "options": {
+        "A": "1410",
+        "B": "1390",
+        "C": "1422",
+        "D": "1430"
+      },
+      "correct": "A",
+      "explanation": "IP 20 B + TCP 20 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 9000. Jaki największy ładunek N przejdzie w „ping -M do -s N” (IPv4)?",
+      "options": {
+        "A": "8960",
+        "B": "8992",
+        "C": "8980",
+        "D": "8972"
+      },
+      "correct": "D",
+      "explanation": "IP 20 B + ICMP 8 B."
+    },
+    {
+      "question": "Ścieżka ma MTU 9000. Jakie MSS powinien użyć TCP (IPv4, bez opcji)?",
+      "options": {
+        "A": "8980",
+        "B": "8960",
+        "C": "8972",
+        "D": "8940"
+      },
+      "correct": "B",
+      "explanation": "IP 20 B + TCP 20 B."
+    },
+    {
+      "question": "Objaw: ping bramy kończy się natychmiast „connect: Network is unreachable”. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "czarna dziura PMTUD",
+        "B": "brak drogi powrotnej na routerze",
+        "C": "zła maska / brak trasy domyślnej na kliencie",
+        "D": "brak NAT dla podsieci klienta"
+      },
+      "correct": "C",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: Java: SocketException „Network is unreachable” bez żadnego oczekiwania. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "zła maska / brak trasy domyślnej na kliencie",
+        "B": "czarna dziura PMTUD",
+        "C": "brak NAT dla podsieci klienta",
+        "D": "brak drogi powrotnej na routerze"
+      },
+      "correct": "A",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: ip route na kliencie nie pokazuje „default via”, a dodanie jej kończy się „Nexthop has invalid gateway”. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "brak drogi powrotnej na routerze",
+        "B": "zła maska / brak trasy domyślnej na kliencie",
+        "C": "brak NAT dla podsieci klienta",
+        "D": "czarna dziura PMTUD"
+      },
+      "correct": "B",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: klient pinguje R1, nie pinguje R2; tcpdump na R2 pokazuje tę samą odpowiedź z TTL 64, potem 63. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "zła maska / brak trasy domyślnej na kliencie",
+        "B": "brak NAT dla podsieci klienta",
+        "C": "brak drogi powrotnej na routerze",
+        "D": "czarna dziura PMTUD"
+      },
+      "correct": "C",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: ip route get 10.1.0.130 na R2 wskazuje „via 172.16.23.2” (w stronę Internetu). Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "czarna dziura PMTUD",
+        "B": "brak NAT dla podsieci klienta",
+        "C": "zła maska / brak trasy domyślnej na kliencie",
+        "D": "brak drogi powrotnej na routerze"
+      },
+      "correct": "D",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: nadawca odpowiedzi dostaje ICMP Time Exceeded, choć cel jest dwa skoki dalej. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "brak drogi powrotnej na routerze",
+        "B": "zła maska / brak trasy domyślnej na kliencie",
+        "C": "brak NAT dla podsieci klienta",
+        "D": "czarna dziura PMTUD"
+      },
+      "correct": "A",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: tcpdump na serwerze w Internecie pokazuje źródło 10.1.0.130. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "brak NAT dla podsieci klienta",
+        "B": "czarna dziura PMTUD",
+        "C": "brak drogi powrotnej na routerze",
+        "D": "zła maska / brak trasy domyślnej na kliencie"
+      },
+      "correct": "A",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: licznik reguły MASQUERADE stoi na 0, mimo że klient wysyła ruch. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "czarna dziura PMTUD",
+        "B": "brak NAT dla podsieci klienta",
+        "C": "zła maska / brak trasy domyślnej na kliencie",
+        "D": "brak drogi powrotnej na routerze"
+      },
+      "correct": "B",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: z jednej połowy LAN-u Internet działa, z drugiej nie. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "czarna dziura PMTUD",
+        "B": "brak drogi powrotnej na routerze",
+        "C": "brak NAT dla podsieci klienta",
+        "D": "zła maska / brak trasy domyślnej na kliencie"
+      },
+      "correct": "C",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: ping i mała odpowiedź HTTP działają, duży plik wisi po nagłówkach. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "brak drogi powrotnej na routerze",
+        "B": "zła maska / brak trasy domyślnej na kliencie",
+        "C": "brak NAT dla podsieci klienta",
+        "D": "czarna dziura PMTUD"
+      },
+      "correct": "D",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: curl dostaje „HTTP 200”, pobiera 0 B treści i kończy się kodem 28. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "zła maska / brak trasy domyślnej na kliencie",
+        "B": "czarna dziura PMTUD",
+        "C": "brak NAT dla podsieci klienta",
+        "D": "brak drogi powrotnej na routerze"
+      },
+      "correct": "B",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: tcpdump na serwerze: ten sam segment 1500 B retransmitowany bez ACK. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "brak drogi powrotnej na routerze",
+        "B": "zła maska / brak trasy domyślnej na kliencie",
+        "C": "czarna dziura PMTUD",
+        "D": "brak NAT dla podsieci klienta"
+      },
+      "correct": "C",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: problem pojawił się po włączeniu VPN i reguły „DROP całe ICMP”. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "czarna dziura PMTUD",
+        "B": "zła maska / brak trasy domyślnej na kliencie",
+        "C": "brak drogi powrotnej na routerze",
+        "D": "brak NAT dla podsieci klienta"
+      },
+      "correct": "A",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: Java: ConnectException natychmiast, tcpdump pokazuje RST od serwera. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "zła maska / brak trasy domyślnej na kliencie",
+        "B": "brak NAT dla podsieci klienta",
+        "C": "brak drogi powrotnej na routerze",
+        "D": "port zamknięty na serwerze"
+      },
+      "correct": "D",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: curl: „Connection refused”, ping do serwera działa. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "port zamknięty na serwerze",
+        "B": "brak drogi powrotnej na routerze",
+        "C": "brak NAT dla podsieci klienta",
+        "D": "zła maska / brak trasy domyślnej na kliencie"
+      },
+      "correct": "A",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Objaw: nc -zv serwer 8080 zwraca od razu „refused”, a serwer jest osiągalny. Najbardziej prawdopodobna usterka?",
+      "options": {
+        "A": "brak drogi powrotnej na routerze",
+        "B": "brak NAT dla podsieci klienta",
+        "C": "port zamknięty na serwerze",
+        "D": "zła maska / brak trasy domyślnej na kliencie"
+      },
+      "correct": "C",
+      "explanation": "Dopasuj objaw do warstwy."
+    },
+    {
+      "question": "Co robi „ip netns exec r2 ip route”?",
+      "options": {
+        "A": "Tworzy namespace r2",
+        "B": "Pokazuje tablicę routingu w przestrzeni nazw sieciowych r2",
+        "C": "Usuwa trasy w r2",
+        "D": "Pokazuje trasy hosta"
+      },
+      "correct": "B",
+      "explanation": "Polecenie wewnątrz namespace."
+    },
+    {
+      "question": "Czym jest para veth?",
+      "options": {
+        "A": "Interfejsem loopback",
+        "B": "Wirtualnym przełącznikiem L3",
+        "C": "Tunelem IPsec",
+        "D": "Wirtualnym kablem — dwa połączone interfejsy"
+      },
+      "correct": "D",
+      "explanation": "Co wejdzie jednym końcem, wyjdzie drugim."
+    },
+    {
+      "question": "Na czym opierają się kontenery Dockera i pody Kubernetes w warstwie sieci?",
+      "options": {
+        "A": "Na network namespaces i parach veth",
+        "B": "Na VLAN-ach 802.1Q",
+        "C": "Na tunelach GRE zawsze",
+        "D": "Na osobnych kartach sieciowych"
+      },
+      "correct": "A",
+      "explanation": "Ten sam mechanizm co w labie."
+    },
+    {
+      "question": "Co pokazuje „ip route get 10.1.0.130”?",
+      "options": {
+        "A": "Czy host 10.1.0.130 odpowiada",
+        "B": "Którą trasą i interfejsem jądro wysłałoby pakiet do tego adresu",
+        "C": "Adres MAC hosta",
+        "D": "Historię tras"
+      },
+      "correct": "B",
+      "explanation": "Szybki test tablicy routingu."
+    },
+    {
+      "question": "Dlaczego routing trzeba sprawdzać w obu kierunkach?",
+      "options": {
+        "A": "Bo pakiety zawsze wracają tą samą drogą",
+        "B": "Bo NAT odwraca trasy",
+        "C": "Bo ICMP tego wymaga",
+        "D": "Bo każdy router decyduje niezależnie, a droga powrotna może nie istnieć lub być inna"
+      },
+      "correct": "D",
+      "explanation": "Routing jest jednokierunkowy."
+    },
+    {
+      "question": "Co oznacza ICMP Time Exceeded otrzymany przez nadawcę?",
+      "options": {
+        "A": "Pakiet był za duży",
+        "B": "Port jest zamknięty",
+        "C": "TTL pakietu spadł do zera po drodze (np. pętla lub traceroute)",
+        "D": "Brak trasy do sieci"
+      },
+      "correct": "C",
+      "explanation": "Typ 11."
+    },
+    {
+      "question": "Jaki komunikat ICMP jest niezbędny dla PMTUD w IPv4?",
+      "options": {
+        "A": "Typ 11 — Time Exceeded",
+        "B": "Typ 5 — Redirect",
+        "C": "Typ 3 kod 4 — Fragmentation Needed",
+        "D": "Typ 0 — Echo Reply"
+      },
+      "correct": "C",
+      "explanation": "Niesie MTU następnego skoku."
+    },
+    {
+      "question": "Odpowiednik „Fragmentation Needed” w IPv6 to:",
+      "options": {
+        "A": "Echo Request",
+        "B": "ICMPv6 Packet Too Big (typ 2)",
+        "C": "Router Advertisement",
+        "D": "Neighbor Solicitation"
+      },
+      "correct": "B",
+      "explanation": "RFC 4890: nie filtrować."
+    },
+    {
+      "question": "Co oznacza gwiazdka w traceroute?",
+      "options": {
+        "A": "Brak ICMP Time Exceeded od danego skoku w wyznaczonym czasie",
+        "B": "Zbyt duże MTU",
+        "C": "Pętlę routingu",
+        "D": "Awarię skoku"
+      },
+      "correct": "A",
+      "explanation": "Często filtr ICMP."
+    },
+    {
+      "question": "Dlaczego „ping działa” nie dowodzi, że aplikacja działa?",
+      "options": {
+        "A": "Bo ping omija routing",
+        "B": "To dowodzi",
+        "C": "Bo ping jest szyfrowany",
+        "D": "Ping używa małych pakietów i ICMP, a problem może dotyczyć dużych segmentów TCP lub portu"
+      },
+      "correct": "D",
+      "explanation": "Testuj też duży transfer."
+    },
+    {
+      "question": "Co pokazuje „iptables -t nat -L POSTROUTING -v -n”?",
+      "options": {
+        "A": "Tablicę ARP",
+        "B": "Otwarte porty",
+        "C": "Reguły NAT z licznikami pakietów i bajtów",
+        "D": "Trasy statyczne"
+      },
+      "correct": "C",
+      "explanation": "-v = liczniki."
+    },
+    {
+      "question": "Jak wyzerować liczniki reguł przed testem?",
+      "options": {
+        "A": "ip route flush",
+        "B": "iptables -Z (dla tabeli nat: iptables -t nat -Z)",
+        "C": "iptables -X",
+        "D": "iptables -F"
+      },
+      "correct": "B",
+      "explanation": "-F usuwa reguły!"
+    },
+    {
+      "question": "Co robi „iptables -F”?",
+      "options": {
+        "A": "Usuwa wszystkie reguły w łańcuchach tabeli",
+        "B": "Pokazuje reguły",
+        "C": "Zeruje liczniki",
+        "D": "Zapisuje reguły na dysk"
+      },
+      "correct": "A",
+      "explanation": "Nie używaj jako „diagnozy”."
+    },
+    {
+      "question": "Dlaczego serwer w Internecie nie odpowie na pakiet ze źródłem 10.1.0.130?",
+      "options": {
+        "A": "Bo TTL jest za mały",
+        "B": "Bo port jest zamknięty",
+        "C": "Bo MTU jest za duże",
+        "D": "Bo w Internecie nie ma tras do adresów prywatnych RFC 1918"
+      },
+      "correct": "D",
+      "explanation": "Dlatego potrzebny NAT."
+    },
+    {
+      "question": "Co to jest MSS clamping?",
+      "options": {
+        "A": "Zwiększanie MTU tunelu",
+        "B": "Fragmentowanie UDP",
+        "C": "Blokowanie ICMP",
+        "D": "Zmniejszanie pola MSS w pakietach SYN na routerze do wartości pasującej do MTU ścieżki"
+      },
+      "correct": "D",
+      "explanation": "TCPMSS --clamp-mss-to-pmtu."
+    },
+    {
+      "question": "Czego nie naprawi MSS clamping?",
+      "options": {
+        "A": "Ruchu SSH",
+        "B": "Ruchu UDP (np. QUIC) i ICMP z za dużymi pakietami",
+        "C": "Ruchu HTTP/1.1",
+        "D": "Ruchu HTTPS po TCP"
+      },
+      "correct": "B",
+      "explanation": "Dotyczy tylko TCP."
+    },
+    {
+      "question": "Które flagi tcpdump unikają rozwiązywania nazw?",
+      "options": {
+        "A": "-n",
+        "B": "-v",
+        "C": "-w",
+        "D": "-c"
+      },
+      "correct": "A",
+      "explanation": "Inaczej czeka na DNS."
+    },
+    {
+      "question": "Jak zapisać przechwycony ruch do pliku dla Wiresharka?",
+      "options": {
+        "A": "tcpdump -r plik.pcap",
+        "B": "tcpdump -A",
+        "C": "tcpdump -w plik.pcap",
+        "D": "tcpdump > plik.txt"
+      },
+      "correct": "C",
+      "explanation": "-r czyta plik."
+    },
+    {
+      "question": "Po co ograniczać snaplen (-s) przy przechwytywaniu w produkcji?",
+      "options": {
+        "A": "Żeby odszyfrować TLS",
+        "B": "Żeby zmienić MTU",
+        "C": "Żeby przyspieszyć sieć",
+        "D": "Żeby zapisać tylko nagłówki i ograniczyć dane osobowe oraz rozmiar"
+      },
+      "correct": "D",
+      "explanation": "Minimalizacja danych."
+    },
+    {
+      "question": "Co mierzy „ping -M do -s 1372” na ścieżce z MTU 1400?",
+      "options": {
+        "A": "Pakiet 1372 B — za mały do testu",
+        "B": "Wysyła pakiet IP o rozmiarze dokładnie 1400 B z DF — powinien przejść",
+        "C": "Ustawia MTU na 1372",
+        "D": "Pakiet 1428 B — nie przejdzie"
+      },
+      "correct": "B",
+      "explanation": "1372 + 28."
+    },
+    {
+      "question": "Jaki błąd zgłosi ping z DF większym niż MTU, jeśli router odeśle ICMP?",
+      "options": {
+        "A": "„Request timed out” zawsze",
+        "B": "„Destination Host Unreachable”",
+        "C": "„Frag needed and DF set (mtu = …)”",
+        "D": "„TTL expired”"
+      },
+      "correct": "C",
+      "explanation": "PMTUD działa."
+    },
+    {
+      "question": "Jaki wyjątek Java zobaczysz, gdy jądro nie ma trasy do celu?",
+      "options": {
+        "A": "SocketException „Network is unreachable” (natychmiast)",
+        "B": "SSLHandshakeException",
+        "C": "UnknownHostException",
+        "D": "SocketTimeoutException po 30 s"
+      },
+      "correct": "A",
+      "explanation": "Pakiet nie opuszcza hosta."
+    },
+    {
+      "question": "Co w java.net.http oznacza HttpConnectTimeoutException?",
+      "options": {
+        "A": "SYN nie dostał odpowiedzi w czasie connectTimeout",
+        "B": "Serwer odesłał RST",
+        "C": "DNS nie odpowiedział",
+        "D": "Certyfikat wygasł"
+      },
+      "correct": "A",
+      "explanation": "Pakiet zginął po drodze lub odpowiedź nie wróciła."
+    },
+    {
+      "question": "Co obejmuje HttpRequest.timeout() w java.net.http?",
+      "options": {
+        "A": "Cały transfer treści",
+        "B": "Czas do otrzymania nagłówków odpowiedzi",
+        "C": "Tylko handshake TLS",
+        "D": "Tylko DNS"
+      },
+      "correct": "B",
+      "explanation": "Treść wymaga osobnego limitu."
+    },
+    {
+      "question": "Jak ograniczyć czas całej wymiany z treścią w HttpClient?",
+      "options": {
+        "A": "Wyłączyć keep-alive",
+        "B": "Ustawić HTTP/1.0",
+        "C": "Zwiększyć connectTimeout",
+        "D": "sendAsync(...).get(timeout) lub orTimeout(...) na CompletableFuture"
+      },
+      "correct": "D",
+      "explanation": "Limit na całość."
+    },
+    {
+      "question": "ConnectException „Connection refused” w Javie oznacza zwykle:",
+      "options": {
+        "A": "Pakiet utknął w pętli",
+        "B": "MTU za małe",
+        "C": "Host odpowiedział RST — port zamknięty lub REJECT",
+        "D": "Brak NAT"
+      },
+      "correct": "C",
+      "explanation": "Szybka, jednoznaczna odpowiedź."
+    },
+    {
+      "question": "Którą regułą przepuścisz tylko ICMP Fragmentation Needed z routera?",
+      "options": {
+        "A": "iptables -t nat -A OUTPUT -p icmp -j MASQUERADE",
+        "B": "iptables -A OUTPUT -p icmp --icmp-type fragmentation-needed -j ACCEPT",
+        "C": "iptables -A INPUT -p tcp --dport 3 -j ACCEPT",
+        "D": "iptables -P OUTPUT DROP"
+      },
+      "correct": "B",
+      "explanation": "Przed regułą DROP."
+    },
+    {
+      "question": "Który łańcuch iptables obejmuje pakiety generowane przez sam router (np. jego ICMP)?",
+      "options": {
+        "A": "OUTPUT",
+        "B": "PREROUTING",
+        "C": "FORWARD",
+        "D": "INPUT"
+      },
+      "correct": "A",
+      "explanation": "FORWARD — ruch przechodzący."
+    },
+    {
+      "question": "Który łańcuch obejmuje ruch przechodzący przez router?",
+      "options": {
+        "A": "INPUT",
+        "B": "POSTROUTING w tabeli filter",
+        "C": "FORWARD",
+        "D": "OUTPUT"
+      },
+      "correct": "C",
+      "explanation": "Tranzyt."
+    },
+    {
+      "question": "Co musi być włączone, żeby Linux działał jako router?",
+      "options": {
+        "A": "net.ipv4.tcp_syncookies = 1",
+        "B": "net.core.somaxconn = 4096",
+        "C": "net.ipv4.icmp_echo_ignore_all = 1",
+        "D": "net.ipv4.ip_forward = 1"
+      },
+      "correct": "D",
+      "explanation": "Przekazywanie pakietów."
+    },
+    {
+      "question": "Dlaczego lab uruchamiamy w jednorazowym kontenerze --privileged?",
+      "options": {
+        "A": "Bo namespace'y nie działają na hoście",
+        "B": "Bo Docker szyfruje ruch",
+        "C": "Bo jest szybszy",
+        "D": "Zmiany tras, reguł i interfejsów nie dotkną hosta i znikną po wyjściu"
+      },
+      "correct": "D",
+      "explanation": "Izolacja zmian."
+    },
+    {
+      "question": "Dlaczego wprowadzać jedną zmianę na raz?",
+      "options": {
+        "A": "Bo tak każe RFC",
+        "B": "Żeby wiedzieć, która zmiana usunęła problem, i nie wprowadzić nowych usterek",
+        "C": "Bo iptables przyjmuje jedną regułę",
+        "D": "Nie ma to znaczenia"
+      },
+      "correct": "B",
+      "explanation": "Metoda naukowa."
+    },
+    {
+      "question": "Dlaczego dodanie trasy domyślnej na serwerze „naprawiające” ping jest złą poprawką?",
+      "options": {
+        "A": "Bo psuje DNS",
+        "B": "Bo spowalnia serwer",
+        "C": "Maskuje brak NAT — w prawdziwym Internecie nikt nie doda trasy do Twojej sieci prywatnej",
+        "D": "To dobra poprawka"
+      },
+      "correct": "C",
+      "explanation": "Objaw vs przyczyna."
+    },
+    {
+      "question": "Jaka metoda rozstrzyga „pakiet nie dotarł” vs „dotarł, ale odpowiedź nie wróciła”?",
+      "options": {
+        "A": "tcpdump po stronie odbiorcy",
+        "B": "zmiana DNS",
+        "C": "restart aplikacji",
+        "D": "ping z większym TTL"
+      },
+      "correct": "A",
+      "explanation": "Sonda na drugim końcu."
+    },
+    {
+      "question": "Co jest typową przyczyną czarnej dziury PMTUD w chmurze i Kubernetes?",
+      "options": {
+        "A": "Tunele/overlay (VPN, VXLAN, WireGuard) zmniejszające MTU plus filtrowany ICMP",
+        "B": "Brak IPv6",
+        "C": "Zbyt krótki TTL",
+        "D": "Za mało portów efemerycznych"
+      },
+      "correct": "A",
+      "explanation": "Narzut enkapsulacji."
+    },
+    {
+      "question": "Co zrobi R2 z pakietem do 10.1.0.130, mając tylko trasę domyślną w stronę R3?",
+      "options": {
+        "A": "Zapyta ARP o 10.1.0.130",
+        "B": "Odrzuci go z ICMP unreachable",
+        "C": "Wyśle go do R3 — w złą stronę",
+        "D": "Wyśle do wszystkich interfejsów"
+      },
+      "correct": "C",
+      "explanation": "Domyślna łapie wszystko."
+    },
+    {
+      "question": "Dlaczego w pętli R2↔R3 pakiet w końcu znika?",
+      "options": {
+        "A": "Nie znika — krąży wiecznie",
+        "B": "Bo NAT go usuwa",
+        "C": "Bo MTU maleje",
+        "D": "TTL maleje o 1 na każdym skoku i przy 0 router go porzuca"
+      },
+      "correct": "D",
+      "explanation": "Ochrona przed nieskończoną pętlą."
+    },
+    {
+      "question": "Który artefakt jest najlepszym dowodem usterki NAT?",
+      "options": {
+        "A": "Zrzut ekranu z przeglądarki",
+        "B": "pcap z łącza publicznego ze źródłem prywatnym + licznik reguły NAT = 0",
+        "C": "Restart routera",
+        "D": "Log aplikacji „timeout”"
+      },
+      "correct": "B",
+      "explanation": "Powtarzalna obserwacja."
+    },
+    {
+      "question": "RFC 4890 dotyczy:",
+      "options": {
+        "A": "Adresów prywatnych IPv4",
+        "B": "Formatu nagłówka TCP",
+        "C": "Zaleceń filtrowania ICMPv6 — których komunikatów nie wolno blokować",
+        "D": "Protokołu BGP"
+      },
+      "correct": "C",
+      "explanation": "Np. Packet Too Big."
+    },
+    {
+      "question": "Po co w check.sh test dużej odpowiedzi HTTP?",
+      "options": {
+        "A": "Testuje TLS",
+        "B": "Mierzy przepustowość dysku",
+        "C": "Sprawdza DNS",
+        "D": "Wykrywa problemy MTU/PMTUD niewidoczne dla pinga i małych odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "200 000 B."
+    },
+    {
+      "question": "Wynik check.sh 4/5 z czerwonym tylko testem dużej odpowiedzi wskazuje na:",
+      "options": {
+        "A": "Problem z MTU/PMTUD",
+        "B": "Złą maskę",
+        "C": "Brak NAT",
+        "D": "Brak trasy powrotnej"
+      },
+      "correct": "A",
+      "explanation": "Wszystko inne działa."
+    },
+    {
+      "question": "Co oznacza „Nexthop has invalid gateway” przy dodawaniu trasy domyślnej?",
+      "options": {
+        "A": "Trasa już istnieje",
+        "B": "Brama nie leży w żadnej podsieci podłączonej do hosta",
+        "C": "Brama nie odpowiada na ping",
+        "D": "Brak uprawnień"
+      },
+      "correct": "B",
+      "explanation": "Sprawdź maskę."
+    }
+  ]
 }
