@@ -53,7 +53,7 @@ function BlockTile({ block }) {
         <span className="theory-block__label">{meta.label}</span>
       </div>
       {block.heading && <h3>{block.heading}</h3>}
-      {block.body && <p>{block.body}</p>}
+      {block.body && <p style={{ overflowWrap: 'anywhere' }}>{block.body}</p>}
       {block.image && (
         <figure className="theory-block__figure">
           <img src={`/lesson-assets/${block.image}`} alt={block.imageAlt ?? block.heading ?? ''} loading="lazy" />
