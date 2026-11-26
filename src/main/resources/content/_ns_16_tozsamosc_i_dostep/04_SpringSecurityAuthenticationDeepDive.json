@@ -1,5 +1,1432 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Spring Security to łańcuch decyzji, nie jedna adnotacja",
+      "body": "Atlas ma dwa wejścia: API raportów wywoływane z tokenem Bearer oraz panel pracownika z formularzem logowania i sesją. Oba działają w jednej aplikacji Spring Boot, ale potrzebują innych filtrów, innej obsługi braku logowania i innej ochrony przed CSRF.\n\nW tej lekcji zajrzysz do środka: zobaczysz, jak FilterChainProxy wybiera łańcuch, gdzie powstaje obiekt Authentication, kto zwraca 401, a kto 403, jak przechowywać i migrować hashe haseł oraz jak zapisywać zdarzenia logowania dla SIEM tak, by nie wyciekły poświadczenia. Wszystko sprawdzisz testami w samodzielnym projekcie laboratoryjnym na syntetycznych kontach i tokenach.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "DelegatingFilterProxy, FilterChainProxy i SecurityFilterChain",
+      "body": "Kontener servletów zna tylko zwykły filtr DelegatingFilterProxy. Ten przekazuje żądanie do beana FilterChainProxy, który przegląda zarejestrowane beany SecurityFilterChain w kolejności @Order i wybiera PIERWSZY pasujący (securityMatcher). Dalsze łańcuchy nie są już sprawdzane.\n\nKażdy łańcuch to uporządkowana lista filtrów: SecurityContextHolderFilter ładuje kontekst, HeaderWriterFilter dopisuje nagłówki, CsrfFilter sprawdza token CSRF, filtr uwierzytelniający (np. BearerTokenAuthenticationFilter albo UsernamePasswordAuthenticationFilter) tworzy Authentication, ExceptionTranslationFilter zamienia wyjątki na 401/302/403, a AuthorizationFilter na końcu stosuje reguły authorizeHttpRequests. Kolejność ustala framework; Ty decydujesz, które filtry włączasz.",
+      "code": null,
+      "image": "netsec/ns16-04-chain.svg",
+      "imageAlt": "Wybór łańcucha i kolejność filtrów. FilterChainProxy: @Order(1) /api/** → API: @Order(2) reszta → panel: Wygrywa pierwszy pasujący. Łańcuch API: HeaderWriterFilter: BearerTokenAuthenticationFilter: ExceptionTranslationFilter. Koniec łańcucha: AuthorizationFilter: reguły URL, potem kontroler: @PreAuthorize na metodzie. Panel ma zamiast Bearer: CsrfFilter i UsernamePasswordAuthenticationFilter (wynik testu laboratorium)."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Dwie bramki w jednym budynku",
+      "body": "Wejście służbowe dla kurierów (API) sprawdza przepustkę okazaną przy każdej wizycie i nie wydaje identyfikatora na resztę dnia. Recepcja dla gości (panel) weryfikuje dokument raz, wydaje identyfikator (sesję) i pilnuje, by nikt nie złożył zamówienia w imieniu gościa bez jego wiedzy (CSRF). Ochroniarz przy drzwiach do konkretnego pokoju (reguła autoryzacji) nie zastępuje żadnej z bramek, a bramka nie decyduje, do którego pokoju wolno wejść.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Od żądania do Authentication",
+      "body": "Filtr uwierzytelniający wyciąga poświadczenie z żądania i przekazuje niezweryfikowany obiekt Authentication do AuthenticationManager. Domyślna implementacja ProviderManager pyta kolejne AuthenticationProvider, czy obsługują ten typ: DaoAuthenticationProvider weryfikuje login i hasło przez UserDetailsService oraz PasswordEncoder, JwtAuthenticationProvider dekoduje token przez JwtDecoder i mapuje claimy na uprawnienia.\n\nUdane uwierzytelnienie trafia do SecurityContext, a AuthenticationEventPublisher publikuje zdarzenie sukcesu lub porażki. Menedżer może mieć rodzica (globalny ProviderManager), do którego deleguje, gdy żaden lokalny provider nie da wyniku.",
+      "code": null,
+      "image": "netsec/ns16-04-authn.svg",
+      "imageAlt": "Kto tworzy Authentication. Filtr: wyciąga poświadczenie: login+hasło lub Bearer: obiekt niezweryfikowany. ProviderManager: pyta providerów: Dao → UserDetailsService: Jwt → JwtDecoder. Wynik: SecurityContext: zdarzenie sukcesu/porażki: uprawnienia: SCOPE_, ROLE_. Rodzic ProviderManager jest pytany, gdy lokalny provider nie zwrócił wyniku."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Dwa łańcuchy z @Order",
+      "body": "Łańcuch API pasuje tylko do /api/**, jest bezstanowy i przyjmuje JWT. Łańcuch panelu łapie resztę adresów, używa formularza, sesji i CSRF. Reguły authorizeHttpRequests są sprawdzane od góry, więc szczegółowe ścieżki umieszczaj przed anyRequest().",
+      "code": "@Bean @Order(1)\nSecurityFilterChain api(HttpSecurity http, JwtDecoder decoder) throws Exception {\n  http.securityMatcher(\"/api/**\")\n    .authorizeHttpRequests(a -> a\n      .requestMatchers(HttpMethod.GET, \"/api/health\").permitAll()\n      .requestMatchers(\"/api/admin/**\").hasRole(\"ADMIN\")\n      .anyRequest().authenticated())\n    .oauth2ResourceServer(rs -> rs.jwt(j -> j.decoder(decoder)\n      .jwtAuthenticationConverter(authenticationConverter())))\n    .sessionManagement(s -> s.sessionCreationPolicy(STATELESS))\n    .csrf(c -> c.disable()); // tylko: Bearer w nagłówku, bez cookies\n  return http.build();\n}\n\n@Bean @Order(2)\nSecurityFilterChain web(HttpSecurity http) throws Exception {\n  http.authorizeHttpRequests(a -> a\n      .requestMatchers(\"/login\", \"/error\").permitAll()\n      .anyRequest().authenticated())\n    .formLogin(Customizer.withDefaults())\n    .headers(h -> h.contentSecurityPolicy(c ->\n      c.policyDirectives(\"default-src 'self'; frame-ancestors 'none'\")));\n  return http.build();\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Spring Boot 3.4 i testy MockMvc",
+      "body": "Projekt laboratoryjny jest niezależny od aplikacji JavaQuest. Generuje lokalną parę RSA, podpisuje syntetyczne JWT biblioteką Nimbus i wysyła je przez PEŁNY łańcuch filtrów. Dziesięć testów sprawdza: skład obu łańcuchów, 401 dla API i 302 dla panelu, tenant i scope w @PreAuthorize, odrzucenie złego audience, issuer, klucza, alg none i przeterminowanego tokenu, rolę z claimu roles, CSRF w formularzu, migrację hasha PBKDF2 do bcrypt oraz audyt JSON bez sekretów.\n\nKeycloak nie jest potrzebny do testów. Opcjonalne rozszerzenie: uruchom Keycloak w kontenerze i zamień ręczny dekoder na właściwości issuer-uri oraz audiences; tego wariantu laboratorium nie testuje.",
+      "code": "# z katalogu głównego repozytorium (JDK 21+):\n./mvnw -f scripts/content-migration/netsec/lessons/ns16_04_spring_lab/pom.xml test\n\nAPI CHAIN: [..., HeaderWriterFilter, LogoutFilter,\n  BearerTokenAuthenticationFilter, ..., ExceptionTranslationFilter,\n  AuthorizationFilter]\nREJECT: audience / issuer / expired / foreign key / alg none\nAUDIT: {\"event\":\"authn.failure\",\"principal\":\"bearer:0c4f948a43b5\",\n  \"mechanism\":\"BearerTokenAuthenticationToken\",\n  \"reason\":\"InvalidBearerTokenException\"}\nRESULT: OK\nTests run: 10, Failures: 0, Errors: 0"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak czytać 401, 403 i 302",
+      "body": "1. Ustal, który SecurityFilterChain obsłużył adres: włącz logging.level.org.springframework.security=TRACE w środowisku testowym albo wypisz FilterChainProxy.getFilterChains().\n2. Nieprawidłowy token Bearer zatrzymuje BearerTokenAuthenticationFilter: 401 i nagłówek WWW-Authenticate z error=\"invalid_token\".\n3. Brak tokenu przechodzi dalej jako użytkownik anonimowy; AuthorizationFilter odmawia, a ExceptionTranslationFilter wywołuje entry point: w API 401 z WWW-Authenticate: Bearer, w panelu 302 na /login.\n4. Uwierzytelniony użytkownik bez uprawnienia dostaje 403 od AuthorizationFilter (reguła URL) albo od @PreAuthorize (reguła metody).\n5. Brak lub zły token CSRF w żądaniu zmieniającym stan daje 403 od CsrfFilter, zanim zadziała logowanie formularzem.\n6. Dopiero gdy wszystkie kontrole przejdą, odpowiada kontroler.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Hasła: DelegatingPasswordEncoder i migracja hashy",
+      "body": "PasswordEncoderFactories.createDelegatingPasswordEncoder() zapisuje hash z prefiksem algorytmu, np. {bcrypt}$2a$10$..., i potrafi zweryfikować starsze formaty ({pbkdf2@SpringSecurity_v5_8}, {scrypt}, {argon2@SpringSecurity_v5_8}). Domyślnie koduje bcryptem o koszcie 10. Gdy użytkownik zaloguje się poprawnie, a hash ma inny identyfikator niż domyślny, DaoAuthenticationProvider może przeliczyć go nowym algorytmem przez UserDetailsPasswordService; w labie robi to InMemoryUserDetailsManager, w bazie musisz zaimplementować zapis.\n\nOWASP zaleca Argon2id jako pierwszy wybór, a bcrypt z kosztem co najmniej 10 dla systemów, które nie mogą użyć Argon2id. Argon2PasswordEncoder w Spring Security wymaga BouncyCastle. Bcrypt przetwarza najwyżej 72 bajty hasła; po poprawce CVE-2025-22228 BCryptPasswordEncoder odrzuca dłuższe wejście zamiast po cichu je ucinać.",
+      "code": null,
+      "image": "netsec/ns16-04-passwords.svg",
+      "imageAlt": "DelegatingPasswordEncoder i migracja. Zapis: {bcrypt}$2a$10$...: prefiks = algorytm: koszt 10 domyślnie. Logowanie: {pbkdf2@...} pasuje: hasło znane tylko teraz: upgradeEncoding = true. Migracja: UserDetailsPasswordService: zapis nowego hasha: {bcrypt} w bazie. OWASP: Argon2id jako pierwszy wybór; bcrypt koszt ≥ 10 i limit 72 bajtów hasła."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Sesja kontra JWT jako resource server",
+      "body": "Formularz tworzy sesję serwerową: przeglądarka przechowuje tylko identyfikator w cookie, a SecurityContext żyje po stronie serwera. Unieważnienie sesji działa od razu, ale cookie wysyłane automatycznie wymaga ochrony CSRF i atrybutów Secure, HttpOnly, SameSite. Po zalogowaniu Spring zmienia identyfikator sesji (changeSessionId), co broni przed session fixation.\n\nResource server z oauth2ResourceServer().jwt() nie tworzy sesji: każde żądanie niesie token, a JwtDecoder sprawdza podpis, iss, exp/nbf (domyślnie z tolerancją 60 s) i walidatory, które dodasz, np. audience. Uprawnienia powstają domyślnie z claimu scope/scp z prefiksem SCOPE_; role z Keycloak (realm_access.roles) lub własnego claimu wymagają konwertera. W Boot możesz podać issuer-uri i audiences we właściwościach, a dekoder pobierze klucze z JWKS. Wylogowanie nie unieważni już wydanego JWT — chroni krótki czas życia tokenu.",
+      "code": null,
+      "image": "netsec/ns16-04-tokens.svg",
+      "imageAlt": "Sesja panelu kontra JWT w API. Sesja (panel): cookie JSESSIONID: CSRF + changeSessionId: wylogowanie: natychmiast. JWT (API): Authorization: Bearer: STATELESS, bez CSRF: ważny do exp. Walidacja JWT: podpis, iss, exp/nbf: + własny walidator aud: tolerancja zegara 60 s. Każde żądanie z JWT to nowe uwierzytelnienie i nowe zdarzenie sukcesu w audycie."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "CSRF, CORS i nagłówki: co jest domyślne",
+      "body": "CSRF jest domyślnie włączony dla żądań zmieniających stan (POST, PUT, PATCH, DELETE). Wyłączaj go tylko w łańcuchu, który nie uwierzytelnia przez cookies; samo „to jest REST” nie wystarcza, jeśli SPA wysyła cookie sesji. CORS konfigurujesz przez http.cors() i bean CorsConfigurationSource; przeglądarka wysyła preflight OPTIONS bez poświadczeń, więc musi go obsłużyć CorsFilter przed autoryzacją. Spring nie pozwoli połączyć allowCredentials(true) z allowedOrigins(\"*\"). CORS nie jest mechanizmem uwierzytelniania i nie chroni przed curl.\n\nDomyślne nagłówki to m.in. X-Content-Type-Options: nosniff, X-Frame-Options: DENY, Cache-Control: no-cache, no-store, max-age=0, must-revalidate, X-XSS-Protection: 0 oraz HSTS, ale tylko na połączeniach HTTPS. Content-Security-Policy musisz dopisać sam, bo framework nie zna Twojego frontendu.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "oauth2Login i testy bezpieczeństwa",
+      "body": "oauth2Login() zamienia aplikację w klienta OIDC: przekierowuje na /oauth2/authorization/{registrationId}, odbiera kod na /login/oauth2/code/{registrationId}, sprawdza state, wymienia kod i waliduje ID Token. Klienci publiczni dostają PKCE automatycznie; dla poufnego włączysz go customizerem OAuth2AuthorizationRequestCustomizers.withPkce(). Role z IdP mapujesz przez GrantedAuthoritiesMapper albo własny OidcUserService.\n\nW testach @WithMockUser i post-procesor jwt() wstawiają gotowe Authentication do kontekstu. Są świetne do sprawdzania reguł autoryzacji, ale POMIJAJĄ dekoder: test z jwt() przejdzie nawet z audience innej aplikacji. Walidację tokenu sprawdzaj osobnym testem, który wysyła prawdziwie podpisany token w nagłówku Authorization. csrf() dodaje poprawny token CSRF, więc test „bez csrf()” jest Twoim przypadkiem negatywnym.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Audyt, który wysyła tokeny do SIEM",
+      "body": "Dla nieudanego logowania tokenem obiekt zdarzenia to BearerTokenAuthenticationToken, a jego getName() zwraca SUROWY token. Naiwny logger zapisze w SIEM pełny JWT, który do czasu wygaśnięcia może pozwolić na podszycie się pod użytkownika. Laboratorium pokazało też drugi problem: hierarchia ProviderManager publikuje dodatkowe zdarzenie ProviderNotFoundException, które podwaja liczbę porażek w regułach detekcji.",
+      "code": "// BŁĄD: principal = cały token Bearer + zdublowane porażki.\n@EventListener\nvoid failure(AbstractAuthenticationFailureEvent e) {\n  log.info(\"{\\\"event\\\":\\\"authn.failure\\\",\\\"principal\\\":\\\"{}\\\"}\",\n      e.getAuthentication().getName());\n}\n// Wynik w logu: \"principal\":\"eyJhbGciOiJSUzI1NiJ9.eyJhdWQi...\""
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Zdarzenia JSON bez sekretów i bez szumu",
+      "body": "Zapisuj typ zdarzenia, nazwę użytkownika dla logowania hasłem, mechanizm i klasę wyjątku. Dla tokenów zapisuj tylko krótki odcisk SHA-256, który pozwala skorelować powtórzenia bez ujawniania wartości. Nie loguj hasła, nagłówka Authorization ani całego tokenu. Pamiętaj, że w łańcuchu bezstanowym każde poprawne żądanie API publikuje AuthenticationSuccessEvent, więc zaplanuj wolumen logów. Odmowy autoryzacji (AuthorizationDeniedEvent) wymagają osobnego AuthorizationEventPublisher.",
+      "code": "@EventListener\npublic void failure(AbstractAuthenticationFailureEvent event) {\n  if (event.getException() instanceof ProviderNotFoundException) return; // szum hierarchii\n  write(\"authn.failure\", event.getAuthentication(),\n        event.getException().getClass().getSimpleName());\n}\n\nprivate void write(String type, Authentication auth, String reason) {\n  Map<String, Object> line = new LinkedHashMap<>();\n  line.put(\"ts\", Instant.now().toString());\n  line.put(\"event\", type);\n  line.put(\"principal\", auth instanceof BearerTokenAuthenticationToken bearer\n      ? \"bearer:\" + fingerprint(bearer.getToken())  // 12 znaków hex SHA-256\n      : auth.getName());\n  line.put(\"mechanism\", auth.getClass().getSimpleName());\n  if (reason != null) line.put(\"reason\", reason);\n  LOG.info(json.writeValueAsString(line));\n}",
+      "image": "netsec/ns16-04-audit.svg",
+      "imageAlt": "Zdarzenia logowania dla SIEM. Źródło: AuthenticationEventPublisher: success / failure: ProviderNotFound = szum. Rekord JSON: ts, event, mechanism: principal lub bearer:odcisk: reason = klasa wyjątku. Nigdy w logu: hasło, nagłówek Authorization: cały token, sekret klienta: dane z formularza. Zanim zbudujesz regułę detekcji, policz zdarzenia na jedno kontrolowane żądanie."
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Odbiór konfiguracji Spring Security",
+      "body": "Przed wdrożeniem udowodnij testami: który łańcuch obsługuje każdy prefiks adresu, że brak tokenu daje 401 w API i 302 w panelu, że token z obcym audience, issuer, kluczem lub po terminie jest odrzucany przez prawdziwy dekoder, że scope i tenant są sprawdzane na poziomie metody, że POST bez CSRF jest odrzucany, że stare hashe migrują do bieżącego algorytmu i że logi audytu nie zawierają haseł ani tokenów.\n\nŹródła:\nSpring Security Architecture — https://docs.spring.io/spring-security/reference/servlet/architecture.html\nOAuth2 Resource Server JWT — https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html\nPassword Storage — https://docs.spring.io/spring-security/reference/features/authentication/password-storage.html\nCSRF — https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html\nAuthentication Events — https://docs.spring.io/spring-security/reference/servlet/authentication/events.html\nOWASP Password Storage — https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html\nCVE-2025-22228 — https://spring.io/security/cve-2025-22228",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Łańcuch połknął API — przygotuj analizę i test poprawki.\nPo dodaniu drugiego SecurityFilterChain wywołanie /api/reports z tokenem Bearer kończy się przekierowaniem 302 na /login.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. FilterChainProxy wybiera pierwszy pasujący łańcuch i nie sprawdza kolejnych.",
+      "solution": "Wniosek: Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna.\nSprawdzenie: Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API.\nOdbiór: Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja nie startuje po zmianie reguł — przygotuj analizę i test poprawki.\nPo dopisaniu requestMatchers(\"/api/admin/**\").hasRole(\"ADMIN\") pod anyRequest().authenticated() kontekst Springa nie wstaje: Can’t configure requestMatchers after anyRequest.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring 6 celowo blokuje reguły po anyRequest(), bo nigdy nie zostałyby użyte.",
+      "solution": "Wniosek: Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną.\nSprawdzenie: Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu.\nOdbiór: Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token innej aplikacji przechodzi — przygotuj analizę i test poprawki.\nResource server akceptuje JWT z aud=reports-mobile, choć API to atlas-api; podpis i issuer są poprawne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Domyślne walidatory sprawdzają czas i issuer, audience trzeba dodać.",
+      "solution": "Wniosek: Dekoder nie ma walidatora audience.\nSprawdzenie: Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów.\nOdbiór: Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy zielone, produkcja dziurawa — przygotuj analizę i test poprawki.\nWszystkie testy API używają post-procesora jwt() i przechodzą, mimo że dekoder nie sprawdza issuer.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. jwt() i @WithMockUser wstawiają gotowe Authentication.",
+      "solution": "Wniosek: Testy autoryzacji pomijają dekoder, więc nie badają walidacji tokenu.\nSprawdzenie: Dodać test z tokenem podpisanym lokalnym kluczem i błędnym issuer w nagłówku Authorization.\nOdbiór: Test z prawdziwym tokenem i obcym issuer kończy się 401.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Role z Keycloak znikają — przygotuj analizę i test poprawki.\nUżytkownik ma rolę admin w realm_access.roles, ale endpoint z hasRole(\"ADMIN\") zwraca 403.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Prefiks ROLE_ jest dodawany przez hasRole, ale musi istnieć w authorities.",
+      "solution": "Wniosek: Domyślny konwerter mapuje tylko scope/scp na SCOPE_, nie role z claimu Keycloak.\nSprawdzenie: Wypisać authorities z JwtAuthenticationToken w teście i porównać z claimami tokenu.\nOdbiór: Konwerter tworzy ROLE_ADMIN z właściwego claimu, a scope nadal daje SCOPE_*.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hash bez prefiksu — przygotuj analizę i test poprawki.\nPo migracji z innego systemu logowanie kończy się IllegalArgumentException: There is no PasswordEncoder mapped for the id \"null\".",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nigdy nie migruj przez odszyfrowanie haseł — hash się weryfikuje, a nie odwraca.",
+      "solution": "Wniosek: Zapisane hashe nie mają identyfikatora algorytmu wymaganego przez DelegatingPasswordEncoder.\nSprawdzenie: Sprawdzić format kolumny hasła i ustawić migrację z prefiksem lub setDefaultPasswordEncoderForMatches.\nOdbiór: Stare hashe są weryfikowane i przy logowaniu przepisywane na {bcrypt}.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stare PBKDF2 zostają na zawsze — przygotuj analizę i test poprawki.\nPo zmianie domyślnego algorytmu na bcrypt w bazie nadal są wyłącznie hashe {pbkdf2...}, choć użytkownicy się logują.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Migracja może nastąpić tylko wtedy, gdy znasz hasło, czyli przy udanym logowaniu.",
+      "solution": "Wniosek: Brakuje UserDetailsPasswordService zapisującego przeliczony hash.\nSprawdzenie: Zalogować użytkownika testowego i porównać prefiks hasha przed i po.\nOdbiór: Po poprawnym logowaniu hash ma prefiks {bcrypt}, a złe hasło niczego nie zmienia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Formularz bez tokenu CSRF — przygotuj analizę i test poprawki.\nWłasny formularz logowania w szablonie wysyła POST /login i zawsze dostaje 403.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie wyłączaj CSRF dla panelu opartego na cookie sesji.",
+      "solution": "Wniosek: CsrfFilter odrzuca żądanie bez poprawnego tokenu CSRF.\nSprawdzenie: Sprawdzić, czy formularz zawiera ukryte pole _csrf, i powtórzyć test z csrf() oraz bez.\nOdbiór: POST z tokenem CSRF loguje, POST bez tokenu dostaje 403.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CSRF wyłączony w złym łańcuchu — przygotuj analizę i test poprawki.\nKtoś dopisał csrf().disable() do łańcucha panelu, bo SPA „wywołuje REST”, ale SPA używa cookie sesji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bezstanowy Bearer w nagłówku to inny przypadek niż cookie wysyłane automatycznie.",
+      "solution": "Wniosek: Żądania zmieniające stan z cookie sesji nie mają ochrony CSRF.\nSprawdzenie: Ustalić mechanizm uwierzytelnienia SPA i wysłać POST z sesją bez tokenu CSRF.\nOdbiór: POST z samym cookie sesji jest odrzucony, a SPA przesyła token CSRF w nagłówku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Preflight odrzucony — przygotuj analizę i test poprawki.\nPrzeglądarka zgłasza błąd CORS, a w logu serwera OPTIONS /api/reports kończy się 401.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CORS nie jest uwierzytelnianiem; nie otwieraj dostępu przez permitAll dla całego API.",
+      "solution": "Wniosek: Preflight bez poświadczeń jest blokowany przed obsługą CORS.\nSprawdzenie: Włączyć http.cors() z CorsConfigurationSource i sprawdzić odpowiedź na OPTIONS z nagłówkiem Origin.\nOdbiór: OPTIONS z dozwolonego Origin dostaje nagłówki CORS, a GET bez tokenu nadal 401.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Gwiazdka z poświadczeniami — przygotuj analizę i test poprawki.\nStart aplikacji kończy się wyjątkiem po ustawieniu allowedOrigins(\"*\") razem z allowCredentials(true).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring celowo odrzuca tę kombinację.",
+      "solution": "Wniosek: Konfiguracja CORS łączy dowolny origin z wysyłaniem poświadczeń.\nSprawdzenie: Zastąpić gwiazdkę jawną listą originów i przetestować obcy origin.\nOdbiór: Dozwolony origin otrzymuje Access-Control-Allow-Origin, obcy nie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak CSP — przygotuj analizę i test poprawki.\nSkaner zgłasza brak Content-Security-Policy, choć aplikacja ma domyślne nagłówki Spring Security.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zacznij od Content-Security-Policy-Report-Only, gdy polityka jest nowa.",
+      "solution": "Wniosek: Framework nie ustawia CSP domyślnie.\nSprawdzenie: Sprawdzić nagłówki odpowiedzi testem MockMvc i porównać z polityką frontendu.\nOdbiór: Odpowiedź ma ustaloną politykę CSP, a frontend działa bez błędów naruszeń.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HSTS „nie działa” lokalnie — przygotuj analizę i test poprawki.\nNa http://localhost brakuje Strict-Transport-Security, choć dokumentacja mówi, że jest domyślny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Za reverse proxy ustaw server.forward-headers-strategy, inaczej aplikacja widzi HTTP.",
+      "solution": "Wniosek: HSTS jest wysyłany tylko na połączeniach HTTPS.\nSprawdzenie: Sprawdzić żądanie przez HTTPS lub z poprawnie skonfigurowanym X-Forwarded-Proto za proxy.\nOdbiór: Odpowiedź HTTPS zawiera HSTS, a HTTP lokalny nie jest uznany za błąd.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wylogowanie i nadal dostęp — przygotuj analizę i test poprawki.\nPo kliknięciu wyloguj w SPA token JWT skopiowany wcześniej nadal działa w API przez 55 minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sesję serwerową da się unieważnić natychmiast, JWT nie.",
+      "solution": "Wniosek: Bezstanowy JWT pozostaje ważny do exp niezależnie od wylogowania.\nSprawdzenie: Sprawdzić czas życia tokenu i dostępne mechanizmy unieważniania u dostawcy.\nOdbiór: Token ma krótki czas życia, a krytyczne operacje sprawdzają stan konta lub introspekcję.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sesja po zalogowaniu bez zmiany ID — przygotuj analizę i test poprawki.\nAudyt wykazał, że identyfikator sesji przed i po logowaniu jest identyczny w niestandardowym filtrze logowania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Standardowy formLogin robi changeSessionId; własny kod musi użyć SessionAuthenticationStrategy.",
+      "solution": "Wniosek: Brakuje ochrony przed session fixation w własnym kodzie logowania.\nSprawdzenie: Porównać JSESSIONID przed i po logowaniu w teście integracyjnym.\nOdbiór: Po zalogowaniu identyfikator sesji jest zmieniony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontekst nie przetrwał — przygotuj analizę i test poprawki.\nWłasny endpoint logowania ustawia SecurityContextHolder, ale następne żądanie jest anonimowe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SecurityContextHolderFilter nie zapisuje kontekstu automatycznie.",
+      "solution": "Wniosek: W Spring Security 6 kontekst trzeba jawnie zapisać w SecurityContextRepository.\nSprawdzenie: Sprawdzić, czy kod wywołuje securityContextRepository.saveContext po uwierzytelnieniu.\nOdbiór: Następne żądanie z tą samą sesją jest uwierzytelnione.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tokeny w SIEM — przygotuj analizę i test poprawki.\nAnalityk SOC znajduje w zdarzeniach authn.failure pole principal zaczynające się od eyJhbGci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zgłoś wyciek jako incydent: tokeny mogą być jeszcze ważne.",
+      "solution": "Wniosek: Audyt loguje getName() z BearerTokenAuthenticationToken, czyli surowy token.\nSprawdzenie: Przeszukać logi wzorcem eyJ i sprawdzić kod listenera zdarzeń.\nOdbiór: Zdarzenia tokenowe zawierają tylko odcisk, a wyszukiwanie eyJ nic nie zwraca.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podwójne porażki — przygotuj analizę i test poprawki.\nReguła SIEM „5 porażek w minutę” uruchamia się po trzech błędnych tokenach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zanim zbudujesz detekcję, policz zdarzenia na jedno kontrolowane żądanie.",
+      "solution": "Wniosek: Hierarchia ProviderManager publikuje dodatkowe zdarzenie ProviderNotFoundException.\nSprawdzenie: Policzyć zdarzenia według reason dla pojedynczego błędnego żądania.\nOdbiór: Jedno błędne żądanie daje jedno zdarzenie authn.failure z InvalidBearerTokenException.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lawina sukcesów — przygotuj analizę i test poprawki.\nPo wdrożeniu audytu wolumen logów API wzrósł kilkudziesięciokrotnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sesyjne logowanie formularzem daje jedno zdarzenie na logowanie, nie na żądanie.",
+      "solution": "Wniosek: Każde bezstanowe żądanie z JWT publikuje AuthenticationSuccessEvent.\nSprawdzenie: Porównać liczbę zdarzeń sukcesu z liczbą żądań API w tym samym oknie.\nOdbiór: Polityka loguje sukcesy tokenowe zgodnie z ustalonym próbkowaniem lub agregacją, a porażki w całości.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Domyślne hasło w logu — przygotuj analizę i test poprawki.\nW logu startowym środowiska testowego widnieje „Using generated security password”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Domyślny użytkownik to wygoda na start, nie konfiguracja dla środowisk współdzielonych.",
+      "solution": "Wniosek: Brakuje własnego UserDetailsService, więc Boot utworzył domyślnego użytkownika.\nSprawdzenie: Sprawdzić, czy aplikacja definiuje bean UserDetailsService lub inny mechanizm uwierzytelnienia.\nOdbiór: Start nie generuje domyślnego hasła, a logowanie działa przez zamierzony mechanizm.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ślad 1 — Brak tokenu.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, bez tokenu. Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 401. Decyduje: AuthorizationFilter (reguły URL) — anonim nie spełnia authenticated(); entry point Bearer zwraca 401. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    },
+    {
+      "prompt": "Ślad 2 — Własny tenant.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, token: scope=reports.read, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 200. Decyduje: Kontroler (wszystkie kontrole przeszły) — scope i tenant zgodne. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    },
+    {
+      "prompt": "Ślad 3 — Cudzy tenant.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t2, token: scope=reports.read, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 403. Decyduje: @PreAuthorize (reguła metody) — tenant w ścieżce różni się od claimu tenant. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    },
+    {
+      "prompt": "Ślad 4 — Obcy audience.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, token nieprawidłowy (aud=other-api). Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 401. Decyduje: BearerTokenAuthenticationFilter — dekoder odrzucił token (aud=other-api) — 401 invalid_token. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    },
+    {
+      "prompt": "Ślad 5 — Brak scope.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, token: scope=profile, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 403. Decyduje: @PreAuthorize (reguła metody) — brak SCOPE_reports.read. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    },
+    {
+      "prompt": "Ślad 6 — Admin bez roli.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: POST /api/admin/rotate, token: scope=reports.read, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 403. Decyduje: AuthorizationFilter (reguły URL) — brak ROLE_ADMIN wymaganego przez hasRole. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    },
+    {
+      "prompt": "Ślad 7 — Admin z rolą.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: POST /api/admin/rotate, token: scope=reports.read, tenant=t1, roles=ADMIN. Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 200. Decyduje: Kontroler (wszystkie kontrole przeszły) — jest ROLE_ADMIN z claimu roles. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    },
+    {
+      "prompt": "Ślad 8 — Panel anonimowo.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /me, bez tokenu, bez tokenu CSRF, bez sesji. Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 302. Decyduje: AuthorizationFilter (reguły URL) — anonim w panelu: entry point przekierowuje na /login. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    },
+    {
+      "prompt": "Ślad 9 — Logowanie bez CSRF.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: POST /login, bez tokenu, bez tokenu CSRF, bez sesji. Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 403. Decyduje: CsrfFilter — POST bez tokenu CSRF w łańcuchu panelu. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    },
+    {
+      "prompt": "Ślad 10 — Token po terminie do health.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/health, token nieprawidłowy (exp minął). Ustal kod odpowiedzi i komponent, który o nim zdecydował.",
+      "hint": "Najpierw wybierz łańcuch po ścieżce. Nieprawidłowy token odrzuca filtr Bearer, zanim zadziała jakakolwiek reguła — także permitAll.",
+      "solution": "Kod 401. Decyduje: BearerTokenAuthenticationFilter — dekoder odrzucił token (exp minął) — 401 invalid_token. Ten sam przypadek sprawdza test w scripts/content-migration/netsec/lessons/ns16_04_spring_lab."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Łańcuch połknął API — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "B": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "C": "Testy autoryzacji pomijają dekoder, więc nie badają walidacji tokenu",
+        "D": "Dekoder nie ma walidatora audience"
+      },
+      "correct": "A",
+      "explanation": "FilterChainProxy wybiera pierwszy pasujący łańcuch i nie sprawdza kolejnych.",
+      "code": "Po dodaniu drugiego SecurityFilterChain wywołanie /api/reports z tokenem Bearer kończy się przekierowaniem 302 na /login."
+    },
+    {
+      "question": "Łańcuch połknął API — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "B": "Dodać test z tokenem podpisanym lokalnym kluczem i błędnym issuer w nagłówku Authorization",
+        "C": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "D": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. FilterChainProxy wybiera pierwszy pasujący łańcuch i nie sprawdza kolejnych.",
+      "code": "Po dodaniu drugiego SecurityFilterChain wywołanie /api/reports z tokenem Bearer kończy się przekierowaniem 302 na /login."
+    },
+    {
+      "question": "Łańcuch połknął API — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "B": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "C": "Test z prawdziwym tokenem i obcym issuer kończy się 401",
+        "D": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. FilterChainProxy wybiera pierwszy pasujący łańcuch i nie sprawdza kolejnych.",
+      "code": "Po dodaniu drugiego SecurityFilterChain wywołanie /api/reports z tokenem Bearer kończy się przekierowaniem 302 na /login."
+    },
+    {
+      "question": "Aplikacja nie startuje po zmianie reguł — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "B": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "C": "Dekoder nie ma walidatora audience",
+        "D": "Testy autoryzacji pomijają dekoder, więc nie badają walidacji tokenu"
+      },
+      "correct": "B",
+      "explanation": "Spring 6 celowo blokuje reguły po anyRequest(), bo nigdy nie zostałyby użyte.",
+      "code": "Po dopisaniu requestMatchers(\"/api/admin/**\").hasRole(\"ADMIN\") pod anyRequest().authenticated() kontekst Springa nie wstaje: Can’t configure requestMatchers after anyRequest."
+    },
+    {
+      "question": "Aplikacja nie startuje po zmianie reguł — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "B": "Dodać test z tokenem podpisanym lokalnym kluczem i błędnym issuer w nagłówku Authorization",
+        "C": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "D": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring 6 celowo blokuje reguły po anyRequest(), bo nigdy nie zostałyby użyte.",
+      "code": "Po dopisaniu requestMatchers(\"/api/admin/**\").hasRole(\"ADMIN\") pod anyRequest().authenticated() kontekst Springa nie wstaje: Can’t configure requestMatchers after anyRequest."
+    },
+    {
+      "question": "Aplikacja nie startuje po zmianie reguł — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "B": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "C": "Test z prawdziwym tokenem i obcym issuer kończy się 401",
+        "D": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring 6 celowo blokuje reguły po anyRequest(), bo nigdy nie zostałyby użyte.",
+      "code": "Po dopisaniu requestMatchers(\"/api/admin/**\").hasRole(\"ADMIN\") pod anyRequest().authenticated() kontekst Springa nie wstaje: Can’t configure requestMatchers after anyRequest."
+    },
+    {
+      "question": "Token innej aplikacji przechodzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "B": "Dekoder nie ma walidatora audience",
+        "C": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "D": "Testy autoryzacji pomijają dekoder, więc nie badają walidacji tokenu"
+      },
+      "correct": "B",
+      "explanation": "Domyślne walidatory sprawdzają czas i issuer, audience trzeba dodać.",
+      "code": "Resource server akceptuje JWT z aud=reports-mobile, choć API to atlas-api; podpis i issuer są poprawne."
+    },
+    {
+      "question": "Token innej aplikacji przechodzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "B": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "C": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "D": "Dodać test z tokenem podpisanym lokalnym kluczem i błędnym issuer w nagłówku Authorization"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Domyślne walidatory sprawdzają czas i issuer, audience trzeba dodać.",
+      "code": "Resource server akceptuje JWT z aud=reports-mobile, choć API to atlas-api; podpis i issuer są poprawne."
+    },
+    {
+      "question": "Token innej aplikacji przechodzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "B": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "C": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "D": "Test z prawdziwym tokenem i obcym issuer kończy się 401"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Domyślne walidatory sprawdzają czas i issuer, audience trzeba dodać.",
+      "code": "Resource server akceptuje JWT z aud=reports-mobile, choć API to atlas-api; podpis i issuer są poprawne."
+    },
+    {
+      "question": "Testy zielone, produkcja dziurawa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "B": "Dekoder nie ma walidatora audience",
+        "C": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "D": "Testy autoryzacji pomijają dekoder, więc nie badają walidacji tokenu"
+      },
+      "correct": "D",
+      "explanation": "jwt() i @WithMockUser wstawiają gotowe Authentication.",
+      "code": "Wszystkie testy API używają post-procesora jwt() i przechodzą, mimo że dekoder nie sprawdza issuer."
+    },
+    {
+      "question": "Testy zielone, produkcja dziurawa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "B": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "C": "Dodać test z tokenem podpisanym lokalnym kluczem i błędnym issuer w nagłówku Authorization",
+        "D": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. jwt() i @WithMockUser wstawiają gotowe Authentication.",
+      "code": "Wszystkie testy API używają post-procesora jwt() i przechodzą, mimo że dekoder nie sprawdza issuer."
+    },
+    {
+      "question": "Testy zielone, produkcja dziurawa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Test z prawdziwym tokenem i obcym issuer kończy się 401",
+        "B": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "C": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "D": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. jwt() i @WithMockUser wstawiają gotowe Authentication.",
+      "code": "Wszystkie testy API używają post-procesora jwt() i przechodzą, mimo że dekoder nie sprawdza issuer."
+    },
+    {
+      "question": "Role z Keycloak znikają — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślny konwerter mapuje tylko scope/scp na SCOPE_, nie role z claimu Keycloak",
+        "B": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "C": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "D": "Dekoder nie ma walidatora audience"
+      },
+      "correct": "A",
+      "explanation": "Prefiks ROLE_ jest dodawany przez hasRole, ale musi istnieć w authorities.",
+      "code": "Użytkownik ma rolę admin w realm_access.roles, ale endpoint z hasRole(\"ADMIN\") zwraca 403."
+    },
+    {
+      "question": "Role z Keycloak znikają — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "B": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "C": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "D": "Wypisać authorities z JwtAuthenticationToken w teście i porównać z claimami tokenu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Prefiks ROLE_ jest dodawany przez hasRole, ale musi istnieć w authorities.",
+      "code": "Użytkownik ma rolę admin w realm_access.roles, ale endpoint z hasRole(\"ADMIN\") zwraca 403."
+    },
+    {
+      "question": "Role z Keycloak znikają — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "B": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "C": "Konwerter tworzy ROLE_ADMIN z właściwego claimu, a scope nadal daje SCOPE_*",
+        "D": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Prefiks ROLE_ jest dodawany przez hasRole, ale musi istnieć w authorities.",
+      "code": "Użytkownik ma rolę admin w realm_access.roles, ale endpoint z hasRole(\"ADMIN\") zwraca 403."
+    },
+    {
+      "question": "Hash bez prefiksu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "B": "Zapisane hashe nie mają identyfikatora algorytmu wymaganego przez DelegatingPasswordEncoder",
+        "C": "Dekoder nie ma walidatora audience",
+        "D": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną"
+      },
+      "correct": "B",
+      "explanation": "Nigdy nie migruj przez odszyfrowanie haseł — hash się weryfikuje, a nie odwraca.",
+      "code": "Po migracji z innego systemu logowanie kończy się IllegalArgumentException: There is no PasswordEncoder mapped for the id \"null\"."
+    },
+    {
+      "question": "Hash bez prefiksu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "B": "Sprawdzić format kolumny hasła i ustawić migrację z prefiksem lub setDefaultPasswordEncoderForMatches",
+        "C": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "D": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nigdy nie migruj przez odszyfrowanie haseł — hash się weryfikuje, a nie odwraca.",
+      "code": "Po migracji z innego systemu logowanie kończy się IllegalArgumentException: There is no PasswordEncoder mapped for the id \"null\"."
+    },
+    {
+      "question": "Hash bez prefiksu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stare hashe są weryfikowane i przy logowaniu przepisywane na {bcrypt}",
+        "B": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "C": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "D": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nigdy nie migruj przez odszyfrowanie haseł — hash się weryfikuje, a nie odwraca.",
+      "code": "Po migracji z innego systemu logowanie kończy się IllegalArgumentException: There is no PasswordEncoder mapped for the id \"null\"."
+    },
+    {
+      "question": "Stare PBKDF2 zostają na zawsze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "B": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "C": "Dekoder nie ma walidatora audience",
+        "D": "Brakuje UserDetailsPasswordService zapisującego przeliczony hash"
+      },
+      "correct": "D",
+      "explanation": "Migracja może nastąpić tylko wtedy, gdy znasz hasło, czyli przy udanym logowaniu.",
+      "code": "Po zmianie domyślnego algorytmu na bcrypt w bazie nadal są wyłącznie hashe {pbkdf2...}, choć użytkownicy się logują."
+    },
+    {
+      "question": "Stare PBKDF2 zostają na zawsze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "B": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "C": "Zalogować użytkownika testowego i porównać prefiks hasha przed i po",
+        "D": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Migracja może nastąpić tylko wtedy, gdy znasz hasło, czyli przy udanym logowaniu.",
+      "code": "Po zmianie domyślnego algorytmu na bcrypt w bazie nadal są wyłącznie hashe {pbkdf2...}, choć użytkownicy się logują."
+    },
+    {
+      "question": "Stare PBKDF2 zostają na zawsze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "B": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "C": "Po poprawnym logowaniu hash ma prefiks {bcrypt}, a złe hasło niczego nie zmienia",
+        "D": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Migracja może nastąpić tylko wtedy, gdy znasz hasło, czyli przy udanym logowaniu.",
+      "code": "Po zmianie domyślnego algorytmu na bcrypt w bazie nadal są wyłącznie hashe {pbkdf2...}, choć użytkownicy się logują."
+    },
+    {
+      "question": "Formularz bez tokenu CSRF — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dekoder nie ma walidatora audience",
+        "B": "CsrfFilter odrzuca żądanie bez poprawnego tokenu CSRF",
+        "C": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "D": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna"
+      },
+      "correct": "B",
+      "explanation": "Nie wyłączaj CSRF dla panelu opartego na cookie sesji.",
+      "code": "Własny formularz logowania w szablonie wysyła POST /login i zawsze dostaje 403."
+    },
+    {
+      "question": "Formularz bez tokenu CSRF — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy formularz zawiera ukryte pole _csrf, i powtórzyć test z csrf() oraz bez",
+        "B": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "C": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "D": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie wyłączaj CSRF dla panelu opartego na cookie sesji.",
+      "code": "Własny formularz logowania w szablonie wysyła POST /login i zawsze dostaje 403."
+    },
+    {
+      "question": "Formularz bez tokenu CSRF — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "B": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "C": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "D": "POST z tokenem CSRF loguje, POST bez tokenu dostaje 403"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie wyłączaj CSRF dla panelu opartego na cookie sesji.",
+      "code": "Własny formularz logowania w szablonie wysyła POST /login i zawsze dostaje 403."
+    },
+    {
+      "question": "CSRF wyłączony w złym łańcuchu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dekoder nie ma walidatora audience",
+        "B": "Żądania zmieniające stan z cookie sesji nie mają ochrony CSRF",
+        "C": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "D": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna"
+      },
+      "correct": "B",
+      "explanation": "Bezstanowy Bearer w nagłówku to inny przypadek niż cookie wysyłane automatycznie.",
+      "code": "Ktoś dopisał csrf().disable() do łańcucha panelu, bo SPA „wywołuje REST”, ale SPA używa cookie sesji."
+    },
+    {
+      "question": "CSRF wyłączony w złym łańcuchu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "B": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "C": "Ustalić mechanizm uwierzytelnienia SPA i wysłać POST z sesją bez tokenu CSRF",
+        "D": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bezstanowy Bearer w nagłówku to inny przypadek niż cookie wysyłane automatycznie.",
+      "code": "Ktoś dopisał csrf().disable() do łańcucha panelu, bo SPA „wywołuje REST”, ale SPA używa cookie sesji."
+    },
+    {
+      "question": "CSRF wyłączony w złym łańcuchu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "POST z samym cookie sesji jest odrzucony, a SPA przesyła token CSRF w nagłówku",
+        "B": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "C": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "D": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bezstanowy Bearer w nagłówku to inny przypadek niż cookie wysyłane automatycznie.",
+      "code": "Ktoś dopisał csrf().disable() do łańcucha panelu, bo SPA „wywołuje REST”, ale SPA używa cookie sesji."
+    },
+    {
+      "question": "Preflight odrzucony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "B": "Dekoder nie ma walidatora audience",
+        "C": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "D": "Preflight bez poświadczeń jest blokowany przed obsługą CORS"
+      },
+      "correct": "D",
+      "explanation": "CORS nie jest uwierzytelnianiem; nie otwieraj dostępu przez permitAll dla całego API.",
+      "code": "Przeglądarka zgłasza błąd CORS, a w logu serwera OPTIONS /api/reports kończy się 401."
+    },
+    {
+      "question": "Preflight odrzucony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Włączyć http.cors() z CorsConfigurationSource i sprawdzić odpowiedź na OPTIONS z nagłówkiem Origin",
+        "B": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "C": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "D": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CORS nie jest uwierzytelnianiem; nie otwieraj dostępu przez permitAll dla całego API.",
+      "code": "Przeglądarka zgłasza błąd CORS, a w logu serwera OPTIONS /api/reports kończy się 401."
+    },
+    {
+      "question": "Preflight odrzucony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "B": "OPTIONS z dozwolonego Origin dostaje nagłówki CORS, a GET bez tokenu nadal 401",
+        "C": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "D": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CORS nie jest uwierzytelnianiem; nie otwieraj dostępu przez permitAll dla całego API.",
+      "code": "Przeglądarka zgłasza błąd CORS, a w logu serwera OPTIONS /api/reports kończy się 401."
+    },
+    {
+      "question": "Gwiazdka z poświadczeniami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "B": "Dekoder nie ma walidatora audience",
+        "C": "Konfiguracja CORS łączy dowolny origin z wysyłaniem poświadczeń",
+        "D": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna"
+      },
+      "correct": "C",
+      "explanation": "Spring celowo odrzuca tę kombinację.",
+      "code": "Start aplikacji kończy się wyjątkiem po ustawieniu allowedOrigins(\"*\") razem z allowCredentials(true)."
+    },
+    {
+      "question": "Gwiazdka z poświadczeniami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "B": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "C": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "D": "Zastąpić gwiazdkę jawną listą originów i przetestować obcy origin"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring celowo odrzuca tę kombinację.",
+      "code": "Start aplikacji kończy się wyjątkiem po ustawieniu allowedOrigins(\"*\") razem z allowCredentials(true)."
+    },
+    {
+      "question": "Gwiazdka z poświadczeniami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dozwolony origin otrzymuje Access-Control-Allow-Origin, obcy nie",
+        "B": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "C": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "D": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring celowo odrzuca tę kombinację.",
+      "code": "Start aplikacji kończy się wyjątkiem po ustawieniu allowedOrigins(\"*\") razem z allowCredentials(true)."
+    },
+    {
+      "question": "Brak CSP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dekoder nie ma walidatora audience",
+        "B": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "C": "Framework nie ustawia CSP domyślnie",
+        "D": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od Content-Security-Policy-Report-Only, gdy polityka jest nowa.",
+      "code": "Skaner zgłasza brak Content-Security-Policy, choć aplikacja ma domyślne nagłówki Spring Security."
+    },
+    {
+      "question": "Brak CSP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "B": "Sprawdzić nagłówki odpowiedzi testem MockMvc i porównać z polityką frontendu",
+        "C": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "D": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zacznij od Content-Security-Policy-Report-Only, gdy polityka jest nowa.",
+      "code": "Skaner zgłasza brak Content-Security-Policy, choć aplikacja ma domyślne nagłówki Spring Security."
+    },
+    {
+      "question": "Brak CSP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "B": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "C": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "D": "Odpowiedź ma ustaloną politykę CSP, a frontend działa bez błędów naruszeń"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zacznij od Content-Security-Policy-Report-Only, gdy polityka jest nowa.",
+      "code": "Skaner zgłasza brak Content-Security-Policy, choć aplikacja ma domyślne nagłówki Spring Security."
+    },
+    {
+      "question": "HSTS „nie działa” lokalnie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dekoder nie ma walidatora audience",
+        "B": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "C": "HSTS jest wysyłany tylko na połączeniach HTTPS",
+        "D": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna"
+      },
+      "correct": "C",
+      "explanation": "Za reverse proxy ustaw server.forward-headers-strategy, inaczej aplikacja widzi HTTP.",
+      "code": "Na http://localhost brakuje Strict-Transport-Security, choć dokumentacja mówi, że jest domyślny."
+    },
+    {
+      "question": "HSTS „nie działa” lokalnie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić żądanie przez HTTPS lub z poprawnie skonfigurowanym X-Forwarded-Proto za proxy",
+        "B": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "C": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "D": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Za reverse proxy ustaw server.forward-headers-strategy, inaczej aplikacja widzi HTTP.",
+      "code": "Na http://localhost brakuje Strict-Transport-Security, choć dokumentacja mówi, że jest domyślny."
+    },
+    {
+      "question": "HSTS „nie działa” lokalnie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "B": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "C": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "D": "Odpowiedź HTTPS zawiera HSTS, a HTTP lokalny nie jest uznany za błąd"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Za reverse proxy ustaw server.forward-headers-strategy, inaczej aplikacja widzi HTTP.",
+      "code": "Na http://localhost brakuje Strict-Transport-Security, choć dokumentacja mówi, że jest domyślny."
+    },
+    {
+      "question": "Wylogowanie i nadal dostęp — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "B": "Bezstanowy JWT pozostaje ważny do exp niezależnie od wylogowania",
+        "C": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "D": "Dekoder nie ma walidatora audience"
+      },
+      "correct": "B",
+      "explanation": "Sesję serwerową da się unieważnić natychmiast, JWT nie.",
+      "code": "Po kliknięciu wyloguj w SPA token JWT skopiowany wcześniej nadal działa w API przez 55 minut."
+    },
+    {
+      "question": "Wylogowanie i nadal dostęp — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "B": "Sprawdzić czas życia tokenu i dostępne mechanizmy unieważniania u dostawcy",
+        "C": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "D": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sesję serwerową da się unieważnić natychmiast, JWT nie.",
+      "code": "Po kliknięciu wyloguj w SPA token JWT skopiowany wcześniej nadal działa w API przez 55 minut."
+    },
+    {
+      "question": "Wylogowanie i nadal dostęp — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "B": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "C": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "D": "Token ma krótki czas życia, a krytyczne operacje sprawdzają stan konta lub introspekcję"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sesję serwerową da się unieważnić natychmiast, JWT nie.",
+      "code": "Po kliknięciu wyloguj w SPA token JWT skopiowany wcześniej nadal działa w API przez 55 minut."
+    },
+    {
+      "question": "Sesja po zalogowaniu bez zmiany ID — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "B": "Dekoder nie ma walidatora audience",
+        "C": "Brakuje ochrony przed session fixation w własnym kodzie logowania",
+        "D": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna"
+      },
+      "correct": "C",
+      "explanation": "Standardowy formLogin robi changeSessionId; własny kod musi użyć SessionAuthenticationStrategy.",
+      "code": "Audyt wykazał, że identyfikator sesji przed i po logowaniu jest identyczny w niestandardowym filtrze logowania."
+    },
+    {
+      "question": "Sesja po zalogowaniu bez zmiany ID — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać JSESSIONID przed i po logowaniu w teście integracyjnym",
+        "B": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "C": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "D": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Standardowy formLogin robi changeSessionId; własny kod musi użyć SessionAuthenticationStrategy.",
+      "code": "Audyt wykazał, że identyfikator sesji przed i po logowaniu jest identyczny w niestandardowym filtrze logowania."
+    },
+    {
+      "question": "Sesja po zalogowaniu bez zmiany ID — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zalogowaniu identyfikator sesji jest zmieniony",
+        "B": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "C": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "D": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Standardowy formLogin robi changeSessionId; własny kod musi użyć SessionAuthenticationStrategy.",
+      "code": "Audyt wykazał, że identyfikator sesji przed i po logowaniu jest identyczny w niestandardowym filtrze logowania."
+    },
+    {
+      "question": "Kontekst nie przetrwał — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dekoder nie ma walidatora audience",
+        "B": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "C": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "D": "W Spring Security 6 kontekst trzeba jawnie zapisać w SecurityContextRepository"
+      },
+      "correct": "D",
+      "explanation": "SecurityContextHolderFilter nie zapisuje kontekstu automatycznie.",
+      "code": "Własny endpoint logowania ustawia SecurityContextHolder, ale następne żądanie jest anonimowe."
+    },
+    {
+      "question": "Kontekst nie przetrwał — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "B": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "C": "Sprawdzić, czy kod wywołuje securityContextRepository.saveContext po uwierzytelnieniu",
+        "D": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SecurityContextHolderFilter nie zapisuje kontekstu automatycznie.",
+      "code": "Własny endpoint logowania ustawia SecurityContextHolder, ale następne żądanie jest anonimowe."
+    },
+    {
+      "question": "Kontekst nie przetrwał — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "B": "Następne żądanie z tą samą sesją jest uwierzytelnione",
+        "C": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "D": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SecurityContextHolderFilter nie zapisuje kontekstu automatycznie.",
+      "code": "Własny endpoint logowania ustawia SecurityContextHolder, ale następne żądanie jest anonimowe."
+    },
+    {
+      "question": "Tokeny w SIEM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dekoder nie ma walidatora audience",
+        "B": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "C": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "D": "Audyt loguje getName() z BearerTokenAuthenticationToken, czyli surowy token"
+      },
+      "correct": "D",
+      "explanation": "Zgłoś wyciek jako incydent: tokeny mogą być jeszcze ważne.",
+      "code": "Analityk SOC znajduje w zdarzeniach authn.failure pole principal zaczynające się od eyJhbGci."
+    },
+    {
+      "question": "Tokeny w SIEM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "B": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "C": "Przeszukać logi wzorcem eyJ i sprawdzić kod listenera zdarzeń",
+        "D": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zgłoś wyciek jako incydent: tokeny mogą być jeszcze ważne.",
+      "code": "Analityk SOC znajduje w zdarzeniach authn.failure pole principal zaczynające się od eyJhbGci."
+    },
+    {
+      "question": "Tokeny w SIEM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zdarzenia tokenowe zawierają tylko odcisk, a wyszukiwanie eyJ nic nie zwraca",
+        "B": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "C": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "D": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zgłoś wyciek jako incydent: tokeny mogą być jeszcze ważne.",
+      "code": "Analityk SOC znajduje w zdarzeniach authn.failure pole principal zaczynające się od eyJhbGci."
+    },
+    {
+      "question": "Podwójne porażki — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "B": "Hierarchia ProviderManager publikuje dodatkowe zdarzenie ProviderNotFoundException",
+        "C": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "D": "Dekoder nie ma walidatora audience"
+      },
+      "correct": "B",
+      "explanation": "Zanim zbudujesz detekcję, policz zdarzenia na jedno kontrolowane żądanie.",
+      "code": "Reguła SIEM „5 porażek w minutę” uruchamia się po trzech błędnych tokenach."
+    },
+    {
+      "question": "Podwójne porażki — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć zdarzenia według reason dla pojedynczego błędnego żądania",
+        "B": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "C": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "D": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zanim zbudujesz detekcję, policz zdarzenia na jedno kontrolowane żądanie.",
+      "code": "Reguła SIEM „5 porażek w minutę” uruchamia się po trzech błędnych tokenach."
+    },
+    {
+      "question": "Podwójne porażki — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "B": "Jedno błędne żądanie daje jedno zdarzenie authn.failure z InvalidBearerTokenException",
+        "C": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "D": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zanim zbudujesz detekcję, policz zdarzenia na jedno kontrolowane żądanie.",
+      "code": "Reguła SIEM „5 porażek w minutę” uruchamia się po trzech błędnych tokenach."
+    },
+    {
+      "question": "Lawina sukcesów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "B": "Dekoder nie ma walidatora audience",
+        "C": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną",
+        "D": "Każde bezstanowe żądanie z JWT publikuje AuthenticationSuccessEvent"
+      },
+      "correct": "D",
+      "explanation": "Sesyjne logowanie formularzem daje jedno zdarzenie na logowanie, nie na żądanie.",
+      "code": "Po wdrożeniu audytu wolumen logów API wzrósł kilkudziesięciokrotnie."
+    },
+    {
+      "question": "Lawina sukcesów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów",
+        "B": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "C": "Porównać liczbę zdarzeń sukcesu z liczbą żądań API w tym samym oknie",
+        "D": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sesyjne logowanie formularzem daje jedno zdarzenie na logowanie, nie na żądanie.",
+      "code": "Po wdrożeniu audytu wolumen logów API wzrósł kilkudziesięciokrotnie."
+    },
+    {
+      "question": "Lawina sukcesów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "B": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "C": "Polityka loguje sukcesy tokenowe zgodnie z ustalonym próbkowaniem lub agregacją, a porażki w całości",
+        "D": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sesyjne logowanie formularzem daje jedno zdarzenie na logowanie, nie na żądanie.",
+      "code": "Po wdrożeniu audytu wolumen logów API wzrósł kilkudziesięciokrotnie."
+    },
+    {
+      "question": "Domyślne hasło w logu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Żądanie trafia do łańcucha panelu, bo kolejność lub securityMatcher łańcuchów jest błędna",
+        "B": "Brakuje własnego UserDetailsService, więc Boot utworzył domyślnego użytkownika",
+        "C": "Dekoder nie ma walidatora audience",
+        "D": "Reguły są sprawdzane od góry, a szczegółowa reguła stoi za ogólną"
+      },
+      "correct": "B",
+      "explanation": "Domyślny użytkownik to wygoda na start, nie konfiguracja dla środowisk współdzielonych.",
+      "code": "W logu startowym środowiska testowego widnieje „Using generated security password”."
+    },
+    {
+      "question": "Domyślne hasło w logu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy aplikacja definiuje bean UserDetailsService lub inny mechanizm uwierzytelnienia",
+        "B": "Wypisać FilterChainProxy.getFilterChains() i sprawdzić @Order oraz securityMatcher łańcucha API",
+        "C": "Przejrzeć kolejność reguł w authorizeHttpRequests i uruchomić test kontekstu",
+        "D": "Wysłać prawdziwie podpisany token z obcym aud przez pełny łańcuch filtrów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Domyślny użytkownik to wygoda na start, nie konfiguracja dla środowisk współdzielonych.",
+      "code": "W logu startowym środowiska testowego widnieje „Using generated security password”."
+    },
+    {
+      "question": "Domyślne hasło w logu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontekst startuje, token bez roli ADMIN dostaje 403 na /api/admin/**, a z rolą 200",
+        "B": "Adres /api/** obsługuje łańcuch z BearerTokenAuthenticationFilter, a /me nadal przekierowuje na logowanie",
+        "C": "Token z obcym aud dostaje 401 invalid_token, właściwy przechodzi",
+        "D": "Start nie generuje domyślnego hasła, a logowanie działa przez zamierzony mechanizm"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Domyślny użytkownik to wygoda na start, nie konfiguracja dla środowisk współdzielonych.",
+      "code": "W logu startowym środowiska testowego widnieje „Using generated security password”."
+    },
+    {
+      "question": "Który komponent wybiera właściwy SecurityFilterChain dla żądania?",
+      "options": {
+        "A": "DispatcherServlet",
+        "B": "FilterChainProxy",
+        "C": "JwtDecoder",
+        "D": "UserDetailsService"
+      },
+      "correct": "B",
+      "explanation": "Wybiera pierwszy łańcuch, którego securityMatcher pasuje do żądania."
+    },
+    {
+      "question": "Co oznacza @Order(1) na beanie SecurityFilterChain?",
+      "options": {
+        "A": "Łańcuch działa wyłącznie dla HTTP/1",
+        "B": "Łańcuch wyłącza CSRF",
+        "C": "Łańcuch jest sprawdzany przed łańcuchami o wyższym numerze",
+        "D": "Łańcuch ma tylko jeden filtr"
+      },
+      "correct": "C",
+      "explanation": "Kolejność ma znaczenie, bo wygrywa pierwszy pasujący."
+    },
+    {
+      "question": "Który filtr w łańcuchu API weryfikuje token z nagłówka Authorization?",
+      "options": {
+        "A": "BearerTokenAuthenticationFilter",
+        "B": "DefaultLoginPageGeneratingFilter",
+        "C": "UsernamePasswordAuthenticationFilter",
+        "D": "CsrfFilter"
+      },
+      "correct": "A",
+      "explanation": "Przekazuje BearerTokenAuthenticationToken do AuthenticationManager."
+    },
+    {
+      "question": "Kto zamienia AccessDeniedException anonimowego użytkownika na 401 lub przekierowanie?",
+      "options": {
+        "A": "PasswordEncoder",
+        "B": "JwtGrantedAuthoritiesConverter",
+        "C": "HeaderWriterFilter",
+        "D": "ExceptionTranslationFilter wywołujący AuthenticationEntryPoint"
+      },
+      "correct": "D",
+      "explanation": "Uwierzytelniony użytkownik dostaje w tej sytuacji 403 przez AccessDeniedHandler."
+    },
+    {
+      "question": "Jak nazywa się domyślna implementacja AuthenticationManager?",
+      "options": {
+        "A": "ProviderManager",
+        "B": "OAuth2AuthorizedClientManager",
+        "C": "SecurityContextRepository",
+        "D": "FilterChainProxy"
+      },
+      "correct": "A",
+      "explanation": "Deleguje do listy AuthenticationProvider i opcjonalnie do rodzica."
+    },
+    {
+      "question": "Jaki prefiks ma hash zapisany przez domyślny DelegatingPasswordEncoder w Spring Security 6?",
+      "options": {
+        "A": "{md5}",
+        "B": "{sha256}",
+        "C": "{noop}",
+        "D": "{bcrypt}"
+      },
+      "correct": "D",
+      "explanation": "Identyfikator pozwala później zweryfikować i zmigrować format."
+    },
+    {
+      "question": "Ile bajtów hasła maksymalnie przetwarza bcrypt?",
+      "options": {
+        "A": "16",
+        "B": "72",
+        "C": "128",
+        "D": "1024"
+      },
+      "correct": "B",
+      "explanation": "Po poprawce CVE-2025-22228 BCryptPasswordEncoder odrzuca dłuższe hasła."
+    },
+    {
+      "question": "Jaki algorytm OWASP wskazuje jako pierwszy wybór do przechowywania haseł?",
+      "options": {
+        "A": "MD5",
+        "B": "AES-ECB",
+        "C": "Argon2id",
+        "D": "SHA-1 bez soli"
+      },
+      "correct": "C",
+      "explanation": "Argon2PasswordEncoder w Spring Security wymaga biblioteki BouncyCastle."
+    },
+    {
+      "question": "Jaki prefiks uprawnień tworzy domyślny konwerter JWT ze scope?",
+      "options": {
+        "A": "ROLE_",
+        "B": "AUTH_",
+        "C": "SCOPE_",
+        "D": "JWT_"
+      },
+      "correct": "C",
+      "explanation": "Role z innych claimów wymagają własnego konwertera."
+    },
+    {
+      "question": "Jaka jest domyślna tolerancja zegara JwtTimestampValidator?",
+      "options": {
+        "A": "0 sekund",
+        "B": "60 sekund",
+        "C": "24 godziny",
+        "D": "5 minut"
+      },
+      "correct": "B",
+      "explanation": "Dotyczy sprawdzania exp i nbf."
+    },
+    {
+      "question": "Których walidatorów domyślny dekoder z issuer-uri NIE dodaje automatycznie w Spring Security 6.4?",
+      "options": {
+        "A": "Audience",
+        "B": "Podpisu",
+        "C": "Issuer",
+        "D": "Czasu ważności"
+      },
+      "correct": "A",
+      "explanation": "Boot 3.2+ pozwala podać spring.security.oauth2.resourceserver.jwt.audiences."
+    },
+    {
+      "question": "Co zwraca getName() obiektu BearerTokenAuthenticationToken?",
+      "options": {
+        "A": "Odcisk SHA-256",
+        "B": "Zawsze anonymousUser",
+        "C": "Pole sub",
+        "D": "Surowy token"
+      },
+      "correct": "D",
+      "explanation": "Dlatego nie wolno logować go bezpośrednio w audycie."
+    },
+    {
+      "question": "Czy post-procesor jwt() w spring-security-test uruchamia JwtDecoder?",
+      "options": {
+        "A": "Tak, zawsze",
+        "B": "Tylko dla RS256",
+        "C": "Tylko przy @SpringBootTest",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Testuje autoryzację, nie walidację tokenu."
+    },
+    {
+      "question": "Kiedy Spring Security domyślnie wysyła nagłówek HSTS?",
+      "options": {
+        "A": "Tylko dla żądań OPTIONS",
+        "B": "Na połączeniach HTTPS",
+        "C": "Na każdym połączeniu HTTP",
+        "D": "Nigdy"
+      },
+      "correct": "B",
+      "explanation": "Za proxy aplikacja musi poprawnie rozpoznać schemat."
+    },
+    {
+      "question": "Który nagłówek bezpieczeństwa NIE jest dodawany domyślnie?",
+      "options": {
+        "A": "Content-Security-Policy",
+        "B": "X-Content-Type-Options",
+        "C": "X-Frame-Options",
+        "D": "Cache-Control"
+      },
+      "correct": "A",
+      "explanation": "CSP zależy od frontendu i trzeba go zdefiniować."
+    },
+    {
+      "question": "Jaką strategię ochrony przed session fixation stosuje domyślnie formLogin w Servlet 3.1+?",
+      "options": {
+        "A": "newSession bez kopiowania atrybutów",
+        "B": "Wyłączenie sesji",
+        "C": "changeSessionId",
+        "D": "none"
+      },
+      "correct": "C",
+      "explanation": "Identyfikator sesji zmienia się po udanym logowaniu."
+    },
+    {
+      "question": "Którego żądania CsrfFilter domyślnie NIE sprawdza?",
+      "options": {
+        "A": "POST",
+        "B": "GET",
+        "C": "PUT",
+        "D": "DELETE"
+      },
+      "correct": "B",
+      "explanation": "Metody bezpieczne nie powinny zmieniać stanu."
+    },
+    {
+      "question": "Co trzeba zrobić w Spring Security 6 po ręcznym uwierzytelnieniu w endpointcie?",
+      "options": {
+        "A": "Wywołać System.gc()",
+        "B": "Dodać permitAll dla całej aplikacji",
+        "C": "Zapisać kontekst w SecurityContextRepository",
+        "D": "Wyłączyć SecurityContextHolderFilter"
+      },
+      "correct": "C",
+      "explanation": "Kontekst nie jest już zapisywany automatycznie."
+    },
+    {
+      "question": "Pod jakim adresem oauth2Login domyślnie odbiera kod autoryzacji?",
+      "options": {
+        "A": "/login/oauth2/code/{registrationId}",
+        "B": "/.well-known/jwks.json",
+        "C": "/oauth/token",
+        "D": "/api/callback"
+      },
+      "correct": "A",
+      "explanation": "Start przepływu to /oauth2/authorization/{registrationId}."
+    },
+    {
+      "question": "Który komponent publikuje AuthenticationSuccessEvent i porażki?",
+      "options": {
+        "A": "CorsConfigurationSource",
+        "B": "RequestCache",
+        "C": "JwtAuthenticationConverter",
+        "D": "AuthenticationEventPublisher"
+      },
+      "correct": "D",
+      "explanation": "Boot rejestruje DefaultAuthenticationEventPublisher."
+    },
+    {
+      "question": "Ślad 1 — Brak tokenu: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "401",
+        "B": "403",
+        "C": "200",
+        "D": "302"
+      },
+      "correct": "A",
+      "explanation": "anonim nie spełnia authenticated(); entry point Bearer zwraca 401.",
+      "code": "Ślad 1 — Brak tokenu.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, bez tokenu. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 1 — Brak tokenu: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "BearerTokenAuthenticationFilter",
+        "B": "Kontroler (wszystkie kontrole przeszły)",
+        "C": "AuthorizationFilter (reguły URL)",
+        "D": "@PreAuthorize (reguła metody)"
+      },
+      "correct": "C",
+      "explanation": "anonim nie spełnia authenticated(); entry point Bearer zwraca 401.",
+      "code": "Ślad 1 — Brak tokenu.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, bez tokenu. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 2 — Własny tenant: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "401",
+        "B": "200",
+        "C": "302",
+        "D": "403"
+      },
+      "correct": "B",
+      "explanation": "scope i tenant zgodne.",
+      "code": "Ślad 2 — Własny tenant.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, token: scope=reports.read, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 2 — Własny tenant: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "AuthorizationFilter (reguły URL)",
+        "B": "CsrfFilter",
+        "C": "@PreAuthorize (reguła metody)",
+        "D": "Kontroler (wszystkie kontrole przeszły)"
+      },
+      "correct": "D",
+      "explanation": "scope i tenant zgodne.",
+      "code": "Ślad 2 — Własny tenant.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, token: scope=reports.read, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 3 — Cudzy tenant: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "302",
+        "B": "403",
+        "C": "200",
+        "D": "401"
+      },
+      "correct": "B",
+      "explanation": "tenant w ścieżce różni się od claimu tenant.",
+      "code": "Ślad 3 — Cudzy tenant.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t2, token: scope=reports.read, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 3 — Cudzy tenant: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "AuthorizationFilter (reguły URL)",
+        "B": "CsrfFilter",
+        "C": "Kontroler (wszystkie kontrole przeszły)",
+        "D": "@PreAuthorize (reguła metody)"
+      },
+      "correct": "D",
+      "explanation": "tenant w ścieżce różni się od claimu tenant.",
+      "code": "Ślad 3 — Cudzy tenant.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t2, token: scope=reports.read, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 4 — Obcy audience: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "401",
+        "B": "403",
+        "C": "200",
+        "D": "302"
+      },
+      "correct": "A",
+      "explanation": "dekoder odrzucił token (aud=other-api) — 401 invalid_token.",
+      "code": "Ślad 4 — Obcy audience.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, token nieprawidłowy (aud=other-api). Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 4 — Obcy audience: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "Kontroler (wszystkie kontrole przeszły)",
+        "B": "CsrfFilter",
+        "C": "BearerTokenAuthenticationFilter",
+        "D": "AuthorizationFilter (reguły URL)"
+      },
+      "correct": "C",
+      "explanation": "dekoder odrzucił token (aud=other-api) — 401 invalid_token.",
+      "code": "Ślad 4 — Obcy audience.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, token nieprawidłowy (aud=other-api). Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 5 — Brak scope: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "401",
+        "B": "302",
+        "C": "200",
+        "D": "403"
+      },
+      "correct": "D",
+      "explanation": "brak SCOPE_reports.read.",
+      "code": "Ślad 5 — Brak scope.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, token: scope=profile, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 5 — Brak scope: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "@PreAuthorize (reguła metody)",
+        "B": "Kontroler (wszystkie kontrole przeszły)",
+        "C": "BearerTokenAuthenticationFilter",
+        "D": "AuthorizationFilter (reguły URL)"
+      },
+      "correct": "A",
+      "explanation": "brak SCOPE_reports.read.",
+      "code": "Ślad 5 — Brak scope.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/reports/t1, token: scope=profile, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 6 — Admin bez roli: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "302",
+        "B": "403",
+        "C": "200",
+        "D": "401"
+      },
+      "correct": "B",
+      "explanation": "brak ROLE_ADMIN wymaganego przez hasRole.",
+      "code": "Ślad 6 — Admin bez roli.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: POST /api/admin/rotate, token: scope=reports.read, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 6 — Admin bez roli: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "@PreAuthorize (reguła metody)",
+        "B": "BearerTokenAuthenticationFilter",
+        "C": "AuthorizationFilter (reguły URL)",
+        "D": "CsrfFilter"
+      },
+      "correct": "C",
+      "explanation": "brak ROLE_ADMIN wymaganego przez hasRole.",
+      "code": "Ślad 6 — Admin bez roli.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: POST /api/admin/rotate, token: scope=reports.read, tenant=t1. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 7 — Admin z rolą: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "302",
+        "B": "401",
+        "C": "403",
+        "D": "200"
+      },
+      "correct": "D",
+      "explanation": "jest ROLE_ADMIN z claimu roles.",
+      "code": "Ślad 7 — Admin z rolą.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: POST /api/admin/rotate, token: scope=reports.read, tenant=t1, roles=ADMIN. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 7 — Admin z rolą: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "Kontroler (wszystkie kontrole przeszły)",
+        "B": "CsrfFilter",
+        "C": "BearerTokenAuthenticationFilter",
+        "D": "@PreAuthorize (reguła metody)"
+      },
+      "correct": "A",
+      "explanation": "jest ROLE_ADMIN z claimu roles.",
+      "code": "Ślad 7 — Admin z rolą.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: POST /api/admin/rotate, token: scope=reports.read, tenant=t1, roles=ADMIN. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 8 — Panel anonimowo: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "200",
+        "B": "403",
+        "C": "302",
+        "D": "401"
+      },
+      "correct": "C",
+      "explanation": "anonim w panelu: entry point przekierowuje na /login.",
+      "code": "Ślad 8 — Panel anonimowo.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /me, bez tokenu, bez tokenu CSRF, bez sesji. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 8 — Panel anonimowo: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "BearerTokenAuthenticationFilter",
+        "B": "AuthorizationFilter (reguły URL)",
+        "C": "CsrfFilter",
+        "D": "Kontroler (wszystkie kontrole przeszły)"
+      },
+      "correct": "B",
+      "explanation": "anonim w panelu: entry point przekierowuje na /login.",
+      "code": "Ślad 8 — Panel anonimowo.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /me, bez tokenu, bez tokenu CSRF, bez sesji. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 9 — Logowanie bez CSRF: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "401",
+        "B": "200",
+        "C": "403",
+        "D": "302"
+      },
+      "correct": "C",
+      "explanation": "POST bez tokenu CSRF w łańcuchu panelu.",
+      "code": "Ślad 9 — Logowanie bez CSRF.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: POST /login, bez tokenu, bez tokenu CSRF, bez sesji. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 9 — Logowanie bez CSRF: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "Kontroler (wszystkie kontrole przeszły)",
+        "B": "BearerTokenAuthenticationFilter",
+        "C": "AuthorizationFilter (reguły URL)",
+        "D": "CsrfFilter"
+      },
+      "correct": "D",
+      "explanation": "POST bez tokenu CSRF w łańcuchu panelu.",
+      "code": "Ślad 9 — Logowanie bez CSRF.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: POST /login, bez tokenu, bez tokenu CSRF, bez sesji. Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 10 — Token po terminie do health: jaki kod HTTP zwróci aplikacja?",
+      "options": {
+        "A": "200",
+        "B": "401",
+        "C": "302",
+        "D": "403"
+      },
+      "correct": "B",
+      "explanation": "dekoder odrzucił token (exp minął) — 401 invalid_token.",
+      "code": "Ślad 10 — Token po terminie do health.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/health, token nieprawidłowy (exp minął). Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    },
+    {
+      "question": "Ślad 10 — Token po terminie do health: który komponent podejmuje decyzję?",
+      "options": {
+        "A": "BearerTokenAuthenticationFilter",
+        "B": "@PreAuthorize (reguła metody)",
+        "C": "AuthorizationFilter (reguły URL)",
+        "D": "CsrfFilter"
+      },
+      "correct": "A",
+      "explanation": "dekoder odrzucił token (exp minął) — 401 invalid_token.",
+      "code": "Ślad 10 — Token po terminie do health.\nKonfiguracja z laboratorium: łańcuch API (/api/**, @Order(1)): GET /api/health permitAll, /api/admin/** hasRole(ADMIN), reszta authenticated(), JWT z walidacją iss, aud=atlas-api i exp, role z claimu roles, @PreAuthorize na raportach: SCOPE_reports.read i tenant ze ścieżki równy claimowi tenant. Łańcuch panelu (reszta adresów): formLogin, CSRF, anyRequest().authenticated(). Żądanie: GET /api/health, token nieprawidłowy (exp minął). Ustal kod odpowiedzi i komponent, który o nim zdecydował."
+    }
+  ]
 }
