@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Co zmienia się pod HTTP/3",
+      "body": "Lekcje o TCP pokazały uzgadnianie połączenia, retransmisje, kontrolę przeciążenia i head-of-line blocking. QUIC (RFC 9000) robi to wszystko od nowa, ale w przestrzeni użytkownika, nad UDP, z wbudowanym TLS 1.3. Dla Java developera oznacza to: inne narzędzia diagnostyczne, inny wygląd ruchu w firewallu i nowe pułapki, takie jak 0-RTT.\n\nW tej lekcji rozbierzesz QUIC na części: pakiety i ramki, liczby o zmiennej długości, numery pakietów, poziomy szyfrowania, identyfikatory połączeń i migrację, strumienie bez blokowania między sobą, 0-RTT oraz to, dlaczego QUIC trudniej przechwycić i debugować. Laboratorium liczy wszystko na wektorach testowych z RFC 9000 i RFC 9001, bez połączenia z siecią.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "QUIC jako protokół transportowy",
+      "body": "QUIC działa nad UDP (zwykle port 443) i dostarcza to, co aplikacji dawał TCP z TLS: niezawodność, kontrolę przepływu i przeciążenia, szyfrowanie i uwierzytelnienie serwera. Różnice: jeden protokół zamiast dwóch warstw, uzgadnianie transportu i kryptografii w jednym przebiegu (1 RTT dla nowego połączenia, 0 RTT przy wznowieniu), wiele niezależnych strumieni w jednym połączeniu i szyfrowanie prawie całego nagłówka.\n\nTLS w QUIC (RFC 9001) nie używa rekordów TLS — QUIC przenosi wiadomości uzgadniania w ramkach CRYPTO i sam szyfruje pakiety kluczami wyprowadzonymi przez TLS. Istnieją cztery poziomy szyfrowania: Initial, 0-RTT, Handshake i 1-RTT (dane aplikacji).",
+      "code": null,
+      "image": "netsec/ns04-11-layers.svg",
+      "imageAlt": "Stos: TCP+TLS kontra QUIC. HTTP/2 nad TCP: TLS 1.3 w rekordach: TCP: porządek bajtów: uzgodnienie TCP + TLS. HTTP/3 nad QUIC: TLS 1.3 w ramkach CRYPTO: QUIC: strumienie, ACK, CC: 1 RTT, wznowienie 0 RTT. Poziomy szyfrowania: Initial (z DCID): 0-RTT, Handshake: 1-RTT: dane aplikacji. QUIC działa w przestrzeni użytkownika nad UDP i szyfruje prawie cały nagłówek."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kontener z przegródkami",
+      "body": "TCP to jedna długa rura: jeśli jedna paczka utknie, wszystko za nią czeka. QUIC to kontener z wieloma przegródkami, wysyłany na tej samej ciężarówce (UDP). Gdy zginie paczka z przegródki A, kierowca dowozi ją ponownie, ale paczki z przegródek B i C są już wydawane odbiorcom. Kontener ma też naklejkę z numerem zlecenia (connection ID), więc gdy zmieni się adres odbiorcy, kurier nadal wie, do kogo należy przesyłka.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Strata pakietu: TCP kontra QUIC",
+      "body": "W laboratorium sześć pakietów niesie dane trzech strumieni: A1, B1, C1, A2, B2, C2. Pakiet z A1 ginie i wraca po jednym RTT (40 ms). W TCP z HTTP/2 dane po zgubionym bajcie nie mogą trafić do aplikacji, dopóki luka nie zostanie wypełniona, więc wszystkie trzy strumienie są gotowe dopiero po 42 ms. W QUIC porządek obowiązuje tylko w obrębie strumienia: B jest gotowy po 10 ms, C po 12 ms, a tylko A czeka 42 ms.\n\nTo jest head-of-line blocking na poziomie transportu, którego HTTP/2 nie mógł usunąć. QUIC nie usuwa go w obrębie jednego strumienia — duży plik w strumieniu A nadal czeka na swoją lukę.",
+      "code": null,
+      "image": "netsec/ns04-11-streams.svg",
+      "imageAlt": "Utrata pakietu z A1 (RTT 40 ms). TCP + HTTP/2: A gotowy po 42 ms: B gotowy po 42 ms: C gotowy po 42 ms. QUIC + HTTP/3: A gotowy po 42 ms: B gotowy po 10 ms: C gotowy po 12 ms. Wniosek: porządek per strumień: HOL tylko w strumieniu A: wynik z laboratorium. Head-of-line blocking transportu znika między strumieniami, nie wewnątrz jednego."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Liczby o zmiennej długości",
+      "body": "QUIC zapisuje długości, identyfikatory strumieni, offsety i wiele pól ramek jako liczby o zmiennej długości (RFC 9000 §16). Dwa najstarsze bity pierwszego bajtu mówią, ile bajtów ma liczba: 00 → 1 bajt (do 63), 01 → 2 bajty (do 16383), 10 → 4 bajty (do 1 073 741 823), 11 → 8 bajtów (do 2^62 − 1). Pozostałe bity niosą wartość w kolejności big-endian. Kodowanie nie musi być minimalne: 0x4025 też oznacza 37.",
+      "code": "Kodowanie 15293 (mieści się w 2 bajtach: 64 ≤ 15293 < 16384):\n  15293 = 0x3bbd\n  prefiks 01 → 0x4000 | 0x3bbd = 0x7bbd\n\nDekodowanie 9d 7f 3e 7d:\n  0x9d = 10 011101 → prefiks 10 → 4 bajty\n  wartość = 0x1d7f3e7d = 494 878 333\n\n// Java\nstatic long readVarint(ByteBuffer b) {\n  int first = b.get() & 0xff;\n  int len = 1 << (first >>> 6);\n  long v = first & 0x3f;\n  for (int i = 1; i < len; i++) v = (v << 8) | (b.get() & 0xff);\n  return v;\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: wektory z RFC 9000 i 9001",
+      "body": "Skrypt Pythona (tylko biblioteka standardowa) sprawdza asercjami przykłady varint z RFC 9000 dodatek A.1, dekodowanie skróconego numeru pakietu z dodatku A.3, klucze pakietów Initial z RFC 9001 dodatek A.1 (HKDF-SHA256 z publiczną solą) oraz model head-of-line blocking. Generator lekcji liczy varinty i sekret Initial niezależnie w Node i przerywa pracę przy różnicy.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py\n\n== Varint (RFC 9000 §16) ==\n                  37 -> 25               (1 B)\n                  63 -> 3f               (1 B)\n                  64 -> 4040             (2 B)\n               15293 -> 7bbd             (2 B)\n               16383 -> 7fff             (2 B)\n               16384 -> 80004000         (4 B)\n           494878333 -> 9d7f3e7d         (4 B)\n          1073741823 -> bfffffff         (4 B)\n          1073741824 -> c000000040000000 (8 B)\n  151288809941952652 -> c2197c5eff14e88c (8 B)\n\nNumer pakietu: largest 0xa82f30ea, skrócony 0x9b32 (16 bit) -> 0xa82f9b32\n\nKlucze Initial z DCID 8394c8f03e515708 (każdy obserwator może je policzyć):\n  client_initial_secret  c00cf151ca5be075ed0ebfb5c80323c42d6b7db67881289af4008f1f6c357aea\n  key                    1f369613dd76d5467730efcbe3b1a22d\n  iv                     fa044b2f42a3fd3b46fb255c\n  hp                     9f50449e04a0e810283a1e9933adedd2\n\nHead-of-line (RTT 40 ms): TCP {A: 42, B: 42, C: 42}  QUIC {A: 42, B: 10, C: 12}\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Przechwytywanie i odszyfrowanie QUIC",
+      "body": "1. Ustaw zmienną SSLKEYLOGFILE dla klienta, który ją obsługuje (curl zbudowany z HTTP/3, Chrome, Firefox) i wykonaj żądanie.\n2. Przechwyć ruch na UDP/443 w Wiresharku lub tcpdump (udp port 443).\n3. W Wiresharku wskaż plik kluczy: Preferences → Protocols → TLS → (Pre)-Master-Secret log filename.\n4. Filtruj quic, a po odszyfrowaniu http3. Kolumny: quic.dcid, quic.packet_number, quic.frame_type.\n5. Pakiety Initial zobaczysz nawet bez pliku kluczy — ich klucze wynikają z DCID; z nich odczytasz ClientHello z SNI i ALPN (chyba że użyto Encrypted Client Hello).\n6. Dla klienta Java bez obsługi SSLKEYLOGFILE użyj agenta zapisującego klucze w środowisku testowym albo diagnozuj po stronie serwera (qlog).\n7. Plik kluczy to sekret — usuń go po analizie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Numery pakietów i potwierdzenia",
+      "body": "Każdy pakiet ma numer rosnący w ramach przestrzeni numerów (Initial, Handshake, aplikacja). Numer nigdy się nie powtarza, także przy retransmisji: zgubione dane trafiają do nowego pakietu z nowym numerem. Dzięki temu nadawca bez wątpliwości wie, czy potwierdzenie dotyczy oryginału, czy retransmisji — TCP miał z tym problem (niejednoznaczność retransmisji).\n\nNa drucie numer jest skracany do 1–4 bajtów i chroniony szyfrowaniem nagłówka; odbiorca odtwarza pełną wartość na podstawie największego potwierdzonego numeru. W przykładzie z RFC 9000 dodatek A.3 największy numer to 0xa82f30ea, skrócona 16-bitowa wartość 0x9b32 daje 0xa82f9b32. Ramki ACK opisują zakresy odebranych numerów i opóźnienie potwierdzenia, co pozwala dokładnie mierzyć RTT.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Identyfikatory połączeń i migracja",
+      "body": "Połączenie TCP to czwórka: adresy i porty. Zmiana sieci (Wi-Fi → LTE) lub nowy wpis NAT zrywa je. Połączenie QUIC rozpoznaje się po Connection ID w nagłówku pakietu, więc klient może kontynuować z nowego adresu. Przed wysyłaniem danych na nową ścieżkę strony weryfikują ją ramkami PATH_CHALLENGE i PATH_RESPONSE, a klient zmienia Connection ID na nowy, aby obserwator nie mógł łatwo powiązać obu ścieżek.\n\nDla infrastruktury oznacza to, że load balancer musi kierować pakiety według Connection ID, a nie tylko adresu i portu; serwery często kodują w Connection ID identyfikator instancji. Dla firewalla stanowego UDP/443 bez śledzenia QUIC wygląda jak nowy przepływ po każdej migracji.",
+      "code": null,
+      "image": "netsec/ns04-11-path.svg",
+      "imageAlt": "Connection ID i migracja. Wi-Fi: 198.51.100.7:51000: DCID: c1: połączenie działa. Zmiana sieci: 192.0.2.44:40000: PATH_CHALLENGE: PATH_RESPONSE. Po migracji: nowy DCID: c2: to samo połączenie: LB: routing po CID. TCP rozpoznaje połączenie po krotce adresów; QUIC po Connection ID."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "0-RTT i powtórzenie",
+      "body": "Przy wznowieniu klient może wysłać dane aplikacji w pierwszym locie (0-RTT), zanim uzgodnienie się zakończy. Te dane nie mają ochrony przed powtórzeniem: napastnik, który je przechwyci, może wysłać ten sam pakiet ponownie. Serwer może ograniczać powtórzenia, ale protokół tego nie gwarantuje.\n\nZasada: przez 0-RTT przyjmuj tylko żądania bezpieczne i idempotentne (GET bez skutków ubocznych). Serwery i pośrednicy HTTP oznaczają takie żądania nagłówkiem Early-Data: 1 (RFC 8470), a aplikacja może odpowiedzieć 425 Too Early dla operacji, które muszą poczekać na pełne uzgodnienie. POST /payments przez 0-RTT to błąd projektowy.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Dlaczego QUIC trudniej obserwować",
+      "body": "W TCP z TLS nagłówek TCP jest jawny: numery sekwencyjne, potwierdzenia, flagi, okno. Narzędzia pasywne (monitoring, IDS, firewalle) mierzą z nich RTT, retransmisje i stan połączenia. W QUIC prawie cały nagłówek i wszystkie ramki są szyfrowane: obserwator widzi tylko adresy, porty, typ nagłówka, wersję, Connection ID i zaszyfrowany numer pakietu. Celowo zostawiono tylko „spin bit”, opcjonalny sygnał do pasywnego pomiaru RTT.\n\nSkutki dla obrony: inspekcja TLS w firewallu często nie obsługuje QUIC, dlatego część organizacji blokuje UDP/443, a przeglądarki wracają wtedy do HTTP/2 po TCP. Diagnostykę przenosi się do punktów końcowych: qlog (ustandaryzowany format zdarzeń QUIC), logi serwera i SSLKEYLOGFILE w środowisku testowym.",
+      "code": null,
+      "image": "netsec/ns04-11-capture.svg",
+      "imageAlt": "Co widzi obserwator QUIC. Jawne: adresy i porty UDP: wersja, typ nagłówka: Connection ID, spin bit. Initial: klucze z DCID: ClientHello: SNI, ALPN: (chyba że ECH). Zaszyfrowane: numer pakietu: ramki ACK, STREAM: HTTP/3: tylko z kluczami. Diagnostyka: SSLKEYLOGFILE w teście, qlog po stronie serwera, logi punktów końcowych."
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Założenia przeniesione z TCP",
+      "body": "Te konfiguracje i fragmenty kodu zakładają, że QUIC zachowuje się jak TCP: firewall przepuszcza tylko TCP/443, load balancer kieruje po krotce adresów, a aplikacja przyjmuje każde żądanie z 0-RTT.",
+      "code": "# Firewall: tylko TCP — QUIC po cichu nie działa, klienci wracają do h2\nallow tcp any -> web:443\n\n# Load balancer L4: hash po (src ip, src port) — migracja klienta trafia do innej instancji\nbalance source\n\n// Aplikacja: przyjmuje płatności z danych 0-RTT\n@PostMapping(\"/api/payments\")\nResponse pay(@RequestBody Payment p) { return service.charge(p); } // możliwe powtórzenie"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Konfiguracja świadoma QUIC",
+      "body": "Otwórz UDP/443 tam, gdzie chcesz HTTP/3, kieruj pakiety po Connection ID, odrzucaj operacje nieidempotentne z 0-RTT i zbieraj qlog do diagnostyki.",
+      "code": "# Firewall\nallow tcp any -> web:443\nallow udp any -> web:443\n\n# Load balancer obsługujący QUIC: routing po Connection ID (np. QUIC-LB), nie po krotce\n\n// Filtr odrzucający dane wczesne dla operacji zmieniających stan (RFC 8470)\nif (\"1\".equals(request.getHeader(\"Early-Data\")) && !HttpMethod.GET.matches(request.getMethod())) {\n  response.setStatus(425);   // Too Early — klient powtórzy po pełnym uzgodnieniu\n  return;\n}\n\n# Diagnostyka: qlog po stronie serwera, SSLKEYLOGFILE tylko w teście\nexport SSLKEYLOGFILE=/tmp/keys.log && curl --http3-only -sv https://atlas.example/health"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "TCP, UDP czy QUIC — decyzja",
+      "body": "Wybierz TCP z TLS, gdy liczy się zgodność z każdą siecią i narzędziem oraz obserwowalność pasywna. Wybierz QUIC (zwykle przez HTTP/3), gdy klienci są mobilni, sieć ma straty, a wiele równoległych zasobów cierpi na head-of-line blocking; pamiętaj o fallbacku. Surowego UDP używaj tam, gdzie aplikacja sama radzi sobie ze stratami (media w czasie rzeczywistym, DNS, gry) — i wtedy sama odpowiada za kontrolę przeciążenia i bezpieczeństwo.\n\nŹródła:\nRFC 9000 QUIC — https://www.rfc-editor.org/rfc/rfc9000.html\nRFC 9001 QUIC-TLS — https://www.rfc-editor.org/rfc/rfc9001.html\nRFC 9002 Loss detection — https://www.rfc-editor.org/rfc/rfc9002.html\nRFC 8470 Early Data in HTTP — https://www.rfc-editor.org/rfc/rfc8470.html\nWireshark: TLS decryption — https://wiki.wireshark.org/TLS\nqlog — https://datatracker.ietf.org/doc/draft-ietf-quic-qlog-main-schema/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "HTTP/3 nie startuje w biurze — przygotuj analizę i test poprawki.\nW sieci firmowej przeglądarka zawsze używa HTTP/2, w domu HTTP/3.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Blokada UDP to częsta polityka korporacyjna.",
+      "solution": "Wniosek: Firewall firmowy blokuje UDP/443.\nSprawdzenie: Sprawdzić przepływy UDP/443 i reguły firewalla.\nOdbiór: Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rozłączenia przy zmianie sieci — przygotuj analizę i test poprawki.\nAplikacja mobilna na HTTP/2 traci połączenia przy przejściu z Wi-Fi na LTE.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Migracja wymaga obsługi Connection ID przez infrastrukturę.",
+      "solution": "Wniosek: Połączenie TCP jest związane z krotką adresów.\nSprawdzenie: Porównać zachowanie z klientem HTTP/3 i migracją połączenia.\nOdbiór: Klient QUIC kontynuuje połączenie po zmianie adresu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Migracja trafia do innej instancji — przygotuj analizę i test poprawki.\nPo zmianie sieci klienci QUIC dostają błędy połączenia, choć migracja jest włączona.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rozwiązaniem jest routing świadomy QUIC.",
+      "solution": "Wniosek: Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID.\nSprawdzenie: Sprawdzić metodę równoważenia ruchu UDP.\nOdbiór: Pakiety po migracji trafiają do tej samej instancji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystkie strumienie stoją — przygotuj analizę i test poprawki.\nPrzy 2% strat ładowanie wielu obrazów przez HTTP/2 zatrzymuje się w tym samym momencie dla wszystkich.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: B i C gotowe po 10 i 12 ms.",
+      "solution": "Wniosek: Head-of-line blocking TCP wstrzymuje wszystkie strumienie po utracie jednego segmentu.\nSprawdzenie: Porównać wodospad dla h2 i h3 przy tej samej utracie.\nOdbiór: Z HTTP/3 opóźnienie dotyczy tylko strumienia z utraconym pakietem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Powtórzona płatność — przygotuj analizę i test poprawki.\nW logach pojawiły się dwie identyczne płatności w ciągu milisekund z danymi oznaczonymi Early-Data.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8470.",
+      "solution": "Wniosek: Żądanie zmieniające stan przyjęto przez 0-RTT, które nie chroni przed powtórzeniem.\nSprawdzenie: Sprawdzić obsługę nagłówka Early-Data i metody żądań.\nOdbiór: Operacje nieidempotentne z 0-RTT dostają 425 Too Early.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wireshark pokazuje tylko szum — przygotuj analizę i test poprawki.\nPrzechwycenie UDP/443 pokazuje pakiety QUIC bez treści.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Initial da się odczytać bez kluczy.",
+      "solution": "Wniosek: Brak kluczy sesji do odszyfrowania.\nSprawdzenie: Ustawić SSLKEYLOGFILE w kliencie i wskazać plik w Wiresharku.\nOdbiór: Po wskazaniu kluczy widać ramki HTTP/3.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SNI widoczne mimo szyfrowania — przygotuj analizę i test poprawki.\nAnalityk dziwi się, że w QUIC widać nazwę serwera bez kluczy sesji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 9001 §5.2.",
+      "solution": "Wniosek: Klucze pakietów Initial wynikają z publicznego DCID.\nSprawdzenie: Odczytać ClientHello z pakietu Initial w Wiresharku.\nOdbiór: Zespół rozumie, że Initial nie chroni przed podsłuchem, a ukrycie SNI wymaga ECH.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "IDS ślepy na QUIC — przygotuj analizę i test poprawki.\nSystem IDS nie raportuje anomalii dla ruchu do usługi po przejściu na HTTP/3.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Decyzja o blokadzie UDP/443 to kompromis.",
+      "solution": "Wniosek: Nagłówki i ramki QUIC są szyfrowane, a IDS nie ma kluczy.\nSprawdzenie: Sprawdzić, jaki odsetek ruchu usługi idzie przez QUIC.\nOdbiór: Monitoring przeniesiony do punktów końcowych (logi, qlog) lub polityka wymusza TCP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nieoczekiwany wzrost UDP — przygotuj analizę i test poprawki.\nMonitoring sieci pokazuje gwałtowny wzrost ruchu UDP/443 po aktualizacji przeglądarek.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 06/09 o odkrywaniu HTTP/3.",
+      "solution": "Wniosek: Klienci zaczęli używać HTTP/3 do usług, które je ogłaszają.\nSprawdzenie: Sprawdzić Alt-Svc i rekordy HTTPS usług oraz udział h3.\nOdbiór: Wzrost jest wyjaśniony i uwzględniony w politykach i pojemności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Plik kluczy na serwerze współdzielonym — przygotuj analizę i test poprawki.\nPlik SSLKEYLOGFILE z testów leży w /tmp serwera współdzielonego od miesiąca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Plik kluczy to sekret.",
+      "solution": "Wniosek: Klucze sesji pozwalają odszyfrować nagrany ruch.\nSprawdzenie: Sprawdzić, kto miał dostęp do pliku i jakie sesje obejmuje.\nOdbiór: Plik usunięty, sesje testowe, a procedura ogranicza użycie kluczy do środowiska testowego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retransmisja z tym samym numerem — przygotuj analizę i test poprawki.\nWłasna implementacja testowa wysyła retransmisję z tym samym numerem pakietu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rozwiązuje to niejednoznaczność retransmisji znaną z TCP.",
+      "solution": "Wniosek: Narusza to zasadę niepowtarzalnych numerów pakietów QUIC.\nSprawdzenie: Porównać numery pakietów oryginału i retransmisji w logach.\nOdbiór: Retransmitowane dane trafiają do pakietu z nowym numerem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błędne dekodowanie numeru — przygotuj analizę i test poprawki.\nParser liczy pełny numer pakietu tylko z bajtów na drucie i gubi kolejność po kilku tysiącach pakietów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium sprawdza ten wektor.",
+      "solution": "Wniosek: Skrócony numer trzeba odtwarzać względem największego potwierdzonego numeru.\nSprawdzenie: Przetestować parser na przykładzie z RFC 9000 dodatek A.3.\nOdbiór: Parser zwraca 0xa82f9b32 dla wektora testowego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Długość jako stałe 2 bajty — przygotuj analizę i test poprawki.\nParser ramek zakłada 2-bajtowe długości i psuje się na dużych ramkach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 0x4025 też oznacza 37.",
+      "solution": "Wniosek: Długości w QUIC są liczbami o zmiennej długości.\nSprawdzenie: Sprawdzić obsługę prefiksów 00, 01, 10, 11.\nOdbiór: Parser obsługuje 1, 2, 4 i 8 bajtów, także kodowanie nieminimalne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Firewall stanowy gubi przepływ — przygotuj analizę i test poprawki.\nPo migracji klienta firewall traktuje pakiety jako nowy przepływ i je odrzuca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Część środowisk celowo nie wspiera migracji.",
+      "solution": "Wniosek: Firewall śledzi UDP po krotce adresów.\nSprawdzenie: Przeanalizować logi firewalla przy zmianie adresu klienta.\nOdbiór: Polityka dla UDP/443 obsługuje migrację lub klient wraca do TCP bez błędów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak fallbacku — przygotuj analizę i test poprawki.\nPo zablokowaniu UDP/443 aplikacja natywna z klientem tylko-HTTP/3 przestaje działać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przeglądarki robią to automatycznie.",
+      "solution": "Wniosek: Klient nie ma ścieżki zapasowej przez TCP.\nSprawdzenie: Sprawdzić konfigurację klienta i zachowanie przy blokadzie UDP.\nOdbiór: Klient przechodzi na HTTP/2 po TCP przy braku odpowiedzi QUIC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pomiar RTT pasywny nie działa — przygotuj analizę i test poprawki.\nNarzędzie monitoringu nie pokazuje RTT dla ruchu QUIC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spin bit jest opcjonalny.",
+      "solution": "Wniosek: Brak jawnych numerów sekwencyjnych i potwierdzeń w nagłówku.\nSprawdzenie: Sprawdzić, czy serwer włącza spin bit i czy narzędzie go obsługuje.\nOdbiór: RTT jest mierzone z qlog po stronie serwera lub ze spin bit.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient Java bez HTTP/3 — przygotuj analizę i test poprawki.\nZespół zakłada, że java.net.http.HttpClient w JDK 21 obsłuży HTTP/3.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Typowo HTTP/3 kończy się na krawędzi.",
+      "solution": "Wniosek: HTTP/3 w HttpClient pojawia się dopiero w nowszych JDK (JEP 517 w JDK 26).\nSprawdzenie: Sprawdzić wersję JDK i dokumentację HttpClient.\nOdbiór: Wybór klienta lub wersji JDK jest udokumentowany, a backend za proxy używa h2.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Proxy firmowe i QUIC — przygotuj analizę i test poprawki.\nInspekcja TLS w proxy nie działa dla części ruchu, bo omija ją QUIC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Decyzja zależy od wymagań monitoringu.",
+      "solution": "Wniosek: Proxy obsługuje tylko TCP, a klienci wysyłają QUIC bezpośrednio.\nSprawdzenie: Sprawdzić udział ruchu UDP/443 omijającego proxy.\nOdbiór: Polityka wymusza ruch przez proxy (blokada UDP/443) lub proxy obsługuje QUIC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wzmocnienie odpowiedzi — przygotuj analizę i test poprawki.\nSerwer QUIC odpowiada na pojedynczy pakiet z fałszywego adresu kilkukrotnie większą ilością danych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 9000 §8.1.",
+      "solution": "Wniosek: Brak limitu antyamplifikacyjnego przed walidacją adresu.\nSprawdzenie: Porównać wielkość odpowiedzi z wielkością pierwszego pakietu klienta.\nOdbiór: Serwer wysyła nie więcej niż 3 razy tyle bajtów przed walidacją adresu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Mała ramka Initial odrzucona — przygotuj analizę i test poprawki.\nKlient wysyła pakiet Initial o rozmiarze 600 bajtów, a serwer go odrzuca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Chroni przed wzmocnieniem i sprawdza MTU ścieżki.",
+      "solution": "Wniosek: Datagram z pakietem Initial klienta musi mieć co najmniej 1200 bajtów.\nSprawdzenie: Sprawdzić rozmiar datagramu w przechwyceniu.\nOdbiór: Klient dopełnia datagram do 1200 bajtów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Liczba 1: 37.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: 25 (1 B, prefiks 00). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    },
+    {
+      "prompt": "Liczba 2: 63.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: 3f (1 B, prefiks 00). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    },
+    {
+      "prompt": "Liczba 3: 64.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: 4040 (2 B, prefiks 01). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    },
+    {
+      "prompt": "Liczba 4: 15293.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: 7bbd (2 B, prefiks 01). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    },
+    {
+      "prompt": "Liczba 5: 16383.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: 7fff (2 B, prefiks 01). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    },
+    {
+      "prompt": "Liczba 6: 16384.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: 80004000 (4 B, prefiks 10). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    },
+    {
+      "prompt": "Liczba 7: 494878333.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: 9d7f3e7d (4 B, prefiks 10). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    },
+    {
+      "prompt": "Liczba 8: 1073741823.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: bfffffff (4 B, prefiks 10). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    },
+    {
+      "prompt": "Liczba 9: 1073741824.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: c000000040000000 (8 B, prefiks 11). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    },
+    {
+      "prompt": "Liczba 10: 151288809941952652.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks.",
+      "hint": "Zakresy: 0–63 → 1 B (00), 64–16383 → 2 B (01), 16384–1073741823 → 4 B (10), większe → 8 B (11). Prefiks ustaw w dwóch najstarszych bitach pierwszego bajtu.",
+      "solution": "Kodowanie: c2197c5eff14e88c (8 B, prefiks 11). Wynik potwierdza scripts/content-migration/netsec/lessons/ns04_11_quic_lab.py i niezależny koder generatora."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "HTTP/3 nie startuje w biurze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "B": "Firewall firmowy blokuje UDP/443",
+        "C": "Head-of-line blocking TCP wstrzymuje wszystkie strumienie po utracie jednego segmentu",
+        "D": "Połączenie TCP jest związane z krotką adresów"
+      },
+      "correct": "B",
+      "explanation": "Blokada UDP to częsta polityka korporacyjna.",
+      "code": "W sieci firmowej przeglądarka zawsze używa HTTP/2, w domu HTTP/3."
+    },
+    {
+      "question": "HTTP/3 nie startuje w biurze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "B": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "C": "Porównać wodospad dla h2 i h3 przy tej samej utracie",
+        "D": "Sprawdzić metodę równoważenia ruchu UDP"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Blokada UDP to częsta polityka korporacyjna.",
+      "code": "W sieci firmowej przeglądarka zawsze używa HTTP/2, w domu HTTP/3."
+    },
+    {
+      "question": "HTTP/3 nie startuje w biurze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z HTTP/3 opóźnienie dotyczy tylko strumienia z utraconym pakietem",
+        "B": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "C": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "D": "Pakiety po migracji trafiają do tej samej instancji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Blokada UDP to częsta polityka korporacyjna.",
+      "code": "W sieci firmowej przeglądarka zawsze używa HTTP/2, w domu HTTP/3."
+    },
+    {
+      "question": "Rozłączenia przy zmianie sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Head-of-line blocking TCP wstrzymuje wszystkie strumienie po utracie jednego segmentu",
+        "B": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "C": "Firewall firmowy blokuje UDP/443",
+        "D": "Połączenie TCP jest związane z krotką adresów"
+      },
+      "correct": "D",
+      "explanation": "Migracja wymaga obsługi Connection ID przez infrastrukturę.",
+      "code": "Aplikacja mobilna na HTTP/2 traci połączenia przy przejściu z Wi-Fi na LTE."
+    },
+    {
+      "question": "Rozłączenia przy zmianie sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać wodospad dla h2 i h3 przy tej samej utracie",
+        "B": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "C": "Sprawdzić metodę równoważenia ruchu UDP",
+        "D": "Sprawdzić przepływy UDP/443 i reguły firewalla"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Migracja wymaga obsługi Connection ID przez infrastrukturę.",
+      "code": "Aplikacja mobilna na HTTP/2 traci połączenia przy przejściu z Wi-Fi na LTE."
+    },
+    {
+      "question": "Rozłączenia przy zmianie sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiety po migracji trafiają do tej samej instancji",
+        "B": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "C": "Z HTTP/3 opóźnienie dotyczy tylko strumienia z utraconym pakietem",
+        "D": "Klient QUIC kontynuuje połączenie po zmianie adresu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Migracja wymaga obsługi Connection ID przez infrastrukturę.",
+      "code": "Aplikacja mobilna na HTTP/2 traci połączenia przy przejściu z Wi-Fi na LTE."
+    },
+    {
+      "question": "Migracja trafia do innej instancji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Head-of-line blocking TCP wstrzymuje wszystkie strumienie po utracie jednego segmentu",
+        "B": "Połączenie TCP jest związane z krotką adresów",
+        "C": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "D": "Firewall firmowy blokuje UDP/443"
+      },
+      "correct": "C",
+      "explanation": "Rozwiązaniem jest routing świadomy QUIC.",
+      "code": "Po zmianie sieci klienci QUIC dostają błędy połączenia, choć migracja jest włączona."
+    },
+    {
+      "question": "Migracja trafia do innej instancji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić metodę równoważenia ruchu UDP",
+        "B": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "C": "Porównać wodospad dla h2 i h3 przy tej samej utracie",
+        "D": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rozwiązaniem jest routing świadomy QUIC.",
+      "code": "Po zmianie sieci klienci QUIC dostają błędy połączenia, choć migracja jest włączona."
+    },
+    {
+      "question": "Migracja trafia do innej instancji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "B": "Pakiety po migracji trafiają do tej samej instancji",
+        "C": "Z HTTP/3 opóźnienie dotyczy tylko strumienia z utraconym pakietem",
+        "D": "Klient QUIC kontynuuje połączenie po zmianie adresu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rozwiązaniem jest routing świadomy QUIC.",
+      "code": "Po zmianie sieci klienci QUIC dostają błędy połączenia, choć migracja jest włączona."
+    },
+    {
+      "question": "Wszystkie strumienie stoją — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firewall firmowy blokuje UDP/443",
+        "B": "Połączenie TCP jest związane z krotką adresów",
+        "C": "Head-of-line blocking TCP wstrzymuje wszystkie strumienie po utracie jednego segmentu",
+        "D": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: B i C gotowe po 10 i 12 ms.",
+      "code": "Przy 2% strat ładowanie wielu obrazów przez HTTP/2 zatrzymuje się w tym samym momencie dla wszystkich."
+    },
+    {
+      "question": "Wszystkie strumienie stoją — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać wodospad dla h2 i h3 przy tej samej utracie",
+        "B": "Sprawdzić metodę równoważenia ruchu UDP",
+        "C": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "D": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: B i C gotowe po 10 i 12 ms.",
+      "code": "Przy 2% strat ładowanie wielu obrazów przez HTTP/2 zatrzymuje się w tym samym momencie dla wszystkich."
+    },
+    {
+      "question": "Wszystkie strumienie stoją — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiety po migracji trafiają do tej samej instancji",
+        "B": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "C": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "D": "Z HTTP/3 opóźnienie dotyczy tylko strumienia z utraconym pakietem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: B i C gotowe po 10 i 12 ms.",
+      "code": "Przy 2% strat ładowanie wielu obrazów przez HTTP/2 zatrzymuje się w tym samym momencie dla wszystkich."
+    },
+    {
+      "question": "Powtórzona płatność — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Żądanie zmieniające stan przyjęto przez 0-RTT, które nie chroni przed powtórzeniem",
+        "B": "Połączenie TCP jest związane z krotką adresów",
+        "C": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "D": "Firewall firmowy blokuje UDP/443"
+      },
+      "correct": "A",
+      "explanation": "RFC 8470.",
+      "code": "W logach pojawiły się dwie identyczne płatności w ciągu milisekund z danymi oznaczonymi Early-Data."
+    },
+    {
+      "question": "Powtórzona płatność — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "B": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "C": "Sprawdzić obsługę nagłówka Early-Data i metody żądań",
+        "D": "Sprawdzić metodę równoważenia ruchu UDP"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8470.",
+      "code": "W logach pojawiły się dwie identyczne płatności w ciągu milisekund z danymi oznaczonymi Early-Data."
+    },
+    {
+      "question": "Powtórzona płatność — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "B": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "C": "Pakiety po migracji trafiają do tej samej instancji",
+        "D": "Operacje nieidempotentne z 0-RTT dostają 425 Too Early"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8470.",
+      "code": "W logach pojawiły się dwie identyczne płatności w ciągu milisekund z danymi oznaczonymi Early-Data."
+    },
+    {
+      "question": "Wireshark pokazuje tylko szum — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firewall firmowy blokuje UDP/443",
+        "B": "Brak kluczy sesji do odszyfrowania",
+        "C": "Połączenie TCP jest związane z krotką adresów",
+        "D": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID"
+      },
+      "correct": "B",
+      "explanation": "Initial da się odczytać bez kluczy.",
+      "code": "Przechwycenie UDP/443 pokazuje pakiety QUIC bez treści."
+    },
+    {
+      "question": "Wireshark pokazuje tylko szum — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić metodę równoważenia ruchu UDP",
+        "B": "Ustawić SSLKEYLOGFILE w kliencie i wskazać plik w Wiresharku",
+        "C": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "D": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Initial da się odczytać bez kluczy.",
+      "code": "Przechwycenie UDP/443 pokazuje pakiety QUIC bez treści."
+    },
+    {
+      "question": "Wireshark pokazuje tylko szum — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "B": "Pakiety po migracji trafiają do tej samej instancji",
+        "C": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "D": "Po wskazaniu kluczy widać ramki HTTP/3"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Initial da się odczytać bez kluczy.",
+      "code": "Przechwycenie UDP/443 pokazuje pakiety QUIC bez treści."
+    },
+    {
+      "question": "SNI widoczne mimo szyfrowania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Połączenie TCP jest związane z krotką adresów",
+        "B": "Firewall firmowy blokuje UDP/443",
+        "C": "Klucze pakietów Initial wynikają z publicznego DCID",
+        "D": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID"
+      },
+      "correct": "C",
+      "explanation": "RFC 9001 §5.2.",
+      "code": "Analityk dziwi się, że w QUIC widać nazwę serwera bez kluczy sesji."
+    },
+    {
+      "question": "SNI widoczne mimo szyfrowania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać ClientHello z pakietu Initial w Wiresharku",
+        "B": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "C": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "D": "Sprawdzić metodę równoważenia ruchu UDP"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 9001 §5.2.",
+      "code": "Analityk dziwi się, że w QUIC widać nazwę serwera bez kluczy sesji."
+    },
+    {
+      "question": "SNI widoczne mimo szyfrowania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "B": "Pakiety po migracji trafiają do tej samej instancji",
+        "C": "Zespół rozumie, że Initial nie chroni przed podsłuchem, a ukrycie SNI wymaga ECH",
+        "D": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 9001 §5.2.",
+      "code": "Analityk dziwi się, że w QUIC widać nazwę serwera bez kluczy sesji."
+    },
+    {
+      "question": "IDS ślepy na QUIC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nagłówki i ramki QUIC są szyfrowane, a IDS nie ma kluczy",
+        "B": "Firewall firmowy blokuje UDP/443",
+        "C": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "D": "Połączenie TCP jest związane z krotką adresów"
+      },
+      "correct": "A",
+      "explanation": "Decyzja o blokadzie UDP/443 to kompromis.",
+      "code": "System IDS nie raportuje anomalii dla ruchu do usługi po przejściu na HTTP/3."
+    },
+    {
+      "question": "IDS ślepy na QUIC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "B": "Sprawdzić metodę równoważenia ruchu UDP",
+        "C": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "D": "Sprawdzić, jaki odsetek ruchu usługi idzie przez QUIC"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Decyzja o blokadzie UDP/443 to kompromis.",
+      "code": "System IDS nie raportuje anomalii dla ruchu do usługi po przejściu na HTTP/3."
+    },
+    {
+      "question": "IDS ślepy na QUIC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiety po migracji trafiają do tej samej instancji",
+        "B": "Monitoring przeniesiony do punktów końcowych (logi, qlog) lub polityka wymusza TCP",
+        "C": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "D": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Decyzja o blokadzie UDP/443 to kompromis.",
+      "code": "System IDS nie raportuje anomalii dla ruchu do usługi po przejściu na HTTP/3."
+    },
+    {
+      "question": "Nieoczekiwany wzrost UDP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Połączenie TCP jest związane z krotką adresów",
+        "B": "Klienci zaczęli używać HTTP/3 do usług, które je ogłaszają",
+        "C": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "D": "Firewall firmowy blokuje UDP/443"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 06/09 o odkrywaniu HTTP/3.",
+      "code": "Monitoring sieci pokazuje gwałtowny wzrost ruchu UDP/443 po aktualizacji przeglądarek."
+    },
+    {
+      "question": "Nieoczekiwany wzrost UDP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić Alt-Svc i rekordy HTTPS usług oraz udział h3",
+        "B": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "C": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "D": "Sprawdzić metodę równoważenia ruchu UDP"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 06/09 o odkrywaniu HTTP/3.",
+      "code": "Monitoring sieci pokazuje gwałtowny wzrost ruchu UDP/443 po aktualizacji przeglądarek."
+    },
+    {
+      "question": "Nieoczekiwany wzrost UDP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiety po migracji trafiają do tej samej instancji",
+        "B": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "C": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "D": "Wzrost jest wyjaśniony i uwzględniony w politykach i pojemności"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 06/09 o odkrywaniu HTTP/3.",
+      "code": "Monitoring sieci pokazuje gwałtowny wzrost ruchu UDP/443 po aktualizacji przeglądarek."
+    },
+    {
+      "question": "Plik kluczy na serwerze współdzielonym — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firewall firmowy blokuje UDP/443",
+        "B": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "C": "Klucze sesji pozwalają odszyfrować nagrany ruch",
+        "D": "Połączenie TCP jest związane z krotką adresów"
+      },
+      "correct": "C",
+      "explanation": "Plik kluczy to sekret.",
+      "code": "Plik SSLKEYLOGFILE z testów leży w /tmp serwera współdzielonego od miesiąca."
+    },
+    {
+      "question": "Plik kluczy na serwerze współdzielonym — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "B": "Sprawdzić, kto miał dostęp do pliku i jakie sesje obejmuje",
+        "C": "Sprawdzić metodę równoważenia ruchu UDP",
+        "D": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Plik kluczy to sekret.",
+      "code": "Plik SSLKEYLOGFILE z testów leży w /tmp serwera współdzielonego od miesiąca."
+    },
+    {
+      "question": "Plik kluczy na serwerze współdzielonym — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Plik usunięty, sesje testowe, a procedura ogranicza użycie kluczy do środowiska testowego",
+        "B": "Pakiety po migracji trafiają do tej samej instancji",
+        "C": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "D": "Klient QUIC kontynuuje połączenie po zmianie adresu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Plik kluczy to sekret.",
+      "code": "Plik SSLKEYLOGFILE z testów leży w /tmp serwera współdzielonego od miesiąca."
+    },
+    {
+      "question": "Retransmisja z tym samym numerem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firewall firmowy blokuje UDP/443",
+        "B": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "C": "Połączenie TCP jest związane z krotką adresów",
+        "D": "Narusza to zasadę niepowtarzalnych numerów pakietów QUIC"
+      },
+      "correct": "D",
+      "explanation": "Rozwiązuje to niejednoznaczność retransmisji znaną z TCP.",
+      "code": "Własna implementacja testowa wysyła retransmisję z tym samym numerem pakietu."
+    },
+    {
+      "question": "Retransmisja z tym samym numerem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "B": "Sprawdzić metodę równoważenia ruchu UDP",
+        "C": "Porównać numery pakietów oryginału i retransmisji w logach",
+        "D": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rozwiązuje to niejednoznaczność retransmisji znaną z TCP.",
+      "code": "Własna implementacja testowa wysyła retransmisję z tym samym numerem pakietu."
+    },
+    {
+      "question": "Retransmisja z tym samym numerem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "B": "Pakiety po migracji trafiają do tej samej instancji",
+        "C": "Retransmitowane dane trafiają do pakietu z nowym numerem",
+        "D": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rozwiązuje to niejednoznaczność retransmisji znaną z TCP.",
+      "code": "Własna implementacja testowa wysyła retransmisję z tym samym numerem pakietu."
+    },
+    {
+      "question": "Błędne dekodowanie numeru — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "B": "Połączenie TCP jest związane z krotką adresów",
+        "C": "Firewall firmowy blokuje UDP/443",
+        "D": "Skrócony numer trzeba odtwarzać względem największego potwierdzonego numeru"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium sprawdza ten wektor.",
+      "code": "Parser liczy pełny numer pakietu tylko z bajtów na drucie i gubi kolejność po kilku tysiącach pakietów."
+    },
+    {
+      "question": "Błędne dekodowanie numeru — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przetestować parser na przykładzie z RFC 9000 dodatek A.3",
+        "B": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "C": "Sprawdzić metodę równoważenia ruchu UDP",
+        "D": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium sprawdza ten wektor.",
+      "code": "Parser liczy pełny numer pakietu tylko z bajtów na drucie i gubi kolejność po kilku tysiącach pakietów."
+    },
+    {
+      "question": "Błędne dekodowanie numeru — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiety po migracji trafiają do tej samej instancji",
+        "B": "Parser zwraca 0xa82f9b32 dla wektora testowego",
+        "C": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "D": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium sprawdza ten wektor.",
+      "code": "Parser liczy pełny numer pakietu tylko z bajtów na drucie i gubi kolejność po kilku tysiącach pakietów."
+    },
+    {
+      "question": "Długość jako stałe 2 bajty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firewall firmowy blokuje UDP/443",
+        "B": "Długości w QUIC są liczbami o zmiennej długości",
+        "C": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "D": "Połączenie TCP jest związane z krotką adresów"
+      },
+      "correct": "B",
+      "explanation": "0x4025 też oznacza 37.",
+      "code": "Parser ramek zakłada 2-bajtowe długości i psuje się na dużych ramkach."
+    },
+    {
+      "question": "Długość jako stałe 2 bajty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić metodę równoważenia ruchu UDP",
+        "B": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "C": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "D": "Sprawdzić obsługę prefiksów 00, 01, 10, 11"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 0x4025 też oznacza 37.",
+      "code": "Parser ramek zakłada 2-bajtowe długości i psuje się na dużych ramkach."
+    },
+    {
+      "question": "Długość jako stałe 2 bajty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiety po migracji trafiają do tej samej instancji",
+        "B": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "C": "Parser obsługuje 1, 2, 4 i 8 bajtów, także kodowanie nieminimalne",
+        "D": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 0x4025 też oznacza 37.",
+      "code": "Parser ramek zakłada 2-bajtowe długości i psuje się na dużych ramkach."
+    },
+    {
+      "question": "Firewall stanowy gubi przepływ — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firewall śledzi UDP po krotce adresów",
+        "B": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "C": "Połączenie TCP jest związane z krotką adresów",
+        "D": "Firewall firmowy blokuje UDP/443"
+      },
+      "correct": "A",
+      "explanation": "Część środowisk celowo nie wspiera migracji.",
+      "code": "Po migracji klienta firewall traktuje pakiety jako nowy przepływ i je odrzuca."
+    },
+    {
+      "question": "Firewall stanowy gubi przepływ — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić metodę równoważenia ruchu UDP",
+        "B": "Przeanalizować logi firewalla przy zmianie adresu klienta",
+        "C": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "D": "Sprawdzić przepływy UDP/443 i reguły firewalla"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Część środowisk celowo nie wspiera migracji.",
+      "code": "Po migracji klienta firewall traktuje pakiety jako nowy przepływ i je odrzuca."
+    },
+    {
+      "question": "Firewall stanowy gubi przepływ — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiety po migracji trafiają do tej samej instancji",
+        "B": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "C": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "D": "Polityka dla UDP/443 obsługuje migrację lub klient wraca do TCP bez błędów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Część środowisk celowo nie wspiera migracji.",
+      "code": "Po migracji klienta firewall traktuje pakiety jako nowy przepływ i je odrzuca."
+    },
+    {
+      "question": "Brak fallbacku — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "B": "Połączenie TCP jest związane z krotką adresów",
+        "C": "Klient nie ma ścieżki zapasowej przez TCP",
+        "D": "Firewall firmowy blokuje UDP/443"
+      },
+      "correct": "C",
+      "explanation": "Przeglądarki robią to automatycznie.",
+      "code": "Po zablokowaniu UDP/443 aplikacja natywna z klientem tylko-HTTP/3 przestaje działać."
+    },
+    {
+      "question": "Brak fallbacku — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić konfigurację klienta i zachowanie przy blokadzie UDP",
+        "B": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "C": "Sprawdzić metodę równoważenia ruchu UDP",
+        "D": "Sprawdzić przepływy UDP/443 i reguły firewalla"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przeglądarki robią to automatycznie.",
+      "code": "Po zablokowaniu UDP/443 aplikacja natywna z klientem tylko-HTTP/3 przestaje działać."
+    },
+    {
+      "question": "Brak fallbacku — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "B": "Klient przechodzi na HTTP/2 po TCP przy braku odpowiedzi QUIC",
+        "C": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "D": "Pakiety po migracji trafiają do tej samej instancji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przeglądarki robią to automatycznie.",
+      "code": "Po zablokowaniu UDP/443 aplikacja natywna z klientem tylko-HTTP/3 przestaje działać."
+    },
+    {
+      "question": "Pomiar RTT pasywny nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "B": "Połączenie TCP jest związane z krotką adresów",
+        "C": "Brak jawnych numerów sekwencyjnych i potwierdzeń w nagłówku",
+        "D": "Firewall firmowy blokuje UDP/443"
+      },
+      "correct": "C",
+      "explanation": "Spin bit jest opcjonalny.",
+      "code": "Narzędzie monitoringu nie pokazuje RTT dla ruchu QUIC."
+    },
+    {
+      "question": "Pomiar RTT pasywny nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "B": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "C": "Sprawdzić metodę równoważenia ruchu UDP",
+        "D": "Sprawdzić, czy serwer włącza spin bit i czy narzędzie go obsługuje"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spin bit jest opcjonalny.",
+      "code": "Narzędzie monitoringu nie pokazuje RTT dla ruchu QUIC."
+    },
+    {
+      "question": "Pomiar RTT pasywny nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "RTT jest mierzone z qlog po stronie serwera lub ze spin bit",
+        "B": "Pakiety po migracji trafiają do tej samej instancji",
+        "C": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "D": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spin bit jest opcjonalny.",
+      "code": "Narzędzie monitoringu nie pokazuje RTT dla ruchu QUIC."
+    },
+    {
+      "question": "Klient Java bez HTTP/3 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Połączenie TCP jest związane z krotką adresów",
+        "B": "HTTP/3 w HttpClient pojawia się dopiero w nowszych JDK (JEP 517 w JDK 26)",
+        "C": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "D": "Firewall firmowy blokuje UDP/443"
+      },
+      "correct": "B",
+      "explanation": "Typowo HTTP/3 kończy się na krawędzi.",
+      "code": "Zespół zakłada, że java.net.http.HttpClient w JDK 21 obsłuży HTTP/3."
+    },
+    {
+      "question": "Klient Java bez HTTP/3 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "B": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "C": "Sprawdzić metodę równoważenia ruchu UDP",
+        "D": "Sprawdzić wersję JDK i dokumentację HttpClient"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Typowo HTTP/3 kończy się na krawędzi.",
+      "code": "Zespół zakłada, że java.net.http.HttpClient w JDK 21 obsłuży HTTP/3."
+    },
+    {
+      "question": "Klient Java bez HTTP/3 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiety po migracji trafiają do tej samej instancji",
+        "B": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "C": "Wybór klienta lub wersji JDK jest udokumentowany, a backend za proxy używa h2",
+        "D": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Typowo HTTP/3 kończy się na krawędzi.",
+      "code": "Zespół zakłada, że java.net.http.HttpClient w JDK 21 obsłuży HTTP/3."
+    },
+    {
+      "question": "Proxy firmowe i QUIC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy obsługuje tylko TCP, a klienci wysyłają QUIC bezpośrednio",
+        "B": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "C": "Połączenie TCP jest związane z krotką adresów",
+        "D": "Firewall firmowy blokuje UDP/443"
+      },
+      "correct": "A",
+      "explanation": "Decyzja zależy od wymagań monitoringu.",
+      "code": "Inspekcja TLS w proxy nie działa dla części ruchu, bo omija ją QUIC."
+    },
+    {
+      "question": "Proxy firmowe i QUIC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić udział ruchu UDP/443 omijającego proxy",
+        "B": "Sprawdzić metodę równoważenia ruchu UDP",
+        "C": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "D": "Sprawdzić przepływy UDP/443 i reguły firewalla"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Decyzja zależy od wymagań monitoringu.",
+      "code": "Inspekcja TLS w proxy nie działa dla części ruchu, bo omija ją QUIC."
+    },
+    {
+      "question": "Proxy firmowe i QUIC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "B": "Polityka wymusza ruch przez proxy (blokada UDP/443) lub proxy obsługuje QUIC",
+        "C": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "D": "Pakiety po migracji trafiają do tej samej instancji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Decyzja zależy od wymagań monitoringu.",
+      "code": "Inspekcja TLS w proxy nie działa dla części ruchu, bo omija ją QUIC."
+    },
+    {
+      "question": "Wzmocnienie odpowiedzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firewall firmowy blokuje UDP/443",
+        "B": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "C": "Brak limitu antyamplifikacyjnego przed walidacją adresu",
+        "D": "Połączenie TCP jest związane z krotką adresów"
+      },
+      "correct": "C",
+      "explanation": "RFC 9000 §8.1.",
+      "code": "Serwer QUIC odpowiada na pojedynczy pakiet z fałszywego adresu kilkukrotnie większą ilością danych."
+    },
+    {
+      "question": "Wzmocnienie odpowiedzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić metodę równoważenia ruchu UDP",
+        "B": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "C": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "D": "Porównać wielkość odpowiedzi z wielkością pierwszego pakietu klienta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 9000 §8.1.",
+      "code": "Serwer QUIC odpowiada na pojedynczy pakiet z fałszywego adresu kilkukrotnie większą ilością danych."
+    },
+    {
+      "question": "Wzmocnienie odpowiedzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient QUIC kontynuuje połączenie po zmianie adresu",
+        "B": "Serwer wysyła nie więcej niż 3 razy tyle bajtów przed walidacją adresu",
+        "C": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "D": "Pakiety po migracji trafiają do tej samej instancji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 9000 §8.1.",
+      "code": "Serwer QUIC odpowiada na pojedynczy pakiet z fałszywego adresu kilkukrotnie większą ilością danych."
+    },
+    {
+      "question": "Mała ramka Initial odrzucona — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Datagram z pakietem Initial klienta musi mieć co najmniej 1200 bajtów",
+        "B": "Firewall firmowy blokuje UDP/443",
+        "C": "Load balancer kieruje pakiety po adresie i porcie zamiast po Connection ID",
+        "D": "Połączenie TCP jest związane z krotką adresów"
+      },
+      "correct": "A",
+      "explanation": "Chroni przed wzmocnieniem i sprawdza MTU ścieżki.",
+      "code": "Klient wysyła pakiet Initial o rozmiarze 600 bajtów, a serwer go odrzuca."
+    },
+    {
+      "question": "Mała ramka Initial odrzucona — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać zachowanie z klientem HTTP/3 i migracją połączenia",
+        "B": "Sprawdzić przepływy UDP/443 i reguły firewalla",
+        "C": "Sprawdzić metodę równoważenia ruchu UDP",
+        "D": "Sprawdzić rozmiar datagramu w przechwyceniu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Chroni przed wzmocnieniem i sprawdza MTU ścieżki.",
+      "code": "Klient wysyła pakiet Initial o rozmiarze 600 bajtów, a serwer go odrzuca."
+    },
+    {
+      "question": "Mała ramka Initial odrzucona — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiety po migracji trafiają do tej samej instancji",
+        "B": "Po decyzji o dopuszczeniu UDP/443 klient negocjuje h3, a fallback do h2 działa",
+        "C": "Klient dopełnia datagram do 1200 bajtów",
+        "D": "Klient QUIC kontynuuje połączenie po zmianie adresu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Chroni przed wzmocnieniem i sprawdza MTU ścieżki.",
+      "code": "Klient wysyła pakiet Initial o rozmiarze 600 bajtów, a serwer go odrzuca."
+    },
+    {
+      "question": "Na jakim protokole działa QUIC?",
+      "options": {
+        "A": "TCP",
+        "B": "SCTP",
+        "C": "UDP",
+        "D": "ICMP"
+      },
+      "correct": "C",
+      "explanation": "Zwykle port 443."
+    },
+    {
+      "question": "Który RFC opisuje QUIC jako transport?",
+      "options": {
+        "A": "RFC 9114",
+        "B": "RFC 9000",
+        "C": "RFC 793",
+        "D": "RFC 8446"
+      },
+      "correct": "B",
+      "explanation": "RFC 9114 opisuje HTTP/3."
+    },
+    {
+      "question": "Jak TLS przenosi wiadomości uzgadniania w QUIC?",
+      "options": {
+        "A": "W ramkach CRYPTO",
+        "B": "W ramkach PING",
+        "C": "W nagłówku UDP",
+        "D": "W rekordach TLS nad TCP"
+      },
+      "correct": "A",
+      "explanation": "RFC 9001."
+    },
+    {
+      "question": "Ile poziomów szyfrowania ma QUIC?",
+      "options": {
+        "A": "2",
+        "B": "1",
+        "C": "8",
+        "D": "4: Initial, 0-RTT, Handshake, 1-RTT"
+      },
+      "correct": "D",
+      "explanation": "Każdy ma własne klucze."
+    },
+    {
+      "question": "Z czego wyprowadza się klucze pakietów Initial?",
+      "options": {
+        "A": "Z hasła użytkownika",
+        "B": "Z numeru portu",
+        "C": "Z certyfikatu serwera",
+        "D": "Z Destination Connection ID i publicznej soli wersji"
+      },
+      "correct": "D",
+      "explanation": "Każdy obserwator może je policzyć."
+    },
+    {
+      "question": "Ile bajtów zajmuje varint z prefiksem 01?",
+      "options": {
+        "A": "4",
+        "B": "2",
+        "C": "8",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Wartości 64–16383."
+    },
+    {
+      "question": "Jak zakodować 37 jako varint w minimalnej postaci?",
+      "options": {
+        "A": "25",
+        "B": "0025",
+        "C": "8025",
+        "D": "4025"
+      },
+      "correct": "A",
+      "explanation": "0x4025 też jest poprawne, ale nieminimalne."
+    },
+    {
+      "question": "Jaka jest największa wartość varint QUIC?",
+      "options": {
+        "A": "2^16 − 1",
+        "B": "2^64 − 1",
+        "C": "2^62 − 1",
+        "D": "2^32 − 1"
+      },
+      "correct": "C",
+      "explanation": "8 bajtów minus 2 bity prefiksu."
+    },
+    {
+      "question": "Czy retransmisja w QUIC używa tego samego numeru pakietu?",
+      "options": {
+        "A": "Nie, zawsze nowy numer",
+        "B": "Tak",
+        "C": "Tylko przy 0-RTT",
+        "D": "Tylko dla Initial"
+      },
+      "correct": "A",
+      "explanation": "Usuwa niejednoznaczność retransmisji."
+    },
+    {
+      "question": "Jaki pełny numer daje wektor RFC 9000 A.3 (largest 0xa82f30ea, 0x9b32, 16 bit)?",
+      "options": {
+        "A": "0xa82f30ea",
+        "B": "0xa8309b32",
+        "C": "0x00009b32",
+        "D": "0xa82f9b32"
+      },
+      "correct": "D",
+      "explanation": "Wynik sprawdzony w laboratorium."
+    },
+    {
+      "question": "Co pozwala na migrację połączenia QUIC?",
+      "options": {
+        "A": "Stały port klienta",
+        "B": "Connection ID niezależny od adresu",
+        "C": "Numer sekwencyjny TCP",
+        "D": "Adres MAC"
+      },
+      "correct": "B",
+      "explanation": "Weryfikacja ścieżki: PATH_CHALLENGE/RESPONSE."
+    },
+    {
+      "question": "Jakie ryzyko niesie 0-RTT?",
+      "options": {
+        "A": "Brak szyfrowania",
+        "B": "Brak uwierzytelnienia serwera",
+        "C": "Powtórzenie danych przez napastnika",
+        "D": "Utrata pakietów"
+      },
+      "correct": "C",
+      "explanation": "Używaj tylko dla operacji idempotentnych."
+    },
+    {
+      "question": "Jaki status HTTP oznacza „za wcześnie” dla danych 0-RTT?",
+      "options": {
+        "A": "429",
+        "B": "425",
+        "C": "409",
+        "D": "412"
+      },
+      "correct": "B",
+      "explanation": "RFC 8470."
+    },
+    {
+      "question": "Jaki nagłówek oznacza żądanie z danymi wczesnymi?",
+      "options": {
+        "A": "Upgrade",
+        "B": "Expect: 100-continue",
+        "C": "Early-Data: 1",
+        "D": "Alt-Svc"
+      },
+      "correct": "C",
+      "explanation": "Ustawiany przez serwer lub pośrednika."
+    },
+    {
+      "question": "Ile wynosi minimalny rozmiar datagramu z pakietem Initial klienta?",
+      "options": {
+        "A": "576 bajtów",
+        "B": "1500 bajtów",
+        "C": "64 bajty",
+        "D": "1200 bajtów"
+      },
+      "correct": "D",
+      "explanation": "Chroni przed wzmocnieniem."
+    },
+    {
+      "question": "Ile razy więcej danych może wysłać serwer przed walidacją adresu klienta?",
+      "options": {
+        "A": "3 razy",
+        "B": "1 raz",
+        "C": "10 razy",
+        "D": "Bez limitu"
+      },
+      "correct": "A",
+      "explanation": "Limit antyamplifikacyjny."
+    },
+    {
+      "question": "Do czego służy spin bit?",
+      "options": {
+        "A": "Do szyfrowania",
+        "B": "Do opcjonalnego pasywnego pomiaru RTT",
+        "C": "Do migracji",
+        "D": "Do 0-RTT"
+      },
+      "correct": "B",
+      "explanation": "Jedyny celowo jawny sygnał wydajności."
+    },
+    {
+      "question": "Jak odszyfrować QUIC w Wiresharku?",
+      "options": {
+        "A": "Zmienić port",
+        "B": "Użyć filtra tcp",
+        "C": "Podać plik SSLKEYLOGFILE z kluczami klienta",
+        "D": "Wyłączyć UDP"
+      },
+      "correct": "C",
+      "explanation": "Plik kluczy to sekret."
+    },
+    {
+      "question": "Jak nazywa się ustandaryzowany format logów zdarzeń QUIC?",
+      "options": {
+        "A": "HAR",
+        "B": "pcapng",
+        "C": "syslog",
+        "D": "qlog"
+      },
+      "correct": "D",
+      "explanation": "Diagnoza po stronie punktów końcowych."
+    },
+    {
+      "question": "Po ilu ms strumień B był gotowy w QUIC w laboratorium?",
+      "options": {
+        "A": "10",
+        "B": "2",
+        "C": "42",
+        "D": "40"
+      },
+      "correct": "A",
+      "explanation": "W TCP wszystkie strumienie czekały 42 ms."
+    },
+    {
+      "question": "Liczba 1 (37) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "26",
+        "B": "24",
+        "C": "4040",
+        "D": "25"
+      },
+      "correct": "D",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 1: 37.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 1 (37) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "4 B, prefiks 10",
+        "B": "1 B, prefiks 00",
+        "C": "2 B, prefiks 01",
+        "D": "8 B, prefiks 11"
+      },
+      "correct": "B",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 1: 37.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 2 (63) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "403f2",
+        "B": "3e",
+        "C": "3f",
+        "D": "4040"
+      },
+      "correct": "C",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 2: 63.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 2 (63) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "1 B, prefiks 00",
+        "B": "2 B, prefiks 01",
+        "C": "8 B, prefiks 11",
+        "D": "4 B, prefiks 10"
+      },
+      "correct": "A",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 2: 63.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 3 (64) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "4041",
+        "B": "40",
+        "C": "3f",
+        "D": "4040"
+      },
+      "correct": "D",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 3: 64.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 3 (64) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "4 B, prefiks 10",
+        "B": "2 B, prefiks 01",
+        "C": "1 B, prefiks 00",
+        "D": "8 B, prefiks 11"
+      },
+      "correct": "B",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 3: 64.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 4 (15293) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "7bbc",
+        "B": "3bbd",
+        "C": "7bbd",
+        "D": "7bbe"
+      },
+      "correct": "C",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 4: 15293.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 4 (15293) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "2 B, prefiks 01",
+        "B": "8 B, prefiks 11",
+        "C": "4 B, prefiks 10",
+        "D": "1 B, prefiks 00"
+      },
+      "correct": "A",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 4: 15293.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 5 (16383) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "3fff",
+        "B": "7fff",
+        "C": "80004000",
+        "D": "7ffe"
+      },
+      "correct": "B",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 5: 16383.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 5 (16383) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "1 B, prefiks 00",
+        "B": "4 B, prefiks 10",
+        "C": "8 B, prefiks 11",
+        "D": "2 B, prefiks 01"
+      },
+      "correct": "D",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 5: 16383.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 6 (16384) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "80004001",
+        "B": "4000",
+        "C": "80004000",
+        "D": "7fff"
+      },
+      "correct": "C",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 6: 16384.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 6 (16384) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "4 B, prefiks 10",
+        "B": "1 B, prefiks 00",
+        "C": "2 B, prefiks 01",
+        "D": "8 B, prefiks 11"
+      },
+      "correct": "A",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 6: 16384.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 7 (494878333) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "9d7f3e7e",
+        "B": "9d7f3e7d",
+        "C": "9d7f3e7c",
+        "D": "1d7f3e7d"
+      },
+      "correct": "B",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 7: 494878333.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 7 (494878333) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "4 B, prefiks 10",
+        "B": "2 B, prefiks 01",
+        "C": "1 B, prefiks 00",
+        "D": "8 B, prefiks 11"
+      },
+      "correct": "A",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 7: 494878333.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 8 (1073741823) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "bffffffe",
+        "B": "3fffffff",
+        "C": "bfffffff",
+        "D": "c000000040000000"
+      },
+      "correct": "C",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 8: 1073741823.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 8 (1073741823) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "2 B, prefiks 01",
+        "B": "8 B, prefiks 11",
+        "C": "1 B, prefiks 00",
+        "D": "4 B, prefiks 10"
+      },
+      "correct": "D",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 8: 1073741823.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 9 (1073741824) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "c000000040000000",
+        "B": "40000000",
+        "C": "bfffffff",
+        "D": "c000000040000001"
+      },
+      "correct": "A",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 9: 1073741824.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 9 (1073741824) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "2 B, prefiks 01",
+        "B": "4 B, prefiks 10",
+        "C": "8 B, prefiks 11",
+        "D": "1 B, prefiks 00"
+      },
+      "correct": "C",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 9: 1073741824.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 10 (151288809941952652) — jak wygląda minimalny varint szesnastkowo?",
+      "options": {
+        "A": "2197c5eff14e88c",
+        "B": "c2197c5eff14e88b",
+        "C": "c2197c5eff14e88d",
+        "D": "c2197c5eff14e88c"
+      },
+      "correct": "D",
+      "explanation": "Prefiks długości w dwóch najstarszych bitach, wartość big-endian.",
+      "code": "Liczba 10: 151288809941952652.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    },
+    {
+      "question": "Liczba 10 (151288809941952652) — ile bajtów i jaki prefiks?",
+      "options": {
+        "A": "4 B, prefiks 10",
+        "B": "8 B, prefiks 11",
+        "C": "1 B, prefiks 00",
+        "D": "2 B, prefiks 01"
+      },
+      "correct": "B",
+      "explanation": "Zakres wartości wyznacza długość.",
+      "code": "Liczba 10: 151288809941952652.\nZakoduj ją jako varint QUIC (RFC 9000 §16) w postaci minimalnej. Podaj bajty szesnastkowo oraz długość i dwubitowy prefiks."
+    }
+  ]
 }
