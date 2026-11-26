@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Więcej maszyn niż ludzi",
+      "body": "W organizacji Atlasu pracuje 120 osób, ale w chmurze, CI/CD i Kubernetes działa kilka tysięcy tożsamości nie-ludzkich (NHI): konta usług, klucze API, tokeny pipeline’ów, certyfikaty, tożsamości podów i funkcji. Nikt nie przechodzi z nimi szkolenia z phishingu, często nie mają właściciela, a ich klucze żyją latami w zmiennych CI, plikach konfiguracyjnych i historii gita.\n\nW tej lekcji poznasz rodzaje NHI, federację tożsamości obciążeń (OIDC z GitHub Actions do AWS i Azure), IRSA i EKS Pod Identity, tożsamości zarządzane Azure, SPIFFE/SPIRE oraz wykrywanie wycieków sekretów. Laboratorium ocenia polityki zaufania dla tokenów GitHub Actions i skanuje plik konfiguracyjny w poszukiwaniu sekretów.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Rodzaje tożsamości nie-ludzkich",
+      "body": "Konto usługi to konto w katalogu lub chmurze używane przez aplikację, a nie człowieka (np. konto techniczne LDAP z lekcji 16/06, service principal w Entra ID). Klucz API to statyczny sekret dający dostęp do usługi, często bez daty ważności. Token CI/CD pozwala pipeline’owi wdrażać kod lub publikować paczki. Certyfikat klienta (mTLS) uwierzytelnia usługę kryptograficznie. Tożsamość obciążenia (workload identity) to tożsamość nadawana uruchomionej instancji — podowi, funkcji, maszynie wirtualnej — przez platformę, z krótkotrwałymi poświadczeniami.\n\nWspólny problem: statyczne sekrety kopiowane między systemami. Każda kopia to miejsce wycieku, a rotacja wymaga znalezienia wszystkich kopii. Celem jest zastąpienie sekretów krótkotrwałymi poświadczeniami wydawanymi na podstawie zweryfikowanej tożsamości obciążenia.",
+      "code": null,
+      "image": "netsec/ns16-09-kinds.svg",
+      "imageAlt": "Tożsamości nie-ludzkie. Statyczne sekrety: klucze API, hasła kont usług: sekrety aplikacji: tokeny CI. Kryptograficzne: certyfikaty mTLS: SVID (SPIFFE): klucze SSH wdrożeń. Tożsamość obciążenia: federacja OIDC: managed identity, IRSA: krótkie poświadczenia. Cel: mniej statycznych sekretów, więcej krótkotrwałych poświadczeń z weryfikowanej tożsamości."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Klucz do budynku czy przepustka dzienna",
+      "body": "Statyczny klucz API jest jak dorobiony klucz do budynku: działa latami, można go skopiować, a gdy zginie, trzeba wymienić zamki we wszystkich drzwiach, do których pasuje. Federacja tożsamości obciążeń przypomina przepustkę dzienną wydawaną w recepcji po okazaniu identyfikatora pracodawcy: ważna kilka godzin, imienna, a recepcja sprawdza, czy pracodawca i dział pasują do listy uprawnionych. Ważne, by recepcja nie wpuszczała „każdego z identyfikatorem jakiejkolwiek firmy”.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "GitHub Actions → AWS bez statycznego klucza",
+      "body": "Pipeline z uprawnieniem id-token: write prosi GitHub o token OIDC. Token jest podpisany przez https://token.actions.githubusercontent.com i zawiera m.in. aud (domyślnie dla akcji AWS: sts.amazonaws.com), sub opisujący kontekst (repo:atlas-org/atlas-api:environment:production albo :ref:refs/heads/main albo :pull_request), repository, ref, environment i job_workflow_ref. Akcja wywołuje AWS STS AssumeRoleWithWebIdentity. STS weryfikuje podpis kluczami dostawcy OIDC skonfigurowanego w IAM i sprawdza warunki polityki zaufania roli, a potem wydaje poświadczenia ważne domyślnie godzinę.\n\nW Azure odpowiednikiem jest federated identity credential na rejestracji aplikacji lub tożsamości zarządzanej przypisanej przez użytkownika, z dokładnym dopasowaniem issuer, subject i audience (api://AzureADTokenExchange).",
+      "code": null,
+      "image": "netsec/ns16-09-oidc.svg",
+      "imageAlt": "GitHub Actions → AWS przez OIDC. GitHub: id-token: write: token: iss, aud, sub: sub: repo:...:environment:production. AWS STS: AssumeRoleWithWebIdentity: podpis + warunki zaufania: aud i sub muszą pasować. Wynik: poświadczenia ~1 h: zdarzenie w CloudTrail: brak statycznego klucza. Laboratorium: dokładny sub przepuścił 1 z 10 tokenów, wildcard 5, brak sub także obce repozytoria."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Polityka zaufania roli IAM",
+      "body": "Warunek aud musi mieć wartość sts.amazonaws.com, a warunek sub musi wskazywać konkretne repozytorium i kontekst. Najbezpieczniej wiązać rolę wdrożeniową ze środowiskiem GitHub (environment), które ma reguły ochrony: wymaganych recenzentów i dozwolone gałęzie.",
+      "code": "{\n  \"Effect\": \"Allow\",\n  \"Principal\": {\n    \"Federated\": \"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com\"\n  },\n  \"Action\": \"sts:AssumeRoleWithWebIdentity\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\",\n      \"token.actions.githubusercontent.com:sub\": \"repo:atlas-org/atlas-api:environment:production\"\n    }\n  }\n}\n\n# workflow:\npermissions:\n  id-token: write\n  contents: read\njobs:\n  deploy:\n    environment: production\n    steps:\n      - uses: aws-actions/configure-aws-credentials@v4\n        with:\n          role-to-assume: arn:aws:iam::111122223333:role/atlas-deploy\n          aws-region: eu-central-1"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: trzy polityki, dziesięć tokenów i skaner",
+      "body": "Skrypt Pythona modeluje sprawdzenie dostawcy, ważności, aud (StringEquals) i sub (StringLike z * i ?) dla trzech polityk: poprawnej, z wildcardem repo:atlas-org/* i bez warunku sub. Podpis tokenu weryfikuje STS — model zakłada, że jest poprawny. Druga część skanuje syntetyczny application.yml wzorcami i entropią Shannona.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py\n\nToken                                              dobra            wildcard         bez sub\nWdrożenie z environment production                 ALLOW            ALLOW            ALLOW\nPush na main bez environment                       DENY: sub        ALLOW            ALLOW\nGałąź funkcji                                      DENY: sub        ALLOW            ALLOW\nPull request                                       DENY: sub        ALLOW            ALLOW\nInne repozytorium organizacji                      DENY: sub        ALLOW            ALLOW\nRepozytorium o podobnej nazwie w obcej organizacji DENY: sub        DENY: sub        ALLOW\nObce repozytorium dowolnej organizacji             DENY: sub        DENY: sub        ALLOW\nZły odbiorca tokenu                                DENY: aud        DENY: aud        DENY: aud\nToken z innego dostawcy                            DENY: inny dostawca OIDC DENY: inny dostawca OIDC DENY: inny dostawca OIDC\nToken po czasie ważności                           DENY: token wygasł DENY: token wygasł DENY: token wygasł\n\nSkaner sekretów (wzorce + entropia):\n  linia 2: Klucz dostępu AWS -> sekret\n  linia 3: Klucz dostępu AWS -> pominięty: przykład z dokumentacji\n  linia 4: Token GitHub (classic PAT) -> sekret\n  linia 6: wysoka entropia (5.00 bit/znak) -> do weryfikacji\n  linia 7: Klucz prywatny -> sekret\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Migracja pipeline’u ze statycznych kluczy",
+      "body": "1. Zinwentaryzuj sekrety w CI: zmienne, pliki, akcje stron trzecich, które je czytają.\n2. Skonfiguruj dostawcę OIDC w chmurze i rolę z polityką zaufania wskazującą dokładnie repozytorium i środowisko.\n3. Nadaj roli tylko uprawnienia potrzebne do wdrożenia (np. jeden bucket, jedna usługa).\n4. Zmień workflow: permissions id-token: write tylko w zadaniu wdrożenia, environment z regułami ochrony.\n5. Uruchom wdrożenie i znajdź w CloudTrail zdarzenie AssumeRoleWithWebIdentity z sub i nazwą sesji — to dowód, że użyto federacji.\n6. Usuń statyczne klucze z CI i dezaktywuj je w IAM; sprawdź, czy nic już ich nie używa (ostatnie użycie klucza).\n7. Dodaj alert na tworzenie nowych kluczy dostępu użytkowników IAM.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Kubernetes, Azure i SPIFFE",
+      "body": "IRSA (IAM Roles for Service Accounts) w EKS: konto usługi Kubernetes ma adnotację z ARN roli, a token projekcji konta usługi (OIDC klastra) jest wymieniany w STS na poświadczenia. EKS Pod Identity upraszcza to: agent w klastrze wydaje poświadczenia na podstawie powiązania konto usługi–rola, bez konfigurowania dostawcy OIDC dla każdego klastra. Azure Workload Identity dla AKS działa podobnie z federacją do Entra ID, a na maszynach wirtualnych i usługach PaaS tożsamości zarządzane pobierają tokeny z lokalnego endpointu metadanych.\n\nSPIFFE to otwarty standard tożsamości obciążeń: identyfikator spiffe://atlas.example/ns/prod/sa/reports i dokument SVID (certyfikat X.509 lub JWT) wydawany przez SPIRE po atestacji węzła i obciążenia. Usługi uwierzytelniają się wzajemnie przez mTLS bez wspólnych sekretów, a certyfikaty rotują się automatycznie co kilka godzin lub szybciej.",
+      "code": null,
+      "image": "netsec/ns16-09-platforms.svg",
+      "imageAlt": "Tożsamość obciążeń na platformach. Kubernetes / EKS: IRSA: OIDC klastra: EKS Pod Identity: sub: system:serviceaccount:ns:sa. Azure: managed identity: federated credential: api://AzureADTokenExchange. SPIFFE / SPIRE: spiffe://domena/ścieżka: SVID X.509 lub JWT: mTLS bez wspólnych sekretów. Każda platforma wiąże tożsamość z uruchomionym obciążeniem, a nie z kopiowalnym sekretem."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Inwentaryzacja, właściciel i rotacja",
+      "body": "Każda NHI powinna mieć: właściciela (zespół), cel, zakres uprawnień, datę utworzenia i ostatniego użycia, sposób uwierzytelniania i datę następnej rotacji. Bez inwentarza nie wiesz, co wyłączyć po incydencie. Najlepsza rotacja to brak sekretu: federacja, tożsamość zarządzana, SPIFFE. Gdy sekret jest konieczny, trzymaj go w menedżerze sekretów (temat lekcji 16/10), rotuj automatycznie i ustaw możliwie krótką ważność.\n\nSygnały ryzyka w przeglądzie: klucze starsze niż 90 dni, klucze bez użycia od miesięcy, konta usług z rolami administratora, tokeny CI z uprawnieniem do zapisu w wielu repozytoriach, aplikacje z sekretem zamiast certyfikatu lub federacji, NHI bez właściciela po odejściu twórcy.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Zbyt szerokie zaufanie OIDC",
+      "body": "Wildcard repo:atlas-org/* pozwala przejąć rolę wdrożeniową z dowolnego repozytorium organizacji i dowolnej gałęzi — także z repozytorium hackathonu, do którego zapis ma każdy, i z pull requestu. W laboratorium ta polityka przepuściła 5 z 10 tokenów. Jeszcze gorzej, gdy warunku sub nie ma wcale: wtedy rolę może przejąć workflow z DOWOLNEGO repozytorium na GitHubie, bo wszystkie tokeny mają tego samego wystawcę i ten sam aud — w laboratorium dotyczy to także repozytorium evil-user/anything.\n\nNiektórzy dostawcy chmury dodali zabezpieczenia przed tworzeniem takich polityk, ale nie polegaj na nich: przeglądaj warunki ręcznie i narzędziami (np. IAM Access Analyzer). Pamiętaj też, że sub dla pull_request nie zawiera gałęzi, a wzorzec z * może dopasować więcej, niż zakładasz.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Wykrywanie wycieków sekretów",
+      "body": "Skanery sekretów (GitHub secret scanning i push protection, gitleaks, trufflehog) łączą wzorce znanych formatów (AKIA…, ghp_…, nagłówki kluczy prywatnych) z miarą entropii dla losowych napisów i często weryfikują u dostawcy, czy klucz jest aktywny. Push protection blokuje commit z sekretem, zanim trafi do historii. Laboratorium pokazuje ograniczenia: przykład z dokumentacji (AKIAIOSFODNN7EXAMPLE) trzeba pominąć, losowy sekret JWT wykryła tylko entropia, a słabe hasło changeit nie zostało wykryte wcale, bo ma niską entropię.\n\nWyciek oznacza procedurę incydentu, a nie tylko commit z usunięciem: unieważnij sekret u dostawcy, sprawdź logi jego użycia od momentu wycieku i dopiero wtedy wyczyść historię. Publiczne repozytoria są skanowane przez atakujących w ciągu minut.",
+      "code": null,
+      "image": "netsec/ns16-09-leak.svg",
+      "imageAlt": "Skanowanie sekretów: co wykryje, czego nie. Wzorce: AKIA..., ghp_...: BEGIN PRIVATE KEY: pomiń przykłady z docs. Entropia: losowy sekret JWT: 5.00: próg ok. 4 bit/znak: nazwa flagi: 3.72 — pomijana. Luki: changeit: niewykryte: nazwy pól password/secret: push protection przed commitem. Wyciek: najpierw unieważnij sekret, potem logi użycia, na końcu historia repozytorium."
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Polityka i workflow z szerokim zaufaniem",
+      "body": "Polityka akceptuje każde repozytorium organizacji, a workflow daje id-token: write wszystkim zadaniom i uruchamia się dla pull requestów. Dodatkowo w zmiennych CI pozostał stary klucz dostępu „na wszelki wypadek”.",
+      "code": "\"Condition\": {\n  \"StringEquals\": { \"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\" },\n  \"StringLike\":   { \"token.actions.githubusercontent.com:sub\": \"repo:atlas-org/*\" }\n}\n\n# workflow\non: [push, pull_request]\npermissions:\n  id-token: write          # dla wszystkich zadań, także testów z kodu PR\nenv:\n  AWS_ACCESS_KEY_ID: ${{ secrets.LEGACY_KEY }}   # statyczny klucz nadal aktywny"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Dokładny sub, środowisko i dowód w CloudTrail",
+      "body": "Rola wdrożeniowa ufa tylko środowisku production jednego repozytorium; testy pull requestów nie mają id-token: write. Dowodem jest wpis CloudTrail z federacją i brak użycia starego klucza.",
+      "code": "\"Condition\": {\n  \"StringEquals\": {\n    \"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\",\n    \"token.actions.githubusercontent.com:sub\": \"repo:atlas-org/atlas-api:environment:production\"\n  }\n}\n\n# CloudTrail (fragment zdarzenia)\n\"eventName\": \"AssumeRoleWithWebIdentity\",\n\"userIdentity\": { \"type\": \"WebIdentityUser\",\n  \"userName\": \"repo:atlas-org/atlas-api:environment:production\",\n  \"identityProvider\": \"token.actions.githubusercontent.com\" },\n\"requestParameters\": { \"roleArn\": \"arn:aws:iam::111122223333:role/atlas-deploy\",\n  \"durationSeconds\": 3600 }"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Lista odbioru tożsamości nie-ludzkich",
+      "body": "Sprawdź: inwentarz NHI z właścicielami, federację zamiast statycznych kluczy w CI/CD, dokładne warunki sub i aud, środowiska z regułami ochrony, minimalne uprawnienia ról, tożsamości zarządzane lub SPIFFE dla usług, krótkie czasy życia poświadczeń, skanowanie sekretów z push protection, procedurę reakcji na wyciek i alerty na tworzenie nowych kluczy.\n\nŹródła:\nGitHub: OIDC w AWS — https://docs.github.com/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services\nGitHub: OIDC token claims — https://docs.github.com/actions/security-for-github-actions/security-hardening-your-deployments/about-security-hardening-with-openid-connect\nAWS IAM: OIDC federation — https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_oidc.html\nEKS Pod Identity — https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html\nAzure workload identity federation — https://learn.microsoft.com/entra/workload-id/workload-identity-federation\nSPIFFE — https://spiffe.io/docs/latest/spiffe-about/overview/\nOWASP Non-Human Identities Top 10 — https://owasp.org/www-project-non-human-identities-top-10/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Klucz w historii gita — przygotuj analizę i test poprawki.\nSkaner wykrył klucz AKIA… w pliku usuniętym z repozytorium dwa lata temu; klucz jest nadal aktywny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Usunięcie pliku nie usuwa sekretu z historii.",
+      "solution": "Wniosek: Sekret pozostał w historii i nie został unieważniony.\nSprawdzenie: Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita.\nOdbiór: Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wildcard w sub — przygotuj analizę i test poprawki.\nPolityka zaufania roli wdrożeniowej ma sub repo:atlas-org/*.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 5 z 10 tokenów przeszło.",
+      "solution": "Wniosek: Rolę może przejąć dowolne repozytorium i gałąź organizacji.\nSprawdzenie: Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca.\nOdbiór: Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak warunku sub — przygotuj analizę i test poprawki.\nRola ma w polityce zaufania tylko warunek aud = sts.amazonaws.com.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: evil-user/anything dostał ALLOW.",
+      "solution": "Wniosek: Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę.\nSprawdzenie: Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC.\nOdbiór: Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pull request z forka wdraża — przygotuj analizę i test poprawki.\nTest w pull requeście uruchomił krok z poświadczeniami do środowiska testowego w chmurze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kod z PR jest niezaufany.",
+      "solution": "Wniosek: Workflow dla pull requestów ma id-token: write i rola akceptuje kontekst pull_request.\nSprawdzenie: Sprawdzić permissions zadań i warunki sub ról.\nOdbiór: Zadania PR nie mają id-token: write, a role nie akceptują pull_request.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stary klucz po migracji — przygotuj analizę i test poprawki.\nPo przejściu na OIDC w CloudTrail nadal pojawiają się wywołania podpisane starym kluczem dostępu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najpierw znajdź wszystkich użytkowników klucza.",
+      "solution": "Wniosek: Statyczny klucz nie został wyłączony i jest używany przez inny proces.\nSprawdzenie: Sprawdzić ostatnie użycie klucza i źródłowe adresy wywołań.\nOdbiór: Klucz jest dezaktywowany, a wszystkie procesy używają federacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto usługi bez właściciela — przygotuj analizę i test poprawki.\nKonto usługi z rolą administratora subskrypcji utworzył pracownik, który odszedł rok temu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Proces leaver musi obejmować NHI tworzone przez osobę.",
+      "solution": "Wniosek: Brakuje inwentarza i właściciela tożsamości nie-ludzkiej.\nSprawdzenie: Sprawdzić historię utworzenia, użycie i zależne systemy.\nOdbiór: Konto ma właściciela i minimalne uprawnienia albo jest wyłączone.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token CI z szerokim zakresem — przygotuj analizę i test poprawki.\nToken publikujący paczki ma uprawnienie zapisu do wszystkich repozytoriów organizacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Fine-grained tokens i aplikacje GitHub zawężają dostęp.",
+      "solution": "Wniosek: Token ma znacznie szerszy zakres niż potrzebny.\nSprawdzenie: Porównać uprawnienia tokenu z faktycznym użyciem.\nOdbiór: Token ma dostęp tylko do potrzebnego repozytorium i krótką ważność.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sekret w zmiennej środowiskowej podu — przygotuj analizę i test poprawki.\nHasło do bazy jest w zwykłej zmiennej środowiskowej w manifeście Deployment w repozytorium.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obiekty Secret w Kubernetes są tylko zakodowane Base64.",
+      "solution": "Wniosek: Sekret jest zapisany jawnie w repozytorium i widoczny dla każdego z dostępem do odczytu.\nSprawdzenie: Przeszukać manifesty pod kątem haseł i kluczy.\nOdbiór: Pod pobiera poświadczenia przez tożsamość obciążenia lub menedżer sekretów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przykład z dokumentacji zgłaszany jako wyciek — przygotuj analizę i test poprawki.\nSkaner co tydzień zgłasza AKIAIOSFODNN7EXAMPLE w pliku README.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie wyłączaj całej reguły z powodu jednego fałszywego alarmu.",
+      "solution": "Wniosek: To publiczny przykład klucza z dokumentacji AWS.\nSprawdzenie: Sprawdzić wartość z listą znanych przykładów.\nOdbiór: Wyjątek obejmuje tylko tę wartość, a skaner nadal wykrywa prawdziwe klucze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Słabe hasło niewykryte — przygotuj analizę i test poprawki.\nSkaner nie zgłosił spring.datasource.password: changeit w pliku konfiguracyjnym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Entropia nie wykryje słabych haseł.",
+      "solution": "Wniosek: Słabe hasło ma niską entropię i nie pasuje do wzorców.\nSprawdzenie: Przejrzeć pliki konfiguracyjne pod kątem kluczy o nazwach password i secret.\nOdbiór: Konfiguracja nie zawiera haseł, a reguły obejmują nazwy pól wrażliwych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rola z AdministratorAccess — przygotuj analizę i test poprawki.\nRola przejmowana przez pipeline ma politykę AdministratorAccess, „bo tak było szybciej”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przejęcie pipeline’u daje uprawnienia roli.",
+      "solution": "Wniosek: Rola obciążenia ma nadmierne uprawnienia.\nSprawdzenie: Porównać uprawnienia z faktycznym użyciem z CloudTrail lub Access Analyzer.\nOdbiór: Rola ma tylko uprawnienia wymagane przez wdrożenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz nieużywany od roku — przygotuj analizę i test poprawki.\nInwentarz pokazuje klucz dostępu konta usługi bez użycia od 14 miesięcy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nieużywane poświadczenia usuwaj regularnie.",
+      "solution": "Wniosek: Nieużywany sekret zwiększa powierzchnię ataku bez korzyści.\nSprawdzenie: Sprawdzić datę ostatniego użycia i właściciela.\nOdbiór: Klucz jest dezaktywowany, a po okresie obserwacji usunięty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja z sekretem zamiast certyfikatu — przygotuj analizę i test poprawki.\nRejestracja aplikacji w Entra ID ma sekret klienta ważny 24 miesiące.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tożsamość zarządzana eliminuje sekret całkowicie.",
+      "solution": "Wniosek: Długo ważny sekret aplikacji łatwo wycieka i trudno go rotować.\nSprawdzenie: Sprawdzić poświadczenia aplikacji i możliwość federacji.\nOdbiór: Aplikacja używa federacji lub certyfikatu z krótką ważnością.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "IRSA z błędną adnotacją — przygotuj analizę i test poprawki.\nPod w EKS dostaje poświadczenia innej roli niż zaplanowana.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. sub dla IRSA ma postać system:serviceaccount:namespace:nazwa.",
+      "solution": "Wniosek: Konto usługi Kubernetes ma adnotację z ARN innej roli lub rola ufa zbyt szerokiemu wzorcowi kont.\nSprawdzenie: Sprawdzić adnotację konta usługi i warunek sub w polityce zaufania roli.\nOdbiór: Rola ufa tylko konkretnemu namespace i kontu usługi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token metadanych przez SSRF — przygotuj analizę i test poprawki.\nPodatność SSRF w usłudze pozwoliła pobrać poświadczenia z endpointu metadanych instancji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 06/10: walidacja adresów zapobiega SSRF.",
+      "solution": "Wniosek: Tożsamość maszyny jest dostępna dla każdego kodu, który może wysyłać żądania lokalne.\nSprawdzenie: Sprawdzić konfigurację IMDS i obecność SSRF.\nOdbiór: IMDSv2 jest wymagane, a SSRF poprawione.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak alertu na nowy klucz — przygotuj analizę i test poprawki.\nAtakujący z dostępem do konsoli utworzył nowy klucz dostępu dla konta technicznego i nikt tego nie zauważył.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To częsty sposób utrwalenia dostępu.",
+      "solution": "Wniosek: Brak detekcji tworzenia poświadczeń NHI.\nSprawdzenie: Przeszukać CloudTrail pod kątem CreateAccessKey.\nOdbiór: Utworzenie klucza generuje alert, a klucze dla użytkowników IAM są zablokowane polityką.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SPIFFE ID zbyt ogólny — przygotuj analizę i test poprawki.\nWszystkie usługi w klastrze mają ten sam identyfikator SPIFFE spiffe://atlas.example/app.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tożsamość musi rozróżniać obciążenia.",
+      "solution": "Wniosek: Tożsamość nie rozróżnia usług, więc autoryzacja mTLS jest bezużyteczna.\nSprawdzenie: Sprawdzić wpisy rejestracji SPIRE i selektory atestacji.\nOdbiór: Każda usługa ma osobny identyfikator i reguły dostępu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Akcja z zewnątrz czyta sekrety — przygotuj analizę i test poprawki.\nAkcja z publicznego repozytorium w wersji @main ma dostęp do sekretów workflow.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zmiana w akcji zewnętrznej może wykraść sekrety.",
+      "solution": "Wniosek: Niezweryfikowany kod zewnętrzny działa z dostępem do sekretów.\nSprawdzenie: Sprawdzić przypięcie akcji do SHA i uprawnienia workflow.\nOdbiór: Akcje są przypięte do SHA, a sekrety dostępne tylko w potrzebnych krokach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Push protection wyłączone — przygotuj analizę i test poprawki.\nProgramista dodał token do pliku i wypchnął go do repozytorium publicznego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Publiczne repozytoria są skanowane przez atakujących w minuty.",
+      "solution": "Wniosek: Brak blokady sekretów przed wypchnięciem.\nSprawdzenie: Sprawdzić ustawienia push protection organizacji.\nOdbiór: Push z sekretem jest blokowany, a wyjątki wymagają uzasadnienia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Długie poświadczenia z STS — przygotuj analizę i test poprawki.\nRola wdrożeniowa pozwala na sesje 12-godzinne, a wdrożenie trwa 5 minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Krótkotrwałe poświadczenia ograniczają skutki wycieku.",
+      "solution": "Wniosek: Czas życia poświadczeń jest dłuższy niż potrzebny.\nSprawdzenie: Sprawdzić MaxSessionDuration roli i durationSeconds w żądaniach.\nOdbiór: Sesje trwają tyle, ile wymaga wdrożenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token 1 — Wdrożenie z environment production.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: ALLOW. Polityka wildcard: ALLOW. Polityka bez warunku sub: ALLOW. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    },
+    {
+      "prompt": "Token 2 — Push na main bez environment.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:ref:refs/heads/main, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: DENY: sub. Polityka wildcard: ALLOW. Polityka bez warunku sub: ALLOW. Ten token pokazuje, jak szerokie zaufanie otwiera rolę dla niepowołanych workflow. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    },
+    {
+      "prompt": "Token 3 — Gałąź funkcji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:ref:refs/heads/feature/x, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: DENY: sub. Polityka wildcard: ALLOW. Polityka bez warunku sub: ALLOW. Ten token pokazuje, jak szerokie zaufanie otwiera rolę dla niepowołanych workflow. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    },
+    {
+      "prompt": "Token 4 — Pull request.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:pull_request, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: DENY: sub. Polityka wildcard: ALLOW. Polityka bez warunku sub: ALLOW. Ten token pokazuje, jak szerokie zaufanie otwiera rolę dla niepowołanych workflow. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    },
+    {
+      "prompt": "Token 5 — Inne repozytorium organizacji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/hackathon-2026:ref:refs/heads/main, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: DENY: sub. Polityka wildcard: ALLOW. Polityka bez warunku sub: ALLOW. Ten token pokazuje, jak szerokie zaufanie otwiera rolę dla niepowołanych workflow. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    },
+    {
+      "prompt": "Token 6 — Repozytorium o podobnej nazwie w obcej organizacji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org-fork/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: DENY: sub. Polityka wildcard: DENY: sub. Polityka bez warunku sub: ALLOW. Ten token pokazuje, jak szerokie zaufanie otwiera rolę dla niepowołanych workflow. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    },
+    {
+      "prompt": "Token 7 — Obce repozytorium dowolnej organizacji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:evil-user/anything:ref:refs/heads/main, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: DENY: sub. Polityka wildcard: DENY: sub. Polityka bez warunku sub: ALLOW. Ten token pokazuje, jak szerokie zaufanie otwiera rolę dla niepowołanych workflow. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    },
+    {
+      "prompt": "Token 8 — Zły odbiorca tokenu.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=https://github.com/atlas-org, sub=repo:atlas-org/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: DENY: aud. Polityka wildcard: DENY: aud. Polityka bez warunku sub: DENY: aud. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    },
+    {
+      "prompt": "Token 9 — Token z innego dostawcy.\nClaimy: iss=https://gitlab.example/, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: DENY: inny dostawca OIDC. Polityka wildcard: DENY: inny dostawca OIDC. Polityka bez warunku sub: DENY: inny dostawca OIDC. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    },
+    {
+      "prompt": "Token 10 — Token po czasie ważności.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:environment:production, exp minął. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk.",
+      "hint": "Dostawca musi być token.actions.githubusercontent.com. W StringLike * dopasowuje dowolny ciąg, ale prefiks repo:atlas-org/ musi zgadzać się dokładnie (atlas-org-fork to inna organizacja).",
+      "solution": "Polityka dobra: DENY: token wygasł. Polityka wildcard: DENY: token wygasł. Polityka bez warunku sub: DENY: token wygasł. Wynik z scripts/content-migration/netsec/lessons/ns16_09_workload_identity_lab.py."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Klucz w historii gita — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "B": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "C": "Sekret pozostał w historii i nie został unieważniony",
+        "D": "Workflow dla pull requestów ma id-token: write i rola akceptuje kontekst pull_request"
+      },
+      "correct": "C",
+      "explanation": "Usunięcie pliku nie usuwa sekretu z historii.",
+      "code": "Skaner wykrył klucz AKIA… w pliku usuniętym z repozytorium dwa lata temu; klucz jest nadal aktywny."
+    },
+    {
+      "question": "Klucz w historii gita — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "B": "Sprawdzić permissions zadań i warunki sub ról",
+        "C": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "D": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Usunięcie pliku nie usuwa sekretu z historii.",
+      "code": "Skaner wykrył klucz AKIA… w pliku usuniętym z repozytorium dwa lata temu; klucz jest nadal aktywny."
+    },
+    {
+      "question": "Klucz w historii gita — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "B": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "C": "Zadania PR nie mają id-token: write, a role nie akceptują pull_request",
+        "D": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Usunięcie pliku nie usuwa sekretu z historii.",
+      "code": "Skaner wykrył klucz AKIA… w pliku usuniętym z repozytorium dwa lata temu; klucz jest nadal aktywny."
+    },
+    {
+      "question": "Wildcard w sub — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "B": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "C": "Workflow dla pull requestów ma id-token: write i rola akceptuje kontekst pull_request",
+        "D": "Sekret pozostał w historii i nie został unieważniony"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 5 z 10 tokenów przeszło.",
+      "code": "Polityka zaufania roli wdrożeniowej ma sub repo:atlas-org/*."
+    },
+    {
+      "question": "Wildcard w sub — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "B": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "C": "Sprawdzić permissions zadań i warunki sub ról",
+        "D": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 5 z 10 tokenów przeszło.",
+      "code": "Polityka zaufania roli wdrożeniowej ma sub repo:atlas-org/*."
+    },
+    {
+      "question": "Wildcard w sub — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "B": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "C": "Zadania PR nie mają id-token: write, a role nie akceptują pull_request",
+        "D": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 5 z 10 tokenów przeszło.",
+      "code": "Polityka zaufania roli wdrożeniowej ma sub repo:atlas-org/*."
+    },
+    {
+      "question": "Brak warunku sub — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sekret pozostał w historii i nie został unieważniony",
+        "B": "Workflow dla pull requestów ma id-token: write i rola akceptuje kontekst pull_request",
+        "C": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "D": "Rolę może przejąć dowolne repozytorium i gałąź organizacji"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: evil-user/anything dostał ALLOW.",
+      "code": "Rola ma w polityce zaufania tylko warunek aud = sts.amazonaws.com."
+    },
+    {
+      "question": "Brak warunku sub — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "B": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "C": "Sprawdzić permissions zadań i warunki sub ról",
+        "D": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: evil-user/anything dostał ALLOW.",
+      "code": "Rola ma w polityce zaufania tylko warunek aud = sts.amazonaws.com."
+    },
+    {
+      "question": "Brak warunku sub — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zadania PR nie mają id-token: write, a role nie akceptują pull_request",
+        "B": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "C": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "D": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: evil-user/anything dostał ALLOW.",
+      "code": "Rola ma w polityce zaufania tylko warunek aud = sts.amazonaws.com."
+    },
+    {
+      "question": "Pull request z forka wdraża — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Workflow dla pull requestów ma id-token: write i rola akceptuje kontekst pull_request",
+        "B": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "C": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "D": "Sekret pozostał w historii i nie został unieważniony"
+      },
+      "correct": "A",
+      "explanation": "Kod z PR jest niezaufany.",
+      "code": "Test w pull requeście uruchomił krok z poświadczeniami do środowiska testowego w chmurze."
+    },
+    {
+      "question": "Pull request z forka wdraża — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "B": "Sprawdzić permissions zadań i warunki sub ról",
+        "C": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "D": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kod z PR jest niezaufany.",
+      "code": "Test w pull requeście uruchomił krok z poświadczeniami do środowiska testowego w chmurze."
+    },
+    {
+      "question": "Pull request z forka wdraża — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "B": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "C": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "D": "Zadania PR nie mają id-token: write, a role nie akceptują pull_request"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kod z PR jest niezaufany.",
+      "code": "Test w pull requeście uruchomił krok z poświadczeniami do środowiska testowego w chmurze."
+    },
+    {
+      "question": "Stary klucz po migracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Statyczny klucz nie został wyłączony i jest używany przez inny proces",
+        "B": "Sekret pozostał w historii i nie został unieważniony",
+        "C": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "D": "Rolę może przejąć dowolne repozytorium i gałąź organizacji"
+      },
+      "correct": "A",
+      "explanation": "Najpierw znajdź wszystkich użytkowników klucza.",
+      "code": "Po przejściu na OIDC w CloudTrail nadal pojawiają się wywołania podpisane starym kluczem dostępu."
+    },
+    {
+      "question": "Stary klucz po migracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "B": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "C": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "D": "Sprawdzić ostatnie użycie klucza i źródłowe adresy wywołań"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najpierw znajdź wszystkich użytkowników klucza.",
+      "code": "Po przejściu na OIDC w CloudTrail nadal pojawiają się wywołania podpisane starym kluczem dostępu."
+    },
+    {
+      "question": "Stary klucz po migracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "B": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "C": "Klucz jest dezaktywowany, a wszystkie procesy używają federacji",
+        "D": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najpierw znajdź wszystkich użytkowników klucza.",
+      "code": "Po przejściu na OIDC w CloudTrail nadal pojawiają się wywołania podpisane starym kluczem dostępu."
+    },
+    {
+      "question": "Konto usługi bez właściciela — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "B": "Brakuje inwentarza i właściciela tożsamości nie-ludzkiej",
+        "C": "Sekret pozostał w historii i nie został unieważniony",
+        "D": "Rolę może przejąć dowolne repozytorium i gałąź organizacji"
+      },
+      "correct": "B",
+      "explanation": "Proces leaver musi obejmować NHI tworzone przez osobę.",
+      "code": "Konto usługi z rolą administratora subskrypcji utworzył pracownik, który odszedł rok temu."
+    },
+    {
+      "question": "Konto usługi bez właściciela — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić historię utworzenia, użycie i zależne systemy",
+        "B": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "C": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "D": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Proces leaver musi obejmować NHI tworzone przez osobę.",
+      "code": "Konto usługi z rolą administratora subskrypcji utworzył pracownik, który odszedł rok temu."
+    },
+    {
+      "question": "Konto usługi bez właściciela — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "B": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "C": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "D": "Konto ma właściciela i minimalne uprawnienia albo jest wyłączone"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Proces leaver musi obejmować NHI tworzone przez osobę.",
+      "code": "Konto usługi z rolą administratora subskrypcji utworzył pracownik, który odszedł rok temu."
+    },
+    {
+      "question": "Token CI z szerokim zakresem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "B": "Sekret pozostał w historii i nie został unieważniony",
+        "C": "Token ma znacznie szerszy zakres niż potrzebny",
+        "D": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę"
+      },
+      "correct": "C",
+      "explanation": "Fine-grained tokens i aplikacje GitHub zawężają dostęp.",
+      "code": "Token publikujący paczki ma uprawnienie zapisu do wszystkich repozytoriów organizacji."
+    },
+    {
+      "question": "Token CI z szerokim zakresem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "B": "Porównać uprawnienia tokenu z faktycznym użyciem",
+        "C": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "D": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Fine-grained tokens i aplikacje GitHub zawężają dostęp.",
+      "code": "Token publikujący paczki ma uprawnienie zapisu do wszystkich repozytoriów organizacji."
+    },
+    {
+      "question": "Token CI z szerokim zakresem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Token ma dostęp tylko do potrzebnego repozytorium i krótką ważność",
+        "B": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "C": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "D": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Fine-grained tokens i aplikacje GitHub zawężają dostęp.",
+      "code": "Token publikujący paczki ma uprawnienie zapisu do wszystkich repozytoriów organizacji."
+    },
+    {
+      "question": "Sekret w zmiennej środowiskowej podu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "B": "Sekret pozostał w historii i nie został unieważniony",
+        "C": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "D": "Sekret jest zapisany jawnie w repozytorium i widoczny dla każdego z dostępem do odczytu"
+      },
+      "correct": "D",
+      "explanation": "Obiekty Secret w Kubernetes są tylko zakodowane Base64.",
+      "code": "Hasło do bazy jest w zwykłej zmiennej środowiskowej w manifeście Deployment w repozytorium."
+    },
+    {
+      "question": "Sekret w zmiennej środowiskowej podu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "B": "Przeszukać manifesty pod kątem haseł i kluczy",
+        "C": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "D": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obiekty Secret w Kubernetes są tylko zakodowane Base64.",
+      "code": "Hasło do bazy jest w zwykłej zmiennej środowiskowej w manifeście Deployment w repozytorium."
+    },
+    {
+      "question": "Sekret w zmiennej środowiskowej podu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "B": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "C": "Pod pobiera poświadczenia przez tożsamość obciążenia lub menedżer sekretów",
+        "D": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obiekty Secret w Kubernetes są tylko zakodowane Base64.",
+      "code": "Hasło do bazy jest w zwykłej zmiennej środowiskowej w manifeście Deployment w repozytorium."
+    },
+    {
+      "question": "Przykład z dokumentacji zgłaszany jako wyciek — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sekret pozostał w historii i nie został unieważniony",
+        "B": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "C": "To publiczny przykład klucza z dokumentacji AWS",
+        "D": "Rolę może przejąć dowolne repozytorium i gałąź organizacji"
+      },
+      "correct": "C",
+      "explanation": "Nie wyłączaj całej reguły z powodu jednego fałszywego alarmu.",
+      "code": "Skaner co tydzień zgłasza AKIAIOSFODNN7EXAMPLE w pliku README."
+    },
+    {
+      "question": "Przykład z dokumentacji zgłaszany jako wyciek — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "B": "Sprawdzić wartość z listą znanych przykładów",
+        "C": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "D": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie wyłączaj całej reguły z powodu jednego fałszywego alarmu.",
+      "code": "Skaner co tydzień zgłasza AKIAIOSFODNN7EXAMPLE w pliku README."
+    },
+    {
+      "question": "Przykład z dokumentacji zgłaszany jako wyciek — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek obejmuje tylko tę wartość, a skaner nadal wykrywa prawdziwe klucze",
+        "B": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "C": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "D": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie wyłączaj całej reguły z powodu jednego fałszywego alarmu.",
+      "code": "Skaner co tydzień zgłasza AKIAIOSFODNN7EXAMPLE w pliku README."
+    },
+    {
+      "question": "Słabe hasło niewykryte — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "B": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "C": "Sekret pozostał w historii i nie został unieważniony",
+        "D": "Słabe hasło ma niską entropię i nie pasuje do wzorców"
+      },
+      "correct": "D",
+      "explanation": "Entropia nie wykryje słabych haseł.",
+      "code": "Skaner nie zgłosił spring.datasource.password: changeit w pliku konfiguracyjnym."
+    },
+    {
+      "question": "Słabe hasło niewykryte — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "B": "Przejrzeć pliki konfiguracyjne pod kątem kluczy o nazwach password i secret",
+        "C": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "D": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Entropia nie wykryje słabych haseł.",
+      "code": "Skaner nie zgłosił spring.datasource.password: changeit w pliku konfiguracyjnym."
+    },
+    {
+      "question": "Słabe hasło niewykryte — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "B": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "C": "Konfiguracja nie zawiera haseł, a reguły obejmują nazwy pól wrażliwych",
+        "D": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Entropia nie wykryje słabych haseł.",
+      "code": "Skaner nie zgłosił spring.datasource.password: changeit w pliku konfiguracyjnym."
+    },
+    {
+      "question": "Rola z AdministratorAccess — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sekret pozostał w historii i nie został unieważniony",
+        "B": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "C": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "D": "Rola obciążenia ma nadmierne uprawnienia"
+      },
+      "correct": "D",
+      "explanation": "Przejęcie pipeline’u daje uprawnienia roli.",
+      "code": "Rola przejmowana przez pipeline ma politykę AdministratorAccess, „bo tak było szybciej”."
+    },
+    {
+      "question": "Rola z AdministratorAccess — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać uprawnienia z faktycznym użyciem z CloudTrail lub Access Analyzer",
+        "B": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "C": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "D": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przejęcie pipeline’u daje uprawnienia roli.",
+      "code": "Rola przejmowana przez pipeline ma politykę AdministratorAccess, „bo tak było szybciej”."
+    },
+    {
+      "question": "Rola z AdministratorAccess — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rola ma tylko uprawnienia wymagane przez wdrożenie",
+        "B": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "C": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "D": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przejęcie pipeline’u daje uprawnienia roli.",
+      "code": "Rola przejmowana przez pipeline ma politykę AdministratorAccess, „bo tak było szybciej”."
+    },
+    {
+      "question": "Klucz nieużywany od roku — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sekret pozostał w historii i nie został unieważniony",
+        "B": "Nieużywany sekret zwiększa powierzchnię ataku bez korzyści",
+        "C": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "D": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę"
+      },
+      "correct": "B",
+      "explanation": "Nieużywane poświadczenia usuwaj regularnie.",
+      "code": "Inwentarz pokazuje klucz dostępu konta usługi bez użycia od 14 miesięcy."
+    },
+    {
+      "question": "Klucz nieużywany od roku — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "B": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "C": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "D": "Sprawdzić datę ostatniego użycia i właściciela"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nieużywane poświadczenia usuwaj regularnie.",
+      "code": "Inwentarz pokazuje klucz dostępu konta usługi bez użycia od 14 miesięcy."
+    },
+    {
+      "question": "Klucz nieużywany od roku — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "B": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "C": "Klucz jest dezaktywowany, a po okresie obserwacji usunięty",
+        "D": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nieużywane poświadczenia usuwaj regularnie.",
+      "code": "Inwentarz pokazuje klucz dostępu konta usługi bez użycia od 14 miesięcy."
+    },
+    {
+      "question": "Aplikacja z sekretem zamiast certyfikatu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "B": "Długo ważny sekret aplikacji łatwo wycieka i trudno go rotować",
+        "C": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "D": "Sekret pozostał w historii i nie został unieważniony"
+      },
+      "correct": "B",
+      "explanation": "Tożsamość zarządzana eliminuje sekret całkowicie.",
+      "code": "Rejestracja aplikacji w Entra ID ma sekret klienta ważny 24 miesiące."
+    },
+    {
+      "question": "Aplikacja z sekretem zamiast certyfikatu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "B": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "C": "Sprawdzić poświadczenia aplikacji i możliwość federacji",
+        "D": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tożsamość zarządzana eliminuje sekret całkowicie.",
+      "code": "Rejestracja aplikacji w Entra ID ma sekret klienta ważny 24 miesiące."
+    },
+    {
+      "question": "Aplikacja z sekretem zamiast certyfikatu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "B": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "C": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "D": "Aplikacja używa federacji lub certyfikatu z krótką ważnością"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tożsamość zarządzana eliminuje sekret całkowicie.",
+      "code": "Rejestracja aplikacji w Entra ID ma sekret klienta ważny 24 miesiące."
+    },
+    {
+      "question": "IRSA z błędną adnotacją — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Konto usługi Kubernetes ma adnotację z ARN innej roli lub rola ufa zbyt szerokiemu wzorcowi kont",
+        "B": "Sekret pozostał w historii i nie został unieważniony",
+        "C": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "D": "Rolę może przejąć dowolne repozytorium i gałąź organizacji"
+      },
+      "correct": "A",
+      "explanation": "sub dla IRSA ma postać system:serviceaccount:namespace:nazwa.",
+      "code": "Pod w EKS dostaje poświadczenia innej roli niż zaplanowana."
+    },
+    {
+      "question": "IRSA z błędną adnotacją — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "B": "Sprawdzić adnotację konta usługi i warunek sub w polityce zaufania roli",
+        "C": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "D": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. sub dla IRSA ma postać system:serviceaccount:namespace:nazwa.",
+      "code": "Pod w EKS dostaje poświadczenia innej roli niż zaplanowana."
+    },
+    {
+      "question": "IRSA z błędną adnotacją — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "B": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "C": "Rola ufa tylko konkretnemu namespace i kontu usługi",
+        "D": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. sub dla IRSA ma postać system:serviceaccount:namespace:nazwa.",
+      "code": "Pod w EKS dostaje poświadczenia innej roli niż zaplanowana."
+    },
+    {
+      "question": "Token metadanych przez SSRF — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tożsamość maszyny jest dostępna dla każdego kodu, który może wysyłać żądania lokalne",
+        "B": "Sekret pozostał w historii i nie został unieważniony",
+        "C": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "D": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 06/10: walidacja adresów zapobiega SSRF.",
+      "code": "Podatność SSRF w usłudze pozwoliła pobrać poświadczenia z endpointu metadanych instancji."
+    },
+    {
+      "question": "Token metadanych przez SSRF — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "B": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "C": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "D": "Sprawdzić konfigurację IMDS i obecność SSRF"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 06/10: walidacja adresów zapobiega SSRF.",
+      "code": "Podatność SSRF w usłudze pozwoliła pobrać poświadczenia z endpointu metadanych instancji."
+    },
+    {
+      "question": "Token metadanych przez SSRF — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "IMDSv2 jest wymagane, a SSRF poprawione",
+        "B": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "C": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "D": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 06/10: walidacja adresów zapobiega SSRF.",
+      "code": "Podatność SSRF w usłudze pozwoliła pobrać poświadczenia z endpointu metadanych instancji."
+    },
+    {
+      "question": "Brak alertu na nowy klucz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sekret pozostał w historii i nie został unieważniony",
+        "B": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "C": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "D": "Brak detekcji tworzenia poświadczeń NHI"
+      },
+      "correct": "D",
+      "explanation": "To częsty sposób utrwalenia dostępu.",
+      "code": "Atakujący z dostępem do konsoli utworzył nowy klucz dostępu dla konta technicznego i nikt tego nie zauważył."
+    },
+    {
+      "question": "Brak alertu na nowy klucz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "B": "Przeszukać CloudTrail pod kątem CreateAccessKey",
+        "C": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "D": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To częsty sposób utrwalenia dostępu.",
+      "code": "Atakujący z dostępem do konsoli utworzył nowy klucz dostępu dla konta technicznego i nikt tego nie zauważył."
+    },
+    {
+      "question": "Brak alertu na nowy klucz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "B": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "C": "Utworzenie klucza generuje alert, a klucze dla użytkowników IAM są zablokowane polityką",
+        "D": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To częsty sposób utrwalenia dostępu.",
+      "code": "Atakujący z dostępem do konsoli utworzył nowy klucz dostępu dla konta technicznego i nikt tego nie zauważył."
+    },
+    {
+      "question": "SPIFFE ID zbyt ogólny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "B": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "C": "Sekret pozostał w historii i nie został unieważniony",
+        "D": "Tożsamość nie rozróżnia usług, więc autoryzacja mTLS jest bezużyteczna"
+      },
+      "correct": "D",
+      "explanation": "Tożsamość musi rozróżniać obciążenia.",
+      "code": "Wszystkie usługi w klastrze mają ten sam identyfikator SPIFFE spiffe://atlas.example/app."
+    },
+    {
+      "question": "SPIFFE ID zbyt ogólny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "B": "Sprawdzić wpisy rejestracji SPIRE i selektory atestacji",
+        "C": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "D": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tożsamość musi rozróżniać obciążenia.",
+      "code": "Wszystkie usługi w klastrze mają ten sam identyfikator SPIFFE spiffe://atlas.example/app."
+    },
+    {
+      "question": "SPIFFE ID zbyt ogólny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każda usługa ma osobny identyfikator i reguły dostępu",
+        "B": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "C": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "D": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tożsamość musi rozróżniać obciążenia.",
+      "code": "Wszystkie usługi w klastrze mają ten sam identyfikator SPIFFE spiffe://atlas.example/app."
+    },
+    {
+      "question": "Akcja z zewnątrz czyta sekrety — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sekret pozostał w historii i nie został unieważniony",
+        "B": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "C": "Niezweryfikowany kod zewnętrzny działa z dostępem do sekretów",
+        "D": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę"
+      },
+      "correct": "C",
+      "explanation": "Zmiana w akcji zewnętrznej może wykraść sekrety.",
+      "code": "Akcja z publicznego repozytorium w wersji @main ma dostęp do sekretów workflow."
+    },
+    {
+      "question": "Akcja z zewnątrz czyta sekrety — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "B": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "C": "Sprawdzić przypięcie akcji do SHA i uprawnienia workflow",
+        "D": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zmiana w akcji zewnętrznej może wykraść sekrety.",
+      "code": "Akcja z publicznego repozytorium w wersji @main ma dostęp do sekretów workflow."
+    },
+    {
+      "question": "Akcja z zewnątrz czyta sekrety — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Akcje są przypięte do SHA, a sekrety dostępne tylko w potrzebnych krokach",
+        "B": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "C": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "D": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zmiana w akcji zewnętrznej może wykraść sekrety.",
+      "code": "Akcja z publicznego repozytorium w wersji @main ma dostęp do sekretów workflow."
+    },
+    {
+      "question": "Push protection wyłączone — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "B": "Brak blokady sekretów przed wypchnięciem",
+        "C": "Sekret pozostał w historii i nie został unieważniony",
+        "D": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę"
+      },
+      "correct": "B",
+      "explanation": "Publiczne repozytoria są skanowane przez atakujących w minuty.",
+      "code": "Programista dodał token do pliku i wypchnął go do repozytorium publicznego."
+    },
+    {
+      "question": "Push protection wyłączone — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "B": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "C": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita",
+        "D": "Sprawdzić ustawienia push protection organizacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Publiczne repozytoria są skanowane przez atakujących w minuty.",
+      "code": "Programista dodał token do pliku i wypchnął go do repozytorium publicznego."
+    },
+    {
+      "question": "Push protection wyłączone — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "B": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona",
+        "C": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "D": "Push z sekretem jest blokowany, a wyjątki wymagają uzasadnienia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Publiczne repozytoria są skanowane przez atakujących w minuty.",
+      "code": "Programista dodał token do pliku i wypchnął go do repozytorium publicznego."
+    },
+    {
+      "question": "Długie poświadczenia z STS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rolę może przejąć dowolne repozytorium i gałąź organizacji",
+        "B": "Każdy workflow z dowolnego repozytorium na GitHubie może przejąć rolę",
+        "C": "Czas życia poświadczeń jest dłuższy niż potrzebny",
+        "D": "Sekret pozostał w historii i nie został unieważniony"
+      },
+      "correct": "C",
+      "explanation": "Krótkotrwałe poświadczenia ograniczają skutki wycieku.",
+      "code": "Rola wdrożeniowa pozwala na sesje 12-godzinne, a wdrożenie trwa 5 minut."
+    },
+    {
+      "question": "Długie poświadczenia z STS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć polityki zaufania wszystkich ról z dostawcą GitHub OIDC",
+        "B": "Sprawdzić MaxSessionDuration roli i durationSeconds w żądaniach",
+        "C": "Wypisać repozytoria organizacji i sprawdzić, które mogą uzyskać token pasujący do wzorca",
+        "D": "Sprawdzić status klucza u dostawcy i logi jego użycia od daty commita"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Krótkotrwałe poświadczenia ograniczają skutki wycieku.",
+      "code": "Rola wdrożeniowa pozwala na sesje 12-godzinne, a wdrożenie trwa 5 minut."
+    },
+    {
+      "question": "Długie poświadczenia z STS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sesje trwają tyle, ile wymaga wdrożenie",
+        "B": "Warunek wskazuje jedno repozytorium i środowisko, a test z innego repozytorium jest odrzucony",
+        "C": "Każda rola ma dokładny warunek sub, a narzędzie przeglądu nie zgłasza szerokiego zaufania",
+        "D": "Klucz jest dezaktywowany, logi przeanalizowane, a historia wyczyszczona"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Krótkotrwałe poświadczenia ograniczają skutki wycieku.",
+      "code": "Rola wdrożeniowa pozwala na sesje 12-godzinne, a wdrożenie trwa 5 minut."
+    },
+    {
+      "question": "Co to jest tożsamość nie-ludzka (NHI)?",
+      "options": {
+        "A": "Konto gościa",
+        "B": "Grupa użytkowników",
+        "C": "Konto z MFA",
+        "D": "Tożsamość używana przez aplikację, usługę lub automat, a nie człowieka"
+      },
+      "correct": "D",
+      "explanation": "Np. konta usług, klucze API, tokeny CI."
+    },
+    {
+      "question": "Jakie uprawnienie workflow pozwala pobrać token OIDC w GitHub Actions?",
+      "options": {
+        "A": "actions: write",
+        "B": "packages: read",
+        "C": "id-token: write",
+        "D": "contents: write"
+      },
+      "correct": "C",
+      "explanation": "Nadawaj je tylko zadaniom wdrożeniowym."
+    },
+    {
+      "question": "Kto wystawia tokeny OIDC GitHub Actions?",
+      "options": {
+        "A": "https://token.actions.githubusercontent.com",
+        "B": "login.microsoftonline.com",
+        "C": "sts.amazonaws.com",
+        "D": "https://github.com/login"
+      },
+      "correct": "A",
+      "explanation": "To issuer weryfikowany przez STS."
+    },
+    {
+      "question": "Jaka jest domyślna wartość aud tokenu dla akcji AWS?",
+      "options": {
+        "A": "api://AzureADTokenExchange",
+        "B": "sts.amazonaws.com",
+        "C": "github.com",
+        "D": "localhost"
+      },
+      "correct": "B",
+      "explanation": "Azure używa api://AzureADTokenExchange."
+    },
+    {
+      "question": "Które wywołanie AWS wymienia token OIDC na poświadczenia?",
+      "options": {
+        "A": "GetSessionToken",
+        "B": "AssumeRoleWithSAML",
+        "C": "CreateAccessKey",
+        "D": "AssumeRoleWithWebIdentity"
+      },
+      "correct": "D",
+      "explanation": "Widoczne w CloudTrail jako dowód federacji."
+    },
+    {
+      "question": "Jak wygląda sub tokenu dla zadania ze środowiskiem production?",
+      "options": {
+        "A": "refs/heads/production",
+        "B": "production@atlas-org",
+        "C": "repo:atlas-org/atlas-api:environment:production",
+        "D": "atlas-org/atlas-api"
+      },
+      "correct": "C",
+      "explanation": "Dla gałęzi: :ref:refs/heads/main."
+    },
+    {
+      "question": "Ile tokenów laboratorium przeszło przez politykę z wildcardem repo:atlas-org/*?",
+      "options": {
+        "A": "5",
+        "B": "10",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Każde repozytorium i gałąź organizacji."
+    },
+    {
+      "question": "Co oznacza brak warunku sub w polityce zaufania dla GitHub OIDC?",
+      "options": {
+        "A": "Tylko administratorzy organizacji mają dostęp",
+        "B": "Rolę może przejąć workflow z dowolnego repozytorium GitHub",
+        "C": "Rola jest zablokowana",
+        "D": "Tylko gałąź main ma dostęp"
+      },
+      "correct": "B",
+      "explanation": "Wszystkie tokeny mają ten sam issuer i aud."
+    },
+    {
+      "question": "Co w StringLike oznacza znak *?",
+      "options": {
+        "A": "Dowolny ciąg znaków, także pusty",
+        "B": "Cyfrę",
+        "C": "Koniec napisu",
+        "D": "Dokładnie jeden znak"
+      },
+      "correct": "A",
+      "explanation": "? oznacza jeden znak."
+    },
+    {
+      "question": "Czym jest IRSA?",
+      "options": {
+        "A": "Skanerem sekretów",
+        "B": "Rolą IAM dla konta usługi Kubernetes w EKS przez OIDC klastra",
+        "C": "Protokołem VPN",
+        "D": "Typem klucza API"
+      },
+      "correct": "B",
+      "explanation": "EKS Pod Identity to nowsza alternatywa."
+    },
+    {
+      "question": "Jak wygląda sub tokenu konta usługi Kubernetes?",
+      "options": {
+        "A": "pod:nazwa",
+        "B": "repo:org/repo",
+        "C": "k8s://namespace",
+        "D": "system:serviceaccount:namespace:nazwa"
+      },
+      "correct": "D",
+      "explanation": "Wskazuj w polityce konkretny namespace i konto."
+    },
+    {
+      "question": "Czym jest SVID w SPIFFE?",
+      "options": {
+        "A": "Nazwą domeny",
+        "B": "Kluczem API",
+        "C": "Dokumentem tożsamości obciążenia (X.509 lub JWT)",
+        "D": "Hasłem usługi"
+      },
+      "correct": "C",
+      "explanation": "Wydaje go SPIRE po atestacji."
+    },
+    {
+      "question": "Jak wygląda identyfikator SPIFFE?",
+      "options": {
+        "A": "https://spiffe/reports",
+        "B": "spiffe://atlas.example/ns/prod/sa/reports",
+        "C": "urn:spiffe:reports",
+        "D": "reports@atlas.example"
+      },
+      "correct": "B",
+      "explanation": "Domena zaufania i ścieżka obciążenia."
+    },
+    {
+      "question": "Jaki prefiks mają klucze dostępu użytkowników IAM w AWS?",
+      "options": {
+        "A": "xoxb-",
+        "B": "sk_live_",
+        "C": "AKIA",
+        "D": "ghp_"
+      },
+      "correct": "C",
+      "explanation": "Klucze tymczasowe z STS zaczynają się od ASIA."
+    },
+    {
+      "question": "Jaki prefiks ma klasyczny osobisty token dostępu GitHub?",
+      "options": {
+        "A": "ghp_",
+        "B": "AKIA",
+        "C": "glpat-",
+        "D": "xoxp-"
+      },
+      "correct": "A",
+      "explanation": "Fine-grained tokens mają prefiks github_pat_."
+    },
+    {
+      "question": "Co mierzy entropia Shannona w skanerze sekretów?",
+      "options": {
+        "A": "Rozmiar repozytorium",
+        "B": "Liczbę commitów",
+        "C": "Długość pliku",
+        "D": "Losowość znaków w napisie (bity na znak)"
+      },
+      "correct": "D",
+      "explanation": "Wysoka entropia sugeruje losowy sekret."
+    },
+    {
+      "question": "Czego entropia nie wykryje?",
+      "options": {
+        "A": "Losowych kluczy",
+        "B": "Słabych, przewidywalnych haseł",
+        "C": "Tokenów JWT",
+        "D": "Kluczy prywatnych"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: changeit nie zostało wykryte."
+    },
+    {
+      "question": "Co zrobić najpierw po wycieku klucza do publicznego repozytorium?",
+      "options": {
+        "A": "Unieważnić klucz u dostawcy",
+        "B": "Usunąć commit",
+        "C": "Zmienić nazwę repozytorium",
+        "D": "Poczekać na skaner"
+      },
+      "correct": "A",
+      "explanation": "Potem analiza logów i czyszczenie historii."
+    },
+    {
+      "question": "Co daje push protection?",
+      "options": {
+        "A": "Rotuje klucze",
+        "B": "Szyfruje repozytorium",
+        "C": "Blokuje wypchnięcie commita z wykrytym sekretem",
+        "D": "Wymusza MFA"
+      },
+      "correct": "C",
+      "explanation": "Zatrzymuje sekret, zanim trafi do historii."
+    },
+    {
+      "question": "Jaki standard opisuje zagrożenia tożsamości nie-ludzkich?",
+      "options": {
+        "A": "ISO 27001",
+        "B": "CVSS",
+        "C": "OWASP ASVS",
+        "D": "OWASP Non-Human Identities Top 10"
+      },
+      "correct": "D",
+      "explanation": "Projekt OWASP z 2025 r."
+    },
+    {
+      "question": "Token 1 (Wdrożenie z environment production) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "DENY: aud",
+        "B": "ALLOW",
+        "C": "DENY: inny dostawca OIDC",
+        "D": "DENY: sub"
+      },
+      "correct": "B",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 1 — Wdrożenie z environment production.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 1 (Wdrożenie z environment production) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "DENY: inny dostawca OIDC",
+        "B": "DENY: sub",
+        "C": "DENY: aud",
+        "D": "ALLOW"
+      },
+      "correct": "D",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 1 — Wdrożenie z environment production.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 2 (Push na main bez environment) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "DENY: sub",
+        "B": "DENY: aud",
+        "C": "DENY: inny dostawca OIDC",
+        "D": "DENY: token wygasł"
+      },
+      "correct": "A",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 2 — Push na main bez environment.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:ref:refs/heads/main, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 2 (Push na main bez environment) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "DENY: token wygasł",
+        "B": "DENY: aud",
+        "C": "ALLOW",
+        "D": "DENY: inny dostawca OIDC"
+      },
+      "correct": "C",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 2 — Push na main bez environment.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:ref:refs/heads/main, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 3 (Gałąź funkcji) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "ALLOW",
+        "B": "DENY: inny dostawca OIDC",
+        "C": "DENY: token wygasł",
+        "D": "DENY: sub"
+      },
+      "correct": "D",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 3 — Gałąź funkcji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:ref:refs/heads/feature/x, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 3 (Gałąź funkcji) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "DENY: sub",
+        "B": "ALLOW",
+        "C": "DENY: inny dostawca OIDC",
+        "D": "DENY: token wygasł"
+      },
+      "correct": "B",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 3 — Gałąź funkcji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:ref:refs/heads/feature/x, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 4 (Pull request) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "DENY: sub",
+        "B": "DENY: token wygasł",
+        "C": "DENY: aud",
+        "D": "ALLOW"
+      },
+      "correct": "A",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 4 — Pull request.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:pull_request, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 4 (Pull request) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "DENY: sub",
+        "B": "DENY: token wygasł",
+        "C": "ALLOW",
+        "D": "DENY: aud"
+      },
+      "correct": "C",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 4 — Pull request.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:pull_request, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 5 (Inne repozytorium organizacji) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "DENY: inny dostawca OIDC",
+        "B": "DENY: aud",
+        "C": "ALLOW",
+        "D": "DENY: sub"
+      },
+      "correct": "D",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 5 — Inne repozytorium organizacji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/hackathon-2026:ref:refs/heads/main, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 5 (Inne repozytorium organizacji) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "ALLOW",
+        "B": "DENY: aud",
+        "C": "DENY: sub",
+        "D": "DENY: inny dostawca OIDC"
+      },
+      "correct": "A",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 5 — Inne repozytorium organizacji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/hackathon-2026:ref:refs/heads/main, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 6 (Repozytorium o podobnej nazwie w obcej organizacji) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "DENY: aud",
+        "B": "DENY: sub",
+        "C": "DENY: token wygasł",
+        "D": "DENY: inny dostawca OIDC"
+      },
+      "correct": "B",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 6 — Repozytorium o podobnej nazwie w obcej organizacji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org-fork/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 6 (Repozytorium o podobnej nazwie w obcej organizacji) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "DENY: aud",
+        "B": "DENY: token wygasł",
+        "C": "DENY: sub",
+        "D": "DENY: inny dostawca OIDC"
+      },
+      "correct": "C",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 6 — Repozytorium o podobnej nazwie w obcej organizacji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org-fork/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 7 (Obce repozytorium dowolnej organizacji) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "ALLOW",
+        "B": "DENY: sub",
+        "C": "DENY: inny dostawca OIDC",
+        "D": "DENY: token wygasł"
+      },
+      "correct": "B",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 7 — Obce repozytorium dowolnej organizacji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:evil-user/anything:ref:refs/heads/main, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 7 (Obce repozytorium dowolnej organizacji) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "DENY: sub",
+        "B": "DENY: token wygasł",
+        "C": "DENY: inny dostawca OIDC",
+        "D": "ALLOW"
+      },
+      "correct": "A",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 7 — Obce repozytorium dowolnej organizacji.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:evil-user/anything:ref:refs/heads/main, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 8 (Zły odbiorca tokenu) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "DENY: token wygasł",
+        "B": "DENY: sub",
+        "C": "ALLOW",
+        "D": "DENY: aud"
+      },
+      "correct": "D",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 8 — Zły odbiorca tokenu.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=https://github.com/atlas-org, sub=repo:atlas-org/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 8 (Zły odbiorca tokenu) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "ALLOW",
+        "B": "DENY: token wygasł",
+        "C": "DENY: aud",
+        "D": "DENY: sub"
+      },
+      "correct": "C",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 8 — Zły odbiorca tokenu.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=https://github.com/atlas-org, sub=repo:atlas-org/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 9 (Token z innego dostawcy) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "DENY: aud",
+        "B": "DENY: sub",
+        "C": "DENY: inny dostawca OIDC",
+        "D": "ALLOW"
+      },
+      "correct": "C",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 9 — Token z innego dostawcy.\nClaimy: iss=https://gitlab.example/, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 9 (Token z innego dostawcy) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "DENY: sub",
+        "B": "DENY: aud",
+        "C": "ALLOW",
+        "D": "DENY: inny dostawca OIDC"
+      },
+      "correct": "D",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 9 — Token z innego dostawcy.\nClaimy: iss=https://gitlab.example/, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:environment:production, exp w przyszłości. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 10 (Token po czasie ważności) — decyzja polityki z dokładnym sub?",
+      "options": {
+        "A": "DENY: token wygasł",
+        "B": "DENY: aud",
+        "C": "DENY: inny dostawca OIDC",
+        "D": "DENY: sub"
+      },
+      "correct": "A",
+      "explanation": "Dokładne dopasowanie repozytorium i środowiska.",
+      "code": "Token 10 — Token po czasie ważności.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:environment:production, exp minął. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    },
+    {
+      "question": "Token 10 (Token po czasie ważności) — decyzja polityki z sub repo:atlas-org/*?",
+      "options": {
+        "A": "DENY: sub",
+        "B": "DENY: token wygasł",
+        "C": "DENY: inny dostawca OIDC",
+        "D": "DENY: aud"
+      },
+      "correct": "B",
+      "explanation": "Wildcard obejmuje każde repozytorium i kontekst organizacji atlas-org.",
+      "code": "Token 10 — Token po czasie ważności.\nClaimy: iss=https://token.actions.githubusercontent.com, aud=sts.amazonaws.com, sub=repo:atlas-org/atlas-api:environment:production, exp minął. Polityka „dobra”: aud = sts.amazonaws.com, sub = repo:atlas-org/atlas-api:environment:production. Polityka „wildcard”: aud jak wyżej, sub StringLike repo:atlas-org/*. Sprawdzaj kolejno: dostawca, ważność, aud, sub. Ustal decyzję obu polityk."
+    }
+  ]
 }
