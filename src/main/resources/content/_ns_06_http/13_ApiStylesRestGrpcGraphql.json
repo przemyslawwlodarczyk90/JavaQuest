@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Jedno wywołanie, trzy style",
+      "body": "Atlas udostępnia raporty postępu przez REST dla frontendu, a nowy serwis rekomendacji chce pobierać te same dane przez gRPC. Zespół mobilny pyta o GraphQL, bo ekran profilu potrzebuje danych z pięciu endpointów. Każdy styl inaczej wygląda na drucie i inaczej zachowuje się w cache, proxy, monitoringu i zabezpieczeniach.\n\nW tej lekcji porównasz model zasobów REST, gRPC na HTTP/2 z protobuf, streamingiem i deadline’ami oraz GraphQL z jednym endpointem. Laboratorium koduje ręcznie tę samą wiadomość jako JSON, protobuf i ramkę gRPC, a generator lekcji sprawdza wynik niezależnym koderem.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "REST: zasoby i semantyka HTTP",
+      "body": "REST to styl architektoniczny, w którym API udostępnia zasoby pod adresami URI, a operacje wyraża semantyka metod HTTP: GET odczytuje (bezpieczny, idempotentny, buforowalny), PUT zastępuje (idempotentny), POST tworzy lub wykonuje akcję, DELETE usuwa. Status odpowiedzi niesie wynik (200, 201, 404, 409), nagłówki sterują cache (Cache-Control, ETag), a format to zwykle JSON opisany w OpenAPI.\n\nZalety: zrozumiałość dla każdego narzędzia HTTP, cache pośredników i przeglądarki, łatwy monitoring według ścieżek i statusów. Wady: wiele zapytań dla złożonych ekranów (under-fetching) albo nadmiar pól (over-fetching) i brak ścisłego kontraktu typów, jeśli zespół nie pilnuje schematu.",
+      "code": null,
+      "image": "netsec/ns06-13-styles.svg",
+      "imageAlt": "REST, gRPC i GraphQL. REST: zasoby pod URI: metody i statusy HTTP: cache HTTP, OpenAPI. gRPC: HTTP/2 + protobuf: 4 typy wywołań: deadline, grpc-status. GraphQL: jeden endpoint /graphql: klient wybiera pola: limity kosztu, resolvery. Styl zmienia cache, monitoring, WAF i równoważenie obciążenia — autoryzacja obiektów zostaje ta sama."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Sklep, telefon i bufet",
+      "body": "REST jest jak sklep z półkami: każdy produkt ma stałe miejsce (URI), a reguły zakupów są wspólne dla wszystkich sklepów (HTTP). gRPC przypomina zamówienie telefoniczne według katalogu z numerami pozycji: szybkie i zwięzłe, ale obie strony muszą mieć ten sam katalog (.proto). GraphQL to bufet z jednym okienkiem: zamawiasz dokładnie to, co chcesz, na jednym talerzu, ale kuchnia musi pilnować, żeby nikt nie zamówił wszystkiego naraz.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "gRPC na drucie",
+      "body": "gRPC używa HTTP/2. Każde wywołanie to strumień: ramka HEADERS z :method POST, :path /atlas.reports.v1.ReportService/GetReport, content-type: application/grpc, te: trailers i opcjonalnie grpc-timeout (deadline), potem ramki DATA z wiadomościami w formacie Length-Prefixed-Message: 1 bajt flagi kompresji, 4 bajty długości i bajty protobuf.\n\nWynik nie jest w statusie HTTP: odpowiedź ma zwykle :status 200, a prawdziwy rezultat niosą trailery grpc-status i grpc-message na końcu strumienia (0 OK, 4 DEADLINE_EXCEEDED, 5 NOT_FOUND, 7 PERMISSION_DENIED, 14 UNAVAILABLE, 16 UNAUTHENTICATED). Monitoring liczący tylko kody HTTP nie zobaczy błędów gRPC.",
+      "code": null,
+      "image": "netsec/ns06-13-grpcwire.svg",
+      "imageAlt": "Wywołanie gRPC na drucie. HEADERS: :path /pakiet.Usługa/Metoda: content-type: application/grpc: grpc-timeout: 300m. DATA: 1 B flaga kompresji: 4 B długość: N B protobuf. Trailery: grpc-status: 0: grpc-message: HTTP :status 200. Laboratorium: wiadomość 13 B protobuf = ramka gRPC 18 B (JSON tej samej treści: 65 B)."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Kontrakt .proto",
+      "body": "Kontrakt opisuje wiadomości i usługi. Numery pól, a nie nazwy, trafiają na drut, więc nigdy nie zmieniaj ani nie używaj ponownie numerów; usunięte pola oznacz jako reserved. W proto3 pola skalarne z wartością domyślną (0, \"\", false) nie są kodowane.",
+      "code": "syntax = \"proto3\";\npackage atlas.reports.v1;\n\nmessage Report {\n  int32 id = 1;\n  string tenant = 2;\n  int64 score = 3;\n  bool draft = 4;\n  repeated int32 lessons = 5;   // w proto3 domyślnie packed\n  reserved 6;                    // dawne pole, numeru nie wolno użyć ponownie\n}\n\nservice ReportService {\n  rpc GetReport(GetReportRequest) returns (Report);                 // unary\n  rpc WatchReports(WatchRequest) returns (stream Report);           // server streaming\n  rpc UploadAnswers(stream Answer) returns (UploadSummary);         // client streaming\n  rpc Tutor(stream ChatMessage) returns (stream ChatMessage);       // bidirectional\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: JSON, protobuf i ramka gRPC",
+      "body": "Plik Javy koduje 10 wariantów wiadomości Report ręcznym koderem proto3 i porównuje rozmiary. Wektor kontrolny z dokumentacji protobuf (pole 1 = 150 → 08 96 01) jest sprawdzany asercją. Generator lekcji ma osobny koder w JavaScript i przerywa pracę, jeśli bajty różnią się od wyniku Javy. Nagłówki HTTP/2 (HPACK) nie są tu liczone.",
+      "code": "java -Dstdout.encoding=UTF-8 scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java\n\nReport[id=150, tenant=, score=0, draft=false, lessons=[]]\n  JSON 59 B | protobuf 3 B | gRPC 8 B | 08 96 01\nReport[id=7, tenant=t1, score=92, draft=false, lessons=[1, 2, 3]]\n  JSON 65 B | protobuf 13 B | gRPC 18 B | 08 07 12 02 74 31 18 5c 2a 03 01 02 03\nReport[id=300, tenant=atlas, score=1000, draft=true, lessons=[]]\n  JSON 66 B | protobuf 15 B | gRPC 20 B | 08 ac 02 12 05 61 74 6c 61 73 18 e8 07 20 01\nReport[id=1, tenant=łódź, score=5, draft=false, lessons=[127, 128]]\n  JSON 71 B | protobuf 18 B | gRPC 23 B | 08 01 12 07 c5 82 c3 b3 64 c5 ba 18 05 2a 03 7f 80 01\n...\nWektor z dokumentacji (pole 1 = 150): 08 96 01\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak zakodować pole protobuf ręcznie",
+      "body": "1. Klucz pola = (numer_pola << 3) | typ_przewodu. Typ 0 to varint (int32, int64, bool), typ 2 to length-delimited (string, bytes, wiadomości, packed repeated).\n2. id = 1, varint → klucz 0x08. tenant = 2, length-delimited → 0x12. score = 3 → 0x18, draft = 4 → 0x20, lessons = 5 packed → 0x2A.\n3. Varint zapisuje liczbę po 7 bitów od najmłodszych; najstarszy bit bajtu = 1 oznacza „jest dalszy ciąg”. 150 = 0b10010110 → 0x96 0x01.\n4. Liczby 0–127 zajmują 1 bajt, 128–16383 dwa bajty, 16384–2097151 trzy bajty.\n5. Ujemne int32 i int64 są kodowane jako 64-bitowe liczby z uzupełnieniem do dwóch, więc zajmują 10 bajtów; dla wartości często ujemnych użyj sint32/sint64 (ZigZag).\n6. String: klucz, długość w bajtach UTF-8 (varint), bajty. „łódź” ma 4 znaki, ale 7 bajtów.\n7. Ramka gRPC dodaje 5 bajtów prefiksu.",
+      "code": null,
+      "image": "netsec/ns06-13-protobuf.svg",
+      "imageAlt": "Kodowanie pola protobuf. Klucz: (numer << 3) | typ: id=1, varint → 08: tenant=2, len → 12. Varint: po 7 bitów, MSB = ciąg: 150 → 96 01: -1 (int32) → 10 B. Length-delimited: klucz + długość + bajty: \"łódź\" → 07 + 7 B: packed: 2a + len + varinty. proto3 pomija wartości domyślne: wiadomość z samymi zerami ma 0 bajtów."
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "GraphQL: jeden endpoint, zapytanie od klienta",
+      "body": "GraphQL udostępnia schemat typów i zwykle jeden endpoint, np. POST /graphql. Klient wysyła zapytanie opisujące dokładnie te pola, których potrzebuje, także z powiązanych obiektów, a serwer rozwiązuje je funkcjami resolverów. Operacje to query (odczyt), mutation (zmiana) i subscription (strumień zdarzeń, zwykle przez WebSocket).\n\nOdpowiedź ma zwykle status 200 i obiekt z polami data oraz errors — błąd jednego pola nie przerywa całego zapytania. Typowy problem wydajności to N+1: lista 50 uczniów i dla każdego osobne zapytanie o postęp. Rozwiązaniem jest grupowanie (DataLoader, @BatchMapping w Spring for GraphQL).",
+      "code": null,
+      "image": "netsec/ns06-13-graphql.svg",
+      "imageAlt": "Ryzyka i obrona GraphQL. Koszt zapytania: głębokie zagnieżdżenia: aliasy i batching: N+1 w resolverach. Widoczność: status 200 i errors: jedna ścieżka /graphql: introspekcja schematu. Obrona: limit głębokości i złożoności: DataLoader, persisted queries: autoryzacja w resolverze. Limity liczone per żądanie HTTP nie wystarczą — licz operacje i pola."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Konsekwencje dla infrastruktury",
+      "body": "Cache: odpowiedzi GET w REST buforuje przeglądarka i CDN; gRPC i GraphQL przez POST zwykle omijają cache HTTP (GraphQL może używać GET lub zapamiętanych zapytań — persisted queries — z identyfikatorem w adresie). Proxy i WAF: binarny protobuf jest nieczytelny dla reguł opartych na treści, a jedna ścieżka /graphql ukrywa, jaka operacja jest wykonywana. Monitoring: w gRPC i GraphQL błędy mają status HTTP 200, więc metryki trzeba liczyć według grpc-status, nazwy metody lub nazwy operacji GraphQL.\n\nRównoważenie obciążenia: gRPC utrzymuje długie połączenia HTTP/2 i multipleksuje na nich wiele wywołań. Load balancer warstwy 4 przypisze wtedy całe połączenie do jednego backendu, co daje nierówny rozkład. Potrzebny jest balancer warstwy 7 rozumiejący HTTP/2 albo równoważenie po stronie klienta. Przeglądarki nie wywołują gRPC wprost; służy do tego gRPC-Web przez proxy.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Bezpieczeństwo GraphQL i gRPC",
+      "body": "GraphQL pozwala klientowi zbudować bardzo kosztowne zapytanie: głęboko zagnieżdżone relacje (uczeń → grupa → uczniowie → grupa…), aliasy powtarzające to samo pole setki razy albo wiele operacji w jednej paczce, która omija limity liczby żądań. Obrona: limit głębokości i złożoności zapytania, limit czasu wykonania, ograniczenie batchingu, persisted queries dla aplikacji własnych i wyłączona introspekcja na produkcji, jeśli API nie jest publiczne.\n\nAutoryzację trzeba sprawdzać w każdym resolverze lub metodzie usługi, bo jedno zapytanie dotyka wielu obiektów — BOLA z lekcji 16/05 dotyczy wszystkich stylów. W gRPC uwierzytelnienie przekazuje się w metadanych (np. authorization), a kanał zabezpiecza TLS lub mTLS; serwer powinien też ograniczać maksymalny rozmiar wiadomości.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Deadline’y i ewolucja kontraktu",
+      "body": "Deadline w gRPC to bezwzględny termin, po którym klient przestaje czekać, a serwer powinien przerwać pracę. Przekazuje się go dalej w łańcuchu wywołań, więc serwis C wie, że klient A czeka już tylko 200 ms. Brak deadline’u oznacza czekanie bez końca i wyczerpanie zasobów przy awarii zależności.\n\nZgodność wstecz w protobuf: dodawanie nowych pól jest bezpieczne (stary klient je zignoruje), usuwanie wymaga oznaczenia numeru jako reserved, zmiana typu lub numeru pola psuje dane. W REST z JSON podobną rolę pełni wersjonowanie i tolerancyjne czytanie nieznanych pól; w GraphQL — oznaczanie pól jako @deprecated zamiast usuwania.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "GraphQL bez limitów i z autoryzacją tylko na wejściu",
+      "body": "Schemat pozwala na cykl uczeń → grupa → uczniowie, a resolver postępu nie sprawdza, czyj postęp zwraca. Endpoint ma tylko sprawdzenie „czy zalogowany”. Jedno zapytanie może pobrać postęp całej organizacji i obciążyć bazę.",
+      "code": "# Zapytanie, które serwer bez limitów wykona w całości:\nquery {\n  me { group { students { progress { score }\n       group { students { progress { score }\n         group { students { email } } } } } } }\n}\n\n// Resolver bez kontroli obiektu:\n@SchemaMapping(typeName = \"Student\")\nProgress progress(Student s) { return repo.findByStudentId(s.id()); }"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Limity zapytań i autoryzacja w resolverze",
+      "body": "Spring for GraphQL pozwala dodać instrumentację z biblioteki graphql-java ograniczającą głębokość i złożoność, a autoryzację wykonać w resolverze lub serwisie. Dla gRPC ustaw deadline po stronie klienta i limit rozmiaru wiadomości po stronie serwera.",
+      "code": "@Bean\nGraphQlSourceBuilderCustomizer limits() {\n  return b -> b.instrumentation(List.of(\n      new MaxQueryDepthInstrumentation(6),\n      new MaxQueryComplexityInstrumentation(200)));\n}\n\n@SchemaMapping(typeName = \"Student\")\nProgress progress(Student s, @AuthenticationPrincipal Jwt me) {\n  if (!policy.canReadProgress(me, s.id())) throw new AccessDeniedException(\"progress\");\n  return repo.findByStudentId(s.id());\n}\n\n// gRPC (grpc-java): deadline klienta\nstub.withDeadlineAfter(300, TimeUnit.MILLISECONDS).getReport(request);"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Jak wybrać styl i co sprawdzić",
+      "body": "REST wybieraj dla publicznych API, integracji i wszędzie tam, gdzie liczy się cache HTTP i prostota narzędzi. gRPC sprawdza się między usługami: ścisły kontrakt, mały narzut, streaming i deadline’y. GraphQL pomaga klientom z wieloma różnymi widokami danych, ale wymaga limitów kosztu i starannej autoryzacji. Niezależnie od stylu sprawdź: autoryzację obiektów, limity rozmiaru i kosztu, deadline’y lub timeouty, metryki według operacji i rzeczywistego wyniku, równoważenie dla długich połączeń oraz zasady ewolucji kontraktu.\n\nŹródła:\nProtocol Buffers encoding — https://protobuf.dev/programming-guides/encoding/\ngRPC over HTTP/2 — https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md\ngRPC status codes — https://grpc.io/docs/guides/status-codes/\ngRPC deadlines — https://grpc.io/docs/guides/deadlines/\nGraphQL specification — https://spec.graphql.org/\nOWASP GraphQL Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/GraphQL_Cheat_Sheet.html\nSpring for GraphQL — https://docs.spring.io/spring-graphql/reference/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Błędy niewidoczne w metrykach — przygotuj analizę i test poprawki.\nDashboard pokazuje 100% odpowiedzi 200 dla usługi gRPC, a klienci zgłaszają nieudane wywołania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To samo dotyczy GraphQL z polem errors.",
+      "solution": "Wniosek: Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP.\nSprawdzenie: Porównać rozkład grpc-status z rozkładem :status w logach proxy.\nOdbiór: Metryki raportują kody gRPC według metody, a błędy są widoczne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jeden backend przeciążony — przygotuj analizę i test poprawki.\nPo wdrożeniu gRPC jeden z trzech podów ma 90% ruchu, a reszta prawie nic.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. HTTP/2 multipleksuje wiele wywołań na jednym połączeniu.",
+      "solution": "Wniosek: Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu.\nSprawdzenie: Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera.\nOdbiór: Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiszące wywołania — przygotuj analizę i test poprawki.\nAwaria bazy rekomendacji powoduje, że wątki serwisu raportów czekają minutami i wyczerpują pulę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Brak deadline’u to czekanie bez końca.",
+      "solution": "Wniosek: Wywołania gRPC nie mają deadline’ów.\nSprawdzenie: Sprawdzić, czy klient ustawia deadline i czy jest on propagowany.\nOdbiór: Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmieniony numer pola — przygotuj analizę i test poprawki.\nPo wdrożeniu nowej wersji .proto stary klient pokazuje wynik ucznia jako identyfikator.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Na drut trafiają numery, nie nazwy.",
+      "solution": "Wniosek: Zmieniono numer lub typ istniejącego pola, co psuje zgodność danych.\nSprawdzenie: Porównać historię pliku .proto i numery pól.\nOdbiór: Numery pól są stałe, a usunięte oznaczone reserved; test zgodności w CI przechodzi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ujemne identyfikatory kosztują — przygotuj analizę i test poprawki.\nAnaliza ruchu pokazuje, że pole z wartością -1 zajmuje 10 bajtów w każdej wiadomości.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: score = -1 daje 10 bajtów wartości.",
+      "solution": "Wniosek: Ujemne int32/int64 są kodowane jako 10-bajtowy varint.\nSprawdzenie: Zakodować przykładową wiadomość i obejrzeć bajty pola.\nOdbiór: Pole często ujemne używa sint32/sint64 z kodowaniem ZigZag.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "N+1 w GraphQL — przygotuj analizę i test poprawki.\nZapytanie o 50 uczniów z postępem wykonuje 51 zapytań SQL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. W Spring for GraphQL: @BatchMapping.",
+      "solution": "Wniosek: Resolver postępu pobiera dane osobno dla każdego ucznia.\nSprawdzenie: Policzyć zapytania SQL dla jednego zapytania GraphQL.\nOdbiór: Postęp dla listy uczniów jest pobierany jednym zapytaniem przez batch loader.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapytanie zabijające bazę — przygotuj analizę i test poprawki.\nJedno zapytanie GraphQL z zagnieżdżeniem uczeń → grupa → uczniowie na 8 poziomów obciążyło bazę na minutę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Limituj także czas wykonania.",
+      "solution": "Wniosek: Brak limitów głębokości i złożoności zapytań.\nSprawdzenie: Odtworzyć zapytanie w środowisku testowym i zmierzyć liczbę rozwiązanych pól.\nOdbiór: Zapytanie przekraczające limit jest odrzucone przed wykonaniem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aliasy omijają limit — przygotuj analizę i test poprawki.\nLimit 100 żądań na minutę nie zatrzymał 10 000 prób kodu rabatowego wysłanych w jednym zapytaniu z aliasami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To nadużycie aliasów i batchingu.",
+      "solution": "Wniosek: Wiele operacji w jednym żądaniu omija limit liczony per żądanie HTTP.\nSprawdzenie: Zliczyć operacje lub pola w pojedynczym żądaniu.\nOdbiór: Limit obejmuje liczbę operacji i pól, a batching jest ograniczony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Introspekcja na produkcji — przygotuj analizę i test poprawki.\nSkaner pobrał pełny schemat wewnętrznego API GraphQL, w tym ukryte mutacje administracyjne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ukrycie schematu nie zastępuje autoryzacji mutacji.",
+      "solution": "Wniosek: Introspekcja jest włączona na produkcji dla nieuwierzytelnionych.\nSprawdzenie: Wysłać zapytanie __schema bez uwierzytelnienia.\nOdbiór: Introspekcja jest wyłączona lub dostępna tylko dla uprawnionych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cudzy postęp przez GraphQL — przygotuj analizę i test poprawki.\nUczeń pobiera postęp innej grupy, podając jej identyfikator w zapytaniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. BOLA dotyczy każdego stylu API.",
+      "solution": "Wniosek: Resolver nie sprawdza uprawnień do obiektu.\nSprawdzenie: Wykonać zapytanie o obcy obiekt z konta ucznia.\nOdbiór: Resolver zwraca błąd autoryzacji dla obcego obiektu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WAF nie widzi treści — przygotuj analizę i test poprawki.\nReguły WAF wykrywające wstrzyknięcia nie działają dla nowej usługi gRPC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bezpieczeństwo nie może zależeć od jednej warstwy.",
+      "solution": "Wniosek: Treść protobuf jest binarna i nieczytelna dla reguł tekstowych.\nSprawdzenie: Sprawdzić, czy WAF rozumie gRPC/protobuf.\nOdbiór: Walidacja wejścia odbywa się w usłudze, a WAF jest skonfigurowany dla gRPC lub nie jest jedyną kontrolą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak cache w GraphQL — przygotuj analizę i test poprawki.\nPo przejściu z REST na GraphQL ruch do bazy wzrósł, bo CDN przestał buforować publiczny katalog kursów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Prywatne dane nadal nie mogą trafić do cache współdzielonego.",
+      "solution": "Wniosek: Zapytania POST /graphql nie są buforowane przez CDN.\nSprawdzenie: Porównać wskaźnik trafień CDN przed i po migracji.\nOdbiór: Publiczne zapytania używają persisted queries przez GET z nagłówkami cache.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przeglądarka i gRPC — przygotuj analizę i test poprawki.\nFrontend nie może wywołać usługi gRPC bezpośrednio z przeglądarki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. gRPC-Web jest tłumaczony na gRPC przez proxy.",
+      "solution": "Wniosek: Przeglądarki nie dają kontroli nad ramkami HTTP/2 i trailerami wymaganymi przez gRPC.\nSprawdzenie: Sprawdzić, czy jest dostępne proxy gRPC-Web lub brama REST.\nOdbiór: Frontend korzysta z gRPC-Web przez proxy albo z bramy REST.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiadomość 200 MB — przygotuj analizę i test poprawki.\nKlient wysłał ogromną wiadomość gRPC i serwis zużył całą pamięć.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. grpc-java ma domyślny limit 4 MB, który można zwiększyć.",
+      "solution": "Wniosek: Brak limitu maksymalnego rozmiaru wiadomości.\nSprawdzenie: Sprawdzić konfigurację maxInboundMessageSize serwera.\nOdbiór: Wiadomości ponad limit są odrzucane z RESOURCE_EXHAUSTED.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token w metadanych logowany — przygotuj analizę i test poprawki.\nLogi serwisu gRPC zawierają pełne metadane z nagłówkiem authorization.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To samo dotyczy nagłówków HTTP w REST.",
+      "solution": "Wniosek: Interceptor logujący zapisuje wrażliwe metadane.\nSprawdzenie: Przejrzeć interceptory logowania i ich filtry.\nOdbiór: Metadane uwierzytelniające są maskowane w logach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontrakt REST dryfuje — przygotuj analizę i test poprawki.\nFrontend zakłada, że pole score jest liczbą, a backend zaczął zwracać napis po refaktoryzacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. OpenAPI pełni rolę podobną do .proto.",
+      "solution": "Wniosek: Brak kontraktu typów i testu zgodności API.\nSprawdzenie: Porównać odpowiedź z dokumentem OpenAPI w teście kontraktowym.\nOdbiór: Test kontraktowy w CI wykrywa zmianę typu przed wdrożeniem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PUT, który tworzy duplikaty — przygotuj analizę i test poprawki.\nPonowienie żądania po timeoutcie utworzyło dwa raporty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Semantyka metod HTTP z lekcji 06/02 dotyczy REST wprost.",
+      "solution": "Wniosek: Operacja tworzenia jest wykonywana przez POST bez klucza idempotencji.\nSprawdzenie: Sprawdzić metodę i obsługę ponowień po stronie klienta.\nOdbiór: Ponowienie z tym samym kluczem idempotencji nie tworzy duplikatu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Subskrypcje bez autoryzacji — przygotuj analizę i test poprawki.\nKlient subskrybuje zdarzenia GraphQL innej organizacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zasady z lekcji 06/12 o WebSocket mają tu zastosowanie.",
+      "solution": "Wniosek: Subskrypcja nie sprawdza uprawnień do strumienia zdarzeń.\nSprawdzenie: Wykonać subskrypcję z obcym identyfikatorem organizacji.\nOdbiór: Subskrypcja obcego strumienia jest odrzucona.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błąd częściowy ukryty — przygotuj analizę i test poprawki.\nEkran profilu pokazuje puste pole postępu, a w logach nie ma błędu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Status 200 nie oznacza pełnego sukcesu.",
+      "solution": "Wniosek: Odpowiedź GraphQL zawiera errors dla jednego pola, którego klient nie obsługuje.\nSprawdzenie: Sprawdzić pole errors w surowej odpowiedzi.\nOdbiór: Klient i monitoring obsługują błędy częściowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Deadline nieprzekazany — przygotuj analizę i test poprawki.\nKlient czeka 300 ms, ale serwis pośredni wywołuje kolejny z własnym limitem 30 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Praca po upływie terminu to marnowanie zasobów.",
+      "solution": "Wniosek: Deadline nie jest propagowany w łańcuchu wywołań.\nSprawdzenie: Prześledzić grpc-timeout w kolejnych wywołaniach.\nOdbiór: Każde wywołanie w łańcuchu dziedziczy pozostały czas.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiadomość 1: Report{id=150, tenant=\"\", score=0, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 3 B (08 96 01). Pole id: 08 96 01. Dla porównania JSON: 59 B, ramka gRPC: 8 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    },
+    {
+      "prompt": "Wiadomość 2: Report{id=7, tenant=\"t1\", score=92, draft=false, lessons=[1,2,3]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 13 B (08 07 12 02 74 31 18 5c 2a 03 01 02 03). Pole id: 08 07. Dla porównania JSON: 65 B, ramka gRPC: 18 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    },
+    {
+      "prompt": "Wiadomość 3: Report{id=300, tenant=\"atlas\", score=1000, draft=true, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 15 B (08 ac 02 12 05 61 74 6c 61 73 18 e8 07 20 01). Pole id: 08 ac 02. Dla porównania JSON: 66 B, ramka gRPC: 20 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    },
+    {
+      "prompt": "Wiadomość 4: Report{id=1, tenant=\"łódź\", score=5, draft=false, lessons=[127,128]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 18 B (08 01 12 07 c5 82 c3 b3 64 c5 ba 18 05 2a 03 7f 80 01). Pole id: 08 01. Dla porównania JSON: 71 B, ramka gRPC: 23 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    },
+    {
+      "prompt": "Wiadomość 5: Report{id=0, tenant=\"\", score=0, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 0 B (pusto). Pole id: (pole pominięte — wartość domyślna). Dla porównania JSON: 57 B, ramka gRPC: 5 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    },
+    {
+      "prompt": "Wiadomość 6: Report{id=42, tenant=\"acme\", score=-1, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 19 B (08 2a 12 04 61 63 6d 65 18 ff ff ff ff ff ff ff ff ff 01). Pole id: 08 2a. Dla porównania JSON: 63 B, ramka gRPC: 24 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    },
+    {
+      "prompt": "Wiadomość 7: Report{id=16384, tenant=\"t1\", score=0, draft=true, lessons=[16384]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 15 B (08 80 80 01 12 02 74 31 20 01 2a 03 80 80 01). Pole id: 08 80 80 01. Dla porównania JSON: 67 B, ramka gRPC: 20 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    },
+    {
+      "prompt": "Wiadomość 8: Report{id=2, tenant=\"x\", score=150, draft=false, lessons=[10,20,30,40,50,60,70,80,90,100]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 20 B (08 02 12 01 78 18 96 01 2a 0a 0a 14 1e 28 32 3c 46 50 5a 64). Pole id: 08 02. Dla porównania JSON: 90 B, ramka gRPC: 25 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    },
+    {
+      "prompt": "Wiadomość 9: Report{id=-5, tenant=\"t9\", score=0, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 15 B (08 fb ff ff ff ff ff ff ff ff 01 12 02 74 39). Pole id: 08 fb ff ff ff ff ff ff ff ff 01. Dla porównania JSON: 60 B, ramka gRPC: 20 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    },
+    {
+      "prompt": "Wiadomość 10: Report{id=99, tenant=\"szkola-podstawowa-12\", score=2000000000, draft=true, lessons=[1]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id.",
+      "hint": "Klucz = (numer << 3) | typ. Varint: 0–127 → 1 B, 128–16383 → 2 B, 16384–2097151 → 3 B, ujemne int32/int64 → 10 B. String i packed: klucz + długość + bajty.",
+      "solution": "Protobuf: 35 B (08 63 12 14 73 7a 6b 6f 6c 61 2d 70 6f 64 73 74 61 77 6f 77 61 2d 31 32 18 80 a8 d6 b9 07 20 01 2a 01 01). Pole id: 08 63. Dla porównania JSON: 87 B, ramka gRPC: 40 B. Bajty potwierdza scripts/content-migration/netsec/lessons/ns06_13_wire_formats_lab.java i niezależny koder generatora."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Błędy niewidoczne w metrykach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wywołania gRPC nie mają deadline’ów",
+        "B": "Zmieniono numer lub typ istniejącego pola, co psuje zgodność danych",
+        "C": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "D": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu"
+      },
+      "correct": "C",
+      "explanation": "To samo dotyczy GraphQL z polem errors.",
+      "code": "Dashboard pokazuje 100% odpowiedzi 200 dla usługi gRPC, a klienci zgłaszają nieudane wywołania."
+    },
+    {
+      "question": "Błędy niewidoczne w metrykach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "B": "Porównać historię pliku .proto i numery pól",
+        "C": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "D": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To samo dotyczy GraphQL z polem errors.",
+      "code": "Dashboard pokazuje 100% odpowiedzi 200 dla usługi gRPC, a klienci zgłaszają nieudane wywołania."
+    },
+    {
+      "question": "Błędy niewidoczne w metrykach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "B": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "C": "Numery pól są stałe, a usunięte oznaczone reserved; test zgodności w CI przechodzi",
+        "D": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To samo dotyczy GraphQL z polem errors.",
+      "code": "Dashboard pokazuje 100% odpowiedzi 200 dla usługi gRPC, a klienci zgłaszają nieudane wywołania."
+    },
+    {
+      "question": "Jeden backend przeciążony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wywołania gRPC nie mają deadline’ów",
+        "B": "Zmieniono numer lub typ istniejącego pola, co psuje zgodność danych",
+        "C": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "D": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu"
+      },
+      "correct": "D",
+      "explanation": "HTTP/2 multipleksuje wiele wywołań na jednym połączeniu.",
+      "code": "Po wdrożeniu gRPC jeden z trzech podów ma 90% ruchu, a reszta prawie nic."
+    },
+    {
+      "question": "Jeden backend przeciążony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "B": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "C": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "D": "Porównać historię pliku .proto i numery pól"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. HTTP/2 multipleksuje wiele wywołań na jednym połączeniu.",
+      "code": "Po wdrożeniu gRPC jeden z trzech podów ma 90% ruchu, a reszta prawie nic."
+    },
+    {
+      "question": "Jeden backend przeciążony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "B": "Numery pól są stałe, a usunięte oznaczone reserved; test zgodności w CI przechodzi",
+        "C": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "D": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. HTTP/2 multipleksuje wiele wywołań na jednym połączeniu.",
+      "code": "Po wdrożeniu gRPC jeden z trzech podów ma 90% ruchu, a reszta prawie nic."
+    },
+    {
+      "question": "Wiszące wywołania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "B": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "C": "Zmieniono numer lub typ istniejącego pola, co psuje zgodność danych",
+        "D": "Wywołania gRPC nie mają deadline’ów"
+      },
+      "correct": "D",
+      "explanation": "Brak deadline’u to czekanie bez końca.",
+      "code": "Awaria bazy rekomendacji powoduje, że wątki serwisu raportów czekają minutami i wyczerpują pulę."
+    },
+    {
+      "question": "Wiszące wywołania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "B": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "C": "Porównać historię pliku .proto i numery pól",
+        "D": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Brak deadline’u to czekanie bez końca.",
+      "code": "Awaria bazy rekomendacji powoduje, że wątki serwisu raportów czekają minutami i wyczerpują pulę."
+    },
+    {
+      "question": "Wiszące wywołania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "B": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "C": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "D": "Numery pól są stałe, a usunięte oznaczone reserved; test zgodności w CI przechodzi"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Brak deadline’u to czekanie bez końca.",
+      "code": "Awaria bazy rekomendacji powoduje, że wątki serwisu raportów czekają minutami i wyczerpują pulę."
+    },
+    {
+      "question": "Zmieniony numer pola — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "B": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "C": "Wywołania gRPC nie mają deadline’ów",
+        "D": "Zmieniono numer lub typ istniejącego pola, co psuje zgodność danych"
+      },
+      "correct": "D",
+      "explanation": "Na drut trafiają numery, nie nazwy.",
+      "code": "Po wdrożeniu nowej wersji .proto stary klient pokazuje wynik ucznia jako identyfikator."
+    },
+    {
+      "question": "Zmieniony numer pola — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "B": "Porównać historię pliku .proto i numery pól",
+        "C": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "D": "Porównać rozkład grpc-status z rozkładem :status w logach proxy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Na drut trafiają numery, nie nazwy.",
+      "code": "Po wdrożeniu nowej wersji .proto stary klient pokazuje wynik ucznia jako identyfikator."
+    },
+    {
+      "question": "Zmieniony numer pola — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Numery pól są stałe, a usunięte oznaczone reserved; test zgodności w CI przechodzi",
+        "B": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "C": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "D": "Metryki raportują kody gRPC według metody, a błędy są widoczne"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Na drut trafiają numery, nie nazwy.",
+      "code": "Po wdrożeniu nowej wersji .proto stary klient pokazuje wynik ucznia jako identyfikator."
+    },
+    {
+      "question": "Ujemne identyfikatory kosztują — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "B": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "C": "Ujemne int32/int64 są kodowane jako 10-bajtowy varint",
+        "D": "Wywołania gRPC nie mają deadline’ów"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: score = -1 daje 10 bajtów wartości.",
+      "code": "Analiza ruchu pokazuje, że pole z wartością -1 zajmuje 10 bajtów w każdej wiadomości."
+    },
+    {
+      "question": "Ujemne identyfikatory kosztują — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "B": "Zakodować przykładową wiadomość i obejrzeć bajty pola",
+        "C": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "D": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: score = -1 daje 10 bajtów wartości.",
+      "code": "Analiza ruchu pokazuje, że pole z wartością -1 zajmuje 10 bajtów w każdej wiadomości."
+    },
+    {
+      "question": "Ujemne identyfikatory kosztują — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pole często ujemne używa sint32/sint64 z kodowaniem ZigZag",
+        "B": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "C": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "D": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: score = -1 daje 10 bajtów wartości.",
+      "code": "Analiza ruchu pokazuje, że pole z wartością -1 zajmuje 10 bajtów w każdej wiadomości."
+    },
+    {
+      "question": "N+1 w GraphQL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "B": "Wywołania gRPC nie mają deadline’ów",
+        "C": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "D": "Resolver postępu pobiera dane osobno dla każdego ucznia"
+      },
+      "correct": "D",
+      "explanation": "W Spring for GraphQL: @BatchMapping.",
+      "code": "Zapytanie o 50 uczniów z postępem wykonuje 51 zapytań SQL."
+    },
+    {
+      "question": "N+1 w GraphQL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "B": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "C": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "D": "Policzyć zapytania SQL dla jednego zapytania GraphQL"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. W Spring for GraphQL: @BatchMapping.",
+      "code": "Zapytanie o 50 uczniów z postępem wykonuje 51 zapytań SQL."
+    },
+    {
+      "question": "N+1 w GraphQL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "B": "Postęp dla listy uczniów jest pobierany jednym zapytaniem przez batch loader",
+        "C": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "D": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. W Spring for GraphQL: @BatchMapping.",
+      "code": "Zapytanie o 50 uczniów z postępem wykonuje 51 zapytań SQL."
+    },
+    {
+      "question": "Zapytanie zabijające bazę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "B": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "C": "Brak limitów głębokości i złożoności zapytań",
+        "D": "Wywołania gRPC nie mają deadline’ów"
+      },
+      "correct": "C",
+      "explanation": "Limituj także czas wykonania.",
+      "code": "Jedno zapytanie GraphQL z zagnieżdżeniem uczeń → grupa → uczniowie na 8 poziomów obciążyło bazę na minutę."
+    },
+    {
+      "question": "Zapytanie zabijające bazę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odtworzyć zapytanie w środowisku testowym i zmierzyć liczbę rozwiązanych pól",
+        "B": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "C": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "D": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Limituj także czas wykonania.",
+      "code": "Jedno zapytanie GraphQL z zagnieżdżeniem uczeń → grupa → uczniowie na 8 poziomów obciążyło bazę na minutę."
+    },
+    {
+      "question": "Zapytanie zabijające bazę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "B": "Zapytanie przekraczające limit jest odrzucone przed wykonaniem",
+        "C": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "D": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Limituj także czas wykonania.",
+      "code": "Jedno zapytanie GraphQL z zagnieżdżeniem uczeń → grupa → uczniowie na 8 poziomów obciążyło bazę na minutę."
+    },
+    {
+      "question": "Aliasy omijają limit — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wiele operacji w jednym żądaniu omija limit liczony per żądanie HTTP",
+        "B": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "C": "Wywołania gRPC nie mają deadline’ów",
+        "D": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu"
+      },
+      "correct": "A",
+      "explanation": "To nadużycie aliasów i batchingu.",
+      "code": "Limit 100 żądań na minutę nie zatrzymał 10 000 prób kodu rabatowego wysłanych w jednym zapytaniu z aliasami."
+    },
+    {
+      "question": "Aliasy omijają limit — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "B": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "C": "Zliczyć operacje lub pola w pojedynczym żądaniu",
+        "D": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To nadużycie aliasów i batchingu.",
+      "code": "Limit 100 żądań na minutę nie zatrzymał 10 000 prób kodu rabatowego wysłanych w jednym zapytaniu z aliasami."
+    },
+    {
+      "question": "Aliasy omijają limit — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "B": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "C": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "D": "Limit obejmuje liczbę operacji i pól, a batching jest ograniczony"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To nadużycie aliasów i batchingu.",
+      "code": "Limit 100 żądań na minutę nie zatrzymał 10 000 prób kodu rabatowego wysłanych w jednym zapytaniu z aliasami."
+    },
+    {
+      "question": "Introspekcja na produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wywołania gRPC nie mają deadline’ów",
+        "B": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "C": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "D": "Introspekcja jest włączona na produkcji dla nieuwierzytelnionych"
+      },
+      "correct": "D",
+      "explanation": "Ukrycie schematu nie zastępuje autoryzacji mutacji.",
+      "code": "Skaner pobrał pełny schemat wewnętrznego API GraphQL, w tym ukryte mutacje administracyjne."
+    },
+    {
+      "question": "Introspekcja na produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "B": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "C": "Wysłać zapytanie __schema bez uwierzytelnienia",
+        "D": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ukrycie schematu nie zastępuje autoryzacji mutacji.",
+      "code": "Skaner pobrał pełny schemat wewnętrznego API GraphQL, w tym ukryte mutacje administracyjne."
+    },
+    {
+      "question": "Introspekcja na produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "B": "Introspekcja jest wyłączona lub dostępna tylko dla uprawnionych",
+        "C": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "D": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ukrycie schematu nie zastępuje autoryzacji mutacji.",
+      "code": "Skaner pobrał pełny schemat wewnętrznego API GraphQL, w tym ukryte mutacje administracyjne."
+    },
+    {
+      "question": "Cudzy postęp przez GraphQL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver nie sprawdza uprawnień do obiektu",
+        "B": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "C": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "D": "Wywołania gRPC nie mają deadline’ów"
+      },
+      "correct": "A",
+      "explanation": "BOLA dotyczy każdego stylu API.",
+      "code": "Uczeń pobiera postęp innej grupy, podając jej identyfikator w zapytaniu."
+    },
+    {
+      "question": "Cudzy postęp przez GraphQL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wykonać zapytanie o obcy obiekt z konta ucznia",
+        "B": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "C": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "D": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. BOLA dotyczy każdego stylu API.",
+      "code": "Uczeń pobiera postęp innej grupy, podając jej identyfikator w zapytaniu."
+    },
+    {
+      "question": "Cudzy postęp przez GraphQL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "B": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "C": "Resolver zwraca błąd autoryzacji dla obcego obiektu",
+        "D": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. BOLA dotyczy każdego stylu API.",
+      "code": "Uczeń pobiera postęp innej grupy, podając jej identyfikator w zapytaniu."
+    },
+    {
+      "question": "WAF nie widzi treści — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wywołania gRPC nie mają deadline’ów",
+        "B": "Treść protobuf jest binarna i nieczytelna dla reguł tekstowych",
+        "C": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "D": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP"
+      },
+      "correct": "B",
+      "explanation": "Bezpieczeństwo nie może zależeć od jednej warstwy.",
+      "code": "Reguły WAF wykrywające wstrzyknięcia nie działają dla nowej usługi gRPC."
+    },
+    {
+      "question": "WAF nie widzi treści — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "B": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "C": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "D": "Sprawdzić, czy WAF rozumie gRPC/protobuf"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bezpieczeństwo nie może zależeć od jednej warstwy.",
+      "code": "Reguły WAF wykrywające wstrzyknięcia nie działają dla nowej usługi gRPC."
+    },
+    {
+      "question": "WAF nie widzi treści — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "B": "Walidacja wejścia odbywa się w usłudze, a WAF jest skonfigurowany dla gRPC lub nie jest jedyną kontrolą",
+        "C": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "D": "Metryki raportują kody gRPC według metody, a błędy są widoczne"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bezpieczeństwo nie może zależeć od jednej warstwy.",
+      "code": "Reguły WAF wykrywające wstrzyknięcia nie działają dla nowej usługi gRPC."
+    },
+    {
+      "question": "Brak cache w GraphQL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wywołania gRPC nie mają deadline’ów",
+        "B": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "C": "Zapytania POST /graphql nie są buforowane przez CDN",
+        "D": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP"
+      },
+      "correct": "C",
+      "explanation": "Prywatne dane nadal nie mogą trafić do cache współdzielonego.",
+      "code": "Po przejściu z REST na GraphQL ruch do bazy wzrósł, bo CDN przestał buforować publiczny katalog kursów."
+    },
+    {
+      "question": "Brak cache w GraphQL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "B": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "C": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "D": "Porównać wskaźnik trafień CDN przed i po migracji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Prywatne dane nadal nie mogą trafić do cache współdzielonego.",
+      "code": "Po przejściu z REST na GraphQL ruch do bazy wzrósł, bo CDN przestał buforować publiczny katalog kursów."
+    },
+    {
+      "question": "Brak cache w GraphQL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Publiczne zapytania używają persisted queries przez GET z nagłówkami cache",
+        "B": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "C": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "D": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Prywatne dane nadal nie mogą trafić do cache współdzielonego.",
+      "code": "Po przejściu z REST na GraphQL ruch do bazy wzrósł, bo CDN przestał buforować publiczny katalog kursów."
+    },
+    {
+      "question": "Przeglądarka i gRPC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "B": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "C": "Wywołania gRPC nie mają deadline’ów",
+        "D": "Przeglądarki nie dają kontroli nad ramkami HTTP/2 i trailerami wymaganymi przez gRPC"
+      },
+      "correct": "D",
+      "explanation": "gRPC-Web jest tłumaczony na gRPC przez proxy.",
+      "code": "Frontend nie może wywołać usługi gRPC bezpośrednio z przeglądarki."
+    },
+    {
+      "question": "Przeglądarka i gRPC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "B": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "C": "Sprawdzić, czy jest dostępne proxy gRPC-Web lub brama REST",
+        "D": "Porównać rozkład grpc-status z rozkładem :status w logach proxy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. gRPC-Web jest tłumaczony na gRPC przez proxy.",
+      "code": "Frontend nie może wywołać usługi gRPC bezpośrednio z przeglądarki."
+    },
+    {
+      "question": "Przeglądarka i gRPC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Frontend korzysta z gRPC-Web przez proxy albo z bramy REST",
+        "B": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "C": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "D": "Metryki raportują kody gRPC według metody, a błędy są widoczne"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. gRPC-Web jest tłumaczony na gRPC przez proxy.",
+      "code": "Frontend nie może wywołać usługi gRPC bezpośrednio z przeglądarki."
+    },
+    {
+      "question": "Wiadomość 200 MB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "B": "Brak limitu maksymalnego rozmiaru wiadomości",
+        "C": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "D": "Wywołania gRPC nie mają deadline’ów"
+      },
+      "correct": "B",
+      "explanation": "grpc-java ma domyślny limit 4 MB, który można zwiększyć.",
+      "code": "Klient wysłał ogromną wiadomość gRPC i serwis zużył całą pamięć."
+    },
+    {
+      "question": "Wiadomość 200 MB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "B": "Sprawdzić konfigurację maxInboundMessageSize serwera",
+        "C": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "D": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. grpc-java ma domyślny limit 4 MB, który można zwiększyć.",
+      "code": "Klient wysłał ogromną wiadomość gRPC i serwis zużył całą pamięć."
+    },
+    {
+      "question": "Wiadomość 200 MB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "B": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "C": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "D": "Wiadomości ponad limit są odrzucane z RESOURCE_EXHAUSTED"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. grpc-java ma domyślny limit 4 MB, który można zwiększyć.",
+      "code": "Klient wysłał ogromną wiadomość gRPC i serwis zużył całą pamięć."
+    },
+    {
+      "question": "Token w metadanych logowany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Interceptor logujący zapisuje wrażliwe metadane",
+        "B": "Wywołania gRPC nie mają deadline’ów",
+        "C": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "D": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu"
+      },
+      "correct": "A",
+      "explanation": "To samo dotyczy nagłówków HTTP w REST.",
+      "code": "Logi serwisu gRPC zawierają pełne metadane z nagłówkiem authorization."
+    },
+    {
+      "question": "Token w metadanych logowany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "B": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "C": "Przejrzeć interceptory logowania i ich filtry",
+        "D": "Porównać rozkład grpc-status z rozkładem :status w logach proxy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To samo dotyczy nagłówków HTTP w REST.",
+      "code": "Logi serwisu gRPC zawierają pełne metadane z nagłówkiem authorization."
+    },
+    {
+      "question": "Token w metadanych logowany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metadane uwierzytelniające są maskowane w logach",
+        "B": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "C": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "D": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To samo dotyczy nagłówków HTTP w REST.",
+      "code": "Logi serwisu gRPC zawierają pełne metadane z nagłówkiem authorization."
+    },
+    {
+      "question": "Kontrakt REST dryfuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wywołania gRPC nie mają deadline’ów",
+        "B": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "C": "Brak kontraktu typów i testu zgodności API",
+        "D": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP"
+      },
+      "correct": "C",
+      "explanation": "OpenAPI pełni rolę podobną do .proto.",
+      "code": "Frontend zakłada, że pole score jest liczbą, a backend zaczął zwracać napis po refaktoryzacji."
+    },
+    {
+      "question": "Kontrakt REST dryfuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "B": "Porównać odpowiedź z dokumentem OpenAPI w teście kontraktowym",
+        "C": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "D": "Porównać rozkład grpc-status z rozkładem :status w logach proxy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. OpenAPI pełni rolę podobną do .proto.",
+      "code": "Frontend zakłada, że pole score jest liczbą, a backend zaczął zwracać napis po refaktoryzacji."
+    },
+    {
+      "question": "Kontrakt REST dryfuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "B": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "C": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "D": "Test kontraktowy w CI wykrywa zmianę typu przed wdrożeniem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. OpenAPI pełni rolę podobną do .proto.",
+      "code": "Frontend zakłada, że pole score jest liczbą, a backend zaczął zwracać napis po refaktoryzacji."
+    },
+    {
+      "question": "PUT, który tworzy duplikaty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Operacja tworzenia jest wykonywana przez POST bez klucza idempotencji",
+        "B": "Wywołania gRPC nie mają deadline’ów",
+        "C": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "D": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP"
+      },
+      "correct": "A",
+      "explanation": "Semantyka metod HTTP z lekcji 06/02 dotyczy REST wprost.",
+      "code": "Ponowienie żądania po timeoutcie utworzyło dwa raporty."
+    },
+    {
+      "question": "PUT, który tworzy duplikaty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "B": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "C": "Sprawdzić metodę i obsługę ponowień po stronie klienta",
+        "D": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Semantyka metod HTTP z lekcji 06/02 dotyczy REST wprost.",
+      "code": "Ponowienie żądania po timeoutcie utworzyło dwa raporty."
+    },
+    {
+      "question": "PUT, który tworzy duplikaty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "B": "Ponowienie z tym samym kluczem idempotencji nie tworzy duplikatu",
+        "C": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "D": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Semantyka metod HTTP z lekcji 06/02 dotyczy REST wprost.",
+      "code": "Ponowienie żądania po timeoutcie utworzyło dwa raporty."
+    },
+    {
+      "question": "Subskrypcje bez autoryzacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "B": "Wywołania gRPC nie mają deadline’ów",
+        "C": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "D": "Subskrypcja nie sprawdza uprawnień do strumienia zdarzeń"
+      },
+      "correct": "D",
+      "explanation": "Zasady z lekcji 06/12 o WebSocket mają tu zastosowanie.",
+      "code": "Klient subskrybuje zdarzenia GraphQL innej organizacji."
+    },
+    {
+      "question": "Subskrypcje bez autoryzacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "B": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "C": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "D": "Wykonać subskrypcję z obcym identyfikatorem organizacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zasady z lekcji 06/12 o WebSocket mają tu zastosowanie.",
+      "code": "Klient subskrybuje zdarzenia GraphQL innej organizacji."
+    },
+    {
+      "question": "Subskrypcje bez autoryzacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "B": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "C": "Subskrypcja obcego strumienia jest odrzucona",
+        "D": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zasady z lekcji 06/12 o WebSocket mają tu zastosowanie.",
+      "code": "Klient subskrybuje zdarzenia GraphQL innej organizacji."
+    },
+    {
+      "question": "Błąd częściowy ukryty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odpowiedź GraphQL zawiera errors dla jednego pola, którego klient nie obsługuje",
+        "B": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "C": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu",
+        "D": "Wywołania gRPC nie mają deadline’ów"
+      },
+      "correct": "A",
+      "explanation": "Status 200 nie oznacza pełnego sukcesu.",
+      "code": "Ekran profilu pokazuje puste pole postępu, a w logach nie ma błędu."
+    },
+    {
+      "question": "Błąd częściowy ukryty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "B": "Sprawdzić pole errors w surowej odpowiedzi",
+        "C": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "D": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Status 200 nie oznacza pełnego sukcesu.",
+      "code": "Ekran profilu pokazuje puste pole postępu, a w logach nie ma błędu."
+    },
+    {
+      "question": "Błąd częściowy ukryty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient i monitoring obsługują błędy częściowe",
+        "B": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana",
+        "C": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "D": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Status 200 nie oznacza pełnego sukcesu.",
+      "code": "Ekran profilu pokazuje puste pole postępu, a w logach nie ma błędu."
+    },
+    {
+      "question": "Deadline nieprzekazany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wynik gRPC jest w trailerze grpc-status, a metryki liczą tylko status HTTP",
+        "B": "Wywołania gRPC nie mają deadline’ów",
+        "C": "Deadline nie jest propagowany w łańcuchu wywołań",
+        "D": "Load balancer warstwy 4 przypisuje długie połączenia HTTP/2 do jednego backendu"
+      },
+      "correct": "C",
+      "explanation": "Praca po upływie terminu to marnowanie zasobów.",
+      "code": "Klient czeka 300 ms, ale serwis pośredni wywołuje kolejny z własnym limitem 30 s."
+    },
+    {
+      "question": "Deadline nieprzekazany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać rozkład grpc-status z rozkładem :status w logach proxy",
+        "B": "Sprawdzić liczbę połączeń i wywołań na pod oraz typ balancera",
+        "C": "Sprawdzić, czy klient ustawia deadline i czy jest on propagowany",
+        "D": "Prześledzić grpc-timeout w kolejnych wywołaniach"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Praca po upływie terminu to marnowanie zasobów.",
+      "code": "Klient czeka 300 ms, ale serwis pośredni wywołuje kolejny z własnym limitem 30 s."
+    },
+    {
+      "question": "Deadline nieprzekazany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metryki raportują kody gRPC według metody, a błędy są widoczne",
+        "B": "Każde wywołanie w łańcuchu dziedziczy pozostały czas",
+        "C": "Wywołania rozkładają się równomiernie dzięki balancerowi L7 lub po stronie klienta",
+        "D": "Wywołania kończą się DEADLINE_EXCEEDED w ustalonym czasie, a pula nie jest wyczerpana"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Praca po upływie terminu to marnowanie zasobów.",
+      "code": "Klient czeka 300 ms, ale serwis pośredni wywołuje kolejny z własnym limitem 30 s."
+    },
+    {
+      "question": "Który typ przewodu protobuf używa varint?",
+      "options": {
+        "A": "2",
+        "B": "1",
+        "C": "0",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "Typ 2 to length-delimited."
+    },
+    {
+      "question": "Jak wygląda zakodowane pole 1 = 150 w protobuf?",
+      "options": {
+        "A": "08 96 01",
+        "B": "96 01 08",
+        "C": "01 96",
+        "D": "08 01 50"
+      },
+      "correct": "A",
+      "explanation": "Wektor z dokumentacji protobuf, sprawdzany w laboratorium."
+    },
+    {
+      "question": "Ile bajtów prefiksu dodaje ramka gRPC do wiadomości?",
+      "options": {
+        "A": "2",
+        "B": "5",
+        "C": "0",
+        "D": "8"
+      },
+      "correct": "B",
+      "explanation": "1 B flagi kompresji i 4 B długości."
+    },
+    {
+      "question": "Gdzie gRPC przekazuje status wywołania?",
+      "options": {
+        "A": "W statusie HTTP",
+        "B": "W treści JSON",
+        "C": "W ciasteczku",
+        "D": "W trailerze grpc-status"
+      },
+      "correct": "D",
+      "explanation": "Status HTTP to zwykle 200."
+    },
+    {
+      "question": "Jaki content-type mają wywołania gRPC?",
+      "options": {
+        "A": "text/plain",
+        "B": "application/json",
+        "C": "application/grpc",
+        "D": "application/x-protobuf-rest"
+      },
+      "correct": "C",
+      "explanation": "Wariant gRPC-Web ma osobny typ."
+    },
+    {
+      "question": "Który kod gRPC oznacza przekroczony termin?",
+      "options": {
+        "A": "4 DEADLINE_EXCEEDED",
+        "B": "0 OK",
+        "C": "5 NOT_FOUND",
+        "D": "14 UNAVAILABLE"
+      },
+      "correct": "A",
+      "explanation": "Deadline ustawia klient."
+    },
+    {
+      "question": "Który kod gRPC oznacza brak uwierzytelnienia?",
+      "options": {
+        "A": "2 UNKNOWN",
+        "B": "7 PERMISSION_DENIED",
+        "C": "3 INVALID_ARGUMENT",
+        "D": "16 UNAUTHENTICATED"
+      },
+      "correct": "D",
+      "explanation": "7 to brak uprawnień przy znanej tożsamości."
+    },
+    {
+      "question": "Ile bajtów zajmuje ujemne int32 jako varint?",
+      "options": {
+        "A": "1",
+        "B": "10",
+        "C": "5",
+        "D": "4"
+      },
+      "correct": "B",
+      "explanation": "Dla wartości ujemnych użyj sint32."
+    },
+    {
+      "question": "Czy pole z wartością domyślną jest kodowane w proto3?",
+      "options": {
+        "A": "Tak, zawsze",
+        "B": "Tylko bool",
+        "C": "Nie",
+        "D": "Tylko string"
+      },
+      "correct": "C",
+      "explanation": "Wiadomość z samymi domyślnymi ma 0 bajtów."
+    },
+    {
+      "question": "Co zrobić z numerem usuniętego pola protobuf?",
+      "options": {
+        "A": "Nic, numery nie mają znaczenia",
+        "B": "Użyć dla nowego pola",
+        "C": "Zmienić typ",
+        "D": "Oznaczyć jako reserved"
+      },
+      "correct": "D",
+      "explanation": "Ponowne użycie numeru psuje zgodność."
+    },
+    {
+      "question": "Ile rodzajów wywołań oferuje gRPC?",
+      "options": {
+        "A": "4",
+        "B": "1",
+        "C": "6",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "Unary, server streaming, client streaming i bidirectional."
+    },
+    {
+      "question": "Na jakim protokole działa gRPC?",
+      "options": {
+        "A": "FTP",
+        "B": "HTTP/2",
+        "C": "HTTP/1.0",
+        "D": "SMTP"
+      },
+      "correct": "B",
+      "explanation": "Dostępne są też eksperymentalne warianty na HTTP/3."
+    },
+    {
+      "question": "Jak zwykle wygląda endpoint GraphQL?",
+      "options": {
+        "A": "Port UDP",
+        "B": "Jeden adres, np. POST /graphql",
+        "C": "Osobny adres dla każdego pola",
+        "D": "Wyłącznie GET /api/*"
+      },
+      "correct": "B",
+      "explanation": "Operację określa treść zapytania."
+    },
+    {
+      "question": "Jaki problem rozwiązuje DataLoader w GraphQL?",
+      "options": {
+        "A": "N+1 zapytań do bazy",
+        "B": "CORS",
+        "C": "Kompresję HPACK",
+        "D": "Szyfrowanie"
+      },
+      "correct": "A",
+      "explanation": "Grupuje pobieranie danych."
+    },
+    {
+      "question": "Jaki status HTTP ma zwykle odpowiedź GraphQL z błędem pola?",
+      "options": {
+        "A": "302",
+        "B": "404",
+        "C": "200",
+        "D": "500"
+      },
+      "correct": "C",
+      "explanation": "Błędy są w polu errors."
+    },
+    {
+      "question": "Co chroni GraphQL przed kosztownymi zapytaniami?",
+      "options": {
+        "A": "Kompresja gzip",
+        "B": "Zmiana portu",
+        "C": "Wyłączenie TLS",
+        "D": "Limity głębokości i złożoności"
+      },
+      "correct": "D",
+      "explanation": "Dodaj też limit czasu i batchingu."
+    },
+    {
+      "question": "Dlaczego balancer L4 źle rozkłada gRPC?",
+      "options": {
+        "A": "gRPC wymaga UDP",
+        "B": "Balancer nie obsługuje portu 443",
+        "C": "Długie połączenia HTTP/2 niosą wiele wywołań i trafiają do jednego backendu",
+        "D": "gRPC nie używa TCP"
+      },
+      "correct": "C",
+      "explanation": "Potrzebny balancer L7 lub równoważenie klienta."
+    },
+    {
+      "question": "Jak przeglądarka korzysta z usług gRPC?",
+      "options": {
+        "A": "Przez gRPC-Web i proxy",
+        "B": "Przez WebRTC",
+        "C": "Bezpośrednio przez fetch z trailerami",
+        "D": "Nie da się w żaden sposób"
+      },
+      "correct": "A",
+      "explanation": "Proxy tłumaczy gRPC-Web na gRPC."
+    },
+    {
+      "question": "Ile bajtów ma string „łódź” w UTF-8?",
+      "options": {
+        "A": "5",
+        "B": "4",
+        "C": "8",
+        "D": "7"
+      },
+      "correct": "D",
+      "explanation": "ł, ó i ź mają po 2 bajty."
+    },
+    {
+      "question": "Ile bajtów protobuf ma wiadomość z laboratorium {id:7, tenant:t1, score:92, lessons:[1,2,3]}?",
+      "options": {
+        "A": "8",
+        "B": "13",
+        "C": "18",
+        "D": "65"
+      },
+      "correct": "B",
+      "explanation": "JSON tej wiadomości ma 65 B."
+    },
+    {
+      "question": "Wiadomość 1 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "59",
+        "B": "8",
+        "C": "4",
+        "D": "3"
+      },
+      "correct": "D",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 1: Report{id=150, tenant=\"\", score=0, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 1 — jak wyglądają bajty pola id = 150?",
+      "options": {
+        "A": "96 01",
+        "B": "08 96 01",
+        "C": "08 96",
+        "D": "08 97 01"
+      },
+      "correct": "B",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 1: Report{id=150, tenant=\"\", score=0, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 2 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "13",
+        "B": "14",
+        "C": "65",
+        "D": "18"
+      },
+      "correct": "A",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 2: Report{id=7, tenant=\"t1\", score=92, draft=false, lessons=[1,2,3]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 2 — jak wyglądają bajty pola id = 7?",
+      "options": {
+        "A": "08 08",
+        "B": "(pole pominięte — wartość domyślna)",
+        "C": "08 07",
+        "D": "10 07"
+      },
+      "correct": "C",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 2: Report{id=7, tenant=\"t1\", score=92, draft=false, lessons=[1,2,3]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 3 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "15",
+        "B": "20",
+        "C": "16",
+        "D": "66"
+      },
+      "correct": "A",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 3: Report{id=300, tenant=\"atlas\", score=1000, draft=true, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 3 — jak wyglądają bajty pola id = 300?",
+      "options": {
+        "A": "ac 02",
+        "B": "08 12c",
+        "C": "08 ac 02",
+        "D": "08 ad 02"
+      },
+      "correct": "C",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 3: Report{id=300, tenant=\"atlas\", score=1000, draft=true, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 4 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "71",
+        "B": "23",
+        "C": "19",
+        "D": "18"
+      },
+      "correct": "D",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 4: Report{id=1, tenant=\"łódź\", score=5, draft=false, lessons=[127,128]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 4 — jak wyglądają bajty pola id = 1?",
+      "options": {
+        "A": "10 01",
+        "B": "08 01",
+        "C": "(pole pominięte — wartość domyślna)",
+        "D": "08 02"
+      },
+      "correct": "B",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 4: Report{id=1, tenant=\"łódź\", score=5, draft=false, lessons=[127,128]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 5 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "5",
+        "B": "0",
+        "C": "57",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 5: Report{id=0, tenant=\"\", score=0, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 5 — jak wyglądają bajty pola id = 0?",
+      "options": {
+        "A": "01",
+        "B": "08 02",
+        "C": "08 01",
+        "D": "(pole pominięte — wartość domyślna)"
+      },
+      "correct": "D",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 5: Report{id=0, tenant=\"\", score=0, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 6 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "24",
+        "B": "63",
+        "C": "19",
+        "D": "20"
+      },
+      "correct": "C",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 6: Report{id=42, tenant=\"acme\", score=-1, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 6 — jak wyglądają bajty pola id = 42?",
+      "options": {
+        "A": "08 2a",
+        "B": "08 2b",
+        "C": "(pole pominięte — wartość domyślna)",
+        "D": "10 2a"
+      },
+      "correct": "A",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 6: Report{id=42, tenant=\"acme\", score=-1, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 7 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "67",
+        "B": "15",
+        "C": "20",
+        "D": "16"
+      },
+      "correct": "B",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 7: Report{id=16384, tenant=\"t1\", score=0, draft=true, lessons=[16384]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 7 — jak wyglądają bajty pola id = 16384?",
+      "options": {
+        "A": "80 80 01",
+        "B": "08 4000",
+        "C": "08 80 80 01",
+        "D": "08 81 80 01"
+      },
+      "correct": "C",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 7: Report{id=16384, tenant=\"t1\", score=0, draft=true, lessons=[16384]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 8 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "90",
+        "B": "21",
+        "C": "25",
+        "D": "20"
+      },
+      "correct": "D",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 8: Report{id=2, tenant=\"x\", score=150, draft=false, lessons=[10,20,30,40,50,60,70,80,90,100]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 8 — jak wyglądają bajty pola id = 2?",
+      "options": {
+        "A": "08 02",
+        "B": "(pole pominięte — wartość domyślna)",
+        "C": "10 02",
+        "D": "08 03"
+      },
+      "correct": "A",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 8: Report{id=2, tenant=\"x\", score=150, draft=false, lessons=[10,20,30,40,50,60,70,80,90,100]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 9 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "15",
+        "B": "60",
+        "C": "16",
+        "D": "20"
+      },
+      "correct": "A",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 9: Report{id=-5, tenant=\"t9\", score=0, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 9 — jak wyglądają bajty pola id = -5?",
+      "options": {
+        "A": "fb ff ff ff ff ff ff ff ff 01",
+        "B": "08 fb ff ff ff ff ff ff ff ff 01",
+        "C": "08 fc ff ff ff ff ff ff ff ff 01",
+        "D": "08 05"
+      },
+      "correct": "B",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 9: Report{id=-5, tenant=\"t9\", score=0, draft=false, lessons=[]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 10 — ile bajtów ma zakodowany protobuf?",
+      "options": {
+        "A": "87",
+        "B": "36",
+        "C": "35",
+        "D": "40"
+      },
+      "correct": "C",
+      "explanation": "Suma kluczy, długości i wartości pól niedomyślnych.",
+      "code": "Wiadomość 10: Report{id=99, tenant=\"szkola-podstawowa-12\", score=2000000000, draft=true, lessons=[1]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    },
+    {
+      "question": "Wiadomość 10 — jak wyglądają bajty pola id = 99?",
+      "options": {
+        "A": "(pole pominięte — wartość domyślna)",
+        "B": "10 63",
+        "C": "08 64",
+        "D": "08 63"
+      },
+      "correct": "D",
+      "explanation": "Klucz 0x08 i varint wartości; zero jest pomijane w proto3.",
+      "code": "Wiadomość 10: Report{id=99, tenant=\"szkola-podstawowa-12\", score=2000000000, draft=true, lessons=[1]}.\nSchemat: int32 id = 1; string tenant = 2; int64 score = 3; bool draft = 4; repeated int32 lessons = 5 (packed). Policz rozmiar zakodowanej wiadomości protobuf (proto3, wartości domyślne pomijane) i podaj bajty pola id."
+    }
+  ]
 }
