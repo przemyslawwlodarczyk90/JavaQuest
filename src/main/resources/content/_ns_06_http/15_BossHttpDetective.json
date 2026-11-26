@@ -1,5 +1,1432 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss: sześć błędów, jeden poniedziałek",
+      "body": "Po wdrożeniu nowej wersji Atlasu za firmowym proxy TLS przychodzi sześć zgłoszeń naraz. Uczeń widzi imię innego ucznia w nagłówku strony. Po zalogowaniu panel wraca do ekranu logowania. Przeglądarka ostrzega o przejściu na niezabezpieczony adres. Audyt bezpieczeństwa zgłasza, że obca domena czyta dane użytkownika. Powiadomienia o ocenach nie przychodzą. A monitoring pokazuje, że liczba połączeń TCP do API wzrosła pięciokrotnie.\n\nTo zadanie łączy cały rozdział: semantykę HTTP, cache, ciasteczka, przekierowania, CORS, strumienie i połączenia. Twoim zadaniem jest dla każdego zgłoszenia postawić hipotezę, zebrać dowód z DevTools, curla lub pcap, wskazać przyczynę i zabezpieczyć poprawkę testem. Laboratorium uruchamia to samo API w trybie z błędami i po poprawkach i porównuje dziesięć sond.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Metoda detektywa HTTP",
+      "body": "Każde zgłoszenie prowadź w tej samej kolejności. Objaw: co dokładnie widzi użytkownik, gdzie i kiedy. Hipoteza: który mechanizm HTTP może dać taki objaw. Sonda: najmniejsze żądanie, które rozróżni hipotezy (curl -v, DevTools, filtr w Wiresharku). Dowód: konkretny nagłówek, status, czas lub liczba połączeń, zapisany razem z warunkami pomiaru. Poprawka: zmiana jednej przyczyny. Test regresji: automatyczna asercja na tym samym dowodzie.\n\nBez dowodu poprawka jest zgadywaniem, a bez testu regresji błąd wraca przy następnej refaktoryzacji. Laboratorium jest zbudowane dokładnie tak: każda sonda ma wartość dla wersji z błędem i po poprawce, a program kończy się błędem, jeśli którakolwiek sonda nie pokazuje różnicy.",
+      "code": null,
+      "image": "netsec/ns06-15-method.svg",
+      "imageAlt": "Metoda detektywa HTTP. Objaw i hipoteza: co, gdzie, kiedy: który mechanizm HTTP: bezpośrednio czy przez proxy. Sonda i dowód: curl, DevTools, pcap: nagłówek, status, czas: wartość przed poprawką. Poprawka i test: jedna przyczyna: wartość po poprawce: asercja w CI. Laboratorium wymaga różnicy w każdej z 10 sond między wersją z błędami a poprawioną."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Miejsce zbrodni i odciski palców",
+      "body": "Detektyw nie aresztuje pierwszej podejrzanej osoby, tylko szuka śladów, które pasują do jednej wersji wydarzeń i wykluczają inne. Nagłówek Cache-Control: public na odpowiedzi z danymi użytkownika to odcisk palca na klamce: nie mówi jeszcze, kto przyszedł z cache, ale wskazuje, że drzwi były otwarte. Dopiero odtworzenie zdarzenia — drugi użytkownik dostaje cudzą odpowiedź z pośrednika — zamyka sprawę.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Mapa błędów na drodze żądania",
+      "body": "Sześć błędów leży w różnych warstwach. W odpowiedziach aplikacji: Cache-Control public dla danych prywatnych, ciasteczko z Path=/login, przekierowanie budowane z http zamiast schematu klienta oraz CORS odbijający dowolny Origin bez Vary. W strumieniu: SSE, które milczy dłużej niż limit pośrednika. W transporcie: Connection: close w każdej odpowiedzi, które wyłącza ponowne użycie połączeń.\n\nPośrednicy są wzmacniaczami: współdzielony cache zamienia zły nagłówek w wyciek danych, proxy TLS sprawia, że aplikacja widzi http, a limit bezczynności zrywa cichy strumień. Dlatego ten sam kod działa lokalnie, a psuje się za proxy.",
+      "code": null,
+      "image": "netsec/ns06-15-map.svg",
+      "imageAlt": "Sześć błędów na drodze żądania. Odpowiedź aplikacji: 1. Cache-Control: public: 2. Path=/login: 3. Location http:// + 302. Polityka przeglądarki: 4. CORS odbija Origin: brak Vary: Origin: credentials: true. Strumień i transport: 5. SSE bez heartbeat: 6. Connection: close: pośrednicy wzmacniają błędy. Ten sam kod działa lokalnie, a psuje się za współdzielonym cache i proxy TLS."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Sondy z wiersza poleceń",
+      "body": "Każde zgłoszenie da się sprawdzić jednym poleceniem. Używaj syntetycznych lub testowych kont i nie wklejaj prawdziwych ciasteczek do zgłoszeń.",
+      "code": "# 1. Cache prywatnych danych\ncurl -s -D - -o /dev/null -H 'Cookie: SESSION=test-ala' https://atlas.example/api/me | grep -i cache-control\n# 2–3. Ciasteczko i przekierowanie po logowaniu\ncurl -s -D - -o /dev/null -X POST 'https://atlas.example/login?user=test-ala' | grep -iE 'set-cookie|location|^HTTP'\n# 4. CORS z obcego originu\ncurl -s -D - -o /dev/null -X OPTIONS -H 'Origin: https://evil.example' \\\n     -H 'Access-Control-Request-Method: GET' https://atlas.example/api/me | grep -i access-control\n# 5. Pierwszy bajt strumienia SSE\ncurl -sN -o /dev/null -w 'ttfb %{time_starttransfer}\\n' --max-time 3 https://atlas.example/api/events\n# 6. Ponowne użycie połączeń: jedno połączenie dla dwóch adresów?\ncurl -sv https://atlas.example/api/me https://atlas.example/api/me 2>&1 | grep -E 'Re-using|Connected to'"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: BROKEN kontra FIXED",
+      "body": "Plik Javy uruchamia to samo API dwukrotnie: z błędami i po poprawkach, za lokalnym proxy TCP liczącym połączenia. Sondy używają HttpClient z magazynem ciasteczek (jak przeglądarka), modelu współdzielonego cache respektującego Cache-Control, żądań CORS i pomiaru pierwszego bajtu strumienia. Program sprawdza asercjami, że każdy błąd ma dowód, a poprawka go usuwa.",
+      "code": "java -Dstdout.encoding=UTF-8 scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java\n\nSonda                                          BROKEN                         FIXED\nCache-Control odpowiedzi /api/me               public, max-age=300            private, no-store\nCo widzi bartek przez współdzielony cache      {\"user\":\"ala\"} (z cache)       {\"user\":\"bartek\"}\nAtrybut Path ciasteczka SESSION                /login                         /\nStatus /api/me po zalogowaniu                  401                            200\nStatus odpowiedzi na POST /login               302                            303\nNagłówek Location po logowaniu za proxy TLS    http://atlas.example/panel     /panel\nAllow-Origin dla Origin: https://evil.example  https://evil.example           (brak)\nVary w odpowiedzi CORS                         (brak)                         Origin\nPierwszy bajt strumienia SSE                   po ponad 800 ms ciszy          poniżej 400 ms\nPołączenia TCP dla 5 kolejnych żądań           5                              1\n\nWszystkie 10 sond różni się między trybami; 6 błędów potwierdzonych.\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Kolejność śledztwa",
+      "body": "1. Zacznij od zgłoszeń o bezpieczeństwie i prywatności: wyciek danych przez cache i CORS mają pierwszeństwo przed wydajnością.\n2. Odtwórz każde zgłoszenie na koncie testowym, z zapisem HAR lub poleceniem curl, i zapisz warunki: przez proxy czy bezpośrednio.\n3. Porównaj odpowiedź bezpośrednio z aplikacji i przez proxy — różnica wskazuje pośrednika.\n4. Dla ciasteczek sprawdź Set-Cookie w odpowiedzi logowania i nagłówek Cookie w kolejnym żądaniu w zakładce Network (DevTools pokazuje też ciasteczka odrzucone i powód).\n5. Dla przekierowań sprawdź status i Location oraz to, jak aplikacja poznaje schemat i host klienta za proxy.\n6. Dla strumieni i połączeń zmierz czas pierwszego bajtu, czas do zerwania i liczbę połączeń (ss, netstat, Wireshark: tcp.flags.syn==1).\n7. Po każdej poprawce dodaj test, który sprawdza ten sam dowód.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Sprawa 1: cudze imię w nagłówku",
+      "body": "Odpowiedź /api/me zawiera dane zalogowanego użytkownika, ale ma Cache-Control: public, max-age=300. Współdzielony cache (CDN, proxy firmowe) może ją zapisać pod kluczem samego adresu URL i podać następnemu użytkownikowi. W laboratorium Bartek dostał z cache odpowiedź Ali. Przeglądarkowy cache jednego użytkownika to mniejszy problem; prawdziwym zagrożeniem są pośrednicy obsługujący wielu użytkowników.\n\nPoprawka: odpowiedzi zależne od tożsamości oznaczaj Cache-Control: private albo no-store (dla danych wrażliwych), a tam, gdzie treść zależy od nagłówka, dodawaj Vary. Spring Security domyślnie dodaje no-cache, no-store do odpowiedzi chronionych, ale ręcznie ustawiony nagłówek w kontrolerze lub konfiguracja CDN potrafią to nadpisać — dlatego test sprawdza nagłówek w odpowiedzi końcowej.",
+      "code": null,
+      "image": "netsec/ns06-15-cache.svg",
+      "imageAlt": "Sprawa 1: współdzielony cache. Ala: GET /api/me: public, max-age=300: cache zapisuje odpowiedź. Bartek: GET /api/me: klucz = sam URL: dostaje dane Ali (z cache). Poprawka: private, no-store: Vary tam, gdzie trzeba: test nagłówka w CI. Wynik z laboratorium: {\"user\":\"ala\"} (z cache) dla Bartka w wersji z błędami."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Sprawy 2 i 3: ciasteczko i przekierowanie za proxy",
+      "body": "Ciasteczko ustawione z Path=/login przeglądarka wysyła tylko do adresów zaczynających się od /login. Logowanie się udaje, ale /api/me nie dostaje ciasteczka i zwraca 401 — użytkownik wraca do ekranu logowania. Inne częste przyczyny zgubionego ciasteczka: Domain niepasujące do hosta, Secure przy połączeniu http, SameSite=Strict przy wejściu z innej strony, prefiks __Host- bez Path=/.\n\nAplikacja za proxy TLS dostaje żądanie po http. Jeśli buduje absolutny Location z własnego schematu, wysyła przeglądarkę na http://atlas.example/panel. Poprawka: ufaj nagłówkom X-Forwarded-Proto i X-Forwarded-Host (lub Forwarded) tylko od własnego proxy — w Spring Boot server.forward-headers-strategy=native lub framework — albo używaj względnego Location. Po POST formularza właściwy jest 303 See Other.",
+      "code": null,
+      "image": "netsec/ns06-15-cookie.svg",
+      "imageAlt": "Sprawy 2 i 3: logowanie za proxy TLS. POST /login: Set-Cookie: Path=/login: 302 Location: http://...: aplikacja widzi http. Skutek: /api/me bez ciasteczka → 401: przejście na http: powrót do logowania. Poprawka: Path=/, Secure, SameSite=Lax: 303 i względny Location: zaufane X-Forwarded-*. Ciasteczko trafia tylko do ścieżek pod swoim Path."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Sprawa 4: obca domena czyta dane",
+      "body": "API odpowiada Access-Control-Allow-Origin równym dowolnemu nadesłanemu Origin, razem z Allow-Credentials: true. Każda strona odwiedzona przez zalogowanego ucznia może więc odczytać /api/me. Brak Vary: Origin dodatkowo pozwala pośrednikowi podać odpowiedź z nagłówkiem jednego originu innemu.\n\nPoprawka z lekcji 06/11: jawna lista originów, Vary: Origin, brak odpowiedzi CORS dla obcych originów. Pamiętaj, że po naprawie test w przeglądarce nie „świeci” na czerwono w żadnej wersji dla dozwolonego originu — różnicę widać tylko w teście z obcym originem, który musi być częścią zestawu regresji.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Sprawy 5 i 6: cisza na łączu i brak keep-alive",
+      "body": "Strumień SSE wysyła pierwsze dane dopiero po zdarzeniu, a do tego czasu milczy. Pośrednik z limitem bezczynności (proxy_read_timeout, idle timeout balancera) zamyka połączenie, a klient łączy się od nowa. Poprawka z lekcji 06/12: komentarz heartbeat od razu i potem co 15–30 s, identyfikatory zdarzeń i Last-Event-ID.\n\nNagłówek Connection: close w każdej odpowiedzi wyłącza ponowne użycie połączenia HTTP/1.1: pięć żądań to pięć połączeń TCP, a przy HTTPS pięć uzgodnień TLS. W laboratorium licznik pokazał 5 połączeń zamiast 1. Taki nagłówek bywa dodawany przez filtr „na wszelki wypadek” albo przez proxy z wyłączonym keepalive do upstreamu. Dowód w pcap: tyle samo pakietów SYN co żądań.",
+      "code": null,
+      "image": "netsec/ns06-15-transport.svg",
+      "imageAlt": "Sprawy 5 i 6: strumień i połączenia. SSE: cisza do pierwszego zdarzenia: proxy zamyka po limicie: heartbeat od razu. Keep-alive: Connection: close: 5 żądań = 5 × TCP + TLS: licznik: 5 → 1. Dowód: curl -w time_starttransfer: pcap: liczba SYN: curl -v: Re-using. Obie poprawki zmniejszają liczbę połączeń i opóźnienia dla użytkowników."
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Kod, który wygląda niewinnie",
+      "body": "Każda z tych linii osobno przechodzi code review, bo „działa lokalnie”. Razem dają sześć zgłoszeń z tej lekcji.",
+      "code": "// 1. cache prywatnych danych\nreturn ResponseEntity.ok().cacheControl(CacheControl.maxAge(5, MINUTES).cachePublic()).body(me);\n// 2. ciasteczko widoczne tylko dla /login\nResponseCookie.from(\"SESSION\", id).path(\"/login\").httpOnly(true).build();\n// 3. absolutny redirect ze schematu widzianego przez aplikację\nresponse.sendRedirect(\"http://\" + request.getServerName() + \"/panel\");\n// 4. CORS odbijający Origin\ncors.setAllowedOriginPatterns(List.of(\"*\")); cors.setAllowCredentials(true);\n// 5. SSE bez heartbeat\nSseEmitter e = new SseEmitter(0L);\n// 6. filtr wyłączający keep-alive\nresponse.setHeader(\"Connection\", \"close\");"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Poprawki i testy regresji",
+      "body": "Każda poprawka ma test, który sprawdza dokładnie ten dowód, który ujawnił błąd. Testy MockMvc sprawdzają nagłówki aplikacji; zachowanie pośredników sprawdza test integracyjny za proxy lub sondy z laboratorium uruchamiane w potoku CI.",
+      "code": "// 1\nreturn ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate()).body(me);\n// 2\nResponseCookie.from(\"SESSION\", id).path(\"/\").httpOnly(true).secure(true).sameSite(\"Lax\").build();\n// 3  application.properties: server.forward-headers-strategy=framework\nreturn ResponseEntity.status(SEE_OTHER).location(URI.create(\"/panel\")).build();\n// 4  setAllowedOrigins(List.of(\"https://app.atlas.example\"))  (+ Vary: Origin)\n// 5  heartbeat: e.send(SseEmitter.event().comment(\"keepalive\")) co 20 s\n// 6  usuń filtr; zweryfikuj keepalive w proxy do upstreamu\n\n@Test void meIsNotCacheableBySharedCaches() throws Exception {\n  mvc.perform(get(\"/api/me\").with(user(\"ala\")))\n     .andExpect(header().string(\"Cache-Control\", containsString(\"no-store\")));\n}\n@Test void foreignOriginGetsNoCorsHeaders() throws Exception {\n  mvc.perform(options(\"/api/me\").header(\"Origin\", \"https://evil.example\")\n         .header(\"Access-Control-Request-Method\", \"GET\"))\n     .andExpect(header().doesNotExist(\"Access-Control-Allow-Origin\"));\n}"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Raport detektywa",
+      "body": "Dobry raport z takiego śledztwa ma dla każdej sprawy: objaw, sondę, dowód z wartością przed i po poprawce, przyczynę, poprawkę i test. W laboratorium wszystkie dziesięć sond pokazuje różnicę między wersjami: cache, ciasteczko (Path i status), przekierowanie (status i Location), CORS (Allow-Origin i Vary), SSE i liczba połączeń. Ten format nadaje się wprost do opisu pull requesta i do przeglądu po incydencie.\n\nŹródła:\nRFC 9111 HTTP Caching — https://www.rfc-editor.org/rfc/rfc9111.html\nRFC 6265 Cookies (i projekt 6265bis) — https://www.rfc-editor.org/rfc/rfc6265.html\nRFC 9110 Redirection 3xx — https://www.rfc-editor.org/rfc/rfc9110.html#name-redirection-3xx\nRFC 7239 Forwarded — https://www.rfc-editor.org/rfc/rfc7239.html\nSpring Boot: running behind a proxy — https://docs.spring.io/spring-boot/how-to/webserver.html#howto.webserver.use-behind-a-proxy-server\nFetch Standard: CORS — https://fetch.spec.whatwg.org/#http-cors-protocol",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Cudze imię w nagłówku — przygotuj analizę i test poprawki.\nUczeń widzi imię innego ucznia w nagłówku strony, tylko w sieci firmowej z proxy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: Bartek dostał odpowiedź Ali z cache.",
+      "solution": "Wniosek: Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public.\nSprawdzenie: Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy.\nOdbiór: Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Powrót do logowania — przygotuj analizę i test poprawki.\nPo udanym logowaniu panel natychmiast wraca do ekranu logowania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: Path=/login dało 401.",
+      "solution": "Wniosek: Ciasteczko sesji nie jest wysyłane do /api/me.\nSprawdzenie: Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu.\nOdbiór: Ciasteczko ma Path=/, a /api/me zwraca 200.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ostrzeżenie o http — przygotuj analizę i test poprawki.\nPo zalogowaniu przeglądarka trafia na http://atlas.example/panel i pokazuje ostrzeżenie lub przekierowanie HSTS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. server.forward-headers-strategy w Spring Boot.",
+      "solution": "Wniosek: Aplikacja za proxy TLS buduje absolutny Location ze schematu http.\nSprawdzenie: Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji.\nOdbiór: Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "POST powtarza się po odświeżeniu — przygotuj analizę i test poprawki.\nOdświeżenie strony po logowaniu ponawia wysłanie formularza.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wzorzec Post/Redirect/Get.",
+      "solution": "Wniosek: Po POST zwracany jest 302 zamiast 303, a część klientów zachowuje się niespójnie.\nSprawdzenie: Sprawdzić status odpowiedzi logowania w DevTools.\nOdbiór: Logowanie zwraca 303 See Other, odświeżenie wykonuje GET.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obca strona czyta /api/me — przygotuj analizę i test poprawki.\nAudyt pokazuje, że strona z innej domeny odczytuje dane zalogowanego użytkownika przez fetch z credentials.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Test z obcym originem musi być w regresji.",
+      "solution": "Wniosek: API odbija dowolny Origin z Allow-Credentials: true.\nSprawdzenie: Wysłać preflight z Origin: https://evil.example i sprawdzić Allow-Origin.\nOdbiór: Obcy origin nie dostaje nagłówków CORS, dozwolony działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zamieszanie originów w CDN — przygotuj analizę i test poprawki.\nUżytkownicy drugiej aplikacji frontendowej sporadycznie dostają błędy CORS z Allow-Origin innej aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: brak Vary w wersji z błędami.",
+      "solution": "Wniosek: Odpowiedź z originem zależnym od żądania nie ma Vary: Origin.\nSprawdzenie: Sprawdzić nagłówek Vary i klucz cache w CDN.\nOdbiór: Odpowiedzi mają Vary: Origin, a błędy znikają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak powiadomień — przygotuj analizę i test poprawki.\nPowiadomienia o ocenach nie dochodzą, a konsola pokazuje ponowne łączenie EventSource co minutę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: pierwszy bajt po ponad 800 ms ciszy.",
+      "solution": "Wniosek: Strumień SSE milczy dłużej niż limit bezczynności proxy.\nSprawdzenie: Zmierzyć czas do pierwszego bajtu i czas do zerwania strumienia.\nOdbiór: Heartbeat dociera od razu i regularnie, a strumień nie zrywa się.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pięć razy więcej połączeń — przygotuj analizę i test poprawki.\nPo wdrożeniu monitoring pokazuje pięciokrotny wzrost nowych połączeń TCP i uzgodnień TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 5 połączeń zamiast 1.",
+      "solution": "Wniosek: Odpowiedzi zawierają Connection: close i wyłączają keep-alive.\nSprawdzenie: Policzyć SYN w pcap lub połączenia w liczniku dla serii żądań.\nOdbiór: Seria żądań używa jednego połączenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Działa lokalnie, nie działa za proxy — przygotuj analizę i test poprawki.\nWszystkie sześć problemów występuje tylko na środowisku za proxy TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Środowisko testowe powinno mieć tych samych pośredników.",
+      "solution": "Wniosek: Pośrednicy wzmacniają błędy nagłówków i zachowania połączeń.\nSprawdzenie: Porównać odpowiedzi bezpośrednio z aplikacji i przez proxy.\nOdbiór: Testy integracyjne obejmują ścieżkę przez proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ciasteczko odrzucone przez przeglądarkę — przygotuj analizę i test poprawki.\nDevTools pokazuje ciasteczko SESSION z ikoną ostrzeżenia „blocked”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DevTools podaje konkretny powód.",
+      "solution": "Wniosek: Przeglądarka odrzuciła ciasteczko z powodu atrybutów (np. Secure przy http, Domain).\nSprawdzenie: Odczytać powód odrzucenia w zakładce Cookies lub Network.\nOdbiór: Ciasteczko jest zaakceptowane i wysyłane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SameSite przy wejściu z poczty — przygotuj analizę i test poprawki.\nLink z wiadomości e-mail do panelu wymaga ponownego logowania, a nawigacja wewnątrz aplikacji działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 06/05 o ciasteczkach.",
+      "solution": "Wniosek: Ciasteczko z SameSite=Strict nie jest wysyłane przy nawigacji z innej strony.\nSprawdzenie: Sprawdzić atrybut SameSite i nagłówek Cookie przy wejściu z linku.\nOdbiór: Ciasteczko sesji ma SameSite=Lax, a operacje wrażliwe mają ochronę CSRF.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fałszywe X-Forwarded-Proto — przygotuj analizę i test poprawki.\nPo włączeniu obsługi nagłówków proxy klient spoza sieci ustawia X-Forwarded-Host na obcą domenę i zmienia linki w odpowiedzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To prowadzi do zatrucia linków i cache.",
+      "solution": "Wniosek: Aplikacja ufa nagłówkom forwarded od każdego klienta.\nSprawdzenie: Wysłać żądanie z własnym X-Forwarded-Host bezpośrednio do aplikacji.\nOdbiór: Nagłówki są akceptowane tylko od zaufanych adresów proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cache przeglądarki po wylogowaniu — przygotuj analizę i test poprawki.\nPo wylogowaniu przycisk Wstecz pokazuje stronę z danymi poprzedniego użytkownika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Na komputerach współdzielonych to realne ryzyko.",
+      "solution": "Wniosek: Strona z danymi prywatnymi jest przechowywana w cache przeglądarki.\nSprawdzenie: Sprawdzić Cache-Control odpowiedzi stron prywatnych.\nOdbiór: Strony prywatne mają no-store i nie są pokazywane po wylogowaniu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Heartbeat jako zdarzenie — przygotuj analizę i test poprawki.\nPo poprawce SSE interfejs pokazuje puste powiadomienia co 20 sekund.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Linie zaczynające się od dwukropka są ignorowane.",
+      "solution": "Wniosek: Heartbeat jest wysyłany jako zdarzenie data zamiast komentarza.\nSprawdzenie: Sprawdzić surowy strumień w curl -N.\nOdbiór: Heartbeat jest komentarzem i nie wywołuje zdarzenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Keep-alive wyłączony w proxy — przygotuj analizę i test poprawki.\nAplikacja nie wysyła Connection: close, a mimo to proxy otwiera nowe połączenie do upstreamu dla każdego żądania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. W Nginx: keepalive w bloku upstream i proxy_http_version 1.1.",
+      "solution": "Wniosek: Proxy nie utrzymuje puli połączeń do upstreamu.\nSprawdzenie: Sprawdzić konfigurację keepalive dla upstreamu i HTTP/1.1 w proxy.\nOdbiór: Proxy ponownie używa połączeń do aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Poprawka bez testu — przygotuj analizę i test poprawki.\nTen sam błąd cache wrócił po pół roku, gdy ktoś dodał adnotację cache do kontrolera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Każdy dowód powinien stać się asercją.",
+      "solution": "Wniosek: Poprawka nie była chroniona testem regresji.\nSprawdzenie: Sprawdzić, czy istnieje test asercji nagłówka Cache-Control.\nOdbiór: Test regresji wykrywa zmianę nagłówka przed wdrożeniem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dowód zebrany w złej sieci — przygotuj analizę i test poprawki.\nProgramista nie odtwarza problemu cache, bo testuje bezpośrednio z laptopa do aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zapisuj warunki pomiaru razem z dowodem.",
+      "solution": "Wniosek: Problem występuje tylko w ścieżce przez współdzielony cache.\nSprawdzenie: Powtórzyć sondę przez to samo proxy co użytkownicy.\nOdbiór: Odtworzenie przez proxy potwierdza błąd przed poprawką.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raport bez liczb — przygotuj analizę i test poprawki.\nRaport z incydentu mówi „poprawiono kilka problemów z nagłówkami”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Format z laboratorium nadaje się do raportu.",
+      "solution": "Wniosek: Brakuje dowodów przed i po poprawce.\nSprawdzenie: Uzupełnić raport o sondy i ich wyniki dla obu wersji.\nOdbiór: Raport zawiera objaw, sondę, wartości przed i po, przyczynę i test dla każdej sprawy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cookie w zgłoszeniu — przygotuj analizę i test poprawki.\nDo zgłoszenia w systemie zadań dołączono curl z prawdziwym ciasteczkiem sesji administratora.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 06/14 o sanityzacji artefaktów.",
+      "solution": "Wniosek: Poświadczenie zostało ujawnione w narzędziu współdzielonym.\nSprawdzenie: Wyszukać ciasteczka i tokeny w zgłoszeniu.\nOdbiór: Sesja jest odwołana, a sondy używają kont testowych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Priorytet napraw — przygotuj analizę i test poprawki.\nZespół zaczął od problemu liczby połączeń, a wyciek danych przez cache trwał kolejny dzień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wydajność jest ważna, ale wyciek danych pilniejszy.",
+      "solution": "Wniosek: Kolejność napraw nie uwzględniła wpływu na prywatność i bezpieczeństwo.\nSprawdzenie: Ocenić zgłoszenia według wpływu na dane i użytkowników.\nOdbiór: Wycieki danych i CORS są naprawiane w pierwszej kolejności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sonda 1: Cache-Control odpowiedzi /api/me.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: public, max-age=300. FIXED: private, no-store. Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    },
+    {
+      "prompt": "Sonda 2: Co widzi bartek przez współdzielony cache.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: {\"user\":\"ala\"} (z cache). FIXED: {\"user\":\"bartek\"}. Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    },
+    {
+      "prompt": "Sonda 3: Atrybut Path ciasteczka SESSION.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: /login. FIXED: /. Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    },
+    {
+      "prompt": "Sonda 4: Status /api/me po zalogowaniu.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: 401. FIXED: 200. Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    },
+    {
+      "prompt": "Sonda 5: Status odpowiedzi na POST /login.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: 302. FIXED: 303. Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    },
+    {
+      "prompt": "Sonda 6: Nagłówek Location po logowaniu za proxy TLS.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: http://atlas.example/panel. FIXED: /panel. Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    },
+    {
+      "prompt": "Sonda 7: Allow-Origin dla Origin: https://evil.example.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: https://evil.example. FIXED: (brak). Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    },
+    {
+      "prompt": "Sonda 8: Vary w odpowiedzi CORS.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: (brak). FIXED: Origin. Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    },
+    {
+      "prompt": "Sonda 9: Pierwszy bajt strumienia SSE.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: po ponad 800 ms ciszy. FIXED: poniżej 400 ms. Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    },
+    {
+      "prompt": "Sonda 10: Połączenia TCP dla 5 kolejnych żądań.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi.",
+      "hint": "Wersja z błędami pokazuje objaw, a wersja po poprawce właściwą wartość. Zastanów się, który z sześciu błędów dotyczy tej sondy.",
+      "solution": "BROKEN: 5. FIXED: 1. Wynik z prawdziwych żądań w scripts/content-migration/netsec/lessons/ns06_15_http_detective_lab.java."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Cudze imię w nagłówku — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "B": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "C": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "D": "Po POST zwracany jest 302 zamiast 303, a część klientów zachowuje się niespójnie"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: Bartek dostał odpowiedź Ali z cache.",
+      "code": "Uczeń widzi imię innego ucznia w nagłówku strony, tylko w sieci firmowej z proxy."
+    },
+    {
+      "question": "Cudze imię w nagłówku — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "B": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "C": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "D": "Sprawdzić status odpowiedzi logowania w DevTools"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: Bartek dostał odpowiedź Ali z cache.",
+      "code": "Uczeń widzi imię innego ucznia w nagłówku strony, tylko w sieci firmowej z proxy."
+    },
+    {
+      "question": "Cudze imię w nagłówku — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Logowanie zwraca 303 See Other, odświeżenie wykonuje GET",
+        "B": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: Bartek dostał odpowiedź Ali z cache.",
+      "code": "Uczeń widzi imię innego ucznia w nagłówku strony, tylko w sieci firmowej z proxy."
+    },
+    {
+      "question": "Powrót do logowania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "B": "Po POST zwracany jest 302 zamiast 303, a część klientów zachowuje się niespójnie",
+        "C": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "D": "Ciasteczko sesji nie jest wysyłane do /api/me"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: Path=/login dało 401.",
+      "code": "Po udanym logowaniu panel natychmiast wraca do ekranu logowania."
+    },
+    {
+      "question": "Powrót do logowania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status odpowiedzi logowania w DevTools",
+        "B": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "C": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "D": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: Path=/login dało 401.",
+      "code": "Po udanym logowaniu panel natychmiast wraca do ekranu logowania."
+    },
+    {
+      "question": "Powrót do logowania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Logowanie zwraca 303 See Other, odświeżenie wykonuje GET",
+        "B": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: Path=/login dało 401.",
+      "code": "Po udanym logowaniu panel natychmiast wraca do ekranu logowania."
+    },
+    {
+      "question": "Ostrzeżenie o http — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "B": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "C": "Po POST zwracany jest 302 zamiast 303, a część klientów zachowuje się niespójnie",
+        "D": "Ciasteczko sesji nie jest wysyłane do /api/me"
+      },
+      "correct": "A",
+      "explanation": "server.forward-headers-strategy w Spring Boot.",
+      "code": "Po zalogowaniu przeglądarka trafia na http://atlas.example/panel i pokazuje ostrzeżenie lub przekierowanie HSTS."
+    },
+    {
+      "question": "Ostrzeżenie o http — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić status odpowiedzi logowania w DevTools",
+        "B": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "C": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "D": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. server.forward-headers-strategy w Spring Boot.",
+      "code": "Po zalogowaniu przeglądarka trafia na http://atlas.example/panel i pokazuje ostrzeżenie lub przekierowanie HSTS."
+    },
+    {
+      "question": "Ostrzeżenie o http — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "B": "Logowanie zwraca 303 See Other, odświeżenie wykonuje GET",
+        "C": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "D": "Ciasteczko ma Path=/, a /api/me zwraca 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. server.forward-headers-strategy w Spring Boot.",
+      "code": "Po zalogowaniu przeglądarka trafia na http://atlas.example/panel i pokazuje ostrzeżenie lub przekierowanie HSTS."
+    },
+    {
+      "question": "POST powtarza się po odświeżeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Po POST zwracany jest 302 zamiast 303, a część klientów zachowuje się niespójnie",
+        "B": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "C": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "D": "Ciasteczko sesji nie jest wysyłane do /api/me"
+      },
+      "correct": "A",
+      "explanation": "Wzorzec Post/Redirect/Get.",
+      "code": "Odświeżenie strony po logowaniu ponawia wysłanie formularza."
+    },
+    {
+      "question": "POST powtarza się po odświeżeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "B": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "C": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "D": "Sprawdzić status odpowiedzi logowania w DevTools"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wzorzec Post/Redirect/Get.",
+      "code": "Odświeżenie strony po logowaniu ponawia wysłanie formularza."
+    },
+    {
+      "question": "POST powtarza się po odświeżeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "B": "Logowanie zwraca 303 See Other, odświeżenie wykonuje GET",
+        "C": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "D": "Ciasteczko ma Path=/, a /api/me zwraca 200"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wzorzec Post/Redirect/Get.",
+      "code": "Odświeżenie strony po logowaniu ponawia wysłanie formularza."
+    },
+    {
+      "question": "Obca strona czyta /api/me — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "API odbija dowolny Origin z Allow-Credentials: true",
+        "B": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "C": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "D": "Ciasteczko sesji nie jest wysyłane do /api/me"
+      },
+      "correct": "A",
+      "explanation": "Test z obcym originem musi być w regresji.",
+      "code": "Audyt pokazuje, że strona z innej domeny odczytuje dane zalogowanego użytkownika przez fetch z credentials."
+    },
+    {
+      "question": "Obca strona czyta /api/me — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "C": "Wysłać preflight z Origin: https://evil.example i sprawdzić Allow-Origin",
+        "D": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Test z obcym originem musi być w regresji.",
+      "code": "Audyt pokazuje, że strona z innej domeny odczytuje dane zalogowanego użytkownika przez fetch z credentials."
+    },
+    {
+      "question": "Obca strona czyta /api/me — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "B": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Obcy origin nie dostaje nagłówków CORS, dozwolony działa"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Test z obcym originem musi być w regresji.",
+      "code": "Audyt pokazuje, że strona z innej domeny odczytuje dane zalogowanego użytkownika przez fetch z credentials."
+    },
+    {
+      "question": "Zamieszanie originów w CDN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "B": "Odpowiedź z originem zależnym od żądania nie ma Vary: Origin",
+        "C": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "D": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: brak Vary w wersji z błędami.",
+      "code": "Użytkownicy drugiej aplikacji frontendowej sporadycznie dostają błędy CORS z Allow-Origin innej aplikacji."
+    },
+    {
+      "question": "Zamieszanie originów w CDN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "C": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "D": "Sprawdzić nagłówek Vary i klucz cache w CDN"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: brak Vary w wersji z błędami.",
+      "code": "Użytkownicy drugiej aplikacji frontendowej sporadycznie dostają błędy CORS z Allow-Origin innej aplikacji."
+    },
+    {
+      "question": "Zamieszanie originów w CDN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odpowiedzi mają Vary: Origin, a błędy znikają",
+        "B": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: brak Vary w wersji z błędami.",
+      "code": "Użytkownicy drugiej aplikacji frontendowej sporadycznie dostają błędy CORS z Allow-Origin innej aplikacji."
+    },
+    {
+      "question": "Brak powiadomień — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "B": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "C": "Strumień SSE milczy dłużej niż limit bezczynności proxy",
+        "D": "Ciasteczko sesji nie jest wysyłane do /api/me"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: pierwszy bajt po ponad 800 ms ciszy.",
+      "code": "Powiadomienia o ocenach nie dochodzą, a konsola pokazuje ponowne łączenie EventSource co minutę."
+    },
+    {
+      "question": "Brak powiadomień — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Zmierzyć czas do pierwszego bajtu i czas do zerwania strumienia",
+        "C": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "D": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: pierwszy bajt po ponad 800 ms ciszy.",
+      "code": "Powiadomienia o ocenach nie dochodzą, a konsola pokazuje ponowne łączenie EventSource co minutę."
+    },
+    {
+      "question": "Brak powiadomień — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "B": "Heartbeat dociera od razu i regularnie, a strumień nie zrywa się",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: pierwszy bajt po ponad 800 ms ciszy.",
+      "code": "Powiadomienia o ocenach nie dochodzą, a konsola pokazuje ponowne łączenie EventSource co minutę."
+    },
+    {
+      "question": "Pięć razy więcej połączeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "B": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "C": "Odpowiedzi zawierają Connection: close i wyłączają keep-alive",
+        "D": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 5 połączeń zamiast 1.",
+      "code": "Po wdrożeniu monitoring pokazuje pięciokrotny wzrost nowych połączeń TCP i uzgodnień TLS."
+    },
+    {
+      "question": "Pięć razy więcej połączeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "B": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "C": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "D": "Policzyć SYN w pcap lub połączenia w liczniku dla serii żądań"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 5 połączeń zamiast 1.",
+      "code": "Po wdrożeniu monitoring pokazuje pięciokrotny wzrost nowych połączeń TCP i uzgodnień TLS."
+    },
+    {
+      "question": "Pięć razy więcej połączeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Seria żądań używa jednego połączenia",
+        "B": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 5 połączeń zamiast 1.",
+      "code": "Po wdrożeniu monitoring pokazuje pięciokrotny wzrost nowych połączeń TCP i uzgodnień TLS."
+    },
+    {
+      "question": "Działa lokalnie, nie działa za proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednicy wzmacniają błędy nagłówków i zachowania połączeń",
+        "B": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "C": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "D": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http"
+      },
+      "correct": "A",
+      "explanation": "Środowisko testowe powinno mieć tych samych pośredników.",
+      "code": "Wszystkie sześć problemów występuje tylko na środowisku za proxy TLS."
+    },
+    {
+      "question": "Działa lokalnie, nie działa za proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Porównać odpowiedzi bezpośrednio z aplikacji i przez proxy",
+        "C": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "D": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Środowisko testowe powinno mieć tych samych pośredników.",
+      "code": "Wszystkie sześć problemów występuje tylko na środowisku za proxy TLS."
+    },
+    {
+      "question": "Działa lokalnie, nie działa za proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "B": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "C": "Testy integracyjne obejmują ścieżkę przez proxy",
+        "D": "Ciasteczko ma Path=/, a /api/me zwraca 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Środowisko testowe powinno mieć tych samych pośredników.",
+      "code": "Wszystkie sześć problemów występuje tylko na środowisku za proxy TLS."
+    },
+    {
+      "question": "Ciasteczko odrzucone przez przeglądarkę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "B": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "C": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "D": "Przeglądarka odrzuciła ciasteczko z powodu atrybutów (np. Secure przy http, Domain)"
+      },
+      "correct": "D",
+      "explanation": "DevTools podaje konkretny powód.",
+      "code": "DevTools pokazuje ciasteczko SESSION z ikoną ostrzeżenia „blocked”."
+    },
+    {
+      "question": "Ciasteczko odrzucone przez przeglądarkę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "B": "Odczytać powód odrzucenia w zakładce Cookies lub Network",
+        "C": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "D": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DevTools podaje konkretny powód.",
+      "code": "DevTools pokazuje ciasteczko SESSION z ikoną ostrzeżenia „blocked”."
+    },
+    {
+      "question": "Ciasteczko odrzucone przez przeglądarkę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ciasteczko jest zaakceptowane i wysyłane",
+        "B": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "C": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "D": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DevTools podaje konkretny powód.",
+      "code": "DevTools pokazuje ciasteczko SESSION z ikoną ostrzeżenia „blocked”."
+    },
+    {
+      "question": "SameSite przy wejściu z poczty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "B": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "C": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "D": "Ciasteczko z SameSite=Strict nie jest wysyłane przy nawigacji z innej strony"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 06/05 o ciasteczkach.",
+      "code": "Link z wiadomości e-mail do panelu wymaga ponownego logowania, a nawigacja wewnątrz aplikacji działa."
+    },
+    {
+      "question": "SameSite przy wejściu z poczty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "B": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "C": "Sprawdzić atrybut SameSite i nagłówek Cookie przy wejściu z linku",
+        "D": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 06/05 o ciasteczkach.",
+      "code": "Link z wiadomości e-mail do panelu wymaga ponownego logowania, a nawigacja wewnątrz aplikacji działa."
+    },
+    {
+      "question": "SameSite przy wejściu z poczty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ciasteczko sesji ma SameSite=Lax, a operacje wrażliwe mają ochronę CSRF",
+        "B": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "C": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "D": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 06/05 o ciasteczkach.",
+      "code": "Link z wiadomości e-mail do panelu wymaga ponownego logowania, a nawigacja wewnątrz aplikacji działa."
+    },
+    {
+      "question": "Fałszywe X-Forwarded-Proto — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "B": "Aplikacja ufa nagłówkom forwarded od każdego klienta",
+        "C": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "D": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http"
+      },
+      "correct": "B",
+      "explanation": "To prowadzi do zatrucia linków i cache.",
+      "code": "Po włączeniu obsługi nagłówków proxy klient spoza sieci ustawia X-Forwarded-Host na obcą domenę i zmienia linki w odpowiedzi."
+    },
+    {
+      "question": "Fałszywe X-Forwarded-Proto — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "C": "Wysłać żądanie z własnym X-Forwarded-Host bezpośrednio do aplikacji",
+        "D": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To prowadzi do zatrucia linków i cache.",
+      "code": "Po włączeniu obsługi nagłówków proxy klient spoza sieci ustawia X-Forwarded-Host na obcą domenę i zmienia linki w odpowiedzi."
+    },
+    {
+      "question": "Fałszywe X-Forwarded-Proto — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "B": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Nagłówki są akceptowane tylko od zaufanych adresów proxy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To prowadzi do zatrucia linków i cache.",
+      "code": "Po włączeniu obsługi nagłówków proxy klient spoza sieci ustawia X-Forwarded-Host na obcą domenę i zmienia linki w odpowiedzi."
+    },
+    {
+      "question": "Cache przeglądarki po wylogowaniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "B": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "C": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "D": "Strona z danymi prywatnymi jest przechowywana w cache przeglądarki"
+      },
+      "correct": "D",
+      "explanation": "Na komputerach współdzielonych to realne ryzyko.",
+      "code": "Po wylogowaniu przycisk Wstecz pokazuje stronę z danymi poprzedniego użytkownika."
+    },
+    {
+      "question": "Cache przeglądarki po wylogowaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Sprawdzić Cache-Control odpowiedzi stron prywatnych",
+        "C": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "D": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Na komputerach współdzielonych to realne ryzyko.",
+      "code": "Po wylogowaniu przycisk Wstecz pokazuje stronę z danymi poprzedniego użytkownika."
+    },
+    {
+      "question": "Cache przeglądarki po wylogowaniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strony prywatne mają no-store i nie są pokazywane po wylogowaniu",
+        "B": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "C": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "D": "Ciasteczko ma Path=/, a /api/me zwraca 200"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Na komputerach współdzielonych to realne ryzyko.",
+      "code": "Po wylogowaniu przycisk Wstecz pokazuje stronę z danymi poprzedniego użytkownika."
+    },
+    {
+      "question": "Heartbeat jako zdarzenie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "B": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "C": "Heartbeat jest wysyłany jako zdarzenie data zamiast komentarza",
+        "D": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public"
+      },
+      "correct": "C",
+      "explanation": "Linie zaczynające się od dwukropka są ignorowane.",
+      "code": "Po poprawce SSE interfejs pokazuje puste powiadomienia co 20 sekund."
+    },
+    {
+      "question": "Heartbeat jako zdarzenie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić surowy strumień w curl -N",
+        "B": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "C": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "D": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Linie zaczynające się od dwukropka są ignorowane.",
+      "code": "Po poprawce SSE interfejs pokazuje puste powiadomienia co 20 sekund."
+    },
+    {
+      "question": "Heartbeat jako zdarzenie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "B": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "C": "Heartbeat jest komentarzem i nie wywołuje zdarzenia",
+        "D": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Linie zaczynające się od dwukropka są ignorowane.",
+      "code": "Po poprawce SSE interfejs pokazuje puste powiadomienia co 20 sekund."
+    },
+    {
+      "question": "Keep-alive wyłączony w proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "B": "Proxy nie utrzymuje puli połączeń do upstreamu",
+        "C": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "D": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public"
+      },
+      "correct": "B",
+      "explanation": "W Nginx: keepalive w bloku upstream i proxy_http_version 1.1.",
+      "code": "Aplikacja nie wysyła Connection: close, a mimo to proxy otwiera nowe połączenie do upstreamu dla każdego żądania."
+    },
+    {
+      "question": "Keep-alive wyłączony w proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "C": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "D": "Sprawdzić konfigurację keepalive dla upstreamu i HTTP/1.1 w proxy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. W Nginx: keepalive w bloku upstream i proxy_http_version 1.1.",
+      "code": "Aplikacja nie wysyła Connection: close, a mimo to proxy otwiera nowe połączenie do upstreamu dla każdego żądania."
+    },
+    {
+      "question": "Keep-alive wyłączony w proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "B": "Proxy ponownie używa połączeń do aplikacji",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. W Nginx: keepalive w bloku upstream i proxy_http_version 1.1.",
+      "code": "Aplikacja nie wysyła Connection: close, a mimo to proxy otwiera nowe połączenie do upstreamu dla każdego żądania."
+    },
+    {
+      "question": "Poprawka bez testu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "B": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "C": "Poprawka nie była chroniona testem regresji",
+        "D": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public"
+      },
+      "correct": "C",
+      "explanation": "Każdy dowód powinien stać się asercją.",
+      "code": "Ten sam błąd cache wrócił po pół roku, gdy ktoś dodał adnotację cache do kontrolera."
+    },
+    {
+      "question": "Poprawka bez testu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy istnieje test asercji nagłówka Cache-Control",
+        "B": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "C": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "D": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Każdy dowód powinien stać się asercją.",
+      "code": "Ten sam błąd cache wrócił po pół roku, gdy ktoś dodał adnotację cache do kontrolera."
+    },
+    {
+      "question": "Poprawka bez testu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "B": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "C": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "D": "Test regresji wykrywa zmianę nagłówka przed wdrożeniem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Każdy dowód powinien stać się asercją.",
+      "code": "Ten sam błąd cache wrócił po pół roku, gdy ktoś dodał adnotację cache do kontrolera."
+    },
+    {
+      "question": "Dowód zebrany w złej sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "B": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "C": "Problem występuje tylko w ścieżce przez współdzielony cache",
+        "D": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http"
+      },
+      "correct": "C",
+      "explanation": "Zapisuj warunki pomiaru razem z dowodem.",
+      "code": "Programista nie odtwarza problemu cache, bo testuje bezpośrednio z laptopa do aplikacji."
+    },
+    {
+      "question": "Dowód zebrany w złej sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Powtórzyć sondę przez to samo proxy co użytkownicy",
+        "C": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "D": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zapisuj warunki pomiaru razem z dowodem.",
+      "code": "Programista nie odtwarza problemu cache, bo testuje bezpośrednio z laptopa do aplikacji."
+    },
+    {
+      "question": "Dowód zebrany w złej sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "B": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Odtworzenie przez proxy potwierdza błąd przed poprawką"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zapisuj warunki pomiaru razem z dowodem.",
+      "code": "Programista nie odtwarza problemu cache, bo testuje bezpośrednio z laptopa do aplikacji."
+    },
+    {
+      "question": "Raport bez liczb — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brakuje dowodów przed i po poprawce",
+        "B": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "C": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "D": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http"
+      },
+      "correct": "A",
+      "explanation": "Format z laboratorium nadaje się do raportu.",
+      "code": "Raport z incydentu mówi „poprawiono kilka problemów z nagłówkami”."
+    },
+    {
+      "question": "Raport bez liczb — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "C": "Uzupełnić raport o sondy i ich wyniki dla obu wersji",
+        "D": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Format z laboratorium nadaje się do raportu.",
+      "code": "Raport z incydentu mówi „poprawiono kilka problemów z nagłówkami”."
+    },
+    {
+      "question": "Raport bez liczb — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Raport zawiera objaw, sondę, wartości przed i po, przyczynę i test dla każdej sprawy",
+        "B": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Format z laboratorium nadaje się do raportu.",
+      "code": "Raport z incydentu mówi „poprawiono kilka problemów z nagłówkami”."
+    },
+    {
+      "question": "Cookie w zgłoszeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "B": "Poświadczenie zostało ujawnione w narzędziu współdzielonym",
+        "C": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "D": "Ciasteczko sesji nie jest wysyłane do /api/me"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 06/14 o sanityzacji artefaktów.",
+      "code": "Do zgłoszenia w systemie zadań dołączono curl z prawdziwym ciasteczkiem sesji administratora."
+    },
+    {
+      "question": "Cookie w zgłoszeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "B": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy",
+        "C": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "D": "Wyszukać ciasteczka i tokeny w zgłoszeniu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 06/14 o sanityzacji artefaktów.",
+      "code": "Do zgłoszenia w systemie zadań dołączono curl z prawdziwym ciasteczkiem sesji administratora."
+    },
+    {
+      "question": "Cookie w zgłoszeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane",
+        "B": "Sesja jest odwołana, a sondy używają kont testowych",
+        "C": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "D": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 06/14 o sanityzacji artefaktów.",
+      "code": "Do zgłoszenia w systemie zadań dołączono curl z prawdziwym ciasteczkiem sesji administratora."
+    },
+    {
+      "question": "Priorytet napraw — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciasteczko sesji nie jest wysyłane do /api/me",
+        "B": "Aplikacja za proxy TLS buduje absolutny Location ze schematu http",
+        "C": "Współdzielony cache zapisał prywatną odpowiedź oznaczoną jako public",
+        "D": "Kolejność napraw nie uwzględniła wpływu na prywatność i bezpieczeństwo"
+      },
+      "correct": "D",
+      "explanation": "Wydajność jest ważna, ale wyciek danych pilniejszy.",
+      "code": "Zespół zaczął od problemu liczby połączeń, a wyciek danych przez cache trwał kolejny dzień."
+    },
+    {
+      "question": "Priorytet napraw — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ocenić zgłoszenia według wpływu na dane i użytkowników",
+        "B": "Porównać Set-Cookie po logowaniu z nagłówkiem Cookie w kolejnym żądaniu",
+        "C": "Sprawdzić Location w odpowiedzi logowania i nagłówki X-Forwarded-* docierające do aplikacji",
+        "D": "Porównać Cache-Control i nagłówek Age odpowiedzi /api/me bezpośrednio i przez proxy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wydajność jest ważna, ale wyciek danych pilniejszy.",
+      "code": "Zespół zaczął od problemu liczby połączeń, a wyciek danych przez cache trwał kolejny dzień."
+    },
+    {
+      "question": "Priorytet napraw — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ciasteczko ma Path=/, a /api/me zwraca 200",
+        "B": "Location jest względny lub ma https, a aplikacja ufa nagłówkom tylko od własnego proxy",
+        "C": "Wycieki danych i CORS są naprawiane w pierwszej kolejności",
+        "D": "Odpowiedź ma private, no-store, a drugi użytkownik dostaje własne dane"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wydajność jest ważna, ale wyciek danych pilniejszy.",
+      "code": "Zespół zaczął od problemu liczby połączeń, a wyciek danych przez cache trwał kolejny dzień."
+    },
+    {
+      "question": "Jaki nagłówek pozwala współdzielonemu cache zapisać odpowiedź?",
+      "options": {
+        "A": "Cache-Control: public z max-age",
+        "B": "Pragma: no-cache",
+        "C": "Cache-Control: no-store",
+        "D": "Cache-Control: private"
+      },
+      "correct": "A",
+      "explanation": "Dla danych użytkownika używaj private lub no-store."
+    },
+    {
+      "question": "Co oznacza Cache-Control: private?",
+      "options": {
+        "A": "Nie wolno jej nigdzie zapisać",
+        "B": "Wymaga szyfrowania",
+        "C": "Może ją zapisać CDN",
+        "D": "Odpowiedź może zapisać tylko cache prywatny (przeglądarka)"
+      },
+      "correct": "D",
+      "explanation": "no-store zakazuje zapisu w ogóle."
+    },
+    {
+      "question": "Do jakich ścieżek przeglądarka wyśle ciasteczko z Path=/login?",
+      "options": {
+        "A": "Tylko do /",
+        "B": "Do wszystkich ścieżek",
+        "C": "Do /login i ścieżek pod nim",
+        "D": "Do /api"
+      },
+      "correct": "C",
+      "explanation": "Dlatego /api/me nie dostał ciasteczka."
+    },
+    {
+      "question": "Jaki status jest właściwy po POST formularza logowania?",
+      "options": {
+        "A": "307 Temporary Redirect",
+        "B": "303 See Other",
+        "C": "302 Found zawsze",
+        "D": "200 OK z HTML"
+      },
+      "correct": "B",
+      "explanation": "Następne żądanie to GET."
+    },
+    {
+      "question": "Skąd aplikacja za proxy TLS zna schemat klienta?",
+      "options": {
+        "A": "Z ciasteczka",
+        "B": "Z X-Forwarded-Proto lub Forwarded od zaufanego proxy",
+        "C": "Z adresu IP klienta",
+        "D": "Z nagłówka User-Agent"
+      },
+      "correct": "B",
+      "explanation": "Ufaj im tylko od własnych proxy."
+    },
+    {
+      "question": "Która właściwość Spring Boot włącza obsługę nagłówków proxy?",
+      "options": {
+        "A": "server.ssl.enabled",
+        "B": "spring.mvc.cors",
+        "C": "server.compression.enabled",
+        "D": "server.forward-headers-strategy"
+      },
+      "correct": "D",
+      "explanation": "Wartości: native, framework, none."
+    },
+    {
+      "question": "Co jest błędem w odpowiedzi CORS z Allow-Credentials: true?",
+      "options": {
+        "A": "Odbijanie dowolnego Origin",
+        "B": "Brak gwiazdki",
+        "C": "Obecność Vary",
+        "D": "Status 204 dla preflight"
+      },
+      "correct": "A",
+      "explanation": "Każda strona może wtedy czytać dane."
+    },
+    {
+      "question": "Po co Vary: Origin w odpowiedzi CORS?",
+      "options": {
+        "A": "Aby przyspieszyć TLS",
+        "B": "Aby wyłączyć CORS",
+        "C": "Aby cache nie mieszał odpowiedzi dla różnych originów",
+        "D": "Aby ustawić ciasteczko"
+      },
+      "correct": "C",
+      "explanation": "Dotyczy odpowiedzi zależnych od Origin."
+    },
+    {
+      "question": "Co powoduje Connection: close w każdej odpowiedzi HTTP/1.1?",
+      "options": {
+        "A": "Włączenie HTTP/2",
+        "B": "Nowe połączenie TCP (i TLS) dla każdego żądania",
+        "C": "Szybsze odpowiedzi",
+        "D": "Kompresję"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 5 połączeń dla 5 żądań."
+    },
+    {
+      "question": "Jak w pcap rozpoznać brak ponownego użycia połączeń?",
+      "options": {
+        "A": "Liczba SYN zbliżona do liczby żądań",
+        "B": "Brak pakietów ACK",
+        "C": "Same pakiety UDP",
+        "D": "Duże okno TCP"
+      },
+      "correct": "A",
+      "explanation": "Filtr: tcp.flags.syn==1 && tcp.flags.ack==0."
+    },
+    {
+      "question": "Co naprawia zrywanie cichego strumienia SSE?",
+      "options": {
+        "A": "Kompresja gzip",
+        "B": "Zwiększenie rozmiaru ramek",
+        "C": "Zmiana portu",
+        "D": "Heartbeat krótszy niż limit bezczynności pośrednika"
+      },
+      "correct": "D",
+      "explanation": "Komentarz SSE nie wywołuje zdarzenia."
+    },
+    {
+      "question": "Jaki status zwróciło /api/me po zalogowaniu w wersji z błędami?",
+      "options": {
+        "A": "302",
+        "B": "200",
+        "C": "401",
+        "D": "500"
+      },
+      "correct": "C",
+      "explanation": "Ciasteczko nie zostało wysłane."
+    },
+    {
+      "question": "Ile połączeń TCP zobaczył licznik dla 5 żądań po poprawce?",
+      "options": {
+        "A": "10",
+        "B": "5",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "D",
+      "explanation": "Klient ponownie użył połączenia."
+    },
+    {
+      "question": "Jaki Location zwróciła wersja z błędami za proxy TLS?",
+      "options": {
+        "A": "http://atlas.example/panel",
+        "B": "https://atlas.example/panel",
+        "C": "/panel",
+        "D": "brak nagłówka"
+      },
+      "correct": "A",
+      "explanation": "Schemat http zamiast https."
+    },
+    {
+      "question": "Co zawiera dobry raport z każdej sprawy?",
+      "options": {
+        "A": "Tylko listę zmienionych plików",
+        "B": "Objaw, sondę, dowód przed i po, przyczynę, poprawkę i test",
+        "C": "Tylko nazwę winnego zespołu",
+        "D": "Tylko zrzut ekranu"
+      },
+      "correct": "B",
+      "explanation": "Format bez szukania winnych."
+    },
+    {
+      "question": "Która sprawa powinna być naprawiona jako pierwsza?",
+      "options": {
+        "A": "Czas pierwszego bajtu SSE",
+        "B": "Status 302 zamiast 303",
+        "C": "Wyciek danych przez cache lub CORS",
+        "D": "Liczba połączeń"
+      },
+      "correct": "C",
+      "explanation": "Prywatność i bezpieczeństwo mają pierwszeństwo."
+    },
+    {
+      "question": "Gdzie DevTools pokazuje powód odrzucenia ciasteczka?",
+      "options": {
+        "A": "Nigdzie",
+        "B": "W konsoli JavaScript zawsze",
+        "C": "W szczegółach żądania, zakładka Cookies lub ostrzeżenie przy Set-Cookie",
+        "D": "W zakładce Performance"
+      },
+      "correct": "C",
+      "explanation": "Przeglądarka podaje konkretny powód."
+    },
+    {
+      "question": "Co oznacza nagłówek Age w odpowiedzi?",
+      "options": {
+        "A": "Czas życia ciasteczka",
+        "B": "Wiek użytkownika",
+        "C": "Wersję HTTP",
+        "D": "Ile sekund odpowiedź spędziła w cache"
+      },
+      "correct": "D",
+      "explanation": "Obecność Age sugeruje odpowiedź z cache."
+    },
+    {
+      "question": "Jak sprawdzić ponowne użycie połączenia curlem?",
+      "options": {
+        "A": "curl --compressed",
+        "B": "curl -v z dwoma adresami i komunikat Re-using existing connection",
+        "C": "curl -I",
+        "D": "curl -X DELETE"
+      },
+      "correct": "B",
+      "explanation": "curl ponownie używa połączenia w jednym wywołaniu."
+    },
+    {
+      "question": "Ile sond w laboratorium pokazuje różnicę między wersjami?",
+      "options": {
+        "A": "10",
+        "B": "5",
+        "C": "12",
+        "D": "6"
+      },
+      "correct": "A",
+      "explanation": "Asercja wymaga różnicy w każdej sondzie."
+    },
+    {
+      "question": "Sonda 1 (Cache-Control odpowiedzi /api/me) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "private, no-store",
+        "B": "{\"user\":\"ala\"} (z cache)",
+        "C": "{\"user\":\"bartek\"}",
+        "D": "public, max-age=300"
+      },
+      "correct": "D",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 1: Cache-Control odpowiedzi /api/me.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 1 (Cache-Control odpowiedzi /api/me) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "{\"user\":\"bartek\"}",
+        "B": "private, no-store",
+        "C": "public, max-age=300",
+        "D": "{\"user\":\"ala\"} (z cache)"
+      },
+      "correct": "B",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 1: Cache-Control odpowiedzi /api/me.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 2 (Co widzi bartek przez współdzielony cache) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "/",
+        "B": "/login",
+        "C": "{\"user\":\"ala\"} (z cache)",
+        "D": "401"
+      },
+      "correct": "C",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 2: Co widzi bartek przez współdzielony cache.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 2 (Co widzi bartek przez współdzielony cache) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "{\"user\":\"bartek\"}",
+        "B": "/",
+        "C": "401",
+        "D": "/login"
+      },
+      "correct": "A",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 2: Co widzi bartek przez współdzielony cache.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 3 (Atrybut Path ciasteczka SESSION) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "303",
+        "B": "/login",
+        "C": "200",
+        "D": "302"
+      },
+      "correct": "B",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 3: Atrybut Path ciasteczka SESSION.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 3 (Atrybut Path ciasteczka SESSION) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "200",
+        "B": "303",
+        "C": "/",
+        "D": "302"
+      },
+      "correct": "C",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 3: Atrybut Path ciasteczka SESSION.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 4 (Status /api/me po zalogowaniu) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "/panel",
+        "B": "https://evil.example",
+        "C": "http://atlas.example/panel",
+        "D": "401"
+      },
+      "correct": "D",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 4: Status /api/me po zalogowaniu.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 4 (Status /api/me po zalogowaniu) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "200",
+        "B": "https://evil.example",
+        "C": "http://atlas.example/panel",
+        "D": "/panel"
+      },
+      "correct": "A",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 4: Status /api/me po zalogowaniu.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 5 (Status odpowiedzi na POST /login) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "302",
+        "B": "po ponad 800 ms ciszy",
+        "C": "Origin",
+        "D": "(brak)"
+      },
+      "correct": "A",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 5: Status odpowiedzi na POST /login.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 5 (Status odpowiedzi na POST /login) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "Origin",
+        "B": "po ponad 800 ms ciszy",
+        "C": "(brak)",
+        "D": "303"
+      },
+      "correct": "D",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 5: Status odpowiedzi na POST /login.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 6 (Nagłówek Location po logowaniu za proxy TLS) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "poniżej 400 ms",
+        "B": "http://atlas.example/panel",
+        "C": "5",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 6: Nagłówek Location po logowaniu za proxy TLS.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 6 (Nagłówek Location po logowaniu za proxy TLS) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "poniżej 400 ms",
+        "B": "1",
+        "C": "/panel",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 6: Nagłówek Location po logowaniu za proxy TLS.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 7 (Allow-Origin dla Origin: https://evil.example) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "{\"user\":\"ala\"} (z cache)",
+        "B": "public, max-age=300",
+        "C": "private, no-store",
+        "D": "https://evil.example"
+      },
+      "correct": "D",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 7: Allow-Origin dla Origin: https://evil.example.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 7 (Allow-Origin dla Origin: https://evil.example) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "{\"user\":\"ala\"} (z cache)",
+        "B": "private, no-store",
+        "C": "(brak)",
+        "D": "public, max-age=300"
+      },
+      "correct": "C",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 7: Allow-Origin dla Origin: https://evil.example.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 8 (Vary w odpowiedzi CORS) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "/login",
+        "B": "(brak)",
+        "C": "{\"user\":\"bartek\"}",
+        "D": "/"
+      },
+      "correct": "B",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 8: Vary w odpowiedzi CORS.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 8 (Vary w odpowiedzi CORS) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "Origin",
+        "B": "{\"user\":\"bartek\"}",
+        "C": "/login",
+        "D": "/"
+      },
+      "correct": "A",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 8: Vary w odpowiedzi CORS.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 9 (Pierwszy bajt strumienia SSE) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "200",
+        "B": "302",
+        "C": "401",
+        "D": "po ponad 800 ms ciszy"
+      },
+      "correct": "D",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 9: Pierwszy bajt strumienia SSE.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 9 (Pierwszy bajt strumienia SSE) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "poniżej 400 ms",
+        "B": "401",
+        "C": "302",
+        "D": "200"
+      },
+      "correct": "A",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 9: Pierwszy bajt strumienia SSE.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 10 (Połączenia TCP dla 5 kolejnych żądań) — co pokaże wersja z błędami?",
+      "options": {
+        "A": "303",
+        "B": "http://atlas.example/panel",
+        "C": "5",
+        "D": "/panel"
+      },
+      "correct": "C",
+      "explanation": "Dowód błędu zebrany w laboratorium.",
+      "code": "Sonda 10: Połączenia TCP dla 5 kolejnych żądań.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    },
+    {
+      "question": "Sonda 10 (Połączenia TCP dla 5 kolejnych żądań) — co pokaże wersja po poprawce?",
+      "options": {
+        "A": "http://atlas.example/panel",
+        "B": "1",
+        "C": "303",
+        "D": "/panel"
+      },
+      "correct": "B",
+      "explanation": "Ta wartość powinna stać się asercją testu regresji.",
+      "code": "Sonda 10: Połączenia TCP dla 5 kolejnych żądań.\nTo samo API Atlasu działa w wersji z błędami (BROKEN) i po poprawkach (FIXED), za lokalnym proxy. Przewiduj wynik sondy w obu wersjach na podstawie spraw z lekcji: cache public, ciasteczko z Path=/login, absolutny redirect z http i 302, CORS odbijający Origin bez Vary, SSE bez heartbeat, Connection: close w każdej odpowiedzi."
+    }
+  ]
 }
