@@ -1,5 +1,1432 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Katalog, który pamięta wszystkich",
+      "body": "Atlas ma przejść z lokalnych kont na logowanie kontami firmowymi z Active Directory, a mentorzy mają dostawać rolę na podstawie grupy w katalogu. Zespół musi zdecydować: bind po LDAPS czy federacja przez IdP, jakie uprawnienia dać kontu technicznemu, jak bezpiecznie budować filtry i co SOC powinien widzieć w logach kontrolerów domeny.\n\nW tej lekcji poznasz model danych LDAP, przebieg logowania Spring Security LDAP, podstawy Active Directory i protokołu Kerberos oraz zdarzenia, po których obrońcy rozpoznają nadużycia. Laboratorium uruchamia wbudowany serwer LDAP z LDAPS i syntetycznymi kontami.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "LDAP: drzewo, DN i atrybuty",
+      "body": "LDAP (Lightweight Directory Access Protocol, RFC 4511) to protokół dostępu do katalogu o strukturze drzewa (DIT). Każdy wpis ma unikalną nazwę DN, np. uid=ala,ou=people,dc=atlas,dc=example, złożoną z RDN-ów od liścia do korzenia. Klasy obiektów (objectClass: inetOrgPerson, groupOfNames) określają dozwolone atrybuty: uid, cn, mail, member.\n\nPorty: 389 dla LDAP (opcjonalnie z StartTLS) i 636 dla LDAPS, czyli LDAP w TLS od pierwszego bajtu. Operacja bind uwierzytelnia połączenie: simple bind wysyła DN i hasło (bez TLS jawnym tekstem), SASL pozwala użyć np. Kerberosa (GSSAPI). Bind bez DN i hasła jest anonimowy, a DN z pustym hasłem to według RFC 4513 bind nieuwierzytelniony — nie wolno traktować go jako logowania.",
+      "code": null,
+      "image": "netsec/ns16-06-dit.svg",
+      "imageAlt": "Drzewo katalogu laboratorium. dc=atlas,dc=example: korzeń (base DN): ou=people: ou=groups. uid=ala,ou=people,...: objectClass: inetOrgPerson: uid, cn, sn: userPassword (serwer). cn=mentors,ou=groups,...: objectClass: groupOfNames: member: uid=ala,...: → ROLE_MENTORS. LDAP 389 (+StartTLS), LDAPS 636. DN czyta się od liścia do korzenia."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Książka telefoniczna z zamkami",
+      "body": "Katalog to firmowa książka telefoniczna ułożona według oddziałów i działów. Konto techniczne aplikacji może w niej wyszukać, gdzie pracuje Ala, ale nie zna jej klucza. Logowanie polega na tym, że aplikacja prosi katalog: „sprawdź, czy ten klucz otwiera zamek Ali” (bind). Jeżeli aplikacja zamiast tego kopiuje klucze wszystkich do siebie, by porównywać je samodzielnie, właśnie stworzyła drugi sejf, który trzeba chronić.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Logowanie Spring Security LDAP: search, a potem bind",
+      "body": "LdapAuthenticationProvider deleguje do dwóch komponentów. BindAuthenticator najpierw wyszukuje DN użytkownika filtrem (uid={0}) jako konto techniczne, a potem wykonuje bind tym DN i podanym hasłem — o poprawności hasła decyduje serwer katalogu. DefaultLdapAuthoritiesPopulator szuka grup z (member={0}) i zamienia atrybut cn na role: cn=mentors → ROLE_MENTORS.\n\nAlternatywa PasswordComparisonAuthenticator porównuje hasło z atrybutem userPassword, więc konto techniczne musi mieć do niego dostęp; unikaj jej. Dla Active Directory jest ActiveDirectoryLdapAuthenticationProvider, który wykonuje bind nazwą UPN (ala@atlas.example) i czyta grupy z memberOf.",
+      "code": null,
+      "image": "netsec/ns16-06-bind.svg",
+      "imageAlt": "Spring Security LDAP: search, bind, grupy. 1. Search: konto techniczne: (uid={0}) → DN: {0} kodowane RFC 4515. 2. Bind: DN + hasło użytkownika: decyduje serwer: puste hasło → odmowa. 3. Grupy: (member={0}): cn → ROLE_CN: bez grup → brak ról. Wszystko po LDAPS; nazwa hosta musi pasować do certyfikatu (127.0.0.1 odrzucone w labie)."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Konfiguracja LDAPS w Spring Security",
+      "body": "Adres zaczyna się od ldaps://, a nazwa hosta musi zgadzać się z certyfikatem serwera. Konto techniczne ma tylko prawo wyszukiwania w potrzebnych gałęziach. Placeholder {0} w filtrze jest kodowany przez Springa zgodnie z RFC 4515.",
+      "code": "@Bean\nDefaultSpringSecurityContextSource contextSource(LdapProps p) {\n  var ctx = new DefaultSpringSecurityContextSource(\"ldaps://ldap.atlas.example:636/dc=atlas,dc=example\");\n  ctx.setUserDn(p.serviceDn());            // np. uid=svc-reports,ou=people,...\n  ctx.setPassword(p.servicePassword());    // z menedżera sekretów, nie z repozytorium\n  return ctx;\n}\n\n@Bean\nAuthenticationProvider ldapProvider(DefaultSpringSecurityContextSource ctx) {\n  var bind = new BindAuthenticator(ctx);\n  bind.setUserSearch(new FilterBasedLdapUserSearch(\"ou=people\", \"(uid={0})\", ctx));\n  var groups = new DefaultLdapAuthoritiesPopulator(ctx, \"ou=groups\"); // (member={0}) -> ROLE_<CN>\n  return new LdapAuthenticationProvider(bind, groups);\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: wbudowany LDAP z LDAPS",
+      "body": "Projekt Maven uruchamia serwer UnboundID z listenerem LDAPS. Certyfikat dla localhost generuje keytool z JDK, a klient ufa tylko jemu. Testy sprawdzają: logowanie i mapowanie grup na role, odrzucenie złego i pustego hasła, odmowę połączenia ldaps://127.0.0.1 (nazwa spoza certyfikatu), odpowiedź serwera na bind nieuwierzytelniony oraz tabelę 10 wejść wklejonych do filtra naiwnie i po zakodowaniu. Konta i hasła są syntetyczne; OpenLDAP lub AD w kontenerze to rozszerzenie, którego laboratorium nie testuje.",
+      "code": "./mvnw -f scripts/content-migration/netsec/lessons/ns16_06_ldap_lab/pom.xml test\n\nala -> [ROLE_MENTORS], adam -> [ROLE_ADMINS], bartek -> []\nREJECT: złe hasło, puste hasło (BindAuthenticator)\nREJECT: ldaps://127.0.0.1 — certyfikat wystawiony dla localhost\nUNAUTHENTICATED BIND (serwer UnboundID): 53 (unwilling to perform)\n\nala                  naiwnie=1            zakodowane=ala                                bezpiecznie=1\n*                    naiwnie=4            zakodowane=\\2a                                bezpiecznie=0\na*                   naiwnie=2            zakodowane=a\\2a                               bezpiecznie=0\nala)(uid=*           naiwnie=1            zakodowane=ala\\29\\28uid=\\2a                   bezpiecznie=0\n*)(objectClass=*     naiwnie=4            zakodowane=\\2a\\29\\28objectClass=\\2a           bezpiecznie=0\nadam)(|(uid=*        naiwnie=błąd filtra  zakodowane=adam\\29\\28|\\28uid=\\2a              bezpiecznie=0\nsvc*                 naiwnie=1            zakodowane=svc\\2a                             bezpiecznie=0\nbartek               naiwnie=1            zakodowane=bartek                             bezpiecznie=1\n(                    naiwnie=błąd filtra  zakodowane=\\28                                bezpiecznie=0\n*)(|(cn=Adam*)       naiwnie=1            zakodowane=\\2a\\29\\28|\\28cn=Adam\\2a\\29         bezpiecznie=0\nRESULT: OK\nTests run: 5, Failures: 0, Errors: 0"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Bezpieczna integracja aplikacji z katalogiem",
+      "body": "1. Najpierw rozważ federację (OIDC/SAML przez IdP połączony z AD): aplikacja nie widzi wtedy haseł.\n2. Jeśli potrzebny jest bind, używaj wyłącznie LDAPS albo StartTLS z weryfikacją certyfikatu i nazwy hosta.\n3. Utwórz osobne konto techniczne z prawem odczytu tylko potrzebnych gałęzi i atrybutów; w AD rozważ gMSA dla usług Windows.\n4. Buduj filtry przez parametry ({0}) albo jawne kodowanie RFC 4515; nigdy przez sklejanie napisów.\n5. Odrzucaj puste hasła przed wywołaniem bind.\n6. Mapuj grupy na role jawnie i testuj użytkownika bez grup.\n7. Ustal limit prób logowania, aby aplikacja nie stała się narzędziem do zgadywania haseł i blokowania kont w domenie.\n8. Loguj sukcesy i porażki bez haseł, z nazwą użytkownika i adresem źródłowym.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Wstrzyknięcie do filtra LDAP",
+      "body": "Filtr LDAP (RFC 4515) ma składnię prefiksową: (&(objectClass=inetOrgPerson)(uid=ala)). Znaki * ( ) \\ i NUL mają w nim specjalne znaczenie i w wartości muszą być zapisane jako \\2a, \\28, \\29, \\5c, \\00. Gdy aplikacja wkleja wejście użytkownika do filtra, gwiazdka zamienia równość w dopasowanie wzorca, a nawiasy dodają nowe warunki.\n\nW laboratorium wejście * zwraca wszystkie 4 konta, a *)(|(cn=Adam*) dopisuje alternatywę po innym atrybucie i znajduje administratora. Te same wartości zakodowane metodą LdapEncoder.filterEncode nie pasują do żadnego wpisu. Błędy składni (np. samo „(”) też są sygnałem w logach: ktoś testuje filtr.",
+      "code": null,
+      "image": "netsec/ns16-06-injection.svg",
+      "imageAlt": "Ten sam filtr, naiwnie i po zakodowaniu. Wejście: *: *)(|(cn=Adam*): (. Sklejony filtr: 4 wpisy: 1 wpis (admin): błąd filtra. filterEncode: \\2a → 0: \\2a\\29\\28|... → 0: \\28 → 0. Wyniki z testu laboratorium na serwerze UnboundID."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Active Directory w pigułce",
+      "body": "Active Directory to usługa katalogowa Microsoftu: las (forest) zawiera domeny, domeny jednostki organizacyjne (OU), a kontrolery domeny (DC) przechowują i replikują dane. Zasady grupy (GPO) podpięte do OU konfigurują komputery i użytkowników. Katalog globalny odpowiada na portach 3268/3269. Konto ma sAMAccountName (ATLAS\\ala) i UPN (ala@atlas.example).\n\nKonta usług to częsty słaby punkt: hasła ustawione raz na lata, szerokie uprawnienia i SPN pozwalający na żądanie biletu do usługi. Group Managed Service Accounts (gMSA) mają długie, automatycznie rotowane hasła. Konta uprzywilejowane chroni się modelem warstw (tier 0: DC i tożsamość, tier 1: serwery, tier 2: stacje robocze), grupą Protected Users i stacjami PAW.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Kerberos: bilety, zegar i nadużycia",
+      "body": "Kerberos (port 88) uwierzytelnia bez przesyłania hasła. Klient prosi KDC o TGT (AS-REQ/AS-REP, z pre-autentykacją), potem za pomocą TGT o bilet do konkretnej usługi wskazanej przez SPN (TGS-REQ/TGS-REP), a na koniec okazuje go usłudze (AP-REQ). TGT jest zaszyfrowany kluczem konta krbtgt, bilet usługi kluczem konta usługi. Domyślna tolerancja różnicy zegarów w AD to 5 minut — rozjechany czas daje błędy logowania.\n\nZnane nadużycia warto znać od strony detekcji: Kerberoasting to żądanie biletów do usług, by łamać offline hasła kont usług (sygnał: wiele zdarzeń 4769 od jednego konta, często z szyfrowaniem RC4 0x17); AS-REP roasting dotyczy kont z wyłączoną pre-autentykacją; Golden Ticket to bilety podrobione kluczem krbtgt. Obrona: długie hasła lub gMSA, AES zamiast RC4, wymagana pre-autentykacja, dwukrotna zmiana hasła krbtgt po incydencie.",
+      "code": null,
+      "image": "netsec/ns16-06-kerberos.svg",
+      "imageAlt": "Kerberos: od TGT do usługi. AS-REQ / AS-REP: pre-autentykacja: TGT (klucz krbtgt): zdarzenie 4768 / 4771. TGS-REQ / TGS-REP: TGT + SPN usługi: bilet usługi: zdarzenie 4769. AP-REQ: bilet do usługi: usługa sprawdza bilet: zegar ±5 min. Kerberoasting: masowe 4769, często RC4 (0x17). Obrona: gMSA, AES, długie hasła kont usług."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Hardening i monitorowanie katalogu",
+      "body": "Wymuś podpisywanie LDAP i channel binding na kontrolerach domeny oraz używanie LDAPS; zdarzenie 2889 w dzienniku Directory Service wskazuje klientów wykonujących niepodpisane bindy. Ograniczaj NTLM, wyłączaj stare protokoły i szyfry, nadawaj prawa delegacji tylko tam, gdzie są konieczne, i regularnie przeglądaj członkostwo grup uprzywilejowanych.\n\nKluczowe identyfikatory zdarzeń zabezpieczeń Windows: 4624 udane logowanie, 4625 nieudane logowanie, 4740 blokada konta, 4768 żądanie TGT, 4769 żądanie biletu usługi, 4771 nieudana pre-autentykacja Kerberos, 4776 walidacja poświadczeń NTLM, 4728/4732/4756 dodanie do grupy zabezpieczeń. W SIEM koreluj je z logami aplikacji, która wykonuje bind.",
+      "code": null,
+      "image": "netsec/ns16-06-events.svg",
+      "imageAlt": "Co SOC obserwuje w domenie. Logowania: 4624 sukces: 4625 porażka: 4740 blokada. Kerberos i NTLM: 4768 TGT, 4769 usługa: 4771 pre-auth: 4776 NTLM. Zmiany i LDAP: 4728/4732/4756 grupy: 2889 niepodpisane bindy: koreluj z logiem aplikacji. Aplikacja z bindem LDAP generuje 4625 i 4740 w domenie — limituj próby po swojej stronie."
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Filtr sklejany z napisów",
+      "body": "Ten kod działa dla zwykłych loginów, ale wejście * lub sekwencja z nawiasami zmienia znaczenie filtra. Jeżeli wynik wyszukiwania decyduje o dostępie (np. „czy użytkownik jest w grupie admins”), wstrzyknięcie może poszerzyć uprawnienia. Dodatkowo puste hasło przekazane do bind może zostać potraktowane jako bind nieuwierzytelniony.",
+      "code": "// BŁĄD: wejście użytkownika w filtrze bez kodowania.\nString filter = \"(&(objectClass=inetOrgPerson)(uid=\" + username + \"))\";\nvar users = ldap.search(\"ou=people\", filter, mapper);\n\n// BŁĄD: brak kontroli pustego hasła przed bind.\nctx.getContext(userDn, password);"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Parametry, kodowanie i jawne odrzucenie pustych haseł",
+      "body": "Spring LDAP i Spring Security kodują parametry filtrów. Gdy musisz zbudować filtr ręcznie, użyj LdapEncoder.filterEncode albo klas z pakietu org.springframework.ldap.filter. BindAuthenticator w Spring Security sam odrzuca puste hasło; własny kod musi zrobić to jawnie.",
+      "code": "// Spring LDAP: parametr zakodowany zgodnie z RFC 4515.\nLdapQuery q = LdapQueryBuilder.query().base(\"ou=people\")\n    .where(\"objectClass\").is(\"inetOrgPerson\").and(\"uid\").is(username);\n\n// Ręcznie, gdy nie ma innej drogi:\nString filter = \"(&(objectClass=inetOrgPerson)(uid=\" + LdapEncoder.filterEncode(username) + \"))\";\n\nif (password == null || password.isEmpty()) throw new BadCredentialsException(\"Empty password\");"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Lista odbioru integracji z katalogiem",
+      "body": "Sprawdź: LDAPS lub StartTLS z weryfikacją nazwy hosta, konto techniczne z minimalnym dostępem i sekretem spoza repozytorium, bind zamiast porównywania haseł, odrzucenie pustego hasła, kodowanie filtrów, jawne mapowanie grup na role z testem użytkownika bez grup, limity prób logowania i logi bez haseł. Po stronie domeny: podpisywanie LDAP, gMSA dla usług, AES w Kerberos i monitorowanie zdarzeń 4768/4769/4771/4625.\n\nŹródła:\nRFC 4511 LDAP — https://www.rfc-editor.org/rfc/rfc4511.html\nRFC 4513 (uwierzytelnianie LDAP) — https://www.rfc-editor.org/rfc/rfc4513.html\nRFC 4515 (filtry) — https://www.rfc-editor.org/rfc/rfc4515.html\nSpring Security LDAP — https://docs.spring.io/spring-security/reference/servlet/authentication/passwords/ldap.html\nOWASP LDAP Injection Prevention — https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html\nMicrosoft: Kerberos authentication overview — https://learn.microsoft.com/windows-server/security/kerberos/kerberos-authentication-overview\nMITRE ATT&CK T1558.003 Kerberoasting — https://attack.mitre.org/techniques/T1558/003/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Gwiazdka w loginie — przygotuj analizę i test poprawki.\nFormularz wyszukiwania kolegów zwraca całą listę pracowników po wpisaniu * jako nazwy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 4515 wymaga kodowania znaków specjalnych.",
+      "solution": "Wniosek: Wejście jest wklejane do filtra LDAP bez kodowania.\nSprawdzenie: Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy.\nOdbiór: Wejście * jest kodowane jako \\2a i nie zwraca wpisów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nawiasy w nazwie — przygotuj analizę i test poprawki.\nLogin z sekwencją )(|(cn=Adam* daje dostęp do panelu jako konto znalezione przez inny atrybut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wynik wyszukiwania nie może sam przyznawać dostępu.",
+      "solution": "Wniosek: Nawiasy z wejścia dopisują nowe warunki do filtra.\nSprawdzenie: Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP.\nOdbiór: Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Puste hasło przechodzi — przygotuj analizę i test poprawki.\nWłasny kod logowania przyjmuje użytkownika z pustym polem hasła na jednym ze starszych serwerów katalogowych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: UnboundID odpowiada 53 unwilling to perform, ale nie każdy serwer.",
+      "solution": "Wniosek: DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony.\nSprawdzenie: Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła.\nOdbiór: Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasła jawnym tekstem — przygotuj analizę i test poprawki.\nAnaliza ruchu z segmentu serwerów pokazuje hasła w pakietach do portu 389.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zdarzenie 2889 wskazuje klientów niepodpisanych bindów.",
+      "solution": "Wniosek: Simple bind odbywa się bez TLS.\nSprawdzenie: Sprawdzić adres ldap:// w konfiguracji i obecność StartTLS.\nOdbiór: Połączenia używają LDAPS lub StartTLS, a port 389 bez TLS jest odrzucany przez DC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat nie pasuje — przygotuj analizę i test poprawki.\nPo zmianie adresu na IP aplikacja nie łączy się po LDAPS i zgłasza błąd nazwy w certyfikacie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie wyłączaj weryfikacji nazwy hosta, popraw adres lub certyfikat.",
+      "solution": "Wniosek: Nazwa w URL nie zgadza się z SAN certyfikatu serwera.\nSprawdzenie: Porównać host z URL z polem Subject Alternative Name certyfikatu.\nOdbiór: Aplikacja łączy się po nazwie z certyfikatu bez wyłączania weryfikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ufaj wszystkim certyfikatom — przygotuj analizę i test poprawki.\nW kodzie integracji jest TrustManager akceptujący każdy certyfikat, „bo testowy CA sprawiał problemy”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przejęcie bindu oznacza przejęcie haseł wszystkich logujących się.",
+      "solution": "Wniosek: Połączenie TLS nie uwierzytelnia serwera, więc możliwy jest podsłuch i podmiana.\nSprawdzenie: Wyszukać w kodzie własne TrustManager i HostnameVerifier.\nOdbiór: Aplikacja używa truststore z zaufanym CA i domyślnej weryfikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto techniczne Domain Admin — przygotuj analizę i test poprawki.\nKonto aplikacji do wyszukiwania użytkowników jest członkiem Domain Admins.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wyciek konfiguracji aplikacji nie może oznaczać przejęcia domeny.",
+      "solution": "Wniosek: Konto techniczne ma znacznie więcej uprawnień niż potrzeba.\nSprawdzenie: Przejrzeć członkostwo grup i prawa ACL konta technicznego.\nOdbiór: Konto ma tylko odczyt potrzebnych gałęzi i atrybutów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasło konta w repozytorium — przygotuj analizę i test poprawki.\nHasło konta technicznego LDAP znaleziono w application.yml w historii gita.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Usunięcie pliku nie usuwa sekretu z historii.",
+      "solution": "Wniosek: Sekret jest przechowywany w kodzie źródłowym.\nSprawdzenie: Przeszukać historię repozytorium skanerem sekretów.\nOdbiór: Hasło zmienione, sekret pobierany z menedżera sekretów, skaner w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Blokady kont po wdrożeniu — przygotuj analizę i test poprawki.\nPo uruchomieniu nowego formularza logowania wielu pracowników ma zablokowane konta (4740).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Aplikacja z bindem może stać się narzędziem DoS na konta.",
+      "solution": "Wniosek: Aplikacja pozwala na nieograniczone próby, które zużywają limit blokady domeny.\nSprawdzenie: Policzyć zdarzenia 4625 i 4740 według źródłowego serwera aplikacji.\nOdbiór: Aplikacja ma własny limit prób i opóźnienia poniżej progu blokady domeny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Użytkownik bez grup dostaje rolę — przygotuj analizę i test poprawki.\nNowy pracownik bez grup w katalogu widzi panel mentora.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Testuj przypadek pustej listy grup.",
+      "solution": "Wniosek: Mapowanie grup ma domyślną rolę o zbyt szerokich uprawnieniach.\nSprawdzenie: Zalogować konto testowe bez grup i wypisać authorities.\nOdbiór: Konto bez grup ma tylko podstawowe uprawnienia lub brak dostępu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Grupy zagnieżdżone — przygotuj analizę i test poprawki.\nMentor dodany do grupy zagnieżdżonej w cn=mentors nie dostaje roli.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. W AD można użyć reguły dopasowania LDAP_MATCHING_RULE_IN_CHAIN.",
+      "solution": "Wniosek: Wyszukiwanie grup nie uwzględnia zagnieżdżenia.\nSprawdzenie: Sprawdzić filtr grup i obsługę zagnieżdżeń w katalogu.\nOdbiór: Rola wynika z ustalonej polityki dla grup zagnieżdżonych, potwierdzonej testem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rozjechany zegar — przygotuj analizę i test poprawki.\nLogowanie Kerberos na serwerze aplikacji zawodzi, a w logach jest KRB_AP_ERR_SKEW.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Domyślna tolerancja w AD to 5 minut.",
+      "solution": "Wniosek: Różnica czasu między hostem a KDC przekracza tolerancję.\nSprawdzenie: Porównać czas serwera z DC i konfigurację NTP.\nOdbiór: Czas jest synchronizowany, a różnica mieści się poniżej 5 minut.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fala żądań biletów usług — przygotuj analizę i test poprawki.\nSIEM pokazuje setki zdarzeń 4769 dla różnych SPN z jednego konta użytkownika w ciągu minuty, z typem szyfrowania 0x17.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 0x17 oznacza RC4-HMAC.",
+      "solution": "Wniosek: Wzorzec odpowiada Kerberoastingowi — pobieraniu biletów do łamania offline.\nSprawdzenie: Zestawić 4769 według konta, liczby SPN i typu szyfrowania z linią bazową.\nOdbiór: Alert uruchamia się dla anomalii, a konta usług mają długie hasła lub gMSA i AES.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto bez pre-autentykacji — przygotuj analizę i test poprawki.\nPrzegląd katalogu wykazał konta z flagą „Do not require Kerberos preauthentication”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zwykle to pozostałość po starych systemach.",
+      "solution": "Wniosek: Konta są podatne na AS-REP roasting.\nSprawdzenie: Wyszukać konta z flagą DONT_REQ_PREAUTH i sprawdzić uzasadnienie.\nOdbiór: Flaga jest wyłączona, a wyjątki udokumentowane i monitorowane (4768 z typem pre-auth 0).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stare hasło konta usługi — przygotuj analizę i test poprawki.\nKonto usługi z SPN ma hasło niezmieniane od 9 lat i uprawnienia administracyjne na serwerach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. gMSA rotuje hasło automatycznie.",
+      "solution": "Wniosek: Słabe, stałe hasło konta usługi zwiększa ryzyko łamania biletów offline.\nSprawdzenie: Sprawdzić pwdLastSet i uprawnienia kont z SPN.\nOdbiór: Konto zastąpione gMSA albo hasło długie, losowe i rotowane, uprawnienia ograniczone.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podejrzenie Golden Ticket — przygotuj analizę i test poprawki.\nPo incydencie z przejęciem DC zespół zmienił hasła administratorów, ale nadal widzi bilety z nienaturalnie długim czasem życia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dwukrotna zmiana unieważnia oba zapamiętane klucze.",
+      "solution": "Wniosek: Klucz krbtgt mógł zostać przejęty i bilety są fałszowane.\nSprawdzenie: Sprawdzić historię zmiany hasła krbtgt i anomalie czasu życia biletów.\nOdbiór: Hasło krbtgt zmienione dwukrotnie z odstępem replikacji, anomalie zniknęły.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Porównywanie haseł — przygotuj analizę i test poprawki.\nAplikacja używa PasswordComparisonAuthenticator, a konto techniczne ma odczyt atrybutu userPassword wszystkich użytkowników.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bind zostawia weryfikację hasła serwerowi.",
+      "solution": "Wniosek: Konto techniczne ma dostęp do skrótów haseł całego katalogu.\nSprawdzenie: Sprawdzić typ authenticatora i ACL na userPassword.\nOdbiór: Aplikacja używa BindAuthenticator, a konto techniczne nie czyta userPassword.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nieznane źródło bindów — przygotuj analizę i test poprawki.\nZdarzenia 2889 pokazują niepodpisane bindy z adresu, którego nikt nie rozpoznaje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przed wymuszeniem zbierz listę klientów z 2889.",
+      "solution": "Wniosek: W sieci działa nieudokumentowany klient LDAP bez podpisywania.\nSprawdzenie: Zidentyfikować host i proces po adresie i porcie źródłowym.\nOdbiór: Klient jest zaktualizowany lub wyłączony, a DC wymusza podpisywanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dodanie do Domain Admins — przygotuj analizę i test poprawki.\nO 3:12 w nocy pojawiło się zdarzenie 4728 dodające konto do grupy Domain Admins bez zgłoszenia zmiany.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Grupy uprzywilejowane monitoruj w czasie rzeczywistym.",
+      "solution": "Wniosek: Nieautoryzowana zmiana członkostwa grupy uprzywilejowanej.\nSprawdzenie: Powiązać zdarzenie z kontem wykonującym i zgłoszeniami zmian.\nOdbiór: Każda zmiana grup tier 0 ma zgłoszenie, a niezgłoszone generują alert krytyczny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyszukiwarka anonimowa — przygotuj analizę i test poprawki.\nSkaner wewnętrzny pobrał listę wszystkich użytkowników przez anonimowy bind do katalogu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lista kont ułatwia password spraying.",
+      "solution": "Wniosek: Katalog pozwala na anonimowe odczyty danych.\nSprawdzenie: Wykonać wyszukiwanie bez uwierzytelnienia z hosta testowego.\nOdbiór: Anonimowy bind nie zwraca danych użytkowników.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wejście 1: ala\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: 1. Zakodowane: ala. Bezpiecznie: 1 (zwykła nazwa konta). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    },
+    {
+      "prompt": "Wejście 2: *\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: 4. Zakodowane: \\2a. Bezpiecznie: 0 (zakodowana wartość nie pasuje do żadnego uid). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    },
+    {
+      "prompt": "Wejście 3: a*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: 2. Zakodowane: a\\2a. Bezpiecznie: 0 (zakodowana wartość nie pasuje do żadnego uid). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    },
+    {
+      "prompt": "Wejście 4: ala)(uid=*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: 1. Zakodowane: ala\\29\\28uid=\\2a. Bezpiecznie: 0 (zakodowana wartość nie pasuje do żadnego uid). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    },
+    {
+      "prompt": "Wejście 5: *)(objectClass=*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: 4. Zakodowane: \\2a\\29\\28objectClass=\\2a. Bezpiecznie: 0 (zakodowana wartość nie pasuje do żadnego uid). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    },
+    {
+      "prompt": "Wejście 6: adam)(|(uid=*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: błąd filtra. Zakodowane: adam\\29\\28|\\28uid=\\2a. Bezpiecznie: 0 (zakodowana wartość nie pasuje do żadnego uid). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    },
+    {
+      "prompt": "Wejście 7: svc*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: 1. Zakodowane: svc\\2a. Bezpiecznie: 0 (zakodowana wartość nie pasuje do żadnego uid). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    },
+    {
+      "prompt": "Wejście 8: bartek\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: 1. Zakodowane: bartek. Bezpiecznie: 1 (zwykła nazwa konta). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    },
+    {
+      "prompt": "Wejście 9: (\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: błąd filtra. Zakodowane: \\28. Bezpiecznie: 0 (zakodowana wartość nie pasuje do żadnego uid). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    },
+    {
+      "prompt": "Wejście 10: *)(|(cn=Adam*)\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny.",
+      "hint": "Wklej wejście w miejsce WEJŚCIE i policz nawiasy. * to dopasowanie wzorca. Przy kodowaniu zamień * ( ) \\ na \\2a \\28 \\29 \\5c.",
+      "solution": "Naiwnie: 1. Zakodowane: \\2a\\29\\28|\\28cn=Adam\\2a\\29. Bezpiecznie: 0 (zakodowana wartość nie pasuje do żadnego uid). Wyniki potwierdza test filterInjectionTable w scripts/content-migration/netsec/lessons/ns16_06_ldap_lab."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Gwiazdka w loginie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "B": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "C": "Simple bind odbywa się bez TLS",
+        "D": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony"
+      },
+      "correct": "A",
+      "explanation": "RFC 4515 wymaga kodowania znaków specjalnych.",
+      "code": "Formularz wyszukiwania kolegów zwraca całą listę pracowników po wpisaniu * jako nazwy."
+    },
+    {
+      "question": "Gwiazdka w loginie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "B": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "C": "Sprawdzić adres ldap:// w konfiguracji i obecność StartTLS",
+        "D": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 4515 wymaga kodowania znaków specjalnych.",
+      "code": "Formularz wyszukiwania kolegów zwraca całą listę pracowników po wpisaniu * jako nazwy."
+    },
+    {
+      "question": "Gwiazdka w loginie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Połączenia używają LDAPS lub StartTLS, a port 389 bez TLS jest odrzucany przez DC",
+        "B": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "C": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "D": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 4515 wymaga kodowania znaków specjalnych.",
+      "code": "Formularz wyszukiwania kolegów zwraca całą listę pracowników po wpisaniu * jako nazwy."
+    },
+    {
+      "question": "Nawiasy w nazwie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Simple bind odbywa się bez TLS",
+        "B": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "C": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "D": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony"
+      },
+      "correct": "C",
+      "explanation": "Wynik wyszukiwania nie może sam przyznawać dostępu.",
+      "code": "Login z sekwencją )(|(cn=Adam* daje dostęp do panelu jako konto znalezione przez inny atrybut."
+    },
+    {
+      "question": "Nawiasy w nazwie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić adres ldap:// w konfiguracji i obecność StartTLS",
+        "B": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "C": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "D": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wynik wyszukiwania nie może sam przyznawać dostępu.",
+      "code": "Login z sekwencją )(|(cn=Adam* daje dostęp do panelu jako konto znalezione przez inny atrybut."
+    },
+    {
+      "question": "Nawiasy w nazwie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "B": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "C": "Połączenia używają LDAPS lub StartTLS, a port 389 bez TLS jest odrzucany przez DC",
+        "D": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wynik wyszukiwania nie może sam przyznawać dostępu.",
+      "code": "Login z sekwencją )(|(cn=Adam* daje dostęp do panelu jako konto znalezione przez inny atrybut."
+    },
+    {
+      "question": "Puste hasło przechodzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "B": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "C": "Simple bind odbywa się bez TLS",
+        "D": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: UnboundID odpowiada 53 unwilling to perform, ale nie każdy serwer.",
+      "code": "Własny kod logowania przyjmuje użytkownika z pustym polem hasła na jednym ze starszych serwerów katalogowych."
+    },
+    {
+      "question": "Puste hasło przechodzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "B": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "C": "Sprawdzić adres ldap:// w konfiguracji i obecność StartTLS",
+        "D": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: UnboundID odpowiada 53 unwilling to perform, ale nie każdy serwer.",
+      "code": "Własny kod logowania przyjmuje użytkownika z pustym polem hasła na jednym ze starszych serwerów katalogowych."
+    },
+    {
+      "question": "Puste hasło przechodzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Połączenia używają LDAPS lub StartTLS, a port 389 bez TLS jest odrzucany przez DC",
+        "B": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "C": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "D": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: UnboundID odpowiada 53 unwilling to perform, ale nie każdy serwer.",
+      "code": "Własny kod logowania przyjmuje użytkownika z pustym polem hasła na jednym ze starszych serwerów katalogowych."
+    },
+    {
+      "question": "Hasła jawnym tekstem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "B": "Simple bind odbywa się bez TLS",
+        "C": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "D": "Nawiasy z wejścia dopisują nowe warunki do filtra"
+      },
+      "correct": "B",
+      "explanation": "Zdarzenie 2889 wskazuje klientów niepodpisanych bindów.",
+      "code": "Analiza ruchu z segmentu serwerów pokazuje hasła w pakietach do portu 389."
+    },
+    {
+      "question": "Hasła jawnym tekstem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić adres ldap:// w konfiguracji i obecność StartTLS",
+        "B": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "C": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "D": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zdarzenie 2889 wskazuje klientów niepodpisanych bindów.",
+      "code": "Analiza ruchu z segmentu serwerów pokazuje hasła w pakietach do portu 389."
+    },
+    {
+      "question": "Hasła jawnym tekstem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "B": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "C": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "D": "Połączenia używają LDAPS lub StartTLS, a port 389 bez TLS jest odrzucany przez DC"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zdarzenie 2889 wskazuje klientów niepodpisanych bindów.",
+      "code": "Analiza ruchu z segmentu serwerów pokazuje hasła w pakietach do portu 389."
+    },
+    {
+      "question": "Certyfikat nie pasuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "B": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "C": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "D": "Nazwa w URL nie zgadza się z SAN certyfikatu serwera"
+      },
+      "correct": "D",
+      "explanation": "Nie wyłączaj weryfikacji nazwy hosta, popraw adres lub certyfikat.",
+      "code": "Po zmianie adresu na IP aplikacja nie łączy się po LDAPS i zgłasza błąd nazwy w certyfikacie."
+    },
+    {
+      "question": "Certyfikat nie pasuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "B": "Porównać host z URL z polem Subject Alternative Name certyfikatu",
+        "C": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "D": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie wyłączaj weryfikacji nazwy hosta, popraw adres lub certyfikat.",
+      "code": "Po zmianie adresu na IP aplikacja nie łączy się po LDAPS i zgłasza błąd nazwy w certyfikacie."
+    },
+    {
+      "question": "Certyfikat nie pasuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "B": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "C": "Aplikacja łączy się po nazwie z certyfikatu bez wyłączania weryfikacji",
+        "D": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie wyłączaj weryfikacji nazwy hosta, popraw adres lub certyfikat.",
+      "code": "Po zmianie adresu na IP aplikacja nie łączy się po LDAPS i zgłasza błąd nazwy w certyfikacie."
+    },
+    {
+      "question": "Ufaj wszystkim certyfikatom — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Połączenie TLS nie uwierzytelnia serwera, więc możliwy jest podsłuch i podmiana",
+        "B": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "C": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "D": "Wejście jest wklejane do filtra LDAP bez kodowania"
+      },
+      "correct": "A",
+      "explanation": "Przejęcie bindu oznacza przejęcie haseł wszystkich logujących się.",
+      "code": "W kodzie integracji jest TrustManager akceptujący każdy certyfikat, „bo testowy CA sprawiał problemy”."
+    },
+    {
+      "question": "Ufaj wszystkim certyfikatom — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wyszukać w kodzie własne TrustManager i HostnameVerifier",
+        "B": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "C": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "D": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przejęcie bindu oznacza przejęcie haseł wszystkich logujących się.",
+      "code": "W kodzie integracji jest TrustManager akceptujący każdy certyfikat, „bo testowy CA sprawiał problemy”."
+    },
+    {
+      "question": "Ufaj wszystkim certyfikatom — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "B": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "C": "Aplikacja używa truststore z zaufanym CA i domyślnej weryfikacji",
+        "D": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przejęcie bindu oznacza przejęcie haseł wszystkich logujących się.",
+      "code": "W kodzie integracji jest TrustManager akceptujący każdy certyfikat, „bo testowy CA sprawiał problemy”."
+    },
+    {
+      "question": "Konto techniczne Domain Admin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "B": "Konto techniczne ma znacznie więcej uprawnień niż potrzeba",
+        "C": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "D": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony"
+      },
+      "correct": "B",
+      "explanation": "Wyciek konfiguracji aplikacji nie może oznaczać przejęcia domeny.",
+      "code": "Konto aplikacji do wyszukiwania użytkowników jest członkiem Domain Admins."
+    },
+    {
+      "question": "Konto techniczne Domain Admin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "B": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "C": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "D": "Przejrzeć członkostwo grup i prawa ACL konta technicznego"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wyciek konfiguracji aplikacji nie może oznaczać przejęcia domeny.",
+      "code": "Konto aplikacji do wyszukiwania użytkowników jest członkiem Domain Admins."
+    },
+    {
+      "question": "Konto techniczne Domain Admin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "B": "Konto ma tylko odczyt potrzebnych gałęzi i atrybutów",
+        "C": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "D": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wyciek konfiguracji aplikacji nie może oznaczać przejęcia domeny.",
+      "code": "Konto aplikacji do wyszukiwania użytkowników jest członkiem Domain Admins."
+    },
+    {
+      "question": "Hasło konta w repozytorium — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "B": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "C": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "D": "Sekret jest przechowywany w kodzie źródłowym"
+      },
+      "correct": "D",
+      "explanation": "Usunięcie pliku nie usuwa sekretu z historii.",
+      "code": "Hasło konta technicznego LDAP znaleziono w application.yml w historii gita."
+    },
+    {
+      "question": "Hasło konta w repozytorium — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "B": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "C": "Przeszukać historię repozytorium skanerem sekretów",
+        "D": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Usunięcie pliku nie usuwa sekretu z historii.",
+      "code": "Hasło konta technicznego LDAP znaleziono w application.yml w historii gita."
+    },
+    {
+      "question": "Hasło konta w repozytorium — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Hasło zmienione, sekret pobierany z menedżera sekretów, skaner w CI",
+        "B": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "C": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "D": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Usunięcie pliku nie usuwa sekretu z historii.",
+      "code": "Hasło konta technicznego LDAP znaleziono w application.yml w historii gita."
+    },
+    {
+      "question": "Blokady kont po wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "B": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "C": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "D": "Aplikacja pozwala na nieograniczone próby, które zużywają limit blokady domeny"
+      },
+      "correct": "D",
+      "explanation": "Aplikacja z bindem może stać się narzędziem DoS na konta.",
+      "code": "Po uruchomieniu nowego formularza logowania wielu pracowników ma zablokowane konta (4740)."
+    },
+    {
+      "question": "Blokady kont po wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć zdarzenia 4625 i 4740 według źródłowego serwera aplikacji",
+        "B": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "C": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "D": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Aplikacja z bindem może stać się narzędziem DoS na konta.",
+      "code": "Po uruchomieniu nowego formularza logowania wielu pracowników ma zablokowane konta (4740)."
+    },
+    {
+      "question": "Blokady kont po wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "B": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "C": "Aplikacja ma własny limit prób i opóźnienia poniżej progu blokady domeny",
+        "D": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Aplikacja z bindem może stać się narzędziem DoS na konta.",
+      "code": "Po uruchomieniu nowego formularza logowania wielu pracowników ma zablokowane konta (4740)."
+    },
+    {
+      "question": "Użytkownik bez grup dostaje rolę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "B": "Mapowanie grup ma domyślną rolę o zbyt szerokich uprawnieniach",
+        "C": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "D": "Nawiasy z wejścia dopisują nowe warunki do filtra"
+      },
+      "correct": "B",
+      "explanation": "Testuj przypadek pustej listy grup.",
+      "code": "Nowy pracownik bez grup w katalogu widzi panel mentora."
+    },
+    {
+      "question": "Użytkownik bez grup dostaje rolę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "B": "Zalogować konto testowe bez grup i wypisać authorities",
+        "C": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "D": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Testuj przypadek pustej listy grup.",
+      "code": "Nowy pracownik bez grup w katalogu widzi panel mentora."
+    },
+    {
+      "question": "Użytkownik bez grup dostaje rolę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "B": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "C": "Konto bez grup ma tylko podstawowe uprawnienia lub brak dostępu",
+        "D": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Testuj przypadek pustej listy grup.",
+      "code": "Nowy pracownik bez grup w katalogu widzi panel mentora."
+    },
+    {
+      "question": "Grupy zagnieżdżone — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "B": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "C": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "D": "Wyszukiwanie grup nie uwzględnia zagnieżdżenia"
+      },
+      "correct": "D",
+      "explanation": "W AD można użyć reguły dopasowania LDAP_MATCHING_RULE_IN_CHAIN.",
+      "code": "Mentor dodany do grupy zagnieżdżonej w cn=mentors nie dostaje roli."
+    },
+    {
+      "question": "Grupy zagnieżdżone — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić filtr grup i obsługę zagnieżdżeń w katalogu",
+        "B": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "C": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "D": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. W AD można użyć reguły dopasowania LDAP_MATCHING_RULE_IN_CHAIN.",
+      "code": "Mentor dodany do grupy zagnieżdżonej w cn=mentors nie dostaje roli."
+    },
+    {
+      "question": "Grupy zagnieżdżone — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "B": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "C": "Rola wynika z ustalonej polityki dla grup zagnieżdżonych, potwierdzonej testem",
+        "D": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. W AD można użyć reguły dopasowania LDAP_MATCHING_RULE_IN_CHAIN.",
+      "code": "Mentor dodany do grupy zagnieżdżonej w cn=mentors nie dostaje roli."
+    },
+    {
+      "question": "Rozjechany zegar — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "B": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "C": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "D": "Różnica czasu między hostem a KDC przekracza tolerancję"
+      },
+      "correct": "D",
+      "explanation": "Domyślna tolerancja w AD to 5 minut.",
+      "code": "Logowanie Kerberos na serwerze aplikacji zawodzi, a w logach jest KRB_AP_ERR_SKEW."
+    },
+    {
+      "question": "Rozjechany zegar — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać czas serwera z DC i konfigurację NTP",
+        "B": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "C": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "D": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Domyślna tolerancja w AD to 5 minut.",
+      "code": "Logowanie Kerberos na serwerze aplikacji zawodzi, a w logach jest KRB_AP_ERR_SKEW."
+    },
+    {
+      "question": "Rozjechany zegar — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "B": "Czas jest synchronizowany, a różnica mieści się poniżej 5 minut",
+        "C": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "D": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Domyślna tolerancja w AD to 5 minut.",
+      "code": "Logowanie Kerberos na serwerze aplikacji zawodzi, a w logach jest KRB_AP_ERR_SKEW."
+    },
+    {
+      "question": "Fala żądań biletów usług — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "B": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "C": "Wzorzec odpowiada Kerberoastingowi — pobieraniu biletów do łamania offline",
+        "D": "Nawiasy z wejścia dopisują nowe warunki do filtra"
+      },
+      "correct": "C",
+      "explanation": "0x17 oznacza RC4-HMAC.",
+      "code": "SIEM pokazuje setki zdarzeń 4769 dla różnych SPN z jednego konta użytkownika w ciągu minuty, z typem szyfrowania 0x17."
+    },
+    {
+      "question": "Fala żądań biletów usług — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zestawić 4769 według konta, liczby SPN i typu szyfrowania z linią bazową",
+        "B": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "C": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "D": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 0x17 oznacza RC4-HMAC.",
+      "code": "SIEM pokazuje setki zdarzeń 4769 dla różnych SPN z jednego konta użytkownika w ciągu minuty, z typem szyfrowania 0x17."
+    },
+    {
+      "question": "Fala żądań biletów usług — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "B": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "C": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "D": "Alert uruchamia się dla anomalii, a konta usług mają długie hasła lub gMSA i AES"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 0x17 oznacza RC4-HMAC.",
+      "code": "SIEM pokazuje setki zdarzeń 4769 dla różnych SPN z jednego konta użytkownika w ciągu minuty, z typem szyfrowania 0x17."
+    },
+    {
+      "question": "Konto bez pre-autentykacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "B": "Konta są podatne na AS-REP roasting",
+        "C": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "D": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony"
+      },
+      "correct": "B",
+      "explanation": "Zwykle to pozostałość po starych systemach.",
+      "code": "Przegląd katalogu wykazał konta z flagą „Do not require Kerberos preauthentication”."
+    },
+    {
+      "question": "Konto bez pre-autentykacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wyszukać konta z flagą DONT_REQ_PREAUTH i sprawdzić uzasadnienie",
+        "B": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "C": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "D": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zwykle to pozostałość po starych systemach.",
+      "code": "Przegląd katalogu wykazał konta z flagą „Do not require Kerberos preauthentication”."
+    },
+    {
+      "question": "Konto bez pre-autentykacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "B": "Flaga jest wyłączona, a wyjątki udokumentowane i monitorowane (4768 z typem pre-auth 0)",
+        "C": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "D": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zwykle to pozostałość po starych systemach.",
+      "code": "Przegląd katalogu wykazał konta z flagą „Do not require Kerberos preauthentication”."
+    },
+    {
+      "question": "Stare hasło konta usługi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "B": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "C": "Słabe, stałe hasło konta usługi zwiększa ryzyko łamania biletów offline",
+        "D": "Wejście jest wklejane do filtra LDAP bez kodowania"
+      },
+      "correct": "C",
+      "explanation": "gMSA rotuje hasło automatycznie.",
+      "code": "Konto usługi z SPN ma hasło niezmieniane od 9 lat i uprawnienia administracyjne na serwerach."
+    },
+    {
+      "question": "Stare hasło konta usługi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "B": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "C": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "D": "Sprawdzić pwdLastSet i uprawnienia kont z SPN"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. gMSA rotuje hasło automatycznie.",
+      "code": "Konto usługi z SPN ma hasło niezmieniane od 9 lat i uprawnienia administracyjne na serwerach."
+    },
+    {
+      "question": "Stare hasło konta usługi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "B": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "C": "Konto zastąpione gMSA albo hasło długie, losowe i rotowane, uprawnienia ograniczone",
+        "D": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. gMSA rotuje hasło automatycznie.",
+      "code": "Konto usługi z SPN ma hasło niezmieniane od 9 lat i uprawnienia administracyjne na serwerach."
+    },
+    {
+      "question": "Podejrzenie Golden Ticket — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "B": "Klucz krbtgt mógł zostać przejęty i bilety są fałszowane",
+        "C": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "D": "Wejście jest wklejane do filtra LDAP bez kodowania"
+      },
+      "correct": "B",
+      "explanation": "Dwukrotna zmiana unieważnia oba zapamiętane klucze.",
+      "code": "Po incydencie z przejęciem DC zespół zmienił hasła administratorów, ale nadal widzi bilety z nienaturalnie długim czasem życia."
+    },
+    {
+      "question": "Podejrzenie Golden Ticket — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "B": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "C": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "D": "Sprawdzić historię zmiany hasła krbtgt i anomalie czasu życia biletów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dwukrotna zmiana unieważnia oba zapamiętane klucze.",
+      "code": "Po incydencie z przejęciem DC zespół zmienił hasła administratorów, ale nadal widzi bilety z nienaturalnie długim czasem życia."
+    },
+    {
+      "question": "Podejrzenie Golden Ticket — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Hasło krbtgt zmienione dwukrotnie z odstępem replikacji, anomalie zniknęły",
+        "B": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "C": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "D": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dwukrotna zmiana unieważnia oba zapamiętane klucze.",
+      "code": "Po incydencie z przejęciem DC zespół zmienił hasła administratorów, ale nadal widzi bilety z nienaturalnie długim czasem życia."
+    },
+    {
+      "question": "Porównywanie haseł — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Konto techniczne ma dostęp do skrótów haseł całego katalogu",
+        "B": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "C": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "D": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony"
+      },
+      "correct": "A",
+      "explanation": "Bind zostawia weryfikację hasła serwerowi.",
+      "code": "Aplikacja używa PasswordComparisonAuthenticator, a konto techniczne ma odczyt atrybutu userPassword wszystkich użytkowników."
+    },
+    {
+      "question": "Porównywanie haseł — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "B": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "C": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "D": "Sprawdzić typ authenticatora i ACL na userPassword"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bind zostawia weryfikację hasła serwerowi.",
+      "code": "Aplikacja używa PasswordComparisonAuthenticator, a konto techniczne ma odczyt atrybutu userPassword wszystkich użytkowników."
+    },
+    {
+      "question": "Porównywanie haseł — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "B": "Aplikacja używa BindAuthenticator, a konto techniczne nie czyta userPassword",
+        "C": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "D": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bind zostawia weryfikację hasła serwerowi.",
+      "code": "Aplikacja używa PasswordComparisonAuthenticator, a konto techniczne ma odczyt atrybutu userPassword wszystkich użytkowników."
+    },
+    {
+      "question": "Nieznane źródło bindów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "B": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "C": "W sieci działa nieudokumentowany klient LDAP bez podpisywania",
+        "D": "Wejście jest wklejane do filtra LDAP bez kodowania"
+      },
+      "correct": "C",
+      "explanation": "Przed wymuszeniem zbierz listę klientów z 2889.",
+      "code": "Zdarzenia 2889 pokazują niepodpisane bindy z adresu, którego nikt nie rozpoznaje."
+    },
+    {
+      "question": "Nieznane źródło bindów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "B": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "C": "Zidentyfikować host i proces po adresie i porcie źródłowym",
+        "D": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przed wymuszeniem zbierz listę klientów z 2889.",
+      "code": "Zdarzenia 2889 pokazują niepodpisane bindy z adresu, którego nikt nie rozpoznaje."
+    },
+    {
+      "question": "Nieznane źródło bindów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "B": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "C": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "D": "Klient jest zaktualizowany lub wyłączony, a DC wymusza podpisywanie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przed wymuszeniem zbierz listę klientów z 2889.",
+      "code": "Zdarzenia 2889 pokazują niepodpisane bindy z adresu, którego nikt nie rozpoznaje."
+    },
+    {
+      "question": "Dodanie do Domain Admins — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nieautoryzowana zmiana członkostwa grupy uprzywilejowanej",
+        "B": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony",
+        "C": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "D": "Wejście jest wklejane do filtra LDAP bez kodowania"
+      },
+      "correct": "A",
+      "explanation": "Grupy uprzywilejowane monitoruj w czasie rzeczywistym.",
+      "code": "O 3:12 w nocy pojawiło się zdarzenie 4728 dodające konto do grupy Domain Admins bez zgłoszenia zmiany."
+    },
+    {
+      "question": "Dodanie do Domain Admins — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "B": "Powiązać zdarzenie z kontem wykonującym i zgłoszeniami zmian",
+        "C": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła",
+        "D": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Grupy uprzywilejowane monitoruj w czasie rzeczywistym.",
+      "code": "O 3:12 w nocy pojawiło się zdarzenie 4728 dodające konto do grupy Domain Admins bez zgłoszenia zmiany."
+    },
+    {
+      "question": "Dodanie do Domain Admins — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind",
+        "B": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "C": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "D": "Każda zmiana grup tier 0 ma zgłoszenie, a niezgłoszone generują alert krytyczny"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Grupy uprzywilejowane monitoruj w czasie rzeczywistym.",
+      "code": "O 3:12 w nocy pojawiło się zdarzenie 4728 dodające konto do grupy Domain Admins bez zgłoszenia zmiany."
+    },
+    {
+      "question": "Wyszukiwarka anonimowa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nawiasy z wejścia dopisują nowe warunki do filtra",
+        "B": "Katalog pozwala na anonimowe odczyty danych",
+        "C": "Wejście jest wklejane do filtra LDAP bez kodowania",
+        "D": "DN z pustym hasłem jest traktowany jako bind nieuwierzytelniony"
+      },
+      "correct": "B",
+      "explanation": "Lista kont ułatwia password spraying.",
+      "code": "Skaner wewnętrzny pobrał listę wszystkich użytkowników przez anonimowy bind do katalogu."
+    },
+    {
+      "question": "Wyszukiwarka anonimowa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wykonać wyszukiwanie bez uwierzytelnienia z hosta testowego",
+        "B": "Porównać filtr wysłany do serwera dla wejścia * i dla zwykłej nazwy",
+        "C": "Wykonać test z wartościami zawierającymi nawiasy i sprawdzić logi zapytań LDAP",
+        "D": "Sprawdzić kod przed wywołaniem bind i zachowanie serwera dla pustego hasła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lista kont ułatwia password spraying.",
+      "code": "Skaner wewnętrzny pobrał listę wszystkich użytkowników przez anonimowy bind do katalogu."
+    },
+    {
+      "question": "Wyszukiwarka anonimowa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wejście * jest kodowane jako \\2a i nie zwraca wpisów",
+        "B": "Wartości z nawiasami są kodowane, a decyzja zależy wyłącznie od wyniku bind",
+        "C": "Anonimowy bind nie zwraca danych użytkowników",
+        "D": "Puste hasło jest odrzucane w aplikacji, zanim powstanie żądanie bind"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lista kont ułatwia password spraying.",
+      "code": "Skaner wewnętrzny pobrał listę wszystkich użytkowników przez anonimowy bind do katalogu."
+    },
+    {
+      "question": "Jaki port używa LDAPS?",
+      "options": {
+        "A": "636",
+        "B": "389",
+        "C": "3268",
+        "D": "88"
+      },
+      "correct": "A",
+      "explanation": "389 to LDAP, 3268 katalog globalny."
+    },
+    {
+      "question": "Jaki port używa Kerberos?",
+      "options": {
+        "A": "445",
+        "B": "88",
+        "C": "53",
+        "D": "636"
+      },
+      "correct": "B",
+      "explanation": "KDC działa na kontrolerach domeny."
+    },
+    {
+      "question": "Co to jest DN?",
+      "options": {
+        "A": "Nazwa domeny DNS",
+        "B": "Typ szyfrowania",
+        "C": "Unikalna nazwa wpisu w drzewie katalogu",
+        "D": "Numer portu"
+      },
+      "correct": "C",
+      "explanation": "Np. uid=ala,ou=people,dc=atlas,dc=example."
+    },
+    {
+      "question": "Czym jest bind z DN i pustym hasłem według RFC 4513?",
+      "options": {
+        "A": "Bindem administratora",
+        "B": "Bindem SASL",
+        "C": "Poprawnym logowaniem",
+        "D": "Bindem nieuwierzytelnionym"
+      },
+      "correct": "D",
+      "explanation": "Nie wolno traktować go jako logowania."
+    },
+    {
+      "question": "Który komponent Spring Security weryfikuje hasło przez bind do katalogu?",
+      "options": {
+        "A": "DaoAuthenticationProvider",
+        "B": "PasswordComparisonAuthenticator",
+        "C": "BindAuthenticator",
+        "D": "JwtDecoder"
+      },
+      "correct": "C",
+      "explanation": "Hasło sprawdza serwer katalogu."
+    },
+    {
+      "question": "Jaką rolę utworzy DefaultLdapAuthoritiesPopulator z grupy cn=mentors?",
+      "options": {
+        "A": "ROLE_MENTORS",
+        "B": "GROUP_MENTORS",
+        "C": "mentors",
+        "D": "SCOPE_mentors"
+      },
+      "correct": "A",
+      "explanation": "Domyślny prefiks ROLE_ i wielkie litery."
+    },
+    {
+      "question": "Jak zakodować * w wartości filtra LDAP?",
+      "options": {
+        "A": "%2A",
+        "B": "\\2a",
+        "C": "&#42;",
+        "D": "\\*"
+      },
+      "correct": "B",
+      "explanation": "RFC 4515 używa \\ i dwóch cyfr szesnastkowych."
+    },
+    {
+      "question": "Jak zakodować ( w wartości filtra LDAP?",
+      "options": {
+        "A": "%28",
+        "B": "\\(",
+        "C": "((",
+        "D": "\\28"
+      },
+      "correct": "D",
+      "explanation": "Nawias zamykający to \\29."
+    },
+    {
+      "question": "Ile kont zwrócił naiwny filtr dla wejścia * w laboratorium?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "4",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Wszystkie wpisy inetOrgPerson."
+    },
+    {
+      "question": "Co zwraca serwer UnboundID w laboratorium na bind nieuwierzytelniony?",
+      "options": {
+        "A": "53 unwilling to perform",
+        "B": "0 success",
+        "C": "49 invalid credentials",
+        "D": "32 no such object"
+      },
+      "correct": "A",
+      "explanation": "Inne serwery mogą zachowywać się inaczej."
+    },
+    {
+      "question": "Jaka jest domyślna tolerancja różnicy zegarów w Kerberos w AD?",
+      "options": {
+        "A": "24 godziny",
+        "B": "1 godzina",
+        "C": "30 sekund",
+        "D": "5 minut"
+      },
+      "correct": "D",
+      "explanation": "Większa różnica daje KRB_AP_ERR_SKEW."
+    },
+    {
+      "question": "Które zdarzenie Windows oznacza żądanie TGT?",
+      "options": {
+        "A": "4624",
+        "B": "4768",
+        "C": "4740",
+        "D": "4769"
+      },
+      "correct": "B",
+      "explanation": "4769 to żądanie biletu usługi."
+    },
+    {
+      "question": "Które zdarzenie oznacza nieudaną pre-autentykację Kerberos?",
+      "options": {
+        "A": "4776",
+        "B": "4771",
+        "C": "4768",
+        "D": "4728"
+      },
+      "correct": "B",
+      "explanation": "4776 dotyczy NTLM."
+    },
+    {
+      "question": "Które zdarzenie oznacza blokadę konta?",
+      "options": {
+        "A": "4740",
+        "B": "4625",
+        "C": "2889",
+        "D": "4624"
+      },
+      "correct": "A",
+      "explanation": "Nieudane logowanie to 4625."
+    },
+    {
+      "question": "Co sygnalizuje zdarzenie 2889 w dzienniku Directory Service?",
+      "options": {
+        "A": "Replikację DNS",
+        "B": "Zmianę hasła krbtgt",
+        "C": "Klientów wykonujących niepodpisane bindy LDAP",
+        "D": "Udane logowanie interaktywne"
+      },
+      "correct": "C",
+      "explanation": "Przydatne przed wymuszeniem podpisywania."
+    },
+    {
+      "question": "Jaki typ szyfrowania oznacza 0x17 w zdarzeniu 4769?",
+      "options": {
+        "A": "AES128",
+        "B": "DES",
+        "C": "AES256",
+        "D": "RC4-HMAC"
+      },
+      "correct": "D",
+      "explanation": "Częsty sygnał w detekcji Kerberoastingu."
+    },
+    {
+      "question": "Czym jest gMSA?",
+      "options": {
+        "A": "Rodzajem certyfikatu",
+        "B": "Grupą administratorów",
+        "C": "Kontem usługi z automatycznie rotowanym, długim hasłem",
+        "D": "Protokołem federacji"
+      },
+      "correct": "C",
+      "explanation": "Group Managed Service Account."
+    },
+    {
+      "question": "Którym kluczem jest zaszyfrowany TGT?",
+      "options": {
+        "A": "Kluczem konta usługi",
+        "B": "Hasłem użytkownika w jawnej postaci",
+        "C": "Certyfikatem TLS",
+        "D": "Kluczem konta krbtgt"
+      },
+      "correct": "D",
+      "explanation": "Przejęcie krbtgt pozwala fałszować TGT."
+    },
+    {
+      "question": "Jak nazywa się konto w formacie ala@atlas.example?",
+      "options": {
+        "A": "sAMAccountName",
+        "B": "UPN",
+        "C": "SPN",
+        "D": "GUID"
+      },
+      "correct": "B",
+      "explanation": "ActiveDirectoryLdapAuthenticationProvider wykonuje bind z UPN."
+    },
+    {
+      "question": "Który port obsługuje katalog globalny AD (bez TLS)?",
+      "options": {
+        "A": "3268",
+        "B": "88",
+        "C": "636",
+        "D": "389"
+      },
+      "correct": "A",
+      "explanation": "Z TLS: 3269."
+    },
+    {
+      "question": "Wejście 1 (ala) — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "4",
+        "B": "1",
+        "C": "2",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 1: ala\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 1 (ala) — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "(ala)",
+        "B": "ALA_",
+        "C": "ala\\00",
+        "D": "ala"
+      },
+      "correct": "D",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 1: ala\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 2 (*) — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "2",
+        "B": "błąd filtra",
+        "C": "4",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 2: *\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 2 (*) — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "\\2a",
+        "B": "%2A",
+        "C": "\\*",
+        "D": "&#42;"
+      },
+      "correct": "A",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 2: *\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 3 (a*) — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "1",
+        "B": "0",
+        "C": "2",
+        "D": "4"
+      },
+      "correct": "C",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 3: a*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 3 (a*) — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "a%2A",
+        "B": "a\\2a",
+        "C": "a\\*",
+        "D": "a&#42;"
+      },
+      "correct": "B",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 3: a*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 4 (ala)(uid=*) — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "1",
+        "B": "4",
+        "C": "błąd filtra",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 4: ala)(uid=*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 4 (ala)(uid=*) — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "ala&#41;&#40;uid=&#42;",
+        "B": "ala\\)\\(uid=\\*",
+        "C": "ala%29%28uid=%2A",
+        "D": "ala\\29\\28uid=\\2a"
+      },
+      "correct": "D",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 4: ala)(uid=*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 5 (*)(objectClass=*) — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "4",
+        "B": "2",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 5: *)(objectClass=*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 5 (*)(objectClass=*) — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "&#42;&#41;&#40;objectClass=&#42;",
+        "B": "%2A%29%28objectClass=%2A",
+        "C": "\\*\\)\\(objectClass=\\*",
+        "D": "\\2a\\29\\28objectClass=\\2a"
+      },
+      "correct": "D",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 5: *)(objectClass=*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 6 (adam)(|(uid=*) — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "2",
+        "B": "błąd filtra",
+        "C": "4",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 6: adam)(|(uid=*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 6 (adam)(|(uid=*) — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "adam&#41;&#40;|&#40;uid=&#42;",
+        "B": "adam%29%28|%28uid=%2A",
+        "C": "adam\\29\\28|\\28uid=\\2a",
+        "D": "adam\\)\\(|\\(uid=\\*"
+      },
+      "correct": "C",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 6: adam)(|(uid=*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 7 (svc*) — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "2",
+        "B": "4",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 7: svc*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 7 (svc*) — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "svc\\2a",
+        "B": "svc&#42;",
+        "C": "svc\\*",
+        "D": "svc%2A"
+      },
+      "correct": "A",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 7: svc*\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 8 (bartek) — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "2",
+        "B": "błąd filtra",
+        "C": "4",
+        "D": "1"
+      },
+      "correct": "D",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 8: bartek\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 8 (bartek) — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "(bartek)",
+        "B": "bartek",
+        "C": "BARTEK_",
+        "D": "bartek\\00"
+      },
+      "correct": "B",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 8: bartek\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 9 (() — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "0",
+        "B": "błąd filtra",
+        "C": "2",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 9: (\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 9 (() — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "\\28",
+        "B": "\\(",
+        "C": "&#40;",
+        "D": "%28"
+      },
+      "correct": "A",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 9: (\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 10 (*)(|(cn=Adam*)) — ile wpisów zwróci filtr sklejony naiwnie?",
+      "options": {
+        "A": "2",
+        "B": "błąd filtra",
+        "C": "1",
+        "D": "4"
+      },
+      "correct": "C",
+      "explanation": "Wynik zapytania do serwera UnboundID w laboratorium.",
+      "code": "Wejście 10: *)(|(cn=Adam*)\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    },
+    {
+      "question": "Wejście 10 (*)(|(cn=Adam*)) — jak wygląda wartość zakodowana według RFC 4515?",
+      "options": {
+        "A": "%2A%29%28|%28cn=Adam%2A%29",
+        "B": "\\*\\)\\(|\\(cn=Adam\\*\\)",
+        "C": "&#42;&#41;&#40;|&#40;cn=Adam&#42;&#41;",
+        "D": "\\2a\\29\\28|\\28cn=Adam\\2a\\29"
+      },
+      "correct": "D",
+      "explanation": "LdapEncoder.filterEncode: * → \\2a, ( → \\28, ) → \\29, \\ → \\5c.",
+      "code": "Wejście 10: *)(|(cn=Adam*)\nAplikacja buduje filtr (&(objectClass=inetOrgPerson)(uid=WEJŚCIE)) i przeszukuje ou=people w katalogu laboratorium. Są tam 4 konta inetOrgPerson: ala, adam, bartek, svc-reports (cn: Ala Syntetyczna, Adam Syntetyczny, Bartek Syntetyczny, Konto usługi raportów). Ustal, ile wpisów zwróci filtr sklejony naiwnie (albo czy serwer odrzuci składnię), jak wygląda wartość zakodowana według RFC 4515 i ile wpisów zwróci filtr bezpieczny."
+    }
+  ]
 }
