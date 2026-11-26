@@ -4,7 +4,7 @@ const {makeLesson,b}=require('./netsec_evidence_lesson.cjs');
 const LAB='scripts/content-migration/netsec/lessons/ns06_10_url_redirect_lab.java';
 // Wyniki java.net.URI/URL pochodzą z uruchomienia laboratorium, a WHATWG z parsera URL w Node.
 const java=process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin','java'):'java';
-const rows=JSON.parse(execFileSync(java,[LAB,'--json'],{encoding:'utf8'}));
+const rows=JSON.parse(execFileSync(java,['-Dstdout.encoding=UTF-8',LAB,'--json'],{encoding:'utf8'}));
 const whatwg=input=>{
  try{const u=new URL(input);return {host:u.hostname,path:u.pathname,rel:false};}
  catch{const u=new URL(input,'https://atlas.example/');return {host:u.hostname,path:u.pathname,rel:true};}

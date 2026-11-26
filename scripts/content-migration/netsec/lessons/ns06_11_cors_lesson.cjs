@@ -4,7 +4,7 @@ const {makeLesson,b}=require('./netsec_evidence_lesson.cjs');
 const LAB='scripts/content-migration/netsec/lessons/ns06_11_cors_lab.java';
 // Wyniki scenariuszy pochodzą z uruchomienia laboratorium (prawdziwe żądania na loopbacku).
 const java=process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin','java'):'java';
-const rows=JSON.parse(execFileSync(java,[LAB,'--json'],{encoding:'utf8'}));
+const rows=JSON.parse(execFileSync(java,['-Dstdout.encoding=UTF-8',LAB,'--json'],{encoding:'utf8'}));
 const table=rows.map(r=>r.label.padEnd(54)+' preflight='+String(r.preflight).padEnd(5)+' '+r.outcome).join('\n');
 
 const theory=[

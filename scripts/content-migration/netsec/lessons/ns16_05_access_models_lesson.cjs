@@ -4,7 +4,7 @@ const {makeLesson,b}=require('./netsec_evidence_lesson.cjs');
 const LAB='scripts/content-migration/netsec/lessons/ns16_05_access_model_lab.java';
 // Decyzje pochodzą z uruchomienia laboratorium (model JavaQuest), nie są przepisywane ręcznie.
 const java=process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin','java'):'java';
-const rows=JSON.parse(execFileSync(java,[LAB,'--json'],{encoding:'utf8'}));
+const rows=JSON.parse(execFileSync(java,['-Dstdout.encoding=UTF-8',LAB,'--json'],{encoding:'utf8'}));
 const table=rows.map(r=>r.label.padEnd(24)+' RBAC='+r.rbac.padEnd(44)+' PEŁNA='+r.full).join('\n');
 
 const theory=[

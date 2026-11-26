@@ -4,7 +4,7 @@ const {makeLesson,b}=require('./netsec_evidence_lesson.cjs');
 const LAB='scripts/content-migration/netsec/lessons/ns16_07_conditional_access_lab.java';
 // Wyniki logowań pochodzą z uruchomienia ewaluatora z laboratorium.
 const java=process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin','java'):'java';
-const rows=JSON.parse(execFileSync(java,[LAB,'--json'],{encoding:'utf8'}));
+const rows=JSON.parse(execFileSync(java,['-Dstdout.encoding=UTF-8',LAB,'--json'],{encoding:'utf8'}));
 const table=rows.map(r=>r.label.padEnd(50)+' '+r.outcome.padEnd(54)+' report-only='+r.reportOnly).join('\n');
 const POLICY_TEXT='CA01 (włączona): rola admin → metoda odporna na phishing; CA02 (włączona): wszyscy, starsze protokoły → blokada; CA03 (włączona): wszyscy → MFA; CA04 (report-only): aplikacja atlas-admin → zgodne urządzenie; CA05 (włączona): ryzyko logowania high → blokada. Wszystkie polityki wykluczają konto breakglass. Metody MFA: sms, authenticator-push, passkey, windows-hello; odporne na phishing: passkey, windows-hello.';
 
