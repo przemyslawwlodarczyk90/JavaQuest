@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss: poniedziałek, 9:30, „dziwne powiadomienie”",
+      "body": "O 9:30 pracownik działu raportów zgłasza, że dostał powiadomienie o dodaniu nowego telefonu do konta, którego nie dodawał. Godzinę wcześniej zalogował się do Atlasu z linku w wiadomości o „nowej wersji raportów”. Zespół bezpieczeństwa ma dostęp do dziennika logowań i audytu dostawcy tożsamości, audytu JSON aplikacji Spring i zdarzeń chmury.\n\nTwoje zadanie łączy cały rozdział: odtwórz oś czasu przejęcia z trzech źródeł, ustal zakres dostępu napastnika, wykonaj działania naprawcze we właściwej kolejności i zaproponuj reguły, które wykryłyby atak szybciej niż użytkownik. Laboratorium robi to na syntetycznych danych i sprawdza, że reguły nie alarmują na zwykłym ruchu.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Trzy źródła, jedna oś czasu",
+      "body": "Dziennik dostawcy tożsamości mówi, kto i skąd się zalogował, jaką metodą, oraz co zmienił w koncie (metody MFA, zgody aplikacji). Audyt aplikacji Spring z lekcji 16/04 mówi, co uwierzytelniony użytkownik zrobił w aplikacji: które endpointy, z jakim wynikiem, ile danych. Zdarzenia chmury (CloudTrail, Azure Activity Log) mówią, które sekrety odczytano i jakie poświadczenia utworzono.\n\nKażde źródło osobno pokazuje fragment. Dopiero oś czasu sortowana po czasie UTC, połączona po użytkowniku, adresie IP i identyfikatorze sesji, pokazuje przebieg ataku. Dlatego zegary muszą być zsynchronizowane (NTP), a logi zawierać identyfikatory korelacji.",
+      "code": null,
+      "image": "netsec/ns16-12-sources.svg",
+      "imageAlt": "Trzy źródła dowodów. IdP: logowania i sesje: metody MFA, zgody: logowania nieinteraktywne. Aplikacja Spring: authn i authz w JSON: endpointy i rozmiar: identyfikator sesji. Chmura: GetSecretValue: CreateAccessKey: role przejęte przez SSO. Wspólny czas UTC, użytkownik, adres i sesja łączą je w jedną oś czasu."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Nagrania z trzech kamer",
+      "body": "Kamera przy wejściu (IdP) widzi, kto wszedł i jaką kartą. Kamera w archiwum (aplikacja) widzi, które segregatory ktoś wyniósł. Kamera przy sejfie (chmura) widzi, kto wyjął klucze. Śledczy zestawia nagrania według godziny i rozpoznaje tę samą kurtkę na wszystkich trzech. Bez wspólnego zegara i wspólnego opisu osoby nagrania są tylko trzema niezależnymi historiami.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Przebieg przejęcia w fazach",
+      "body": "Wejście: logowanie przez serwer pośredniczący (AiTM) z zatwierdzonym MFA — napastnik dostaje sesję użytkownika. Utrwalenie: w ciągu kilku minut rejestruje własną metodę MFA i udziela zgody złośliwej aplikacji, żeby wrócić nawet po zmianie hasła. Rozpoznanie i zbieranie: przegląda raporty i eksportuje wszystkie dane. Próba eskalacji: seria odmów do endpointów administracyjnych. Dostęp do poświadczeń: odczyt sekretu bazy w chmurze przez rolę dostępną przez SSO i utworzenie klucza dostępu do konta technicznego. Unikanie wykrycia: użycie tokenu odświeżania z innego kraju.\n\nKażda faza zostawia ślad w innym źródle; razem odpowiadają taktykom MITRE ATT&CK, co ułatwia raport i porównanie z regułami.",
+      "code": null,
+      "image": "netsec/ns16-12-phases.svg",
+      "imageAlt": "Przebieg przejęcia (minuty od wejścia). +0 do +7: AiTM: wejście: +3 metoda MFA: +7 zgoda OAuth. +13 do +38: +13 rozpoznanie, +19 eksport: +28 próba eskalacji: +38 sekret bazy. +50 do +88: +50 klucz IAM: +68 token z innego kraju: +88 zgłoszenie użytkownika. Wynik laboratorium: napastnik działał 88 minut, zanim ktoś zareagował."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Scalenie źródeł w oś czasu",
+      "body": "W SIEM robi się to zapytaniem łączącym tabele po użytkowniku i czasie. Kluczowe jest ujednolicenie pól (czas UTC, użytkownik, adres, sesja) przed sortowaniem.",
+      "code": "let u = \"user05@atlas.example\";\nlet start = datetime(2026-11-23 07:00);\nunion\n  (SigninLogs | where UserPrincipalName == u\n     | project T=TimeGenerated, Zrodlo=\"IdP\", Zdarzenie=ResultType, IP=IPAddress, Sesja=SessionId),\n  (AuditLogs | where InitiatedBy.user.userPrincipalName == u\n     | project T=TimeGenerated, Zrodlo=\"IdP-audit\", Zdarzenie=OperationName, IP=tostring(InitiatedBy.user.ipAddress)),\n  (AtlasAppAudit_CL | where principal_s == u\n     | project T=TimeGenerated, Zrodlo=\"app\", Zdarzenie=event_s, IP=ip_s),\n  (AWSCloudTrail | where UserIdentityPrincipalid has \"user05\"\n     | project T=TimeGenerated, Zrodlo=\"cloud\", Zdarzenie=EventName, IP=SourceIpAddress)\n| where T > start\n| order by T asc"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Incident Lab: oś czasu, zakres, reguły",
+      "body": "Skrypt Pythona scala 10 zdarzeń z IdP, aplikacji, chmury i helpdesku, liczy minuty od wejścia, wyznacza zakres i kolejność działań naprawczych. Pięć reguł detekcji jest sprawdzanych na danych incydentu i na zbiorze zwykłej aktywności innego pracownika (wymiana telefonu ze zgłoszeniem, mały eksport, pojedyncza odmowa) — każda reguła musi wykryć atak i nie może alarmować na zwykłym ruchu.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py\n\n== Oś czasu (minuty od wejścia) ==\n+  0 08:02 [IdP     ] logowanie udane            | Initial Access (AiTM, ważne konto)\n+  3 08:05 [IdP     ] rejestracja metody MFA     | Persistence (nowa metoda MFA)\n+  7 08:09 [IdP     ] zgoda na aplikację         | Persistence (zgoda OAuth)\n+ 13 08:15 [app     ] authn.success              | Discovery (przegląd zasobów)\n+ 19 08:21 [app     ] eksport danych             | Collection / Exfiltration (eksport)\n+ 28 08:30 [app     ] authz.denied               | Privilege Escalation (próba)\n+ 38 08:40 [cloud   ] GetSecretValue             | Credential Access (sekrety w chmurze)\n+ 50 08:52 [cloud   ] CreateAccessKey            | Persistence (klucz dostępu w chmurze)\n+ 68 09:10 [IdP     ] logowanie nieinteraktywne  | Defense Evasion (użycie tokenu z innego miejsca)\n+ 88 09:30 [helpdesk] zgłoszenie użytkownika     | Detection (zgłoszenie)\n\n== Zakres ==\nadresy: 192.0.2.77, 203.0.113.50\nsesje: s-77\ndane: 48 MB eksportu raportów tenant t1\npoświadczenia: sekret atlas/prod/reporting-db; klucz dostępu ci-legacy; token odświeżania s-77; zgoda OAuth Atlas Report Sync; metoda MFA +31\n\n== Reguły detekcji (pierwszy alert, minuta) ==\n+  3  Nowa metoda MFA z nieznanego adresu\n+ 68  Ta sama sesja z dwóch adresów\n+ 19  Eksport wszystkich danych\n+ 28  Seria odmów do /api/admin\n+ 50  Utworzenie klucza dostępu IAM\nNajwcześniejszy możliwy alert: +3 min zamiast zgłoszenia użytkownika w +88 min\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Kolejność działań naprawczych",
+      "body": "Kolejność ma znaczenie, bo napastnik obserwuje konto. Najpierw odcina się wszystkie drogi dostępu jednocześnie, potem usuwa utrwalenia, potem zmienia poświadczenia, które mógł poznać, i dopiero na końcu ocenia skutki.\n\n1. Odwołaj sesje i tokeny odświeżania user05 (IdP) i zablokuj logowanie na czas analizy\n2. Usuń metodę MFA dodaną przez napastnika i zresetuj hasło\n3. Odwołaj zgodę i zablokuj aplikację Atlas Report Sync\n4. Dezaktywuj klucz dostępu ci-legacy i przejrzyj jego użycie\n5. Zrotuj sekret atlas/prod/reporting-db i sprawdź logowania do bazy\n6. Zablokuj wskaźniki 192.0.2.77 i 203.0.113.50, przeszukaj logi innych kont\n7. Oceń wyciek 48 MB raportów (zakres danych osobowych, obowiązki zgłoszeniowe)\n\nZanim zablokujesz konto, zabezpiecz dowody: eksport logów z okresu incydentu, bo część źródeł ma krótką retencję.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Zakres: czego dotknął napastnik",
+      "body": "Zakres to lista wszystkiego, co napastnik mógł zobaczyć, zmienić lub zabrać: konta i sesje, adresy, dane, poświadczenia. W tym incydencie zakres wykracza poza konto user05: sekret bazy raportów daje dostęp do bazy niezależnie od konta, klucz dostępu ci-legacy działa bez IdP, a zgoda aplikacji czyta pocztę przez token odświeżania. Odwołanie sesji użytkownika nie zamyka żadnej z tych dróg.\n\nZakres trzeba też poszerzyć poziomo: czy z tych samych adresów logowały się inne konta, czy ta sama aplikacja OAuth dostała zgody od innych osób, czy klucz ci-legacy był użyty. Eksport 48 MB raportów wymaga oceny danych osobowych i obowiązków zgłoszeniowych (np. RODO: 72 godziny na zgłoszenie do organu nadzorczego, jeśli naruszenie powoduje ryzyko).",
+      "code": null,
+      "image": "netsec/ns16-12-scope.svg",
+      "imageAlt": "Zakres: drogi dostępu napastnika. Tożsamość: sesja s-77 i token: metoda MFA +31: zgoda Atlas Report Sync. Poza IdP: sekret reporting-db: klucz IAM ci-legacy: działają bez konta user05. Dane: 48 MB raportów t1: ocena RODO (72 h): inne konta z tych IP?. Odwołanie sesji użytkownika nie zamyka dróg poza IdP."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Reguły, które wykryłyby atak wcześniej",
+      "body": "Użytkownik zgłosił problem po 88 minutach. Reguła na rejestrację metody MFA z nieznanego adresu dałaby alert po 3 minutach, eksport wszystkich danych po 19, seria odmów do /api/admin po 28, utworzenie klucza IAM po 50, a ta sama sesja z dwóch adresów po 68. Żadna z nich nie alarmuje na zwykłej aktywności w laboratorium — wymiana telefonu z biura, ze zgłoszeniem, nie jest podejrzana.\n\nDobra reguła ma: precyzyjny warunek, kontekst do odfiltrowania znanych przypadków (adresy biura, zgłoszenia zmian), poziom ważności zależny od konta (administrator, dane wrażliwe) i instrukcję dla analityka. Przed wdrożeniem testuje się ją na danych historycznych, a po wdrożeniu mierzy odsetek fałszywych alarmów.",
+      "code": null,
+      "image": "netsec/ns16-12-detections.svg",
+      "imageAlt": "Reguły kontra zgłoszenie użytkownika. Wczesne: +3 nowa metoda MFA: +19 eksport wszystkiego: +28 seria 403. Późniejsze: +50 klucz IAM: +68 sesja z 2 adresów: alert z kontekstem. Bez reguł: +88 zgłoszenie: użytkownik zauważył: czas przewagi napastnika. Żadna z 5 reguł nie alarmuje na zwykłej aktywności w laboratorium."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Najczęstsze błędy w odpowiedzi",
+      "body": "Reset samego hasła: sesja, token odświeżania, zgoda OAuth, metoda MFA napastnika i klucz w chmurze nadal działają. Blokowanie konta przed zabezpieczeniem logów: część dzienników ma krótką retencję. Działanie po kolei w ciągu godzin: napastnik widzi pierwsze zmiany i używa pozostałych dróg. Pominięcie zasobów poza IdP: sekrety i klucze utworzone w chmurze nie znikają po wyłączeniu konta.\n\nTrzeba też pamiętać o komunikacji: użytkownik nie powinien sam „naprawiać” konta, a rozmowa o incydencie nie powinna odbywać się w skrzynce, którą napastnik może czytać przez zgodę aplikacji.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Raport po incydencie",
+      "body": "Raport zawiera: streszczenie, oś czasu z minutami i źródłami, zakres (konta, dane, poświadczenia), wykonane działania z godzinami, przyczyny (brak metod odpornych na phishing, zgoda użytkowników na aplikacje bez zatwierdzenia, rola z dostępem do sekretów produkcyjnych dostępna przez SSO bez JIT, klucze IAM dla użytkowników dozwolone) i zmiany zapobiegawcze z właścicielami i terminami.\n\nZmiany zapobiegawcze z tego rozdziału: passkey dla wszystkich (16/02, 16/07), zgoda administratora na aplikacje (16/08), JIT dla ról z dostępem do sekretów (16/10), blokada tworzenia kluczy IAM i federacja (16/09), reguły detekcji z laboratorium i przegląd dostępu do roli atlas-support (16/11). Raport pisze się bez szukania winnych: celem jest poprawa systemu, nie ukaranie użytkownika, który kliknął link.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Odpowiedź, która zostawia napastnika w środku",
+      "body": "Skrypt reakcji wykonuje tylko reset hasła i wysyła użytkownikowi nowe hasło e-mailem — do skrzynki, którą napastnik czyta przez zgodę aplikacji. Reguły detekcji alarmują na każdą rejestrację metody MFA, więc analitycy ignorują je od miesięcy.",
+      "code": "def respond(user):\n    new_pw = reset_password(user)          # sesje, tokeny, zgody i klucze nadal działają\n    send_email(user, f\"Nowe hasło: {new_pw}\")   # do skrzynki czytanej przez napastnika\n\n# reguła bez kontekstu: 300 alertów tygodniowo, nikt ich nie czyta\nAuditLogs | where OperationName == \"User registered security info\""
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Odpowiedź według kolejności i reguła z kontekstem",
+      "body": "Odpowiedź odcina wszystkie drogi naraz, a reguła uwzględnia adres i zgłoszenia zmian. Komunikacja z użytkownikiem odbywa się innym kanałem.",
+      "code": "def respond(user, iocs):\n    preserve_logs(user, since=iocs.first_seen)            # dowody przed zmianami\n    revoke_sessions(user); block_sign_in(user)            # Graph: revokeSignInSessions\n    remove_unknown_mfa(user); reset_password(user)\n    revoke_consents(user, app_ids=iocs.apps)\n    deactivate_access_keys(iocs.cloud_keys); rotate_secrets(iocs.secrets)\n    block_indicators(iocs.ips); hunt_other_accounts(iocs)\n    notify_by_phone(user)                                 # kanał poza skrzynką\n\nAuditLogs\n| where OperationName == \"User registered security info\"\n| extend IP = tostring(InitiatedBy.user.ipAddress)\n| where IP !in (KnownOfficeIPs)\n| join kind=leftanti ChangeTickets on $left.TargetUser == $right.User\n| extend Severity = iff(TargetUser in (PrivilegedUsers), \"High\", \"Medium\")"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Rozdział tożsamości w jednym incydencie",
+      "body": "Ten Boss pokazał, jak elementy rozdziału łączą się w praktyce: słabe MFA otworzyło drzwi (16/01–16/02), sesja i token zostały użyte z innego miejsca (16/03, 16/08), zgoda OAuth i nowa metoda MFA dały utrwalenie (16/07–16/08), rola z dostępem do sekretów i klucze IAM rozszerzyły zakres poza IdP (16/09–16/10), a przegląd dostępu powinien był wcześniej ograniczyć rolę atlas-support (16/11). Dobra odpowiedź odcina wszystkie drogi naraz, a dobre reguły skracają czas wykrycia z godzin do minut.\n\nŹródła:\nNIST SP 800-61 Rev. 3 Incident Response — https://csrc.nist.gov/pubs/sp/800/61/r3/final\nMITRE ATT&CK Enterprise — https://attack.mitre.org/matrices/enterprise/\nMicrosoft: compromised account playbook — https://learn.microsoft.com/security/operations/incident-response-playbook-compromised-malicious-app\nMicrosoft: token theft playbook — https://learn.microsoft.com/security/operations/token-theft-playbook\nAWS: compromised credentials — https://docs.aws.amazon.com/whitepapers/latest/aws-security-incident-response-guide/\nUODO (Prezes Urzędu Ochrony Danych Osobowych) — https://uodo.gov.pl/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Telefon, którego nie dodawał — przygotuj analizę i test poprawki.\nUżytkownik zgłasza powiadomienie o nowym telefonie w koncie, a dziennik audytu pokazuje rejestrację metody MFA z obcego adresu 3 minuty po logowaniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: +3 min.",
+      "solution": "Wniosek: Napastnik utrwala dostęp przez własną metodę MFA.\nSprawdzenie: Zestawić logowanie i rejestrację metody po adresie i sesji.\nOdbiór: Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Eksport wszystkiego — przygotuj analizę i test poprawki.\nAudyt aplikacji pokazuje GET /api/reports/export?all=true z 48 MB odpowiedzi z adresu spoza firmy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ocena obowiązków zgłoszeniowych.",
+      "solution": "Wniosek: Napastnik zebrał dane dostępne dla konta.\nSprawdzenie: Sprawdzić zakres danych w eksporcie i uprawnienia konta.\nOdbiór: Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Seria 403 — przygotuj analizę i test poprawki.\nDwanaście odmów do /api/admin/** w ciągu minuty z konta pracownika działu raportów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Odmowy to cenny sygnał, jeśli są logowane.",
+      "solution": "Wniosek: Próba eskalacji uprawnień lub rozpoznania.\nSprawdzenie: Sprawdzić AuthorizationDeniedEvent i adres źródłowy.\nOdbiór: Reguła alarmuje na serię odmów do zasobów administracyjnych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sekret odczytany przez SSO — przygotuj analizę i test poprawki.\nCloudTrail pokazuje GetSecretValue dla sekretu bazy produkcyjnej przez rolę atlas-support przejętą z konta user05.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 16/10.",
+      "solution": "Wniosek: Rola dostępna przez SSO daje dostęp do sekretów produkcyjnych bez JIT.\nSprawdzenie: Przejrzeć, kto może przejąć rolę i do jakich sekretów ma dostęp.\nOdbiór: Sekret zrotowany, a rola wymaga aktywacji JIT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz dla konta technicznego — przygotuj analizę i test poprawki.\nCloudTrail pokazuje CreateAccessKey dla użytkownika IAM ci-legacy wykonane z sesji user05.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Reguła: alert na każde CreateAccessKey.",
+      "solution": "Wniosek: Napastnik utworzył trwałe poświadczenie niezależne od IdP.\nSprawdzenie: Wyszukać wszystkie klucze utworzone w okresie incydentu i ich użycie.\nOdbiór: Klucz dezaktywowany, a tworzenie kluczy dla użytkowników IAM zablokowane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token z innego kraju — przygotuj analizę i test poprawki.\nLogowanie nieinteraktywne z tą samą sesją pojawia się z adresu w innym kraju i ASN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: +68 min.",
+      "solution": "Wniosek: Token odświeżania jest używany z infrastruktury napastnika.\nSprawdzenie: Porównać adresy i ASN w ramach identyfikatora sesji.\nOdbiór: Sesje i tokeny są odwołane, a reguła wykrywa sesję z dwóch adresów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reset hasła nie pomógł — przygotuj analizę i test poprawki.\nPo resecie hasła napastnik nadal czyta pocztę użytkownika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Reset hasła to tylko jeden z kroków.",
+      "solution": "Wniosek: Zgoda OAuth aplikacji i token odświeżania pozostały ważne.\nSprawdzenie: Sprawdzić zgody aplikacji i logowania nieinteraktywne po resecie.\nOdbiór: Zgoda odwołana, aplikacja zablokowana, brak aktywności napastnika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logi zniknęły — przygotuj analizę i test poprawki.\nAnaliza po tygodniu nie może ustalić, co działo się w aplikacji, bo logi mają 3-dniową retencję.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Retencja musi pasować do czasu dochodzenia.",
+      "solution": "Wniosek: Dowody nie zostały zabezpieczone na początku reakcji.\nSprawdzenie: Sprawdzić retencję wszystkich źródeł użytych w osi czasu.\nOdbiór: Pierwszym krokiem reakcji jest eksport logów z okresu incydentu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rozjechane zegary — przygotuj analizę i test poprawki.\nZdarzenia z aplikacji wydają się wcześniejsze niż logowanie, które je umożliwiło.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Oś czasu jest tak dobra jak zegary.",
+      "solution": "Wniosek: Źródła logów mają różne strefy czasowe lub niezsynchronizowane zegary.\nSprawdzenie: Porównać format czasu i synchronizację NTP źródeł.\nOdbiór: Wszystkie źródła logują w UTC z synchronizacją NTP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak identyfikatora sesji w aplikacji — przygotuj analizę i test poprawki.\nNie da się powiązać działań w aplikacji z sesją IdP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 16/04 o audycie JSON.",
+      "solution": "Wniosek: Audyt aplikacji nie zapisuje identyfikatora sesji ani korelacji.\nSprawdzenie: Sprawdzić pola zdarzeń audytu aplikacji.\nOdbiór: Zdarzenia aplikacji zawierają identyfikator sesji lub korelacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Inne konta z tego adresu — przygotuj analizę i test poprawki.\nPo zamknięciu incydentu user05 okazuje się, że z adresu 192.0.2.77 logowały się jeszcze dwa konta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zasięg licz od wskaźników, nie od zgłoszenia.",
+      "solution": "Wniosek: Zakres nie został poszerzony poziomo.\nSprawdzenie: Przeszukać logowania wszystkich kont po wskaźnikach kampanii.\nOdbiór: Wszystkie konta z tymi wskaźnikami są przeanalizowane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Działanie krok po kroku przez dzień — przygotuj analizę i test poprawki.\nZespół odwołał sesje rano, zgodę po południu, a klucz IAM następnego dnia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kolejność i szybkość mają znaczenie.",
+      "solution": "Wniosek: Napastnik miał czas na użycie pozostałych dróg.\nSprawdzenie: Porównać czasy działań z aktywnością napastnika.\nOdbiór: Działania odcinające są wykonane w jednym oknie czasowym.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasło wysłane e-mailem — przygotuj analizę i test poprawki.\nNowe hasło trafiło do skrzynki użytkownika, którą czyta złośliwa aplikacja.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie ufaj przejętemu kanałowi.",
+      "solution": "Wniosek: Komunikacja odbywa się kanałem kontrolowanym przez napastnika.\nSprawdzenie: Sprawdzić zgody aplikacji na skrzynkę przed komunikacją.\nOdbiór: Kontakt z użytkownikiem odbywa się telefonicznie lub osobiście.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła bez kontekstu — przygotuj analizę i test poprawki.\nReguła na każdą rejestrację metody MFA generuje 300 alertów tygodniowo i jest ignorowana.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium sprawdza obie strony.",
+      "solution": "Wniosek: Brak kontekstu daje zmęczenie alertami.\nSprawdzenie: Zmierzyć odsetek fałszywych alarmów i dodać kontekst adresu i zgłoszeń.\nOdbiór: Reguła z kontekstem wykrywa incydent i nie alarmuje na zwykłej wymianie telefonu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Użytkownik obwiniany — przygotuj analizę i test poprawki.\nRaport po incydencie skupia się na tym, że pracownik kliknął link.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AiTM omija MFA push niezależnie od uważności.",
+      "solution": "Wniosek: Raport szuka winnych zamiast przyczyn systemowych.\nSprawdzenie: Zidentyfikować kontrole, które zawiodły.\nOdbiór: Raport wskazuje zmiany systemowe z właścicielami i terminami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyciek danych osobowych — przygotuj analizę i test poprawki.\nEksport zawierał imiona i wyniki uczniów kilku szkół.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RODO art. 33.",
+      "solution": "Wniosek: Naruszenie może wymagać zgłoszenia do organu nadzorczego.\nSprawdzenie: Ocenić ryzyko dla osób i zakres danych z inspektorem ochrony danych.\nOdbiór: Decyzja o zgłoszeniu udokumentowana w terminie 72 godzin.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rola dostępna dla wszystkich z zespołu — przygotuj analizę i test poprawki.\nRolę atlas-support z dostępem do sekretów może przejąć 40 osób przez SSO.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przegląd dostępu z 16/11 powinien to wychwycić.",
+      "solution": "Wniosek: Zbyt szerokie przypisanie roli uprzywilejowanej.\nSprawdzenie: Przejrzeć przypisania roli i jej faktyczne użycie.\nOdbiór: Rola ma niewielu uprawnionych i wymaga JIT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak alertu na zgodę aplikacji — przygotuj analizę i test poprawki.\nZgoda na aplikację z Mail.Read od zwykłego użytkownika nie wywołała żadnego alertu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 16/08 o consent phishingu.",
+      "solution": "Wniosek: Zgoda użytkowników na aplikacje wysokiego ryzyka jest dozwolona i niemonitorowana.\nSprawdzenie: Sprawdzić ustawienia zgody i reguły na zdarzenia zgody.\nOdbiór: Zgoda na uprawnienia wysokiego ryzyka wymaga administratora, a zdarzenia są monitorowane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dowody w pamięci zespołu — przygotuj analizę i test poprawki.\nOś czasu istnieje tylko w głowach analityków i na czacie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Potrzebne do raportu i ewentualnych zgłoszeń.",
+      "solution": "Wniosek: Brak ustrukturyzowanego zapisu dochodzenia.\nSprawdzenie: Sprawdzić, czy zdarzenia, decyzje i godziny są zapisane w systemie incydentów.\nOdbiór: Dochodzenie ma zapisaną oś czasu, zakres i działania z godzinami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Metoda odporna na phishing tylko dla adminów — przygotuj analizę i test poprawki.\nUżytkownik działu raportów miał MFA push, a dostęp do danych osobowych i roli z sekretami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcje 16/02 i 16/07.",
+      "solution": "Wniosek: Polityka metod uwierzytelniania nie uwzględnia wrażliwości dostępu.\nSprawdzenie: Porównać metody MFA użytkowników z dostępem do danych i ról.\nOdbiór: Użytkownicy z dostępem do danych wrażliwych używają passkey.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zdarzenie 1 (2026-11-23 08:02 UTC, źródło: IdP): logowanie udane — MFA push zatwierdzone, przeglądarka przez serwer pośredniczący.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+0 min. Faza: Initial Access (AiTM, ważne konto). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    },
+    {
+      "prompt": "Zdarzenie 2 (2026-11-23 08:05 UTC, źródło: IdP): rejestracja metody MFA — nowy telefon +31 (spoza kraju pracownika).\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+3 min. Faza: Persistence (nowa metoda MFA). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    },
+    {
+      "prompt": "Zdarzenie 3 (2026-11-23 08:09 UTC, źródło: IdP): zgoda na aplikację — Atlas Report Sync: Mail.Read, offline_access.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+7 min. Faza: Persistence (zgoda OAuth). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    },
+    {
+      "prompt": "Zdarzenie 4 (2026-11-23 08:15 UTC, źródło: app): authn.success — GET /api/reports?tenant=t1 → 200 (lista).\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+13 min. Faza: Discovery (przegląd zasobów). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    },
+    {
+      "prompt": "Zdarzenie 5 (2026-11-23 08:21 UTC, źródło: app): eksport danych — GET /api/reports/export?all=true → 200, 48 MB.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+19 min. Faza: Collection / Exfiltration (eksport). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    },
+    {
+      "prompt": "Zdarzenie 6 (2026-11-23 08:30 UTC, źródło: app): authz.denied — 12 × POST /api/admin/** → 403.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+28 min. Faza: Privilege Escalation (próba). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    },
+    {
+      "prompt": "Zdarzenie 7 (2026-11-23 08:40 UTC, źródło: cloud): GetSecretValue — rola atlas-support (SSO), sekret atlas/prod/reporting-db.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+38 min. Faza: Credential Access (sekrety w chmurze). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    },
+    {
+      "prompt": "Zdarzenie 8 (2026-11-23 08:52 UTC, źródło: cloud): CreateAccessKey — użytkownik IAM ci-legacy.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+50 min. Faza: Persistence (klucz dostępu w chmurze). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    },
+    {
+      "prompt": "Zdarzenie 9 (2026-11-23 09:10 UTC, źródło: IdP): logowanie nieinteraktywne — token odświeżania, inny kraj i ASN.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+68 min. Faza: Defense Evasion (użycie tokenu z innego miejsca). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    },
+    {
+      "prompt": "Zdarzenie 10 (2026-11-23 09:30 UTC, źródło: helpdesk): zgłoszenie użytkownika — dziwne powiadomienie o nowym telefonie.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?",
+      "hint": "Odejmij 08:02 od czasu zdarzenia. Fazy: wejście, utrwalenie (MFA, zgoda, klucz), rozpoznanie, zbieranie i wyprowadzenie, próba eskalacji, dostęp do poświadczeń, unikanie wykrycia, wykrycie.",
+      "solution": "+88 min. Faza: Detection (zgłoszenie). Wynik z scripts/content-migration/netsec/lessons/ns16_12_identity_incident_lab.py."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Telefon, którego nie dodawał — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "B": "Próba eskalacji uprawnień lub rozpoznania",
+        "C": "Napastnik zebrał dane dostępne dla konta",
+        "D": "Rola dostępna przez SSO daje dostęp do sekretów produkcyjnych bez JIT"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: +3 min.",
+      "code": "Użytkownik zgłasza powiadomienie o nowym telefonie w koncie, a dziennik audytu pokazuje rejestrację metody MFA z obcego adresu 3 minuty po logowaniu."
+    },
+    {
+      "question": "Telefon, którego nie dodawał — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "B": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "C": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "D": "Przejrzeć, kto może przejąć rolę i do jakich sekretów ma dostęp"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: +3 min.",
+      "code": "Użytkownik zgłasza powiadomienie o nowym telefonie w koncie, a dziennik audytu pokazuje rejestrację metody MFA z obcego adresu 3 minuty po logowaniu."
+    },
+    {
+      "question": "Telefon, którego nie dodawał — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sekret zrotowany, a rola wymaga aktywacji JIT",
+        "B": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "C": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "D": "Reguła alarmuje na serię odmów do zasobów administracyjnych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: +3 min.",
+      "code": "Użytkownik zgłasza powiadomienie o nowym telefonie w koncie, a dziennik audytu pokazuje rejestrację metody MFA z obcego adresu 3 minuty po logowaniu."
+    },
+    {
+      "question": "Eksport wszystkiego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "B": "Próba eskalacji uprawnień lub rozpoznania",
+        "C": "Rola dostępna przez SSO daje dostęp do sekretów produkcyjnych bez JIT",
+        "D": "Napastnik zebrał dane dostępne dla konta"
+      },
+      "correct": "D",
+      "explanation": "Ocena obowiązków zgłoszeniowych.",
+      "code": "Audyt aplikacji pokazuje GET /api/reports/export?all=true z 48 MB odpowiedzi z adresu spoza firmy."
+    },
+    {
+      "question": "Eksport wszystkiego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "B": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "C": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "D": "Przejrzeć, kto może przejąć rolę i do jakich sekretów ma dostęp"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ocena obowiązków zgłoszeniowych.",
+      "code": "Audyt aplikacji pokazuje GET /api/reports/export?all=true z 48 MB odpowiedzi z adresu spoza firmy."
+    },
+    {
+      "question": "Eksport wszystkiego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "B": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "C": "Sekret zrotowany, a rola wymaga aktywacji JIT",
+        "D": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ocena obowiązków zgłoszeniowych.",
+      "code": "Audyt aplikacji pokazuje GET /api/reports/export?all=true z 48 MB odpowiedzi z adresu spoza firmy."
+    },
+    {
+      "question": "Seria 403 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik zebrał dane dostępne dla konta",
+        "B": "Próba eskalacji uprawnień lub rozpoznania",
+        "C": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "D": "Rola dostępna przez SSO daje dostęp do sekretów produkcyjnych bez JIT"
+      },
+      "correct": "B",
+      "explanation": "Odmowy to cenny sygnał, jeśli są logowane.",
+      "code": "Dwanaście odmów do /api/admin/** w ciągu minuty z konta pracownika działu raportów."
+    },
+    {
+      "question": "Seria 403 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "B": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "C": "Przejrzeć, kto może przejąć rolę i do jakich sekretów ma dostęp",
+        "D": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Odmowy to cenny sygnał, jeśli są logowane.",
+      "code": "Dwanaście odmów do /api/admin/** w ciągu minuty z konta pracownika działu raportów."
+    },
+    {
+      "question": "Seria 403 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "B": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "C": "Sekret zrotowany, a rola wymaga aktywacji JIT",
+        "D": "Reguła alarmuje na serię odmów do zasobów administracyjnych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Odmowy to cenny sygnał, jeśli są logowane.",
+      "code": "Dwanaście odmów do /api/admin/** w ciągu minuty z konta pracownika działu raportów."
+    },
+    {
+      "question": "Sekret odczytany przez SSO — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "B": "Rola dostępna przez SSO daje dostęp do sekretów produkcyjnych bez JIT",
+        "C": "Napastnik zebrał dane dostępne dla konta",
+        "D": "Próba eskalacji uprawnień lub rozpoznania"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 16/10.",
+      "code": "CloudTrail pokazuje GetSecretValue dla sekretu bazy produkcyjnej przez rolę atlas-support przejętą z konta user05."
+    },
+    {
+      "question": "Sekret odczytany przez SSO — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć, kto może przejąć rolę i do jakich sekretów ma dostęp",
+        "B": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "C": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "D": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 16/10.",
+      "code": "CloudTrail pokazuje GetSecretValue dla sekretu bazy produkcyjnej przez rolę atlas-support przejętą z konta user05."
+    },
+    {
+      "question": "Sekret odczytany przez SSO — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "B": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "C": "Sekret zrotowany, a rola wymaga aktywacji JIT",
+        "D": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 16/10.",
+      "code": "CloudTrail pokazuje GetSecretValue dla sekretu bazy produkcyjnej przez rolę atlas-support przejętą z konta user05."
+    },
+    {
+      "question": "Klucz dla konta technicznego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik utworzył trwałe poświadczenie niezależne od IdP",
+        "B": "Napastnik zebrał dane dostępne dla konta",
+        "C": "Próba eskalacji uprawnień lub rozpoznania",
+        "D": "Napastnik utrwala dostęp przez własną metodę MFA"
+      },
+      "correct": "A",
+      "explanation": "Reguła: alert na każde CreateAccessKey.",
+      "code": "CloudTrail pokazuje CreateAccessKey dla użytkownika IAM ci-legacy wykonane z sesji user05."
+    },
+    {
+      "question": "Klucz dla konta technicznego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "B": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "C": "Wyszukać wszystkie klucze utworzone w okresie incydentu i ich użycie",
+        "D": "Sprawdzić zakres danych w eksporcie i uprawnienia konta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Reguła: alert na każde CreateAccessKey.",
+      "code": "CloudTrail pokazuje CreateAccessKey dla użytkownika IAM ci-legacy wykonane z sesji user05."
+    },
+    {
+      "question": "Klucz dla konta technicznego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "B": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "C": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "D": "Klucz dezaktywowany, a tworzenie kluczy dla użytkowników IAM zablokowane"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Reguła: alert na każde CreateAccessKey.",
+      "code": "CloudTrail pokazuje CreateAccessKey dla użytkownika IAM ci-legacy wykonane z sesji user05."
+    },
+    {
+      "question": "Token z innego kraju — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Próba eskalacji uprawnień lub rozpoznania",
+        "B": "Token odświeżania jest używany z infrastruktury napastnika",
+        "C": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "D": "Napastnik zebrał dane dostępne dla konta"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: +68 min.",
+      "code": "Logowanie nieinteraktywne z tą samą sesją pojawia się z adresu w innym kraju i ASN."
+    },
+    {
+      "question": "Token z innego kraju — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "B": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "C": "Porównać adresy i ASN w ramach identyfikatora sesji",
+        "D": "Sprawdzić zakres danych w eksporcie i uprawnienia konta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: +68 min.",
+      "code": "Logowanie nieinteraktywne z tą samą sesją pojawia się z adresu w innym kraju i ASN."
+    },
+    {
+      "question": "Token z innego kraju — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "B": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "C": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "D": "Sesje i tokeny są odwołane, a reguła wykrywa sesję z dwóch adresów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: +68 min.",
+      "code": "Logowanie nieinteraktywne z tą samą sesją pojawia się z adresu w innym kraju i ASN."
+    },
+    {
+      "question": "Reset hasła nie pomógł — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zgoda OAuth aplikacji i token odświeżania pozostały ważne",
+        "B": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "C": "Napastnik zebrał dane dostępne dla konta",
+        "D": "Próba eskalacji uprawnień lub rozpoznania"
+      },
+      "correct": "A",
+      "explanation": "Reset hasła to tylko jeden z kroków.",
+      "code": "Po resecie hasła napastnik nadal czyta pocztę użytkownika."
+    },
+    {
+      "question": "Reset hasła nie pomógł — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "B": "Sprawdzić zgody aplikacji i logowania nieinteraktywne po resecie",
+        "C": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "D": "Sprawdzić zakres danych w eksporcie i uprawnienia konta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Reset hasła to tylko jeden z kroków.",
+      "code": "Po resecie hasła napastnik nadal czyta pocztę użytkownika."
+    },
+    {
+      "question": "Reset hasła nie pomógł — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "B": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "C": "Zgoda odwołana, aplikacja zablokowana, brak aktywności napastnika",
+        "D": "Reguła alarmuje na serię odmów do zasobów administracyjnych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Reset hasła to tylko jeden z kroków.",
+      "code": "Po resecie hasła napastnik nadal czyta pocztę użytkownika."
+    },
+    {
+      "question": "Logi zniknęły — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Próba eskalacji uprawnień lub rozpoznania",
+        "B": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "C": "Napastnik zebrał dane dostępne dla konta",
+        "D": "Dowody nie zostały zabezpieczone na początku reakcji"
+      },
+      "correct": "D",
+      "explanation": "Retencja musi pasować do czasu dochodzenia.",
+      "code": "Analiza po tygodniu nie może ustalić, co działo się w aplikacji, bo logi mają 3-dniową retencję."
+    },
+    {
+      "question": "Logi zniknęły — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić retencję wszystkich źródeł użytych w osi czasu",
+        "B": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "C": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "D": "Sprawdzić zakres danych w eksporcie i uprawnienia konta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Retencja musi pasować do czasu dochodzenia.",
+      "code": "Analiza po tygodniu nie może ustalić, co działo się w aplikacji, bo logi mają 3-dniową retencję."
+    },
+    {
+      "question": "Logi zniknęły — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "B": "Pierwszym krokiem reakcji jest eksport logów z okresu incydentu",
+        "C": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "D": "Reguła alarmuje na serię odmów do zasobów administracyjnych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Retencja musi pasować do czasu dochodzenia.",
+      "code": "Analiza po tygodniu nie może ustalić, co działo się w aplikacji, bo logi mają 3-dniową retencję."
+    },
+    {
+      "question": "Rozjechane zegary — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Źródła logów mają różne strefy czasowe lub niezsynchronizowane zegary",
+        "B": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "C": "Napastnik zebrał dane dostępne dla konta",
+        "D": "Próba eskalacji uprawnień lub rozpoznania"
+      },
+      "correct": "A",
+      "explanation": "Oś czasu jest tak dobra jak zegary.",
+      "code": "Zdarzenia z aplikacji wydają się wcześniejsze niż logowanie, które je umożliwiło."
+    },
+    {
+      "question": "Rozjechane zegary — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "B": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "C": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "D": "Porównać format czasu i synchronizację NTP źródeł"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Oś czasu jest tak dobra jak zegary.",
+      "code": "Zdarzenia z aplikacji wydają się wcześniejsze niż logowanie, które je umożliwiło."
+    },
+    {
+      "question": "Rozjechane zegary — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "B": "Wszystkie źródła logują w UTC z synchronizacją NTP",
+        "C": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "D": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Oś czasu jest tak dobra jak zegary.",
+      "code": "Zdarzenia z aplikacji wydają się wcześniejsze niż logowanie, które je umożliwiło."
+    },
+    {
+      "question": "Brak identyfikatora sesji w aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "B": "Napastnik zebrał dane dostępne dla konta",
+        "C": "Audyt aplikacji nie zapisuje identyfikatora sesji ani korelacji",
+        "D": "Próba eskalacji uprawnień lub rozpoznania"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 16/04 o audycie JSON.",
+      "code": "Nie da się powiązać działań w aplikacji z sesją IdP."
+    },
+    {
+      "question": "Brak identyfikatora sesji w aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "B": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "C": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "D": "Sprawdzić pola zdarzeń audytu aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 16/04 o audycie JSON.",
+      "code": "Nie da się powiązać działań w aplikacji z sesją IdP."
+    },
+    {
+      "question": "Brak identyfikatora sesji w aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zdarzenia aplikacji zawierają identyfikator sesji lub korelacji",
+        "B": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "C": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "D": "Reguła alarmuje na serię odmów do zasobów administracyjnych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 16/04 o audycie JSON.",
+      "code": "Nie da się powiązać działań w aplikacji z sesją IdP."
+    },
+    {
+      "question": "Inne konta z tego adresu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "B": "Próba eskalacji uprawnień lub rozpoznania",
+        "C": "Zakres nie został poszerzony poziomo",
+        "D": "Napastnik zebrał dane dostępne dla konta"
+      },
+      "correct": "C",
+      "explanation": "Zasięg licz od wskaźników, nie od zgłoszenia.",
+      "code": "Po zamknięciu incydentu user05 okazuje się, że z adresu 192.0.2.77 logowały się jeszcze dwa konta."
+    },
+    {
+      "question": "Inne konta z tego adresu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "B": "Przeszukać logowania wszystkich kont po wskaźnikach kampanii",
+        "C": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "D": "Sprawdzić zakres danych w eksporcie i uprawnienia konta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zasięg licz od wskaźników, nie od zgłoszenia.",
+      "code": "Po zamknięciu incydentu user05 okazuje się, że z adresu 192.0.2.77 logowały się jeszcze dwa konta."
+    },
+    {
+      "question": "Inne konta z tego adresu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "B": "Wszystkie konta z tymi wskaźnikami są przeanalizowane",
+        "C": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "D": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zasięg licz od wskaźników, nie od zgłoszenia.",
+      "code": "Po zamknięciu incydentu user05 okazuje się, że z adresu 192.0.2.77 logowały się jeszcze dwa konta."
+    },
+    {
+      "question": "Działanie krok po kroku przez dzień — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik miał czas na użycie pozostałych dróg",
+        "B": "Próba eskalacji uprawnień lub rozpoznania",
+        "C": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "D": "Napastnik zebrał dane dostępne dla konta"
+      },
+      "correct": "A",
+      "explanation": "Kolejność i szybkość mają znaczenie.",
+      "code": "Zespół odwołał sesje rano, zgodę po południu, a klucz IAM następnego dnia."
+    },
+    {
+      "question": "Działanie krok po kroku przez dzień — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "B": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "C": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "D": "Porównać czasy działań z aktywnością napastnika"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kolejność i szybkość mają znaczenie.",
+      "code": "Zespół odwołał sesje rano, zgodę po południu, a klucz IAM następnego dnia."
+    },
+    {
+      "question": "Działanie krok po kroku przez dzień — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "B": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "C": "Działania odcinające są wykonane w jednym oknie czasowym",
+        "D": "Reguła alarmuje na serię odmów do zasobów administracyjnych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kolejność i szybkość mają znaczenie.",
+      "code": "Zespół odwołał sesje rano, zgodę po południu, a klucz IAM następnego dnia."
+    },
+    {
+      "question": "Hasło wysłane e-mailem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "B": "Próba eskalacji uprawnień lub rozpoznania",
+        "C": "Napastnik zebrał dane dostępne dla konta",
+        "D": "Komunikacja odbywa się kanałem kontrolowanym przez napastnika"
+      },
+      "correct": "D",
+      "explanation": "Nie ufaj przejętemu kanałowi.",
+      "code": "Nowe hasło trafiło do skrzynki użytkownika, którą czyta złośliwa aplikacja."
+    },
+    {
+      "question": "Hasło wysłane e-mailem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "B": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "C": "Sprawdzić zgody aplikacji na skrzynkę przed komunikacją",
+        "D": "Zestawić logowanie i rejestrację metody po adresie i sesji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie ufaj przejętemu kanałowi.",
+      "code": "Nowe hasło trafiło do skrzynki użytkownika, którą czyta złośliwa aplikacja."
+    },
+    {
+      "question": "Hasło wysłane e-mailem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "B": "Kontakt z użytkownikiem odbywa się telefonicznie lub osobiście",
+        "C": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "D": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie ufaj przejętemu kanałowi.",
+      "code": "Nowe hasło trafiło do skrzynki użytkownika, którą czyta złośliwa aplikacja."
+    },
+    {
+      "question": "Reguła bez kontekstu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak kontekstu daje zmęczenie alertami",
+        "B": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "C": "Napastnik zebrał dane dostępne dla konta",
+        "D": "Próba eskalacji uprawnień lub rozpoznania"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium sprawdza obie strony.",
+      "code": "Reguła na każdą rejestrację metody MFA generuje 300 alertów tygodniowo i jest ignorowana."
+    },
+    {
+      "question": "Reguła bez kontekstu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć odsetek fałszywych alarmów i dodać kontekst adresu i zgłoszeń",
+        "B": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "C": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "D": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium sprawdza obie strony.",
+      "code": "Reguła na każdą rejestrację metody MFA generuje 300 alertów tygodniowo i jest ignorowana."
+    },
+    {
+      "question": "Reguła bez kontekstu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "B": "Reguła z kontekstem wykrywa incydent i nie alarmuje na zwykłej wymianie telefonu",
+        "C": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "D": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium sprawdza obie strony.",
+      "code": "Reguła na każdą rejestrację metody MFA generuje 300 alertów tygodniowo i jest ignorowana."
+    },
+    {
+      "question": "Użytkownik obwiniany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Próba eskalacji uprawnień lub rozpoznania",
+        "B": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "C": "Raport szuka winnych zamiast przyczyn systemowych",
+        "D": "Napastnik zebrał dane dostępne dla konta"
+      },
+      "correct": "C",
+      "explanation": "AiTM omija MFA push niezależnie od uważności.",
+      "code": "Raport po incydencie skupia się na tym, że pracownik kliknął link."
+    },
+    {
+      "question": "Użytkownik obwiniany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "B": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "C": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "D": "Zidentyfikować kontrole, które zawiodły"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AiTM omija MFA push niezależnie od uważności.",
+      "code": "Raport po incydencie skupia się na tym, że pracownik kliknął link."
+    },
+    {
+      "question": "Użytkownik obwiniany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "B": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "C": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "D": "Raport wskazuje zmiany systemowe z właścicielami i terminami"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AiTM omija MFA push niezależnie od uważności.",
+      "code": "Raport po incydencie skupia się na tym, że pracownik kliknął link."
+    },
+    {
+      "question": "Wyciek danych osobowych — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie może wymagać zgłoszenia do organu nadzorczego",
+        "B": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "C": "Napastnik zebrał dane dostępne dla konta",
+        "D": "Próba eskalacji uprawnień lub rozpoznania"
+      },
+      "correct": "A",
+      "explanation": "RODO art. 33.",
+      "code": "Eksport zawierał imiona i wyniki uczniów kilku szkół."
+    },
+    {
+      "question": "Wyciek danych osobowych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "B": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "C": "Ocenić ryzyko dla osób i zakres danych z inspektorem ochrony danych",
+        "D": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RODO art. 33.",
+      "code": "Eksport zawierał imiona i wyniki uczniów kilku szkół."
+    },
+    {
+      "question": "Wyciek danych osobowych — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "B": "Decyzja o zgłoszeniu udokumentowana w terminie 72 godzin",
+        "C": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "D": "Reguła alarmuje na serię odmów do zasobów administracyjnych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RODO art. 33.",
+      "code": "Eksport zawierał imiona i wyniki uczniów kilku szkół."
+    },
+    {
+      "question": "Rola dostępna dla wszystkich z zespołu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "B": "Zbyt szerokie przypisanie roli uprzywilejowanej",
+        "C": "Napastnik zebrał dane dostępne dla konta",
+        "D": "Próba eskalacji uprawnień lub rozpoznania"
+      },
+      "correct": "B",
+      "explanation": "Przegląd dostępu z 16/11 powinien to wychwycić.",
+      "code": "Rolę atlas-support z dostępem do sekretów może przejąć 40 osób przez SSO."
+    },
+    {
+      "question": "Rola dostępna dla wszystkich z zespołu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć przypisania roli i jej faktyczne użycie",
+        "B": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "C": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "D": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przegląd dostępu z 16/11 powinien to wychwycić.",
+      "code": "Rolę atlas-support z dostępem do sekretów może przejąć 40 osób przez SSO."
+    },
+    {
+      "question": "Rola dostępna dla wszystkich z zespołu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "B": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "C": "Rola ma niewielu uprawnionych i wymaga JIT",
+        "D": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przegląd dostępu z 16/11 powinien to wychwycić.",
+      "code": "Rolę atlas-support z dostępem do sekretów może przejąć 40 osób przez SSO."
+    },
+    {
+      "question": "Brak alertu na zgodę aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik zebrał dane dostępne dla konta",
+        "B": "Próba eskalacji uprawnień lub rozpoznania",
+        "C": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "D": "Zgoda użytkowników na aplikacje wysokiego ryzyka jest dozwolona i niemonitorowana"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 16/08 o consent phishingu.",
+      "code": "Zgoda na aplikację z Mail.Read od zwykłego użytkownika nie wywołała żadnego alertu."
+    },
+    {
+      "question": "Brak alertu na zgodę aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "B": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "C": "Sprawdzić ustawienia zgody i reguły na zdarzenia zgody",
+        "D": "Zestawić logowanie i rejestrację metody po adresie i sesji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 16/08 o consent phishingu.",
+      "code": "Zgoda na aplikację z Mail.Read od zwykłego użytkownika nie wywołała żadnego alertu."
+    },
+    {
+      "question": "Brak alertu na zgodę aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgoda na uprawnienia wysokiego ryzyka wymaga administratora, a zdarzenia są monitorowane",
+        "B": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "C": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "D": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 16/08 o consent phishingu.",
+      "code": "Zgoda na aplikację z Mail.Read od zwykłego użytkownika nie wywołała żadnego alertu."
+    },
+    {
+      "question": "Dowody w pamięci zespołu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Próba eskalacji uprawnień lub rozpoznania",
+        "B": "Napastnik zebrał dane dostępne dla konta",
+        "C": "Napastnik utrwala dostęp przez własną metodę MFA",
+        "D": "Brak ustrukturyzowanego zapisu dochodzenia"
+      },
+      "correct": "D",
+      "explanation": "Potrzebne do raportu i ewentualnych zgłoszeń.",
+      "code": "Oś czasu istnieje tylko w głowach analityków i na czacie."
+    },
+    {
+      "question": "Dowody w pamięci zespołu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "B": "Sprawdzić, czy zdarzenia, decyzje i godziny są zapisane w systemie incydentów",
+        "C": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "D": "Sprawdzić zakres danych w eksporcie i uprawnienia konta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Potrzebne do raportu i ewentualnych zgłoszeń.",
+      "code": "Oś czasu istnieje tylko w głowach analityków i na czacie."
+    },
+    {
+      "question": "Dowody w pamięci zespołu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "B": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu",
+        "C": "Dochodzenie ma zapisaną oś czasu, zakres i działania z godzinami",
+        "D": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Potrzebne do raportu i ewentualnych zgłoszeń.",
+      "code": "Oś czasu istnieje tylko w głowach analityków i na czacie."
+    },
+    {
+      "question": "Metoda odporna na phishing tylko dla adminów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik zebrał dane dostępne dla konta",
+        "B": "Polityka metod uwierzytelniania nie uwzględnia wrażliwości dostępu",
+        "C": "Próba eskalacji uprawnień lub rozpoznania",
+        "D": "Napastnik utrwala dostęp przez własną metodę MFA"
+      },
+      "correct": "B",
+      "explanation": "Lekcje 16/02 i 16/07.",
+      "code": "Użytkownik działu raportów miał MFA push, a dostęp do danych osobowych i roli z sekretami."
+    },
+    {
+      "question": "Metoda odporna na phishing tylko dla adminów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres danych w eksporcie i uprawnienia konta",
+        "B": "Sprawdzić AuthorizationDeniedEvent i adres źródłowy",
+        "C": "Zestawić logowanie i rejestrację metody po adresie i sesji",
+        "D": "Porównać metody MFA użytkowników z dostępem do danych i ról"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcje 16/02 i 16/07.",
+      "code": "Użytkownik działu raportów miał MFA push, a dostęp do danych osobowych i roli z sekretami."
+    },
+    {
+      "question": "Metoda odporna na phishing tylko dla adminów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Użytkownicy z dostępem do danych wrażliwych używają passkey",
+        "B": "Metoda napastnika usunięta, a reguła alarmuje na nowe metody z nieznanych adresów",
+        "C": "Reguła alarmuje na serię odmów do zasobów administracyjnych",
+        "D": "Zakres wycieku jest opisany, a eksport wszystkiego wymaga dodatkowej autoryzacji i alertu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcje 16/02 i 16/07.",
+      "code": "Użytkownik działu raportów miał MFA push, a dostęp do danych osobowych i roli z sekretami."
+    },
+    {
+      "question": "Ile minut po wejściu napastnik zarejestrował metodę MFA?",
+      "options": {
+        "A": "3",
+        "B": "88",
+        "C": "7",
+        "D": "19"
+      },
+      "correct": "A",
+      "explanation": "Najwcześniejszy możliwy alert."
+    },
+    {
+      "question": "Po ilu minutach użytkownik zgłosił problem?",
+      "options": {
+        "A": "3",
+        "B": "120",
+        "C": "68",
+        "D": "88"
+      },
+      "correct": "D",
+      "explanation": "Reguły skróciłyby to do 3 minut."
+    },
+    {
+      "question": "Która faza ATT&CK opisuje rejestrację własnej metody MFA?",
+      "options": {
+        "A": "Discovery",
+        "B": "Persistence",
+        "C": "Exfiltration",
+        "D": "Reconnaissance"
+      },
+      "correct": "B",
+      "explanation": "Napastnik zapewnia sobie powrót."
+    },
+    {
+      "question": "Która faza opisuje odczyt sekretu z menedżera w chmurze?",
+      "options": {
+        "A": "Initial Access",
+        "B": "Impact",
+        "C": "Credential Access",
+        "D": "Lateral Movement"
+      },
+      "correct": "C",
+      "explanation": "T1555.006."
+    },
+    {
+      "question": "Co jest pierwszym krokiem reakcji przed zmianami w koncie?",
+      "options": {
+        "A": "Wysłanie e-maila",
+        "B": "Usunięcie konta",
+        "C": "Reset hasła",
+        "D": "Zabezpieczenie logów"
+      },
+      "correct": "D",
+      "explanation": "Retencja bywa krótka."
+    },
+    {
+      "question": "Które działanie odcina sesje i tokeny w Entra ID?",
+      "options": {
+        "A": "disableMFA",
+        "B": "revokeSignInSessions",
+        "C": "deleteUser",
+        "D": "resetPassword"
+      },
+      "correct": "B",
+      "explanation": "Do tego blokada logowania."
+    },
+    {
+      "question": "Czy odwołanie sesji użytkownika unieważnia klucz IAM utworzony przez napastnika?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko po 24 h",
+        "C": "Nie",
+        "D": "Tylko w AWS"
+      },
+      "correct": "C",
+      "explanation": "Klucz działa niezależnie od IdP."
+    },
+    {
+      "question": "Ile reguł laboratorium dało alert na danych bez ataku?",
+      "options": {
+        "A": "0",
+        "B": "5",
+        "C": "3",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Każda reguła jest sprawdzana na zwykłej aktywności."
+    },
+    {
+      "question": "Ile adresów napastnika ustalono w zakresie?",
+      "options": {
+        "A": "2",
+        "B": "3",
+        "C": "1",
+        "D": "10"
+      },
+      "correct": "A",
+      "explanation": "192.0.2.77 i 203.0.113.50."
+    },
+    {
+      "question": "Dlaczego wszystkie źródła powinny logować w UTC?",
+      "options": {
+        "A": "Aby zmniejszyć rozmiar logów",
+        "B": "Bo wymaga tego HTTP",
+        "C": "Aby szyfrować logi",
+        "D": "Aby oś czasu była spójna"
+      },
+      "correct": "D",
+      "explanation": "Plus synchronizacja NTP."
+    },
+    {
+      "question": "Co łączy zdarzenia z różnych źródeł w jednej osi czasu?",
+      "options": {
+        "A": "Rozmiar zdarzenia",
+        "B": "Nazwa pliku logu",
+        "C": "Użytkownik, adres IP, sesja i czas",
+        "D": "Kolor wpisu"
+      },
+      "correct": "C",
+      "explanation": "Identyfikatory korelacji ułatwiają łączenie."
+    },
+    {
+      "question": "Ile czasu daje RODO na zgłoszenie naruszenia organowi nadzorczemu?",
+      "options": {
+        "A": "30 dni",
+        "B": "72 godziny",
+        "C": "24 godziny",
+        "D": "7 dni"
+      },
+      "correct": "B",
+      "explanation": "Od stwierdzenia naruszenia, gdy jest ryzyko."
+    },
+    {
+      "question": "Dlaczego nie wysyłać nowego hasła e-mailem w tym incydencie?",
+      "options": {
+        "A": "Hasło jest za długie",
+        "B": "Serwer pocztowy jest wyłączony",
+        "C": "E-mail jest za wolny",
+        "D": "Skrzynkę może czytać złośliwa aplikacja przez zgodę OAuth"
+      },
+      "correct": "D",
+      "explanation": "Używaj kanału poza przejętym kontem."
+    },
+    {
+      "question": "Która reguła wykryła atak najpóźniej w laboratorium?",
+      "options": {
+        "A": "Ta sama sesja z dwóch adresów",
+        "B": "Eksport wszystkich danych",
+        "C": "Nowa metoda MFA z nieznanego adresu",
+        "D": "Seria odmów do /api/admin"
+      },
+      "correct": "A",
+      "explanation": "+68 min."
+    },
+    {
+      "question": "Jaki dokument NIST opisuje obsługę incydentów?",
+      "options": {
+        "A": "SP 800-63",
+        "B": "SP 800-53A",
+        "C": "SP 800-61",
+        "D": "SP 800-162"
+      },
+      "correct": "C",
+      "explanation": "Rev. 3 z 2025 r."
+    },
+    {
+      "question": "Co oznacza poszerzenie zakresu poziomo?",
+      "options": {
+        "A": "Dodanie nowych reguł",
+        "B": "Sprawdzenie innych kont i zasobów po tych samych wskaźnikach",
+        "C": "Zmianę hasła wszystkim",
+        "D": "Zwiększenie retencji"
+      },
+      "correct": "B",
+      "explanation": "Napastnik rzadko ogranicza się do jednego konta."
+    },
+    {
+      "question": "Co powinien zawierać raport po incydencie?",
+      "options": {
+        "A": "Tylko listę IP",
+        "B": "Tylko zrzuty ekranu",
+        "C": "Oś czasu, zakres, działania, przyczyny i zmiany z właścicielami",
+        "D": "Tylko nazwisko użytkownika"
+      },
+      "correct": "C",
+      "explanation": "Bez szukania winnych."
+    },
+    {
+      "question": "Jaka zmiana zapobiegłaby wejściu przez AiTM?",
+      "options": {
+        "A": "Passkey odporny na phishing",
+        "B": "Dłuższe hasło",
+        "C": "Wyłączenie VPN",
+        "D": "Częstsza zmiana hasła"
+      },
+      "correct": "A",
+      "explanation": "Podpis związany z originem."
+    },
+    {
+      "question": "Jaka zmiana ograniczyłaby dostęp do sekretów produkcyjnych?",
+      "options": {
+        "A": "Wyłączenie CloudTrail",
+        "B": "Więcej osób w roli",
+        "C": "Dłuższa sesja SSO",
+        "D": "JIT dla roli atlas-support"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 16/10."
+    },
+    {
+      "question": "Ile działań naprawczych wskazało laboratorium?",
+      "options": {
+        "A": "3",
+        "B": "7",
+        "C": "10",
+        "D": "5"
+      },
+      "correct": "B",
+      "explanation": "W ustalonej kolejności."
+    },
+    {
+      "question": "Zdarzenie 1 (logowanie udane) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "0",
+        "B": "7",
+        "C": "13",
+        "D": "3"
+      },
+      "correct": "A",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 1 (2026-11-23 08:02 UTC, źródło: IdP): logowanie udane — MFA push zatwierdzone, przeglądarka przez serwer pośredniczący.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 1 (logowanie udane) — której fazie odpowiada?",
+      "options": {
+        "A": "Discovery (przegląd zasobów)",
+        "B": "Persistence (nowa metoda MFA)",
+        "C": "Persistence (zgoda OAuth)",
+        "D": "Initial Access (AiTM, ważne konto)"
+      },
+      "correct": "D",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 1 (2026-11-23 08:02 UTC, źródło: IdP): logowanie udane — MFA push zatwierdzone, przeglądarka przez serwer pośredniczący.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 2 (rejestracja metody MFA) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "19",
+        "B": "7",
+        "C": "3",
+        "D": "13"
+      },
+      "correct": "C",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 2 (2026-11-23 08:05 UTC, źródło: IdP): rejestracja metody MFA — nowy telefon +31 (spoza kraju pracownika).\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 2 (rejestracja metody MFA) — której fazie odpowiada?",
+      "options": {
+        "A": "Privilege Escalation (próba)",
+        "B": "Persistence (nowa metoda MFA)",
+        "C": "Discovery (przegląd zasobów)",
+        "D": "Collection / Exfiltration (eksport)"
+      },
+      "correct": "B",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 2 (2026-11-23 08:05 UTC, źródło: IdP): rejestracja metody MFA — nowy telefon +31 (spoza kraju pracownika).\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 3 (zgoda na aplikację) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "13",
+        "B": "7",
+        "C": "19",
+        "D": "28"
+      },
+      "correct": "B",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 3 (2026-11-23 08:09 UTC, źródło: IdP): zgoda na aplikację — Atlas Report Sync: Mail.Read, offline_access.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 3 (zgoda na aplikację) — której fazie odpowiada?",
+      "options": {
+        "A": "Persistence (zgoda OAuth)",
+        "B": "Persistence (klucz dostępu w chmurze)",
+        "C": "Privilege Escalation (próba)",
+        "D": "Credential Access (sekrety w chmurze)"
+      },
+      "correct": "A",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 3 (2026-11-23 08:09 UTC, źródło: IdP): zgoda na aplikację — Atlas Report Sync: Mail.Read, offline_access.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 4 (authn.success) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "38",
+        "B": "28",
+        "C": "13",
+        "D": "19"
+      },
+      "correct": "C",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 4 (2026-11-23 08:15 UTC, źródło: app): authn.success — GET /api/reports?tenant=t1 → 200 (lista).\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 4 (authn.success) — której fazie odpowiada?",
+      "options": {
+        "A": "Persistence (klucz dostępu w chmurze)",
+        "B": "Detection (zgłoszenie)",
+        "C": "Defense Evasion (użycie tokenu z innego miejsca)",
+        "D": "Discovery (przegląd zasobów)"
+      },
+      "correct": "D",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 4 (2026-11-23 08:15 UTC, źródło: app): authn.success — GET /api/reports?tenant=t1 → 200 (lista).\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 5 (eksport danych) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "38",
+        "B": "28",
+        "C": "19",
+        "D": "50"
+      },
+      "correct": "C",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 5 (2026-11-23 08:21 UTC, źródło: app): eksport danych — GET /api/reports/export?all=true → 200, 48 MB.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 5 (eksport danych) — której fazie odpowiada?",
+      "options": {
+        "A": "Detection (zgłoszenie)",
+        "B": "Collection / Exfiltration (eksport)",
+        "C": "Persistence (nowa metoda MFA)",
+        "D": "Initial Access (AiTM, ważne konto)"
+      },
+      "correct": "B",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 5 (2026-11-23 08:21 UTC, źródło: app): eksport danych — GET /api/reports/export?all=true → 200, 48 MB.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 6 (authz.denied) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "38",
+        "B": "50",
+        "C": "68",
+        "D": "28"
+      },
+      "correct": "D",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 6 (2026-11-23 08:30 UTC, źródło: app): authz.denied — 12 × POST /api/admin/** → 403.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 6 (authz.denied) — której fazie odpowiada?",
+      "options": {
+        "A": "Privilege Escalation (próba)",
+        "B": "Discovery (przegląd zasobów)",
+        "C": "Persistence (zgoda OAuth)",
+        "D": "Persistence (nowa metoda MFA)"
+      },
+      "correct": "A",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 6 (2026-11-23 08:30 UTC, źródło: app): authz.denied — 12 × POST /api/admin/** → 403.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 7 (GetSecretValue) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "50",
+        "B": "38",
+        "C": "88",
+        "D": "68"
+      },
+      "correct": "B",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 7 (2026-11-23 08:40 UTC, źródło: cloud): GetSecretValue — rola atlas-support (SSO), sekret atlas/prod/reporting-db.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 7 (GetSecretValue) — której fazie odpowiada?",
+      "options": {
+        "A": "Privilege Escalation (próba)",
+        "B": "Collection / Exfiltration (eksport)",
+        "C": "Discovery (przegląd zasobów)",
+        "D": "Credential Access (sekrety w chmurze)"
+      },
+      "correct": "D",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 7 (2026-11-23 08:40 UTC, źródło: cloud): GetSecretValue — rola atlas-support (SSO), sekret atlas/prod/reporting-db.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 8 (CreateAccessKey) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "88",
+        "B": "0",
+        "C": "50",
+        "D": "68"
+      },
+      "correct": "C",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 8 (2026-11-23 08:52 UTC, źródło: cloud): CreateAccessKey — użytkownik IAM ci-legacy.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 8 (CreateAccessKey) — której fazie odpowiada?",
+      "options": {
+        "A": "Persistence (klucz dostępu w chmurze)",
+        "B": "Credential Access (sekrety w chmurze)",
+        "C": "Defense Evasion (użycie tokenu z innego miejsca)",
+        "D": "Privilege Escalation (próba)"
+      },
+      "correct": "A",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 8 (2026-11-23 08:52 UTC, źródło: cloud): CreateAccessKey — użytkownik IAM ci-legacy.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 9 (logowanie nieinteraktywne) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "3",
+        "B": "0",
+        "C": "68",
+        "D": "88"
+      },
+      "correct": "C",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 9 (2026-11-23 09:10 UTC, źródło: IdP): logowanie nieinteraktywne — token odświeżania, inny kraj i ASN.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 9 (logowanie nieinteraktywne) — której fazie odpowiada?",
+      "options": {
+        "A": "Persistence (klucz dostępu w chmurze)",
+        "B": "Initial Access (AiTM, ważne konto)",
+        "C": "Detection (zgłoszenie)",
+        "D": "Defense Evasion (użycie tokenu z innego miejsca)"
+      },
+      "correct": "D",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 9 (2026-11-23 09:10 UTC, źródło: IdP): logowanie nieinteraktywne — token odświeżania, inny kraj i ASN.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 10 (zgłoszenie użytkownika) — ile minut po wejściu napastnika?",
+      "options": {
+        "A": "88",
+        "B": "7",
+        "C": "0",
+        "D": "3"
+      },
+      "correct": "A",
+      "explanation": "Różnica czasu od 08:02 UTC.",
+      "code": "Zdarzenie 10 (2026-11-23 09:30 UTC, źródło: helpdesk): zgłoszenie użytkownika — dziwne powiadomienie o nowym telefonie.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    },
+    {
+      "question": "Zdarzenie 10 (zgłoszenie użytkownika) — której fazie odpowiada?",
+      "options": {
+        "A": "Persistence (zgoda OAuth)",
+        "B": "Detection (zgłoszenie)",
+        "C": "Initial Access (AiTM, ważne konto)",
+        "D": "Persistence (nowa metoda MFA)"
+      },
+      "correct": "B",
+      "explanation": "Mapowanie z laboratorium na taktyki ATT&CK.",
+      "code": "Zdarzenie 10 (2026-11-23 09:30 UTC, źródło: helpdesk): zgłoszenie użytkownika — dziwne powiadomienie o nowym telefonie.\nPierwsze zdarzenie napastnika to logowanie o 08:02. Ile minut po wejściu nastąpiło to zdarzenie i której fazie ataku odpowiada?"
+    }
+  ]
 }
