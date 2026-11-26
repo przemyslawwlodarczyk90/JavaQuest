@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Powiadomienie, które ginie po minucie",
+      "body": "Atlas pokazuje uczniowi powiadomienie, gdy mentor oceni quiz. Lokalnie wszystko działa, ale na produkcji za Nginx część użytkowników nie dostaje powiadomień, a w konsoli przeglądarki widać ponowne łączenie co mniej więcej 60 sekund. Ocena przychodzi rzadko, więc połączenie przez większość czasu milczy.\n\nW tej lekcji porównasz long polling, Server-Sent Events i WebSocket: handshake, ramki, ping/pong, wznawianie strumienia i zachowanie pośredników. Laboratorium odtwarza zerwanie przez limit bezczynności proxy (w skali 600 ms zamiast 60 s) i sprawdza dwie naprawy.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Trzy sposoby na dane „na żywo”",
+      "body": "Long polling: klient wysyła zwykłe żądanie, serwer wstrzymuje odpowiedź do pojawienia się zdarzenia albo do limitu czasu (np. 30 s), a klient od razu pyta ponownie. Działa wszędzie, ale każde zdarzenie kosztuje nowe żądanie z nagłówkami.\n\nSSE (Server-Sent Events): jedno długie żądanie GET z odpowiedzią Content-Type: text/event-stream, w której serwer dopisuje zdarzenia tekstowe. Kanał jest jednokierunkowy (serwer → klient), a przeglądarkowy EventSource sam wznawia połączenie. WebSocket (RFC 6455): po handshake HTTP połączenie przechodzi na dwukierunkowy protokół ramek, tekstowych lub binarnych, z niskim narzutem.",
+      "code": null,
+      "image": "netsec/ns06-12-compare.svg",
+      "imageAlt": "Long polling, SSE i WebSocket. Long polling: żądanie czeka na zdarzenie: potem nowe żądanie: działa wszędzie. SSE: jedno GET, text/event-stream: serwer → klient: auto-wznowienie, Last-Event-ID. WebSocket: Upgrade → 101: ramki w obie strony: ping/pong, wss://. Każdy kanał może zostać zerwany przez pośrednika, gdy milczy dłużej niż jego limit."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Telefon, radio i krótkofalówka",
+      "body": "Long polling to dzwonienie co chwilę z pytaniem „czy coś nowego?” i trzymanie słuchawki, aż ktoś odpowie. SSE to radio: włączasz odbiornik i słuchasz komunikatów, a gdy stracisz zasięg, odbiornik sam wraca na tę samą stację i pyta o to, co przegapiłeś. WebSocket to krótkofalówka: obie strony mówią, kiedy chcą. Każde z nich może jednak zostać przerwane przez operatora, który rozłącza linie milczące dłużej niż minutę.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Handshake WebSocket",
+      "body": "Klient wysyła GET z nagłówkami Upgrade: websocket, Connection: Upgrade, Sec-WebSocket-Version: 13 i losowym Sec-WebSocket-Key (16 bajtów w Base64). Serwer odpowiada 101 Switching Protocols i nagłówkiem Sec-WebSocket-Accept = Base64(SHA-1(klucz + 258EAFA5-E914-47DA-95CA-C5AB0DC85B11)). To nie jest uwierzytelnianie, tylko dowód, że serwer świadomie rozumie WebSocket, a nie jest zwykłym cache czy serwerem HTTP.\n\nPrzeglądarka dołącza do handshake nagłówek Origin i cookies domeny. Nie pozwala natomiast ustawić własnych nagłówków, np. Authorization, w konstruktorze WebSocket. Dlatego uwierzytelnienie opiera się zwykle na cookie lub krótkotrwałym tokenie w pierwszej wiadomości, a serwer musi sprawdzać Origin.",
+      "code": null,
+      "image": "netsec/ns06-12-handshake.svg",
+      "imageAlt": "Handshake WebSocket. Żądanie klienta: GET /ws, Upgrade: websocket: Sec-WebSocket-Key (Base64): Origin + cookies. Odpowiedź serwera: 101 Switching Protocols: Sec-WebSocket-Accept: = Base64(SHA-1(key+GUID)). Po zmianie protokołu: ramki tekst/binarne: klient maskuje ramki: serwer sprawdza Origin. Przykład z RFC 6455: dGhlIHNhbXBsZSBub25jZQ== → s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ramki i ping/pong",
+      "body": "Każda ramka ma bit FIN, kod operacji (0x1 tekst, 0x2 binarna, 0x8 close, 0x9 ping, 0xA pong), bit maski i długość: 0–125 w drugim bajcie, 126 oznacza 2 dodatkowe bajty długości, 127 oznacza 8 bajtów. Ramki od klienta MUSZĄ być maskowane 4-bajtowym kluczem (ochrona pośredników przed zatruciem cache), ramki od serwera nie są maskowane.\n\nPing wymaga odpowiedzi pong z tymi samymi danymi. Kod zamknięcia 1000 oznacza normalne zakończenie, 1001 odejście strony, 1011 błąd serwera, a 1006 to kod lokalny API, gdy połączenie zerwało się bez ramki close — nigdy nie jest wysyłany w sieci.",
+      "code": "Tekst \"hi\" od serwera (bez maski):\n81 02 68 69\n│  │  └─ dane: 'h' 'i'\n│  └─ MASK=0, długość=2\n└─ FIN=1, opcode=0x1 (tekst)\n\nTen sam tekst od klienta (z maską 37 fa 21 3d):\n81 82 37 fa 21 3d 5f 93\n      └─ MASK=1, długość=2, potem klucz i dane XOR klucz\n\nNagłówek ramki: 2 B + (126–65535: 2 B | ≥65536: 8 B) + (klient: 4 B maski)"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: zerwanie po bezczynności i dwie naprawy",
+      "body": "Plik Javy uruchamia surowy serwer SSE i WebSocket oraz proxy TCP, które zamyka połączenie, gdy upstream milczy 600 ms (model proxy_read_timeout 60 s). Klienci to HttpClient i java.net.http.WebSocket z JDK. Serwer wysyła zdarzenia z przerwami 1500 ms.",
+      "code": "java -Dstdout.encoding=UTF-8 scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java\n\nSec-WebSocket-Accept dla przykładu z RFC 6455: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\n== SSE przez proxy (limit 600 ms, przerwy 1500 ms) ==\n  [proxy] upstream milczy 600 ms -> zamykam połączenie\nBez heartbeat: odebrane id = [1]\nWznowienie z Last-Event-ID: 1 (bez proxy) -> [2, 3]\nZ komentarzem ': keepalive' co 200 ms: odebrane id = [1, 2, 3]\n== WebSocket przez proxy ==\nBez ping: zamknięte (1006)\nZ ping co 200 ms: wiadomość: {\"notification\":\"quiz-graded\"}, pong od serwera: 8\nchecks=6\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Diagnoza „rozłącza się co 60 sekund”",
+      "body": "1. Zmierz dokładny czas od ostatniej wiadomości do zerwania. Stała wartość (60 s, 100 s, 350 s) wskazuje limit bezczynności pośrednika, nie błąd aplikacji.\n2. Wypisz wszystkie pośredniki na drodze: CDN, load balancer w chmurze, Nginx, ingress Kubernetes, firewall z NAT, proxy korporacyjne. Każdy ma własny limit.\n3. Sprawdź, czy limit dotyczy bezczynności, czy całkowitego czasu połączenia.\n4. Dodaj heartbeat krótszy niż najmniejszy limit (np. co 15–30 s): komentarz SSE albo ping WebSocket.\n5. Dopiero potem podnieś limity tam, gdzie to uzasadnione, np. proxy_read_timeout dla jednej lokalizacji, a nie globalnie.\n6. Zapewnij wznowienie: Last-Event-ID dla SSE, numer sekwencji lub ponowne pobranie stanu dla WebSocket.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "SSE: format i wznawianie",
+      "body": "Strumień text/event-stream składa się z bloków oddzielonych pustą linią. Pola: data: (treść, można wiele linii), event: (nazwa zdarzenia dla addEventListener), id: (identyfikator zapamiętywany przez przeglądarkę), retry: (czas ponownego łączenia w ms). Linia zaczynająca się od dwukropka to komentarz — idealny heartbeat, bo nie wywołuje zdarzenia w przeglądarce.\n\nPo zerwaniu EventSource łączy się ponownie i wysyła nagłówek Last-Event-ID z ostatnim identyfikatorem. Serwer, który przechowuje krótką historię zdarzeń, może dosłać brakujące — w laboratorium wznowienie od id 1 zwróciło zdarzenia 2 i 3. W HTTP/1.1 przeglądarki ograniczają liczbę połączeń do jednego hosta (zwykle 6), więc kilka kart z EventSource może zablokować inne żądania; HTTP/2 multipleksuje strumienie i usuwa ten problem.",
+      "code": null,
+      "image": "netsec/ns06-12-sse.svg",
+      "imageAlt": "Strumień SSE i wznowienie (laboratorium). Zdarzenie: id: 1: event: progress: data: {...}. Heartbeat: \": keepalive\" co 200 ms: komentarz, bez zdarzenia: przez proxy: [1, 2, 3]. Wznowienie: Last-Event-ID: 1: serwer dosyła 2 i 3: retry: czas łączenia. Bez heartbeat proxy z limitem 600 ms przepuściło tylko zdarzenie 1."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Nginx i inne pośredniki",
+      "body": "Dla WebSocket proxy musi przekazać nagłówki zmiany protokołu, bo Upgrade i Connection są nagłówkami hop-by-hop. Dla SSE trzeba wyłączyć buforowanie odpowiedzi, inaczej zdarzenia docierają paczkami. Domyślny proxy_read_timeout w Nginx to 60 s; podobne limity mają load balancery chmurowe (np. domyślny idle timeout AWS ALB to 60 s). Heartbeat działa niezależnie od tego, ilu pośredników jest po drodze.",
+      "code": "map $http_upgrade $connection_upgrade { default upgrade; '' close; }\n\nlocation /ws/ {\n  proxy_pass http://atlas_backend;\n  proxy_http_version 1.1;\n  proxy_set_header Upgrade $http_upgrade;\n  proxy_set_header Connection $connection_upgrade;\n  proxy_read_timeout 120s;   # większy niż interwał heartbeat\n}\n\nlocation /api/events {\n  proxy_pass http://atlas_backend;\n  proxy_http_version 1.1;\n  proxy_set_header Connection \"\";\n  proxy_buffering off;       # albo nagłówek X-Accel-Buffering: no z aplikacji\n  proxy_read_timeout 120s;\n}",
+      "image": "netsec/ns06-12-proxy.svg",
+      "imageAlt": "Gdzie ginie cisza na łączu. Przeglądarka: EventSource / WebSocket: cisza między zdarzeniami: ponowne łączenie. Pośrednicy: Nginx: proxy_read_timeout 60 s: LB w chmurze: idle 60 s: NAT, proxy firmowe. Aplikacja: heartbeat 15–30 s: ping/pong lub komentarz: id + historia zdarzeń. Napraw heartbeatem krótszym niż najmniejszy limit; podnoś limity tylko lokalnie."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Bezpieczeństwo kanałów czasu rzeczywistego",
+      "body": "Cross-Site WebSocket Hijacking (CSWSH): przeglądarka dołącza cookies do handshake z dowolnej strony, a SOP nie chroni WebSocket tak jak fetch. Jeśli serwer nie sprawdza nagłówka Origin, obca strona może otworzyć kanał w imieniu zalogowanego użytkownika i czytać wiadomości. Spring domyślnie akceptuje tylko ten sam origin; przy setAllowedOriginPatterns(\"*\") ochrona znika.\n\nUżywaj wyłącznie wss:// (TLS), uwierzytelniaj przy handshake i autoryzuj każdą subskrypcję (np. czy uczeń może subskrybować /topic/group/g2), ogranicz rozmiar wiadomości i liczbę połączeń na użytkownika, a token w adresie URL traktuj jako ryzykowny, bo trafia do logów. Długie połączenia z tokenem, który wygasł, wymagają polityki ponownego uwierzytelnienia.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Spring: SseEmitter, STOMP i skalowanie",
+      "body": "SSE w Spring MVC zwracasz jako SseEmitter (z własnym timeoutem) albo w WebFlux jako Flux<ServerSentEvent>. WebSocket w Springu najczęściej działa z protokołem STOMP (@EnableWebSocketMessageBroker, @MessageMapping, /topic i /queue). Prosty broker w pamięci działa tylko w jednej instancji; przy kilku replikach potrzebujesz relay do zewnętrznego brokera (RabbitMQ, ActiveMQ) albo Redis pub/sub, inaczej użytkownik połączony z instancją A nie dostanie wiadomości wysłanej z instancji B.\n\nKażde otwarte połączenie zajmuje deskryptor pliku i pamięć bufora; wątki wirtualne lub model reaktywny pomagają, ale limit liczby połączeń na węźle trzeba zmierzyć. Przy wdrożeniach planuj łagodne zamykanie (kod 1001) i rozłożone w czasie ponowne łączenie klientów, aby uniknąć lawiny połączeń.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Strumień bez heartbeatu i bez kontroli Origin",
+      "body": "Ten emiter wysyła zdarzenie tylko wtedy, gdy coś się stanie. Pośrednik z limitem 60 s zerwie połączenie przy pierwszej dłuższej ciszy, a bez id zdarzeń klient nie odzyska tego, co przegapił. Konfiguracja WebSocket przyjmuje połączenia z każdej strony.",
+      "code": "// BŁĄD: brak heartbeat, brak id, brak timeoutu, brak historii.\n@GetMapping(\"/api/events\")\nSseEmitter events() {\n  SseEmitter e = new SseEmitter(0L);   // nieskończony timeout po stronie serwera\n  bus.onGrade(g -> e.send(g));          // jedyny ruch na łączu\n  return e;\n}\n\n// BŁĄD: każda strona może otworzyć kanał z cookies użytkownika.\nregistry.addEndpoint(\"/ws\").setAllowedOriginPatterns(\"*\");"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Heartbeat, identyfikatory i lista originów",
+      "body": "Wysyłaj komentarz SSE co 15–30 s, nadawaj zdarzeniom rosnące id i obsłuż Last-Event-ID. Dla STOMP ustaw heartbeaty brokera i jawną listę originów.",
+      "code": "@GetMapping(path = \"/api/events\", produces = MediaType.TEXT_EVENT_STREAM_VALUE)\nSseEmitter events(@RequestHeader(value = \"Last-Event-ID\", required = false) Long lastId) {\n  SseEmitter e = new SseEmitter(Duration.ofMinutes(30).toMillis());\n  history.after(lastId).forEach(ev -> send(e, ev));          // dosłanie zaległych\n  var hb = scheduler.scheduleAtFixedRate(\n      () -> safe(() -> e.send(SseEmitter.event().comment(\"keepalive\"))), 20, 20, SECONDS);\n  e.onCompletion(() -> hb.cancel(false));\n  bus.onGrade(g -> send(e, history.append(g)));               // event z id\n  return e;\n}\n\nregistry.addEndpoint(\"/ws\").setAllowedOrigins(\"https://app.atlas.example\");\nbroker.enableSimpleBroker(\"/topic\").setHeartbeatValue(new long[]{20000, 20000})\n      .setTaskScheduler(taskScheduler);"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Jak wybrać i odebrać kanał czasu rzeczywistego",
+      "body": "Wybierz SSE, gdy dane płyną głównie od serwera (powiadomienia, postęp zadań), WebSocket, gdy klient też często wysyła (czat, współedycja, gry), a long polling jako zgodny wszędzie fallback. Przed wdrożeniem sprawdź: heartbeat krótszy niż najmniejszy limit bezczynności, wznowienie po zerwaniu, wyłączone buforowanie SSE, przekazanie Upgrade/Connection, wss i sprawdzanie Origin, autoryzację subskrypcji, limity rozmiaru i połączeń oraz broker przy wielu instancjach.\n\nŹródła:\nRFC 6455 WebSocket — https://www.rfc-editor.org/rfc/rfc6455.html\nHTML Standard: Server-sent events — https://html.spec.whatwg.org/multipage/server-sent-events.html\nNginx WebSocket proxying — https://nginx.org/en/docs/http/websocket.html\nNginx proxy_read_timeout — https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout\nSpring WebSocket i STOMP — https://docs.spring.io/spring-framework/reference/web/websocket.html\nOWASP WebSocket Security — https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Zerwanie co 60 s — przygotuj analizę i test poprawki.\nKonsola pokazuje ponowne łączenie EventSource dokładnie 60 s po ostatnim zdarzeniu, tylko na produkcji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: bez heartbeat dotarło tylko zdarzenie 1.",
+      "solution": "Wniosek: Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności.\nSprawdzenie: Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników.\nOdbiór: Strumień z heartbeatem trwa dłużej niż limit bez zerwań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zdarzenia paczkami — przygotuj analizę i test poprawki.\nPowiadomienia SSE docierają do przeglądarki w grupach co kilka sekund zamiast od razu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kompresja odpowiedzi też może buforować strumień.",
+      "solution": "Wniosek: Proxy buforuje odpowiedź strumieniową.\nSprawdzenie: Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering.\nOdbiór: Każde zdarzenie dociera bez opóźnienia przez proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Utracone zdarzenia po wznowieniu — przygotuj analizę i test poprawki.\nPo zerwaniu i ponownym połączeniu użytkownik nie widzi oceny wystawionej w czasie przerwy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: Last-Event-ID 1 zwróciło 2 i 3.",
+      "solution": "Wniosek: Serwer nie nadaje id i nie obsługuje Last-Event-ID.\nSprawdzenie: Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu.\nOdbiór: Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "400 przy handshake — przygotuj analizę i test poprawki.\nZa Nginx próba połączenia WebSocket kończy się 400, a bezpośrednio do aplikacji działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Upgrade i Connection są nagłówkami hop-by-hop.",
+      "solution": "Wniosek: Proxy nie przekazuje nagłówków Upgrade i Connection.\nSprawdzenie: Porównać nagłówki żądania docierającego do aplikacji z i bez proxy.\nOdbiór: Odpowiedź na handshake przez proxy to 101 Switching Protocols.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kod 1006 — przygotuj analizę i test poprawki.\nKlient WebSocket raportuje zamknięcie 1006 bez ramki close po okresie ciszy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 1006 nigdy nie jest wysyłany w sieci.",
+      "solution": "Wniosek: Połączenie zostało przerwane na poziomie TCP, np. przez pośrednika.\nSprawdzenie: Sprawdzić czas zerwania i obecność ramek ping/pong.\nOdbiór: Ping co ustalony interwał utrzymuje połączenie przez okresy ciszy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obca strona czyta czat — przygotuj analizę i test poprawki.\nTest bezpieczeństwa: strona z innej domeny otwiera WebSocket do Atlasu i otrzymuje wiadomości zalogowanego użytkownika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To Cross-Site WebSocket Hijacking.",
+      "solution": "Wniosek: Serwer nie weryfikuje nagłówka Origin przy handshake z cookies.\nSprawdzenie: Wykonać handshake z obcym Origin i cookie sesji.\nOdbiór: Handshake z obcym Origin jest odrzucany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Subskrypcja cudzej grupy — przygotuj analizę i test poprawki.\nUczeń subskrybuje /topic/group/g2 i widzi oceny innej grupy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Uwierzytelnienie handshake nie zastępuje autoryzacji tematów.",
+      "solution": "Wniosek: Brakuje autoryzacji subskrypcji tematów.\nSprawdzenie: Wysłać SUBSCRIBE na obcy temat z konta ucznia.\nOdbiór: Subskrypcja obcego tematu jest odrzucona.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiadomość z jednej instancji — przygotuj analizę i test poprawki.\nPo skalowaniu do 3 replik część użytkowników nie dostaje powiadomień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Potrzebny relay brokera lub pub/sub.",
+      "solution": "Wniosek: Prosty broker w pamięci działa osobno w każdej instancji.\nSprawdzenie: Wysłać zdarzenie z instancji A do klienta połączonego z instancją B.\nOdbiór: Wszyscy klienci otrzymują zdarzenie niezależnie od instancji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Blokada innych żądań — przygotuj analizę i test poprawki.\nPo otwarciu 6 kart z panelem Atlas nowe żądania API wiszą w przeglądarce.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. HTTP/2 multipleksuje strumienie na jednym połączeniu.",
+      "solution": "Wniosek: EventSource wyczerpał limit połączeń HTTP/1.1 do hosta.\nSprawdzenie: Sprawdzić wersję protokołu i liczbę otwartych połączeń w DevTools.\nOdbiór: Przez HTTP/2 lub z jednym strumieniem na kartę inne żądania nie czekają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token w URL — przygotuj analizę i test poprawki.\nLogi dostępu Nginx zawierają adresy /ws?token=eyJ... z ważnymi tokenami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Query string trafia do logów i historii.",
+      "solution": "Wniosek: Token uwierzytelniający jest przesyłany w query string.\nSprawdzenie: Przeszukać logi pośredników pod kątem parametrów token.\nOdbiór: Token nie występuje w URL albo jest jednorazowy i krótkotrwały.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lawina po wdrożeniu — przygotuj analizę i test poprawki.\nPo restarcie aplikacji wszystkie klienty łączą się ponownie w tej samej sekundzie i przeciążają bazę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pole retry w SSE i jitter w kliencie pomagają.",
+      "solution": "Wniosek: Brak rozłożenia ponownych połączeń w czasie.\nSprawdzenie: Przeanalizować wykres liczby połączeń i obciążenia po wdrożeniu.\nOdbiór: Klienci łączą się z losowym opóźnieniem, a wdrożenie zamyka połączenia stopniowo.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak pong — przygotuj analizę i test poprawki.\nSerwer zamyka połączenia klientów mobilnych po 30 s mimo wysyłanych przez nich pingów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 6455 wymaga odpowiedzi pong.",
+      "solution": "Wniosek: Serwer nie odpowiada na ping albo klient nie odpowiada na ping serwera.\nSprawdzenie: Przechwycić ramki 0x9 i 0xA w obu kierunkach.\nOdbiór: Na każdy ping przychodzi pong z tymi samymi danymi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ramka klienta bez maski — przygotuj analizę i test poprawki.\nWłasny klient IoT łączy się, ale serwer od razu zamyka połączenie z błędem protokołu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Serwer musi odrzucić niemaskowane ramki klienta.",
+      "solution": "Wniosek: Klient wysyła niemaskowane ramki, co narusza RFC 6455.\nSprawdzenie: Sprawdzić bit MASK w ramkach klienta w przechwyceniu.\nOdbiór: Ramki klienta mają bit MASK=1 i 4-bajtowy klucz.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ogromne wiadomości — przygotuj analizę i test poprawki.\nPojedynczy klient wysłał 200 MB wiadomość WebSocket i zużył pamięć serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 1009 oznacza wiadomość zbyt dużą.",
+      "solution": "Wniosek: Brakuje limitu rozmiaru wiadomości i bufora.\nSprawdzenie: Sprawdzić konfigurację maksymalnego rozmiaru wiadomości w kontenerze.\nOdbiór: Wiadomości ponad limit są odrzucane z kodem 1009.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Long polling bez limitu — przygotuj analizę i test poprawki.\nEndpoint long polling trzyma żądania bez limitu czasu, a pule wątków serwera są wyczerpane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Asynchroniczna obsługa zwalnia wątek kontenera.",
+      "solution": "Wniosek: Wstrzymane żądania blokują wątki i nie kończą się.\nSprawdzenie: Sprawdzić timeout DeferredResult i liczbę aktywnych żądań.\nOdbiór: Żądania kończą się po ustalonym czasie, a wątki nie są blokowane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Heartbeat dłuższy niż limit — przygotuj analizę i test poprawki.\nZespół dodał heartbeat co 90 s, a połączenia nadal zrywają się po 60 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Typowo 15–30 s.",
+      "solution": "Wniosek: Interwał heartbeat jest dłuższy niż limit bezczynności pośrednika.\nSprawdzenie: Porównać interwał heartbeat z najmniejszym limitem na drodze.\nOdbiór: Interwał heartbeat jest wyraźnie krótszy od najmniejszego limitu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Heartbeat jako zdarzenie — przygotuj analizę i test poprawki.\nPo dodaniu heartbeat w interfejsie co 20 s pojawia się puste powiadomienie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Komentarze SSE są ignorowane przez EventSource.",
+      "solution": "Wniosek: Heartbeat wysyłany jest jako zdarzenie data zamiast komentarza.\nSprawdzenie: Sprawdzić surowy strumień: czy linie heartbeat zaczynają się od dwukropka.\nOdbiór: Heartbeat to komentarz : keepalive i nie wywołuje zdarzenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Połączenie przez ws:// — przygotuj analizę i test poprawki.\nSkaner wykrył, że aplikacja na HTTPS otwiera WebSocket przez ws:// w sieci firmowej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przeglądarki blokują ws:// z HTTPS jako mixed content.",
+      "solution": "Wniosek: Kanał WebSocket nie jest szyfrowany.\nSprawdzenie: Sprawdzić adres używany w kliencie i politykę CSP connect-src.\nOdbiór: Klient używa wyłącznie wss://, a CSP blokuje ws:.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wygaśnięty token w otwartym kanale — przygotuj analizę i test poprawki.\nUżytkownik zablokowany przez administratora nadal otrzymuje wiadomości przez otwarty WebSocket.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Długie połączenia wymagają ponownej weryfikacji sesji.",
+      "solution": "Wniosek: Uprawnienia sprawdzono tylko przy handshake.\nSprawdzenie: Zablokować konto testowe przy otwartym połączeniu i obserwować kanał.\nOdbiór: Zablokowane konto traci kanał w ustalonym czasie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedź zbuforowana przez CDN — przygotuj analizę i test poprawki.\nPrzez CDN strumień SSE kończy się po 30 s pustą odpowiedzią.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Każdy pośrednik ma osobne limity.",
+      "solution": "Wniosek: CDN nie obsługuje strumienia lub ma własny limit odpowiedzi.\nSprawdzenie: Porównać zachowanie z ominięciem CDN dla /api/events.\nOdbiór: Ścieżka strumienia omija buforowanie CDN lub ma odpowiednią konfigurację.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Handshake i ramka 1.\nKlient wysłał Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 5 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=. Nagłówek ramki: 2 B (2 bazowe). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    },
+    {
+      "prompt": "Handshake i ramka 2.\nKlient wysłał Sec-WebSocket-Key: LrL5KsNj1o/N881o3itLAg==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 125 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: 6ItbjbQUy2usphznHoNOgf2gBjo=. Nagłówek ramki: 2 B (2 bazowe). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    },
+    {
+      "prompt": "Handshake i ramka 3.\nKlient wysłał Sec-WebSocket-Key: sGievks/51hzkVMGufxj0w==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 126 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: wYVrXl+bULh55/QsxHn+axnMEBE=. Nagłówek ramki: 4 B (2 bazowe + 2 długości). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    },
+    {
+      "prompt": "Handshake i ramka 4.\nKlient wysłał Sec-WebSocket-Key: 050kcIr+BgDmBfxy8RdNWA==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 1000 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: N0QrvXMSeV0iSzHattp5HvbV9lM=. Nagłówek ramki: 8 B (2 bazowe + 2 długości + 4 maski). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    },
+    {
+      "prompt": "Handshake i ramka 5.\nKlient wysłał Sec-WebSocket-Key: GuOYIonWI9quWIgtpL5lBQ==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 65535 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: 3MINBAu1Wlf1bHZ9KNjQ5gqMtRw=. Nagłówek ramki: 4 B (2 bazowe + 2 długości). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    },
+    {
+      "prompt": "Handshake i ramka 6.\nKlient wysłał Sec-WebSocket-Key: Iv1gj39IOcSPH56au7/VBA==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 65536 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: si0mF5nIs9J1cRJ8yUf0UBKv3/A=. Nagłówek ramki: 10 B (2 bazowe + 8 długości). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    },
+    {
+      "prompt": "Handshake i ramka 7.\nKlient wysłał Sec-WebSocket-Key: wPl5q+zeF5D0JwA2FyM6Bg==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 0 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: zSsLB/kbywLQmS7iWNO72B1qacY=. Nagłówek ramki: 6 B (2 bazowe + 4 maski). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    },
+    {
+      "prompt": "Handshake i ramka 8.\nKlient wysłał Sec-WebSocket-Key: FvQgJYeAF+S8xK/lpvU5tQ==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 200 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: 93Us4QsBZkEuPW1N9W3PilU74RY=. Nagłówek ramki: 8 B (2 bazowe + 2 długości + 4 maski). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    },
+    {
+      "prompt": "Handshake i ramka 9.\nKlient wysłał Sec-WebSocket-Key: PKthrL+ZjNcVYUS1nY6m+g==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 70000 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: dF8nBOj2bS4JCSqRxqB7HcAm2nA=. Nagłówek ramki: 14 B (2 bazowe + 8 długości + 4 maski). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    },
+    {
+      "prompt": "Handshake i ramka 10.\nKlient wysłał Sec-WebSocket-Key: NE0U89OCgmabPcFOKhghKg==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 30 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?",
+      "hint": "Accept = Base64(SHA-1(klucz + \"258EAFA5-E914-47DA-95CA-C5AB0DC85B11\")). Nagłówek: 2 bajty, +2 dla długości 126–65535, +8 dla długości ≥ 65536, +4 bajty maski dla ramek klienta.",
+      "solution": "Sec-WebSocket-Accept: rc+X4/YIWcYRXPeZyirH2qRLHbA=. Nagłówek ramki: 6 B (2 bazowe + 4 maski). Wektor z RFC 6455 sprawdza też scripts/content-migration/netsec/lessons/ns06_12_realtime_lab.java."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Zerwanie co 60 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "B": "Proxy buforuje odpowiedź strumieniową",
+        "C": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "D": "Proxy nie przekazuje nagłówków Upgrade i Connection"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: bez heartbeat dotarło tylko zdarzenie 1.",
+      "code": "Konsola pokazuje ponowne łączenie EventSource dokładnie 60 s po ostatnim zdarzeniu, tylko na produkcji."
+    },
+    {
+      "question": "Zerwanie co 60 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać nagłówki żądania docierającego do aplikacji z i bez proxy",
+        "B": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "C": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "D": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: bez heartbeat dotarło tylko zdarzenie 1.",
+      "code": "Konsola pokazuje ponowne łączenie EventSource dokładnie 60 s po ostatnim zdarzeniu, tylko na produkcji."
+    },
+    {
+      "question": "Zerwanie co 60 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "B": "Odpowiedź na handshake przez proxy to 101 Switching Protocols",
+        "C": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "D": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: bez heartbeat dotarło tylko zdarzenie 1.",
+      "code": "Konsola pokazuje ponowne łączenie EventSource dokładnie 60 s po ostatnim zdarzeniu, tylko na produkcji."
+    },
+    {
+      "question": "Zdarzenia paczkami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy nie przekazuje nagłówków Upgrade i Connection",
+        "B": "Proxy buforuje odpowiedź strumieniową",
+        "C": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "D": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności"
+      },
+      "correct": "B",
+      "explanation": "Kompresja odpowiedzi też może buforować strumień.",
+      "code": "Powiadomienia SSE docierają do przeglądarki w grupach co kilka sekund zamiast od razu."
+    },
+    {
+      "question": "Zdarzenia paczkami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "B": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "C": "Porównać nagłówki żądania docierającego do aplikacji z i bez proxy",
+        "D": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kompresja odpowiedzi też może buforować strumień.",
+      "code": "Powiadomienia SSE docierają do przeglądarki w grupach co kilka sekund zamiast od razu."
+    },
+    {
+      "question": "Zdarzenia paczkami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "B": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "C": "Odpowiedź na handshake przez proxy to 101 Switching Protocols",
+        "D": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kompresja odpowiedzi też może buforować strumień.",
+      "code": "Powiadomienia SSE docierają do przeglądarki w grupach co kilka sekund zamiast od razu."
+    },
+    {
+      "question": "Utracone zdarzenia po wznowieniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy buforuje odpowiedź strumieniową",
+        "B": "Proxy nie przekazuje nagłówków Upgrade i Connection",
+        "C": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "D": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: Last-Event-ID 1 zwróciło 2 i 3.",
+      "code": "Po zerwaniu i ponownym połączeniu użytkownik nie widzi oceny wystawionej w czasie przerwy."
+    },
+    {
+      "question": "Utracone zdarzenia po wznowieniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "B": "Porównać nagłówki żądania docierającego do aplikacji z i bez proxy",
+        "C": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "D": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: Last-Event-ID 1 zwróciło 2 i 3.",
+      "code": "Po zerwaniu i ponownym połączeniu użytkownik nie widzi oceny wystawionej w czasie przerwy."
+    },
+    {
+      "question": "Utracone zdarzenia po wznowieniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "B": "Odpowiedź na handshake przez proxy to 101 Switching Protocols",
+        "C": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "D": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: Last-Event-ID 1 zwróciło 2 i 3.",
+      "code": "Po zerwaniu i ponownym połączeniu użytkownik nie widzi oceny wystawionej w czasie przerwy."
+    },
+    {
+      "question": "400 przy handshake — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "B": "Proxy nie przekazuje nagłówków Upgrade i Connection",
+        "C": "Proxy buforuje odpowiedź strumieniową",
+        "D": "Serwer nie nadaje id i nie obsługuje Last-Event-ID"
+      },
+      "correct": "B",
+      "explanation": "Upgrade i Connection są nagłówkami hop-by-hop.",
+      "code": "Za Nginx próba połączenia WebSocket kończy się 400, a bezpośrednio do aplikacji działa."
+    },
+    {
+      "question": "400 przy handshake — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "B": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "C": "Porównać nagłówki żądania docierającego do aplikacji z i bez proxy",
+        "D": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Upgrade i Connection są nagłówkami hop-by-hop.",
+      "code": "Za Nginx próba połączenia WebSocket kończy się 400, a bezpośrednio do aplikacji działa."
+    },
+    {
+      "question": "400 przy handshake — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odpowiedź na handshake przez proxy to 101 Switching Protocols",
+        "B": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "C": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "D": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Upgrade i Connection są nagłówkami hop-by-hop.",
+      "code": "Za Nginx próba połączenia WebSocket kończy się 400, a bezpośrednio do aplikacji działa."
+    },
+    {
+      "question": "Kod 1006 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy buforuje odpowiedź strumieniową",
+        "B": "Połączenie zostało przerwane na poziomie TCP, np. przez pośrednika",
+        "C": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "D": "Serwer nie nadaje id i nie obsługuje Last-Event-ID"
+      },
+      "correct": "B",
+      "explanation": "1006 nigdy nie jest wysyłany w sieci.",
+      "code": "Klient WebSocket raportuje zamknięcie 1006 bez ramki close po okresie ciszy."
+    },
+    {
+      "question": "Kod 1006 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić czas zerwania i obecność ramek ping/pong",
+        "B": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "C": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "D": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 1006 nigdy nie jest wysyłany w sieci.",
+      "code": "Klient WebSocket raportuje zamknięcie 1006 bez ramki close po okresie ciszy."
+    },
+    {
+      "question": "Kod 1006 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "B": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "C": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "D": "Ping co ustalony interwał utrzymuje połączenie przez okresy ciszy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 1006 nigdy nie jest wysyłany w sieci.",
+      "code": "Klient WebSocket raportuje zamknięcie 1006 bez ramki close po okresie ciszy."
+    },
+    {
+      "question": "Obca strona czyta czat — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy buforuje odpowiedź strumieniową",
+        "B": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "C": "Serwer nie weryfikuje nagłówka Origin przy handshake z cookies",
+        "D": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności"
+      },
+      "correct": "C",
+      "explanation": "To Cross-Site WebSocket Hijacking.",
+      "code": "Test bezpieczeństwa: strona z innej domeny otwiera WebSocket do Atlasu i otrzymuje wiadomości zalogowanego użytkownika."
+    },
+    {
+      "question": "Obca strona czyta czat — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wykonać handshake z obcym Origin i cookie sesji",
+        "B": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "C": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "D": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To Cross-Site WebSocket Hijacking.",
+      "code": "Test bezpieczeństwa: strona z innej domeny otwiera WebSocket do Atlasu i otrzymuje wiadomości zalogowanego użytkownika."
+    },
+    {
+      "question": "Obca strona czyta czat — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "B": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "C": "Handshake z obcym Origin jest odrzucany",
+        "D": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To Cross-Site WebSocket Hijacking.",
+      "code": "Test bezpieczeństwa: strona z innej domeny otwiera WebSocket do Atlasu i otrzymuje wiadomości zalogowanego użytkownika."
+    },
+    {
+      "question": "Subskrypcja cudzej grupy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy buforuje odpowiedź strumieniową",
+        "B": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "C": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "D": "Brakuje autoryzacji subskrypcji tematów"
+      },
+      "correct": "D",
+      "explanation": "Uwierzytelnienie handshake nie zastępuje autoryzacji tematów.",
+      "code": "Uczeń subskrybuje /topic/group/g2 i widzi oceny innej grupy."
+    },
+    {
+      "question": "Subskrypcja cudzej grupy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "B": "Wysłać SUBSCRIBE na obcy temat z konta ucznia",
+        "C": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "D": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Uwierzytelnienie handshake nie zastępuje autoryzacji tematów.",
+      "code": "Uczeń subskrybuje /topic/group/g2 i widzi oceny innej grupy."
+    },
+    {
+      "question": "Subskrypcja cudzej grupy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Subskrypcja obcego tematu jest odrzucona",
+        "B": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "C": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "D": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Uwierzytelnienie handshake nie zastępuje autoryzacji tematów.",
+      "code": "Uczeń subskrybuje /topic/group/g2 i widzi oceny innej grupy."
+    },
+    {
+      "question": "Wiadomość z jednej instancji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "B": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "C": "Prosty broker w pamięci działa osobno w każdej instancji",
+        "D": "Proxy buforuje odpowiedź strumieniową"
+      },
+      "correct": "C",
+      "explanation": "Potrzebny relay brokera lub pub/sub.",
+      "code": "Po skalowaniu do 3 replik część użytkowników nie dostaje powiadomień."
+    },
+    {
+      "question": "Wiadomość z jednej instancji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "B": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "C": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "D": "Wysłać zdarzenie z instancji A do klienta połączonego z instancją B"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Potrzebny relay brokera lub pub/sub.",
+      "code": "Po skalowaniu do 3 replik część użytkowników nie dostaje powiadomień."
+    },
+    {
+      "question": "Wiadomość z jednej instancji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "B": "Wszyscy klienci otrzymują zdarzenie niezależnie od instancji",
+        "C": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "D": "Każde zdarzenie dociera bez opóźnienia przez proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Potrzebny relay brokera lub pub/sub.",
+      "code": "Po skalowaniu do 3 replik część użytkowników nie dostaje powiadomień."
+    },
+    {
+      "question": "Blokada innych żądań — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy buforuje odpowiedź strumieniową",
+        "B": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "C": "EventSource wyczerpał limit połączeń HTTP/1.1 do hosta",
+        "D": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności"
+      },
+      "correct": "C",
+      "explanation": "HTTP/2 multipleksuje strumienie na jednym połączeniu.",
+      "code": "Po otwarciu 6 kart z panelem Atlas nowe żądania API wiszą w przeglądarce."
+    },
+    {
+      "question": "Blokada innych żądań — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "B": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "C": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "D": "Sprawdzić wersję protokołu i liczbę otwartych połączeń w DevTools"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. HTTP/2 multipleksuje strumienie na jednym połączeniu.",
+      "code": "Po otwarciu 6 kart z panelem Atlas nowe żądania API wiszą w przeglądarce."
+    },
+    {
+      "question": "Blokada innych żądań — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przez HTTP/2 lub z jednym strumieniem na kartę inne żądania nie czekają",
+        "B": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "C": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "D": "Każde zdarzenie dociera bez opóźnienia przez proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. HTTP/2 multipleksuje strumienie na jednym połączeniu.",
+      "code": "Po otwarciu 6 kart z panelem Atlas nowe żądania API wiszą w przeglądarce."
+    },
+    {
+      "question": "Token w URL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy buforuje odpowiedź strumieniową",
+        "B": "Token uwierzytelniający jest przesyłany w query string",
+        "C": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "D": "Serwer nie nadaje id i nie obsługuje Last-Event-ID"
+      },
+      "correct": "B",
+      "explanation": "Query string trafia do logów i historii.",
+      "code": "Logi dostępu Nginx zawierają adresy /ws?token=eyJ... z ważnymi tokenami."
+    },
+    {
+      "question": "Token w URL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "B": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "C": "Przeszukać logi pośredników pod kątem parametrów token",
+        "D": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Query string trafia do logów i historii.",
+      "code": "Logi dostępu Nginx zawierają adresy /ws?token=eyJ... z ważnymi tokenami."
+    },
+    {
+      "question": "Token w URL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "B": "Token nie występuje w URL albo jest jednorazowy i krótkotrwały",
+        "C": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "D": "Każde zdarzenie dociera bez opóźnienia przez proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Query string trafia do logów i historii.",
+      "code": "Logi dostępu Nginx zawierają adresy /ws?token=eyJ... z ważnymi tokenami."
+    },
+    {
+      "question": "Lawina po wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy buforuje odpowiedź strumieniową",
+        "B": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "C": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "D": "Brak rozłożenia ponownych połączeń w czasie"
+      },
+      "correct": "D",
+      "explanation": "Pole retry w SSE i jitter w kliencie pomagają.",
+      "code": "Po restarcie aplikacji wszystkie klienty łączą się ponownie w tej samej sekundzie i przeciążają bazę."
+    },
+    {
+      "question": "Lawina po wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przeanalizować wykres liczby połączeń i obciążenia po wdrożeniu",
+        "B": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "C": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "D": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pole retry w SSE i jitter w kliencie pomagają.",
+      "code": "Po restarcie aplikacji wszystkie klienty łączą się ponownie w tej samej sekundzie i przeciążają bazę."
+    },
+    {
+      "question": "Lawina po wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "B": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "C": "Klienci łączą się z losowym opóźnieniem, a wdrożenie zamyka połączenia stopniowo",
+        "D": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pole retry w SSE i jitter w kliencie pomagają.",
+      "code": "Po restarcie aplikacji wszystkie klienty łączą się ponownie w tej samej sekundzie i przeciążają bazę."
+    },
+    {
+      "question": "Brak pong — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer nie odpowiada na ping albo klient nie odpowiada na ping serwera",
+        "B": "Proxy buforuje odpowiedź strumieniową",
+        "C": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "D": "Serwer nie nadaje id i nie obsługuje Last-Event-ID"
+      },
+      "correct": "A",
+      "explanation": "RFC 6455 wymaga odpowiedzi pong.",
+      "code": "Serwer zamyka połączenia klientów mobilnych po 30 s mimo wysyłanych przez nich pingów."
+    },
+    {
+      "question": "Brak pong — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "B": "Przechwycić ramki 0x9 i 0xA w obu kierunkach",
+        "C": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "D": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 6455 wymaga odpowiedzi pong.",
+      "code": "Serwer zamyka połączenia klientów mobilnych po 30 s mimo wysyłanych przez nich pingów."
+    },
+    {
+      "question": "Brak pong — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "B": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "C": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "D": "Na każdy ping przychodzi pong z tymi samymi danymi"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 6455 wymaga odpowiedzi pong.",
+      "code": "Serwer zamyka połączenia klientów mobilnych po 30 s mimo wysyłanych przez nich pingów."
+    },
+    {
+      "question": "Ramka klienta bez maski — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "B": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "C": "Klient wysyła niemaskowane ramki, co narusza RFC 6455",
+        "D": "Proxy buforuje odpowiedź strumieniową"
+      },
+      "correct": "C",
+      "explanation": "Serwer musi odrzucić niemaskowane ramki klienta.",
+      "code": "Własny klient IoT łączy się, ale serwer od razu zamyka połączenie z błędem protokołu."
+    },
+    {
+      "question": "Ramka klienta bez maski — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "B": "Sprawdzić bit MASK w ramkach klienta w przechwyceniu",
+        "C": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "D": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Serwer musi odrzucić niemaskowane ramki klienta.",
+      "code": "Własny klient IoT łączy się, ale serwer od razu zamyka połączenie z błędem protokołu."
+    },
+    {
+      "question": "Ramka klienta bez maski — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "B": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "C": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "D": "Ramki klienta mają bit MASK=1 i 4-bajtowy klucz"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Serwer musi odrzucić niemaskowane ramki klienta.",
+      "code": "Własny klient IoT łączy się, ale serwer od razu zamyka połączenie z błędem protokołu."
+    },
+    {
+      "question": "Ogromne wiadomości — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brakuje limitu rozmiaru wiadomości i bufora",
+        "B": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "C": "Proxy buforuje odpowiedź strumieniową",
+        "D": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności"
+      },
+      "correct": "A",
+      "explanation": "1009 oznacza wiadomość zbyt dużą.",
+      "code": "Pojedynczy klient wysłał 200 MB wiadomość WebSocket i zużył pamięć serwera."
+    },
+    {
+      "question": "Ogromne wiadomości — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "B": "Sprawdzić konfigurację maksymalnego rozmiaru wiadomości w kontenerze",
+        "C": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "D": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 1009 oznacza wiadomość zbyt dużą.",
+      "code": "Pojedynczy klient wysłał 200 MB wiadomość WebSocket i zużył pamięć serwera."
+    },
+    {
+      "question": "Ogromne wiadomości — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wiadomości ponad limit są odrzucane z kodem 1009",
+        "B": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "C": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "D": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 1009 oznacza wiadomość zbyt dużą.",
+      "code": "Pojedynczy klient wysłał 200 MB wiadomość WebSocket i zużył pamięć serwera."
+    },
+    {
+      "question": "Long polling bez limitu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "B": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "C": "Proxy buforuje odpowiedź strumieniową",
+        "D": "Wstrzymane żądania blokują wątki i nie kończą się"
+      },
+      "correct": "D",
+      "explanation": "Asynchroniczna obsługa zwalnia wątek kontenera.",
+      "code": "Endpoint long polling trzyma żądania bez limitu czasu, a pule wątków serwera są wyczerpane."
+    },
+    {
+      "question": "Long polling bez limitu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "B": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "C": "Sprawdzić timeout DeferredResult i liczbę aktywnych żądań",
+        "D": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Asynchroniczna obsługa zwalnia wątek kontenera.",
+      "code": "Endpoint long polling trzyma żądania bez limitu czasu, a pule wątków serwera są wyczerpane."
+    },
+    {
+      "question": "Long polling bez limitu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Żądania kończą się po ustalonym czasie, a wątki nie są blokowane",
+        "B": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "C": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "D": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Asynchroniczna obsługa zwalnia wątek kontenera.",
+      "code": "Endpoint long polling trzyma żądania bez limitu czasu, a pule wątków serwera są wyczerpane."
+    },
+    {
+      "question": "Heartbeat dłuższy niż limit — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy buforuje odpowiedź strumieniową",
+        "B": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "C": "Interwał heartbeat jest dłuższy niż limit bezczynności pośrednika",
+        "D": "Serwer nie nadaje id i nie obsługuje Last-Event-ID"
+      },
+      "correct": "C",
+      "explanation": "Typowo 15–30 s.",
+      "code": "Zespół dodał heartbeat co 90 s, a połączenia nadal zrywają się po 60 s."
+    },
+    {
+      "question": "Heartbeat dłuższy niż limit — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "B": "Porównać interwał heartbeat z najmniejszym limitem na drodze",
+        "C": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "D": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Typowo 15–30 s.",
+      "code": "Zespół dodał heartbeat co 90 s, a połączenia nadal zrywają się po 60 s."
+    },
+    {
+      "question": "Heartbeat dłuższy niż limit — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "B": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "C": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "D": "Interwał heartbeat jest wyraźnie krótszy od najmniejszego limitu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Typowo 15–30 s.",
+      "code": "Zespół dodał heartbeat co 90 s, a połączenia nadal zrywają się po 60 s."
+    },
+    {
+      "question": "Heartbeat jako zdarzenie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "B": "Proxy buforuje odpowiedź strumieniową",
+        "C": "Heartbeat wysyłany jest jako zdarzenie data zamiast komentarza",
+        "D": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności"
+      },
+      "correct": "C",
+      "explanation": "Komentarze SSE są ignorowane przez EventSource.",
+      "code": "Po dodaniu heartbeat w interfejsie co 20 s pojawia się puste powiadomienie."
+    },
+    {
+      "question": "Heartbeat jako zdarzenie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić surowy strumień: czy linie heartbeat zaczynają się od dwukropka",
+        "B": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "C": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "D": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Komentarze SSE są ignorowane przez EventSource.",
+      "code": "Po dodaniu heartbeat w interfejsie co 20 s pojawia się puste powiadomienie."
+    },
+    {
+      "question": "Heartbeat jako zdarzenie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "B": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "C": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "D": "Heartbeat to komentarz : keepalive i nie wywołuje zdarzenia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Komentarze SSE są ignorowane przez EventSource.",
+      "code": "Po dodaniu heartbeat w interfejsie co 20 s pojawia się puste powiadomienie."
+    },
+    {
+      "question": "Połączenie przez ws:// — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "B": "Kanał WebSocket nie jest szyfrowany",
+        "C": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "D": "Proxy buforuje odpowiedź strumieniową"
+      },
+      "correct": "B",
+      "explanation": "Przeglądarki blokują ws:// z HTTPS jako mixed content.",
+      "code": "Skaner wykrył, że aplikacja na HTTPS otwiera WebSocket przez ws:// w sieci firmowej."
+    },
+    {
+      "question": "Połączenie przez ws:// — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "B": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "C": "Sprawdzić adres używany w kliencie i politykę CSP connect-src",
+        "D": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przeglądarki blokują ws:// z HTTPS jako mixed content.",
+      "code": "Skaner wykrył, że aplikacja na HTTPS otwiera WebSocket przez ws:// w sieci firmowej."
+    },
+    {
+      "question": "Połączenie przez ws:// — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "B": "Klient używa wyłącznie wss://, a CSP blokuje ws:",
+        "C": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "D": "Każde zdarzenie dociera bez opóźnienia przez proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przeglądarki blokują ws:// z HTTPS jako mixed content.",
+      "code": "Skaner wykrył, że aplikacja na HTTPS otwiera WebSocket przez ws:// w sieci firmowej."
+    },
+    {
+      "question": "Wygaśnięty token w otwartym kanale — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "B": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "C": "Proxy buforuje odpowiedź strumieniową",
+        "D": "Uprawnienia sprawdzono tylko przy handshake"
+      },
+      "correct": "D",
+      "explanation": "Długie połączenia wymagają ponownej weryfikacji sesji.",
+      "code": "Użytkownik zablokowany przez administratora nadal otrzymuje wiadomości przez otwarty WebSocket."
+    },
+    {
+      "question": "Wygaśnięty token w otwartym kanale — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zablokować konto testowe przy otwartym połączeniu i obserwować kanał",
+        "B": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "C": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników",
+        "D": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Długie połączenia wymagają ponownej weryfikacji sesji.",
+      "code": "Użytkownik zablokowany przez administratora nadal otrzymuje wiadomości przez otwarty WebSocket."
+    },
+    {
+      "question": "Wygaśnięty token w otwartym kanale — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "B": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "C": "Zablokowane konto traci kanał w ustalonym czasie",
+        "D": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Długie połączenia wymagają ponownej weryfikacji sesji.",
+      "code": "Użytkownik zablokowany przez administratora nadal otrzymuje wiadomości przez otwarty WebSocket."
+    },
+    {
+      "question": "Odpowiedź zbuforowana przez CDN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CDN nie obsługuje strumienia lub ma własny limit odpowiedzi",
+        "B": "Serwer nie nadaje id i nie obsługuje Last-Event-ID",
+        "C": "Pośrednik zamyka połączenie po przekroczeniu limitu bezczynności",
+        "D": "Proxy buforuje odpowiedź strumieniową"
+      },
+      "correct": "A",
+      "explanation": "Każdy pośrednik ma osobne limity.",
+      "code": "Przez CDN strumień SSE kończy się po 30 s pustą odpowiedzią."
+    },
+    {
+      "question": "Odpowiedź zbuforowana przez CDN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić pola id: w strumieniu i nagłówek Last-Event-ID przy ponownym połączeniu",
+        "B": "Porównać zachowanie z ominięciem CDN dla /api/events",
+        "C": "Sprawdzić proxy_buffering i nagłówek X-Accel-Buffering",
+        "D": "Zmierzyć czas od ostatniego bajtu do zerwania i porównać z limitami pośredników"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Każdy pośrednik ma osobne limity.",
+      "code": "Przez CDN strumień SSE kończy się po 30 s pustą odpowiedzią."
+    },
+    {
+      "question": "Odpowiedź zbuforowana przez CDN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Każde zdarzenie dociera bez opóźnienia przez proxy",
+        "B": "Po wznowieniu klient otrzymuje zdarzenia wysłane w trakcie przerwy",
+        "C": "Strumień z heartbeatem trwa dłużej niż limit bez zerwań",
+        "D": "Ścieżka strumienia omija buforowanie CDN lub ma odpowiednią konfigurację"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Każdy pośrednik ma osobne limity.",
+      "code": "Przez CDN strumień SSE kończy się po 30 s pustą odpowiedzią."
+    },
+    {
+      "question": "Jaki status HTTP oznacza udany handshake WebSocket?",
+      "options": {
+        "A": "426 Upgrade Required",
+        "B": "200 OK",
+        "C": "204 No Content",
+        "D": "101 Switching Protocols"
+      },
+      "correct": "D",
+      "explanation": "426 serwer zwraca, gdy wymaga zmiany protokołu."
+    },
+    {
+      "question": "Jaki Content-Type ma strumień SSE?",
+      "options": {
+        "A": "text/event-stream",
+        "B": "text/plain",
+        "C": "application/json",
+        "D": "application/octet-stream"
+      },
+      "correct": "A",
+      "explanation": "Odpowiedź jest długą sekwencją zdarzeń tekstowych."
+    },
+    {
+      "question": "W którą stronę płyną dane w SSE?",
+      "options": {
+        "A": "Tylko między serwerami",
+        "B": "W obie strony ramkami",
+        "C": "Od serwera do klienta",
+        "D": "Od klienta do serwera"
+      },
+      "correct": "C",
+      "explanation": "Klient wysyła dane zwykłymi żądaniami."
+    },
+    {
+      "question": "Jak zaczyna się linia komentarza w SSE?",
+      "options": {
+        "A": "Od #",
+        "B": "Od dwukropka",
+        "C": "Od //",
+        "D": "Od data:"
+      },
+      "correct": "B",
+      "explanation": "Komentarz nadaje się na heartbeat."
+    },
+    {
+      "question": "Który nagłówek wysyła EventSource przy wznowieniu?",
+      "options": {
+        "A": "If-None-Match",
+        "B": "Last-Event-ID",
+        "C": "Sec-WebSocket-Key",
+        "D": "Retry-After"
+      },
+      "correct": "B",
+      "explanation": "Zawiera ostatnie pole id."
+    },
+    {
+      "question": "Który opcode oznacza ping w WebSocket?",
+      "options": {
+        "A": "0x1",
+        "B": "0x8",
+        "C": "0x9",
+        "D": "0xA"
+      },
+      "correct": "C",
+      "explanation": "0xA to pong, 0x8 close."
+    },
+    {
+      "question": "Które ramki muszą być maskowane?",
+      "options": {
+        "A": "Od klienta do serwera",
+        "B": "Żadne",
+        "C": "Tylko binarne",
+        "D": "Od serwera do klienta"
+      },
+      "correct": "A",
+      "explanation": "Serwer odrzuca niemaskowane ramki klienta."
+    },
+    {
+      "question": "Co oznacza kod zamknięcia 1006?",
+      "options": {
+        "A": "Zbyt duża wiadomość",
+        "B": "Normalne zamknięcie",
+        "C": "Błąd serwera",
+        "D": "Nienormalne zakończenie bez ramki close (kod lokalny)"
+      },
+      "correct": "D",
+      "explanation": "Nie jest wysyłany w sieci."
+    },
+    {
+      "question": "Jaki jest domyślny proxy_read_timeout w Nginx?",
+      "options": {
+        "A": "Brak limitu",
+        "B": "5 min",
+        "C": "10 s",
+        "D": "60 s"
+      },
+      "correct": "D",
+      "explanation": "Liczony między dwoma odczytami od upstreamu."
+    },
+    {
+      "question": "Które nagłówki Nginx musi przekazać dla WebSocket?",
+      "options": {
+        "A": "Cache-Control i ETag",
+        "B": "Cookie i Accept",
+        "C": "Upgrade i Connection",
+        "D": "Host i Referer"
+      },
+      "correct": "C",
+      "explanation": "Są hop-by-hop i nie przechodzą automatycznie."
+    },
+    {
+      "question": "Czym jest Sec-WebSocket-Accept?",
+      "options": {
+        "A": "Podpisem certyfikatu",
+        "B": "Base64(SHA-1(klucz + stały GUID))",
+        "C": "Hasłem użytkownika",
+        "D": "Tokenem sesji"
+      },
+      "correct": "B",
+      "explanation": "Potwierdza zrozumienie protokołu, nie uwierzytelnia."
+    },
+    {
+      "question": "Ile bajtów ma nagłówek ramki serwera z 5 bajtami danych?",
+      "options": {
+        "A": "2",
+        "B": "10",
+        "C": "6",
+        "D": "4"
+      },
+      "correct": "A",
+      "explanation": "Długość < 126 mieści się w drugim bajcie."
+    },
+    {
+      "question": "Co chroni przed Cross-Site WebSocket Hijacking?",
+      "options": {
+        "A": "Użycie ramek binarnych",
+        "B": "Sprawdzanie nagłówka Origin przy handshake",
+        "C": "Wyłączenie ping",
+        "D": "Kompresja permessage-deflate"
+      },
+      "correct": "B",
+      "explanation": "Przeglądarka dołącza cookies z każdej strony."
+    },
+    {
+      "question": "Ile połączeń do jednego hosta zwykle pozwala przeglądarka w HTTP/1.1?",
+      "options": {
+        "A": "6",
+        "B": "1",
+        "C": "Nieograniczenie",
+        "D": "100"
+      },
+      "correct": "A",
+      "explanation": "HTTP/2 usuwa problem dzięki multipleksowaniu."
+    },
+    {
+      "question": "Który typ w Spring MVC służy do SSE?",
+      "options": {
+        "A": "WebClient",
+        "B": "RestTemplate",
+        "C": "SseEmitter",
+        "D": "ResponseEntity<byte[]>"
+      },
+      "correct": "C",
+      "explanation": "W WebFlux: Flux<ServerSentEvent>."
+    },
+    {
+      "question": "Jaki problem ma prosty broker STOMP w pamięci przy kilku replikach?",
+      "options": {
+        "A": "Wymaga HTTP/3",
+        "B": "Nie działa z TLS",
+        "C": "Nie obsługuje tekstu",
+        "D": "Wiadomość nie trafia do klientów innych instancji"
+      },
+      "correct": "D",
+      "explanation": "Rozwiązaniem jest relay brokera lub pub/sub."
+    },
+    {
+      "question": "Co oznacza kod zamknięcia 1009?",
+      "options": {
+        "A": "Błąd TLS",
+        "B": "Normalne zamknięcie",
+        "C": "Wiadomość zbyt duża",
+        "D": "Odejście strony"
+      },
+      "correct": "C",
+      "explanation": "Przydatny przy limitach rozmiaru."
+    },
+    {
+      "question": "Jak uzyskać natychmiastowe zdarzenia SSE za Nginx?",
+      "options": {
+        "A": "proxy_buffering off lub X-Accel-Buffering: no",
+        "B": "proxy_cache on",
+        "C": "keepalive_timeout 0",
+        "D": "gzip on"
+      },
+      "correct": "A",
+      "explanation": "Buforowanie łączy zdarzenia w paczki."
+    },
+    {
+      "question": "Który RFC opisuje WebSocket nad HTTP/2?",
+      "options": {
+        "A": "RFC 6455",
+        "B": "RFC 8441",
+        "C": "RFC 9110",
+        "D": "RFC 7540"
+      },
+      "correct": "B",
+      "explanation": "Używa rozszerzonego CONNECT."
+    },
+    {
+      "question": "Ile zdarzeń SSE dotarło w laboratorium bez heartbeatu przez proxy?",
+      "options": {
+        "A": "3",
+        "B": "0",
+        "C": "2",
+        "D": "1"
+      },
+      "correct": "D",
+      "explanation": "Proxy zamknęło połączenie w pierwszej przerwie."
+    },
+    {
+      "question": "Ramka 1 — jaki będzie Sec-WebSocket-Accept dla klucza dGhlIHNhbXBsZSBub25jZQ==?",
+      "options": {
+        "A": "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+        "B": "7468652073616d706c65206e6f6e",
+        "C": "hHLtf2V1k8aDQZfNjw3Ia1hCwt0=",
+        "D": "xytUlkF2rVz2XzwONMCug9nn1qA="
+      },
+      "correct": "A",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 1.\nKlient wysłał Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 5 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 1 — ile bajtów ma nagłówek ramki serwera z 5 B danych?",
+      "options": {
+        "A": "4",
+        "B": "8",
+        "C": "6",
+        "D": "2"
+      },
+      "correct": "D",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 1.\nKlient wysłał Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 5 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 2 — jaki będzie Sec-WebSocket-Accept dla klucza LrL5KsNj1o/N881o3itLAg==?",
+      "options": {
+        "A": "gxmbueJs5Wmus9Fs8UE05J5BAeE=",
+        "B": "3nllhDBVmlgnDitb1vJ8j1Ww4pqf",
+        "C": "6ItbjbQUy2usphznHoNOgf2gBjo=",
+        "D": "2eb2f92ac363d68fcdf3cd68de2b"
+      },
+      "correct": "C",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 2.\nKlient wysłał Sec-WebSocket-Key: LrL5KsNj1o/N881o3itLAg==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 125 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 2 — ile bajtów ma nagłówek ramki serwera z 125 B danych?",
+      "options": {
+        "A": "10",
+        "B": "2",
+        "C": "8",
+        "D": "6"
+      },
+      "correct": "B",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 2.\nKlient wysłał Sec-WebSocket-Key: LrL5KsNj1o/N881o3itLAg==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 125 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 3 — jaki będzie Sec-WebSocket-Accept dla klucza sGievks/51hzkVMGufxj0w==?",
+      "options": {
+        "A": "wYVrXl+bULh55/QsxHn+axnMEBE=",
+        "B": "b0689ebe4b3fe75873915306b9fc",
+        "C": "hecE6irUBBkwm+gFsP/qlQrk/rQ=",
+        "D": "sv0NKKI4BNRYxYwfVzIw3axFmQs="
+      },
+      "correct": "A",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 3.\nKlient wysłał Sec-WebSocket-Key: sGievks/51hzkVMGufxj0w==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 126 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 3 — ile bajtów ma nagłówek ramki serwera z 126 B danych?",
+      "options": {
+        "A": "14",
+        "B": "4",
+        "C": "8",
+        "D": "10"
+      },
+      "correct": "B",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 3.\nKlient wysłał Sec-WebSocket-Key: sGievks/51hzkVMGufxj0w==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 126 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 4 — jaki będzie Sec-WebSocket-Accept dla klucza 050kcIr+BgDmBfxy8RdNWA==?",
+      "options": {
+        "A": "gA4mCzHjIsN+6xizqVfA54mBUik4",
+        "B": "A//rLlB/N0RPIYT4tHsq2hHXe2I=",
+        "C": "N0QrvXMSeV0iSzHattp5HvbV9lM=",
+        "D": "d39d24708afe0600e605fc72f117"
+      },
+      "correct": "C",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 4.\nKlient wysłał Sec-WebSocket-Key: 050kcIr+BgDmBfxy8RdNWA==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 1000 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 4 — ile bajtów ma nagłówek ramki klienta z 1000 B danych?",
+      "options": {
+        "A": "4",
+        "B": "2",
+        "C": "6",
+        "D": "8"
+      },
+      "correct": "D",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 4.\nKlient wysłał Sec-WebSocket-Key: 050kcIr+BgDmBfxy8RdNWA==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 1000 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 5 — jaki będzie Sec-WebSocket-Accept dla klucza GuOYIonWI9quWIgtpL5lBQ==?",
+      "options": {
+        "A": "eJj045iZ8lAJNReVJQ8RK8r2sd0=",
+        "B": "1ae3982289d623daae58882da4be",
+        "C": "3MINBAu1Wlf1bHZ9KNjQ5gqMtRw=",
+        "D": "4UaphocQnBrO6C+XqNBhI9ctvGU="
+      },
+      "correct": "C",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 5.\nKlient wysłał Sec-WebSocket-Key: GuOYIonWI9quWIgtpL5lBQ==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 65535 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 5 — ile bajtów ma nagłówek ramki serwera z 65535 B danych?",
+      "options": {
+        "A": "10",
+        "B": "8",
+        "C": "6",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 5.\nKlient wysłał Sec-WebSocket-Key: GuOYIonWI9quWIgtpL5lBQ==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 65535 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 6 — jaki będzie Sec-WebSocket-Accept dla klucza Iv1gj39IOcSPH56au7/VBA==?",
+      "options": {
+        "A": "si0mF5nIs9J1cRJ8yUf0UBKv3/A=",
+        "B": "h33Zkn471KzQ1XR9MS6qmja8IsBJ",
+        "C": "22fd608f7f4839c48f1f9e9abbbf",
+        "D": "JRKvaDSebrcNnzyCe1l7WuJenWw="
+      },
+      "correct": "A",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 6.\nKlient wysłał Sec-WebSocket-Key: Iv1gj39IOcSPH56au7/VBA==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 65536 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 6 — ile bajtów ma nagłówek ramki serwera z 65536 B danych?",
+      "options": {
+        "A": "14",
+        "B": "10",
+        "C": "8",
+        "D": "6"
+      },
+      "correct": "B",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 6.\nKlient wysłał Sec-WebSocket-Key: Iv1gj39IOcSPH56au7/VBA==. Oblicz Sec-WebSocket-Accept. Następnie serwer wysyła do klienta ramkę tekstową z 65536 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 7 — jaki będzie Sec-WebSocket-Accept dla klucza wPl5q+zeF5D0JwA2FyM6Bg==?",
+      "options": {
+        "A": "zSsLB/kbywLQmS7iWNO72B1qacY=",
+        "B": "2tOVWBI+GPmqAvpi3p+7fjAHKBQ=",
+        "C": "c0f979abecde1790f42700361723",
+        "D": "UUAXuDxv1i4uPnfehHmbwqnENds="
+      },
+      "correct": "A",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 7.\nKlient wysłał Sec-WebSocket-Key: wPl5q+zeF5D0JwA2FyM6Bg==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 0 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 7 — ile bajtów ma nagłówek ramki klienta z 0 B danych?",
+      "options": {
+        "A": "4",
+        "B": "8",
+        "C": "2",
+        "D": "6"
+      },
+      "correct": "D",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 7.\nKlient wysłał Sec-WebSocket-Key: wPl5q+zeF5D0JwA2FyM6Bg==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 0 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 8 — jaki będzie Sec-WebSocket-Accept dla klucza FvQgJYeAF+S8xK/lpvU5tQ==?",
+      "options": {
+        "A": "16f42025878017e4bcc4afe5a6f5",
+        "B": "93Us4QsBZkEuPW1N9W3PilU74RY=",
+        "C": "0Vc/coRkG+BOnXoabfFLMOIa8joJ",
+        "D": "eR5LGmZQawqY3P3KxHXYsXfKv1Y="
+      },
+      "correct": "B",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 8.\nKlient wysłał Sec-WebSocket-Key: FvQgJYeAF+S8xK/lpvU5tQ==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 200 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 8 — ile bajtów ma nagłówek ramki klienta z 200 B danych?",
+      "options": {
+        "A": "10",
+        "B": "4",
+        "C": "8",
+        "D": "6"
+      },
+      "correct": "C",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 8.\nKlient wysłał Sec-WebSocket-Key: FvQgJYeAF+S8xK/lpvU5tQ==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 200 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 9 — jaki będzie Sec-WebSocket-Accept dla klucza PKthrL+ZjNcVYUS1nY6m+g==?",
+      "options": {
+        "A": "gqI8fM6euOeboxsDHLavhqsx8fE=",
+        "B": "3cab61acbf998cd7156144b59d8e",
+        "C": "dF8nBOj2bS4JCSqRxqB7HcAm2nA=",
+        "D": "gRXNdLgJAt1YUkMhJVXKheoNIoA="
+      },
+      "correct": "C",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 9.\nKlient wysłał Sec-WebSocket-Key: PKthrL+ZjNcVYUS1nY6m+g==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 70000 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 9 — ile bajtów ma nagłówek ramki klienta z 70000 B danych?",
+      "options": {
+        "A": "14",
+        "B": "8",
+        "C": "6",
+        "D": "10"
+      },
+      "correct": "A",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 9.\nKlient wysłał Sec-WebSocket-Key: PKthrL+ZjNcVYUS1nY6m+g==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 70000 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 10 — jaki będzie Sec-WebSocket-Accept dla klucza NE0U89OCgmabPcFOKhghKg==?",
+      "options": {
+        "A": "Gy69UWK9cBAdY5yup/F7FxCdVm/M",
+        "B": "rc+X4/YIWcYRXPeZyirH2qRLHbA=",
+        "C": "l/Rv+FVpHRtN513iieQAJhZv8Fw=",
+        "D": "344d14f3d38282669b3dc14e2a18"
+      },
+      "correct": "B",
+      "explanation": "SHA-1 z klucza i stałego GUID, zakodowane Base64.",
+      "code": "Handshake i ramka 10.\nKlient wysłał Sec-WebSocket-Key: NE0U89OCgmabPcFOKhghKg==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 30 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    },
+    {
+      "question": "Ramka 10 — ile bajtów ma nagłówek ramki klienta z 30 B danych?",
+      "options": {
+        "A": "2",
+        "B": "4",
+        "C": "8",
+        "D": "6"
+      },
+      "correct": "D",
+      "explanation": "2 B + rozszerzona długość + maska dla klienta.",
+      "code": "Handshake i ramka 10.\nKlient wysłał Sec-WebSocket-Key: NE0U89OCgmabPcFOKhghKg==. Oblicz Sec-WebSocket-Accept. Następnie klient wysyła do serwera ramkę tekstową z 30 bajtami danych: ile bajtów zajmie sam nagłówek ramki (bez danych)?"
+    }
+  ]
 }
