@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Warsztat: jedno połączenie, trzydzieści dwie ramki",
+      "body": "Poprzednie lekcje rozdziału opisały uzgodnienie, numery sekwencyjne, retransmisje, okno i kontrolę przeciążenia osobno. W tej lekcji czytasz je razem, tak jak w prawdziwym zgłoszeniu: „pobieranie raportu CSV trwa czasem pół sekundy zamiast 60 ms”. Masz jedno przechwycenie po stronie klienta Java i musisz z niego wyczytać, gdzie poszedł czas.\n\nLaboratorium buduje prawdziwy plik pcap (otworzysz go w Wiresharku), a niezależny parser odtwarza z niego etykiety tcp.analysis: utracony segment, duplikaty ACK, szybką retransmisję, pełne okno, okno zerowe, sondę i aktualizację okna. Wynik każdego zadania pochodzi z tego parsera, nie z ręcznego liczenia.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Punkt pomiaru decyduje o tym, co zobaczysz",
+      "body": "Przechwycenie jest zawsze zrobione w konkretnym miejscu: na kliencie, na serwerze, na przełączniku (SPAN/TAP) albo na load balancerze. Ten sam zgubiony segment po stronie klienta wygląda jak „Previous segment not captured” (luka), a po stronie serwera jak zwykłe wysłanie i późniejsza retransmisja. Czas SYN → SYN/ACK zmierzony na kliencie to prawie pełne RTT; zmierzony na serwerze — czas reakcji jądra serwera, bliski zeru.\n\nZanim cokolwiek wywnioskujesz, zapisz: gdzie i czym przechwycono ruch, czy widać oba kierunki, czy przechwycenie zaczęło się przed SYN (bez SYN Wireshark nie zna ISN ani skalowania okna) i czy karta sieciowa nie scala segmentów (TSO/GRO).",
+      "code": null,
+      "image": "netsec/ns04-12-1.svg",
+      "imageAlt": "Punkt pomiaru zmienia obraz. Klient: luka: Previous segment: SYN→SYN/ACK ≈ RTT: widzi własne okno. Środek (TAP): kolejność ze ścieżki: możliwe Out-Of-Order: bez offloadu hosta. Serwer: zwykłe wysłanie: potem retransmisja: SYN→SYN/ACK ≈ 0. Zapisz miejsce przechwycenia, oba kierunki i obecność SYN przed wnioskiem."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Czarna skrzynka samolotu",
+      "body": "Wykres z rejestratora lotu nie mówi „pilot popełnił błąd” — pokazuje wysokość, prędkość i położenie sterów w czasie. Wniosek wyciąga komisja, zestawiając zapis z nagraniem z kabiny i danymi z wieży. Przechwycenie TCP jest takim rejestratorem: etykiety Wiresharka to odczyty czujników, nie wyrok. Wniosek („serwer wolno generuje raport”, „klient nie czyta z gniazda”) powstaje dopiero po zestawieniu z logami aplikacji i drugim punktem pomiaru.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Oś czasu warsztatu",
+      "body": "Uzgodnienie trwa 12 ms (iRTT 12,08 ms). Żądanie 113 bajtów, potwierdzenie serwera po 12,1 ms, pierwsze bajty odpowiedzi po 48,7 ms — serwer myślał około 36 ms. Drugi segment odpowiedzi ginie: ramka 7 ma etykietę „Previous segment not captured”, klient wysyła ACK 1461 i trzy duplikaty, a ramka 15 to szybka retransmisja — luka wypełniona po 13 ms.\n\nPotem klient przestaje czytać dane z gniazda: ogłasza okno 7296 B, serwer wysyła dokładnie tyle (Window Full w ramce 21), klient ogłasza okno 0 (ramka 22). Serwer po około 212 ms wysyła sondę, klient wciąż ma 0, a dopiero po 324,38 ms od okna zerowego wysyła Window Update. Z 363,7 ms transferu odpowiedzi ponad 320 ms to czekanie na aplikację klienta, nie na sieć.",
+      "code": null,
+      "image": "netsec/ns04-12-2.svg",
+      "imageAlt": "Oś czasu warsztatu (ms). 0–61: SYN, SYN/ACK 12: iRTT 12,08: TTFB 48,7. 61–87: luka [1461, 2921): 3 × Dup ACK: Fast Retrans. +13. 87–425: Window Full, okno 0: sonda po ~212: Update po 324,38. Ponad 320 ms z 363,7 ms transferu to czekanie na odczyt po stronie klienta."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Filtry wyświetlania do warsztatu",
+      "body": "Filtr przechwytywania (BPF, tcpdump -f) decyduje, co trafia do pliku; filtr wyświetlania (Wireshark) tylko ukrywa ramki. Pola tcp.analysis.* wylicza Wireshark — w pliku ich nie ma.",
+      "code": "tcp.stream eq 0                       # jedno połączenie (numer lokalny dla pliku)\ntcp.analysis.flags                    # wszystko, co analizator uznał za nietypowe\ntcp.analysis.lost_segment             # Previous segment not captured\ntcp.analysis.duplicate_ack            # duplikaty ACK (tcp.analysis.duplicate_ack_num)\ntcp.analysis.retransmission || tcp.analysis.fast_retransmission\ntcp.analysis.zero_window || tcp.analysis.window_full || tcp.analysis.window_update\ntcp.analysis.zero_window_probe\ntcp.analysis.initial_rtt              # iRTT: SYN → ACK trzeciego kroku\ntcp.analysis.bytes_in_flight > 60000\ntcp.analysis.ack_rtt > 0.2            # ACK później niż 200 ms po danych\ntcp.window_size_value                 # okno z nagłówka (raw)\ntcp.window_size                       # okno po skalowaniu\ntcp.len > 0                           # tylko segmenty z danymi (uwaga: ukrywa ACK!)"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: pcap i niezależny analizator",
+      "body": "Skrypt Pythona (biblioteka standardowa) buduje ramki Ethernet/IPv4/TCP z poprawnymi sumami kontrolnymi, zapisuje je do pliku pcap, a potem parsuje plik od zera i nadaje etykiety według uproszczonych reguł z dokumentacji Wiresharka. Asercje sprawdzają oczekiwane etykiety i brak etykiet w pozostałych ramkach. Plik otworzysz w Wiresharku: python -I scripts/content-migration/netsec/lessons/ns04_12_tcp_trace_lab.py --pcap warsztat.pcap.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns04_12_tcp_trace_lab.py\n\n  1    0.000 C>S SYN      seq=0      ack=-      len=0     win=64240 \n  2   12.000 S>C SYN,ACK  seq=0      ack=1      len=0     win=65160 \n  3   12.080 C>S ACK      seq=1      ack=1      len=0     win=64256 \n  4   12.300 C>S PSH,ACK  seq=1      ack=1      len=113   win=64256 \n  5   24.400 S>C ACK      seq=1      ack=114    len=0     win=65152 \n  6   61.000 S>C ACK      seq=1      ack=114    len=1460  win=65152 \n  7   61.300 S>C ACK      seq=2921   ack=114    len=1460  win=65152  [Previous segment not captured]\n  8   61.320 C>S ACK      seq=114    ack=1461   len=0     win=64128 \n  9   61.600 S>C ACK      seq=4381   ack=114    len=1460  win=65152 \n 10   61.620 C>S ACK      seq=114    ack=1461   len=0     win=64128  [Dup ACK #1]\n 11   61.900 S>C ACK      seq=5841   ack=114    len=1460  win=65152 \n 12   61.920 C>S ACK      seq=114    ack=1461   len=0     win=64128  [Dup ACK #2]\n 13   62.200 S>C ACK      seq=7301   ack=114    len=1460  win=65152 \n 14   62.220 C>S ACK      seq=114    ack=1461   len=0     win=64128  [Dup ACK #3]\n 15   74.300 S>C ACK      seq=1461   ack=114    len=1460  win=65152  [Fast Retransmission]\n 16   74.320 C>S ACK      seq=114    ack=8761   len=0     win=7296  \n 17   86.400 S>C ACK      seq=8761   ack=114    len=1460  win=65152 \n 18   86.700 S>C ACK      seq=10221  ack=114    len=1460  win=65152 \n 19   87.000 S>C ACK      seq=11681  ack=114    len=1460  win=65152 \n 20   87.300 S>C ACK      seq=13141  ack=114    len=1460  win=65152 \n 21   87.600 S>C ACK      seq=14601  ack=114    len=1456  win=65152  [Window Full]\n 22   87.620 C>S ACK      seq=114    ack=16057  len=0     win=0      [ZeroWindow]\n 23  299.700 S>C ACK      seq=16057  ack=114    len=1     win=65152  [ZeroWindowProbe]\n 24  299.720 C>S ACK      seq=114    ack=16057  len=0     win=0      [ZeroWindow, ZeroWindowProbeAck]\n 25  412.000 C>S ACK      seq=114    ack=16057  len=0     win=65152  [Window Update]\n 26  424.100 S>C ACK      seq=16057  ack=114    len=1460  win=65152 \n 27  424.400 S>C ACK      seq=17517  ack=114    len=1460  win=65152 \n 28  424.700 S>C PSH,ACK  seq=18977  ack=114    len=803   win=65152 \n 29  424.720 C>S ACK      seq=114    ack=19780  len=0     win=65152 \n 30  430.000 C>S FIN,ACK  seq=114    ack=19780  len=0     win=65152 \n 31  442.100 S>C FIN,ACK  seq=19780  ack=115    len=0     win=65152 \n 32  442.150 C>S ACK      seq=115    ack=19781  len=0     win=65152 \n\niRTT 12,08 ms, TTFB 48,7 ms, luka wypełniona po 13 ms,\nokno zerowe 324,38 ms, odpowiedź 19779 B w 363,7 ms (435,1 kbit/s)\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Procedura odczytu przechwycenia",
+      "body": "1. Statistics → Conversations → TCP: wybierz połączenie po adresach, portach, czasie i liczbie bajtów; Follow → TCP Stream ustawi filtr tcp.stream.\n2. Ustal punkt pomiaru i sprawdź, czy jest SYN (opcje MSS, SACK_PERM, WS) — bez nich okno po skalowaniu jest niepewne.\n3. Odczytaj iRTT (pole tcp.analysis.initial_rtt w ramce trzeciego kroku) — to punkt odniesienia dla wszystkich innych czasów.\n4. Znajdź żądanie i pierwszą ramkę odpowiedzi z danymi; różnica minus RTT to przybliżony czas serwera.\n5. Analyze → Expert Information: pogrupowane etykiety. Sprawdź kolejność: luka → duplikaty → retransmisja.\n6. Statistics → TCP Stream Graphs: Stevens/tcptrace (numery w czasie, płaskie odcinki to przestoje), Window Scaling (okno odbiorcy vs bytes in flight), Round Trip Time.\n7. Zestaw czasy z logiem aplikacji (te same zegary? NTP?) i zapisz wniosek z numerami ramek i ograniczeniami pomiaru.",
+      "code": null,
+      "image": "netsec/ns04-12-3.svg",
+      "imageAlt": "Procedura odczytu. Wybór: Conversations: Follow TCP Stream: punkt pomiaru, SYN. Pomiar: iRTT, TTFB: Expert Information: luka → dup → retrans.. Wniosek: Stream Graphs: log aplikacji: ramki i ograniczenia. Etykiety są heurystyką — potwierdź je wykresem i drugim źródłem."
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Numery względne, nxtseq i bytes in flight",
+      "body": "Wireshark domyślnie pokazuje numery względne: SEQ minus ISN danego kierunku (tcp.seq_raw zawiera oryginał). SYN i FIN zajmują po jednym numerze, więc pierwsze dane mają SEQ 1. Pole tcp.nxtseq = SEQ + Len (+1 za SYN/FIN) to numer, którego nadawca użyje następnym razem i który odbiorca potwierdzi.\n\nBytes in flight (tcp.analysis.bytes_in_flight) to dane wysłane przez ten kierunek, a jeszcze niepotwierdzone przez drugą stronę: najwyższy nxtseq minus ostatni ACK z przeciwnego kierunku. Na kliencie w ramce 7 wynosi 4380, choć klient widział tylko 2920 bajtów — luka też jest „w locie”. Gdy bytes in flight równa się oknu odbiorcy, Wireshark oznacza segment jako Window Full: nadawca nie może wysłać nic więcej, dopóki odbiorca nie potwierdzi lub nie powiększy okna.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Okno, skalowanie i kto jest wąskim gardłem",
+      "body": "Pole okna w nagłówku ma 16 bitów (do 65 535). Opcja Window Scale (RFC 7323) w SYN ustala mnożnik 2^n dla każdego kierunku osobno, ale działa tylko wtedy, gdy obie strony wysłały ją w SYN, i nigdy nie dotyczy samych ramek SYN. W laboratorium klient ogłasza 502 → 64 256 B, potem 57 → 7296 B, potem 0.\n\nOkno ogłasza odbiorca i opisuje wolne miejsce w swoim buforze odbiorczym. Okno zerowe od klienta znaczy więc: aplikacja klienta nie czyta z gniazda (np. wątek zablokowany na zapisie do bazy, za mały bufor przetwarzania strumieniowego), a nie „sieć jest wolna”. Jeśli zamiast tego bytes in flight rośnie do pewnego poziomu i stoi, a okno odbiorcy jest dużo większe, ogranicza nadawca (cwnd, pacing) albo ścieżka.",
+      "code": null,
+      "image": "netsec/ns04-12-4.svg",
+      "imageAlt": "Okno odbiorcy klienta. Ramka 3: pole 502 × 128: = 64 256 B: bufor prawie pusty. Ramka 16: pole 57 × 128: = 7296 B: aplikacja zwalnia. Ramka 22: pole 0: ZeroWindow: klient nie czyta. Okno ogłasza odbiorca: zero od klienta wskazuje na aplikację klienta, nie na sieć."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Etykieta to heurystyka, nie fakt",
+      "body": "Etykiety tcp.analysis są wyliczane z tego, co analizator widzi w pliku. Out-Of-Order i Retransmission rozróżnia próg czasu (domyślnie 3 ms od najwyższego segmentu), a Fast Retransmission wymaga co najmniej dwóch duplikatów w przeciwnym kierunku. Ta sama ramka w przechwyceniu z serwera może dostać inną etykietę albo żadnej.\n\nTypowe fałszywe tropy: „Previous segment not captured”, bo tcpdump zgubił pakiety (sprawdź licznik dropped by kernel), „TCP segment of a reassembled PDU” i ramki po 64 KB przez TSO/GRO na hoście przechwytującym, „incorrect checksum” przez offload sum kontrolnych, „ACKed unseen segment”, bo przechwycenie zaczęło się w środku połączenia. Pełny wniosek zawsze wraca do pełnego widoku — filtr tcp.len > 0 ukrywa ACK i okna.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Przechwytywanie na serwerze Java bez szkody dla danych",
+      "body": "Na serwerze produkcyjnym przechwytuj wąsko i krótko: filtr BPF na port i adres, ograniczona długość (-s 128 zachowa nagłówki bez treści), rotacja plików (-C, -W), zapis do katalogu z ograniczonym dostępem. Plik pcap z treścią HTTP może zawierać tokeny, ciasteczka i dane osobowe — traktuj go jak dane produkcyjne i usuń po analizie.\n\nRuch TLS bez kluczy pokaże tylko warstwę TCP — i to zwykle wystarcza do analizy czasu i okien. Po stronie JVM dodaj korelację: log z czasem wysłania żądania i odebrania pierwszego bajtu (np. -Djdk.httpclient.HttpClient.log=headers w teście albo metryki klienta), port źródłowy połączenia z puli i identyfikator żądania. Bez portu źródłowego nie dopasujesz wiersza logu do tcp.stream.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Wnioski bez dowodu",
+      "body": "Notatka z incydentu przypisuje 400 ms „wolnej sieci”, opiera się na liczbie etykiet i przechwyceniu z filtrem ukrywającym ACK. Przechwycenie zrobiono z pełnymi danymi na produkcji i zostawiono w /tmp.",
+      "code": "# przechwycenie\ntcpdump -i any -w /tmp/prod.pcap            # bez filtra, bez limitu, z treścią\n\n# notatka\nFiltr: tcp.len > 0\nWniosek: 12 etykiet tcp.analysis → sieć traci pakiety, opóźnienie 400 ms przez sieć.\nZalecenie: zwiększyć timeout klienta do 10 s."
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Wniosek z numerami ramek",
+      "body": "Przechwycenie jest wąskie, a wniosek wskazuje ramki, obliczenia i to, czego pomiar nie dowodzi.",
+      "code": "tcpdump -i eth0 -s 128 -C 50 -W 4 -w /var/cap/atlas.pcap 'tcp port 8080 and host 192.0.2.10'\n\nPunkt pomiaru: klient 192.0.2.10, oba kierunki, od SYN (WS=7 obie strony).\niRTT 12,08 ms (ramka 3). TTFB 48,7 ms (ramki 4→6) → serwer ok. 36 ms.\nUtrata: luka [1461, 2921) w ramce 7, 3 × Dup ACK (10, 12, 14), Fast Retransmission (15), +13 ms.\nGłówny koszt: okno zerowe klienta od ramki 22 do Window Update w ramce 25 = 324,38 ms\n(Window Full w ramce 21: in flight 7296 = okno 57 × 128). Ogranicza odczyt po stronie klienta.\nNie dowodzi: przyczyny w kodzie klienta — sprawdzić wątek czytający strumień (zrzut wątków).\nPlik usunięty po analizie."
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Co zabrać z warsztatu",
+      "body": "Przechwycenie czyta się od punktu pomiaru i uzgodnienia, potem mierzy iRTT, rozdziela czas sieci i aplikacji, wyszukuje etykiety w Expert Information i sprawdza je na wykresach strumienia. Okno ogłasza odbiorca, bytes in flight liczy się od strony nadawcy, a etykiety są heurystyką zależną od miejsca pomiaru. Wniosek zawiera numery ramek, obliczenia i ograniczenia.\n\nŹródła:\nWireshark User’s Guide: TCP Analysis — https://www.wireshark.org/docs/wsug_html_chunked/ChAdvTCPAnalysis.html\nWireshark: pola tcp — https://www.wireshark.org/docs/dfref/t/tcp.html\nRFC 9293 TCP — https://www.rfc-editor.org/rfc/rfc9293.html\nRFC 7323 Window Scale — https://www.rfc-editor.org/rfc/rfc7323.html\nRFC 5681 Congestion Control (fast retransmit) — https://www.rfc-editor.org/rfc/rfc5681.html\ntcpdump(8) — https://www.tcpdump.org/manpages/tcpdump.1.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Pół sekundy na raport — przygotuj analizę i test poprawki.\nPobranie raportu trwa 450 ms, iRTT 12 ms, a 324 ms przypada na okres, w którym klient ogłasza okno 0.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Okno ogłasza odbiorca.",
+      "solution": "Wniosek: Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda.\nSprawdzenie: Porównać czas okna zerowego z zrzutem wątków klienta.\nOdbiór: Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Luka na kliencie — przygotuj analizę i test poprawki.\nRamka z SEQ 2921 ma etykietę Previous segment not captured, a segment 1461 pojawia się 13 ms później.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Punkt pomiaru zmienia etykietę.",
+      "solution": "Wniosek: Segment zginął między serwerem a punktem pomiaru i został retransmitowany.\nSprawdzenie: Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ.\nOdbiór: Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Luka przez tcpdump — przygotuj analizę i test poprawki.\nPrzechwycenie ma wiele luk, ale klient nie wysyła duplikatów ACK.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Brak reakcji TCP to sygnał, że strata jest tylko w pliku.",
+      "solution": "Wniosek: Utracił je proces przechwytywania, nie sieć.\nSprawdzenie: Odczytać licznik „packets dropped by kernel” z tcpdump.\nOdbiór: Przechwycenie z filtrem i większym buforem (-B) nie ma luk.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ramki po 64 KB — przygotuj analizę i test poprawki.\nNa serwerze widać segmenty po 65 160 bajtów, choć MSS wynosi 1460.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Na drucie nie ma takich ramek.",
+      "solution": "Wniosek: Przechwycenie na hoście widzi dane przed TSO albo po GRO.\nSprawdzenie: Sprawdzić ethtool -k i porównać z przechwyceniem z przełącznika.\nOdbiór: Analiza segmentacji pochodzi z punktu pomiaru bez offloadu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zła suma kontrolna — przygotuj analizę i test poprawki.\nWszystkie ramki wychodzące z serwera mają etykietę incorrect checksum.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wireshark domyślnie nie waliduje sum TCP.",
+      "solution": "Wniosek: Suma jest liczona przez kartę sieciową po przechwyceniu (checksum offload).\nSprawdzenie: Sprawdzić, czy błąd dotyczy tylko ruchu wychodzącego z hosta przechwytującego.\nOdbiór: Walidacja sum jest wyłączona dla tego pliku, a ruch odbierany ma poprawne sumy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Okno bez skali — przygotuj analizę i test poprawki.\nPrzechwycenie zaczęło się w trakcie połączenia i Wireshark pokazuje okno 502 bajtów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pole window size scaling factor: -1 (unknown).",
+      "solution": "Wniosek: Bez SYN analizator nie zna współczynnika skalowania.\nSprawdzenie: Odczytać skalę z przechwycenia zawierającego SYN albo z ustawień systemu.\nOdbiór: Wniosek o oknie opiera się na przechwyceniu od SYN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fałszywe out-of-order — przygotuj analizę i test poprawki.\nPrzechwycenie z load balancera pokazuje dużo Out-Of-Order, klient i serwer nie widzą problemu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etykieta to heurystyka.",
+      "solution": "Wniosek: Ruch przechodzi kilkoma ścieżkami i dociera do punktu pomiaru w zmienionej kolejności.\nSprawdzenie: Porównać kolejność z przechwyceniem na końcach połączenia.\nOdbiór: Etykiety interpretowane są z punktu pomiaru na końcu połączenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Długi TTFB — przygotuj analizę i test poprawki.\nMiędzy żądaniem a pierwszym bajtem odpowiedzi mija 480 ms, a iRTT wynosi 12 ms.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 04/09.",
+      "solution": "Wniosek: Prawie cały czas zajmuje praca serwera, nie transport.\nSprawdzenie: Porównać z logiem czasu obsługi żądania po stronie serwera.\nOdbiór: Czas obsługi w logu serwera zgadza się z TTFB minus RTT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duplikaty bez retransmisji — przygotuj analizę i test poprawki.\nKlient wysyła trzy duplikaty ACK, ale retransmisja przychodzi dopiero po 200 ms.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 5681.",
+      "solution": "Wniosek: Nadawca nie zastosował szybkiej retransmisji lub retransmisja też zginęła.\nSprawdzenie: Sprawdzić etykietę retransmisji i czas RTO po stronie serwera.\nOdbiór: Retransmisja następuje po około 1 RTT od trzeciego duplikatu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dup ACK z SACK — przygotuj analizę i test poprawki.\nDuplikaty ACK zawierają bloki SACK z rosnącymi zakresami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SACK skraca odzyskiwanie po wielu stratach.",
+      "solution": "Wniosek: Odbiorca informuje, które dane po luce już ma.\nSprawdzenie: Odczytać tcp.options.sack_le i sack_re w duplikatach.\nOdbiór: Nadawca retransmituje tylko brakujący zakres.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Window Full na serwerze — przygotuj analizę i test poprawki.\nSerwer wysyła segmenty z etykietą Window Full, a klient szybko potwierdza.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 04/07.",
+      "solution": "Wniosek: Okno odbiorcze klienta jest za małe dla iloczynu przepustowości i opóźnienia.\nSprawdzenie: Porównać okno klienta z BDP ścieżki.\nOdbiór: Klient ogłasza okno większe niż BDP i etykiety znikają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sonda okna zerowego — przygotuj analizę i test poprawki.\nPo okresie okna zerowego serwer wysyła pojedynczy bajt co kilkaset ms.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sonda nie jest błędem.",
+      "solution": "Wniosek: Serwer sprawdza, czy okno już się otworzyło (persist timer).\nSprawdzenie: Sprawdzić etykietę ZeroWindowProbe i odpowiedzi klienta.\nOdbiór: Po Window Update transfer wznawia się bez zerwania połączenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Okno zerowe na serwerze — przygotuj analizę i test poprawki.\nSerwer ogłasza okno 0 podczas uploadu dużego pliku od klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Okno zerowe wskazuje stronę, która nie czyta.",
+      "solution": "Wniosek: Aplikacja serwera nie nadąża czytać przesyłanych danych.\nSprawdzenie: Sprawdzić wątki serwera i miejsce zapisu pliku.\nOdbiór: Serwer przetwarza upload strumieniowo i okno nie spada do zera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Niewłaściwy strumień — przygotuj analizę i test poprawki.\nAnalityk porównuje numer tcp.stream z dwóch plików i dochodzi do sprzecznych wniosków.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przy NAT zachowaj mapowanie.",
+      "solution": "Wniosek: Numer strumienia jest lokalny dla pliku.\nSprawdzenie: Dopasować połączenia po adresach, portach i czasie SYN.\nOdbiór: Zestawienie wskazuje tę samą krotkę i ISN w obu plikach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port z puli — przygotuj analizę i test poprawki.\nLog aplikacji Java ma tylko adres serwera, a przechwycenie zawiera 40 połączeń do niego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pula utrzymuje wiele połączeń naraz.",
+      "solution": "Wniosek: Brak portu źródłowego uniemożliwia dopasowanie żądania do połączenia.\nSprawdzenie: Dodać do logu port lokalny lub identyfikator połączenia z puli.\nOdbiór: Wiersz logu wskazuje jedno tcp.stream.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zegary rozjechane — przygotuj analizę i test poprawki.\nPrzechwycenia z klienta i serwera pokazują odpowiedź przed żądaniem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NTP to warunek korelacji.",
+      "solution": "Wniosek: Zegary hostów nie są zsynchronizowane.\nSprawdzenie: Wyznaczyć przesunięcie z par ramek SYN i SYN/ACK.\nOdbiór: Analiza koryguje przesunięcie albo używa czasów względnych w każdym pliku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ACK po 200 ms — przygotuj analizę i test poprawki.\nKlient potwierdza dane z opóźnieniem około 200 ms przy małych żądaniach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 04/08.",
+      "solution": "Wniosek: Opóźnione potwierdzenia współdziałają z algorytmem Nagle po drugiej stronie.\nSprawdzenie: Odczytać tcp.analysis.ack_rtt i sprawdzić TCP_NODELAY.\nOdbiór: Po włączeniu TCP_NODELAY czas odpowiedzi małych żądań spada.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RST w środku transferu — przygotuj analizę i test poprawki.\nTransfer kończy się ramką RST od serwera po 30 s bezczynności.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 04/06.",
+      "solution": "Wniosek: Pośrednik lub serwer zamknął bezczynne połączenie.\nSprawdzenie: Sprawdzić timeouty bezczynności pośredników i puli połączeń.\nOdbiór: Pula zamyka połączenia przed timeoutem pośrednika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Filtr ukrył problem — przygotuj analizę i test poprawki.\nWidok z filtrem tcp.len > 0 nie pokazuje żadnych problemów z oknem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Okno zerowe jest w czystym ACK.",
+      "solution": "Wniosek: Filtr ukrywa czyste ACK, w których odbiorca ogłasza okno.\nSprawdzenie: Wrócić do pełnego widoku strumienia i filtra tcp.analysis.flags.\nOdbiór: Wniosek uwzględnia ramki ACK i zmiany okna.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Plik z tokenami — przygotuj analizę i test poprawki.\nPrzechwycenie z produkcji zawiera nagłówki Authorization i leży w katalogu domowym od tygodnia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nagłówki TCP zwykle wystarczają.",
+      "solution": "Wniosek: Plik pcap zawiera poświadczenia i dane osobowe.\nSprawdzenie: Sprawdzić zawartość, dostęp do pliku i potrzebę treści w analizie.\nOdbiór: Plik usunięty, tokeny unieważnione, a procedura wymaga -s 128 i filtra.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ramka 17 (S>C) ma surowy numer sekwencyjny 1917230098, a ISN serwera w SYN/ACK wynosi 1917221337.\nPodaj względny numer SEQ tej ramki.",
+      "hint": "Względny SEQ = surowy SEQ − ISN tego kierunku (bez +1: SYN zajmuje numer 0).",
+      "solution": "Względny SEQ = 1917230098 − 1917221337 = 8761."
+    },
+    {
+      "prompt": "Ramka 21 (S>C): SEQ 14601, Len 1456.\nPodaj tcp.nxtseq i numer ACK, którym klient potwierdzi całość.",
+      "hint": "nxtseq = SEQ + Len; ramka nie ma SYN ani FIN.",
+      "solution": "nxtseq = 14601 + 1456 = 16057. Klient potwierdza ACK 16057 (ramka 22)."
+    },
+    {
+      "prompt": "Ramka 16 (C>S) ma pole okna 57, a obie strony ogłosiły w SYN Window Scale 7.\nPodaj okno po skalowaniu.",
+      "hint": "Okno = wartość pola × 2^skala.",
+      "solution": "57 × 2^7 = 57 × 128 = 7296 B."
+    },
+    {
+      "prompt": "Ramka 1 (SYN) ma pole okna 64 240, a ramka 3 (ACK klienta) pole okna 502 przy skali 7.\nPodaj okno klienta w obu ramkach w bajtach.",
+      "hint": "W ramkach SYN okno nigdy nie jest skalowane.",
+      "solution": "Ramka 1: 64 240 B (bez skali). Ramka 3: 502 × 128 = 64256 B."
+    },
+    {
+      "prompt": "Czasy w punkcie pomiaru (klient): SYN t=0, SYN/ACK t=12 ms, ACK klienta t=12.08 ms.\nPodaj iRTT i wyjaśnij, co ono obejmuje.",
+      "hint": "Wireshark liczy iRTT od SYN do ACK trzeciego kroku.",
+      "solution": "iRTT = 12,08 ms: 12 ms podróży w obie strony do serwera i z powrotem plus 0,08 ms reakcji stosu klienta."
+    },
+    {
+      "prompt": "Ramka 13 (S>C): SEQ 7301, Len 1460. Ostatni ACK klienta przed nią potwierdza 1461.\nPodaj bytes in flight po tej ramce.",
+      "hint": "Bytes in flight = najwyższy nxtseq nadawcy − ostatni ACK odbiorcy.",
+      "solution": "(7301 + 1460) − 1461 = 7300 B. Luka 1461–2920 też jest niepotwierdzona."
+    },
+    {
+      "prompt": "Ramka 6 niesie zakres [1, 1461), a ramka 7 zaczyna się od SEQ 2921. Klient odpowiada ACK 1461 i trzema duplikatami.\nPodaj zakres i rozmiar luki.",
+      "hint": "Luka zaczyna się na nxtseq ostatniego ciągłego segmentu.",
+      "solution": "Luka [1461, 2921) = 1460 B. Wypełnia ją ramka 15 (Fast Retransmission) po 13 ms."
+    },
+    {
+      "prompt": "Żądanie wysłano w t=12.3 ms, serwer potwierdził je w t=24.4 ms, a pierwsze bajty odpowiedzi przyszły w t=61 ms. iRTT = 12,08 ms.\nOszacuj czas pracy serwera.",
+      "hint": "TTFB w punkcie klienta = RTT + czas serwera.",
+      "solution": "TTFB = 48,7 ms. Czas serwera ≈ 48,7 − 12,08 = 36,62 ms. Szybki ACK (12,1 ms) pokazuje, że jądro serwera odebrało żądanie od razu."
+    },
+    {
+      "prompt": "Klient ogłasza okno 0 w ramce 22 (t=87.62 ms), a Window Update w ramce 25 (t=412 ms).\nIle trwało okno zerowe i jaką część transferu odpowiedzi (363,7 ms) stanowi?",
+      "hint": "Odejmij czasy, potem podziel przez czas transferu.",
+      "solution": "Okno zerowe trwało 324,38 ms, czyli 89,2% transferu odpowiedzi. Ograniczeniem jest odczyt po stronie klienta."
+    },
+    {
+      "prompt": "Odpowiedź ma 19779 B, pierwszy bajt w t=61 ms, ostatni w t=424.7 ms.\nPodaj średnią przepustowość w kbit/s i oszacuj, ile trwałby transfer bez okna zerowego.",
+      "hint": "Przepustowość = bajty × 8 / czas. Bez okna zerowego odejmij jego czas.",
+      "solution": "Przepustowość = 19779 × 8 / 363,7 ms = 435,1 kbit/s. Bez okna zerowego transfer ≈ 39,32 ms."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Pół sekundy na raport — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "B": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "C": "Przechwycenie na hoście widzi dane przed TSO albo po GRO",
+        "D": "Utracił je proces przechwytywania, nie sieć"
+      },
+      "correct": "A",
+      "explanation": "Okno ogłasza odbiorca.",
+      "code": "Pobranie raportu trwa 450 ms, iRTT 12 ms, a 324 ms przypada na okres, w którym klient ogłasza okno 0."
+    },
+    {
+      "question": "Pół sekundy na raport — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "B": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "C": "Sprawdzić ethtool -k i porównać z przechwyceniem z przełącznika",
+        "D": "Porównać czas okna zerowego z zrzutem wątków klienta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Okno ogłasza odbiorca.",
+      "code": "Pobranie raportu trwa 450 ms, iRTT 12 ms, a 324 ms przypada na okres, w którym klient ogłasza okno 0."
+    },
+    {
+      "question": "Pół sekundy na raport — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "B": "Analiza segmentacji pochodzi z punktu pomiaru bez offloadu",
+        "C": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "D": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Okno ogłasza odbiorca.",
+      "code": "Pobranie raportu trwa 450 ms, iRTT 12 ms, a 324 ms przypada na okres, w którym klient ogłasza okno 0."
+    },
+    {
+      "question": "Luka na kliencie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "B": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "C": "Przechwycenie na hoście widzi dane przed TSO albo po GRO",
+        "D": "Utracił je proces przechwytywania, nie sieć"
+      },
+      "correct": "B",
+      "explanation": "Punkt pomiaru zmienia etykietę.",
+      "code": "Ramka z SEQ 2921 ma etykietę Previous segment not captured, a segment 1461 pojawia się 13 ms później."
+    },
+    {
+      "question": "Luka na kliencie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "B": "Sprawdzić ethtool -k i porównać z przechwyceniem z przełącznika",
+        "C": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "D": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Punkt pomiaru zmienia etykietę.",
+      "code": "Ramka z SEQ 2921 ma etykietę Previous segment not captured, a segment 1461 pojawia się 13 ms później."
+    },
+    {
+      "question": "Luka na kliencie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "B": "Analiza segmentacji pochodzi z punktu pomiaru bez offloadu",
+        "C": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "D": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Punkt pomiaru zmienia etykietę.",
+      "code": "Ramka z SEQ 2921 ma etykietę Previous segment not captured, a segment 1461 pojawia się 13 ms później."
+    },
+    {
+      "question": "Luka przez tcpdump — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "B": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "C": "Utracił je proces przechwytywania, nie sieć",
+        "D": "Przechwycenie na hoście widzi dane przed TSO albo po GRO"
+      },
+      "correct": "C",
+      "explanation": "Brak reakcji TCP to sygnał, że strata jest tylko w pliku.",
+      "code": "Przechwycenie ma wiele luk, ale klient nie wysyła duplikatów ACK."
+    },
+    {
+      "question": "Luka przez tcpdump — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "B": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "C": "Sprawdzić ethtool -k i porównać z przechwyceniem z przełącznika",
+        "D": "Porównać czas okna zerowego z zrzutem wątków klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Brak reakcji TCP to sygnał, że strata jest tylko w pliku.",
+      "code": "Przechwycenie ma wiele luk, ale klient nie wysyła duplikatów ACK."
+    },
+    {
+      "question": "Luka przez tcpdump — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "B": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "C": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "D": "Analiza segmentacji pochodzi z punktu pomiaru bez offloadu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Brak reakcji TCP to sygnał, że strata jest tylko w pliku.",
+      "code": "Przechwycenie ma wiele luk, ale klient nie wysyła duplikatów ACK."
+    },
+    {
+      "question": "Ramki po 64 KB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Utracił je proces przechwytywania, nie sieć",
+        "B": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "C": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "D": "Przechwycenie na hoście widzi dane przed TSO albo po GRO"
+      },
+      "correct": "D",
+      "explanation": "Na drucie nie ma takich ramek.",
+      "code": "Na serwerze widać segmenty po 65 160 bajtów, choć MSS wynosi 1460."
+    },
+    {
+      "question": "Ramki po 64 KB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić ethtool -k i porównać z przechwyceniem z przełącznika",
+        "B": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "C": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "D": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Na drucie nie ma takich ramek.",
+      "code": "Na serwerze widać segmenty po 65 160 bajtów, choć MSS wynosi 1460."
+    },
+    {
+      "question": "Ramki po 64 KB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "B": "Analiza segmentacji pochodzi z punktu pomiaru bez offloadu",
+        "C": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "D": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Na drucie nie ma takich ramek.",
+      "code": "Na serwerze widać segmenty po 65 160 bajtów, choć MSS wynosi 1460."
+    },
+    {
+      "question": "Zła suma kontrolna — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "B": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "C": "Suma jest liczona przez kartę sieciową po przechwyceniu (checksum offload)",
+        "D": "Utracił je proces przechwytywania, nie sieć"
+      },
+      "correct": "C",
+      "explanation": "Wireshark domyślnie nie waliduje sum TCP.",
+      "code": "Wszystkie ramki wychodzące z serwera mają etykietę incorrect checksum."
+    },
+    {
+      "question": "Zła suma kontrolna — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy błąd dotyczy tylko ruchu wychodzącego z hosta przechwytującego",
+        "B": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "C": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "D": "Odczytać licznik „packets dropped by kernel” z tcpdump"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wireshark domyślnie nie waliduje sum TCP.",
+      "code": "Wszystkie ramki wychodzące z serwera mają etykietę incorrect checksum."
+    },
+    {
+      "question": "Zła suma kontrolna — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "B": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "C": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "D": "Walidacja sum jest wyłączona dla tego pliku, a ruch odbierany ma poprawne sumy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wireshark domyślnie nie waliduje sum TCP.",
+      "code": "Wszystkie ramki wychodzące z serwera mają etykietę incorrect checksum."
+    },
+    {
+      "question": "Okno bez skali — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Utracił je proces przechwytywania, nie sieć",
+        "B": "Bez SYN analizator nie zna współczynnika skalowania",
+        "C": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "D": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda"
+      },
+      "correct": "B",
+      "explanation": "Pole window size scaling factor: -1 (unknown).",
+      "code": "Przechwycenie zaczęło się w trakcie połączenia i Wireshark pokazuje okno 502 bajtów."
+    },
+    {
+      "question": "Okno bez skali — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać skalę z przechwycenia zawierającego SYN albo z ustawień systemu",
+        "B": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "C": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "D": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pole window size scaling factor: -1 (unknown).",
+      "code": "Przechwycenie zaczęło się w trakcie połączenia i Wireshark pokazuje okno 502 bajtów."
+    },
+    {
+      "question": "Okno bez skali — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "B": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "C": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "D": "Wniosek o oknie opiera się na przechwyceniu od SYN"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pole window size scaling factor: -1 (unknown).",
+      "code": "Przechwycenie zaczęło się w trakcie połączenia i Wireshark pokazuje okno 502 bajtów."
+    },
+    {
+      "question": "Fałszywe out-of-order — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "B": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "C": "Ruch przechodzi kilkoma ścieżkami i dociera do punktu pomiaru w zmienionej kolejności",
+        "D": "Utracił je proces przechwytywania, nie sieć"
+      },
+      "correct": "C",
+      "explanation": "Etykieta to heurystyka.",
+      "code": "Przechwycenie z load balancera pokazuje dużo Out-Of-Order, klient i serwer nie widzą problemu."
+    },
+    {
+      "question": "Fałszywe out-of-order — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "B": "Porównać kolejność z przechwyceniem na końcach połączenia",
+        "C": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "D": "Odczytać licznik „packets dropped by kernel” z tcpdump"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etykieta to heurystyka.",
+      "code": "Przechwycenie z load balancera pokazuje dużo Out-Of-Order, klient i serwer nie widzą problemu."
+    },
+    {
+      "question": "Fałszywe out-of-order — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "B": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "C": "Etykiety interpretowane są z punktu pomiaru na końcu połączenia",
+        "D": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etykieta to heurystyka.",
+      "code": "Przechwycenie z load balancera pokazuje dużo Out-Of-Order, klient i serwer nie widzą problemu."
+    },
+    {
+      "question": "Długi TTFB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Utracił je proces przechwytywania, nie sieć",
+        "B": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "C": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "D": "Prawie cały czas zajmuje praca serwera, nie transport"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 04/09.",
+      "code": "Między żądaniem a pierwszym bajtem odpowiedzi mija 480 ms, a iRTT wynosi 12 ms."
+    },
+    {
+      "question": "Długi TTFB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać z logiem czasu obsługi żądania po stronie serwera",
+        "B": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "C": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "D": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 04/09.",
+      "code": "Między żądaniem a pierwszym bajtem odpowiedzi mija 480 ms, a iRTT wynosi 12 ms."
+    },
+    {
+      "question": "Długi TTFB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "B": "Czas obsługi w logu serwera zgadza się z TTFB minus RTT",
+        "C": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "D": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 04/09.",
+      "code": "Między żądaniem a pierwszym bajtem odpowiedzi mija 480 ms, a iRTT wynosi 12 ms."
+    },
+    {
+      "question": "Duplikaty bez retransmisji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadawca nie zastosował szybkiej retransmisji lub retransmisja też zginęła",
+        "B": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "C": "Utracił je proces przechwytywania, nie sieć",
+        "D": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda"
+      },
+      "correct": "A",
+      "explanation": "RFC 5681.",
+      "code": "Klient wysyła trzy duplikaty ACK, ale retransmisja przychodzi dopiero po 200 ms."
+    },
+    {
+      "question": "Duplikaty bez retransmisji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "B": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "C": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "D": "Sprawdzić etykietę retransmisji i czas RTO po stronie serwera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 5681.",
+      "code": "Klient wysyła trzy duplikaty ACK, ale retransmisja przychodzi dopiero po 200 ms."
+    },
+    {
+      "question": "Duplikaty bez retransmisji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "B": "Retransmisja następuje po około 1 RTT od trzeciego duplikatu",
+        "C": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "D": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 5681.",
+      "code": "Klient wysyła trzy duplikaty ACK, ale retransmisja przychodzi dopiero po 200 ms."
+    },
+    {
+      "question": "Dup ACK z SACK — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Utracił je proces przechwytywania, nie sieć",
+        "B": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "C": "Odbiorca informuje, które dane po luce już ma",
+        "D": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany"
+      },
+      "correct": "C",
+      "explanation": "SACK skraca odzyskiwanie po wielu stratach.",
+      "code": "Duplikaty ACK zawierają bloki SACK z rosnącymi zakresami."
+    },
+    {
+      "question": "Dup ACK z SACK — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "B": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "C": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "D": "Odczytać tcp.options.sack_le i sack_re w duplikatach"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SACK skraca odzyskiwanie po wielu stratach.",
+      "code": "Duplikaty ACK zawierają bloki SACK z rosnącymi zakresami."
+    },
+    {
+      "question": "Dup ACK z SACK — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "B": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "C": "Nadawca retransmituje tylko brakujący zakres",
+        "D": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SACK skraca odzyskiwanie po wielu stratach.",
+      "code": "Duplikaty ACK zawierają bloki SACK z rosnącymi zakresami."
+    },
+    {
+      "question": "Window Full na serwerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Okno odbiorcze klienta jest za małe dla iloczynu przepustowości i opóźnienia",
+        "B": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "C": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "D": "Utracił je proces przechwytywania, nie sieć"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 04/07.",
+      "code": "Serwer wysyła segmenty z etykietą Window Full, a klient szybko potwierdza."
+    },
+    {
+      "question": "Window Full na serwerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "B": "Porównać okno klienta z BDP ścieżki",
+        "C": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "D": "Porównać czas okna zerowego z zrzutem wątków klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 04/07.",
+      "code": "Serwer wysyła segmenty z etykietą Window Full, a klient szybko potwierdza."
+    },
+    {
+      "question": "Window Full na serwerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "B": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "C": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "D": "Klient ogłasza okno większe niż BDP i etykiety znikają"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 04/07.",
+      "code": "Serwer wysyła segmenty z etykietą Window Full, a klient szybko potwierdza."
+    },
+    {
+      "question": "Sonda okna zerowego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Utracił je proces przechwytywania, nie sieć",
+        "B": "Serwer sprawdza, czy okno już się otworzyło (persist timer)",
+        "C": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "D": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany"
+      },
+      "correct": "B",
+      "explanation": "Sonda nie jest błędem.",
+      "code": "Po okresie okna zerowego serwer wysyła pojedynczy bajt co kilkaset ms."
+    },
+    {
+      "question": "Sonda okna zerowego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić etykietę ZeroWindowProbe i odpowiedzi klienta",
+        "B": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "C": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "D": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sonda nie jest błędem.",
+      "code": "Po okresie okna zerowego serwer wysyła pojedynczy bajt co kilkaset ms."
+    },
+    {
+      "question": "Sonda okna zerowego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "B": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "C": "Po Window Update transfer wznawia się bez zerwania połączenia",
+        "D": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sonda nie jest błędem.",
+      "code": "Po okresie okna zerowego serwer wysyła pojedynczy bajt co kilkaset ms."
+    },
+    {
+      "question": "Okno zerowe na serwerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "B": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "C": "Aplikacja serwera nie nadąża czytać przesyłanych danych",
+        "D": "Utracił je proces przechwytywania, nie sieć"
+      },
+      "correct": "C",
+      "explanation": "Okno zerowe wskazuje stronę, która nie czyta.",
+      "code": "Serwer ogłasza okno 0 podczas uploadu dużego pliku od klienta."
+    },
+    {
+      "question": "Okno zerowe na serwerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "B": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "C": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "D": "Sprawdzić wątki serwera i miejsce zapisu pliku"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Okno zerowe wskazuje stronę, która nie czyta.",
+      "code": "Serwer ogłasza okno 0 podczas uploadu dużego pliku od klienta."
+    },
+    {
+      "question": "Okno zerowe na serwerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Serwer przetwarza upload strumieniowo i okno nie spada do zera",
+        "B": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "C": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "D": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Okno zerowe wskazuje stronę, która nie czyta.",
+      "code": "Serwer ogłasza okno 0 podczas uploadu dużego pliku od klienta."
+    },
+    {
+      "question": "Niewłaściwy strumień — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "B": "Numer strumienia jest lokalny dla pliku",
+        "C": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "D": "Utracił je proces przechwytywania, nie sieć"
+      },
+      "correct": "B",
+      "explanation": "Przy NAT zachowaj mapowanie.",
+      "code": "Analityk porównuje numer tcp.stream z dwóch plików i dochodzi do sprzecznych wniosków."
+    },
+    {
+      "question": "Niewłaściwy strumień — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "B": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "C": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "D": "Dopasować połączenia po adresach, portach i czasie SYN"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przy NAT zachowaj mapowanie.",
+      "code": "Analityk porównuje numer tcp.stream z dwóch plików i dochodzi do sprzecznych wniosków."
+    },
+    {
+      "question": "Niewłaściwy strumień — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "B": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "C": "Zestawienie wskazuje tę samą krotkę i ISN w obu plikach",
+        "D": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przy NAT zachowaj mapowanie.",
+      "code": "Analityk porównuje numer tcp.stream z dwóch plików i dochodzi do sprzecznych wniosków."
+    },
+    {
+      "question": "Port z puli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak portu źródłowego uniemożliwia dopasowanie żądania do połączenia",
+        "B": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "C": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "D": "Utracił je proces przechwytywania, nie sieć"
+      },
+      "correct": "A",
+      "explanation": "Pula utrzymuje wiele połączeń naraz.",
+      "code": "Log aplikacji Java ma tylko adres serwera, a przechwycenie zawiera 40 połączeń do niego."
+    },
+    {
+      "question": "Port z puli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "B": "Dodać do logu port lokalny lub identyfikator połączenia z puli",
+        "C": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "D": "Porównać czas okna zerowego z zrzutem wątków klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pula utrzymuje wiele połączeń naraz.",
+      "code": "Log aplikacji Java ma tylko adres serwera, a przechwycenie zawiera 40 połączeń do niego."
+    },
+    {
+      "question": "Port z puli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wiersz logu wskazuje jedno tcp.stream",
+        "B": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "C": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "D": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pula utrzymuje wiele połączeń naraz.",
+      "code": "Log aplikacji Java ma tylko adres serwera, a przechwycenie zawiera 40 połączeń do niego."
+    },
+    {
+      "question": "Zegary rozjechane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Utracił je proces przechwytywania, nie sieć",
+        "B": "Zegary hostów nie są zsynchronizowane",
+        "C": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "D": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany"
+      },
+      "correct": "B",
+      "explanation": "NTP to warunek korelacji.",
+      "code": "Przechwycenia z klienta i serwera pokazują odpowiedź przed żądaniem."
+    },
+    {
+      "question": "Zegary rozjechane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "B": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "C": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "D": "Wyznaczyć przesunięcie z par ramek SYN i SYN/ACK"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NTP to warunek korelacji.",
+      "code": "Przechwycenia z klienta i serwera pokazują odpowiedź przed żądaniem."
+    },
+    {
+      "question": "Zegary rozjechane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "B": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "C": "Analiza koryguje przesunięcie albo używa czasów względnych w każdym pliku",
+        "D": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NTP to warunek korelacji.",
+      "code": "Przechwycenia z klienta i serwera pokazują odpowiedź przed żądaniem."
+    },
+    {
+      "question": "ACK po 200 ms — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Opóźnione potwierdzenia współdziałają z algorytmem Nagle po drugiej stronie",
+        "B": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "C": "Utracił je proces przechwytywania, nie sieć",
+        "D": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 04/08.",
+      "code": "Klient potwierdza dane z opóźnieniem około 200 ms przy małych żądaniach."
+    },
+    {
+      "question": "ACK po 200 ms — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "B": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "C": "Odczytać tcp.analysis.ack_rtt i sprawdzić TCP_NODELAY",
+        "D": "Odczytać licznik „packets dropped by kernel” z tcpdump"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 04/08.",
+      "code": "Klient potwierdza dane z opóźnieniem około 200 ms przy małych żądaniach."
+    },
+    {
+      "question": "ACK po 200 ms — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "B": "Po włączeniu TCP_NODELAY czas odpowiedzi małych żądań spada",
+        "C": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "D": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 04/08.",
+      "code": "Klient potwierdza dane z opóźnieniem około 200 ms przy małych żądaniach."
+    },
+    {
+      "question": "RST w środku transferu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "B": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "C": "Utracił je proces przechwytywania, nie sieć",
+        "D": "Pośrednik lub serwer zamknął bezczynne połączenie"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 04/06.",
+      "code": "Transfer kończy się ramką RST od serwera po 30 s bezczynności."
+    },
+    {
+      "question": "RST w środku transferu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "B": "Sprawdzić timeouty bezczynności pośredników i puli połączeń",
+        "C": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "D": "Porównać czas okna zerowego z zrzutem wątków klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 04/06.",
+      "code": "Transfer kończy się ramką RST od serwera po 30 s bezczynności."
+    },
+    {
+      "question": "RST w środku transferu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "B": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "C": "Pula zamyka połączenia przed timeoutem pośrednika",
+        "D": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 04/06.",
+      "code": "Transfer kończy się ramką RST od serwera po 30 s bezczynności."
+    },
+    {
+      "question": "Filtr ukrył problem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Filtr ukrywa czyste ACK, w których odbiorca ogłasza okno",
+        "B": "Utracił je proces przechwytywania, nie sieć",
+        "C": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany",
+        "D": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda"
+      },
+      "correct": "A",
+      "explanation": "Okno zerowe jest w czystym ACK.",
+      "code": "Widok z filtrem tcp.len > 0 nie pokazuje żadnych problemów z oknem."
+    },
+    {
+      "question": "Filtr ukrył problem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać licznik „packets dropped by kernel” z tcpdump",
+        "B": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "C": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "D": "Wrócić do pełnego widoku strumienia i filtra tcp.analysis.flags"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Okno zerowe jest w czystym ACK.",
+      "code": "Widok z filtrem tcp.len > 0 nie pokazuje żadnych problemów z oknem."
+    },
+    {
+      "question": "Filtr ukrył problem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "B": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "C": "Wniosek uwzględnia ramki ACK i zmiany okna",
+        "D": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Okno zerowe jest w czystym ACK.",
+      "code": "Widok z filtrem tcp.len > 0 nie pokazuje żadnych problemów z oknem."
+    },
+    {
+      "question": "Plik z tokenami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Utracił je proces przechwytywania, nie sieć",
+        "B": "Plik pcap zawiera poświadczenia i dane osobowe",
+        "C": "Wąskim gardłem jest aplikacja klienta, która nie czyta z gniazda",
+        "D": "Segment zginął między serwerem a punktem pomiaru i został retransmitowany"
+      },
+      "correct": "B",
+      "explanation": "Nagłówki TCP zwykle wystarczają.",
+      "code": "Przechwycenie z produkcji zawiera nagłówki Authorization i leży w katalogu domowym od tygodnia."
+    },
+    {
+      "question": "Plik z tokenami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zawartość, dostęp do pliku i potrzebę treści w analizie",
+        "B": "Porównać czas okna zerowego z zrzutem wątków klienta",
+        "C": "Sprawdzić przechwycenie po stronie serwera dla tego samego SEQ",
+        "D": "Odczytać licznik „packets dropped by kernel” z tcpdump"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nagłówki TCP zwykle wystarczają.",
+      "code": "Przechwycenie z produkcji zawiera nagłówki Authorization i leży w katalogu domowym od tygodnia."
+    },
+    {
+      "question": "Plik z tokenami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam segment jest widoczny dwukrotnie po stronie serwera, a liczba retransmisji spada po naprawie łącza",
+        "B": "Przechwycenie z filtrem i większym buforem (-B) nie ma luk",
+        "C": "Po poprawce klient nie ogłasza okna zerowego, a czas transferu spada poniżej 100 ms",
+        "D": "Plik usunięty, tokeny unieważnione, a procedura wymaga -s 128 i filtra"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nagłówki TCP zwykle wystarczają.",
+      "code": "Przechwycenie z produkcji zawiera nagłówki Authorization i leży w katalogu domowym od tygodnia."
+    },
+    {
+      "question": "Co oznacza etykieta Previous segment not captured?",
+      "options": {
+        "A": "Segment jest retransmisją",
+        "B": "Analizator nie widział danych przed tym segmentem",
+        "C": "Połączenie zostało zresetowane",
+        "D": "Odbiorca ogłosił okno 0"
+      },
+      "correct": "B",
+      "explanation": "tcp.analysis.lost_segment."
+    },
+    {
+      "question": "Ile duplikatów ACK zwykle wyzwala szybką retransmisję (RFC 5681)?",
+      "options": {
+        "A": "2",
+        "B": "10",
+        "C": "3",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Trzeci duplikat ACK."
+    },
+    {
+      "question": "Kto ogłasza okno w nagłówku TCP?",
+      "options": {
+        "A": "Odbiorca danych tego kierunku",
+        "B": "Load balancer",
+        "C": "Router",
+        "D": "Nadawca danych"
+      },
+      "correct": "A",
+      "explanation": "Okno opisuje wolne miejsce w buforze odbiorczym."
+    },
+    {
+      "question": "Kiedy działa skalowanie okna?",
+      "options": {
+        "A": "Tylko przy SACK",
+        "B": "Tylko w SYN",
+        "C": "Zawsze",
+        "D": "Gdy obie strony wysłały opcję WS w SYN"
+      },
+      "correct": "D",
+      "explanation": "RFC 7323."
+    },
+    {
+      "question": "Czy skalowanie okna dotyczy ramek SYN?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak",
+        "C": "Tylko przy MSS 1460",
+        "D": "Tylko SYN/ACK"
+      },
+      "correct": "A",
+      "explanation": "Pole okna w SYN jest zawsze bez skali."
+    },
+    {
+      "question": "Co mierzy tcp.analysis.initial_rtt?",
+      "options": {
+        "A": "Średni RTT połączenia",
+        "B": "Czas od SYN do ACK trzeciego kroku w punkcie pomiaru",
+        "C": "Czas obsługi żądania",
+        "D": "Czas od SYN do FIN"
+      },
+      "correct": "B",
+      "explanation": "iRTT."
+    },
+    {
+      "question": "Jak liczy się tcp.nxtseq?",
+      "options": {
+        "A": "ACK + okno",
+        "B": "SEQ × skala",
+        "C": "SEQ − Len",
+        "D": "SEQ + Len (+1 za SYN lub FIN)"
+      },
+      "correct": "D",
+      "explanation": "Następny numer nadawcy."
+    },
+    {
+      "question": "Co oznacza Window Full?",
+      "options": {
+        "A": "Okno ma 65 535 B",
+        "B": "Odbiorca ogłosił okno 0",
+        "C": "Nadawca wysłał tyle, ile wynosi okno odbiorcy",
+        "D": "Bufor tcpdump się zapełnił"
+      },
+      "correct": "C",
+      "explanation": "Bytes in flight = okno."
+    },
+    {
+      "question": "Co oznacza ZeroWindowProbe?",
+      "options": {
+        "A": "Retransmisję po RTO",
+        "B": "Keep-alive aplikacji",
+        "C": "Atak skanowania",
+        "D": "Sondę sprawdzającą, czy okno się otworzyło"
+      },
+      "correct": "D",
+      "explanation": "Persist timer."
+    },
+    {
+      "question": "Jaki domyślny próg czasu odróżnia Out-Of-Order od retransmisji w Wiresharku?",
+      "options": {
+        "A": "3 ms",
+        "B": "1 s",
+        "C": "Brak progu",
+        "D": "200 ms"
+      },
+      "correct": "A",
+      "explanation": "Heurystyka analizatora."
+    },
+    {
+      "question": "Czym różni się filtr przechwytywania od filtra wyświetlania?",
+      "options": {
+        "A": "Niczym",
+        "B": "Przechwytywania decyduje, co trafi do pliku; wyświetlania tylko ukrywa ramki",
+        "C": "Wyświetlania usuwa ramki z pliku",
+        "D": "Przechwytywania działa tylko dla UDP"
+      },
+      "correct": "B",
+      "explanation": "BPF kontra składnia Wiresharka."
+    },
+    {
+      "question": "Czy numer tcp.stream jest stały między plikami?",
+      "options": {
+        "A": "Tak, równa się portowi",
+        "B": "Tylko przy NAT",
+        "C": "Nie, jest lokalny dla pliku",
+        "D": "Tak, globalny"
+      },
+      "correct": "C",
+      "explanation": "Dopasuj po krotce i czasie."
+    },
+    {
+      "question": "Co powoduje „incorrect checksum” w ruchu wychodzącym z hosta przechwytującego?",
+      "options": {
+        "A": "Utrata pakietów",
+        "B": "Atak",
+        "C": "Offload sum kontrolnych do karty sieciowej",
+        "D": "Zbyt mały MSS"
+      },
+      "correct": "C",
+      "explanation": "Suma liczona po przechwyceniu."
+    },
+    {
+      "question": "Dlaczego na hoście widać segmenty większe niż MSS?",
+      "options": {
+        "A": "TSO/GRO scala segmenty w stosie hosta",
+        "B": "Błąd Wiresharka",
+        "C": "Jumbo ramki zawsze",
+        "D": "Skalowanie okna"
+      },
+      "correct": "A",
+      "explanation": "Na drucie są segmenty po MSS."
+    },
+    {
+      "question": "Jak ograniczyć treść w przechwyceniu tcpdump?",
+      "options": {
+        "A": "Opcją -A",
+        "B": "Opcją -v",
+        "C": "Opcją -n",
+        "D": "Opcją -s (snaplen), np. -s 128"
+      },
+      "correct": "D",
+      "explanation": "Nagłówki bez treści."
+    },
+    {
+      "question": "Gdzie w Wiresharku zobaczysz pogrupowane etykiety analizy?",
+      "options": {
+        "A": "Edit → Preferences → Appearance",
+        "B": "Analyze → Expert Information",
+        "C": "File → Export",
+        "D": "View → Zoom"
+      },
+      "correct": "B",
+      "explanation": "Severity: Warning, Note, Chat."
+    },
+    {
+      "question": "Który wykres pokazuje okno odbiorcy i bytes in flight w czasie?",
+      "options": {
+        "A": "Flow Graph",
+        "B": "TCP Stream Graphs → Window Scaling",
+        "C": "I/O Graph bez filtrów",
+        "D": "Protocol Hierarchy"
+      },
+      "correct": "B",
+      "explanation": "Stevens i tcptrace pokazują numery w czasie."
+    },
+    {
+      "question": "Ile bajtów miało żądanie HTTP w laboratorium?",
+      "options": {
+        "A": "1460",
+        "B": "100",
+        "C": "113",
+        "D": "300"
+      },
+      "correct": "C",
+      "explanation": "Ramka 4."
+    },
+    {
+      "question": "Ile ramek ma przechwycenie z laboratorium?",
+      "options": {
+        "A": "32",
+        "B": "36",
+        "C": "30",
+        "D": "28"
+      },
+      "correct": "A",
+      "explanation": "Segment 1461 (pierwszy wysył) nie trafił do pliku."
+    },
+    {
+      "question": "Która ramka laboratorium ma etykietę Window Update?",
+      "options": {
+        "A": "29",
+        "B": "22",
+        "C": "23",
+        "D": "25"
+      },
+      "correct": "D",
+      "explanation": "Okno rośnie z 0 do 509 × 128."
+    },
+    {
+      "question": "Ramka 17 — jaki jest względny SEQ?",
+      "options": {
+        "A": "8760",
+        "B": "8762",
+        "C": "8761",
+        "D": "10221"
+      },
+      "correct": "C",
+      "explanation": "SYN ma względny numer 0, dane zaczynają się od 1.",
+      "code": "Ramka 17 (S>C) ma surowy numer sekwencyjny 1917230098, a ISN serwera w SYN/ACK wynosi 1917221337.\nPodaj względny numer SEQ tej ramki."
+    },
+    {
+      "question": "Ramka 17 — które pole Wiresharka zawiera surowy numer?",
+      "options": {
+        "A": "tcp.analysis.bytes_in_flight",
+        "B": "tcp.ack",
+        "C": "tcp.nxtseq",
+        "D": "tcp.seq_raw"
+      },
+      "correct": "D",
+      "explanation": "Domyślnie pokazywane są numery względne.",
+      "code": "Ramka 17 (S>C) ma surowy numer sekwencyjny 1917230098, a ISN serwera w SYN/ACK wynosi 1917221337.\nPodaj względny numer SEQ tej ramki."
+    },
+    {
+      "question": "Ramka 21 — ile wynosi tcp.nxtseq?",
+      "options": {
+        "A": "16061",
+        "B": "16057",
+        "C": "16058",
+        "D": "16056"
+      },
+      "correct": "B",
+      "explanation": "Ostatni segment przed oknem zerowym ma 1456 B.",
+      "code": "Ramka 21 (S>C): SEQ 14601, Len 1456.\nPodaj tcp.nxtseq i numer ACK, którym klient potwierdzi całość."
+    },
+    {
+      "question": "Ramka 21 — jaki zakres bajtów niesie?",
+      "options": {
+        "A": "[14601, 16057)",
+        "B": "[14602, 16057]",
+        "C": "[1, 16057)",
+        "D": "[14601, 16058)"
+      },
+      "correct": "A",
+      "explanation": "Zakres półotwarty: koniec to nxtseq.",
+      "code": "Ramka 21 (S>C): SEQ 14601, Len 1456.\nPodaj tcp.nxtseq i numer ACK, którym klient potwierdzi całość."
+    },
+    {
+      "question": "Ramka 16 — ile wynosi okno po skalowaniu?",
+      "options": {
+        "A": "7296",
+        "B": "7296000",
+        "C": "57",
+        "D": "3648"
+      },
+      "correct": "A",
+      "explanation": "Mnożnik 128.",
+      "code": "Ramka 16 (C>S) ma pole okna 57, a obie strony ogłosiły w SYN Window Scale 7.\nPodaj okno po skalowaniu."
+    },
+    {
+      "question": "Ramka 16 — ile pełnych segmentów MSS 1460 mieści to okno?",
+      "options": {
+        "A": "7",
+        "B": "4 (i 1456 B reszty)",
+        "C": "57",
+        "D": "5"
+      },
+      "correct": "B",
+      "explanation": "Stąd 4 × 1460 + 1456 przed Window Full.",
+      "code": "Ramka 16 (C>S) ma pole okna 57, a obie strony ogłosiły w SYN Window Scale 7.\nPodaj okno po skalowaniu."
+    },
+    {
+      "question": "Ramka 3 — ile wynosi okno po skalowaniu?",
+      "options": {
+        "A": "3514",
+        "B": "502",
+        "C": "64256",
+        "D": "64240"
+      },
+      "correct": "C",
+      "explanation": "Skala obowiązuje od pierwszej ramki po SYN.",
+      "code": "Ramka 1 (SYN) ma pole okna 64 240, a ramka 3 (ACK klienta) pole okna 502 przy skali 7.\nPodaj okno klienta w obu ramkach w bajtach."
+    },
+    {
+      "question": "Ramka 1 — dlaczego okno 64 240 nie jest mnożone przez 128?",
+      "options": {
+        "A": "Bo MSS wynosi 1460",
+        "B": "Bo okno jest większe niż 65 535",
+        "C": "Bo klient nie wysłał opcji WS",
+        "D": "Skalowanie nie dotyczy ramek SYN"
+      },
+      "correct": "D",
+      "explanation": "RFC 7323 §2.2.",
+      "code": "Ramka 1 (SYN) ma pole okna 64 240, a ramka 3 (ACK klienta) pole okna 502 przy skali 7.\nPodaj okno klienta w obu ramkach w bajtach."
+    },
+    {
+      "question": "Ile wynosi iRTT w laboratorium (ms)?",
+      "options": {
+        "A": "24,08",
+        "B": "12",
+        "C": "12,08",
+        "D": "12,3"
+      },
+      "correct": "C",
+      "explanation": "tcp.analysis.initial_rtt w ramce 3.",
+      "code": "Czasy w punkcie pomiaru (klient): SYN t=0, SYN/ACK t=12 ms, ACK klienta t=12.08 ms.\nPodaj iRTT i wyjaśnij, co ono obejmuje."
+    },
+    {
+      "question": "Jaki byłby czas SYN → SYN/ACK zmierzony po stronie serwera?",
+      "options": {
+        "A": "Bliski zeru — tylko czas reakcji serwera",
+        "B": "24 ms",
+        "C": "Nie da się go zmierzyć",
+        "D": "Też około 12 ms"
+      },
+      "correct": "A",
+      "explanation": "Punkt pomiaru zmienia znaczenie czasów.",
+      "code": "Czasy w punkcie pomiaru (klient): SYN t=0, SYN/ACK t=12 ms, ACK klienta t=12.08 ms.\nPodaj iRTT i wyjaśnij, co ono obejmuje."
+    },
+    {
+      "question": "Ramka 13 — ile wynosi bytes in flight?",
+      "options": {
+        "A": "5840",
+        "B": "1460",
+        "C": "8760",
+        "D": "7300"
+      },
+      "correct": "D",
+      "explanation": "Liczy się całość niepotwierdzona, z luką.",
+      "code": "Ramka 13 (S>C): SEQ 7301, Len 1460. Ostatni ACK klienta przed nią potwierdza 1461.\nPodaj bytes in flight po tej ramce."
+    },
+    {
+      "question": "Ramka 13 — ile z tych bajtów klient faktycznie widział w przechwyceniu?",
+      "options": {
+        "A": "7300",
+        "B": "5840",
+        "C": "2920",
+        "D": "1460"
+      },
+      "correct": "B",
+      "explanation": "Brakuje 1460 bajtów z luki.",
+      "code": "Ramka 13 (S>C): SEQ 7301, Len 1460. Ostatni ACK klienta przed nią potwierdza 1461.\nPodaj bytes in flight po tej ramce."
+    },
+    {
+      "question": "Ile bajtów ma luka w laboratorium?",
+      "options": {
+        "A": "1460",
+        "B": "1461",
+        "C": "2920",
+        "D": "2921"
+      },
+      "correct": "A",
+      "explanation": "Jeden pełny segment.",
+      "code": "Ramka 6 niesie zakres [1, 1461), a ramka 7 zaczyna się od SEQ 2921. Klient odpowiada ACK 1461 i trzema duplikatami.\nPodaj zakres i rozmiar luki."
+    },
+    {
+      "question": "Która ramka wypełnia lukę?",
+      "options": {
+        "A": "8",
+        "B": "16",
+        "C": "15",
+        "D": "14"
+      },
+      "correct": "C",
+      "explanation": "Etykieta Fast Retransmission.",
+      "code": "Ramka 6 niesie zakres [1, 1461), a ramka 7 zaczyna się od SEQ 2921. Klient odpowiada ACK 1461 i trzema duplikatami.\nPodaj zakres i rozmiar luki."
+    },
+    {
+      "question": "Ile wynosi TTFB (ms)?",
+      "options": {
+        "A": "36,6",
+        "B": "48,7",
+        "C": "12,08",
+        "D": "60,78"
+      },
+      "correct": "B",
+      "explanation": "Ramki 4 → 6.",
+      "code": "Żądanie wysłano w t=12.3 ms, serwer potwierdził je w t=24.4 ms, a pierwsze bajty odpowiedzi przyszły w t=61 ms. iRTT = 12,08 ms.\nOszacuj czas pracy serwera."
+    },
+    {
+      "question": "Ile w przybliżeniu trwała praca serwera (ms)?",
+      "options": {
+        "A": "12,08",
+        "B": "48,7",
+        "C": "60,78",
+        "D": "36,62"
+      },
+      "correct": "D",
+      "explanation": "TTFB minus RTT.",
+      "code": "Żądanie wysłano w t=12.3 ms, serwer potwierdził je w t=24.4 ms, a pierwsze bajty odpowiedzi przyszły w t=61 ms. iRTT = 12,08 ms.\nOszacuj czas pracy serwera."
+    },
+    {
+      "question": "Ile trwało okno zerowe (ms)?",
+      "options": {
+        "A": "324,38",
+        "B": "112,3",
+        "C": "212,1",
+        "D": "360,62"
+      },
+      "correct": "A",
+      "explanation": "Ramki 22 → 25.",
+      "code": "Klient ogłasza okno 0 w ramce 22 (t=87.62 ms), a Window Update w ramce 25 (t=412 ms).\nIle trwało okno zerowe i jaką część transferu odpowiedzi (363,7 ms) stanowi?"
+    },
+    {
+      "question": "Jaki procent transferu odpowiedzi to okno zerowe?",
+      "options": {
+        "A": "12,1%",
+        "B": "100%",
+        "C": "58,3%",
+        "D": "89,2%"
+      },
+      "correct": "D",
+      "explanation": "Ponad trzy czwarte czasu.",
+      "code": "Klient ogłasza okno 0 w ramce 22 (t=87.62 ms), a Window Update w ramce 25 (t=412 ms).\nIle trwało okno zerowe i jaką część transferu odpowiedzi (363,7 ms) stanowi?"
+    },
+    {
+      "question": "Ile wynosi średnia przepustowość (kbit/s)?",
+      "options": {
+        "A": "391,6",
+        "B": "435,1",
+        "C": "3480,8",
+        "D": "54,4"
+      },
+      "correct": "B",
+      "explanation": "bajty × 8 / ms = kbit/s.",
+      "code": "Odpowiedź ma 19779 B, pierwszy bajt w t=61 ms, ostatni w t=424.7 ms.\nPodaj średnią przepustowość w kbit/s i oszacuj, ile trwałby transfer bez okna zerowego."
+    },
+    {
+      "question": "Ile trwałby transfer bez okna zerowego (ms)?",
+      "options": {
+        "A": "26,32",
+        "B": "363,7",
+        "C": "39,32",
+        "D": "51,4"
+      },
+      "correct": "C",
+      "explanation": "Czas transferu minus okno zerowe.",
+      "code": "Odpowiedź ma 19779 B, pierwszy bajt w t=61 ms, ostatni w t=424.7 ms.\nPodaj średnią przepustowość w kbit/s i oszacuj, ile trwałby transfer bez okna zerowego."
+    }
+  ]
 }
