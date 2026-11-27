@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Migracja, po której połowa ruchu idzie na stary adres",
+      "body": "Zespół przenosi API pod nowy adres: zmienia rekord A, TTL wynosił 300 s. Po pięciu minutach dig z laptopa pokazuje nowy adres, ale monitoring starego serwera nadal widzi ruch — z części instancji Javy przez kilka minut, z jednej usługi przez pół godziny, a z jednego procesu wsadowego do restartu.\n\nW tej lekcji rozbierzesz wszystkie warstwy pamięci między serwerem autorytatywnym a gniazdem: resolver rekurencyjny, system operacyjny, pamięć InetAddress w JVM, biblioteki klienckie i pule połączeń. Laboratorium mierzy zachowanie prawdziwego InetAddress z JDK 25 z różnymi ustawieniami networkaddress.cache.* przy użyciu podstawionego resolvera (SPI z JEP 418).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "TTL: odliczanie w pamięci resolvera",
+      "body": "TTL rekordu to liczba sekund, przez którą odpowiedź może leżeć w pamięci. Resolver, który pobrał rekord z TTL 300 o 12:00:00, trzyma go do 12:05:00 i każdemu klientowi oddaje pozostały czas: o 12:03:20 odpowiedź ma TTL 100. Dlatego zmiana TTL w strefie nie skraca wpisów już pobranych — działa dopiero przy następnym pobraniu.\n\nResolvery mogą przycinać TTL: Unbound ma cache-min-ttl i cache-max-ttl (domyślnie 86 400 s), niektóre resolvery dostawców podnoszą bardzo krótkie TTL. RFC 8767 (serve-stale) pozwala resolverowi oddać wygasłą odpowiedź, gdy serwery autorytatywne nie odpowiadają — dostępność kosztem świeżości.",
+      "code": null,
+      "image": "netsec/ns05-03-1.svg",
+      "imageAlt": "TTL odliczany w resolverze. 12:00:00: pobranie z TTL 300: wpis do 12:05:00: klient: TTL 300. 12:03:20: z pamięci: klient: TTL 100: zmiana TTL nie działa. 12:05:00: wpis wygasa: nowe pobranie: nowy TTL ze strefy. Obniżenie TTL w strefie działa dopiero przy następnym pobraniu."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Rozkład jazdy przepisany na kartkę",
+      "body": "Przewoźnik publikuje rozkład ważny tydzień (TTL). Dworzec przepisuje go na tablicę (resolver), kierownik zmiany robi zdjęcie tablicy telefonem (system), a kierowca przyczepia wydruk do deski rozdzielczej i nie patrzy na datę (JVM z długą pamięcią). Jeden kierowca jeździ wciąż tą samą trasą, bo jest w drodze od rana (otwarte połączenie z puli). Zmiana rozkładu dociera do wszystkich dopiero, gdy każda kopia straci ważność — a najdłużej żyje ta, której nikt nie odświeża.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Warstwy pamięci na drodze do gniazda",
+      "body": "1) Serwer autorytatywny: źródło prawdy i TTL. 2) Resolver rekurencyjny (firmowy, chmurowy, CoreDNS): odlicza TTL, pamięta też odpowiedzi negatywne. 3) System: systemd-resolved, Windows DNS Client, nscd; w kontenerze zwykle brak. 4) JVM: pamięć InetAddress z własną polityką, niezależną od TTL rekordu — domyślnie 30 s dla odpowiedzi i 10 s dla błędów. 5) Biblioteka: Netty ma własny resolver z pamięcią, HTTP/2 i gRPC trzymają długie połączenia. 6) Pula połączeń: otwarte połączenie nie wie nic o DNS — trzyma stary adres do zamknięcia (HikariCP maxLifetime domyślnie 30 min).\n\nNajgorszy przypadek to suma warstw: 300 s resolvera + 30 s JVM + 1800 s puli = 2130 s.",
+      "code": null,
+      "image": "netsec/ns05-03-2.svg",
+      "imageAlt": "Warstwy pamięci do gniazda. Sieć: resolver: TTL 300: serve-stale: pamięć negatywna. Host i JVM: systemd-resolved: InetAddress: 30 s: negative: 10 s. Połączenia: Netty: własna pamięć: pula: 1800 s: HTTP/2, gRPC. Najgorszy przypadek: 300 + 30 + 1800 = 2130 s po zmianie rekordu."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ustawienia pamięci InetAddress",
+      "body": "Polityka jest czytana raz, przy pierwszym użyciu pamięci adresów. Ustaw ją w pliku $JAVA_HOME/conf/security/java.security, w osobnym pliku przez -Djava.security.properties=plik albo w kodzie na samym początku main, zanim cokolwiek rozwiąże nazwę.",
+      "code": "# java.security lub plik przekazany przez -Djava.security.properties=dns.properties\nnetworkaddress.cache.ttl=30            # sukces: sekundy, 0 = bez pamięci, -1 = na zawsze\nnetworkaddress.cache.negative.ttl=10   # błąd (UnknownHostException)\nnetworkaddress.cache.stale.ttl=0       # JDK 21+: ile wolno używać wygasłego wpisu, gdy DNS zawodzi\n\n// w kodzie — PRZED pierwszym InetAddress.getByName\njava.security.Security.setProperty(\"networkaddress.cache.ttl\", \"30\");\n\n# starsze, nadal działające właściwości systemowe (mają niższy priorytet)\n-Dsun.net.inetaddr.ttl=30 -Dsun.net.inetaddr.negative.ttl=10"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: InetAddress pod kontrolą",
+      "body": "Laboratorium Javy rejestruje własny InetAddressResolverProvider (JEP 418), który dla api.atlas.example zwraca 198.51.100.80 do 0,3 s, a potem 198.51.100.90, i liczy wywołania. Każdy scenariusz działa w osobnej JVM z inną polityką; próbki InetAddress.getByName w 0,0 0,6 1,2 1,8 2,4 3,0 s. Scenariusz nx: nazwa nie istnieje do 0,3 s. Scenariusze stale/nostale: od 0,9 s resolver zwraca błąd (SERVFAIL). Kod sprawdza wynik każdej próbki.",
+      "code": "javac -d out scripts/content-migration/netsec/lessons/ns05_03_jvm_dns_lab/Lab.java && cp -r META-INF out/ && java -cp out lab.Lab\n\nttl30    ttl=30  neg=10  stale=0  | .80 .80 .80 .80 .80 .80 | wywołań: 1\nttl2     ttl=2   neg=10  stale=0  | .80 .80 .80 .80 .90 .90 | wywołań: 2\nttl0     ttl=0   neg=10  stale=0  | .80 .90 .90 .90 .90 .90 | wywołań: 6\nforever  ttl=-1  neg=10  stale=0  | .80 .80 .80 .80 .80 .80 | wywołań: 1\nnx       ttl=30  neg=2   stale=0  | UHE UHE UHE UHE .90 .90 | wywołań: 2\nnostale  ttl=1   neg=10  stale=0  | .80 .80 UHE UHE UHE UHE | wywołań: 2\nstale    ttl=1   neg=10  stale=10 | .80 .80 .80 .80 .80 .80 | wywołań: 3\n\n(UHE = UnknownHostException; zmiana .80 → .90 po 0,3 s)\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Plan zmiany adresu bez niespodzianek",
+      "body": "1. Inwentaryzacja: kto łączy się z nazwą (klienci, JVM, pule, wpisy w /etc/hosts, konfiguracje z adresem IP).\n2. Co najmniej jeden stary TTL przed zmianą obniż TTL rekordu (np. z 86 400 do 60 s) — inaczej resolvery i tak trzymają stary wpis do dnia.\n3. Sprawdź politykę JVM klientów (networkaddress.cache.ttl) i maksymalny czas życia połączeń w pulach; ustaw je tak, by suma mieściła się w oknie zmiany.\n4. Uruchom nowy cel równolegle ze starym (oba muszą obsługiwać ruch w oknie przejścia).\n5. Zmień rekord i obserwuj ruch na starym celu (logi dostępu, liczniki połączeń) aż spadnie do zera.\n6. Dopiero wtedy wyłącz stary cel; procesy, które nadal tam się łączą, to znalezione błędy konfiguracji (np. ttl=-1).\n7. Po migracji przywróć dłuższy TTL.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Polityka JVM i jej domyślne wartości",
+      "body": "networkaddress.cache.ttl: czas pamiętania udanego rozwiązania. Domyślnie 30 s (w dawnych JVM z menedżerem bezpieczeństwa „na zawsze” — stąd mit, że Java nigdy nie odświeża DNS). 0 wyłącza pamięć, -1 pamięta do końca procesu. networkaddress.cache.negative.ttl: pamięć błędów, domyślnie 10 s. networkaddress.cache.stale.ttl (JDK 21): jak długo po wygaśnięciu wolno zwrócić stary adres, gdy odświeżenie się nie powiedzie.\n\nJVM nie zna TTL z odpowiedzi DNS — InetAddress dostaje od systemu tylko adresy. Dlatego JVM z ttl=30 i rekord z TTL 5 s nadal trzymają adres do 30 s, a JVM z ttl=30 i rekord z TTL 86 400 s pytają system co 30 s (zwykle trafiając w pamięć resolvera). AWS dla usług z przełączaniem przez DNS (RDS, ElastiCache) zaleca TTL JVM poniżej 60 s.",
+      "code": null,
+      "image": "netsec/ns05-03-3.svg",
+      "imageAlt": "Polityka JVM (laboratorium). ttl=2: nowy adres od 2,4 s: 2 wywołania: rozsądny kompromis. ttl=0: nowy od 0,6 s: 6 wywołań na 6 próbek: obciąża resolver. ttl=-1: nigdy nowy adres: 1 wywołanie: do restartu. JVM nie zna TTL z DNS — stosuje networkaddress.cache.ttl."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Wyniki laboratorium: co mierzysz w praktyce",
+      "body": "ttl=30 i ttl=-1: aplikacja nie zauważyła zmiany w ciągu 3 s (1 wywołanie resolvera). ttl=2: nowy adres od próbki 2,4 s, 2 wywołania. ttl=0: nowy adres od 0,6 s, ale 6 wywołań na 6 próbek — przy 500 żądaniach/s to 500 zapytań/s do resolvera z jednej instancji. nx z negative.ttl=2: rekord pojawił się po 0,3 s, a aplikacja widziała go dopiero od 2,4 s.\n\nAwaria resolvera po 0,9 s przy ttl=1: bez stale.ttl od 1,2 s każde żądanie kończy się UnknownHostException (i błąd jest pamiętany przez negative.ttl). Ze stale.ttl=10 aplikacja przez cały test dostaje ostatni znany adres, choć resolver jest wywoływany (3 razy) — to samo co serve-stale w resolverach: lepsza dostępność przy krótkiej awarii DNS, ryzyko łączenia się ze starym adresem, jeśli awaria trwa długo.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Połączenie nie wie, że DNS się zmienił",
+      "body": "Pamięć DNS dotyczy tylko nowych połączeń. Otwarte połączenie TCP (pula JDBC, keep-alive HTTP/1.1, kanał HTTP/2 lub gRPC, połączenie AMQP, WebSocket) używa adresu ustalonego przy otwarciu, aż zostanie zamknięte. Dlatego po zmianie DNS liczy się także maksymalny czas życia połączeń: HikariCP maxLifetime (domyślnie 30 min), maxConnectionAge w gRPC, rotacja połączeń w kliencie HTTP.\n\nPodobnie działa ttl=-1 ustawione kiedyś „dla wydajności” albo obiekty tworzone raz przy starcie (InetSocketAddress rozwiązuje nazwę w konstruktorze i pamięta wynik na zawsze). Objaw: ruch na starym adresie z jednej usługi długo po tym, jak reszta przeszła na nowy.",
+      "code": null,
+      "image": "netsec/ns05-03-4.svg",
+      "imageAlt": "Awaria resolvera po 0,9 s (ttl=1). stale.ttl=0: do 0,6 s: .80: od 1,2 s: błąd: UnknownHostException. stale.ttl=10: cały test: .80: resolver: 3 wywołania: JDK 21+. Kompromis: dostępność: kontra świeżość: limit stale. Połączenia otwarte przed zmianą DNS i tak trzymają stary adres do zamknięcia."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Obciążenie resolvera i zatruwanie pamięci",
+      "body": "Krótki TTL ma koszt. 40 instancji z ttl=30 dla 12 nazw to około 16 zapytań/s do resolvera; z ttl=0 — tyle zapytań, ile połączeń. W Kubernetes każde zapytanie może przejść przez kilka sufiksów wyszukiwania (lekcja 05/07), mnożąc ruch do CoreDNS. Dlatego ttl=0 jest prawie zawsze złym wyborem; 5–60 s to typowy kompromis.\n\nPamięć to też powierzchnia ataku: zatrucie pamięci resolvera (podszyte odpowiedzi, atak Kaminsky’ego) trwa tyle, ile TTL wstrzykniętego rekordu. Obrona: losowe ID i porty źródłowe, 0x20, DNSSEC z walidacją (lekcja 05/05) i resolver dostępny tylko dla własnej sieci. Długa pamięć w JVM nie chroni przed zatruciem — tylko utrwala to, co przyszło.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja, która utrwala stary adres",
+      "body": "Ustawienie ttl=-1 „bo DNS jest wolny”, adres rozwiązany raz w polu statycznym i pula bez limitu życia połączeń.",
+      "code": "// gdzieś w main(), dawno temu\nSecurity.setProperty(\"networkaddress.cache.ttl\", \"-1\");\n\n// klient wsadowy\nstatic final InetSocketAddress API = new InetSocketAddress(\"api.atlas.example\", 443); // rozwiązane raz\n\n# HikariCP\nspring.datasource.hikari.max-lifetime=0      # połączenia żyją wiecznie\n\n# strefa przed migracją\napi  86400  IN A  198.51.100.80               # TTL nie obniżony"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Konfiguracja świadoma zmian",
+      "body": "Skończona pamięć JVM, rozwiązywanie nazwy przy każdym połączeniu, ograniczony czas życia połączeń i TTL obniżony z wyprzedzeniem.",
+      "code": "# dns.properties przekazany przez -Djava.security.properties=dns.properties\nnetworkaddress.cache.ttl=30\nnetworkaddress.cache.negative.ttl=5\nnetworkaddress.cache.stale.ttl=60          # przetrwa krótką awarię resolvera\n\n// klient: nazwa rozwiązywana przy tworzeniu połączenia\nvar addr = InetSocketAddress.createUnresolved(\"api.atlas.example\", 443);\n\n# HikariCP\nspring.datasource.hikari.max-lifetime=600000 # 10 min — połączenia przechodzą na nowy adres\n\n# strefa: dzień przed migracją\napi  60  IN A  198.51.100.80"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Każda warstwa pamięci ma własną politykę: resolver odlicza TTL rekordu, JVM stosuje networkaddress.cache.ttl (domyślnie 30 s) bez względu na TTL, odpowiedzi negatywne mają osobne limity, a pule połączeń ignorują DNS do zamknięcia połączenia. Migrację planuje się od obniżenia TTL o jeden stary TTL wcześniej, a jej czas szacuje jako sumę warstw. ttl=0 przenosi koszt na resolver, ttl=-1 utrwala stary adres, a stale.ttl poprawia dostępność przy awarii DNS.\n\nŹródła:\nRFC 1035 §3.2.1 TTL — https://www.rfc-editor.org/rfc/rfc1035.html\nRFC 2308 Negative Caching — https://www.rfc-editor.org/rfc/rfc2308.html\nRFC 8767 Serving Stale Data — https://www.rfc-editor.org/rfc/rfc8767.html\nJava SE 25 InetAddress (cache policy) — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/InetAddress.html\nJEP 418 — https://openjdk.org/jeps/418\nAWS: setting the JVM TTL for DNS — https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/jvm-ttl-dns.html\nHikariCP — https://github.com/brettwooldridge/HikariCP",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Ruch na starym adresie — przygotuj analizę i test poprawki.\nPięć minut po zmianie rekordu A (TTL 300) stary serwer nadal dostaje ruch z części instancji Javy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Suma warstw.",
+      "solution": "Wniosek: Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli.\nSprawdzenie: Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji.\nOdbiór: Ruch na starym adresie spada do zera w oszacowanym oknie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jedna usługa do restartu — przygotuj analizę i test poprawki.\nJedna usługa łączy się ze starym adresem kilka godzin po migracji, inne już nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. InetSocketAddress rozwiązuje w konstruktorze.",
+      "solution": "Wniosek: Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie.\nSprawdzenie: Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz.\nOdbiór: Usługa przechodzi na nowy adres bez restartu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TTL obniżony za późno — przygotuj analizę i test poprawki.\nTTL obniżono do 60 s pięć minut przed zmianą, a resolvery oddawały stary adres przez kilka godzin.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zmiana TTL nie skraca pobranych wpisów.",
+      "solution": "Wniosek: Resolvery pobrały rekord z poprzednim TTL 86 400 s.\nSprawdzenie: Sprawdzić TTL w odpowiedziach resolvera przed zmianą.\nOdbiór: TTL obniżony co najmniej jeden stary TTL przed migracją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowa nazwa nie działa — przygotuj analizę i test poprawki.\nRekord dla nowej usługi dodano, a aplikacja przez kilka minut zgłasza UnknownHostException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najpierw rekord, potem konfiguracja klientów.",
+      "solution": "Wniosek: Wcześniejsze zapytanie zostało zapamiętane jako NXDOMAIN.\nSprawdzenie: Sprawdzić TTL negatywny SOA i negative.ttl JVM.\nOdbiór: Aplikacja rozwiązuje nazwę po upływie pamięci negatywnej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Resolver przeciążony — przygotuj analizę i test poprawki.\nPo ustawieniu networkaddress.cache.ttl=0 resolver firmowy notuje tysiące zapytań/s z jednego klastra.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 6 wywołań na 6 próbek.",
+      "solution": "Wniosek: Każde nowe połączenie wymaga zapytania DNS.\nSprawdzenie: Porównać liczbę zapytań z liczbą nowych połączeń.\nOdbiór: Skończony TTL JVM (np. 30 s) i spadek liczby zapytań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Krótka awaria DNS — przygotuj analizę i test poprawki.\nPodczas 2-minutowej awarii resolvera część aplikacji zgłasza UnknownHostException dla stałych nazw.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JDK 21+.",
+      "solution": "Wniosek: Wpisy wygasły w pamięci JVM i odświeżenie się nie powiodło.\nSprawdzenie: Sprawdzić czas awarii względem networkaddress.cache.ttl i stale.ttl.\nOdbiór: Ze stale.ttl aplikacja używa ostatniego adresu w czasie krótkiej awarii.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przełączenie bazy — przygotuj analizę i test poprawki.\nPo przełączeniu instancji bazy (failover przez DNS) aplikacja łączy się z dawną instancją przez kilka minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AWS: TTL JVM < 60 s.",
+      "solution": "Wniosek: Pamięć JVM i otwarte połączenia puli trzymają stary adres.\nSprawdzenie: Sprawdzić ttl JVM i zachowanie puli przy błędach.\nOdbiór: Pula odrzuca uszkodzone połączenia, a nowe trafiają na nowy adres w czasie poniżej minuty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Połączenie HTTP/2 do starego celu — przygotuj analizę i test poprawki.\nKlient gRPC po zmianie DNS nadal wysyła wszystkie wywołania na stary adres.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Długie połączenia ignorują DNS.",
+      "solution": "Wniosek: Jedno długie połączenie HTTP/2 nie jest odtwarzane.\nSprawdzenie: Sprawdzić maxConnectionAge serwera i politykę rozwiązywania klienta.\nOdbiór: Połączenia są okresowo odnawiane i ruch przechodzi na nowy adres.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Właściwość ustawiona za późno — przygotuj analizę i test poprawki.\nSecurity.setProperty(\"networkaddress.cache.ttl\") w konfiguracji Springa nie ma efektu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Polityka jest czytana raz.",
+      "solution": "Wniosek: Polityka została już odczytana przy wcześniejszym rozwiązaniu nazwy.\nSprawdzenie: Ustawić właściwość w pliku java.security lub na początku main.\nOdbiór: Pomiar pokazuje działanie polityki od startu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Różne wyniki na hostach — przygotuj analizę i test poprawki.\nNa jednym hoście nowy adres jest widoczny od razu, na drugim po minucie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. systemd-resolved ma własną pamięć.",
+      "solution": "Wniosek: Hosty korzystają z różnych resolverów lub mają lokalną pamięć systemu.\nSprawdzenie: Porównać resolv.conf i resolvectl statistics na obu hostach.\nOdbiór: Oba hosty używają tego samego resolvera, a pamięć systemu jest znana.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Netty pomija politykę JVM — przygotuj analizę i test poprawki.\nUstawienie networkaddress.cache.ttl nie zmienia zachowania klienta opartego na Netty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Reactor Netty, Vert.x, Lettuce.",
+      "solution": "Wniosek: Netty używa własnego resolvera z własną pamięcią.\nSprawdzenie: Sprawdzić konfigurację DnsNameResolver (ttl min/max, negative ttl).\nOdbiór: Pamięć resolvera Netty ma jawnie ustawione limity.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serve-stale ukrywa błąd — przygotuj analizę i test poprawki.\nPo usunięciu rekordu klienci jeszcze godzinę łączą się z wycofanym serwerem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8767.",
+      "solution": "Wniosek: Resolver oddaje wygasłe dane przy błędach serwera autorytatywnego.\nSprawdzenie: Sprawdzić konfigurację serve-stale resolvera i odpowiedzi serwerów strefy.\nOdbiór: Strefa odpowiada poprawnie, a stale jest ograniczone czasowo.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przycięty TTL — przygotuj analizę i test poprawki.\nRekord ma TTL 5 s, ale resolver dostawcy oddaje go z TTL 30 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. cache-min-ttl.",
+      "solution": "Wniosek: Resolver stosuje minimalny TTL w pamięci.\nSprawdzenie: Porównać TTL z serwera autorytatywnego i resolvera.\nOdbiór: Plan przełączania uwzględnia minimalny TTL resolvera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obciążenie po restarcie — przygotuj analizę i test poprawki.\nPo jednoczesnym restarcie 200 instancji resolver gwałtownie zwalnia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pusta pamięć to szczyt.",
+      "solution": "Wniosek: Wszystkie instancje mają pustą pamięć i pytają naraz.\nSprawdzenie: Porównać liczbę zapytań w czasie startu z typowym ruchem.\nOdbiór: Restart rozłożony w czasie, a resolver ma zapas wydajności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS zmienił się, pula nie — przygotuj analizę i test poprawki.\nMonitoring bazy pokazuje połączenia z aplikacji do starej repliki 25 minut po zmianie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Domyślnie 30 min.",
+      "solution": "Wniosek: maxLifetime puli trzyma połączenia do 30 minut.\nSprawdzenie: Odczytać maxLifetime HikariCP i wiek połączeń.\nOdbiór: maxLifetime dobrany do okna zmian, a połączenia przechodzą na nową replikę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zatrucie pamięci — przygotuj analizę i test poprawki.\nAnaliza wykazała, że resolver oddawał fałszywy adres dla domeny banku przez godzinę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/05.",
+      "solution": "Wniosek: Wstrzyknięta odpowiedź z długim TTL leżała w pamięci.\nSprawdzenie: Sprawdzić walidację DNSSEC i losowość portów resolvera.\nOdbiór: Resolver waliduje DNSSEC i losuje porty, a pamięć została wyczyszczona.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy z rozwiązywaniem nazw — przygotuj analizę i test poprawki.\nTesty integracyjne są niestabilne, bo zależą od zewnętrznego DNS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JEP 418.",
+      "solution": "Wniosek: Testy korzystają z prawdziwego resolvera.\nSprawdzenie: Podstawić InetAddressResolverProvider w testach.\nOdbiór: Testy przechodzą bez dostępu do sieci.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Windows i Linux inaczej — przygotuj analizę i test poprawki.\nTa sama aplikacja na Windows widzi zmianę szybciej niż w kontenerze Linux.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Warstwy różnią się między platformami.",
+      "solution": "Wniosek: Różne warstwy pamięci systemu (Windows DNS Client vs brak pamięci w kontenerze i inny resolver).\nSprawdzenie: Porównać ipconfig /displaydns i odpowiedzi resolvera w kontenerze.\nOdbiór: Zachowanie obu środowisk opisane, a okno zmiany liczone dla najgorszego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient mobilny trzyma adres — przygotuj analizę i test poprawki.\nAplikacja mobilna łączy się ze starym adresem po migracji przez wiele godzin.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie kontrolujesz wszystkich klientów.",
+      "solution": "Wniosek: Klient ma własną pamięć lub połączenie na stałe.\nSprawdzenie: Sprawdzić bibliotekę HTTP i jej politykę DNS.\nOdbiór: Stary cel działa w oknie przejścia, a nowe wersje klienta odświeżają adres.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyłączenie starego celu — przygotuj analizę i test poprawki.\nStary serwer wyłączono zaraz po zmianie DNS i część użytkowników dostała błędy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najpierw zero ruchu, potem wyłączenie.",
+      "solution": "Wniosek: Klienci nadal mieli stary adres w pamięci.\nSprawdzenie: Obserwować ruch na starym celu do zera przed wyłączeniem.\nOdbiór: Stary cel wyłączony dopiero po wygaśnięciu wszystkich warstw.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Resolver pobrał rekord api A z TTL 300 o 12:00:00. Do kiedy go trzyma i jaki TTL zobaczy klient pytający o 12:03:20?",
+      "hint": "Pozostały TTL = TTL − czas od pobrania.",
+      "solution": "Wpis ważny do 12:05:00. O 12:03:20 minęło 200 s → klient dostaje TTL 100."
+    },
+    {
+      "prompt": "Rekord ma TTL 86 400 s. Migracja jest zaplanowana na poniedziałek 10:00. Kiedy najpóźniej obniżyć TTL do 60 s?",
+      "hint": "Wpisy z poprzednim TTL muszą wygasnąć przed migracją.",
+      "solution": "Najpóźniej w niedzielę 10:00 (24 h wcześniej), lepiej z zapasem — np. w piątek."
+    },
+    {
+      "prompt": "Warstwy: resolver TTL 60 s, JVM networkaddress.cache.ttl 30 s, HikariCP maxLifetime 1800 s. Jak długo w najgorszym razie po zmianie rekordu aplikacja może łączyć się ze starą bazą? Co zmienisz, by zejść poniżej 5 minut?",
+      "hint": "Najgorzej: każda warstwa pobrała dane tuż przed zmianą.",
+      "solution": "60 + 30 + 1800 = 1890 s (31,5 min). maxLifetime np. 180 s → 60 + 30 + 180 = 270 s < 300 s."
+    },
+    {
+      "prompt": "Laboratorium, scenariusz ttl2: zmiana adresu po 0,3 s, próbki co 0,6 s. Kiedy aplikacja zobaczyła nowy adres i ile razy JVM pytała resolver?",
+      "hint": "Wpis z chwili 0 wygasa po 2 s; najbliższa próbka po wygaśnięciu.",
+      "solution": "Nowy adres od 2,4 s, wywołań: 2 (w 0 s i 2,4 s)."
+    },
+    {
+      "prompt": "Scenariusz ttl0 dał 6 wywołań na 6 próbek. Instancja obsługuje 500 nowych połączeń/s do tej nazwy, w klastrze jest 40 instancji. Ile zapytań/s trafi do resolvera przy ttl=0, a ile przy ttl=30?",
+      "hint": "ttl=0: zapytanie na każde połączenie. ttl=30: jedno na instancję na 30 s.",
+      "solution": "ttl=0: 500 × 40 = 20 000 zapytań/s. ttl=30: 40 / 30 ≈ 1,33 zapytania/s."
+    },
+    {
+      "prompt": "Scenariusz forever (ttl=-1). Kiedy aplikacja zobaczy nowy adres?",
+      "hint": "Wpis nie wygasa.",
+      "solution": "Nigdy, do końca procesu: wszystkie próbki to 198.51.100.80, 1 wywołanie resolvera. Jedyne wyjście: restart lub zmiana konfiguracji."
+    },
+    {
+      "prompt": "Scenariusz nx: nazwa nie istnieje do 0,3 s, negative.ttl=2. Kiedy aplikacja zaczęła ją rozwiązywać? Co by się stało przy domyślnym negative.ttl?",
+      "hint": "Błąd z chwili 0 jest pamiętany przez negative.ttl.",
+      "solution": "Od 2,4 s (pierwsza próbka po 2 s). Przy domyślnych 10 s — dopiero po 10 s."
+    },
+    {
+      "prompt": "Scenariusze nostale i stale: ttl=1, resolver zawodzi od 0,9 s. Porównaj wyniki.",
+      "hint": "Wpis wygasa po 1 s; próbka 1,2 s wymaga odświeżenia.",
+      "solution": "nostale: .80, .80, UHE, UHE, UHE, UHE — od 1,2 s błąd. stale (stale.ttl=10): same .80 — JVM oddaje ostatni znany adres mimo błędu resolvera (3 wywołań)."
+    },
+    {
+      "prompt": "40 instancji, ttl=30, każda rozwiązuje 12 różnych nazw. Ile zapytań/s do resolvera (stan ustalony)? Ile przy ttl=5?",
+      "hint": "Instancje × nazwy / TTL.",
+      "solution": "ttl=30: 40 × 12 / 30 = 16 zapytań/s. ttl=5: 40 × 12 / 5 = 96 zapytań/s."
+    },
+    {
+      "prompt": "SOA strefy ma TTL 3600 i pole minimum 900. Klient zapytał o nową nazwę o 9:00:00 (NXDOMAIN), rekord dodano o 9:01:00. Kiedy najpóźniej zobaczy go klient tego resolvera z JVM negative.ttl=10?",
+      "hint": "Resolver: min(TTL SOA, minimum); JVM dodaje swoją pamięć błędu.",
+      "solution": "Resolver pamięta NXDOMAIN 900 s → do 9:15:00. JVM: najgorzej 10 s dłużej → około 9:15:10."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Ruch na starym adresie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wcześniejsze zapytanie zostało zapamiętane jako NXDOMAIN",
+        "B": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "C": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "D": "Resolvery pobrały rekord z poprzednim TTL 86 400 s"
+      },
+      "correct": "C",
+      "explanation": "Suma warstw.",
+      "code": "Pięć minut po zmianie rekordu A (TTL 300) stary serwer nadal dostaje ruch z części instancji Javy."
+    },
+    {
+      "question": "Ruch na starym adresie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "B": "Sprawdzić TTL negatywny SOA i negative.ttl JVM",
+        "C": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "D": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Suma warstw.",
+      "code": "Pięć minut po zmianie rekordu A (TTL 300) stary serwer nadal dostaje ruch z części instancji Javy."
+    },
+    {
+      "question": "Ruch na starym adresie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usługa przechodzi na nowy adres bez restartu",
+        "B": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "C": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "D": "Aplikacja rozwiązuje nazwę po upływie pamięci negatywnej"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Suma warstw.",
+      "code": "Pięć minut po zmianie rekordu A (TTL 300) stary serwer nadal dostaje ruch z części instancji Javy."
+    },
+    {
+      "question": "Jedna usługa do restartu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "B": "Wcześniejsze zapytanie zostało zapamiętane jako NXDOMAIN",
+        "C": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "D": "Resolvery pobrały rekord z poprzednim TTL 86 400 s"
+      },
+      "correct": "A",
+      "explanation": "InetSocketAddress rozwiązuje w konstruktorze.",
+      "code": "Jedna usługa łączy się ze starym adresem kilka godzin po migracji, inne już nie."
+    },
+    {
+      "question": "Jedna usługa do restartu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić TTL negatywny SOA i negative.ttl JVM",
+        "B": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "C": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "D": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. InetSocketAddress rozwiązuje w konstruktorze.",
+      "code": "Jedna usługa łączy się ze starym adresem kilka godzin po migracji, inne już nie."
+    },
+    {
+      "question": "Jedna usługa do restartu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aplikacja rozwiązuje nazwę po upływie pamięci negatywnej",
+        "B": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "C": "Usługa przechodzi na nowy adres bez restartu",
+        "D": "TTL obniżony co najmniej jeden stary TTL przed migracją"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. InetSocketAddress rozwiązuje w konstruktorze.",
+      "code": "Jedna usługa łączy się ze starym adresem kilka godzin po migracji, inne już nie."
+    },
+    {
+      "question": "TTL obniżony za późno — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "B": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "C": "Wcześniejsze zapytanie zostało zapamiętane jako NXDOMAIN",
+        "D": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie"
+      },
+      "correct": "A",
+      "explanation": "Zmiana TTL nie skraca pobranych wpisów.",
+      "code": "TTL obniżono do 60 s pięć minut przed zmianą, a resolvery oddawały stary adres przez kilka godzin."
+    },
+    {
+      "question": "TTL obniżony za późno — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "B": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "C": "Sprawdzić TTL negatywny SOA i negative.ttl JVM",
+        "D": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zmiana TTL nie skraca pobranych wpisów.",
+      "code": "TTL obniżono do 60 s pięć minut przed zmianą, a resolvery oddawały stary adres przez kilka godzin."
+    },
+    {
+      "question": "TTL obniżony za późno — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aplikacja rozwiązuje nazwę po upływie pamięci negatywnej",
+        "B": "Usługa przechodzi na nowy adres bez restartu",
+        "C": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "D": "Ruch na starym adresie spada do zera w oszacowanym oknie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zmiana TTL nie skraca pobranych wpisów.",
+      "code": "TTL obniżono do 60 s pięć minut przed zmianą, a resolvery oddawały stary adres przez kilka godzin."
+    },
+    {
+      "question": "Nowa nazwa nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "B": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "C": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "D": "Wcześniejsze zapytanie zostało zapamiętane jako NXDOMAIN"
+      },
+      "correct": "D",
+      "explanation": "Najpierw rekord, potem konfiguracja klientów.",
+      "code": "Rekord dla nowej usługi dodano, a aplikacja przez kilka minut zgłasza UnknownHostException."
+    },
+    {
+      "question": "Nowa nazwa nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić TTL negatywny SOA i negative.ttl JVM",
+        "B": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "C": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "D": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najpierw rekord, potem konfiguracja klientów.",
+      "code": "Rekord dla nowej usługi dodano, a aplikacja przez kilka minut zgłasza UnknownHostException."
+    },
+    {
+      "question": "Nowa nazwa nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "B": "Aplikacja rozwiązuje nazwę po upływie pamięci negatywnej",
+        "C": "Usługa przechodzi na nowy adres bez restartu",
+        "D": "TTL obniżony co najmniej jeden stary TTL przed migracją"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najpierw rekord, potem konfiguracja klientów.",
+      "code": "Rekord dla nowej usługi dodano, a aplikacja przez kilka minut zgłasza UnknownHostException."
+    },
+    {
+      "question": "Resolver przeciążony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Każde nowe połączenie wymaga zapytania DNS",
+        "B": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "C": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "D": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 6 wywołań na 6 próbek.",
+      "code": "Po ustawieniu networkaddress.cache.ttl=0 resolver firmowy notuje tysiące zapytań/s z jednego klastra."
+    },
+    {
+      "question": "Resolver przeciążony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "B": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "C": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "D": "Porównać liczbę zapytań z liczbą nowych połączeń"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 6 wywołań na 6 próbek.",
+      "code": "Po ustawieniu networkaddress.cache.ttl=0 resolver firmowy notuje tysiące zapytań/s z jednego klastra."
+    },
+    {
+      "question": "Resolver przeciążony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "B": "Usługa przechodzi na nowy adres bez restartu",
+        "C": "Skończony TTL JVM (np. 30 s) i spadek liczby zapytań",
+        "D": "Ruch na starym adresie spada do zera w oszacowanym oknie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 6 wywołań na 6 próbek.",
+      "code": "Po ustawieniu networkaddress.cache.ttl=0 resolver firmowy notuje tysiące zapytań/s z jednego klastra."
+    },
+    {
+      "question": "Krótka awaria DNS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "B": "Wpisy wygasły w pamięci JVM i odświeżenie się nie powiodło",
+        "C": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "D": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli"
+      },
+      "correct": "B",
+      "explanation": "JDK 21+.",
+      "code": "Podczas 2-minutowej awarii resolvera część aplikacji zgłasza UnknownHostException dla stałych nazw."
+    },
+    {
+      "question": "Krótka awaria DNS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić czas awarii względem networkaddress.cache.ttl i stale.ttl",
+        "B": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "C": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "D": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JDK 21+.",
+      "code": "Podczas 2-minutowej awarii resolvera część aplikacji zgłasza UnknownHostException dla stałych nazw."
+    },
+    {
+      "question": "Krótka awaria DNS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "B": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "C": "Ze stale.ttl aplikacja używa ostatniego adresu w czasie krótkiej awarii",
+        "D": "Usługa przechodzi na nowy adres bez restartu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JDK 21+.",
+      "code": "Podczas 2-minutowej awarii resolvera część aplikacji zgłasza UnknownHostException dla stałych nazw."
+    },
+    {
+      "question": "Przełączenie bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "B": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "C": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "D": "Pamięć JVM i otwarte połączenia puli trzymają stary adres"
+      },
+      "correct": "D",
+      "explanation": "AWS: TTL JVM < 60 s.",
+      "code": "Po przełączeniu instancji bazy (failover przez DNS) aplikacja łączy się z dawną instancją przez kilka minut."
+    },
+    {
+      "question": "Przełączenie bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "B": "Sprawdzić ttl JVM i zachowanie puli przy błędach",
+        "C": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "D": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AWS: TTL JVM < 60 s.",
+      "code": "Po przełączeniu instancji bazy (failover przez DNS) aplikacja łączy się z dawną instancją przez kilka minut."
+    },
+    {
+      "question": "Przełączenie bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pula odrzuca uszkodzone połączenia, a nowe trafiają na nowy adres w czasie poniżej minuty",
+        "B": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "C": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "D": "Usługa przechodzi na nowy adres bez restartu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AWS: TTL JVM < 60 s.",
+      "code": "Po przełączeniu instancji bazy (failover przez DNS) aplikacja łączy się z dawną instancją przez kilka minut."
+    },
+    {
+      "question": "Połączenie HTTP/2 do starego celu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "B": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "C": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "D": "Jedno długie połączenie HTTP/2 nie jest odtwarzane"
+      },
+      "correct": "D",
+      "explanation": "Długie połączenia ignorują DNS.",
+      "code": "Klient gRPC po zmianie DNS nadal wysyła wszystkie wywołania na stary adres."
+    },
+    {
+      "question": "Połączenie HTTP/2 do starego celu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "B": "Sprawdzić maxConnectionAge serwera i politykę rozwiązywania klienta",
+        "C": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "D": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Długie połączenia ignorują DNS.",
+      "code": "Klient gRPC po zmianie DNS nadal wysyła wszystkie wywołania na stary adres."
+    },
+    {
+      "question": "Połączenie HTTP/2 do starego celu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "B": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "C": "Połączenia są okresowo odnawiane i ruch przechodzi na nowy adres",
+        "D": "Usługa przechodzi na nowy adres bez restartu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Długie połączenia ignorują DNS.",
+      "code": "Klient gRPC po zmianie DNS nadal wysyła wszystkie wywołania na stary adres."
+    },
+    {
+      "question": "Właściwość ustawiona za późno — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "B": "Polityka została już odczytana przy wcześniejszym rozwiązaniu nazwy",
+        "C": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "D": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli"
+      },
+      "correct": "B",
+      "explanation": "Polityka jest czytana raz.",
+      "code": "Security.setProperty(\"networkaddress.cache.ttl\") w konfiguracji Springa nie ma efektu."
+    },
+    {
+      "question": "Właściwość ustawiona za późno — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "B": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "C": "Ustawić właściwość w pliku java.security lub na początku main",
+        "D": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Polityka jest czytana raz.",
+      "code": "Security.setProperty(\"networkaddress.cache.ttl\") w konfiguracji Springa nie ma efektu."
+    },
+    {
+      "question": "Właściwość ustawiona za późno — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pomiar pokazuje działanie polityki od startu",
+        "B": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "C": "Usługa przechodzi na nowy adres bez restartu",
+        "D": "Ruch na starym adresie spada do zera w oszacowanym oknie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Polityka jest czytana raz.",
+      "code": "Security.setProperty(\"networkaddress.cache.ttl\") w konfiguracji Springa nie ma efektu."
+    },
+    {
+      "question": "Różne wyniki na hostach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "B": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "C": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "D": "Hosty korzystają z różnych resolverów lub mają lokalną pamięć systemu"
+      },
+      "correct": "D",
+      "explanation": "systemd-resolved ma własną pamięć.",
+      "code": "Na jednym hoście nowy adres jest widoczny od razu, na drugim po minucie."
+    },
+    {
+      "question": "Różne wyniki na hostach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "B": "Porównać resolv.conf i resolvectl statistics na obu hostach",
+        "C": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "D": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. systemd-resolved ma własną pamięć.",
+      "code": "Na jednym hoście nowy adres jest widoczny od razu, na drugim po minucie."
+    },
+    {
+      "question": "Różne wyniki na hostach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Oba hosty używają tego samego resolvera, a pamięć systemu jest znana",
+        "B": "Usługa przechodzi na nowy adres bez restartu",
+        "C": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "D": "TTL obniżony co najmniej jeden stary TTL przed migracją"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. systemd-resolved ma własną pamięć.",
+      "code": "Na jednym hoście nowy adres jest widoczny od razu, na drugim po minucie."
+    },
+    {
+      "question": "Netty pomija politykę JVM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "B": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "C": "Netty używa własnego resolvera z własną pamięcią",
+        "D": "Resolvery pobrały rekord z poprzednim TTL 86 400 s"
+      },
+      "correct": "C",
+      "explanation": "Reactor Netty, Vert.x, Lettuce.",
+      "code": "Ustawienie networkaddress.cache.ttl nie zmienia zachowania klienta opartego na Netty."
+    },
+    {
+      "question": "Netty pomija politykę JVM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "B": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "C": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "D": "Sprawdzić konfigurację DnsNameResolver (ttl min/max, negative ttl)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Reactor Netty, Vert.x, Lettuce.",
+      "code": "Ustawienie networkaddress.cache.ttl nie zmienia zachowania klienta opartego na Netty."
+    },
+    {
+      "question": "Netty pomija politykę JVM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "B": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "C": "Pamięć resolvera Netty ma jawnie ustawione limity",
+        "D": "Usługa przechodzi na nowy adres bez restartu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Reactor Netty, Vert.x, Lettuce.",
+      "code": "Ustawienie networkaddress.cache.ttl nie zmienia zachowania klienta opartego na Netty."
+    },
+    {
+      "question": "Serve-stale ukrywa błąd — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver oddaje wygasłe dane przy błędach serwera autorytatywnego",
+        "B": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "C": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "D": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli"
+      },
+      "correct": "A",
+      "explanation": "RFC 8767.",
+      "code": "Po usunięciu rekordu klienci jeszcze godzinę łączą się z wycofanym serwerem."
+    },
+    {
+      "question": "Serve-stale ukrywa błąd — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "B": "Sprawdzić konfigurację serve-stale resolvera i odpowiedzi serwerów strefy",
+        "C": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "D": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8767.",
+      "code": "Po usunięciu rekordu klienci jeszcze godzinę łączą się z wycofanym serwerem."
+    },
+    {
+      "question": "Serve-stale ukrywa błąd — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "B": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "C": "Usługa przechodzi na nowy adres bez restartu",
+        "D": "Strefa odpowiada poprawnie, a stale jest ograniczone czasowo"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8767.",
+      "code": "Po usunięciu rekordu klienci jeszcze godzinę łączą się z wycofanym serwerem."
+    },
+    {
+      "question": "Przycięty TTL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "B": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "C": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "D": "Resolver stosuje minimalny TTL w pamięci"
+      },
+      "correct": "D",
+      "explanation": "cache-min-ttl.",
+      "code": "Rekord ma TTL 5 s, ale resolver dostawcy oddaje go z TTL 30 s."
+    },
+    {
+      "question": "Przycięty TTL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "B": "Porównać TTL z serwera autorytatywnego i resolvera",
+        "C": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "D": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. cache-min-ttl.",
+      "code": "Rekord ma TTL 5 s, ale resolver dostawcy oddaje go z TTL 30 s."
+    },
+    {
+      "question": "Przycięty TTL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Plan przełączania uwzględnia minimalny TTL resolvera",
+        "B": "Usługa przechodzi na nowy adres bez restartu",
+        "C": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "D": "TTL obniżony co najmniej jeden stary TTL przed migracją"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. cache-min-ttl.",
+      "code": "Rekord ma TTL 5 s, ale resolver dostawcy oddaje go z TTL 30 s."
+    },
+    {
+      "question": "Obciążenie po restarcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "B": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "C": "Wszystkie instancje mają pustą pamięć i pytają naraz",
+        "D": "Resolvery pobrały rekord z poprzednim TTL 86 400 s"
+      },
+      "correct": "C",
+      "explanation": "Pusta pamięć to szczyt.",
+      "code": "Po jednoczesnym restarcie 200 instancji resolver gwałtownie zwalnia."
+    },
+    {
+      "question": "Obciążenie po restarcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać liczbę zapytań w czasie startu z typowym ruchem",
+        "B": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "C": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "D": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pusta pamięć to szczyt.",
+      "code": "Po jednoczesnym restarcie 200 instancji resolver gwałtownie zwalnia."
+    },
+    {
+      "question": "Obciążenie po restarcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "B": "Usługa przechodzi na nowy adres bez restartu",
+        "C": "Restart rozłożony w czasie, a resolver ma zapas wydajności",
+        "D": "TTL obniżony co najmniej jeden stary TTL przed migracją"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pusta pamięć to szczyt.",
+      "code": "Po jednoczesnym restarcie 200 instancji resolver gwałtownie zwalnia."
+    },
+    {
+      "question": "DNS zmienił się, pula nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "B": "maxLifetime puli trzyma połączenia do 30 minut",
+        "C": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "D": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli"
+      },
+      "correct": "B",
+      "explanation": "Domyślnie 30 min.",
+      "code": "Monitoring bazy pokazuje połączenia z aplikacji do starej repliki 25 minut po zmianie."
+    },
+    {
+      "question": "DNS zmienił się, pula nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "B": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "C": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "D": "Odczytać maxLifetime HikariCP i wiek połączeń"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Domyślnie 30 min.",
+      "code": "Monitoring bazy pokazuje połączenia z aplikacji do starej repliki 25 minut po zmianie."
+    },
+    {
+      "question": "DNS zmienił się, pula nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "B": "Usługa przechodzi na nowy adres bez restartu",
+        "C": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "D": "maxLifetime dobrany do okna zmian, a połączenia przechodzą na nową replikę"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Domyślnie 30 min.",
+      "code": "Monitoring bazy pokazuje połączenia z aplikacji do starej repliki 25 minut po zmianie."
+    },
+    {
+      "question": "Zatrucie pamięci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "B": "Wstrzyknięta odpowiedź z długim TTL leżała w pamięci",
+        "C": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "D": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 05/05.",
+      "code": "Analiza wykazała, że resolver oddawał fałszywy adres dla domeny banku przez godzinę."
+    },
+    {
+      "question": "Zatrucie pamięci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić walidację DNSSEC i losowość portów resolvera",
+        "B": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "C": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "D": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/05.",
+      "code": "Analiza wykazała, że resolver oddawał fałszywy adres dla domeny banku przez godzinę."
+    },
+    {
+      "question": "Zatrucie pamięci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "B": "Usługa przechodzi na nowy adres bez restartu",
+        "C": "Resolver waliduje DNSSEC i losuje porty, a pamięć została wyczyszczona",
+        "D": "Ruch na starym adresie spada do zera w oszacowanym oknie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/05.",
+      "code": "Analiza wykazała, że resolver oddawał fałszywy adres dla domeny banku przez godzinę."
+    },
+    {
+      "question": "Testy z rozwiązywaniem nazw — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "B": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "C": "Testy korzystają z prawdziwego resolvera",
+        "D": "Resolvery pobrały rekord z poprzednim TTL 86 400 s"
+      },
+      "correct": "C",
+      "explanation": "JEP 418.",
+      "code": "Testy integracyjne są niestabilne, bo zależą od zewnętrznego DNS."
+    },
+    {
+      "question": "Testy z rozwiązywaniem nazw — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "B": "Podstawić InetAddressResolverProvider w testach",
+        "C": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "D": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JEP 418.",
+      "code": "Testy integracyjne są niestabilne, bo zależą od zewnętrznego DNS."
+    },
+    {
+      "question": "Testy z rozwiązywaniem nazw — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Testy przechodzą bez dostępu do sieci",
+        "B": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "C": "Usługa przechodzi na nowy adres bez restartu",
+        "D": "TTL obniżony co najmniej jeden stary TTL przed migracją"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JEP 418.",
+      "code": "Testy integracyjne są niestabilne, bo zależą od zewnętrznego DNS."
+    },
+    {
+      "question": "Windows i Linux inaczej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli",
+        "B": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "C": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "D": "Różne warstwy pamięci systemu (Windows DNS Client vs brak pamięci w kontenerze i inny resolver)"
+      },
+      "correct": "D",
+      "explanation": "Warstwy różnią się między platformami.",
+      "code": "Ta sama aplikacja na Windows widzi zmianę szybciej niż w kontenerze Linux."
+    },
+    {
+      "question": "Windows i Linux inaczej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "B": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "C": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "D": "Porównać ipconfig /displaydns i odpowiedzi resolvera w kontenerze"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Warstwy różnią się między platformami.",
+      "code": "Ta sama aplikacja na Windows widzi zmianę szybciej niż w kontenerze Linux."
+    },
+    {
+      "question": "Windows i Linux inaczej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "B": "Zachowanie obu środowisk opisane, a okno zmiany liczone dla najgorszego",
+        "C": "Usługa przechodzi na nowy adres bez restartu",
+        "D": "Ruch na starym adresie spada do zera w oszacowanym oknie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Warstwy różnią się między platformami.",
+      "code": "Ta sama aplikacja na Windows widzi zmianę szybciej niż w kontenerze Linux."
+    },
+    {
+      "question": "Klient mobilny trzyma adres — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "B": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "C": "Klient ma własną pamięć lub połączenie na stałe",
+        "D": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli"
+      },
+      "correct": "C",
+      "explanation": "Nie kontrolujesz wszystkich klientów.",
+      "code": "Aplikacja mobilna łączy się ze starym adresem po migracji przez wiele godzin."
+    },
+    {
+      "question": "Klient mobilny trzyma adres — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić bibliotekę HTTP i jej politykę DNS",
+        "B": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "C": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz",
+        "D": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie kontrolujesz wszystkich klientów.",
+      "code": "Aplikacja mobilna łączy się ze starym adresem po migracji przez wiele godzin."
+    },
+    {
+      "question": "Klient mobilny trzyma adres — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "B": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "C": "Usługa przechodzi na nowy adres bez restartu",
+        "D": "Stary cel działa w oknie przejścia, a nowe wersje klienta odświeżają adres"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie kontrolujesz wszystkich klientów.",
+      "code": "Aplikacja mobilna łączy się ze starym adresem po migracji przez wiele godzin."
+    },
+    {
+      "question": "Wyłączenie starego celu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pobrały rekord z poprzednim TTL 86 400 s",
+        "B": "Klienci nadal mieli stary adres w pamięci",
+        "C": "Usługa ma ttl=-1 albo nazwę rozwiązaną raz przy starcie",
+        "D": "Instancje trzymają adres w pamięci JVM lub w otwartych połączeniach z puli"
+      },
+      "correct": "B",
+      "explanation": "Najpierw zero ruchu, potem wyłączenie.",
+      "code": "Stary serwer wyłączono zaraz po zmianie DNS i część użytkowników dostała błędy."
+    },
+    {
+      "question": "Wyłączenie starego celu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić TTL w odpowiedziach resolvera przed zmianą",
+        "B": "Porównać networkaddress.cache.ttl i maksymalny czas życia połączeń instancji",
+        "C": "Obserwować ruch na starym celu do zera przed wyłączeniem",
+        "D": "Przeszukać konfigurację i kod pod kątem networkaddress.cache.ttl i InetSocketAddress tworzonych raz"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najpierw zero ruchu, potem wyłączenie.",
+      "code": "Stary serwer wyłączono zaraz po zmianie DNS i część użytkowników dostała błędy."
+    },
+    {
+      "question": "Wyłączenie starego celu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stary cel wyłączony dopiero po wygaśnięciu wszystkich warstw",
+        "B": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "C": "Ruch na starym adresie spada do zera w oszacowanym oknie",
+        "D": "Usługa przechodzi na nowy adres bez restartu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najpierw zero ruchu, potem wyłączenie.",
+      "code": "Stary serwer wyłączono zaraz po zmianie DNS i część użytkowników dostała błędy."
+    },
+    {
+      "question": "Jaka jest domyślna wartość networkaddress.cache.ttl we współczesnej JVM?",
+      "options": {
+        "A": "300 s",
+        "B": "30 s",
+        "C": "0",
+        "D": "Na zawsze"
+      },
+      "correct": "B",
+      "explanation": "Bez menedżera bezpieczeństwa."
+    },
+    {
+      "question": "Jaka jest domyślna wartość networkaddress.cache.negative.ttl?",
+      "options": {
+        "A": "0",
+        "B": "Na zawsze",
+        "C": "30 s",
+        "D": "10 s"
+      },
+      "correct": "D",
+      "explanation": "Pamięć błędów."
+    },
+    {
+      "question": "Co oznacza networkaddress.cache.ttl=-1?",
+      "options": {
+        "A": "Pamięć na 1 s",
+        "B": "Użycie TTL z DNS",
+        "C": "Pamiętanie adresu do końca procesu",
+        "D": "Brak pamięci"
+      },
+      "correct": "C",
+      "explanation": "Utrwala stary adres."
+    },
+    {
+      "question": "Co oznacza networkaddress.cache.ttl=0?",
+      "options": {
+        "A": "Brak pamięci — każde rozwiązanie pyta system",
+        "B": "Pamięć na zawsze",
+        "C": "Domyślne 30 s",
+        "D": "Użycie TTL z DNS"
+      },
+      "correct": "A",
+      "explanation": "Duże obciążenie resolvera."
+    },
+    {
+      "question": "Od której wersji JDK jest networkaddress.cache.stale.ttl?",
+      "options": {
+        "A": "8",
+        "B": "17",
+        "C": "11",
+        "D": "21"
+      },
+      "correct": "D",
+      "explanation": "Użycie wygasłego wpisu przy błędzie."
+    },
+    {
+      "question": "Czy JVM używa TTL z odpowiedzi DNS?",
+      "options": {
+        "A": "Tylko z DNSSEC",
+        "B": "Tylko dla AAAA",
+        "C": "Nie — stosuje własną politykę",
+        "D": "Tak, zawsze"
+      },
+      "correct": "C",
+      "explanation": "InetAddress dostaje tylko adresy."
+    },
+    {
+      "question": "Kiedy JVM czyta politykę pamięci adresów?",
+      "options": {
+        "A": "Raz, przy pierwszym użyciu",
+        "B": "Co 30 s",
+        "C": "Przy restarcie resolvera",
+        "D": "Przy każdym zapytaniu"
+      },
+      "correct": "A",
+      "explanation": "Ustaw ją przed pierwszym rozwiązaniem."
+    },
+    {
+      "question": "Gdzie ustawić politykę pamięci JVM bez zmiany kodu?",
+      "options": {
+        "A": "W resolv.conf",
+        "B": "W java.security lub pliku z -Djava.security.properties",
+        "C": "W /etc/hosts",
+        "D": "W application.properties Springa"
+      },
+      "correct": "B",
+      "explanation": "Właściwości bezpieczeństwa."
+    },
+    {
+      "question": "Co robi resolver z TTL pobranego rekordu?",
+      "options": {
+        "A": "Odlicza go i oddaje klientom pozostały czas",
+        "B": "Ignoruje go",
+        "C": "Podwaja go",
+        "D": "Zawsze oddaje pełny TTL"
+      },
+      "correct": "A",
+      "explanation": "Malejący TTL w dig."
+    },
+    {
+      "question": "Czy obniżenie TTL w strefie skraca wpisy już zapamiętane?",
+      "options": {
+        "A": "Tylko w JVM",
+        "B": "Tylko z DNSSEC",
+        "C": "Tak, natychmiast",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Obniż z wyprzedzeniem."
+    },
+    {
+      "question": "Co opisuje RFC 8767?",
+      "options": {
+        "A": "Pamięć negatywną",
+        "B": "Rekordy SRV",
+        "C": "Serwowanie wygasłych danych przy niedostępności serwerów autorytatywnych",
+        "D": "DNS over HTTPS"
+      },
+      "correct": "C",
+      "explanation": "Serve-stale."
+    },
+    {
+      "question": "Czy otwarte połączenie TCP przechodzi na nowy adres po zmianie DNS?",
+      "options": {
+        "A": "Tylko po 30 s",
+        "B": "Nie — używa adresu z chwili otwarcia",
+        "C": "Tak, automatycznie",
+        "D": "Tylko w HTTP/2"
+      },
+      "correct": "B",
+      "explanation": "Liczy się czas życia połączeń."
+    },
+    {
+      "question": "Jaki jest domyślny maxLifetime w HikariCP?",
+      "options": {
+        "A": "10 minut",
+        "B": "Na zawsze",
+        "C": "30 minut",
+        "D": "30 s"
+      },
+      "correct": "C",
+      "explanation": "Wpływa na okno migracji."
+    },
+    {
+      "question": "Kiedy InetSocketAddress rozwiązuje nazwę?",
+      "options": {
+        "A": "W konstruktorze (chyba że createUnresolved)",
+        "B": "Przy każdym connect",
+        "C": "Przy wygaśnięciu TTL",
+        "D": "Nigdy"
+      },
+      "correct": "A",
+      "explanation": "Wynik jest zapamiętany w obiekcie."
+    },
+    {
+      "question": "Jakie API JDK 18+ pozwala podmienić resolver nazw?",
+      "options": {
+        "A": "SocketFactory",
+        "B": "NameService w sun.net",
+        "C": "DnsContextFactory",
+        "D": "InetAddressResolverProvider (JEP 418)"
+      },
+      "correct": "D",
+      "explanation": "Przydatne w testach."
+    },
+    {
+      "question": "Kiedy w laboratorium ttl=2 pierwszy raz zwróciło nowy adres?",
+      "options": {
+        "A": "Nigdy",
+        "B": "2,4 s",
+        "C": "0,6 s",
+        "D": "1,2 s"
+      },
+      "correct": "B",
+      "explanation": "Próbka po wygaśnięciu 2 s."
+    },
+    {
+      "question": "Ile wywołań resolvera wykonała JVM z ttl=0 w laboratorium?",
+      "options": {
+        "A": "1",
+        "B": "3",
+        "C": "2",
+        "D": "6"
+      },
+      "correct": "D",
+      "explanation": "Jedno na próbkę."
+    },
+    {
+      "question": "Co zwracała JVM ze stale.ttl=10 podczas awarii resolvera?",
+      "options": {
+        "A": "Nowy adres",
+        "B": "UnknownHostException",
+        "C": "Ostatni znany adres 198.51.100.80",
+        "D": "Adres z /etc/hosts"
+      },
+      "correct": "C",
+      "explanation": "Serve-stale w JVM."
+    },
+    {
+      "question": "Ile wynosi najgorsze okno przy resolverze 300 s, JVM 30 s i puli 1800 s?",
+      "options": {
+        "A": "1800 s",
+        "B": "2130 s",
+        "C": "330 s",
+        "D": "300 s"
+      },
+      "correct": "B",
+      "explanation": "Suma warstw."
+    },
+    {
+      "question": "Kiedy obniżyć TTL przed migracją?",
+      "options": {
+        "A": "Co najmniej jeden stary TTL wcześniej",
+        "B": "Minutę wcześniej",
+        "C": "Po zmianie",
+        "D": "Nie trzeba"
+      },
+      "correct": "A",
+      "explanation": "Inaczej resolvery trzymają stary wpis."
+    },
+    {
+      "question": "Jaki TTL zobaczy klient o 12:03:20?",
+      "options": {
+        "A": "0",
+        "B": "300",
+        "C": "100",
+        "D": "200"
+      },
+      "correct": "C",
+      "explanation": "300 − 200.",
+      "code": "Resolver pobrał rekord api A z TTL 300 o 12:00:00. Do kiedy go trzyma i jaki TTL zobaczy klient pytający o 12:03:20?"
+    },
+    {
+      "question": "Do której godziny resolver trzyma wpis?",
+      "options": {
+        "A": "12:03:20",
+        "B": "12:05:00",
+        "C": "12:10:00",
+        "D": "12:08:20"
+      },
+      "correct": "B",
+      "explanation": "Pobranie + 300 s.",
+      "code": "Resolver pobrał rekord api A z TTL 300 o 12:00:00. Do kiedy go trzyma i jaki TTL zobaczy klient pytający o 12:03:20?"
+    },
+    {
+      "question": "Kiedy najpóźniej obniżyć TTL przed poniedziałkiem 10:00?",
+      "options": {
+        "A": "W niedzielę 10:00",
+        "B": "W poniedziałek 9:00",
+        "C": "Po migracji",
+        "D": "W poniedziałek 9:59"
+      },
+      "correct": "A",
+      "explanation": "Jeden stary TTL wcześniej.",
+      "code": "Rekord ma TTL 86 400 s. Migracja jest zaplanowana na poniedziałek 10:00. Kiedy najpóźniej obniżyć TTL do 60 s?"
+    },
+    {
+      "question": "Co się stanie, jeśli obniżysz TTL 5 minut przed migracją?",
+      "options": {
+        "A": "Klienci dostaną NXDOMAIN",
+        "B": "Nic — TTL działa od razu",
+        "C": "Resolvery dostaną SERVFAIL",
+        "D": "Część resolverów będzie trzymać stary adres do doby"
+      },
+      "correct": "D",
+      "explanation": "Pobrane wpisy mają stary TTL.",
+      "code": "Rekord ma TTL 86 400 s. Migracja jest zaplanowana na poniedziałek 10:00. Kiedy najpóźniej obniżyć TTL do 60 s?"
+    },
+    {
+      "question": "Ile wynosi najgorsze okno (s)?",
+      "options": {
+        "A": "90",
+        "B": "1800",
+        "C": "60",
+        "D": "1890"
+      },
+      "correct": "D",
+      "explanation": "Suma warstw.",
+      "code": "Warstwy: resolver TTL 60 s, JVM networkaddress.cache.ttl 30 s, HikariCP maxLifetime 1800 s. Jak długo w najgorszym razie po zmianie rekordu aplikacja może łączyć się ze starą bazą? Co zmienisz, by zejść poniżej 5 minut?"
+    },
+    {
+      "question": "Jaki maxLifetime pozwoli zejść poniżej 300 s?",
+      "options": {
+        "A": "180 s",
+        "B": "0 (bez limitu)",
+        "C": "1800 s",
+        "D": "600 s"
+      },
+      "correct": "A",
+      "explanation": "60 + 30 + 180 = 270.",
+      "code": "Warstwy: resolver TTL 60 s, JVM networkaddress.cache.ttl 30 s, HikariCP maxLifetime 1800 s. Jak długo w najgorszym razie po zmianie rekordu aplikacja może łączyć się ze starą bazą? Co zmienisz, by zejść poniżej 5 minut?"
+    },
+    {
+      "question": "Od której próbki ttl2 zwracało nowy adres?",
+      "options": {
+        "A": "1,8 s",
+        "B": "0,6 s",
+        "C": "2,4 s",
+        "D": "3,0 s"
+      },
+      "correct": "C",
+      "explanation": "Pierwsza próbka po 2 s.",
+      "code": "Laboratorium, scenariusz ttl2: zmiana adresu po 0,3 s, próbki co 0,6 s. Kiedy aplikacja zobaczyła nowy adres i ile razy JVM pytała resolver?"
+    },
+    {
+      "question": "Ile wywołań resolvera wykonała JVM w scenariuszu ttl2?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "6",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Pobranie i odświeżenie.",
+      "code": "Laboratorium, scenariusz ttl2: zmiana adresu po 0,3 s, próbki co 0,6 s. Kiedy aplikacja zobaczyła nowy adres i ile razy JVM pytała resolver?"
+    },
+    {
+      "question": "Ile zapytań/s przy ttl=0?",
+      "options": {
+        "A": "1,33",
+        "B": "500",
+        "C": "40",
+        "D": "20000"
+      },
+      "correct": "D",
+      "explanation": "500 × 40.",
+      "code": "Scenariusz ttl0 dał 6 wywołań na 6 próbek. Instancja obsługuje 500 nowych połączeń/s do tej nazwy, w klastrze jest 40 instancji. Ile zapytań/s trafi do resolvera przy ttl=0, a ile przy ttl=30?"
+    },
+    {
+      "question": "Ile zapytań/s przy ttl=30?",
+      "options": {
+        "A": "20000",
+        "B": "40",
+        "C": "1,33",
+        "D": "30"
+      },
+      "correct": "C",
+      "explanation": "40 / 30.",
+      "code": "Scenariusz ttl0 dał 6 wywołań na 6 próbek. Instancja obsługuje 500 nowych połączeń/s do tej nazwy, w klastrze jest 40 instancji. Ile zapytań/s trafi do resolvera przy ttl=0, a ile przy ttl=30?"
+    },
+    {
+      "question": "Kiedy JVM z ttl=-1 zobaczy nowy adres?",
+      "options": {
+        "A": "Po 30 s",
+        "B": "Dopiero po restarcie procesu",
+        "C": "Po 10 s",
+        "D": "Po TTL rekordu"
+      },
+      "correct": "B",
+      "explanation": "Pamięć bez końca.",
+      "code": "Scenariusz forever (ttl=-1). Kiedy aplikacja zobaczy nowy adres?"
+    },
+    {
+      "question": "Ile wywołań resolvera wykonała JVM w scenariuszu forever?",
+      "options": {
+        "A": "1",
+        "B": "0",
+        "C": "6",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "Jedno przy pierwszym użyciu.",
+      "code": "Scenariusz forever (ttl=-1). Kiedy aplikacja zobaczy nowy adres?"
+    },
+    {
+      "question": "Od której próbki nx zwracało adres?",
+      "options": {
+        "A": "0,6 s",
+        "B": "3,0 s",
+        "C": "2,4 s",
+        "D": "1,2 s"
+      },
+      "correct": "C",
+      "explanation": "Po wygaśnięciu pamięci błędu.",
+      "code": "Scenariusz nx: nazwa nie istnieje do 0,3 s, negative.ttl=2. Kiedy aplikacja zaczęła ją rozwiązywać? Co by się stało przy domyślnym negative.ttl?"
+    },
+    {
+      "question": "Ile trwałoby to przy domyślnym negative.ttl?",
+      "options": {
+        "A": "Około 10 s",
+        "B": "30 s",
+        "C": "Na zawsze",
+        "D": "0 s"
+      },
+      "correct": "A",
+      "explanation": "Domyślnie 10 s.",
+      "code": "Scenariusz nx: nazwa nie istnieje do 0,3 s, negative.ttl=2. Kiedy aplikacja zaczęła ją rozwiązywać? Co by się stało przy domyślnym negative.ttl?"
+    },
+    {
+      "question": "Co zwraca nostale w próbce 1,2 s?",
+      "options": {
+        "A": "Pustą listę",
+        "B": "198.51.100.90",
+        "C": "198.51.100.80",
+        "D": "UnknownHostException"
+      },
+      "correct": "D",
+      "explanation": "Wygasłe i brak odświeżenia.",
+      "code": "Scenariusze nostale i stale: ttl=1, resolver zawodzi od 0,9 s. Porównaj wyniki."
+    },
+    {
+      "question": "Jakie jest ryzyko stale.ttl?",
+      "options": {
+        "A": "Więcej zapytań do resolvera",
+        "B": "Długie używanie nieaktualnego adresu przy długiej awarii DNS",
+        "C": "Wyłączenie pamięci negatywnej",
+        "D": "Brak IPv6"
+      },
+      "correct": "B",
+      "explanation": "Kompromis dostępność/świeżość.",
+      "code": "Scenariusze nostale i stale: ttl=1, resolver zawodzi od 0,9 s. Porównaj wyniki."
+    },
+    {
+      "question": "12 nazw, 40 instancji — ile zapytań/s przy ttl=30?",
+      "options": {
+        "A": "40",
+        "B": "12",
+        "C": "480",
+        "D": "16"
+      },
+      "correct": "D",
+      "explanation": "480 / 30.",
+      "code": "40 instancji, ttl=30, każda rozwiązuje 12 różnych nazw. Ile zapytań/s do resolvera (stan ustalony)? Ile przy ttl=5?"
+    },
+    {
+      "question": "12 nazw, 40 instancji — ile zapytań/s przy ttl=5?",
+      "options": {
+        "A": "480",
+        "B": "96",
+        "C": "16",
+        "D": "2400"
+      },
+      "correct": "B",
+      "explanation": "480 / 5.",
+      "code": "40 instancji, ttl=30, każda rozwiązuje 12 różnych nazw. Ile zapytań/s do resolvera (stan ustalony)? Ile przy ttl=5?"
+    },
+    {
+      "question": "Jak długo resolver pamięta NXDOMAIN (s)?",
+      "options": {
+        "A": "10",
+        "B": "3600",
+        "C": "900",
+        "D": "300"
+      },
+      "correct": "C",
+      "explanation": "min(3600, 900).",
+      "code": "SOA strefy ma TTL 3600 i pole minimum 900. Klient zapytał o nową nazwę o 9:00:00 (NXDOMAIN), rekord dodano o 9:01:00. Kiedy najpóźniej zobaczy go klient tego resolvera z JVM negative.ttl=10?"
+    },
+    {
+      "question": "Kiedy najpóźniej klient zobaczy rekord?",
+      "options": {
+        "A": "Około 9:15:10",
+        "B": "10:00:00",
+        "C": "9:01:00",
+        "D": "9:01:10"
+      },
+      "correct": "A",
+      "explanation": "900 s resolvera + 10 s JVM.",
+      "code": "SOA strefy ma TTL 3600 i pole minimum 900. Klient zapytał o nową nazwę o 9:00:00 (NXDOMAIN), rekord dodano o 9:01:00. Kiedy najpóźniej zobaczy go klient tego resolvera z JVM negative.ttl=10?"
+    }
+  ]
 }
