@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Co się dzieje, zanim padnie pierwszy SYN",
+      "body": "Zanim klient HTTP Javy wyśle SYN do api.atlas.example, musi mieć adres IP. Wywołanie InetAddress.getAllByName przechodzi przez resolver systemu operacyjnego, plik hosts, lokalną pamięć podręczną, resolver rekurencyjny w sieci i — przy zimnej pamięci — przez łańcuch serwerów autorytatywnych od korzenia. To kilka zapytań UDP, każde z własnym RTT i własnym możliwym błędem.\n\nW tej lekcji przejdziesz tę drogę bajt po bajcie: format wiadomości DNS z RFC 1035, flagi nagłówka, kompresję nazw, delegacje, odpowiedzi autorytatywne, NXDOMAIN i NODATA, a także czas zimnego i ciepłego rozwiązania. Laboratorium koduje i dekoduje prawdziwe wiadomości DNS na syntetycznych strefach.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Stub, resolver rekurencyjny, serwer autorytatywny",
+      "body": "Stub resolver to biblioteka w systemie klienta (glibc, Windows DNS Client), która wysyła jedno zapytanie z flagą RD (recursion desired) do skonfigurowanego resolvera i czeka na kompletną odpowiedź. Resolver rekurencyjny (np. Unbound, BIND, resolver dostawcy, 1.1.1.1, CoreDNS w klastrze) wykonuje całą pracę: pyta kolejne serwery, podąża za delegacjami i CNAME, zapamiętuje wyniki na czas TTL.\n\nSerwer autorytatywny przechowuje strefę i odpowiada tylko o niej: albo podaje odpowiedź z flagą AA (authoritative answer), albo odsyła delegację (rekordy NS w sekcji authority i adresy glue w additional). Nie wykonuje rekurencji i nie ustawia flagi RA.",
+      "code": null,
+      "image": "netsec/ns05-01-1.svg",
+      "imageAlt": "Trzy role w DNS. Stub (klient): glibc, JVM, Netty: 1 zapytanie, RD=1: czeka na wynik. Resolver rekurencyjny: chodzi po delegacjach: pamięć na czas TTL: odpowiada z RA=1. Serwer autorytatywny: zna swoją strefę: odpowiedź AA=1: albo delegacja NS. Resolver to jedyny element, który pyta wiele serwerów i pamięta wyniki."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Informacja na dworcu",
+      "body": "Pytasz informację (stub → resolver): „z którego peronu odjeżdża pociąg do Atlasu?”. Pracownik nie wie, dzwoni do centrali kolei (korzeń), która mówi: „to linia regionalna, zadzwoń do jej dyspozytora” (delegacja TLD). Dyspozytor odsyła do kierownika stacji Atlas (delegacja strefy), który zna odpowiedź na pewno (AA). Pracownik informacji zapisuje odpowiedź na kartce z godziną ważności (TTL) i następnemu pytającemu odpowiada od razu.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Zimna pamięć: trzy zapytania, 53 ms",
+      "body": "Resolver z pustą pamięcią pyta korzeń (192.0.2.1, 18 ms) o api.atlas.example A i dostaje delegację do example. z adresem glue. Pyta serwer TLD (25 ms) i dostaje delegację do atlas.example. Pyta ns1.atlas.example (9 ms) i dostaje odpowiedź autorytatywną: CNAME api → lb oraz dwa rekordy A dla lb. Razem z 1 ms do stuba: 53 ms i 3 zapytania.\n\nPo 10 s to samo pytanie kosztuje 1 ms (trafienie w pamięć). Po 120 s rekordy A (TTL 60) wygasły, ale delegacja atlas.example (TTL 86 400) nie — resolver pyta od razu serwer strefy: 10 ms. Pamięć podręczna delegacji sprawia, że korzeń i TLD obsługują ułamek ruchu.",
+      "code": null,
+      "image": "netsec/ns05-01-2.svg",
+      "imageAlt": "Zimna i ciepła pamięć. Zimna: 53 ms: korzeń 18 ms: TLD 25 ms: strefa 9 ms + stub 1. Ciepła: 1 ms: odpowiedź w pamięci: TTL maleje: brak zapytań. Po 120 s: 10 ms: A wygasło (TTL 60): delegacja żyje: tylko serwer strefy. Delegacje żyją długo (dni), odpowiedzi krótko — korzeń i TLD widzą mało ruchu."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Wiadomość DNS bajt po bajcie",
+      "body": "Każda wiadomość DNS ma 12-bajtowy nagłówek: ID (16 bitów), flagi, liczniki QDCOUNT, ANCOUNT, NSCOUNT, ARCOUNT. Potem pytanie: nazwa jako ciąg etykiet (bajt długości + znaki, na końcu bajt 0), typ i klasa. Odpowiedź powtarza pytanie i dodaje rekordy: nazwa, typ, klasa, TTL (32 bity), RDLENGTH i RDATA.",
+      "code": "Zapytanie api.atlas.example A, ID 0x2b1d, RD=1 (35 B):\n2b 1d 01 00 00 01 00 00 00 00 00 00 03 61 70 69 05 61 74 6c 61 73 07 65 78 61 6d 70 6c 65 00 00 01 00 01\n\n2b 1d        ID\n01 00        flagi: RD=1\n00 01        QDCOUNT=1, potem AN/NS/AR = 0\n03 'api' 05 'atlas' 07 'example' 00   nazwa (19 B)\n00 01        QTYPE=A\n00 01        QCLASS=IN\n\nZ EDNS(0) (rekord OPT, bufor UDP 1232 B): 46 B"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: koder, dekoder i resolver",
+      "body": "Skrypt Pythona (biblioteka standardowa) koduje zapytania i odpowiedzi trzech syntetycznych serwerów autorytatywnych z kompresją nazw, a osobny dekoder czyta je z bajtów (wskaźniki kompresji, sekcje, SOA). Resolver z pamięcią podręczną przechodzi zimne, ciepłe i częściowo ciepłe rozwiązanie, NXDOMAIN i NODATA. Asercje pilnują długości, flag, czasów i TTL negatywnego.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns05_01_dns_wire_lab.py\n\n== zimna pamięć ==\n  root 192.0.2.1: NOERROR AA=0 an=0 ns=1 (71 B, 18 ms)\n  tld 192.0.2.53: NOERROR AA=0 an=0 ns=1 (69 B, 25 ms)\n  atlas 198.51.100.53: NOERROR AA=1 an=3 ns=0 (84 B, 9 ms)\n  czas: 53 ms\n== po 10 s ==\n  cache: odpowiedź — 1 ms\n== po 120 s (A wygasło) ==\n  cache: delegacja atlas.example.\n  atlas 198.51.100.53: NOERROR AA=1 an=3 ns=0 (84 B, 9 ms) — 10 ms\n== nope.atlas.example ==\n  cache: delegacja atlas.example.\n  atlas 198.51.100.53: NXDOMAIN AA=1 an=0 ns=1 (87 B, 9 ms) — TTL negatywny 300 s\n\nOdpowiedź (84 B):\napi.atlas.example.   300  IN  CNAME lb.atlas.example.\nlb.atlas.example.     60  IN  A     198.51.100.80\nlb.atlas.example.     60  IN  A     198.51.100.81\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Prześledź rozwiązanie samodzielnie",
+      "body": "1. dig +trace api.example.com — dig sam przechodzi od korzenia i pokazuje każdą delegację (pomija resolver i jego pamięć).\n2. dig @resolver api.example.com — odpowiedź resolvera: sprawdź flagi (qr rd ra, brak aa), TTL i czas „Query time”.\n3. Powtórz zapytanie — czas spada do pojedynczych ms, TTL zmniejsza się: odpowiedź pochodzi z pamięci.\n4. dig @ns-autorytatywny api.example.com +norecurse — flaga aa i pełny TTL.\n5. dig nieistnieje.example.com — status NXDOMAIN i rekord SOA w AUTHORITY; jego pole minimum (i TTL SOA) ograniczają czas pamiętania błędu.\n6. W Wiresharku: filtr dns, kolumny dns.id, dns.flags.rcode, dns.time (czas odpowiedzi dopasowanej do zapytania).\n7. Po stronie Javy: zmierz czas InetAddress.getAllByName osobno od czasu connect — w logach klientów HTTP często widać je zsumowane.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Flagi i kody odpowiedzi",
+      "body": "Słowo flag: QR (0 zapytanie, 1 odpowiedź), Opcode (4 bity, 0 = zwykłe zapytanie), AA (odpowiedź autorytatywna), TC (odpowiedź obcięta — ponów przez TCP), RD (proszę o rekurencję), RA (rekurencja dostępna), RCODE (4 bity). Zapytanie stuba to 0x0100, odpowiedź autorytatywna 0x8400 (QR, AA), delegacja 0x8000 (QR, bez AA, rekordy NS), odpowiedź resolvera dla stuba 0x8180 (QR, RD, RA), a NXDOMAIN od resolvera 0x8183.\n\nKody: NOERROR (0) — nazwa istnieje; jeśli sekcja odpowiedzi jest pusta, to NODATA (nazwa istnieje, ale nie ma rekordu tego typu, np. brak AAAA). NXDOMAIN (3) — nazwa nie istnieje (dla żadnego typu). SERVFAIL (2) — resolver nie potrafił uzyskać odpowiedzi (awaria serwera, błąd DNSSEC, przekroczony czas). REFUSED (5) — serwer odmawia (np. brak rekurencji dla obcych klientów).",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Kompresja nazw i rozmiar odpowiedzi",
+      "body": "Ta sama nazwa powtarza się w wiadomości wielokrotnie, więc RFC 1035 pozwala zastąpić końcówkę nazwy dwubajtowym wskaźnikiem: dwa najstarsze bity 11, a pozostałe 14 to przesunięcie od początku wiadomości. Nazwa pytania zawsze zaczyna się na bajcie 12, dlatego w odpowiedziach tak często widać c0 0c. W odpowiedzi z laboratorium wskaźniki są na pozycjach 35, 50, 52, 68: c0 0c (api.atlas.example), c0 10 (atlas.example — w RDATA rekordu CNAME, po etykiecie lb) i dwa razy c0 2f (lb.atlas.example).\n\nKlasyczny DNS po UDP ma limit 512 bajtów; EDNS(0) (RFC 6891) ogłasza większy bufor, a od DNS Flag Day 2020 zalecane jest 1232 bajty, by uniknąć fragmentacji IP. Odpowiedź większa niż bufor ma ustawione TC i klient powtarza zapytanie przez TCP/53. Zapora blokująca TCP/53 psuje więc duże odpowiedzi (DNSSEC, wiele rekordów).",
+      "code": null,
+      "image": "netsec/ns05-01-3.svg",
+      "imageAlt": "Wiadomość DNS. Nagłówek 12 B: ID, flagi: QD/AN/NS/AR: 0x0100 = RD. Pytanie: 03 api 05 atlas: 07 example 00: typ A, klasa IN. Rekordy: nazwa: c0 0c: typ, klasa, TTL: RDLENGTH, RDATA. Kompresja: 11 + 14 bitów przesunięcia; c0 0c to zawsze nazwa pytania."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "NXDOMAIN, NODATA i SERVFAIL to różne problemy",
+      "body": "Aplikacja Java widzi wszystkie trzy jako UnknownHostException, ale przyczyny są różne. NXDOMAIN: literówka, rekord usunięty, zapytanie poszło do złego widoku DNS (split horizon) albo sufiks wyszukiwania dokleił złą domenę. NODATA: nazwa istnieje, ale brakuje rekordu danego typu — typowo AAAA przy kliencie, który woli IPv6. SERVFAIL: problem resolvera lub serwerów autorytatywnych — awaria, błąd DNSSEC, blokada ruchu do autorytatywnych.\n\nPamięć negatywna: resolver pamięta NXDOMAIN i NODATA przez min(TTL rekordu SOA, pole minimum SOA) — w laboratorium 300 s. Jeśli utworzysz brakujący rekord zaraz po tym, jak ktoś o niego zapytał, klienci przez kilka minut nadal dostają NXDOMAIN, mimo że strefa jest poprawna.",
+      "code": null,
+      "image": "netsec/ns05-01-4.svg",
+      "imageAlt": "Trzy rodzaje „nie ma”. NXDOMAIN: nazwa nie istnieje: SOA w authority: pamięć 300 s. NODATA: NOERROR, brak typu: np. brak AAAA: też z SOA. SERVFAIL: resolver nie umie: awaria, DNSSEC: szukaj u resolvera. Java widzi wszystkie jako UnknownHostException — rozróżnij je dig-iem."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Jak Java rozwiązuje nazwy",
+      "body": "InetAddress.getByName i getAllByName domyślnie wołają resolver systemu (getaddrinfo na Linuksie: /etc/nsswitch.conf, /etc/hosts, /etc/resolv.conf z opcjami ndots, search, timeout, attempts). Od JDK 18 można podmienić mechanizm przez InetAddressResolverProvider (JEP 418), np. w testach. JVM ma też własną pamięć: networkaddress.cache.ttl (domyślnie 30 s bez menedżera bezpieczeństwa) i networkaddress.cache.negative.ttl (10 s) — niezależnie od TTL z DNS, o czym będzie lekcja 05/03.\n\nKlient HTTP JDK, Netty czy sterownik JDBC dostają listę adresów; to od klienta zależy, czy spróbuje kolejnego adresu, gdy pierwszy nie odpowiada (Happy Eyeballs, RFC 8305). Netty ma własny resolver asynchroniczny (DnsNameResolver), który nie korzysta z getaddrinfo i nie czyta nsswitch.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Diagnoza „DNS nie działa”",
+      "body": "Kod łapie UnknownHostException bez rozróżnienia przyczyn i mierzy razem czas DNS, connect i TLS. Zespół „naprawia” problem, dopisując adres do /etc/hosts na produkcji.",
+      "code": "long t0 = System.nanoTime();\ntry {\n    client.send(request, ofString());            // DNS + TCP + TLS + HTTP w jednym czasie\n} catch (IOException e) {\n    log.warn(\"DNS nie działa\");                   // UnknownHostException? ConnectException? bez szczegółów\n}\nlog.info(\"czas={}ms\", (System.nanoTime() - t0) / 1_000_000);\n\n# „poprawka” na produkcji\necho '198.51.100.80 api.atlas.example' >> /etc/hosts   # zablokowany adres na lata"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Pomiar i rozróżnienie przyczyn",
+      "body": "Zmierz rozwiązanie nazwy osobno, zaloguj listę adresów i rodzaj błędu, a odpowiedź serwera sprawdź dig-iem z tego samego hosta i tego samego resolvera.",
+      "code": "long t0 = System.nanoTime();\nInetAddress[] addrs;\ntry {\n    addrs = InetAddress.getAllByName(\"api.atlas.example\");\n} catch (UnknownHostException e) {\n    log.warn(\"dns.fail host=api.atlas.example msg={}\", e.getMessage());\n    throw e;\n}\nlog.info(\"dns.ok ms={} addrs={}\", (System.nanoTime() - t0) / 1_000_000, Arrays.toString(addrs));\n\n# z tego samego hosta / poda\ndig api.atlas.example A +noall +comments +answer      # status, flagi, TTL\ndig api.atlas.example AAAA +noall +comments            # NODATA?\ndig +trace api.atlas.example                           # delegacje od korzenia"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Stub wysyła jedno zapytanie z RD do resolvera; resolver chodzi po delegacjach od korzenia do serwera autorytatywnego i pamięta odpowiedzi oraz delegacje na czas TTL. Wiadomość DNS to 12-bajtowy nagłówek, pytanie i trzy sekcje rekordów, z kompresją nazw. AA oznacza odpowiedź autorytatywną, RA — rekurencję, TC — konieczność TCP. NXDOMAIN, NODATA i SERVFAIL mają różne przyczyny i różną pamięć negatywną.\n\nŹródła:\nRFC 1034 Concepts — https://www.rfc-editor.org/rfc/rfc1034.html\nRFC 1035 Implementation — https://www.rfc-editor.org/rfc/rfc1035.html\nRFC 2308 Negative Caching — https://www.rfc-editor.org/rfc/rfc2308.html\nRFC 6891 EDNS(0) — https://www.rfc-editor.org/rfc/rfc6891.html\nRFC 8499 DNS Terminology — https://www.rfc-editor.org/rfc/rfc8499.html\nDNS Flag Day 2020 — https://www.dnsflagday.net/2020/\nJEP 418 Internet-Address Resolution SPI — https://openjdk.org/jeps/418",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Pierwsze żądanie wolne — przygotuj analizę i test poprawki.\nPierwsze żądanie po starcie serwisu trwa 60 ms dłużej niż kolejne, a dig pokazuje Query time 53 ms przy pierwszym zapytaniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ciepła pamięć: 1 ms.",
+      "solution": "Wniosek: Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji.\nSprawdzenie: Powtórzyć dig i porównać Query time oraz malejący TTL.\nOdbiór: Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "UnknownHostException po wdrożeniu — przygotuj analizę i test poprawki.\nNowy rekord dodano 2 minuty temu, a część klientów nadal dostaje UnknownHostException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 2308.",
+      "solution": "Wniosek: Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA.\nSprawdzenie: Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania.\nOdbiór: Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Działa IPv4, nie ma IPv6 — przygotuj analizę i test poprawki.\ndig AAAA zwraca status NOERROR i pustą sekcję odpowiedzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NODATA to nie NXDOMAIN.",
+      "solution": "Wniosek: Nazwa istnieje, ale nie ma rekordu AAAA (NODATA).\nSprawdzenie: Porównać odpowiedzi dla A i AAAA oraz SOA w authority.\nOdbiór: Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SERVFAIL od resolvera — przygotuj analizę i test poprawki.\nResolver firmowy zwraca SERVFAIL, a dig +trace z tego samego hosta dochodzi do odpowiedzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/05 o DNSSEC.",
+      "solution": "Wniosek: Problem leży po stronie resolvera (walidacja, dostęp do autorytatywnych).\nSprawdzenie: Zapytać resolver z +cd i sprawdzić jego logi.\nOdbiór: Resolver zwraca NOERROR, a przyczyna jest opisana.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duża odpowiedź ginie — przygotuj analizę i test poprawki.\nZapytanie o rekord TXT z wieloma wartościami kończy się timeoutem, małe zapytania działają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Limit 512 B lub bufor EDNS.",
+      "solution": "Wniosek: Odpowiedź ma flagę TC, a zapora blokuje TCP/53.\nSprawdzenie: Przechwycić ruch i sprawdzić flagę TC oraz próbę TCP.\nOdbiór: TCP/53 do resolvera jest dozwolony i odpowiedź dociera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "REFUSED z zewnątrz — przygotuj analizę i test poprawki.\nSerwer DNS firmy zwraca REFUSED dla zapytań z Internetu o obce domeny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Otwarty resolver to wzmacniacz ataków.",
+      "solution": "Wniosek: Serwer nie świadczy rekurencji dla obcych klientów, co jest poprawne.\nSprawdzenie: Sprawdzić konfigurację allow-recursion i flagę RA.\nOdbiór: Rekurencja tylko dla sieci firmowych, autorytatywnie odpowiada o własnych strefach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak AA w odpowiedzi — przygotuj analizę i test poprawki.\nInżynier oczekuje flagi aa od resolvera firmowego i uznaje odpowiedź za podejrzaną.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Resolver ustawia ra.",
+      "solution": "Wniosek: Odpowiedź resolvera z pamięci nie jest autorytatywna i to normalne.\nSprawdzenie: Zapytać serwer autorytatywny z +norecurse.\nOdbiór: Zespół rozumie różnicę: aa tylko od serwera strefy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Glue nieaktualny — przygotuj analizę i test poprawki.\nPo zmianie adresu serwera NS część resolverów nie może rozwiązać nazw w strefie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Delegacja żyje do 2 dni (TTL).",
+      "solution": "Wniosek: Rekordy glue w strefie nadrzędnej wskazują stary adres.\nSprawdzenie: Sprawdzić delegację i glue dig +trace oraz u rejestratora.\nOdbiór: Glue i rekordy NS w strefie nadrzędnej wskazują aktualne serwery.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sufiks wyszukiwania — przygotuj analizę i test poprawki.\nZapytanie o api zwraca adres z innej domeny niż oczekiwana.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/07 o ndots.",
+      "solution": "Wniosek: Resolver systemu doklejał sufiks z linii search w resolv.conf.\nSprawdzenie: Sprawdzić resolv.conf i zapytać o pełną nazwę z kropką na końcu.\nOdbiór: Aplikacja używa pełnych nazw (FQDN).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stary adres po migracji — przygotuj analizę i test poprawki.\nPo migracji serwisu część instancji Javy łączy się ze starym adresem przez godzinę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/03.",
+      "solution": "Wniosek: JVM lub klient trzyma własną pamięć adresów niezależną od TTL DNS.\nSprawdzenie: Sprawdzić networkaddress.cache.ttl i pulę połączeń klienta.\nOdbiór: Instancje przechodzą na nowy adres w czasie zbliżonym do TTL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wpis w /etc/hosts — przygotuj analizę i test poprawki.\nSerwis łączy się z wycofanym adresem mimo poprawnego DNS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. dig pomija /etc/hosts.",
+      "solution": "Wniosek: Wpis w /etc/hosts ma pierwszeństwo przed DNS w nsswitch.\nSprawdzenie: Sprawdzić getent hosts i kolejność w nsswitch.conf.\nOdbiór: Wpis usunięty, a getent zwraca adres z DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "dig i Java widzą co innego — przygotuj analizę i test poprawki.\ndig zwraca poprawny adres, a aplikacja Java inny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. getent naśladuje getaddrinfo.",
+      "solution": "Wniosek: dig pyta DNS bezpośrednio, a Java używa resolvera systemu z hosts i pamięcią.\nSprawdzenie: Porównać getent hosts z wynikiem dig.\nOdbiór: Obie metody dają ten sam wynik po usunięciu przyczyny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Netty pomija resolv.conf — przygotuj analizę i test poprawki.\nAplikacja na Netty nie używa wpisów z /etc/hosts dodanych w kontenerze testowym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To nie jest getaddrinfo.",
+      "solution": "Wniosek: Netty używa własnego resolvera asynchronicznego.\nSprawdzenie: Sprawdzić konfigurację DnsNameResolver i HostsFileEntriesResolver.\nOdbiór: Resolver aplikacji jest skonfigurowany jawnie i udokumentowany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Spoofowana odpowiedź — przygotuj analizę i test poprawki.\nAnalityk widzi odpowiedzi DNS z poprawnym ID, ale z innego portu źródłowego niż zapytanie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Atak Kaminsky’ego, 2008.",
+      "solution": "Wniosek: To nie są odpowiedzi na nasze zapytanie — możliwa próba zatrucia.\nSprawdzenie: Porównać krotkę (adres, port, ID) zapytania i odpowiedzi.\nOdbiór: Resolver akceptuje tylko odpowiedzi pasujące do krotki, losuje ID i port.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Czas rozwiązania w logach — przygotuj analizę i test poprawki.\nLog klienta HTTP pokazuje czas 1,2 s, ale nie wiadomo, ile zajął DNS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 06/14.",
+      "solution": "Wniosek: Pomiar łączy rozwiązanie nazwy, connect, TLS i odpowiedź.\nSprawdzenie: Zmierzyć getAllByName osobno lub włączyć metryki fazy DNS klienta.\nOdbiór: Logi zawierają osobny czas DNS i connect.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout 5 s — przygotuj analizę i test poprawki.\nRozwiązanie nazwy czasem trwa dokładnie 5 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Domyślny timeout glibc: 5 s.",
+      "solution": "Wniosek: Pierwszy resolver z resolv.conf nie odpowiada i stub czeka na timeout.\nSprawdzenie: Sprawdzić listę nameserver i opcje timeout, attempts.\nOdbiór: Niedziałający resolver usunięty, a czas rozwiązania stabilny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Literówka w nazwie — przygotuj analizę i test poprawki.\nAplikacja zgłasza UnknownHostException dla api.atlas.exmaple.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wyjątek zawiera nazwę.",
+      "solution": "Wniosek: Nazwa nie istnieje — NXDOMAIN z powodu literówki.\nSprawdzenie: Odczytać dokładną nazwę z wyjątku i zapytać dig.\nOdbiór: Konfiguracja ma poprawną nazwę, a test integracyjny sprawdza rozwiązanie przy starcie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CNAME do innej strefy — przygotuj analizę i test poprawki.\nRozwiązanie aliasu do CDN trwa dłużej niż nazwy w strefie firmy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Każde ogniwo ma własne TTL.",
+      "solution": "Wniosek: Resolver musi podążyć za CNAME do innej strefy i jej delegacji.\nSprawdzenie: Prześledzić łańcuch dig +trace dla nazwy docelowej.\nOdbiór: Czas rozwiązania zmierzony i akceptowalny, a TTL łańcucha znany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Za długi TTL przed migracją — przygotuj analizę i test poprawki.\nPrzed planowaną zmianą adresu rekord ma TTL 86 400 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/03.",
+      "solution": "Wniosek: Klienci będą trzymać stary adres nawet do doby.\nSprawdzenie: Sprawdzić TTL rekordu i zaplanować jego obniżenie z wyprzedzeniem.\nOdbiór: TTL obniżony co najmniej jeden stary TTL przed migracją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Otwarty resolver w chmurze — przygotuj analizę i test poprawki.\nSkaner zewnętrzny zgłasza, że maszyna wirtualna odpowiada rekurencyjnie na zapytania z Internetu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Otwarte resolvery służą do ataków wzmocnienia.",
+      "solution": "Wniosek: Resolver testowy jest wystawiony publicznie.\nSprawdzenie: Sprawdzić reguły grupy zabezpieczeń dla UDP/53 i konfigurację rekurencji.\nOdbiór: Port 53 dostępny tylko z sieci wewnętrznej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zakoduj nazwę api.atlas.example w formacie etykiet DNS (RFC 1035). Ile bajtów zajmie?",
+      "hint": "Każda etykieta: bajt długości + znaki; na końcu bajt 0 (korzeń).",
+      "solution": "03 61 70 69 | 05 61 74 6c 61 73 | 07 65 78 61 6d 70 6c 65 | 00 → 4 + 6 + 8 + 1 = 19 B."
+    },
+    {
+      "prompt": "Zapytanie o api.atlas.example A bez EDNS. Policz długość całej wiadomości, a potem z rekordem OPT (EDNS 0, 11 bajtów).",
+      "hint": "Nagłówek + nazwa + QTYPE + QCLASS.",
+      "solution": "12 + 19 + 2 + 2 = 35 B. Z OPT: 35 + 11 = 46 B."
+    },
+    {
+      "prompt": "Słowo flag zapytania stuba to 0x0100. Rozpisz je na bity i nazwij ustawione flagi.",
+      "hint": "Bit 15 QR, 14–11 Opcode, 10 AA, 9 TC, 8 RD, 7 RA, 3–0 RCODE.",
+      "solution": "0x0100 = 0000 0001 0000 0000 → ustawiony tylko bit 8: RD. QR=0 (zapytanie), Opcode=0, RCODE=0."
+    },
+    {
+      "prompt": "Serwer autorytatywny odpowiada flagami 0x8400. Rozpisz je i wyjaśnij, czemu nie ma RD ani RA.",
+      "hint": "Resolver pyta serwery autorytatywne bez RD; serwer autorytatywny nie świadczy rekurencji.",
+      "solution": "0x8400 = bit 15 (QR) + bit 10 (AA). RD=0, bo resolver nie prosi o rekurencję, RA=0, bo serwer jej nie świadczy. RCODE=0."
+    },
+    {
+      "prompt": "Resolver odpowiada stubowi. Jakie będzie słowo flag dla poprawnej odpowiedzi, a jakie dla NXDOMAIN?",
+      "hint": "Resolver kopiuje RD, ustawia QR i RA; NXDOMAIN to RCODE 3.",
+      "solution": "Poprawna: QR + RD + RA = 0x8180. NXDOMAIN: 0x8183 (RCODE 3)."
+    },
+    {
+      "prompt": "W odpowiedzi z laboratorium są wskaźniki c0 0c, c0 10 i c0 2f. Na jakie przesunięcia wskazują i jakie nazwy kodują?\nPamiętaj: nazwa pytania zaczyna się na bajcie 12 (03 api 05 atlas 07 example 00).",
+      "hint": "Przesunięcie = 14 młodszych bitów. 0x0c = 12, 0x10 = 16, 0x2f = 47.",
+      "solution": "c0 0c → 12: api.atlas.example. c0 10 → 16: atlas.example (bajt 16 to 05 etykiety atlas). c0 2f → 47: lb.atlas.example (etykieta lb w RDATA CNAME, z końcówką c0 10)."
+    },
+    {
+      "prompt": "RTT: stub → resolver 1 ms, resolver → korzeń 18 ms, → TLD 25 ms, → serwer strefy 9 ms. Pamięć resolvera jest pusta.\nIle trwa rozwiązanie api.atlas.example i ile zapytań wyśle resolver?",
+      "hint": "CNAME wskazuje nazwę w tej samej strefie — serwer odda ją w jednej odpowiedzi.",
+      "solution": "1 + 18 + 25 + 9 = 53 ms, 3 zapytania (korzeń, TLD, atlas)."
+    },
+    {
+      "prompt": "Ten sam resolver po 120 s: rekordy A (TTL 60) wygasły, delegacja atlas.example (TTL 86 400) jest w pamięci.\nIle trwa rozwiązanie i od którego serwera zaczyna resolver?",
+      "hint": "Resolver zaczyna od najbliższej znanej delegacji.",
+      "solution": "Od razu ns1.atlas.example: 1 + 9 = 10 ms, 1 zapytanie."
+    },
+    {
+      "prompt": "Zapytanie o nope.atlas.example zwraca NXDOMAIN z SOA w authority: TTL rekordu SOA 3600, pole minimum 300.\nJak długo resolver zapamięta brak nazwy?",
+      "hint": "RFC 2308: mniejsza z dwóch wartości.",
+      "solution": "min(3600, 300) = 300 s. Drugie zapytanie w tym czasie nie wychodzi poza resolver."
+    },
+    {
+      "prompt": "Odpowiedź autorytatywna zawiera: api CNAME lb (TTL 300) oraz dwa rekordy A dla lb (TTL 60).\nNa jak długo resolver w laboratorium zapamiętuje odpowiedź dla api.atlas.example A i ile bajtów ma ta odpowiedź?",
+      "hint": "Odpowiedź jest tak stara, jak jej najkrócej żyjące ogniwo.",
+      "solution": "Odpowiedź (CNAME + A) zapamiętana na min(300, 60) = 60 s. Rozmiar z kompresją: 84 B."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Pierwsze żądanie wolne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Problem leży po stronie resolvera (walidacja, dostęp do autorytatywnych)",
+        "B": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "C": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "D": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)"
+      },
+      "correct": "C",
+      "explanation": "Ciepła pamięć: 1 ms.",
+      "code": "Pierwsze żądanie po starcie serwisu trwa 60 ms dłużej niż kolejne, a dig pokazuje Query time 53 ms przy pierwszym zapytaniu."
+    },
+    {
+      "question": "Pierwsze żądanie wolne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "B": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "C": "Zapytać resolver z +cd i sprawdzić jego logi",
+        "D": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ciepła pamięć: 1 ms.",
+      "code": "Pierwsze żądanie po starcie serwisu trwa 60 ms dłużej niż kolejne, a dig pokazuje Query time 53 ms przy pierwszym zapytaniu."
+    },
+    {
+      "question": "Pierwsze żądanie wolne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "B": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "C": "Resolver zwraca NOERROR, a przyczyna jest opisana",
+        "D": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ciepła pamięć: 1 ms.",
+      "code": "Pierwsze żądanie po starcie serwisu trwa 60 ms dłużej niż kolejne, a dig pokazuje Query time 53 ms przy pierwszym zapytaniu."
+    },
+    {
+      "question": "UnknownHostException po wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Problem leży po stronie resolvera (walidacja, dostęp do autorytatywnych)",
+        "B": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "C": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "D": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA"
+      },
+      "correct": "D",
+      "explanation": "RFC 2308.",
+      "code": "Nowy rekord dodano 2 minuty temu, a część klientów nadal dostaje UnknownHostException."
+    },
+    {
+      "question": "UnknownHostException po wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "B": "Zapytać resolver z +cd i sprawdzić jego logi",
+        "C": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "D": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 2308.",
+      "code": "Nowy rekord dodano 2 minuty temu, a część klientów nadal dostaje UnknownHostException."
+    },
+    {
+      "question": "UnknownHostException po wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "B": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "C": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "D": "Resolver zwraca NOERROR, a przyczyna jest opisana"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 2308.",
+      "code": "Nowy rekord dodano 2 minuty temu, a część klientów nadal dostaje UnknownHostException."
+    },
+    {
+      "question": "Działa IPv4, nie ma IPv6 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "B": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "C": "Problem leży po stronie resolvera (walidacja, dostęp do autorytatywnych)",
+        "D": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)"
+      },
+      "correct": "D",
+      "explanation": "NODATA to nie NXDOMAIN.",
+      "code": "dig AAAA zwraca status NOERROR i pustą sekcję odpowiedzi."
+    },
+    {
+      "question": "Działa IPv4, nie ma IPv6 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "B": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "C": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "D": "Zapytać resolver z +cd i sprawdzić jego logi"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NODATA to nie NXDOMAIN.",
+      "code": "dig AAAA zwraca status NOERROR i pustą sekcję odpowiedzi."
+    },
+    {
+      "question": "Działa IPv4, nie ma IPv6 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "B": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "C": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "D": "Resolver zwraca NOERROR, a przyczyna jest opisana"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NODATA to nie NXDOMAIN.",
+      "code": "dig AAAA zwraca status NOERROR i pustą sekcję odpowiedzi."
+    },
+    {
+      "question": "SERVFAIL od resolvera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "B": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "C": "Problem leży po stronie resolvera (walidacja, dostęp do autorytatywnych)",
+        "D": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 05/05 o DNSSEC.",
+      "code": "Resolver firmowy zwraca SERVFAIL, a dig +trace z tego samego hosta dochodzi do odpowiedzi."
+    },
+    {
+      "question": "SERVFAIL od resolvera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "B": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "C": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "D": "Zapytać resolver z +cd i sprawdzić jego logi"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/05 o DNSSEC.",
+      "code": "Resolver firmowy zwraca SERVFAIL, a dig +trace z tego samego hosta dochodzi do odpowiedzi."
+    },
+    {
+      "question": "SERVFAIL od resolvera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Resolver zwraca NOERROR, a przyczyna jest opisana",
+        "B": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "C": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "D": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/05 o DNSSEC.",
+      "code": "Resolver firmowy zwraca SERVFAIL, a dig +trace z tego samego hosta dochodzi do odpowiedzi."
+    },
+    {
+      "question": "Duża odpowiedź ginie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "B": "Odpowiedź ma flagę TC, a zapora blokuje TCP/53",
+        "C": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "D": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA"
+      },
+      "correct": "B",
+      "explanation": "Limit 512 B lub bufor EDNS.",
+      "code": "Zapytanie o rekord TXT z wieloma wartościami kończy się timeoutem, małe zapytania działają."
+    },
+    {
+      "question": "Duża odpowiedź ginie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić ruch i sprawdzić flagę TC oraz próbę TCP",
+        "B": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "C": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "D": "Powtórzyć dig i porównać Query time oraz malejący TTL"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Limit 512 B lub bufor EDNS.",
+      "code": "Zapytanie o rekord TXT z wieloma wartościami kończy się timeoutem, małe zapytania działają."
+    },
+    {
+      "question": "Duża odpowiedź ginie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "B": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "C": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "D": "TCP/53 do resolvera jest dozwolony i odpowiedź dociera"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Limit 512 B lub bufor EDNS.",
+      "code": "Zapytanie o rekord TXT z wieloma wartościami kończy się timeoutem, małe zapytania działają."
+    },
+    {
+      "question": "REFUSED z zewnątrz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "B": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "C": "Serwer nie świadczy rekurencji dla obcych klientów, co jest poprawne",
+        "D": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)"
+      },
+      "correct": "C",
+      "explanation": "Otwarty resolver to wzmacniacz ataków.",
+      "code": "Serwer DNS firmy zwraca REFUSED dla zapytań z Internetu o obce domeny."
+    },
+    {
+      "question": "REFUSED z zewnątrz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "B": "Sprawdzić konfigurację allow-recursion i flagę RA",
+        "C": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "D": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Otwarty resolver to wzmacniacz ataków.",
+      "code": "Serwer DNS firmy zwraca REFUSED dla zapytań z Internetu o obce domeny."
+    },
+    {
+      "question": "REFUSED z zewnątrz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "B": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "C": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "D": "Rekurencja tylko dla sieci firmowych, autorytatywnie odpowiada o własnych strefach"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Otwarty resolver to wzmacniacz ataków.",
+      "code": "Serwer DNS firmy zwraca REFUSED dla zapytań z Internetu o obce domeny."
+    },
+    {
+      "question": "Brak AA w odpowiedzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "B": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "C": "Odpowiedź resolvera z pamięci nie jest autorytatywna i to normalne",
+        "D": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)"
+      },
+      "correct": "C",
+      "explanation": "Resolver ustawia ra.",
+      "code": "Inżynier oczekuje flagi aa od resolvera firmowego i uznaje odpowiedź za podejrzaną."
+    },
+    {
+      "question": "Brak AA w odpowiedzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytać serwer autorytatywny z +norecurse",
+        "B": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "C": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "D": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Resolver ustawia ra.",
+      "code": "Inżynier oczekuje flagi aa od resolvera firmowego i uznaje odpowiedź za podejrzaną."
+    },
+    {
+      "question": "Brak AA w odpowiedzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "B": "Zespół rozumie różnicę: aa tylko od serwera strefy",
+        "C": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "D": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Resolver ustawia ra.",
+      "code": "Inżynier oczekuje flagi aa od resolvera firmowego i uznaje odpowiedź za podejrzaną."
+    },
+    {
+      "question": "Glue nieaktualny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "B": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "C": "Rekordy glue w strefie nadrzędnej wskazują stary adres",
+        "D": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA"
+      },
+      "correct": "C",
+      "explanation": "Delegacja żyje do 2 dni (TTL).",
+      "code": "Po zmianie adresu serwera NS część resolverów nie może rozwiązać nazw w strefie."
+    },
+    {
+      "question": "Glue nieaktualny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "B": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "C": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "D": "Sprawdzić delegację i glue dig +trace oraz u rejestratora"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Delegacja żyje do 2 dni (TTL).",
+      "code": "Po zmianie adresu serwera NS część resolverów nie może rozwiązać nazw w strefie."
+    },
+    {
+      "question": "Glue nieaktualny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Glue i rekordy NS w strefie nadrzędnej wskazują aktualne serwery",
+        "B": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "C": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "D": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Delegacja żyje do 2 dni (TTL).",
+      "code": "Po zmianie adresu serwera NS część resolverów nie może rozwiązać nazw w strefie."
+    },
+    {
+      "question": "Sufiks wyszukiwania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "B": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "C": "Resolver systemu doklejał sufiks z linii search w resolv.conf",
+        "D": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 05/07 o ndots.",
+      "code": "Zapytanie o api zwraca adres z innej domeny niż oczekiwana."
+    },
+    {
+      "question": "Sufiks wyszukiwania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "B": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "C": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "D": "Sprawdzić resolv.conf i zapytać o pełną nazwę z kropką na końcu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/07 o ndots.",
+      "code": "Zapytanie o api zwraca adres z innej domeny niż oczekiwana."
+    },
+    {
+      "question": "Sufiks wyszukiwania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aplikacja używa pełnych nazw (FQDN)",
+        "B": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "C": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "D": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/07 o ndots.",
+      "code": "Zapytanie o api zwraca adres z innej domeny niż oczekiwana."
+    },
+    {
+      "question": "Stary adres po migracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "B": "JVM lub klient trzyma własną pamięć adresów niezależną od TTL DNS",
+        "C": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "D": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 05/03.",
+      "code": "Po migracji serwisu część instancji Javy łączy się ze starym adresem przez godzinę."
+    },
+    {
+      "question": "Stary adres po migracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "B": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "C": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "D": "Sprawdzić networkaddress.cache.ttl i pulę połączeń klienta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/03.",
+      "code": "Po migracji serwisu część instancji Javy łączy się ze starym adresem przez godzinę."
+    },
+    {
+      "question": "Stary adres po migracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "B": "Instancje przechodzą na nowy adres w czasie zbliżonym do TTL",
+        "C": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "D": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/03.",
+      "code": "Po migracji serwisu część instancji Javy łączy się ze starym adresem przez godzinę."
+    },
+    {
+      "question": "Wpis w /etc/hosts — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "B": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "C": "Wpis w /etc/hosts ma pierwszeństwo przed DNS w nsswitch",
+        "D": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)"
+      },
+      "correct": "C",
+      "explanation": "dig pomija /etc/hosts.",
+      "code": "Serwis łączy się z wycofanym adresem mimo poprawnego DNS."
+    },
+    {
+      "question": "Wpis w /etc/hosts — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić getent hosts i kolejność w nsswitch.conf",
+        "B": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "C": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "D": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. dig pomija /etc/hosts.",
+      "code": "Serwis łączy się z wycofanym adresem mimo poprawnego DNS."
+    },
+    {
+      "question": "Wpis w /etc/hosts — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "B": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "C": "Wpis usunięty, a getent zwraca adres z DNS",
+        "D": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. dig pomija /etc/hosts.",
+      "code": "Serwis łączy się z wycofanym adresem mimo poprawnego DNS."
+    },
+    {
+      "question": "dig i Java widzą co innego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "B": "dig pyta DNS bezpośrednio, a Java używa resolvera systemu z hosts i pamięcią",
+        "C": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "D": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA"
+      },
+      "correct": "B",
+      "explanation": "getent naśladuje getaddrinfo.",
+      "code": "dig zwraca poprawny adres, a aplikacja Java inny."
+    },
+    {
+      "question": "dig i Java widzą co innego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać getent hosts z wynikiem dig",
+        "B": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "C": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "D": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. getent naśladuje getaddrinfo.",
+      "code": "dig zwraca poprawny adres, a aplikacja Java inny."
+    },
+    {
+      "question": "dig i Java widzą co innego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "B": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "C": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "D": "Obie metody dają ten sam wynik po usunięciu przyczyny"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. getent naśladuje getaddrinfo.",
+      "code": "dig zwraca poprawny adres, a aplikacja Java inny."
+    },
+    {
+      "question": "Netty pomija resolv.conf — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "B": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "C": "Netty używa własnego resolvera asynchronicznego",
+        "D": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji"
+      },
+      "correct": "C",
+      "explanation": "To nie jest getaddrinfo.",
+      "code": "Aplikacja na Netty nie używa wpisów z /etc/hosts dodanych w kontenerze testowym."
+    },
+    {
+      "question": "Netty pomija resolv.conf — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić konfigurację DnsNameResolver i HostsFileEntriesResolver",
+        "B": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "C": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "D": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To nie jest getaddrinfo.",
+      "code": "Aplikacja na Netty nie używa wpisów z /etc/hosts dodanych w kontenerze testowym."
+    },
+    {
+      "question": "Netty pomija resolv.conf — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "B": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "C": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "D": "Resolver aplikacji jest skonfigurowany jawnie i udokumentowany"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To nie jest getaddrinfo.",
+      "code": "Aplikacja na Netty nie używa wpisów z /etc/hosts dodanych w kontenerze testowym."
+    },
+    {
+      "question": "Spoofowana odpowiedź — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "B": "To nie są odpowiedzi na nasze zapytanie — możliwa próba zatrucia",
+        "C": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "D": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)"
+      },
+      "correct": "B",
+      "explanation": "Atak Kaminsky’ego, 2008.",
+      "code": "Analityk widzi odpowiedzi DNS z poprawnym ID, ale z innego portu źródłowego niż zapytanie."
+    },
+    {
+      "question": "Spoofowana odpowiedź — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "B": "Porównać krotkę (adres, port, ID) zapytania i odpowiedzi",
+        "C": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "D": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Atak Kaminsky’ego, 2008.",
+      "code": "Analityk widzi odpowiedzi DNS z poprawnym ID, ale z innego portu źródłowego niż zapytanie."
+    },
+    {
+      "question": "Spoofowana odpowiedź — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "B": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "C": "Resolver akceptuje tylko odpowiedzi pasujące do krotki, losuje ID i port",
+        "D": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Atak Kaminsky’ego, 2008.",
+      "code": "Analityk widzi odpowiedzi DNS z poprawnym ID, ale z innego portu źródłowego niż zapytanie."
+    },
+    {
+      "question": "Czas rozwiązania w logach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "B": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "C": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "D": "Pomiar łączy rozwiązanie nazwy, connect, TLS i odpowiedź"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 06/14.",
+      "code": "Log klienta HTTP pokazuje czas 1,2 s, ale nie wiadomo, ile zajął DNS."
+    },
+    {
+      "question": "Czas rozwiązania w logach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć getAllByName osobno lub włączyć metryki fazy DNS klienta",
+        "B": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "C": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "D": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 06/14.",
+      "code": "Log klienta HTTP pokazuje czas 1,2 s, ale nie wiadomo, ile zajął DNS."
+    },
+    {
+      "question": "Czas rozwiązania w logach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "B": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "C": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "D": "Logi zawierają osobny czas DNS i connect"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 06/14.",
+      "code": "Log klienta HTTP pokazuje czas 1,2 s, ale nie wiadomo, ile zajął DNS."
+    },
+    {
+      "question": "Timeout 5 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "B": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "C": "Pierwszy resolver z resolv.conf nie odpowiada i stub czeka na timeout",
+        "D": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)"
+      },
+      "correct": "C",
+      "explanation": "Domyślny timeout glibc: 5 s.",
+      "code": "Rozwiązanie nazwy czasem trwa dokładnie 5 s."
+    },
+    {
+      "question": "Timeout 5 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "B": "Sprawdzić listę nameserver i opcje timeout, attempts",
+        "C": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "D": "Powtórzyć dig i porównać Query time oraz malejący TTL"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Domyślny timeout glibc: 5 s.",
+      "code": "Rozwiązanie nazwy czasem trwa dokładnie 5 s."
+    },
+    {
+      "question": "Timeout 5 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Niedziałający resolver usunięty, a czas rozwiązania stabilny",
+        "B": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "C": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "D": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Domyślny timeout glibc: 5 s.",
+      "code": "Rozwiązanie nazwy czasem trwa dokładnie 5 s."
+    },
+    {
+      "question": "Literówka w nazwie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "B": "Nazwa nie istnieje — NXDOMAIN z powodu literówki",
+        "C": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "D": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji"
+      },
+      "correct": "B",
+      "explanation": "Wyjątek zawiera nazwę.",
+      "code": "Aplikacja zgłasza UnknownHostException dla api.atlas.exmaple."
+    },
+    {
+      "question": "Literówka w nazwie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "B": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "C": "Odczytać dokładną nazwę z wyjątku i zapytać dig",
+        "D": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wyjątek zawiera nazwę.",
+      "code": "Aplikacja zgłasza UnknownHostException dla api.atlas.exmaple."
+    },
+    {
+      "question": "Literówka w nazwie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja ma poprawną nazwę, a test integracyjny sprawdza rozwiązanie przy starcie",
+        "B": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "C": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "D": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wyjątek zawiera nazwę.",
+      "code": "Aplikacja zgłasza UnknownHostException dla api.atlas.exmaple."
+    },
+    {
+      "question": "CNAME do innej strefy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "B": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "C": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "D": "Resolver musi podążyć za CNAME do innej strefy i jej delegacji"
+      },
+      "correct": "D",
+      "explanation": "Każde ogniwo ma własne TTL.",
+      "code": "Rozwiązanie aliasu do CDN trwa dłużej niż nazwy w strefie firmy."
+    },
+    {
+      "question": "CNAME do innej strefy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "B": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "C": "Prześledzić łańcuch dig +trace dla nazwy docelowej",
+        "D": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Każde ogniwo ma własne TTL.",
+      "code": "Rozwiązanie aliasu do CDN trwa dłużej niż nazwy w strefie firmy."
+    },
+    {
+      "question": "CNAME do innej strefy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "B": "Czas rozwiązania zmierzony i akceptowalny, a TTL łańcucha znany",
+        "C": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "D": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Każde ogniwo ma własne TTL.",
+      "code": "Rozwiązanie aliasu do CDN trwa dłużej niż nazwy w strefie firmy."
+    },
+    {
+      "question": "Za długi TTL przed migracją — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klienci będą trzymać stary adres nawet do doby",
+        "B": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)",
+        "C": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "D": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 05/03.",
+      "code": "Przed planowaną zmianą adresu rekord ma TTL 86 400 s."
+    },
+    {
+      "question": "Za długi TTL przed migracją — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "B": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "C": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "D": "Sprawdzić TTL rekordu i zaplanować jego obniżenie z wyprzedzeniem"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/03.",
+      "code": "Przed planowaną zmianą adresu rekord ma TTL 86 400 s."
+    },
+    {
+      "question": "Za długi TTL przed migracją — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany",
+        "B": "TTL obniżony co najmniej jeden stary TTL przed migracją",
+        "C": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "D": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/03.",
+      "code": "Przed planowaną zmianą adresu rekord ma TTL 86 400 s."
+    },
+    {
+      "question": "Otwarty resolver w chmurze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver testowy jest wystawiony publicznie",
+        "B": "Resolver miał zimną pamięć i przeszedł całą ścieżkę delegacji",
+        "C": "Resolvery pamiętają wcześniejszy NXDOMAIN przez czas z SOA",
+        "D": "Nazwa istnieje, ale nie ma rekordu AAAA (NODATA)"
+      },
+      "correct": "A",
+      "explanation": "Otwarte resolvery służą do ataków wzmocnienia.",
+      "code": "Skaner zewnętrzny zgłasza, że maszyna wirtualna odpowiada rekurencyjnie na zapytania z Internetu."
+    },
+    {
+      "question": "Otwarty resolver w chmurze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać SOA strefy (TTL i minimum) i czas pierwszego zapytania",
+        "B": "Powtórzyć dig i porównać Query time oraz malejący TTL",
+        "C": "Porównać odpowiedzi dla A i AAAA oraz SOA w authority",
+        "D": "Sprawdzić reguły grupy zabezpieczeń dla UDP/53 i konfigurację rekurencji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Otwarte resolvery służą do ataków wzmocnienia.",
+      "code": "Skaner zewnętrzny zgłasza, że maszyna wirtualna odpowiada rekurencyjnie na zapytania z Internetu."
+    },
+    {
+      "question": "Otwarty resolver w chmurze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po upływie TTL negatywnego wszyscy klienci rozwiązują nazwę",
+        "B": "Kolejne zapytania mają czas pojedynczych ms, a pomiar DNS jest logowany osobno",
+        "C": "Port 53 dostępny tylko z sieci wewnętrznej",
+        "D": "Klient używa adresu IPv4 bez opóźnienia, a brak AAAA jest udokumentowany"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Otwarte resolvery służą do ataków wzmocnienia.",
+      "code": "Skaner zewnętrzny zgłasza, że maszyna wirtualna odpowiada rekurencyjnie na zapytania z Internetu."
+    },
+    {
+      "question": "Jaką flagę ustawia stub w zapytaniu do resolvera?",
+      "options": {
+        "A": "AA",
+        "B": "RA",
+        "C": "RD",
+        "D": "TC"
+      },
+      "correct": "C",
+      "explanation": "Recursion desired."
+    },
+    {
+      "question": "Co oznacza flaga AA?",
+      "options": {
+        "A": "Odpowiedź pochodzi z serwera autorytatywnego dla strefy",
+        "B": "Odpowiedź jest obcięta",
+        "C": "Rekurencja jest dostępna",
+        "D": "Odpowiedź jest zaszyfrowana"
+      },
+      "correct": "A",
+      "explanation": "Authoritative answer."
+    },
+    {
+      "question": "Co oznacza flaga TC?",
+      "options": {
+        "A": "Rekurencja dostępna",
+        "B": "Odpowiedź obcięta — ponów zapytanie przez TCP",
+        "C": "Odpowiedź autorytatywna",
+        "D": "Błąd serwera"
+      },
+      "correct": "B",
+      "explanation": "Truncated."
+    },
+    {
+      "question": "Ile bajtów ma nagłówek wiadomości DNS?",
+      "options": {
+        "A": "8",
+        "B": "20",
+        "C": "16",
+        "D": "12"
+      },
+      "correct": "D",
+      "explanation": "ID, flagi i 4 liczniki."
+    },
+    {
+      "question": "Jaki kod odpowiedzi oznacza, że nazwa nie istnieje?",
+      "options": {
+        "A": "NXDOMAIN (3)",
+        "B": "SERVFAIL (2)",
+        "C": "NOERROR (0)",
+        "D": "REFUSED (5)"
+      },
+      "correct": "A",
+      "explanation": "Dla żadnego typu."
+    },
+    {
+      "question": "Co oznacza NOERROR z pustą sekcją odpowiedzi?",
+      "options": {
+        "A": "Błąd resolvera",
+        "B": "Nazwa nie istnieje",
+        "C": "Odpowiedź obcięta",
+        "D": "NODATA: nazwa istnieje, ale nie ma rekordu tego typu"
+      },
+      "correct": "D",
+      "explanation": "SOA w authority."
+    },
+    {
+      "question": "Jak długo resolver pamięta NXDOMAIN (RFC 2308)?",
+      "options": {
+        "A": "Zawsze 60 s",
+        "B": "min(TTL rekordu SOA, pole minimum SOA)",
+        "C": "Tyle co TTL rekordu A",
+        "D": "Do restartu"
+      },
+      "correct": "B",
+      "explanation": "TTL negatywny."
+    },
+    {
+      "question": "Co zawiera odpowiedź delegująca?",
+      "options": {
+        "A": "Rekord A w answer z AA",
+        "B": "Rekord CNAME",
+        "C": "Rekordy NS w authority i adresy glue w additional",
+        "D": "Tylko SOA"
+      },
+      "correct": "C",
+      "explanation": "Bez flagi AA."
+    },
+    {
+      "question": "Jaki port i protokół używa klasyczny DNS?",
+      "options": {
+        "A": "UDP/853",
+        "B": "UDP/5353",
+        "C": "TCP/443",
+        "D": "UDP/53, z TCP/53 dla dużych odpowiedzi i transferów"
+      },
+      "correct": "D",
+      "explanation": "TCP/53 nie jest opcjonalny."
+    },
+    {
+      "question": "Jaki rozmiar bufora EDNS zaleca DNS Flag Day 2020?",
+      "options": {
+        "A": "1500 bajtów",
+        "B": "1232 bajty",
+        "C": "4096 bajtów",
+        "D": "512 bajtów"
+      },
+      "correct": "B",
+      "explanation": "Unika fragmentacji IP."
+    },
+    {
+      "question": "Co oznacza wskaźnik c0 0c w wiadomości DNS?",
+      "options": {
+        "A": "Nazwę zaczynającą się na bajcie 12 — nazwę pytania",
+        "B": "Koniec wiadomości",
+        "C": "Długość etykiety 192",
+        "D": "Typ rekordu"
+      },
+      "correct": "A",
+      "explanation": "Kompresja RFC 1035 §4.1.4."
+    },
+    {
+      "question": "Ile bajtów maksymalnie ma etykieta DNS?",
+      "options": {
+        "A": "32",
+        "B": "128",
+        "C": "63",
+        "D": "255"
+      },
+      "correct": "C",
+      "explanation": "Dwa najstarsze bity długości zarezerwowane dla wskaźników."
+    },
+    {
+      "question": "Czym różni się dig +trace od zwykłego dig?",
+      "options": {
+        "A": "Pokazuje plik hosts",
+        "B": "Używa DoH",
+        "C": "Przechodzi delegacje od korzenia sam, z pominięciem resolvera",
+        "D": "Pyta tylko pamięć podręczną"
+      },
+      "correct": "C",
+      "explanation": "Dobre do sprawdzania delegacji."
+    },
+    {
+      "question": "Które narzędzie pokaże wynik zgodny z resolverem systemu (hosts + DNS)?",
+      "options": {
+        "A": "nslookup",
+        "B": "getent hosts",
+        "C": "host",
+        "D": "dig"
+      },
+      "correct": "B",
+      "explanation": "dig pomija nsswitch."
+    },
+    {
+      "question": "Jak nazywa się SPI resolvera adresów w JDK 18+?",
+      "options": {
+        "A": "HostResolverSPI",
+        "B": "DnsResolverFactory",
+        "C": "NameServiceProvider",
+        "D": "InetAddressResolverProvider"
+      },
+      "correct": "D",
+      "explanation": "JEP 418."
+    },
+    {
+      "question": "Jaka jest domyślna właściwość JVM dla pamięci nieudanych rozwiązań?",
+      "options": {
+        "A": "networkaddress.cache.negative.ttl",
+        "B": "java.net.dnsCache",
+        "C": "sun.net.dns.ttl",
+        "D": "jdk.dns.fail"
+      },
+      "correct": "A",
+      "explanation": "Domyślnie 10 s."
+    },
+    {
+      "question": "Ile zapytań wysłał resolver przy zimnej pamięci w laboratorium?",
+      "options": {
+        "A": "4",
+        "B": "2",
+        "C": "1",
+        "D": "3"
+      },
+      "correct": "D",
+      "explanation": "Korzeń, TLD, strefa."
+    },
+    {
+      "question": "Ile trwało zimne rozwiązanie w laboratorium?",
+      "options": {
+        "A": "1 ms",
+        "B": "18 ms",
+        "C": "53 ms",
+        "D": "10 ms"
+      },
+      "correct": "C",
+      "explanation": "1 + 18 + 25 + 9."
+    },
+    {
+      "question": "Ile bajtów ma odpowiedź autorytatywna z laboratorium?",
+      "options": {
+        "A": "84",
+        "B": "71",
+        "C": "35",
+        "D": "512"
+      },
+      "correct": "A",
+      "explanation": "CNAME i dwa rekordy A z kompresją."
+    },
+    {
+      "question": "Dlaczego resolver losuje ID i port źródłowy zapytania?",
+      "options": {
+        "A": "Bo wymaga tego EDNS",
+        "B": "Utrudnia podszycie się pod odpowiedź (zatrucie pamięci)",
+        "C": "Dla kompresji",
+        "D": "Dla równoważenia obciążenia"
+      },
+      "correct": "B",
+      "explanation": "16 bitów ID to za mało bez losowego portu."
+    },
+    {
+      "question": "Ile bajtów zajmuje nazwa api.atlas.example w wiadomości?",
+      "options": {
+        "A": "20",
+        "B": "19",
+        "C": "17",
+        "D": "18"
+      },
+      "correct": "B",
+      "explanation": "Kropki zamieniają się w bajty długości.",
+      "code": "Zakoduj nazwę api.atlas.example w formacie etykiet DNS (RFC 1035). Ile bajtów zajmie?"
+    },
+    {
+      "question": "Jaki bajt kończy zakodowaną nazwę?",
+      "options": {
+        "A": "c0",
+        "B": "2e",
+        "C": "ff",
+        "D": "00"
+      },
+      "correct": "D",
+      "explanation": "Etykieta korzenia ma długość 0.",
+      "code": "Zakoduj nazwę api.atlas.example w formacie etykiet DNS (RFC 1035). Ile bajtów zajmie?"
+    },
+    {
+      "question": "Ile bajtów ma zapytanie bez EDNS?",
+      "options": {
+        "A": "47",
+        "B": "12",
+        "C": "35",
+        "D": "31"
+      },
+      "correct": "C",
+      "explanation": "12 + 19 + 4.",
+      "code": "Zapytanie o api.atlas.example A bez EDNS. Policz długość całej wiadomości, a potem z rekordem OPT (EDNS 0, 11 bajtów)."
+    },
+    {
+      "question": "Ile bajtów ma zapytanie z rekordem OPT?",
+      "options": {
+        "A": "46",
+        "B": "57",
+        "C": "35",
+        "D": "40"
+      },
+      "correct": "A",
+      "explanation": "OPT: nazwa 0, typ, klasa, TTL, RDLENGTH.",
+      "code": "Zapytanie o api.atlas.example A bez EDNS. Policz długość całej wiadomości, a potem z rekordem OPT (EDNS 0, 11 bajtów)."
+    },
+    {
+      "question": "Która flaga jest ustawiona w 0x0100?",
+      "options": {
+        "A": "TC",
+        "B": "RA",
+        "C": "AA",
+        "D": "RD"
+      },
+      "correct": "D",
+      "explanation": "Bit 8.",
+      "code": "Słowo flag zapytania stuba to 0x0100. Rozpisz je na bity i nazwij ustawione flagi."
+    },
+    {
+      "question": "Jaka wartość QR ma zapytanie?",
+      "options": {
+        "A": "0",
+        "B": "Zawsze równa RA",
+        "C": "Zależy od RD",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "QR=1 tylko w odpowiedzi.",
+      "code": "Słowo flag zapytania stuba to 0x0100. Rozpisz je na bity i nazwij ustawione flagi."
+    },
+    {
+      "question": "Jakie flagi są w 0x8400?",
+      "options": {
+        "A": "QR i RA",
+        "B": "QR i AA",
+        "C": "QR, RD i RA",
+        "D": "RD i RA"
+      },
+      "correct": "B",
+      "explanation": "Odpowiedź autorytatywna.",
+      "code": "Serwer autorytatywny odpowiada flagami 0x8400. Rozpisz je i wyjaśnij, czemu nie ma RD ani RA."
+    },
+    {
+      "question": "Jakie flagi ma delegacja od korzenia w laboratorium?",
+      "options": {
+        "A": "0x8400",
+        "B": "0x0100",
+        "C": "0x8000 (tylko QR)",
+        "D": "0x8180"
+      },
+      "correct": "C",
+      "explanation": "Bez AA — to nie odpowiedź.",
+      "code": "Serwer autorytatywny odpowiada flagami 0x8400. Rozpisz je i wyjaśnij, czemu nie ma RD ani RA."
+    },
+    {
+      "question": "Jakie flagi ma poprawna odpowiedź resolvera dla stuba?",
+      "options": {
+        "A": "0x0100",
+        "B": "0x8180",
+        "C": "0x8400",
+        "D": "0x8183"
+      },
+      "correct": "B",
+      "explanation": "QR, RD, RA.",
+      "code": "Resolver odpowiada stubowi. Jakie będzie słowo flag dla poprawnej odpowiedzi, a jakie dla NXDOMAIN?"
+    },
+    {
+      "question": "Jakie flagi ma NXDOMAIN od resolvera?",
+      "options": {
+        "A": "0x8183",
+        "B": "0x8403",
+        "C": "0x8180",
+        "D": "0x8182"
+      },
+      "correct": "A",
+      "explanation": "RCODE 3 w najmłodszych bitach.",
+      "code": "Resolver odpowiada stubowi. Jakie będzie słowo flag dla poprawnej odpowiedzi, a jakie dla NXDOMAIN?"
+    },
+    {
+      "question": "Na jakie przesunięcie wskazuje c0 2f?",
+      "options": {
+        "A": "12",
+        "B": "192",
+        "C": "47",
+        "D": "2f00"
+      },
+      "correct": "C",
+      "explanation": "0x2f = 47.",
+      "code": "W odpowiedzi z laboratorium są wskaźniki c0 0c, c0 10 i c0 2f. Na jakie przesunięcia wskazują i jakie nazwy kodują?\nPamiętaj: nazwa pytania zaczyna się na bajcie 12 (03 api 05 atlas 07 example 00)."
+    },
+    {
+      "question": "Jaką nazwę koduje c0 10 w tej odpowiedzi?",
+      "options": {
+        "A": "api.atlas.example.",
+        "B": "example.",
+        "C": "lb.atlas.example.",
+        "D": "atlas.example."
+      },
+      "correct": "D",
+      "explanation": "Bajt 16 to początek etykiety atlas.",
+      "code": "W odpowiedzi z laboratorium są wskaźniki c0 0c, c0 10 i c0 2f. Na jakie przesunięcia wskazują i jakie nazwy kodują?\nPamiętaj: nazwa pytania zaczyna się na bajcie 12 (03 api 05 atlas 07 example 00)."
+    },
+    {
+      "question": "Ile trwa zimne rozwiązanie (ms)?",
+      "options": {
+        "A": "52",
+        "B": "35",
+        "C": "62",
+        "D": "53"
+      },
+      "correct": "D",
+      "explanation": "Z 1 ms do stuba.",
+      "code": "RTT: stub → resolver 1 ms, resolver → korzeń 18 ms, → TLD 25 ms, → serwer strefy 9 ms. Pamięć resolvera jest pusta.\nIle trwa rozwiązanie api.atlas.example i ile zapytań wyśle resolver?"
+    },
+    {
+      "question": "Ile zapytań wyśle resolver?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "1",
+        "D": "4"
+      },
+      "correct": "A",
+      "explanation": "CNAME i A w jednej odpowiedzi.",
+      "code": "RTT: stub → resolver 1 ms, resolver → korzeń 18 ms, → TLD 25 ms, → serwer strefy 9 ms. Pamięć resolvera jest pusta.\nIle trwa rozwiązanie api.atlas.example i ile zapytań wyśle resolver?"
+    },
+    {
+      "question": "Ile trwa rozwiązanie po wygaśnięciu A (ms)?",
+      "options": {
+        "A": "28",
+        "B": "53",
+        "C": "10",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Delegacja w pamięci.",
+      "code": "Ten sam resolver po 120 s: rekordy A (TTL 60) wygasły, delegacja atlas.example (TTL 86 400) jest w pamięci.\nIle trwa rozwiązanie i od którego serwera zaczyna resolver?"
+    },
+    {
+      "question": "Od którego serwera zaczyna resolver?",
+      "options": {
+        "A": "Od korzenia",
+        "B": "Od serwera strefy atlas.example",
+        "C": "Od TLD",
+        "D": "Od stuba"
+      },
+      "correct": "B",
+      "explanation": "Najbliższa znana delegacja.",
+      "code": "Ten sam resolver po 120 s: rekordy A (TTL 60) wygasły, delegacja atlas.example (TTL 86 400) jest w pamięci.\nIle trwa rozwiązanie i od którego serwera zaczyna resolver?"
+    },
+    {
+      "question": "Ile sekund resolver pamięta NXDOMAIN?",
+      "options": {
+        "A": "300",
+        "B": "0",
+        "C": "60",
+        "D": "3600"
+      },
+      "correct": "A",
+      "explanation": "min(TTL SOA, minimum).",
+      "code": "Zapytanie o nope.atlas.example zwraca NXDOMAIN z SOA w authority: TTL rekordu SOA 3600, pole minimum 300.\nJak długo resolver zapamięta brak nazwy?"
+    },
+    {
+      "question": "Co się stanie, gdy ktoś doda rekord minutę po zapytaniu?",
+      "options": {
+        "A": "Od razu zobaczą nowy rekord",
+        "B": "Dostaną SERVFAIL",
+        "C": "Dostaną NODATA",
+        "D": "Klienci tego resolvera dostaną NXDOMAIN jeszcze przez około 4 minuty"
+      },
+      "correct": "D",
+      "explanation": "Pamięć negatywna.",
+      "code": "Zapytanie o nope.atlas.example zwraca NXDOMAIN z SOA w authority: TTL rekordu SOA 3600, pole minimum 300.\nJak długo resolver zapamięta brak nazwy?"
+    },
+    {
+      "question": "Na ile sekund zapamiętano odpowiedź?",
+      "options": {
+        "A": "300",
+        "B": "60",
+        "C": "86400",
+        "D": "360"
+      },
+      "correct": "B",
+      "explanation": "Minimum TTL łańcucha.",
+      "code": "Odpowiedź autorytatywna zawiera: api CNAME lb (TTL 300) oraz dwa rekordy A dla lb (TTL 60).\nNa jak długo resolver w laboratorium zapamiętuje odpowiedź dla api.atlas.example A i ile bajtów ma ta odpowiedź?"
+    },
+    {
+      "question": "Ile bajtów ma odpowiedź autorytatywna?",
+      "options": {
+        "A": "128",
+        "B": "35",
+        "C": "84",
+        "D": "71"
+      },
+      "correct": "C",
+      "explanation": "Z kompresją nazw.",
+      "code": "Odpowiedź autorytatywna zawiera: api CNAME lb (TTL 300) oraz dwa rekordy A dla lb (TTL 60).\nNa jak długo resolver w laboratorium zapamiętuje odpowiedź dla api.atlas.example A i ile bajtów ma ta odpowiedź?"
+    }
+  ]
 }
