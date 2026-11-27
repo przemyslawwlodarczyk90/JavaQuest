@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "„U mnie działa” — trzy punkty widzenia",
+      "body": "Zgłoszenie: część użytkowników nie może otworzyć reports.atlas.example, deweloper sprawdza dig-iem z laptopa i widzi poprawny adres. To nie jest sprzeczność — każde narzędzie pyta z innego miejsca: proces Javy przez resolver systemu i własną pamięć, dig bezpośrednio wybrany serwer, dig +trace od korzenia z pominięciem resolvera, a przeglądarka może używać własnego DoH.\n\nW tej lekcji poznasz narzędzia diagnostyczne DNS na Linuksie, Windows i w JVM, nauczysz się czytać każdą linię wyjścia dig i łączyć pomiary w pary (resolver kontra serwer autorytatywny, z walidacją i bez). Laboratorium parsuje osiem przebiegów dig i automatycznie stawia diagnozę.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Narzędzia i co omijają",
+      "body": "dig (BIND), kdig (Knot), drill (ldns): wysyłają zapytanie DNS bezpośrednio do serwera z /etc/resolv.conf lub wskazanego @serwer — omijają /etc/hosts, nsswitch, pamięć systemu i JVM. delv: dig z pełną walidacją DNSSEC po stronie klienta. nslookup: starsze, na Windows i Linux; „Non-authoritative answer” oznacza brak flagi AA.\n\ngetent ahosts nazwa (Linux): pyta tak jak getaddrinfo, czyli jak proces Javy — z /etc/hosts i nsswitch. resolvectl query/status/statistics (systemd-resolved): pokazuje, którego serwera używa każde łącze, oraz pamięć. Windows: Resolve-DnsName (PowerShell; -Server, -Type, -DnsOnly, -NoHostsFile, -CacheOnly), ipconfig /displaydns i Clear-DnsClientCache. Przechwycenie: tcpdump -n port 53, w Wiresharku filtr dns.",
+      "code": null,
+      "image": "netsec/ns05-04-1.svg",
+      "imageAlt": "Kto pyta i co omija. dig / kdig / drill: serwer wprost: bez hosts i nsswitch: bez pamięci systemu. getent / Resolve-DnsName: jak getaddrinfo: hosts, nsswitch: pamięć systemu. Proces Javy: getaddrinfo: + pamięć JVM 30 s: + pule połączeń. Porównuj pomiary z tego samego miejsca co aplikacja."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Pytanie o drogę w trzech miejscach",
+      "body": "Pytasz sąsiada (resolver systemu z pamięcią), dzwonisz do informacji miejskiej (dig @resolver) i sam sprawdzasz plan w urzędzie (dig @serwer-autorytatywny +norecurse). Jeśli sąsiad mówi „tej ulicy nie ma”, a urząd ma ją w planie od godziny — sąsiad pamięta stary plan. Jeśli informacja odmawia odpowiedzi, a urząd odpowiada — informacja ma problem. Diagnoza powstaje z porównania odpowiedzi, nie z jednej z nich.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Anatomia wyjścia dig",
+      "body": "Linia ->>HEADER<<-: status (NOERROR, NXDOMAIN, SERVFAIL, REFUSED) i ID. Linia flags: qr (odpowiedź), aa (autorytatywna), rd/ra (rekurencja żądana/dostępna), tc (obcięta), ad (dane uwierzytelnione DNSSEC), cd (walidacja wyłączona). OPT PSEUDOSECTION: EDNS, bufor UDP i — w nowszych wersjach — Extended DNS Error (EDE, RFC 8914) z kodem przyczyny. Sekcje QUESTION, ANSWER, AUTHORITY, ADDITIONAL z TTL. Stopka: Query time (czas odpowiedzi), SERVER (kto odpowiedział, port, UDP/TCP), MSG SIZE.\n\nW pierwszym przebiegu laboratorium resolver zwraca CNAME z TTL 241 i A z TTL 41 w 3 ms: wpisy leżą w pamięci od 59 s (CNAME) i 19 s (A), a odpowiedź przyszła bez pytania serwera strefy.",
+      "code": null,
+      "image": "netsec/ns05-04-2.svg",
+      "imageAlt": "Wyjście dig: co czytać. Nagłówek: status, id: flags: qr rd ra: aa, tc, ad, cd. Sekcje: ANSWER z TTL: AUTHORITY: SOA, NS: EDE w OPT. Stopka: Query time: SERVER (UDP/TCP): MSG SIZE. TTL mniejszy niż w strefie = odpowiedź z pamięci resolvera."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ściąga poleceń",
+      "body": "Te same pytania w różnych narzędziach. Zawsze zapisuj nazwę, typ, serwer i czas pomiaru.",
+      "code": "dig api.atlas.example A                         # resolver z resolv.conf\ndig @192.0.2.53 api.atlas.example A +noall +comments +answer\ndig @ns1.atlas.example api.atlas.example A +norecurse   # źródło: szukaj flagi aa\ndig +trace api.atlas.example                    # delegacje od korzenia\ndig api.atlas.example A +dnssec +multi          # RRSIG, flaga ad\ndig pay.partner.example A +cd                   # bez walidacji DNSSEC\ndig atlas.example TXT +tcp                      # wymuszony TCP\ndig -x 198.51.100.80                            # PTR\ngetent ahosts api.atlas.example                 # jak getaddrinfo (Java)\nresolvectl query api.atlas.example; resolvectl statistics; resolvectl flush-caches\n\n# Windows PowerShell\nResolve-DnsName api.atlas.example -Type A -Server 192.0.2.53 -DnsOnly\nResolve-DnsName api.atlas.example -CacheOnly\nClear-DnsClientCache\n\n# Java (jshell)\njshell> java.util.Arrays.toString(java.net.InetAddress.getAllByName(\"api.atlas.example\"))"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: parser dig i diagnoza",
+      "body": "Skrypt Pythona zawiera osiem syntetycznych przebiegów dig w formacie BIND 9.18. Parser wyciąga status, flagi, sekcje z TTL, czas, serwer, transport, rozmiar i EDE, a klasyfikator łączy pary pomiarów: NXDOMAIN z resolvera z odpowiedzią autorytatywną oraz SERVFAIL z wynikiem z +cd.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns05_04_dig_triage_lab.py\n\n; <<>> DiG 9.18.28 <<>> api.atlas.example A\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 11037\n;; flags: qr rd ra; QUERY: 1, ANSWER: 3, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;api.atlas.example.\t\tIN\tA\n\n;; ANSWER SECTION:\napi.atlas.example.\t241\tIN\tCNAME\tlb.atlas.example.\nlb.atlas.example.\t41\tIN\tA\t198.51.100.80\nlb.atlas.example.\t41\tIN\tA\t198.51.100.81\n\n;; Query time: 3 msec\n;; SERVER: 192.0.2.53#53(192.0.2.53) (UDP)\n;; WHEN: Fri Nov 27 10:15:02 CET 2026\n;; MSG SIZE  rcvd: 104\n\n== Diagnozy ==\ncache       → odpowiedź z resolvera (rekurencja, prawdopodobnie z pamięci)\nauth        → odpowiedź autorytatywna ze strefy\nnx_resolver → zapamiętany NXDOMAIN w resolverze — rekord istnieje u źródła\nservfail    → błąd walidacji DNSSEC u resolvera (z +cd dane przechodzą)\ntc          → odpowiedź obcięta po UDP, pełna przez TCP — TCP/53 musi być dozwolony\ntimeout     → brak odpowiedzi serwera (timeout) — sprawdź osiągalność UDP/TCP 53 i adres serwera\nrefused     → serwer odmawia (brak rekurencji/ACL) — pytaj właściwy resolver lub serwer autorytatywny o jego strefę\nnodata      → NODATA — nazwa istnieje, brak rekordu tego typu\n\nNXDOMAIN zapamiętany 88 s temu, zostało 212 s\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Procedura triażu DNS",
+      "body": "1. Z miejsca, gdzie działa aplikacja (ten sam host, pod, sieć), wykonaj getent ahosts — to widzi proces.\n2. dig do resolvera z resolv.conf: status, flagi, TTL, Query time, SERVER.\n3. dig do serwera autorytatywnego z +norecurse: czy źródło ma poprawne dane (flaga aa)?\n4. Różnice: źródło OK, resolver nie → pamięć resolvera (TTL), widok (split horizon) albo walidacja. Źródło też źle → problem strefy.\n5. SERVFAIL: powtórz z +cd. NOERROR z +cd → DNSSEC (szczegóły w EDE i delv).\n6. Brak odpowiedzi: dig +tcp, inny resolver, tcpdump port 53 — czy pakiety wychodzą i wracają?\n7. Odpowiedzi różne z różnych miejsc: zapisz punkt widzenia każdego pomiaru (adres źródłowy decyduje o widoku i o odpowiedzi GeoDNS).\n8. Zapisz kartę pomiaru: nazwa, typ, serwer, czas, status, flagi, TTL, odpowiedź.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Pary pomiarów: resolver kontra źródło",
+      "body": "Najwięcej mówią pary. NXDOMAIN z resolvera i NOERROR z flagą aa ze źródła: rekord istnieje, a resolver pamięta odpowiedź negatywną — w laboratorium SOA w sekcji AUTHORITY ma TTL 212, czyli błąd zapamiętano 88 s temu i będzie oddawany jeszcze 212 s. Rozwiązanie: poczekać albo wyczyścić pamięć resolvera dla tej nazwy (np. unbound-control flush_negative, rndc flushname).\n\nSERVFAIL bez +cd i NOERROR z +cd: dane istnieją, ale walidacja DNSSEC się nie udaje. EDE 7 (Signature Expired) wskazuje wygasłe podpisy RRSIG po stronie strefy — to problem właściciela domeny partnera, nie Twojej sieci. Bez EDE użyj delv @resolver nazwa lub dig +dnssec +multi i porównaj daty ważności RRSIG.",
+      "code": null,
+      "image": "netsec/ns05-04-3.svg",
+      "imageAlt": "Pary pomiarów. Resolver: NXDOMAIN: źródło: NOERROR aa: → zapamiętany błąd: flushname / czekaj. Resolver: SERVFAIL: z +cd: NOERROR: → DNSSEC (EDE 7): naprawia strefa. UDP: TC: TCP: pełna: → TCP/53: musi być otwarty. Jedna odpowiedź to objaw; para odpowiedzi to diagnoza."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdy nie ma odpowiedzi albo jest odmowa",
+      "body": "Brak odpowiedzi: dig próbuje 3 razy po 5 s (domyślne +tries=3, +time=5), więc „no servers could be reached” pojawia się po około 15 s. glibc w resolv.conf ma domyślnie timeout 5 s i attempts 2 dla każdego serwera — aplikacja Java czeka do 10 s na jeden niedziałający resolver, zanim spróbuje następnego. Typowe przyczyny: zły adres resolvera, zapora (UDP/53 lub TCP/53), resolver przeciążony.\n\nREFUSED z ostrzeżeniem „recursion requested but not available”: pytasz serwer autorytatywny lub resolver, który nie świadczy rekurencji dla Twojego adresu (EDE 18 Prohibited). To zwykle poprawna konfiguracja serwera, a błąd jest w wyborze serwera. TC i „Truncated, retrying in TCP mode”: odpowiedź (tu 12 rekordów TXT, 2871 B) nie mieści się w buforze UDP; dig ponawia przez TCP, a aplikacja zrobi to samo tylko, jeśli TCP/53 jest dozwolony.",
+      "code": null,
+      "image": "netsec/ns05-04-4.svg",
+      "imageAlt": "Cisza i odmowa. Timeout: dig: 3 × 5 s: glibc: 5 s × 2: zapora, adres. REFUSED: brak ra: EDE 18 Prohibited: zły serwer. NODATA: NOERROR, 0 odpowiedzi: SOA w AUTHORITY: brak typu. Zawsze czytaj pełny status — +short ukrywa różnicę."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki narzędzi",
+      "body": "dig nie czyta /etc/hosts ani nsswitch, więc może pokazywać coś innego niż aplikacja; getent pokazuje to, co widzi getaddrinfo, ale nie pamięć JVM. +short ukrywa status — pusta odpowiedź może być NXDOMAIN, NODATA lub SERVFAIL. dig +trace omija resolver i jego widok — dla stref wewnętrznych (split horizon) pokaże wersję publiczną. nslookup na Windows używa serwera z interfejsu, ale Resolve-DnsName bez -DnsOnly sprawdza też plik hosts i pamięć.\n\nW kontenerach i Kubernetes dig musi działać w tym samym podzie (kubectl debug, obraz z narzędziami): resolv.conf węzła jest inny niż poda. Przeglądarki mogą używać własnego DoH (lekcja 05/05), więc test w przeglądarce nie mówi nic o resolverze systemu. Wreszcie: pamięć resolvera jest wspólna — wyczyszczenie jej na produkcji wpływa na wszystkich.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Karta pomiaru i dowody",
+      "body": "Każdy pomiar DNS to dowód tylko z określonego punktu i chwili. Karta pomiaru: nazwa i typ, polecenie, adres źródłowy (host/pod/sieć), serwer, który odpowiedział (SERVER), czas (WHEN), status i flagi, odpowiedź z TTL, czas zapytania, EDE. Do zgłoszeń dołącz pełne wyjście, nie +short.\n\nDla Java developera dobrym nawykiem jest log zdarzenia rozwiązania nazwy w aplikacji: nazwa, czas, liczba adresów, wyjątek. Z takim logiem porównujesz zachowanie procesu z dig i getent bez zgadywania, co aplikacja „widziała”.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Diagnoza z jednego punktu",
+      "body": "Deweloper sprawdza z laptopa, przez VPN, z +short, i zamyka zgłoszenie. Ktoś inny czyści pamięć resolvera produkcyjnego „na wszelki wypadek”.",
+      "code": "$ dig +short reports.atlas.example\n198.51.100.82\n# wniosek: „DNS działa, problem po stronie użytkownika”\n\n$ dig +short pay.partner.example\n$                      # pusto — NXDOMAIN? NODATA? SERVFAIL? nie wiadomo\n\n# na produkcyjnym resolverze\nrndc flush             # cała pamięć — chwilowy szczyt zapytań do Internetu"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Pary pomiarów z tego samego miejsca",
+      "body": "Pomiar z hosta aplikacji, pełne wyjście, porównanie ze źródłem i z +cd, celowane czyszczenie jednej nazwy.",
+      "code": "# z hosta/poda aplikacji\ngetent ahosts reports.atlas.example\ndig reports.atlas.example A +noall +comments +answer +authority\n#  status: NXDOMAIN, SOA TTL 212 → zapamiętany błąd\ndig @ns1.atlas.example reports.atlas.example A +norecurse +noall +comments +answer\n#  flags: qr aa; status NOERROR → rekord istnieje u źródła\nrndc flushname reports.atlas.example    # lub: unbound-control flush_negative\n\ndig pay.partner.example A +noall +comments     # SERVFAIL, EDE 7 Signature Expired\ndig pay.partner.example A +cd +noall +answer    # NOERROR → DNSSEC po stronie partnera\ndelv @192.0.2.53 pay.partner.example A          # szczegóły walidacji"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Każde narzędzie pyta z innego miejsca: dig — serwer wprost, getent — jak proces, resolvectl/Resolve-DnsName — przez warstwę systemu, dig +trace — od korzenia. Czytaj pełne wyjście: status, flagi (aa, ra, tc, ad, cd), TTL, SERVER, Query time, EDE. Diagnozę stawiaj z par: resolver kontra źródło, z walidacją i bez, UDP i TCP. Zapisuj punkt widzenia i czas każdego pomiaru.\n\nŹródła:\nBIND 9 dig manual — https://bind9.readthedocs.io/en/latest/manpages.html#dig-dns-lookup-utility\nRFC 8914 Extended DNS Errors — https://www.rfc-editor.org/rfc/rfc8914.html\nresolvectl(1) — https://www.freedesktop.org/software/systemd/man/latest/resolvectl.html\nResolve-DnsName — https://learn.microsoft.com/powershell/module/dnsclient/resolve-dnsname\nresolv.conf(5) — https://man7.org/linux/man-pages/man5/resolv.conf.5.html\nUnbound control — https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "U mnie działa — przygotuj analizę i test poprawki.\ndig z laptopa przez VPN zwraca adres, a aplikacja w klastrze zgłasza UnknownHostException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zapisz punkt widzenia.",
+      "solution": "Wniosek: Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami.\nSprawdzenie: Powtórzyć getent i dig z poda aplikacji.\nOdbiór: Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapamiętany NXDOMAIN — przygotuj analizę i test poprawki.\nResolver zwraca NXDOMAIN z SOA TTL 212, a serwer autorytatywny z flagą aa zwraca rekord.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 88 s temu.",
+      "solution": "Wniosek: Resolver pamięta odpowiedź negatywną sprzed dodania rekordu.\nSprawdzenie: Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse.\nOdbiór: Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SERVFAIL tylko u nas — przygotuj analizę i test poprawki.\nResolver firmowy zwraca SERVFAIL dla domeny partnera, publiczny resolver bez walidacji zwraca adres.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. EDE 7: Signature Expired.",
+      "solution": "Wniosek: Walidacja DNSSEC nie powiodła się.\nSprawdzenie: Powtórzyć zapytanie z +cd i odczytać EDE.\nOdbiór: Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pusty +short — przygotuj analizę i test poprawki.\ndig +short nic nie zwraca i zespół uznaje, że nazwa nie istnieje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Puste ≠ NXDOMAIN.",
+      "solution": "Wniosek: +short ukrywa status — może to być NODATA lub SERVFAIL.\nSprawdzenie: Powtórzyć dig bez +short i odczytać status.\nOdbiór: Status zapisany w karcie pomiaru.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak AAAA — przygotuj analizę i test poprawki.\ndig AAAA zwraca NOERROR, ANSWER 0 i SOA w AUTHORITY.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie myl z NXDOMAIN.",
+      "solution": "Wniosek: NODATA: nazwa istnieje, brak rekordu AAAA.\nSprawdzenie: Porównać z zapytaniem o A.\nOdbiór: Brak AAAA jest świadomy albo rekord zostaje dodany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duży TXT nie dochodzi — przygotuj analizę i test poprawki.\ndig pokazuje „Truncated, retrying in TCP mode”, a aplikacja nie dostaje odpowiedzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 2871 B > 1232 B.",
+      "solution": "Wniosek: Odpowiedź wymaga TCP, a zapora blokuje TCP/53.\nSprawdzenie: Powtórzyć dig +tcp z hosta aplikacji.\nOdbiór: TCP/53 do resolvera działa i aplikacja dostaje odpowiedź.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout po 15 sekundach — przygotuj analizę i test poprawki.\ndig kończy się „no servers could be reached” po około 15 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. +tries=3, +time=5.",
+      "solution": "Wniosek: Serwer nie odpowiada: trzy próby po 5 s.\nSprawdzenie: Sprawdzić adres serwera, trasę i zaporę dla UDP/53.\nOdbiór: dig dostaje odpowiedź, a przyczyna braku odpowiedzi jest usunięta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja czeka 10 s — przygotuj analizę i test poprawki.\nPierwsze żądanie aplikacji Java czeka około 10 s na rozwiązanie nazwy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Domyślne glibc.",
+      "solution": "Wniosek: Pierwszy nameserver z resolv.conf nie odpowiada (timeout 5 s × 2 próby).\nSprawdzenie: Sprawdzić listę nameserver i opcje timeout, attempts.\nOdbiór: Niedziałający serwer usunięty lub opcje skrócone.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "REFUSED od serwera strefy — przygotuj analizę i test poprawki.\ndig @ns1.atlas.example www.example.com zwraca REFUSED i ostrzeżenie o rekurencji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. EDE 18 Prohibited.",
+      "solution": "Wniosek: Serwer autorytatywny nie świadczy rekurencji, co jest poprawne.\nSprawdzenie: Zapytać resolver rekurencyjny albo serwer autorytatywny o jego strefę.\nOdbiór: Pomiar używa właściwego serwera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "dig a /etc/hosts — przygotuj analizę i test poprawki.\ndig zwraca nowy adres, a aplikacja łączy się ze starym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. dig nie czyta hosts.",
+      "solution": "Wniosek: Wpis w /etc/hosts ma pierwszeństwo dla getaddrinfo.\nSprawdzenie: Porównać getent ahosts z dig.\nOdbiór: Wpis usunięty i getent zgadza się z dig.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Trace pokazuje publiczny adres — przygotuj analizę i test poprawki.\ndig +trace zwraca adres publiczny, a aplikacja wewnętrzna adres prywatny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/06.",
+      "solution": "Wniosek: +trace omija resolver wewnętrzny z widokiem split horizon.\nSprawdzenie: Zapytać resolver wewnętrzny i serwer widoku wewnętrznego.\nOdbiór: Zespół rozumie, który widok obsługuje aplikację.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Windows widzi stary adres — przygotuj analizę i test poprawki.\nResolve-DnsName zwraca stary adres, a dig z Linuksa nowy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pamięć systemu.",
+      "solution": "Wniosek: Windows DNS Client trzyma wpis w pamięci.\nSprawdzenie: Uruchomić Resolve-DnsName -DnsOnly i ipconfig /displaydns.\nOdbiór: Po Clear-DnsClientCache Windows zwraca nowy adres.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Czas zapytania 400 ms — przygotuj analizę i test poprawki.\nQuery time dla domeny partnera wynosi 412 ms.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zimna pamięć lub problemy serwerów.",
+      "solution": "Wniosek: Resolver przechodzi pełną ścieżkę i walidację, prawdopodobnie z błędami.\nSprawdzenie: Powtórzyć zapytanie i porównać czas oraz status.\nOdbiór: Drugie zapytanie z pamięci ma kilka ms lub przyczyna długiego czasu jest znana.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Różne odpowiedzi w różnych regionach — przygotuj analizę i test poprawki.\nUżytkownicy w różnych krajach dostają inne adresy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Punkt widzenia zmienia odpowiedź.",
+      "solution": "Wniosek: Odpowiedź zależy od lokalizacji (GeoDNS, ECS) — to zamierzone.\nSprawdzenie: Porównać odpowiedzi z różnych punktów i dokumentację dostawcy.\nOdbiór: Różnice są udokumentowane i zgodne z planem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod bez narzędzi — przygotuj analizę i test poprawki.\nObraz aplikacji nie ma dig ani getent.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/07.",
+      "solution": "Wniosek: Narzędzia trzeba uruchomić w tym samym kontekście sieciowym.\nSprawdzenie: Użyć kubectl debug z obrazem narzędzi w tym samym podzie.\nOdbiór: Pomiar wykonany z namespace sieciowego poda.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przeglądarka działa, curl nie — przygotuj analizę i test poprawki.\nPrzeglądarka otwiera stronę, curl z tego samego laptopa nie rozwiązuje nazwy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/05.",
+      "solution": "Wniosek: Przeglądarka używa własnego DoH.\nSprawdzenie: Sprawdzić ustawienia DoH przeglądarki i resolver systemu.\nOdbiór: Różnica wyjaśniona i resolver systemu naprawiony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Czyszczenie całej pamięci — przygotuj analizę i test poprawki.\nPo rndc flush na produkcyjnym resolverze czasy odpowiedzi wzrosły dla wszystkich.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Celowane czyszczenie.",
+      "solution": "Wniosek: Pusta pamięć wymusiła pełne rozwiązywanie wszystkich nazw.\nSprawdzenie: Porównać liczbę zapytań wychodzących przed i po.\nOdbiór: Procedura używa flushname dla pojedynczych nazw.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Status bez ID — przygotuj analizę i test poprawki.\nW zgłoszeniu jest tylko zrzut ekranu „nie działa” bez wyjścia dig.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Szablon zgłoszenia.",
+      "solution": "Wniosek: Brak danych do diagnozy.\nSprawdzenie: Poprosić o pełne wyjście dig i getent z punktu użytkownika.\nOdbiór: Zgłoszenie zawiera kartę pomiaru.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "AD bez znaczenia — przygotuj analizę i test poprawki.\nAplikacja ufa fladze ad z odpowiedzi resolvera w sieci hotelowej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/05.",
+      "solution": "Wniosek: Flaga ad jest wiarygodna tylko od zaufanego resolvera po zaufanej ścieżce.\nSprawdzenie: Sprawdzić, kto ustawia flagę i czy kanał jest chroniony.\nOdbiór: Walidacja odbywa się w zaufanym resolverze lub lokalnie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedź ze złego serwera — przygotuj analizę i test poprawki.\nSERVER w wyjściu dig pokazuje inny adres niż oczekiwany resolver.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Linia SERVER mówi, kto odpowiedział.",
+      "solution": "Wniosek: System używa innego resolvera niż zakładano (DHCP, VPN, systemd-resolved).\nSprawdzenie: Sprawdzić resolvectl status lub ipconfig /all.\nOdbiór: Pomiar dotyczy właściwego resolvera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyjście dig z resolvera:\napi.atlas.example. 241 IN CNAME lb.atlas.example.\nlb.atlas.example.  41  IN A     198.51.100.80\nTTL w strefie: CNAME 300, A 60. Jak dawno resolver pobrał każdy rekord i kiedy wygaśnie A?",
+      "hint": "Wiek = TTL w strefie − TTL w odpowiedzi.",
+      "solution": "CNAME pobrany 59 s temu, A 19 s temu (odświeżany osobno). A wygaśnie za 41 s."
+    },
+    {
+      "prompt": "dig @ns1.atlas.example api.atlas.example A +norecurse zwraca flags: qr aa i TTL 300/60. Co potwierdzają flagi i TTL?",
+      "hint": "aa = źródło; pełny TTL = bez odliczania.",
+      "solution": "Odpowiedź pochodzi ze strefy (aa), bez pamięci (pełne TTL), bez rekurencji (brak rd, ra). To punkt odniesienia dla porównań z resolverem."
+    },
+    {
+      "prompt": "Resolver: status NXDOMAIN, AUTHORITY atlas.example. 212 IN SOA … 300. Serwer autorytatywny: NOERROR, aa, reports A 198.51.100.82.\nDiagnoza, wiek błędu w pamięci i czas do samoczynnego ustąpienia.",
+      "hint": "TTL SOA w odpowiedzi negatywnej też jest odliczany od min(TTL SOA, minimum)=300.",
+      "solution": "zapamiętany NXDOMAIN w resolverze — rekord istnieje u źródła. Zapamiętany 88 s temu, ustąpi za 212 s (lub po flushname)."
+    },
+    {
+      "prompt": "Resolver: SERVFAIL, EDE 7 (Signature Expired), Query time 412 ms. Z +cd: NOERROR, flags qr rd ra cd, A 203.0.113.40.\nDiagnoza i kto ma naprawić problem.",
+      "hint": "+cd wyłącza walidację po stronie resolvera.",
+      "solution": "błąd walidacji DNSSEC u resolvera (z +cd dane przechodzą). Wygasłe RRSIG w strefie partnera — naprawia właściciel pay.partner.example. Nie wyłączaj walidacji u siebie."
+    },
+    {
+      "prompt": "dig atlas.example TXT wypisuje „;; Truncated, retrying in TCP mode.”, a stopka: SERVER … (TCP), MSG SIZE rcvd: 2871. Bufor EDNS 1232.\nCo się stało i co musi być spełnione, by aplikacja dostała odpowiedź?",
+      "hint": "Porównaj rozmiar z buforem.",
+      "solution": "odpowiedź obcięta po UDP, pełna przez TCP — TCP/53 musi być dozwolony. 2871 B > 1232 B, więc odpowiedź UDP miała TC; pełna przyszła przez TCP."
+    },
+    {
+      "prompt": "dig @192.0.2.54 api.atlas.example wypisuje trzy razy „communications error … timed out” i „no servers could be reached”. Ile trwał pomiar przy domyślnych ustawieniach? Ile czekałaby aplikacja Java, gdyby to był pierwszy nameserver w resolv.conf?",
+      "hint": "dig: +tries × +time. glibc: timeout × attempts na serwer.",
+      "solution": "dig: 3 × 5 = 15 s. glibc: 5 s × 2 = 10 s na ten serwer, zanim przejdzie do kolejnego."
+    },
+    {
+      "prompt": "dig @198.51.100.53 www.example.com: status REFUSED, flags qr rd, WARNING: recursion requested but not available, EDE 18 (Prohibited). Co to oznacza?",
+      "hint": "Kim jest 198.51.100.53 w laboratorium?",
+      "solution": "serwer odmawia (brak rekurencji/ACL) — pytaj właściwy resolver lub serwer autorytatywny o jego strefę. 198.51.100.53 to serwer autorytatywny atlas.example — poprawnie odmawia rekurencji dla obcych nazw."
+    },
+    {
+      "prompt": "dig lb.atlas.example AAAA: status NOERROR, ANSWER 0, AUTHORITY atlas.example. 300 SOA … 300. Co to jest i jak długo resolver zapamięta tę odpowiedź?",
+      "hint": "Pusta odpowiedź z NOERROR; pamięć negatywna działa jak dla NXDOMAIN.",
+      "solution": "NODATA — nazwa istnieje, brak rekordu tego typu. Pamiętana do 300 s (min(TTL SOA, minimum))."
+    },
+    {
+      "prompt": "Pierwsze zapytanie o pay.partner.example z +cd trwało 38 ms, a SERVFAIL bez +cd 412 ms. Zapytanie o api.atlas.example z pamięci — 3 ms. Co mówią te czasy?",
+      "hint": "Pamięć: pojedyncze ms. Pełna ścieżka i walidacja: dziesiątki–setki ms.",
+      "solution": "3 ms: trafienie w pamięć. 38 ms: rozwiązanie (dane mogły już być w pamięci po pierwszej próbie). 412 ms: resolver próbował walidować, pobierał DNSKEY/DS i ponawiał u kilku serwerów, zanim zwrócił SERVFAIL."
+    },
+    {
+      "prompt": "Na laptopie z VPN: dig reports.atlas.example → 198.51.100.82; w podzie aplikacji: getent ahosts → brak wyniku; dig w podzie → NXDOMAIN z SOA TTL 212. Ułóż kartę pomiaru i wniosek.",
+      "hint": "Każdy pomiar ma punkt widzenia i serwer.",
+      "solution": "Laptop: resolver VPN, odpowiedź poprawna. Pod: resolver klastra z zapamiętanym NXDOMAIN (88 s temu, zostało 212 s). Wniosek: rekord dodany po pierwszym zapytaniu z klastra; flushname na resolverze klastra lub odczekać."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "U mnie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "B": "+short ukrywa status — może to być NODATA lub SERVFAIL",
+        "C": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "D": "Walidacja DNSSEC nie powiodła się"
+      },
+      "correct": "A",
+      "explanation": "Zapisz punkt widzenia.",
+      "code": "dig z laptopa przez VPN zwraca adres, a aplikacja w klastrze zgłasza UnknownHostException."
+    },
+    {
+      "question": "U mnie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "B": "Powtórzyć dig bez +short i odczytać status",
+        "C": "Powtórzyć getent i dig z poda aplikacji",
+        "D": "Powtórzyć zapytanie z +cd i odczytać EDE"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zapisz punkt widzenia.",
+      "code": "dig z laptopa przez VPN zwraca adres, a aplikacja w klastrze zgłasza UnknownHostException."
+    },
+    {
+      "question": "U mnie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "D": "Status zapisany w karcie pomiaru"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zapisz punkt widzenia.",
+      "code": "dig z laptopa przez VPN zwraca adres, a aplikacja w klastrze zgłasza UnknownHostException."
+    },
+    {
+      "question": "Zapamiętany NXDOMAIN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "B": "Walidacja DNSSEC nie powiodła się",
+        "C": "+short ukrywa status — może to być NODATA lub SERVFAIL",
+        "D": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 88 s temu.",
+      "code": "Resolver zwraca NXDOMAIN z SOA TTL 212, a serwer autorytatywny z flagą aa zwraca rekord."
+    },
+    {
+      "question": "Zapamiętany NXDOMAIN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "B": "Powtórzyć dig bez +short i odczytać status",
+        "C": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 88 s temu.",
+      "code": "Resolver zwraca NXDOMAIN z SOA TTL 212, a serwer autorytatywny z flagą aa zwraca rekord."
+    },
+    {
+      "question": "Zapamiętany NXDOMAIN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Status zapisany w karcie pomiaru",
+        "D": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 88 s temu.",
+      "code": "Resolver zwraca NXDOMAIN z SOA TTL 212, a serwer autorytatywny z flagą aa zwraca rekord."
+    },
+    {
+      "question": "SERVFAIL tylko u nas — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "B": "Walidacja DNSSEC nie powiodła się",
+        "C": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "D": "+short ukrywa status — może to być NODATA lub SERVFAIL"
+      },
+      "correct": "B",
+      "explanation": "EDE 7: Signature Expired.",
+      "code": "Resolver firmowy zwraca SERVFAIL dla domeny partnera, publiczny resolver bez walidacji zwraca adres."
+    },
+    {
+      "question": "SERVFAIL tylko u nas — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "B": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "C": "Powtórzyć dig bez +short i odczytać status",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. EDE 7: Signature Expired.",
+      "code": "Resolver firmowy zwraca SERVFAIL dla domeny partnera, publiczny resolver bez walidacji zwraca adres."
+    },
+    {
+      "question": "SERVFAIL tylko u nas — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "B": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "C": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "D": "Status zapisany w karcie pomiaru"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. EDE 7: Signature Expired.",
+      "code": "Resolver firmowy zwraca SERVFAIL dla domeny partnera, publiczny resolver bez walidacji zwraca adres."
+    },
+    {
+      "question": "Pusty +short — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Walidacja DNSSEC nie powiodła się",
+        "B": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "C": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "D": "+short ukrywa status — może to być NODATA lub SERVFAIL"
+      },
+      "correct": "D",
+      "explanation": "Puste ≠ NXDOMAIN.",
+      "code": "dig +short nic nie zwraca i zespół uznaje, że nazwa nie istnieje."
+    },
+    {
+      "question": "Pusty +short — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "B": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "C": "Powtórzyć dig bez +short i odczytać status",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Puste ≠ NXDOMAIN.",
+      "code": "dig +short nic nie zwraca i zespół uznaje, że nazwa nie istnieje."
+    },
+    {
+      "question": "Pusty +short — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Status zapisany w karcie pomiaru",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "D": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Puste ≠ NXDOMAIN.",
+      "code": "dig +short nic nie zwraca i zespół uznaje, że nazwa nie istnieje."
+    },
+    {
+      "question": "Brak AAAA — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "B": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "C": "NODATA: nazwa istnieje, brak rekordu AAAA",
+        "D": "Walidacja DNSSEC nie powiodła się"
+      },
+      "correct": "C",
+      "explanation": "Nie myl z NXDOMAIN.",
+      "code": "dig AAAA zwraca NOERROR, ANSWER 0 i SOA w AUTHORITY."
+    },
+    {
+      "question": "Brak AAAA — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać z zapytaniem o A",
+        "B": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "C": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie myl z NXDOMAIN.",
+      "code": "dig AAAA zwraca NOERROR, ANSWER 0 i SOA w AUTHORITY."
+    },
+    {
+      "question": "Brak AAAA — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "B": "Brak AAAA jest świadomy albo rekord zostaje dodany",
+        "C": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "D": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie myl z NXDOMAIN.",
+      "code": "dig AAAA zwraca NOERROR, ANSWER 0 i SOA w AUTHORITY."
+    },
+    {
+      "question": "Duży TXT nie dochodzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "B": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "C": "Walidacja DNSSEC nie powiodła się",
+        "D": "Odpowiedź wymaga TCP, a zapora blokuje TCP/53"
+      },
+      "correct": "D",
+      "explanation": "2871 B > 1232 B.",
+      "code": "dig pokazuje „Truncated, retrying in TCP mode”, a aplikacja nie dostaje odpowiedzi."
+    },
+    {
+      "question": "Duży TXT nie dochodzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć dig +tcp z hosta aplikacji",
+        "B": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "C": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 2871 B > 1232 B.",
+      "code": "dig pokazuje „Truncated, retrying in TCP mode”, a aplikacja nie dostaje odpowiedzi."
+    },
+    {
+      "question": "Duży TXT nie dochodzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "TCP/53 do resolvera działa i aplikacja dostaje odpowiedź",
+        "D": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 2871 B > 1232 B.",
+      "code": "dig pokazuje „Truncated, retrying in TCP mode”, a aplikacja nie dostaje odpowiedzi."
+    },
+    {
+      "question": "Timeout po 15 sekundach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "B": "Serwer nie odpowiada: trzy próby po 5 s",
+        "C": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "D": "Walidacja DNSSEC nie powiodła się"
+      },
+      "correct": "B",
+      "explanation": "+tries=3, +time=5.",
+      "code": "dig kończy się „no servers could be reached” po około 15 s."
+    },
+    {
+      "question": "Timeout po 15 sekundach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "B": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "C": "Powtórzyć getent i dig z poda aplikacji",
+        "D": "Sprawdzić adres serwera, trasę i zaporę dla UDP/53"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. +tries=3, +time=5.",
+      "code": "dig kończy się „no servers could be reached” po około 15 s."
+    },
+    {
+      "question": "Timeout po 15 sekundach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "B": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "C": "dig dostaje odpowiedź, a przyczyna braku odpowiedzi jest usunięta",
+        "D": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. +tries=3, +time=5.",
+      "code": "dig kończy się „no servers could be reached” po około 15 s."
+    },
+    {
+      "question": "Aplikacja czeka 10 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "B": "Walidacja DNSSEC nie powiodła się",
+        "C": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "D": "Pierwszy nameserver z resolv.conf nie odpowiada (timeout 5 s × 2 próby)"
+      },
+      "correct": "D",
+      "explanation": "Domyślne glibc.",
+      "code": "Pierwsze żądanie aplikacji Java czeka około 10 s na rozwiązanie nazwy."
+    },
+    {
+      "question": "Aplikacja czeka 10 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć getent i dig z poda aplikacji",
+        "B": "Sprawdzić listę nameserver i opcje timeout, attempts",
+        "C": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "D": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Domyślne glibc.",
+      "code": "Pierwsze żądanie aplikacji Java czeka około 10 s na rozwiązanie nazwy."
+    },
+    {
+      "question": "Aplikacja czeka 10 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Niedziałający serwer usunięty lub opcje skrócone",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "D": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Domyślne glibc.",
+      "code": "Pierwsze żądanie aplikacji Java czeka około 10 s na rozwiązanie nazwy."
+    },
+    {
+      "question": "REFUSED od serwera strefy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "B": "Serwer autorytatywny nie świadczy rekurencji, co jest poprawne",
+        "C": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "D": "Walidacja DNSSEC nie powiodła się"
+      },
+      "correct": "B",
+      "explanation": "EDE 18 Prohibited.",
+      "code": "dig @ns1.atlas.example www.example.com zwraca REFUSED i ostrzeżenie o rekurencji."
+    },
+    {
+      "question": "REFUSED od serwera strefy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "B": "Powtórzyć getent i dig z poda aplikacji",
+        "C": "Zapytać resolver rekurencyjny albo serwer autorytatywny o jego strefę",
+        "D": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. EDE 18 Prohibited.",
+      "code": "dig @ns1.atlas.example www.example.com zwraca REFUSED i ostrzeżenie o rekurencji."
+    },
+    {
+      "question": "REFUSED od serwera strefy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "D": "Pomiar używa właściwego serwera"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. EDE 18 Prohibited.",
+      "code": "dig @ns1.atlas.example www.example.com zwraca REFUSED i ostrzeżenie o rekurencji."
+    },
+    {
+      "question": "dig a /etc/hosts — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wpis w /etc/hosts ma pierwszeństwo dla getaddrinfo",
+        "B": "Walidacja DNSSEC nie powiodła się",
+        "C": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "D": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu"
+      },
+      "correct": "A",
+      "explanation": "dig nie czyta hosts.",
+      "code": "dig zwraca nowy adres, a aplikacja łączy się ze starym."
+    },
+    {
+      "question": "dig a /etc/hosts — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć getent i dig z poda aplikacji",
+        "B": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "C": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "D": "Porównać getent ahosts z dig"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. dig nie czyta hosts.",
+      "code": "dig zwraca nowy adres, a aplikacja łączy się ze starym."
+    },
+    {
+      "question": "dig a /etc/hosts — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "B": "Wpis usunięty i getent zgadza się z dig",
+        "C": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "D": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. dig nie czyta hosts.",
+      "code": "dig zwraca nowy adres, a aplikacja łączy się ze starym."
+    },
+    {
+      "question": "Trace pokazuje publiczny adres — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "B": "Walidacja DNSSEC nie powiodła się",
+        "C": "+trace omija resolver wewnętrzny z widokiem split horizon",
+        "D": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 05/06.",
+      "code": "dig +trace zwraca adres publiczny, a aplikacja wewnętrzna adres prywatny."
+    },
+    {
+      "question": "Trace pokazuje publiczny adres — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytać resolver wewnętrzny i serwer widoku wewnętrznego",
+        "B": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "C": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/06.",
+      "code": "dig +trace zwraca adres publiczny, a aplikacja wewnętrzna adres prywatny."
+    },
+    {
+      "question": "Trace pokazuje publiczny adres — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Zespół rozumie, który widok obsługuje aplikację",
+        "D": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/06.",
+      "code": "dig +trace zwraca adres publiczny, a aplikacja wewnętrzna adres prywatny."
+    },
+    {
+      "question": "Windows widzi stary adres — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Walidacja DNSSEC nie powiodła się",
+        "B": "Windows DNS Client trzyma wpis w pamięci",
+        "C": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "D": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami"
+      },
+      "correct": "B",
+      "explanation": "Pamięć systemu.",
+      "code": "Resolve-DnsName zwraca stary adres, a dig z Linuksa nowy."
+    },
+    {
+      "question": "Windows widzi stary adres — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "B": "Powtórzyć getent i dig z poda aplikacji",
+        "C": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "D": "Uruchomić Resolve-DnsName -DnsOnly i ipconfig /displaydns"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pamięć systemu.",
+      "code": "Resolve-DnsName zwraca stary adres, a dig z Linuksa nowy."
+    },
+    {
+      "question": "Windows widzi stary adres — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po Clear-DnsClientCache Windows zwraca nowy adres",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "D": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pamięć systemu.",
+      "code": "Resolve-DnsName zwraca stary adres, a dig z Linuksa nowy."
+    },
+    {
+      "question": "Czas zapytania 400 ms — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver przechodzi pełną ścieżkę i walidację, prawdopodobnie z błędami",
+        "B": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "C": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "D": "Walidacja DNSSEC nie powiodła się"
+      },
+      "correct": "A",
+      "explanation": "Zimna pamięć lub problemy serwerów.",
+      "code": "Query time dla domeny partnera wynosi 412 ms."
+    },
+    {
+      "question": "Czas zapytania 400 ms — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "B": "Powtórzyć zapytanie i porównać czas oraz status",
+        "C": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zimna pamięć lub problemy serwerów.",
+      "code": "Query time dla domeny partnera wynosi 412 ms."
+    },
+    {
+      "question": "Czas zapytania 400 ms — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "D": "Drugie zapytanie z pamięci ma kilka ms lub przyczyna długiego czasu jest znana"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zimna pamięć lub problemy serwerów.",
+      "code": "Query time dla domeny partnera wynosi 412 ms."
+    },
+    {
+      "question": "Różne odpowiedzi w różnych regionach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "B": "Walidacja DNSSEC nie powiodła się",
+        "C": "Odpowiedź zależy od lokalizacji (GeoDNS, ECS) — to zamierzone",
+        "D": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu"
+      },
+      "correct": "C",
+      "explanation": "Punkt widzenia zmienia odpowiedź.",
+      "code": "Użytkownicy w różnych krajach dostają inne adresy."
+    },
+    {
+      "question": "Różne odpowiedzi w różnych regionach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "B": "Porównać odpowiedzi z różnych punktów i dokumentację dostawcy",
+        "C": "Powtórzyć getent i dig z poda aplikacji",
+        "D": "Powtórzyć zapytanie z +cd i odczytać EDE"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Punkt widzenia zmienia odpowiedź.",
+      "code": "Użytkownicy w różnych krajach dostają inne adresy."
+    },
+    {
+      "question": "Różne odpowiedzi w różnych regionach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "B": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "C": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "D": "Różnice są udokumentowane i zgodne z planem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Punkt widzenia zmienia odpowiedź.",
+      "code": "Użytkownicy w różnych krajach dostają inne adresy."
+    },
+    {
+      "question": "Pod bez narzędzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "B": "Walidacja DNSSEC nie powiodła się",
+        "C": "Narzędzia trzeba uruchomić w tym samym kontekście sieciowym",
+        "D": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 05/07.",
+      "code": "Obraz aplikacji nie ma dig ani getent."
+    },
+    {
+      "question": "Pod bez narzędzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Użyć kubectl debug z obrazem narzędzi w tym samym podzie",
+        "B": "Powtórzyć getent i dig z poda aplikacji",
+        "C": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "D": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/07.",
+      "code": "Obraz aplikacji nie ma dig ani getent."
+    },
+    {
+      "question": "Pod bez narzędzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pomiar wykonany z namespace sieciowego poda",
+        "B": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "C": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "D": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/07.",
+      "code": "Obraz aplikacji nie ma dig ani getent."
+    },
+    {
+      "question": "Przeglądarka działa, curl nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Walidacja DNSSEC nie powiodła się",
+        "B": "Przeglądarka używa własnego DoH",
+        "C": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "D": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 05/05.",
+      "code": "Przeglądarka otwiera stronę, curl z tego samego laptopa nie rozwiązuje nazwy."
+    },
+    {
+      "question": "Przeglądarka działa, curl nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "B": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "C": "Powtórzyć getent i dig z poda aplikacji",
+        "D": "Sprawdzić ustawienia DoH przeglądarki i resolver systemu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/05.",
+      "code": "Przeglądarka otwiera stronę, curl z tego samego laptopa nie rozwiązuje nazwy."
+    },
+    {
+      "question": "Przeglądarka działa, curl nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Różnica wyjaśniona i resolver systemu naprawiony",
+        "D": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/05.",
+      "code": "Przeglądarka otwiera stronę, curl z tego samego laptopa nie rozwiązuje nazwy."
+    },
+    {
+      "question": "Czyszczenie całej pamięci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "B": "Pusta pamięć wymusiła pełne rozwiązywanie wszystkich nazw",
+        "C": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "D": "Walidacja DNSSEC nie powiodła się"
+      },
+      "correct": "B",
+      "explanation": "Celowane czyszczenie.",
+      "code": "Po rndc flush na produkcyjnym resolverze czasy odpowiedzi wzrosły dla wszystkich."
+    },
+    {
+      "question": "Czyszczenie całej pamięci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać liczbę zapytań wychodzących przed i po",
+        "B": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "C": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Celowane czyszczenie.",
+      "code": "Po rndc flush na produkcyjnym resolverze czasy odpowiedzi wzrosły dla wszystkich."
+    },
+    {
+      "question": "Czyszczenie całej pamięci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "B": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord",
+        "C": "Procedura używa flushname dla pojedynczych nazw",
+        "D": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Celowane czyszczenie.",
+      "code": "Po rndc flush na produkcyjnym resolverze czasy odpowiedzi wzrosły dla wszystkich."
+    },
+    {
+      "question": "Status bez ID — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "B": "Walidacja DNSSEC nie powiodła się",
+        "C": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "D": "Brak danych do diagnozy"
+      },
+      "correct": "D",
+      "explanation": "Szablon zgłoszenia.",
+      "code": "W zgłoszeniu jest tylko zrzut ekranu „nie działa” bez wyjścia dig."
+    },
+    {
+      "question": "Status bez ID — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Poprosić o pełne wyjście dig i getent z punktu użytkownika",
+        "B": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "C": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Szablon zgłoszenia.",
+      "code": "W zgłoszeniu jest tylko zrzut ekranu „nie działa” bez wyjścia dig."
+    },
+    {
+      "question": "Status bez ID — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "B": "Zgłoszenie zawiera kartę pomiaru",
+        "C": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "D": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Szablon zgłoszenia.",
+      "code": "W zgłoszeniu jest tylko zrzut ekranu „nie działa” bez wyjścia dig."
+    },
+    {
+      "question": "AD bez znaczenia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "B": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "C": "Flaga ad jest wiarygodna tylko od zaufanego resolvera po zaufanej ścieżce",
+        "D": "Walidacja DNSSEC nie powiodła się"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 05/05.",
+      "code": "Aplikacja ufa fladze ad z odpowiedzi resolvera w sieci hotelowej."
+    },
+    {
+      "question": "AD bez znaczenia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "B": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "C": "Powtórzyć getent i dig z poda aplikacji",
+        "D": "Sprawdzić, kto ustawia flagę i czy kanał jest chroniony"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/05.",
+      "code": "Aplikacja ufa fladze ad z odpowiedzi resolvera w sieci hotelowej."
+    },
+    {
+      "question": "AD bez znaczenia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja odbywa się w zaufanym resolverze lub lokalnie",
+        "B": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "C": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "D": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/05.",
+      "code": "Aplikacja ufa fladze ad z odpowiedzi resolvera w sieci hotelowej."
+    },
+    {
+      "question": "Odpowiedź ze złego serwera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Resolver pamięta odpowiedź negatywną sprzed dodania rekordu",
+        "B": "Walidacja DNSSEC nie powiodła się",
+        "C": "Pomiary pochodzą z różnych punktów widzenia z różnymi resolverami",
+        "D": "System używa innego resolvera niż zakładano (DHCP, VPN, systemd-resolved)"
+      },
+      "correct": "D",
+      "explanation": "Linia SERVER mówi, kto odpowiedział.",
+      "code": "SERVER w wyjściu dig pokazuje inny adres niż oczekiwany resolver."
+    },
+    {
+      "question": "Odpowiedź ze złego serwera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź resolvera i serwera autorytatywnego z +norecurse",
+        "B": "Sprawdzić resolvectl status lub ipconfig /all",
+        "C": "Powtórzyć zapytanie z +cd i odczytać EDE",
+        "D": "Powtórzyć getent i dig z poda aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Linia SERVER mówi, kto odpowiedział.",
+      "code": "SERVER w wyjściu dig pokazuje inny adres niż oczekiwany resolver."
+    },
+    {
+      "question": "Odpowiedź ze złego serwera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z +cd NOERROR, EDE wskazuje przyczynę, a partner dostaje zgłoszenie",
+        "B": "Wynik z poda zgadza się z zachowaniem aplikacji i znana jest przyczyna różnicy",
+        "C": "Pomiar dotyczy właściwego resolvera",
+        "D": "Po wyczyszczeniu nazwy lub upływie 212 s resolver zwraca rekord"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Linia SERVER mówi, kto odpowiedział.",
+      "code": "SERVER w wyjściu dig pokazuje inny adres niż oczekiwany resolver."
+    },
+    {
+      "question": "Czy dig czyta plik /etc/hosts?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie",
+        "C": "Tylko z +search",
+        "D": "Tylko na Windows"
+      },
+      "correct": "B",
+      "explanation": "Pyta serwer DNS bezpośrednio."
+    },
+    {
+      "question": "Które polecenie Linuksa pokazuje to, co widzi getaddrinfo (i Java)?",
+      "options": {
+        "A": "getent ahosts",
+        "B": "host",
+        "C": "dig",
+        "D": "drill"
+      },
+      "correct": "A",
+      "explanation": "Uwzględnia nsswitch i hosts."
+    },
+    {
+      "question": "Co oznacza flaga aa w wyjściu dig?",
+      "options": {
+        "A": "Odpowiedź obcięta",
+        "B": "Rekurencja dostępna",
+        "C": "Odpowiedź uwierzytelniona DNSSEC",
+        "D": "Odpowiedź autorytatywna"
+      },
+      "correct": "D",
+      "explanation": "ad oznacza DNSSEC."
+    },
+    {
+      "question": "Co oznacza flaga ad?",
+      "options": {
+        "A": "Odpowiedź obcięta",
+        "B": "Dane z pamięci",
+        "C": "Resolver uwierzytelnił dane DNSSEC",
+        "D": "Odpowiedź autorytatywna"
+      },
+      "correct": "C",
+      "explanation": "Ufaj jej tylko od zaufanego resolvera."
+    },
+    {
+      "question": "Co robi opcja +cd w dig?",
+      "options": {
+        "A": "Wymusza TCP",
+        "B": "Prosi resolver o pominięcie walidacji DNSSEC",
+        "C": "Wyłącza rekurencję",
+        "D": "Czyści pamięć"
+      },
+      "correct": "B",
+      "explanation": "Checking disabled."
+    },
+    {
+      "question": "Co robi opcja +norecurse?",
+      "options": {
+        "A": "Wymusza walidację",
+        "B": "Pokazuje ścieżkę delegacji",
+        "C": "Ukrywa sekcje",
+        "D": "Wyłącza flagę RD w zapytaniu"
+      },
+      "correct": "D",
+      "explanation": "Do pytania serwerów autorytatywnych."
+    },
+    {
+      "question": "Co pokazuje linia SERVER w wyjściu dig?",
+      "options": {
+        "A": "Który serwer odpowiedział, port i transport",
+        "B": "Nazwę hosta",
+        "C": "Adres klienta",
+        "D": "Serwer autorytatywny strefy"
+      },
+      "correct": "A",
+      "explanation": "UDP lub TCP."
+    },
+    {
+      "question": "Co oznacza „Truncated, retrying in TCP mode”?",
+      "options": {
+        "A": "Błąd DNSSEC",
+        "B": "Brak odpowiedzi",
+        "C": "Odpowiedź UDP miała flagę TC i dig ponowił przez TCP",
+        "D": "Odmowę serwera"
+      },
+      "correct": "C",
+      "explanation": "TCP/53 musi działać."
+    },
+    {
+      "question": "Co oznacza EDE 7?",
+      "options": {
+        "A": "Stale Answer",
+        "B": "Signature Expired — wygasłe podpisy DNSSEC",
+        "C": "Prohibited",
+        "D": "Not Ready"
+      },
+      "correct": "B",
+      "explanation": "RFC 8914."
+    },
+    {
+      "question": "Co oznacza EDE 18?",
+      "options": {
+        "A": "DNSKEY Missing",
+        "B": "Network Error",
+        "C": "Prohibited — serwer odmawia (np. ACL)",
+        "D": "Signature Expired"
+      },
+      "correct": "C",
+      "explanation": "RFC 8914."
+    },
+    {
+      "question": "Ile maksymalnie czeka dig na brak odpowiedzi przy domyślnych ustawieniach?",
+      "options": {
+        "A": "Około 15 s (3 × 5 s)",
+        "B": "5 s",
+        "C": "30 s",
+        "D": "2 s"
+      },
+      "correct": "A",
+      "explanation": "+tries=3, +time=5."
+    },
+    {
+      "question": "Jakie są domyślne timeout i attempts glibc w resolv.conf?",
+      "options": {
+        "A": "1 s i 3",
+        "B": "30 s i 1",
+        "C": "10 s i 5",
+        "D": "5 s i 2"
+      },
+      "correct": "D",
+      "explanation": "Na każdy serwer."
+    },
+    {
+      "question": "Które polecenie PowerShell odpyta tylko DNS bez pliku hosts i pamięci?",
+      "options": {
+        "A": "Resolve-DnsName -CacheOnly",
+        "B": "Get-DnsClientCache",
+        "C": "Resolve-DnsName -DnsOnly",
+        "D": "Test-Connection"
+      },
+      "correct": "C",
+      "explanation": "-NoHostsFile pomija hosts."
+    },
+    {
+      "question": "Którym poleceniem wyczyścisz pamięć DNS Windows?",
+      "options": {
+        "A": "Clear-DnsClientCache",
+        "B": "ipconfig /release",
+        "C": "Resolve-DnsName -Flush",
+        "D": "netsh reset"
+      },
+      "correct": "A",
+      "explanation": "Lub ipconfig /flushdns."
+    },
+    {
+      "question": "Co pokazuje resolvectl status?",
+      "options": {
+        "A": "Pamięć JVM",
+        "B": "Serwery DNS używane przez każde łącze w systemd-resolved",
+        "C": "Rekordy DNSSEC",
+        "D": "Strefy autorytatywne"
+      },
+      "correct": "B",
+      "explanation": "Linux z systemd-resolved."
+    },
+    {
+      "question": "Dlaczego dig +trace może pokazać inny adres niż aplikacja?",
+      "options": {
+        "A": "Czyta /etc/hosts",
+        "B": "Używa DoH",
+        "C": "Wymaga DNSSEC",
+        "D": "Omija resolver, także jego widok wewnętrzny i pamięć"
+      },
+      "correct": "D",
+      "explanation": "Iteruje od korzenia."
+    },
+    {
+      "question": "Co znaczy „Non-authoritative answer” w nslookup?",
+      "options": {
+        "A": "Brak rekordu",
+        "B": "Odpowiedź z pliku hosts",
+        "C": "Odpowiedź bez flagi AA — zwykle z resolvera",
+        "D": "Błąd odpowiedzi"
+      },
+      "correct": "C",
+      "explanation": "To normalne dla resolvera."
+    },
+    {
+      "question": "Ile sekund temu resolver z laboratorium zapamiętał NXDOMAIN?",
+      "options": {
+        "A": "60",
+        "B": "88",
+        "C": "300",
+        "D": "212"
+      },
+      "correct": "B",
+      "explanation": "300 − 212."
+    },
+    {
+      "question": "Ile rekordów TXT miała obcięta odpowiedź w laboratorium?",
+      "options": {
+        "A": "12",
+        "B": "5",
+        "C": "1",
+        "D": "24"
+      },
+      "correct": "A",
+      "explanation": "2871 B po TCP."
+    },
+    {
+      "question": "Jaki czas zapytania miała odpowiedź z pamięci resolvera w laboratorium?",
+      "options": {
+        "A": "412 ms",
+        "B": "9 ms",
+        "C": "27 ms",
+        "D": "3 ms"
+      },
+      "correct": "D",
+      "explanation": "Bez pytania serwera strefy."
+    },
+    {
+      "question": "Jak dawno resolver pobrał CNAME?",
+      "options": {
+        "A": "300 s",
+        "B": "59 s",
+        "C": "41 s",
+        "D": "241 s"
+      },
+      "correct": "B",
+      "explanation": "300 − 241.",
+      "code": "Wyjście dig z resolvera:\napi.atlas.example. 241 IN CNAME lb.atlas.example.\nlb.atlas.example.  41  IN A     198.51.100.80\nTTL w strefie: CNAME 300, A 60. Jak dawno resolver pobrał każdy rekord i kiedy wygaśnie A?"
+    },
+    {
+      "question": "Za ile sekund wygaśnie rekord A w pamięci resolvera?",
+      "options": {
+        "A": "41",
+        "B": "19",
+        "C": "241",
+        "D": "60"
+      },
+      "correct": "A",
+      "explanation": "Pozostały TTL.",
+      "code": "Wyjście dig z resolvera:\napi.atlas.example. 241 IN CNAME lb.atlas.example.\nlb.atlas.example.  41  IN A     198.51.100.80\nTTL w strefie: CNAME 300, A 60. Jak dawno resolver pobrał każdy rekord i kiedy wygaśnie A?"
+    },
+    {
+      "question": "Która flaga potwierdza, że odpowiedź pochodzi ze strefy?",
+      "options": {
+        "A": "ra",
+        "B": "rd",
+        "C": "ad",
+        "D": "aa"
+      },
+      "correct": "D",
+      "explanation": "Authoritative answer.",
+      "code": "dig @ns1.atlas.example api.atlas.example A +norecurse zwraca flags: qr aa i TTL 300/60. Co potwierdzają flagi i TTL?"
+    },
+    {
+      "question": "Dlaczego TTL w odpowiedzi autorytatywnej jest pełny?",
+      "options": {
+        "A": "Bo serwer używa TCP",
+        "B": "Bo użyto +norecurse",
+        "C": "Serwer strefy nie odlicza TTL — podaje wartość ze strefy",
+        "D": "Bo rekord jest nowy"
+      },
+      "correct": "C",
+      "explanation": "Odliczają resolvery.",
+      "code": "dig @ns1.atlas.example api.atlas.example A +norecurse zwraca flags: qr aa i TTL 300/60. Co potwierdzają flagi i TTL?"
+    },
+    {
+      "question": "Jak dawno resolver zapamiętał NXDOMAIN?",
+      "options": {
+        "A": "212 s",
+        "B": "300 s",
+        "C": "88 s",
+        "D": "0 s"
+      },
+      "correct": "C",
+      "explanation": "300 − 212.",
+      "code": "Resolver: status NXDOMAIN, AUTHORITY atlas.example. 212 IN SOA … 300. Serwer autorytatywny: NOERROR, aa, reports A 198.51.100.82.\nDiagnoza, wiek błędu w pamięci i czas do samoczynnego ustąpienia."
+    },
+    {
+      "question": "Za ile sekund problem ustąpi sam?",
+      "options": {
+        "A": "300",
+        "B": "3600",
+        "C": "88",
+        "D": "212"
+      },
+      "correct": "D",
+      "explanation": "Pozostały TTL negatywny.",
+      "code": "Resolver: status NXDOMAIN, AUTHORITY atlas.example. 212 IN SOA … 300. Serwer autorytatywny: NOERROR, aa, reports A 198.51.100.82.\nDiagnoza, wiek błędu w pamięci i czas do samoczynnego ustąpienia."
+    },
+    {
+      "question": "Co pokazuje porównanie SERVFAIL i NOERROR z +cd?",
+      "options": {
+        "A": "Brak rekordu AAAA",
+        "B": "Błąd walidacji DNSSEC",
+        "C": "Zapamiętany NXDOMAIN",
+        "D": "Awarię sieci"
+      },
+      "correct": "B",
+      "explanation": "Dane istnieją, podpisy nie.",
+      "code": "Resolver: SERVFAIL, EDE 7 (Signature Expired), Query time 412 ms. Z +cd: NOERROR, flags qr rd ra cd, A 203.0.113.40.\nDiagnoza i kto ma naprawić problem."
+    },
+    {
+      "question": "Kto powinien naprawić problem z EDE 7 dla pay.partner.example?",
+      "options": {
+        "A": "Właściciel strefy partnera (ponowne podpisanie)",
+        "B": "Nikt — wyłączyć walidację",
+        "C": "Zespół sieci firmy",
+        "D": "Deweloper aplikacji Java"
+      },
+      "correct": "A",
+      "explanation": "Wygasłe podpisy.",
+      "code": "Resolver: SERVFAIL, EDE 7 (Signature Expired), Query time 412 ms. Z +cd: NOERROR, flags qr rd ra cd, A 203.0.113.40.\nDiagnoza i kto ma naprawić problem."
+    },
+    {
+      "question": "Ile bajtów miała pełna odpowiedź?",
+      "options": {
+        "A": "1232",
+        "B": "512",
+        "C": "104",
+        "D": "2871"
+      },
+      "correct": "D",
+      "explanation": "Po TCP.",
+      "code": "dig atlas.example TXT wypisuje „;; Truncated, retrying in TCP mode.”, a stopka: SERVER … (TCP), MSG SIZE rcvd: 2871. Bufor EDNS 1232.\nCo się stało i co musi być spełnione, by aplikacja dostała odpowiedź?"
+    },
+    {
+      "question": "Jaki warunek musi być spełniony dla aplikacji?",
+      "options": {
+        "A": "TCP/53 do resolvera musi być dozwolony",
+        "B": "DNSSEC musi być włączony",
+        "C": "Flaga aa",
+        "D": "Bufor 512 B"
+      },
+      "correct": "A",
+      "explanation": "Inaczej brak odpowiedzi.",
+      "code": "dig atlas.example TXT wypisuje „;; Truncated, retrying in TCP mode.”, a stopka: SERVER … (TCP), MSG SIZE rcvd: 2871. Bufor EDNS 1232.\nCo się stało i co musi być spełnione, by aplikacja dostała odpowiedź?"
+    },
+    {
+      "question": "Ile trwał pomiar dig (s)?",
+      "options": {
+        "A": "30",
+        "B": "15",
+        "C": "5",
+        "D": "10"
+      },
+      "correct": "B",
+      "explanation": "3 × 5.",
+      "code": "dig @192.0.2.54 api.atlas.example wypisuje trzy razy „communications error … timed out” i „no servers could be reached”. Ile trwał pomiar przy domyślnych ustawieniach? Ile czekałaby aplikacja Java, gdyby to był pierwszy nameserver w resolv.conf?"
+    },
+    {
+      "question": "Ile czeka getaddrinfo na jeden niedziałający serwer (s)?",
+      "options": {
+        "A": "15",
+        "B": "5",
+        "C": "10",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "5 × 2.",
+      "code": "dig @192.0.2.54 api.atlas.example wypisuje trzy razy „communications error … timed out” i „no servers could be reached”. Ile trwał pomiar przy domyślnych ustawieniach? Ile czekałaby aplikacja Java, gdyby to był pierwszy nameserver w resolv.conf?"
+    },
+    {
+      "question": "Dlaczego brakuje flagi ra?",
+      "options": {
+        "A": "Brak DNSSEC",
+        "B": "Odpowiedź jest obcięta",
+        "C": "Serwer nie świadczy rekurencji",
+        "D": "Zapytanie użyło TCP"
+      },
+      "correct": "C",
+      "explanation": "REFUSED + ostrzeżenie.",
+      "code": "dig @198.51.100.53 www.example.com: status REFUSED, flags qr rd, WARNING: recursion requested but not available, EDE 18 (Prohibited). Co to oznacza?"
+    },
+    {
+      "question": "Co zrobić dalej?",
+      "options": {
+        "A": "Włączyć rekurencję na serwerze autorytatywnym",
+        "B": "Zapytać resolver rekurencyjny",
+        "C": "Użyć +cd",
+        "D": "Wyłączyć EDNS"
+      },
+      "correct": "B",
+      "explanation": "Otwarta rekurencja to ryzyko.",
+      "code": "dig @198.51.100.53 www.example.com: status REFUSED, flags qr rd, WARNING: recursion requested but not available, EDE 18 (Prohibited). Co to oznacza?"
+    },
+    {
+      "question": "Jak nazywa się taka odpowiedź?",
+      "options": {
+        "A": "SERVFAIL",
+        "B": "NXDOMAIN",
+        "C": "REFUSED",
+        "D": "NODATA"
+      },
+      "correct": "D",
+      "explanation": "Nazwa istnieje.",
+      "code": "dig lb.atlas.example AAAA: status NOERROR, ANSWER 0, AUTHORITY atlas.example. 300 SOA … 300. Co to jest i jak długo resolver zapamięta tę odpowiedź?"
+    },
+    {
+      "question": "Jak długo resolver ją zapamięta?",
+      "options": {
+        "A": "300 s",
+        "B": "0 s",
+        "C": "3600 s",
+        "D": "60 s"
+      },
+      "correct": "A",
+      "explanation": "Pamięć negatywna.",
+      "code": "dig lb.atlas.example AAAA: status NOERROR, ANSWER 0, AUTHORITY atlas.example. 300 SOA … 300. Co to jest i jak długo resolver zapamięta tę odpowiedź?"
+    },
+    {
+      "question": "Co oznacza Query time 3 ms z resolvera?",
+      "options": {
+        "A": "Błąd walidacji",
+        "B": "Odpowiedź z korzenia",
+        "C": "Odpowiedź przez TCP",
+        "D": "Odpowiedź z pamięci resolvera"
+      },
+      "correct": "D",
+      "explanation": "Bez zapytań wychodzących.",
+      "code": "Pierwsze zapytanie o pay.partner.example z +cd trwało 38 ms, a SERVFAIL bez +cd 412 ms. Zapytanie o api.atlas.example z pamięci — 3 ms. Co mówią te czasy?"
+    },
+    {
+      "question": "Dlaczego SERVFAIL trwał 412 ms?",
+      "options": {
+        "A": "Bo odpowiedź była obcięta",
+        "B": "Resolver pobierał dane DNSSEC i ponawiał próby przed poddaniem się",
+        "C": "Bo użyto TCP",
+        "D": "Bo klient był wolny"
+      },
+      "correct": "B",
+      "explanation": "Walidacja i ponowienia.",
+      "code": "Pierwsze zapytanie o pay.partner.example z +cd trwało 38 ms, a SERVFAIL bez +cd 412 ms. Zapytanie o api.atlas.example z pamięci — 3 ms. Co mówią te czasy?"
+    },
+    {
+      "question": "Który pomiar odpowiada temu, co widzi aplikacja?",
+      "options": {
+        "A": "Resolve-DnsName na Windows",
+        "B": "dig z laptopa przez VPN",
+        "C": "getent i dig z poda aplikacji",
+        "D": "dig +trace"
+      },
+      "correct": "C",
+      "explanation": "Ten sam punkt widzenia.",
+      "code": "Na laptopie z VPN: dig reports.atlas.example → 198.51.100.82; w podzie aplikacji: getent ahosts → brak wyniku; dig w podzie → NXDOMAIN z SOA TTL 212. Ułóż kartę pomiaru i wniosek."
+    },
+    {
+      "question": "Jakie działanie usunie problem bez wpływu na inne nazwy?",
+      "options": {
+        "A": "Wyczyszczenie tej jednej nazwy w resolverze (flushname)",
+        "B": "Wpis w /etc/hosts",
+        "C": "Restart klastra",
+        "D": "rndc flush całej pamięci"
+      },
+      "correct": "A",
+      "explanation": "Celowane czyszczenie.",
+      "code": "Na laptopie z VPN: dig reports.atlas.example → 198.51.100.82; w podzie aplikacji: getent ahosts → brak wyniku; dig w podzie → NXDOMAIN z SOA TTL 212. Ułóż kartę pomiaru i wniosek."
+    }
+  ]
 }
