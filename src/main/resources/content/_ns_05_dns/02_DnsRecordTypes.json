@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Strefa jako kontrakt między zespołami",
+      "body": "Plik strefy firmy łączy pracę wielu zespołów: deweloperzy dodają aliasy usług, administratorzy poczty rekordy MX, SPF i DKIM, zespół bezpieczeństwa DMARC i CAA, administratorzy Active Directory rekordy SRV. Jeden błędny rekord potrafi zatrzymać pocztę, wystawianie certyfikatów albo logowanie do domeny — i zwykle nikt nie zauważa go od razu, bo DNS odpowiada bez błędu.\n\nW tej lekcji poznasz typy rekordów, z których korzysta backend Javy i jego otoczenie, zasady, których DNS nie wymusza w momencie zapisu, oraz obliczenia: nazwy odwrotne, kolejność MX, wagi SRV, limit zapytań SPF, wyszukiwanie CAA. Laboratorium parsuje syntetyczny plik strefy i przepuszcza go przez linter.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Rekord i zbiór RRset",
+      "body": "Rekord zasobu (RR) ma nazwę właściciela, TTL, klasę (prawie zawsze IN), typ i dane (RDATA). Rekordy o tej samej nazwie, klasie i typie tworzą zbiór RRset — DNS zawsze zwraca, cache’uje i podpisuje (DNSSEC) cały zbiór, a wszystkie rekordy w zbiorze powinny mieć ten sam TTL (RFC 2181 §5.2).\n\nW laboratorium strefa atlas.example ma 32 rekordów w 23 zbiorach pod 16 nazwami. Dwa rekordy A dla lb to jeden zbiór; A i AAAA dla lb to dwa zbiory. Kolejność rekordów w zbiorze nie ma znaczenia i serwery często ją rotują (prymitywne równoważenie obciążenia).",
+      "code": null,
+      "image": "netsec/ns05-02-1.svg",
+      "imageAlt": "Rekord i zbiór RRset. Rekord: nazwa, TTL, IN: typ, RDATA: lb 60 IN A .80. RRset: ta sama nazwa i typ: lb A: .80 i .81: jeden TTL. Strefa atlas: 32 rekordy: 23 zbiory: 16 nazw. DNS zwraca, cache’uje i podpisuje całe zbiory, nie pojedyncze rekordy."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Wizytówka firmy",
+      "body": "Strefa to wizytówka z wieloma polami. A i AAAA to adres siedziby (stary i nowy format). CNAME to „patrz: wizytówka innej osoby”. MX mówi, gdzie zostawiać listy, z kolejnością okienek. TXT to drobny druk z oświadczeniami (kto może wysyłać pocztę w naszym imieniu). SRV to wskazówka dla konkretnej usługi: „sprawy LDAP — pokój 389, trzy okienka o różnej przepustowości”. CAA: „pieczątki z naszym logo wolno robić tylko w tych dwóch zakładach”. Jeśli pole „patrz: inna wizytówka” stoi obok adresu, czytający nie wie, której informacji wierzyć — stąd zakaz CNAME z innymi danymi.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Rekordy, z których korzysta backend",
+      "body": "A/AAAA: adresy IPv4 (4 B RDATA) i IPv6 (16 B). CNAME: alias do innej nazwy — klient rozwiązuje dalej cel. MX: preferencja (mniejsza = ważniejsza) i nazwa serwera poczty. NS i SOA: kto jest autorytatywny i parametry strefy. TXT: dowolny tekst, w praktyce SPF, DKIM, DMARC i weryfikacje domeny (Google, Microsoft 365, ACME). PTR: nazwa dla adresu w strefie odwrotnej. SRV: priorytet, waga, port i cel usługi (_usługa._protokół.nazwa). CAA: które urzędy certyfikacji mogą wystawić certyfikat. Do tego HTTPS/SVCB (RFC 9460) z lekcji 06/09.\n\nW Javie te rekordy odczytasz przez JNDI DNS provider (InitialDirContext z dns:) albo bibliotekę dnsjava; InetAddress zna tylko A i AAAA.",
+      "code": null,
+      "image": "netsec/ns05-02-2.svg",
+      "imageAlt": "Rekordy wokół backendu. Adresy: A (4 B), AAAA (16 B): CNAME → cel: HTTPS/SVCB. Usługi: MX: preferencja: SRV: prio, waga, port: NS, SOA. Polityki: TXT: SPF, DKIM: DMARC, weryfikacje: CAA, PTR. InetAddress zna tylko A i AAAA — resztę czytasz przez JNDI DNS lub dnsjava."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Fragment pliku strefy",
+      "body": "Format pliku strefy (RFC 1035 §5): $ORIGIN dokleja się do nazw bez kropki na końcu, @ oznacza wierzchołek, $TTL to domyślny TTL. Brak końcowej kropki to najczęstszy błąd: „mx1.atlas.example” bez kropki staje się mx1.atlas.example.atlas.example.",
+      "code": "$ORIGIN atlas.example.\n$TTL 3600\n@        IN SOA  ns1 hostmaster 2026112701 7200 900 1209600 300\n@        IN NS   ns1\n@        IN MX   10 mx1\n@        IN CAA  0 issue \"letsencrypt.org\"\n_dmarc   IN TXT  \"v=DMARC1; p=quarantine; pct=50; rua=mailto:dmarc@atlas.example\"\napi      IN CNAME lb\nlb    60 IN A    198.51.100.80\nlb    60 IN A    198.51.100.81\nlb    60 IN AAAA 2001:db8::80\n_ldap._tcp IN SRV 10 60 389 dc1\n\n// Java: odczyt rekordów innych niż A/AAAA przez JNDI\nvar env = new Hashtable<String, String>();\nenv.put(Context.INITIAL_CONTEXT_FACTORY, \"com.sun.jndi.dns.DnsContextFactory\");\nAttributes a = new InitialDirContext(env).getAttributes(\"dns:/_ldap._tcp.atlas.example\", new String[]{\"SRV\"});"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: parser i linter strefy",
+      "body": "Skrypt Pythona parsuje plik strefy (nazwy względne, @, $TTL, TTL per rekord), buduje zbiory RRset i sprawdza reguły z RFC: CNAME z innymi danymi, cele MX/NS/SRV będące aliasami lub bez adresu, liczbę rekordów SPF i limit 10 zapytań, a do tego liczy kolejność MX, udziały SRV, CAA z wyszukiwaniem w górę, nazwy odwrotne i zgodność PTR z A. Asercje pilnują każdego znaleziska.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns05_02_zone_lint_lab.py\n\nStrefa atlas.example.: 32 rekordów, 23 zbiorów RRset\n== Linter ==\n  CNAME z innymi danymi   www.atlas.example.            [\"TXT\"]\n  MX wskazuje alias       atlas.example.                [\"backup-mail.atlas.example.\"]\n  SRV bez adresu celu     _ldap._tcp.atlas.example.     [\"dc-dr.atlas.example.\"]\n  SPF > 10 zapytań DNS    atlas.example.                [\"11\"]\n  wiele rekordów SPF      old.atlas.example.            [\"2\"]\n\nMX: 10 mx1.atlas.example., 20 mx2.atlas.example., 30 backup-mail.atlas.example.\nSRV _ldap._tcp (priorytet 10): dc1 60%, dc2 30%, dc3 10%\nCAA api → atlas.example. [\"letsencrypt.org\"]; shop → [\"sectigo.com\"]\nPTR 198.51.100.80 → 80.100.51.198.in-addr.arpa.\nRDATA [B]: A 4, AAAA 16, CNAME 18, MX 21, SRV 25\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Przegląd strefy przed wdrożeniem",
+      "body": "1. Sprawdź składnię narzędziem serwera: named-checkzone atlas.example plik.zone (BIND) lub kdig/ldns-verify-zone.\n2. Każda nazwa z CNAME: czy nie ma pod nią innych typów? Czy nie jest wierzchołkiem? (Na wierzchołku użyj ALIAS/ANAME dostawcy albo rekordów A.)\n3. Cele MX, NS, SRV: czy mają A/AAAA i nie są aliasami?\n4. TXT: jeden SPF na nazwę, liczba mechanizmów include/a/mx/ptr/exists/redirect ≤ 10; DMARC pod _dmarc; DKIM pod selektor._domainkey.\n5. CAA: czy obejmuje wszystkie urzędy, których używasz (także dla subdomen z własnym CAA)?\n6. Adresy publiczne: PTR i zgodność z A (serwery poczty).\n7. TTL: spójny w zbiorze, krótszy dla rekordów, które będą się zmieniać.\n8. Po wdrożeniu: dig @ns-autorytatywny dla każdego zmienionego rekordu i porównanie z oczekiwaniem.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "CNAME: zasady, które łatwo złamać",
+      "body": "CNAME mówi: „ta nazwa to tylko inna nazwa dla …”. Dlatego pod nazwą z CNAME nie może być żadnych innych danych (RFC 1034 §3.6.2, RFC 2181 §10.1) — poza rekordami DNSSEC. W laboratorium www ma CNAME i TXT z weryfikacją domeny: serwery różnie to obsłużą (odrzucą strefę albo zwrócą tylko jeden z rekordów). Wierzchołek strefy zawsze ma SOA i NS, więc CNAME na @ jest niedozwolony — stąd rekordy ALIAS/ANAME u dostawców i rekord HTTPS z AliasMode.\n\nCele MX, NS i SRV muszą być nazwami z adresami, nie aliasami (RFC 2181 §10.3). W strefie backup-mail (MX 30) to CNAME — wiele serwerów poczty to toleruje, ale część odrzuci, a kłopot wyjdzie dopiero przy awarii mx1 i mx2. Cel dc-dr rekordu SRV nie ma adresu: zapasowy kontroler domeny nie zadziała, gdy będzie potrzebny.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "MX, SRV i kolejność wyboru",
+      "body": "MX: serwer nadawcy próbuje celów od najmniejszej preferencji; przy równych wybiera losowo. W strefie: mx1 (10), mx2 (20), backup-mail (30). SRV (RFC 2782): klient bierze grupę o najniższym priorytecie, a w niej wybiera losowo proporcjonalnie do wag; priorytet wyższy jest zapasem. Dla _ldap._tcp w priorytecie 10 wagi 60/30/10 dają udziały dc1 60%, dc2 30%, dc3 10%; dc-dr (priorytet 20, waga 0) dostaje ruch tylko, gdy cała grupa 10 jest niedostępna.\n\nSRV używają: Active Directory (_ldap._tcp.dc._msdcs), Kerberos (_kerberos._udp), SIP, XMPP, MongoDB (mongodb+srv://), a w Kubernetes nazwane porty usług (_http._tcp.svc.ns.svc.cluster.local). HTTP nie używa SRV — dlatego powstał rekord HTTPS/SVCB.",
+      "code": null,
+      "image": "netsec/ns05-02-3.svg",
+      "imageAlt": "SRV _ldap._tcp: priorytet i wagi. Priorytet 10: dc1 waga 60: dc2 waga 30: dc3 waga 10. Udziały: dc1 60%: dc2 30%: dc3 10%. Priorytet 20: dc-dr waga 0: tylko gdy grupa 10 pada: brak A → błąd. Najniższy priorytet wygrywa; w grupie losowanie proporcjonalne do wag (RFC 2782)."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Rekordy pocztowe: SPF, DKIM, DMARC",
+      "body": "SPF (RFC 7208) to TXT zaczynający się od v=spf1, opisujący, które serwery mogą wysyłać pocztę z domeną w MAIL FROM. Dwa rekordy SPF pod jedną nazwą (old.atlas.example) to błąd permerror. Mechanizmy include, a, mx, ptr, exists i modyfikator redirect wymagają zapytań DNS, a ich łączna liczba nie może przekroczyć 10 — SPF wierzchołka w laboratorium ma ich 11, więc odbiorcy zwrócą permerror i poczta może trafić do spamu. Każdy nowy system SaaS wysyłający pocztę (CRM, helpdesk, newsletter) zwykle dodaje kolejny include.\n\nDKIM publikuje klucz publiczny pod selektor._domainkey. DMARC (RFC 7489) pod _dmarc łączy SPF i DKIM z domeną w nagłówku From i mówi, co zrobić z pocztą, która nie przechodzi: p=none, quarantine lub reject; pct ogranicza odsetek, rua to adres raportów. W strefie: p=quarantine, pct=50 — połowa niezgodnej poczty idzie do kwarantanny, reszta jest traktowana jak przy p=none.",
+      "code": null,
+      "image": "netsec/ns05-02-4.svg",
+      "imageAlt": "Poczta: SPF, DKIM, DMARC. SPF: v=spf1 w TXT: jeden rekord: ≤ 10 zapytań DNS. DKIM: selektor._domainkey: klucz publiczny: podpis w nagłówku. DMARC: _dmarc TXT: p=quarantine: pct=50, rua=raporty. SPF wierzchołka w laboratorium wymaga 11 zapytań — permerror dla całej poczty."
+    },
+    {
+      "type": "NOTE",
+      "heading": "PTR, CAA i bezpieczeństwo",
+      "body": "PTR żyje w strefie odwrotnej, zarządzanej przez właściciela adresów (dostawcę chmury lub operatora): 198.51.100.80 → 80.100.51.198.in-addr.arpa.; dla IPv6 każda cyfra szesnastkowa to osobna etykieta w ip6.arpa (32 etykiety). Serwery poczty sprawdzają FCrDNS: PTR wskazuje nazwę, której A zawiera ten sam adres. W laboratorium 198.51.100.80 przechodzi, a 198.51.100.25 → mail.atlas.example nie (brak A). PTR nie jest dowodem tożsamości — kontroluje go właściciel adresu.\n\nCAA (RFC 8659): urząd certyfikacji przed wystawieniem certyfikatu szuka CAA od nazwy w górę drzewa i pierwszy znaleziony zbiór decyduje. api.atlas.example dziedziczy z wierzchołka (tylko letsencrypt.org), więc certyfikat od sectigo.com zostanie odrzucony; shop ma własny CAA z sectigo.com, więc Let’s Encrypt nie wystawi dla niego certyfikatu. Rekord iodef podaje adres zgłaszania prób. Rekordy TXT z weryfikacją domeny i wiszące CNAME (do usuniętych zasobów chmurowych) to typowe drogi przejęcia subdomeny — lekcja 05/06.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Strefa z typowymi błędami",
+      "body": "Ten fragment przejdzie przez wiele paneli DNS bez ostrzeżenia, a każdy rekord psuje coś innego.",
+      "code": "@          IN CNAME atlas-prod.cdn.example.      ; CNAME na wierzchołku (obok SOA i NS)\nwww        IN CNAME lb\nwww        IN TXT   \"google-site-verification=abc123\" ; CNAME z innymi danymi\n@          IN MX    30 backup-mail                   ; backup-mail to CNAME\nold        IN TXT   \"v=spf1 -all\"\nold        IN TXT   \"v=spf1 include:_spf.mailer.example -all\"  ; dwa SPF\n_ldap._tcp IN SRV   20 0 389 dc-dr                   ; dc-dr bez A/AAAA\nmx1        IN A     198.51.100.25\nmail       IN MX    10 mx1.atlas.example             ; brak kropki → mx1.atlas.example.atlas.example."
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Ta sama intencja, poprawnie",
+      "body": "Alias na wierzchołku przez rekord dostawcy lub HTTPS, weryfikacja domeny pod osobną nazwą, cele MX i SRV z adresami, jeden SPF z kontrolą limitu, pełne nazwy z kropką.",
+      "code": "@          IN ALIAS atlas-prod.cdn.example.      ; rozszerzenie dostawcy (spłaszczane do A/AAAA)\n@          IN HTTPS 0 atlas-prod.cdn.example.    ; RFC 9460, AliasMode\nwww        IN CNAME lb\n_google-verify IN TXT \"google-site-verification=abc123\"\n@          IN MX    30 mx3\nmx3        IN A     198.51.100.26\nold        IN TXT   \"v=spf1 include:_spf.mailer.example -all\"\n_ldap._tcp IN SRV   20 0 389 dc-dr\ndc-dr      IN A     198.51.100.64\nmail       IN MX    10 mx1.atlas.example.\n\n# kontrola przed wdrożeniem\nnamed-checkzone atlas.example atlas.example.zone"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "DNS zwraca i cache’uje całe zbiory RRset. CNAME nie współistnieje z innymi danymi i nie stoi na wierzchołku, a cele MX, NS i SRV to nazwy z adresami, nie aliasy. MX i SRV wybiera się po najniższej wartości priorytetu, SRV dodatkowo według wag. SPF: jeden rekord i najwyżej 10 zapytań DNS; DMARC p= decyduje o losie niezgodnej poczty. CAA szuka się w górę drzewa, a pierwszy zbiór decyduje. PTR należy do właściciela adresu.\n\nŹródła:\nRFC 1035 — https://www.rfc-editor.org/rfc/rfc1035.html\nRFC 2181 Clarifications — https://www.rfc-editor.org/rfc/rfc2181.html\nRFC 2782 SRV — https://www.rfc-editor.org/rfc/rfc2782.html\nRFC 7208 SPF — https://www.rfc-editor.org/rfc/rfc7208.html\nRFC 7489 DMARC — https://www.rfc-editor.org/rfc/rfc7489.html\nRFC 6376 DKIM — https://www.rfc-editor.org/rfc/rfc6376.html\nRFC 8659 CAA — https://www.rfc-editor.org/rfc/rfc8659.html\nRFC 9460 SVCB/HTTPS — https://www.rfc-editor.org/rfc/rfc9460.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Weryfikacja domeny zniknęła — przygotuj analizę i test poprawki.\nPo dodaniu CNAME dla www panel SaaS przestał widzieć rekord TXT z weryfikacją pod tą samą nazwą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 2181 §10.1.",
+      "solution": "Wniosek: CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany.\nSprawdzenie: Zapytać dig www TXT i porównać z zawartością strefy.\nOdbiór: Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alias na wierzchołku — przygotuj analizę i test poprawki.\nPanel DNS nie pozwala dodać CNAME dla atlas.example wskazującego na CDN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spłaszczanie po stronie dostawcy.",
+      "solution": "Wniosek: Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony.\nSprawdzenie: Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS.\nOdbiór: Wierzchołek odpowiada adresami CDN bez CNAME.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Poczta do spamu — przygotuj analizę i test poprawki.\nRaporty DMARC pokazują spf=permerror dla całej poczty z domeny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 11.",
+      "solution": "Wniosek: Rekord SPF wymaga więcej niż 10 zapytań DNS.\nSprawdzenie: Policzyć mechanizmy include, a, mx, ptr, exists i redirect.\nOdbiór: SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa SPF — przygotuj analizę i test poprawki.\nPoczta z old.atlas.example jest odrzucana przez część odbiorców.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Scal je w jeden.",
+      "solution": "Wniosek: Dwa rekordy v=spf1 pod jedną nazwą to permerror.\nSprawdzenie: dig old.atlas.example TXT i policzyć rekordy SPF.\nOdbiór: Pod nazwą jest jeden rekord SPF.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapasowy MX nie działa — przygotuj analizę i test poprawki.\nPodczas awarii mx1 i mx2 część nadawców nie dostarcza poczty do backup-mail.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 2181 §10.3.",
+      "solution": "Wniosek: Cel MX jest aliasem CNAME, co część serwerów odrzuca.\nSprawdzenie: Sprawdzić typ rekordu celu MX.\nOdbiór: Cel MX ma własne rekordy A/AAAA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontroler DR niewidoczny — przygotuj analizę i test poprawki.\nPrzy teście awarii klienci nie łączą się z zapasowym kontrolerem domeny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Linter znalazł to bez testu awarii.",
+      "solution": "Wniosek: Cel rekordu SRV nie ma adresu.\nSprawdzenie: dig dc-dr A i dig _ldap._tcp SRV.\nOdbiór: Cel SRV rozwiązuje się na adres i test awarii przechodzi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nierówne obciążenie LDAP — przygotuj analizę i test poprawki.\ndc1 obsługuje 60% zapytań LDAP, dc3 tylko 10%.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 2782.",
+      "solution": "Wniosek: Wagi SRV 60/30/10 w tym samym priorytecie dzielą ruch proporcjonalnie.\nSprawdzenie: Odczytać priorytety i wagi rekordów SRV.\nOdbiór: Wagi odpowiadają zamierzonej pojemności serwerów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat odrzucony — przygotuj analizę i test poprawki.\nACME u innego urzędu zwraca błąd CAA dla api.atlas.example.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pierwszy znaleziony zbiór decyduje.",
+      "solution": "Wniosek: CAA na wierzchołku dopuszcza tylko letsencrypt.org, a api dziedziczy ten zbiór.\nSprawdzenie: dig CAA dla api i kolejnych nazw w górę drzewa.\nOdbiór: CAA obejmuje urzędy używane przez firmę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Let’s Encrypt dla shop — przygotuj analizę i test poprawki.\nOdnowienie certyfikatu Let’s Encrypt dla shop.atlas.example kończy się błędem CAA.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Własny CAA przesłania wierzchołek.",
+      "solution": "Wniosek: shop ma własny CAA tylko z sectigo.com.\nSprawdzenie: dig shop.atlas.example CAA.\nOdbiór: Zbiór CAA dla shop zawiera wszystkie potrzebne urzędy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odrzucenie przez FCrDNS — przygotuj analizę i test poprawki.\nSerwer pocztowy odbiorcy odrzuca pocztę z 198.51.100.25.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PTR ustawia właściciel adresu.",
+      "solution": "Wniosek: PTR wskazuje nazwę bez rekordu A z tym adresem.\nSprawdzenie: Sprawdzić dig -x 198.51.100.25 i A nazwy z PTR.\nOdbiór: PTR i A wskazują na siebie nawzajem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podwojona domena — przygotuj analizę i test poprawki.\nRekord MX wskazuje mx1.atlas.example.atlas.example.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. $ORIGIN dokleja się do nazw bez kropki.",
+      "solution": "Wniosek: W pliku strefy zabrakło kropki na końcu pełnej nazwy.\nSprawdzenie: Przejrzeć rekord w pliku strefy i wynik named-checkzone.\nOdbiór: Pełne nazwy mają kropkę na końcu, a MX wskazuje właściwy cel.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Różne TTL w zbiorze — przygotuj analizę i test poprawki.\nDwa rekordy A dla lb mają TTL 60 i 3600.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 2181 §5.2.",
+      "solution": "Wniosek: Rekordy w zbiorze RRset powinny mieć ten sam TTL.\nSprawdzenie: Sprawdzić TTL w strefie i odpowiedziach.\nOdbiór: Zbiór ma jeden TTL zgodny z polityką zmian.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient Java nie widzi SRV — przygotuj analizę i test poprawki.\nKod używa InetAddress do odczytania rekordu SRV i dostaje UnknownHostException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. mongodb+srv robi to w sterowniku.",
+      "solution": "Wniosek: InetAddress obsługuje tylko A i AAAA.\nSprawdzenie: Użyć JNDI DNS lub dnsjava do zapytania o SRV.\nOdbiór: Kod odczytuje SRV i wybiera cel według priorytetu i wagi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DMARC bez efektu — przygotuj analizę i test poprawki.\nMimo DMARC fałszywe wiadomości z domeny dochodzą do skrzynek.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wdrażaj stopniowo.",
+      "solution": "Wniosek: Polityka p=none lub niski pct nie każe odrzucać niezgodnej poczty.\nSprawdzenie: Odczytać rekord _dmarc i raporty rua.\nOdbiór: Po analizie raportów polityka przechodzi na quarantine lub reject ze 100%.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak klucza DKIM — przygotuj analizę i test poprawki.\nOdbiorcy raportują dkim=fail dla poczty z nowego systemu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Selektor jest w nagłówku DKIM-Signature.",
+      "solution": "Wniosek: Selektor używany przez system nie ma rekordu w _domainkey.\nSprawdzenie: dig selektor._domainkey.atlas.example TXT.\nOdbiór: Rekord DKIM opublikowany i podpisy przechodzą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiszący CNAME — przygotuj analizę i test poprawki.\nSubdomena wskazuje CNAME na usunięty zasób chmurowy i zaczęła wyświetlać obcą treść.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/06.",
+      "solution": "Wniosek: Ktoś zarejestrował zasób pod nazwą docelową i przejął subdomenę.\nSprawdzenie: Wyszukać CNAME wskazujące na nieistniejące zasoby.\nOdbiór: Wiszące CNAME usunięte, a proces usuwania zasobów obejmuje DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmieniony SOA bez serialu — przygotuj analizę i test poprawki.\nZmiany w strefie nie docierają do serwerów zapasowych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Format RRRRMMDDnn.",
+      "solution": "Wniosek: Numer seryjny SOA nie został zwiększony.\nSprawdzenie: Porównać serial SOA na serwerach podstawowym i zapasowym.\nOdbiór: Serial rośnie przy każdej zmianie, a serwery mają ten sam serial.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tylko jeden serwer NS — przygotuj analizę i test poprawki.\nStrefa ma jeden rekord NS i awaria tego serwera wyłączyła wszystkie usługi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 2182.",
+      "solution": "Wniosek: Brak redundancji serwerów autorytatywnych.\nSprawdzenie: Sprawdzić rekordy NS i ich rozmieszczenie w sieciach.\nOdbiór: Strefa ma co najmniej dwa serwery NS w różnych sieciach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PTR w strefie firmy — przygotuj analizę i test poprawki.\nAdministrator dodaje PTR w strefie atlas.example i nic się nie zmienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Strefa odwrotna to inna strefa.",
+      "solution": "Wniosek: PTR należy do strefy odwrotnej właściciela adresu.\nSprawdzenie: Sprawdzić, kto jest autorytatywny dla in-addr.arpa danego zakresu.\nOdbiór: PTR ustawiony u dostawcy adresów i widoczny w dig -x.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Strefa w repozytorium — przygotuj analizę i test poprawki.\nZmiany w DNS robione są ręcznie w panelu i nikt nie wie, kto dodał rekord.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Np. OctoDNS, Terraform.",
+      "solution": "Wniosek: Brak kontroli zmian dla strefy.\nSprawdzenie: Porównać historię zmian panelu z wnioskami o zmianę.\nOdbiór: Strefa zarządzana jako kod z przeglądem i linterem w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podaj nazwę rekordu PTR dla adresu 198.51.100.80.",
+      "hint": "Odwróć kolejność oktetów i dodaj in-addr.arpa.",
+      "solution": "80.100.51.198.in-addr.arpa."
+    },
+    {
+      "prompt": "Podaj nazwę rekordu PTR dla 2001:db8::80. Ile etykiet ma ta nazwa (z ip6 i arpa)?",
+      "hint": "Rozwiń adres do 32 cyfr szesnastkowych, odwróć je i rozdziel kropkami.",
+      "solution": "0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.\n32 etykiety z cyframi + ip6 + arpa = 34 etykiety."
+    },
+    {
+      "prompt": "Rekordy MX strefy: 10 mx1, 20 mx2, 30 backup-mail (CNAME do mx1). W jakiej kolejności nadawca próbuje celów i co jest nie tak z ostatnim?",
+      "hint": "Najmniejsza preferencja pierwsza; sprawdź typ rekordu celu.",
+      "solution": "Kolejność: mx1.atlas.example. (10) → mx2.atlas.example. (20) → backup-mail.atlas.example. (30). backup-mail to CNAME, a cel MX musi mieć własny adres — w dodatku wskazuje na mx1, więc nie daje żadnej redundancji."
+    },
+    {
+      "prompt": "Rekordy _ldap._tcp: 10 60 389 dc1, 10 30 389 dc2, 10 10 389 dc3, 20 0 389 dc-dr. Jaki odsetek nowych połączeń trafi do każdego serwera, gdy wszystkie działają?",
+      "hint": "Najniższy priorytet wygrywa; w grupie udział = waga / suma wag.",
+      "solution": "Priorytet 10: suma wag 100 → dc1 60%, dc2 30%, dc3 10%. dc-dr 0% (tylko przy niedostępności całej grupy 10)."
+    },
+    {
+      "prompt": "SPF wierzchołka: v=spf1 ip4:198.51.100.0/24 include:_spf.mailer.example include:spf.crm.example include:spf.helpdesk.example a mx include:spf.newsletter.example include:spf.billing.example include:spf.hr.example include:spf.legal.example exists:%{i}._spf.atlas.example redirect=_spf.fallback.example\nPolicz mechanizmy wymagające zapytań DNS.",
+      "hint": "Liczą się include, a, mx, ptr, exists, redirect; ip4, ip6 i all nie.",
+      "solution": "include ×7 + a + mx + exists + redirect = 11 > 10 → permerror. Usuń nieużywane include lub zastąp je ip4 tam, gdzie zakresy są stałe. (Zagnieżdżone include też liczą się do limitu.)"
+    },
+    {
+      "prompt": "Rekord _dmarc: v=DMARC1; p=quarantine; pct=50; rua=mailto:dmarc@atlas.example; adkim=s; aspf=r. Co dzieje się z wiadomością, która nie przechodzi DMARC?",
+      "hint": "pct określa, do jakiej części niezgodnej poczty stosuje się politykę p.",
+      "solution": "Polityka quarantine dotyczy 50% niezgodnych wiadomości; pozostałe traktowane są jak przy p=none (tylko raport). adkim=s wymaga dokładnej zgodności domeny DKIM, aspf=r dopuszcza subdomeny dla SPF."
+    },
+    {
+      "prompt": "CAA: atlas.example ma 0 issue \"letsencrypt.org\"; shop.atlas.example ma 0 issue \"sectigo.com\"; api.atlas.example nie ma CAA.\nCzy sectigo.com wystawi certyfikat dla api? Czy Let’s Encrypt wystawi dla shop?",
+      "hint": "Szukaj od nazwy w górę; pierwszy niepusty zbiór decyduje.",
+      "solution": "api: brak CAA → atlas.example. [\"letsencrypt.org\"] → sectigo.com NIE. shop: własny zbiór [\"sectigo.com\"] → Let’s Encrypt NIE, sectigo.com TAK."
+    },
+    {
+      "prompt": "PTR: 198.51.100.80 → lb.atlas.example (A: 198.51.100.80, .81); 198.51.100.25 → mail.atlas.example (brak A). Który adres przejdzie FCrDNS?",
+      "hint": "Rozwiąż nazwę z PTR i sprawdź, czy wynik zawiera adres wyjściowy.",
+      "solution": "198.51.100.80: tak (A zawiera .80). 198.51.100.25: nie — mail.atlas.example nie ma A; poprawka: PTR → mx1.atlas.example albo rekord A dla mail."
+    },
+    {
+      "prompt": "Policz rozmiar RDATA bez kompresji: A, AAAA, CNAME → lb.atlas.example., MX 10 mx1.atlas.example., SRV 10 60 389 dc1.atlas.example.",
+      "hint": "Nazwa: suma (1 + długość etykiety) + 1. MX: 2 B preferencji, SRV: 6 B (priorytet, waga, port).",
+      "solution": "A 4, AAAA 16, CNAME 18 (1+2+1+5+1+7+1), MX 21 (2 + 19), SRV 25 (6 + 19) bajtów."
+    },
+    {
+      "prompt": "Linter zgłosił w strefie: CNAME z innymi danymi (www.atlas.example.); MX wskazuje alias (atlas.example.); SRV bez adresu celu (_ldap._tcp.atlas.example.); SPF > 10 zapytań DNS (atlas.example.); wiele rekordów SPF (old.atlas.example.).\nUłóż je według wpływu na produkcję i zaproponuj poprawki.",
+      "hint": "Co psuje się już teraz, a co dopiero przy awarii?",
+      "solution": "Teraz: SPF >10 (cała poczta z permerror), dwa SPF dla old, CNAME+TXT dla www (weryfikacja/odpowiedzi niespójne). Przy awarii: MX na alias (zapas nie działa), SRV bez adresu (DR nie działa). Poprawki: skrócić SPF, scalić SPF, przenieść TXT, MX/SRV na nazwy z A."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Weryfikacja domeny zniknęła — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "B": "Dwa rekordy v=spf1 pod jedną nazwą to permerror",
+        "C": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "D": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany"
+      },
+      "correct": "D",
+      "explanation": "RFC 2181 §10.1.",
+      "code": "Po dodaniu CNAME dla www panel SaaS przestał widzieć rekord TXT z weryfikacją pod tą samą nazwą."
+    },
+    {
+      "question": "Weryfikacja domeny zniknęła — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "B": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "dig old.atlas.example TXT i policzyć rekordy SPF"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 2181 §10.1.",
+      "code": "Po dodaniu CNAME dla www panel SaaS przestał widzieć rekord TXT z weryfikacją pod tą samą nazwą."
+    },
+    {
+      "question": "Weryfikacja domeny zniknęła — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "B": "Pod nazwą jest jeden rekord SPF",
+        "C": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "D": "Wierzchołek odpowiada adresami CDN bez CNAME"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 2181 §10.1.",
+      "code": "Po dodaniu CNAME dla www panel SaaS przestał widzieć rekord TXT z weryfikacją pod tą samą nazwą."
+    },
+    {
+      "question": "Alias na wierzchołku — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "B": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "C": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "D": "Dwa rekordy v=spf1 pod jedną nazwą to permerror"
+      },
+      "correct": "B",
+      "explanation": "Spłaszczanie po stronie dostawcy.",
+      "code": "Panel DNS nie pozwala dodać CNAME dla atlas.example wskazującego na CDN."
+    },
+    {
+      "question": "Alias na wierzchołku — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "B": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "C": "dig old.atlas.example TXT i policzyć rekordy SPF",
+        "D": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spłaszczanie po stronie dostawcy.",
+      "code": "Panel DNS nie pozwala dodać CNAME dla atlas.example wskazującego na CDN."
+    },
+    {
+      "question": "Alias na wierzchołku — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "B": "Pod nazwą jest jeden rekord SPF",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spłaszczanie po stronie dostawcy.",
+      "code": "Panel DNS nie pozwala dodać CNAME dla atlas.example wskazującego na CDN."
+    },
+    {
+      "question": "Poczta do spamu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dwa rekordy v=spf1 pod jedną nazwą to permerror",
+        "B": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "C": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "D": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 11.",
+      "code": "Raporty DMARC pokazują spf=permerror dla całej poczty z domeny."
+    },
+    {
+      "question": "Poczta do spamu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "B": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "C": "dig old.atlas.example TXT i policzyć rekordy SPF",
+        "D": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 11.",
+      "code": "Raporty DMARC pokazują spf=permerror dla całej poczty z domeny."
+    },
+    {
+      "question": "Poczta do spamu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "B": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "Pod nazwą jest jeden rekord SPF"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 11.",
+      "code": "Raporty DMARC pokazują spf=permerror dla całej poczty z domeny."
+    },
+    {
+      "question": "Dwa SPF — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "B": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "C": "Dwa rekordy v=spf1 pod jedną nazwą to permerror",
+        "D": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany"
+      },
+      "correct": "C",
+      "explanation": "Scal je w jeden.",
+      "code": "Poczta z old.atlas.example jest odrzucana przez część odbiorców."
+    },
+    {
+      "question": "Dwa SPF — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig old.atlas.example TXT i policzyć rekordy SPF",
+        "B": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Scal je w jeden.",
+      "code": "Poczta z old.atlas.example jest odrzucana przez część odbiorców."
+    },
+    {
+      "question": "Dwa SPF — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "B": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "C": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "D": "Pod nazwą jest jeden rekord SPF"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Scal je w jeden.",
+      "code": "Poczta z old.atlas.example jest odrzucana przez część odbiorców."
+    },
+    {
+      "question": "Zapasowy MX nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "B": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "C": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "D": "Cel MX jest aliasem CNAME, co część serwerów odrzuca"
+      },
+      "correct": "D",
+      "explanation": "RFC 2181 §10.3.",
+      "code": "Podczas awarii mx1 i mx2 część nadawców nie dostarcza poczty do backup-mail."
+    },
+    {
+      "question": "Zapasowy MX nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "B": "Sprawdzić typ rekordu celu MX",
+        "C": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "D": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 2181 §10.3.",
+      "code": "Podczas awarii mx1 i mx2 część nadawców nie dostarcza poczty do backup-mail."
+    },
+    {
+      "question": "Zapasowy MX nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Cel MX ma własne rekordy A/AAAA",
+        "B": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 2181 §10.3.",
+      "code": "Podczas awarii mx1 i mx2 część nadawców nie dostarcza poczty do backup-mail."
+    },
+    {
+      "question": "Kontroler DR niewidoczny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "B": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "C": "Cel rekordu SRV nie ma adresu",
+        "D": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany"
+      },
+      "correct": "C",
+      "explanation": "Linter znalazł to bez testu awarii.",
+      "code": "Przy teście awarii klienci nie łączą się z zapasowym kontrolerem domeny."
+    },
+    {
+      "question": "Kontroler DR niewidoczny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "B": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "dig dc-dr A i dig _ldap._tcp SRV"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Linter znalazł to bez testu awarii.",
+      "code": "Przy teście awarii klienci nie łączą się z zapasowym kontrolerem domeny."
+    },
+    {
+      "question": "Kontroler DR niewidoczny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "B": "Cel SRV rozwiązuje się na adres i test awarii przechodzi",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Linter znalazł to bez testu awarii.",
+      "code": "Przy teście awarii klienci nie łączą się z zapasowym kontrolerem domeny."
+    },
+    {
+      "question": "Nierówne obciążenie LDAP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "B": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "C": "Wagi SRV 60/30/10 w tym samym priorytecie dzielą ruch proporcjonalnie",
+        "D": "Rekord SPF wymaga więcej niż 10 zapytań DNS"
+      },
+      "correct": "C",
+      "explanation": "RFC 2782.",
+      "code": "dc1 obsługuje 60% zapytań LDAP, dc3 tylko 10%."
+    },
+    {
+      "question": "Nierówne obciążenie LDAP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać priorytety i wagi rekordów SRV",
+        "B": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 2782.",
+      "code": "dc1 obsługuje 60% zapytań LDAP, dc3 tylko 10%."
+    },
+    {
+      "question": "Nierówne obciążenie LDAP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wagi odpowiadają zamierzonej pojemności serwerów",
+        "B": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "C": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "D": "Wierzchołek odpowiada adresami CDN bez CNAME"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 2782.",
+      "code": "dc1 obsługuje 60% zapytań LDAP, dc3 tylko 10%."
+    },
+    {
+      "question": "Certyfikat odrzucony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "B": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "C": "CAA na wierzchołku dopuszcza tylko letsencrypt.org, a api dziedziczy ten zbiór",
+        "D": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany"
+      },
+      "correct": "C",
+      "explanation": "Pierwszy znaleziony zbiór decyduje.",
+      "code": "ACME u innego urzędu zwraca błąd CAA dla api.atlas.example."
+    },
+    {
+      "question": "Certyfikat odrzucony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "B": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "dig CAA dla api i kolejnych nazw w górę drzewa"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pierwszy znaleziony zbiór decyduje.",
+      "code": "ACME u innego urzędu zwraca błąd CAA dla api.atlas.example."
+    },
+    {
+      "question": "Certyfikat odrzucony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "B": "CAA obejmuje urzędy używane przez firmę",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pierwszy znaleziony zbiór decyduje.",
+      "code": "ACME u innego urzędu zwraca błąd CAA dla api.atlas.example."
+    },
+    {
+      "question": "Let’s Encrypt dla shop — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "B": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "C": "shop ma własny CAA tylko z sectigo.com",
+        "D": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony"
+      },
+      "correct": "C",
+      "explanation": "Własny CAA przesłania wierzchołek.",
+      "code": "Odnowienie certyfikatu Let’s Encrypt dla shop.atlas.example kończy się błędem CAA."
+    },
+    {
+      "question": "Let’s Encrypt dla shop — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "B": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "dig shop.atlas.example CAA"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Własny CAA przesłania wierzchołek.",
+      "code": "Odnowienie certyfikatu Let’s Encrypt dla shop.atlas.example kończy się błędem CAA."
+    },
+    {
+      "question": "Let’s Encrypt dla shop — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "B": "Zbiór CAA dla shop zawiera wszystkie potrzebne urzędy",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Własny CAA przesłania wierzchołek.",
+      "code": "Odnowienie certyfikatu Let’s Encrypt dla shop.atlas.example kończy się błędem CAA."
+    },
+    {
+      "question": "Odrzucenie przez FCrDNS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "PTR wskazuje nazwę bez rekordu A z tym adresem",
+        "B": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "C": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "D": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony"
+      },
+      "correct": "A",
+      "explanation": "PTR ustawia właściciel adresu.",
+      "code": "Serwer pocztowy odbiorcy odrzuca pocztę z 198.51.100.25."
+    },
+    {
+      "question": "Odrzucenie przez FCrDNS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "B": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "C": "Sprawdzić dig -x 198.51.100.25 i A nazwy z PTR",
+        "D": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PTR ustawia właściciel adresu.",
+      "code": "Serwer pocztowy odbiorcy odrzuca pocztę z 198.51.100.25."
+    },
+    {
+      "question": "Odrzucenie przez FCrDNS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "B": "PTR i A wskazują na siebie nawzajem",
+        "C": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "D": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PTR ustawia właściciel adresu.",
+      "code": "Serwer pocztowy odbiorcy odrzuca pocztę z 198.51.100.25."
+    },
+    {
+      "question": "Podwojona domena — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "W pliku strefy zabrakło kropki na końcu pełnej nazwy",
+        "B": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "C": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "D": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony"
+      },
+      "correct": "A",
+      "explanation": "$ORIGIN dokleja się do nazw bez kropki.",
+      "code": "Rekord MX wskazuje mx1.atlas.example.atlas.example."
+    },
+    {
+      "question": "Podwojona domena — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "B": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "C": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "D": "Przejrzeć rekord w pliku strefy i wynik named-checkzone"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. $ORIGIN dokleja się do nazw bez kropki.",
+      "code": "Rekord MX wskazuje mx1.atlas.example.atlas.example."
+    },
+    {
+      "question": "Podwojona domena — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "B": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "C": "Pełne nazwy mają kropkę na końcu, a MX wskazuje właściwy cel",
+        "D": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. $ORIGIN dokleja się do nazw bez kropki.",
+      "code": "Rekord MX wskazuje mx1.atlas.example.atlas.example."
+    },
+    {
+      "question": "Różne TTL w zbiorze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekordy w zbiorze RRset powinny mieć ten sam TTL",
+        "B": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "C": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "D": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany"
+      },
+      "correct": "A",
+      "explanation": "RFC 2181 §5.2.",
+      "code": "Dwa rekordy A dla lb mają TTL 60 i 3600."
+    },
+    {
+      "question": "Różne TTL w zbiorze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "B": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "C": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "D": "Sprawdzić TTL w strefie i odpowiedziach"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 2181 §5.2.",
+      "code": "Dwa rekordy A dla lb mają TTL 60 i 3600."
+    },
+    {
+      "question": "Różne TTL w zbiorze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "B": "Zbiór ma jeden TTL zgodny z polityką zmian",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 2181 §5.2.",
+      "code": "Dwa rekordy A dla lb mają TTL 60 i 3600."
+    },
+    {
+      "question": "Klient Java nie widzi SRV — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "B": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "C": "InetAddress obsługuje tylko A i AAAA",
+        "D": "Rekord SPF wymaga więcej niż 10 zapytań DNS"
+      },
+      "correct": "C",
+      "explanation": "mongodb+srv robi to w sterowniku.",
+      "code": "Kod używa InetAddress do odczytania rekordu SRV i dostaje UnknownHostException."
+    },
+    {
+      "question": "Klient Java nie widzi SRV — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "B": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "Użyć JNDI DNS lub dnsjava do zapytania o SRV"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. mongodb+srv robi to w sterowniku.",
+      "code": "Kod używa InetAddress do odczytania rekordu SRV i dostaje UnknownHostException."
+    },
+    {
+      "question": "Klient Java nie widzi SRV — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "B": "Kod odczytuje SRV i wybiera cel według priorytetu i wagi",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. mongodb+srv robi to w sterowniku.",
+      "code": "Kod używa InetAddress do odczytania rekordu SRV i dostaje UnknownHostException."
+    },
+    {
+      "question": "DMARC bez efektu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Polityka p=none lub niski pct nie każe odrzucać niezgodnej poczty",
+        "B": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "C": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "D": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony"
+      },
+      "correct": "A",
+      "explanation": "Wdrażaj stopniowo.",
+      "code": "Mimo DMARC fałszywe wiadomości z domeny dochodzą do skrzynek."
+    },
+    {
+      "question": "DMARC bez efektu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "B": "Odczytać rekord _dmarc i raporty rua",
+        "C": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "D": "Zapytać dig www TXT i porównać z zawartością strefy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wdrażaj stopniowo.",
+      "code": "Mimo DMARC fałszywe wiadomości z domeny dochodzą do skrzynek."
+    },
+    {
+      "question": "DMARC bez efektu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "B": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "C": "Po analizie raportów polityka przechodzi na quarantine lub reject ze 100%",
+        "D": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wdrażaj stopniowo.",
+      "code": "Mimo DMARC fałszywe wiadomości z domeny dochodzą do skrzynek."
+    },
+    {
+      "question": "Brak klucza DKIM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Selektor używany przez system nie ma rekordu w _domainkey",
+        "B": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "C": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "D": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony"
+      },
+      "correct": "A",
+      "explanation": "Selektor jest w nagłówku DKIM-Signature.",
+      "code": "Odbiorcy raportują dkim=fail dla poczty z nowego systemu."
+    },
+    {
+      "question": "Brak klucza DKIM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "B": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "dig selektor._domainkey.atlas.example TXT"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Selektor jest w nagłówku DKIM-Signature.",
+      "code": "Odbiorcy raportują dkim=fail dla poczty z nowego systemu."
+    },
+    {
+      "question": "Brak klucza DKIM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rekord DKIM opublikowany i podpisy przechodzą",
+        "B": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Selektor jest w nagłówku DKIM-Signature.",
+      "code": "Odbiorcy raportują dkim=fail dla poczty z nowego systemu."
+    },
+    {
+      "question": "Wiszący CNAME — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "B": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "C": "Ktoś zarejestrował zasób pod nazwą docelową i przejął subdomenę",
+        "D": "Rekord SPF wymaga więcej niż 10 zapytań DNS"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 05/06.",
+      "code": "Subdomena wskazuje CNAME na usunięty zasób chmurowy i zaczęła wyświetlać obcą treść."
+    },
+    {
+      "question": "Wiszący CNAME — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "B": "Wyszukać CNAME wskazujące na nieistniejące zasoby",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/06.",
+      "code": "Subdomena wskazuje CNAME na usunięty zasób chmurowy i zaczęła wyświetlać obcą treść."
+    },
+    {
+      "question": "Wiszący CNAME — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "B": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "C": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "D": "Wiszące CNAME usunięte, a proces usuwania zasobów obejmuje DNS"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/06.",
+      "code": "Subdomena wskazuje CNAME na usunięty zasób chmurowy i zaczęła wyświetlać obcą treść."
+    },
+    {
+      "question": "Zmieniony SOA bez serialu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "B": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "C": "Numer seryjny SOA nie został zwiększony",
+        "D": "Rekord SPF wymaga więcej niż 10 zapytań DNS"
+      },
+      "correct": "C",
+      "explanation": "Format RRRRMMDDnn.",
+      "code": "Zmiany w strefie nie docierają do serwerów zapasowych."
+    },
+    {
+      "question": "Zmieniony SOA bez serialu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "B": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "C": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "D": "Porównać serial SOA na serwerach podstawowym i zapasowym"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Format RRRRMMDDnn.",
+      "code": "Zmiany w strefie nie docierają do serwerów zapasowych."
+    },
+    {
+      "question": "Zmieniony SOA bez serialu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "B": "Serial rośnie przy każdej zmianie, a serwery mają ten sam serial",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Format RRRRMMDDnn.",
+      "code": "Zmiany w strefie nie docierają do serwerów zapasowych."
+    },
+    {
+      "question": "Tylko jeden serwer NS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak redundancji serwerów autorytatywnych",
+        "B": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "C": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "D": "Rekord SPF wymaga więcej niż 10 zapytań DNS"
+      },
+      "correct": "A",
+      "explanation": "RFC 2182.",
+      "code": "Strefa ma jeden rekord NS i awaria tego serwera wyłączyła wszystkie usługi."
+    },
+    {
+      "question": "Tylko jeden serwer NS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "B": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "C": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "D": "Sprawdzić rekordy NS i ich rozmieszczenie w sieciach"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 2182.",
+      "code": "Strefa ma jeden rekord NS i awaria tego serwera wyłączyła wszystkie usługi."
+    },
+    {
+      "question": "Tylko jeden serwer NS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strefa ma co najmniej dwa serwery NS w różnych sieciach",
+        "B": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "C": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "D": "Wierzchołek odpowiada adresami CDN bez CNAME"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 2182.",
+      "code": "Strefa ma jeden rekord NS i awaria tego serwera wyłączyła wszystkie usługi."
+    },
+    {
+      "question": "PTR w strefie firmy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekord SPF wymaga więcej niż 10 zapytań DNS",
+        "B": "PTR należy do strefy odwrotnej właściciela adresu",
+        "C": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "D": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony"
+      },
+      "correct": "B",
+      "explanation": "Strefa odwrotna to inna strefa.",
+      "code": "Administrator dodaje PTR w strefie atlas.example i nic się nie zmienia."
+    },
+    {
+      "question": "PTR w strefie firmy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "B": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect",
+        "C": "Sprawdzić, kto jest autorytatywny dla in-addr.arpa danego zakresu",
+        "D": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Strefa odwrotna to inna strefa.",
+      "code": "Administrator dodaje PTR w strefie atlas.example i nic się nie zmienia."
+    },
+    {
+      "question": "PTR w strefie firmy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "B": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "PTR ustawiony u dostawcy adresów i widoczny w dig -x"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Strefa odwrotna to inna strefa.",
+      "code": "Administrator dodaje PTR w strefie atlas.example i nic się nie zmienia."
+    },
+    {
+      "question": "Strefa w repozytorium — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wierzchołek ma SOA i NS, więc CNAME jest tam niedozwolony",
+        "B": "CNAME nie może współistnieć z innymi danymi, więc TXT jest ignorowany",
+        "C": "Brak kontroli zmian dla strefy",
+        "D": "Rekord SPF wymaga więcej niż 10 zapytań DNS"
+      },
+      "correct": "C",
+      "explanation": "Np. OctoDNS, Terraform.",
+      "code": "Zmiany w DNS robione są ręcznie w panelu i nikt nie wie, kto dodał rekord."
+    },
+    {
+      "question": "Strefa w repozytorium — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytać dig www TXT i porównać z zawartością strefy",
+        "B": "Porównać historię zmian panelu z wnioskami o zmianę",
+        "C": "Sprawdzić, czy dostawca oferuje ALIAS/ANAME lub użyć rekordu HTTPS",
+        "D": "Policzyć mechanizmy include, a, mx, ptr, exists i redirect"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Np. OctoDNS, Terraform.",
+      "code": "Zmiany w DNS robione są ręcznie w panelu i nikt nie wie, kto dodał rekord."
+    },
+    {
+      "question": "Strefa w repozytorium — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strefa zarządzana jako kod z przeglądem i linterem w CI",
+        "B": "SPF wymaga najwyżej 10 zapytań i raporty pokazują spf=pass",
+        "C": "Wierzchołek odpowiada adresami CDN bez CNAME",
+        "D": "Weryfikacja pod osobną nazwą przechodzi, a www ma tylko CNAME"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Np. OctoDNS, Terraform.",
+      "code": "Zmiany w DNS robione są ręcznie w panelu i nikt nie wie, kto dodał rekord."
+    },
+    {
+      "question": "Co tworzy zbiór RRset?",
+      "options": {
+        "A": "Rekordy jednej strefy",
+        "B": "Rekordy o tej samej nazwie, klasie i typie",
+        "C": "Wszystkie rekordy jednej nazwy",
+        "D": "Rekordy z tym samym TTL"
+      },
+      "correct": "B",
+      "explanation": "DNS operuje na całych zbiorach."
+    },
+    {
+      "question": "Ile bajtów RDATA ma rekord A?",
+      "options": {
+        "A": "4",
+        "B": "8",
+        "C": "6",
+        "D": "16"
+      },
+      "correct": "A",
+      "explanation": "Adres IPv4."
+    },
+    {
+      "question": "Ile bajtów RDATA ma rekord AAAA?",
+      "options": {
+        "A": "8",
+        "B": "4",
+        "C": "16",
+        "D": "32"
+      },
+      "correct": "C",
+      "explanation": "Adres IPv6."
+    },
+    {
+      "question": "Czy pod nazwą z CNAME może być rekord TXT?",
+      "options": {
+        "A": "Tylko z tym samym TTL",
+        "B": "Tylko na wierzchołku",
+        "C": "Tak",
+        "D": "Nie (poza rekordami DNSSEC)"
+      },
+      "correct": "D",
+      "explanation": "RFC 2181 §10.1."
+    },
+    {
+      "question": "Czy cel MX może być aliasem CNAME?",
+      "options": {
+        "A": "Tylko dla MX 10",
+        "B": "Tak, zawsze",
+        "C": "Nie powinien — musi mieć adres",
+        "D": "Tylko w IPv6"
+      },
+      "correct": "C",
+      "explanation": "RFC 2181 §10.3."
+    },
+    {
+      "question": "Który serwer MX jest próbowany jako pierwszy?",
+      "options": {
+        "A": "Losowy",
+        "B": "Pierwszy w pliku",
+        "C": "O największej preferencji",
+        "D": "O najmniejszej preferencji"
+      },
+      "correct": "D",
+      "explanation": "Równe preferencje: losowo."
+    },
+    {
+      "question": "Jak SRV wybiera cel w grupie o tym samym priorytecie?",
+      "options": {
+        "A": "Losowo, proporcjonalnie do wag",
+        "B": "Po najmniejszej wadze",
+        "C": "Zawsze pierwszy",
+        "D": "Po kolejności w pliku"
+      },
+      "correct": "A",
+      "explanation": "RFC 2782."
+    },
+    {
+      "question": "Jak wygląda nazwa rekordu SRV dla LDAP po TCP?",
+      "options": {
+        "A": "tcp._ldap.atlas.example",
+        "B": "_ldap._tcp.atlas.example",
+        "C": "ldap.tcp.atlas.example",
+        "D": "_ldap.atlas.example"
+      },
+      "correct": "B",
+      "explanation": "_usługa._protokół.nazwa."
+    },
+    {
+      "question": "Ile zapytań DNS może wymagać rekord SPF?",
+      "options": {
+        "A": "Najwyżej 5",
+        "B": "Najwyżej 255",
+        "C": "Bez limitu",
+        "D": "Najwyżej 10"
+      },
+      "correct": "D",
+      "explanation": "RFC 7208 §4.6.4."
+    },
+    {
+      "question": "Gdzie publikuje się politykę DMARC?",
+      "options": {
+        "A": "W rekordzie MX",
+        "B": "W TXT pod _dmarc.domena",
+        "C": "W TXT wierzchołka",
+        "D": "W SOA"
+      },
+      "correct": "B",
+      "explanation": "RFC 7489."
+    },
+    {
+      "question": "Gdzie publikuje się klucz DKIM?",
+      "options": {
+        "A": "W CAA",
+        "B": "W PTR",
+        "C": "W TXT pod selektor._domainkey.domena",
+        "D": "W rekordzie DMARC"
+      },
+      "correct": "C",
+      "explanation": "Selektor z nagłówka podpisu."
+    },
+    {
+      "question": "Co oznacza p=quarantine w DMARC?",
+      "options": {
+        "A": "Niezgodną pocztę traktować jako podejrzaną (np. spam)",
+        "B": "Wyłączyć SPF",
+        "C": "Tylko raportować",
+        "D": "Odrzucać niezgodną pocztę"
+      },
+      "correct": "A",
+      "explanation": "pct ogranicza odsetek."
+    },
+    {
+      "question": "Jak urząd certyfikacji szuka rekordu CAA?",
+      "options": {
+        "A": "Losowo",
+        "B": "Od nazwy w górę drzewa; pierwszy znaleziony zbiór decyduje",
+        "C": "Tylko na wierzchołku",
+        "D": "Tylko pod nazwą certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "RFC 8659."
+    },
+    {
+      "question": "Jak wygląda nazwa odwrotna dla 198.51.100.80?",
+      "options": {
+        "A": "in-addr.arpa.198.51.100.80.",
+        "B": "198.51.100.80.in-addr.arpa.",
+        "C": "80.100.51.198.ip6.arpa.",
+        "D": "80.100.51.198.in-addr.arpa."
+      },
+      "correct": "D",
+      "explanation": "Oktety w odwrotnej kolejności."
+    },
+    {
+      "question": "Ile etykiet z cyframi ma nazwa w ip6.arpa?",
+      "options": {
+        "A": "32",
+        "B": "8",
+        "C": "128",
+        "D": "16"
+      },
+      "correct": "A",
+      "explanation": "Każda cyfra szesnastkowa osobno."
+    },
+    {
+      "question": "Co sprawdza FCrDNS?",
+      "options": {
+        "A": "Liczbę zapytań SPF",
+        "B": "Podpis DNSSEC",
+        "C": "Że PTR wskazuje nazwę, której A zawiera ten sam adres",
+        "D": "Rekord CAA"
+      },
+      "correct": "C",
+      "explanation": "Forward-confirmed reverse DNS."
+    },
+    {
+      "question": "Którą klasą InetAddress odczytasz rekord SRV?",
+      "options": {
+        "A": "Inet6Address",
+        "B": "InetAddress.getSrv",
+        "C": "Żadną — InetAddress obsługuje tylko A i AAAA",
+        "D": "InetSocketAddress"
+      },
+      "correct": "C",
+      "explanation": "Użyj JNDI DNS lub dnsjava."
+    },
+    {
+      "question": "Ile mechanizmów z zapytaniem DNS ma SPF wierzchołka w laboratorium?",
+      "options": {
+        "A": "8",
+        "B": "11",
+        "C": "10",
+        "D": "12"
+      },
+      "correct": "B",
+      "explanation": "O jeden za dużo."
+    },
+    {
+      "question": "Ile znalezisk zgłosił linter w laboratorium?",
+      "options": {
+        "A": "5",
+        "B": "4",
+        "C": "6",
+        "D": "3"
+      },
+      "correct": "A",
+      "explanation": "CNAME, MX, SRV, SPF ×2."
+    },
+    {
+      "question": "Jaki odsetek ruchu dostaje dc2 w laboratorium?",
+      "options": {
+        "A": "33,3%",
+        "B": "60%",
+        "C": "10%",
+        "D": "30%"
+      },
+      "correct": "D",
+      "explanation": "Waga 30 z 100."
+    },
+    {
+      "question": "Jaka jest nazwa PTR dla 198.51.100.80?",
+      "options": {
+        "A": "198.51.100.80.in-addr.arpa.",
+        "B": "100.51.198.80.in-addr.arpa.",
+        "C": "80.100.51.198.arpa.",
+        "D": "80.100.51.198.in-addr.arpa."
+      },
+      "correct": "D",
+      "explanation": "Najmniej znaczący oktet pierwszy.",
+      "code": "Podaj nazwę rekordu PTR dla adresu 198.51.100.80."
+    },
+    {
+      "question": "Kto zwykle zarządza strefą odwrotną dla adresu publicznego?",
+      "options": {
+        "A": "Właściciel puli adresów (dostawca chmury lub operator)",
+        "B": "Właściciel domeny atlas.example",
+        "C": "Rejestrator domeny",
+        "D": "Urząd certyfikacji"
+      },
+      "correct": "A",
+      "explanation": "Delegacja in-addr.arpa idzie za przydziałem adresów.",
+      "code": "Podaj nazwę rekordu PTR dla adresu 198.51.100.80."
+    },
+    {
+      "question": "Jak zaczyna się nazwa PTR dla 2001:db8::80?",
+      "options": {
+        "A": "80.0.0.0…",
+        "B": "2.0.0.1.0.d.b.8…",
+        "C": "0.8.0.0.0.0…",
+        "D": "8.0.0.0.0.0…"
+      },
+      "correct": "C",
+      "explanation": "Ostatnia cyfra (0 z 0080) pierwsza.",
+      "code": "Podaj nazwę rekordu PTR dla 2001:db8::80. Ile etykiet ma ta nazwa (z ip6 i arpa)?"
+    },
+    {
+      "question": "Ile etykiet ma ta nazwa łącznie z ip6 i arpa?",
+      "options": {
+        "A": "10",
+        "B": "34",
+        "C": "32",
+        "D": "18"
+      },
+      "correct": "B",
+      "explanation": "32 cyfry + 2.",
+      "code": "Podaj nazwę rekordu PTR dla 2001:db8::80. Ile etykiet ma ta nazwa (z ip6 i arpa)?"
+    },
+    {
+      "question": "Który MX jest próbowany jako drugi?",
+      "options": {
+        "A": "backup-mail.atlas.example.",
+        "B": "mx1.atlas.example.",
+        "C": "mx2.atlas.example.",
+        "D": "Losowy z trzech"
+      },
+      "correct": "C",
+      "explanation": "Preferencja 20.",
+      "code": "Rekordy MX strefy: 10 mx1, 20 mx2, 30 backup-mail (CNAME do mx1). W jakiej kolejności nadawca próbuje celów i co jest nie tak z ostatnim?"
+    },
+    {
+      "question": "Dlaczego backup-mail nie daje redundancji?",
+      "options": {
+        "A": "Jest aliasem na mx1, więc pada razem z nim",
+        "B": "Ma za krótki TTL",
+        "C": "Nie ma rekordu SPF",
+        "D": "Ma za wysoką preferencję"
+      },
+      "correct": "A",
+      "explanation": "Alias i ten sam serwer.",
+      "code": "Rekordy MX strefy: 10 mx1, 20 mx2, 30 backup-mail (CNAME do mx1). W jakiej kolejności nadawca próbuje celów i co jest nie tak z ostatnim?"
+    },
+    {
+      "question": "Jaki udział dostaje dc1?",
+      "options": {
+        "A": "33,3%",
+        "B": "50%",
+        "C": "40%",
+        "D": "60%"
+      },
+      "correct": "D",
+      "explanation": "60 / 100.",
+      "code": "Rekordy _ldap._tcp: 10 60 389 dc1, 10 30 389 dc2, 10 10 389 dc3, 20 0 389 dc-dr. Jaki odsetek nowych połączeń trafi do każdego serwera, gdy wszystkie działają?"
+    },
+    {
+      "question": "Kiedy dc-dr dostanie ruch?",
+      "options": {
+        "A": "Zawsze 0%",
+        "B": "Gdy wszystkie serwery z priorytetem 10 są niedostępne",
+        "C": "W 25% przypadków",
+        "D": "Gdy dc1 jest przeciążony"
+      },
+      "correct": "B",
+      "explanation": "Priorytet 20 to zapas.",
+      "code": "Rekordy _ldap._tcp: 10 60 389 dc1, 10 30 389 dc2, 10 10 389 dc3, 20 0 389 dc-dr. Jaki odsetek nowych połączeń trafi do każdego serwera, gdy wszystkie działają?"
+    },
+    {
+      "question": "Ile mechanizmów z zapytaniem DNS ma ten SPF?",
+      "options": {
+        "A": "9",
+        "B": "10",
+        "C": "11",
+        "D": "12"
+      },
+      "correct": "C",
+      "explanation": "Limit 10.",
+      "code": "SPF wierzchołka: v=spf1 ip4:198.51.100.0/24 include:_spf.mailer.example include:spf.crm.example include:spf.helpdesk.example a mx include:spf.newsletter.example include:spf.billing.example include:spf.hr.example include:spf.legal.example exists:%{i}._spf.atlas.example redirect=_spf.fallback.example\nPolicz mechanizmy wymagające zapytań DNS."
+    },
+    {
+      "question": "Który mechanizm NIE liczy się do limitu?",
+      "options": {
+        "A": "mx",
+        "B": "redirect",
+        "C": "a",
+        "D": "ip4"
+      },
+      "correct": "D",
+      "explanation": "Adresy nie wymagają DNS.",
+      "code": "SPF wierzchołka: v=spf1 ip4:198.51.100.0/24 include:_spf.mailer.example include:spf.crm.example include:spf.helpdesk.example a mx include:spf.newsletter.example include:spf.billing.example include:spf.hr.example include:spf.legal.example exists:%{i}._spf.atlas.example redirect=_spf.fallback.example\nPolicz mechanizmy wymagające zapytań DNS."
+    },
+    {
+      "question": "Jaki odsetek niezgodnej poczty trafi do kwarantanny?",
+      "options": {
+        "A": "50%",
+        "B": "100%",
+        "C": "0%",
+        "D": "25%"
+      },
+      "correct": "A",
+      "explanation": "pct=50.",
+      "code": "Rekord _dmarc: v=DMARC1; p=quarantine; pct=50; rua=mailto:dmarc@atlas.example; adkim=s; aspf=r. Co dzieje się z wiadomością, która nie przechodzi DMARC?"
+    },
+    {
+      "question": "Co oznacza adkim=s?",
+      "options": {
+        "A": "Podpis RSA",
+        "B": "Ścisła zgodność domeny podpisu DKIM z From",
+        "C": "Wyłączenie DKIM",
+        "D": "Dopuszczenie subdomen"
+      },
+      "correct": "B",
+      "explanation": "s = strict, r = relaxed.",
+      "code": "Rekord _dmarc: v=DMARC1; p=quarantine; pct=50; rua=mailto:dmarc@atlas.example; adkim=s; aspf=r. Co dzieje się z wiadomością, która nie przechodzi DMARC?"
+    },
+    {
+      "question": "Czy sectigo.com może wystawić certyfikat dla api.atlas.example?",
+      "options": {
+        "A": "Tylko na 90 dni",
+        "B": "Nie",
+        "C": "Tylko z iodef",
+        "D": "Tak"
+      },
+      "correct": "B",
+      "explanation": "Dziedziczy CAA wierzchołka.",
+      "code": "CAA: atlas.example ma 0 issue \"letsencrypt.org\"; shop.atlas.example ma 0 issue \"sectigo.com\"; api.atlas.example nie ma CAA.\nCzy sectigo.com wystawi certyfikat dla api? Czy Let’s Encrypt wystawi dla shop?"
+    },
+    {
+      "question": "Który zbiór CAA decyduje dla shop.atlas.example?",
+      "options": {
+        "A": "shop.atlas.example (własny)",
+        "B": "żaden",
+        "C": "oba łącznie",
+        "D": "atlas.example"
+      },
+      "correct": "A",
+      "explanation": "Pierwszy znaleziony.",
+      "code": "CAA: atlas.example ma 0 issue \"letsencrypt.org\"; shop.atlas.example ma 0 issue \"sectigo.com\"; api.atlas.example nie ma CAA.\nCzy sectigo.com wystawi certyfikat dla api? Czy Let’s Encrypt wystawi dla shop?"
+    },
+    {
+      "question": "Czy 198.51.100.25 przechodzi FCrDNS?",
+      "options": {
+        "A": "Tylko w IPv6",
+        "B": "Tak",
+        "C": "Nie",
+        "D": "Tylko z SPF"
+      },
+      "correct": "C",
+      "explanation": "Brak A dla nazwy z PTR.",
+      "code": "PTR: 198.51.100.80 → lb.atlas.example (A: 198.51.100.80, .81); 198.51.100.25 → mail.atlas.example (brak A). Który adres przejdzie FCrDNS?"
+    },
+    {
+      "question": "Czy 198.51.100.80 przechodzi FCrDNS, choć lb ma dwa adresy?",
+      "options": {
+        "A": "Nie — musi być jeden adres",
+        "B": "Tylko z DNSSEC",
+        "C": "Nie — wymaga AAAA",
+        "D": "Tak — wystarczy, że jeden z A to ten adres"
+      },
+      "correct": "D",
+      "explanation": "Zbiór zawiera .80.",
+      "code": "PTR: 198.51.100.80 → lb.atlas.example (A: 198.51.100.80, .81); 198.51.100.25 → mail.atlas.example (brak A). Który adres przejdzie FCrDNS?"
+    },
+    {
+      "question": "Ile bajtów ma RDATA rekordu CNAME → lb.atlas.example.?",
+      "options": {
+        "A": "17",
+        "B": "20",
+        "C": "18",
+        "D": "16"
+      },
+      "correct": "C",
+      "explanation": "Bez kompresji.",
+      "code": "Policz rozmiar RDATA bez kompresji: A, AAAA, CNAME → lb.atlas.example., MX 10 mx1.atlas.example., SRV 10 60 389 dc1.atlas.example."
+    },
+    {
+      "question": "Ile bajtów ma RDATA rekordu SRV z celem dc1.atlas.example.?",
+      "options": {
+        "A": "25",
+        "B": "21",
+        "C": "31",
+        "D": "19"
+      },
+      "correct": "A",
+      "explanation": "6 + 19.",
+      "code": "Policz rozmiar RDATA bez kompresji: A, AAAA, CNAME → lb.atlas.example., MX 10 mx1.atlas.example., SRV 10 60 389 dc1.atlas.example."
+    },
+    {
+      "question": "Które znalezisko psuje pocztę całej domeny już teraz?",
+      "options": {
+        "A": "MX wskazuje alias",
+        "B": "SPF > 10 zapytań DNS",
+        "C": "CNAME z innymi danymi",
+        "D": "SRV bez adresu celu"
+      },
+      "correct": "B",
+      "explanation": "permerror dla każdej wiadomości.",
+      "code": "Linter zgłosił w strefie: CNAME z innymi danymi (www.atlas.example.); MX wskazuje alias (atlas.example.); SRV bez adresu celu (_ldap._tcp.atlas.example.); SPF > 10 zapytań DNS (atlas.example.); wiele rekordów SPF (old.atlas.example.).\nUłóż je według wpływu na produkcję i zaproponuj poprawki."
+    },
+    {
+      "question": "Które znalezisko ujawni się dopiero przy awarii kontrolerów domeny?",
+      "options": {
+        "A": "Wiele rekordów SPF",
+        "B": "CNAME z innymi danymi",
+        "C": "SPF > 10",
+        "D": "SRV bez adresu celu"
+      },
+      "correct": "D",
+      "explanation": "dc-dr ma priorytet 20.",
+      "code": "Linter zgłosił w strefie: CNAME z innymi danymi (www.atlas.example.); MX wskazuje alias (atlas.example.); SRV bez adresu celu (_ldap._tcp.atlas.example.); SPF > 10 zapytań DNS (atlas.example.); wiele rekordów SPF (old.atlas.example.).\nUłóż je według wpływu na produkcję i zaproponuj poprawki."
+    }
+  ]
 }
