@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Krótka nazwa, długa droga",
+      "body": "Serwis Javy w podzie przestrzeni app łączy się z cache — i dostaje UnknownHostException, choć usługa cache działa. Inny serwis łączy się z api.github.example i działa, ale każde połączenie generuje pięć par zapytań do CoreDNS, z czego cztery kończą się NXDOMAIN. Przy kilkudziesięciu podach CoreDNS obsługuje dziesiątki tysięcy zapytań na sekundę, z których większość jest bezużyteczna.\n\nW tej lekcji poznasz, jak kontenery i pody dostają konfigurację DNS (embedded DNS Dockera, resolv.conf poda, dnsPolicy, dnsConfig), jak działa lista search i ndots w glibc, jakie rekordy tworzy Kubernetes dla usług i podów oraz jak zmniejszyć koszt i opóźnienia. Laboratorium odtwarza algorytm glibc i liczy zapytania.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Skąd kontener i pod wiedzą, kogo pytać",
+      "body": "Docker: w sieci domyślnej (bridge) kontener dostaje kopię resolv.conf hosta (bez adresów 127.x); w sieciach użytkownika i w Compose działa wbudowany serwer DNS pod 127.0.0.11, który rozwiązuje nazwy kontenerów i usług, a resztę przekazuje dalej. --dns i --dns-search nadpisują ustawienia.\n\nKubernetes: kubelet zapisuje w podzie /etc/resolv.conf zależnie od dnsPolicy. ClusterFirst (domyślne): nameserver to ClusterIP usługi kube-dns (CoreDNS), search: <ns>.svc.cluster.local svc.cluster.local cluster.local + sufiksy węzła, options ndots:5. Default: resolv.conf węzła. ClusterFirstWithHostNet: dla podów z hostNetwork, które mają używać DNS klastra. None: wszystko z dnsConfig.",
+      "code": null,
+      "image": "netsec/ns05-07-1.svg",
+      "imageAlt": "Skąd pod bierze DNS. Docker: bridge: resolv hosta: sieć użytkownika:: 127.0.0.11. Kubernetes: dnsPolicy ClusterFirst: nameserver 10.96.0.10: search + ndots:5. CoreDNS: wtyczka kubernetes: forward upstream: cache 30. Default oznacza DNS węzła — domyślną polityką jest ClusterFirst."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Adres na kopercie bez miasta",
+      "body": "Piszesz na kopercie tylko „ul. Główna 5”. Poczta próbuje kolejno: w Twojej dzielnicy, w Twoim mieście, w województwie, w kraju — i dopiero na końcu traktuje adres dosłownie. Dla krótkich adresów to wygoda, ale gdy piszesz pełny adres zagraniczny bez słowa „pełny” (bez kropki na końcu), poczta i tak najpierw szuka go w Twojej dzielnicy, mieście i województwie. ndots mówi, od ilu kropek adres uznaje się za pełny i próbuje go dosłownie najpierw.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Pięć nazw z poda w przestrzeni app",
+      "body": "resolv.conf poda:\nnameserver 10.96.0.10\nsearch app.svc.cluster.local svc.cluster.local cluster.local eu-west-1.compute.internal\noptions ndots:5\n\ncache                          10 zapytań, 5 NXDOMAIN → BRAK\ncache.data                      4 zapytań, 1 NXDOMAIN → cache.data.svc.cluster.local.\napi                             2 zapytań, 0 NXDOMAIN → api.app.svc.cluster.local.\napi.github.example             10 zapytań, 4 NXDOMAIN → api.github.example.\napi.github.example.             2 zapytań, 0 NXDOMAIN → api.github.example.\n\ncache nie istnieje w przestrzeni app — usługa jest w data, więc krótka nazwa nie zadziała; cache.data trafia za drugą próbą. api.github.example ma 2 kropki (< 5), więc najpierw przechodzi przez cztery sufiksy (8 zapytań NXDOMAIN), a dopiero potem bezwzględnie. Z kropką na końcu: 2 zapytania.",
+      "code": null,
+      "image": "netsec/ns05-07-2.svg",
+      "imageAlt": "Koszt nazw z poda w app. cache: 10 zapytań: wszystkie NXDOMAIN: usługa w data. cache.data: 4 zapytania: trafienie za 2. próbą: 10.96.40.12. api.github.example: 10 zapytań (4 NX): z kropką: 2: ndots:2: 2. Każda próba to para A i AAAA."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Rekordy DNS Kubernetes",
+      "body": "CoreDNS (wtyczka kubernetes) tworzy rekordy z obiektów API. Usługa ClusterIP: A/AAAA na wirtualny adres. Headless (clusterIP: None): A/AAAA na adresy gotowych podów. Nazwane porty: SRV _port._protokół.usługa.ns.svc.cluster.local. Pody StatefulSet z serviceName: pod.usługa.ns.svc.cluster.local.",
+      "code": "cache.data.svc.cluster.local.        A   10.96.40.12          # ClusterIP\nkafka.data.svc.cluster.local.        A   10.244.1.21, 10.244.2.17, 10.244.3.9   # headless\nkafka-1.kafka.data.svc.cluster.local. A  10.244.2.17          # pod StatefulSet\n_broker._tcp.kafka.data.svc.cluster.local. SRV 0 33 9092 kafka-0.kafka.data.svc.cluster.local.\n                                           SRV 0 33 9092 kafka-1.kafka.data.svc.cluster.local.\n                                           SRV 0 33 9092 kafka-2.kafka.data.svc.cluster.local.\n\n# Corefile (fragment)\n.:53 {\n    kubernetes cluster.local in-addr.arpa ip6.arpa { pods insecure; fallthrough in-addr.arpa ip6.arpa }\n    forward . /etc/resolv.conf\n    cache 30\n    loop\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: search, ndots i koszt",
+      "body": "Skrypt Pythona odtwarza kolejność prób glibc (res_nsearch) dla resolv.conf poda, liczy zapytania A+AAAA i odpowiedzi NXDOMAIN, rozwiązuje nazwy w syntetycznej strefie klastra (ClusterIP, headless, StatefulSet, SRV) i szacuje obciążenie CoreDNS. Generator lekcji sprawdza kolejność prób niezależną implementacją w JS.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns05_07_k8s_dns_lab.py\n\ncache                          10 zapytań, 5 NXDOMAIN → BRAK\ncache.data                      4 zapytań, 1 NXDOMAIN → cache.data.svc.cluster.local.\napi                             2 zapytań, 0 NXDOMAIN → api.app.svc.cluster.local.\napi.github.example             10 zapytań, 4 NXDOMAIN → api.github.example.\napi.github.example.             2 zapytań, 0 NXDOMAIN → api.github.example.\napi.github.example ndots2       2 zapytań, 0 NXDOMAIN → api.github.example.\nkafka-1.kafka.data              4 zapytań, 1 NXDOMAIN → kafka-1.kafka.data.svc.cluster.local.\nkafka.data.svc.cluster.local   10 zapytań, 4 NXDOMAIN → kafka.data.svc.cluster.local.\ndb.atlas.internal              10 zapytań, 4 NXDOMAIN → db.atlas.internal.\n\nObciążenie CoreDNS (60 podów × 50 nowych połączeń/s do api.github.example):\n  bez pamięci, ndots 5        30000 zapytań/s\n  bez pamięci, FQDN z kropką  6000 zapytań/s\n  JVM ttl 30 s, ndots 5       20 zapytań/s\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Diagnoza DNS z wnętrza poda",
+      "body": "1. kubectl exec -it pod -- cat /etc/resolv.conf (lub kubectl debug -it pod --image=nicolaka/netshoot --target=app, gdy obraz nie ma powłoki).\n2. Z tego samego poda: getent ahosts cache.data i dig cache.data.svc.cluster.local — porównaj krótką i pełną nazwę.\n3. kubectl get svc,endpointslices -n data — czy usługa ma gotowe endpointy (headless bez gotowych podów = brak rekordów A).\n4. kubectl -n kube-system logs deploy/coredns — błędy, pętle, timeouty do upstream; włącz wtyczkę log na chwilę, by zobaczyć zapytania.\n5. Metryki CoreDNS (coredns_dns_requests_total, coredns_dns_responses_total{rcode=\"NXDOMAIN\"}) — duży udział NXDOMAIN to zwykle search+ndots.\n6. Nazwa zewnętrzna: sprawdź forward w Corefile i resolv.conf węzła.\n7. Gdy DNS zwraca adres, osobno sprawdź połączenie (NetworkPolicy, port usługi, kube-proxy).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Algorytm search i ndots",
+      "body": "glibc liczy kropki w nazwie. Nazwa z kropką na końcu jest bezwzględna — jedna próba. Gdy liczba kropek ≥ ndots, najpierw próbuje nazwy dosłownie, potem z sufiksami. Gdy < ndots, najpierw dokleja kolejne sufiksy z listy search, a dosłownie próbuje na końcu. Każda próba to osobne zapytania A i AAAA (AF_UNSPEC).\n\nKubernetes ustawia ndots:5, żeby nazwy typu usługa.ns.svc (2 kropki) i nawet pod.usługa.ns.svc (3 kropki) trafiały w sufiksy klastra. Koszt: każda nazwa zewnętrzna z mniej niż 5 kropkami przechodzi przez wszystkie sufiksy. Nawet pełna nazwa klastra kafka.data.svc.cluster.local (4 kropki) bez końcowej kropki daje w laboratorium 10 zapytań zamiast 2.",
+      "code": null,
+      "image": "netsec/ns05-07-3.svg",
+      "imageAlt": "Algorytm glibc. Kropka na końcu: tylko bezwzględnie: 1 próba: 2 zapytania. Kropek ≥ ndots: najpierw dosłownie: potem sufiksy: zwykle 1 próba. Kropek < ndots: najpierw sufiksy: dosłownie na końcu: do 5 prób. kafka.data.svc.cluster.local ma 4 kropki — przy ndots:5 też idzie przez sufiksy."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Jak zmniejszyć koszt i opóźnienia",
+      "body": "1) Pełne nazwy z kropką na końcu w konfiguracji (api.github.example.) — 2 zapytania zamiast 10. Uwaga: niektóre biblioteki i nagłówki Host/SNI źle znoszą kropkę; sprawdź klienta. 2) dnsConfig z options ndots:2 dla podów, które głównie łączą się na zewnątrz. 3) Pamięć: JVM (networkaddress.cache.ttl 30 s) redukuje 30000 zapytań/s do 20; pule połączeń z keep-alive ograniczają liczbę nowych połączeń. 4) NodeLocal DNSCache — agent DNS na każdym węźle (169.254.20.10) z pamięcią, odciąża CoreDNS i omija problem conntrack. 5) Wtyczka autopath w CoreDNS — serwer sam przechodzi listę search i zwraca CNAME, oszczędzając rundy klienta (wymaga pods verified).\n\nDla aplikacji Java: krótkie nazwy usług w tej samej przestrzeni są w porządku (1 próba); do innych przestrzeni używaj usługa.ns albo pełnej nazwy; do Internetu — FQDN z kropką lub mniejsze ndots.",
+      "code": null,
+      "image": "netsec/ns05-07-4.svg",
+      "imageAlt": "Obciążenie CoreDNS. Bez pamięci: 60 × 50 × 10: = 30 000/s: ndots:5. FQDN z kropką: 60 × 50 × 2: = 6000/s: 5× mniej. Pamięć JVM 30 s: 60 × 10 / 30: = 20/s: plus pula. NodeLocal DNSCache i pule połączeń dalej zmniejszają ruch."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Opóźnienia 5 s, Alpine i hostNetwork",
+      "body": "Klasyczny problem: glibc wysyła A i AAAA równolegle z tego samego gniazda UDP, a wyścig w conntrack jądra (DNAT na ClusterIP kube-dns) potrafi zgubić jeden z pakietów — klient czeka timeout 5 s. Objaw: losowe rozwiązania nazw po dokładnie 5 s. Obejścia: options single-request-reopen w dnsConfig, NodeLocal DNSCache, nowsze jądra.\n\nObrazy Alpine używają musl zamiast glibc: inne zachowanie search i ndots, do wersji 1.2.4 brak ponawiania przez TCP przy obciętych odpowiedziach. Obrazy distroless i eclipse-temurin oparte na glibc zachowują się jak w laboratorium. Pod z hostNetwork: true i dnsPolicy ClusterFirst używa DNS węzła — nie widzi nazw usług; trzeba ClusterFirstWithHostNet.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Bezpieczeństwo DNS w klastrze",
+      "body": "DNS klastra ujawnia strukturę aplikacji: każdy pod może zapytać o usługi we wszystkich przestrzeniach (nazwy nie są tajne; dostęp kontroluje NetworkPolicy, nie DNS). Ruch DNS z podów do Internetu to też kanał wycieku danych (DNS tunneling) — monitoruj długie i losowe nazwy oraz duży wolumen zapytań TXT, a ruch wychodzący z podów ograniczaj do CoreDNS (NetworkPolicy egress na 53 tylko do kube-dns).\n\nCoreDNS jest krytyczną zależnością: bez niego żaden pod nie rozwiąże nazwy. Uruchamiaj co najmniej dwie repliki z antyafinicznością, ustaw PodDisruptionBudget, limity zasobów i alerty na SERVFAIL oraz czasy odpowiedzi. Wtyczka loop wykrywa pętle przekazywania (np. gdy resolv.conf węzła wskazuje 127.0.0.53 systemd-resolved).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja generująca lawinę zapytań",
+      "body": "Krótka nazwa usługi z innej przestrzeni, nazwy zewnętrzne bez kropki przy ndots:5, pamięć JVM wyłączona i nowe połączenie na każde żądanie.",
+      "code": "# application.yaml (pod w przestrzeni app)\ncache.host: cache                       # usługa jest w przestrzeni data → UnknownHostException\npayments.url: https://api.github.example/v3\n\n# Dockerfile\nENV JAVA_TOOL_OPTIONS=\"-Dsun.net.inetaddr.ttl=0\"   # każde połączenie = 10 zapytań DNS\n\n// klient HTTP tworzony na każde żądanie (bez puli)\nHttpClient.newHttpClient().send(req, ofString());"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Nazwy jawne, ndots dobrane, pamięć włączona",
+      "body": "Nazwa usługi z przestrzenią, FQDN z kropką albo mniejsze ndots dla poda łączącego się na zewnątrz, skończona pamięć JVM i jeden klient z pulą.",
+      "code": "# application.yaml\ncache.host: cache.data.svc.cluster.local.\npayments.url: https://api.github.example/v3      # z ndots:2 poniżej\n\n# Deployment\nspec:\n  template:\n    spec:\n      dnsConfig:\n        options:\n          - name: ndots\n            value: \"2\"\n          - name: single-request-reopen\n\n# JVM\nENV JAVA_TOOL_OPTIONS=\"-Djava.security.properties=/app/dns.properties\"   # networkaddress.cache.ttl=30\n\n// jeden klient z pulą\nstatic final HttpClient CLIENT = HttpClient.newHttpClient();"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Docker w sieciach użytkownika używa wbudowanego DNS 127.0.0.11, a Kubernetes zapisuje resolv.conf poda zależnie od dnsPolicy (ClusterFirst: CoreDNS, search z przestrzenią, ndots:5). glibc próbuje sufiksów przed nazwą bezwzględną, gdy nazwa ma mniej kropek niż ndots, a każda próba to A i AAAA — nazwy zewnętrzne kosztują 10 zapytań zamiast 2. Pomagają FQDN z kropką, mniejsze ndots, pamięć JVM, pule połączeń, NodeLocal DNSCache. Krótka nazwa działa tylko w tej samej przestrzeni.\n\nŹródła:\nKubernetes: DNS for Services and Pods — https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/\nKubernetes DNS specification — https://github.com/kubernetes/dns/blob/master/docs/specification.md\nNodeLocal DNSCache — https://kubernetes.io/docs/tasks/administer-cluster/nodelocaldns/\nCoreDNS plugins (kubernetes, autopath, cache) — https://coredns.io/plugins/\nresolv.conf(5) — https://man7.org/linux/man-pages/man5/resolv.conf.5.html\nDocker: container networking DNS — https://docs.docker.com/engine/network/#dns-services",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Krótka nazwa nie działa — przygotuj analizę i test poprawki.\nPod w przestrzeni app nie rozwiązuje nazwy cache, choć usługa cache istnieje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 10 zapytań, BRAK.",
+      "solution": "Wniosek: Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda.\nSprawdzenie: Sprawdzić przestrzeń usługi i resolv.conf poda.\nOdbiór: Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lawina NXDOMAIN — przygotuj analizę i test poprawki.\nMetryki CoreDNS pokazują 80% odpowiedzi NXDOMAIN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 4 z 5 prób to NXDOMAIN.",
+      "solution": "Wniosek: Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5.\nSprawdzenie: Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami.\nOdbiór: Udział NXDOMAIN spada po FQDN z kropką lub ndots:2.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Losowe 5 sekund — przygotuj analizę i test poprawki.\nCzęść rozwiązań nazw w podach trwa dokładnie 5 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Znany problem DNAT dla UDP.",
+      "solution": "Wniosek: Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA.\nSprawdzenie: Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack.\nOdbiór: Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Headless bez adresów — przygotuj analizę i test poprawki.\nKlient Kafka nie rozwiązuje kafka.data.svc.cluster.local w czasie restartu brokerów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Gotowość wpływa na DNS.",
+      "solution": "Wniosek: Usługa headless zwraca tylko adresy gotowych podów.\nSprawdzenie: Sprawdzić EndpointSlice i gotowość podów.\nOdbiór: Klient używa nazw podów StatefulSet lub publishNotReadyAddresses tam, gdzie potrzeba.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod z hostNetwork — przygotuj analizę i test poprawki.\nAgent z hostNetwork: true nie rozwiązuje nazw usług klastra.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Szczególny przypadek.",
+      "solution": "Wniosek: dnsPolicy ClusterFirst przy hostNetwork daje DNS węzła.\nSprawdzenie: Sprawdzić resolv.conf poda i dnsPolicy.\nOdbiór: dnsPolicy: ClusterFirstWithHostNet i nazwy usług działają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alpine inaczej niż Debian — przygotuj analizę i test poprawki.\nTa sama aplikacja na obrazie Alpine ma problemy z dużymi odpowiedziami DNS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. eclipse-temurin to glibc.",
+      "solution": "Wniosek: musl przed 1.2.4 nie ponawiał zapytań przez TCP przy TC.\nSprawdzenie: Sprawdzić wersję musl i flagę TC w odpowiedziach.\nOdbiór: Obraz z glibc lub nowszy musl, a odpowiedzi przychodzą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CoreDNS w pętli — przygotuj analizę i test poprawki.\nCoreDNS restartuje się z komunikatem o wykrytej pętli.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. systemd-resolved na węźle.",
+      "solution": "Wniosek: resolv.conf węzła wskazuje lokalny resolver (127.0.0.53), więc forward wraca do CoreDNS.\nSprawdzenie: Sprawdzić resolv.conf węzła i wtyczkę loop.\nOdbiór: forward wskazuje prawdziwy resolver upstream.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak nazw kontenerów w Dockerze — przygotuj analizę i test poprawki.\nKontenery w sieci domyślnej bridge nie widzą się po nazwach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Embedded DNS.",
+      "solution": "Wniosek: Domyślna sieć nie ma wbudowanego DNS z nazwami kontenerów.\nSprawdzenie: Sprawdzić sieć kontenerów i resolv.conf.\nOdbiór: Kontenery w sieci użytkownika lub Compose rozwiązują się po nazwach przez 127.0.0.11.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nazwa usługi Compose — przygotuj analizę i test poprawki.\nAplikacja w Compose nie łączy się z db, a w logach widać adres sprzed restartu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Adresy kontenerów zmieniają się po restarcie.",
+      "solution": "Wniosek: Klient trzyma rozwiązany adres, a kontener dostał nowy adres.\nSprawdzenie: Sprawdzić pamięć JVM i pulę połączeń po restarcie db.\nOdbiór: Pula odnawia połączenia, a JVM ma skończony TTL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CoreDNS przeciążony — przygotuj analizę i test poprawki.\nPrzy skalowaniu do 200 podów rośnie czas odpowiedzi DNS i SERVFAIL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 30 000 zapytań/s.",
+      "solution": "Wniosek: Za mało replik CoreDNS i brak pamięci po stronie klientów.\nSprawdzenie: Sprawdzić metryki CoreDNS i liczbę zapytań na pod.\nOdbiór: Autoskalowanie CoreDNS, NodeLocal DNSCache i pamięć JVM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kropka psuje SNI — przygotuj analizę i test poprawki.\nPo dodaniu kropki na końcu nazwy klient HTTPS zgłasza błąd certyfikatu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie każda biblioteka obsługuje kropkę.",
+      "solution": "Wniosek: Klient przekazuje kropkę w SNI lub porównaniu nazwy hosta.\nSprawdzenie: Sprawdzić, jak biblioteka traktuje FQDN z kropką.\nOdbiór: Użyto ndots:2 w dnsConfig zamiast kropki dla tego klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS tunneling z poda — przygotuj analizę i test poprawki.\nMonitoring pokazuje tysiące zapytań TXT o losowe subdomeny z jednego poda.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Długie losowe nazwy.",
+      "solution": "Wniosek: Możliwy kanał wycieku danych przez DNS.\nSprawdzenie: Przeanalizować nazwy zapytań i proces w podzie.\nOdbiór: Pod odizolowany, egress DNS ograniczony do CoreDNS, reguła detekcji wdrożona.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wewnętrzna domena firmy z poda — przygotuj analizę i test poprawki.\nPod nie rozwiązuje db.atlas.internal.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stub domains.",
+      "solution": "Wniosek: CoreDNS przekazuje do resolvera węzła, który nie zna strefy firmowej.\nSprawdzenie: Sprawdzić Corefile i resolv.conf węzła.\nOdbiór: Blok w Corefile przekazuje atlas.internal do resolvera firmowego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak rekordu SRV — przygotuj analizę i test poprawki.\nKlient oczekuje rekordu SRV dla usługi, a dostaje NXDOMAIN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SRV tylko dla nazwanych portów.",
+      "solution": "Wniosek: Port usługi nie ma nazwy.\nSprawdzenie: Sprawdzić spec.ports[].name usługi.\nOdbiór: Port ma nazwę i SRV _nazwa._tcp istnieje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rozwiązanie z innego węzła różne — przygotuj analizę i test poprawki.\nTen sam pod na różnych węzłach ma inne sufiksy w resolv.conf.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ostatnie pozycje search.",
+      "solution": "Wniosek: Lista search zawiera sufiksy z resolv.conf węzła.\nSprawdzenie: Porównać resolv.conf węzłów.\nOdbiór: Węzły mają spójną konfigurację, a aplikacja nie zależy od sufiksów węzła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana adresu poda — przygotuj analizę i test poprawki.\nKlient łączy się ze starym adresem poda po jego restarcie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Adresy podów są tymczasowe.",
+      "solution": "Wniosek: Klient użył nazwy poda headless i trzyma adres w pamięci lub połączeniu.\nSprawdzenie: Sprawdzić pamięć JVM i odnawianie połączeń.\nOdbiór: Klient ponownie rozwiązuje nazwę po błędzie połączenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NetworkPolicy blokuje DNS — przygotuj analizę i test poprawki.\nPo wdrożeniu polityki domyślnie blokującej ruch pody nie rozwiązują nazw.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Częsty błąd przy default-deny.",
+      "solution": "Wniosek: Polityka egress nie dopuszcza ruchu do kube-dns na 53/UDP i TCP.\nSprawdzenie: Sprawdzić reguły egress przestrzeni.\nOdbiór: Reguła egress do kube-dns na 53 UDP i TCP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nazwy w IPv6 — przygotuj analizę i test poprawki.\nKlaster dual-stack zwraca AAAA i klient próbuje najpierw IPv6, który nie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Happy Eyeballs w kliencie.",
+      "solution": "Wniosek: Aplikacja wybiera adres IPv6 bez działającej trasy.\nSprawdzenie: Sprawdzić odpowiedzi AAAA i zachowanie klienta.\nOdbiór: Działający IPv6 lub preferencja IPv4 udokumentowana (java.net.preferIPv6Addresses).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zbyt krótka pamięć CoreDNS — przygotuj analizę i test poprawki.\nCoreDNS często pyta upstream o te same nazwy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. cache 30.",
+      "solution": "Wniosek: Wtyczka cache ma krótki czas lub jest wyłączona.\nSprawdzenie: Sprawdzić konfigurację cache w Corefile i metryki trafień.\nOdbiór: Trafienia w pamięć rosną, a ruch do upstream spada.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test DNS bez narzędzi — przygotuj analizę i test poprawki.\nObraz distroless nie ma powłoki ani dig.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ten sam punkt widzenia.",
+      "solution": "Wniosek: Narzędzia trzeba dołączyć jako kontener efemeryczny.\nSprawdzenie: Użyć kubectl debug z --target.\nOdbiór: Pomiar z przestrzeni sieciowej poda.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod w przestrzeni app, resolv.conf:\nnameserver 10.96.0.10\nsearch app.svc.cluster.local svc.cluster.local cluster.local eu-west-1.compute.internal\noptions ndots:5\nWypisz kolejność prób dla nazwy cache i policz zapytania (A+AAAA). Usługa cache jest w przestrzeni data.",
+      "hint": "0 kropek < 5 → najpierw sufiksy, na końcu nazwa bezwzględna.",
+      "solution": "cache.app.svc.cluster.local. → cache.svc.cluster.local. → cache.cluster.local. → cache.eu-west-1.compute.internal. → cache.\nZapytań: 10, wszystkie NXDOMAIN — nazwa nie istnieje w żadnym wariancie."
+    },
+    {
+      "prompt": "Ten sam pod. Nazwa cache.data. Wypisz próby i policz zapytania.",
+      "hint": "1 kropka < 5.",
+      "solution": "cache.data.app.svc.cluster.local. → cache.data.svc.cluster.local. — trafienie: cache.data.svc.cluster.local. (10.96.40.12). Zapytań: 4."
+    },
+    {
+      "prompt": "Ten sam pod. Nazwa api.github.example (2 kropki). Wypisz próby, policz zapytania i NXDOMAIN.",
+      "hint": "2 < 5 → sufiksy najpierw.",
+      "solution": "api.github.example.app.svc.cluster.local. → api.github.example.svc.cluster.local. → api.github.example.cluster.local. → api.github.example.eu-west-1.compute.internal. → api.github.example.\nZapytań: 10, NXDOMAIN (próby): 4."
+    },
+    {
+      "prompt": "Porównaj api.github.example z kropką na końcu i bez kropki, ale z dnsConfig ndots:2.",
+      "hint": "Kropka → bezwzględnie. ndots:2 → 2 kropki ≥ 2 → dosłownie najpierw.",
+      "solution": "Z kropką: 2 zapytania. ndots:2: 2 zapytania (trafienie przy pierwszej próbie)."
+    },
+    {
+      "prompt": "Nazwa kafka.data.svc.cluster.local (pełna nazwa klastra, ale bez kropki na końcu). Ile zapytań przy ndots:5?",
+      "hint": "Policz kropki.",
+      "solution": "4 kropki < 5 → najpierw cztery sufiksy, potem nazwa: 10 zapytań. Z kropką na końcu: 2."
+    },
+    {
+      "prompt": "Usługa headless kafka w przestrzeni data, StatefulSet kafka-0..2. Co zwraca kafka.data.svc.cluster.local, a co kafka-1.kafka.data? Ile zapytań dla tej drugiej nazwy z poda w app?",
+      "hint": "Headless: adresy podów; nazwy podów StatefulSet.",
+      "solution": "kafka.data.svc.cluster.local → 10.244.1.21, 10.244.2.17, 10.244.3.9. kafka-1.kafka.data → 10.244.2.17 (4 zapytania: druga próba trafia)."
+    },
+    {
+      "prompt": "Rekordy SRV usługi kafka: 0 33 9092 kafka-0.kafka.data.svc.cluster.local.; 0 33 9092 kafka-1.kafka.data.svc.cluster.local.; 0 33 9092 kafka-2.kafka.data.svc.cluster.local.. Jak brzmi nazwa zapytania SRV i jaki port wskazuje?",
+      "hint": "_nazwa-portu._protokół.usługa.przestrzeń.svc.cluster.local.",
+      "solution": "Zapytanie: _broker._tcp.kafka.data.svc.cluster.local SRV → port 9092, cele kafka-0..2 z równymi wagami."
+    },
+    {
+      "prompt": "60 podów, każdy otwiera 50 nowych połączeń/s do api.github.example, bez pamięci DNS. Ile zapytań/s trafi do CoreDNS przy ndots:5, a ile z FQDN z kropką?",
+      "hint": "pody × połączenia × zapytania na rozwiązanie.",
+      "solution": "ndots:5: 60 × 50 × 10 = 30000/s. Z kropką: × 2 = 6000/s."
+    },
+    {
+      "prompt": "Te same pody, ale JVM ma networkaddress.cache.ttl=30 (domyślne), ndots:5. Ile zapytań/s do CoreDNS?",
+      "hint": "Każdy pod rozwiązuje nazwę raz na 30 s.",
+      "solution": "60 × 10 / 30 = 20 zapytań/s — 1500 razy mniej niż bez pamięci."
+    },
+    {
+      "prompt": "Pod w app ma rozwiązać db.atlas.internal (strefa firmowa). Ile zapytań przy ndots:5 i co musi być skonfigurowane w CoreDNS, by w ogóle się udało?",
+      "hint": "2 kropki; skąd CoreDNS zna atlas.internal?",
+      "solution": "10 zapytań (4 sufiksy NXDOMAIN + nazwa). CoreDNS musi przekazywać atlas.internal do resolvera firmowego (osobny blok w Corefile: atlas.internal:53 { forward . 10.1.0.53 })."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Krótka nazwa nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "B": "Usługa headless zwraca tylko adresy gotowych podów",
+        "C": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "D": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 10 zapytań, BRAK.",
+      "code": "Pod w przestrzeni app nie rozwiązuje nazwy cache, choć usługa cache istnieje."
+    },
+    {
+      "question": "Krótka nazwa nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "B": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "C": "Sprawdzić EndpointSlice i gotowość podów",
+        "D": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 10 zapytań, BRAK.",
+      "code": "Pod w przestrzeni app nie rozwiązuje nazwy cache, choć usługa cache istnieje."
+    },
+    {
+      "question": "Krótka nazwa nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "B": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "C": "Klient używa nazw podów StatefulSet lub publishNotReadyAddresses tam, gdzie potrzeba",
+        "D": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 10 zapytań, BRAK.",
+      "code": "Pod w przestrzeni app nie rozwiązuje nazwy cache, choć usługa cache istnieje."
+    },
+    {
+      "question": "Lawina NXDOMAIN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa headless zwraca tylko adresy gotowych podów",
+        "B": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "C": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "D": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA"
+      },
+      "correct": "C",
+      "explanation": "4 z 5 prób to NXDOMAIN.",
+      "code": "Metryki CoreDNS pokazują 80% odpowiedzi NXDOMAIN."
+    },
+    {
+      "question": "Lawina NXDOMAIN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić EndpointSlice i gotowość podów",
+        "B": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "C": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "D": "Sprawdzić przestrzeń usługi i resolv.conf poda"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 4 z 5 prób to NXDOMAIN.",
+      "code": "Metryki CoreDNS pokazują 80% odpowiedzi NXDOMAIN."
+    },
+    {
+      "question": "Lawina NXDOMAIN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "B": "Klient używa nazw podów StatefulSet lub publishNotReadyAddresses tam, gdzie potrzeba",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 4 z 5 prób to NXDOMAIN.",
+      "code": "Metryki CoreDNS pokazują 80% odpowiedzi NXDOMAIN."
+    },
+    {
+      "question": "Losowe 5 sekund — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa headless zwraca tylko adresy gotowych podów",
+        "B": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "C": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "D": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA"
+      },
+      "correct": "D",
+      "explanation": "Znany problem DNAT dla UDP.",
+      "code": "Część rozwiązań nazw w podach trwa dokładnie 5 s."
+    },
+    {
+      "question": "Losowe 5 sekund — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "B": "Sprawdzić EndpointSlice i gotowość podów",
+        "C": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "D": "Sprawdzić przestrzeń usługi i resolv.conf poda"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Znany problem DNAT dla UDP.",
+      "code": "Część rozwiązań nazw w podach trwa dokładnie 5 s."
+    },
+    {
+      "question": "Losowe 5 sekund — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "B": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "C": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "D": "Klient używa nazw podów StatefulSet lub publishNotReadyAddresses tam, gdzie potrzeba"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Znany problem DNAT dla UDP.",
+      "code": "Część rozwiązań nazw w podach trwa dokładnie 5 s."
+    },
+    {
+      "question": "Headless bez adresów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa headless zwraca tylko adresy gotowych podów",
+        "B": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "C": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "D": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA"
+      },
+      "correct": "A",
+      "explanation": "Gotowość wpływa na DNS.",
+      "code": "Klient Kafka nie rozwiązuje kafka.data.svc.cluster.local w czasie restartu brokerów."
+    },
+    {
+      "question": "Headless bez adresów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "B": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "C": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "D": "Sprawdzić EndpointSlice i gotowość podów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Gotowość wpływa na DNS.",
+      "code": "Klient Kafka nie rozwiązuje kafka.data.svc.cluster.local w czasie restartu brokerów."
+    },
+    {
+      "question": "Headless bez adresów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "B": "Klient używa nazw podów StatefulSet lub publishNotReadyAddresses tam, gdzie potrzeba",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Gotowość wpływa na DNS.",
+      "code": "Klient Kafka nie rozwiązuje kafka.data.svc.cluster.local w czasie restartu brokerów."
+    },
+    {
+      "question": "Pod z hostNetwork — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "dnsPolicy ClusterFirst przy hostNetwork daje DNS węzła",
+        "B": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "C": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "D": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda"
+      },
+      "correct": "A",
+      "explanation": "Szczególny przypadek.",
+      "code": "Agent z hostNetwork: true nie rozwiązuje nazw usług klastra."
+    },
+    {
+      "question": "Pod z hostNetwork — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "B": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "C": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "D": "Sprawdzić resolv.conf poda i dnsPolicy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Szczególny przypadek.",
+      "code": "Agent z hostNetwork: true nie rozwiązuje nazw usług klastra."
+    },
+    {
+      "question": "Pod z hostNetwork — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "B": "dnsPolicy: ClusterFirstWithHostNet i nazwy usług działają",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Szczególny przypadek.",
+      "code": "Agent z hostNetwork: true nie rozwiązuje nazw usług klastra."
+    },
+    {
+      "question": "Alpine inaczej niż Debian — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "B": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "C": "musl przed 1.2.4 nie ponawiał zapytań przez TCP przy TC",
+        "D": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA"
+      },
+      "correct": "C",
+      "explanation": "eclipse-temurin to glibc.",
+      "code": "Ta sama aplikacja na obrazie Alpine ma problemy z dużymi odpowiedziami DNS."
+    },
+    {
+      "question": "Alpine inaczej niż Debian — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "B": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "C": "Sprawdzić wersję musl i flagę TC w odpowiedziach",
+        "D": "Sprawdzić przestrzeń usługi i resolv.conf poda"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. eclipse-temurin to glibc.",
+      "code": "Ta sama aplikacja na obrazie Alpine ma problemy z dużymi odpowiedziami DNS."
+    },
+    {
+      "question": "Alpine inaczej niż Debian — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "B": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Obraz z glibc lub nowszy musl, a odpowiedzi przychodzą"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. eclipse-temurin to glibc.",
+      "code": "Ta sama aplikacja na obrazie Alpine ma problemy z dużymi odpowiedziami DNS."
+    },
+    {
+      "question": "CoreDNS w pętli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "resolv.conf węzła wskazuje lokalny resolver (127.0.0.53), więc forward wraca do CoreDNS",
+        "B": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "C": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "D": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5"
+      },
+      "correct": "A",
+      "explanation": "systemd-resolved na węźle.",
+      "code": "CoreDNS restartuje się z komunikatem o wykrytej pętli."
+    },
+    {
+      "question": "CoreDNS w pętli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "B": "Sprawdzić resolv.conf węzła i wtyczkę loop",
+        "C": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "D": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. systemd-resolved na węźle.",
+      "code": "CoreDNS restartuje się z komunikatem o wykrytej pętli."
+    },
+    {
+      "question": "CoreDNS w pętli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "forward wskazuje prawdziwy resolver upstream",
+        "B": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. systemd-resolved na węźle.",
+      "code": "CoreDNS restartuje się z komunikatem o wykrytej pętli."
+    },
+    {
+      "question": "Brak nazw kontenerów w Dockerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "B": "Domyślna sieć nie ma wbudowanego DNS z nazwami kontenerów",
+        "C": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "D": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda"
+      },
+      "correct": "B",
+      "explanation": "Embedded DNS.",
+      "code": "Kontenery w sieci domyślnej bridge nie widzą się po nazwach."
+    },
+    {
+      "question": "Brak nazw kontenerów w Dockerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "B": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "C": "Sprawdzić sieć kontenerów i resolv.conf",
+        "D": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Embedded DNS.",
+      "code": "Kontenery w sieci domyślnej bridge nie widzą się po nazwach."
+    },
+    {
+      "question": "Brak nazw kontenerów w Dockerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "B": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "C": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "D": "Kontenery w sieci użytkownika lub Compose rozwiązują się po nazwach przez 127.0.0.11"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Embedded DNS.",
+      "code": "Kontenery w sieci domyślnej bridge nie widzą się po nazwach."
+    },
+    {
+      "question": "Nazwa usługi Compose — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient trzyma rozwiązany adres, a kontener dostał nowy adres",
+        "B": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "C": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "D": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5"
+      },
+      "correct": "A",
+      "explanation": "Adresy kontenerów zmieniają się po restarcie.",
+      "code": "Aplikacja w Compose nie łączy się z db, a w logach widać adres sprzed restartu."
+    },
+    {
+      "question": "Nazwa usługi Compose — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "B": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "C": "Sprawdzić pamięć JVM i pulę połączeń po restarcie db",
+        "D": "Sprawdzić przestrzeń usługi i resolv.conf poda"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Adresy kontenerów zmieniają się po restarcie.",
+      "code": "Aplikacja w Compose nie łączy się z db, a w logach widać adres sprzed restartu."
+    },
+    {
+      "question": "Nazwa usługi Compose — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "B": "Pula odnawia połączenia, a JVM ma skończony TTL",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Adresy kontenerów zmieniają się po restarcie.",
+      "code": "Aplikacja w Compose nie łączy się z db, a w logach widać adres sprzed restartu."
+    },
+    {
+      "question": "CoreDNS przeciążony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "B": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "C": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "D": "Za mało replik CoreDNS i brak pamięci po stronie klientów"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 30 000 zapytań/s.",
+      "code": "Przy skalowaniu do 200 podów rośnie czas odpowiedzi DNS i SERVFAIL."
+    },
+    {
+      "question": "CoreDNS przeciążony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "B": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "C": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "D": "Sprawdzić metryki CoreDNS i liczbę zapytań na pod"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 30 000 zapytań/s.",
+      "code": "Przy skalowaniu do 200 podów rośnie czas odpowiedzi DNS i SERVFAIL."
+    },
+    {
+      "question": "CoreDNS przeciążony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "B": "Autoskalowanie CoreDNS, NodeLocal DNSCache i pamięć JVM",
+        "C": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "D": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 30 000 zapytań/s.",
+      "code": "Przy skalowaniu do 200 podów rośnie czas odpowiedzi DNS i SERVFAIL."
+    },
+    {
+      "question": "Kropka psuje SNI — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "B": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "C": "Klient przekazuje kropkę w SNI lub porównaniu nazwy hosta",
+        "D": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5"
+      },
+      "correct": "C",
+      "explanation": "Nie każda biblioteka obsługuje kropkę.",
+      "code": "Po dodaniu kropki na końcu nazwy klient HTTPS zgłasza błąd certyfikatu."
+    },
+    {
+      "question": "Kropka psuje SNI — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, jak biblioteka traktuje FQDN z kropką",
+        "B": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "C": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "D": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie każda biblioteka obsługuje kropkę.",
+      "code": "Po dodaniu kropki na końcu nazwy klient HTTPS zgłasza błąd certyfikatu."
+    },
+    {
+      "question": "Kropka psuje SNI — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "B": "Użyto ndots:2 w dnsConfig zamiast kropki dla tego klienta",
+        "C": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "D": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie każda biblioteka obsługuje kropkę.",
+      "code": "Po dodaniu kropki na końcu nazwy klient HTTPS zgłasza błąd certyfikatu."
+    },
+    {
+      "question": "DNS tunneling z poda — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwy kanał wycieku danych przez DNS",
+        "B": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "C": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "D": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda"
+      },
+      "correct": "A",
+      "explanation": "Długie losowe nazwy.",
+      "code": "Monitoring pokazuje tysiące zapytań TXT o losowe subdomeny z jednego poda."
+    },
+    {
+      "question": "DNS tunneling z poda — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "B": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "C": "Przeanalizować nazwy zapytań i proces w podzie",
+        "D": "Sprawdzić przestrzeń usługi i resolv.conf poda"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Długie losowe nazwy.",
+      "code": "Monitoring pokazuje tysiące zapytań TXT o losowe subdomeny z jednego poda."
+    },
+    {
+      "question": "DNS tunneling z poda — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "B": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "C": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "D": "Pod odizolowany, egress DNS ograniczony do CoreDNS, reguła detekcji wdrożona"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Długie losowe nazwy.",
+      "code": "Monitoring pokazuje tysiące zapytań TXT o losowe subdomeny z jednego poda."
+    },
+    {
+      "question": "Wewnętrzna domena firmy z poda — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "B": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "C": "CoreDNS przekazuje do resolvera węzła, który nie zna strefy firmowej",
+        "D": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA"
+      },
+      "correct": "C",
+      "explanation": "Stub domains.",
+      "code": "Pod nie rozwiązuje db.atlas.internal."
+    },
+    {
+      "question": "Wewnętrzna domena firmy z poda — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić Corefile i resolv.conf węzła",
+        "B": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "C": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "D": "Sprawdzić przestrzeń usługi i resolv.conf poda"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stub domains.",
+      "code": "Pod nie rozwiązuje db.atlas.internal."
+    },
+    {
+      "question": "Wewnętrzna domena firmy z poda — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "B": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Blok w Corefile przekazuje atlas.internal do resolvera firmowego"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stub domains.",
+      "code": "Pod nie rozwiązuje db.atlas.internal."
+    },
+    {
+      "question": "Brak rekordu SRV — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "B": "Port usługi nie ma nazwy",
+        "C": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "D": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA"
+      },
+      "correct": "B",
+      "explanation": "SRV tylko dla nazwanych portów.",
+      "code": "Klient oczekuje rekordu SRV dla usługi, a dostaje NXDOMAIN."
+    },
+    {
+      "question": "Brak rekordu SRV — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "B": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "C": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "D": "Sprawdzić spec.ports[].name usługi"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SRV tylko dla nazwanych portów.",
+      "code": "Klient oczekuje rekordu SRV dla usługi, a dostaje NXDOMAIN."
+    },
+    {
+      "question": "Brak rekordu SRV — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "B": "Port ma nazwę i SRV _nazwa._tcp istnieje",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SRV tylko dla nazwanych portów.",
+      "code": "Klient oczekuje rekordu SRV dla usługi, a dostaje NXDOMAIN."
+    },
+    {
+      "question": "Rozwiązanie z innego węzła różne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "B": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "C": "Lista search zawiera sufiksy z resolv.conf węzła",
+        "D": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA"
+      },
+      "correct": "C",
+      "explanation": "Ostatnie pozycje search.",
+      "code": "Ten sam pod na różnych węzłach ma inne sufiksy w resolv.conf."
+    },
+    {
+      "question": "Rozwiązanie z innego węzła różne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać resolv.conf węzłów",
+        "B": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "C": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "D": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ostatnie pozycje search.",
+      "code": "Ten sam pod na różnych węzłach ma inne sufiksy w resolv.conf."
+    },
+    {
+      "question": "Rozwiązanie z innego węzła różne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Węzły mają spójną konfigurację, a aplikacja nie zależy od sufiksów węzła",
+        "B": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "C": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "D": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ostatnie pozycje search.",
+      "code": "Ten sam pod na różnych węzłach ma inne sufiksy w resolv.conf."
+    },
+    {
+      "question": "Zmiana adresu poda — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "B": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "C": "Klient użył nazwy poda headless i trzyma adres w pamięci lub połączeniu",
+        "D": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5"
+      },
+      "correct": "C",
+      "explanation": "Adresy podów są tymczasowe.",
+      "code": "Klient łączy się ze starym adresem poda po jego restarcie."
+    },
+    {
+      "question": "Zmiana adresu poda — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "B": "Sprawdzić pamięć JVM i odnawianie połączeń",
+        "C": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "D": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Adresy podów są tymczasowe.",
+      "code": "Klient łączy się ze starym adresem poda po jego restarcie."
+    },
+    {
+      "question": "Zmiana adresu poda — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "B": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Klient ponownie rozwiązuje nazwę po błędzie połączenia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Adresy podów są tymczasowe.",
+      "code": "Klient łączy się ze starym adresem poda po jego restarcie."
+    },
+    {
+      "question": "NetworkPolicy blokuje DNS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "B": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "C": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "D": "Polityka egress nie dopuszcza ruchu do kube-dns na 53/UDP i TCP"
+      },
+      "correct": "D",
+      "explanation": "Częsty błąd przy default-deny.",
+      "code": "Po wdrożeniu polityki domyślnie blokującej ruch pody nie rozwiązują nazw."
+    },
+    {
+      "question": "NetworkPolicy blokuje DNS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić reguły egress przestrzeni",
+        "B": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "C": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "D": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Częsty błąd przy default-deny.",
+      "code": "Po wdrożeniu polityki domyślnie blokującej ruch pody nie rozwiązują nazw."
+    },
+    {
+      "question": "NetworkPolicy blokuje DNS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "B": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "C": "Reguła egress do kube-dns na 53 UDP i TCP",
+        "D": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Częsty błąd przy default-deny.",
+      "code": "Po wdrożeniu polityki domyślnie blokującej ruch pody nie rozwiązują nazw."
+    },
+    {
+      "question": "Nazwy w IPv6 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "B": "Aplikacja wybiera adres IPv6 bez działającej trasy",
+        "C": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "D": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5"
+      },
+      "correct": "B",
+      "explanation": "Happy Eyeballs w kliencie.",
+      "code": "Klaster dual-stack zwraca AAAA i klient próbuje najpierw IPv6, który nie działa."
+    },
+    {
+      "question": "Nazwy w IPv6 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "B": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "C": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "D": "Sprawdzić odpowiedzi AAAA i zachowanie klienta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Happy Eyeballs w kliencie.",
+      "code": "Klaster dual-stack zwraca AAAA i klient próbuje najpierw IPv6, który nie działa."
+    },
+    {
+      "question": "Nazwy w IPv6 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Działający IPv6 lub preferencja IPv4 udokumentowana (java.net.preferIPv6Addresses)",
+        "B": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "C": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "D": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Happy Eyeballs w kliencie.",
+      "code": "Klaster dual-stack zwraca AAAA i klient próbuje najpierw IPv6, który nie działa."
+    },
+    {
+      "question": "Zbyt krótka pamięć CoreDNS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "B": "Wtyczka cache ma krótki czas lub jest wyłączona",
+        "C": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda",
+        "D": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA"
+      },
+      "correct": "B",
+      "explanation": "cache 30.",
+      "code": "CoreDNS często pyta upstream o te same nazwy."
+    },
+    {
+      "question": "Zbyt krótka pamięć CoreDNS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "B": "Sprawdzić przestrzeń usługi i resolv.conf poda",
+        "C": "Sprawdzić konfigurację cache w Corefile i metryki trafień",
+        "D": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. cache 30.",
+      "code": "CoreDNS często pyta upstream o te same nazwy."
+    },
+    {
+      "question": "Zbyt krótka pamięć CoreDNS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "B": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "C": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa",
+        "D": "Trafienia w pamięć rosną, a ruch do upstream spada"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. cache 30.",
+      "code": "CoreDNS często pyta upstream o te same nazwy."
+    },
+    {
+      "question": "Test DNS bez narzędzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Narzędzia trzeba dołączyć jako kontener efemeryczny",
+        "B": "Wyścig conntrack gubi jedno z równoległych zapytań A/AAAA",
+        "C": "Nazwy zewnętrzne przechodzą przez wszystkie sufiksy przy ndots:5",
+        "D": "Usługa jest w innej przestrzeni (data), a krótka nazwa dopasowuje się tylko do przestrzeni poda"
+      },
+      "correct": "A",
+      "explanation": "Ten sam punkt widzenia.",
+      "code": "Obraz distroless nie ma powłoki ani dig."
+    },
+    {
+      "question": "Test DNS bez narzędzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmierzyć rozkład czasów i sprawdzić licznik insert_failed conntrack",
+        "B": "Użyć kubectl debug z --target",
+        "C": "Włączyć log CoreDNS i sprawdzić nazwy z doklejonymi sufiksami",
+        "D": "Sprawdzić przestrzeń usługi i resolv.conf poda"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ten sam punkt widzenia.",
+      "code": "Obraz distroless nie ma powłoki ani dig."
+    },
+    {
+      "question": "Test DNS bez narzędzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Udział NXDOMAIN spada po FQDN z kropką lub ndots:2",
+        "B": "Z single-request-reopen lub NodeLocal DNSCache opóźnienia 5 s znikają",
+        "C": "Pomiar z przestrzeni sieciowej poda",
+        "D": "Konfiguracja używa cache.data lub pełnej nazwy i połączenie działa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ten sam punkt widzenia.",
+      "code": "Obraz distroless nie ma powłoki ani dig."
+    },
+    {
+      "question": "Jaki adres ma wbudowany DNS Dockera w sieciach użytkownika?",
+      "options": {
+        "A": "10.96.0.10",
+        "B": "127.0.0.11",
+        "C": "127.0.0.53",
+        "D": "169.254.20.10"
+      },
+      "correct": "B",
+      "explanation": "Rozwiązuje nazwy kontenerów."
+    },
+    {
+      "question": "Jaka jest domyślna dnsPolicy poda?",
+      "options": {
+        "A": "ClusterFirst",
+        "B": "Default",
+        "C": "ClusterFirstWithHostNet",
+        "D": "None"
+      },
+      "correct": "A",
+      "explanation": "Default to DNS węzła!"
+    },
+    {
+      "question": "Jaką wartość ndots ustawia Kubernetes dla ClusterFirst?",
+      "options": {
+        "A": "1",
+        "B": "3",
+        "C": "5",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "Kosztowne dla nazw zewnętrznych."
+    },
+    {
+      "question": "Jak wygląda pełna nazwa usługi cache w przestrzeni data?",
+      "options": {
+        "A": "cache.svc.data.cluster.local",
+        "B": "cache.cluster.local",
+        "C": "data.cache.svc.cluster.local",
+        "D": "cache.data.svc.cluster.local"
+      },
+      "correct": "D",
+      "explanation": "usługa.przestrzeń.svc.domena."
+    },
+    {
+      "question": "Co zwraca DNS dla usługi headless?",
+      "options": {
+        "A": "Adres węzła",
+        "B": "Wirtualny ClusterIP",
+        "C": "NXDOMAIN",
+        "D": "Adresy gotowych podów"
+      },
+      "correct": "D",
+      "explanation": "clusterIP: None."
+    },
+    {
+      "question": "Kiedy powstaje rekord SRV usługi?",
+      "options": {
+        "A": "Dla nazwanych portów",
+        "B": "Tylko dla headless",
+        "C": "Zawsze",
+        "D": "Nigdy"
+      },
+      "correct": "A",
+      "explanation": "_port._protokół.usługa."
+    },
+    {
+      "question": "Ile zapytań A+AAAA wysyła glibc dla api.github.example przy ndots:5 i 4 sufiksach?",
+      "options": {
+        "A": "2",
+        "B": "8",
+        "C": "10",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "4 sufiksy + nazwa, po 2 zapytania."
+    },
+    {
+      "question": "Ile zapytań wysyła glibc dla api.github.example. (z kropką)?",
+      "options": {
+        "A": "4",
+        "B": "2",
+        "C": "10",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Nazwa bezwzględna."
+    },
+    {
+      "question": "Kiedy glibc próbuje nazwy dosłownie najpierw?",
+      "options": {
+        "A": "Zawsze",
+        "B": "Gdy jest krótka",
+        "C": "Nigdy",
+        "D": "Gdy ma co najmniej ndots kropek"
+      },
+      "correct": "D",
+      "explanation": "Inaczej sufiksy pierwsze."
+    },
+    {
+      "question": "Jaka dnsPolicy jest potrzebna podowi z hostNetwork, by widział usługi klastra?",
+      "options": {
+        "A": "Default",
+        "B": "None",
+        "C": "ClusterFirstWithHostNet",
+        "D": "ClusterFirst"
+      },
+      "correct": "C",
+      "explanation": "Szczególny przypadek."
+    },
+    {
+      "question": "Co robi NodeLocal DNSCache?",
+      "options": {
+        "A": "Uruchamia pamięć DNS na każdym węźle",
+        "B": "Zastępuje kube-proxy",
+        "C": "Szyfruje DNS",
+        "D": "Usuwa sufiksy"
+      },
+      "correct": "A",
+      "explanation": "169.254.20.10."
+    },
+    {
+      "question": "Co robi wtyczka autopath CoreDNS?",
+      "options": {
+        "A": "Wyłącza IPv6",
+        "B": "Przechodzi listę search po stronie serwera",
+        "C": "Dodaje DNSSEC",
+        "D": "Zapisuje logi"
+      },
+      "correct": "B",
+      "explanation": "Mniej rund klienta."
+    },
+    {
+      "question": "Jaka opcja resolv.conf obchodzi problem równoległych zapytań A/AAAA?",
+      "options": {
+        "A": "edns0",
+        "B": "rotate",
+        "C": "timeout:1",
+        "D": "single-request-reopen"
+      },
+      "correct": "D",
+      "explanation": "Osobne gniazdo dla drugiego zapytania."
+    },
+    {
+      "question": "Którą bibliotekę C używa Alpine?",
+      "options": {
+        "A": "musl",
+        "B": "uClibc",
+        "C": "glibc",
+        "D": "bionic"
+      },
+      "correct": "A",
+      "explanation": "Inne zachowanie DNS."
+    },
+    {
+      "question": "Co wykrywa wtyczka loop w CoreDNS?",
+      "options": {
+        "A": "Pętle STP",
+        "B": "Pętle w kodzie",
+        "C": "Pętlę przekazywania zapytań",
+        "D": "Pętlę routingu IP"
+      },
+      "correct": "C",
+      "explanation": "Np. forward do 127.0.0.53."
+    },
+    {
+      "question": "Czy DNS klastra kontroluje dostęp do usług?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie — robi to NetworkPolicy",
+        "C": "Tylko w headless",
+        "D": "Tylko w przestrzeni default"
+      },
+      "correct": "B",
+      "explanation": "Nazwy nie są tajne."
+    },
+    {
+      "question": "Ile zapytań dla nazwy cache (usługa w innej przestrzeni) policzyło laboratorium?",
+      "options": {
+        "A": "10",
+        "B": "4",
+        "C": "2",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Wszystkie NXDOMAIN."
+    },
+    {
+      "question": "Ile zapytań dla cache.data policzyło laboratorium?",
+      "options": {
+        "A": "2",
+        "B": "6",
+        "C": "4",
+        "D": "10"
+      },
+      "correct": "C",
+      "explanation": "Trafienie za drugą próbą."
+    },
+    {
+      "question": "Ile zapytań dla kafka.data.svc.cluster.local bez kropki policzyło laboratorium?",
+      "options": {
+        "A": "8",
+        "B": "2",
+        "C": "4",
+        "D": "10"
+      },
+      "correct": "D",
+      "explanation": "4 kropki < ndots 5."
+    },
+    {
+      "question": "Ile zapytań/s do CoreDNS daje 60 podów × 50 połączeń/s bez pamięci przy ndots:5?",
+      "options": {
+        "A": "3000",
+        "B": "30000",
+        "C": "600",
+        "D": "6000"
+      },
+      "correct": "B",
+      "explanation": "60 × 50 × 10."
+    },
+    {
+      "question": "Ile zapytań wyśle glibc dla cache?",
+      "options": {
+        "A": "8",
+        "B": "2",
+        "C": "10",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "5 prób × 2.",
+      "code": "Pod w przestrzeni app, resolv.conf:\nnameserver 10.96.0.10\nsearch app.svc.cluster.local svc.cluster.local cluster.local eu-west-1.compute.internal\noptions ndots:5\nWypisz kolejność prób dla nazwy cache i policz zapytania (A+AAAA). Usługa cache jest w przestrzeni data."
+    },
+    {
+      "question": "Jaka nazwa zadziała z przestrzeni app?",
+      "options": {
+        "A": "cache",
+        "B": "cache.data",
+        "C": "cache.app",
+        "D": "cache.svc"
+      },
+      "correct": "B",
+      "explanation": "Usługa w przestrzeni data.",
+      "code": "Pod w przestrzeni app, resolv.conf:\nnameserver 10.96.0.10\nsearch app.svc.cluster.local svc.cluster.local cluster.local eu-west-1.compute.internal\noptions ndots:5\nWypisz kolejność prób dla nazwy cache i policz zapytania (A+AAAA). Usługa cache jest w przestrzeni data."
+    },
+    {
+      "question": "Ile zapytań wyśle glibc dla cache.data?",
+      "options": {
+        "A": "2",
+        "B": "6",
+        "C": "10",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "Dwie próby.",
+      "code": "Ten sam pod. Nazwa cache.data. Wypisz próby i policz zapytania."
+    },
+    {
+      "question": "Na której próbie nastąpi trafienie?",
+      "options": {
+        "A": "Drugiej (cache.data.svc.cluster.local.)",
+        "B": "Żadnej",
+        "C": "Ostatniej",
+        "D": "Pierwszej"
+      },
+      "correct": "A",
+      "explanation": "Pierwsza: cache.data.app.svc…",
+      "code": "Ten sam pod. Nazwa cache.data. Wypisz próby i policz zapytania."
+    },
+    {
+      "question": "Ile zapytań wyśle glibc dla api.github.example?",
+      "options": {
+        "A": "4",
+        "B": "2",
+        "C": "8",
+        "D": "10"
+      },
+      "correct": "D",
+      "explanation": "4 sufiksy + nazwa.",
+      "code": "Ten sam pod. Nazwa api.github.example (2 kropki). Wypisz próby, policz zapytania i NXDOMAIN."
+    },
+    {
+      "question": "Ile prób kończy się NXDOMAIN?",
+      "options": {
+        "A": "4",
+        "B": "5",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Wszystkie z sufiksami.",
+      "code": "Ten sam pod. Nazwa api.github.example (2 kropki). Wypisz próby, policz zapytania i NXDOMAIN."
+    },
+    {
+      "question": "Ile zapytań dla api.github.example. z kropką?",
+      "options": {
+        "A": "1",
+        "B": "4",
+        "C": "2",
+        "D": "10"
+      },
+      "correct": "C",
+      "explanation": "Jedna próba.",
+      "code": "Porównaj api.github.example z kropką na końcu i bez kropki, ale z dnsConfig ndots:2."
+    },
+    {
+      "question": "Ile zapytań dla api.github.example przy ndots:2?",
+      "options": {
+        "A": "10",
+        "B": "2",
+        "C": "4",
+        "D": "8"
+      },
+      "correct": "B",
+      "explanation": "Dosłownie najpierw.",
+      "code": "Porównaj api.github.example z kropką na końcu i bez kropki, ale z dnsConfig ndots:2."
+    },
+    {
+      "question": "Ile kropek ma kafka.data.svc.cluster.local?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "5",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "Mniej niż ndots.",
+      "code": "Nazwa kafka.data.svc.cluster.local (pełna nazwa klastra, ale bez kropki na końcu). Ile zapytań przy ndots:5?"
+    },
+    {
+      "question": "Ile zapytań wyśle glibc?",
+      "options": {
+        "A": "2",
+        "B": "10",
+        "C": "4",
+        "D": "8"
+      },
+      "correct": "B",
+      "explanation": "Nawet pełna nazwa klastra.",
+      "code": "Nazwa kafka.data.svc.cluster.local (pełna nazwa klastra, ale bez kropki na końcu). Ile zapytań przy ndots:5?"
+    },
+    {
+      "question": "Ile adresów zwraca usługa headless kafka?",
+      "options": {
+        "A": "6",
+        "B": "0",
+        "C": "3",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Gotowe pody.",
+      "code": "Usługa headless kafka w przestrzeni data, StatefulSet kafka-0..2. Co zwraca kafka.data.svc.cluster.local, a co kafka-1.kafka.data? Ile zapytań dla tej drugiej nazwy z poda w app?"
+    },
+    {
+      "question": "Jaki adres ma kafka-1?",
+      "options": {
+        "A": "10.244.2.17",
+        "B": "10.96.40.12",
+        "C": "10.244.3.9",
+        "D": "10.244.1.21"
+      },
+      "correct": "A",
+      "explanation": "Rekord poda StatefulSet.",
+      "code": "Usługa headless kafka w przestrzeni data, StatefulSet kafka-0..2. Co zwraca kafka.data.svc.cluster.local, a co kafka-1.kafka.data? Ile zapytań dla tej drugiej nazwy z poda w app?"
+    },
+    {
+      "question": "Jaki port wskazują rekordy SRV?",
+      "options": {
+        "A": "443",
+        "B": "9093",
+        "C": "2181",
+        "D": "9092"
+      },
+      "correct": "D",
+      "explanation": "Nazwany port broker.",
+      "code": "Rekordy SRV usługi kafka: 0 33 9092 kafka-0.kafka.data.svc.cluster.local.; 0 33 9092 kafka-1.kafka.data.svc.cluster.local.; 0 33 9092 kafka-2.kafka.data.svc.cluster.local.. Jak brzmi nazwa zapytania SRV i jaki port wskazuje?"
+    },
+    {
+      "question": "Pod jaką nazwą pytać o SRV?",
+      "options": {
+        "A": "_tcp._broker.kafka.data.svc.cluster.local",
+        "B": "_broker._tcp.kafka.data.svc.cluster.local",
+        "C": "kafka.data._tcp.broker",
+        "D": "broker.kafka.data.svc.cluster.local"
+      },
+      "correct": "B",
+      "explanation": "Port, protokół, usługa.",
+      "code": "Rekordy SRV usługi kafka: 0 33 9092 kafka-0.kafka.data.svc.cluster.local.; 0 33 9092 kafka-1.kafka.data.svc.cluster.local.; 0 33 9092 kafka-2.kafka.data.svc.cluster.local.. Jak brzmi nazwa zapytania SRV i jaki port wskazuje?"
+    },
+    {
+      "question": "Ile zapytań/s przy ndots:5 bez pamięci?",
+      "options": {
+        "A": "300",
+        "B": "3000",
+        "C": "30000",
+        "D": "6000"
+      },
+      "correct": "C",
+      "explanation": "60 × 50 × 10.",
+      "code": "60 podów, każdy otwiera 50 nowych połączeń/s do api.github.example, bez pamięci DNS. Ile zapytań/s trafi do CoreDNS przy ndots:5, a ile z FQDN z kropką?"
+    },
+    {
+      "question": "Ile zapytań/s z FQDN z kropką bez pamięci?",
+      "options": {
+        "A": "6000",
+        "B": "30000",
+        "C": "600",
+        "D": "60"
+      },
+      "correct": "A",
+      "explanation": "60 × 50 × 2.",
+      "code": "60 podów, każdy otwiera 50 nowych połączeń/s do api.github.example, bez pamięci DNS. Ile zapytań/s trafi do CoreDNS przy ndots:5, a ile z FQDN z kropką?"
+    },
+    {
+      "question": "Ile zapytań/s przy pamięci JVM 30 s?",
+      "options": {
+        "A": "20",
+        "B": "200",
+        "C": "600",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "600 / 30.",
+      "code": "Te same pody, ale JVM ma networkaddress.cache.ttl=30 (domyślne), ndots:5. Ile zapytań/s do CoreDNS?"
+    },
+    {
+      "question": "Ile razy mniej niż bez pamięci?",
+      "options": {
+        "A": "150",
+        "B": "30",
+        "C": "1500",
+        "D": "10"
+      },
+      "correct": "C",
+      "explanation": "30000 / 20.",
+      "code": "Te same pody, ale JVM ma networkaddress.cache.ttl=30 (domyślne), ndots:5. Ile zapytań/s do CoreDNS?"
+    },
+    {
+      "question": "Ile zapytań dla db.atlas.internal przy ndots:5?",
+      "options": {
+        "A": "8",
+        "B": "4",
+        "C": "2",
+        "D": "10"
+      },
+      "correct": "D",
+      "explanation": "Sufiksy najpierw.",
+      "code": "Pod w app ma rozwiązać db.atlas.internal (strefa firmowa). Ile zapytań przy ndots:5 i co musi być skonfigurowane w CoreDNS, by w ogóle się udało?"
+    },
+    {
+      "question": "Co pozwala CoreDNS rozwiązać atlas.internal?",
+      "options": {
+        "A": "Rekord SRV",
+        "B": "Blok przekazujący tę domenę do resolvera firmowego",
+        "C": "Wpis w resolv.conf poda",
+        "D": "Usługa headless"
+      },
+      "correct": "B",
+      "explanation": "Stub domain.",
+      "code": "Pod w app ma rozwiązać db.atlas.internal (strefa firmowa). Ile zapytań przy ndots:5 i co musi być skonfigurowane w CoreDNS, by w ogóle się udało?"
+    }
+  ]
 }
