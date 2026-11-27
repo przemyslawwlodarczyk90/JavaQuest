@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Jedna nazwa, trzy odpowiedzi",
+      "body": "portal.atlas.example z biura wskazuje 10.1.10.20, z Internetu 198.51.100.20, a status.atlas.example działa z domu, ale z biura zwraca NXDOMAIN. Baza danych db.atlas.internal istnieje tylko dla pracowników, a api.partner.example — tylko przez łącze do partnera. To nie są błędy losowe: organizacje celowo dają różne odpowiedzi różnym klientom, a każdy taki mechanizm ma swoje pułapki.\n\nW tej lekcji poznasz widoki DNS (split horizon), strefy wewnętrzne i ich nazwy, przekazywanie warunkowe, split DNS w VPN oraz zagrożenia: zaćmienie strefy, wyciek nazw wewnętrznych, wiszące CNAME i przejęcia subdomen. Laboratorium modeluje resolver firmowy z widokami i klienta VPN z domenami routingu.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Widok DNS (split horizon)",
+      "body": "Widok to osobny zestaw stref wybierany na podstawie tego, kto pyta — zwykle adresu źródłowego (BIND: view z match-clients, Windows DNS: zasady stref, Route 53: strefy prywatne powiązane z VPC). Klient z sieci biura lub VPN trafia do widoku wewnętrznego z adresami prywatnymi; klient z Internetu do widoku zewnętrznego.\n\nWażna konsekwencja: w widoku wewnętrznym serwer jest autorytatywny dla całej strefy atlas.example. — jeśli nazwy nie ma w kopii wewnętrznej, odpowiada NXDOMAIN i nie pyta wersji publicznej. Każdy rekord publiczny, którego mają używać pracownicy, musi istnieć w obu kopiach.",
+      "code": null,
+      "image": "netsec/ns05-06-1.svg",
+      "imageAlt": "Widoki resolvera firmowego. Klient: biuro 10.1.0.0/16: VPN 10.8.0.0/16: Internet: reszta. Widok internal: kopia atlas.example: atlas.internal: forward partner. Widok external: publiczna atlas.example: bez rekurencji: bez .internal. Pierwszy pasujący widok wygrywa; brak nazwy w kopii = NXDOMAIN."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Dwie książki telefoniczne recepcji",
+      "body": "Recepcja ma dwie książki: wewnętrzną z numerami wewnętrznymi i zewnętrzną dla klientów. Pracownik pyta o „portal” i dostaje numer wewnętrzny, klient z ulicy — numer centrali. Kłopot zaczyna się, gdy ktoś dopisze nowy kontakt tylko do książki zewnętrznej: pracownik usłyszy „nie ma takiej osoby”, choć każdy klient ją znajdzie. Gorzej, gdy numer wewnętrzny trafi do książki zewnętrznej — wtedy obcy wie, jak nazywa się i gdzie stoi Twój serwer.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Macierz odpowiedzi z laboratorium",
+      "body": "Resolver firmowy rozpoznaje klientów z 10.1.0.0/16 (biuro) i 10.8.0.0/16 (VPN) jako wewnętrznych. Wynik dla pięciu nazw:\n\n           portal.atlas.example  status.atlas.example     www.atlas.example     db.atlas.internal   api.partner.example\nbiuro                10.1.10.20              NXDOMAIN         198.51.100.10             10.1.30.5            10.20.5.10\nVPN                  10.1.10.20              NXDOMAIN         198.51.100.10             10.1.30.5            10.20.5.10\nInternet          198.51.100.20          203.0.113.70         198.51.100.10              NXDOMAIN              NXDOMAIN\n\nportal ma dwie wersje. status istnieje tylko w strefie publicznej (CNAME do usługi statusu), więc pracownicy dostają NXDOMAIN — zaćmienie strefy. www jest identyczne. db.atlas.internal istnieje tylko wewnątrz. api.partner.example jest przekazywane warunkowo do resolvera partnera 10.20.0.53, osiągalnego tylko z sieci firmy.",
+      "code": null,
+      "image": "netsec/ns05-06-2.svg",
+      "imageAlt": "Macierz odpowiedzi. portal: biuro: 10.1.10.20: Internet: 198.51.100.20: dwie wersje. status: biuro: NXDOMAIN: Internet: CNAME → adres: zaćmienie. db / partner: VPN: 10.1.30.5: biuro: 10.20.5.10: Internet: NXDOMAIN. Każda różnica jest albo zamierzona, albo jest błędem synchronizacji."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Widoki i przekazywanie warunkowe w BIND",
+      "body": "Kolejność widoków ma znaczenie: pierwszy pasujący wygrywa. Przekazywanie warunkowe kieruje zapytania o domenę partnera do jego serwera zamiast do Internetu.",
+      "code": "acl internal { 10.1.0.0/16; 10.8.0.0/16; };\n\nview \"internal\" {\n  match-clients { internal; };\n  recursion yes;\n  zone \"atlas.example\"  { type primary; file \"internal/atlas.example.zone\"; };\n  zone \"atlas.internal\" { type primary; file \"internal/atlas.internal.zone\"; };\n  zone \"partner.example\" { type forward; forward only; forwarders { 10.20.0.53; }; };\n};\n\nview \"external\" {\n  match-clients { any; };\n  recursion no;                       // bez otwartego resolvera\n  zone \"atlas.example\" { type primary; file \"external/atlas.example.zone\"; };\n};"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: widoki, VPN i audyt strefy",
+      "body": "Skrypt Pythona wybiera widok po podsieci klienta, rozwiązuje nazwy w strefach wewnętrznych, publicznych i przez przekazywanie warunkowe, symuluje niedostępność partnera, wybiera łącze klienta VPN według domen routingu (najdłuższy pasujący sufiks) i audytuje strefę publiczną pod kątem wiszących CNAME oraz adresów RFC 1918.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns05_06_split_horizon_lab.py\n\n           portal.atlas.example  status.atlas.example     www.atlas.example     db.atlas.internal   api.partner.example\nbiuro                10.1.10.20              NXDOMAIN         198.51.100.10             10.1.30.5            10.20.5.10\nVPN                  10.1.10.20              NXDOMAIN         198.51.100.10             10.1.30.5            10.20.5.10\nInternet          198.51.100.20          203.0.113.70         198.51.100.10              NXDOMAIN              NXDOMAIN\n\nPartner nieosiągalny (biuro → api.partner.example): SERVFAIL\nSplit DNS klienta VPN:\n  db.atlas.internal.      → tun0 (VPN)\n  portal.atlas.example.   → tun0 (VPN)\n  www.github.example.     → wlan0 (hotel)\n  api.partner.example.    → tun0 (VPN)\nWiszące CNAME: old-shop.atlas.example. → atlas-shop.azurewebsites.example.\nAdresy prywatne w strefie publicznej: jira-int.atlas.example. → 10.1.20.15\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Diagnoza „u mnie działa, w biurze nie”",
+      "body": "1. Zapisz punkt widzenia: sieć, adres źródłowy, resolver (resolvectl status, ipconfig /all).\n2. Zapytaj resolver firmowy i publiczny o tę samą nazwę: dig @10.1.0.53 nazwa, dig @resolver-publiczny nazwa.\n3. Różny wynik: który widok obsłużył zapytanie? (Logi resolvera, test z innej podsieci.)\n4. NXDOMAIN tylko wewnątrz: sprawdź, czy strefa wewnętrzna jest kopią strefy publicznej bez tej nazwy (zaćmienie).\n5. SERVFAIL dla domeny partnera: sprawdź osiągalność forwardera (UDP/TCP 53) i jego odpowiedź bezpośrednio.\n6. Na kliencie VPN: która domena routingu obejmuje nazwę i którym łączem poszło zapytanie (resolvectl query pokazuje łącze).\n7. Po ustaleniu adresu osobno sprawdź trasę i dostęp — prywatny adres z DNS nie oznacza, że usługa jest osiągalna.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Nazwy wewnętrzne: czego używać",
+      "body": "Strefy wewnętrzne powinny być pod domeną, którą kontrolujesz, albo pod nazwą zarezerwowaną do użytku prywatnego. Dobre wybory: subdomena własnej domeny (corp.atlas.example — możesz ją delegować publicznie jako pustą lub niedostępną), .internal (zarezerwowana przez ICANN w 2024 roku do użytku prywatnego, nigdy nie trafi do korzenia), home.arpa (RFC 8375, sieci domowe).\n\nZłe wybory: wymyślone TLD (.corp, .lan, .dev — .dev jest prawdziwą domeną Google z HSTS w przeglądarkach), .local (zarezerwowane dla mDNS, RFC 6762 — kolizje z Bonjour/Avahi), domeny, których nie posiadasz. Zapytania o wymyślone TLD wyciekają do Internetu, gdy klient jest poza siecią firmy (literówka, sufiks wyszukiwania), a ktoś może kiedyś zarejestrować taką nazwę.",
+      "code": null,
+      "image": "netsec/ns05-06-3.svg",
+      "imageAlt": "Nazwy wewnętrzne. Dobre: .internal (ICANN 2024): home.arpa (RFC 8375): corp.twoja-domena. Złe: .corp, .lan: .local (mDNS): .dev (prawdziwe TLD). Skutki złych: wyciek zapytań: kolizje: brak certyfikatów. Poza siecią firmy zapytania o wymyślone TLD trafiają do Internetu."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Split DNS w VPN",
+      "body": "Klient VPN nie powinien wysyłać wszystkich zapytań przez tunel (opóźnienia, obciążenie) ani wszystkich przez lokalną sieć (nazwy wewnętrzne nie zadziałają, a zapytania wycieknie hotelowi). Rozwiązanie: domeny routingu. systemd-resolved: resolvectl domain tun0 ~atlas.internal ~atlas.example ~partner.example; Windows: Name Resolution Policy Table (NRPT); macOS: pliki /etc/resolver/domena.\n\nWybór jest po najdłuższym pasującym sufiksie, a ~. oznacza domyślną trasę. W laboratorium db.atlas.internal, portal.atlas.example i api.partner.example idą do 10.8.0.1 przez tun0, a www.github.example do resolvera hotelu. Pełne tunelowanie DNS (~. na VPN) daje widoczność i filtrowanie, ale kosztuje opóźnienia — to decyzja polityki bezpieczeństwa, nie przypadku.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Zaćmienie strefy i wyciek nazw",
+      "body": "Zaćmienie: zespół marketingu dodaje status.atlas.example (CNAME do usługi statusu) w panelu publicznym, a pracownicy w biurze dostają NXDOMAIN, bo resolver jest autorytatywny dla wewnętrznej kopii atlas.example. Rozwiązania: synchronizacja kopii (jeden zapis, dwa widoki), osobna subdomena dla nazw wewnętrznych zamiast kopii całej strefy, albo widok wewnętrzny z nadpisaniami tylko wybranych nazw (np. RPZ lub zasady w Route 53 Resolver).\n\nWyciek: jira-int.atlas.example z adresem 10.1.20.15 w strefie publicznej nie daje nikomu dostępu, ale mówi atakującemu, jak nazywają się i gdzie stoją systemy wewnętrzne, a do tego bywa nadużywany w atakach DNS rebinding na przeglądarki. Nazwy i adresy wewnętrzne trzymaj w widoku wewnętrznym.",
+      "code": null,
+      "image": "netsec/ns05-06-4.svg",
+      "imageAlt": "Audyt strefy publicznej. Wiszący CNAME: old-shop → azurewebsites: brak zasobu: przejęcie subdomeny. Wyciek adresu: jira-int → 10.1.20.15: RFC 1918: rekonesans. Proces: DNS przed zasobem: audyt w CI: inwentarz chmury. Usuwanie zasobu zaczyna się od usunięcia rekordu, który na niego wskazuje."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Wiszące CNAME i przejęcia subdomen",
+      "body": "old-shop.atlas.example wskazuje CNAME na atlas-shop.azurewebsites.example, ale zasób chmurowy usunięto. Jeśli usługa chmurowa pozwala komukolwiek utworzyć zasób o tej nazwie, atakujący przejmuje subdomenę: serwuje treść pod Twoją domeną, może wystawić dla niej certyfikat i czytać ciasteczka ustawione dla .atlas.example. To jedna z najczęstszych podatności w programach bug bounty.\n\nObrona: proces usuwania zasobu zaczyna się od usunięcia rekordu DNS, regularny audyt CNAME do sufiksów chmurowych porównany z inwentarzem zasobów (jak w laboratorium), weryfikacja własności domeny w usługach chmurowych (rekordy TXT asuid itp.), CAA ograniczające urzędy certyfikacji i ciasteczka bez atrybutu Domain tam, gdzie to możliwe.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja z typowymi błędami",
+      "body": "Wymyślone TLD, kopia strefy publicznej bez synchronizacji, adres prywatny w strefie publicznej, wiszący CNAME i otwarta rekurencja w widoku zewnętrznym.",
+      "code": "zone \"atlas.corp\" { type primary; file \"atlas.corp.zone\"; };   // wymyślone TLD — wycieka poza siecią\n\nview \"internal\" { zone \"atlas.example\" { file \"kopia-z-2023.zone\"; }; }  // brak status, nowych nazw\n\n; strefa publiczna\njira-int  IN A      10.1.20.15                       ; adres wewnętrzny dla całego świata\nold-shop  IN CNAME  atlas-shop.azurewebsites.example. ; zasób usunięty rok temu\n\nview \"external\" { recursion yes; };                // otwarty resolver"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Nazwy pod kontrolą i audyt",
+      "body": "Nazwy wewnętrzne pod .internal lub własną subdomeną, wspólne źródło rekordów dla obu widoków, audyt CNAME w CI i rekurencja tylko dla klientów wewnętrznych.",
+      "code": "zone \"atlas.internal\" { type primary; file \"internal/atlas.internal.zone\"; };\n\n# strefy jako kod: jedna definicja, generowane dwa widoki\n# records.yaml → external/atlas.example.zone + internal/atlas.example.zone (+ nadpisania)\n\n# CI: audyt strefy publicznej\npython audit_zone.py --public external/atlas.example.zone \\\n  --cloud-suffix azurewebsites.example --cloud-suffix pages.cloud.example \\\n  --inventory cloud-resources.json --fail-on dangling,rfc1918\n\nview \"external\" { match-clients { any; }; recursion no; };\n\n# klient VPN (Linux)\nresolvectl dns tun0 10.8.0.1\nresolvectl domain tun0 '~atlas.internal' '~atlas.example' '~partner.example'"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Widoki dają różne odpowiedzi zależnie od źródła zapytania; serwer autorytatywny dla wewnętrznej kopii strefy nie sięga do publicznej, stąd zaćmienie. Przekazywanie warunkowe kieruje domeny partnerów do ich serwerów i zależy od osiągalności łącza. Split DNS w VPN wybiera resolver po najdłuższym sufiksie domeny routingu. Nazwy wewnętrzne trzymaj pod kontrolowaną domeną lub .internal, nie publikuj adresów prywatnych i usuwaj CNAME przed usunięciem zasobów chmurowych.\n\nŹródła:\nBIND 9 ARM: views — https://bind9.readthedocs.io/en/latest/reference.html#view-block-grammar\nRFC 8375 home.arpa — https://www.rfc-editor.org/rfc/rfc8375.html\nRFC 6762 mDNS (.local) — https://www.rfc-editor.org/rfc/rfc6762.html\nICANN: .INTERNAL — https://www.icann.org/en/board-activities-and-meetings/materials/approved-resolutions-special-meeting-of-the-icann-board-29-07-2024-en\nresolvectl(1) domain — https://www.freedesktop.org/software/systemd/man/latest/resolvectl.html\nMicrosoft: NRPT — https://learn.microsoft.com/windows-server/networking/dns/deploy/nrpt\nOWASP: Subdomain takeover — https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/10-Test_for_Subdomain_Takeover",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Strona statusu nie działa w biurze — przygotuj analizę i test poprawki.\nstatus.atlas.example działa z domu, a w biurze zwraca NXDOMAIN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: NXDOMAIN z biura.",
+      "solution": "Wniosek: Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie).\nSprawdzenie: Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej.\nOdbiór: Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa adresy portalu — przygotuj analizę i test poprawki.\nPracownik w biurze łączy się z 10.1.10.20, klient z Internetu z 198.51.100.20.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Split horizon.",
+      "solution": "Wniosek: To zamierzony widok wewnętrzny i zewnętrzny.\nSprawdzenie: Sprawdzić, który widok obsłużył zapytanie i dokumentację.\nOdbiór: Różnica jest udokumentowana, a obie wersje działają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Baza niewidoczna z domu — przygotuj analizę i test poprawki.\ndb.atlas.internal zwraca NXDOMAIN przy pracy z domu bez VPN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To poprawne zachowanie.",
+      "solution": "Wniosek: Strefa .internal istnieje tylko w widoku wewnętrznym.\nSprawdzenie: Sprawdzić połączenie VPN i domeny routingu klienta.\nOdbiór: Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Partner nieosiągalny — przygotuj analizę i test poprawki.\napi.partner.example zwraca SERVFAIL w biurze po awarii łącza do partnera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. forward only nie próbuje Internetu.",
+      "solution": "Wniosek: Przekazywanie warunkowe nie dostaje odpowiedzi od 10.20.0.53.\nSprawdzenie: Sprawdzić osiągalność forwardera na 53/UDP i TCP.\nOdbiór: Łącze przywrócone lub zapasowy forwarder odpowiada.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapytania z hotelu — przygotuj analizę i test poprawki.\nLogi resolvera hotelu pokazują zapytania o nazwy atlas.internal od pracownika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wyciek nazw i metadanych.",
+      "solution": "Wniosek: Klient VPN wysyła zapytania o domeny wewnętrzne do lokalnego resolvera.\nSprawdzenie: Sprawdzić domeny routingu (resolvectl, NRPT) na kliencie.\nOdbiór: Zapytania o domeny wewnętrzne idą tylko przez tunel.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystko przez tunel — przygotuj analizę i test poprawki.\nPo włączeniu pełnego tunelu DNS użytkownicy skarżą się na wolne strony.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. ~. na VPN to wybór polityki.",
+      "solution": "Wniosek: Wszystkie zapytania przechodzą przez VPN do odległego resolvera.\nSprawdzenie: Zmierzyć czas zapytań przez tunel i lokalnie.\nOdbiór: Decyzja o pełnym lub dzielonym DNS jest świadoma i zmierzona.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiszący CNAME — przygotuj analizę i test poprawki.\nSkaner zgłasza, że old-shop.atlas.example wskazuje na nieistniejący zasób chmurowy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ryzyko przejęcia subdomeny.",
+      "solution": "Wniosek: Zasób usunięto bez usunięcia rekordu DNS.\nSprawdzenie: Porównać cele CNAME z inwentarzem zasobów chmurowych.\nOdbiór: Rekord usunięty, a proces usuwania zasobu zaczyna się od DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obca treść pod subdomeną — przygotuj analizę i test poprawki.\nPod subdomeną firmy pojawiła się reklama kasyna.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przejęcie subdomeny.",
+      "solution": "Wniosek: Atakujący utworzył zasób chmurowy pod nazwą z wiszącego CNAME.\nSprawdzenie: Sprawdzić CNAME subdomeny i właściciela zasobu docelowego.\nOdbiór: Rekord usunięty, certyfikaty sprawdzone w CT, incydent obsłużony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Adres wewnętrzny publicznie — przygotuj analizę i test poprawki.\nRekon zewnętrzny pokazuje jira-int.atlas.example → 10.1.20.15.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wyciek informacji.",
+      "solution": "Wniosek: Nazwa wewnętrzna została opublikowana w strefie publicznej.\nSprawdzenie: Przejrzeć strefę publiczną pod kątem adresów RFC 1918.\nOdbiór: Nazwy wewnętrzne tylko w widoku wewnętrznym, a audyt w CI blokuje takie rekordy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wymyślone TLD — przygotuj analizę i test poprawki.\nLaptopy poza siecią wysyłają zapytania o nazwy w .corp do publicznych resolverów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nazwy mogą kiedyś zostać zarejestrowane.",
+      "solution": "Wniosek: Firma używa niezarezerwowanego TLD.\nSprawdzenie: Policzyć zapytania o .corp w logach resolverów zewnętrznych.\nOdbiór: Migracja do .internal lub subdomeny własnej domeny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolizja z .local — przygotuj analizę i test poprawki.\nKomputery Mac w firmie wolno rozwiązują nazwy w strefie atlas.local.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 6762.",
+      "solution": "Wniosek: .local jest zarezerwowane dla mDNS i system najpierw pyta multicast.\nSprawdzenie: Sprawdzić konfigurację strefy i zachowanie mDNSResponder.\nOdbiór: Strefa przeniesiona pod .internal lub własną subdomenę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolejność widoków — przygotuj analizę i test poprawki.\nKlienci VPN dostają odpowiedzi z widoku zewnętrznego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pierwszy pasujący wygrywa.",
+      "solution": "Wniosek: Widok zewnętrzny z match-clients any jest przed wewnętrznym albo ACL nie obejmuje puli VPN.\nSprawdzenie: Sprawdzić kolejność widoków i ACL.\nOdbiór: Pula VPN należy do ACL wewnętrznego, a widok wewnętrzny jest pierwszy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Strefa prywatna w chmurze — przygotuj analizę i test poprawki.\nFunkcja w VPC nie rozwiązuje nazwy ze strefy prywatnej Route 53.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Widok w chmurze = powiązanie z VPC.",
+      "solution": "Wniosek: Strefa prywatna nie jest powiązana z tym VPC.\nSprawdzenie: Sprawdzić powiązania strefy prywatnej z VPC.\nOdbiór: Strefa powiązana z VPC i nazwa się rozwiązuje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hybryda: chmura i biuro — przygotuj analizę i test poprawki.\nSerwery w biurze nie rozwiązują nazw ze strefy prywatnej w chmurze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Route 53 Resolver, Azure DNS Private Resolver.",
+      "solution": "Wniosek: Brak przekazywania warunkowego do resolvera chmurowego (inbound endpoint).\nSprawdzenie: Sprawdzić reguły przekazywania na resolverze firmowym.\nOdbiór: Resolver firmowy przekazuje domenę chmurową do inbound endpointu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rebinding w przeglądarce — przygotuj analizę i test poprawki.\nStrona z Internetu próbuje wysyłać żądania do usług wewnętrznych przez nazwę rozwiązywaną na adres prywatny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. private-address w Unbound.",
+      "solution": "Wniosek: Atak DNS rebinding wykorzystuje odpowiedzi z adresami prywatnymi.\nSprawdzenie: Sprawdzić, czy resolver filtruje odpowiedzi z adresami prywatnymi dla domen zewnętrznych.\nOdbiór: Resolver odrzuca adresy RFC 1918 w odpowiedziach domen zewnętrznych, a usługi sprawdzają nagłówek Host.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat dla nazwy wewnętrznej — przygotuj analizę i test poprawki.\nZespół chce publicznego certyfikatu dla db.atlas.internal.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CA/B Forum.",
+      "solution": "Wniosek: Publiczne CA nie wystawiają certyfikatów dla nazw spoza publicznego DNS.\nSprawdzenie: Ocenić wewnętrzne CA lub nazwę pod własną domeną.\nOdbiór: Certyfikat z wewnętrznego CA lub nazwa pod publiczną domeną z walidacją DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja Java w kontenerze — przygotuj analizę i test poprawki.\nAplikacja w kontenerze na laptopie nie widzi nazw wewnętrznych mimo VPN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/07.",
+      "solution": "Wniosek: Kontener używa resolvera Dockera, który nie zna domen routingu VPN hosta.\nSprawdzenie: Porównać resolv.conf kontenera i hosta.\nOdbiór: Kontener korzysta z resolvera uwzględniającego split DNS lub ma jawnie ustawiony DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rekord tylko w jednej kopii — przygotuj analizę i test poprawki.\nPo dodaniu nowej usługi działa ona dla klientów, a nie dla pracowników.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Strefy jako kod.",
+      "solution": "Wniosek: Rekord dodano tylko w strefie publicznej.\nSprawdzenie: Porównać obie kopie strefy.\nOdbiór: Rekordy zarządzane w jednym źródle generującym oba widoki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyciek przez sufiks wyszukiwania — przygotuj analizę i test poprawki.\nZapytania typu printer.atlas.example.hotel.example pojawiają się w logach obcych resolverów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/07.",
+      "solution": "Wniosek: Sufiksy wyszukiwania doklejają domeny do krótkich nazw poza siecią firmy.\nSprawdzenie: Sprawdzić listę search na laptopach.\nOdbiór: Aplikacje używają pełnych nazw, a lista search jest krótka.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak inwentarza chmury — przygotuj analizę i test poprawki.\nAudyt nie może stwierdzić, które CNAME są wiszące.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: CLOUD_INVENTORY.",
+      "solution": "Wniosek: Brak listy zasobów chmurowych firmy.\nSprawdzenie: Zbudować inwentarz z API dostawców chmury.\nOdbiór: Audyt CNAME porównuje cele z aktualnym inwentarzem w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient 10.1.5.40 (biuro) pyta o portal.atlas.example. Widoki: internal (10.1.0.0/16, 10.8.0.0/16), external (any). Który widok i jaka odpowiedź?",
+      "hint": "Pierwszy pasujący widok wygrywa.",
+      "solution": "Widok internal, odpowiedź 10.1.10.20."
+    },
+    {
+      "prompt": "Klient 203.0.113.200 (Internet) pyta o portal.atlas.example i db.atlas.internal. Jakie odpowiedzi?",
+      "hint": "Widok zewnętrzny nie ma stref wewnętrznych.",
+      "solution": "portal → 198.51.100.20; db.atlas.internal → NXDOMAIN (.internal nie istnieje publicznie)."
+    },
+    {
+      "prompt": "status.atlas.example to w strefie publicznej CNAME do atlas-status.statuspage.example. Widok wewnętrzny ma własną kopię atlas.example bez tej nazwy. Co dostaje biuro i jak to naprawić?",
+      "hint": "Serwer autorytatywny dla strefy nie pyta wersji publicznej.",
+      "solution": "Biuro: NXDOMAIN (zaćmienie). Internet: 203.0.113.70. Naprawa: rekord w obu kopiach z jednego źródła albo nazwy wewnętrzne w osobnej subdomenie/.internal zamiast kopii całej strefy."
+    },
+    {
+      "prompt": "Klient VPN 10.8.3.7 pyta o db.atlas.internal. Który widok, jaka odpowiedź, i co musi być spełnione na kliencie, by zapytanie w ogóle dotarło do resolvera firmowego?",
+      "hint": "Domeny routingu VPN.",
+      "solution": "Widok internal, odpowiedź 10.1.30.5. Klient musi kierować ~atlas.internal na tun0 (resolver 10.8.0.1)."
+    },
+    {
+      "prompt": "api.partner.example: przekazywanie warunkowe do 10.20.0.53 tylko w widoku wewnętrznym. Jakie odpowiedzi dostają biuro i Internet?",
+      "hint": "W widoku zewnętrznym nie ma reguły przekazywania.",
+      "solution": "Biuro: 10.20.5.10; Internet: NXDOMAIN (nazwa nie istnieje publicznie)."
+    },
+    {
+      "prompt": "Łącze do partnera padło. Biuro pyta o api.partner.example (forward only). Jaki status i dlaczego resolver nie spróbuje Internetu?",
+      "hint": "forward only kontra forward first.",
+      "solution": "Status: SERVFAIL. forward only nie przechodzi do rekurencji przez Internet; przy forward first resolver spróbowałby sam (i dostałby NXDOMAIN, co mogłoby zostać zapamiętane)."
+    },
+    {
+      "prompt": "Klient VPN ma: tun0 (10.8.0.1) z domenami ~atlas.internal ~atlas.example ~partner.example oraz wlan0 (192.0.2.1) z ~. Którym łączem pójdą zapytania o: db.atlas.internal, portal.atlas.example, www.github.example, api.partner.example?",
+      "hint": "Najdłuższy pasujący sufiks; ~. pasuje do wszystkiego.",
+      "solution": "db.atlas.internal. → tun0 (VPN); portal.atlas.example. → tun0 (VPN); www.github.example. → wlan0 (hotel); api.partner.example. → tun0 (VPN)"
+    },
+    {
+      "prompt": "Strefa publiczna zawiera: status CNAME atlas-status.statuspage.example, docs CNAME atlas-docs.pages.cloud.example, old-shop CNAME atlas-shop.azurewebsites.example. Inwentarz chmury: tylko atlas-docs.pages.cloud.example. Które CNAME są wiszące?",
+      "hint": "Sprawdzaj cele z sufiksami usług chmurowych, których firma nie posiada.",
+      "solution": "Wiszący: old-shop.atlas.example. → atlas-shop.azurewebsites.example.. status wskazuje usługę zewnętrzną z kontem firmy (poza audytem chmury), docs jest w inwentarzu."
+    },
+    {
+      "prompt": "Audyt strefy publicznej: które rekordy A wskazują adresy RFC 1918 (10/8, 172.16/12, 192.168/16)? Uwaga: Python ipaddress.is_private zwraca True także dla zakresów dokumentacyjnych.",
+      "hint": "Sprawdzaj jawnie trzy zakresy RFC 1918.",
+      "solution": "Wyciek: jira-int.atlas.example. → 10.1.20.15. 198.51.100.x to adresy publiczne (dokumentacyjne w tym kursie)."
+    },
+    {
+      "prompt": "Firma używa strefy atlas.corp dla systemów wewnętrznych. Wymień ryzyka i zaproponuj docelową nazwę.",
+      "hint": "Co dzieje się z zapytaniami o .corp poza siecią firmy?",
+      "solution": "Ryzyka: zapytania wyciekają do publicznych resolverów (metadane), kolizja przy ewentualnym delegowaniu TLD, brak publicznych certyfikatów. Docelowo: atlas.internal (zarezerwowane przez ICANN) lub corp.atlas.example pod własną domeną."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Strona statusu nie działa w biurze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "C": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "D": "Przekazywanie warunkowe nie dostaje odpowiedzi od 10.20.0.53"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: NXDOMAIN z biura.",
+      "code": "status.atlas.example działa z domu, a w biurze zwraca NXDOMAIN."
+    },
+    {
+      "question": "Strona statusu nie działa w biurze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić osiągalność forwardera na 53/UDP i TCP",
+        "B": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "C": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "D": "Sprawdzić połączenie VPN i domeny routingu klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: NXDOMAIN z biura.",
+      "code": "status.atlas.example działa z domu, a w biurze zwraca NXDOMAIN."
+    },
+    {
+      "question": "Strona statusu nie działa w biurze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "B": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "C": "Łącze przywrócone lub zapasowy forwarder odpowiada",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: NXDOMAIN z biura.",
+      "code": "status.atlas.example działa z domu, a w biurze zwraca NXDOMAIN."
+    },
+    {
+      "question": "Dwa adresy portalu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "Przekazywanie warunkowe nie dostaje odpowiedzi od 10.20.0.53",
+        "C": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "D": "To zamierzony widok wewnętrzny i zewnętrzny"
+      },
+      "correct": "D",
+      "explanation": "Split horizon.",
+      "code": "Pracownik w biurze łączy się z 10.1.10.20, klient z Internetu z 198.51.100.20."
+    },
+    {
+      "question": "Dwa adresy portalu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić osiągalność forwardera na 53/UDP i TCP",
+        "B": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "C": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "D": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Split horizon.",
+      "code": "Pracownik w biurze łączy się z 10.1.10.20, klient z Internetu z 198.51.100.20."
+    },
+    {
+      "question": "Dwa adresy portalu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "B": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "C": "Różnica jest udokumentowana, a obie wersje działają",
+        "D": "Łącze przywrócone lub zapasowy forwarder odpowiada"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Split horizon.",
+      "code": "Pracownik w biurze łączy się z 10.1.10.20, klient z Internetu z 198.51.100.20."
+    },
+    {
+      "question": "Baza niewidoczna z domu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przekazywanie warunkowe nie dostaje odpowiedzi od 10.20.0.53",
+        "B": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "C": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "D": "Strefa .internal istnieje tylko w widoku wewnętrznym"
+      },
+      "correct": "D",
+      "explanation": "To poprawne zachowanie.",
+      "code": "db.atlas.internal zwraca NXDOMAIN przy pracy z domu bez VPN."
+    },
+    {
+      "question": "Baza niewidoczna z domu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "B": "Sprawdzić osiągalność forwardera na 53/UDP i TCP",
+        "C": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "D": "Sprawdzić, który widok obsłużył zapytanie i dokumentację"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To poprawne zachowanie.",
+      "code": "db.atlas.internal zwraca NXDOMAIN przy pracy z domu bez VPN."
+    },
+    {
+      "question": "Baza niewidoczna z domu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Łącze przywrócone lub zapasowy forwarder odpowiada",
+        "B": "Różnica jest udokumentowana, a obie wersje działają",
+        "C": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "D": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To poprawne zachowanie.",
+      "code": "db.atlas.internal zwraca NXDOMAIN przy pracy z domu bez VPN."
+    },
+    {
+      "question": "Partner nieosiągalny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przekazywanie warunkowe nie dostaje odpowiedzi od 10.20.0.53",
+        "B": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "C": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "D": "To zamierzony widok wewnętrzny i zewnętrzny"
+      },
+      "correct": "A",
+      "explanation": "forward only nie próbuje Internetu.",
+      "code": "api.partner.example zwraca SERVFAIL w biurze po awarii łącza do partnera."
+    },
+    {
+      "question": "Partner nieosiągalny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "B": "Sprawdzić osiągalność forwardera na 53/UDP i TCP",
+        "C": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "D": "Sprawdzić połączenie VPN i domeny routingu klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. forward only nie próbuje Internetu.",
+      "code": "api.partner.example zwraca SERVFAIL w biurze po awarii łącza do partnera."
+    },
+    {
+      "question": "Partner nieosiągalny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "B": "Różnica jest udokumentowana, a obie wersje działają",
+        "C": "Łącze przywrócone lub zapasowy forwarder odpowiada",
+        "D": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. forward only nie próbuje Internetu.",
+      "code": "api.partner.example zwraca SERVFAIL w biurze po awarii łącza do partnera."
+    },
+    {
+      "question": "Zapytania z hotelu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "Klient VPN wysyła zapytania o domeny wewnętrzne do lokalnego resolvera",
+        "C": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "D": "Strefa .internal istnieje tylko w widoku wewnętrznym"
+      },
+      "correct": "B",
+      "explanation": "Wyciek nazw i metadanych.",
+      "code": "Logi resolvera hotelu pokazują zapytania o nazwy atlas.internal od pracownika."
+    },
+    {
+      "question": "Zapytania z hotelu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić domeny routingu (resolvectl, NRPT) na kliencie",
+        "B": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "C": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "D": "Sprawdzić połączenie VPN i domeny routingu klienta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wyciek nazw i metadanych.",
+      "code": "Logi resolvera hotelu pokazują zapytania o nazwy atlas.internal od pracownika."
+    },
+    {
+      "question": "Zapytania z hotelu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Różnica jest udokumentowana, a obie wersje działają",
+        "B": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "C": "Zapytania o domeny wewnętrzne idą tylko przez tunel",
+        "D": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wyciek nazw i metadanych.",
+      "code": "Logi resolvera hotelu pokazują zapytania o nazwy atlas.internal od pracownika."
+    },
+    {
+      "question": "Wszystko przez tunel — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "C": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "D": "Wszystkie zapytania przechodzą przez VPN do odległego resolvera"
+      },
+      "correct": "D",
+      "explanation": "~. na VPN to wybór polityki.",
+      "code": "Po włączeniu pełnego tunelu DNS użytkownicy skarżą się na wolne strony."
+    },
+    {
+      "question": "Wszystko przez tunel — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "B": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "C": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "D": "Zmierzyć czas zapytań przez tunel i lokalnie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. ~. na VPN to wybór polityki.",
+      "code": "Po włączeniu pełnego tunelu DNS użytkownicy skarżą się na wolne strony."
+    },
+    {
+      "question": "Wszystko przez tunel — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Różnica jest udokumentowana, a obie wersje działają",
+        "B": "Decyzja o pełnym lub dzielonym DNS jest świadoma i zmierzona",
+        "C": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "D": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. ~. na VPN to wybór polityki.",
+      "code": "Po włączeniu pełnego tunelu DNS użytkownicy skarżą się na wolne strony."
+    },
+    {
+      "question": "Wiszący CNAME — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "B": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "C": "Zasób usunięto bez usunięcia rekordu DNS",
+        "D": "Strefa .internal istnieje tylko w widoku wewnętrznym"
+      },
+      "correct": "C",
+      "explanation": "Ryzyko przejęcia subdomeny.",
+      "code": "Skaner zgłasza, że old-shop.atlas.example wskazuje na nieistniejący zasób chmurowy."
+    },
+    {
+      "question": "Wiszący CNAME — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać cele CNAME z inwentarzem zasobów chmurowych",
+        "B": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "C": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "D": "Sprawdzić połączenie VPN i domeny routingu klienta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ryzyko przejęcia subdomeny.",
+      "code": "Skaner zgłasza, że old-shop.atlas.example wskazuje na nieistniejący zasób chmurowy."
+    },
+    {
+      "question": "Wiszący CNAME — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rekord usunięty, a proces usuwania zasobu zaczyna się od DNS",
+        "B": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "C": "Różnica jest udokumentowana, a obie wersje działają",
+        "D": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ryzyko przejęcia subdomeny.",
+      "code": "Skaner zgłasza, że old-shop.atlas.example wskazuje na nieistniejący zasób chmurowy."
+    },
+    {
+      "question": "Obca treść pod subdomeną — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "C": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "D": "Atakujący utworzył zasób chmurowy pod nazwą z wiszącego CNAME"
+      },
+      "correct": "D",
+      "explanation": "Przejęcie subdomeny.",
+      "code": "Pod subdomeną firmy pojawiła się reklama kasyna."
+    },
+    {
+      "question": "Obca treść pod subdomeną — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "B": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "C": "Sprawdzić CNAME subdomeny i właściciela zasobu docelowego",
+        "D": "Sprawdzić, który widok obsłużył zapytanie i dokumentację"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przejęcie subdomeny.",
+      "code": "Pod subdomeną firmy pojawiła się reklama kasyna."
+    },
+    {
+      "question": "Obca treść pod subdomeną — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "B": "Rekord usunięty, certyfikaty sprawdzone w CT, incydent obsłużony",
+        "C": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przejęcie subdomeny.",
+      "code": "Pod subdomeną firmy pojawiła się reklama kasyna."
+    },
+    {
+      "question": "Adres wewnętrzny publicznie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "C": "Nazwa wewnętrzna została opublikowana w strefie publicznej",
+        "D": "Strefa .internal istnieje tylko w widoku wewnętrznym"
+      },
+      "correct": "C",
+      "explanation": "Wyciek informacji.",
+      "code": "Rekon zewnętrzny pokazuje jira-int.atlas.example → 10.1.20.15."
+    },
+    {
+      "question": "Adres wewnętrzny publicznie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "B": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "C": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "D": "Przejrzeć strefę publiczną pod kątem adresów RFC 1918"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wyciek informacji.",
+      "code": "Rekon zewnętrzny pokazuje jira-int.atlas.example → 10.1.20.15."
+    },
+    {
+      "question": "Adres wewnętrzny publicznie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwy wewnętrzne tylko w widoku wewnętrznym, a audyt w CI blokuje takie rekordy",
+        "B": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "C": "Różnica jest udokumentowana, a obie wersje działają",
+        "D": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wyciek informacji.",
+      "code": "Rekon zewnętrzny pokazuje jira-int.atlas.example → 10.1.20.15."
+    },
+    {
+      "question": "Wymyślone TLD — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "B": "Firma używa niezarezerwowanego TLD",
+        "C": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "D": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)"
+      },
+      "correct": "B",
+      "explanation": "Nazwy mogą kiedyś zostać zarejestrowane.",
+      "code": "Laptopy poza siecią wysyłają zapytania o nazwy w .corp do publicznych resolverów."
+    },
+    {
+      "question": "Wymyślone TLD — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "B": "Policzyć zapytania o .corp w logach resolverów zewnętrznych",
+        "C": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "D": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nazwy mogą kiedyś zostać zarejestrowane.",
+      "code": "Laptopy poza siecią wysyłają zapytania o nazwy w .corp do publicznych resolverów."
+    },
+    {
+      "question": "Wymyślone TLD — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Migracja do .internal lub subdomeny własnej domeny",
+        "B": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "C": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nazwy mogą kiedyś zostać zarejestrowane.",
+      "code": "Laptopy poza siecią wysyłają zapytania o nazwy w .corp do publicznych resolverów."
+    },
+    {
+      "question": "Kolizja z .local — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "C": ".local jest zarezerwowane dla mDNS i system najpierw pyta multicast",
+        "D": "To zamierzony widok wewnętrzny i zewnętrzny"
+      },
+      "correct": "C",
+      "explanation": "RFC 6762.",
+      "code": "Komputery Mac w firmie wolno rozwiązują nazwy w strefie atlas.local."
+    },
+    {
+      "question": "Kolizja z .local — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "B": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "C": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "D": "Sprawdzić konfigurację strefy i zachowanie mDNSResponder"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 6762.",
+      "code": "Komputery Mac w firmie wolno rozwiązują nazwy w strefie atlas.local."
+    },
+    {
+      "question": "Kolizja z .local — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "B": "Strefa przeniesiona pod .internal lub własną subdomenę",
+        "C": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 6762.",
+      "code": "Komputery Mac w firmie wolno rozwiązują nazwy w strefie atlas.local."
+    },
+    {
+      "question": "Kolejność widoków — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "C": "Widok zewnętrzny z match-clients any jest przed wewnętrznym albo ACL nie obejmuje puli VPN",
+        "D": "To zamierzony widok wewnętrzny i zewnętrzny"
+      },
+      "correct": "C",
+      "explanation": "Pierwszy pasujący wygrywa.",
+      "code": "Klienci VPN dostają odpowiedzi z widoku zewnętrznego."
+    },
+    {
+      "question": "Kolejność widoków — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "B": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "C": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "D": "Sprawdzić kolejność widoków i ACL"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pierwszy pasujący wygrywa.",
+      "code": "Klienci VPN dostają odpowiedzi z widoku zewnętrznego."
+    },
+    {
+      "question": "Kolejność widoków — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pula VPN należy do ACL wewnętrznego, a widok wewnętrzny jest pierwszy",
+        "B": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "C": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pierwszy pasujący wygrywa.",
+      "code": "Klienci VPN dostają odpowiedzi z widoku zewnętrznego."
+    },
+    {
+      "question": "Strefa prywatna w chmurze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "C": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "D": "Strefa prywatna nie jest powiązana z tym VPC"
+      },
+      "correct": "D",
+      "explanation": "Widok w chmurze = powiązanie z VPC.",
+      "code": "Funkcja w VPC nie rozwiązuje nazwy ze strefy prywatnej Route 53."
+    },
+    {
+      "question": "Strefa prywatna w chmurze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "B": "Sprawdzić powiązania strefy prywatnej z VPC",
+        "C": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "D": "Sprawdzić, który widok obsłużył zapytanie i dokumentację"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Widok w chmurze = powiązanie z VPC.",
+      "code": "Funkcja w VPC nie rozwiązuje nazwy ze strefy prywatnej Route 53."
+    },
+    {
+      "question": "Strefa prywatna w chmurze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "B": "Różnica jest udokumentowana, a obie wersje działają",
+        "C": "Strefa powiązana z VPC i nazwa się rozwiązuje",
+        "D": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Widok w chmurze = powiązanie z VPC.",
+      "code": "Funkcja w VPC nie rozwiązuje nazwy ze strefy prywatnej Route 53."
+    },
+    {
+      "question": "Hybryda: chmura i biuro — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak przekazywania warunkowego do resolvera chmurowego (inbound endpoint)",
+        "B": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "C": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "D": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)"
+      },
+      "correct": "A",
+      "explanation": "Route 53 Resolver, Azure DNS Private Resolver.",
+      "code": "Serwery w biurze nie rozwiązują nazw ze strefy prywatnej w chmurze."
+    },
+    {
+      "question": "Hybryda: chmura i biuro — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "B": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "C": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "D": "Sprawdzić reguły przekazywania na resolverze firmowym"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Route 53 Resolver, Azure DNS Private Resolver.",
+      "code": "Serwery w biurze nie rozwiązują nazw ze strefy prywatnej w chmurze."
+    },
+    {
+      "question": "Hybryda: chmura i biuro — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "B": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "C": "Resolver firmowy przekazuje domenę chmurową do inbound endpointu",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Route 53 Resolver, Azure DNS Private Resolver.",
+      "code": "Serwery w biurze nie rozwiązują nazw ze strefy prywatnej w chmurze."
+    },
+    {
+      "question": "Rebinding w przeglądarce — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "B": "Atak DNS rebinding wykorzystuje odpowiedzi z adresami prywatnymi",
+        "C": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "D": "Strefa .internal istnieje tylko w widoku wewnętrznym"
+      },
+      "correct": "B",
+      "explanation": "private-address w Unbound.",
+      "code": "Strona z Internetu próbuje wysyłać żądania do usług wewnętrznych przez nazwę rozwiązywaną na adres prywatny."
+    },
+    {
+      "question": "Rebinding w przeglądarce — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, czy resolver filtruje odpowiedzi z adresami prywatnymi dla domen zewnętrznych",
+        "B": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "C": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "D": "Sprawdzić połączenie VPN i domeny routingu klienta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. private-address w Unbound.",
+      "code": "Strona z Internetu próbuje wysyłać żądania do usług wewnętrznych przez nazwę rozwiązywaną na adres prywatny."
+    },
+    {
+      "question": "Rebinding w przeglądarce — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "B": "Resolver odrzuca adresy RFC 1918 w odpowiedziach domen zewnętrznych, a usługi sprawdzają nagłówek Host",
+        "C": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. private-address w Unbound.",
+      "code": "Strona z Internetu próbuje wysyłać żądania do usług wewnętrznych przez nazwę rozwiązywaną na adres prywatny."
+    },
+    {
+      "question": "Certyfikat dla nazwy wewnętrznej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "B": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "C": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "D": "Publiczne CA nie wystawiają certyfikatów dla nazw spoza publicznego DNS"
+      },
+      "correct": "D",
+      "explanation": "CA/B Forum.",
+      "code": "Zespół chce publicznego certyfikatu dla db.atlas.internal."
+    },
+    {
+      "question": "Certyfikat dla nazwy wewnętrznej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "B": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "C": "Ocenić wewnętrzne CA lub nazwę pod własną domeną",
+        "D": "Sprawdzić połączenie VPN i domeny routingu klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CA/B Forum.",
+      "code": "Zespół chce publicznego certyfikatu dla db.atlas.internal."
+    },
+    {
+      "question": "Certyfikat dla nazwy wewnętrznej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat z wewnętrznego CA lub nazwa pod publiczną domeną z walidacją DNS",
+        "B": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "C": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CA/B Forum.",
+      "code": "Zespół chce publicznego certyfikatu dla db.atlas.internal."
+    },
+    {
+      "question": "Aplikacja Java w kontenerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "B": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "C": "Kontener używa resolvera Dockera, który nie zna domen routingu VPN hosta",
+        "D": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 05/07.",
+      "code": "Aplikacja w kontenerze na laptopie nie widzi nazw wewnętrznych mimo VPN."
+    },
+    {
+      "question": "Aplikacja Java w kontenerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "B": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "C": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "D": "Porównać resolv.conf kontenera i hosta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/07.",
+      "code": "Aplikacja w kontenerze na laptopie nie widzi nazw wewnętrznych mimo VPN."
+    },
+    {
+      "question": "Aplikacja Java w kontenerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontener korzysta z resolvera uwzględniającego split DNS lub ma jawnie ustawiony DNS",
+        "B": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "C": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/07.",
+      "code": "Aplikacja w kontenerze na laptopie nie widzi nazw wewnętrznych mimo VPN."
+    },
+    {
+      "question": "Rekord tylko w jednej kopii — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "Rekord dodano tylko w strefie publicznej",
+        "C": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "D": "Strefa .internal istnieje tylko w widoku wewnętrznym"
+      },
+      "correct": "B",
+      "explanation": "Strefy jako kod.",
+      "code": "Po dodaniu nowej usługi działa ona dla klientów, a nie dla pracowników."
+    },
+    {
+      "question": "Rekord tylko w jednej kopii — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "B": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "C": "Porównać obie kopie strefy",
+        "D": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Strefy jako kod.",
+      "code": "Po dodaniu nowej usługi działa ona dla klientów, a nie dla pracowników."
+    },
+    {
+      "question": "Rekord tylko w jednej kopii — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "B": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "C": "Różnica jest udokumentowana, a obie wersje działają",
+        "D": "Rekordy zarządzane w jednym źródle generującym oba widoki"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Strefy jako kod.",
+      "code": "Po dodaniu nowej usługi działa ona dla klientów, a nie dla pracowników."
+    },
+    {
+      "question": "Wyciek przez sufiks wyszukiwania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sufiksy wyszukiwania doklejają domeny do krótkich nazw poza siecią firmy",
+        "B": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "C": "Strefa .internal istnieje tylko w widoku wewnętrznym",
+        "D": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 05/07.",
+      "code": "Zapytania typu printer.atlas.example.hotel.example pojawiają się w logach obcych resolverów."
+    },
+    {
+      "question": "Wyciek przez sufiks wyszukiwania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "B": "Sprawdzić listę search na laptopach",
+        "C": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "D": "Sprawdzić połączenie VPN i domeny routingu klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/07.",
+      "code": "Zapytania typu printer.atlas.example.hotel.example pojawiają się w logach obcych resolverów."
+    },
+    {
+      "question": "Wyciek przez sufiks wyszukiwania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aplikacje używają pełnych nazw, a lista search jest krótka",
+        "B": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "C": "Różnica jest udokumentowana, a obie wersje działają",
+        "D": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/07.",
+      "code": "Zapytania typu printer.atlas.example.hotel.example pojawiają się w logach obcych resolverów."
+    },
+    {
+      "question": "Brak inwentarza chmury — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Widok wewnętrzny ma własną kopię strefy bez tej nazwy (zaćmienie)",
+        "B": "Brak listy zasobów chmurowych firmy",
+        "C": "To zamierzony widok wewnętrzny i zewnętrzny",
+        "D": "Strefa .internal istnieje tylko w widoku wewnętrznym"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: CLOUD_INVENTORY.",
+      "code": "Audyt nie może stwierdzić, które CNAME są wiszące."
+    },
+    {
+      "question": "Brak inwentarza chmury — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, który widok obsłużył zapytanie i dokumentację",
+        "B": "Porównać odpowiedzi resolvera firmowego i publicznego oraz zawartość strefy wewnętrznej",
+        "C": "Sprawdzić połączenie VPN i domeny routingu klienta",
+        "D": "Zbudować inwentarz z API dostawców chmury"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: CLOUD_INVENTORY.",
+      "code": "Audyt nie może stwierdzić, które CNAME są wiszące."
+    },
+    {
+      "question": "Brak inwentarza chmury — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Z VPN nazwa się rozwiązuje, bez VPN nie wycieka do Internetu jako zapytanie o usługę",
+        "B": "Nazwa istnieje w obu widokach lub nazwy wewnętrzne mają osobną subdomenę",
+        "C": "Audyt CNAME porównuje cele z aktualnym inwentarzem w CI",
+        "D": "Różnica jest udokumentowana, a obie wersje działają"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: CLOUD_INVENTORY.",
+      "code": "Audyt nie może stwierdzić, które CNAME są wiszące."
+    },
+    {
+      "question": "Na podstawie czego zwykle wybiera się widok DNS?",
+      "options": {
+        "A": "Godziny zapytania",
+        "B": "Typu rekordu",
+        "C": "TTL",
+        "D": "Adresu źródłowego klienta"
+      },
+      "correct": "D",
+      "explanation": "match-clients."
+    },
+    {
+      "question": "Co się stanie, gdy w wewnętrznej kopii strefy brak nazwy z wersji publicznej?",
+      "options": {
+        "A": "Klienci wewnętrzni dostaną NXDOMAIN",
+        "B": "Resolver zapyta wersję publiczną",
+        "C": "Klienci dostaną adres publiczny",
+        "D": "Klienci dostaną SERVFAIL"
+      },
+      "correct": "A",
+      "explanation": "Zaćmienie strefy."
+    },
+    {
+      "question": "Co robi przekazywanie warunkowe?",
+      "options": {
+        "A": "Podpisuje strefę",
+        "B": "Szyfruje zapytania",
+        "C": "Kieruje zapytania o wskazaną domenę do określonego serwera",
+        "D": "Zmienia TTL"
+      },
+      "correct": "C",
+      "explanation": "Np. domena partnera."
+    },
+    {
+      "question": "Którą domenę ICANN zarezerwował w 2024 roku do użytku prywatnego?",
+      "options": {
+        "A": ".local",
+        "B": ".internal",
+        "C": ".lan",
+        "D": ".corp"
+      },
+      "correct": "B",
+      "explanation": "Nie trafi do korzenia."
+    },
+    {
+      "question": "Do czego zarezerwowano .local?",
+      "options": {
+        "A": "Testy",
+        "B": "mDNS (RFC 6762)",
+        "C": "Sieci firmowe",
+        "D": "Strefy odwrotne"
+      },
+      "correct": "B",
+      "explanation": "Kolizje z Bonjour/Avahi."
+    },
+    {
+      "question": "Jaką nazwę zaleca RFC 8375 dla sieci domowych?",
+      "options": {
+        "A": "home.lan",
+        "B": "home.internal",
+        "C": "home.arpa",
+        "D": "home.local"
+      },
+      "correct": "C",
+      "explanation": "Specjalna domena."
+    },
+    {
+      "question": "Co oznacza ~. w domenach routingu systemd-resolved?",
+      "options": {
+        "A": "Domyślną trasę dla wszystkich nazw",
+        "B": "Tylko korzeń",
+        "C": "Brak DNS",
+        "D": "Tylko IPv6"
+      },
+      "correct": "A",
+      "explanation": "Dopasowuje wszystko."
+    },
+    {
+      "question": "Jak nazywa się mechanizm split DNS w Windows?",
+      "options": {
+        "A": "LLMNR",
+        "B": "Hosts",
+        "C": "WINS",
+        "D": "Name Resolution Policy Table (NRPT)"
+      },
+      "correct": "D",
+      "explanation": "Zasady per domena."
+    },
+    {
+      "question": "Jak klient wybiera łącze przy kilku domenach routingu?",
+      "options": {
+        "A": "Najdłuższy pasujący sufiks",
+        "B": "Najszybsze łącze",
+        "C": "Losowo",
+        "D": "Pierwsze łącze"
+      },
+      "correct": "A",
+      "explanation": "Jak w tablicy routingu."
+    },
+    {
+      "question": "Czym grozi wiszący CNAME do usługi chmurowej?",
+      "options": {
+        "A": "Błędem DNSSEC",
+        "B": "Przejęciem subdomeny",
+        "C": "Wolniejszym DNS",
+        "D": "Utratą poczty"
+      },
+      "correct": "B",
+      "explanation": "Atakujący tworzy zasób."
+    },
+    {
+      "question": "Od czego powinien zaczynać się proces usuwania zasobu chmurowego z nazwą w DNS?",
+      "options": {
+        "A": "Od zmiany TTL",
+        "B": "Od usunięcia zasobu",
+        "C": "Od wystawienia certyfikatu",
+        "D": "Od usunięcia rekordu DNS"
+      },
+      "correct": "D",
+      "explanation": "Kolejność chroni przed przejęciem."
+    },
+    {
+      "question": "Czy adres RFC 1918 w strefie publicznej daje dostęp z Internetu?",
+      "options": {
+        "A": "Tylko przez IPv6",
+        "B": "Tylko z VPN",
+        "C": "Nie, ale ujawnia informacje o sieci wewnętrznej",
+        "D": "Tak"
+      },
+      "correct": "C",
+      "explanation": "Wyciek informacji."
+    },
+    {
+      "question": "Czym jest DNS rebinding?",
+      "options": {
+        "A": "Atakiem, w którym nazwa z zewnątrz rozwiązuje się na adres wewnętrzny",
+        "B": "Rotacją kluczy",
+        "C": "Przekazywaniem warunkowym",
+        "D": "Zmianą TTL"
+      },
+      "correct": "A",
+      "explanation": "Cel: usługi w sieci ofiary."
+    },
+    {
+      "question": "Co trzeba zrobić, by strefa prywatna Route 53 działała w VPC?",
+      "options": {
+        "A": "Włączyć DoH",
+        "B": "Dodać DS",
+        "C": "Ustawić TTL 0",
+        "D": "Powiązać ją z tym VPC"
+      },
+      "correct": "D",
+      "explanation": "Widok w chmurze."
+    },
+    {
+      "question": "Czy dig +trace pokaże widok wewnętrzny?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko z +norecurse",
+        "C": "Nie — pyta serwery publiczne od korzenia",
+        "D": "Tylko z VPN"
+      },
+      "correct": "C",
+      "explanation": "Omija resolver firmowy."
+    },
+    {
+      "question": "Kiedy prywatny adres z DNS nie wystarczy do połączenia?",
+      "options": {
+        "A": "Gdy jest DNSSEC",
+        "B": "Gdy brak trasy lub dostęp blokuje zapora",
+        "C": "Nigdy",
+        "D": "Gdy TTL jest długi"
+      },
+      "correct": "B",
+      "explanation": "DNS to nie kontrola dostępu."
+    },
+    {
+      "question": "Jaki wynik dla status.atlas.example dostaje biuro w laboratorium?",
+      "options": {
+        "A": "SERVFAIL",
+        "B": "NXDOMAIN",
+        "C": "203.0.113.70",
+        "D": "10.1.10.20"
+      },
+      "correct": "B",
+      "explanation": "Zaćmienie strefy."
+    },
+    {
+      "question": "Jaki adres portalu dostaje klient z Internetu w laboratorium?",
+      "options": {
+        "A": "10.1.10.20",
+        "B": "NXDOMAIN",
+        "C": "198.51.100.20",
+        "D": "198.51.100.10"
+      },
+      "correct": "C",
+      "explanation": "Widok zewnętrzny."
+    },
+    {
+      "question": "Którym łączem klient VPN z laboratorium wysyła zapytanie o www.github.example?",
+      "options": {
+        "A": "wlan0 (hotel)",
+        "B": "oboma",
+        "C": "tun0 (VPN)",
+        "D": "żadnym"
+      },
+      "correct": "A",
+      "explanation": "Domyślna trasa ~."
+    },
+    {
+      "question": "Ile rekordów ze strefy publicznej zgłosił audyt jako adresy RFC 1918?",
+      "options": {
+        "A": "2",
+        "B": "3",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "D",
+      "explanation": "jira-int."
+    },
+    {
+      "question": "Który widok obsłuży klienta 10.1.5.40?",
+      "options": {
+        "A": "żaden",
+        "B": "external",
+        "C": "oba",
+        "D": "internal"
+      },
+      "correct": "D",
+      "explanation": "10.1.0.0/16.",
+      "code": "Klient 10.1.5.40 (biuro) pyta o portal.atlas.example. Widoki: internal (10.1.0.0/16, 10.8.0.0/16), external (any). Który widok i jaka odpowiedź?"
+    },
+    {
+      "question": "Jaki adres portalu dostanie biuro?",
+      "options": {
+        "A": "10.1.10.20",
+        "B": "NXDOMAIN",
+        "C": "198.51.100.20",
+        "D": "198.51.100.10"
+      },
+      "correct": "A",
+      "explanation": "Wersja wewnętrzna.",
+      "code": "Klient 10.1.5.40 (biuro) pyta o portal.atlas.example. Widoki: internal (10.1.0.0/16, 10.8.0.0/16), external (any). Który widok i jaka odpowiedź?"
+    },
+    {
+      "question": "Co dostaje Internet dla portal.atlas.example?",
+      "options": {
+        "A": "10.1.10.20",
+        "B": "198.51.100.20",
+        "C": "NXDOMAIN",
+        "D": "SERVFAIL"
+      },
+      "correct": "B",
+      "explanation": "Widok zewnętrzny.",
+      "code": "Klient 203.0.113.200 (Internet) pyta o portal.atlas.example i db.atlas.internal. Jakie odpowiedzi?"
+    },
+    {
+      "question": "Co dostaje Internet dla db.atlas.internal?",
+      "options": {
+        "A": "10.1.30.5",
+        "B": "REFUSED",
+        "C": "NXDOMAIN",
+        "D": "SERVFAIL"
+      },
+      "correct": "C",
+      "explanation": "Strefa tylko wewnątrz.",
+      "code": "Klient 203.0.113.200 (Internet) pyta o portal.atlas.example i db.atlas.internal. Jakie odpowiedzi?"
+    },
+    {
+      "question": "Jaki status dostaje biuro dla status.atlas.example?",
+      "options": {
+        "A": "NXDOMAIN",
+        "B": "REFUSED",
+        "C": "SERVFAIL",
+        "D": "NOERROR"
+      },
+      "correct": "A",
+      "explanation": "Zaćmienie.",
+      "code": "status.atlas.example to w strefie publicznej CNAME do atlas-status.statuspage.example. Widok wewnętrzny ma własną kopię atlas.example bez tej nazwy. Co dostaje biuro i jak to naprawić?"
+    },
+    {
+      "question": "Jak trwale uniknąć zaćmienia?",
+      "options": {
+        "A": "Wyłączyć widoki",
+        "B": "Nazwy wewnętrzne w osobnej strefie zamiast kopii całej strefy publicznej",
+        "C": "Wydłużyć TTL",
+        "D": "Dodać DNSSEC"
+      },
+      "correct": "B",
+      "explanation": "Albo jedno źródło rekordów.",
+      "code": "status.atlas.example to w strefie publicznej CNAME do atlas-status.statuspage.example. Widok wewnętrzny ma własną kopię atlas.example bez tej nazwy. Co dostaje biuro i jak to naprawić?"
+    },
+    {
+      "question": "Jaką odpowiedź dostaje klient VPN dla db.atlas.internal?",
+      "options": {
+        "A": "NXDOMAIN",
+        "B": "10.1.10.20",
+        "C": "10.1.30.5",
+        "D": "SERVFAIL"
+      },
+      "correct": "C",
+      "explanation": "Widok wewnętrzny.",
+      "code": "Klient VPN 10.8.3.7 pyta o db.atlas.internal. Który widok, jaka odpowiedź, i co musi być spełnione na kliencie, by zapytanie w ogóle dotarło do resolvera firmowego?"
+    },
+    {
+      "question": "Co musi być skonfigurowane na kliencie?",
+      "options": {
+        "A": "Wpis w /etc/hosts",
+        "B": "DoH w przeglądarce",
+        "C": "DNSSEC",
+        "D": "Domena routingu ~atlas.internal na łączu VPN"
+      },
+      "correct": "D",
+      "explanation": "Split DNS.",
+      "code": "Klient VPN 10.8.3.7 pyta o db.atlas.internal. Który widok, jaka odpowiedź, i co musi być spełnione na kliencie, by zapytanie w ogóle dotarło do resolvera firmowego?"
+    },
+    {
+      "question": "Co dostaje biuro dla api.partner.example?",
+      "options": {
+        "A": "198.51.100.20",
+        "B": "10.20.5.10",
+        "C": "NXDOMAIN",
+        "D": "SERVFAIL"
+      },
+      "correct": "B",
+      "explanation": "Odpowiedź od partnera.",
+      "code": "api.partner.example: przekazywanie warunkowe do 10.20.0.53 tylko w widoku wewnętrznym. Jakie odpowiedzi dostają biuro i Internet?"
+    },
+    {
+      "question": "Co dostaje Internet?",
+      "options": {
+        "A": "SERVFAIL",
+        "B": "REFUSED",
+        "C": "NXDOMAIN",
+        "D": "10.20.5.10"
+      },
+      "correct": "C",
+      "explanation": "Brak reguły.",
+      "code": "api.partner.example: przekazywanie warunkowe do 10.20.0.53 tylko w widoku wewnętrznym. Jakie odpowiedzi dostają biuro i Internet?"
+    },
+    {
+      "question": "Jaki status dostaje biuro przy awarii łącza?",
+      "options": {
+        "A": "REFUSED",
+        "B": "NXDOMAIN",
+        "C": "NOERROR",
+        "D": "SERVFAIL"
+      },
+      "correct": "D",
+      "explanation": "Brak odpowiedzi forwardera.",
+      "code": "Łącze do partnera padło. Biuro pyta o api.partner.example (forward only). Jaki status i dlaczego resolver nie spróbuje Internetu?"
+    },
+    {
+      "question": "Dlaczego forward only jest tu lepsze niż forward first?",
+      "options": {
+        "A": "Nie zapamięta mylącego NXDOMAIN z Internetu",
+        "B": "Włącza DNSSEC",
+        "C": "Jest szybsze",
+        "D": "Szyfruje ruch"
+      },
+      "correct": "A",
+      "explanation": "Nazwy istnieją tylko u partnera.",
+      "code": "Łącze do partnera padło. Biuro pyta o api.partner.example (forward only). Jaki status i dlaczego resolver nie spróbuje Internetu?"
+    },
+    {
+      "question": "Którym łączem pójdzie www.github.example?",
+      "options": {
+        "A": "wlan0 (hotel)",
+        "B": "oboma",
+        "C": "tun0 (VPN)",
+        "D": "żadnym"
+      },
+      "correct": "A",
+      "explanation": "Tylko ~. pasuje.",
+      "code": "Klient VPN ma: tun0 (10.8.0.1) z domenami ~atlas.internal ~atlas.example ~partner.example oraz wlan0 (192.0.2.1) z ~. Którym łączem pójdą zapytania o: db.atlas.internal, portal.atlas.example, www.github.example, api.partner.example?"
+    },
+    {
+      "question": "Którym łączem pójdzie portal.atlas.example?",
+      "options": {
+        "A": "żadnym",
+        "B": "wlan0 (hotel)",
+        "C": "oboma",
+        "D": "tun0 (VPN)"
+      },
+      "correct": "D",
+      "explanation": "~atlas.example dłuższe niż ~.",
+      "code": "Klient VPN ma: tun0 (10.8.0.1) z domenami ~atlas.internal ~atlas.example ~partner.example oraz wlan0 (192.0.2.1) z ~. Którym łączem pójdą zapytania o: db.atlas.internal, portal.atlas.example, www.github.example, api.partner.example?"
+    },
+    {
+      "question": "Który rekord jest wiszącym CNAME?",
+      "options": {
+        "A": "status.atlas.example.",
+        "B": "docs.atlas.example.",
+        "C": "old-shop.atlas.example.",
+        "D": "www.atlas.example."
+      },
+      "correct": "C",
+      "explanation": "Brak zasobu w inwentarzu.",
+      "code": "Strefa publiczna zawiera: status CNAME atlas-status.statuspage.example, docs CNAME atlas-docs.pages.cloud.example, old-shop CNAME atlas-shop.azurewebsites.example. Inwentarz chmury: tylko atlas-docs.pages.cloud.example. Które CNAME są wiszące?"
+    },
+    {
+      "question": "Co zrobić najpierw?",
+      "options": {
+        "A": "Dodać rekord TXT",
+        "B": "Usunąć rekord CNAME",
+        "C": "Wydłużyć TTL",
+        "D": "Utworzyć zasób o tej nazwie w dowolnym koncie"
+      },
+      "correct": "B",
+      "explanation": "Potem zbadać, czy nie doszło do przejęcia.",
+      "code": "Strefa publiczna zawiera: status CNAME atlas-status.statuspage.example, docs CNAME atlas-docs.pages.cloud.example, old-shop CNAME atlas-shop.azurewebsites.example. Inwentarz chmury: tylko atlas-docs.pages.cloud.example. Które CNAME są wiszące?"
+    },
+    {
+      "question": "Który rekord ujawnia adres wewnętrzny?",
+      "options": {
+        "A": "vpn.atlas.example. → 198.51.100.30",
+        "B": "portal.atlas.example. → 198.51.100.20",
+        "C": "jira-int.atlas.example. → 10.1.20.15",
+        "D": "www.atlas.example. → 198.51.100.10"
+      },
+      "correct": "C",
+      "explanation": "10.0.0.0/8.",
+      "code": "Audyt strefy publicznej: które rekordy A wskazują adresy RFC 1918 (10/8, 172.16/12, 192.168/16)? Uwaga: Python ipaddress.is_private zwraca True także dla zakresów dokumentacyjnych."
+    },
+    {
+      "question": "Dlaczego nie użyć samego ipaddress.is_private?",
+      "options": {
+        "A": "Bo nie obsługuje IPv4",
+        "B": "Bo jest wolne",
+        "C": "Bo wymaga sieci",
+        "D": "Oznacza jako prywatne też zakresy dokumentacyjne i inne specjalne"
+      },
+      "correct": "D",
+      "explanation": "Fałszywe alarmy.",
+      "code": "Audyt strefy publicznej: które rekordy A wskazują adresy RFC 1918 (10/8, 172.16/12, 192.168/16)? Uwaga: Python ipaddress.is_private zwraca True także dla zakresów dokumentacyjnych."
+    },
+    {
+      "question": "Jaką nazwę wybrać dla stref wewnętrznych?",
+      "options": {
+        "A": "atlas.internal lub subdomena własnej domeny",
+        "B": "atlas.local",
+        "C": "atlas.dev",
+        "D": "atlas.lan"
+      },
+      "correct": "A",
+      "explanation": "Nazwy kontrolowane lub zarezerwowane.",
+      "code": "Firma używa strefy atlas.corp dla systemów wewnętrznych. Wymień ryzyka i zaproponuj docelową nazwę."
+    },
+    {
+      "question": "Co dzieje się z zapytaniem o printer.atlas.corp poza siecią firmy?",
+      "options": {
+        "A": "Trafia do VPN",
+        "B": "Trafia do publicznych resolverów i korzenia (wyciek)",
+        "C": "Zwraca adres drukarki",
+        "D": "Jest blokowane przez system"
+      },
+      "correct": "B",
+      "explanation": "Wymyślone TLD.",
+      "code": "Firma używa strefy atlas.corp dla systemów wewnętrznych. Wymień ryzyka i zaproponuj docelową nazwę."
+    }
+  ]
 }
