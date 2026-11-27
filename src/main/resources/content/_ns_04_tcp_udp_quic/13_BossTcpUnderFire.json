@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss: „eksport raportów jest wolny i czasem pada”",
+      "body": "Czwartek, 9:00, początek miesiąca — wszyscy pobierają raporty. Zgłoszenia: część użytkowników czeka na połączenie dokładnie sekundę albo trzy, część dostaje „Connection reset” po dłuższej przerwie, a po pół godzinie serwis zaczyna zwracać 500 z „Too many open files” w logu. Zespół sieci twierdzi, że łącze jest w porządku. Zespół aplikacji twierdzi, że to sieć.\n\nMasz wyjście ss -tan, liczniki nstat sprzed i po 10 minutach, konfigurację Tomcata, puli połączeń i load balancera oraz log klienta wsadowego. Laboratorium liczy każdą hipotezę na modelu. Wynik: pięć niezależnych przyczyn po stronie TCP i aplikacji — i jedna fałszywa (sieć gubi pakiety).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Mapa: faza połączenia → objaw → dowód",
+      "body": "Każdą skargę przypisz do fazy TCP. Otwarcie: czas connect w wielokrotnościach sekundy to ponowienia SYN, licznik ListenOverflows i Recv-Q gniazda LISTEN większe od Send-Q. Przesyłanie: odsetek retransmisji z TcpRetransSegs/TcpOutSegs. Bezczynność: reset przy pierwszym zapisie na długo nieużywanym połączeniu z puli. Zamykanie: CLOSE-WAIT rośnie (aplikacja nie zamyka gniazd), TIME-WAIT rośnie u strony zamykającej aktywnie.\n\nTo, co nie mieści się w mapie, wraca do warstw niższych (DNS, trasa, MTU) albo wyższych (TLS, kolejka aplikacji). Bez mapy zespoły dyskutują o „wolnej sieci” zamiast o konkretnych licznikach.",
+      "code": null,
+      "image": "netsec/ns04-13-1.svg",
+      "imageAlt": "Faza połączenia → objaw → dowód. Otwarcie: connect po 1 s / 3 s: ListenOverflows: Recv-Q > Send-Q. Bezczynność: reset po przerwie: pula 600 s > LB 350 s: 5 z 12 martwych. Zamykanie: CLOSE-WAIT 212: TIME-WAIT u klienta: fd i porty. Retransmisje 0,2% — sieć nie jest przyczyną. Każda skarga ma licznik i fazę."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Restauracja w godzinie szczytu",
+      "body": "Szatnia ma 100 wieszaków (kolejka akceptacji): kto przyjdzie, gdy wszystkie zajęte, wraca za sekundę, potem za dwie, potem za cztery. Kelnerzy nie sprzątają stolików po gościach, którzy już wyszli (CLOSE-WAIT) — w końcu brakuje stolików. Dostawca przychodzi za każdym razem nowym wejściem i każde drzwi po użyciu są zamknięte na minutę (TIME-WAIT) — wejść zaczyna brakować. Ochrona wyprasza gości, którzy siedzą bez zamówienia ponad 350 s (limit bezczynności LB), a kelner podchodzi do pustego krzesła. Kuchnia (sieć) działa normalnie.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Seria połączeń i kolejka akceptacji",
+      "body": "W szczycie klienci otwierają 1200 połączeń/s przez 5 s, a Tomcat akceptuje 800/s. Nadwyżka 400/s zapełnia kolejkę o pojemności 100 (acceptCount) w ćwierć sekundy. Kolejne SYN przepadają, a klient ponawia po 1 s, potem po 2 s i 4 s. Laboratorium: 1899 pierwszych prób przepadło, 4101 przepełnień łącznie, 31,7% połączeń opóźnionych, mediana connect 2 ms, ale p99 7002 ms.\n\nZ kolejką 2048 nie ma ani jednego przepełnienia i p99 wynosi 2 ms. Najmniejsza kolejka bez przepełnień w modelu to 1999 — prawie dokładnie nadwyżka × czas serii (400 × 5). Kolejka nie zastąpi wydajności: jeśli przyjmowanie jest trwale wolniejsze od napływu, dłuższa kolejka tylko odsuwa problem.",
+      "code": null,
+      "image": "netsec/ns04-13-2.svg",
+      "imageAlt": "Seria 1200/s, akceptacja 800/s. Kolejka 100: 4101 przepełnień: 31,7% opóźnionych: p99 7002 ms. Ponowienia SYN: po 1 s, 2 s, 4 s: czas w sekundach: klient nie widzi błędu. Kolejka 2048: 0 przepełnień: p99 2 ms: min. bez strat: 1999. Efektywny limit = min(acceptCount, net.core.somaxconn)."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Dowody z ss i nstat",
+      "body": "Pięć poleceń daje większość materiału dowodowego. Recv-Q gniazda LISTEN to bieżąca długość kolejki akceptacji, Send-Q to jej limit.",
+      "code": "ss -ltn 'sport = :8080'          # LISTEN: Recv-Q 101 > Send-Q 100 → kolejka pełna\nss -tan state close-wait | awk '{print $5}' | sort | uniq -c | sort -rn | head\nss -tan state time-wait  | wc -l\nnstat -az TcpExtListenOverflows TcpExtListenDrops TcpRetransSegs TcpOutSegs TcpEstabResets\nsysctl net.core.somaxconn net.ipv4.tcp_max_syn_backlog net.ipv4.tcp_syn_retries net.ipv4.ip_local_port_range\n\nState      Recv-Q Send-Q Local Address:Port   Peer Address:Port\nLISTEN     101    100    0.0.0.0:8080         0.0.0.0:*\nESTAB      0      0      198.51.100.20:8080   192.0.2.10:40000\nCLOSE-WAIT 1      0      198.51.100.20:45000  203.0.113.30:9200\n…\n\n# Stany: LISTEN 1, ESTAB 37, CLOSE-WAIT 212, TIME-WAIT 9, SYN-SENT 4\n# CLOSE-WAIT według portu zdalnego: :9200 212"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Incident Lab: siedem modeli, jeden raport",
+      "body": "Skrypt Pythona (biblioteka standardowa) symuluje kolejkę akceptacji co 1 ms z ponowieniami SYN, liczy harmonogram tcp_syn_retries, wyczerpanie portów efemerycznych, czas do wyczerpania deskryptorów przez CLOSE-WAIT, odsetek retransmisji z liczników, połączenia z puli starsze niż limit LB i zlicza stany z wyjścia ss. Asercje pilnują spójności wyników.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns04_13_tcp_incident_lab.py\n\n== B. Ponowienia SYN ==\ntcp_syn_retries=6: SYN w [0,1,3,7,15,31,63] s, poddanie po 127 s\ntcp_syn_retries=2: SYN w [0,1,3] s, poddanie po 7 s\n\n== A. Kolejka akceptacji ==\nacceptCount=100: przepełnień 4101, próby {\"0\":4100,\"1\":398,\"2\":800,\"3\":701}, p99 7002 ms\nkolejka 2048:    przepełnień 0, p99 2 ms; minimum bez przepełnień: 1999\n\n== C. Porty efemeryczne == 28232 portów / 60 s TIME-WAIT = 470,5 poł./s; przy 600/s koniec po 47,1 s\n== D. CLOSE-WAIT == wyciek 2,5/s, wolne 3796 fd → 25,3 min\n== E. nstat == retransmisje 1244/621800 = 0,2%, ListenOverflows +2135\n== F. Pula == 5 z 12 połączeń bezczynnych dłużej niż 350 s\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Triaż w kolejności wpływu",
+      "body": "1. Zatrzymaj krwawienie: CLOSE-WAIT zbliża się do limitu deskryptorów (25,3 min od restartu) — rolling restart instancji kupuje czas, ale nie naprawia.\n2. Znajdź właściciela CLOSE-WAIT: wszystkie 212 gniazd prowadzą do 203.0.113.30:9200 — klient wyszukiwarki w serwisie nie zamyka odpowiedzi. Poprawka: try-with-resources na odpowiedzi/strumieniu.\n3. Kolejka akceptacji: podnieś acceptCount i net.core.somaxconn (efektywny limit to mniejsza z wartości), dodaj instancje lub rate limiting na brzegu.\n4. Pula vs LB: maksymalna bezczynność połączenia w puli poniżej 350 s (np. 300 s) i walidacja połączenia przed użyciem.\n5. Klient wsadowy: pula połączeń z keep-alive zamiast nowego połączenia na żądanie (TIME-WAIT i porty).\n6. Sieć: 0,2% retransmisji to wartość normalna — zamknij ten wątek z liczbami.\n7. Po każdej zmianie: ten sam test obciążeniowy, te same liczniki, porównanie przed i po.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Dwie kolejki gniazda nasłuchującego",
+      "body": "Linux trzyma dla gniazda LISTEN kolejkę SYN (połączenia półotwarte, limit tcp_max_syn_backlog, ochrona SYN cookies) i kolejkę akceptacji (połączenia po pełnym uzgodnieniu czekające na accept(), limit min(backlog z listen(), net.core.somaxconn)). W Tomcacie backlog to acceptCount (domyślnie 100), w Spring Boot server.tomcat.accept-count.\n\nGdy kolejka akceptacji jest pełna, przy domyślnym tcp_abort_on_overflow=0 jądro odrzuca ACK kończący uzgodnienie lub nowy SYN; klient po RTO ponawia, więc widzi sekundowe skoki czasu connect zamiast błędu. Licznik TcpExtListenOverflows rośnie, a ss -ltn pokazuje Recv-Q większe od Send-Q. Z tcp_abort_on_overflow=1 klient dostałby od razu RST — szybciej, ale bez szansy na ponowienie.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "TIME-WAIT, porty efemeryczne i pule połączeń",
+      "body": "Strona, która zamyka połączenie jako pierwsza, trzyma krotkę w TIME-WAIT przez 2×MSL (w Linuksie stałe 60 s). Klient wsadowy, który dla każdego żądania otwiera nowe połączenie do tego samego adresu i portu, zużywa port efemeryczny na minutę. Domyślny zakres 32768–60999 to 28232 portów, czyli trwale najwyżej 470,5 nowych połączeń/s do jednego celu. Przy 600/s porty kończą się po 47,1 s, a connect() zwraca EADDRNOTAVAIL (Java: „Cannot assign requested address”).\n\nRozwiązaniem nie jest skracanie TIME-WAIT, tylko ponowne użycie połączeń: pula z keep-alive (HttpClient JDK, Apache HttpClient, OkHttp, pula JDBC). tcp_tw_reuse pomaga tylko połączeniom wychodzącym i wymaga znaczników czasu; tcp_tw_recycle usunięto z jądra, bo psuł klientów za NAT.",
+      "code": null,
+      "image": "netsec/ns04-13-3.svg",
+      "imageAlt": "TIME-WAIT i porty efemeryczne. Bez puli: 600 nowych poł./s: port na 60 s: koniec po 47,1 s. Limit: 28 232 porty: / 60 s: = 470,5 poł./s. Z pulą: keep-alive: kilka połączeń: brak EADDRNOTAVAIL. Nie skracaj TIME-WAIT — używaj połączeń ponownie."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "CLOSE-WAIT to błąd w Twoim kodzie",
+      "body": "CLOSE-WAIT oznacza: druga strona wysłała FIN, jądro go potwierdziło, ale lokalna aplikacja nie wywołała close(). Stan nie wygasa sam z siebie — trwa, dopóki proces żyje i trzyma deskryptor. Rosnąca liczba CLOSE-WAIT to prawie zawsze wyciek zasobu: niezamknięta odpowiedź HTTP, strumień, ResultSet, połączenie wyjęte z puli i nieoddane.\n\nW incydencie 2,5 wycieku/s (5% z 50 żądań/s do wyszukiwarki kończących się wyjątkiem przed close) przy limicie 4096 deskryptorów i 300 używanych na stałe daje 25,3 minuty do „Too many open files”. Zwiększenie ulimit tylko wydłuża czas. Porównaj z TIME-WAIT: ten stan jest normalny, wygasa po 60 s i nie trzyma deskryptora aplikacji.",
+      "code": null,
+      "image": "netsec/ns04-13-4.svg",
+      "imageAlt": "CLOSE-WAIT do limitu deskryptorów. Wyciek: 50 żądań/s: 5% bez close(): = 2,5 fd/s. Zapas: 4096 − 300: = 3796 fd: 25,3 min. Poprawka: try-with-resources: CLOSE-WAIT ≈ 0: restart to opatrunek. CLOSE-WAIT nie wygasa sam — to błąd w kodzie lokalnej aplikacji."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Limit bezczynności pośredników",
+      "body": "Load balancery i NAT usuwają wpisy o bezczynnych połączeniach: AWS NLB po 350 s, wiele zapór po 300–3600 s. Klient o tym nie wie; pierwszy zapis po przerwie trafia do pośrednika bez stanu, który odpowiada RST albo milczy, a aplikacja widzi „Connection reset” lub timeout odczytu. W puli z maksymalną bezczynnością 600 s 5 z 12 próbkowanych połączeń było starszych niż 350 s.\n\nZasada: maksymalna bezczynność w puli mniejsza od najkrótszego limitu na ścieżce (z zapasem), walidacja lub ponowienie dla żądań idempotentnych przy błędzie na połączeniu z puli, ewentualnie keep-alive TCP z interwałem krótszym niż limit. Retransmisje 0,2% i TCPTimeouts +46 w 10 minut pokazują, że sama ścieżka nie gubi pakietów.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Kod i konfiguracja z incydentu",
+      "body": "Klient wyszukiwarki nie zamyka odpowiedzi przy wyjątku, Tomcat ma domyślną kolejkę, pula trzyma połączenia dłużej niż LB, a klient wsadowy tworzy nowe połączenie na żądanie.",
+      "code": "// wyciek CLOSE-WAIT: przy wyjątku w parse() odpowiedź nigdy nie jest zamknięta\nHttpURLConnection c = (HttpURLConnection) new URL(searchUrl).openConnection();\nInputStream in = c.getInputStream();\nResult r = parse(in);      // rzuca wyjątek dla 5% odpowiedzi\nin.close();\n\n# application.properties\nserver.tomcat.accept-count=100\nspring.datasource.hikari.idle-timeout=600000   # 600 s > 350 s LB\n\n# klient wsadowy: nowe połączenie na każde żądanie\nfor (Job j : jobs) { try (var client = HttpClient.newHttpClient()) { client.send(req(j), ofString()); } }"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Poprawki z kryterium odbioru",
+      "body": "Każda poprawka ma pomiar, który potwierdzi efekt w tym samym teście obciążeniowym.",
+      "code": "// zamknięcie gwarantowane także przy wyjątku\ntry (InputStream in = c.getInputStream()) { return parse(in); }\n// kryterium: ss state close-wait do :9200 ≈ 0 po godzinie testu\n\n# kolejka i pula\nserver.tomcat.accept-count=2048          # i sysctl net.core.somaxconn >= 2048\nspring.datasource.hikari.idle-timeout=300000\nspring.datasource.hikari.keepalive-time=120000\n// kryterium: TcpExtListenOverflows +0, p99 connect < 10 ms; brak resetów po przerwie\n\n// klient wsadowy: jedna instancja, pula keep-alive\nstatic final HttpClient CLIENT = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();\nfor (Job j : jobs) CLIENT.send(req(j), ofString());\n// kryterium: TIME-WAIT u klienta < 100, brak EADDRNOTAVAIL"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Rozdział TCP w jednym incydencie",
+      "body": "Boss połączył cały rozdział: uzgodnienie i ponowienia SYN (04/02–04/03), retransmisje i RTO (04/05), zamykanie, TIME-WAIT i CLOSE-WAIT (04/06), okna i bufory (04/07), opóźnienia i pule (04/08–04/09), analizę w Wiresharku (04/12). Wniosek dla Java developera: większość „problemów sieci” w tym incydencie to konfiguracja serwera aplikacji i nie zamknięte zasoby. Liczby z ss, nstat i modeli kończą spór między zespołami.\n\nŹródła:\nRFC 9293 TCP — https://www.rfc-editor.org/rfc/rfc9293.html\nRFC 6298 RTO — https://www.rfc-editor.org/rfc/rfc6298.html\nLinux ip-sysctl (somaxconn, tcp_syn_retries, ip_local_port_range, tcp_tw_reuse) — https://docs.kernel.org/networking/ip-sysctl.html\nss(8) — https://man7.org/linux/man-pages/man8/ss.8.html\nApache Tomcat: HTTP Connector acceptCount — https://tomcat.apache.org/tomcat-10.1-doc/config/http.html\nAWS NLB idle timeout — https://docs.aws.amazon.com/elasticloadbalancing/latest/network/network-load-balancers.html\nHikariCP configuration — https://github.com/brettwooldridge/HikariCP",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Connect po sekundzie — przygotuj analizę i test poprawki.\nW szczycie część połączeń do serwisu nawiązuje się po około 1000 ms lub 3000 ms, reszta po 2 ms.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Czas w wielokrotnościach sekundy to podpis ponowień SYN.",
+      "solution": "Wniosek: Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO.\nSprawdzenie: Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu.\nOdbiór: Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Recv-Q większe od Send-Q — przygotuj analizę i test poprawki.\nss -ltn dla :8080 pokazuje Recv-Q 101 i Send-Q 100.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dla LISTEN Send-Q to limit kolejki.",
+      "solution": "Wniosek: Kolejka akceptacji jest przepełniona.\nSprawdzenie: Sprawdzić acceptCount Tomcata i net.core.somaxconn.\nOdbiór: Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "acceptCount bez efektu — przygotuj analizę i test poprawki.\nPo ustawieniu acceptCount=4096 licznik przepełnień nadal rośnie przy tej samej kolejce 128.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Efektywny limit to minimum obu.",
+      "solution": "Wniosek: Jądro obcina backlog do net.core.somaxconn.\nSprawdzenie: Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN.\nOdbiór: Send-Q gniazda LISTEN pokazuje nową wartość.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Too many open files — przygotuj analizę i test poprawki.\nPo 25 minutach od restartu serwis zwraca 500 z „Too many open files”, a ss pokazuje ponad 200 gniazd CLOSE-WAIT.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CLOSE-WAIT nie wygasa sam.",
+      "solution": "Wniosek: Aplikacja nie zamyka gniazd po FIN drugiej strony.\nSprawdzenie: Pogrupować CLOSE-WAIT według adresu zdalnego i znaleźć kod klienta tego celu.\nOdbiór: Po poprawce liczba CLOSE-WAIT nie rośnie w godzinnym teście.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CLOSE-WAIT do jednego celu — przygotuj analizę i test poprawki.\nWszystkie gniazda CLOSE-WAIT prowadzą do 203.0.113.30:9200.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Port zdalny wskazuje integrację.",
+      "solution": "Wniosek: Wyciek dotyczy klienta wyszukiwarki w kodzie serwisu.\nSprawdzenie: Przejrzeć ścieżki wyjątków w kodzie klienta i zrzut obiektów odpowiedzi.\nOdbiór: Odpowiedzi są zamykane w try-with-resources, także przy wyjątku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cannot assign requested address — przygotuj analizę i test poprawki.\nKlient wsadowy po około 47 s pracy przy 600 żądaniach/s dostaje EADDRNOTAVAIL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Limit ≈ 470 nowych połączeń/s do jednego celu.",
+      "solution": "Wniosek: Porty efemeryczne wyczerpane przez TIME-WAIT nowych połączeń.\nSprawdzenie: Policzyć TIME-WAIT u klienta i porównać z zakresem ip_local_port_range.\nOdbiór: Z pulą keep-alive liczba TIME-WAIT jest mała, a błąd nie występuje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tysiące TIME-WAIT na serwerze — przygotuj analizę i test poprawki.\nSerwer ma 9000 gniazd TIME-WAIT, ale brak błędów i deskryptory w normie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. TIME-WAIT nie trzyma deskryptora aplikacji.",
+      "solution": "Wniosek: To normalny skutek aktywnego zamykania przez serwer i nie wymaga działania.\nSprawdzenie: Sprawdzić, która strona zamyka i czy rośnie zużycie zasobów.\nOdbiór: Zespół dokumentuje stan jako oczekiwany i monitoruje tylko trend.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reset po przerwie — przygotuj analizę i test poprawki.\nPierwsze zapytanie po dłuższej przerwie kończy się „Connection reset”, ponowienie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AWS NLB: 350 s.",
+      "solution": "Wniosek: Pośrednik usunął stan bezczynnego połączenia, a pula użyła go ponownie.\nSprawdzenie: Porównać maksymalną bezczynność w puli z limitem bezczynności LB.\nOdbiór: Bezczynność w puli jest krótsza od limitu i resety po przerwie znikają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout zamiast resetu — przygotuj analizę i test poprawki.\nPo przerwie zapytania z puli wiszą do timeoutu odczytu zamiast dostać reset.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Niektóre zapory nie wysyłają RST.",
+      "solution": "Wniosek: Pośrednik po cichu odrzuca pakiety połączenia bez stanu.\nSprawdzenie: Przechwycić ruch przy pierwszym zapisie po przerwie.\nOdbiór: Pula waliduje lub odświeża połączenia przed limitem pośrednika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sieć oskarżona — przygotuj analizę i test poprawki.\nZespół aplikacji twierdzi, że sieć gubi pakiety, a nstat pokazuje 0,2% retransmisji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Liczby kończą spór.",
+      "solution": "Wniosek: Odsetek retransmisji jest w normie i nie wyjaśnia objawów.\nSprawdzenie: Zestawić odsetek retransmisji z czasem i objawami innych faz.\nOdbiór: Raport zamyka hipotezę sieciową liczbami i wskazuje inne przyczyny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Connect timeout po 2 s — przygotuj analizę i test poprawki.\nKlient z connectTimeout 2 s zgłasza błędy w szczycie, choć serwer akceptuje połączenia po 3 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Harmonogram: 0, 1, 3, 7 s.",
+      "solution": "Wniosek: Druga próba SYN po 1 s także przepadła, a trzecia (po 3 s) przyszłaby po limicie klienta.\nSprawdzenie: Policzyć harmonogram SYN względem limitu klienta.\nOdbiór: Kolejka nie przepełnia się, a limit klienta jest dłuższy niż typowe ponowienie lub obsłużony ponowieniem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiszące połączenie do bazy — przygotuj analizę i test poprawki.\nPołączenia do niedostępnej bazy wiszą ponad 2 minuty przed błędem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 04/03.",
+      "solution": "Wniosek: Brak connect timeout i domyślne tcp_syn_retries=6 (127 s).\nSprawdzenie: Sprawdzić timeout połączenia sterownika i sysctl tcp_syn_retries.\nOdbiór: Sterownik ma connect timeout, a błąd pojawia się w zadanym czasie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SYN-SENT do bazy — przygotuj analizę i test poprawki.\nss pokazuje gniazda SYN-SENT do 203.0.113.31:5432.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Cisza to nie odmowa.",
+      "solution": "Wniosek: Baza nie odpowiada na SYN lub droga do niej jest blokowana.\nSprawdzenie: Sprawdzić osiągalność portu i reguły zapory z hosta serwisu.\nOdbiór: Połączenia nawiązują się, a SYN-SENT nie występuje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RST zamiast ponowienia — przygotuj analizę i test poprawki.\nPo włączeniu tcp_abort_on_overflow klienci dostają natychmiastowe błędy w szczycie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To przełącznik zachowania, nie poprawka wydajności.",
+      "solution": "Wniosek: Przy pełnej kolejce jądro wysyła RST zamiast ignorować ACK.\nSprawdzenie: Porównać liczbę RST z licznikiem przepełnień.\nOdbiór: Ustawienie wybrane świadomie, a kolejka nie przepełnia się w typowym szczycie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SYN flood czy szczyt — przygotuj analizę i test poprawki.\nLicznik przepełnień rośnie, a w ruchu jest wiele SYN z różnych adresów bez dokończenia uzgodnienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Legalne połączenia kończą uzgodnienie.",
+      "solution": "Wniosek: Kolejka SYN jest atakowana, a nie przepełniona szczytem legalnych klientów.\nSprawdzenie: Sprawdzić stan SYN-RECV i włączenie SYN cookies.\nOdbiór: SYN cookies włączone, a ochrona na brzegu ogranicza ruch.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rolling restart pomaga na chwilę — przygotuj analizę i test poprawki.\nPo restarcie błędy znikają na 25 minut i wracają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Restart to opatrunek.",
+      "solution": "Wniosek: Wyciek zasobów odnawia się po każdym starcie.\nSprawdzenie: Zmierzyć tempo przyrostu CLOSE-WAIT lub otwartych deskryptorów.\nOdbiór: Liczba deskryptorów jest stabilna przez cały test.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pula JDBC wyczerpana — przygotuj analizę i test poprawki.\nWątki czekają na połączenie z puli, choć baza ma wolne sesje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. To wyciek po stronie aplikacji.",
+      "solution": "Wniosek: Kod nie oddaje połączeń do puli.\nSprawdzenie: Włączyć wykrywanie wycieków puli (leakDetectionThreshold).\nOdbiór: Wszystkie połączenia wracają do puli, a ostrzeżenia o wyciekach znikają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiele instancji, jedna przeciążona — przygotuj analizę i test poprawki.\nPrzepełnienia dotyczą tylko jednej z trzech instancji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sprawdź algorytm i lepkie sesje.",
+      "solution": "Wniosek: Load balancer rozkłada ruch nierówno.\nSprawdzenie: Porównać liczbę nowych połączeń na instancję.\nOdbiór: Ruch rozkłada się równomiernie, a przepełnienia znikają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient wsadowy bez puli — przygotuj analizę i test poprawki.\nKażde zadanie wsadowe tworzy nowy HttpClient.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. HttpClient jest bezpieczny wątkowo.",
+      "solution": "Wniosek: Brak ponownego użycia połączeń i TIME-WAIT na każde żądanie.\nSprawdzenie: Policzyć nowe połączenia na sekundę u klienta.\nOdbiór: Jedna instancja klienta obsługuje wszystkie zadania przez pulę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raport bez liczb — przygotuj analizę i test poprawki.\nNotatka z incydentu stwierdza „przeciążenie sieci” bez liczników.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Każdy wniosek z pomiarem.",
+      "solution": "Wniosek: Wniosek nie ma dowodów i pomija przyczyny w aplikacji.\nSprawdzenie: Zestawić ss, nstat i modele dla każdej fazy połączenia.\nOdbiór: Raport zawiera liczniki przed i po poprawce dla każdej przyczyny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serwer nie odpowiada na SYN. net.ipv4.tcp_syn_retries = 6, początkowe RTO 1 s, podwajane po każdej próbie.\nPodaj czasy wysłania wszystkich SYN i moment, w którym connect() się podda.",
+      "hint": "Kolejne odstępy: 1, 2, 4, 8, 16, 32 s; po ostatnim SYN jądro czeka jeszcze 64 s.",
+      "solution": "SYN w 0, 1, 3, 7, 15, 31, 63 s; poddanie po 127 s (63 + 64)."
+    },
+    {
+      "prompt": "Ten sam serwer, ale tcp_syn_retries = 2, a klient Java ma connectTimeout 2 s.\nPodaj harmonogram SYN, czas poddania się jądra i które ograniczenie zadziała pierwsze.",
+      "hint": "Policz harmonogram i porównaj z limitem klienta.",
+      "solution": "SYN w 0, 1, 3 s, jądro poddaje się po 7 s. Pierwszy zadziała connectTimeout po 2 s (wysłano 2 SYN)."
+    },
+    {
+      "prompt": "Seria: 1200 nowych połączeń/s przez 5 s, Tomcat akceptuje 800/s, kolejka 100.\nIle pierwszych prób SYN przepadnie? Porównaj szacunek z symulacją.",
+      "hint": "Nadwyżka × czas serii minus pojemność kolejki.",
+      "solution": "Szacunek: (1200 − 800) × 5 − 100 = 1900. Symulacja co 1 ms: 1899 pierwszych prób przepadło (łącznie z ponowieniami 4101 przepełnień)."
+    },
+    {
+      "prompt": "W tej samej serii rozkład liczby ponowień udanych połączeń wynosi {\"0\":4100,\"1\":398,\"2\":800,\"3\":701} (klucz = liczba ponowień), RTT 2 ms, ponowienia po 1, 2, 4 s.\nPodaj odsetek opóźnionych połączeń i p99 czasu connect.",
+      "hint": "Opóźnione = ponowienia > 0. Czas = suma odstępów + RTT.",
+      "solution": "Opóźnionych: 31,7%. p99 = 1000 + 2000 + 4000 + 2 = 7002 ms (3 ponowienia). Mediana 2 ms."
+    },
+    {
+      "prompt": "Jaka najmniejsza kolejka akceptacji pochłonie tę serię bez przepełnień? Podaj szacunek i wynik symulacji. Co jeszcze trzeba zmienić poza acceptCount?",
+      "hint": "Kolejka musi zmieścić nadwyżkę z całej serii.",
+      "solution": "Szacunek: 400 × 5 = 2000. Symulacja (wyszukiwanie binarne): 1999. Trzeba też podnieść net.core.somaxconn, bo jądro obcina backlog."
+    },
+    {
+      "prompt": "Klient wsadowy otwiera nowe połączenie na każde żądanie do jednego adresu i portu. Zakres portów 32768–60999, TIME-WAIT 60 s.\nIle nowych połączeń/s klient utrzyma trwale?",
+      "hint": "Liczba portów / czas TIME-WAIT.",
+      "solution": "28232 / 60 = 470,5 połączeń/s."
+    },
+    {
+      "prompt": "Ten sam klient wysyła 600 żądań/s (każde nowe połączenie).\nPo ilu sekundach zabraknie portów?",
+      "hint": "Porty kończą się, zanim pierwsze wrócą z TIME-WAIT, bo czas jest krótszy niż 60 s.",
+      "solution": "28232 / 600 = 47,1 s (< 60 s, więc żaden port nie zdąży wrócić)."
+    },
+    {
+      "prompt": "Serwis wysyła 50 żądań/s do wyszukiwarki; 5% kończy się wyjątkiem przed close(). Limit deskryptorów 4096, na stałe używanych 300.\nPo ilu minutach od restartu pojawi się „Too many open files”?",
+      "hint": "Tempo wycieku = 50 × 5%. Czas = wolne deskryptory / tempo.",
+      "solution": "Wyciek 2,5/s, wolnych 3796, czas 1518,4 s ≈ 25,3 min."
+    },
+    {
+      "prompt": "nstat (10 minut): TcpOutSegs +621800, TcpRetransSegs +1244, TcpExtListenOverflows z 12 do 2147.\nPodaj odsetek retransmisji i przyrost przepełnień. Czy sieć tłumaczy objawy?",
+      "hint": "Odsetek = retransmisje / wysłane segmenty × 100.",
+      "solution": "Retransmisje 1244 / 621800 = 0,2% — wartość normalna. Przepełnienia +2135 — to one tłumaczą skoki connect."
+    },
+    {
+      "prompt": "Pula ma maksymalną bezczynność 600 s, LB usuwa stan po 350 s. Próbka bezczynności połączeń w puli (s): 12, 95, 180, 290, 341, 355, 420, 515, 600, 33, 260, 377.\nIle połączeń jest „martwych”? Jaką bezczynność ustawisz?",
+      "hint": "Policz wartości większe od limitu LB.",
+      "solution": "Martwe (> 350 s): 355, 420, 515, 600, 377 → 5 z 12. Ustaw bezczynność poniżej limitu z zapasem, np. 300 s, plus walidację połączenia."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Connect po sekundzie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Jądro obcina backlog do net.core.somaxconn",
+        "B": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "C": "Aplikacja nie zamyka gniazd po FIN drugiej strony",
+        "D": "Kolejka akceptacji jest przepełniona"
+      },
+      "correct": "B",
+      "explanation": "Czas w wielokrotnościach sekundy to podpis ponowień SYN.",
+      "code": "W szczycie część połączeń do serwisu nawiązuje się po około 1000 ms lub 3000 ms, reszta po 2 ms."
+    },
+    {
+      "question": "Connect po sekundzie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pogrupować CLOSE-WAIT według adresu zdalnego i znaleźć kod klienta tego celu",
+        "B": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "C": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "D": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Czas w wielokrotnościach sekundy to podpis ponowień SYN.",
+      "code": "W szczycie część połączeń do serwisu nawiązuje się po około 1000 ms lub 3000 ms, reszta po 2 ms."
+    },
+    {
+      "question": "Connect po sekundzie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "B": "Po poprawce liczba CLOSE-WAIT nie rośnie w godzinnym teście",
+        "C": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "D": "Send-Q gniazda LISTEN pokazuje nową wartość"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Czas w wielokrotnościach sekundy to podpis ponowień SYN.",
+      "code": "W szczycie część połączeń do serwisu nawiązuje się po około 1000 ms lub 3000 ms, reszta po 2 ms."
+    },
+    {
+      "question": "Recv-Q większe od Send-Q — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka akceptacji jest przepełniona",
+        "B": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "C": "Aplikacja nie zamyka gniazd po FIN drugiej strony",
+        "D": "Jądro obcina backlog do net.core.somaxconn"
+      },
+      "correct": "A",
+      "explanation": "Dla LISTEN Send-Q to limit kolejki.",
+      "code": "ss -ltn dla :8080 pokazuje Recv-Q 101 i Send-Q 100."
+    },
+    {
+      "question": "Recv-Q większe od Send-Q — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pogrupować CLOSE-WAIT według adresu zdalnego i znaleźć kod klienta tego celu",
+        "B": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Sprawdzić acceptCount Tomcata i net.core.somaxconn"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dla LISTEN Send-Q to limit kolejki.",
+      "code": "ss -ltn dla :8080 pokazuje Recv-Q 101 i Send-Q 100."
+    },
+    {
+      "question": "Recv-Q większe od Send-Q — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "B": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "C": "Po poprawce liczba CLOSE-WAIT nie rośnie w godzinnym teście",
+        "D": "Send-Q gniazda LISTEN pokazuje nową wartość"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dla LISTEN Send-Q to limit kolejki.",
+      "code": "ss -ltn dla :8080 pokazuje Recv-Q 101 i Send-Q 100."
+    },
+    {
+      "question": "acceptCount bez efektu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Jądro obcina backlog do net.core.somaxconn",
+        "B": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "C": "Kolejka akceptacji jest przepełniona",
+        "D": "Aplikacja nie zamyka gniazd po FIN drugiej strony"
+      },
+      "correct": "A",
+      "explanation": "Efektywny limit to minimum obu.",
+      "code": "Po ustawieniu acceptCount=4096 licznik przepełnień nadal rośnie przy tej samej kolejce 128."
+    },
+    {
+      "question": "acceptCount bez efektu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "B": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Pogrupować CLOSE-WAIT według adresu zdalnego i znaleźć kod klienta tego celu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Efektywny limit to minimum obu.",
+      "code": "Po ustawieniu acceptCount=4096 licznik przepełnień nadal rośnie przy tej samej kolejce 128."
+    },
+    {
+      "question": "acceptCount bez efektu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "B": "Po poprawce liczba CLOSE-WAIT nie rośnie w godzinnym teście",
+        "C": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "D": "Send-Q gniazda LISTEN pokazuje nową wartość"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Efektywny limit to minimum obu.",
+      "code": "Po ustawieniu acceptCount=4096 licznik przepełnień nadal rośnie przy tej samej kolejce 128."
+    },
+    {
+      "question": "Too many open files — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "B": "Kolejka akceptacji jest przepełniona",
+        "C": "Aplikacja nie zamyka gniazd po FIN drugiej strony",
+        "D": "Jądro obcina backlog do net.core.somaxconn"
+      },
+      "correct": "C",
+      "explanation": "CLOSE-WAIT nie wygasa sam.",
+      "code": "Po 25 minutach od restartu serwis zwraca 500 z „Too many open files”, a ss pokazuje ponad 200 gniazd CLOSE-WAIT."
+    },
+    {
+      "question": "Too many open files — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "B": "Pogrupować CLOSE-WAIT według adresu zdalnego i znaleźć kod klienta tego celu",
+        "C": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "D": "Sprawdzić acceptCount Tomcata i net.core.somaxconn"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CLOSE-WAIT nie wygasa sam.",
+      "code": "Po 25 minutach od restartu serwis zwraca 500 z „Too many open files”, a ss pokazuje ponad 200 gniazd CLOSE-WAIT."
+    },
+    {
+      "question": "Too many open files — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po poprawce liczba CLOSE-WAIT nie rośnie w godzinnym teście",
+        "B": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "C": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "D": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CLOSE-WAIT nie wygasa sam.",
+      "code": "Po 25 minutach od restartu serwis zwraca 500 z „Too many open files”, a ss pokazuje ponad 200 gniazd CLOSE-WAIT."
+    },
+    {
+      "question": "CLOSE-WAIT do jednego celu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyciek dotyczy klienta wyszukiwarki w kodzie serwisu",
+        "B": "Kolejka akceptacji jest przepełniona",
+        "C": "Jądro obcina backlog do net.core.somaxconn",
+        "D": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO"
+      },
+      "correct": "A",
+      "explanation": "Port zdalny wskazuje integrację.",
+      "code": "Wszystkie gniazda CLOSE-WAIT prowadzą do 203.0.113.30:9200."
+    },
+    {
+      "question": "CLOSE-WAIT do jednego celu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "B": "Przejrzeć ścieżki wyjątków w kodzie klienta i zrzut obiektów odpowiedzi",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Sprawdzić acceptCount Tomcata i net.core.somaxconn"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Port zdalny wskazuje integrację.",
+      "code": "Wszystkie gniazda CLOSE-WAIT prowadzą do 203.0.113.30:9200."
+    },
+    {
+      "question": "CLOSE-WAIT do jednego celu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "B": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "C": "Odpowiedzi są zamykane w try-with-resources, także przy wyjątku",
+        "D": "Send-Q gniazda LISTEN pokazuje nową wartość"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Port zdalny wskazuje integrację.",
+      "code": "Wszystkie gniazda CLOSE-WAIT prowadzą do 203.0.113.30:9200."
+    },
+    {
+      "question": "Cannot assign requested address — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka akceptacji jest przepełniona",
+        "B": "Jądro obcina backlog do net.core.somaxconn",
+        "C": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "D": "Porty efemeryczne wyczerpane przez TIME-WAIT nowych połączeń"
+      },
+      "correct": "D",
+      "explanation": "Limit ≈ 470 nowych połączeń/s do jednego celu.",
+      "code": "Klient wsadowy po około 47 s pracy przy 600 żądaniach/s dostaje EADDRNOTAVAIL."
+    },
+    {
+      "question": "Cannot assign requested address — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć TIME-WAIT u klienta i porównać z zakresem ip_local_port_range",
+        "B": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Sprawdzić acceptCount Tomcata i net.core.somaxconn"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Limit ≈ 470 nowych połączeń/s do jednego celu.",
+      "code": "Klient wsadowy po około 47 s pracy przy 600 żądaniach/s dostaje EADDRNOTAVAIL."
+    },
+    {
+      "question": "Cannot assign requested address — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "B": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "C": "Z pulą keep-alive liczba TIME-WAIT jest mała, a błąd nie występuje",
+        "D": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Limit ≈ 470 nowych połączeń/s do jednego celu.",
+      "code": "Klient wsadowy po około 47 s pracy przy 600 żądaniach/s dostaje EADDRNOTAVAIL."
+    },
+    {
+      "question": "Tysiące TIME-WAIT na serwerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "B": "To normalny skutek aktywnego zamykania przez serwer i nie wymaga działania",
+        "C": "Kolejka akceptacji jest przepełniona",
+        "D": "Jądro obcina backlog do net.core.somaxconn"
+      },
+      "correct": "B",
+      "explanation": "TIME-WAIT nie trzyma deskryptora aplikacji.",
+      "code": "Serwer ma 9000 gniazd TIME-WAIT, ale brak błędów i deskryptory w normie."
+    },
+    {
+      "question": "Tysiące TIME-WAIT na serwerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "B": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "C": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "D": "Sprawdzić, która strona zamyka i czy rośnie zużycie zasobów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. TIME-WAIT nie trzyma deskryptora aplikacji.",
+      "code": "Serwer ma 9000 gniazd TIME-WAIT, ale brak błędów i deskryptory w normie."
+    },
+    {
+      "question": "Tysiące TIME-WAIT na serwerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "B": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "C": "Zespół dokumentuje stan jako oczekiwany i monitoruje tylko trend",
+        "D": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. TIME-WAIT nie trzyma deskryptora aplikacji.",
+      "code": "Serwer ma 9000 gniazd TIME-WAIT, ale brak błędów i deskryptory w normie."
+    },
+    {
+      "question": "Reset po przerwie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednik usunął stan bezczynnego połączenia, a pula użyła go ponownie",
+        "B": "Kolejka akceptacji jest przepełniona",
+        "C": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "D": "Jądro obcina backlog do net.core.somaxconn"
+      },
+      "correct": "A",
+      "explanation": "AWS NLB: 350 s.",
+      "code": "Pierwsze zapytanie po dłuższej przerwie kończy się „Connection reset”, ponowienie działa."
+    },
+    {
+      "question": "Reset po przerwie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "B": "Porównać maksymalną bezczynność w puli z limitem bezczynności LB",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AWS NLB: 350 s.",
+      "code": "Pierwsze zapytanie po dłuższej przerwie kończy się „Connection reset”, ponowienie działa."
+    },
+    {
+      "question": "Reset po przerwie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "B": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "C": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "D": "Bezczynność w puli jest krótsza od limitu i resety po przerwie znikają"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AWS NLB: 350 s.",
+      "code": "Pierwsze zapytanie po dłuższej przerwie kończy się „Connection reset”, ponowienie działa."
+    },
+    {
+      "question": "Timeout zamiast resetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednik po cichu odrzuca pakiety połączenia bez stanu",
+        "B": "Kolejka akceptacji jest przepełniona",
+        "C": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "D": "Jądro obcina backlog do net.core.somaxconn"
+      },
+      "correct": "A",
+      "explanation": "Niektóre zapory nie wysyłają RST.",
+      "code": "Po przerwie zapytania z puli wiszą do timeoutu odczytu zamiast dostać reset."
+    },
+    {
+      "question": "Timeout zamiast resetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "B": "Przechwycić ruch przy pierwszym zapisie po przerwie",
+        "C": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "D": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Niektóre zapory nie wysyłają RST.",
+      "code": "Po przerwie zapytania z puli wiszą do timeoutu odczytu zamiast dostać reset."
+    },
+    {
+      "question": "Timeout zamiast resetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "B": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "C": "Pula waliduje lub odświeża połączenia przed limitem pośrednika",
+        "D": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Niektóre zapory nie wysyłają RST.",
+      "code": "Po przerwie zapytania z puli wiszą do timeoutu odczytu zamiast dostać reset."
+    },
+    {
+      "question": "Sieć oskarżona — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "B": "Jądro obcina backlog do net.core.somaxconn",
+        "C": "Kolejka akceptacji jest przepełniona",
+        "D": "Odsetek retransmisji jest w normie i nie wyjaśnia objawów"
+      },
+      "correct": "D",
+      "explanation": "Liczby kończą spór.",
+      "code": "Zespół aplikacji twierdzi, że sieć gubi pakiety, a nstat pokazuje 0,2% retransmisji."
+    },
+    {
+      "question": "Sieć oskarżona — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "B": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "C": "Zestawić odsetek retransmisji z czasem i objawami innych faz",
+        "D": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Liczby kończą spór.",
+      "code": "Zespół aplikacji twierdzi, że sieć gubi pakiety, a nstat pokazuje 0,2% retransmisji."
+    },
+    {
+      "question": "Sieć oskarżona — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "B": "Raport zamyka hipotezę sieciową liczbami i wskazuje inne przyczyny",
+        "C": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "D": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Liczby kończą spór.",
+      "code": "Zespół aplikacji twierdzi, że sieć gubi pakiety, a nstat pokazuje 0,2% retransmisji."
+    },
+    {
+      "question": "Connect timeout po 2 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Druga próba SYN po 1 s także przepadła, a trzecia (po 3 s) przyszłaby po limicie klienta",
+        "B": "Kolejka akceptacji jest przepełniona",
+        "C": "Jądro obcina backlog do net.core.somaxconn",
+        "D": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO"
+      },
+      "correct": "A",
+      "explanation": "Harmonogram: 0, 1, 3, 7 s.",
+      "code": "Klient z connectTimeout 2 s zgłasza błędy w szczycie, choć serwer akceptuje połączenia po 3 s."
+    },
+    {
+      "question": "Connect timeout po 2 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "B": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Policzyć harmonogram SYN względem limitu klienta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Harmonogram: 0, 1, 3, 7 s.",
+      "code": "Klient z connectTimeout 2 s zgłasza błędy w szczycie, choć serwer akceptuje połączenia po 3 s."
+    },
+    {
+      "question": "Connect timeout po 2 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejka nie przepełnia się, a limit klienta jest dłuższy niż typowe ponowienie lub obsłużony ponowieniem",
+        "B": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "C": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "D": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Harmonogram: 0, 1, 3, 7 s.",
+      "code": "Klient z connectTimeout 2 s zgłasza błędy w szczycie, choć serwer akceptuje połączenia po 3 s."
+    },
+    {
+      "question": "Wiszące połączenie do bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Jądro obcina backlog do net.core.somaxconn",
+        "B": "Brak connect timeout i domyślne tcp_syn_retries=6 (127 s)",
+        "C": "Kolejka akceptacji jest przepełniona",
+        "D": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 04/03.",
+      "code": "Połączenia do niedostępnej bazy wiszą ponad 2 minuty przed błędem."
+    },
+    {
+      "question": "Wiszące połączenie do bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "B": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Sprawdzić timeout połączenia sterownika i sysctl tcp_syn_retries"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 04/03.",
+      "code": "Połączenia do niedostępnej bazy wiszą ponad 2 minuty przed błędem."
+    },
+    {
+      "question": "Wiszące połączenie do bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "B": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "C": "Sterownik ma connect timeout, a błąd pojawia się w zadanym czasie",
+        "D": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 04/03.",
+      "code": "Połączenia do niedostępnej bazy wiszą ponad 2 minuty przed błędem."
+    },
+    {
+      "question": "SYN-SENT do bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza nie odpowiada na SYN lub droga do niej jest blokowana",
+        "B": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "C": "Kolejka akceptacji jest przepełniona",
+        "D": "Jądro obcina backlog do net.core.somaxconn"
+      },
+      "correct": "A",
+      "explanation": "Cisza to nie odmowa.",
+      "code": "ss pokazuje gniazda SYN-SENT do 203.0.113.31:5432."
+    },
+    {
+      "question": "SYN-SENT do bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "B": "Sprawdzić osiągalność portu i reguły zapory z hosta serwisu",
+        "C": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "D": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Cisza to nie odmowa.",
+      "code": "ss pokazuje gniazda SYN-SENT do 203.0.113.31:5432."
+    },
+    {
+      "question": "SYN-SENT do bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "B": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "C": "Połączenia nawiązują się, a SYN-SENT nie występuje",
+        "D": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Cisza to nie odmowa.",
+      "code": "ss pokazuje gniazda SYN-SENT do 203.0.113.31:5432."
+    },
+    {
+      "question": "RST zamiast ponowienia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "B": "Kolejka akceptacji jest przepełniona",
+        "C": "Jądro obcina backlog do net.core.somaxconn",
+        "D": "Przy pełnej kolejce jądro wysyła RST zamiast ignorować ACK"
+      },
+      "correct": "D",
+      "explanation": "To przełącznik zachowania, nie poprawka wydajności.",
+      "code": "Po włączeniu tcp_abort_on_overflow klienci dostają natychmiastowe błędy w szczycie."
+    },
+    {
+      "question": "RST zamiast ponowienia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać liczbę RST z licznikiem przepełnień",
+        "B": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Sprawdzić acceptCount Tomcata i net.core.somaxconn"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To przełącznik zachowania, nie poprawka wydajności.",
+      "code": "Po włączeniu tcp_abort_on_overflow klienci dostają natychmiastowe błędy w szczycie."
+    },
+    {
+      "question": "RST zamiast ponowienia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "B": "Ustawienie wybrane świadomie, a kolejka nie przepełnia się w typowym szczycie",
+        "C": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "D": "Send-Q gniazda LISTEN pokazuje nową wartość"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To przełącznik zachowania, nie poprawka wydajności.",
+      "code": "Po włączeniu tcp_abort_on_overflow klienci dostają natychmiastowe błędy w szczycie."
+    },
+    {
+      "question": "SYN flood czy szczyt — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Jądro obcina backlog do net.core.somaxconn",
+        "B": "Kolejka akceptacji jest przepełniona",
+        "C": "Kolejka SYN jest atakowana, a nie przepełniona szczytem legalnych klientów",
+        "D": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO"
+      },
+      "correct": "C",
+      "explanation": "Legalne połączenia kończą uzgodnienie.",
+      "code": "Licznik przepełnień rośnie, a w ruchu jest wiele SYN z różnych adresów bez dokończenia uzgodnienia."
+    },
+    {
+      "question": "SYN flood czy szczyt — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "B": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Sprawdzić stan SYN-RECV i włączenie SYN cookies"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Legalne połączenia kończą uzgodnienie.",
+      "code": "Licznik przepełnień rośnie, a w ruchu jest wiele SYN z różnych adresów bez dokończenia uzgodnienia."
+    },
+    {
+      "question": "SYN flood czy szczyt — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "B": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "C": "SYN cookies włączone, a ochrona na brzegu ogranicza ruch",
+        "D": "Send-Q gniazda LISTEN pokazuje nową wartość"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Legalne połączenia kończą uzgodnienie.",
+      "code": "Licznik przepełnień rośnie, a w ruchu jest wiele SYN z różnych adresów bez dokończenia uzgodnienia."
+    },
+    {
+      "question": "Rolling restart pomaga na chwilę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyciek zasobów odnawia się po każdym starcie",
+        "B": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "C": "Jądro obcina backlog do net.core.somaxconn",
+        "D": "Kolejka akceptacji jest przepełniona"
+      },
+      "correct": "A",
+      "explanation": "Restart to opatrunek.",
+      "code": "Po restarcie błędy znikają na 25 minut i wracają."
+    },
+    {
+      "question": "Rolling restart pomaga na chwilę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "B": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "C": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "D": "Zmierzyć tempo przyrostu CLOSE-WAIT lub otwartych deskryptorów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Restart to opatrunek.",
+      "code": "Po restarcie błędy znikają na 25 minut i wracają."
+    },
+    {
+      "question": "Rolling restart pomaga na chwilę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "B": "Liczba deskryptorów jest stabilna przez cały test",
+        "C": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "D": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Restart to opatrunek.",
+      "code": "Po restarcie błędy znikają na 25 minut i wracają."
+    },
+    {
+      "question": "Pula JDBC wyczerpana — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "B": "Kod nie oddaje połączeń do puli",
+        "C": "Jądro obcina backlog do net.core.somaxconn",
+        "D": "Kolejka akceptacji jest przepełniona"
+      },
+      "correct": "B",
+      "explanation": "To wyciek po stronie aplikacji.",
+      "code": "Wątki czekają na połączenie z puli, choć baza ma wolne sesje."
+    },
+    {
+      "question": "Pula JDBC wyczerpana — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "B": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "C": "Włączyć wykrywanie wycieków puli (leakDetectionThreshold)",
+        "D": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. To wyciek po stronie aplikacji.",
+      "code": "Wątki czekają na połączenie z puli, choć baza ma wolne sesje."
+    },
+    {
+      "question": "Pula JDBC wyczerpana — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "B": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "C": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "D": "Wszystkie połączenia wracają do puli, a ostrzeżenia o wyciekach znikają"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. To wyciek po stronie aplikacji.",
+      "code": "Wątki czekają na połączenie z puli, choć baza ma wolne sesje."
+    },
+    {
+      "question": "Wiele instancji, jedna przeciążona — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Load balancer rozkłada ruch nierówno",
+        "B": "Kolejka akceptacji jest przepełniona",
+        "C": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "D": "Jądro obcina backlog do net.core.somaxconn"
+      },
+      "correct": "A",
+      "explanation": "Sprawdź algorytm i lepkie sesje.",
+      "code": "Przepełnienia dotyczą tylko jednej z trzech instancji."
+    },
+    {
+      "question": "Wiele instancji, jedna przeciążona — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać liczbę nowych połączeń na instancję",
+        "B": "Sprawdzić acceptCount Tomcata i net.core.somaxconn",
+        "C": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "D": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sprawdź algorytm i lepkie sesje.",
+      "code": "Przepełnienia dotyczą tylko jednej z trzech instancji."
+    },
+    {
+      "question": "Wiele instancji, jedna przeciążona — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "B": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "C": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "D": "Ruch rozkłada się równomiernie, a przepełnienia znikają"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sprawdź algorytm i lepkie sesje.",
+      "code": "Przepełnienia dotyczą tylko jednej z trzech instancji."
+    },
+    {
+      "question": "Klient wsadowy bez puli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "B": "Brak ponownego użycia połączeń i TIME-WAIT na każde żądanie",
+        "C": "Kolejka akceptacji jest przepełniona",
+        "D": "Jądro obcina backlog do net.core.somaxconn"
+      },
+      "correct": "B",
+      "explanation": "HttpClient jest bezpieczny wątkowo.",
+      "code": "Każde zadanie wsadowe tworzy nowy HttpClient."
+    },
+    {
+      "question": "Klient wsadowy bez puli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "B": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "C": "Policzyć nowe połączenia na sekundę u klienta",
+        "D": "Sprawdzić acceptCount Tomcata i net.core.somaxconn"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. HttpClient jest bezpieczny wątkowo.",
+      "code": "Każde zadanie wsadowe tworzy nowy HttpClient."
+    },
+    {
+      "question": "Klient wsadowy bez puli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "B": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "C": "Jedna instancja klienta obsługuje wszystkie zadania przez pulę",
+        "D": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. HttpClient jest bezpieczny wątkowo.",
+      "code": "Każde zadanie wsadowe tworzy nowy HttpClient."
+    },
+    {
+      "question": "Raport bez liczb — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wniosek nie ma dowodów i pomija przyczyny w aplikacji",
+        "B": "Jądro obcina backlog do net.core.somaxconn",
+        "C": "Kolejka akceptacji jest pełna i SYN klientów przepadają, a klienci ponawiają po RTO",
+        "D": "Kolejka akceptacji jest przepełniona"
+      },
+      "correct": "A",
+      "explanation": "Każdy wniosek z pomiarem.",
+      "code": "Notatka z incydentu stwierdza „przeciążenie sieci” bez liczników."
+    },
+    {
+      "question": "Raport bez liczb — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać TcpExtListenOverflows i Recv-Q gniazda LISTEN w czasie szczytu",
+        "B": "Zestawić ss, nstat i modele dla każdej fazy połączenia",
+        "C": "Odczytać sysctl net.core.somaxconn i Send-Q gniazda LISTEN",
+        "D": "Sprawdzić acceptCount Tomcata i net.core.somaxconn"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Każdy wniosek z pomiarem.",
+      "code": "Notatka z incydentu stwierdza „przeciążenie sieci” bez liczników."
+    },
+    {
+      "question": "Raport bez liczb — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Po zwiększeniu kolejki i wydajności licznik przepełnień nie rośnie, a p99 connect spada poniżej 10 ms",
+        "B": "Send-Q gniazda LISTEN pokazuje nową wartość",
+        "C": "Recv-Q gniazda LISTEN pozostaje poniżej limitu w teście obciążeniowym",
+        "D": "Raport zawiera liczniki przed i po poprawce dla każdej przyczyny"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Każdy wniosek z pomiarem.",
+      "code": "Notatka z incydentu stwierdza „przeciążenie sieci” bez liczników."
+    },
+    {
+      "question": "Co oznacza stan CLOSE-WAIT?",
+      "options": {
+        "A": "Druga strona wysłała FIN, a lokalna aplikacja nie zamknęła gniazda",
+        "B": "Połączenie jest zestawione i aktywne",
+        "C": "Lokalna strona czeka 60 s po zamknięciu",
+        "D": "Połączenie czeka na SYN/ACK"
+      },
+      "correct": "A",
+      "explanation": "Wyciek w aplikacji."
+    },
+    {
+      "question": "Która strona przechodzi przez TIME-WAIT?",
+      "options": {
+        "A": "Zawsze serwer",
+        "B": "Ta, która odbiera FIN",
+        "C": "Zawsze klient",
+        "D": "Ta, która zamyka połączenie jako pierwsza"
+      },
+      "correct": "D",
+      "explanation": "Aktywne zamknięcie."
+    },
+    {
+      "question": "Ile trwa TIME-WAIT w Linuksie?",
+      "options": {
+        "A": "2 s",
+        "B": "60 s",
+        "C": "240 s",
+        "D": "350 s"
+      },
+      "correct": "B",
+      "explanation": "Stała TCP_TIMEWAIT_LEN."
+    },
+    {
+      "question": "Co pokazuje Recv-Q gniazda LISTEN w ss?",
+      "options": {
+        "A": "Liczbę retransmisji",
+        "B": "Bajty do odczytu",
+        "C": "Bieżącą długość kolejki akceptacji",
+        "D": "Okno odbiorcze"
+      },
+      "correct": "C",
+      "explanation": "Send-Q to limit."
+    },
+    {
+      "question": "Jaki jest efektywny limit kolejki akceptacji?",
+      "options": {
+        "A": "Zawsze 128",
+        "B": "Większa z nich",
+        "C": "Mniejsza z wartości backlog i net.core.somaxconn",
+        "D": "tcp_max_syn_backlog"
+      },
+      "correct": "C",
+      "explanation": "Jądro obcina backlog."
+    },
+    {
+      "question": "Jak nazywa się kolejka akceptacji w Tomcacie?",
+      "options": {
+        "A": "acceptCount",
+        "B": "maxConnections",
+        "C": "maxThreads",
+        "D": "keepAliveTimeout"
+      },
+      "correct": "A",
+      "explanation": "Spring Boot: server.tomcat.accept-count."
+    },
+    {
+      "question": "Jaki jest domyślny acceptCount w Tomcacie?",
+      "options": {
+        "A": "1024",
+        "B": "10",
+        "C": "4096",
+        "D": "100"
+      },
+      "correct": "D",
+      "explanation": "Często za mało na szczyty."
+    },
+    {
+      "question": "Po ilu sekundach poddaje się connect przy tcp_syn_retries=6?",
+      "options": {
+        "A": "7",
+        "B": "127",
+        "C": "63",
+        "D": "31"
+      },
+      "correct": "B",
+      "explanation": "RTO 1 s podwajane."
+    },
+    {
+      "question": "Jaki licznik nstat rośnie przy przepełnieniu kolejki akceptacji?",
+      "options": {
+        "A": "TcpExtListenOverflows",
+        "B": "TcpEstabResets",
+        "C": "TcpRetransSegs",
+        "D": "TcpOutSegs"
+      },
+      "correct": "A",
+      "explanation": "Razem z TcpExtListenDrops."
+    },
+    {
+      "question": "Ile portów ma domyślny zakres 32768–60999?",
+      "options": {
+        "A": "32768",
+        "B": "28232",
+        "C": "28231",
+        "D": "65535"
+      },
+      "correct": "B",
+      "explanation": "hi − lo + 1."
+    },
+    {
+      "question": "Jaki błąd zgłasza Java przy wyczerpaniu portów efemerycznych?",
+      "options": {
+        "A": "Broken pipe",
+        "B": "Connection refused",
+        "C": "Cannot assign requested address",
+        "D": "Too many open files"
+      },
+      "correct": "C",
+      "explanation": "EADDRNOTAVAIL."
+    },
+    {
+      "question": "Co rozwiązuje wyczerpanie portów przez TIME-WAIT?",
+      "options": {
+        "A": "Skrócenie MSL w aplikacji",
+        "B": "Zwiększenie acceptCount",
+        "C": "tcp_tw_recycle",
+        "D": "Pula połączeń z keep-alive"
+      },
+      "correct": "D",
+      "explanation": "tcp_tw_recycle usunięto z jądra."
+    },
+    {
+      "question": "Jaki limit bezczynności ma AWS Network Load Balancer (domyślnie)?",
+      "options": {
+        "A": "60 s",
+        "B": "30 s",
+        "C": "3600 s",
+        "D": "350 s"
+      },
+      "correct": "D",
+      "explanation": "Konfigurowalny w nowszych wersjach."
+    },
+    {
+      "question": "Jak ustawić bezczynność puli względem limitu LB?",
+      "options": {
+        "A": "Dłużej",
+        "B": "Krócej niż najkrótszy limit na ścieżce",
+        "C": "Równo",
+        "D": "Bez limitu"
+      },
+      "correct": "B",
+      "explanation": "Z zapasem."
+    },
+    {
+      "question": "Ile gniazd CLOSE-WAIT pokazało ss w laboratorium?",
+      "options": {
+        "A": "212",
+        "B": "9",
+        "C": "4",
+        "D": "37"
+      },
+      "correct": "A",
+      "explanation": "Wszystkie do :9200."
+    },
+    {
+      "question": "Jaki odsetek retransmisji pokazał nstat w laboratorium?",
+      "options": {
+        "A": "0,02%",
+        "B": "2%",
+        "C": "0,2%",
+        "D": "20%"
+      },
+      "correct": "C",
+      "explanation": "Wartość normalna."
+    },
+    {
+      "question": "Co daje tcp_abort_on_overflow=1?",
+      "options": {
+        "A": "RST dla klienta przy pełnej kolejce zamiast cichego odrzucenia",
+        "B": "Większą kolejkę",
+        "C": "Szybsze ponowienia",
+        "D": "SYN cookies"
+      },
+      "correct": "A",
+      "explanation": "Zmienia zachowanie, nie wydajność."
+    },
+    {
+      "question": "Co chroni kolejkę SYN przed zalewem półotwartych połączeń?",
+      "options": {
+        "A": "TIME-WAIT",
+        "B": "SYN cookies",
+        "C": "Window scaling",
+        "D": "Nagle"
+      },
+      "correct": "B",
+      "explanation": "net.ipv4.tcp_syncookies."
+    },
+    {
+      "question": "Jak zamknąć strumień odpowiedzi także przy wyjątku w Javie?",
+      "options": {
+        "A": "finalize()",
+        "B": "System.gc()",
+        "C": "try-with-resources",
+        "D": "Zwiększyć ulimit"
+      },
+      "correct": "C",
+      "explanation": "AutoCloseable."
+    },
+    {
+      "question": "Ile połączeń z puli w laboratorium było bezczynnych dłużej niż limit LB?",
+      "options": {
+        "A": "0",
+        "B": "12",
+        "C": "3",
+        "D": "5"
+      },
+      "correct": "D",
+      "explanation": "Z 12 próbek."
+    },
+    {
+      "question": "tcp_syn_retries=6 — kiedy wysyłany jest czwarty SYN (s)?",
+      "options": {
+        "A": "7",
+        "B": "3",
+        "C": "15",
+        "D": "4"
+      },
+      "correct": "A",
+      "explanation": "0, 1, 3, 7…",
+      "code": "Serwer nie odpowiada na SYN. net.ipv4.tcp_syn_retries = 6, początkowe RTO 1 s, podwajane po każdej próbie.\nPodaj czasy wysłania wszystkich SYN i moment, w którym connect() się podda."
+    },
+    {
+      "question": "tcp_syn_retries=6 — po ilu sekundach connect() się podda?",
+      "options": {
+        "A": "63",
+        "B": "127",
+        "C": "64",
+        "D": "255"
+      },
+      "correct": "B",
+      "explanation": "63 s + ostatnie czekanie 64 s.",
+      "code": "Serwer nie odpowiada na SYN. net.ipv4.tcp_syn_retries = 6, początkowe RTO 1 s, podwajane po każdej próbie.\nPodaj czasy wysłania wszystkich SYN i moment, w którym connect() się podda."
+    },
+    {
+      "question": "tcp_syn_retries=2 — po ilu sekundach jądro się podda?",
+      "options": {
+        "A": "15",
+        "B": "2",
+        "C": "7",
+        "D": "3"
+      },
+      "correct": "C",
+      "explanation": "1 + 2 + 4.",
+      "code": "Ten sam serwer, ale tcp_syn_retries = 2, a klient Java ma connectTimeout 2 s.\nPodaj harmonogram SYN, czas poddania się jądra i które ograniczenie zadziała pierwsze."
+    },
+    {
+      "question": "connectTimeout 2 s, tcp_syn_retries=2 — ile SYN zostanie wysłanych przed błędem?",
+      "options": {
+        "A": "1",
+        "B": "7",
+        "C": "3",
+        "D": "2"
+      },
+      "correct": "D",
+      "explanation": "SYN w 0 s i 1 s; trzeci byłby w 3 s.",
+      "code": "Ten sam serwer, ale tcp_syn_retries = 2, a klient Java ma connectTimeout 2 s.\nPodaj harmonogram SYN, czas poddania się jądra i które ograniczenie zadziała pierwsze."
+    },
+    {
+      "question": "Ile pierwszych prób przepadło w symulacji?",
+      "options": {
+        "A": "4101",
+        "B": "1899",
+        "C": "2000",
+        "D": "400"
+      },
+      "correct": "B",
+      "explanation": "Szacunek 1900.",
+      "code": "Seria: 1200 nowych połączeń/s przez 5 s, Tomcat akceptuje 800/s, kolejka 100.\nIle pierwszych prób SYN przepadnie? Porównaj szacunek z symulacją."
+    },
+    {
+      "question": "Ile łącznie przepełnień (z ponowieniami) policzyła symulacja?",
+      "options": {
+        "A": "4101",
+        "B": "6000",
+        "C": "1899",
+        "D": "2135"
+      },
+      "correct": "A",
+      "explanation": "Ponowienia też trafiają na pełną kolejkę.",
+      "code": "Seria: 1200 nowych połączeń/s przez 5 s, Tomcat akceptuje 800/s, kolejka 100.\nIle pierwszych prób SYN przepadnie? Porównaj szacunek z symulacją."
+    },
+    {
+      "question": "Jaki odsetek połączeń był opóźniony?",
+      "options": {
+        "A": "11,7%",
+        "B": "6,7%",
+        "C": "31,7%",
+        "D": "68,3%"
+      },
+      "correct": "C",
+      "explanation": "(398 + 800 + 701) / 5999.",
+      "code": "W tej samej serii rozkład liczby ponowień udanych połączeń wynosi {\"0\":4100,\"1\":398,\"2\":800,\"3\":701} (klucz = liczba ponowień), RTT 2 ms, ponowienia po 1, 2, 4 s.\nPodaj odsetek opóźnionych połączeń i p99 czasu connect."
+    },
+    {
+      "question": "Ile wynosi p99 czasu connect (ms)?",
+      "options": {
+        "A": "3002",
+        "B": "1002",
+        "C": "2",
+        "D": "7002"
+      },
+      "correct": "D",
+      "explanation": "Trzy ponowienia.",
+      "code": "W tej samej serii rozkład liczby ponowień udanych połączeń wynosi {\"0\":4100,\"1\":398,\"2\":800,\"3\":701} (klucz = liczba ponowień), RTT 2 ms, ponowienia po 1, 2, 4 s.\nPodaj odsetek opóźnionych połączeń i p99 czasu connect."
+    },
+    {
+      "question": "Jaka najmniejsza kolejka nie przepełnia się w symulacji?",
+      "options": {
+        "A": "1999",
+        "B": "1200",
+        "C": "4096",
+        "D": "100"
+      },
+      "correct": "A",
+      "explanation": "Prawie dokładnie nadwyżka × czas.",
+      "code": "Jaka najmniejsza kolejka akceptacji pochłonie tę serię bez przepełnień? Podaj szacunek i wynik symulacji. Co jeszcze trzeba zmienić poza acceptCount?"
+    },
+    {
+      "question": "Co jeszcze trzeba sprawdzić po podniesieniu acceptCount?",
+      "options": {
+        "A": "tcp_fin_timeout",
+        "B": "net.core.somaxconn",
+        "C": "ip_local_port_range",
+        "D": "tcp_syn_retries"
+      },
+      "correct": "B",
+      "explanation": "Efektywny limit to minimum.",
+      "code": "Jaka najmniejsza kolejka akceptacji pochłonie tę serię bez przepełnień? Podaj szacunek i wynik symulacji. Co jeszcze trzeba zmienić poza acceptCount?"
+    },
+    {
+      "question": "Ile portów efemerycznych ma zakres?",
+      "options": {
+        "A": "32768",
+        "B": "65535",
+        "C": "28231",
+        "D": "28232"
+      },
+      "correct": "D",
+      "explanation": "60999 − 32768 + 1.",
+      "code": "Klient wsadowy otwiera nowe połączenie na każde żądanie do jednego adresu i portu. Zakres portów 32768–60999, TIME-WAIT 60 s.\nIle nowych połączeń/s klient utrzyma trwale?"
+    },
+    {
+      "question": "Ile nowych połączeń/s klient utrzyma trwale?",
+      "options": {
+        "A": "531",
+        "B": "235,3",
+        "C": "470,5",
+        "D": "546,1"
+      },
+      "correct": "C",
+      "explanation": "Porty / 60 s.",
+      "code": "Klient wsadowy otwiera nowe połączenie na każde żądanie do jednego adresu i portu. Zakres portów 32768–60999, TIME-WAIT 60 s.\nIle nowych połączeń/s klient utrzyma trwale?"
+    },
+    {
+      "question": "Po ilu sekundach zabraknie portów?",
+      "options": {
+        "A": "57",
+        "B": "60",
+        "C": "23,5",
+        "D": "47,1"
+      },
+      "correct": "D",
+      "explanation": "28232 / 600.",
+      "code": "Ten sam klient wysyła 600 żądań/s (każde nowe połączenie).\nPo ilu sekundach zabraknie portów?"
+    },
+    {
+      "question": "Jaki błąd zobaczy Java po wyczerpaniu portów?",
+      "options": {
+        "A": "Connection reset",
+        "B": "Cannot assign requested address",
+        "C": "Connection refused",
+        "D": "Too many open files"
+      },
+      "correct": "B",
+      "explanation": "EADDRNOTAVAIL.",
+      "code": "Ten sam klient wysyła 600 żądań/s (każde nowe połączenie).\nPo ilu sekundach zabraknie portów?"
+    },
+    {
+      "question": "Ile wynosi tempo wycieku (deskryptorów/s)?",
+      "options": {
+        "A": "0,25",
+        "B": "50",
+        "C": "2,5",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "50 × 0,05.",
+      "code": "Serwis wysyła 50 żądań/s do wyszukiwarki; 5% kończy się wyjątkiem przed close(). Limit deskryptorów 4096, na stałe używanych 300.\nPo ilu minutach od restartu pojawi się „Too many open files”?"
+    },
+    {
+      "question": "Po ilu minutach skończą się deskryptory?",
+      "options": {
+        "A": "25,3",
+        "B": "27,3",
+        "C": "12,7",
+        "D": "50,6"
+      },
+      "correct": "A",
+      "explanation": "3796 / 2,5 / 60.",
+      "code": "Serwis wysyła 50 żądań/s do wyszukiwarki; 5% kończy się wyjątkiem przed close(). Limit deskryptorów 4096, na stałe używanych 300.\nPo ilu minutach od restartu pojawi się „Too many open files”?"
+    },
+    {
+      "question": "Jaki jest odsetek retransmisji?",
+      "options": {
+        "A": "1,2%",
+        "B": "0,02%",
+        "C": "0,2%",
+        "D": "2%"
+      },
+      "correct": "C",
+      "explanation": "1244 / 621800.",
+      "code": "nstat (10 minut): TcpOutSegs +621800, TcpRetransSegs +1244, TcpExtListenOverflows z 12 do 2147.\nPodaj odsetek retransmisji i przyrost przepełnień. Czy sieć tłumaczy objawy?"
+    },
+    {
+      "question": "O ile wzrósł TcpExtListenOverflows?",
+      "options": {
+        "A": "12",
+        "B": "2135",
+        "C": "2147",
+        "D": "1244"
+      },
+      "correct": "B",
+      "explanation": "2147 − 12.",
+      "code": "nstat (10 minut): TcpOutSegs +621800, TcpRetransSegs +1244, TcpExtListenOverflows z 12 do 2147.\nPodaj odsetek retransmisji i przyrost przepełnień. Czy sieć tłumaczy objawy?"
+    },
+    {
+      "question": "Ile połączeń z próbki przekracza limit LB?",
+      "options": {
+        "A": "5",
+        "B": "4",
+        "C": "6",
+        "D": "12"
+      },
+      "correct": "A",
+      "explanation": "355, 377, 420, 515, 600.",
+      "code": "Pula ma maksymalną bezczynność 600 s, LB usuwa stan po 350 s. Próbka bezczynności połączeń w puli (s): 12, 95, 180, 290, 341, 355, 420, 515, 600, 33, 260, 377.\nIle połączeń jest „martwych”? Jaką bezczynność ustawisz?"
+    },
+    {
+      "question": "Jaka bezczynność puli jest bezpieczna przy limicie 350 s?",
+      "options": {
+        "A": "400 s",
+        "B": "600 s",
+        "C": "350 s",
+        "D": "300 s"
+      },
+      "correct": "D",
+      "explanation": "Krócej niż limit, z zapasem.",
+      "code": "Pula ma maksymalną bezczynność 600 s, LB usuwa stan po 350 s. Próbka bezczynności połączeń w puli (s): 12, 95, 180, 290, 341, 355, 420, 515, 600, 33, 260, 377.\nIle połączeń jest „martwych”? Jaką bezczynność ustawisz?"
+    }
+  ]
 }

@@ -92,7 +92,6 @@ const drills=[
 {prompt:'Odpowiedź ma '+m.response_bytes+' B, pierwszy bajt w t='+R(6).t+' ms, ostatni w t='+R(28).t+' ms.\nPodaj średnią przepustowość w kbit/s i oszacuj, ile trwałby transfer bez okna zerowego.',hint:'Przepustowość = bajty × 8 / czas. Bez okna zerowego odejmij jego czas.',solution:'Przepustowość = '+m.response_bytes+' × 8 / '+fmt(m.transfer_ms)+' ms = '+fmt(m.throughput_kbps)+' kbit/s. Bez okna zerowego transfer ≈ '+fmt(Math.round((m.transfer_ms-m.zero_window_ms)*1000)/1000)+' ms.',
  questions:[['Ile wynosi średnia przepustowość (kbit/s)?',fmt(m.throughput_kbps),num(m.throughput_kbps,[-380.7,435.1*7,-0.1*Math.round(m.throughput_kbps)]),'bajty × 8 / ms = kbit/s.'],['Ile trwałby transfer bez okna zerowego (ms)?',fmt(Math.round((m.transfer_ms-m.zero_window_ms)*1000)/1000),num(m.transfer_ms-m.zero_window_ms,[324.38,-13,12.08]),'Czas transferu minus okno zerowe.']]}
 ];
-drills.forEach(d=>d.questions=d.questions.map(q=>q.length===6?[q[0],q[1],[q[2],q[3],q[4]],q[5]]:q));
 makeLesson({
 out:process.argv[2]||'src/main/resources/content/_ns_04_tcp_udp_quic/12_WiresharkTcpAnalysisWorkshop.json',
 prefix:'ns04-12',seed:40412,theory,cases,facts,drills,

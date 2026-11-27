@@ -15,7 +15,8 @@ function makeLesson({out,prefix,seed,theory,cases,facts,drills,diagrams}) {
  facts.forEach(([q,a,b,c,d,e])=>add(q,a,[b,c,d],e));
  drills.forEach(({prompt,hint,solution,questions})=>{
   ex(prompt,hint,solution);
-  questions.forEach(([q,a,wrongs,e])=>add(q,a,wrongs,e,prompt));
+  // pytanie: [q,a,[3 błędne],e] albo płasko [q,a,b,c,d,e]
+  questions.map(x=>x.length===6?[x[0],x[1],x.slice(2,5),x[5]]:x).forEach(([q,a,wrongs,e])=>add(q,a,wrongs,e,prompt));
  });
  const images={};
  for(const [index,title,panels,note] of diagrams){
