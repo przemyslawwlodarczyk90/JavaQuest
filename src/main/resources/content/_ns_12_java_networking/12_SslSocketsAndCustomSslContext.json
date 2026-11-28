@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "TLS bez frameworka",
+      "body": "Większość aplikacji dostaje TLS „za darmo” od klienta HTTP, sterownika JDBC czy Netty. Ale gdy piszesz własny protokół na gniazdach (12/01), integrujesz się z systemem przez TLS na surowym porcie (bramki płatnicze, systemy bankowe, LDAPS, SMTPS, MQ) albo konfigurujesz SSLContext dla wewnętrznego CA, musisz wiedzieć, co JSSE robi, a czego nie. Najgroźniejsza pułapka: surowy SSLSocket weryfikuje łańcuch certyfikatów, ale domyślnie NIE sprawdza, czy certyfikat jest wystawiony dla hosta, z którym się łączysz.\n\nW tej lekcji poznasz SSLSocketFactory i SSLServerSocket, SSLContext z KeyManager i TrustManager, bezpieczne dodawanie własnego CA (zamiast „trust all”), weryfikację nazwy hosta w surowych gniazdach, SNI w Javie, mTLS, wersje protokołu oraz SSLEngine w NIO/Netty. Laboratorium (Build Lab) generuje PKI openssl i uruchamia w JDK 25 serwery i klientów TLS na surowych gniazdach, sprawdzając każdy przypadek — także podszywającego się serwera.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "SSLContext, KeyManager, TrustManager",
+      "body": "SSLContext to fabryka gniazd i silników TLS, inicjalizowana trzema elementami: KeyManager[] (własny certyfikat i klucz prywatny — serwer, a w mTLS także klient; z KeyStore PKCS12), TrustManager[] (komu ufasz — CA, z KeyStore truststore; null = domyślny cacerts JDK) i SecureRandom. Z kontekstu bierzesz SSLSocketFactory (klient), SSLServerSocketFactory (serwer) albo SSLEngine (NIO).\n\nCertyfikat serwera w laboratorium: „subject=CN=server.lab, issuer=O=JavaQuest Lab,CN=Lab Root CA, SAN=[[2, server.lab]]”. Domyślny truststore JDK nie zna CA laboratorium: „SSLHandshakeException: unable to find valid certification path to requested target” (PKIX path building failed). Kontekst z TrustManagerem, który zawiera domyślne CA JDK oraz CA laboratorium: połączono (TLSv1.3, TLS_AES_256_GCM_SHA384). Domyślne protokoły JDK 25: TLSv1.3,TLSv1.2.",
+      "code": null,
+      "image": "netsec/ns12-12-1.svg",
+      "imageAlt": "SSLContext. KeyManager: własny certyfikat i klucz: serwer, klient mTLS: PKCS12. TrustManager: komu ufasz: cacerts + CA firmowe: nigdy trust-all. Fabryki: SSLSocketFactory: SSLServerSocketFactory: SSLEngine (NIO). Laboratorium: JDK 25, PKI openssl."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Dowód osobisty i lista wystawców",
+      "body": "Łańcuch certyfikatów to dowód osobisty: sprawdzasz, że wystawił go uprawniony urząd (zaufane CA — TrustManager). Ale samo „dokument jest prawdziwy” nie wystarczy — musisz też porównać nazwisko w dowodzie z osobą, z którą umówiłeś się na spotkanie (weryfikacja nazwy hosta). Surowy SSLSocket to ochroniarz, który sprawdza hologram na dowodzie, ale nie patrzy na nazwisko: wpuści każdego z prawdziwym dowodem. „Trust all” to ochroniarz, który nie patrzy nawet na hologram. mTLS to sytuacja, w której obie strony pokazują sobie dowody.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Osiem połączeń, osiem wyników",
+      "body": "Wszystkie połączenia do 127.0.0.1 (nazwy server.lab i other.lab w /etc/hosts), JDK 25:\n\n1. domyślny truststore → SSLHandshakeException: unable to find valid certification path to requested target\n2. dodatkowe CA, nazwa server.lab, weryfikacja nazwy → połączono (TLSv1.3, TLS_AES_256_GCM_SHA384)\n3. nazwa other.lab (certyfikat dla server.lab), surowy SSLSocket bez weryfikacji nazwy → OK TLSv1.3 TLS_AES_256_GCM_SHA384 — połączenie zaakceptowane!\n4. to samo z setEndpointIdentificationAlgorithm(\"HTTPS\") → SSLHandshakeException: No subject alternative DNS name matching other.lab found.\n5. podszywający się serwer (samopodpisany certyfikat dla server.lab), poprawny klient → SSLHandshakeException: unable to find valid certification path to requested target\n6. podszywacz, klient trust-all → OK TLSv1.3 TLS_AES_256_GCM_SHA384 — rozmowa z atakującym\n7. mTLS bez certyfikatu klienta → SSLHandshakeException: (certificate_required) Received fatal alert: certificate_required; z certyfikatem → OK TLSv1.3 TLS_AES_256_GCM_SHA384, serwer widzi klienta: O=JavaQuest Lab,CN=order-service\n8. klient tylko TLS 1.2, serwer tylko TLS 1.3 → SSLHandshakeException: (protocol_version) Received fatal alert: protocol_version\n\nDla porównania java.net.http.HttpClient z tym samym SSLContext i nazwą other.lab: SSLHandshakeException: No subject alternative DNS name matching other.lab found. — klienci HTTP sprawdzają nazwę domyślnie.",
+      "code": null,
+      "image": "netsec/ns12-12-2.svg",
+      "imageAlt": "Wyniki połączeń. Truststore: domyślny: PKIX: z CA lab: TLS 1.3: podszywacz: odrzucony. Nazwa: bez weryfikacji: OK (!): z HTTPS: odrzucone: HttpClient: odrzucone. Trust-all: podszywacz zaakceptowany: rozmowa z atakującym: antywzorzec. Surowy SSLSocket nie sprawdza nazwy."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Klient TLS na surowym gnieździe — poprawnie",
+      "body": "Dodatkowe CA (nie zamiast cacerts), weryfikacja nazwy, SNI, wersje protokołu, timeouty.",
+      "code": "// truststore: domyślne CA JDK + CA firmowe\nKeyStore ts = KeyStore.getInstance(\"PKCS12\"); ts.load(null, null);\nTrustManagerFactory def = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());\ndef.init((KeyStore) null);\nint i = 0;\nfor (X509Certificate c : ((X509TrustManager) def.getTrustManagers()[0]).getAcceptedIssuers()) ts.setCertificateEntry(\"jdk-\" + i++, c);\nts.setCertificateEntry(\"corp-ca\", corpCa);\nTrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());\ntmf.init(ts);\nSSLContext ctx = SSLContext.getInstance(\"TLS\");\nctx.init(null, tmf.getTrustManagers(), null);\n\ntry (SSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket()) {\n  s.connect(new InetSocketAddress(host, 8443), 2_000);\n  s.setSoTimeout(5_000);\n  SSLParameters p = s.getSSLParameters();\n  p.setEndpointIdentificationAlgorithm(\"HTTPS\");      // KONIECZNE: weryfikacja nazwy hosta\n  p.setServerNames(List.of(new SNIHostName(host)));    // SNI (przy connect po nazwie JDK zwykle ustawia sam)\n  p.setProtocols(new String[]{\"TLSv1.3\", \"TLSv1.2\"});\n  s.setSSLParameters(p);\n  s.startHandshake();                                  // błędy certyfikatu wychodzą tutaj\n  ...\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: PKI openssl i TlsLab.java",
+      "body": "Driver generuje CA (EC P-256), certyfikat serwera z SAN DNS:server.lab i EKU serverAuth, certyfikat klienta (clientAuth), samopodpisanego podszywacza i pliki PKCS12; TlsLab.java uruchamia cztery serwery (zwykły, podszywacz, mTLS, tylko TLS 1.3) i klientów w kontenerze eclipse-temurin:25-jdk-alpine.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_12_tls_lab.py\n\nserver_cert                   subject=CN=server.lab, issuer=O=JavaQuest Lab,CN=Lab Root CA, SAN=[[2, server.lab]]\ndefault_truststore            SSLHandshakeException: unable to find valid certification path to requested target\nlab_ca                        OK TLSv1.3 TLS_AES_256_GCM_SHA384 peer=CN=server.lab odp=echo:hello\nwrong_name_no_verification    OK TLSv1.3 TLS_AES_256_GCM_SHA384 peer=CN=server.lab odp=echo:hello\nwrong_name_https_verification SSLHandshakeException: No subject alternative DNS name matching other.lab found.\nsni_by_name                   OK TLSv1.3 TLS_AES_256_GCM_SHA384 peer=CN=server.lab odp=echo:hello | SNI=server.lab\nsni_by_ip                     OK TLSv1.3 TLS_AES_256_GCM_SHA384 peer=CN=server.lab odp=echo:hello | SNI=(brak)\nimpostor_lab_ca               SSLHandshakeException: unable to find valid certification path to requested target\nimpostor_trust_all            OK TLSv1.3 TLS_AES_256_GCM_SHA384 peer=CN=server.lab odp=echo:hello\nmtls_without_client_cert      SSLHandshakeException: (certificate_required) Received fatal alert: certificate_required\nmtls_with_client_cert         OK TLSv1.3 TLS_AES_256_GCM_SHA384 peer=CN=server.lab odp=echo:hello | klient=O=JavaQuest Lab,CN=order-service\ntls12_client_vs_tls13_server  SSLHandshakeException: (protocol_version) Received fatal alert: protocol_version\njdk_default_protocols         TLSv1.3,TLSv1.2\nhttpclient_wrong_name         SSLHandshakeException: No subject alternative DNS name matching other.lab found.\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Własne CA w aplikacji Java — bezpiecznie",
+      "body": "1. Ustal, czemu ufasz: konkretne CA firmowe (najlepiej pośrednie dla danego celu), nie „wszystko”.\n2. Dodaj CA do truststore obok domyślnych (cacerts) — inaczej zepsujesz połączenia z publicznymi usługami — albo użyj osobnego SSLContext tylko dla wywołań do systemów wewnętrznych.\n3. W Spring Boot 3.1+: SSL bundles (spring.ssl.bundle.pem.corp.truststore.certificate=classpath:corp-ca.pem) i przypisanie bundle do klienta (RestClient, WebClient, Kafka, Redis, JDBC przez sslrootcert).\n4. Surowe gniazda: zawsze setEndpointIdentificationAlgorithm(\"HTTPS\") (lub \"LDAPS\"), SNI, ograniczenie protokołów do TLS 1.2+.\n5. mTLS: KeyManager z certyfikatem klienta (EKU clientAuth), krótki czas życia certyfikatów, automatyczna rotacja (cert-manager, SPIFFE/SPIRE).\n6. Testy negatywne: podszywacz z poprawną nazwą, ale innym CA → odrzucony; poprawny certyfikat dla innej nazwy → odrzucony (jak w laboratorium).\n7. Diagnoza: -Djavax.net.debug=ssl:handshake (krótko, nie w produkcji), openssl s_client -connect host:port -servername host -showcerts.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Weryfikacja nazwy hosta i SNI",
+      "body": "Walidacja łańcucha (TrustManager) odpowiada na pytanie „czy certyfikat wystawiło zaufane CA i czy jest ważny”. Weryfikacja nazwy (endpoint identification, RFC 6125) — „czy certyfikat jest dla hosta, z którym chciałem się połączyć” (SAN DNS/IP). W JSSE weryfikację nazwy wykonuje TrustManager tylko wtedy, gdy SSLParameters ma ustawiony algorytm identyfikacji (\"HTTPS\" lub \"LDAPS\"). HttpsURLConnection, java.net.http.HttpClient, Apache HC5, Netty z SslContextBuilder.forClient() + endpointIdentificationAlgorithm robią to (w Netty trzeba jawnie!); surowy SSLSocket i SSLEngine — nie. W laboratorium bez tego ustawienia połączenie z other.lab przy certyfikacie dla server.lab się udało — każdy posiadacz dowolnego certyfikatu od zaufanego CA może się podszyć.\n\nSNI (Server Name Indication) to nazwa hosta wysyłana przez klienta w ClientHello, żeby serwer z wieloma certyfikatami wybrał właściwy (06/03). JDK wysyła SNI automatycznie, gdy łączysz się po nazwie: serwer w laboratorium zobaczył „server.lab”; przy połączeniu po adresie IP — „(brak)”. Brak SNI kończy się zwykle domyślnym certyfikatem serwera i błędem nazwy (CDN, Ingress z wieloma hostami).",
+      "code": null,
+      "image": "netsec/ns12-12-3.svg",
+      "imageAlt": "Nazwa i SNI. Łańcuch: zaufane CA, ważność: TrustManager: PKIX. Nazwa: SAN = host: setEndpointIdentificationAlgorithm: RFC 6125. SNI: po nazwie: server.lab: po IP: brak: Ingress / CDN. Dwa niezależne sprawdzenia."
+    },
+    {
+      "type": "USAGE",
+      "heading": "mTLS, wersje protokołu i SSLEngine",
+      "body": "mTLS: serwer z setNeedClientAuth(true) (lub setWantClientAuth — opcjonalnie) żąda certyfikatu klienta i weryfikuje go swoim TrustManagerem. Bez certyfikatu: „SSLHandshakeException: (certificate_required) Received fatal alert: certificate_required”; z certyfikatem klient jest uwierzytelniony już na poziomie TLS — serwer odczytuje tożsamość z SSLSession.getPeerPrincipal() („O=JavaQuest Lab,CN=order-service”) i może ją mapować na uprawnienia (Spring Security X.509, service mesh z SPIFFE ID). Wersje: TLS 1.0/1.1 są wyłączone w JDK (jdk.tls.disabledAlgorithms), niezgodność wersji daje alert protocol_version — laboratorium: „SSLHandshakeException: (protocol_version) Received fatal alert: protocol_version”.\n\nSSLEngine to TLS bez gniazda: zamienia bajty aplikacji na rekordy TLS (wrap) i odwrotnie (unwrap) — dla NIO z Selectorem (12/03) i dla Netty (SslHandler, opcjonalnie z natywnym OpenSSL przez netty-tcnative). Programowanie SSLEngine ręcznie jest trudne (stany HandshakeStatus, BUFFER_OVERFLOW/UNDERFLOW, zadania delegowane) — w praktyce używa się Netty SslHandler albo gniazd blokujących na wątkach wirtualnych (12/10).",
+      "code": null,
+      "image": "netsec/ns12-12-4.svg",
+      "imageAlt": "mTLS i wersje. mTLS: setNeedClientAuth: bez certyfikatu: certificate_required: klient: CN=order-service. Wersje: JDK 25: TLS 1.3, 1.2: 1.2 vs tylko 1.3: protocol_version. Spring Boot: SSL bundles: reload-on-update: client-auth=need. SSLEngine: Netty SslHandler."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki TLS w kodzie Java",
+      "body": "„Trust all” TrustManager lub HostnameVerifier zwracający true (laboratorium: klient trust-all rozmawiał z podszywaczem: OK TLSv1.3 TLS_AES_256_GCM_SHA384) — kopiowane ze Stack Overflow „na chwilę” i zostawiane w produkcji. Surowy SSLSocket lub SSLEngine bez setEndpointIdentificationAlgorithm. Zastąpienie cacerts własnym truststore (publiczne usługi przestają działać — wtedy ktoś dodaje trust-all). Połączenie po IP bez SAN IP i bez SNI.\n\nInne: wyłączanie weryfikacji w testach przez globalne ustawienia (HttpsURLConnection.setDefaultHostnameVerifier) wyciekające do produkcji, -Djavax.net.ssl.trustStore wskazujący plik bez publicznych CA, klucze prywatne w repozytorium, certyfikaty bez EKU (serverAuth/clientAuth), brak rotacji i monitorowania ważności (alert 30 dni przed), javax.net.debug=all w produkcji (logi z danymi), Netty SslContext bez endpointIdentificationAlgorithm (domyślnie brak w starszych wersjach).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Spring Boot SSL bundles i diagnoza",
+      "body": "Spring Boot 3.1+ ma SSL bundles: spring.ssl.bundle.pem.<nazwa>.keystore.certificate/private-key i truststore.certificate (PEM) albo .jks.<nazwa> (keystore), z przeładowaniem przy zmianie plików (reload-on-update). Bundle przypisujesz serwerowi (server.ssl.bundle), klientom (RestClient/WebClient przez SslBundles i ClientHttpRequestFactorySettings), Kafce, Redisowi, MongoDB. To porządkuje konfigurację zamiast ręcznego budowania SSLContext i ogranicza pokusę trust-all.\n\nDiagnoza: openssl s_client -connect host:443 -servername host -showcerts (łańcuch, wystawca, SAN), keytool -list -v -keystore … (co jest w magazynie), -Djavax.net.debug=ssl:handshake:verbose (w środowisku testowym), wyjątki: „PKIX path building failed / unable to find valid certification path” = brak CA w truststore, „No subject alternative DNS name matching X” = zła nazwa, „certificate_required/bad_certificate” = mTLS, „protocol_version / handshake_failure” = wersje lub szyfry.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "TrustManager, który ufa wszystkim",
+      "body": "Antywzorzec spotykany w kodzie produkcyjnym — i surowe gniazdo bez weryfikacji nazwy.",
+      "code": "TrustManager[] trustAll = { new X509TrustManager() {\n  public void checkClientTrusted(X509Certificate[] c, String a) { }\n  public void checkServerTrusted(X509Certificate[] c, String a) { }   // akceptuje KAŻDY certyfikat\n  public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }\n}};\nSSLContext ctx = SSLContext.getInstance(\"TLS\");\nctx.init(null, trustAll, null);                                       // laboratorium: rozmowa z podszywaczem\nHttpsURLConnection.setDefaultHostnameVerifier((h, s) -> true);         // globalnie, dla całej JVM\n\nSSLSocket s = (SSLSocket) SSLSocketFactory.getDefault().createSocket(\"10.0.0.7\", 8443);\ns.startHandshake();                                                   // brak weryfikacji nazwy, brak SNI, brak timeoutów\n// -Djavax.net.ssl.trustStore=corp-only.jks — publiczne CA zniknęły"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Dodatkowe CA, weryfikacja nazwy i SSL bundle",
+      "body": "Konfiguracja deklaratywna w Spring Boot i poprawne surowe gniazdo.",
+      "code": "# application.yml — Spring Boot 3.1+\nspring.ssl.bundle.pem:\n  corp:\n    truststore.certificate: classpath:certs/corp-root-ca.pem\n    reload-on-update: true\n  partner-mtls:\n    keystore:\n      certificate: file:/etc/certs/client.pem\n      private-key: file:/etc/certs/client.key\n    truststore.certificate: classpath:certs/partner-ca.pem\n\n// RestClient z bundle (domyślne CA JDK dla innych klientów zostają)\nRestClient partner(RestClient.Builder b, SslBundles bundles) {\n  var settings = ClientHttpRequestFactorySettings.defaults().withSslBundle(bundles.getBundle(\"partner-mtls\"));\n  return b.requestFactory(ClientHttpRequestFactoryBuilder.jdk().build(settings)).baseUrl(\"https://partner.example\").build();\n}\n\n// surowe gniazdo: kontekst z bundle + weryfikacja nazwy + SNI\nSSLContext ctx = bundles.getBundle(\"corp\").createSslContext();\nSSLParameters p = socket.getSSLParameters();\np.setEndpointIdentificationAlgorithm(\"HTTPS\");\np.setServerNames(List.of(new SNIHostName(host)));\nsocket.setSSLParameters(p);"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "SSLContext = KeyManager (własna tożsamość) + TrustManager (komu ufasz); domyślny truststore nie zna firmowego CA (PKIX: „unable to find valid certification path”) — dodaj CA obok cacerts, nie zamiast, i nigdy nie stosuj trust-all (laboratorium: trust-all rozmawiał z podszywaczem). Surowy SSLSocket/SSLEngine nie sprawdza nazwy hosta bez setEndpointIdentificationAlgorithm(\"HTTPS\") — połączenie z other.lab przy certyfikacie server.lab się udało; HttpClient sprawdza domyślnie. SNI wysyłane przy połączeniu po nazwie, nie po IP. mTLS: setNeedClientAuth, tożsamość z getPeerPrincipal. TLS 1.3/1.2 domyślnie w JDK 25. Spring Boot: SSL bundles.\n\nŹródła:\nJava SE 25: JSSE Reference Guide — https://docs.oracle.com/en/java/javase/25/security/java-secure-socket-extension-jsse-reference-guide.html\nJava SE 25: SSLParameters.setEndpointIdentificationAlgorithm — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/javax/net/ssl/SSLParameters.html\nRFC 6125: Service Identity in TLS — https://www.rfc-editor.org/rfc/rfc6125.html\nRFC 8446: TLS 1.3 — https://www.rfc-editor.org/rfc/rfc8446.html\nRFC 6066: TLS Extensions (SNI) — https://www.rfc-editor.org/rfc/rfc6066.html\nSpring Boot: SSL Bundles — https://docs.spring.io/spring-boot/reference/features/ssl.html\nNetty: SslHandler i hostname verification — https://netty.io/4.1/api/io/netty/handler/ssl/SslHandler.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "PKIX path building failed — przygotuj analizę i test poprawki.\nKlient Java nie łączy się z wewnętrznym API, curl działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: default_truststore.",
+      "solution": "Wniosek: Firmowe CA nie jest w truststore JVM.\nSprawdzenie: Komunikat, keytool -list.\nOdbiór: Dodanie CA (bundle) obok cacerts.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Publiczne API przestały działać — przygotuj analizę i test poprawki.\nPo dodaniu -Djavax.net.ssl.trustStore wszystkie zewnętrzne HTTPS padają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zamiast vs obok.",
+      "solution": "Wniosek: Truststore zastąpiony, bez publicznych CA.\nSprawdzenie: keytool -list.\nOdbiór: Truststore = cacerts + CA firmowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Trust-all w produkcji — przygotuj analizę i test poprawki.\nAudyt znalazł X509TrustManager z pustymi metodami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: podszywacz.",
+      "solution": "Wniosek: Obejście PKIX „na chwilę”.\nSprawdzenie: Przegląd kodu, Semgrep.\nOdbiór: Właściwe CA, usunięcie trust-all.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Własny protokół bez weryfikacji nazwy — przygotuj analizę i test poprawki.\nPentest podszył się pod serwer certyfikatem od tego samego CA.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: other.lab.",
+      "solution": "Wniosek: SSLSocket bez setEndpointIdentificationAlgorithm.\nSprawdzenie: Kod klienta.\nOdbiór: HTTPS endpoint identification.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Netty bez weryfikacji nazwy — przygotuj analizę i test poprawki.\nKlient Netty akceptuje certyfikat dla innej nazwy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Netty.",
+      "solution": "Wniosek: SslContext bez endpointIdentificationAlgorithm.\nSprawdzenie: Test z inną nazwą.\nOdbiór: SSLParameters w SslHandler.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zły certyfikat z Ingress — przygotuj analizę i test poprawki.\nKlient dostaje certyfikat domyślny Ingress.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: sni_by_ip.",
+      "solution": "Wniosek: Brak SNI (połączenie po IP).\nSprawdzenie: openssl s_client bez/z -servername.\nOdbiór: Połączenie po nazwie, SNI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "No subject alternative DNS name — przygotuj analizę i test poprawki.\nPo migracji nazwy hosta błąd weryfikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/07.",
+      "solution": "Wniosek: Certyfikat bez nowej nazwy w SAN.\nSprawdzenie: openssl x509 -text.\nOdbiór: Nowy certyfikat z SAN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "certificate_required — przygotuj analizę i test poprawki.\nWywołania partnera kończą się alertem certificate_required.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: mTLS.",
+      "solution": "Wniosek: Partner wymaga mTLS, klient bez certyfikatu.\nSprawdzenie: javax.net.debug.\nOdbiór: KeyManager z certyfikatem klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "bad_certificate w mTLS — przygotuj analizę i test poprawki.\nCertyfikat klienta odrzucany.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. EKU.",
+      "solution": "Wniosek: Brak EKU clientAuth lub inne CA.\nSprawdzenie: openssl x509 -text.\nOdbiór: Certyfikat z clientAuth od CA partnera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "protocol_version — przygotuj analizę i test poprawki.\nStary system nie łączy się z nowym serwerem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Niezgodność wersji TLS.\nSprawdzenie: Alert w logach.\nOdbiór: Ustalenie wspólnej wersji ≥ 1.2.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TLS 1.0 legacy — przygotuj analizę i test poprawki.\nIntegracja z systemem wspierającym tylko TLS 1.0.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bezpieczeństwo.",
+      "solution": "Wniosek: TLS 1.0 wyłączony w JDK.\nSprawdzenie: jdk.tls.disabledAlgorithms.\nOdbiór: Aktualizacja systemu / proxy terminujące.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat wygasł w nocy — przygotuj analizę i test poprawki.\nWszystkie połączenia padają o północy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Operacje.",
+      "solution": "Wniosek: Brak monitorowania ważności.\nSprawdzenie: Daty notAfter.\nOdbiór: Alert 30 dni wcześniej, automatyczna rotacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rotacja wymaga restartu — przygotuj analizę i test poprawki.\nNowy certyfikat działa dopiero po restarcie aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring Boot.",
+      "solution": "Wniosek: SSLContext tworzony raz.\nSprawdzenie: Konfiguracja.\nOdbiór: reload-on-update w SSL bundles.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz w repozytorium — przygotuj analizę i test poprawki.\nKlucz prywatny certyfikatu w Git.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sekrety.",
+      "solution": "Wniosek: Brak zarządzania sekretami.\nSprawdzenie: Skan repozytorium.\nOdbiór: Vault/Secrets Manager, rotacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Globalny HostnameVerifier — przygotuj analizę i test poprawki.\nTesty ustawiają setDefaultHostnameVerifier, produkcja też.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Globalny stan JVM.\nSprawdzenie: Przegląd.\nOdbiór: Lokalna konfiguracja testowa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "javax.net.debug w produkcji — przygotuj analizę i test poprawki.\nLogi pełne danych handshake.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Diagnoza.",
+      "solution": "Wniosek: Diagnostyka zostawiona.\nSprawdzenie: Konfiguracja JVM.\nOdbiór: Tylko krótko w testach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "LDAPS bez weryfikacji — przygotuj analizę i test poprawki.\nKlient LDAP akceptuje dowolny certyfikat.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. LDAP.",
+      "solution": "Wniosek: Brak endpoint identification \"LDAPS\".\nSprawdzenie: Test z inną nazwą.\nOdbiór: Algorytm \"LDAPS\".\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SSLEngine BUFFER_OVERFLOW — przygotuj analizę i test poprawki.\nWłasny kod NIO z TLS gubi dane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SSLEngine.",
+      "solution": "Wniosek: Niepoprawna obsługa wrap/unwrap.\nSprawdzenie: Testy.\nOdbiór: Netty SslHandler zamiast ręcznego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Połączenie po IP bez SAN IP — przygotuj analizę i test poprawki.\nWeryfikacja nazwy odrzuca połączenie po adresie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 6125.",
+      "solution": "Wniosek: Certyfikat tylko z DNS.\nSprawdzenie: SAN.\nOdbiór: Łączenie po nazwie lub SAN IP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Inspekcja TLS proxy — przygotuj analizę i test poprawki.\nW firmie wszystkie certyfikaty mają wystawcę proxy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/01.",
+      "solution": "Wniosek: Proxy z inspekcją TLS.\nSprawdzenie: s_client issuer.\nOdbiór: CA proxy w truststore, wyjątki dla mTLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Laboratorium: bez weryfikacji nazwy połączenie z other.lab się udało („OK TLSv1.3 TLS_AES_256_GCM_SHA384”), z weryfikacją — „SSLHandshakeException: No subject alternative DNS name matching other.lab found.”. Opisz atak, który umożliwia brak weryfikacji, gdy wszystkie usługi firmy mają certyfikaty od jednego wewnętrznego CA.",
+      "hint": "Dowolny certyfikat od CA.",
+      "solution": "Atakujący, który przejmie dowolną usługę z certyfikatem od firmowego CA (np. mało ważny serwis testowy) albo uzyska certyfikat dla własnej nazwy, może przechwycić ruch (ARP/DNS spoofing, przejęcie IP) do usługi krytycznej — klient sprawdzi tylko, że certyfikat jest od zaufanego CA, nie że jest dla payments.internal. Weryfikacja nazwy (SAN = host) wiąże certyfikat z tożsamością usługi. Dodatkowo: osobne CA pośrednie per środowisko, krótkie certyfikaty."
+    },
+    {
+      "prompt": "Napisz metodę tworzącą SSLContext z domyślnymi CA JDK i dodatkowym CA firmowym z pliku PEM (jak w laboratorium) i wyjaśnij, dlaczego nie wystarczy -Djavax.net.ssl.trustStore=corp.p12.",
+      "hint": "Obok, nie zamiast.",
+      "solution": "Załaduj CA z PEM przez CertificateFactory, utwórz pusty KeyStore PKCS12, skopiuj getAcceptedIssuers() domyślnego TrustManagera (init((KeyStore) null)), dodaj CA firmowe, zainicjuj TrustManagerFactory tym magazynem, SSLContext.init(null, tm, null). -Djavax.net.ssl.trustStore=corp.p12 zastępuje cacerts dla całej JVM — jeśli plik ma tylko CA firmowe, wszystkie publiczne HTTPS (płatności, SaaS, Maven) zaczną zwracać PKIX; alternatywa: import CA do kopii cacerts lub SSL bundle tylko dla wybranych klientów."
+    },
+    {
+      "prompt": "Zaprojektuj mTLS między order-service a payment-service (Spring Boot): certyfikaty, konfiguracja obu stron, autoryzacja na podstawie tożsamości z certyfikatu, rotacja.",
+      "hint": "SSL bundles, getPeerPrincipal.",
+      "solution": "CA pośrednie dla usług wewnętrznych; certyfikat order-service (EKU clientAuth, SAN URI spiffe://corp/order-service lub CN), payment-service (serverAuth, SAN DNS). payment-service: server.ssl.bundle z keystore i truststore = CA wewnętrzne, server.ssl.client-auth=need; Spring Security x509() mapujące CN/SAN na rolę (tylko order-service może POST /charges). order-service: RestClient z bundle (keystore klienta + truststore). Rotacja: certyfikaty 24–72 h z cert-manager/SPIRE, reload-on-update, alert na ważność. Test: klient bez certyfikatu → certificate_required (laboratorium), z certyfikatem innego CA → bad_certificate."
+    },
+    {
+      "prompt": "Przy połączeniu po IP serwer nie dostał SNI („OK TLSv1.3 TLS_AES_256_GCM_SHA384 peer=CN=server.lab odp=echo:hello | SNI=(brak)”). Wyjaśnij skutki dla klienta łączącego się z Ingress obsługującym 20 domen i podaj poprawkę.",
+      "hint": "Domyślny certyfikat.",
+      "solution": "Bez SNI Ingress/CDN nie wie, której domeny dotyczy połączenie — zwraca certyfikat domyślny (fake cert Ingress NGINX lub pierwszy z listy) i routing domyślny. Klient z weryfikacją nazwy dostanie błąd nazwy; bez weryfikacji — połączy się z niewłaściwą usługą. Poprawka: łączyć się po nazwie (JDK wyśle SNI), a jeśli adres musi być stały — ustawić SNI jawnie (SSLParameters.setServerNames(new SNIHostName(\"api.example\"))) i zweryfikować tę nazwę."
+    },
+    {
+      "prompt": "Znalazłeś w kodzie produkcyjnym trust-all TrustManager dodany „bo PKIX”. Laboratorium: trust-all połączył się z podszywaczem. Przygotuj plan naprawy krok po kroku, który nie zepsuje integracji.",
+      "hint": "Ustal, jakiego CA brakuje.",
+      "solution": "1) Ustal hosty, z którymi łączy się ten klient, i openssl s_client -showcerts — który wystawca. 2) Pozyskaj właściwe CA (firmowe/proxy/partnera), zweryfikuj odcisk z właścicielem. 3) Dodaj je do SSL bundle/truststore obok cacerts tylko dla tego klienta. 4) Usuń trust-all i globalny HostnameVerifier. 5) Testy: połączenie poprawne, podszywacz odrzucony, zła nazwa odrzucona (jak laboratorium). 6) Reguła statycznej analizy (Semgrep/Sonar: X509TrustManager z pustym checkServerTrusted), monitoring błędów TLS po wdrożeniu."
+    },
+    {
+      "prompt": "Klient TLS 1.2 łączy się z serwerem tylko TLS 1.3: „SSLHandshakeException: (protocol_version) Received fatal alert: protocol_version”. Jakie są różnice TLS 1.2 i 1.3 istotne dla programisty Java i kiedy można wymusić tylko 1.3?",
+      "hint": "Handshake, szyfry, kompatybilność.",
+      "solution": "TLS 1.3: 1-RTT handshake (0-RTT opcjonalnie), tylko szyfry AEAD i ECDHE (forward secrecy zawsze), zaszyfrowany certyfikat serwera, prostsza konfiguracja (5 zestawów szyfrów). TLS 1.2: dłuższy handshake, więcej zestawów (trzeba ograniczać do ECDHE+AEAD). Wymusić tylko 1.3 można, gdy wszyscy klienci to wspierają (JDK 11+, nowoczesne biblioteki); dla integracji ze starszymi systemami zostaw 1.2 z silnymi szyframi. TLS 1.0/1.1 — nigdy (wyłączone w JDK)."
+    },
+    {
+      "prompt": "Własny serwer NIO (12/03) ma obsługiwać TLS. Porównaj: ręczny SSLEngine, Netty SslHandler, blokujące SSLServerSocket na wątkach wirtualnych.",
+      "hint": "Złożoność vs skalowanie.",
+      "solution": "Ręczny SSLEngine: pełna kontrola, ale skomplikowane stany (NEED_WRAP/UNWRAP/TASK, overflow/underflow, renegocjacja/klucze), łatwo o błędy bezpieczeństwa — tylko gdy naprawdę konieczne. Netty SslHandler: sprawdzony, wydajny (opcjonalnie OpenSSL), ALPN, SNI, weryfikacja nazwy konfigurowalna — standard dla serwerów nieblokujących. SSLServerSocket + wątki wirtualne (12/10): prosty kod blokujący jak w laboratorium, dobre skalowanie przy I/O — świetny wybór dla nowych usług na JDK 21+."
+    },
+    {
+      "prompt": "Napisz zestaw testów negatywnych TLS (JUnit) dla klienta partnera, na wzór laboratorium.",
+      "hint": "Cztery serwery testowe.",
+      "solution": "W teście generuj PKI (BouncyCastle lub pliki testowe): (1) serwer z certyfikatem od nieznanego CA → oczekuj SSLHandshakeException „unable to find valid certification path”; (2) poprawne CA, certyfikat dla innej nazwy → „No subject alternative DNS name”; (3) certyfikat wygasły (notAfter w przeszłości) → CertificateExpiredException w przyczynie; (4) serwer tylko TLS 1.0/1.1 → handshake failure; (5) mTLS bez certyfikatu klienta → certificate_required; (6) pozytywny: poprawny serwer → odpowiedź. Każdy test z timeoutem i asercją na typ błędu."
+    },
+    {
+      "prompt": "Opisz, co zrobić krok po kroku przy błędzie „PKIX path building failed” w produkcji, nie wyłączając weryfikacji.",
+      "hint": "Łańcuch, magazyn, nazwa.",
+      "solution": "1) openssl s_client -connect host:port -servername host -showcerts — kto wystawił i czy serwer wysyła pełny łańcuch (brak pośredniego CA to częsta przyczyna po stronie serwera). 2) keytool -list -v -keystore <truststore aplikacji> — czy jest root/pośredni. 3) Sprawdź, czy połączenie nie idzie przez proxy z inspekcją TLS (wystawca = proxy, 11/01). 4) Napraw: serwer wysyła pełny łańcuch albo dodaj brakujące CA do bundle/truststore (obok cacerts). 5) -Djavax.net.debug=ssl:handshake w środowisku testowym, jeśli dalej niejasne. 6) Potwierdź testem."
+    },
+    {
+      "prompt": "Ułóż checklistę przeglądu kodu TLS w aplikacji Java (8 punktów) na podstawie laboratorium.",
+      "hint": "Zaufanie, nazwa, SNI, mTLS, wersje, rotacja.",
+      "solution": "1) Brak trust-all TrustManagera i HostnameVerifier zwracającego true. 2) Dodatkowe CA obok cacerts (SSL bundle), nie zamiast. 3) Surowe SSLSocket/SSLEngine/Netty z setEndpointIdentificationAlgorithm(\"HTTPS\"/\"LDAPS\"). 4) Połączenia po nazwie (SNI) lub jawne SNI. 5) TLS 1.2+ (1.3 gdzie możliwe), brak przestarzałych szyfrów. 6) mTLS: EKU clientAuth, autoryzacja po tożsamości z certyfikatu. 7) Klucze poza repozytorium, rotacja i reload, alert ważności. 8) Testy negatywne: nieznane CA, zła nazwa, brak certyfikatu klienta, zła wersja."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "PKIX path building failed — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Truststore zastąpiony, bez publicznych CA",
+        "B": "SSLSocket bez setEndpointIdentificationAlgorithm",
+        "C": "Firmowe CA nie jest w truststore JVM",
+        "D": "Obejście PKIX „na chwilę”"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: default_truststore.",
+      "code": "Klient Java nie łączy się z wewnętrznym API, curl działa."
+    },
+    {
+      "question": "PKIX path building failed — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu, Semgrep",
+        "B": "keytool -list",
+        "C": "Kod klienta",
+        "D": "Komunikat, keytool -list"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: default_truststore.",
+      "code": "Klient Java nie łączy się z wewnętrznym API, curl działa."
+    },
+    {
+      "question": "PKIX path building failed — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Truststore = cacerts + CA firmowe",
+        "B": "Dodanie CA (bundle) obok cacerts",
+        "C": "HTTPS endpoint identification",
+        "D": "Właściwe CA, usunięcie trust-all"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: default_truststore.",
+      "code": "Klient Java nie łączy się z wewnętrznym API, curl działa."
+    },
+    {
+      "question": "Publiczne API przestały działać — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Truststore zastąpiony, bez publicznych CA",
+        "B": "Firmowe CA nie jest w truststore JVM",
+        "C": "SSLSocket bez setEndpointIdentificationAlgorithm",
+        "D": "Obejście PKIX „na chwilę”"
+      },
+      "correct": "A",
+      "explanation": "Zamiast vs obok.",
+      "code": "Po dodaniu -Djavax.net.ssl.trustStore wszystkie zewnętrzne HTTPS padają."
+    },
+    {
+      "question": "Publiczne API przestały działać — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Komunikat, keytool -list",
+        "B": "Przegląd kodu, Semgrep",
+        "C": "Kod klienta",
+        "D": "keytool -list"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zamiast vs obok.",
+      "code": "Po dodaniu -Djavax.net.ssl.trustStore wszystkie zewnętrzne HTTPS padają."
+    },
+    {
+      "question": "Publiczne API przestały działać — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Truststore = cacerts + CA firmowe",
+        "B": "Właściwe CA, usunięcie trust-all",
+        "C": "Dodanie CA (bundle) obok cacerts",
+        "D": "HTTPS endpoint identification"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zamiast vs obok.",
+      "code": "Po dodaniu -Djavax.net.ssl.trustStore wszystkie zewnętrzne HTTPS padają."
+    },
+    {
+      "question": "Trust-all w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firmowe CA nie jest w truststore JVM",
+        "B": "SSLSocket bez setEndpointIdentificationAlgorithm",
+        "C": "Obejście PKIX „na chwilę”",
+        "D": "Truststore zastąpiony, bez publicznych CA"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: podszywacz.",
+      "code": "Audyt znalazł X509TrustManager z pustymi metodami."
+    },
+    {
+      "question": "Trust-all w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod klienta",
+        "B": "Przegląd kodu, Semgrep",
+        "C": "keytool -list",
+        "D": "Komunikat, keytool -list"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: podszywacz.",
+      "code": "Audyt znalazł X509TrustManager z pustymi metodami."
+    },
+    {
+      "question": "Trust-all w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "HTTPS endpoint identification",
+        "B": "Truststore = cacerts + CA firmowe",
+        "C": "Dodanie CA (bundle) obok cacerts",
+        "D": "Właściwe CA, usunięcie trust-all"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: podszywacz.",
+      "code": "Audyt znalazł X509TrustManager z pustymi metodami."
+    },
+    {
+      "question": "Własny protokół bez weryfikacji nazwy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firmowe CA nie jest w truststore JVM",
+        "B": "Truststore zastąpiony, bez publicznych CA",
+        "C": "SSLSocket bez setEndpointIdentificationAlgorithm",
+        "D": "Obejście PKIX „na chwilę”"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: other.lab.",
+      "code": "Pentest podszył się pod serwer certyfikatem od tego samego CA."
+    },
+    {
+      "question": "Własny protokół bez weryfikacji nazwy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu, Semgrep",
+        "B": "Kod klienta",
+        "C": "Komunikat, keytool -list",
+        "D": "keytool -list"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: other.lab.",
+      "code": "Pentest podszył się pod serwer certyfikatem od tego samego CA."
+    },
+    {
+      "question": "Własny protokół bez weryfikacji nazwy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "HTTPS endpoint identification",
+        "B": "Truststore = cacerts + CA firmowe",
+        "C": "Właściwe CA, usunięcie trust-all",
+        "D": "Dodanie CA (bundle) obok cacerts"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: other.lab.",
+      "code": "Pentest podszył się pod serwer certyfikatem od tego samego CA."
+    },
+    {
+      "question": "Netty bez weryfikacji nazwy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Obejście PKIX „na chwilę”",
+        "B": "SslContext bez endpointIdentificationAlgorithm",
+        "C": "Firmowe CA nie jest w truststore JVM",
+        "D": "Truststore zastąpiony, bez publicznych CA"
+      },
+      "correct": "B",
+      "explanation": "Netty.",
+      "code": "Klient Netty akceptuje certyfikat dla innej nazwy."
+    },
+    {
+      "question": "Netty bez weryfikacji nazwy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu, Semgrep",
+        "B": "Komunikat, keytool -list",
+        "C": "Test z inną nazwą",
+        "D": "keytool -list"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Netty.",
+      "code": "Klient Netty akceptuje certyfikat dla innej nazwy."
+    },
+    {
+      "question": "Netty bez weryfikacji nazwy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SSLParameters w SslHandler",
+        "B": "Truststore = cacerts + CA firmowe",
+        "C": "Dodanie CA (bundle) obok cacerts",
+        "D": "Właściwe CA, usunięcie trust-all"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Netty.",
+      "code": "Klient Netty akceptuje certyfikat dla innej nazwy."
+    },
+    {
+      "question": "Zły certyfikat z Ingress — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Obejście PKIX „na chwilę”",
+        "B": "Firmowe CA nie jest w truststore JVM",
+        "C": "Truststore zastąpiony, bez publicznych CA",
+        "D": "Brak SNI (połączenie po IP)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: sni_by_ip.",
+      "code": "Klient dostaje certyfikat domyślny Ingress."
+    },
+    {
+      "question": "Zły certyfikat z Ingress — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client bez/z -servername",
+        "B": "keytool -list",
+        "C": "Komunikat, keytool -list",
+        "D": "Przegląd kodu, Semgrep"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: sni_by_ip.",
+      "code": "Klient dostaje certyfikat domyślny Ingress."
+    },
+    {
+      "question": "Zły certyfikat z Ingress — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Właściwe CA, usunięcie trust-all",
+        "B": "Truststore = cacerts + CA firmowe",
+        "C": "Dodanie CA (bundle) obok cacerts",
+        "D": "Połączenie po nazwie, SNI"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: sni_by_ip.",
+      "code": "Klient dostaje certyfikat domyślny Ingress."
+    },
+    {
+      "question": "No subject alternative DNS name — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firmowe CA nie jest w truststore JVM",
+        "B": "Certyfikat bez nowej nazwy w SAN",
+        "C": "Obejście PKIX „na chwilę”",
+        "D": "Truststore zastąpiony, bez publicznych CA"
+      },
+      "correct": "B",
+      "explanation": "11/07.",
+      "code": "Po migracji nazwy hosta błąd weryfikacji."
+    },
+    {
+      "question": "No subject alternative DNS name — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Komunikat, keytool -list",
+        "B": "Przegląd kodu, Semgrep",
+        "C": "openssl x509 -text",
+        "D": "keytool -list"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/07.",
+      "code": "Po migracji nazwy hosta błąd weryfikacji."
+    },
+    {
+      "question": "No subject alternative DNS name — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Truststore = cacerts + CA firmowe",
+        "B": "Właściwe CA, usunięcie trust-all",
+        "C": "Dodanie CA (bundle) obok cacerts",
+        "D": "Nowy certyfikat z SAN"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/07.",
+      "code": "Po migracji nazwy hosta błąd weryfikacji."
+    },
+    {
+      "question": "certificate_required — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Partner wymaga mTLS, klient bez certyfikatu",
+        "B": "Truststore zastąpiony, bez publicznych CA",
+        "C": "Firmowe CA nie jest w truststore JVM",
+        "D": "Obejście PKIX „na chwilę”"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: mTLS.",
+      "code": "Wywołania partnera kończą się alertem certificate_required."
+    },
+    {
+      "question": "certificate_required — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Komunikat, keytool -list",
+        "B": "javax.net.debug",
+        "C": "keytool -list",
+        "D": "Przegląd kodu, Semgrep"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: mTLS.",
+      "code": "Wywołania partnera kończą się alertem certificate_required."
+    },
+    {
+      "question": "certificate_required — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodanie CA (bundle) obok cacerts",
+        "B": "Truststore = cacerts + CA firmowe",
+        "C": "KeyManager z certyfikatem klienta",
+        "D": "Właściwe CA, usunięcie trust-all"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: mTLS.",
+      "code": "Wywołania partnera kończą się alertem certificate_required."
+    },
+    {
+      "question": "bad_certificate w mTLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Truststore zastąpiony, bez publicznych CA",
+        "B": "Firmowe CA nie jest w truststore JVM",
+        "C": "Obejście PKIX „na chwilę”",
+        "D": "Brak EKU clientAuth lub inne CA"
+      },
+      "correct": "D",
+      "explanation": "EKU.",
+      "code": "Certyfikat klienta odrzucany."
+    },
+    {
+      "question": "bad_certificate w mTLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Komunikat, keytool -list",
+        "B": "keytool -list",
+        "C": "openssl x509 -text",
+        "D": "Przegląd kodu, Semgrep"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. EKU.",
+      "code": "Certyfikat klienta odrzucany."
+    },
+    {
+      "question": "bad_certificate w mTLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Właściwe CA, usunięcie trust-all",
+        "B": "Certyfikat z clientAuth od CA partnera",
+        "C": "Truststore = cacerts + CA firmowe",
+        "D": "Dodanie CA (bundle) obok cacerts"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. EKU.",
+      "code": "Certyfikat klienta odrzucany."
+    },
+    {
+      "question": "protocol_version — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niezgodność wersji TLS",
+        "B": "Obejście PKIX „na chwilę”",
+        "C": "Firmowe CA nie jest w truststore JVM",
+        "D": "Truststore zastąpiony, bez publicznych CA"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Stary system nie łączy się z nowym serwerem."
+    },
+    {
+      "question": "protocol_version — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu, Semgrep",
+        "B": "Alert w logach",
+        "C": "keytool -list",
+        "D": "Komunikat, keytool -list"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Stary system nie łączy się z nowym serwerem."
+    },
+    {
+      "question": "protocol_version — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Truststore = cacerts + CA firmowe",
+        "B": "Dodanie CA (bundle) obok cacerts",
+        "C": "Ustalenie wspólnej wersji ≥ 1.2",
+        "D": "Właściwe CA, usunięcie trust-all"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Stary system nie łączy się z nowym serwerem."
+    },
+    {
+      "question": "TLS 1.0 legacy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "TLS 1.0 wyłączony w JDK",
+        "B": "Obejście PKIX „na chwilę”",
+        "C": "Firmowe CA nie jest w truststore JVM",
+        "D": "Truststore zastąpiony, bez publicznych CA"
+      },
+      "correct": "A",
+      "explanation": "Bezpieczeństwo.",
+      "code": "Integracja z systemem wspierającym tylko TLS 1.0."
+    },
+    {
+      "question": "TLS 1.0 legacy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu, Semgrep",
+        "B": "Komunikat, keytool -list",
+        "C": "keytool -list",
+        "D": "jdk.tls.disabledAlgorithms"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bezpieczeństwo.",
+      "code": "Integracja z systemem wspierającym tylko TLS 1.0."
+    },
+    {
+      "question": "TLS 1.0 legacy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Truststore = cacerts + CA firmowe",
+        "B": "Dodanie CA (bundle) obok cacerts",
+        "C": "Właściwe CA, usunięcie trust-all",
+        "D": "Aktualizacja systemu / proxy terminujące"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bezpieczeństwo.",
+      "code": "Integracja z systemem wspierającym tylko TLS 1.0."
+    },
+    {
+      "question": "Certyfikat wygasł w nocy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak monitorowania ważności",
+        "B": "Obejście PKIX „na chwilę”",
+        "C": "Truststore zastąpiony, bez publicznych CA",
+        "D": "Firmowe CA nie jest w truststore JVM"
+      },
+      "correct": "A",
+      "explanation": "Operacje.",
+      "code": "Wszystkie połączenia padają o północy."
+    },
+    {
+      "question": "Certyfikat wygasł w nocy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "keytool -list",
+        "B": "Daty notAfter",
+        "C": "Przegląd kodu, Semgrep",
+        "D": "Komunikat, keytool -list"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Operacje.",
+      "code": "Wszystkie połączenia padają o północy."
+    },
+    {
+      "question": "Certyfikat wygasł w nocy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Truststore = cacerts + CA firmowe",
+        "B": "Dodanie CA (bundle) obok cacerts",
+        "C": "Alert 30 dni wcześniej, automatyczna rotacja",
+        "D": "Właściwe CA, usunięcie trust-all"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Operacje.",
+      "code": "Wszystkie połączenia padają o północy."
+    },
+    {
+      "question": "Rotacja wymaga restartu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Truststore zastąpiony, bez publicznych CA",
+        "B": "Obejście PKIX „na chwilę”",
+        "C": "SSLContext tworzony raz",
+        "D": "Firmowe CA nie jest w truststore JVM"
+      },
+      "correct": "C",
+      "explanation": "Spring Boot.",
+      "code": "Nowy certyfikat działa dopiero po restarcie aplikacji."
+    },
+    {
+      "question": "Rotacja wymaga restartu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "keytool -list",
+        "B": "Przegląd kodu, Semgrep",
+        "C": "Komunikat, keytool -list",
+        "D": "Konfiguracja"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring Boot.",
+      "code": "Nowy certyfikat działa dopiero po restarcie aplikacji."
+    },
+    {
+      "question": "Rotacja wymaga restartu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "reload-on-update w SSL bundles",
+        "B": "Dodanie CA (bundle) obok cacerts",
+        "C": "Właściwe CA, usunięcie trust-all",
+        "D": "Truststore = cacerts + CA firmowe"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring Boot.",
+      "code": "Nowy certyfikat działa dopiero po restarcie aplikacji."
+    },
+    {
+      "question": "Klucz w repozytorium — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Truststore zastąpiony, bez publicznych CA",
+        "B": "Brak zarządzania sekretami",
+        "C": "Firmowe CA nie jest w truststore JVM",
+        "D": "Obejście PKIX „na chwilę”"
+      },
+      "correct": "B",
+      "explanation": "Sekrety.",
+      "code": "Klucz prywatny certyfikatu w Git."
+    },
+    {
+      "question": "Klucz w repozytorium — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Komunikat, keytool -list",
+        "B": "Przegląd kodu, Semgrep",
+        "C": "Skan repozytorium",
+        "D": "keytool -list"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sekrety.",
+      "code": "Klucz prywatny certyfikatu w Git."
+    },
+    {
+      "question": "Klucz w repozytorium — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodanie CA (bundle) obok cacerts",
+        "B": "Właściwe CA, usunięcie trust-all",
+        "C": "Truststore = cacerts + CA firmowe",
+        "D": "Vault/Secrets Manager, rotacja"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sekrety.",
+      "code": "Klucz prywatny certyfikatu w Git."
+    },
+    {
+      "question": "Globalny HostnameVerifier — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Globalny stan JVM",
+        "B": "Truststore zastąpiony, bez publicznych CA",
+        "C": "Firmowe CA nie jest w truststore JVM",
+        "D": "Obejście PKIX „na chwilę”"
+      },
+      "correct": "A",
+      "explanation": "Pułapka.",
+      "code": "Testy ustawiają setDefaultHostnameVerifier, produkcja też."
+    },
+    {
+      "question": "Globalny HostnameVerifier — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu, Semgrep",
+        "B": "Przegląd",
+        "C": "Komunikat, keytool -list",
+        "D": "keytool -list"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Testy ustawiają setDefaultHostnameVerifier, produkcja też."
+    },
+    {
+      "question": "Globalny HostnameVerifier — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Lokalna konfiguracja testowa",
+        "B": "Truststore = cacerts + CA firmowe",
+        "C": "Właściwe CA, usunięcie trust-all",
+        "D": "Dodanie CA (bundle) obok cacerts"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Testy ustawiają setDefaultHostnameVerifier, produkcja też."
+    },
+    {
+      "question": "javax.net.debug w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firmowe CA nie jest w truststore JVM",
+        "B": "Diagnostyka zostawiona",
+        "C": "Obejście PKIX „na chwilę”",
+        "D": "Truststore zastąpiony, bez publicznych CA"
+      },
+      "correct": "B",
+      "explanation": "Diagnoza.",
+      "code": "Logi pełne danych handshake."
+    },
+    {
+      "question": "javax.net.debug w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Komunikat, keytool -list",
+        "B": "keytool -list",
+        "C": "Przegląd kodu, Semgrep",
+        "D": "Konfiguracja JVM"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Diagnoza.",
+      "code": "Logi pełne danych handshake."
+    },
+    {
+      "question": "javax.net.debug w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Truststore = cacerts + CA firmowe",
+        "B": "Dodanie CA (bundle) obok cacerts",
+        "C": "Tylko krótko w testach",
+        "D": "Właściwe CA, usunięcie trust-all"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Diagnoza.",
+      "code": "Logi pełne danych handshake."
+    },
+    {
+      "question": "LDAPS bez weryfikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Firmowe CA nie jest w truststore JVM",
+        "B": "Truststore zastąpiony, bez publicznych CA",
+        "C": "Brak endpoint identification \"LDAPS\"",
+        "D": "Obejście PKIX „na chwilę”"
+      },
+      "correct": "C",
+      "explanation": "LDAP.",
+      "code": "Klient LDAP akceptuje dowolny certyfikat."
+    },
+    {
+      "question": "LDAPS bez weryfikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu, Semgrep",
+        "B": "Test z inną nazwą",
+        "C": "keytool -list",
+        "D": "Komunikat, keytool -list"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. LDAP.",
+      "code": "Klient LDAP akceptuje dowolny certyfikat."
+    },
+    {
+      "question": "LDAPS bez weryfikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Algorytm \"LDAPS\"",
+        "B": "Truststore = cacerts + CA firmowe",
+        "C": "Dodanie CA (bundle) obok cacerts",
+        "D": "Właściwe CA, usunięcie trust-all"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. LDAP.",
+      "code": "Klient LDAP akceptuje dowolny certyfikat."
+    },
+    {
+      "question": "SSLEngine BUFFER_OVERFLOW — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Truststore zastąpiony, bez publicznych CA",
+        "B": "Firmowe CA nie jest w truststore JVM",
+        "C": "Obejście PKIX „na chwilę”",
+        "D": "Niepoprawna obsługa wrap/unwrap"
+      },
+      "correct": "D",
+      "explanation": "SSLEngine.",
+      "code": "Własny kod NIO z TLS gubi dane."
+    },
+    {
+      "question": "SSLEngine BUFFER_OVERFLOW — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "keytool -list",
+        "B": "Komunikat, keytool -list",
+        "C": "Testy",
+        "D": "Przegląd kodu, Semgrep"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SSLEngine.",
+      "code": "Własny kod NIO z TLS gubi dane."
+    },
+    {
+      "question": "SSLEngine BUFFER_OVERFLOW — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Netty SslHandler zamiast ręcznego",
+        "B": "Właściwe CA, usunięcie trust-all",
+        "C": "Truststore = cacerts + CA firmowe",
+        "D": "Dodanie CA (bundle) obok cacerts"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SSLEngine.",
+      "code": "Własny kod NIO z TLS gubi dane."
+    },
+    {
+      "question": "Połączenie po IP bez SAN IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Obejście PKIX „na chwilę”",
+        "B": "Certyfikat tylko z DNS",
+        "C": "Truststore zastąpiony, bez publicznych CA",
+        "D": "Firmowe CA nie jest w truststore JVM"
+      },
+      "correct": "B",
+      "explanation": "RFC 6125.",
+      "code": "Weryfikacja nazwy odrzuca połączenie po adresie."
+    },
+    {
+      "question": "Połączenie po IP bez SAN IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "keytool -list",
+        "B": "Przegląd kodu, Semgrep",
+        "C": "Komunikat, keytool -list",
+        "D": "SAN"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 6125.",
+      "code": "Weryfikacja nazwy odrzuca połączenie po adresie."
+    },
+    {
+      "question": "Połączenie po IP bez SAN IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodanie CA (bundle) obok cacerts",
+        "B": "Właściwe CA, usunięcie trust-all",
+        "C": "Łączenie po nazwie lub SAN IP",
+        "D": "Truststore = cacerts + CA firmowe"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 6125.",
+      "code": "Weryfikacja nazwy odrzuca połączenie po adresie."
+    },
+    {
+      "question": "Inspekcja TLS proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy z inspekcją TLS",
+        "B": "Firmowe CA nie jest w truststore JVM",
+        "C": "Truststore zastąpiony, bez publicznych CA",
+        "D": "Obejście PKIX „na chwilę”"
+      },
+      "correct": "A",
+      "explanation": "11/01.",
+      "code": "W firmie wszystkie certyfikaty mają wystawcę proxy."
+    },
+    {
+      "question": "Inspekcja TLS proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Komunikat, keytool -list",
+        "B": "s_client issuer",
+        "C": "Przegląd kodu, Semgrep",
+        "D": "keytool -list"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/01.",
+      "code": "W firmie wszystkie certyfikaty mają wystawcę proxy."
+    },
+    {
+      "question": "Inspekcja TLS proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodanie CA (bundle) obok cacerts",
+        "B": "Truststore = cacerts + CA firmowe",
+        "C": "Właściwe CA, usunięcie trust-all",
+        "D": "CA proxy w truststore, wyjątki dla mTLS"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/01.",
+      "code": "W firmie wszystkie certyfikaty mają wystawcę proxy."
+    },
+    {
+      "question": "Z czego składa się inicjalizacja SSLContext?",
+      "options": {
+        "A": "Tylko hasła",
+        "B": "Tylko certyfikat serwera",
+        "C": "KeyManager[], TrustManager[], SecureRandom",
+        "D": "Socket i port"
+      },
+      "correct": "C",
+      "explanation": "JSSE."
+    },
+    {
+      "question": "Do czego służy TrustManager?",
+      "options": {
+        "A": "Decyduje, którym certyfikatom (CA) ufać",
+        "B": "Przechowuje klucz prywatny",
+        "C": "Szyfruje dane",
+        "D": "Wybiera port"
+      },
+      "correct": "A",
+      "explanation": "Zaufanie."
+    },
+    {
+      "question": "Do czego służy KeyManager?",
+      "options": {
+        "A": "Weryfikuje cudze certyfikaty",
+        "B": "Dostarcza własny certyfikat i klucz",
+        "C": "Generuje CA",
+        "D": "Ustawia SNI"
+      },
+      "correct": "B",
+      "explanation": "Tożsamość."
+    },
+    {
+      "question": "Co zwrócił klient z domyślnym truststore?",
+      "options": {
+        "A": "certificate_required",
+        "B": "No subject alternative DNS name",
+        "C": "Połączono",
+        "D": "SSLHandshakeException: unable to find valid certification path to requested target"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Czy surowy SSLSocket domyślnie weryfikuje nazwę hosta?",
+      "options": {
+        "A": "Tylko w TLS 1.3",
+        "B": "Tylko z SNI",
+        "C": "Tak",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: other.lab."
+    },
+    {
+      "question": "Co włącza weryfikację nazwy w SSLSocket?",
+      "options": {
+        "A": "setNeedClientAuth(true)",
+        "B": "setEnabledProtocols",
+        "C": "setEndpointIdentificationAlgorithm(\"HTTPS\")",
+        "D": "setSoTimeout"
+      },
+      "correct": "C",
+      "explanation": "SSLParameters."
+    },
+    {
+      "question": "Jaki błąd dała weryfikacja nazwy dla other.lab?",
+      "options": {
+        "A": "PKIX path building failed",
+        "B": "SSLHandshakeException: No subject alternative DNS name matching other.lab found.",
+        "C": "protocol_version",
+        "D": "Brak błędu"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Czy java.net.http.HttpClient weryfikuje nazwę domyślnie?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie",
+        "C": "Tylko z proxy",
+        "D": "Tylko HTTP/2"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zobaczył serwer jako SNI przy połączeniu po nazwie?",
+      "options": {
+        "A": "server.lab",
+        "B": "localhost",
+        "C": "127.0.0.1",
+        "D": "(brak)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zobaczył serwer jako SNI przy połączeniu po IP?",
+      "options": {
+        "A": "127.0.0.1",
+        "B": "other.lab",
+        "C": "(brak)",
+        "D": "server.lab"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co się stało z klientem trust-all przy podszywaczu?",
+      "options": {
+        "A": "Odrzucił połączenie",
+        "B": "Połączył się z atakującym",
+        "C": "Dostał PKIX",
+        "D": "Dostał protocol_version"
+      },
+      "correct": "B",
+      "explanation": "Antywzorzec."
+    },
+    {
+      "question": "Co zrobił poprawny klient przy podszywaczu?",
+      "options": {
+        "A": "Zignorował",
+        "B": "Przełączył na HTTP",
+        "C": "Połączył się",
+        "D": "Odrzucił (brak zaufanej ścieżki)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która metoda serwera wymusza mTLS?",
+      "options": {
+        "A": "setUseClientMode(true)",
+        "B": "setNeedClientAuth(true)",
+        "C": "setSoTimeout",
+        "D": "setWantClientAuth(false)"
+      },
+      "correct": "B",
+      "explanation": "SSLServerSocket."
+    },
+    {
+      "question": "Jaki alert dostał klient bez certyfikatu w mTLS (TLS 1.3)?",
+      "options": {
+        "A": "protocol_version",
+        "B": "bad_record_mac",
+        "C": "unknown_ca",
+        "D": "certificate_required"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak serwer odczytuje tożsamość klienta mTLS?",
+      "options": {
+        "A": "SSLSession.getPeerPrincipal()",
+        "B": "Z SNI",
+        "C": "Z adresu IP",
+        "D": "Z nagłówka HTTP"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki alert przy kliencie TLS 1.2 i serwerze tylko 1.3?",
+      "options": {
+        "A": "handshake_success",
+        "B": "unknown_ca",
+        "C": "protocol_version",
+        "D": "certificate_required"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jakie protokoły są domyślnie włączone w JDK 25?",
+      "options": {
+        "A": "TLSv1,TLSv1.1",
+        "B": "TLSv1.0,TLSv1.3",
+        "C": "TLSv1.3,TLSv1.2",
+        "D": "SSLv3"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Do czego służy SSLEngine?",
+      "options": {
+        "A": "Do HTTP/3",
+        "B": "Do DNS",
+        "C": "Do generowania certyfikatów",
+        "D": "TLS bez gniazda — dla NIO i Netty"
+      },
+      "correct": "D",
+      "explanation": "wrap/unwrap."
+    },
+    {
+      "question": "Jaki mechanizm Spring Boot porządkuje konfigurację TLS?",
+      "options": {
+        "A": "SSL bundles",
+        "B": "Actuator",
+        "C": "Spring Batch",
+        "D": "RestTemplateBuilder"
+      },
+      "correct": "A",
+      "explanation": "Boot 3.1+."
+    },
+    {
+      "question": "Jakie rozszerzenie certyfikatu wskazuje użycie klienta?",
+      "options": {
+        "A": "keyCertSign",
+        "B": "EKU clientAuth",
+        "C": "SAN DNS",
+        "D": "basicConstraints CA:TRUE"
+      },
+      "correct": "B",
+      "explanation": "EKU."
+    },
+    {
+      "question": "Co sprawdza sama walidacja łańcucha?",
+      "options": {
+        "A": "Że certyfikat wystawiło zaufane CA",
+        "B": "Wersję TLS",
+        "C": "Że jest dla właściwego hosta",
+        "D": "Że host jest bezpieczny"
+      },
+      "correct": "A",
+      "explanation": "Łańcuch ≠ nazwa.",
+      "code": "Laboratorium: bez weryfikacji nazwy połączenie z other.lab się udało („OK TLSv1.3 TLS_AES_256_GCM_SHA384”), z weryfikacją — „SSLHandshakeException: No subject alternative DNS name matching other.lab found.”. Opisz atak, który umożliwia brak weryfikacji, gdy wszystkie usługi firmy mają certyfikaty od jednego wewnętrznego CA."
+    },
+    {
+      "question": "Czym naprawić klienta?",
+      "options": {
+        "A": "Trust-all",
+        "B": "Większym timeoutem",
+        "C": "setEndpointIdentificationAlgorithm(\"HTTPS\")",
+        "D": "Wyłączeniem SNI"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Laboratorium: bez weryfikacji nazwy połączenie z other.lab się udało („OK TLSv1.3 TLS_AES_256_GCM_SHA384”), z weryfikacją — „SSLHandshakeException: No subject alternative DNS name matching other.lab found.”. Opisz atak, który umożliwia brak weryfikacji, gdy wszystkie usługi firmy mają certyfikaty od jednego wewnętrznego CA."
+    },
+    {
+      "question": "Skąd wziąć domyślne CA w kodzie?",
+      "options": {
+        "A": "Z /etc/hosts",
+        "B": "TrustManagerFactory.init((KeyStore) null) i getAcceptedIssuers()",
+        "C": "Z internetu",
+        "D": "Z KeyManager"
+      },
+      "correct": "B",
+      "explanation": "JSSE.",
+      "code": "Napisz metodę tworzącą SSLContext z domyślnymi CA JDK i dodatkowym CA firmowym z pliku PEM (jak w laboratorium) i wyjaśnij, dlaczego nie wystarczy -Djavax.net.ssl.trustStore=corp.p12."
+    },
+    {
+      "question": "Co robi -Djavax.net.ssl.trustStore?",
+      "options": {
+        "A": "Wyłącza TLS",
+        "B": "Dodaje CA",
+        "C": "Ustawia SNI",
+        "D": "Zastępuje domyślny truststore całej JVM"
+      },
+      "correct": "D",
+      "explanation": "Zamiast.",
+      "code": "Napisz metodę tworzącą SSLContext z domyślnymi CA JDK i dodatkowym CA firmowym z pliku PEM (jak w laboratorium) i wyjaśnij, dlaczego nie wystarczy -Djavax.net.ssl.trustStore=corp.p12."
+    },
+    {
+      "question": "Gdzie serwer bierze tożsamość klienta?",
+      "options": {
+        "A": "Z certyfikatu (getPeerPrincipal / SAN)",
+        "B": "Z IP",
+        "C": "Z SNI",
+        "D": "Z nagłówka X-User"
+      },
+      "correct": "A",
+      "explanation": "mTLS.",
+      "code": "Zaprojektuj mTLS między order-service a payment-service (Spring Boot): certyfikaty, konfiguracja obu stron, autoryzacja na podstawie tożsamości z certyfikatu, rotacja."
+    },
+    {
+      "question": "Która właściwość Boot wymusza certyfikat klienta?",
+      "options": {
+        "A": "server.http2.enabled",
+        "B": "server.ssl.client-auth=need",
+        "C": "spring.ssl.reload",
+        "D": "server.ssl.enabled=false"
+      },
+      "correct": "B",
+      "explanation": "Konfiguracja.",
+      "code": "Zaprojektuj mTLS między order-service a payment-service (Spring Boot): certyfikaty, konfiguracja obu stron, autoryzacja na podstawie tożsamości z certyfikatu, rotacja."
+    },
+    {
+      "question": "Co zwraca Ingress bez SNI?",
+      "options": {
+        "A": "Nic",
+        "B": "Błąd 404",
+        "C": "Właściwy certyfikat zawsze",
+        "D": "Certyfikat domyślny"
+      },
+      "correct": "D",
+      "explanation": "06/03.",
+      "code": "Przy połączeniu po IP serwer nie dostał SNI („OK TLSv1.3 TLS_AES_256_GCM_SHA384 peer=CN=server.lab odp=echo:hello | SNI=(brak)”). Wyjaśnij skutki dla klienta łączącego się z Ingress obsługującym 20 domen i podaj poprawkę."
+    },
+    {
+      "question": "Jak wysłać SNI przy połączeniu po IP?",
+      "options": {
+        "A": "Nie da się",
+        "B": "setSoTimeout",
+        "C": "SSLParameters.setServerNames",
+        "D": "setNeedClientAuth"
+      },
+      "correct": "C",
+      "explanation": "SNI.",
+      "code": "Przy połączeniu po IP serwer nie dostał SNI („OK TLSv1.3 TLS_AES_256_GCM_SHA384 peer=CN=server.lab odp=echo:hello | SNI=(brak)”). Wyjaśnij skutki dla klienta łączącego się z Ingress obsługującym 20 domen i podaj poprawkę."
+    },
+    {
+      "question": "Pierwszy krok?",
+      "options": {
+        "A": "Usunąć TLS",
+        "B": "Zostawić trust-all",
+        "C": "Ustalić, którego CA brakuje (s_client -showcerts)",
+        "D": "Wyłączyć weryfikację nazwy"
+      },
+      "correct": "C",
+      "explanation": "Diagnoza.",
+      "code": "Znalazłeś w kodzie produkcyjnym trust-all TrustManager dodany „bo PKIX”. Laboratorium: trust-all połączył się z podszywaczem. Przygotuj plan naprawy krok po kroku, który nie zepsuje integracji."
+    },
+    {
+      "question": "Jak zapobiec powrotowi trust-all?",
+      "options": {
+        "A": "Komentarz w kodzie",
+        "B": "Reguła statycznej analizy i testy negatywne",
+        "C": "Większy timeout",
+        "D": "Restart"
+      },
+      "correct": "B",
+      "explanation": "Prewencja.",
+      "code": "Znalazłeś w kodzie produkcyjnym trust-all TrustManager dodany „bo PKIX”. Laboratorium: trust-all połączył się z podszywaczem. Przygotuj plan naprawy krok po kroku, który nie zepsuje integracji."
+    },
+    {
+      "question": "Jaki jest handshake TLS 1.3?",
+      "options": {
+        "A": "1-RTT",
+        "B": "4-RTT",
+        "C": "Brak",
+        "D": "3-RTT"
+      },
+      "correct": "A",
+      "explanation": "RFC 8446.",
+      "code": "Klient TLS 1.2 łączy się z serwerem tylko TLS 1.3: „SSLHandshakeException: (protocol_version) Received fatal alert: protocol_version”. Jakie są różnice TLS 1.2 i 1.3 istotne dla programisty Java i kiedy można wymusić tylko 1.3?"
+    },
+    {
+      "question": "Kiedy wymusić tylko TLS 1.3?",
+      "options": {
+        "A": "Zawsze",
+        "B": "Nigdy",
+        "C": "Tylko w testach",
+        "D": "Gdy wszyscy klienci go wspierają"
+      },
+      "correct": "D",
+      "explanation": "Kompatybilność.",
+      "code": "Klient TLS 1.2 łączy się z serwerem tylko TLS 1.3: „SSLHandshakeException: (protocol_version) Received fatal alert: protocol_version”. Jakie są różnice TLS 1.2 i 1.3 istotne dla programisty Java i kiedy można wymusić tylko 1.3?"
+    },
+    {
+      "question": "Który wariant jest najprostszy przy dobrej skalowalności?",
+      "options": {
+        "A": "UDP",
+        "B": "SSLServerSocket na wątkach wirtualnych",
+        "C": "Ręczny SSLEngine",
+        "D": "Brak TLS"
+      },
+      "correct": "B",
+      "explanation": "12/10.",
+      "code": "Własny serwer NIO (12/03) ma obsługiwać TLS. Porównaj: ręczny SSLEngine, Netty SslHandler, blokujące SSLServerSocket na wątkach wirtualnych."
+    },
+    {
+      "question": "Główna wada ręcznego SSLEngine?",
+      "options": {
+        "A": "Brak TLS 1.3",
+        "B": "Brak w JDK",
+        "C": "Złożona maszyna stanów i ryzyko błędów",
+        "D": "Wolny"
+      },
+      "correct": "C",
+      "explanation": "Złożoność.",
+      "code": "Własny serwer NIO (12/03) ma obsługiwać TLS. Porównaj: ręczny SSLEngine, Netty SslHandler, blokujące SSLServerSocket na wątkach wirtualnych."
+    },
+    {
+      "question": "Który test wykrywa brak weryfikacji nazwy?",
+      "options": {
+        "A": "Zły port",
+        "B": "Nieznane CA",
+        "C": "TLS 1.3",
+        "D": "Poprawne CA, certyfikat dla innej nazwy"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Napisz zestaw testów negatywnych TLS (JUnit) dla klienta partnera, na wzór laboratorium."
+    },
+    {
+      "question": "Który test wykrywa trust-all?",
+      "options": {
+        "A": "Nieznane CA (podszywacz) — musi być odrzucone",
+        "B": "mTLS z certyfikatem",
+        "C": "HTTP",
+        "D": "Poprawny serwer"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Napisz zestaw testów negatywnych TLS (JUnit) dla klienta partnera, na wzór laboratorium."
+    },
+    {
+      "question": "Częsta przyczyna po stronie serwera?",
+      "options": {
+        "A": "SNI",
+        "B": "TLS 1.3",
+        "C": "Zbyt silny szyfr",
+        "D": "Brak certyfikatu pośredniego w łańcuchu"
+      },
+      "correct": "D",
+      "explanation": "Łańcuch.",
+      "code": "Opisz, co zrobić krok po kroku przy błędzie „PKIX path building failed” w produkcji, nie wyłączając weryfikacji."
+    },
+    {
+      "question": "Czego nie robić?",
+      "options": {
+        "A": "Wyłączać weryfikacji",
+        "B": "Dodawać CA do bundle",
+        "C": "Używać s_client",
+        "D": "Sprawdzać łańcuch"
+      },
+      "correct": "A",
+      "explanation": "Bezpieczeństwo.",
+      "code": "Opisz, co zrobić krok po kroku przy błędzie „PKIX path building failed” w produkcji, nie wyłączając weryfikacji."
+    },
+    {
+      "question": "Który punkt wykryje błąd z other.lab?",
+      "options": {
+        "A": "Rotacja",
+        "B": "Endpoint identification w surowych gniazdach",
+        "C": "TLS 1.3",
+        "D": "Klucze poza repo"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Ułóż checklistę przeglądu kodu TLS w aplikacji Java (8 punktów) na podstawie laboratorium."
+    },
+    {
+      "question": "Jak dodać CA w Spring Boot?",
+      "options": {
+        "A": "Edycja cacerts w produkcji ręcznie",
+        "B": "Wyłączenie TLS",
+        "C": "SSL bundle",
+        "D": "Trust-all"
+      },
+      "correct": "C",
+      "explanation": "Boot.",
+      "code": "Ułóż checklistę przeglądu kodu TLS w aplikacji Java (8 punktów) na podstawie laboratorium."
+    }
+  ]
 }
