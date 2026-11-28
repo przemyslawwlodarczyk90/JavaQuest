@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Ponowienie: lekarstwo i trucizna",
+      "body": "Błędy przejściowe są normalne: restart instancji, zerwane połączenie keep-alive, chwilowe przeciążenie, failover bazy. Ponowienie żądania często zamienia taki błąd w sukces, którego użytkownik nawet nie zauważy. Ale to samo ponowienie w czasie prawdziwej awarii zwielokrotnia ruch do i tak przeciążonej usługi, a ponowienie nieidempotentnej operacji tworzy duplikaty zamówień i płatności. Wiele głośnych awarii (retry storm) zaczęło się od dobrze intencjonowanego @Retry na każdej warstwie.\n\nW tej lekcji poznasz, kiedy ponawiać (błędy przejściowe, operacje idempotentne), exponential backoff i full jitter, burzę ponowień i amplifikację w warstwach, retry budget, idempotencję z kluczem oraz Spring Retry i Resilience4j Retry. Laboratorium (Failure Lab) stawia łańcuch usług Spring Boot z Resilience4j Retry przed partnerem WireMock w stanie całkowitej awarii i mierzy liczbę żądań, które do niego docierają.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Kiedy ponawiać",
+      "body": "Ponawiaj błędy przejściowe: zerwanie połączenia (IOException, „connection reset”, „header parser received no bytes” — 12/05), connect refused/timeout (restart, failover), 503 z Retry-After, 429 po wskazanym czasie, 502/504 z proxy, błędy serializacji transakcji w bazie (40001). Nie ponawiaj błędów trwałych: 400, 401, 403, 404, 409, 422, błędów walidacji i logiki — kolejna próba da ten sam wynik.\n\nDrugi warunek to idempotencja operacji: GET, PUT (ustaw stan), DELETE są z definicji idempotentne (RFC 9110), POST — nie. Timeout odczytu jest szczególnie podstępny: nie wiesz, czy serwer wykonał operację. W laboratorium POST /orders trwał 1,5 s, klient zrezygnował po 1 s i ponowił — bez klucza idempotencji powstały 2 zamówienia z jednego kliknięcia.",
+      "code": null,
+      "image": "netsec/ns12-08-1.svg",
+      "imageAlt": "Kiedy ponawiać. Tak: zerwane połączenie: 503 + Retry-After, 429: 502/504, 40001. Nie: 400, 401, 403, 404: 409, 422: błędy logiki. Warunek: idempotentne GET/PUT/DELETE: POST z Idempotency-Key: w budżecie czasu. Timeout odczytu = niepewny stan."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Dzwonienie do zajętego biura",
+      "body": "Ponowienie to ponowne wybranie numeru, gdy połączenie się przerwało. Rozsądny człowiek odczeka chwilę, potem dłużej (backoff), a gdy wszyscy w firmie dzwonią w tym samym momencie po awarii centrali, każdy odczekuje losowo inaczej (jitter), żeby nie zablokować linii znowu. Retry na każdej warstwie to sytuacja, w której szef każe sekretarce dzwonić trzy razy, sekretarka każe stażyście dzwonić trzy razy, a stażysta wybiera numer trzy razy — biuro, które już i tak nie odbiera, dostaje 27 telefonów zamiast jednego. Klucz idempotencji to numer zamówienia podany przy każdej próbie: „to znowu ja w sprawie zamówienia 7f3c” zamiast „chcę zamówić”.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Amplifikacja w warstwach",
+      "body": "Partner zwraca 503 na wszystko. Klient wysyła 1 żądanie.\n\nA → B → C, każda warstwa Resilience4j Retry z maxAttempts=3: klient dostał 503 po 1,41 s, partner otrzymał 27 żądań. Statystyki warstw: A — 1 żądanie i 2 ponowienia, B — 3 żądania i 6 ponowień, C — 9 żądań i 18 ponowień. Każda warstwa mnoży ruch przez 3: 3 × 3 × 3 = 27.\n\nRetry tylko w A (B i C: maxAttempts=1): partner otrzymał 3 żądania, klient dostał 503 po 0,39 s. Ten sam efekt dla użytkownika, dziewięć razy mniejsze obciążenie partnera w trakcie awarii.",
+      "code": null,
+      "image": "netsec/ns12-08-2.svg",
+      "imageAlt": "Amplifikacja. A → B → C: 3 próby w każdej: 27 żądań do partnera: k^n. Retry tylko w A: B, C: 1 próba: 3 żądania: ten sam efekt dla klienta. Ukryte: HC5, nginx, Istio: Kafka, SDK: policz wszystkie warstwy. Laboratorium: Resilience4j Retry 2.2."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Resilience4j Retry z backoffem i jitterem",
+      "body": "Konfiguracja z laboratorium: tylko błędy przejściowe, wykładnicze opóźnienie z pełnym jitterem, zdarzenia do metryk.",
+      "code": "IntervalFunction fullJitter = attempt ->                          // AWS „full jitter”: losowo z [0, base · 2^n]\n    ThreadLocalRandom.current().nextLong(1, BASE_MS * (1L << attempt) + 1);\n\nRetry retry = Retry.of(\"partner\", RetryConfig.custom()\n    .maxAttempts(3)                                              // łącznie 3 próby (1 + 2 ponowienia)\n    .intervalFunction(fullJitter)\n    .retryOnException(e -> e instanceof HttpServerErrorException.ServiceUnavailable\n                        || e instanceof ResourceAccessException)    // przejściowe; 4xx nie\n    .failAfterMaxAttempts(true)\n    .build());\nretry.getEventPublisher().onRetry(e -> retries.increment());     // metryka ponowień\n\nString body = retry.executeSupplier(() -> client.get().uri(\"/partner\").retrieve().body(String.class));\n\n// Spring Boot: resilience4j-spring-boot3 + @Retry(name = \"partner\", fallbackMethod = \"fallback\")\n// resilience4j.retry.instances.partner.max-attempts=3, wait-duration=100ms,\n//   enable-exponential-backoff=true, exponential-backoff-multiplier=2, enable-randomized-wait=true"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: łańcuch usług przeciw awarii",
+      "body": "Driver uruchamia 10 instancji aplikacji ns12_retry (Spring Boot 3.4 + Resilience4j Retry 2.2) w różnych konfiguracjach, WireMock z 503 i klienta curl; dziennik żądań WireMock (loggedDate) daje liczbę i rozkład czasu przyjścia.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_08_retry_lab.py\n\nA→B→C, 3 próby w każdej: partner 27 żądań (A 2, B 6, C 18 ponowień)\nretry tylko w A:          partner 3 żądania\n50 klientów, 4 próby, backoff bez jittera: 200 żądań, pierwsza fala 50, maks. w 50 ms 38, czas 1621 ms\n  profil (50 ms): 50 0 0 0 0 12 38 0 0 0 0 0 0 0 29 21 0 0 0 0 0 0 0 0\n50 klientów, pełny jitter:                 200 żądań, pierwsza fala 50, maks. w 50 ms 14, czas 2470 ms\n  profil (50 ms): 50 4 8 10 6 6 7 5 14 3 1 4 4 8 4 6 3 6 4 4 1 2 1 3\n100 żądań w awarii, bez budżetu: partner 300; retry budget 10%: 116 (odmów ponowienia: 97)\nPOST bez klucza, klient ponowił po 1 s: zamówień 2\nPOST z Idempotency-Key: pierwsza próba 000, ponowienie „order-1 (równoległe powtórzenie) 200”, kolejne „order-1 (powtórzone, bez nowego zamówienia) 200”, zamówień 1\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Projekt polityki ponowień",
+      "body": "1. Jedno miejsce ponowień w łańcuchu — zwykle najbliżej źródła żądania, które zna budżet czasu (brzeg lub serwis wołający zależność); warstwy pośrednie nie ponawiają albo ponawiają tylko błędy połączenia przed wysłaniem.\n2. Lista błędów ponawialnych (przejściowe) i operacji, które wolno ponawiać (idempotentne lub z kluczem idempotencji).\n3. Liczba prób: 2–3 łącznie; więcej rzadko pomaga, a zawsze mnoży ruch.\n4. Backoff wykładniczy z pełnym jitterem; respektuj Retry-After (429/503).\n5. Budżet czasu: wszystkie próby razem mieszczą się w deadline (12/07) — timeout × próby + opóźnienia.\n6. Retry budget: ponowienia ≤ X% żądań (np. 10%) — przy awarii ruch nie rośnie trzykrotnie.\n7. Circuit breaker przed retry (12/09): przy otwartym obwodzie nie ma czego ponawiać.\n8. Metryki: liczba prób, ponowień, odmów budżetu; alert na wzrost ponowień.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Exponential backoff i full jitter",
+      "body": "Opóźnienie przed n-tym ponowieniem: stałe (każdy czeka np. 100 ms), wykładnicze (base · 2^n: 200, 400, 800 ms) — łagodzi presję w czasie, ale wszyscy klienci, którzy dostali błąd w tej samej chwili, ponawiają znowu w tej samej chwili. Full jitter (AWS Architecture Blog): opóźnienie losowe z [0, base · 2^n] — rozprasza fale; equal jitter: połowa stała, połowa losowa; decorrelated jitter: zależne od poprzedniego opóźnienia.\n\nLaboratorium: 50 klientów naraz, 4 próby, base 200 ms, partner 503. Bez jittera dziennik żądań w oknach 50 ms: 50 0 0 0 0 12 38 0 0 0 0 0 0 0 29 21 0 0 0 0 0 0 0 0 — wyraźne fale po 50, potem ok. 38 żądań w jednym oknie co kolejne opóźnienie. Z pełnym jitterem: 50 4 8 10 6 6 7 5 14 3 1 4 4 8 4 6 3 6 4 4 1 2 1 3 — maks. 14 w oknie, rozłożone na 2470 ms. Łączna liczba żądań taka sama (200), ale szczyty mniejsze — to szczyty dobijają usługę, która próbuje wstać.",
+      "code": null,
+      "image": "netsec/ns12-08-3.svg",
+      "imageAlt": "Backoff i jitter. Bez jittera: fale co 200, 400, 800 ms: szczyty ~40 w 50 ms: thundering herd. Pełny jitter: losowo [0, base·2^n]: szczyty ~14: ta sama suma żądań. Retry-After: respektuj: w budżecie: inaczej nie ponawiaj. 50 klientów, 4 próby, partner 503."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Retry budget i idempotencja",
+      "body": "Retry budget ogranicza ponowienia do ułamka ruchu: każde żądanie dokłada np. 0,1 tokenu, każde ponowienie zużywa 1 (Finagle, gRPC retry throttling, Envoy retry budget). W normalnej pracy pojedyncze błędy są ponawiane jak zwykle; w czasie awarii budżet szybko się wyczerpuje i ruch nie rośnie. Laboratorium: 100 żądań w trakcie całkowitej awarii, 3 próby — bez budżetu partner dostał 300 żądań (amplifikacja 3×), z budżetem 10% — 116 (odmówiono 97 ponowień).\n\nIdempotencja z kluczem: klient generuje Idempotency-Key (UUID) raz na operację biznesową i wysyła go przy każdej próbie; serwer zapisuje wynik pod kluczem (unikalny indeks w bazie, z TTL) i dla powtórzenia zwraca zapisany wynik. W laboratorium pierwsza próba z kluczem 7f3c zakończyła się po stronie klienta 000 (rezygnacja po 1 s), ponowienie dostało „order-1 (równoległe powtórzenie) 200”, kolejne „order-1 (powtórzone, bez nowego zamówienia) 200” — zamówień: 1. Produkcyjnie: rekord „w toku” zapisany przed przetwarzaniem (zapobiega równoległym duplikatom), porównanie skrótu treści żądania (ten sam klucz z inną treścią → 422), Stripe-style nagłówek Idempotency-Key (draft IETF).",
+      "code": null,
+      "image": "netsec/ns12-08-4.svg",
+      "imageAlt": "Budżet i idempotencja. Retry budget 10%: 300 → 116 żądań: tokeny na żądanie: tylko przy awarii ogranicza. Bez klucza: timeout + ponowienie: 2 zamówienia: duplikat. Idempotency-Key: ten sam przy każdej próbie: 1 zamówienie: IN_PROGRESS + hash treści. Jedno miejsce, jitter, budżet, klucz."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki ponowień",
+      "body": "Retry na każdej warstwie (laboratorium: 27 żądań z jednego). Ponawianie wszystkiego, łącznie z 4xx i błędami logiki. Ponawianie POST bez klucza idempotencji (duplikaty). Brak jittera (synchronizowane fale). Brak limitu czasu na wszystkie próby (3 × 30 s timeout = 90 s czekania użytkownika). Retry bez circuit breakera i budżetu w czasie długiej awarii.\n\nUkryte ponowienia: Apache HttpClient (domyślnie ponawia idempotentne po IOException — 12/06), nginx proxy_next_upstream (11/02), Kafka producer (retries + idempotence), sterowniki baz, SDK chmurowe (AWS SDK ma własny retry z jitterem), Spring Cloud Gateway Retry filter, Istio/Envoy retries. Zsumuj wszystkie warstwy, zanim dodasz własny @Retry. Inne: ponowienie po timeoucie przy dalej trwającej pierwszej próbie (dwie równoległe operacje), ponawianie w pętli wewnątrz transakcji bazy (trzyma połączenie i blokady).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Spring Retry, Resilience4j i warstwy infrastruktury",
+      "body": "Spring Retry (@Retryable z @Backoff(delay, multiplier, random=true), RetryTemplate) — prosty, dobrze zintegrowany ze Springiem, od Spring Framework 7 część funkcji przechodzi do rdzenia (@Retryable w org.springframework.resilience). Resilience4j Retry — konfiguracja w YAML, metryki Micrometer (resilience4j.retry.calls z tagiem kind: successful_with_retry, failed_with_retry…), łączenie z CircuitBreaker, Bulkhead i TimeLimiter w jednym dekoratorze (kolejność: Retry(CircuitBreaker(RateLimiter(TimeLimiter(Bulkhead(wywołanie)))))).\n\nW Kubernetes z service mesh ponowienia często konfiguruje się w Envoy/Istio (VirtualService retries: attempts, perTryTimeout, retryOn) — wtedy aplikacja nie powinna ponawiać tych samych błędów. Decyzja „gdzie ponawiamy” powinna być zapisana w architekturze systemu, nie odkrywana podczas incydentu.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Retry, który mnoży awarię",
+      "body": "@Retry na każdej warstwie, bez jittera, na wszystkich wyjątkach, dla POST bez klucza.",
+      "code": "// serwis A, B i C — każdy ma to samo\n@Retryable(maxAttempts = 3)                                   // wszystkie wyjątki, stałe 1 s opóźnienia\npublic Order call(...) { return client.post().uri(\"/orders\").body(req).retrieve().body(Order.class); }\n// 3 × 3 × 3 = 27 żądań do partnera przy awarii (laboratorium)\n// POST bez Idempotency-Key — timeout po wykonaniu = duplikat zamówienia\n// timeout 30 s × 3 próby = 90 s czekania klienta\n// do tego Apache HC5 z automatycznymi ponowieniami i nginx proxy_next_upstream"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Jedno miejsce, jitter, budżet, klucz",
+      "body": "Ponowienia tylko w serwisie brzegowym, dla błędów przejściowych, z pełnym jitterem, budżetem i kluczem idempotencji.",
+      "code": "resilience4j.retry.instances.partner:\n  max-attempts: 3\n  wait-duration: 100ms\n  enable-exponential-backoff: true\n  exponential-backoff-multiplier: 2\n  enable-randomized-wait: true          # jitter (lub własna IntervalFunction z pełnym jitterem)\n  retry-exceptions: [org.springframework.web.client.ResourceAccessException,\n                     org.springframework.web.client.HttpServerErrorException$ServiceUnavailable]\n  ignore-exceptions: [org.springframework.web.client.HttpClientErrorException]\n\n// warstwy B i C: max-attempts: 1, HC5 disableAutomaticRetries()\n// POST: klient generuje klucz raz na operację\nString key = UUID.randomUUID().toString();\nretry.executeSupplier(() -> client.post().uri(\"/orders\").header(\"Idempotency-Key\", key).body(req).retrieve().body(Order.class));\n// serwer: INSERT INTO idempotency(key, status='IN_PROGRESS') ON CONFLICT DO NOTHING → przetwarzanie → zapis wyniku\n// retry budget ≤ 10% żądań; łączny czas prób ≤ deadline żądania"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Ponawiaj tylko błędy przejściowe i tylko operacje idempotentne (lub z kluczem idempotencji). Retry na trzech warstwach po 3 próby: 27 żądań do partnera z jednego żądania klienta; retry tylko na brzegu: 3. Exponential backoff z pełnym jitterem rozprasza fale (maks. w 50 ms: 38 bez jittera vs 14 z jitterem). Retry budget 10%: 116 zamiast 300 żądań w czasie awarii. Bez klucza idempotencji timeout + ponowienie dały 2 zamówienia, z kluczem — 1. Policz ukryte ponowienia w bibliotekach i infrastrukturze.\n\nŹródła:\nAWS Architecture Blog: Exponential Backoff And Jitter — https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/\nAWS Builders’ Library: Timeouts, retries, and backoff with jitter — https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/\nGoogle SRE Book: Addressing Cascading Failures (retries) — https://sre.google/sre-book/addressing-cascading-failures/\nResilience4j: Retry — https://resilience4j.readme.io/docs/retry\nRFC 9110: Idempotent Methods — https://www.rfc-editor.org/rfc/rfc9110.html#name-idempotent-methods\nIETF draft: The Idempotency-Key HTTP Header Field — https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/\ngRPC: Retry throttling (A6) — https://github.com/grpc/proposal/blob/master/A6-client-retries.md",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Partner tonie przy awarii — przygotuj analizę i test poprawki.\nW czasie awarii partner dostaje 27× więcej żądań niż normalnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 27.",
+      "solution": "Wniosek: Retry na każdej warstwie.\nSprawdzenie: Liczniki ponowień per warstwa.\nOdbiór: Retry w jednym miejscu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fale ruchu co sekundę — przygotuj analizę i test poprawki.\nPo awarii ruch przychodzi falami w równych odstępach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: storm.",
+      "solution": "Wniosek: Backoff bez jittera.\nSprawdzenie: Histogram czasu przyjścia.\nOdbiór: Pełny jitter.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duplikaty zamówień — przygotuj analizę i test poprawki.\nKlienci mają podwójne zamówienia po timeoutach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 2 zamówienia.",
+      "solution": "Wniosek: Ponowienie POST bez klucza.\nSprawdzenie: Logi z tym samym koszykiem.\nOdbiór: Idempotency-Key.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ponawianie 400 — przygotuj analizę i test poprawki.\nLogi pełne powtórzeń tego samego błędu walidacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Klasyfikacja.",
+      "solution": "Wniosek: Retry na wszystkich wyjątkach.\nSprawdzenie: Konfiguracja retryExceptions.\nOdbiór: Tylko przejściowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Użytkownik czeka 90 s — przygotuj analizę i test poprawki.\nŻądanie kończy się po półtorej minuty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/07.",
+      "solution": "Wniosek: 3 próby × timeout 30 s.\nSprawdzenie: Czas prób.\nOdbiór: Budżet na wszystkie próby.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ukryte ponowienia HC5 — przygotuj analizę i test poprawki.\nPartner widzi więcej żądań niż wynika z @Retry.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/06.",
+      "solution": "Wniosek: Automatyczne ponowienia klienta HTTP.\nSprawdzenie: Logi partnera.\nOdbiór: disableAutomaticRetries.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "nginx ponawia raport — przygotuj analizę i test poprawki.\nRaport wykonany dwa razy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/02.",
+      "solution": "Wniosek: proxy_next_upstream z timeout.\nSprawdzenie: Log upstream_addr.\nOdbiór: proxy_next_upstream off.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Istio i aplikacja — przygotuj analizę i test poprawki.\nRetry w mesh i w aplikacji naraz.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Mesh.",
+      "solution": "Wniosek: Podwójna warstwa.\nSprawdzenie: VirtualService + config.\nOdbiór: Jedno miejsce.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ruch nie spada przy awarii — przygotuj analizę i test poprawki.\nDługa awaria partnera — ruch do niego 3× normalny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: budget.",
+      "solution": "Wniosek: Brak retry budget i circuit breakera.\nSprawdzenie: Metryki ponowień.\nOdbiór: Budżet, CB.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz bez kontroli treści — przygotuj analizę i test poprawki.\nTen sam klucz z innym koszykiem zwraca stary wynik.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Idempotencja.",
+      "solution": "Wniosek: Brak porównania skrótu żądania.\nSprawdzenie: Logi.\nOdbiór: Hash treści, 422 przy niezgodności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Równoległe duplikaty — przygotuj analizę i test poprawki.\nMimo klucza dwa zamówienia przy szybkim ponowieniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: równoległe.",
+      "solution": "Wniosek: Zapis klucza dopiero po przetworzeniu.\nSprawdzenie: Czas przetwarzania.\nOdbiór: Rekord IN_PROGRESS przed przetwarzaniem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retry w transakcji — przygotuj analizę i test poprawki.\nPonowienia trzymają blokady w bazie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/11.",
+      "solution": "Wniosek: Pętla retry wewnątrz @Transactional.\nSprawdzenie: pg_stat_activity.\nOdbiór: Retry poza transakcją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retry-After ignorowany — przygotuj analizę i test poprawki.\nPartner banuje nas za ponowienia po 429.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/06.",
+      "solution": "Wniosek: Retry bez respektowania Retry-After.\nSprawdzenie: Nagłówki odpowiedzi.\nOdbiór: IntervalBiFunction z Retry-After.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Za dużo prób — przygotuj analizę i test poprawki.\nKonfiguracja 10 prób przedłuża awarie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Amplifikacja.",
+      "solution": "Wniosek: Duże maxAttempts.\nSprawdzenie: Metryki.\nOdbiór: 2–3 próby.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kafka duplikaty — przygotuj analizę i test poprawki.\nKonsumenci widzą zduplikowane wiadomości po ponowieniach producenta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kafka.",
+      "solution": "Wniosek: Producent bez idempotencji.\nSprawdzenie: Konfiguracja.\nOdbiór: enable.idempotence=true.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ponowienia ukryte w metrykach — przygotuj analizę i test poprawki.\nDashboard nie pokazuje ponowień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obserwowalność.",
+      "solution": "Wniosek: Brak metryk retry.\nSprawdzenie: Micrometer.\nOdbiór: resilience4j.retry.calls.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retry przy otwartym obwodzie — przygotuj analizę i test poprawki.\nPonowienia po CallNotPermittedException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/09.",
+      "solution": "Wniosek: Retry obejmuje wyjątek CB.\nSprawdzenie: Logi.\nOdbiór: Ignoruj CallNotPermittedException.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SDK z własnym retry — przygotuj analizę i test poprawki.\nAWS SDK ponawia, aplikacja też.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SDK.",
+      "solution": "Wniosek: Podwójne ponowienia.\nSprawdzenie: Konfiguracja SDK.\nOdbiór: Jedna warstwa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błąd 40001 bez ponowienia — przygotuj analizę i test poprawki.\nTransakcje serializowalne kończą się błędem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Baza.",
+      "solution": "Wniosek: Brak ponowienia błędu serializacji.\nSprawdzenie: Kody SQLState.\nOdbiór: Retry całej transakcji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy bez awarii — przygotuj analizę i test poprawki.\nPolityka ponowień niesprawdzona.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Brak testu z 503 i timeoutem.\nSprawdzenie: Testy.\nOdbiór: WireMock 503 + licznik żądań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Statystyki warstw: A {\"budgetDenied\":0,\"retries\":2,\"requests\":1}, B {\"retries\":6,\"budgetDenied\":0,\"requests\":3}, C {\"retries\":18,\"budgetDenied\":0,\"requests\":9}, partner 27. Wyprowadź wzór na liczbę żądań do partnera dla n warstw po k prób i policz dla 4 warstw po 3 i 3 warstw po 5.",
+      "hint": "k^n.",
+      "solution": "Każda warstwa wykonuje k prób dla każdego żądania z góry: żądania do partnera = k^n. Laboratorium: 3³ = 27 (C dostało 9 żądań i wykonało 18 ponowień). 4 warstwy × 3: 81; 3 warstwy × 5: 125 — z jednego kliknięcia użytkownika podczas awarii."
+    },
+    {
+      "prompt": "Profil fal bez jittera: 50 0 0 0 0 12 38 0 0 0 0 0 0 0 29 21 0 0 0 0 0 0 0 0; z jitterem: 50 4 8 10 6 6 7 5 14 3 1 4 4 8 4 6 3 6 4 4 1 2 1 3 (okna 50 ms). Wyjaśnij kształt obu i dlaczego szczyty mają znaczenie dla usługi, która wraca po awarii.",
+      "hint": "Synchronizacja klientów.",
+      "solution": "Bez jittera wszyscy klienci, którzy dostali błąd w tej samej chwili, czekają identyczne 200, 400, 800 ms — kolejne fale przychodzą razem (szczyty ~38 w 50 ms). Z pełnym jitterem każdy czeka losowo w [0, base·2^n] — fale się rozmywają (maks. 14). Usługa wstająca po awarii (zimne cache, rozgrzewka JIT, odbudowa pul) ma niską pojemność — synchronizowane fale ją od razu przeciążają (thundering herd), rozproszony ruch pozwala jej wstać."
+    },
+    {
+      "prompt": "Zaprojektuj politykę ponowień dla łańcucha: przeglądarka → API Gateway → order-service → payment-service → bank (zewnętrzny). Gdzie ponawiać, co, ile razy?",
+      "hint": "Jedno miejsce, idempotencja.",
+      "solution": "Przeglądarka: bez automatycznych ponowień POST (UI pozwala ponowić z tym samym kluczem). Gateway: brak ponowień (lub tylko błędy połączenia przed wysłaniem do upstreamu). order-service → payment-service: bez ponowień lub 1 ponowienie błędów połączenia z Idempotency-Key. payment-service → bank: jedyne miejsce ponowień (2–3 próby, full jitter, Retry-After, klucz idempotencji banku), w budżecie czasu, z circuit breakerem; po wyczerpaniu prób — status „w toku”, asynchroniczne potwierdzenie (outbox) zamiast błędu dla użytkownika."
+    },
+    {
+      "prompt": "Retry budget: bez budżetu 300 żądań, z budżetem 10% — 116 (odmów 97). Wyjaśnij, skąd wzięło się ok. 116 i jak budżet zachowa się przy 1% błędów w normalnej pracy.",
+      "hint": "Tokeny: zapas + 0,1 na żądanie.",
+      "solution": "Start z zapasem 10 tokenów, każde żądanie dokłada 0,1 → przez 100 żądań ok. 10 + 10 = 20 tokenów, ale część zużyta od razu; ponowienia: ~16, więc 100 + 16 = 116. Przy 1% błędów w normalnej pracy (1 błąd na 100 żądań) budżet dokłada 10 tokenów na 100 żądań, a zużywa ~1–2 — wszystkie przejściowe błędy są ponawiane jak zwykle; ogranicza tylko wtedy, gdy błędów jest dużo (awaria)."
+    },
+    {
+      "prompt": "Zaimplementuj obsługę Idempotency-Key po stronie serwera w Spring + PostgreSQL, odporną na równoległe ponowienia (laboratorium: „order-1 (równoległe powtórzenie) 200”).",
+      "hint": "Unikalny klucz, stan IN_PROGRESS.",
+      "solution": "Tabela idempotency(key PK, request_hash, status, response, created_at). Na początku żądania: INSERT (key, hash, 'IN_PROGRESS') ON CONFLICT DO NOTHING; jeśli wstawiono — przetwarzaj w transakcji i zapisz response + status DONE; jeśli konflikt — SELECT: DONE i ten sam hash → zwróć zapisany wynik; IN_PROGRESS → 409/425 z Retry-After (albo czekaj krótko); inny hash → 422. TTL (np. 24 h) i czyszczenie. Unikalny indeks na naturalnym kluczu biznesowym jako druga linia obrony."
+    },
+    {
+      "prompt": "Partner zwraca 429 z Retry-After: 3. Napisz IntervalBiFunction dla Resilience4j, która respektuje ten nagłówek, a w pozostałych przypadkach używa pełnego jittera.",
+      "hint": "Wynik lub wyjątek w drugim argumencie.",
+      "solution": "IntervalBiFunction<Object> f = (attempt, either) -> either.swap().toOptional()  /* wyjątek */ .filter(e -> e instanceof HttpClientErrorException.TooManyRequests || e instanceof HttpServerErrorException.ServiceUnavailable).map(e -> ((RestClientResponseException) e).getResponseHeaders().getFirst(\"Retry-After\")).map(v -> Long.parseLong(v) * 1000).orElseGet(() -> ThreadLocalRandom.current().nextLong(1, 100L << attempt)); RetryConfig.custom().intervalBiFunction(f) — oraz sprawdzenie, że Retry-After mieści się w budżecie czasu (inaczej nie ponawiaj)."
+    },
+    {
+      "prompt": "Policz najgorszy czas odpowiedzi dla klienta przy: 3 próby, timeout 2 s, backoff 200 ms i 400 ms (bez jittera). Jak dobrać parametry, by zmieścić się w budżecie 3 s?",
+      "hint": "Suma timeoutów i opóźnień.",
+      "solution": "Najgorszy przypadek: 3 × 2 s + 0,2 + 0,4 = 6,6 s > 3 s. Opcje: timeout próby 800 ms (3 × 0,8 + 0,6 = 3,0 — na granicy), 2 próby z timeoutem 1,2 s (2,4 + 0,2 = 2,6 s), albo próba z timeoutem z pozostałego budżetu (deadline przekazywany do każdej próby, ostatnia dostaje resztę). Ogólnie: Σ timeoutów + Σ opóźnień ≤ budżet − rezerwa."
+    },
+    {
+      "prompt": "Inwentaryzacja ukrytych ponowień w typowym stosie: Spring Boot + Apache HC5 + nginx + Istio + Kafka producer + AWS SDK. Dla każdego podaj ustawienie i rekomendację.",
+      "hint": "Każda warstwa ma własny mechanizm.",
+      "solution": "HC5: DefaultHttpRequestRetryStrategy (ponawia idempotentne po IOException) → disableAutomaticRetries jeśli retry jest w aplikacji. nginx: proxy_next_upstream error timeout → bez timeout dla operacji z efektami (11/02). Istio: VirtualService retries (domyślnie 2 dla niektórych błędów!) → jawnie attempts i retryOn albo 0, gdy aplikacja ponawia. Kafka: retries (domyślnie bardzo duże) z enable.idempotence=true — bezpieczne duplikatowo, delivery.timeout.ms jako budżet. AWS SDK v2: RetryMode standard/adaptive (3 próby, jitter) — zostawić, nie dodawać własnego. Zapisać w dokumentacji architektury, która warstwa ponawia co."
+    },
+    {
+      "prompt": "Napisz test integracyjny dowodzący, że Twój serwis ponawia tylko błędy przejściowe i nie amplifikuje ruchu (WireMock z licznikiem).",
+      "hint": "verify z liczbą żądań.",
+      "solution": "Scenariusze: (1) stub 503 → wywołanie serwisu → verify(exactly(3), getRequestedFor(urlEqualTo(\"/partner\"))) i odpowiedź 503 w czasie ≤ budżet; (2) stub 400 → verify(exactly(1)) — bez ponowień; (3) scenariusz stanowy WireMock: pierwsze 503, potem 200 → sukces i exactly(2); (4) POST z Idempotency-Key: verify, że każda próba ma ten sam nagłówek (withHeader(\"Idempotency-Key\", equalTo(...))); (5) 100 żądań przy 503 z włączonym budżetem → liczba żądań do partnera < 150."
+    },
+    {
+      "prompt": "Na podstawie Failure Lab przygotuj zasady (ADR) ponowień dla zespołu: 8 punktów.",
+      "hint": "Wszystkie wnioski.",
+      "solution": "1) Jedno miejsce ponowień w łańcuchu, zapisane w architekturze. 2) Tylko błędy przejściowe (lista), nigdy 4xx poza 408/429. 3) Tylko operacje idempotentne lub z Idempotency-Key. 4) Maks. 3 próby, exponential backoff z pełnym jitterem, Retry-After. 5) Wszystkie próby w budżecie czasu (deadline). 6) Retry budget ≤ 10% i circuit breaker. 7) Wyłączone ukryte ponowienia bibliotek/infrastruktury albo jawnie wliczone. 8) Metryki i test integracyjny z licznikiem żądań (amplifikacja ≤ 3×)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Partner tonie przy awarii — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Retry na wszystkich wyjątkach",
+        "B": "Retry na każdej warstwie",
+        "C": "Ponowienie POST bez klucza",
+        "D": "Backoff bez jittera"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 27.",
+      "code": "W czasie awarii partner dostaje 27× więcej żądań niż normalnie."
+    },
+    {
+      "question": "Partner tonie przy awarii — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczniki ponowień per warstwa",
+        "B": "Logi z tym samym koszykiem",
+        "C": "Histogram czasu przyjścia",
+        "D": "Konfiguracja retryExceptions"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 27.",
+      "code": "W czasie awarii partner dostaje 27× więcej żądań niż normalnie."
+    },
+    {
+      "question": "Partner tonie przy awarii — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełny jitter",
+        "B": "Idempotency-Key",
+        "C": "Retry w jednym miejscu",
+        "D": "Tylko przejściowe"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 27.",
+      "code": "W czasie awarii partner dostaje 27× więcej żądań niż normalnie."
+    },
+    {
+      "question": "Fale ruchu co sekundę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Retry na każdej warstwie",
+        "B": "Retry na wszystkich wyjątkach",
+        "C": "Ponowienie POST bez klucza",
+        "D": "Backoff bez jittera"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: storm.",
+      "code": "Po awarii ruch przychodzi falami w równych odstępach."
+    },
+    {
+      "question": "Fale ruchu co sekundę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja retryExceptions",
+        "B": "Liczniki ponowień per warstwa",
+        "C": "Logi z tym samym koszykiem",
+        "D": "Histogram czasu przyjścia"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: storm.",
+      "code": "Po awarii ruch przychodzi falami w równych odstępach."
+    },
+    {
+      "question": "Fale ruchu co sekundę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Retry w jednym miejscu",
+        "B": "Pełny jitter",
+        "C": "Tylko przejściowe",
+        "D": "Idempotency-Key"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: storm.",
+      "code": "Po awarii ruch przychodzi falami w równych odstępach."
+    },
+    {
+      "question": "Duplikaty zamówień — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Retry na wszystkich wyjątkach",
+        "B": "Backoff bez jittera",
+        "C": "Ponowienie POST bez klucza",
+        "D": "Retry na każdej warstwie"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 2 zamówienia.",
+      "code": "Klienci mają podwójne zamówienia po timeoutach."
+    },
+    {
+      "question": "Duplikaty zamówień — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi z tym samym koszykiem",
+        "B": "Konfiguracja retryExceptions",
+        "C": "Liczniki ponowień per warstwa",
+        "D": "Histogram czasu przyjścia"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 2 zamówienia.",
+      "code": "Klienci mają podwójne zamówienia po timeoutach."
+    },
+    {
+      "question": "Duplikaty zamówień — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Retry w jednym miejscu",
+        "B": "Idempotency-Key",
+        "C": "Tylko przejściowe",
+        "D": "Pełny jitter"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 2 zamówienia.",
+      "code": "Klienci mają podwójne zamówienia po timeoutach."
+    },
+    {
+      "question": "Ponawianie 400 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Retry na każdej warstwie",
+        "B": "Ponowienie POST bez klucza",
+        "C": "Backoff bez jittera",
+        "D": "Retry na wszystkich wyjątkach"
+      },
+      "correct": "D",
+      "explanation": "Klasyfikacja.",
+      "code": "Logi pełne powtórzeń tego samego błędu walidacji."
+    },
+    {
+      "question": "Ponawianie 400 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja retryExceptions",
+        "B": "Histogram czasu przyjścia",
+        "C": "Liczniki ponowień per warstwa",
+        "D": "Logi z tym samym koszykiem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Klasyfikacja.",
+      "code": "Logi pełne powtórzeń tego samego błędu walidacji."
+    },
+    {
+      "question": "Ponawianie 400 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełny jitter",
+        "B": "Retry w jednym miejscu",
+        "C": "Tylko przejściowe",
+        "D": "Idempotency-Key"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Klasyfikacja.",
+      "code": "Logi pełne powtórzeń tego samego błędu walidacji."
+    },
+    {
+      "question": "Użytkownik czeka 90 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backoff bez jittera",
+        "B": "Retry na każdej warstwie",
+        "C": "Ponowienie POST bez klucza",
+        "D": "3 próby × timeout 30 s"
+      },
+      "correct": "D",
+      "explanation": "12/07.",
+      "code": "Żądanie kończy się po półtorej minuty."
+    },
+    {
+      "question": "Użytkownik czeka 90 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi z tym samym koszykiem",
+        "B": "Czas prób",
+        "C": "Histogram czasu przyjścia",
+        "D": "Liczniki ponowień per warstwa"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/07.",
+      "code": "Żądanie kończy się po półtorej minuty."
+    },
+    {
+      "question": "Użytkownik czeka 90 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Budżet na wszystkie próby",
+        "B": "Idempotency-Key",
+        "C": "Pełny jitter",
+        "D": "Retry w jednym miejscu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/07.",
+      "code": "Żądanie kończy się po półtorej minuty."
+    },
+    {
+      "question": "Ukryte ponowienia HC5 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Retry na każdej warstwie",
+        "B": "Backoff bez jittera",
+        "C": "Automatyczne ponowienia klienta HTTP",
+        "D": "Ponowienie POST bez klucza"
+      },
+      "correct": "C",
+      "explanation": "12/06.",
+      "code": "Partner widzi więcej żądań niż wynika z @Retry."
+    },
+    {
+      "question": "Ukryte ponowienia HC5 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi partnera",
+        "B": "Liczniki ponowień per warstwa",
+        "C": "Histogram czasu przyjścia",
+        "D": "Logi z tym samym koszykiem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/06.",
+      "code": "Partner widzi więcej żądań niż wynika z @Retry."
+    },
+    {
+      "question": "Ukryte ponowienia HC5 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełny jitter",
+        "B": "Retry w jednym miejscu",
+        "C": "Idempotency-Key",
+        "D": "disableAutomaticRetries"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/06.",
+      "code": "Partner widzi więcej żądań niż wynika z @Retry."
+    },
+    {
+      "question": "nginx ponawia raport — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowienie POST bez klucza",
+        "B": "Retry na każdej warstwie",
+        "C": "proxy_next_upstream z timeout",
+        "D": "Backoff bez jittera"
+      },
+      "correct": "C",
+      "explanation": "11/02.",
+      "code": "Raport wykonany dwa razy."
+    },
+    {
+      "question": "nginx ponawia raport — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczniki ponowień per warstwa",
+        "B": "Log upstream_addr",
+        "C": "Histogram czasu przyjścia",
+        "D": "Logi z tym samym koszykiem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/02.",
+      "code": "Raport wykonany dwa razy."
+    },
+    {
+      "question": "nginx ponawia raport — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Idempotency-Key",
+        "B": "proxy_next_upstream off",
+        "C": "Retry w jednym miejscu",
+        "D": "Pełny jitter"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/02.",
+      "code": "Raport wykonany dwa razy."
+    },
+    {
+      "question": "Istio i aplikacja — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podwójna warstwa",
+        "B": "Backoff bez jittera",
+        "C": "Ponowienie POST bez klucza",
+        "D": "Retry na każdej warstwie"
+      },
+      "correct": "A",
+      "explanation": "Mesh.",
+      "code": "Retry w mesh i w aplikacji naraz."
+    },
+    {
+      "question": "Istio i aplikacja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Histogram czasu przyjścia",
+        "B": "Logi z tym samym koszykiem",
+        "C": "Liczniki ponowień per warstwa",
+        "D": "VirtualService + config"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Mesh.",
+      "code": "Retry w mesh i w aplikacji naraz."
+    },
+    {
+      "question": "Istio i aplikacja — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Retry w jednym miejscu",
+        "B": "Idempotency-Key",
+        "C": "Jedno miejsce",
+        "D": "Pełny jitter"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Mesh.",
+      "code": "Retry w mesh i w aplikacji naraz."
+    },
+    {
+      "question": "Ruch nie spada przy awarii — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Retry na każdej warstwie",
+        "B": "Brak retry budget i circuit breakera",
+        "C": "Backoff bez jittera",
+        "D": "Ponowienie POST bez klucza"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: budget.",
+      "code": "Długa awaria partnera — ruch do niego 3× normalny."
+    },
+    {
+      "question": "Ruch nie spada przy awarii — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczniki ponowień per warstwa",
+        "B": "Logi z tym samym koszykiem",
+        "C": "Metryki ponowień",
+        "D": "Histogram czasu przyjścia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: budget.",
+      "code": "Długa awaria partnera — ruch do niego 3× normalny."
+    },
+    {
+      "question": "Ruch nie spada przy awarii — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Budżet, CB",
+        "B": "Pełny jitter",
+        "C": "Retry w jednym miejscu",
+        "D": "Idempotency-Key"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: budget.",
+      "code": "Długa awaria partnera — ruch do niego 3× normalny."
+    },
+    {
+      "question": "Klucz bez kontroli treści — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowienie POST bez klucza",
+        "B": "Backoff bez jittera",
+        "C": "Retry na każdej warstwie",
+        "D": "Brak porównania skrótu żądania"
+      },
+      "correct": "D",
+      "explanation": "Idempotencja.",
+      "code": "Ten sam klucz z innym koszykiem zwraca stary wynik."
+    },
+    {
+      "question": "Klucz bez kontroli treści — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi",
+        "B": "Liczniki ponowień per warstwa",
+        "C": "Histogram czasu przyjścia",
+        "D": "Logi z tym samym koszykiem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Idempotencja.",
+      "code": "Ten sam klucz z innym koszykiem zwraca stary wynik."
+    },
+    {
+      "question": "Klucz bez kontroli treści — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełny jitter",
+        "B": "Hash treści, 422 przy niezgodności",
+        "C": "Idempotency-Key",
+        "D": "Retry w jednym miejscu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Idempotencja.",
+      "code": "Ten sam klucz z innym koszykiem zwraca stary wynik."
+    },
+    {
+      "question": "Równoległe duplikaty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowienie POST bez klucza",
+        "B": "Backoff bez jittera",
+        "C": "Zapis klucza dopiero po przetworzeniu",
+        "D": "Retry na każdej warstwie"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: równoległe.",
+      "code": "Mimo klucza dwa zamówienia przy szybkim ponowieniu."
+    },
+    {
+      "question": "Równoległe duplikaty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczniki ponowień per warstwa",
+        "B": "Logi z tym samym koszykiem",
+        "C": "Histogram czasu przyjścia",
+        "D": "Czas przetwarzania"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: równoległe.",
+      "code": "Mimo klucza dwa zamówienia przy szybkim ponowieniu."
+    },
+    {
+      "question": "Równoległe duplikaty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełny jitter",
+        "B": "Retry w jednym miejscu",
+        "C": "Idempotency-Key",
+        "D": "Rekord IN_PROGRESS przed przetwarzaniem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: równoległe.",
+      "code": "Mimo klucza dwa zamówienia przy szybkim ponowieniu."
+    },
+    {
+      "question": "Retry w transakcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backoff bez jittera",
+        "B": "Pętla retry wewnątrz @Transactional",
+        "C": "Ponowienie POST bez klucza",
+        "D": "Retry na każdej warstwie"
+      },
+      "correct": "B",
+      "explanation": "12/11.",
+      "code": "Ponowienia trzymają blokady w bazie."
+    },
+    {
+      "question": "Retry w transakcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi z tym samym koszykiem",
+        "B": "Liczniki ponowień per warstwa",
+        "C": "pg_stat_activity",
+        "D": "Histogram czasu przyjścia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/11.",
+      "code": "Ponowienia trzymają blokady w bazie."
+    },
+    {
+      "question": "Retry w transakcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Retry poza transakcją",
+        "B": "Retry w jednym miejscu",
+        "C": "Idempotency-Key",
+        "D": "Pełny jitter"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/11.",
+      "code": "Ponowienia trzymają blokady w bazie."
+    },
+    {
+      "question": "Retry-After ignorowany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backoff bez jittera",
+        "B": "Retry na każdej warstwie",
+        "C": "Ponowienie POST bez klucza",
+        "D": "Retry bez respektowania Retry-After"
+      },
+      "correct": "D",
+      "explanation": "11/06.",
+      "code": "Partner banuje nas za ponowienia po 429."
+    },
+    {
+      "question": "Retry-After ignorowany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi z tym samym koszykiem",
+        "B": "Liczniki ponowień per warstwa",
+        "C": "Nagłówki odpowiedzi",
+        "D": "Histogram czasu przyjścia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/06.",
+      "code": "Partner banuje nas za ponowienia po 429."
+    },
+    {
+      "question": "Retry-After ignorowany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Idempotency-Key",
+        "B": "IntervalBiFunction z Retry-After",
+        "C": "Retry w jednym miejscu",
+        "D": "Pełny jitter"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/06.",
+      "code": "Partner banuje nas za ponowienia po 429."
+    },
+    {
+      "question": "Za dużo prób — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Duże maxAttempts",
+        "B": "Retry na każdej warstwie",
+        "C": "Ponowienie POST bez klucza",
+        "D": "Backoff bez jittera"
+      },
+      "correct": "A",
+      "explanation": "Amplifikacja.",
+      "code": "Konfiguracja 10 prób przedłuża awarie."
+    },
+    {
+      "question": "Za dużo prób — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Histogram czasu przyjścia",
+        "B": "Logi z tym samym koszykiem",
+        "C": "Liczniki ponowień per warstwa",
+        "D": "Metryki"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Amplifikacja.",
+      "code": "Konfiguracja 10 prób przedłuża awarie."
+    },
+    {
+      "question": "Za dużo prób — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Idempotency-Key",
+        "B": "Pełny jitter",
+        "C": "2–3 próby",
+        "D": "Retry w jednym miejscu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Amplifikacja.",
+      "code": "Konfiguracja 10 prób przedłuża awarie."
+    },
+    {
+      "question": "Kafka duplikaty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowienie POST bez klucza",
+        "B": "Producent bez idempotencji",
+        "C": "Backoff bez jittera",
+        "D": "Retry na każdej warstwie"
+      },
+      "correct": "B",
+      "explanation": "Kafka.",
+      "code": "Konsumenci widzą zduplikowane wiadomości po ponowieniach producenta."
+    },
+    {
+      "question": "Kafka duplikaty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja",
+        "B": "Logi z tym samym koszykiem",
+        "C": "Histogram czasu przyjścia",
+        "D": "Liczniki ponowień per warstwa"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kafka.",
+      "code": "Konsumenci widzą zduplikowane wiadomości po ponowieniach producenta."
+    },
+    {
+      "question": "Kafka duplikaty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Idempotency-Key",
+        "B": "Pełny jitter",
+        "C": "enable.idempotence=true",
+        "D": "Retry w jednym miejscu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kafka.",
+      "code": "Konsumenci widzą zduplikowane wiadomości po ponowieniach producenta."
+    },
+    {
+      "question": "Ponowienia ukryte w metrykach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowienie POST bez klucza",
+        "B": "Retry na każdej warstwie",
+        "C": "Backoff bez jittera",
+        "D": "Brak metryk retry"
+      },
+      "correct": "D",
+      "explanation": "Obserwowalność.",
+      "code": "Dashboard nie pokazuje ponowień."
+    },
+    {
+      "question": "Ponowienia ukryte w metrykach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Micrometer",
+        "B": "Liczniki ponowień per warstwa",
+        "C": "Logi z tym samym koszykiem",
+        "D": "Histogram czasu przyjścia"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obserwowalność.",
+      "code": "Dashboard nie pokazuje ponowień."
+    },
+    {
+      "question": "Ponowienia ukryte w metrykach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełny jitter",
+        "B": "resilience4j.retry.calls",
+        "C": "Idempotency-Key",
+        "D": "Retry w jednym miejscu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obserwowalność.",
+      "code": "Dashboard nie pokazuje ponowień."
+    },
+    {
+      "question": "Retry przy otwartym obwodzie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Retry na każdej warstwie",
+        "B": "Ponowienie POST bez klucza",
+        "C": "Backoff bez jittera",
+        "D": "Retry obejmuje wyjątek CB"
+      },
+      "correct": "D",
+      "explanation": "12/09.",
+      "code": "Ponowienia po CallNotPermittedException."
+    },
+    {
+      "question": "Retry przy otwartym obwodzie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczniki ponowień per warstwa",
+        "B": "Logi",
+        "C": "Histogram czasu przyjścia",
+        "D": "Logi z tym samym koszykiem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/09.",
+      "code": "Ponowienia po CallNotPermittedException."
+    },
+    {
+      "question": "Retry przy otwartym obwodzie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ignoruj CallNotPermittedException",
+        "B": "Idempotency-Key",
+        "C": "Pełny jitter",
+        "D": "Retry w jednym miejscu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/09.",
+      "code": "Ponowienia po CallNotPermittedException."
+    },
+    {
+      "question": "SDK z własnym retry — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backoff bez jittera",
+        "B": "Retry na każdej warstwie",
+        "C": "Podwójne ponowienia",
+        "D": "Ponowienie POST bez klucza"
+      },
+      "correct": "C",
+      "explanation": "SDK.",
+      "code": "AWS SDK ponawia, aplikacja też."
+    },
+    {
+      "question": "SDK z własnym retry — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja SDK",
+        "B": "Logi z tym samym koszykiem",
+        "C": "Histogram czasu przyjścia",
+        "D": "Liczniki ponowień per warstwa"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SDK.",
+      "code": "AWS SDK ponawia, aplikacja też."
+    },
+    {
+      "question": "SDK z własnym retry — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Retry w jednym miejscu",
+        "B": "Pełny jitter",
+        "C": "Idempotency-Key",
+        "D": "Jedna warstwa"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SDK.",
+      "code": "AWS SDK ponawia, aplikacja też."
+    },
+    {
+      "question": "Błąd 40001 bez ponowienia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowienie POST bez klucza",
+        "B": "Retry na każdej warstwie",
+        "C": "Brak ponowienia błędu serializacji",
+        "D": "Backoff bez jittera"
+      },
+      "correct": "C",
+      "explanation": "Baza.",
+      "code": "Transakcje serializowalne kończą się błędem."
+    },
+    {
+      "question": "Błąd 40001 bez ponowienia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Histogram czasu przyjścia",
+        "B": "Kody SQLState",
+        "C": "Liczniki ponowień per warstwa",
+        "D": "Logi z tym samym koszykiem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Baza.",
+      "code": "Transakcje serializowalne kończą się błędem."
+    },
+    {
+      "question": "Błąd 40001 bez ponowienia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełny jitter",
+        "B": "Retry całej transakcji",
+        "C": "Idempotency-Key",
+        "D": "Retry w jednym miejscu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Baza.",
+      "code": "Transakcje serializowalne kończą się błędem."
+    },
+    {
+      "question": "Testy bez awarii — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak testu z 503 i timeoutem",
+        "B": "Retry na każdej warstwie",
+        "C": "Backoff bez jittera",
+        "D": "Ponowienie POST bez klucza"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Polityka ponowień niesprawdzona."
+    },
+    {
+      "question": "Testy bez awarii — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczniki ponowień per warstwa",
+        "B": "Logi z tym samym koszykiem",
+        "C": "Testy",
+        "D": "Histogram czasu przyjścia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Polityka ponowień niesprawdzona."
+    },
+    {
+      "question": "Testy bez awarii — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Retry w jednym miejscu",
+        "B": "Idempotency-Key",
+        "C": "Pełny jitter",
+        "D": "WireMock 503 + licznik żądań"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Polityka ponowień niesprawdzona."
+    },
+    {
+      "question": "Ile żądań dostał partner przy 3 warstwach po 3 próby?",
+      "options": {
+        "A": "81",
+        "B": "3",
+        "C": "9",
+        "D": "27"
+      },
+      "correct": "D",
+      "explanation": "3³."
+    },
+    {
+      "question": "Ile żądań dostał partner przy retry tylko w A?",
+      "options": {
+        "A": "3",
+        "B": "9",
+        "C": "1",
+        "D": "27"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile ponowień wykonała warstwa C w laboratorium?",
+      "options": {
+        "A": "6",
+        "B": "27",
+        "C": "18",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "9 żądań × 2."
+    },
+    {
+      "question": "Które metody HTTP są idempotentne?",
+      "options": {
+        "A": "POST",
+        "B": "GET, PUT, DELETE",
+        "C": "Żadna",
+        "D": "POST i PATCH"
+      },
+      "correct": "B",
+      "explanation": "RFC 9110."
+    },
+    {
+      "question": "Czy ponawiać 404?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak",
+        "C": "Tylko z jitterem",
+        "D": "Tylko 3 razy"
+      },
+      "correct": "A",
+      "explanation": "Błąd trwały."
+    },
+    {
+      "question": "Czy ponawiać 503 z Retry-After?",
+      "options": {
+        "A": "Nie",
+        "B": "Tylko POST",
+        "C": "Natychmiast",
+        "D": "Tak, po wskazanym czasie"
+      },
+      "correct": "D",
+      "explanation": "Przejściowy."
+    },
+    {
+      "question": "Na czym polega full jitter?",
+      "options": {
+        "A": "Opóźnienie liniowe",
+        "B": "Opóźnienie losowe z [0, base · 2^n]",
+        "C": "Stałe opóźnienie",
+        "D": "Brak opóźnienia"
+      },
+      "correct": "B",
+      "explanation": "AWS."
+    },
+    {
+      "question": "Jaki był maks. ruch w oknie 50 ms dla fal ponowień bez jittera?",
+      "options": {
+        "A": "1",
+        "B": "200",
+        "C": "38",
+        "D": "14"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki był maks. ruch w oknie 50 ms dla fal ponowień z jitterem?",
+      "options": {
+        "A": "38",
+        "B": "14",
+        "C": "0",
+        "D": "200"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Czy jitter zmienił łączną liczbę żądań?",
+      "options": {
+        "A": "Tak, zmniejszył o połowę",
+        "B": "Tak, podwoił",
+        "C": "Nie — zmienił ich rozkład w czasie",
+        "D": "Zablokował wszystkie"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 200."
+    },
+    {
+      "question": "Co robi retry budget?",
+      "options": {
+        "A": "Szyfruje",
+        "B": "Zwiększa pulę",
+        "C": "Wydłuża timeouty",
+        "D": "Ogranicza ponowienia do ułamka ruchu"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile żądań dostał partner przy budżecie 10%?",
+      "options": {
+        "A": "116",
+        "B": "100",
+        "C": "300",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile zamówień powstało bez klucza idempotencji?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "0",
+        "D": "3"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile zamówień powstało z Idempotency-Key?",
+      "options": {
+        "A": "1",
+        "B": "0",
+        "C": "3",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Kto generuje klucz idempotencji?",
+      "options": {
+        "A": "Serwer przy każdej próbie",
+        "B": "Proxy",
+        "C": "Baza",
+        "D": "Klient, raz na operację biznesową"
+      },
+      "correct": "D",
+      "explanation": "Wszystkie próby z tym samym kluczem."
+    },
+    {
+      "question": "Dlaczego timeout odczytu jest problemem przy ponowieniach?",
+      "options": {
+        "A": "Bo jest za krótki",
+        "B": "Bo blokuje DNS",
+        "C": "Nie wiadomo, czy serwer wykonał operację",
+        "D": "Nie jest problemem"
+      },
+      "correct": "C",
+      "explanation": "Niepewny stan."
+    },
+    {
+      "question": "Co oznacza maxAttempts=3 w Resilience4j?",
+      "options": {
+        "A": "3 sekundy",
+        "B": "3 ponowienia",
+        "C": "Łącznie 3 próby (2 ponowienia)",
+        "D": "3 wątki"
+      },
+      "correct": "C",
+      "explanation": "Konfiguracja."
+    },
+    {
+      "question": "Która biblioteka HTTP domyślnie ponawia idempotentne żądania po IOException?",
+      "options": {
+        "A": "Netty",
+        "B": "JDK HttpClient",
+        "C": "OkHttp nigdy",
+        "D": "Apache HttpClient"
+      },
+      "correct": "D",
+      "explanation": "12/06."
+    },
+    {
+      "question": "Gdzie najlepiej umieścić ponowienia w łańcuchu?",
+      "options": {
+        "A": "Tylko w bazie",
+        "B": "W jednym miejscu, blisko źródła żądania",
+        "C": "Na każdej warstwie",
+        "D": "W przeglądarce zawsze"
+      },
+      "correct": "B",
+      "explanation": "Amplifikacja."
+    },
+    {
+      "question": "Jaka kolejność dekoratorów Resilience4j jest typowa?",
+      "options": {
+        "A": "Retry(CircuitBreaker(RateLimiter(TimeLimiter(Bulkhead(...)))))",
+        "B": "Kolejność bez znaczenia",
+        "C": "CircuitBreaker zawsze najbardziej zewnętrzny",
+        "D": "Bulkhead(Retry(...)) tylko"
+      },
+      "correct": "A",
+      "explanation": "Dokumentacja."
+    },
+    {
+      "question": "Ile żądań przy 4 warstwach po 3 próby?",
+      "options": {
+        "A": "81",
+        "B": "64",
+        "C": "12",
+        "D": "27"
+      },
+      "correct": "A",
+      "explanation": "3⁴.",
+      "code": "Statystyki warstw: A {\"budgetDenied\":0,\"retries\":2,\"requests\":1}, B {\"retries\":6,\"budgetDenied\":0,\"requests\":3}, C {\"retries\":18,\"budgetDenied\":0,\"requests\":9}, partner 27. Wyprowadź wzór na liczbę żądań do partnera dla n warstw po k prób i policz dla 4 warstw po 3 i 3 warstw po 5."
+    },
+    {
+      "question": "Ile żądań przy 3 warstwach po 5 prób?",
+      "options": {
+        "A": "15",
+        "B": "243",
+        "C": "25",
+        "D": "125"
+      },
+      "correct": "D",
+      "explanation": "5³.",
+      "code": "Statystyki warstw: A {\"budgetDenied\":0,\"retries\":2,\"requests\":1}, B {\"retries\":6,\"budgetDenied\":0,\"requests\":3}, C {\"retries\":18,\"budgetDenied\":0,\"requests\":9}, partner 27. Wyprowadź wzór na liczbę żądań do partnera dla n warstw po k prób i policz dla 4 warstw po 3 i 3 warstw po 5."
+    },
+    {
+      "question": "Dlaczego bez jittera powstają fale?",
+      "options": {
+        "A": "Bo partner jest wolny",
+        "B": "Klienci czekają identyczne opóźnienia",
+        "C": "Przez DNS",
+        "D": "Przez TLS"
+      },
+      "correct": "B",
+      "explanation": "Synchronizacja.",
+      "code": "Profil fal bez jittera: 50 0 0 0 0 12 38 0 0 0 0 0 0 0 29 21 0 0 0 0 0 0 0 0; z jitterem: 50 4 8 10 6 6 7 5 14 3 1 4 4 8 4 6 3 6 4 4 1 2 1 3 (okna 50 ms). Wyjaśnij kształt obu i dlaczego szczyty mają znaczenie dla usługi, która wraca po awarii."
+    },
+    {
+      "question": "Co daje jitter?",
+      "options": {
+        "A": "Mniej żądań łącznie",
+        "B": "Szyfrowanie",
+        "C": "Rozproszenie ponowień w czasie",
+        "D": "Szybsze odpowiedzi partnera"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Profil fal bez jittera: 50 0 0 0 0 12 38 0 0 0 0 0 0 0 29 21 0 0 0 0 0 0 0 0; z jitterem: 50 4 8 10 6 6 7 5 14 3 1 4 4 8 4 6 3 6 4 4 1 2 1 3 (okna 50 ms). Wyjaśnij kształt obu i dlaczego szczyty mają znaczenie dla usługi, która wraca po awarii."
+    },
+    {
+      "question": "Gdzie ponawiać wywołania banku?",
+      "options": {
+        "A": "W payment-service (najbliżej zależności, z kluczem)",
+        "B": "W gateway",
+        "C": "W przeglądarce",
+        "D": "Na każdej warstwie"
+      },
+      "correct": "A",
+      "explanation": "Jedno miejsce.",
+      "code": "Zaprojektuj politykę ponowień dla łańcucha: przeglądarka → API Gateway → order-service → payment-service → bank (zewnętrzny). Gdzie ponawiać, co, ile razy?"
+    },
+    {
+      "question": "Co zrobić po wyczerpaniu prób płatności?",
+      "options": {
+        "A": "Pobrać płatność ponownie",
+        "B": "Zwrócić 200",
+        "C": "Ignorować",
+        "D": "Status w toku i asynchroniczne dokończenie"
+      },
+      "correct": "D",
+      "explanation": "Niepewny stan.",
+      "code": "Zaprojektuj politykę ponowień dla łańcucha: przeglądarka → API Gateway → order-service → payment-service → bank (zewnętrzny). Gdzie ponawiać, co, ile razy?"
+    },
+    {
+      "question": "Kiedy budżet ogranicza ponowienia?",
+      "options": {
+        "A": "Zawsze",
+        "B": "Tylko w nocy",
+        "C": "Gdy błędów jest więcej niż budżet (awaria)",
+        "D": "Nigdy"
+      },
+      "correct": "C",
+      "explanation": "Adaptacyjność.",
+      "code": "Retry budget: bez budżetu 300 żądań, z budżetem 10% — 116 (odmów 97). Wyjaśnij, skąd wzięło się ok. 116 i jak budżet zachowa się przy 1% błędów w normalnej pracy."
+    },
+    {
+      "question": "Ile tokenów dokłada 100 żądań przy budżecie 10%?",
+      "options": {
+        "A": "100",
+        "B": "10",
+        "C": "0,1",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "0,1 na żądanie.",
+      "code": "Retry budget: bez budżetu 300 żądań, z budżetem 10% — 116 (odmów 97). Wyjaśnij, skąd wzięło się ok. 116 i jak budżet zachowa się przy 1% błędów w normalnej pracy."
+    },
+    {
+      "question": "Co zrobić, gdy klucz jest IN_PROGRESS?",
+      "options": {
+        "A": "Zwrócić 200 z pustą treścią",
+        "B": "Usunąć klucz",
+        "C": "Zwrócić 409/425 z Retry-After lub krótko poczekać",
+        "D": "Przetworzyć ponownie"
+      },
+      "correct": "C",
+      "explanation": "Równoległość.",
+      "code": "Zaimplementuj obsługę Idempotency-Key po stronie serwera w Spring + PostgreSQL, odporną na równoległe ponowienia (laboratorium: „order-1 (równoległe powtórzenie) 200”)."
+    },
+    {
+      "question": "Co gdy ten sam klucz przychodzi z inną treścią?",
+      "options": {
+        "A": "Zwrócić stary wynik",
+        "B": "422 (konflikt użycia klucza)",
+        "C": "Przetworzyć",
+        "D": "500"
+      },
+      "correct": "B",
+      "explanation": "Hash treści.",
+      "code": "Zaimplementuj obsługę Idempotency-Key po stronie serwera w Spring + PostgreSQL, odporną na równoległe ponowienia (laboratorium: „order-1 (równoległe powtórzenie) 200”)."
+    },
+    {
+      "question": "Skąd wziąć czas oczekiwania?",
+      "options": {
+        "A": "Losowo",
+        "B": "Z DNS",
+        "C": "Z konfiguracji zawsze",
+        "D": "Z nagłówka Retry-After odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "429.",
+      "code": "Partner zwraca 429 z Retry-After: 3. Napisz IntervalBiFunction dla Resilience4j, która respektuje ten nagłówek, a w pozostałych przypadkach używa pełnego jittera."
+    },
+    {
+      "question": "Co jeśli Retry-After przekracza budżet żądania?",
+      "options": {
+        "A": "Nie ponawiać, zwrócić błąd",
+        "B": "Ponowić natychmiast",
+        "C": "Zignorować nagłówek",
+        "D": "Czekać mimo to"
+      },
+      "correct": "A",
+      "explanation": "12/07.",
+      "code": "Partner zwraca 429 z Retry-After: 3. Napisz IntervalBiFunction dla Resilience4j, która respektuje ten nagłówek, a w pozostałych przypadkach używa pełnego jittera."
+    },
+    {
+      "question": "Ile wynosi najgorszy czas w wariancie wyjściowym?",
+      "options": {
+        "A": "6 s",
+        "B": "2 s",
+        "C": "3 s",
+        "D": "6,6 s"
+      },
+      "correct": "D",
+      "explanation": "3 × 2 + 0,6.",
+      "code": "Policz najgorszy czas odpowiedzi dla klienta przy: 3 próby, timeout 2 s, backoff 200 ms i 400 ms (bez jittera). Jak dobrać parametry, by zmieścić się w budżecie 3 s?"
+    },
+    {
+      "question": "Co daje deadline przekazywany do prób?",
+      "options": {
+        "A": "Brak ponowień",
+        "B": "Dłuższe timeouty",
+        "C": "Ostatnia próba dostaje tylko resztę budżetu",
+        "D": "Więcej prób"
+      },
+      "correct": "C",
+      "explanation": "12/07.",
+      "code": "Policz najgorszy czas odpowiedzi dla klienta przy: 3 próby, timeout 2 s, backoff 200 ms i 400 ms (bez jittera). Jak dobrać parametry, by zmieścić się w budżecie 3 s?"
+    },
+    {
+      "question": "Czy Istio ponawia domyślnie?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak, ma domyślną politykę ponowień",
+        "C": "Tylko gRPC",
+        "D": "Tylko TCP"
+      },
+      "correct": "B",
+      "explanation": "Mesh.",
+      "code": "Inwentaryzacja ukrytych ponowień w typowym stosie: Spring Boot + Apache HC5 + nginx + Istio + Kafka producer + AWS SDK. Dla każdego podaj ustawienie i rekomendację."
+    },
+    {
+      "question": "Co zabezpiecza producenta Kafka przed duplikatami przy ponowieniach?",
+      "options": {
+        "A": "enable.idempotence=true",
+        "B": "retries=0",
+        "C": "acks=0",
+        "D": "linger.ms"
+      },
+      "correct": "A",
+      "explanation": "Kafka.",
+      "code": "Inwentaryzacja ukrytych ponowień w typowym stosie: Spring Boot + Apache HC5 + nginx + Istio + Kafka producer + AWS SDK. Dla każdego podaj ustawienie i rekomendację."
+    },
+    {
+      "question": "Jak sprawdzić brak ponowień 400?",
+      "options": {
+        "A": "Nie da się",
+        "B": "Logi",
+        "C": "Thread dump",
+        "D": "verify(exactly(1), ...)"
+      },
+      "correct": "D",
+      "explanation": "WireMock.",
+      "code": "Napisz test integracyjny dowodzący, że Twój serwis ponawia tylko błędy przejściowe i nie amplifikuje ruchu (WireMock z licznikiem)."
+    },
+    {
+      "question": "Jak przetestować sukces po błędzie przejściowym?",
+      "options": {
+        "A": "Scenariusz stanowy WireMock: 503, potem 200",
+        "B": "Dwa serwery",
+        "C": "Mockito",
+        "D": "Losowy stub"
+      },
+      "correct": "A",
+      "explanation": "Scenarios.",
+      "code": "Napisz test integracyjny dowodzący, że Twój serwis ponawia tylko błędy przejściowe i nie amplifikuje ruchu (WireMock z licznikiem)."
+    },
+    {
+      "question": "Jaki limit amplifikacji przyjąć?",
+      "options": {
+        "A": "Bez limitu",
+        "B": "Maks. ok. 3× (jedno miejsce, 3 próby, budżet)",
+        "C": "27×",
+        "D": "100×"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Na podstawie Failure Lab przygotuj zasady (ADR) ponowień dla zespołu: 8 punktów."
+    },
+    {
+      "question": "Czy ponawiać nieidempotentny POST bez klucza?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko raz",
+        "C": "Nie",
+        "D": "Tylko w nocy"
+      },
+      "correct": "C",
+      "explanation": "Duplikaty.",
+      "code": "Na podstawie Failure Lab przygotuj zasady (ADR) ponowień dla zespołu: 8 punktów."
+    }
+  ]
 }
