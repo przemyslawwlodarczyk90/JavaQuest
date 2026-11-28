@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Dowód z drutu",
+      "body": "Logi aplikacji mówią „timeout przy łączeniu z bazą”, zespół bazy mówi „u nas wszystko działa”, zespół sieci — „zapora przepuszcza”. Jedno przechwycenie tcpdump po stronie bazy kończy dyskusję: albo SYN dochodzi i baza odpowiada SYN-ACK, albo SYN w ogóle nie dociera, albo przychodzi RST. tcpdump jest na prawie każdym serwerze Linux, działa w kontenerach bez zmiany obrazu i zapisuje pliki, które otworzysz w Wiresharku na laptopie.\n\nW tej lekcji poznasz składnię filtrów BPF (host, net, port, kierunek, tcp[tcpflags]), opcje -i any, -nn, -s, -w/-r, -c, rotację -C/-W/-G, przechwytywanie w kontenerze przez docker run --net container:, nsenter i kubectl debug oraz bezpieczne obchodzenie się z plikami pcap. Laboratorium uruchamia prawdziwy PostgreSQL w Dockerze i podpina tcpdump do jego przestrzeni sieciowej bez instalowania czegokolwiek w obrazie bazy.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Filtry BPF",
+      "body": "Filtr przechwytywania (capture filter) jest kompilowany do programu BPF wykonywanego w jądrze — odrzucone pakiety w ogóle nie trafiają do tcpdump, co chroni przed zalaniem dysku i CPU. Prymitywy: host 10.0.0.5, net 10.0.0.0/24, port 5432, portrange 30000-32767, src/dst (kierunek), tcp/udp/icmp/arp/ip6, vlan, less/greater (rozmiar). Łączenie: and, or, not, nawiasy (w cudzysłowie).\n\nDostęp do pól nagłówków: tcp[tcpflags] & (tcp-syn|tcp-rst) != 0 — tylko pakiety z flagą SYN lub RST; tcp[tcpflags] == tcp-syn — tylko pierwsze SYN (bez SYN-ACK); icmp[icmptype] == icmp-unreach; ip[6:2] & 0x1fff != 0 — fragmenty. tcpdump -d pokazuje skompilowany kod BPF: filtr z laboratorium „tcp port 5432 and (tcp[tcpflags] & (tcp-syn|tcp-rst) != 0)” to 16 instrukcji. Filtr wyświetlania w Wiresharku (tcp.flags.syn == 1) to inna składnia — działa dopiero po przechwyceniu.",
+      "code": null,
+      "image": "netsec/ns09-03-1.svg",
+      "imageAlt": "Filtr BPF w jądrze. Prymitywy: host, net, port: src, dst, tcp, udp: less, greater. Pola: tcp[tcpflags]: tcp-syn | tcp-rst: icmp[icmptype]. Kompilacja: tcpdump -d: kod BPF w jądrze: odrzuca przed kopią. Capture filter ≠ display filter Wiresharka."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Sitko w kranie, nie w zlewie",
+      "body": "Filtr BPF to sitko założone na kran: woda, która nie przejdzie, w ogóle nie leci do zlewu. Filtr wyświetlania w Wiresharku to przebieranie tego, co już jest w zlewie. Na zajętym serwerze produkcyjnym chcesz sitka na kranie — inaczej zlew (dysk, CPU, bufor jądra) się przeleje, a tcpdump zgłosi „packets dropped by kernel”.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Pełne przechwycenie a tylko SYN/RST",
+      "body": "Dwa tcpdump jednocześnie w przestrzeni sieciowej bazy: pełny („tcp port 5432”) zapisał 96 pakietów, filtrowany SYN/RST — 19. Rozkład flag w filtrowanym: [R.] × 1, [S] × 9, [S.] × 9 — 9 nawiązań (3 sesje psql, 1 zerwana, 5 prób skanu) i jedno zerwanie RST.\n\nPierwsze linie filtrowanego pliku (tcpdump -nn -r):\neth0  In  IP 172.27.0.3.55376 > 172.27.0.2.5432: Flags [S], seq 1895028738, win 64240, options [mss 1460,sackOK,TS val 1993323557 ecr 0,nop,wscale 7],\neth0  Out IP 172.27.0.2.5432 > 172.27.0.3.55376: Flags [S.], seq 3298755991, ack 1895028739, win 65160, options [mss 1460,sackOK,TS val 178441948 ecr \neth0  In  IP 172.27.0.3.55380 > 172.27.0.2.5432: Flags [S], seq 968817960, win 64240, options [mss 1460,sackOK,TS val 1993323585 ecr 0,nop,wscale 7], \neth0  Out IP 172.27.0.2.5432 > 172.27.0.3.55380: Flags [S.], seq 2954691882, ack 968817961, win 65160, options [mss 1460,sackOK,TS val 178441976 ecr 1\nZerwanie:\neth0  In  IP 172.27.0.3.55386 > 172.27.0.2.5432: Flags [R.], seq 1, ack 1, win 502, options [nop,nop,TS val 1993324400 ecr 178442591], length 0\n\nPróba na zamknięty port 5433 (Connection refused po stronie klienta) nie trafiła do żadnego pliku — filtr portu działał w jądrze. Fragment pełnego pliku pokazuje już dane protokołu PostgreSQL (Flags [P.], length 8 — StartupMessage/SSLRequest).",
+      "code": null,
+      "image": "netsec/ns09-03-2.svg",
+      "imageAlt": "Pełne vs SYN/RST. Pełne: tcp port 5432: 96 pakietów: dane protokołu. SYN/RST: flagi w BPF: 19 pakietów: 9 × S, 9 × S., 1 × R.. Poza filtrem: port 5433: refused u klienta: brak w plikach. Laboratorium: prawdziwy PostgreSQL."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ściąga tcpdump",
+      "body": "Opcje i filtry, które pokrywają większość diagnoz.",
+      "code": "tcpdump -D                                   # dostępne interfejsy (any, eth0, lo, nflog…)\ntcpdump -i any -nn port 5432                 # -nn: bez DNS i nazw portów (szybciej, bez ruchu DNS)\ntcpdump -i eth0 -nn host 10.0.0.5 and tcp port 443 -c 100\ntcpdump -i any -nn 'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0 and port 5432'\ntcpdump -i any -nn 'tcp[tcpflags] == tcp-syn'          # tylko nowe połączenia\ntcpdump -i any -nn icmp or arp\ntcpdump -i any -nn -s 0 -w /tmp/cap.pcap port 8080     # pełne pakiety do pliku\ntcpdump -i any -nn -w /tmp/rot.pcap -C 100 -W 10 port 443   # rotacja: 10 plików po 100 MB\ntcpdump -i any -nn -G 300 -w '/tmp/cap-%H%M.pcap'        # nowy plik co 5 min\ntcpdump -nn -r /tmp/cap.pcap 'tcp[tcpflags] & tcp-rst != 0'  # odczyt z filtrem\ntcpdump -A -s 0 port 8080                     # ładunek ASCII (HTTP bez TLS)\ntcpdump -d 'tcp port 5432'                    # skompilowany BPF"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: PostgreSQL i tcpdump z boku",
+      "body": "Driver Pythona: sieć Dockera, kontener postgres:18-alpine, sidecar z tcpdump uruchomiony z --net container:db (ta sama przestrzeń sieciowa, osobny obraz), cztery równoległe przechwycenia, ruch klientów i odczyt plików.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns09_03_tcpdump_lab.py\n\ndocker run -d --name db postgres:18-alpine\ndocker run --net container:db --cap-add NET_RAW --cap-add NET_ADMIN netsec-ns09:1 \\\n  tcpdump -i any -nn -w /tmp/synrst.pcap 'tcp port 5432 and (tcp[tcpflags] & (tcp-syn|tcp-rst) != 0)'\n\nsesje psql: ok1, ok2, ok3; port 5433: Connection refused\npełne przechwycenie: 96 pakietów; SYN/RST: 19 (R.×1, S×9, S.×9)\n-s 96: największa przechwycona ramka 96 B, uciętych 18\n-C 1 -W 3: pliki rot.pcap0 (mniej niż 1 MB — bez rotacji)\ntcpdump -d filtra: 16 instrukcji BPF, m.in.:\n(000) ldh      [12]\n(001) jeq      #0x86dd          jt 15\tjf 2\n(002) jeq      #0x800           jt 3\tjf 15\n(003) ldb      [23]\n(004) jeq      #0x6             jt 5\tjf 15\n(005) ldh      [20]\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Przechwycenie na serwerze produkcyjnym",
+      "body": "1. Zgoda i cel: co chcesz udowodnić (SYN dochodzi? RST od kogo? retransmisje?), w jakim oknie czasu.\n2. Miejsce: po stronie odbiorcy (czy dociera), nadawcy (czy wychodzi), na obu (gdzie ginie). Interfejs: konkretny lub -i any; w kontenerze — jego przestrzeń sieciowa.\n3. Wąski filtr BPF: host + port + ewentualnie flagi; -nn; -c lub -G/-C/-W, by nie zapełnić dysku; -s 0 tylko gdy potrzebujesz ładunku (zwykle 96–256 B wystarcza na nagłówki).\n4. Zapis -w do pliku na partycji z miejscem, uprawnienia 600; nie wyświetlaj ładunków na ekranie współdzielonej sesji.\n5. Sprawdź podsumowanie: „packets dropped by kernel” > 0 → filtr za szeroki lub -B większy bufor.\n6. Skopiuj plik (scp/kubectl cp) i analizuj lokalnie w Wiresharku; po analizie usuń z serwera.\n7. Dołącz do zgłoszenia: polecenie, filtr, czas, strony przechwycenia, numery pakietów jako dowód.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "tcpdump w kontenerach i Kubernetes",
+      "body": "Kontener ma własną przestrzeń nazw sieci — tcpdump na hoście na interfejsie docker0 widzi ruch mostu, ale nie loopback kontenera. Trzy sposoby wejścia do jego sieci bez instalowania narzędzi w obrazie: (1) docker run --rm --net container:<nazwa> --cap-add NET_RAW obraz-z-tcpdump tcpdump … — sidecar współdzieli stos sieciowy (laboratorium), (2) nsenter -t $(docker inspect -f {{.State.Pid}} <nazwa>) -n tcpdump -i any … — narzędzie z hosta w przestrzeni kontenera, (3) Kubernetes: kubectl debug -it pod/app --image=nicolaka/netshoot --target=app -- tcpdump -i any -w /tmp/c.pcap, potem kubectl cp.\n\nWewnątrz przestrzeni sieciowej kontenera tcpdump -D pokazuje jego interfejsy: 1.eth0 [Up, Running, Connected]; 2.any (Pseudo-device that captures on all interfaces) [Up, Running]; 3.lo [Up, Running, Loopback]. Przechwytywanie wymaga uprawnień CAP_NET_RAW (i CAP_NET_ADMIN dla trybu promiscuous) — dlatego sidecar dostaje je jawnie, a kontener aplikacji nie musi.",
+      "code": null,
+      "image": "netsec/ns09-03-3.svg",
+      "imageAlt": "Przechwytywanie w kontenerze. Sidecar: --net container:db: obraz z tcpdump: CAP_NET_RAW. nsenter: -t PID -n: narzędzie z hosta: przestrzeń kontenera. Kubernetes: kubectl debug --target: netshoot: kubectl cp. Nie instaluj tcpdump w obrazie aplikacji."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Czytanie linii tcpdump",
+      "body": "Linia: czas, interfejs i kierunek (przy -i any: eth0 In/Out), IP źródło.port > cel.port, Flags [S] (SYN), [S.] (SYN-ACK), [.] (ACK), [P.] (dane z PSH), [F.] (FIN), [R]/[R.] (RST), seq/ack (przy pierwszym pakiecie bezwzględne, potem względne), win (okno), options (mss, sackOK, TS, wscale), length (bajty ładunku).\n\nWzorce diagnostyczne: [S] bez [S.] → SYN nie dociera do aplikacji lub odpowiedź ginie (zapora DROP, routing, pełna kolejka); [S] → [R.] → nic nie słucha lub REJECT (Connection refused); [S] → [S.] → [.] i od razu [R.] od klienta → klient zrywa (timeout aplikacji, SO_LINGER 0 jak w laboratorium); powtarzające się [S] co 1, 2, 4 s → retransmisje SYN; win 0 → wolny odbiorca (09/02). Snaplen -s 96 ucina ładunki: w laboratorium 18 ramek było dłuższych niż 96 B — nagłówki zostały, dane protokołu nie.",
+      "code": null,
+      "image": "netsec/ns09-03-4.svg",
+      "imageAlt": "Czytanie i wzorce. [S] bez [S.]: ginie po drodze: lub host nie odpowiada: timeout. [S] → [R.]: nic nie słucha: lub REJECT: refused. [R.] od klienta: klient zrywa: win 0 = wolny odbiorca: -s ucina ładunek. Zawsze -nn, wąski filtr, limit, -w do pliku."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Błędy przy przechwytywaniu",
+      "body": "Brak -nn: tcpdump robi odwrotne zapytania DNS dla każdego adresu — spowalnia, zaśmieca przechwycenie własnym ruchem DNS i może ujawniać adresy na zewnątrz. Zbyt szeroki filtr na zajętym serwerze: „packets dropped by kernel”, zapełniony dysk (pełna partycja /var potrafi położyć serwis). -i eth0 zamiast właściwego interfejsu (bond, VLAN, interfejs kontenera, tunel) — „nic nie widać”, choć ruch jest.\n\nInne: filtr capture w składni Wiresharka (tcp.port==5432 nie zadziała w tcpdump), zapomniane cudzysłowy przy nawiasach (powłoka je interpretuje), przechwytywanie TLS i oczekiwanie treści (potrzebne klucze — lekcja 09/04), sumy kontrolne „błędne” przez offload (08/10), pliki pcap z danymi osobowymi i hasłami zostawione na serwerze lub wysłane mailem, tcpdump uruchomiony w tle bez -c/-G i zapomniany na tygodnie.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "tcpdump a praca Java developera",
+      "body": "Typowe pytania, na które odpowiada przechwycenie: czy pula HikariCP rzeczywiście otwiera nowe połączenia (SYN co chwilę = brak reużycia), czy timeout połączenia to brak SYN-ACK, czy zapytanie dociera do bazy, czy klient HTTP używa keep-alive, czy po drodze ktoś zrywa bezczynne połączenia (RST po N minutach od zapory/NAT — klasyka przy długich połączeniach do bazy; lekarstwo: keepalive TCP lub maxLifetime puli krótszy niż timeout zapory).\n\nW testach integracyjnych (Testcontainers) możesz uruchomić sidecar z tcpdump w sieci kontenera bazy tak jak w laboratorium i zapisać pcap jako artefakt CI przy niepowodzeniu testu. Na Windows odpowiednikiem bez instalacji jest pktmon (pktmon start --capture, pktmon etl2pcap), a z Wiresharkiem — dumpcap.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Przechwytywanie, które szkodzi",
+      "body": "Bez filtra i -nn na serwerze produkcyjnym, pełne ładunki na ekran, plik bez limitu i bez sprzątania, instalacja tcpdump w obrazie produkcyjnym.",
+      "code": "tcpdump -i any -A                     # cały ruch, ładunki na ekran, odwrotne DNS\ntcpdump -i any -w /var/log/cap.pcap &   # bez filtra, bez -C/-G, zapomniany w tle\n\n# Dockerfile aplikacji\nRUN apt-get install -y tcpdump          # narzędzie ataku w obrazie, większa powierzchnia\n\n# filtr w składni Wiresharka\ntcpdump 'tcp.port == 5432'               # błąd składni"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Wąsko, z limitem i z boku",
+      "body": "Filtr BPF z flagami, -nn, limit plików, sidecar zamiast narzędzi w obrazie, sprzątanie po analizie.",
+      "code": "docker run --rm --net container:db --cap-add NET_RAW -v /srv/caps:/caps netsec-tools \\\n  tcpdump -i any -nn -s 128 -C 50 -W 4 -w /caps/db.pcap \\\n  'port 5432 and (tcp[tcpflags] & (tcp-syn|tcp-rst) != 0)'\n\n# Kubernetes\nkubectl debug -it pod/api-7f9c --image=nicolaka/netshoot --target=api -- \\\n  tcpdump -i any -nn -c 2000 -w /tmp/api.pcap 'host 10.1.30.5 and port 5432'\nkubectl cp api-7f9c:/tmp/api.pcap ./api.pcap -c debugger-xxxxx\n\nchmod 600 /srv/caps/*.pcap   # dane wrażliwe; usunąć po analizie"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Filtr BPF działa w jądrze (tcpdump -d pokazuje kod) — host/net/port/src/dst, tcp[tcpflags] & (tcp-syn|tcp-rst) != 0. Zawsze -nn, wąski filtr, -c lub rotacja -C/-W/-G, -w do pliku i analiza w Wiresharku. -s ucina ładunki. W kontenerze: --net container:, nsenter -n, kubectl debug; wymagane CAP_NET_RAW. Wzorce: [S] bez [S.] — ginie po drodze; [S]→[R.] — nic nie słucha/REJECT; [R.] od klienta — klient zrywa; win 0 — wolny odbiorca. Pliki pcap to dane wrażliwe.\n\nŹródła:\ntcpdump(1) — https://www.tcpdump.org/manpages/tcpdump.1.html\npcap-filter(7) — https://www.tcpdump.org/manpages/pcap-filter.7.html\nThe BSD Packet Filter (McCanne, Jacobson) — https://www.tcpdump.org/papers/bpf-usenix93.pdf\nDocker: container networking (--network container:) — https://docs.docker.com/engine/network/\nKubernetes: kubectl debug — https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/\nnicolaka/netshoot — https://github.com/nicolaka/netshoot\nMicrosoft: pktmon — https://learn.microsoft.com/en-us/windows-server/networking/technologies/pktmon/pktmon",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Timeout do bazy — przygotuj analizę i test poprawki.\nAplikacja zgłasza connect timeout do PostgreSQL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: filtr SYN/RST.",
+      "solution": "Wniosek: SYN nie dociera do bazy lub SYN-ACK ginie.\nSprawdzenie: tcpdump po stronie bazy z filtrem SYN/RST.\nOdbiór: Zapora/routing poprawione, dowód z przechwycenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Connection refused od bazy — przygotuj analizę i test poprawki.\nKlient dostaje refused, baza „działa”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 09/02.",
+      "solution": "Wniosek: Baza słucha na innym adresie/porcie albo REJECT.\nSprawdzenie: tcpdump: [S] → [R.].\nOdbiór: Poprawny bind lub reguła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zrywane połączenia puli — przygotuj analizę i test poprawki.\nCo 30 minut HikariCP zgłasza zerwane połączenia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RST od pośrednika.",
+      "solution": "Wniosek: Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety.\nSprawdzenie: tcpdump z filtrem RST w czasie zerwania.\nOdbiór: maxLifetime puli < timeout zapory, keepalive.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pula nie reużywa połączeń — przygotuj analizę i test poprawki.\nBaza ma setki nowych połączeń na minutę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: zliczanie SYN.",
+      "solution": "Wniosek: Brak puli lub zbyt krótki idle.\nSprawdzenie: Liczba [S] do 5432 w minucie.\nOdbiór: Poprawna konfiguracja puli.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nic nie widać w tcpdump — przygotuj analizę i test poprawki.\ntcpdump -i eth0 nie pokazuje ruchu aplikacji w kontenerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: sidecar.",
+      "solution": "Wniosek: Złe miejsce przechwycenia (inna przestrzeń sieciowa).\nSprawdzenie: tcpdump -D w przestrzeni kontenera.\nOdbiór: --net container: lub nsenter.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "packets dropped by kernel — przygotuj analizę i test poprawki.\nNa końcu przechwycenia tysiące odrzuconych pakietów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sitko na kranie.",
+      "solution": "Wniosek: Filtr zbyt szeroki, bufor za mały.\nSprawdzenie: Podsumowanie tcpdump.\nOdbiór: Węższy filtr BPF, -B, mniejszy snaplen.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pełny dysk po przechwyceniu — przygotuj analizę i test poprawki.\nSerwis padł — pełna partycja /var.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rotacja.",
+      "solution": "Wniosek: tcpdump bez limitu zapisu.\nSprawdzenie: du na katalogu przechwyceń.\nOdbiór: -C/-W lub -G z limitem, osobna partycja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ucięte zapytania — przygotuj analizę i test poprawki.\nW Wiresharku nie widać treści zapytań HTTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: -s 96.",
+      "solution": "Wniosek: Mały snaplen.\nSprawdzenie: Długość przechwycona < długość ramki.\nOdbiór: -s 0 lub większy snaplen.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ruch DNS w przechwyceniu — przygotuj analizę i test poprawki.\nPrzechwycenie pełne zapytań PTR, których aplikacja nie robi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Własny ruch narzędzia.",
+      "solution": "Wniosek: tcpdump bez -n robi odwrotne DNS.\nSprawdzenie: Sprawdzić opcje.\nOdbiór: -nn.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błąd składni filtra — przygotuj analizę i test poprawki.\ntcpdump: syntax error przy filtrze tcp.port == 443.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Capture vs display filter.",
+      "solution": "Wniosek: Składnia Wiresharka w tcpdump.\nSprawdzenie: Porównać składnię.\nOdbiór: tcp port 443.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "tcpdump w obrazie produkcyjnym — przygotuj analizę i test poprawki.\nSkaner obrazów wskazuje tcpdump i curl w obrazie aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Powierzchnia ataku.",
+      "solution": "Wniosek: Narzędzia diagnostyczne w obrazie produkcyjnym.\nSprawdzenie: Przegląd Dockerfile.\nOdbiór: Sidecar/kubectl debug, obraz minimalny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak uprawnień — przygotuj analizę i test poprawki.\ntcpdump w kontenerze: Operation not permitted.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Brak CAP_NET_RAW.\nSprawdzenie: Uprawnienia kontenera.\nOdbiór: --cap-add NET_RAW tylko dla sidecara.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skan portów bazy — przygotuj analizę i test poprawki.\nW przechwyceniu wiele [S] z jednego adresu do kolejnych portów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: mini-skan.",
+      "solution": "Wniosek: Skanowanie z wewnątrz sieci.\nSprawdzenie: Filtr tcp-syn i adres źródłowy.\nOdbiór: Incydent, segmentacja, detekcja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RST od klienta — przygotuj analizę i test poprawki.\nPrzechwycenie: klient wysyła [R.] zaraz po nawiązaniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: RST.",
+      "solution": "Wniosek: Klient zrywa (timeout aplikacji, SO_LINGER 0, zabity proces).\nSprawdzenie: Czas między [S.] a [R.].\nOdbiór: Konfiguracja timeoutów klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Asymetryczny ruch — przygotuj analizę i test poprawki.\nPo stronie serwera widać [S] i [S.], po stronie klienta tylko [S].",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Gdzie ginie.",
+      "solution": "Wniosek: SYN-ACK ginie w drodze powrotnej (inna trasa, zapora).\nSprawdzenie: Przechwycenie po obu stronach.\nOdbiór: Naprawa trasy powrotnej/zapory.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Długie przechwycenie dla rzadkiego błędu — przygotuj analizę i test poprawki.\nBłąd zdarza się raz dziennie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ring buffer.",
+      "solution": "Wniosek: Potrzebne ciągłe przechwytywanie z rotacją.\nSprawdzenie: Plan przechwycenia.\nOdbiór: -G 3600 -W 24 z wąskim filtrem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kubernetes bez dostępu do węzła — przygotuj analizę i test poprawki.\nNie masz SSH do węzła, a trzeba przechwycić ruch poda.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. kubectl debug.",
+      "solution": "Wniosek: Brak dostępu do hosta.\nSprawdzenie: kubectl debug z --target.\nOdbiór: Efemeryczny kontener debug.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TLS w przechwyceniu — przygotuj analizę i test poprawki.\nPlik zawiera tylko Application Data.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 09/04.",
+      "solution": "Wniosek: Ruch szyfrowany.\nSprawdzenie: Wymaga kluczy sesji.\nOdbiór: SSLKEYLOGFILE (09/04).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pcap w zgłoszeniu do dostawcy — przygotuj analizę i test poprawki.\nDostawca prosi o przechwycenie z produkcji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RODO.",
+      "solution": "Wniosek: Plik może zawierać dane osobowe.\nSprawdzenie: Przegląd zawartości.\nOdbiór: Wąski filtr, anonimizacja (editcap, TraceWrangler), umowa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Windows bez Wiresharka — przygotuj analizę i test poprawki.\nTrzeba przechwycić ruch na serwerze Windows bez instalacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wbudowane.",
+      "solution": "Wniosek: Brak narzędzi.\nSprawdzenie: pktmon.\nOdbiór: pktmon start --capture, etl2pcap.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Napisz filtr BPF: tylko pakiety TCP do i od 10.1.30.5 na porcie 5432 z flagą SYN lub RST.",
+      "hint": "host, port, tcp[tcpflags].",
+      "solution": "host 10.1.30.5 and tcp port 5432 and (tcp[tcpflags] & (tcp-syn|tcp-rst) != 0) — w cudzysłowie: tcpdump -i any -nn '…'. Laboratorium użyło wersji bez hosta: „tcp port 5432 and (tcp[tcpflags] & (tcp-syn|tcp-rst) != 0)”."
+    },
+    {
+      "prompt": "Rozkład flag w filtrowanym przechwyceniu z laboratorium: [R.] × 1, [S] × 9, [S.] × 9. Ile było prób połączeń, ile udanych handshake’ów i kto zerwał połączenie?",
+      "hint": "[S] = próba, [S.] = odpowiedź.",
+      "solution": "9 prób ([S]), 9 odpowiedzi SYN-ACK — każda próba dostała odpowiedź (baza słuchała). [R.] × 1 od klienta 172.27.0.3 (laboratorium: SO_LINGER 0) — klient zerwał połączenie."
+    },
+    {
+      "prompt": "Przechwycenie po stronie bazy: widzisz [S] od aplikacji co 1, 2, 4, 8 s i żadnego [S.]. Co to znaczy, a co, gdyby [S] w ogóle nie było widać?",
+      "hint": "Gdzie ginie pakiet.",
+      "solution": "SYN dociera do hosta bazy, ale nie ma odpowiedzi: zapora hosta (DROP przed aplikacją — tcpdump widzi pakiet przed netfilter INPUT), pełna kolejka SYN/accept, baza nie słucha na tym adresie z REJECT? (wtedy byłby RST). Brak [S] → pakiet ginie przed hostem (zapora sieciowa, routing, security group) — przechwyć po stronie klienta i po drodze."
+    },
+    {
+      "prompt": "Na serwerze z 2 Gb/s ruchu musisz przechwycić rzadki błąd połączeń do partner-api (203.0.113.20:443), który zdarza się raz na kilka godzin. Zaprojektuj polecenie.",
+      "hint": "Wąski filtr, snaplen, rotacja.",
+      "solution": "tcpdump -i any -nn -s 128 -G 3600 -W 24 -w '/srv/caps/partner-%Y%m%d%H.pcap' 'host 203.0.113.20 and tcp port 443' — wąski filtr w jądrze, nagłówki + początek TLS (SNI), plik co godzinę, maksymalnie 24 pliki; uruchomić w screen/systemd-run, sprawdzić dropped, po złapaniu błędu skopiować plik i zatrzymać."
+    },
+    {
+      "prompt": "Laboratorium: pełne przechwycenie 96 pakietów, SYN/RST 19. Jaki procent ruchu odrzucił filtr flag i co to daje na serwerze z dużym ruchem?",
+      "hint": "1 − filtrowane/pełne.",
+      "solution": "1 − 19/96 ≈ 80% pakietów odrzuconych w jądrze. Przy długich połączeniach z dużym transferem odsetek jest jeszcze większy (SYN/RST to ułamek promila) — można przechwytywać godzinami bez obciążenia dysku i bez dropped."
+    },
+    {
+      "prompt": "Pod api-7f9c w Kubernetes nie ma tcpdump, nie masz dostępu SSH do węzła. Napisz polecenia, by przechwycić ruch do bazy 10.1.30.5:5432 i pobrać plik.",
+      "hint": "kubectl debug.",
+      "solution": "kubectl debug -it pod/api-7f9c --image=nicolaka/netshoot --target=api -- tcpdump -i any -nn -c 5000 -w /tmp/api.pcap 'host 10.1.30.5 and port 5432'; potem kubectl cp api-7f9c:/tmp/api.pcap ./api.pcap -c <nazwa-kontenera-debug>. Kontener debug współdzieli przestrzeń sieciową poda — jak sidecar --net container: z laboratorium."
+    },
+    {
+      "prompt": "Linia z laboratorium: eth0  In  IP 172.27.0.3.55386 > 172.27.0.2.5432: Flags [R.], seq 1, ack 1, win 502, options [nop,nop,TS val 1993324400 ecr 178442591], length 0. Rozpisz pola i powiedz, co oznacza „seq 1, ack 1, length 0”.",
+      "hint": "Względne numery sekwencji.",
+      "solution": "eth0 In — pakiet przychodzący na interfejs bazy; 172.27.0.3.40790 → 172.27.0.2.5432; Flags [R.] — RST+ACK; seq 1, ack 1 — względne numery: klient nie wysłał jeszcze żadnych danych (seq 1 = zaraz po SYN) i potwierdza SYN serwera; win 502; length 0. Klient zerwał połączenie zaraz po handshake’u, bez wymiany danych."
+    },
+    {
+      "prompt": "Po 30 minutach bezczynności połączenia z puli do bazy są zrywane, a aplikacja dostaje „Connection reset”. Jak udowodnić przyczynę przechwyceniem i jaka jest poprawka po stronie Javy?",
+      "hint": "RST od pośrednika.",
+      "solution": "Przechwycić po obu stronach z filtrem RST: jeśli RST przychodzi do aplikacji, a baza go nie wysłała (brak w przechwyceniu bazy) — RST generuje pośrednik (zapora/NAT/LB) po wygaśnięciu wpisu. Poprawka: HikariCP maxLifetime i idleTimeout krótsze niż timeout pośrednika (np. 25 min), keepaliveTime puli, ewentualnie TCP keepalive w sterowniku (tcpKeepAlive=true)."
+    },
+    {
+      "prompt": "Porównaj: tcpdump -nn -s 96 a -s 0 dla ruchu PostgreSQL. Laboratorium: największa ramka przy -s 96 = 96 B, uciętych 18. Co stracisz, a co zyskasz?",
+      "hint": "Nagłówki vs dane.",
+      "solution": "-s 96: Ethernet (14) + IP (20) + TCP (32 z opcjami) = 66 B nagłówków, 30 B ładunku — widać flagi, numery, okna, retransmisje, ale nie treść zapytań i odpowiedzi (18 ramek uciętych). Zysk: mniej danych, mniej obciążenia i mniej danych wrażliwych. -s 0: pełne pakiety — potrzebne do analizy protokołu aplikacji."
+    },
+    {
+      "prompt": "Napisz instrukcję „bezpiecznego przechwycenia” dla zespołu (6 punktów), uwzględniając dane wrażliwe.",
+      "hint": "Cel, filtr, limit, uprawnienia, transfer, usunięcie.",
+      "solution": "1) Cel i zgoda. 2) Wąski filtr BPF + -nn. 3) Limit: -c lub -C/-W/-G, minimalny snaplen. 4) Plik z uprawnieniami 600 w katalogu z miejscem. 5) Transfer szyfrowany (scp/kubectl cp), bez maila i komunikatorów; anonimizacja przed wysłaniem na zewnątrz. 6) Usunięcie z serwera i laptopa po analizie, odnotowanie w zgłoszeniu."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Timeout do bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "B": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "C": "Baza słucha na innym adresie/porcie albo REJECT",
+        "D": "Brak puli lub zbyt krótki idle"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: filtr SYN/RST.",
+      "code": "Aplikacja zgłasza connect timeout do PostgreSQL."
+    },
+    {
+      "question": "Timeout do bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump: [S] → [R.]",
+        "B": "Liczba [S] do 5432 w minucie",
+        "C": "tcpdump z filtrem RST w czasie zerwania",
+        "D": "tcpdump po stronie bazy z filtrem SYN/RST"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: filtr SYN/RST.",
+      "code": "Aplikacja zgłasza connect timeout do PostgreSQL."
+    },
+    {
+      "question": "Timeout do bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "maxLifetime puli < timeout zapory, keepalive",
+        "B": "Poprawny bind lub reguła",
+        "C": "Zapora/routing poprawione, dowód z przechwycenia",
+        "D": "Poprawna konfiguracja puli"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: filtr SYN/RST.",
+      "code": "Aplikacja zgłasza connect timeout do PostgreSQL."
+    },
+    {
+      "question": "Connection refused od bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "B": "Baza słucha na innym adresie/porcie albo REJECT",
+        "C": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "D": "Brak puli lub zbyt krótki idle"
+      },
+      "correct": "B",
+      "explanation": "09/02.",
+      "code": "Klient dostaje refused, baza „działa”."
+    },
+    {
+      "question": "Connection refused od bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba [S] do 5432 w minucie",
+        "B": "tcpdump: [S] → [R.]",
+        "C": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "D": "tcpdump z filtrem RST w czasie zerwania"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 09/02.",
+      "code": "Klient dostaje refused, baza „działa”."
+    },
+    {
+      "question": "Connection refused od bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny bind lub reguła",
+        "B": "maxLifetime puli < timeout zapory, keepalive",
+        "C": "Zapora/routing poprawione, dowód z przechwycenia",
+        "D": "Poprawna konfiguracja puli"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 09/02.",
+      "code": "Klient dostaje refused, baza „działa”."
+    },
+    {
+      "question": "Zrywane połączenia puli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak puli lub zbyt krótki idle",
+        "B": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "C": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "D": "Baza słucha na innym adresie/porcie albo REJECT"
+      },
+      "correct": "C",
+      "explanation": "RST od pośrednika.",
+      "code": "Co 30 minut HikariCP zgłasza zerwane połączenia."
+    },
+    {
+      "question": "Zrywane połączenia puli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "B": "tcpdump: [S] → [R.]",
+        "C": "Liczba [S] do 5432 w minucie",
+        "D": "tcpdump z filtrem RST w czasie zerwania"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RST od pośrednika.",
+      "code": "Co 30 minut HikariCP zgłasza zerwane połączenia."
+    },
+    {
+      "question": "Zrywane połączenia puli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny bind lub reguła",
+        "B": "Poprawna konfiguracja puli",
+        "C": "Zapora/routing poprawione, dowód z przechwycenia",
+        "D": "maxLifetime puli < timeout zapory, keepalive"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RST od pośrednika.",
+      "code": "Co 30 minut HikariCP zgłasza zerwane połączenia."
+    },
+    {
+      "question": "Pula nie reużywa połączeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak puli lub zbyt krótki idle",
+        "B": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "C": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "D": "Baza słucha na innym adresie/porcie albo REJECT"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: zliczanie SYN.",
+      "code": "Baza ma setki nowych połączeń na minutę."
+    },
+    {
+      "question": "Pula nie reużywa połączeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump: [S] → [R.]",
+        "B": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "C": "Liczba [S] do 5432 w minucie",
+        "D": "tcpdump z filtrem RST w czasie zerwania"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: zliczanie SYN.",
+      "code": "Baza ma setki nowych połączeń na minutę."
+    },
+    {
+      "question": "Pula nie reużywa połączeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "maxLifetime puli < timeout zapory, keepalive",
+        "B": "Poprawna konfiguracja puli",
+        "C": "Zapora/routing poprawione, dowód z przechwycenia",
+        "D": "Poprawny bind lub reguła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: zliczanie SYN.",
+      "code": "Baza ma setki nowych połączeń na minutę."
+    },
+    {
+      "question": "Nic nie widać w tcpdump — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Złe miejsce przechwycenia (inna przestrzeń sieciowa)",
+        "B": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "C": "Baza słucha na innym adresie/porcie albo REJECT",
+        "D": "SYN nie dociera do bazy lub SYN-ACK ginie"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: sidecar.",
+      "code": "tcpdump -i eth0 nie pokazuje ruchu aplikacji w kontenerze."
+    },
+    {
+      "question": "Nic nie widać w tcpdump — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump z filtrem RST w czasie zerwania",
+        "B": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "C": "tcpdump -D w przestrzeni kontenera",
+        "D": "tcpdump: [S] → [R.]"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: sidecar.",
+      "code": "tcpdump -i eth0 nie pokazuje ruchu aplikacji w kontenerze."
+    },
+    {
+      "question": "Nic nie widać w tcpdump — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny bind lub reguła",
+        "B": "maxLifetime puli < timeout zapory, keepalive",
+        "C": "Zapora/routing poprawione, dowód z przechwycenia",
+        "D": "--net container: lub nsenter"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: sidecar.",
+      "code": "tcpdump -i eth0 nie pokazuje ruchu aplikacji w kontenerze."
+    },
+    {
+      "question": "packets dropped by kernel — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza słucha na innym adresie/porcie albo REJECT",
+        "B": "Filtr zbyt szeroki, bufor za mały",
+        "C": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "D": "SYN nie dociera do bazy lub SYN-ACK ginie"
+      },
+      "correct": "B",
+      "explanation": "Sitko na kranie.",
+      "code": "Na końcu przechwycenia tysiące odrzuconych pakietów."
+    },
+    {
+      "question": "packets dropped by kernel — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Podsumowanie tcpdump",
+        "B": "tcpdump: [S] → [R.]",
+        "C": "tcpdump z filtrem RST w czasie zerwania",
+        "D": "tcpdump po stronie bazy z filtrem SYN/RST"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sitko na kranie.",
+      "code": "Na końcu przechwycenia tysiące odrzuconych pakietów."
+    },
+    {
+      "question": "packets dropped by kernel — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zapora/routing poprawione, dowód z przechwycenia",
+        "B": "Węższy filtr BPF, -B, mniejszy snaplen",
+        "C": "maxLifetime puli < timeout zapory, keepalive",
+        "D": "Poprawny bind lub reguła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sitko na kranie.",
+      "code": "Na końcu przechwycenia tysiące odrzuconych pakietów."
+    },
+    {
+      "question": "Pełny dysk po przechwyceniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "B": "Baza słucha na innym adresie/porcie albo REJECT",
+        "C": "tcpdump bez limitu zapisu",
+        "D": "SYN nie dociera do bazy lub SYN-ACK ginie"
+      },
+      "correct": "C",
+      "explanation": "Rotacja.",
+      "code": "Serwis padł — pełna partycja /var."
+    },
+    {
+      "question": "Pełny dysk po przechwyceniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump z filtrem RST w czasie zerwania",
+        "B": "tcpdump: [S] → [R.]",
+        "C": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "D": "du na katalogu przechwyceń"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rotacja.",
+      "code": "Serwis padł — pełna partycja /var."
+    },
+    {
+      "question": "Pełny dysk po przechwyceniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zapora/routing poprawione, dowód z przechwycenia",
+        "B": "-C/-W lub -G z limitem, osobna partycja",
+        "C": "Poprawny bind lub reguła",
+        "D": "maxLifetime puli < timeout zapory, keepalive"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rotacja.",
+      "code": "Serwis padł — pełna partycja /var."
+    },
+    {
+      "question": "Ucięte zapytania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "B": "Baza słucha na innym adresie/porcie albo REJECT",
+        "C": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "D": "Mały snaplen"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: -s 96.",
+      "code": "W Wiresharku nie widać treści zapytań HTTP."
+    },
+    {
+      "question": "Ucięte zapytania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "B": "tcpdump z filtrem RST w czasie zerwania",
+        "C": "Długość przechwycona < długość ramki",
+        "D": "tcpdump: [S] → [R.]"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: -s 96.",
+      "code": "W Wiresharku nie widać treści zapytań HTTP."
+    },
+    {
+      "question": "Ucięte zapytania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "-s 0 lub większy snaplen",
+        "B": "Zapora/routing poprawione, dowód z przechwycenia",
+        "C": "maxLifetime puli < timeout zapory, keepalive",
+        "D": "Poprawny bind lub reguła"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: -s 96.",
+      "code": "W Wiresharku nie widać treści zapytań HTTP."
+    },
+    {
+      "question": "Ruch DNS w przechwyceniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "B": "tcpdump bez -n robi odwrotne DNS",
+        "C": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "D": "Baza słucha na innym adresie/porcie albo REJECT"
+      },
+      "correct": "B",
+      "explanation": "Własny ruch narzędzia.",
+      "code": "Przechwycenie pełne zapytań PTR, których aplikacja nie robi."
+    },
+    {
+      "question": "Ruch DNS w przechwyceniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump: [S] → [R.]",
+        "B": "tcpdump z filtrem RST w czasie zerwania",
+        "C": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "D": "Sprawdzić opcje"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Własny ruch narzędzia.",
+      "code": "Przechwycenie pełne zapytań PTR, których aplikacja nie robi."
+    },
+    {
+      "question": "Ruch DNS w przechwyceniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "-nn",
+        "B": "maxLifetime puli < timeout zapory, keepalive",
+        "C": "Poprawny bind lub reguła",
+        "D": "Zapora/routing poprawione, dowód z przechwycenia"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Własny ruch narzędzia.",
+      "code": "Przechwycenie pełne zapytań PTR, których aplikacja nie robi."
+    },
+    {
+      "question": "Błąd składni filtra — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza słucha na innym adresie/porcie albo REJECT",
+        "B": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "C": "Składnia Wiresharka w tcpdump",
+        "D": "SYN nie dociera do bazy lub SYN-ACK ginie"
+      },
+      "correct": "C",
+      "explanation": "Capture vs display filter.",
+      "code": "tcpdump: syntax error przy filtrze tcp.port == 443."
+    },
+    {
+      "question": "Błąd składni filtra — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "B": "tcpdump: [S] → [R.]",
+        "C": "Porównać składnię",
+        "D": "tcpdump z filtrem RST w czasie zerwania"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Capture vs display filter.",
+      "code": "tcpdump: syntax error przy filtrze tcp.port == 443."
+    },
+    {
+      "question": "Błąd składni filtra — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "tcp port 443",
+        "B": "Poprawny bind lub reguła",
+        "C": "Zapora/routing poprawione, dowód z przechwycenia",
+        "D": "maxLifetime puli < timeout zapory, keepalive"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Capture vs display filter.",
+      "code": "tcpdump: syntax error przy filtrze tcp.port == 443."
+    },
+    {
+      "question": "tcpdump w obrazie produkcyjnym — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "B": "Narzędzia diagnostyczne w obrazie produkcyjnym",
+        "C": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "D": "Baza słucha na innym adresie/porcie albo REJECT"
+      },
+      "correct": "B",
+      "explanation": "Powierzchnia ataku.",
+      "code": "Skaner obrazów wskazuje tcpdump i curl w obrazie aplikacji."
+    },
+    {
+      "question": "tcpdump w obrazie produkcyjnym — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump z filtrem RST w czasie zerwania",
+        "B": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "C": "tcpdump: [S] → [R.]",
+        "D": "Przegląd Dockerfile"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Powierzchnia ataku.",
+      "code": "Skaner obrazów wskazuje tcpdump i curl w obrazie aplikacji."
+    },
+    {
+      "question": "tcpdump w obrazie produkcyjnym — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "maxLifetime puli < timeout zapory, keepalive",
+        "B": "Poprawny bind lub reguła",
+        "C": "Zapora/routing poprawione, dowód z przechwycenia",
+        "D": "Sidecar/kubectl debug, obraz minimalny"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Powierzchnia ataku.",
+      "code": "Skaner obrazów wskazuje tcpdump i curl w obrazie aplikacji."
+    },
+    {
+      "question": "Brak uprawnień — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak CAP_NET_RAW",
+        "B": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "C": "Baza słucha na innym adresie/porcie albo REJECT",
+        "D": "SYN nie dociera do bazy lub SYN-ACK ginie"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "tcpdump w kontenerze: Operation not permitted."
+    },
+    {
+      "question": "Brak uprawnień — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "B": "Uprawnienia kontenera",
+        "C": "tcpdump z filtrem RST w czasie zerwania",
+        "D": "tcpdump: [S] → [R.]"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "tcpdump w kontenerze: Operation not permitted."
+    },
+    {
+      "question": "Brak uprawnień — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "maxLifetime puli < timeout zapory, keepalive",
+        "B": "Zapora/routing poprawione, dowód z przechwycenia",
+        "C": "--cap-add NET_RAW tylko dla sidecara",
+        "D": "Poprawny bind lub reguła"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "tcpdump w kontenerze: Operation not permitted."
+    },
+    {
+      "question": "Skan portów bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "B": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "C": "Baza słucha na innym adresie/porcie albo REJECT",
+        "D": "Skanowanie z wewnątrz sieci"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: mini-skan.",
+      "code": "W przechwyceniu wiele [S] z jednego adresu do kolejnych portów."
+    },
+    {
+      "question": "Skan portów bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Filtr tcp-syn i adres źródłowy",
+        "B": "tcpdump: [S] → [R.]",
+        "C": "tcpdump z filtrem RST w czasie zerwania",
+        "D": "tcpdump po stronie bazy z filtrem SYN/RST"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: mini-skan.",
+      "code": "W przechwyceniu wiele [S] z jednego adresu do kolejnych portów."
+    },
+    {
+      "question": "Skan portów bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "maxLifetime puli < timeout zapory, keepalive",
+        "B": "Zapora/routing poprawione, dowód z przechwycenia",
+        "C": "Incydent, segmentacja, detekcja",
+        "D": "Poprawny bind lub reguła"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: mini-skan.",
+      "code": "W przechwyceniu wiele [S] z jednego adresu do kolejnych portów."
+    },
+    {
+      "question": "RST od klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza słucha na innym adresie/porcie albo REJECT",
+        "B": "Klient zrywa (timeout aplikacji, SO_LINGER 0, zabity proces)",
+        "C": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "D": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: RST.",
+      "code": "Przechwycenie: klient wysyła [R.] zaraz po nawiązaniu."
+    },
+    {
+      "question": "RST od klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "B": "tcpdump z filtrem RST w czasie zerwania",
+        "C": "tcpdump: [S] → [R.]",
+        "D": "Czas między [S.] a [R.]"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: RST.",
+      "code": "Przechwycenie: klient wysyła [R.] zaraz po nawiązaniu."
+    },
+    {
+      "question": "RST od klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja timeoutów klienta",
+        "B": "maxLifetime puli < timeout zapory, keepalive",
+        "C": "Poprawny bind lub reguła",
+        "D": "Zapora/routing poprawione, dowód z przechwycenia"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: RST.",
+      "code": "Przechwycenie: klient wysyła [R.] zaraz po nawiązaniu."
+    },
+    {
+      "question": "Asymetryczny ruch — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "B": "Baza słucha na innym adresie/porcie albo REJECT",
+        "C": "SYN-ACK ginie w drodze powrotnej (inna trasa, zapora)",
+        "D": "SYN nie dociera do bazy lub SYN-ACK ginie"
+      },
+      "correct": "C",
+      "explanation": "Gdzie ginie.",
+      "code": "Po stronie serwera widać [S] i [S.], po stronie klienta tylko [S]."
+    },
+    {
+      "question": "Asymetryczny ruch — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump z filtrem RST w czasie zerwania",
+        "B": "Przechwycenie po obu stronach",
+        "C": "tcpdump: [S] → [R.]",
+        "D": "tcpdump po stronie bazy z filtrem SYN/RST"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Gdzie ginie.",
+      "code": "Po stronie serwera widać [S] i [S.], po stronie klienta tylko [S]."
+    },
+    {
+      "question": "Asymetryczny ruch — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "maxLifetime puli < timeout zapory, keepalive",
+        "B": "Poprawny bind lub reguła",
+        "C": "Zapora/routing poprawione, dowód z przechwycenia",
+        "D": "Naprawa trasy powrotnej/zapory"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Gdzie ginie.",
+      "code": "Po stronie serwera widać [S] i [S.], po stronie klienta tylko [S]."
+    },
+    {
+      "question": "Długie przechwycenie dla rzadkiego błędu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "B": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "C": "Potrzebne ciągłe przechwytywanie z rotacją",
+        "D": "Baza słucha na innym adresie/porcie albo REJECT"
+      },
+      "correct": "C",
+      "explanation": "Ring buffer.",
+      "code": "Błąd zdarza się raz dziennie."
+    },
+    {
+      "question": "Długie przechwycenie dla rzadkiego błędu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Plan przechwycenia",
+        "B": "tcpdump: [S] → [R.]",
+        "C": "tcpdump z filtrem RST w czasie zerwania",
+        "D": "tcpdump po stronie bazy z filtrem SYN/RST"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ring buffer.",
+      "code": "Błąd zdarza się raz dziennie."
+    },
+    {
+      "question": "Długie przechwycenie dla rzadkiego błędu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zapora/routing poprawione, dowód z przechwycenia",
+        "B": "-G 3600 -W 24 z wąskim filtrem",
+        "C": "maxLifetime puli < timeout zapory, keepalive",
+        "D": "Poprawny bind lub reguła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ring buffer.",
+      "code": "Błąd zdarza się raz dziennie."
+    },
+    {
+      "question": "Kubernetes bez dostępu do węzła — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak dostępu do hosta",
+        "B": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "C": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "D": "Baza słucha na innym adresie/porcie albo REJECT"
+      },
+      "correct": "A",
+      "explanation": "kubectl debug.",
+      "code": "Nie masz SSH do węzła, a trzeba przechwycić ruch poda."
+    },
+    {
+      "question": "Kubernetes bez dostępu do węzła — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump z filtrem RST w czasie zerwania",
+        "B": "tcpdump: [S] → [R.]",
+        "C": "kubectl debug z --target",
+        "D": "tcpdump po stronie bazy z filtrem SYN/RST"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. kubectl debug.",
+      "code": "Nie masz SSH do węzła, a trzeba przechwycić ruch poda."
+    },
+    {
+      "question": "Kubernetes bez dostępu do węzła — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zapora/routing poprawione, dowód z przechwycenia",
+        "B": "Efemeryczny kontener debug",
+        "C": "maxLifetime puli < timeout zapory, keepalive",
+        "D": "Poprawny bind lub reguła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. kubectl debug.",
+      "code": "Nie masz SSH do węzła, a trzeba przechwycić ruch poda."
+    },
+    {
+      "question": "TLS w przechwyceniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza słucha na innym adresie/porcie albo REJECT",
+        "B": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "C": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "D": "Ruch szyfrowany"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 09/04.",
+      "code": "Plik zawiera tylko Application Data."
+    },
+    {
+      "question": "TLS w przechwyceniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump z filtrem RST w czasie zerwania",
+        "B": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "C": "Wymaga kluczy sesji",
+        "D": "tcpdump: [S] → [R.]"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 09/04.",
+      "code": "Plik zawiera tylko Application Data."
+    },
+    {
+      "question": "TLS w przechwyceniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SSLKEYLOGFILE (09/04)",
+        "B": "maxLifetime puli < timeout zapory, keepalive",
+        "C": "Zapora/routing poprawione, dowód z przechwycenia",
+        "D": "Poprawny bind lub reguła"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 09/04.",
+      "code": "Plik zawiera tylko Application Data."
+    },
+    {
+      "question": "Pcap w zgłoszeniu do dostawcy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "B": "Plik może zawierać dane osobowe",
+        "C": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety",
+        "D": "Baza słucha na innym adresie/porcie albo REJECT"
+      },
+      "correct": "B",
+      "explanation": "RODO.",
+      "code": "Dostawca prosi o przechwycenie z produkcji."
+    },
+    {
+      "question": "Pcap w zgłoszeniu do dostawcy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "B": "tcpdump z filtrem RST w czasie zerwania",
+        "C": "tcpdump: [S] → [R.]",
+        "D": "Przegląd zawartości"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RODO.",
+      "code": "Dostawca prosi o przechwycenie z produkcji."
+    },
+    {
+      "question": "Pcap w zgłoszeniu do dostawcy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wąski filtr, anonimizacja (editcap, TraceWrangler), umowa",
+        "B": "Poprawny bind lub reguła",
+        "C": "maxLifetime puli < timeout zapory, keepalive",
+        "D": "Zapora/routing poprawione, dowód z przechwycenia"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RODO.",
+      "code": "Dostawca prosi o przechwycenie z produkcji."
+    },
+    {
+      "question": "Windows bez Wiresharka — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza słucha na innym adresie/porcie albo REJECT",
+        "B": "SYN nie dociera do bazy lub SYN-ACK ginie",
+        "C": "Brak narzędzi",
+        "D": "Zapora/NAT usuwa bezczynne połączenia i wysyła RST lub gubi pakiety"
+      },
+      "correct": "C",
+      "explanation": "Wbudowane.",
+      "code": "Trzeba przechwycić ruch na serwerze Windows bez instalacji."
+    },
+    {
+      "question": "Windows bez Wiresharka — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump: [S] → [R.]",
+        "B": "tcpdump po stronie bazy z filtrem SYN/RST",
+        "C": "tcpdump z filtrem RST w czasie zerwania",
+        "D": "pktmon"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wbudowane.",
+      "code": "Trzeba przechwycić ruch na serwerze Windows bez instalacji."
+    },
+    {
+      "question": "Windows bez Wiresharka — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "maxLifetime puli < timeout zapory, keepalive",
+        "B": "pktmon start --capture, etl2pcap",
+        "C": "Poprawny bind lub reguła",
+        "D": "Zapora/routing poprawione, dowód z przechwycenia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wbudowane.",
+      "code": "Trzeba przechwycić ruch na serwerze Windows bez instalacji."
+    },
+    {
+      "question": "Gdzie wykonywany jest filtr przechwytywania tcpdump?",
+      "options": {
+        "A": "W Wiresharku",
+        "B": "Na przełączniku",
+        "C": "W aplikacji",
+        "D": "W jądrze jako program BPF"
+      },
+      "correct": "D",
+      "explanation": "Odrzucone pakiety nie trafiają do tcpdump."
+    },
+    {
+      "question": "Co robi opcja -nn?",
+      "options": {
+        "A": "Ogranicza liczbę pakietów",
+        "B": "Włącza IPv6",
+        "C": "Wyłącza tłumaczenie adresów i portów na nazwy",
+        "D": "Zapisuje do pliku"
+      },
+      "correct": "C",
+      "explanation": "Bez DNS."
+    },
+    {
+      "question": "Co robi opcja -w plik?",
+      "options": {
+        "A": "Ustawia filtr",
+        "B": "Zapisuje surowe pakiety do pliku pcap",
+        "C": "Czyta plik",
+        "D": "Wyświetla ładunek"
+      },
+      "correct": "B",
+      "explanation": "-r czyta."
+    },
+    {
+      "question": "Co robi opcja -s 96?",
+      "options": {
+        "A": "Przechwytuje najwyżej 96 B każdej ramki",
+        "B": "Ustawia bufor 96 MB",
+        "C": "Przechwytuje 96 pakietów",
+        "D": "Czeka 96 s"
+      },
+      "correct": "A",
+      "explanation": "Snaplen."
+    },
+    {
+      "question": "Co robią opcje -C 100 -W 10?",
+      "options": {
+        "A": "Nic",
+        "B": "Rotują pliki po 100 MB, maksymalnie 10 plików",
+        "C": "100 s",
+        "D": "100 pakietów, 10 plików"
+      },
+      "correct": "B",
+      "explanation": "Ring buffer."
+    },
+    {
+      "question": "Co robi opcja -G 300?",
+      "options": {
+        "A": "Snaplen 300",
+        "B": "Ogranicza do 300 pakietów",
+        "C": "Bufor 300 KB",
+        "D": "Tworzy nowy plik co 300 s"
+      },
+      "correct": "D",
+      "explanation": "Rotacja czasowa."
+    },
+    {
+      "question": "Który filtr wybiera pakiety z flagą SYN lub RST?",
+      "options": {
+        "A": "tcp.flags.syn == 1",
+        "B": "tcp syn or rst",
+        "C": "tcp[tcpflags] & (tcp-syn|tcp-rst) != 0",
+        "D": "flags S,R"
+      },
+      "correct": "C",
+      "explanation": "BPF."
+    },
+    {
+      "question": "Który filtr wybiera tylko pierwsze SYN (bez SYN-ACK)?",
+      "options": {
+        "A": "tcp[tcpflags] == tcp-syn",
+        "B": "tcp-syn",
+        "C": "tcp[tcpflags] & tcp-syn != 0",
+        "D": "syn only"
+      },
+      "correct": "A",
+      "explanation": "Dokładne porównanie."
+    },
+    {
+      "question": "Co pokazuje tcpdump -d filtr?",
+      "options": {
+        "A": "Skompilowany kod BPF",
+        "B": "Listę interfejsów",
+        "C": "Statystyki",
+        "D": "Wersję"
+      },
+      "correct": "A",
+      "explanation": "Debug filtra."
+    },
+    {
+      "question": "Co pokazuje tcpdump -D?",
+      "options": {
+        "A": "Pliki",
+        "B": "Dropped",
+        "C": "Kod BPF",
+        "D": "Listę dostępnych interfejsów"
+      },
+      "correct": "D",
+      "explanation": "Np. any, eth0, lo."
+    },
+    {
+      "question": "Co oznacza Flags [S.] w tcpdump?",
+      "options": {
+        "A": "FIN",
+        "B": "SYN-ACK",
+        "C": "SYN",
+        "D": "RST"
+      },
+      "correct": "B",
+      "explanation": "Kropka = ACK."
+    },
+    {
+      "question": "Co oznacza Flags [R.]?",
+      "options": {
+        "A": "SYN-ACK",
+        "B": "Dane",
+        "C": "RST z ACK",
+        "D": "FIN"
+      },
+      "correct": "C",
+      "explanation": "Zerwanie."
+    },
+    {
+      "question": "Jak uruchomić tcpdump w przestrzeni sieciowej kontenera bez zmiany jego obrazu?",
+      "options": {
+        "A": "docker run --net container:<nazwa> obraz-z-tcpdump tcpdump …",
+        "B": "Na hoście bez opcji",
+        "C": "Nie da się",
+        "D": "docker exec <nazwa> tcpdump"
+      },
+      "correct": "A",
+      "explanation": "Sidecar."
+    },
+    {
+      "question": "Które polecenie wchodzi do przestrzeni sieciowej procesu z hosta?",
+      "options": {
+        "A": "setns -p",
+        "B": "nsenter -t PID -n",
+        "C": "unshare -m",
+        "D": "chroot"
+      },
+      "correct": "B",
+      "explanation": "-n = network."
+    },
+    {
+      "question": "Jakie uprawnienie jest potrzebne do przechwytywania pakietów?",
+      "options": {
+        "A": "CAP_SYS_TIME",
+        "B": "CAP_KILL",
+        "C": "CAP_CHOWN",
+        "D": "CAP_NET_RAW"
+      },
+      "correct": "D",
+      "explanation": "Surowe gniazda."
+    },
+    {
+      "question": "Co oznacza komunikat „packets dropped by kernel”?",
+      "options": {
+        "A": "Błąd filtra",
+        "B": "Sieć zgubiła pakiety",
+        "C": "Jądro nie nadążyło przekazać pakietów do tcpdump",
+        "D": "Zapora odrzuciła pakiety"
+      },
+      "correct": "C",
+      "explanation": "Za szeroki filtr."
+    },
+    {
+      "question": "Ile pakietów zapisało pełne przechwycenie w laboratorium?",
+      "options": {
+        "A": "9",
+        "B": "19",
+        "C": "1",
+        "D": "96"
+      },
+      "correct": "D",
+      "explanation": "Port 5432."
+    },
+    {
+      "question": "Ile pakietów zapisało przechwycenie SYN/RST w laboratorium?",
+      "options": {
+        "A": "3",
+        "B": "19",
+        "C": "96",
+        "D": "9"
+      },
+      "correct": "B",
+      "explanation": "Filtr flag."
+    },
+    {
+      "question": "Ile instrukcji BPF ma filtr SYN/RST z laboratorium?",
+      "options": {
+        "A": "100",
+        "B": "26",
+        "C": "16",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "tcpdump -d."
+    },
+    {
+      "question": "Ile ramek ucięło -s 96 w laboratorium?",
+      "options": {
+        "A": "18",
+        "B": "114",
+        "C": "0",
+        "D": "54"
+      },
+      "correct": "A",
+      "explanation": "Dłuższe niż 96 B."
+    },
+    {
+      "question": "Dlaczego nawiasy trzeba ująć w cudzysłów?",
+      "options": {
+        "A": "Powłoka zinterpretowałaby je sama",
+        "B": "Nie trzeba",
+        "C": "Dla IPv6",
+        "D": "Wymaga tego BPF"
+      },
+      "correct": "A",
+      "explanation": "Shell.",
+      "code": "Napisz filtr BPF: tylko pakiety TCP do i od 10.1.30.5 na porcie 5432 z flagą SYN lub RST."
+    },
+    {
+      "question": "Który operator łączy warunki?",
+      "options": {
+        "A": "&&",
+        "B": ",",
+        "C": "+",
+        "D": "and"
+      },
+      "correct": "D",
+      "explanation": "Składnia pcap-filter.",
+      "code": "Napisz filtr BPF: tylko pakiety TCP do i od 10.1.30.5 na porcie 5432 z flagą SYN lub RST."
+    },
+    {
+      "question": "Ile prób połączenia zapisano?",
+      "options": {
+        "A": "1",
+        "B": "3",
+        "C": "9",
+        "D": "12"
+      },
+      "correct": "C",
+      "explanation": "[S].",
+      "code": "Rozkład flag w filtrowanym przechwyceniu z laboratorium: [R.] × 1, [S] × 9, [S.] × 9. Ile było prób połączeń, ile udanych handshake’ów i kto zerwał połączenie?"
+    },
+    {
+      "question": "Kto wysłał RST?",
+      "options": {
+        "A": "Zapora",
+        "B": "Klient",
+        "C": "Docker",
+        "D": "Baza"
+      },
+      "correct": "B",
+      "explanation": "In na interfejsie bazy.",
+      "code": "Rozkład flag w filtrowanym przechwyceniu z laboratorium: [R.] × 1, [S] × 9, [S.] × 9. Ile było prób połączeń, ile udanych handshake’ów i kto zerwał połączenie?"
+    },
+    {
+      "question": "Co oznaczają retransmisje [S] bez [S.] po stronie odbiorcy?",
+      "options": {
+        "A": "Klient nie wysyła",
+        "B": "Pakiet dociera, ale host/aplikacja nie odpowiada",
+        "C": "Baza odpowiada RST",
+        "D": "Wszystko działa"
+      },
+      "correct": "B",
+      "explanation": "Lokalnie po stronie bazy.",
+      "code": "Przechwycenie po stronie bazy: widzisz [S] od aplikacji co 1, 2, 4, 8 s i żadnego [S.]. Co to znaczy, a co, gdyby [S] w ogóle nie było widać?"
+    },
+    {
+      "question": "Co oznacza brak [S] po stronie bazy?",
+      "options": {
+        "A": "Pakiet ginie przed hostem bazy",
+        "B": "Baza go odrzuca RST",
+        "C": "DNS nie działa",
+        "D": "Port jest otwarty"
+      },
+      "correct": "A",
+      "explanation": "Po drodze.",
+      "code": "Przechwycenie po stronie bazy: widzisz [S] od aplikacji co 1, 2, 4, 8 s i żadnego [S.]. Co to znaczy, a co, gdyby [S] w ogóle nie było widać?"
+    },
+    {
+      "question": "Dlaczego -s 128 zamiast -s 0?",
+      "options": {
+        "A": "Lepsza kompresja",
+        "B": "Wymóg BPF",
+        "C": "Szybszy DNS",
+        "D": "Wystarczy na nagłówki i ClientHello, mniej danych i obciążenia"
+      },
+      "correct": "D",
+      "explanation": "Snaplen.",
+      "code": "Na serwerze z 2 Gb/s ruchu musisz przechwycić rzadki błąd połączeń do partner-api (203.0.113.20:443), który zdarza się raz na kilka godzin. Zaprojektuj polecenie."
+    },
+    {
+      "question": "Co ogranicza zajętość dysku?",
+      "options": {
+        "A": "-c 0",
+        "B": "-nn",
+        "C": "-G 3600 -W 24",
+        "D": "-i any"
+      },
+      "correct": "C",
+      "explanation": "Rotacja.",
+      "code": "Na serwerze z 2 Gb/s ruchu musisz przechwycić rzadki błąd połączeń do partner-api (203.0.113.20:443), który zdarza się raz na kilka godzin. Zaprojektuj polecenie."
+    },
+    {
+      "question": "Jaki procent pakietów odrzucił filtr?",
+      "options": {
+        "A": "100%",
+        "B": "ok. 80%",
+        "C": "ok. 20%",
+        "D": "0%"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Laboratorium: pełne przechwycenie 96 pakietów, SYN/RST 19. Jaki procent ruchu odrzucił filtr flag i co to daje na serwerze z dużym ruchem?"
+    },
+    {
+      "question": "Gdzie odrzucane są pakiety?",
+      "options": {
+        "A": "W tcpdump po zapisie",
+        "B": "W Wiresharku",
+        "C": "Na zaporze",
+        "D": "W jądrze (BPF)"
+      },
+      "correct": "D",
+      "explanation": "Przed kopiowaniem.",
+      "code": "Laboratorium: pełne przechwycenie 96 pakietów, SYN/RST 19. Jaki procent ruchu odrzucił filtr flag i co to daje na serwerze z dużym ruchem?"
+    },
+    {
+      "question": "Co tworzy kubectl debug?",
+      "options": {
+        "A": "Efemeryczny kontener w podzie, współdzielący sieć",
+        "B": "Nowy pod na innym węźle",
+        "C": "Kopię obrazu",
+        "D": "Port forward"
+      },
+      "correct": "A",
+      "explanation": "Ephemeral container.",
+      "code": "Pod api-7f9c w Kubernetes nie ma tcpdump, nie masz dostępu SSH do węzła. Napisz polecenia, by przechwycić ruch do bazy 10.1.30.5:5432 i pobrać plik."
+    },
+    {
+      "question": "Jak pobrać plik z poda?",
+      "options": {
+        "A": "kubectl logs",
+        "B": "docker cp",
+        "C": "kubectl cp",
+        "D": "scp na węzeł"
+      },
+      "correct": "C",
+      "explanation": "Kopiowanie.",
+      "code": "Pod api-7f9c w Kubernetes nie ma tcpdump, nie masz dostępu SSH do węzła. Napisz polecenia, by przechwycić ruch do bazy 10.1.30.5:5432 i pobrać plik."
+    },
+    {
+      "question": "Co oznacza seq 1 w tym pakiecie?",
+      "options": {
+        "A": "Błąd",
+        "B": "Numer pakietu",
+        "C": "Pierwszy bajt danych to 1",
+        "D": "Klient nie wysłał jeszcze danych (względny numer po SYN)"
+      },
+      "correct": "D",
+      "explanation": "Względne seq.",
+      "code": "Linia z laboratorium: eth0  In  IP 172.27.0.3.55386 > 172.27.0.2.5432: Flags [R.], seq 1, ack 1, win 502, options [nop,nop,TS val 1993324400 ecr 178442591], length 0. Rozpisz pola i powiedz, co oznacza „seq 1, ack 1, length 0”."
+    },
+    {
+      "question": "Co oznacza In przy -i any?",
+      "options": {
+        "A": "Ruch IPv6",
+        "B": "Interfejs wewnętrzny",
+        "C": "Pakiet przychodzący na ten interfejs",
+        "D": "Ruch odrzucony"
+      },
+      "correct": "C",
+      "explanation": "Kierunek.",
+      "code": "Linia z laboratorium: eth0  In  IP 172.27.0.3.55386 > 172.27.0.2.5432: Flags [R.], seq 1, ack 1, win 502, options [nop,nop,TS val 1993324400 ecr 178442591], length 0. Rozpisz pola i powiedz, co oznacza „seq 1, ack 1, length 0”."
+    },
+    {
+      "question": "Jak odróżnić RST od bazy i od pośrednika?",
+      "options": {
+        "A": "Przechwycenie po obu stronach — czy baza go wysłała",
+        "B": "Nie da się",
+        "C": "Po TTL zawsze",
+        "D": "Po rozmiarze"
+      },
+      "correct": "A",
+      "explanation": "Dwa punkty.",
+      "code": "Po 30 minutach bezczynności połączenia z puli do bazy są zrywane, a aplikacja dostaje „Connection reset”. Jak udowodnić przyczynę przechwyceniem i jaka jest poprawka po stronie Javy?"
+    },
+    {
+      "question": "Jaka poprawka w HikariCP?",
+      "options": {
+        "A": "Krótszy connectionTimeout",
+        "B": "maxLifetime/idleTimeout krótsze niż timeout pośrednika",
+        "C": "Większy rozmiar puli",
+        "D": "Wyłączenie puli"
+      },
+      "correct": "B",
+      "explanation": "Wygaszanie przed zerwaniem.",
+      "code": "Po 30 minutach bezczynności połączenia z puli do bazy są zrywane, a aplikacja dostaje „Connection reset”. Jak udowodnić przyczynę przechwyceniem i jaka jest poprawka po stronie Javy?"
+    },
+    {
+      "question": "Co zostaje przy -s 96?",
+      "options": {
+        "A": "Pełna treść zapytań",
+        "B": "Nic",
+        "C": "Nagłówki i początek ładunku",
+        "D": "Tylko adresy MAC"
+      },
+      "correct": "C",
+      "explanation": "Snaplen.",
+      "code": "Porównaj: tcpdump -nn -s 96 a -s 0 dla ruchu PostgreSQL. Laboratorium: największa ramka przy -s 96 = 96 B, uciętych 18. Co stracisz, a co zyskasz?"
+    },
+    {
+      "question": "Kiedy potrzebne jest -s 0?",
+      "options": {
+        "A": "Nigdy",
+        "B": "Gdy trzeba zobaczyć treść protokołu",
+        "C": "Zawsze",
+        "D": "Tylko dla UDP"
+      },
+      "correct": "B",
+      "explanation": "Pełne pakiety.",
+      "code": "Porównaj: tcpdump -nn -s 96 a -s 0 dla ruchu PostgreSQL. Laboratorium: największa ramka przy -s 96 = 96 B, uciętych 18. Co stracisz, a co zyskasz?"
+    },
+    {
+      "question": "Jakie uprawnienia nadać plikowi pcap?",
+      "options": {
+        "A": "600 (tylko właściciel)",
+        "B": "644",
+        "C": "666",
+        "D": "777"
+      },
+      "correct": "A",
+      "explanation": "Dane wrażliwe.",
+      "code": "Napisz instrukcję „bezpiecznego przechwycenia” dla zespołu (6 punktów), uwzględniając dane wrażliwe."
+    },
+    {
+      "question": "Jak przekazać pcap dostawcy?",
+      "options": {
+        "A": "Na publicznym repozytorium",
+        "B": "Na czacie",
+        "C": "Mailem w całości",
+        "D": "Po zawężeniu/anonimizacji, kanałem szyfrowanym, z umową"
+      },
+      "correct": "D",
+      "explanation": "RODO.",
+      "code": "Napisz instrukcję „bezpiecznego przechwycenia” dla zespołu (6 punktów), uwzględniając dane wrażliwe."
+    }
+  ]
 }
