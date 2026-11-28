@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Trzy kody, setki przyczyn",
+      "body": "502 Bad Gateway, 503 Service Unavailable i 504 Gateway Timeout to najczęstsze kody na dashboardach i w zgłoszeniach „aplikacja nie działa”. Wszystkie trzy generuje zwykle proxy lub load balancer, a nie aplikacja — dlatego logi aplikacji często są puste, a zespół Java zaczyna od złego miejsca. Każdy kod mówi coś innego: 502 — „rozmowa z backendem się nie udała”, 503 — „nie mam komu przekazać albo odmawiam”, 504 — „backend nie odpowiedział na czas”.\n\nW tej lekcji poznasz typowe przyczyny każdego kodu, różnice między nginx, Caddy, ALB i Spring, sposób czytania logu proxy (zmienne upstream) i błędów proxy oraz korelowania ich z aplikacją i metrykami. Laboratorium odtwarza trzy incydenty na prawdziwym nginx 1.27, Caddy 2 i Spring Boot 3.4: zły port po wdrożeniu i zabity proces (502), brak zdrowych backendów i domyślny kod limit_req (503) oraz wyczerpane wątki Tomcata (504).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "502 Bad Gateway",
+      "body": "Proxy próbowało rozmawiać z backendem i dostało błąd zamiast poprawnej odpowiedzi HTTP. Typowe przyczyny: połączenie odrzucone (backend nie słucha na tym porcie, proces nie działa, zły adres po wdrożeniu), połączenie zerwane w trakcie (proces zabity: OOM killer, SIGKILL, crash JVM), niezgodne keep-alive (proxy wysyła żądanie połączeniem, które backend właśnie zamyka — LB idle timeout dłuższy niż backendu, 10/10), niepoprawna odpowiedź (HTTP do portu TLS, za duże nagłówki odpowiedzi — proxy_buffer_size), błąd TLS do upstreamu, „no live upstreams” w nginx.\n\nLaboratorium, incydent A: (a) aplikacja po wdrożeniu słucha na 8081 (ss: „LISTEN 0 100 *:8081 *:*”), nginx łączy się z 8080 → 502 w 0,00 s, błąd „connect() failed (111: Connection refused) while connecting to upstream”, log „GET /a1/work?ms=0 HTTP/1.1 502 rt=0.000 uct=- urt=0.001 ua=172.27.0.2:8080 us=502”. (b) proces zabity w trakcie żądania (docker kill, kod wyjścia 137 = SIGKILL, jak OOM killer) → 502 po 1,30 s, błąd „upstream prematurely closed connection while reading response header from upstream”, a kolejne żądania — od razu 502 (connection refused).",
+      "code": null,
+      "image": "netsec/ns11-04-1.svg",
+      "imageAlt": "502 Bad Gateway. Odrzucone: zły port / brak procesu: connection refused: uct = -. Zerwane: proces zabity (137): prematurely closed: urt ≈ czas do kill. Inne: keep-alive LB > backend: zła odpowiedź / TLS: no live upstreams (nginx). Laboratorium: incydent A."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Recepcja hotelu",
+      "body": "502: recepcjonista dzwoni do pokoju, a telefon jest odłączony albo gość odkłada słuchawkę w połowie zdania — recepcja wie tylko, że rozmowa się nie udała. 503: recepcja mówi „nie ma nikogo dostępnego” (wszyscy na urlopie — brak zdrowych backendów) albo „przyjmujemy tylko dwie osoby na sekundę” (rate limit, przeciążenie). 504: recepcjonista dzwoni, ktoś odebrał, ale milczy — po trzech minutach recepcja się rozłącza i mówi gościowi „nie doczekałem się odpowiedzi”. To, że ktoś odebrał (połączenie nawiązane), nie znaczy, że ktoś się tobą zajmuje.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Trzy incydenty w logach",
+      "body": "Format logu: „$request $status rt=$request_time uct=$upstream_connect_time urt=$upstream_response_time ua=$upstream_addr us=$upstream_status”.\n\nA (502, zły port): GET /a1/work?ms=0 HTTP/1.1 502 rt=0.000 uct=- urt=0.001 ua=172.27.0.2:8080 us=502 — uct „-”: połączenie nie powstało.\nA (502, zabity proces): GET /a2/work?ms=3000 HTTP/1.1 502 rt=1.298 uct=0.000 urt=1.299 ua=172.27.0.3:8080 us=502 — połączenie było, odpowiedź nie przyszła.\nB (503, Caddy): wszystkie backendy niezdrowe (health checker: „HTTP request failed ns1104-port:8080”, „HTTP request failed ns1104-oom:8080”) → 503.\nB (503, nginx limit_req 2r/s): 10 szybkich żądań → 200=1, 503=9; z limit_req_status 429 → 200=1, 429=9; błąd: „limiting requests, excess: 0.886 by zone \"api\"”.\nC (504, wątki): GET /c/work?ms=0 HTTP/1.1 504 rt=3.000 uct=0.000 urt=3.001 ua=172.27.0.4:8080 us=504 — szybkie żądanie /work?ms=0 czekało 3 s w kolejce Tomcata (tomcat.threads.busy=4 z max 4), uct=0: połączenie przyjęte natychmiast, bo NIO przyjmuje połączenia niezależnie od wolnych wątków.",
+      "code": null,
+      "image": "netsec/ns11-04-2.svg",
+      "imageAlt": "Jak czytać log proxy. $status vs $upstream_status: us = - → proxy: us = status → backend: request id. uct: - → brak połączenia: duże → kolejka accept: 0 → połączenie OK. urt: ≈ timeout → 504: krótkie + 502 → zerwanie: kilka wartości → ponowienia. Log błędów: refused, prematurely closed, timed out."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Log proxy, który odpowiada na pytanie „gdzie?”",
+      "body": "Czasy upstream i adres backendu w logu dostępu, osobny log błędów — bez tego diagnoza 5xx to zgadywanie.",
+      "code": "log_format up '$remote_addr [$time_iso8601] \"$request\" $status '\n              'rt=$request_time uct=$upstream_connect_time uht=$upstream_header_time '\n              'urt=$upstream_response_time ua=$upstream_addr us=$upstream_status '\n              'rid=$request_id';\naccess_log /var/log/nginx/access.log up;\nerror_log  /var/log/nginx/error.log warn;\nproxy_set_header X-Request-Id $request_id;     # korelacja z logami Springa (MDC)\n\n# Interpretacja\n# uct=-              → połączenie nie powstało (refused/timeout connect)     → 502 / 504\n# us=502, urt≈czas    → backend zerwał połączenie w trakcie                   → 502\n# urt=proxy_read_timeout, us=504 → backend nie odpowiedział na czas           → 504\n# status=503, ua=-   → odrzucone przez proxy (limit_req / brak backendów)    → 503\n# status 5xx, us taki sam → kod wygenerował backend (np. Spring 503)"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: trzy incydenty",
+      "body": "Driver Pythona uruchamia trzy instancje aplikacji (jedna z SERVER_PORT=8081, jedna do zabicia, jedna z server.tomcat.threads.max=4 i Actuatorem na porcie 9090), nginx z kilkoma location, Caddy z health checkiem i generator obciążenia.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns11_04_5xx_lab.py\n\nA1 zły port:       502 0.001613   connect() failed (111: Connection refused) while connecting to upstream\nA2 kill w trakcie: 502 1.300928   upstream prematurely closed connection while reading response header from upstream   exit 137 oom=false\n   po kill:        502 0.002677\nB1 Caddy, 0 zdrowych: 503\nB2 limit_req:       200=1, 503=9\nB3 limit_req_status 429: 200=1, 429=9\nC  threads.busy przed: 0, w trakcie: 4/4\n   8 wolnych (2,5 s): 200=4, 504=4\n   3 szybkie:      504 3.001859 | 504 3.002100 | 504 3.001884\n   po obciążeniu:  200 0.008071\n   upstream timed out (110: Operation timed out) while reading response header from upstream\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Diagnoza 5xx w pięciu krokach",
+      "body": "1. Kto wygenerował kod? Porównaj $status i $upstream_status: jeśli us jest pusty („-”), kod wygenerowało proxy bez backendu (limit, brak upstreamów, 413); jeśli us = status — kod przyszedł z backendu lub proxy go zamapowało.\n2. Na którym etapie? uct „-” lub duże → nawiązywanie połączenia; urt ≈ timeout → oczekiwanie na odpowiedź; urt krótkie z 502 → zerwanie.\n3. Log błędów proxy: connect() failed (111) = refused, (110) = timeout, upstream prematurely closed, upstream timed out, no live upstreams, limiting requests.\n4. Korelacja z aplikacją przez X-Request-Id/traceparent: czy żądanie w ogóle dotarło? Ile trwało po stronie aplikacji (http.server.requests)? Czy proces restartował się (kod wyjścia 137, OOMKilled, zdarzenia orkiestratora)?\n5. Metryki zasobów: tomcat.threads.busy vs max, hikaricp.connections.pending, jvm.gc.pause, CPU, liczba połączeń — 504 to najczęściej kolejka gdzieś w łańcuchu.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "503 Service Unavailable",
+      "body": "503 oznacza „usługa chwilowo niedostępna” — z zasady przejściowo, często z nagłówkiem Retry-After. Źródła: brak zdrowych celów w LB (Caddy, ALB, Envoy: 503 w laboratorium; nginx w tej sytuacji zwraca 502 „no live upstreams”), rate limiting i ochrona przed przeciążeniem (nginx limit_req i limit_conn zwracają domyślnie 503 — laboratorium: 200=1, 503=9; poprawnie dla limitów jest 429 Too Many Requests, laboratorium z limit_req_status 429: 200=1, 429=9), sama aplikacja (Spring readiness OUT_OF_SERVICE na health, tryb serwisowy, kolejka pełna), Kubernetes Service bez Endpoints (Ingress: 503), wyłączone wszystkie pody przy wdrożeniu.\n\nDla klienta różnica ma znaczenie: 503 z Retry-After oznacza „spróbuj później”, 429 — „za dużo od ciebie”, a monitoring SLO często liczy 5xx jako błędy serwera, więc rate limiting zwracający 503 psuje metryki dostępności i budzi dyżurnych bez powodu.",
+      "code": null,
+      "image": "netsec/ns11-04-3.svg",
+      "imageAlt": "503 Service Unavailable. Brak zdrowych: Caddy / ALB / Ingress: Endpoints puste: nginx: 502. Rate limit: limit_req → 503: limit_req_status 429: nie psuj SLO. Aplikacja: readiness OUT_OF_SERVICE: tryb serwisowy: Retry-After. Laboratorium: incydent B."
+    },
+    {
+      "type": "USAGE",
+      "heading": "504 Gateway Timeout i kolejki",
+      "body": "504 to timeout proxy (proxy_read_timeout, ALB idle timeout, Ingress timeout) przed otrzymaniem odpowiedzi. Przyczyna rzadko leży w proxy: backend jest wolny (wolne zapytanie SQL, blokada w bazie, wolne API zależne bez timeoutu, GC) albo żądanie czeka w kolejce, bo zasoby są wyczerpane: wątki Tomcata, pula Hikari (connection-timeout 30 s), pula klienta HTTP. W laboratorium cztery wątki zajęte przez wolne żądania sprawiły, że szybkie żądania (0 ms pracy) dostały 504, 504, 504 po 3 s, a połowa wolnych — też 504 (czekały w kolejce, 200=4, 504=4).\n\nWażne: połączenie TCP zostało przyjęte natychmiast (uct=0.000) — Tomcat NIO przyjmuje do 8192 połączeń (max-connections), niezależnie od wątków, więc health check TCP i sam connect wyglądają zdrowo. Dopiero metryka tomcat.threads.busy = max (na osobnym porcie zarządzania, który ma własną pulę — inaczej Actuator też by czekał) pokazała przyczynę. Po 504 backend dalej przetwarza żądanie (proxy tylko przestało czekać) — marnowana praca i możliwe podwójne efekty przy ponowieniach.",
+      "code": null,
+      "image": "netsec/ns11-04-4.svg",
+      "imageAlt": "504 Gateway Timeout. Wątki 4/4: wolne żądania: szybkie w kolejce: 504 po 3 s. Połączenie OK: uct = 0: NIO przyjmuje: health TCP zielony. Naprawa: timeouty zależności: bulkhead, port 9090: alert threads.busy. Laboratorium: incydent C."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki diagnozy 5xx",
+      "body": "Szukanie przyczyny 502/504 w logach aplikacji, do której żądanie nigdy nie dotarło. Brak $upstream_* w logu proxy. Mylenie 502 i 504 (nginx: timeout połączenia z backendem daje 504, odrzucenie — 502). Rate limiting zwracający 503 (domyślne limit_req_status) liczony jako awaria. Timeout proxy krótszy niż timeout aplikacji/bazy (proxy zwraca 504, aplikacja dalej pracuje i kończy sukcesem — „duchowe” zapisy). Timeout proxy dłuższy niż klienta (klient się rozłącza — w nginx 499).\n\nW Javie: brak timeoutów w kliencie HTTP i JDBC — wątki wiszą, kolejka rośnie, wszystkie żądania dostają 504 (12/07); Actuator na tym samym porcie co aplikacja — przy wyczerpaniu wątków health i metryki też nie odpowiadają; OOM killer w kontenerze (exit 137, OOMKilled=true) przy -Xmx bliskim limitowi pamięci kontenera — ciąg 502 bez żadnego wpisu w logach aplikacji; keep-alive Tomcata krótszy niż proxy/LB — sporadyczne 502.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Kody różnych proxy",
+      "body": "nginx: refused → 502, connect timeout → 504, read timeout → 504, zerwanie → 502, brak żywych upstreamów → 502, limit_req/limit_conn → 503 (konfigurowalne), klient się rozłączył → 499 (tylko w logu). Caddy: brak zdrowych → 503, błąd dial → 502, timeout → 504. AWS ALB: 502 przy zerwaniu/niepoprawnej odpowiedzi/keep-alive, 503 przy braku zdrowych celów, 504 przy idle timeout, 460 (klient zamknął), 561 (błąd IdP) — szczegóły w polu error_reason logów ALB. Envoy/Istio: 503 z flagami response_flags (UF upstream failure, UH no healthy, UO overflow — circuit breaker, URX retry limit), 504 UT. Kubernetes Ingress NGINX: 503 przy pustych Endpoints.\n\nZawsze sprawdzaj, który komponent wygenerował kod: nagłówek Server, treść strony błędu („nginx/1.27.5”, „awselb/2.0”), x-envoy-* w odpowiedzi, kody specyficzne (460, 499, 561).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja, która ukrywa przyczyny",
+      "body": "Log bez upstream, rate limit z 503, timeout proxy krótszy niż aplikacji, Actuator na porcie aplikacji, brak timeoutów w Javie.",
+      "code": "# nginx\naccess_log /var/log/nginx/access.log combined;      # brak $upstream_* i request id\nlimit_req zone=api;                                 # 503 przy limicie\nproxy_read_timeout 5s;                              # a zapytania raportów trwają 20 s\n\n# application.properties\nserver.tomcat.threads.max=20\nspring.datasource.hikari.connection-timeout=30000   # wątek czeka 30 s na połączenie, proxy dawno zwróciło 504\n# management na tym samym porcie — przy zajętych wątkach health też wisi\n\n# Kontener\n-Xmx = limit pamięci kontenera                      # OOM killer → 502 bez logów"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Konfiguracja gotowa na diagnozę",
+      "body": "Log z upstream i request id, 429 dla limitów, spójne timeouty, osobny port zarządzania, metryki wątków i pul.",
+      "code": "# nginx\naccess_log /var/log/nginx/access.log up;           # format z CODE_BASIC\nproxy_set_header X-Request-Id $request_id;\nlimit_req zone=api burst=20 nodelay;\nlimit_req_status 429;\nproxy_read_timeout 30s;                            # > najdłuższe dozwolone żądanie aplikacji\n\n# application.properties\nserver.tomcat.mbeanregistry.enabled=true          # metryki tomcat.threads.*\nmanagement.server.port=9090                        # osobna pula wątków dla Actuatora\nmanagement.endpoints.web.exposure.include=health,metrics,prometheus\nspring.datasource.hikari.connection-timeout=2000   # szybki błąd zamiast kolejki do 504\nlogging.pattern.correlation=[%X{traceId:-}]\n\n# Kontener\n-XX:MaxRAMPercentage=75                            # zapas na pamięć poza stertą\n# alerty: tomcat.threads.busy / config.max > 0.9, hikaricp.connections.pending > 0, restart z kodem 137"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "502 — rozmowa z backendem nieudana: odrzucone połączenie (laboratorium: zły port, uct „-”), zerwane w trakcie (zabity proces, exit 137), keep-alive, zła odpowiedź; w nginx też „no live upstreams”. 503 — brak zdrowych backendów (Caddy, ALB, Ingress), przeciążenie, rate limit (nginx limit_req domyślnie 503 — ustaw 429), aplikacja odmawia. 504 — brak odpowiedzi w czasie: wolny backend lub kolejka do wyczerpanego zasobu (laboratorium: 4 wątki Tomcata, szybkie żądania 504, connect natychmiastowy). Diagnoza: $status vs $upstream_status, uct/urt, log błędów proxy, request id, metryki pul.\n\nŹródła:\nRFC 9110 HTTP Semantics, 15.6 Server Error 5xx — https://www.rfc-editor.org/rfc/rfc9110.html#name-server-error-5xx\nRFC 6585 (429 Too Many Requests) — https://www.rfc-editor.org/rfc/rfc6585.html\nnginx: ngx_http_upstream_module — zmienne — https://nginx.org/en/docs/http/ngx_http_upstream_module.html#variables\nnginx: limit_req_status — https://nginx.org/en/docs/http/ngx_http_limit_req_module.html#limit_req_status\nAWS: Troubleshoot your Application Load Balancers (HTTP 502/503/504) — https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-troubleshooting.html\nEnvoy: access log response flags — https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage\nSpring Boot: Tomcat metrics i management.server.port — https://docs.spring.io/spring-boot/reference/actuator/metrics.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "502 po wdrożeniu — przygotuj analizę i test poprawki.\nPo wdrożeniu wszystkie żądania 502, aplikacja „działa”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: A1.",
+      "solution": "Wniosek: Zmieniony port aplikacji, proxy łączy się ze starym.\nSprawdzenie: ss -tln w kontenerze, log uct=-.\nOdbiór: Ujednolicony port / konfiguracja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "502 bez logów aplikacji — przygotuj analizę i test poprawki.\nSeria 502, w logach Springa nic.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: A2.",
+      "solution": "Wniosek: Proces zabity przez OOM killer.\nSprawdzenie: Exit 137, OOMKilled, dmesg.\nOdbiór: Limit pamięci vs -Xmx/MaxRAMPercentage.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sporadyczne 502 przy małym ruchu — przygotuj analizę i test poprawki.\nPojedyncze 502 po chwilach ciszy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/10.",
+      "solution": "Wniosek: Keep-alive backendu krótszy niż proxy.\nSprawdzenie: Korelacja z czasem bezczynności.\nOdbiór: Keep-alive backendu dłuższy niż proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "502 przy dużych ciasteczkach — przygotuj analizę i test poprawki.\nNiektórzy użytkownicy dostają 502.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. nginx.",
+      "solution": "Wniosek: Nagłówki odpowiedzi większe niż proxy_buffer_size.\nSprawdzenie: Log: upstream sent too big header.\nOdbiór: Większe bufory lub mniejsze nagłówki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "502 do upstreamu TLS — przygotuj analizę i test poprawki.\nPo włączeniu TLS na backendzie 502.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. TLS.",
+      "solution": "Wniosek: Proxy mówi HTTP do portu HTTPS.\nSprawdzenie: Log błędów proxy.\nOdbiór: proxy_pass https:// i weryfikacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "503 przy limicie — przygotuj analizę i test poprawki.\nDyżurny budzony alertem 5xx, a to tylko rate limit.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: B2/B3.",
+      "solution": "Wniosek: limit_req_status domyślnie 503.\nSprawdzenie: Log: limiting requests.\nOdbiór: limit_req_status 429.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "503 z Ingress — przygotuj analizę i test poprawki.\nIngress zwraca 503 dla nowego serwisu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/06.",
+      "solution": "Wniosek: Service bez Endpoints (selector nie pasuje).\nSprawdzenie: kubectl get endpoints.\nOdbiór: Poprawny selector/readiness.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "503 z Caddy/ALB — przygotuj analizę i test poprawki.\nWszystkie żądania 503 po zmianie health checku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: B1.",
+      "solution": "Wniosek: Health check na złej ścieżce/porcie — wszystkie cele niezdrowe.\nSprawdzenie: Logi health checkera.\nOdbiór: Poprawna ścieżka i port.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "503 UO w Istio — przygotuj analizę i test poprawki.\nEnvoy zwraca 503 z flagą UO.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Envoy.",
+      "solution": "Wniosek: Circuit breaker (max połączeń/żądań) przepełniony.\nSprawdzenie: response_flags w access logu.\nOdbiór: Dostroić limity, skalować.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "504 dla szybkich endpointów — przygotuj analizę i test poprawki.\nNawet /ping dostaje 504.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: C.",
+      "solution": "Wniosek: Wyczerpane wątki przez wolne żądania.\nSprawdzenie: tomcat.threads.busy = max.\nOdbiór: Timeouty zależności, bulkhead, osobne pule.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "504 i pula Hikari — przygotuj analizę i test poprawki.\n504 w godzinach szczytu, baza ma niskie CPU.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pule.",
+      "solution": "Wniosek: Pula połączeń wyczerpana, wątki czekają.\nSprawdzenie: hikaricp.connections.pending.\nOdbiór: Krótki connection-timeout, rozmiar puli, krótsze transakcje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Health OK przy 504 — przygotuj analizę i test poprawki.\nHealth check TCP zielony, użytkownicy 504.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: uct=0.",
+      "solution": "Wniosek: NIO przyjmuje połączenia mimo braku wątków.\nSprawdzenie: uct=0 w logu.\nOdbiór: Health HTTP na osobnym porcie i metryki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duchowe zapisy — przygotuj analizę i test poprawki.\nKlient dostał 504, ale zamówienie powstało.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 504.",
+      "solution": "Wniosek: Proxy przestało czekać, backend dokończył.\nSprawdzenie: Logi aplikacji po czasie.\nOdbiór: Idempotencja, timeout proxy > aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "499 w logu nginx — przygotuj analizę i test poprawki.\nDużo 499 przy wolnych odpowiedziach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. nginx.",
+      "solution": "Wniosek: Klient rozłącza się przed odpowiedzią.\nSprawdzenie: Porównanie timeoutów.\nOdbiór: Spójne timeouty klient > proxy > backend.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ALB 460 — przygotuj analizę i test poprawki.\nW logach ALB kody 460.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AWS.",
+      "solution": "Wniosek: Klient zamknął połączenie przed odpowiedzią.\nSprawdzenie: error_reason.\nOdbiór: Timeout klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Actuator nie odpowiada — przygotuj analizę i test poprawki.\nPrzy problemach nie da się pobrać metryk.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 9090.",
+      "solution": "Wniosek: Actuator na tym samym porcie i puli.\nSprawdzenie: Port zarządzania.\nOdbiór: management.server.port.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "504 po zmianie DNS bazy — przygotuj analizę i test poprawki.\nPo failoverze bazy aplikacja zwraca 504 przez minuty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 05/10.",
+      "solution": "Wniosek: Połączenia do starego adresu wiszą (brak timeoutów TCP).\nSprawdzenie: Stan połączeń, DNS TTL w JVM.\nOdbiór: Timeouty socketu, networkaddress.cache.ttl.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Różne kody na różnych warstwach — przygotuj analizę i test poprawki.\nCDN pokazuje 503, ALB 504, nginx 499.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Łańcuch.",
+      "solution": "Wniosek: Kaskada timeoutów.\nSprawdzenie: Logi każdej warstwy z request id.\nOdbiór: Budżet czasu malejący w głąb.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Spring zwraca 503 — przygotuj analizę i test poprawki.\nStatus 503 z aplikacji, proxy przezroczyste.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. us = status.",
+      "solution": "Wniosek: Readiness OUT_OF_SERVICE lub własny handler.\nSprawdzenie: $upstream_status = 503.\nOdbiór: Sprawdzić przyczynę w aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "no live upstreams — przygotuj analizę i test poprawki.\nnginx: 502 i „no live upstreams”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/02.",
+      "solution": "Wniosek: Wszystkie serwery oznaczone przez max_fails.\nSprawdzenie: Log błędów.\nOdbiór: Dostroić max_fails/next_upstream.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Log: „GET /a1/work?ms=0 HTTP/1.1 502 rt=0.000 uct=- urt=0.001 ua=172.27.0.2:8080 us=502”, błąd: „connect() failed (111: Connection refused) while connecting to upstream”, w kontenerze ss: „LISTEN 0 100 *:8081 *:*”. Postaw diagnozę i podaj dwa sposoby, by taki błąd nie trafił do produkcji.",
+      "hint": "Port.",
+      "solution": "Aplikacja słucha na 8081 (SERVER_PORT zmieniony we wdrożeniu), nginx łączy się z 8080 → RST → connection refused → 502 w 1 ms, uct „-” (połączenia nie było). Zapobieganie: port jako jedna wartość konfiguracji współdzielona przez aplikację i proxy/Service (targetPort nazwany), smoke test po wdrożeniu przez proxy (nie bezpośrednio), readiness sprawdzane przez LB na tym samym porcie, na który idzie ruch."
+    },
+    {
+      "prompt": "Seria 502, ostatni log: „GET /a2/work?ms=3000 HTTP/1.1 502 rt=1.298 uct=0.000 urt=1.299 ua=172.27.0.3:8080 us=502”, błąd „upstream prematurely closed connection while reading response header from upstream”, docker inspect: 137 oom=false. Po tym wszystkie żądania: 502 0.002677. Opisz łańcuch zdarzeń i jak sprawdzić, czy to OOM killer.",
+      "hint": "137.",
+      "solution": "Proces otrzymał SIGKILL (exit 137 = 128+9) w trakcie żądania → jądro zamknęło gniazda → nginx dostał FIN/RST przed nagłówkami → 502 po 1,3 s; potem port nie słucha → connection refused → 502 od razu. OOM killer: OOMKilled=true w docker inspect / „OOMKilled” w statusie poda, dmesg „Out of memory: Killed process”, metryki pamięci kontenera przy limicie. Tu OOMKilled=false — zabił go operator (docker kill), więc szukać w zdarzeniach orkiestratora/deploymentu."
+    },
+    {
+      "prompt": "Dashboard SLO pokazuje 5% błędów 5xx, dyżurny nie widzi problemu w aplikacji. W logu nginx: status=503 ua=- us=-, w logu błędów: „limiting requests, excess: 0.886 by zone \"api\"”. Wyjaśnij i napraw (także metrykę).",
+      "hint": "limit_req_status.",
+      "solution": "To odrzucenia rate limitera nginx (limit_req) — domyślnie 503, więc liczą się jako błędy serwera. ua i us puste → żądanie nie dotarło do backendu. Naprawa: limit_req_status 429 (laboratorium: 200=1, 429=9), Retry-After, osobna metryka odrzuceń; SLO liczy 5xx bez 429; przegląd limitów (burst), jeśli odrzucani są prawdziwi klienci."
+    },
+    {
+      "prompt": "Incydent C: threads.busy=4/4, wolne żądania 200=4, 504=4, szybkie: 504 3.001859, 504 3.002100, 504 3.001884, log: „GET /c/work?ms=0 HTTP/1.1 504 rt=3.000 uct=0.000 urt=3.001 ua=172.27.0.4:8080 us=504”. Wyjaśnij, dlaczego połowa wolnych i wszystkie szybkie dostały 504, choć szybkie nic nie robią.",
+      "hint": "Kolejka FIFO.",
+      "solution": "Cztery wątki zajęte przez pierwsze cztery wolne żądania (2,5 s, sukces). Pozostałe cztery wolne i trzy szybkie czekały w kolejce executora Tomcata (połączenia przyjęte przez NIO, uct=0). Po 2,5 s wątki wzięły kolejne wolne (do 5 s), szybkie dalej czekały → proxy_read_timeout 3 s → 504 dla wszystkich czekających. Czas pracy endpointu nie ma znaczenia — liczy się czas w kolejce."
+    },
+    {
+      "prompt": "Zaprojektuj ochronę przed incydentem C w aplikacji Spring (co najmniej 4 środki).",
+      "hint": "Timeouty, bulkhead, osobne pule.",
+      "solution": "1) Timeouty na zależnościach (JDBC query timeout, Hikari connection-timeout ~2 s, klient HTTP connect/read) — wątki nie wiszą. 2) Bulkhead: wolne operacje (raporty) w osobnej puli / asynchronicznie (202 + polling), limit współbieżności (Resilience4j Bulkhead). 3) Osobny port zarządzania i metryki tomcat.threads.busy z alertem > 90%. 4) Szybkie odrzucanie przy przeciążeniu (503 z Retry-After zamiast kolejkowania do 504, np. accept-count/limit współbieżności). 5) Skalowanie poziome na podstawie threads.busy/latencji."
+    },
+    {
+      "prompt": "Ułóż tabelę: dla nginx, Caddy, ALB i Envoy — jaki kod przy (a) braku zdrowych backendów, (b) odrzuconym połączeniu, (c) timeoucie odpowiedzi, (d) rate limicie.",
+      "hint": "NOTE.",
+      "solution": "nginx: (a) 502 no live upstreams, (b) 502, (c) 504, (d) 503 domyślnie / 429 skonfigurowane. Caddy: (a) 503 (laboratorium), (b) 502, (c) 504, (d) 429 (moduł rate_limit). ALB: (a) 503, (b) 502, (c) 504, (d) WAF 403/429 (rate-based rule). Envoy: (a) 503 UH, (b) 503 UF, (c) 504 UT, (d) 429 (local/global rate limit)."
+    },
+    {
+      "prompt": "Łańcuch: klient (timeout 10 s) → CDN (30 s) → ALB (60 s) → nginx (proxy_read_timeout 90 s) → Spring (bez timeoutów) → baza. Raport trwa 45 s. Co zobaczy klient, CDN, ALB i nginx? Popraw budżety.",
+      "hint": "Najkrótszy wygrywa, malejąco w głąb.",
+      "solution": "Klient rozłącza się po 10 s (błąd klienta), CDN po 30 s loguje 504 do ALB, ALB po 45 s dostałby odpowiedź, ale CDN już zamknął — ALB loguje 460, nginx 499; aplikacja i tak kończy raport. Budżety: malejące w głąb (klient 30 > CDN 28 > ALB 25 > nginx 22 > Spring/zapytanie 20 s), a raporty asynchronicznie (202 + status), żeby żadne żądanie nie przekraczało budżetu."
+    },
+    {
+      "prompt": "Napisz procedurę dyżurną (runbook) „rośnie 5xx” w 7 krokach dla zespołu Java.",
+      "hint": "Kto, gdzie, kiedy.",
+      "solution": "1) Który kod i od kiedy (dashboard, korelacja z wdrożeniem/zmianą). 2) Kto generuje (nagłówek Server, $upstream_status, logi LB). 3) Etap (uct/urt, error log proxy). 4) Stan instancji (restarty, exit 137, readiness, liczba zdrowych celów). 5) Zasoby (threads.busy, Hikari pending, GC, CPU, połączenia). 6) Zależności (baza, API zewnętrzne — latencja, błędy, DNS). 7) Działanie: rollback, skalowanie, wyłączenie wolnej funkcji (feature flag), limity; potem post-mortem z osią czasu i dowodami."
+    },
+    {
+      "prompt": "Na podstawie laboratorium zaproponuj trzy alerty (z progami), które wykryłyby incydenty A, B i C, zanim użytkownicy zgłoszą problem.",
+      "hint": "Metryki proxy i aplikacji.",
+      "solution": "A: odsetek $upstream_status=502 lub liczba restartów z kodem 137 > 0 w 5 min; liczba zdrowych celów LB < oczekiwanej. B: zdrowe cele = 0 (krytyczny); odsetek 429 > X% (informacyjny, osobno od 5xx). C: tomcat.threads.busy/config.max > 0,9 przez 2 min, hikaricp.connections.pending > 0, p99 http.server.requests > budżet; wzrost $upstream_response_time ≈ timeout."
+    },
+    {
+      "prompt": "Aplikacja zwraca sporadyczne 502 tylko po kilkudziesięciu sekundach bezczynności. ALB idle timeout 60 s, Tomcat keep-alive-timeout 20 s (domyślnie = connection-timeout). Wyjaśnij i napraw (nawiązanie do 10/10).",
+      "hint": "Kto zamyka pierwszy.",
+      "solution": "Tomcat zamyka bezczynne połączenie po 20 s, ALB uważa je za otwarte do 60 s i wysyła nowe żądanie połączeniem, które właśnie zostało zamknięte → RST → 502. Naprawa: server.tomcat.keep-alive-timeout=75s (dłużej niż idle timeout LB), tak by zawsze LB zamykał pierwszy; analogicznie nginx keepalive_timeout w bloku upstream krótszy niż keep-alive backendu."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "502 po wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proces zabity przez OOM killer",
+        "B": "Keep-alive backendu krótszy niż proxy",
+        "C": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "D": "Nagłówki odpowiedzi większe niż proxy_buffer_size"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: A1.",
+      "code": "Po wdrożeniu wszystkie żądania 502, aplikacja „działa”."
+    },
+    {
+      "question": "502 po wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln w kontenerze, log uct=-",
+        "B": "Korelacja z czasem bezczynności",
+        "C": "Exit 137, OOMKilled, dmesg",
+        "D": "Log: upstream sent too big header"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: A1.",
+      "code": "Po wdrożeniu wszystkie żądania 502, aplikacja „działa”."
+    },
+    {
+      "question": "502 po wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "B": "Ujednolicony port / konfiguracja",
+        "C": "Większe bufory lub mniejsze nagłówki",
+        "D": "Keep-alive backendu dłuższy niż proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: A1.",
+      "code": "Po wdrożeniu wszystkie żądania 502, aplikacja „działa”."
+    },
+    {
+      "question": "502 bez logów aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "B": "Nagłówki odpowiedzi większe niż proxy_buffer_size",
+        "C": "Keep-alive backendu krótszy niż proxy",
+        "D": "Proces zabity przez OOM killer"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: A2.",
+      "code": "Seria 502, w logach Springa nic."
+    },
+    {
+      "question": "502 bez logów aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja z czasem bezczynności",
+        "B": "ss -tln w kontenerze, log uct=-",
+        "C": "Exit 137, OOMKilled, dmesg",
+        "D": "Log: upstream sent too big header"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: A2.",
+      "code": "Seria 502, w logach Springa nic."
+    },
+    {
+      "question": "502 bez logów aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ujednolicony port / konfiguracja",
+        "B": "Keep-alive backendu dłuższy niż proxy",
+        "C": "Większe bufory lub mniejsze nagłówki",
+        "D": "Limit pamięci vs -Xmx/MaxRAMPercentage"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: A2.",
+      "code": "Seria 502, w logach Springa nic."
+    },
+    {
+      "question": "Sporadyczne 502 przy małym ruchu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive backendu krótszy niż proxy",
+        "B": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "C": "Proces zabity przez OOM killer",
+        "D": "Nagłówki odpowiedzi większe niż proxy_buffer_size"
+      },
+      "correct": "A",
+      "explanation": "10/10.",
+      "code": "Pojedyncze 502 po chwilach ciszy."
+    },
+    {
+      "question": "Sporadyczne 502 przy małym ruchu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln w kontenerze, log uct=-",
+        "B": "Korelacja z czasem bezczynności",
+        "C": "Log: upstream sent too big header",
+        "D": "Exit 137, OOMKilled, dmesg"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/10.",
+      "code": "Pojedyncze 502 po chwilach ciszy."
+    },
+    {
+      "question": "Sporadyczne 502 przy małym ruchu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "B": "Ujednolicony port / konfiguracja",
+        "C": "Keep-alive backendu dłuższy niż proxy",
+        "D": "Większe bufory lub mniejsze nagłówki"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/10.",
+      "code": "Pojedyncze 502 po chwilach ciszy."
+    },
+    {
+      "question": "502 przy dużych ciasteczkach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "B": "Proces zabity przez OOM killer",
+        "C": "Keep-alive backendu krótszy niż proxy",
+        "D": "Nagłówki odpowiedzi większe niż proxy_buffer_size"
+      },
+      "correct": "D",
+      "explanation": "nginx.",
+      "code": "Niektórzy użytkownicy dostają 502."
+    },
+    {
+      "question": "502 przy dużych ciasteczkach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: upstream sent too big header",
+        "B": "Korelacja z czasem bezczynności",
+        "C": "Exit 137, OOMKilled, dmesg",
+        "D": "ss -tln w kontenerze, log uct=-"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. nginx.",
+      "code": "Niektórzy użytkownicy dostają 502."
+    },
+    {
+      "question": "502 przy dużych ciasteczkach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "B": "Większe bufory lub mniejsze nagłówki",
+        "C": "Ujednolicony port / konfiguracja",
+        "D": "Keep-alive backendu dłuższy niż proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. nginx.",
+      "code": "Niektórzy użytkownicy dostają 502."
+    },
+    {
+      "question": "502 do upstreamu TLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive backendu krótszy niż proxy",
+        "B": "Proxy mówi HTTP do portu HTTPS",
+        "C": "Proces zabity przez OOM killer",
+        "D": "Zmieniony port aplikacji, proxy łączy się ze starym"
+      },
+      "correct": "B",
+      "explanation": "TLS.",
+      "code": "Po włączeniu TLS na backendzie 502."
+    },
+    {
+      "question": "502 do upstreamu TLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Exit 137, OOMKilled, dmesg",
+        "B": "ss -tln w kontenerze, log uct=-",
+        "C": "Log błędów proxy",
+        "D": "Korelacja z czasem bezczynności"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. TLS.",
+      "code": "Po włączeniu TLS na backendzie 502."
+    },
+    {
+      "question": "502 do upstreamu TLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ujednolicony port / konfiguracja",
+        "B": "Keep-alive backendu dłuższy niż proxy",
+        "C": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "D": "proxy_pass https:// i weryfikacja"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. TLS.",
+      "code": "Po włączeniu TLS na backendzie 502."
+    },
+    {
+      "question": "503 przy limicie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "limit_req_status domyślnie 503",
+        "B": "Proces zabity przez OOM killer",
+        "C": "Keep-alive backendu krótszy niż proxy",
+        "D": "Zmieniony port aplikacji, proxy łączy się ze starym"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: B2/B3.",
+      "code": "Dyżurny budzony alertem 5xx, a to tylko rate limit."
+    },
+    {
+      "question": "503 przy limicie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: limiting requests",
+        "B": "Exit 137, OOMKilled, dmesg",
+        "C": "ss -tln w kontenerze, log uct=-",
+        "D": "Korelacja z czasem bezczynności"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: B2/B3.",
+      "code": "Dyżurny budzony alertem 5xx, a to tylko rate limit."
+    },
+    {
+      "question": "503 przy limicie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "B": "Keep-alive backendu dłuższy niż proxy",
+        "C": "limit_req_status 429",
+        "D": "Ujednolicony port / konfiguracja"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: B2/B3.",
+      "code": "Dyżurny budzony alertem 5xx, a to tylko rate limit."
+    },
+    {
+      "question": "503 z Ingress — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive backendu krótszy niż proxy",
+        "B": "Service bez Endpoints (selector nie pasuje)",
+        "C": "Proces zabity przez OOM killer",
+        "D": "Zmieniony port aplikacji, proxy łączy się ze starym"
+      },
+      "correct": "B",
+      "explanation": "10/06.",
+      "code": "Ingress zwraca 503 dla nowego serwisu."
+    },
+    {
+      "question": "503 z Ingress — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln w kontenerze, log uct=-",
+        "B": "Exit 137, OOMKilled, dmesg",
+        "C": "Korelacja z czasem bezczynności",
+        "D": "kubectl get endpoints"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/06.",
+      "code": "Ingress zwraca 503 dla nowego serwisu."
+    },
+    {
+      "question": "503 z Ingress — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ujednolicony port / konfiguracja",
+        "B": "Keep-alive backendu dłuższy niż proxy",
+        "C": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "D": "Poprawny selector/readiness"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/06.",
+      "code": "Ingress zwraca 503 dla nowego serwisu."
+    },
+    {
+      "question": "503 z Caddy/ALB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Health check na złej ścieżce/porcie — wszystkie cele niezdrowe",
+        "B": "Proces zabity przez OOM killer",
+        "C": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "D": "Keep-alive backendu krótszy niż proxy"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: B1.",
+      "code": "Wszystkie żądania 503 po zmianie health checku."
+    },
+    {
+      "question": "503 z Caddy/ALB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Exit 137, OOMKilled, dmesg",
+        "B": "Logi health checkera",
+        "C": "ss -tln w kontenerze, log uct=-",
+        "D": "Korelacja z czasem bezczynności"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: B1.",
+      "code": "Wszystkie żądania 503 po zmianie health checku."
+    },
+    {
+      "question": "503 z Caddy/ALB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "B": "Ujednolicony port / konfiguracja",
+        "C": "Poprawna ścieżka i port",
+        "D": "Keep-alive backendu dłuższy niż proxy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: B1.",
+      "code": "Wszystkie żądania 503 po zmianie health checku."
+    },
+    {
+      "question": "503 UO w Istio — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "B": "Proces zabity przez OOM killer",
+        "C": "Circuit breaker (max połączeń/żądań) przepełniony",
+        "D": "Keep-alive backendu krótszy niż proxy"
+      },
+      "correct": "C",
+      "explanation": "Envoy.",
+      "code": "Envoy zwraca 503 z flagą UO."
+    },
+    {
+      "question": "503 UO w Istio — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln w kontenerze, log uct=-",
+        "B": "response_flags w access logu",
+        "C": "Exit 137, OOMKilled, dmesg",
+        "D": "Korelacja z czasem bezczynności"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Envoy.",
+      "code": "Envoy zwraca 503 z flagą UO."
+    },
+    {
+      "question": "503 UO w Istio — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dostroić limity, skalować",
+        "B": "Ujednolicony port / konfiguracja",
+        "C": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "D": "Keep-alive backendu dłuższy niż proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Envoy.",
+      "code": "Envoy zwraca 503 z flagą UO."
+    },
+    {
+      "question": "504 dla szybkich endpointów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive backendu krótszy niż proxy",
+        "B": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "C": "Proces zabity przez OOM killer",
+        "D": "Wyczerpane wątki przez wolne żądania"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: C.",
+      "code": "Nawet /ping dostaje 504."
+    },
+    {
+      "question": "504 dla szybkich endpointów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy = max",
+        "B": "Exit 137, OOMKilled, dmesg",
+        "C": "Korelacja z czasem bezczynności",
+        "D": "ss -tln w kontenerze, log uct=-"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: C.",
+      "code": "Nawet /ping dostaje 504."
+    },
+    {
+      "question": "504 dla szybkich endpointów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ujednolicony port / konfiguracja",
+        "B": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "C": "Timeouty zależności, bulkhead, osobne pule",
+        "D": "Keep-alive backendu dłuższy niż proxy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: C.",
+      "code": "Nawet /ping dostaje 504."
+    },
+    {
+      "question": "504 i pula Hikari — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "B": "Pula połączeń wyczerpana, wątki czekają",
+        "C": "Proces zabity przez OOM killer",
+        "D": "Keep-alive backendu krótszy niż proxy"
+      },
+      "correct": "B",
+      "explanation": "Pule.",
+      "code": "504 w godzinach szczytu, baza ma niskie CPU."
+    },
+    {
+      "question": "504 i pula Hikari — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln w kontenerze, log uct=-",
+        "B": "Exit 137, OOMKilled, dmesg",
+        "C": "Korelacja z czasem bezczynności",
+        "D": "hikaricp.connections.pending"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pule.",
+      "code": "504 w godzinach szczytu, baza ma niskie CPU."
+    },
+    {
+      "question": "504 i pula Hikari — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótki connection-timeout, rozmiar puli, krótsze transakcje",
+        "B": "Keep-alive backendu dłuższy niż proxy",
+        "C": "Ujednolicony port / konfiguracja",
+        "D": "Limit pamięci vs -Xmx/MaxRAMPercentage"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pule.",
+      "code": "504 w godzinach szczytu, baza ma niskie CPU."
+    },
+    {
+      "question": "Health OK przy 504 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "B": "Keep-alive backendu krótszy niż proxy",
+        "C": "Proces zabity przez OOM killer",
+        "D": "NIO przyjmuje połączenia mimo braku wątków"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: uct=0.",
+      "code": "Health check TCP zielony, użytkownicy 504."
+    },
+    {
+      "question": "Health OK przy 504 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja z czasem bezczynności",
+        "B": "Exit 137, OOMKilled, dmesg",
+        "C": "uct=0 w logu",
+        "D": "ss -tln w kontenerze, log uct=-"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: uct=0.",
+      "code": "Health check TCP zielony, użytkownicy 504."
+    },
+    {
+      "question": "Health OK przy 504 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ujednolicony port / konfiguracja",
+        "B": "Health HTTP na osobnym porcie i metryki",
+        "C": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "D": "Keep-alive backendu dłuższy niż proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: uct=0.",
+      "code": "Health check TCP zielony, użytkownicy 504."
+    },
+    {
+      "question": "Duchowe zapisy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive backendu krótszy niż proxy",
+        "B": "Proxy przestało czekać, backend dokończył",
+        "C": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "D": "Proces zabity przez OOM killer"
+      },
+      "correct": "B",
+      "explanation": "504.",
+      "code": "Klient dostał 504, ale zamówienie powstało."
+    },
+    {
+      "question": "Duchowe zapisy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji po czasie",
+        "B": "Korelacja z czasem bezczynności",
+        "C": "Exit 137, OOMKilled, dmesg",
+        "D": "ss -tln w kontenerze, log uct=-"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 504.",
+      "code": "Klient dostał 504, ale zamówienie powstało."
+    },
+    {
+      "question": "Duchowe zapisy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "B": "Ujednolicony port / konfiguracja",
+        "C": "Keep-alive backendu dłuższy niż proxy",
+        "D": "Idempotencja, timeout proxy > aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 504.",
+      "code": "Klient dostał 504, ale zamówienie powstało."
+    },
+    {
+      "question": "499 w logu nginx — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proces zabity przez OOM killer",
+        "B": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "C": "Klient rozłącza się przed odpowiedzią",
+        "D": "Keep-alive backendu krótszy niż proxy"
+      },
+      "correct": "C",
+      "explanation": "nginx.",
+      "code": "Dużo 499 przy wolnych odpowiedziach."
+    },
+    {
+      "question": "499 w logu nginx — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja z czasem bezczynności",
+        "B": "ss -tln w kontenerze, log uct=-",
+        "C": "Porównanie timeoutów",
+        "D": "Exit 137, OOMKilled, dmesg"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. nginx.",
+      "code": "Dużo 499 przy wolnych odpowiedziach."
+    },
+    {
+      "question": "499 w logu nginx — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Spójne timeouty klient > proxy > backend",
+        "B": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "C": "Ujednolicony port / konfiguracja",
+        "D": "Keep-alive backendu dłuższy niż proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. nginx.",
+      "code": "Dużo 499 przy wolnych odpowiedziach."
+    },
+    {
+      "question": "ALB 460 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "B": "Keep-alive backendu krótszy niż proxy",
+        "C": "Proces zabity przez OOM killer",
+        "D": "Klient zamknął połączenie przed odpowiedzią"
+      },
+      "correct": "D",
+      "explanation": "AWS.",
+      "code": "W logach ALB kody 460."
+    },
+    {
+      "question": "ALB 460 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Exit 137, OOMKilled, dmesg",
+        "B": "error_reason",
+        "C": "ss -tln w kontenerze, log uct=-",
+        "D": "Korelacja z czasem bezczynności"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AWS.",
+      "code": "W logach ALB kody 460."
+    },
+    {
+      "question": "ALB 460 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ujednolicony port / konfiguracja",
+        "B": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "C": "Timeout klienta",
+        "D": "Keep-alive backendu dłuższy niż proxy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AWS.",
+      "code": "W logach ALB kody 460."
+    },
+    {
+      "question": "Actuator nie odpowiada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proces zabity przez OOM killer",
+        "B": "Actuator na tym samym porcie i puli",
+        "C": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "D": "Keep-alive backendu krótszy niż proxy"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 9090.",
+      "code": "Przy problemach nie da się pobrać metryk."
+    },
+    {
+      "question": "Actuator nie odpowiada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Port zarządzania",
+        "B": "Exit 137, OOMKilled, dmesg",
+        "C": "Korelacja z czasem bezczynności",
+        "D": "ss -tln w kontenerze, log uct=-"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 9090.",
+      "code": "Przy problemach nie da się pobrać metryk."
+    },
+    {
+      "question": "Actuator nie odpowiada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Keep-alive backendu dłuższy niż proxy",
+        "B": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "C": "Ujednolicony port / konfiguracja",
+        "D": "management.server.port"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 9090.",
+      "code": "Przy problemach nie da się pobrać metryk."
+    },
+    {
+      "question": "504 po zmianie DNS bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Połączenia do starego adresu wiszą (brak timeoutów TCP)",
+        "B": "Proces zabity przez OOM killer",
+        "C": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "D": "Keep-alive backendu krótszy niż proxy"
+      },
+      "correct": "A",
+      "explanation": "05/10.",
+      "code": "Po failoverze bazy aplikacja zwraca 504 przez minuty."
+    },
+    {
+      "question": "504 po zmianie DNS bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja z czasem bezczynności",
+        "B": "Stan połączeń, DNS TTL w JVM",
+        "C": "Exit 137, OOMKilled, dmesg",
+        "D": "ss -tln w kontenerze, log uct=-"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 05/10.",
+      "code": "Po failoverze bazy aplikacja zwraca 504 przez minuty."
+    },
+    {
+      "question": "504 po zmianie DNS bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "B": "Keep-alive backendu dłuższy niż proxy",
+        "C": "Timeouty socketu, networkaddress.cache.ttl",
+        "D": "Ujednolicony port / konfiguracja"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 05/10.",
+      "code": "Po failoverze bazy aplikacja zwraca 504 przez minuty."
+    },
+    {
+      "question": "Różne kody na różnych warstwach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proces zabity przez OOM killer",
+        "B": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "C": "Keep-alive backendu krótszy niż proxy",
+        "D": "Kaskada timeoutów"
+      },
+      "correct": "D",
+      "explanation": "Łańcuch.",
+      "code": "CDN pokazuje 503, ALB 504, nginx 499."
+    },
+    {
+      "question": "Różne kody na różnych warstwach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi każdej warstwy z request id",
+        "B": "Exit 137, OOMKilled, dmesg",
+        "C": "Korelacja z czasem bezczynności",
+        "D": "ss -tln w kontenerze, log uct=-"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Łańcuch.",
+      "code": "CDN pokazuje 503, ALB 504, nginx 499."
+    },
+    {
+      "question": "Różne kody na różnych warstwach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ujednolicony port / konfiguracja",
+        "B": "Keep-alive backendu dłuższy niż proxy",
+        "C": "Budżet czasu malejący w głąb",
+        "D": "Limit pamięci vs -Xmx/MaxRAMPercentage"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Łańcuch.",
+      "code": "CDN pokazuje 503, ALB 504, nginx 499."
+    },
+    {
+      "question": "Spring zwraca 503 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmieniony port aplikacji, proxy łączy się ze starym",
+        "B": "Readiness OUT_OF_SERVICE lub własny handler",
+        "C": "Keep-alive backendu krótszy niż proxy",
+        "D": "Proces zabity przez OOM killer"
+      },
+      "correct": "B",
+      "explanation": "us = status.",
+      "code": "Status 503 z aplikacji, proxy przezroczyste."
+    },
+    {
+      "question": "Spring zwraca 503 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln w kontenerze, log uct=-",
+        "B": "Korelacja z czasem bezczynności",
+        "C": "Exit 137, OOMKilled, dmesg",
+        "D": "$upstream_status = 503"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. us = status.",
+      "code": "Status 503 z aplikacji, proxy przezroczyste."
+    },
+    {
+      "question": "Spring zwraca 503 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Keep-alive backendu dłuższy niż proxy",
+        "B": "Limit pamięci vs -Xmx/MaxRAMPercentage",
+        "C": "Ujednolicony port / konfiguracja",
+        "D": "Sprawdzić przyczynę w aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. us = status.",
+      "code": "Status 503 z aplikacji, proxy przezroczyste."
+    },
+    {
+      "question": "no live upstreams — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wszystkie serwery oznaczone przez max_fails",
+        "B": "Keep-alive backendu krótszy niż proxy",
+        "C": "Proces zabity przez OOM killer",
+        "D": "Zmieniony port aplikacji, proxy łączy się ze starym"
+      },
+      "correct": "A",
+      "explanation": "11/02.",
+      "code": "nginx: 502 i „no live upstreams”."
+    },
+    {
+      "question": "no live upstreams — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja z czasem bezczynności",
+        "B": "ss -tln w kontenerze, log uct=-",
+        "C": "Log błędów",
+        "D": "Exit 137, OOMKilled, dmesg"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/02.",
+      "code": "nginx: 502 i „no live upstreams”."
+    },
+    {
+      "question": "no live upstreams — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ujednolicony port / konfiguracja",
+        "B": "Dostroić max_fails/next_upstream",
+        "C": "Keep-alive backendu dłuższy niż proxy",
+        "D": "Limit pamięci vs -Xmx/MaxRAMPercentage"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/02.",
+      "code": "nginx: 502 i „no live upstreams”."
+    },
+    {
+      "question": "Kto zwykle generuje 502, 503 i 504?",
+      "options": {
+        "A": "Zawsze aplikacja",
+        "B": "DNS",
+        "C": "Proxy lub load balancer",
+        "D": "Przeglądarka"
+      },
+      "correct": "C",
+      "explanation": "Bramy."
+    },
+    {
+      "question": "Co oznacza uct=- w logu nginx?",
+      "options": {
+        "A": "Błąd klienta",
+        "B": "Połączenie z backendem nie zostało nawiązane",
+        "C": "Backend odpowiedział szybko",
+        "D": "Użyto cache"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: A1."
+    },
+    {
+      "question": "Jaki błąd zalogował nginx przy złym porcie?",
+      "options": {
+        "A": "connect() failed (111: Connection refused)",
+        "B": "upstream timed out",
+        "C": "no resolver",
+        "D": "SSL handshake failed"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki błąd zalogował nginx przy zabitym procesie?",
+      "options": {
+        "A": "connection refused",
+        "B": "client closed",
+        "C": "limiting requests",
+        "D": "upstream prematurely closed connection"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki kod wyjścia ma proces zabity SIGKILL?",
+      "options": {
+        "A": "1",
+        "B": "137",
+        "C": "143",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "128+9."
+    },
+    {
+      "question": "Jaki kod zwrócił Caddy bez zdrowych backendów?",
+      "options": {
+        "A": "504",
+        "B": "200",
+        "C": "503",
+        "D": "502"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki kod zwraca nginx, gdy wszystkie upstreamy są niedostępne (no live upstreams)?",
+      "options": {
+        "A": "502",
+        "B": "504",
+        "C": "503",
+        "D": "429"
+      },
+      "correct": "A",
+      "explanation": "nginx."
+    },
+    {
+      "question": "Jaki jest domyślny kod limit_req w nginx?",
+      "options": {
+        "A": "403",
+        "B": "429",
+        "C": "502",
+        "D": "503"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: B2."
+    },
+    {
+      "question": "Jaki kod jest właściwy dla rate limitingu?",
+      "options": {
+        "A": "503",
+        "B": "400",
+        "C": "429 Too Many Requests",
+        "D": "502"
+      },
+      "correct": "C",
+      "explanation": "RFC 6585."
+    },
+    {
+      "question": "Jaki błąd zalogował nginx przy limicie?",
+      "options": {
+        "A": "connect() failed",
+        "B": "limiting requests",
+        "C": "upstream timed out",
+        "D": "no live upstreams"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki kod dostały szybkie żądania przy wyczerpanych wątkach?",
+      "options": {
+        "A": "502",
+        "B": "200",
+        "C": "503",
+        "D": "504"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: C."
+    },
+    {
+      "question": "Ile wynosiło uct dla żądań z incydentu C?",
+      "options": {
+        "A": "0 (połączenie przyjęte natychmiast)",
+        "B": "3 s",
+        "C": "-",
+        "D": "2,5 s"
+      },
+      "correct": "A",
+      "explanation": "NIO."
+    },
+    {
+      "question": "Dlaczego Tomcat przyjmuje połączenia mimo braku wolnych wątków?",
+      "options": {
+        "A": "Bo ma backlog 0",
+        "B": "Bo ma HTTP/2",
+        "C": "Bo przekierowuje",
+        "D": "NIO przyjmuje do max-connections niezależnie od puli wątków"
+      },
+      "correct": "D",
+      "explanation": "Kolejka."
+    },
+    {
+      "question": "Po co management.server.port?",
+      "options": {
+        "A": "Osobny serwer i pula wątków dla Actuatora",
+        "B": "Rate limit",
+        "C": "Szyfrowanie",
+        "D": "Szybszy start"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 9090."
+    },
+    {
+      "question": "Która metryka pokazała przyczynę 504 w laboratorium?",
+      "options": {
+        "A": "http.client.requests",
+        "B": "tomcat.threads.busy",
+        "C": "jvm.memory.used",
+        "D": "process.uptime"
+      },
+      "correct": "B",
+      "explanation": "Wątki."
+    },
+    {
+      "question": "Co jest potrzebne do metryk tomcat.threads.*?",
+      "options": {
+        "A": "debug=true",
+        "B": "spring.jmx.enabled=false",
+        "C": "server.tomcat.mbeanregistry.enabled=true",
+        "D": "management.server.port"
+      },
+      "correct": "C",
+      "explanation": "Spring Boot."
+    },
+    {
+      "question": "Co znaczy kod 499 w logu nginx?",
+      "options": {
+        "A": "Klient zamknął połączenie przed odpowiedzią",
+        "B": "Timeout upstreamu",
+        "C": "Rate limit",
+        "D": "Błąd TLS"
+      },
+      "correct": "A",
+      "explanation": "Tylko nginx."
+    },
+    {
+      "question": "Co dzieje się z żądaniem po 504 po stronie backendu?",
+      "options": {
+        "A": "Jest anulowane automatycznie",
+        "B": "Backend może je dalej przetwarzać",
+        "C": "Jest cache’owane",
+        "D": "Jest ponawiane"
+      },
+      "correct": "B",
+      "explanation": "Duchowe zapisy."
+    },
+    {
+      "question": "Jak odróżnić kod wygenerowany przez proxy od kodu backendu?",
+      "options": {
+        "A": "Nie da się",
+        "B": "Po długości odpowiedzi",
+        "C": "Po User-Agent",
+        "D": "Porównać $status z $upstream_status"
+      },
+      "correct": "D",
+      "explanation": "us = - → proxy."
+    },
+    {
+      "question": "Ile żądań z 10 przepuścił limit 2r/s bez burst?",
+      "options": {
+        "A": "0",
+        "B": "10",
+        "C": "1",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co oznacza uct=- w tym logu?",
+      "options": {
+        "A": "Błąd klienta",
+        "B": "Wolna aplikacja",
+        "C": "Połączenie nie zostało nawiązane",
+        "D": "Odpowiedź z cache"
+      },
+      "correct": "C",
+      "explanation": "Refused.",
+      "code": "Log: „GET /a1/work?ms=0 HTTP/1.1 502 rt=0.000 uct=- urt=0.001 ua=172.27.0.2:8080 us=502”, błąd: „connect() failed (111: Connection refused) while connecting to upstream”, w kontenerze ss: „LISTEN 0 100 *:8081 *:*”. Postaw diagnozę i podaj dwa sposoby, by taki błąd nie trafił do produkcji."
+    },
+    {
+      "question": "Gdzie testować po wdrożeniu?",
+      "options": {
+        "A": "Na stagingu bez proxy",
+        "B": "Przez proxy, tą samą drogą co klienci",
+        "C": "W logach",
+        "D": "Tylko localhost:8081"
+      },
+      "correct": "B",
+      "explanation": "Smoke test.",
+      "code": "Log: „GET /a1/work?ms=0 HTTP/1.1 502 rt=0.000 uct=- urt=0.001 ua=172.27.0.2:8080 us=502”, błąd: „connect() failed (111: Connection refused) while connecting to upstream”, w kontenerze ss: „LISTEN 0 100 *:8081 *:*”. Postaw diagnozę i podaj dwa sposoby, by taki błąd nie trafił do produkcji."
+    },
+    {
+      "question": "Co oznacza exit 137?",
+      "options": {
+        "A": "Wyjątek Javy",
+        "B": "SIGTERM",
+        "C": "Normalne zakończenie",
+        "D": "Zabity sygnałem 9 (SIGKILL)"
+      },
+      "correct": "D",
+      "explanation": "128+9.",
+      "code": "Seria 502, ostatni log: „GET /a2/work?ms=3000 HTTP/1.1 502 rt=1.298 uct=0.000 urt=1.299 ua=172.27.0.3:8080 us=502”, błąd „upstream prematurely closed connection while reading response header from upstream”, docker inspect: 137 oom=false. Po tym wszystkie żądania: 502 0.002677. Opisz łańcuch zdarzeń i jak sprawdzić, czy to OOM killer."
+    },
+    {
+      "question": "Co odróżnia OOM od ręcznego kill?",
+      "options": {
+        "A": "Flaga OOMKilled / komunikat jądra",
+        "B": "502 w nginx",
+        "C": "Brak logów",
+        "D": "Kod 137"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: oom=false.",
+      "code": "Seria 502, ostatni log: „GET /a2/work?ms=3000 HTTP/1.1 502 rt=1.298 uct=0.000 urt=1.299 ua=172.27.0.3:8080 us=502”, błąd „upstream prematurely closed connection while reading response header from upstream”, docker inspect: 137 oom=false. Po tym wszystkie żądania: 502 0.002677. Opisz łańcuch zdarzeń i jak sprawdzić, czy to OOM killer."
+    },
+    {
+      "question": "Po czym poznać, że kod wygenerował nginx?",
+      "options": {
+        "A": "czas 0",
+        "B": "User-Agent",
+        "C": "ua i us puste (-)",
+        "D": "status 503"
+      },
+      "correct": "C",
+      "explanation": "Bez backendu.",
+      "code": "Dashboard SLO pokazuje 5% błędów 5xx, dyżurny nie widzi problemu w aplikacji. W logu nginx: status=503 ua=- us=-, w logu błędów: „limiting requests, excess: 0.886 by zone \"api\"”. Wyjaśnij i napraw (także metrykę)."
+    },
+    {
+      "question": "Jaki kod ustawić dla limitów?",
+      "options": {
+        "A": "429",
+        "B": "503",
+        "C": "400",
+        "D": "502"
+      },
+      "correct": "A",
+      "explanation": "RFC 6585.",
+      "code": "Dashboard SLO pokazuje 5% błędów 5xx, dyżurny nie widzi problemu w aplikacji. W logu nginx: status=503 ua=- us=-, w logu błędów: „limiting requests, excess: 0.886 by zone \"api\"”. Wyjaśnij i napraw (także metrykę)."
+    },
+    {
+      "question": "Gdzie czekały szybkie żądania?",
+      "options": {
+        "A": "W nginx",
+        "B": "W kolejce wątków Tomcata",
+        "C": "W bazie",
+        "D": "W DNS"
+      },
+      "correct": "B",
+      "explanation": "Executor.",
+      "code": "Incydent C: threads.busy=4/4, wolne żądania 200=4, 504=4, szybkie: 504 3.001859, 504 3.002100, 504 3.001884, log: „GET /c/work?ms=0 HTTP/1.1 504 rt=3.000 uct=0.000 urt=3.001 ua=172.27.0.4:8080 us=504”. Wyjaśnij, dlaczego połowa wolnych i wszystkie szybkie dostały 504, choć szybkie nic nie robią."
+    },
+    {
+      "question": "Dlaczego uct=0?",
+      "options": {
+        "A": "HTTP/2",
+        "B": "Cache",
+        "C": "Błąd logu",
+        "D": "NIO przyjmuje połączenie bez wolnego wątku"
+      },
+      "correct": "D",
+      "explanation": "Accept.",
+      "code": "Incydent C: threads.busy=4/4, wolne żądania 200=4, 504=4, szybkie: 504 3.001859, 504 3.002100, 504 3.001884, log: „GET /c/work?ms=0 HTTP/1.1 504 rt=3.000 uct=0.000 urt=3.001 ua=172.27.0.4:8080 us=504”. Wyjaśnij, dlaczego połowa wolnych i wszystkie szybkie dostały 504, choć szybkie nic nie robią."
+    },
+    {
+      "question": "Co zapobiega wiszeniu wątków?",
+      "options": {
+        "A": "Większy proxy_read_timeout",
+        "B": "Więcej logów",
+        "C": "Timeouty na zależnościach",
+        "D": "HTTP/2"
+      },
+      "correct": "C",
+      "explanation": "Krótko.",
+      "code": "Zaprojektuj ochronę przed incydentem C w aplikacji Spring (co najmniej 4 środki)."
+    },
+    {
+      "question": "Co izoluje wolne operacje?",
+      "options": {
+        "A": "Bulkhead / osobna pula",
+        "B": "CDN",
+        "C": "ip_hash",
+        "D": "HSTS"
+      },
+      "correct": "A",
+      "explanation": "Izolacja.",
+      "code": "Zaprojektuj ochronę przed incydentem C w aplikacji Spring (co najmniej 4 środki)."
+    },
+    {
+      "question": "Jaki kod daje nginx przy braku żywych upstreamów?",
+      "options": {
+        "A": "503",
+        "B": "502",
+        "C": "429",
+        "D": "504"
+      },
+      "correct": "B",
+      "explanation": "no live upstreams.",
+      "code": "Ułóż tabelę: dla nginx, Caddy, ALB i Envoy — jaki kod przy (a) braku zdrowych backendów, (b) odrzuconym połączeniu, (c) timeoucie odpowiedzi, (d) rate limicie."
+    },
+    {
+      "question": "Jaki kod daje Envoy przy upstream connect failure?",
+      "options": {
+        "A": "502",
+        "B": "504",
+        "C": "200",
+        "D": "503 z flagą UF"
+      },
+      "correct": "D",
+      "explanation": "Envoy.",
+      "code": "Ułóż tabelę: dla nginx, Caddy, ALB i Envoy — jaki kod przy (a) braku zdrowych backendów, (b) odrzuconym połączeniu, (c) timeoucie odpowiedzi, (d) rate limicie."
+    },
+    {
+      "question": "Jak układać timeouty w łańcuchu?",
+      "options": {
+        "A": "Wszystkie równe",
+        "B": "Malejąco od klienta w głąb",
+        "C": "Bez timeoutów",
+        "D": "Rosnąco"
+      },
+      "correct": "B",
+      "explanation": "Budżet.",
+      "code": "Łańcuch: klient (timeout 10 s) → CDN (30 s) → ALB (60 s) → nginx (proxy_read_timeout 90 s) → Spring (bez timeoutów) → baza. Raport trwa 45 s. Co zobaczy klient, CDN, ALB i nginx? Popraw budżety."
+    },
+    {
+      "question": "Co zrobić z raportem 45 s?",
+      "options": {
+        "A": "Podnieść wszystkie timeouty do 60 s",
+        "B": "Ponawiać",
+        "C": "Cache",
+        "D": "Asynchronicznie (202 + status)"
+      },
+      "correct": "D",
+      "explanation": "Długie operacje.",
+      "code": "Łańcuch: klient (timeout 10 s) → CDN (30 s) → ALB (60 s) → nginx (proxy_read_timeout 90 s) → Spring (bez timeoutów) → baza. Raport trwa 45 s. Co zobaczy klient, CDN, ALB i nginx? Popraw budżety."
+    },
+    {
+      "question": "Jaki pierwszy krok?",
+      "options": {
+        "A": "Ustalić kod, czas i korelację ze zmianami",
+        "B": "Zwiększyć timeouty",
+        "C": "Wyłączyć logi",
+        "D": "Restart wszystkiego"
+      },
+      "correct": "A",
+      "explanation": "Fakty.",
+      "code": "Napisz procedurę dyżurną (runbook) „rośnie 5xx” w 7 krokach dla zespołu Java."
+    },
+    {
+      "question": "Jak sprawdzić, kto wygenerował kod?",
+      "options": {
+        "A": "Po kolorze strony",
+        "B": "Zapytać klienta",
+        "C": "Server, $upstream_status, logi LB",
+        "D": "Nie trzeba"
+      },
+      "correct": "C",
+      "explanation": "Źródło.",
+      "code": "Napisz procedurę dyżurną (runbook) „rośnie 5xx” w 7 krokach dla zespołu Java."
+    },
+    {
+      "question": "Która metryka wykryje incydent C?",
+      "options": {
+        "A": "DNS TTL",
+        "B": "exit 137",
+        "C": "tomcat.threads.busy / config.max",
+        "D": "liczba 429"
+      },
+      "correct": "C",
+      "explanation": "Wątki.",
+      "code": "Na podstawie laboratorium zaproponuj trzy alerty (z progami), które wykryłyby incydenty A, B i C, zanim użytkownicy zgłoszą problem."
+    },
+    {
+      "question": "Czy 429 liczyć jako błąd serwera w SLO?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie, osobna metryka",
+        "C": "Tylko w nocy",
+        "D": "Zależy od klienta"
+      },
+      "correct": "B",
+      "explanation": "Rate limit.",
+      "code": "Na podstawie laboratorium zaproponuj trzy alerty (z progami), które wykryłyby incydenty A, B i C, zanim użytkownicy zgłoszą problem."
+    },
+    {
+      "question": "Kto powinien zamykać bezczynne połączenia pierwszy?",
+      "options": {
+        "A": "Klient końcowy",
+        "B": "Nikt",
+        "C": "Backend",
+        "D": "Load balancer (klient połączenia)"
+      },
+      "correct": "D",
+      "explanation": "Wyścig.",
+      "code": "Aplikacja zwraca sporadyczne 502 tylko po kilkudziesięciu sekundach bezczynności. ALB idle timeout 60 s, Tomcat keep-alive-timeout 20 s (domyślnie = connection-timeout). Wyjaśnij i napraw (nawiązanie do 10/10)."
+    },
+    {
+      "question": "Jaką wartość ustawić w Tomcacie?",
+      "options": {
+        "A": "Keep-alive dłuższy niż idle timeout LB",
+        "B": "Równy połowie",
+        "C": "0",
+        "D": "Krótszy"
+      },
+      "correct": "A",
+      "explanation": "75 s > 60 s.",
+      "code": "Aplikacja zwraca sporadyczne 502 tylko po kilkudziesięciu sekundach bezczynności. ALB idle timeout 60 s, Tomcat keep-alive-timeout 20 s (domyślnie = connection-timeout). Wyjaśnij i napraw (nawiązanie do 10/10)."
+    }
+  ]
 }
