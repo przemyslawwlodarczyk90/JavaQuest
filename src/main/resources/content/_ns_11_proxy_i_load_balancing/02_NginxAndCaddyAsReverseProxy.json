@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Dwa najpopularniejsze reverse proxy",
+      "body": "nginx stoi przed ogromną częścią aplikacji Spring w produkcji, a Caddy zdobywa popularność dzięki automatycznemu HTTPS i prostej konfiguracji. Oba robią to samo: przyjmują połączenie klienta, wybierają backend i przekazują żądanie. Diabeł tkwi w szczegółach: jeden ukośnik w proxy_pass zmienia ścieżkę, za krótki timeout plus domyślne ponowienia potrafią wyłączyć wszystkie backendy naraz, nazwa upstreamu z podkreślnikiem kończy się 400 od Tomcata, a brak keepalive do upstreamu zostawia tysiące gniazd TIME_WAIT.\n\nW tej lekcji poznasz upstream, proxy_pass i pułapkę końcowego ukośnika, timeouty (connect, read, send), proxy_next_upstream i max_fails/fail_timeout, keepalive do upstreamu, client_max_body_size, WebSocket upgrade, Caddyfile z reverse_proxy, lb_policy i aktywnymi health checkami oraz log dostępu z czasem upstreamu. Laboratorium stawia prawdziwy nginx 1.27 i Caddy 2 przed dwiema instancjami aplikacji Spring Boot 3.4 i mierzy każdy z tych efektów.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "upstream i proxy_pass",
+      "body": "Blok upstream definiuje grupę backendów (server host:port z parametrami weight, max_fails, fail_timeout, backup) i metodę równoważenia (domyślnie round robin; least_conn, hash, ip_hash). location … { proxy_pass http://nazwa_upstreamu…; } przekazuje żądanie. Kluczowa reguła URI: jeśli proxy_pass zawiera ścieżkę (choćby sam „/”), część URI pasująca do location jest nią zastępowana; jeśli nie zawiera — URI idzie bez zmian.\n\nW laboratorium: location /slash/ { proxy_pass http://spring/; } — żądanie /slash/work trafiło do aplikacji jako /work → 200 ({\"served\":1,\"instance\":\"b\",\"ms\":0}); location /noslash/ { proxy_pass http://spring; } — aplikacja dostała /noslash/work → 404. Rozkład 20 żądań na dwie instancje (round robin): {\"a\":10,\"b\":10}.",
+      "code": null,
+      "image": "netsec/ns11-02-1.svg",
+      "imageAlt": "upstream i proxy_pass. proxy_pass …/: zastępuje prefiks: /slash/work → /work: 200. proxy_pass … (bez /): URI bez zmian: /noslash/work: 404. upstream: round robin: 10 / 10: keepalive N. Laboratorium: nginx 1.27 i dwie instancje Spring."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Sortownia z kurierami",
+      "body": "nginx to sortownia: upstream to lista kurierów (backendów), proxy_pass — adres, pod który przepakowujesz przesyłkę (z końcowym ukośnikiem zdejmujesz starą etykietę ścieżki, bez niego przekazujesz paczkę z oryginalną etykietą). Timeout to czas, jaki czekasz na potwierdzenie od kuriera; jeśli kurier się spóźni, sortownia oddaje paczkę następnemu (proxy_next_upstream) i notuje pierwszego jako niesolidnego (max_fails). Gdy wszyscy kurierzy są „niesolidni”, sortownia przestaje przyjmować przesyłki (no live upstreams) — nawet jeśli to sama paczka była problemem.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Wolne żądanie, które wyłączyło oba backendy",
+      "body": "Żądanie /slash/work?ms=2500 przy proxy_read_timeout 1s i max_fails=1: klient dostał 504 po 2,6 s, a log nginx pokazał: „GET /slash/work?ms=2500 HTTP/1.1 504 rt=2.003 urt=1.001, 1.002 ua=172.27.0.2:8080, 172.27.0.3:8080 us=504, 504”. nginx czekał 1 s na pierwszą instancję, uznał to za błąd (proxy_next_upstream domyślnie obejmuje timeout), ponowił na drugiej — też 1 s — i oznaczył OBIE jako niedostępne na fail_timeout=10s.\n\nNastępne trzy zwykłe żądania: 502, 502, 502, w logu błędów: „[error] 30#30: *182 no live upstreams while connecting to upstream, client: 172.27.0.6, server: , request: \"GET /slash/work?ms=0 HTTP/1.1\", upstream: ”. Po 10 s: 200. Jedno wolne żądanie (raport, eksport, zawieszone zapytanie) potrafi tak wyłączyć całą usługę — dlatego timeout odczytu dopasowuje się do najdłuższych dozwolonych żądań, a proxy_next_upstream dla timeoutów rozważa się świadomie (proxy_next_upstream error; lub osobne location dla długich operacji).",
+      "code": null,
+      "image": "netsec/ns11-02-2.svg",
+      "imageAlt": "Wolne żądanie. Żądanie 2,5 s: read_timeout 1 s: ponowienie na b: 504 po 2 s. max_fails=1: obie oznaczone: no live upstreams: 502 × 3. Po 10 s: fail_timeout minął: 200: bez timeout w next_upstream. Jedno wolne żądanie wyłączyło usługę."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "nginx przed dwiema instancjami Spring",
+      "body": "Konfiguracja produkcyjna: keepalive do upstreamu, nagłówki, rozsądne timeouty, limity ciała, WebSocket i log z czasami upstreamu.",
+      "code": "log_format up '$remote_addr \"$request\" $status rt=$request_time urt=$upstream_response_time '\n              'uct=$upstream_connect_time ua=$upstream_addr us=$upstream_status';\nupstream api {\n  server app1:8080 max_fails=3 fail_timeout=10s;\n  server app2:8080 max_fails=3 fail_timeout=10s;\n  keepalive 32;                                  # pula połączeń do backendów\n}\nmap $http_upgrade $connection_upgrade { default upgrade; '' ''; }\nserver {\n  listen 443 ssl;  http2 on;  server_name api.example;\n  client_max_body_size 20m;\n  access_log /var/log/nginx/api.log up;\n  location / {\n    proxy_pass http://api;                       # bez ukośnika: URI bez zmian\n    proxy_http_version 1.1;\n    proxy_set_header Connection $connection_upgrade;   # keepalive + WebSocket\n    proxy_set_header Upgrade $http_upgrade;\n    proxy_set_header Host $host;\n    proxy_set_header X-Forwarded-For $remote_addr;\n    proxy_set_header X-Forwarded-Proto $scheme;\n    proxy_connect_timeout 2s;\n    proxy_read_timeout 30s;\n    proxy_next_upstream error http_502;          # bez „timeout”: wolne żądania nie wyłączają wszystkich\n  }\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: nginx 1.27 i Caddy 2 przed Spring Boot",
+      "body": "Driver Pythona uruchamia dwie instancje aplikacji (eclipse-temurin:21-jre), nginx z kilkoma location i dwoma upstreamami, Caddy z health checkiem, klienta curl i ss w przestrzeniach kontenerów.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns11_02_nginx_caddy_lab.py\n\n/slash/ (proxy_pass z /): 200   /noslash/ (bez /): 404\nupload mały: 200   upload > client_max_body_size 1k: 413  log: POST /slash/upload HTTP/1.1 413 rt=0.001 urt=- ua=- us=-\nupstream z „_” bez Host: 400\nround robin 20 żądań: {\"a\":10,\"b\":10}\nkeepalive: TIME_WAIT po 50 żądaniach 0 (stałe połączenia: 2); bez keepalive: 50\nwolne żądanie: 504 po 2,6 s → potem 502,502,502 (no live upstreams) → po fail_timeout 200\ninstancja b zatrzymana: GET 200,200,200,200,200,200  POST 200,200,200,200\n  log: GET /nokeep/work?ms=0 HTTP/1.1 200 rt=0.006 urt=0.000, 0.006 ua=172.27.0.3:8080, 172.27.0.2:8080 us=502, 200\nCaddy, b zatrzymana: {\"a\":10}; b wróciła: {\"b\":5,\"a\":5}\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Konfiguracja reverse proxy krok po kroku",
+      "body": "1. Upstream z co najmniej dwoma backendami, keepalive (nginx) — inaczej nowe połączenie TCP na każde żądanie.\n2. proxy_pass: zdecyduj świadomie o końcowym ukośniku; testuj ścieżki curl-em i logiem aplikacji.\n3. Nagłówki: Host (inaczej nginx wysyła nazwę upstreamu!), X-Forwarded-For/Proto/Host (11/01), Connection/Upgrade dla keepalive i WebSocket.\n4. Timeouty: connect krótki (1–3 s), read dopasowany do najdłuższych dozwolonych żądań, send dla uploadów; długie operacje asynchronicznie.\n5. Ponowienia: proxy_next_upstream bez timeout dla zwykłych ścieżek, max_fails/fail_timeout dobrane tak, by pojedynczy błąd nie wyłączał backendu.\n6. Limity: client_max_body_size (413), limity nagłówków, rate limiting (11/06).\n7. Logi: $upstream_addr, $upstream_status, $upstream_response_time, $upstream_connect_time, $request_time — podstawa diagnozy 502/504 (11/04).\n8. Health checki: aktywne (Caddy, nginx Plus, HAProxy, Envoy) lub pasywne (max_fails w nginx OSS); aplikacja z readiness i graceful shutdown (11/03).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Keepalive do upstreamu i nagłówek Host",
+      "body": "Domyślnie nginx łączy się z upstreamem przez HTTP/1.0 z Connection: close — każde żądanie to nowe połączenie TCP, które serwer zamyka po odpowiedzi; po jego stronie zostaje gniazdo TIME_WAIT na 60 s (09/02). W laboratorium 50 żądań bez keepalive zostawiło 50 gniazd TIME_WAIT w kontenerach aplikacji, z keepalive 16 + proxy_http_version 1.1 + Connection \"\" — 0 i 2 stałe połączenia. Przy tysiącach żądań na sekundę brak keepalive to wyczerpywanie portów i CPU na handshake’ach (i TLS do upstreamu, jeśli jest).\n\nDrugie domyślne zachowanie: bez proxy_set_header Host nginx wysyła jako Host nazwę z proxy_pass — tu nazwę upstreamu. Upstream nazwany spring_bad dał 400 z Tomcata: podkreślnik jest niedozwolony w nazwie hosta, a Tomcat od wersji 9 waliduje Host (to samo zrobi Spring Security z firewallem żądań przy części nazw). Zawsze ustawiaj Host jawnie ($host lub nazwę oczekiwaną przez backend).",
+      "code": null,
+      "image": "netsec/ns11-02-3.svg",
+      "imageAlt": "Keepalive i Host. Bez keepalive: HTTP/1.0, close: 50 żądań → 50 TIME_WAIT: po stronie Tomcata. Z keepalive: HTTP/1.1, Connection \"\": 2 stałe połączenia: 1 TIME_WAIT. Host: domyślnie nazwa upstreamu: spring_bad → 400: proxy_set_header Host. 413: limit ciała bez udziału aplikacji."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Caddy: reverse_proxy z health checkiem",
+      "body": "Caddyfile jest zwięzły: reverse_proxy backend1:8080 backend2:8080 { lb_policy round_robin; health_uri /actuator/health; health_interval 1s; fail_duration 5s } — Caddy sam dodaje X-Forwarded-For/Proto/Host, używa keepalive, obsługuje WebSocket i HTTP/2 bez dodatkowych dyrektyw, a dla nazw domenowych automatycznie zdobywa certyfikaty ACME (Let’s Encrypt/ZeroSSL) i odnawia je. Aktywny health check odpytuje backendy niezależnie od ruchu.\n\nW laboratorium po zatrzymaniu instancji b Caddy zalogował „HTTP request failed (ns1102-b:8080)” i wysyłał cały ruch do a: {\"a\":10}; po powrocie b — znowu oba: {\"b\":5,\"a\":5}. nginx OSS ma tylko pasywne sprawdzanie (max_fails na podstawie błędów prawdziwych żądań): przy zatrzymanej b pierwsze żądanie trafiło w b, dostało błąd połączenia i zostało ponowione na a („GET /nokeep/work?ms=0 HTTP/1.1 200 rt=0.006 urt=0.000, 0.006 ua=172.27.0.3:8080, 172.27.0.2:8080 us=502, 200”). Błąd połączenia występuje przed wysłaniem żądania, więc nginx ponawia nawet POST (200,200,200,200) — ponowienia nieidempotentnych żądań po wysłaniu blokuje domyślnie (non_idempotent wyłączone).",
+      "code": null,
+      "image": "netsec/ns11-02-4.svg",
+      "imageAlt": "Health checki. nginx OSS: pasywny (max_fails): błąd połączenia → ponowienie: także POST przed wysłaniem. Caddy: aktywny health_uri: b wypada z puli: 10 / 0, potem 5 / 5. Log: $upstream_addr: $upstream_status: $upstream_response_time. Caddy: automatyczny HTTPS i nagłówki."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki nginx i Caddy",
+      "body": "Końcowy ukośnik w proxy_pass (404 lub podwójne ścieżki), regex w location z proxy_pass zawierającym URI (błąd konfiguracji), brak Host (400 przy podkreślniku, złe linki), brak keepalive (TIME_WAIT, opóźnienia), proxy_read_timeout krótszy niż najdłuższe żądania razem z domyślnym proxy_next_upstream timeout (wolne żądanie powtarzane na wszystkich backendach i wyłączające je — laboratorium), max_fails=1 (pojedynczy błąd wyłącza backend), client_max_body_size 1m domyślnie (413 przy uploadzie zdjęć).\n\nInne: proxy_buffering przy streamingu i SSE (klient dostaje dane z opóźnieniem — proxy_buffering off dla tych ścieżek), brak Upgrade/Connection dla WebSocket (połączenie się nie zestawia lub zrywa po proxy_read_timeout), DNS upstreamu rozwiązywany tylko przy starcie nginx (zmiana adresu backendu w chmurze → 502 do przeładowania; resolver + zmienna w proxy_pass), reload zamiast restartu przy zmianach (nginx -t && nginx -s reload), Caddy z domeną bez otwartych 80/443 (ACME się nie powiedzie).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Strona aplikacji Spring",
+      "body": "Za nginx/Caddy ustaw server.forward-headers-strategy (11/01), server.tomcat.keep-alive-timeout dłuższy niż keepalive_timeout upstreamu po stronie proxy (żeby to proxy zamykało bezczynne połączenia — analogicznie do ALB w 10/10), server.tomcat.max-swallow-size i spring.servlet.multipart.max-file-size spójne z client_max_body_size (lepiej, gdy limit odrzuca proxy — mniej pracy aplikacji), server.shutdown=graceful (11/03).\n\nCzasy w logu proxy to najlepsze narzędzie do rozmowy z zespołem aplikacji: $upstream_connect_time duży → backend nie przyjmuje połączeń (pełna kolejka accept, 09/02); $upstream_response_time duży → aplikacja wolna; $request_time ≫ $upstream_response_time → wolny klient (upload, wolne łącze); kilka adresów w $upstream_addr → ponowienia (laboratorium). Spring Boot Actuator /actuator/health jako health_uri, metryki http.server.requests do porównania z logami proxy.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja z typowymi błędami",
+      "body": "Ukośnik w proxy_pass przypadkiem, brak Host i keepalive, krótki timeout z ponowieniami, max_fails=1, domyślny limit ciała.",
+      "code": "upstream spring_api { server app1:8080 max_fails=1; server app2:8080 max_fails=1; }   # brak keepalive\nserver {\n  location /api/ {\n    proxy_pass http://spring_api;      # /api/orders → backend dostaje /api/orders (a oczekiwał /orders?)\n    # brak proxy_set_header Host → Host: spring_api → Tomcat: 400\n    proxy_read_timeout 5s;             # raport 30 s → 504, ponowienie na drugim backendzie, oba wyłączone\n  }\n  # client_max_body_size domyślnie 1m → 413 przy uploadzie\n  location /ws/ { proxy_pass http://spring_api; }   # brak Upgrade → WebSocket nie działa\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Konfiguracja nginx i Caddyfile",
+      "body": "nginx z poprawnymi nagłówkami, keepalive, osobną ścieżką dla długich operacji i WebSocket; Caddy z health checkami.",
+      "code": "upstream api { server app1:8080 max_fails=3 fail_timeout=10s; server app2:8080 max_fails=3 fail_timeout=10s; keepalive 32; }\nserver {\n  client_max_body_size 20m;\n  location /api/ {\n    proxy_pass http://api/;                          # świadomie: /api/x → /x\n    proxy_http_version 1.1; proxy_set_header Connection \"\";\n    proxy_set_header Host $host;\n    proxy_read_timeout 30s;\n    proxy_next_upstream error http_502;\n  }\n  location /api/reports/ { proxy_pass http://api/reports/; proxy_read_timeout 120s; proxy_next_upstream off; }\n  location /ws/ {\n    proxy_pass http://api; proxy_http_version 1.1;\n    proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection \"upgrade\";\n    proxy_read_timeout 1h;\n  }\n}\n\n# Caddyfile\napi.example {\n  reverse_proxy app1:8080 app2:8080 {\n    lb_policy least_conn\n    health_uri /actuator/health/readiness\n    health_interval 5s\n    fail_duration 30s\n  }\n}"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "proxy_pass ze ścieżką (nawet „/”) zastępuje dopasowaną część URI, bez ścieżki — przekazuje URI bez zmian. Ustawiaj Host jawnie (inaczej nazwa upstreamu; podkreślnik → 400 z Tomcata). keepalive + proxy_http_version 1.1 + Connection \"\" — bez tego nowe połączenie i TIME_WAIT na każde żądanie. proxy_read_timeout krótszy niż żądanie → 504, a z domyślnym proxy_next_upstream timeout i max_fails=1 wolne żądanie potrafi wyłączyć wszystkie backendy (no live upstreams → 502). Błąd połączenia → ponowienie także POST. client_max_body_size → 413 bez udziału aplikacji. Caddy: reverse_proxy z aktywnym health_uri, automatyczny HTTPS. Log: $upstream_addr/status/response_time.\n\nŹródła:\nnginx: ngx_http_proxy_module — https://nginx.org/en/docs/http/ngx_http_proxy_module.html\nnginx: ngx_http_upstream_module (keepalive, max_fails) — https://nginx.org/en/docs/http/ngx_http_upstream_module.html\nnginx: WebSocket proxying — https://nginx.org/en/docs/http/websocket.html\nnginx: Embedded variables ($upstream_response_time) — https://nginx.org/en/docs/http/ngx_http_upstream_module.html#variables\nCaddy: reverse_proxy — https://caddyserver.com/docs/caddyfile/directives/reverse_proxy\nCaddy: Automatic HTTPS — https://caddyserver.com/docs/automatic-https\nApache Tomcat: HTTP Connector (walidacja Host) — https://tomcat.apache.org/tomcat-10.1-doc/config/http.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "404 po dodaniu prefiksu — przygotuj analizę i test poprawki.\nPo wystawieniu API pod /api/ wszystkie żądania zwracają 404 z aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /noslash/.",
+      "solution": "Wniosek: proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /….\nSprawdzenie: Log aplikacji (ścieżka żądania).\nOdbiór: proxy_pass http://api/; lub context-path.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "400 Bad Request z Tomcata — przygotuj analizę i test poprawki.\nKażde żądanie przez nginx kończy się 400, bezpośrednio działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: underscore.",
+      "solution": "Wniosek: Host = nazwa upstreamu z podkreślnikiem.\nSprawdzenie: tcpdump/log nagłówka Host.\nOdbiór: proxy_set_header Host $host.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TIME_WAIT na backendzie — przygotuj analizę i test poprawki.\nBackend ma dziesiątki tysięcy gniazd TIME_WAIT.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 50 vs 1.",
+      "solution": "Wniosek: Brak keepalive do upstreamu.\nSprawdzenie: ss -tan state time-wait.\nOdbiór: keepalive + HTTP/1.1 + Connection \"\".\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystkie backendy wyłączone — przygotuj analizę i test poprawki.\nPo jednym wolnym raporcie API zwraca 502 przez 10 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: after_timeout.",
+      "solution": "Wniosek: Timeout + proxy_next_upstream + max_fails=1.\nSprawdzenie: Log błędów: no live upstreams.\nOdbiór: Osobne location dla długich żądań, bez timeout w next_upstream, max_fails>1.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "504 przy eksporcie — przygotuj analizę i test poprawki.\nEksport CSV kończy się 504 po 60 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Timeouty.",
+      "solution": "Wniosek: proxy_read_timeout domyślnie 60 s.\nSprawdzenie: Log: urt ≈ 60.\nOdbiór: Asynchroniczny eksport lub dłuższy timeout dla ścieżki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "413 przy uploadzie — przygotuj analizę i test poprawki.\nDodanie zdjęcia profilu zwraca 413.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: upload_big.",
+      "solution": "Wniosek: client_max_body_size 1m domyślnie.\nSprawdzenie: Log nginx 413 bez upstreamu.\nOdbiór: Limit dla ścieżki uploadu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podwójne wykonanie operacji — przygotuj analizę i test poprawki.\nRaport generuje się dwa razy przy timeoutach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: log_timeout.",
+      "solution": "Wniosek: Ponowienie wolnego żądania na drugim backendzie.\nSprawdzenie: Dwa adresy w $upstream_addr.\nOdbiór: proxy_next_upstream off dla ścieżek z efektami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WebSocket nie działa — przygotuj analizę i test poprawki.\nPołączenie WebSocket przez nginx kończy się 400/426.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. WebSocket.",
+      "solution": "Wniosek: Brak nagłówków Upgrade/Connection.\nSprawdzenie: Nagłówki żądania.\nOdbiór: Upgrade i Connection upgrade, HTTP/1.1.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WebSocket zrywa się co minutę — przygotuj analizę i test poprawki.\nPołączenia WS zamykane po 60 s ciszy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Długie połączenia.",
+      "solution": "Wniosek: proxy_read_timeout.\nSprawdzenie: Czas zerwania.\nOdbiór: Ping/pong i dłuższy timeout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SSE z opóźnieniem — przygotuj analizę i test poprawki.\nZdarzenia Server-Sent Events docierają paczkami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Buforowanie.",
+      "solution": "Wniosek: proxy_buffering on.\nSprawdzenie: Obserwacja klienta.\nOdbiór: proxy_buffering off dla ścieżki SSE.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "502 po zmianie adresu backendu — przygotuj analizę i test poprawki.\nPo przeniesieniu backendu nginx zwraca 502 do restartu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Chmura.",
+      "solution": "Wniosek: DNS upstreamu rozwiązany przy starcie.\nSprawdzenie: Log błędów (connect refused/timeout).\nOdbiór: resolver + zmienna w proxy_pass / reload.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nierówny rozkład — przygotuj analizę i test poprawki.\nJedna instancja dostaje dużo więcej ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/03.",
+      "solution": "Wniosek: Długie żądania przy round robin.\nSprawdzenie: Metryki instancji.\nOdbiór: least_conn.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zatrzymana instancja — przygotuj analizę i test poprawki.\nWdrożenie zatrzymuje instancję, część żądań dostaje 502.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: Caddy.",
+      "solution": "Wniosek: Brak health checku i graceful shutdown.\nSprawdzenie: Log z us=502.\nOdbiór: Health check aktywny, graceful shutdown, drain.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "POST ponowiony — przygotuj analizę i test poprawki.\nZamówienie utworzone dwa razy po awarii backendu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: POST po błędzie połączenia.",
+      "solution": "Wniosek: Ponowienie po wysłaniu żądania (non_idempotent włączone).\nSprawdzenie: Konfiguracja proxy_next_upstream.\nOdbiór: Bez non_idempotent, klucz idempotencji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Caddy bez certyfikatu — przygotuj analizę i test poprawki.\nCaddy nie wystawia HTTPS dla domeny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Automatyczny HTTPS.",
+      "solution": "Wniosek: Porty 80/443 niedostępne dla ACME.\nSprawdzenie: Logi Caddy (ACME).\nOdbiór: Otwarte porty lub DNS challenge.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Health check Caddy flapuje — przygotuj analizę i test poprawki.\nInstancje wypadają i wracają co kilka sekund.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: health.",
+      "solution": "Wniosek: Zbyt krótki health_timeout przy GC.\nSprawdzenie: Logi health_checker.\nOdbiór: Dłuższy timeout i fail_duration.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Długi request_time, krótki upstream — przygotuj analizę i test poprawki.\nLog: rt=8.0 urt=0.05.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Diagnoza z logu.",
+      "solution": "Wniosek: Wolny klient (upload/łącze).\nSprawdzenie: Porównanie zmiennych.\nOdbiór: Optymalizacja po stronie klienta, limity.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duży upstream_connect_time — przygotuj analizę i test poprawki.\nLog: uct=1.5.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 09/02.",
+      "solution": "Wniosek: Backend nie przyjmuje połączeń (kolejka accept).\nSprawdzenie: ss -tln na backendzie (Recv-Q).\nOdbiór: Skalowanie, accept-count.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reload z błędem — przygotuj analizę i test poprawki.\nPo edycji konfiguracji nginx nie przeładował zmian.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Operacje.",
+      "solution": "Wniosek: Błąd składni.\nSprawdzenie: nginx -t.\nOdbiór: Testowanie przed reload.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podwójne nagłówki CORS — przygotuj analizę i test poprawki.\nPrzeglądarka odrzuca odpowiedzi z dwoma Access-Control-Allow-Origin.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 06/11.",
+      "solution": "Wniosek: CORS dodawany i przez proxy, i przez aplikację.\nSprawdzenie: Nagłówki odpowiedzi.\nOdbiór: CORS w jednym miejscu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "location /orders/ { proxy_pass http://api/v2/; }. Jaką ścieżkę dostanie backend dla żądań /orders/17 i /orders/17?full=1? A dla proxy_pass http://api; ?",
+      "hint": "Zastąpienie dopasowanej części.",
+      "solution": "Z URI /v2/: /orders/ zastąpione przez /v2/ → /v2/17 i /v2/17?full=1. Bez URI w proxy_pass: /orders/17 i /orders/17?full=1 bez zmian. Laboratorium: /slash/work → /work (200), /noslash/work → /noslash/work (404)."
+    },
+    {
+      "prompt": "Log z laboratorium: „GET /slash/work?ms=2500 HTTP/1.1 504 rt=2.003 urt=1.001, 1.002 ua=172.27.0.2:8080, 172.27.0.3:8080 us=504, 504”. Rozpisz pola i wyjaśnij, dlaczego rt jest dwa razy większe niż proxy_read_timeout.",
+      "hint": "Dwa adresy, dwa czasy.",
+      "solution": "504 dla klienta; urt „1.001, 1.002” i ua z dwoma adresami — nginx czekał 1 s na pierwszą instancję (timeout odczytu), ponowił na drugiej (proxy_next_upstream timeout), znowu 1 s; us „504, 504”. rt ≈ 2 s = suma prób. Obie instancje dostały to samo wolne żądanie i obie zostały oznaczone jako niedostępne (max_fails=1)."
+    },
+    {
+      "prompt": "Po wolnym żądaniu kolejne żądania zwracały 502, 502, 502, a log błędów: „[error] 30#30: *182 no live upstreams while connecting to upstream, client: 172.27.0.6, server: , request: \"GET /slash/work?ms=0 HTTP/1.1\", upstream: ”. Zaprojektuj konfigurację, która zapobiegnie temu efektowi, zachowując ponowienia przy awarii backendu.",
+      "hint": "next_upstream bez timeout, max_fails, osobne location.",
+      "solution": "proxy_next_upstream error http_502 http_503; (bez timeout) — wolne żądania nie są powtarzane; max_fails=3 fail_timeout=10s — pojedynczy błąd nie wyłącza serwera; osobne location dla długich operacji z dłuższym proxy_read_timeout i proxy_next_upstream off; opcjonalnie proxy_next_upstream_tries 2 i proxy_next_upstream_timeout."
+    },
+    {
+      "prompt": "50 żądań: bez keepalive 50 gniazd TIME_WAIT na backendach, z keepalive 0. Ile gniazd TIME_WAIT będzie stale przy 2000 żądań/s bez keepalive i dlaczego to problem?",
+      "hint": "60 s TIME_WAIT.",
+      "solution": "2000 × 60 = 120 000 gniazd TIME_WAIT po stronie zamykającej (tu Tomcat) — pamięć jądra, przepełnienie tablic, a przy zamykaniu po stronie nginx: wyczerpanie portów efemerycznych do backendu (ok. 28 000 / 60 s ≈ 470 nowych połączeń/s do jednego backendu, 09/02). Do tego koszt handshake’u TCP (i TLS) na każde żądanie."
+    },
+    {
+      "prompt": "Instancja b zatrzymana. nginx: GET 200,200,200,200,200,200, POST 200,200,200,200, log: „GET /nokeep/work?ms=0 HTTP/1.1 200 rt=0.006 urt=0.000, 0.006 ua=172.27.0.3:8080, 172.27.0.2:8080 us=502, 200”. Caddy: {\"a\":10}. Porównaj mechanizmy i powiedz, kiedy POST mógłby się zduplikować.",
+      "hint": "Pasywny vs aktywny, błąd przed wysłaniem.",
+      "solution": "nginx (pasywny): pierwsze żądanie trafia w b, błąd połączenia, ponowienie na a (us „502, 200”), b oznaczone jako niedostępne — POST ponowiony, bo żądanie nie zostało wysłane do b. Caddy (aktywny): health check wykrywa b i wyłącza ją, zanim trafi tam ruch. Duplikacja grozi, gdy żądanie dotarło do backendu, a odpowiedź nie (timeout/zerwanie po wysłaniu) i ponowienie jest dozwolone (non_idempotent) — wtedy backend wykonał operację, a proxy powtórzy ją na innym."
+    },
+    {
+      "prompt": "Napisz konfigurację nginx dla aplikacji z: API (/api/, timeouty 30 s), raportami (/api/reports/, 120 s, bez ponowień), WebSocket (/ws/), uploadem do 20 MB i logiem z czasami upstreamu.",
+      "hint": "Osobne location.",
+      "solution": "upstream api {…; keepalive 32;} log_format z $upstream_addr/$upstream_status/$upstream_response_time; server { client_max_body_size 20m; location /api/ { proxy_pass http://api/; HTTP/1.1; Connection \"\"; Host; proxy_read_timeout 30s; proxy_next_upstream error http_502; } location /api/reports/ { proxy_pass http://api/reports/; proxy_read_timeout 120s; proxy_next_upstream off; } location /ws/ { proxy_pass http://api; Upgrade/Connection upgrade; proxy_read_timeout 1h; } }."
+    },
+    {
+      "prompt": "Interpretuj logi: (a) rt=8.002 urt=0.050, (b) rt=1.502 urt=1.500 uct=1.400, (c) rt=0.300 urt=0.010, 0.280 ua=a:8080, b:8080 us=502, 200, (d) 413 urt=-.",
+      "hint": "Gdzie leży czas.",
+      "solution": "(a) aplikacja szybka, wolny klient lub upload (8 s po stronie klienta). (b) większość czasu to nawiązanie połączenia z backendem — pełna kolejka accept lub zablokowany backend (09/02). (c) pierwszy backend zwrócił/zerwał 502, ponowienie na drugim zakończone sukcesem. (d) odrzucone przez limit ciała w nginx, żądanie nie dotarło do aplikacji."
+    },
+    {
+      "prompt": "Przetłumacz konfigurację nginx z dwoma backendami, health checkiem i TLS na Caddyfile. Co Caddy robi domyślnie, czego w nginx trzeba było dopisać?",
+      "hint": "Automatyczny HTTPS, nagłówki, keepalive.",
+      "solution": "api.example { reverse_proxy app1:8080 app2:8080 { lb_policy round_robin; health_uri /actuator/health/readiness; health_interval 5s; fail_duration 30s } } — domyślnie: certyfikat ACME i odnawianie, przekierowanie HTTP→HTTPS, X-Forwarded-For/Proto/Host, keepalive do upstreamu, WebSocket i HTTP/2; w nginx trzeba było dopisać certyfikaty, nagłówki, keepalive, Upgrade."
+    },
+    {
+      "prompt": "Backend w chmurze zmienił adres IP (nowa instancja, ta sama nazwa DNS). nginx zwraca 502 do czasu restartu. Wyjaśnij i podaj dwie poprawki.",
+      "hint": "Rozwiązywanie nazw przy starcie.",
+      "solution": "nginx rozwiązuje nazwy w upstream/proxy_pass przy starcie i trzyma adresy — nowy adres nie jest widoczny. Poprawki: resolver <DNS> valid=30s; set $backend http://api.internal:8080; proxy_pass $backend; (rozwiązywanie w trakcie działania, kosztem utraty bloku upstream/keepalive w OSS) albo server … resolve w upstream (nginx 1.27.3+/Plus), albo reload przy zmianie (automatyzacja), albo stały adres (LB wewnętrzny)."
+    },
+    {
+      "prompt": "Ułóż listę kontrolną przeglądu konfiguracji reverse proxy przed wdrożeniem (8 punktów) na podstawie efektów z laboratorium.",
+      "hint": "Wszystkie pułapki.",
+      "solution": "1) Ukośnik w proxy_pass przetestowany. 2) Host ustawiony jawnie. 3) keepalive + HTTP/1.1 + Connection \"\". 4) Timeouty dopasowane do ścieżek, długie operacje osobno. 5) proxy_next_upstream bez timeout, max_fails > 1. 6) client_max_body_size zgodny z aplikacją. 7) WebSocket/SSE skonfigurowane. 8) Log z $upstream_* i health check (aktywny tam, gdzie możliwy)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "404 po dodaniu prefiksu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout + proxy_next_upstream + max_fails=1",
+        "B": "Host = nazwa upstreamu z podkreślnikiem",
+        "C": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "D": "Brak keepalive do upstreamu"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: /noslash/.",
+      "code": "Po wystawieniu API pod /api/ wszystkie żądania zwracają 404 z aplikacji."
+    },
+    {
+      "question": "404 po dodaniu prefiksu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump/log nagłówka Host",
+        "B": "Log aplikacji (ścieżka żądania)",
+        "C": "Log błędów: no live upstreams",
+        "D": "ss -tan state time-wait"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /noslash/.",
+      "code": "Po wystawieniu API pod /api/ wszystkie żądania zwracają 404 z aplikacji."
+    },
+    {
+      "question": "404 po dodaniu prefiksu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_pass http://api/; lub context-path",
+        "B": "keepalive + HTTP/1.1 + Connection \"\"",
+        "C": "Osobne location dla długich żądań, bez timeout w next_upstream, max_fails>1",
+        "D": "proxy_set_header Host $host"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /noslash/.",
+      "code": "Po wystawieniu API pod /api/ wszystkie żądania zwracają 404 z aplikacji."
+    },
+    {
+      "question": "400 Bad Request z Tomcata — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak keepalive do upstreamu",
+        "B": "Timeout + proxy_next_upstream + max_fails=1",
+        "C": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "D": "Host = nazwa upstreamu z podkreślnikiem"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: underscore.",
+      "code": "Każde żądanie przez nginx kończy się 400, bezpośrednio działa."
+    },
+    {
+      "question": "400 Bad Request z Tomcata — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log błędów: no live upstreams",
+        "B": "Log aplikacji (ścieżka żądania)",
+        "C": "tcpdump/log nagłówka Host",
+        "D": "ss -tan state time-wait"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: underscore.",
+      "code": "Każde żądanie przez nginx kończy się 400, bezpośrednio działa."
+    },
+    {
+      "question": "400 Bad Request z Tomcata — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_set_header Host $host",
+        "B": "proxy_pass http://api/; lub context-path",
+        "C": "Osobne location dla długich żądań, bez timeout w next_upstream, max_fails>1",
+        "D": "keepalive + HTTP/1.1 + Connection \"\""
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: underscore.",
+      "code": "Każde żądanie przez nginx kończy się 400, bezpośrednio działa."
+    },
+    {
+      "question": "TIME_WAIT na backendzie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host = nazwa upstreamu z podkreślnikiem",
+        "B": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "C": "Timeout + proxy_next_upstream + max_fails=1",
+        "D": "Brak keepalive do upstreamu"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 50 vs 1.",
+      "code": "Backend ma dziesiątki tysięcy gniazd TIME_WAIT."
+    },
+    {
+      "question": "TIME_WAIT na backendzie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log aplikacji (ścieżka żądania)",
+        "B": "ss -tan state time-wait",
+        "C": "Log błędów: no live upstreams",
+        "D": "tcpdump/log nagłówka Host"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 50 vs 1.",
+      "code": "Backend ma dziesiątki tysięcy gniazd TIME_WAIT."
+    },
+    {
+      "question": "TIME_WAIT na backendzie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobne location dla długich żądań, bez timeout w next_upstream, max_fails>1",
+        "B": "proxy_set_header Host $host",
+        "C": "keepalive + HTTP/1.1 + Connection \"\"",
+        "D": "proxy_pass http://api/; lub context-path"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 50 vs 1.",
+      "code": "Backend ma dziesiątki tysięcy gniazd TIME_WAIT."
+    },
+    {
+      "question": "Wszystkie backendy wyłączone — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "B": "Brak keepalive do upstreamu",
+        "C": "Host = nazwa upstreamu z podkreślnikiem",
+        "D": "Timeout + proxy_next_upstream + max_fails=1"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: after_timeout.",
+      "code": "Po jednym wolnym raporcie API zwraca 502 przez 10 s."
+    },
+    {
+      "question": "Wszystkie backendy wyłączone — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log aplikacji (ścieżka żądania)",
+        "B": "Log błędów: no live upstreams",
+        "C": "tcpdump/log nagłówka Host",
+        "D": "ss -tan state time-wait"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: after_timeout.",
+      "code": "Po jednym wolnym raporcie API zwraca 502 przez 10 s."
+    },
+    {
+      "question": "Wszystkie backendy wyłączone — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobne location dla długich żądań, bez timeout w next_upstream, max_fails>1",
+        "B": "proxy_pass http://api/; lub context-path",
+        "C": "proxy_set_header Host $host",
+        "D": "keepalive + HTTP/1.1 + Connection \"\""
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: after_timeout.",
+      "code": "Po jednym wolnym raporcie API zwraca 502 przez 10 s."
+    },
+    {
+      "question": "504 przy eksporcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak keepalive do upstreamu",
+        "B": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "C": "proxy_read_timeout domyślnie 60 s",
+        "D": "Host = nazwa upstreamu z podkreślnikiem"
+      },
+      "correct": "C",
+      "explanation": "Timeouty.",
+      "code": "Eksport CSV kończy się 504 po 60 s."
+    },
+    {
+      "question": "504 przy eksporcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log aplikacji (ścieżka żądania)",
+        "B": "Log: urt ≈ 60",
+        "C": "tcpdump/log nagłówka Host",
+        "D": "ss -tan state time-wait"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Timeouty.",
+      "code": "Eksport CSV kończy się 504 po 60 s."
+    },
+    {
+      "question": "504 przy eksporcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "keepalive + HTTP/1.1 + Connection \"\"",
+        "B": "proxy_set_header Host $host",
+        "C": "proxy_pass http://api/; lub context-path",
+        "D": "Asynchroniczny eksport lub dłuższy timeout dla ścieżki"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Timeouty.",
+      "code": "Eksport CSV kończy się 504 po 60 s."
+    },
+    {
+      "question": "413 przy uploadzie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "client_max_body_size 1m domyślnie",
+        "B": "Host = nazwa upstreamu z podkreślnikiem",
+        "C": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "D": "Brak keepalive do upstreamu"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: upload_big.",
+      "code": "Dodanie zdjęcia profilu zwraca 413."
+    },
+    {
+      "question": "413 przy uploadzie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log nginx 413 bez upstreamu",
+        "B": "ss -tan state time-wait",
+        "C": "tcpdump/log nagłówka Host",
+        "D": "Log aplikacji (ścieżka żądania)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: upload_big.",
+      "code": "Dodanie zdjęcia profilu zwraca 413."
+    },
+    {
+      "question": "413 przy uploadzie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_set_header Host $host",
+        "B": "keepalive + HTTP/1.1 + Connection \"\"",
+        "C": "Limit dla ścieżki uploadu",
+        "D": "proxy_pass http://api/; lub context-path"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: upload_big.",
+      "code": "Dodanie zdjęcia profilu zwraca 413."
+    },
+    {
+      "question": "Podwójne wykonanie operacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak keepalive do upstreamu",
+        "B": "Ponowienie wolnego żądania na drugim backendzie",
+        "C": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "D": "Host = nazwa upstreamu z podkreślnikiem"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: log_timeout.",
+      "code": "Raport generuje się dwa razy przy timeoutach."
+    },
+    {
+      "question": "Podwójne wykonanie operacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log aplikacji (ścieżka żądania)",
+        "B": "tcpdump/log nagłówka Host",
+        "C": "ss -tan state time-wait",
+        "D": "Dwa adresy w $upstream_addr"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: log_timeout.",
+      "code": "Raport generuje się dwa razy przy timeoutach."
+    },
+    {
+      "question": "Podwójne wykonanie operacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_pass http://api/; lub context-path",
+        "B": "keepalive + HTTP/1.1 + Connection \"\"",
+        "C": "proxy_set_header Host $host",
+        "D": "proxy_next_upstream off dla ścieżek z efektami"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: log_timeout.",
+      "code": "Raport generuje się dwa razy przy timeoutach."
+    },
+    {
+      "question": "WebSocket nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "B": "Brak keepalive do upstreamu",
+        "C": "Brak nagłówków Upgrade/Connection",
+        "D": "Host = nazwa upstreamu z podkreślnikiem"
+      },
+      "correct": "C",
+      "explanation": "WebSocket.",
+      "code": "Połączenie WebSocket przez nginx kończy się 400/426."
+    },
+    {
+      "question": "WebSocket nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump/log nagłówka Host",
+        "B": "Nagłówki żądania",
+        "C": "Log aplikacji (ścieżka żądania)",
+        "D": "ss -tan state time-wait"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. WebSocket.",
+      "code": "Połączenie WebSocket przez nginx kończy się 400/426."
+    },
+    {
+      "question": "WebSocket nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Upgrade i Connection upgrade, HTTP/1.1",
+        "B": "proxy_set_header Host $host",
+        "C": "proxy_pass http://api/; lub context-path",
+        "D": "keepalive + HTTP/1.1 + Connection \"\""
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. WebSocket.",
+      "code": "Połączenie WebSocket przez nginx kończy się 400/426."
+    },
+    {
+      "question": "WebSocket zrywa się co minutę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "proxy_read_timeout",
+        "B": "Brak keepalive do upstreamu",
+        "C": "Host = nazwa upstreamu z podkreślnikiem",
+        "D": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…"
+      },
+      "correct": "A",
+      "explanation": "Długie połączenia.",
+      "code": "Połączenia WS zamykane po 60 s ciszy."
+    },
+    {
+      "question": "WebSocket zrywa się co minutę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log aplikacji (ścieżka żądania)",
+        "B": "Czas zerwania",
+        "C": "tcpdump/log nagłówka Host",
+        "D": "ss -tan state time-wait"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Długie połączenia.",
+      "code": "Połączenia WS zamykane po 60 s ciszy."
+    },
+    {
+      "question": "WebSocket zrywa się co minutę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_set_header Host $host",
+        "B": "proxy_pass http://api/; lub context-path",
+        "C": "keepalive + HTTP/1.1 + Connection \"\"",
+        "D": "Ping/pong i dłuższy timeout"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Długie połączenia.",
+      "code": "Połączenia WS zamykane po 60 s ciszy."
+    },
+    {
+      "question": "SSE z opóźnieniem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak keepalive do upstreamu",
+        "B": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "C": "proxy_buffering on",
+        "D": "Host = nazwa upstreamu z podkreślnikiem"
+      },
+      "correct": "C",
+      "explanation": "Buforowanie.",
+      "code": "Zdarzenia Server-Sent Events docierają paczkami."
+    },
+    {
+      "question": "SSE z opóźnieniem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tan state time-wait",
+        "B": "Obserwacja klienta",
+        "C": "Log aplikacji (ścieżka żądania)",
+        "D": "tcpdump/log nagłówka Host"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Buforowanie.",
+      "code": "Zdarzenia Server-Sent Events docierają paczkami."
+    },
+    {
+      "question": "SSE z opóźnieniem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_buffering off dla ścieżki SSE",
+        "B": "proxy_set_header Host $host",
+        "C": "keepalive + HTTP/1.1 + Connection \"\"",
+        "D": "proxy_pass http://api/; lub context-path"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Buforowanie.",
+      "code": "Zdarzenia Server-Sent Events docierają paczkami."
+    },
+    {
+      "question": "502 po zmianie adresu backendu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "B": "Host = nazwa upstreamu z podkreślnikiem",
+        "C": "DNS upstreamu rozwiązany przy starcie",
+        "D": "Brak keepalive do upstreamu"
+      },
+      "correct": "C",
+      "explanation": "Chmura.",
+      "code": "Po przeniesieniu backendu nginx zwraca 502 do restartu."
+    },
+    {
+      "question": "502 po zmianie adresu backendu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tan state time-wait",
+        "B": "tcpdump/log nagłówka Host",
+        "C": "Log aplikacji (ścieżka żądania)",
+        "D": "Log błędów (connect refused/timeout)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Chmura.",
+      "code": "Po przeniesieniu backendu nginx zwraca 502 do restartu."
+    },
+    {
+      "question": "502 po zmianie adresu backendu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_pass http://api/; lub context-path",
+        "B": "proxy_set_header Host $host",
+        "C": "resolver + zmienna w proxy_pass / reload",
+        "D": "keepalive + HTTP/1.1 + Connection \"\""
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Chmura.",
+      "code": "Po przeniesieniu backendu nginx zwraca 502 do restartu."
+    },
+    {
+      "question": "Nierówny rozkład — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak keepalive do upstreamu",
+        "B": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "C": "Host = nazwa upstreamu z podkreślnikiem",
+        "D": "Długie żądania przy round robin"
+      },
+      "correct": "D",
+      "explanation": "11/03.",
+      "code": "Jedna instancja dostaje dużo więcej ruchu."
+    },
+    {
+      "question": "Nierówny rozkład — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump/log nagłówka Host",
+        "B": "Metryki instancji",
+        "C": "ss -tan state time-wait",
+        "D": "Log aplikacji (ścieżka żądania)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/03.",
+      "code": "Jedna instancja dostaje dużo więcej ruchu."
+    },
+    {
+      "question": "Nierówny rozkład — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "least_conn",
+        "B": "keepalive + HTTP/1.1 + Connection \"\"",
+        "C": "proxy_pass http://api/; lub context-path",
+        "D": "proxy_set_header Host $host"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/03.",
+      "code": "Jedna instancja dostaje dużo więcej ruchu."
+    },
+    {
+      "question": "Zatrzymana instancja — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "B": "Host = nazwa upstreamu z podkreślnikiem",
+        "C": "Brak keepalive do upstreamu",
+        "D": "Brak health checku i graceful shutdown"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: Caddy.",
+      "code": "Wdrożenie zatrzymuje instancję, część żądań dostaje 502."
+    },
+    {
+      "question": "Zatrzymana instancja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log z us=502",
+        "B": "ss -tan state time-wait",
+        "C": "Log aplikacji (ścieżka żądania)",
+        "D": "tcpdump/log nagłówka Host"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: Caddy.",
+      "code": "Wdrożenie zatrzymuje instancję, część żądań dostaje 502."
+    },
+    {
+      "question": "Zatrzymana instancja — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_pass http://api/; lub context-path",
+        "B": "Health check aktywny, graceful shutdown, drain",
+        "C": "proxy_set_header Host $host",
+        "D": "keepalive + HTTP/1.1 + Connection \"\""
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: Caddy.",
+      "code": "Wdrożenie zatrzymuje instancję, część żądań dostaje 502."
+    },
+    {
+      "question": "POST ponowiony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak keepalive do upstreamu",
+        "B": "Host = nazwa upstreamu z podkreślnikiem",
+        "C": "Ponowienie po wysłaniu żądania (non_idempotent włączone)",
+        "D": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: POST po błędzie połączenia.",
+      "code": "Zamówienie utworzone dwa razy po awarii backendu."
+    },
+    {
+      "question": "POST ponowiony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja proxy_next_upstream",
+        "B": "Log aplikacji (ścieżka żądania)",
+        "C": "tcpdump/log nagłówka Host",
+        "D": "ss -tan state time-wait"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: POST po błędzie połączenia.",
+      "code": "Zamówienie utworzone dwa razy po awarii backendu."
+    },
+    {
+      "question": "POST ponowiony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_set_header Host $host",
+        "B": "keepalive + HTTP/1.1 + Connection \"\"",
+        "C": "proxy_pass http://api/; lub context-path",
+        "D": "Bez non_idempotent, klucz idempotencji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: POST po błędzie połączenia.",
+      "code": "Zamówienie utworzone dwa razy po awarii backendu."
+    },
+    {
+      "question": "Caddy bez certyfikatu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "B": "Porty 80/443 niedostępne dla ACME",
+        "C": "Brak keepalive do upstreamu",
+        "D": "Host = nazwa upstreamu z podkreślnikiem"
+      },
+      "correct": "B",
+      "explanation": "Automatyczny HTTPS.",
+      "code": "Caddy nie wystawia HTTPS dla domeny."
+    },
+    {
+      "question": "Caddy bez certyfikatu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump/log nagłówka Host",
+        "B": "ss -tan state time-wait",
+        "C": "Logi Caddy (ACME)",
+        "D": "Log aplikacji (ścieżka żądania)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Automatyczny HTTPS.",
+      "code": "Caddy nie wystawia HTTPS dla domeny."
+    },
+    {
+      "question": "Caddy bez certyfikatu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Otwarte porty lub DNS challenge",
+        "B": "proxy_set_header Host $host",
+        "C": "keepalive + HTTP/1.1 + Connection \"\"",
+        "D": "proxy_pass http://api/; lub context-path"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Automatyczny HTTPS.",
+      "code": "Caddy nie wystawia HTTPS dla domeny."
+    },
+    {
+      "question": "Health check Caddy flapuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "B": "Brak keepalive do upstreamu",
+        "C": "Zbyt krótki health_timeout przy GC",
+        "D": "Host = nazwa upstreamu z podkreślnikiem"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: health.",
+      "code": "Instancje wypadają i wracają co kilka sekund."
+    },
+    {
+      "question": "Health check Caddy flapuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log aplikacji (ścieżka żądania)",
+        "B": "tcpdump/log nagłówka Host",
+        "C": "ss -tan state time-wait",
+        "D": "Logi health_checker"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: health.",
+      "code": "Instancje wypadają i wracają co kilka sekund."
+    },
+    {
+      "question": "Health check Caddy flapuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_pass http://api/; lub context-path",
+        "B": "Dłuższy timeout i fail_duration",
+        "C": "keepalive + HTTP/1.1 + Connection \"\"",
+        "D": "proxy_set_header Host $host"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: health.",
+      "code": "Instancje wypadają i wracają co kilka sekund."
+    },
+    {
+      "question": "Długi request_time, krótki upstream — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host = nazwa upstreamu z podkreślnikiem",
+        "B": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "C": "Wolny klient (upload/łącze)",
+        "D": "Brak keepalive do upstreamu"
+      },
+      "correct": "C",
+      "explanation": "Diagnoza z logu.",
+      "code": "Log: rt=8.0 urt=0.05."
+    },
+    {
+      "question": "Długi request_time, krótki upstream — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tan state time-wait",
+        "B": "Porównanie zmiennych",
+        "C": "Log aplikacji (ścieżka żądania)",
+        "D": "tcpdump/log nagłówka Host"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Diagnoza z logu.",
+      "code": "Log: rt=8.0 urt=0.05."
+    },
+    {
+      "question": "Długi request_time, krótki upstream — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "proxy_pass http://api/; lub context-path",
+        "B": "proxy_set_header Host $host",
+        "C": "keepalive + HTTP/1.1 + Connection \"\"",
+        "D": "Optymalizacja po stronie klienta, limity"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Diagnoza z logu.",
+      "code": "Log: rt=8.0 urt=0.05."
+    },
+    {
+      "question": "Duży upstream_connect_time — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backend nie przyjmuje połączeń (kolejka accept)",
+        "B": "Host = nazwa upstreamu z podkreślnikiem",
+        "C": "Brak keepalive do upstreamu",
+        "D": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…"
+      },
+      "correct": "A",
+      "explanation": "09/02.",
+      "code": "Log: uct=1.5."
+    },
+    {
+      "question": "Duży upstream_connect_time — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tan state time-wait",
+        "B": "tcpdump/log nagłówka Host",
+        "C": "Log aplikacji (ścieżka żądania)",
+        "D": "ss -tln na backendzie (Recv-Q)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 09/02.",
+      "code": "Log: uct=1.5."
+    },
+    {
+      "question": "Duży upstream_connect_time — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skalowanie, accept-count",
+        "B": "proxy_pass http://api/; lub context-path",
+        "C": "proxy_set_header Host $host",
+        "D": "keepalive + HTTP/1.1 + Connection \"\""
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 09/02.",
+      "code": "Log: uct=1.5."
+    },
+    {
+      "question": "Reload z błędem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak keepalive do upstreamu",
+        "B": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "C": "Błąd składni",
+        "D": "Host = nazwa upstreamu z podkreślnikiem"
+      },
+      "correct": "C",
+      "explanation": "Operacje.",
+      "code": "Po edycji konfiguracji nginx nie przeładował zmian."
+    },
+    {
+      "question": "Reload z błędem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump/log nagłówka Host",
+        "B": "nginx -t",
+        "C": "ss -tan state time-wait",
+        "D": "Log aplikacji (ścieżka żądania)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Operacje.",
+      "code": "Po edycji konfiguracji nginx nie przeładował zmian."
+    },
+    {
+      "question": "Reload z błędem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Testowanie przed reload",
+        "B": "keepalive + HTTP/1.1 + Connection \"\"",
+        "C": "proxy_pass http://api/; lub context-path",
+        "D": "proxy_set_header Host $host"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Operacje.",
+      "code": "Po edycji konfiguracji nginx nie przeładował zmian."
+    },
+    {
+      "question": "Podwójne nagłówki CORS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "proxy_pass bez ukośnika przekazuje /api/… do aplikacji oczekującej /…",
+        "B": "Host = nazwa upstreamu z podkreślnikiem",
+        "C": "Brak keepalive do upstreamu",
+        "D": "CORS dodawany i przez proxy, i przez aplikację"
+      },
+      "correct": "D",
+      "explanation": "06/11.",
+      "code": "Przeglądarka odrzuca odpowiedzi z dwoma Access-Control-Allow-Origin."
+    },
+    {
+      "question": "Podwójne nagłówki CORS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tan state time-wait",
+        "B": "tcpdump/log nagłówka Host",
+        "C": "Nagłówki odpowiedzi",
+        "D": "Log aplikacji (ścieżka żądania)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 06/11.",
+      "code": "Przeglądarka odrzuca odpowiedzi z dwoma Access-Control-Allow-Origin."
+    },
+    {
+      "question": "Podwójne nagłówki CORS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "keepalive + HTTP/1.1 + Connection \"\"",
+        "B": "CORS w jednym miejscu",
+        "C": "proxy_pass http://api/; lub context-path",
+        "D": "proxy_set_header Host $host"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 06/11.",
+      "code": "Przeglądarka odrzuca odpowiedzi z dwoma Access-Control-Allow-Origin."
+    },
+    {
+      "question": "Co robi proxy_pass http://up/ w location /api/?",
+      "options": {
+        "A": "Zastępuje /api/ ukośnikiem — backend dostaje ścieżkę bez prefiksu",
+        "B": "Zwraca 404",
+        "C": "Przekazuje /api/ bez zmian",
+        "D": "Dodaje /api/ podwójnie"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: /slash/."
+    },
+    {
+      "question": "Co robi proxy_pass http://up w location /api/?",
+      "options": {
+        "A": "Usuwa prefiks",
+        "B": "Dodaje ukośnik",
+        "C": "Przekazuje URI bez zmian (z /api/)",
+        "D": "Zmienia host"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: /noslash/."
+    },
+    {
+      "question": "Jaki Host wysyła nginx bez proxy_set_header Host?",
+      "options": {
+        "A": "Brak",
+        "B": "Nazwę z proxy_pass (np. nazwę upstreamu)",
+        "C": "localhost",
+        "D": "Host od klienta"
+      },
+      "correct": "B",
+      "explanation": "$proxy_host."
+    },
+    {
+      "question": "Dlaczego Tomcat odrzucił Host spring_bad?",
+      "options": {
+        "A": "Wielkie litery",
+        "B": "Brak portu",
+        "C": "Za długi",
+        "D": "Podkreślnik jest niedozwolony w nazwie hosta"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 400."
+    },
+    {
+      "question": "Co jest potrzebne do keepalive z upstreamem w nginx?",
+      "options": {
+        "A": "Nic",
+        "B": "Tylko HTTP/2",
+        "C": "keepalive N, proxy_http_version 1.1 i Connection \"\"",
+        "D": "Tylko keepalive"
+      },
+      "correct": "C",
+      "explanation": "Trzy elementy."
+    },
+    {
+      "question": "Jaki protokół używa nginx do upstreamu domyślnie?",
+      "options": {
+        "A": "HTTP/1.1 keep-alive",
+        "B": "HTTP/1.0 z Connection: close",
+        "C": "HTTP/2",
+        "D": "gRPC"
+      },
+      "correct": "B",
+      "explanation": "Nowe połączenie."
+    },
+    {
+      "question": "Jaki jest domyślny proxy_read_timeout?",
+      "options": {
+        "A": "60 s",
+        "B": "300 s",
+        "C": "Bez limitu",
+        "D": "5 s"
+      },
+      "correct": "A",
+      "explanation": "Konfigurowalny."
+    },
+    {
+      "question": "Co oznacza „no live upstreams”?",
+      "options": {
+        "A": "Pełny dysk",
+        "B": "Brak DNS",
+        "C": "Zły certyfikat",
+        "D": "Wszystkie serwery upstreamu oznaczone jako niedostępne"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 502."
+    },
+    {
+      "question": "Co robi max_fails=1 fail_timeout=10s?",
+      "options": {
+        "A": "Ponawia 10 razy",
+        "B": "Jeden błąd wyłącza serwer na 10 s",
+        "C": "Nic",
+        "D": "Wydłuża timeout"
+      },
+      "correct": "B",
+      "explanation": "Pasywny health check."
+    },
+    {
+      "question": "Czy domyślny proxy_next_upstream obejmuje timeout?",
+      "options": {
+        "A": "Tylko w Caddy",
+        "B": "Tylko dla POST",
+        "C": "Tak (error timeout)",
+        "D": "Nie"
+      },
+      "correct": "C",
+      "explanation": "Ponowienie wolnych żądań."
+    },
+    {
+      "question": "Czy nginx ponawia POST po błędzie połączenia przed wysłaniem żądania?",
+      "options": {
+        "A": "Tylko w HTTP/2",
+        "B": "Nie",
+        "C": "Tylko z non_idempotent",
+        "D": "Tak"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki kod zwraca nginx przy przekroczeniu client_max_body_size?",
+      "options": {
+        "A": "413",
+        "B": "400",
+        "C": "502",
+        "D": "504"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki jest domyślny client_max_body_size?",
+      "options": {
+        "A": "64 KB",
+        "B": "1 MB",
+        "C": "Bez limitu",
+        "D": "10 MB"
+      },
+      "correct": "B",
+      "explanation": "Dokumentacja."
+    },
+    {
+      "question": "Które zmienne logu pokazują ponowienia?",
+      "options": {
+        "A": "$upstream_addr i $upstream_status z kilkoma wartościami",
+        "B": "$status",
+        "C": "$request",
+        "D": "$remote_addr"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jakie nagłówki są potrzebne dla WebSocket przez nginx?",
+      "options": {
+        "A": "Sec-Fetch",
+        "B": "X-Forwarded-For",
+        "C": "Host tylko",
+        "D": "Upgrade i Connection: upgrade (HTTP/1.1)"
+      },
+      "correct": "D",
+      "explanation": "RFC 6455."
+    },
+    {
+      "question": "Jaki typ health checku ma nginx OSS?",
+      "options": {
+        "A": "Aktywny",
+        "B": "Brak",
+        "C": "Pasywny (max_fails na podstawie żądań)",
+        "D": "DNS"
+      },
+      "correct": "C",
+      "explanation": "Aktywny w nginx Plus."
+    },
+    {
+      "question": "Co robi health_uri w Caddy?",
+      "options": {
+        "A": "Ustawia log",
+        "B": "Włącza aktywny health check backendów",
+        "C": "Ustawia ścieżkę proxy",
+        "D": "Wyłącza TLS"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile gniazd TIME_WAIT zostawiło 50 żądań bez keepalive w laboratorium?",
+      "options": {
+        "A": "50",
+        "B": "5",
+        "C": "5000",
+        "D": "500"
+      },
+      "correct": "A",
+      "explanation": "Po stronie Tomcata."
+    },
+    {
+      "question": "Jaki kod dostał klient przy żądaniu wolniejszym niż proxy_read_timeout?",
+      "options": {
+        "A": "502",
+        "B": "200",
+        "C": "504",
+        "D": "413"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak Caddy rozłożył ruch przy zatrzymanej instancji b?",
+      "options": {
+        "A": "Połowa błędów",
+        "B": "Wszystko 502",
+        "C": "Do b",
+        "D": "Cały ruch do a"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ścieżka dla /orders/17 przy proxy_pass http://api/v2/?",
+      "options": {
+        "A": "/v2/17",
+        "B": "/orders/17",
+        "C": "/17",
+        "D": "/v2/orders/17"
+      },
+      "correct": "A",
+      "explanation": "Zastąpienie.",
+      "code": "location /orders/ { proxy_pass http://api/v2/; }. Jaką ścieżkę dostanie backend dla żądań /orders/17 i /orders/17?full=1? A dla proxy_pass http://api; ?"
+    },
+    {
+      "question": "Ścieżka przy proxy_pass http://api?",
+      "options": {
+        "A": "/api/orders/17",
+        "B": "/v2/17",
+        "C": "/orders/17",
+        "D": "/17"
+      },
+      "correct": "C",
+      "explanation": "Bez zmian.",
+      "code": "location /orders/ { proxy_pass http://api/v2/; }. Jaką ścieżkę dostanie backend dla żądań /orders/17 i /orders/17?full=1? A dla proxy_pass http://api; ?"
+    },
+    {
+      "question": "Ile prób wykonał nginx?",
+      "options": {
+        "A": "0",
+        "B": "3",
+        "C": "1",
+        "D": "2"
+      },
+      "correct": "D",
+      "explanation": "Dwa adresy.",
+      "code": "Log z laboratorium: „GET /slash/work?ms=2500 HTTP/1.1 504 rt=2.003 urt=1.001, 1.002 ua=172.27.0.2:8080, 172.27.0.3:8080 us=504, 504”. Rozpisz pola i wyjaśnij, dlaczego rt jest dwa razy większe niż proxy_read_timeout."
+    },
+    {
+      "question": "Dlaczego rt ≈ 2 s?",
+      "options": {
+        "A": "TLS",
+        "B": "Suma dwóch prób po 1 s",
+        "C": "DNS",
+        "D": "Wolny klient"
+      },
+      "correct": "B",
+      "explanation": "Ponowienie.",
+      "code": "Log z laboratorium: „GET /slash/work?ms=2500 HTTP/1.1 504 rt=2.003 urt=1.001, 1.002 ua=172.27.0.2:8080, 172.27.0.3:8080 us=504, 504”. Rozpisz pola i wyjaśnij, dlaczego rt jest dwa razy większe niż proxy_read_timeout."
+    },
+    {
+      "question": "Co usunąć z proxy_next_upstream?",
+      "options": {
+        "A": "timeout",
+        "B": "http_502",
+        "C": "off",
+        "D": "error"
+      },
+      "correct": "A",
+      "explanation": "Wolne żądania.",
+      "code": "Po wolnym żądaniu kolejne żądania zwracały 502, 502, 502, a log błędów: „[error] 30#30: *182 no live upstreams while connecting to upstream, client: 172.27.0.6, server: , request: \"GET /slash/work?ms=0 HTTP/1.1\", upstream: ”. Zaprojektuj konfigurację, która zapobiegnie temu efektowi, zachowując ponowienia przy awarii backendu."
+    },
+    {
+      "question": "Jaka wartość max_fails ogranicza fałszywe wyłączenia?",
+      "options": {
+        "A": "100",
+        "B": "1",
+        "C": "Większa niż 1 (np. 3)",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Tolerancja.",
+      "code": "Po wolnym żądaniu kolejne żądania zwracały 502, 502, 502, a log błędów: „[error] 30#30: *182 no live upstreams while connecting to upstream, client: 172.27.0.6, server: , request: \"GET /slash/work?ms=0 HTTP/1.1\", upstream: ”. Zaprojektuj konfigurację, która zapobiegnie temu efektowi, zachowując ponowienia przy awarii backendu."
+    },
+    {
+      "question": "Ile gniazd TIME_WAIT przy 2000 żądań/s?",
+      "options": {
+        "A": "28 000",
+        "B": "2000",
+        "C": "60",
+        "D": "120 000"
+      },
+      "correct": "D",
+      "explanation": "2000 × 60.",
+      "code": "50 żądań: bez keepalive 50 gniazd TIME_WAIT na backendach, z keepalive 0. Ile gniazd TIME_WAIT będzie stale przy 2000 żądań/s bez keepalive i dlaczego to problem?"
+    },
+    {
+      "question": "Co eliminuje problem?",
+      "options": {
+        "A": "Większy timeout",
+        "B": "keepalive do upstreamu",
+        "C": "Więcej backendów tylko",
+        "D": "HTTP/1.0"
+      },
+      "correct": "B",
+      "explanation": "Reużycie.",
+      "code": "50 żądań: bez keepalive 50 gniazd TIME_WAIT na backendach, z keepalive 0. Ile gniazd TIME_WAIT będzie stale przy 2000 żądań/s bez keepalive i dlaczego to problem?"
+    },
+    {
+      "question": "Kiedy nginx bezpiecznie ponawia POST?",
+      "options": {
+        "A": "Po timeoucie odczytu",
+        "B": "Zawsze",
+        "C": "Nigdy",
+        "D": "Gdy błąd wystąpił przed wysłaniem żądania"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Instancja b zatrzymana. nginx: GET 200,200,200,200,200,200, POST 200,200,200,200, log: „GET /nokeep/work?ms=0 HTTP/1.1 200 rt=0.006 urt=0.000, 0.006 ua=172.27.0.3:8080, 172.27.0.2:8080 us=502, 200”. Caddy: {\"a\":10}. Porównaj mechanizmy i powiedz, kiedy POST mógłby się zduplikować."
+    },
+    {
+      "question": "Który mechanizm wykrywa awarię bez udziału ruchu?",
+      "options": {
+        "A": "access log",
+        "B": "max_fails nginx",
+        "C": "Aktywny health check (Caddy)",
+        "D": "DNS"
+      },
+      "correct": "C",
+      "explanation": "Aktywny.",
+      "code": "Instancja b zatrzymana. nginx: GET 200,200,200,200,200,200, POST 200,200,200,200, log: „GET /nokeep/work?ms=0 HTTP/1.1 200 rt=0.006 urt=0.000, 0.006 ua=172.27.0.3:8080, 172.27.0.2:8080 us=502, 200”. Caddy: {\"a\":10}. Porównaj mechanizmy i powiedz, kiedy POST mógłby się zduplikować."
+    },
+    {
+      "question": "Gdzie wyłączyć ponowienia?",
+      "options": {
+        "A": "Globalnie dla WebSocket",
+        "B": "W location raportów (proxy_next_upstream off)",
+        "C": "Nigdzie",
+        "D": "W upstream"
+      },
+      "correct": "B",
+      "explanation": "Efekty uboczne.",
+      "code": "Napisz konfigurację nginx dla aplikacji z: API (/api/, timeouty 30 s), raportami (/api/reports/, 120 s, bez ponowień), WebSocket (/ws/), uploadem do 20 MB i logiem z czasami upstreamu."
+    },
+    {
+      "question": "Co jest potrzebne dla WebSocket?",
+      "options": {
+        "A": "Upgrade, Connection upgrade, HTTP/1.1",
+        "B": "client_max_body_size",
+        "C": "gzip",
+        "D": "proxy_buffering on"
+      },
+      "correct": "A",
+      "explanation": "RFC 6455.",
+      "code": "Napisz konfigurację nginx dla aplikacji z: API (/api/, timeouty 30 s), raportami (/api/reports/, 120 s, bez ponowień), WebSocket (/ws/), uploadem do 20 MB i logiem z czasami upstreamu."
+    },
+    {
+      "question": "Co oznacza duże uct?",
+      "options": {
+        "A": "Wolne zapytanie SQL",
+        "B": "DNS klienta",
+        "C": "Wolny klient",
+        "D": "Backend wolno przyjmuje połączenia"
+      },
+      "correct": "D",
+      "explanation": "Connect.",
+      "code": "Interpretuj logi: (a) rt=8.002 urt=0.050, (b) rt=1.502 urt=1.500 uct=1.400, (c) rt=0.300 urt=0.010, 0.280 ua=a:8080, b:8080 us=502, 200, (d) 413 urt=-."
+    },
+    {
+      "question": "Co oznacza urt=- przy 413?",
+      "options": {
+        "A": "Ponowienie",
+        "B": "Żądanie nie dotarło do backendu",
+        "C": "Backend wolny",
+        "D": "Błąd DNS"
+      },
+      "correct": "B",
+      "explanation": "Limit proxy.",
+      "code": "Interpretuj logi: (a) rt=8.002 urt=0.050, (b) rt=1.502 urt=1.500 uct=1.400, (c) rt=0.300 urt=0.010, 0.280 ua=a:8080, b:8080 us=502, 200, (d) 413 urt=-."
+    },
+    {
+      "question": "Co Caddy robi automatycznie dla domeny?",
+      "options": {
+        "A": "Pobiera i odnawia certyfikat TLS (ACME)",
+        "B": "Nic",
+        "C": "Ustawia max_fails=1",
+        "D": "Wyłącza HTTP/2"
+      },
+      "correct": "A",
+      "explanation": "Automatyczny HTTPS.",
+      "code": "Przetłumacz konfigurację nginx z dwoma backendami, health checkiem i TLS na Caddyfile. Co Caddy robi domyślnie, czego w nginx trzeba było dopisać?"
+    },
+    {
+      "question": "Jaki health check ma Caddy?",
+      "options": {
+        "A": "Brak",
+        "B": "DNS",
+        "C": "Aktywny (health_uri)",
+        "D": "Tylko pasywny"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Przetłumacz konfigurację nginx z dwoma backendami, health checkiem i TLS na Caddyfile. Co Caddy robi domyślnie, czego w nginx trzeba było dopisać?"
+    },
+    {
+      "question": "Kiedy nginx rozwiązuje nazwy upstreamu domyślnie?",
+      "options": {
+        "A": "Przy starcie/przeładowaniu",
+        "B": "Przy każdym żądaniu",
+        "C": "Co minutę",
+        "D": "Nigdy"
+      },
+      "correct": "A",
+      "explanation": "Cache.",
+      "code": "Backend w chmurze zmienił adres IP (nowa instancja, ta sama nazwa DNS). nginx zwraca 502 do czasu restartu. Wyjaśnij i podaj dwie poprawki."
+    },
+    {
+      "question": "Co pozwala rozwiązywać nazwę w trakcie działania?",
+      "options": {
+        "A": "keepalive",
+        "B": "client_max_body_size",
+        "C": "gzip",
+        "D": "resolver + zmienna w proxy_pass"
+      },
+      "correct": "D",
+      "explanation": "Dynamicznie.",
+      "code": "Backend w chmurze zmienił adres IP (nowa instancja, ta sama nazwa DNS). nginx zwraca 502 do czasu restartu. Wyjaśnij i podaj dwie poprawki."
+    },
+    {
+      "question": "Który punkt zapobiega 400 z Tomcata?",
+      "options": {
+        "A": "timeouty",
+        "B": "Jawny Host",
+        "C": "log",
+        "D": "keepalive"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Ułóż listę kontrolną przeglądu konfiguracji reverse proxy przed wdrożeniem (8 punktów) na podstawie efektów z laboratorium."
+    },
+    {
+      "question": "Który punkt zapobiega wyłączeniu wszystkich backendów przez wolne żądanie?",
+      "options": {
+        "A": "Host",
+        "B": "client_max_body_size",
+        "C": "proxy_next_upstream bez timeout i max_fails > 1",
+        "D": "WebSocket"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Ułóż listę kontrolną przeglądu konfiguracji reverse proxy przed wdrożeniem (8 punktów) na podstawie efektów z laboratorium."
+    }
+  ]
 }
