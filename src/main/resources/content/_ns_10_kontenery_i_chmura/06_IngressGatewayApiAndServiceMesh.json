@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Jedno wejście HTTP do wielu serwisów",
+      "body": "Klaster ma kilkanaście serwisów, a z Internetu ma być widoczny jeden adres: https://shop.example z certyfikatem, ścieżki /orders i /users kierowane do różnych aplikacji, przekierowanie z HTTP na HTTPS, nagłówki z adresem klienta. Tym zajmuje się kontroler Ingress (ingress-nginx, Traefik, HAProxy, kontrolery chmurowe) albo jego następca — Gateway API. Service mesh idzie krok dalej i przejmuje ruch między serwisami: automatyczny mTLS, ponowienia, podział ruchu.\n\nW tej lekcji poznasz obiekt Ingress i kontrolery, terminację TLS w klastrze (Secret kubernetes.io/tls, SNI, certyfikat domyślny), dopasowanie ścieżek (Prefix, Exact) i różnice między kontrolerami, nagłówki X-Forwarded-*, Gateway API (GatewayClass, Gateway, HTTPRoute) oraz service mesh (Istio, Linkerd; sidecar i ambient). Laboratorium wystawia dwa serwisy przez Ingress z TLS na prawdziwym klastrze k3s z kontrolerem Traefik i sprawdza routing, certyfikaty i nagłówki z poda klienta.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Ingress i kontroler",
+      "body": "Ingress to obiekt opisujący reguły HTTP(S): host, ścieżki (path + pathType: Prefix, Exact, ImplementationSpecific), backend (Service i port), sekcja tls (hosty i Secret z certyfikatem). Sam obiekt nic nie robi — realizuje go kontroler wskazany przez ingressClassName, zwykle wystawiony przez Service typu LoadBalancer (w chmurze: NLB/ALB, lokalnie: ServiceLB, MetalLB). Funkcje spoza standardu (przekierowania, limity, uwierzytelnianie, nagłówki) konfiguruje się adnotacjami lub CRD specyficznymi dla kontrolera — dlatego Ingress przenosi się między kontrolerami gorzej, niż się wydaje.\n\nW laboratorium: NAME   CLASS     HOSTS           ADDRESS      PORTS     AGE | shop   traefik   shop.lab.test   172.17.0.2   80, 443   5s. Adnotacje Traefika ograniczyły trasę do wejścia websecure (443) z TLS — żądanie HTTP na porcie 80 dostało 404 (404 page not found).",
+      "code": null,
+      "image": "netsec/ns10-06-1.svg",
+      "imageAlt": "Ingress i kontroler. Ingress: host, path, pathType: backend Service: tls: Secret. Kontroler: ingressClassName: Traefik / nginx: Service LoadBalancer. Rozszerzenia: adnotacje: CRD kontrolera: słaba przenośność. Laboratorium: k3s + Traefik."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Recepcja biurowca",
+      "body": "Ingress to recepcja w lobby biurowca: jeden adres budynku (adres LB), recepcjonista sprawdza dokument (TLS), patrzy, do kogo przyszedłeś (Host i ścieżka), i kieruje na właściwe piętro (Service). Gateway API rozdziela role: właściciel budynku ustala, które wejścia istnieją (Gateway), a najemcy sami wieszają tabliczki z kierunkami do swoich biur (HTTPRoute). Service mesh to ochrona na każdym piętrze: każda rozmowa między biurami przechodzi przez bramkę z identyfikatorem (mTLS) i dziennikiem.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Routing, ścieżki i certyfikaty w laboratorium",
+      "body": "Żądania z poda klienta przez Service Traefika (ClusterIP 10.43.175.57) z --resolve shop.lab.test:\n\nhttps://shop.lab.test/orders/123?x=1 → 200 → orders (path /orders/123?x=1)\nhttps://shop.lab.test/users → 200 → users (path /users)\nhttps://shop.lab.test/ → 404 (404 page not found) (brak reguły — odpowiada kontroler)\nhttps://shop.lab.test/ordersX → 200 → orders (path /ordersX)\nhttp://shop.lab.test/orders/1 → 404 (404 page not found)\n\nCertyfikat przy SNI shop.lab.test: subject=CN=shop.lab.test, issuer=CN=Shop Lab CA, Verify return code: 0 (ok). Przy obcym SNI (inny.lab.test): subject=CN=TRAEFIK DEFAULT CERT, issuer=CN=TRAEFIK DEFAULT CERT — kontroler, który nie zna nazwy, podaje swój domyślny certyfikat. Klient negocjował z Traefikiem: * SSL connection using TLSv1.3 / TLS_AES_128_GCM_SHA256 / x25519 / id-ecPublicKey | * ALPN: server accepted h2 | < HTTP/2 200 .",
+      "code": null,
+      "image": "netsec/ns10-06-2.svg",
+      "imageAlt": "Laboratorium. Routing: /orders → orders: /users → users: / → 404. TLS: SNI shop.lab.test: OK: obcy SNI: DEFAULT CERT: klient: h2. Nagłówki: X-Forwarded-For = klient: X-Forwarded-Proto = https: peer = Traefik. HTTP :80 → 404 (tylko websecure)."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ingress z TLS dla aplikacji Spring",
+      "body": "Secret TLS (zwykle wystawiany przez cert-manager), Ingress z hostem, ścieżkami i przekierowaniem; po stronie Springa — zaufanie do nagłówków proxy.",
+      "code": "kubectl create secret tls shop-tls --cert=tls.crt --key=tls.key -n shop\n\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: shop\n  annotations:\n    cert-manager.io/cluster-issuer: letsencrypt         # automatyczny certyfikat\n    traefik.ingress.kubernetes.io/router.entrypoints: websecure\nspec:\n  ingressClassName: traefik\n  tls: [{ hosts: [shop.example], secretName: shop-tls }]\n  rules:\n  - host: shop.example\n    http:\n      paths:\n      - { path: /orders, pathType: Prefix, backend: { service: { name: orders, port: { number: 80 } } } }\n      - { path: /users,  pathType: Prefix, backend: { service: { name: users,  port: { number: 80 } } } }\n\n# Spring Boot za proxy: poprawne schemat, host i adres klienta z X-Forwarded-*\nserver.forward-headers-strategy=framework\nserver.tomcat.remoteip.internal-proxies=10\\\\.42\\\\.\\\\d{1,3}\\\\.\\\\d{1,3}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Traefik w k3s",
+      "body": "Driver Pythona: CA i certyfikat dla shop.lab.test w openssl, Secret TLS, dwa Deploymenty z aplikacją zwracającą ścieżkę i nagłówki, Ingress z adnotacjami Traefika, pod klienta z curl i openssl.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_06_ingress_lab.py\n\n/orders/123?x=1 → 200 → orders (path /orders/123?x=1)\n  Host=shop.lab.test, X-Forwarded-For=10.42.0.27 (adres poda klienta 10.42.0.27), X-Forwarded-Proto=https, X-Forwarded-Host=shop.lab.test, połączenie od 10.42.0.7 (pod Traefika)\n/users → 200 → users (path /users)\n/ → 404 (404 page not found)\n/ordersX → 200 → orders (path /ordersX)\nHTTP :80 → 404 (404 page not found)\nSNI shop.lab.test: subject=CN=shop.lab.test, issuer=CN=Shop Lab CA\nSNI inny.lab.test: subject=CN=TRAEFIK DEFAULT CERT\nczas: przez Ingress (TLS) 4,8 ms, bezpośrednio do Service (HTTP) 1,6 ms\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wystawienie aplikacji przez Ingress — lista kontrolna",
+      "body": "1. Service ClusterIP dla aplikacji z działającymi endpointami (10/05) — Ingress nie naprawi pustego Service.\n2. Kontroler i ingressClassName: który kontroler obsługuje klaster? kubectl get ingressclass.\n3. DNS: rekord dla hosta wskazuje adres LB kontrolera (kubectl get svc -n <kontroler>).\n4. TLS: Secret typu kubernetes.io/tls w tym samym namespace co Ingress, SAN = host; najlepiej cert-manager z ACME lub wewnętrznym CA; monitoring wygaśnięcia.\n5. Reguły: host, ścieżki, pathType; test każdej ścieżki curl -v --resolve.\n6. Przekierowanie HTTP → HTTPS i HSTS (adnotacje/middleware kontrolera).\n7. Aplikacja za proxy: forward-headers-strategy, zaufane adresy proxy, generowanie linków z X-Forwarded-Proto/Host.\n8. Limity: rozmiar żądania (413), timeouty proxy (504), WebSocket/gRPC — konfiguracja kontrolera.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Dopasowanie ścieżek i różnice kontrolerów",
+      "body": "Specyfikacja Kubernetes: Exact — dokładnie ta ścieżka; Prefix — dopasowanie po elementach ścieżki rozdzielonych „/”: /orders pasuje do /orders i /orders/123, ale nie do /ordersX; przy kilku pasujących regułach wygrywa najdłuższa ścieżka. ImplementationSpecific — zależnie od kontrolera (np. wyrażenia regularne w ingress-nginx).\n\nLaboratorium pokazało, że w praktyce bywa inaczej: Traefik (wersja dostarczona z k3s) potraktował Prefix /orders jak prefiks napisu i skierował /ordersX do serwisu orders (200 → orders (path /ordersX)). To realne ryzyko: endpoint /admin-internal może trafić do aplikacji wystawionej pod /admin. Zasady: testuj ścieżki graniczne w konkretnym kontrolerze, używaj prefiksów z końcowym ukośnikiem lub Exact dla wrażliwych ścieżek, a autoryzację zawsze rób w aplikacji, nie w routingu.",
+      "code": null,
+      "image": "netsec/ns10-06-3.svg",
+      "imageAlt": "Ścieżki. Spec: Prefix: po elementach: /orders/123 tak: /ordersX nie. Traefik: prefiks napisu: /ordersX → orders: różnice kontrolerów. Zasady: ukośnik / Exact: testy graniczne: autoryzacja w aplikacji. Routing to nie kontrola dostępu."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gateway API i service mesh",
+      "body": "Gateway API (gateway.networking.k8s.io) to następca Ingress z rozdziałem ról: GatewayClass (implementacja — dostawca), Gateway (wejście: adres, porty, certyfikaty — zespół platformy), HTTPRoute/GRPCRoute/TLSRoute (reguły — zespoły aplikacyjne, także z innych namespace’ów za zgodą ReferenceGrant). Standardowo obsługuje to, co w Ingress wymagało adnotacji: dopasowanie nagłówków i metod, podział ruchu wagami (canary), przepisywanie ścieżek, przekierowania. Implementacje: Envoy Gateway, Istio, Cilium, Traefik, NGINX Gateway Fabric, kontrolery chmurowe.\n\nService mesh (Istio, Linkerd, Cilium Service Mesh) przejmuje ruch wschód–zachód: proxy obok aplikacji (sidecar Envoy/linkerd2-proxy) albo tryb ambient (ztunnel na węźle dla L4 + opcjonalny waypoint dla L7). Daje automatyczny mTLS z tożsamością SPIFFE (bez zmian w kodzie), polityki autoryzacji między serwisami, ponowienia, timeouty, circuit breaking i metryki per żądanie. Koszt: złożoność, opóźnienie (w laboratorium sam Ingress z TLS dodał ok. 3,2 ms względem bezpośredniego HTTP), debugowanie przez dodatkową warstwę; ponowienia w mesh plus ponowienia w aplikacji mnożą obciążenie przy awarii.",
+      "code": null,
+      "image": "netsec/ns10-06-4.svg",
+      "imageAlt": "Gateway API i mesh. Gateway API: GatewayClass / Gateway: HTTPRoute (zespoły): wagi, nagłówki, ReferenceGrant. Mesh: sidecar lub ambient: mTLS SPIFFE: polityki, metryki. Uwaga: podwójne ponowienia: start sidecara: STRICT vs PERMISSIVE. Wejście: Ingress/Gateway; wschód–zachód: mesh."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki Ingress",
+      "body": "Brak ingressClassName (żaden kontroler nie podejmuje Ingress albo podejmują dwa), Secret w innym namespace niż Ingress (kontroler podaje certyfikat domyślny — w laboratorium „TRAEFIK DEFAULT CERT” przy nieznanym SNI), certyfikat bez hosta w SAN, wygasły certyfikat bez cert-managera. Ścieżki: zależność od nieprzenośnych adnotacji, rewrite-target psujący linki w aplikacji, różnice w Prefix między kontrolerami (laboratorium).\n\nAplikacja za proxy: Spring generuje linki http:// zamiast https:// i przekierowania na wewnętrzny host (brak forward-headers-strategy), logi z adresem poda kontrolera zamiast klienta, ufanie X-Forwarded-For od dowolnego źródła (fałszowanie adresu — ufaj tylko adresom proxy), limity rozmiaru żądania (413 przy uploadzie), timeouty proxy krótsze niż długie żądania (504), WebSocket bez obsługi Upgrade, gRPC bez HTTP/2 do backendu. Mesh: podwójne ponowienia (aplikacja + mesh), sidecar startujący po aplikacji (pierwsze połączenia aplikacji nie działają), mTLS STRICT bez migracji klientów spoza mesh.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Spring Boot za Ingress i w mesh",
+      "body": "server.forward-headers-strategy=framework (lub native z RemoteIpValve w Tomcat) sprawia, że request.getScheme(), getServerName() i getRemoteAddr() odzwierciedlają klienta, a nie proxy — w laboratorium aplikacja widziała połączenie od 10.42.0.7 (Traefik), ale nagłówki niosły X-Forwarded-For 10.42.0.27 i X-Forwarded-Proto https. Bez tego Spring Security generuje błędne przekierowania OAuth2 (redirect_uri z http://), a logi audytowe mają złe adresy.\n\nW mesh: aplikacja mówi zwykłym HTTP do localhost/sidecara, mTLS robi proxy — nie dubluj TLS w aplikacji bez potrzeby, ale też nie wyłączaj uwierzytelniania na poziomie aplikacji (mTLS potwierdza, który serwis dzwoni, nie który użytkownik). Timeouty i ponowienia ustal w jednym miejscu (mesh albo Resilience4j), a nagłówki tracingu (traceparent) przekazuj dalej — mesh sam ich nie skleja między wywołaniami aplikacji.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Ingress na skróty",
+      "body": "Brak klasy i TLS, regex z rewrite psujący linki, ufanie nagłówkom od każdego, Spring bez obsługi proxy.",
+      "code": "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: shop\n  annotations:\n    nginx.ingress.kubernetes.io/rewrite-target: /$2          # linki w aplikacji się rozjeżdżają\nspec:                                                        # brak ingressClassName i tls\n  rules:\n  - http:                                                    # brak host — łapie każdą nazwę\n      paths:\n      - { path: /admin, pathType: ImplementationSpecific, backend: { service: { name: admin, port: { number: 80 } } } }\n\n# Spring\nserver.forward-headers-strategy=none          # linki http://, zły adres klienta\n# lub: zaufanie X-Forwarded-For od dowolnego adresu (fałszowanie IP w logach i limitach)"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Gateway API z TLS i HTTPRoute",
+      "body": "Gateway zarządzany przez platformę, HTTPRoute zespołu aplikacji z dokładnymi dopasowaniami i przekierowaniem HTTP → HTTPS.",
+      "code": "apiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata: { name: public, namespace: infra }\nspec:\n  gatewayClassName: envoy\n  listeners:\n  - { name: https, protocol: HTTPS, port: 443, hostname: shop.example,\n      tls: { certificateRefs: [{ name: shop-tls }] }, allowedRoutes: { namespaces: { from: All } } }\n  - { name: http, protocol: HTTP, port: 80, hostname: shop.example }\n---\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: { name: shop, namespace: shop }\nspec:\n  parentRefs: [{ name: public, namespace: infra, sectionName: https }]\n  hostnames: [shop.example]\n  rules:\n  - matches: [{ path: { type: PathPrefix, value: /orders/ } }]\n    backendRefs: [{ name: orders, port: 80 }]\n  - matches: [{ path: { type: PathPrefix, value: /users/ } }]\n    backendRefs: [{ name: users, port: 80, weight: 90 }, { name: users-canary, port: 80, weight: 10 }]\n---\n# osobna HTTPRoute dla sectionName: http z filtrem RequestRedirect { scheme: https, statusCode: 301 }"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Ingress = reguły HTTP(S) (host, path, pathType, backend, tls); realizuje je kontroler (ingressClassName) wystawiony przez LoadBalancer. TLS: Secret kubernetes.io/tls w namespace Ingress, SAN = host, cert-manager; nieznany SNI → certyfikat domyślny kontrolera. Prefix wg specyfikacji dopasowuje elementy ścieżki, ale kontrolery różnią się (laboratorium: Traefik dopasował /ordersX) — testuj i autoryzuj w aplikacji. Aplikacja za proxy: X-Forwarded-For/Proto/Host i forward-headers-strategy, ufaj tylko proxy. Gateway API: GatewayClass/Gateway/HTTPRoute, rozdział ról, wagi i nagłówki w standardzie. Mesh: sidecar lub ambient, automatyczny mTLS, polityki, uwaga na podwójne ponowienia.\n\nŹródła:\nKubernetes: Ingress — https://kubernetes.io/docs/concepts/services-networking/ingress/\nKubernetes: Ingress Controllers — https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/\nGateway API — https://gateway-api.sigs.k8s.io/\nTraefik: Kubernetes Ingress provider — https://doc.traefik.io/traefik/providers/kubernetes-ingress/\ncert-manager — https://cert-manager.io/docs/\nIstio: Ambient mode — https://istio.io/latest/docs/ambient/overview/\nSpring Boot: Running Behind a Front-end Proxy Server — https://docs.spring.io/spring-boot/how-to/webserver.html#howto.webserver.use-behind-a-proxy-server",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Certyfikat domyślny kontrolera — przygotuj analizę i test poprawki.\nPrzeglądarka pokazuje „TRAEFIK DEFAULT CERT” / „Kubernetes Ingress Controller Fake Certificate”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: cert_other.",
+      "solution": "Wniosek: Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN).\nSprawdzenie: openssl s_client -servername host.\nOdbiór: Secret w namespace Ingress, poprawny SAN, cert-manager.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "404 z kontrolera — przygotuj analizę i test poprawki.\nKażde żądanie zwraca „404 page not found”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /.",
+      "solution": "Wniosek: Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress.\nSprawdzenie: curl -v --resolve z właściwym Host.\nOdbiór: Poprawny host/path/ingressClassName.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "/ordersX trafia do orders — przygotuj analizę i test poprawki.\nTesty bezpieczeństwa: /admin-panel trafia do usługi /admin.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: prefix_miss.",
+      "solution": "Wniosek: Kontroler dopasowuje Prefix jak prefiks napisu.\nSprawdzenie: Testy ścieżek granicznych.\nOdbiór: Ukośnik na końcu, Exact, autoryzacja w aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HTTP nie przekierowuje — przygotuj analizę i test poprawki.\nWejście http:// zwraca 404 zamiast przekierowania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: http80.",
+      "solution": "Wniosek: Trasa tylko na websecure, brak przekierowania.\nSprawdzenie: curl -I http://.\nOdbiór: Middleware/adnotacja redirect, HSTS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Linki http:// w aplikacji — przygotuj analizę i test poprawki.\nSpring generuje linki i redirect_uri z http:// za Ingress z TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: proto=https.",
+      "solution": "Wniosek: Aplikacja nie uwzględnia X-Forwarded-Proto.\nSprawdzenie: Nagłówki w żądaniu do aplikacji.\nOdbiór: forward-headers-strategy=framework.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Adres klienta = kontroler — przygotuj analizę i test poprawki.\nLogi i rate limiting widzą jeden adres.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: peer vs xff.",
+      "solution": "Wniosek: request.getRemoteAddr() to pod kontrolera.\nSprawdzenie: Porównać peer i X-Forwarded-For.\nOdbiór: RemoteIp z zaufanymi proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fałszowanie X-Forwarded-For — przygotuj analizę i test poprawki.\nAtakujący omija limit per IP, podając nagłówek.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zaufani pośrednicy.",
+      "solution": "Wniosek: Aplikacja ufa nagłówkowi od każdego.\nSprawdzenie: Test z własnym nagłówkiem.\nOdbiór: Ufaj tylko adresom proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "413 przy uploadzie — przygotuj analizę i test poprawki.\nWysyłanie plików > 1 MB kończy się 413.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. proxy-body-size.",
+      "solution": "Wniosek: Limit rozmiaru ciała w kontrolerze.\nSprawdzenie: Konfiguracja kontrolera.\nOdbiór: Zwiększenie limitu dla trasy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "504 przy długim raporcie — przygotuj analizę i test poprawki.\nGenerowanie raportu (90 s) zwraca 504.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 11.",
+      "solution": "Wniosek: Timeout proxy krótszy niż żądanie.\nSprawdzenie: Logi kontrolera.\nOdbiór: Asynchroniczne zadanie lub dłuższy timeout trasy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WebSocket się zrywa — przygotuj analizę i test poprawki.\nPołączenia WebSocket kończą się po 60 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Długie połączenia.",
+      "solution": "Wniosek: Timeout bezczynności proxy.\nSprawdzenie: Logi i konfiguracja.\nOdbiór: Ping/pong, dłuższy timeout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "gRPC przez Ingress — przygotuj analizę i test poprawki.\ngRPC zwraca błędy protokołu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. HTTP/2.",
+      "solution": "Wniosek: Backend wywoływany HTTP/1.1.\nSprawdzenie: Konfiguracja protokołu backendu.\nOdbiór: h2c/HTTPS do backendu, GRPCRoute.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa kontrolery — przygotuj analizę i test poprawki.\nIngress obsługują naraz dwa kontrolery, wyniki losowe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. ingressClassName.",
+      "solution": "Wniosek: Brak ingressClassName / domyślna klasa.\nSprawdzenie: kubectl get ingressclass.\nOdbiór: Jawna klasa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Secret w innym namespace — przygotuj analizę i test poprawki.\nCertyfikat w namespace infra, Ingress w shop.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Gateway API.",
+      "solution": "Wniosek: Ingress nie może odwołać się do Secretu z innego namespace.\nSprawdzenie: Zdarzenia kontrolera.\nOdbiór: Secret w shop lub Gateway API z ReferenceGrant.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wygasły certyfikat — przygotuj analizę i test poprawki.\nRano klienci zgłaszają błąd certyfikatu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 09/05.",
+      "solution": "Wniosek: Ręcznie wgrany certyfikat wygasł.\nSprawdzenie: x509 -dates.\nOdbiór: cert-manager i alert 30 dni.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Canary przez adnotacje — przygotuj analizę i test poprawki.\nPodział ruchu 90/10 działa tylko w jednym kontrolerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Gateway API.",
+      "solution": "Wniosek: Nieprzenośne adnotacje.\nSprawdzenie: Porównanie konfiguracji.\nOdbiór: HTTPRoute z wagami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podwójne ponowienia w mesh — przygotuj analizę i test poprawki.\nPrzy awarii zależności obciążenie rośnie 9×.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Mesh.",
+      "solution": "Wniosek: Ponowienia w aplikacji i mesh (3 × 3).\nSprawdzenie: Konfiguracja retry obu warstw.\nOdbiór: Ponowienia w jednym miejscu, budżet ponowień.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sidecar startuje po aplikacji — przygotuj analizę i test poprawki.\nPierwsze połączenia aplikacji po starcie poda kończą się błędem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Istio.",
+      "solution": "Wniosek: Aplikacja startuje przed proxy mesh.\nSprawdzenie: Logi startu.\nOdbiór: holdApplicationUntilProxyStarts / native sidecar.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "mTLS STRICT i klienci spoza mesh — przygotuj analizę i test poprawki.\nPo włączeniu STRICT zewnętrzny job nie łączy się z serwisem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Migracja.",
+      "solution": "Wniosek: Klient bez certyfikatu mesh.\nSprawdzenie: Polityka PeerAuthentication.\nOdbiór: Tryb PERMISSIVE na czas migracji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ingress bez host — przygotuj analizę i test poprawki.\nReguła bez host łapie żądania na każdą nazwę i adres IP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ekspozycja.",
+      "solution": "Wniosek: Brak pola host.\nSprawdzenie: Test z obcym Host.\nOdbiór: Host w każdej regule.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rewrite psuje aplikację — przygotuj analizę i test poprawki.\nPo rewrite-target aplikacja zwraca 404 na zasobach statycznych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rewrite.",
+      "solution": "Wniosek: Ścieżka bazowa aplikacji nie zgadza się z publiczną.\nSprawdzenie: Logi aplikacji.\nOdbiór: server.servlet.context-path zgodny z publiczną ścieżką.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki z laboratorium: /orders/123 → 200 → orders (path /orders/123?x=1); /users → 200 → users (path /users); / → 404 (404 page not found); /ordersX → 200 → orders (path /ordersX); http:// → 404 (404 page not found). Wyjaśnij każdy wynik regułami Ingress i adnotacjami.",
+      "hint": "Prefix, brak reguły, entrypoints.",
+      "solution": "/orders/123 i /users pasują do reguł Prefix. / nie pasuje do żadnej — 404 kontrolera. /ordersX: Traefik dopasował prefiks napisu „/orders” (specyfikacja wymaga dopasowania elementów — wynik byłby 404). HTTP: adnotacja router.entrypoints=websecure ogranicza trasę do 443, na 80 brak trasy → 404."
+    },
+    {
+      "prompt": "Nagłówki w aplikacji: Host=shop.lab.test, X-Forwarded-For=10.42.0.27, X-Forwarded-Proto=https, połączenie od 10.42.0.7. Jak skonfigurować Spring Boot, by request.getRemoteAddr() i getScheme() zwracały wartości klienta, i dlaczego trzeba ograniczyć zaufane proxy?",
+      "hint": "forward-headers-strategy, internal-proxies.",
+      "solution": "server.forward-headers-strategy=framework (ForwardedHeaderFilter) lub native + server.tomcat.remoteip.internal-proxies=<wzorzec adresów podów kontrolera>. Wtedy getRemoteAddr()=10.42.0.27, getScheme()=https. Ograniczenie: inaczej klient może sam wysłać X-Forwarded-For i podszyć się pod dowolny adres (omijanie limitów, fałszowanie audytu)."
+    },
+    {
+      "prompt": "Przy SNI inny.lab.test kontroler podał: subject=CN=TRAEFIK DEFAULT CERT, issuer=CN=TRAEFIK DEFAULT CERT. Wymień trzy sytuacje produkcyjne prowadzące do tego objawu i jak każdą wykryć.",
+      "hint": "Secret, host, namespace.",
+      "solution": "1) Secret TLS w innym namespace lub o innej nazwie niż w Ingress — zdarzenia kontrolera/kubectl describe ingress. 2) Host klienta nie jest w sekcji tls.hosts / SAN certyfikatu — s_client z tym SNI. 3) Klient bez SNI (stare biblioteki, połączenie po IP) — s_client bez -servername. Monitoring: alert, gdy wystawca = domyślny certyfikat kontrolera."
+    },
+    {
+      "prompt": "Aplikacja ma ścieżki /admin (panel) i /admin-api-public (publiczne API). Ingress kieruje Prefix /admin do usługi admin z dodatkowym uwierzytelnianiem w kontrolerze. Co pójdzie nie tak w kontrolerze zachowującym się jak Traefik z laboratorium i jak to naprawić?",
+      "hint": "Prefiks napisu.",
+      "solution": "/admin-api-public zostanie dopasowane do reguły /admin i trafi do usługi admin (albo przejdzie przez jej uwierzytelnianie). Naprawa: reguły z końcowym ukośnikiem (/admin/) lub Exact, osobne hosty dla panelu, testy ścieżek granicznych w CI na właściwym kontrolerze, a autoryzacja zawsze w aplikacji (Spring Security), nie tylko w routingu."
+    },
+    {
+      "prompt": "Czas żądania: przez Ingress z TLS 4,8 ms, bezpośrednio do Service po HTTP 1,6 ms (w klastrze, bez opóźnień sieci). Z czego składa się różnica i jak wygląda to przy RTT 40 ms z Internetu?",
+      "hint": "TLS + dodatkowy skok.",
+      "solution": "Różnica: handshake TLS z kontrolerem (kryptografia), dodatkowy skok proxy (parsowanie, routing, nowe połączenie lub pula do backendu). Przy RTT 40 ms dominują RTT: TCP (1 RTT) + TLS 1.3 (1 RTT) + żądanie (1 RTT) ≈ 120 ms; narzut kontrolera to pojedyncze ms. Keep-alive i HTTP/2 do Ingress usuwają koszt handshake’u dla kolejnych żądań."
+    },
+    {
+      "prompt": "Przepisz Ingress z laboratorium na Gateway API (Gateway + HTTPRoute), dodając przekierowanie HTTP → HTTPS i canary 10% dla users.",
+      "hint": "listeners, RequestRedirect, weight.",
+      "solution": "Gateway: listeners https (443, tls certificateRefs: shop-tls, hostname shop.lab.test) i http (80). HTTPRoute A (sectionName https): PathPrefix /orders/ → orders; PathPrefix /users/ → users weight 90 + users-canary weight 10. HTTPRoute B (sectionName http): filters RequestRedirect { scheme: https, statusCode: 301 }."
+    },
+    {
+      "prompt": "Service mesh z ponowieniami 3× i aplikacja z Resilience4j retry 3×. Zależność pada całkowicie. Ile wywołań trafi do zależności na jedno żądanie użytkownika i co z tym zrobić?",
+      "hint": "Mnożenie prób.",
+      "solution": "Aplikacja: 1 + 2 ponowienia = 3 próby; każda próba przez mesh: 1 + 2 = 3 → 9 wywołań (przy retry zdefiniowanym jako „3 ponowienia” nawet 4 × 4 = 16). Przy awarii to zalewa zależność (retry storm). Rozwiązanie: ponowienia w jednym miejscu, budżet ponowień, backoff z jitterem, circuit breaker, tylko dla operacji idempotentnych."
+    },
+    {
+      "prompt": "Wystawiasz aplikację Spring przez Ingress z TLS i ścieżkami do dwóch serwisów (cel Build Lab z planu). Napisz listę testów akceptacyjnych (6), które uruchomisz po wdrożeniu.",
+      "hint": "Routing, TLS, nagłówki, przekierowanie, ścieżki graniczne, błędy.",
+      "solution": "1) curl --resolve https://host/orders/1 → 200 z orders. 2) /users → 200 z users. 3) s_client -servername host → właściwy certyfikat, Verify 0. 4) http:// → 301 na https (lub brak trasy, jeśli tak zaprojektowano). 5) /ordersX i /admin-x → 404 (ścieżki graniczne). 6) aplikacja widzi X-Forwarded-Proto=https i prawdziwy adres klienta (endpoint diagnostyczny lub logi)."
+    },
+    {
+      "prompt": "Zdecyduj: Ingress, Gateway API czy service mesh dla: (a) jedna aplikacja Spring + panel admin, (b) 40 mikroserwisów w 8 zespołach, wymagany canary i rozdział ról, (c) wymóg audytu: wszystkie połączenia między serwisami szyfrowane i autoryzowane.",
+      "hint": "Złożoność vs potrzeby.",
+      "solution": "(a) Ingress (lub prosty Gateway) — mało reguł, jeden zespół. (b) Gateway API — rozdział ról (platforma: Gateway, zespoły: HTTPRoute), wagi w standardzie, ReferenceGrant. (c) Service mesh (lub Cilium z mTLS/WireGuard + polityki) — automatyczny mTLS i polityki autoryzacji między serwisami; Gateway API jako wejście."
+    },
+    {
+      "prompt": "Klient negocjował z Traefikiem: * ALPN: curl offers h2,http/1.1 | * SSL connection using TLSv1.3 / TLS_AES_128_GCM_SHA256 / x25519 / id-ecPublicKey | * ALPN: server accepted h2, a backend to prosty serwer HTTP/1.1. Opisz dwa połączenia (klient–Ingress i Ingress–backend) i kiedy trzeba zadbać o HTTP/2 do backendu.",
+      "hint": "Terminacja TLS.",
+      "solution": "Klient–Traefik: TLS 1.3, ALPN h2 (HTTP/2), certyfikat shop.lab.test. Traefik–backend: osobne połączenie HTTP/1.1 bez TLS w sieci klastra (do pod IP). HTTP/2 (h2c lub TLS) do backendu potrzebny dla gRPC i streamingu; TLS do backendu, gdy wymaga tego polityka (mTLS przez mesh lub backend TLS)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Certyfikat domyślny kontrolera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "C": "Trasa tylko na websecure, brak przekierowania",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: cert_other.",
+      "code": "Przeglądarka pokazuje „TRAEFIK DEFAULT CERT” / „Kubernetes Ingress Controller Fake Certificate”."
+    },
+    {
+      "question": "Certyfikat domyślny kontrolera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -servername host",
+        "B": "curl -v --resolve z właściwym Host",
+        "C": "curl -I http://",
+        "D": "Testy ścieżek granicznych"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: cert_other.",
+      "code": "Przeglądarka pokazuje „TRAEFIK DEFAULT CERT” / „Kubernetes Ingress Controller Fake Certificate”."
+    },
+    {
+      "question": "Certyfikat domyślny kontrolera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "B": "Middleware/adnotacja redirect, HSTS",
+        "C": "Poprawny host/path/ingressClassName",
+        "D": "Secret w namespace Ingress, poprawny SAN, cert-manager"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: cert_other.",
+      "code": "Przeglądarka pokazuje „TRAEFIK DEFAULT CERT” / „Kubernetes Ingress Controller Fake Certificate”."
+    },
+    {
+      "question": "404 z kontrolera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trasa tylko na websecure, brak przekierowania",
+        "B": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "C": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: /.",
+      "code": "Każde żądanie zwraca „404 page not found”."
+    },
+    {
+      "question": "404 z kontrolera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Testy ścieżek granicznych",
+        "B": "curl -I http://",
+        "C": "openssl s_client -servername host",
+        "D": "curl -v --resolve z właściwym Host"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /.",
+      "code": "Każde żądanie zwraca „404 page not found”."
+    },
+    {
+      "question": "404 z kontrolera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "B": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "C": "Poprawny host/path/ingressClassName",
+        "D": "Middleware/adnotacja redirect, HSTS"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /.",
+      "code": "Każde żądanie zwraca „404 page not found”."
+    },
+    {
+      "question": "/ordersX trafia do orders — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Kontroler dopasowuje Prefix jak prefiks napisu",
+        "C": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "D": "Trasa tylko na websecure, brak przekierowania"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: prefix_miss.",
+      "code": "Testy bezpieczeństwa: /admin-panel trafia do usługi /admin."
+    },
+    {
+      "question": "/ordersX trafia do orders — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Testy ścieżek granicznych",
+        "B": "openssl s_client -servername host",
+        "C": "curl -v --resolve z właściwym Host",
+        "D": "curl -I http://"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: prefix_miss.",
+      "code": "Testy bezpieczeństwa: /admin-panel trafia do usługi /admin."
+    },
+    {
+      "question": "/ordersX trafia do orders — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "B": "Poprawny host/path/ingressClassName",
+        "C": "Middleware/adnotacja redirect, HSTS",
+        "D": "Ukośnik na końcu, Exact, autoryzacja w aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: prefix_miss.",
+      "code": "Testy bezpieczeństwa: /admin-panel trafia do usługi /admin."
+    },
+    {
+      "question": "HTTP nie przekierowuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trasa tylko na websecure, brak przekierowania",
+        "B": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "C": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: http80.",
+      "code": "Wejście http:// zwraca 404 zamiast przekierowania."
+    },
+    {
+      "question": "HTTP nie przekierowuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Testy ścieżek granicznych",
+        "B": "curl -I http://",
+        "C": "curl -v --resolve z właściwym Host",
+        "D": "openssl s_client -servername host"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: http80.",
+      "code": "Wejście http:// zwraca 404 zamiast przekierowania."
+    },
+    {
+      "question": "HTTP nie przekierowuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "B": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "C": "Middleware/adnotacja redirect, HSTS",
+        "D": "Poprawny host/path/ingressClassName"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: http80.",
+      "code": "Wejście http:// zwraca 404 zamiast przekierowania."
+    },
+    {
+      "question": "Linki http:// w aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "C": "Kontroler dopasowuje Prefix jak prefiks napisu",
+        "D": "Aplikacja nie uwzględnia X-Forwarded-Proto"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: proto=https.",
+      "code": "Spring generuje linki i redirect_uri z http:// za Ingress z TLS."
+    },
+    {
+      "question": "Linki http:// w aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki w żądaniu do aplikacji",
+        "B": "openssl s_client -servername host",
+        "C": "Testy ścieżek granicznych",
+        "D": "curl -v --resolve z właściwym Host"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: proto=https.",
+      "code": "Spring generuje linki i redirect_uri z http:// za Ingress z TLS."
+    },
+    {
+      "question": "Linki http:// w aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "B": "forward-headers-strategy=framework",
+        "C": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "D": "Poprawny host/path/ingressClassName"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: proto=https.",
+      "code": "Spring generuje linki i redirect_uri z http:// za Ingress z TLS."
+    },
+    {
+      "question": "Adres klienta = kontroler — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Kontroler dopasowuje Prefix jak prefiks napisu",
+        "C": "request.getRemoteAddr() to pod kontrolera",
+        "D": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: peer vs xff.",
+      "code": "Logi i rate limiting widzą jeden adres."
+    },
+    {
+      "question": "Adres klienta = kontroler — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Testy ścieżek granicznych",
+        "B": "openssl s_client -servername host",
+        "C": "Porównać peer i X-Forwarded-For",
+        "D": "curl -v --resolve z właściwym Host"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: peer vs xff.",
+      "code": "Logi i rate limiting widzą jeden adres."
+    },
+    {
+      "question": "Adres klienta = kontroler — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "B": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "C": "Poprawny host/path/ingressClassName",
+        "D": "RemoteIp z zaufanymi proxy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: peer vs xff.",
+      "code": "Logi i rate limiting widzą jeden adres."
+    },
+    {
+      "question": "Fałszowanie X-Forwarded-For — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Aplikacja ufa nagłówkowi od każdego",
+        "C": "Kontroler dopasowuje Prefix jak prefiks napisu",
+        "D": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)"
+      },
+      "correct": "B",
+      "explanation": "Zaufani pośrednicy.",
+      "code": "Atakujący omija limit per IP, podając nagłówek."
+    },
+    {
+      "question": "Fałszowanie X-Forwarded-For — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test z własnym nagłówkiem",
+        "B": "Testy ścieżek granicznych",
+        "C": "curl -v --resolve z właściwym Host",
+        "D": "openssl s_client -servername host"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zaufani pośrednicy.",
+      "code": "Atakujący omija limit per IP, podając nagłówek."
+    },
+    {
+      "question": "Fałszowanie X-Forwarded-For — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ufaj tylko adresom proxy",
+        "B": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "C": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "D": "Poprawny host/path/ingressClassName"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zaufani pośrednicy.",
+      "code": "Atakujący omija limit per IP, podając nagłówek."
+    },
+    {
+      "question": "413 przy uploadzie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "C": "Limit rozmiaru ciała w kontrolerze",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "C",
+      "explanation": "proxy-body-size.",
+      "code": "Wysyłanie plików > 1 MB kończy się 413."
+    },
+    {
+      "question": "413 przy uploadzie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v --resolve z właściwym Host",
+        "B": "Testy ścieżek granicznych",
+        "C": "openssl s_client -servername host",
+        "D": "Konfiguracja kontrolera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. proxy-body-size.",
+      "code": "Wysyłanie plików > 1 MB kończy się 413."
+    },
+    {
+      "question": "413 przy uploadzie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny host/path/ingressClassName",
+        "B": "Zwiększenie limitu dla trasy",
+        "C": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "D": "Ukośnik na końcu, Exact, autoryzacja w aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. proxy-body-size.",
+      "code": "Wysyłanie plików > 1 MB kończy się 413."
+    },
+    {
+      "question": "504 przy długim raporcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "B": "Kontroler dopasowuje Prefix jak prefiks napisu",
+        "C": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "D": "Timeout proxy krótszy niż żądanie"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 11.",
+      "code": "Generowanie raportu (90 s) zwraca 504."
+    },
+    {
+      "question": "504 przy długim raporcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi kontrolera",
+        "B": "curl -v --resolve z właściwym Host",
+        "C": "openssl s_client -servername host",
+        "D": "Testy ścieżek granicznych"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 11.",
+      "code": "Generowanie raportu (90 s) zwraca 504."
+    },
+    {
+      "question": "504 przy długim raporcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "B": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "C": "Asynchroniczne zadanie lub dłuższy timeout trasy",
+        "D": "Poprawny host/path/ingressClassName"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 11.",
+      "code": "Generowanie raportu (90 s) zwraca 504."
+    },
+    {
+      "question": "WebSocket się zrywa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "B": "Timeout bezczynności proxy",
+        "C": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "B",
+      "explanation": "Długie połączenia.",
+      "code": "Połączenia WebSocket kończą się po 60 s."
+    },
+    {
+      "question": "WebSocket się zrywa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi i konfiguracja",
+        "B": "openssl s_client -servername host",
+        "C": "Testy ścieżek granicznych",
+        "D": "curl -v --resolve z właściwym Host"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Długie połączenia.",
+      "code": "Połączenia WebSocket kończą się po 60 s."
+    },
+    {
+      "question": "WebSocket się zrywa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "B": "Poprawny host/path/ingressClassName",
+        "C": "Ping/pong, dłuższy timeout",
+        "D": "Ukośnik na końcu, Exact, autoryzacja w aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Długie połączenia.",
+      "code": "Połączenia WebSocket kończą się po 60 s."
+    },
+    {
+      "question": "gRPC przez Ingress — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kontroler dopasowuje Prefix jak prefiks napisu",
+        "B": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "C": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "D": "Backend wywoływany HTTP/1.1"
+      },
+      "correct": "D",
+      "explanation": "HTTP/2.",
+      "code": "gRPC zwraca błędy protokołu."
+    },
+    {
+      "question": "gRPC przez Ingress — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -servername host",
+        "B": "Konfiguracja protokołu backendu",
+        "C": "curl -v --resolve z właściwym Host",
+        "D": "Testy ścieżek granicznych"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. HTTP/2.",
+      "code": "gRPC zwraca błędy protokołu."
+    },
+    {
+      "question": "gRPC przez Ingress — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "B": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "C": "Poprawny host/path/ingressClassName",
+        "D": "h2c/HTTPS do backendu, GRPCRoute"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. HTTP/2.",
+      "code": "gRPC zwraca błędy protokołu."
+    },
+    {
+      "question": "Dwa kontrolery — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Brak ingressClassName / domyślna klasa",
+        "C": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "B",
+      "explanation": "ingressClassName.",
+      "code": "Ingress obsługują naraz dwa kontrolery, wyniki losowe."
+    },
+    {
+      "question": "Dwa kontrolery — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v --resolve z właściwym Host",
+        "B": "openssl s_client -servername host",
+        "C": "kubectl get ingressclass",
+        "D": "Testy ścieżek granicznych"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. ingressClassName.",
+      "code": "Ingress obsługują naraz dwa kontrolery, wyniki losowe."
+    },
+    {
+      "question": "Dwa kontrolery — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Jawna klasa",
+        "B": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "C": "Poprawny host/path/ingressClassName",
+        "D": "Secret w namespace Ingress, poprawny SAN, cert-manager"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. ingressClassName.",
+      "code": "Ingress obsługują naraz dwa kontrolery, wyniki losowe."
+    },
+    {
+      "question": "Secret w innym namespace — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ingress nie może odwołać się do Secretu z innego namespace",
+        "B": "Kontroler dopasowuje Prefix jak prefiks napisu",
+        "C": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "D": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)"
+      },
+      "correct": "A",
+      "explanation": "Gateway API.",
+      "code": "Certyfikat w namespace infra, Ingress w shop."
+    },
+    {
+      "question": "Secret w innym namespace — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v --resolve z właściwym Host",
+        "B": "openssl s_client -servername host",
+        "C": "Zdarzenia kontrolera",
+        "D": "Testy ścieżek granicznych"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Gateway API.",
+      "code": "Certyfikat w namespace infra, Ingress w shop."
+    },
+    {
+      "question": "Secret w innym namespace — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "B": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "C": "Poprawny host/path/ingressClassName",
+        "D": "Secret w shop lub Gateway API z ReferenceGrant"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Gateway API.",
+      "code": "Certyfikat w namespace infra, Ingress w shop."
+    },
+    {
+      "question": "Wygasły certyfikat — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Ręcznie wgrany certyfikat wygasł",
+        "C": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "B",
+      "explanation": "09/05.",
+      "code": "Rano klienci zgłaszają błąd certyfikatu."
+    },
+    {
+      "question": "Wygasły certyfikat — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Testy ścieżek granicznych",
+        "B": "openssl s_client -servername host",
+        "C": "x509 -dates",
+        "D": "curl -v --resolve z właściwym Host"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 09/05.",
+      "code": "Rano klienci zgłaszają błąd certyfikatu."
+    },
+    {
+      "question": "Wygasły certyfikat — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "B": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "C": "Poprawny host/path/ingressClassName",
+        "D": "cert-manager i alert 30 dni"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 09/05.",
+      "code": "Rano klienci zgłaszają błąd certyfikatu."
+    },
+    {
+      "question": "Canary przez adnotacje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nieprzenośne adnotacje",
+        "B": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "C": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "A",
+      "explanation": "Gateway API.",
+      "code": "Podział ruchu 90/10 działa tylko w jednym kontrolerze."
+    },
+    {
+      "question": "Canary przez adnotacje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -servername host",
+        "B": "Porównanie konfiguracji",
+        "C": "curl -v --resolve z właściwym Host",
+        "D": "Testy ścieżek granicznych"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Gateway API.",
+      "code": "Podział ruchu 90/10 działa tylko w jednym kontrolerze."
+    },
+    {
+      "question": "Canary przez adnotacje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "HTTPRoute z wagami",
+        "B": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "C": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "D": "Poprawny host/path/ingressClassName"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Gateway API.",
+      "code": "Podział ruchu 90/10 działa tylko w jednym kontrolerze."
+    },
+    {
+      "question": "Podwójne ponowienia w mesh — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Ponowienia w aplikacji i mesh (3 × 3)",
+        "C": "Kontroler dopasowuje Prefix jak prefiks napisu",
+        "D": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)"
+      },
+      "correct": "B",
+      "explanation": "Mesh.",
+      "code": "Przy awarii zależności obciążenie rośnie 9×."
+    },
+    {
+      "question": "Podwójne ponowienia w mesh — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v --resolve z właściwym Host",
+        "B": "openssl s_client -servername host",
+        "C": "Testy ścieżek granicznych",
+        "D": "Konfiguracja retry obu warstw"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Mesh.",
+      "code": "Przy awarii zależności obciążenie rośnie 9×."
+    },
+    {
+      "question": "Podwójne ponowienia w mesh — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "B": "Poprawny host/path/ingressClassName",
+        "C": "Ponowienia w jednym miejscu, budżet ponowień",
+        "D": "Ukośnik na końcu, Exact, autoryzacja w aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Mesh.",
+      "code": "Przy awarii zależności obciążenie rośnie 9×."
+    },
+    {
+      "question": "Sidecar startuje po aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja startuje przed proxy mesh",
+        "B": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "C": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "A",
+      "explanation": "Istio.",
+      "code": "Pierwsze połączenia aplikacji po starcie poda kończą się błędem."
+    },
+    {
+      "question": "Sidecar startuje po aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -servername host",
+        "B": "Testy ścieżek granicznych",
+        "C": "Logi startu",
+        "D": "curl -v --resolve z właściwym Host"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Istio.",
+      "code": "Pierwsze połączenia aplikacji po starcie poda kończą się błędem."
+    },
+    {
+      "question": "Sidecar startuje po aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny host/path/ingressClassName",
+        "B": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "C": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "D": "holdApplicationUntilProxyStarts / native sidecar"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Istio.",
+      "code": "Pierwsze połączenia aplikacji po starcie poda kończą się błędem."
+    },
+    {
+      "question": "mTLS STRICT i klienci spoza mesh — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "B": "Klient bez certyfikatu mesh",
+        "C": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "B",
+      "explanation": "Migracja.",
+      "code": "Po włączeniu STRICT zewnętrzny job nie łączy się z serwisem."
+    },
+    {
+      "question": "mTLS STRICT i klienci spoza mesh — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Testy ścieżek granicznych",
+        "B": "curl -v --resolve z właściwym Host",
+        "C": "Polityka PeerAuthentication",
+        "D": "openssl s_client -servername host"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Migracja.",
+      "code": "Po włączeniu STRICT zewnętrzny job nie łączy się z serwisem."
+    },
+    {
+      "question": "mTLS STRICT i klienci spoza mesh — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tryb PERMISSIVE na czas migracji",
+        "B": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "C": "Poprawny host/path/ingressClassName",
+        "D": "Ukośnik na końcu, Exact, autoryzacja w aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Migracja.",
+      "code": "Po włączeniu STRICT zewnętrzny job nie łączy się z serwisem."
+    },
+    {
+      "question": "Ingress bez host — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "B": "Brak pola host",
+        "C": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress",
+        "D": "Kontroler dopasowuje Prefix jak prefiks napisu"
+      },
+      "correct": "B",
+      "explanation": "Ekspozycja.",
+      "code": "Reguła bez host łapie żądania na każdą nazwę i adres IP."
+    },
+    {
+      "question": "Ingress bez host — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v --resolve z właściwym Host",
+        "B": "openssl s_client -servername host",
+        "C": "Testy ścieżek granicznych",
+        "D": "Test z obcym Host"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ekspozycja.",
+      "code": "Reguła bez host łapie żądania na każdą nazwę i adres IP."
+    },
+    {
+      "question": "Ingress bez host — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny host/path/ingressClassName",
+        "B": "Host w każdej regule",
+        "C": "Ukośnik na końcu, Exact, autoryzacja w aplikacji",
+        "D": "Secret w namespace Ingress, poprawny SAN, cert-manager"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ekspozycja.",
+      "code": "Reguła bez host łapie żądania na każdą nazwę i adres IP."
+    },
+    {
+      "question": "Rewrite psuje aplikację — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ścieżka bazowa aplikacji nie zgadza się z publiczną",
+        "B": "Brak lub zły Secret TLS dla hosta (namespace, nazwa, SAN)",
+        "C": "Kontroler dopasowuje Prefix jak prefiks napisu",
+        "D": "Host lub ścieżka nie pasuje do żadnej reguły, zła klasa Ingress"
+      },
+      "correct": "A",
+      "explanation": "Rewrite.",
+      "code": "Po rewrite-target aplikacja zwraca 404 na zasobach statycznych."
+    },
+    {
+      "question": "Rewrite psuje aplikację — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v --resolve z właściwym Host",
+        "B": "Testy ścieżek granicznych",
+        "C": "openssl s_client -servername host",
+        "D": "Logi aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rewrite.",
+      "code": "Po rewrite-target aplikacja zwraca 404 na zasobach statycznych."
+    },
+    {
+      "question": "Rewrite psuje aplikację — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny host/path/ingressClassName",
+        "B": "Secret w namespace Ingress, poprawny SAN, cert-manager",
+        "C": "server.servlet.context-path zgodny z publiczną ścieżką",
+        "D": "Ukośnik na końcu, Exact, autoryzacja w aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rewrite.",
+      "code": "Po rewrite-target aplikacja zwraca 404 na zasobach statycznych."
+    },
+    {
+      "question": "Czym jest obiekt Ingress?",
+      "options": {
+        "A": "Zbiorem reguł HTTP(S) realizowanym przez kontroler",
+        "B": "Kontrolerem ruchu",
+        "C": "Polityką sieci",
+        "D": "Service typu LoadBalancer"
+      },
+      "correct": "A",
+      "explanation": "Bez kontrolera nic nie robi."
+    },
+    {
+      "question": "Które pole wskazuje kontroler obsługujący Ingress?",
+      "options": {
+        "A": "gatewayClassName",
+        "B": "ingressClassName",
+        "C": "className",
+        "D": "controllerName"
+      },
+      "correct": "B",
+      "explanation": "Spec."
+    },
+    {
+      "question": "Jakiego typu Secret wymaga sekcja tls Ingress?",
+      "options": {
+        "A": "Opaque zawsze",
+        "B": "docker-registry",
+        "C": "service-account-token",
+        "D": "kubernetes.io/tls"
+      },
+      "correct": "D",
+      "explanation": "tls.crt i tls.key."
+    },
+    {
+      "question": "Gdzie musi być Secret TLS dla Ingress?",
+      "options": {
+        "A": "Dowolnie",
+        "B": "W kube-system",
+        "C": "W tym samym namespace co Ingress",
+        "D": "W namespace kontrolera"
+      },
+      "correct": "C",
+      "explanation": "Ograniczenie Ingress."
+    },
+    {
+      "question": "Co poda kontroler przy nieznanym SNI?",
+      "options": {
+        "A": "Swój domyślny certyfikat",
+        "B": "Brak certyfikatu",
+        "C": "Błąd DNS",
+        "D": "Certyfikat pierwszego Ingress"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak według specyfikacji działa pathType Prefix?",
+      "options": {
+        "A": "Wyrażenie regularne",
+        "B": "Dopasowanie po elementach ścieżki rozdzielonych /",
+        "C": "Dokładne dopasowanie",
+        "D": "Dowolny prefiks napisu"
+      },
+      "correct": "B",
+      "explanation": "/foo nie pasuje do /foobar."
+    },
+    {
+      "question": "Jak Traefik w laboratorium potraktował /ordersX przy Prefix /orders?",
+      "options": {
+        "A": "Przekierował",
+        "B": "Odrzucił TLS",
+        "C": "404",
+        "D": "Skierował do orders (prefiks napisu)"
+      },
+      "correct": "D",
+      "explanation": "Różnice kontrolerów."
+    },
+    {
+      "question": "Który nagłówek niesie adres klienta za proxy?",
+      "options": {
+        "A": "X-Real-Host",
+        "B": "Via",
+        "C": "X-Forwarded-For",
+        "D": "Forwarded-Port"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Który nagłówek mówi aplikacji, że klient użył HTTPS?",
+      "options": {
+        "A": "X-Forwarded-Host",
+        "B": "X-Forwarded-Proto",
+        "C": "X-Scheme-Secure",
+        "D": "Upgrade"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: https."
+    },
+    {
+      "question": "Jaka właściwość Spring Boot obsługuje nagłówki proxy?",
+      "options": {
+        "A": "server.use-forward-headers zawsze",
+        "B": "server.proxy.enabled",
+        "C": "server.forward-headers-strategy",
+        "D": "spring.mvc.proxy"
+      },
+      "correct": "C",
+      "explanation": "framework/native."
+    },
+    {
+      "question": "Jakie obiekty definiuje Gateway API?",
+      "options": {
+        "A": "GatewayClass, Gateway, HTTPRoute (i inne trasy)",
+        "B": "NetworkPolicy",
+        "C": "Service i Endpoint",
+        "D": "Ingress i IngressClass"
+      },
+      "correct": "A",
+      "explanation": "Rozdział ról."
+    },
+    {
+      "question": "Kto zwykle zarządza obiektem Gateway?",
+      "options": {
+        "A": "Klient",
+        "B": "Dostawca DNS",
+        "C": "Każdy zespół aplikacji",
+        "D": "Zespół platformy"
+      },
+      "correct": "D",
+      "explanation": "HTTPRoute — zespoły aplikacji."
+    },
+    {
+      "question": "Co umożliwia ReferenceGrant?",
+      "options": {
+        "A": "DNS",
+        "B": "TLS",
+        "C": "Ponowienia",
+        "D": "Odwołania między namespace’ami w Gateway API"
+      },
+      "correct": "D",
+      "explanation": "Zgoda właściciela."
+    },
+    {
+      "question": "Czym jest tryb ambient w Istio?",
+      "options": {
+        "A": "Tryb wyłączony",
+        "B": "Tryb tylko Ingress",
+        "C": "Mesh bez sidecarów: ztunnel na węźle i opcjonalny waypoint L7",
+        "D": "Tryb bez mTLS"
+      },
+      "correct": "C",
+      "explanation": "Istio."
+    },
+    {
+      "question": "Co daje service mesh bez zmian w kodzie?",
+      "options": {
+        "A": "Szybszy GC",
+        "B": "Automatyczny mTLS między serwisami",
+        "C": "Schemat bazy",
+        "D": "Uwierzytelnianie użytkowników"
+      },
+      "correct": "B",
+      "explanation": "Tożsamość usług."
+    },
+    {
+      "question": "Jaki kod zwrócił Traefik dla ścieżki bez reguły w laboratorium?",
+      "options": {
+        "A": "404",
+        "B": "502",
+        "C": "301",
+        "D": "503"
+      },
+      "correct": "A",
+      "explanation": "page not found."
+    },
+    {
+      "question": "Jaki adres widziała aplikacja jako źródło połączenia w laboratorium?",
+      "options": {
+        "A": "Pod Traefika",
+        "B": "127.0.0.1",
+        "C": "Węzeł",
+        "D": "Pod klienta"
+      },
+      "correct": "A",
+      "explanation": "peer."
+    },
+    {
+      "question": "Jaki protokół HTTP wynegocjował klient z Traefikiem w laboratorium?",
+      "options": {
+        "A": "HTTP/3",
+        "B": "HTTP/2 (ALPN h2)",
+        "C": "SPDY",
+        "D": "HTTP/1.0"
+      },
+      "correct": "B",
+      "explanation": "ALPN."
+    },
+    {
+      "question": "Jaką wartość miał X-Forwarded-Proto w laboratorium?",
+      "options": {
+        "A": "wss",
+        "B": "http",
+        "C": "tcp",
+        "D": "https"
+      },
+      "correct": "D",
+      "explanation": "TLS na Ingress."
+    },
+    {
+      "question": "Co pokazał s_client przy SNI shop.lab.test?",
+      "options": {
+        "A": "Wygasły certyfikat",
+        "B": "Brak certyfikatu",
+        "C": "Certyfikat CN=shop.lab.test od Shop Lab CA, weryfikacja OK",
+        "D": "TRAEFIK DEFAULT CERT"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Dlaczego http:// dało 404?",
+      "options": {
+        "A": "Zły certyfikat",
+        "B": "Brak serwisu",
+        "C": "DNS",
+        "D": "Trasa przypięta tylko do wejścia websecure (443)"
+      },
+      "correct": "D",
+      "explanation": "Adnotacja Traefika.",
+      "code": "Wyniki z laboratorium: /orders/123 → 200 → orders (path /orders/123?x=1); /users → 200 → users (path /users); / → 404 (404 page not found); /ordersX → 200 → orders (path /ordersX); http:// → 404 (404 page not found). Wyjaśnij każdy wynik regułami Ingress i adnotacjami."
+    },
+    {
+      "question": "Jaki wynik dla /ordersX wymaga specyfikacja Prefix?",
+      "options": {
+        "A": "502",
+        "B": "404 (brak dopasowania elementu)",
+        "C": "301",
+        "D": "200 orders"
+      },
+      "correct": "B",
+      "explanation": "Element ścieżki.",
+      "code": "Wyniki z laboratorium: /orders/123 → 200 → orders (path /orders/123?x=1); /users → 200 → users (path /users); / → 404 (404 page not found); /ordersX → 200 → orders (path /ordersX); http:// → 404 (404 page not found). Wyjaśnij każdy wynik regułami Ingress i adnotacjami."
+    },
+    {
+      "question": "Jaki adres to 10.42.0.7?",
+      "options": {
+        "A": "Pod kontrolera Traefik",
+        "B": "Service orders",
+        "C": "Klient",
+        "D": "Węzeł"
+      },
+      "correct": "A",
+      "explanation": "Proxy.",
+      "code": "Nagłówki w aplikacji: Host=shop.lab.test, X-Forwarded-For=10.42.0.27, X-Forwarded-Proto=https, połączenie od 10.42.0.7. Jak skonfigurować Spring Boot, by request.getRemoteAddr() i getScheme() zwracały wartości klienta, i dlaczego trzeba ograniczyć zaufane proxy?"
+    },
+    {
+      "question": "Dlaczego ograniczać zaufane proxy?",
+      "options": {
+        "A": "Dla TLS",
+        "B": "Dla wydajności",
+        "C": "By klient nie mógł sfałszować X-Forwarded-For",
+        "D": "Dla DNS"
+      },
+      "correct": "C",
+      "explanation": "Bezpieczeństwo.",
+      "code": "Nagłówki w aplikacji: Host=shop.lab.test, X-Forwarded-For=10.42.0.27, X-Forwarded-Proto=https, połączenie od 10.42.0.7. Jak skonfigurować Spring Boot, by request.getRemoteAddr() i getScheme() zwracały wartości klienta, i dlaczego trzeba ograniczyć zaufane proxy?"
+    },
+    {
+      "question": "Jak wykryć certyfikat domyślny z terminala?",
+      "options": {
+        "A": "openssl s_client -servername <host> i sprawdzić subject/issuer",
+        "B": "dig",
+        "C": "curl -k",
+        "D": "kubectl logs aplikacji"
+      },
+      "correct": "A",
+      "explanation": "09/05.",
+      "code": "Przy SNI inny.lab.test kontroler podał: subject=CN=TRAEFIK DEFAULT CERT, issuer=CN=TRAEFIK DEFAULT CERT. Wymień trzy sytuacje produkcyjne prowadzące do tego objawu i jak każdą wykryć."
+    },
+    {
+      "question": "Co spowoduje klient bez SNI?",
+      "options": {
+        "A": "Błąd DNS",
+        "B": "Certyfikat domyślny kontrolera",
+        "C": "Poprawny certyfikat",
+        "D": "HTTP/3"
+      },
+      "correct": "B",
+      "explanation": "SNI wybiera certyfikat.",
+      "code": "Przy SNI inny.lab.test kontroler podał: subject=CN=TRAEFIK DEFAULT CERT, issuer=CN=TRAEFIK DEFAULT CERT. Wymień trzy sytuacje produkcyjne prowadzące do tego objawu i jak każdą wykryć."
+    },
+    {
+      "question": "Gdzie musi być ostateczna autoryzacja?",
+      "options": {
+        "A": "W DNS",
+        "B": "W kontrolerze Ingress",
+        "C": "W certyfikacie",
+        "D": "W aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Defense in depth.",
+      "code": "Aplikacja ma ścieżki /admin (panel) i /admin-api-public (publiczne API). Ingress kieruje Prefix /admin do usługi admin z dodatkowym uwierzytelnianiem w kontrolerze. Co pójdzie nie tak w kontrolerze zachowującym się jak Traefik z laboratorium i jak to naprawić?"
+    },
+    {
+      "question": "Jak zawęzić dopasowanie?",
+      "options": {
+        "A": "Dodać host *",
+        "B": "Wyłączyć TLS",
+        "C": "Ukośnik na końcu lub Exact",
+        "D": "Usunąć pathType"
+      },
+      "correct": "C",
+      "explanation": "Granice ścieżek.",
+      "code": "Aplikacja ma ścieżki /admin (panel) i /admin-api-public (publiczne API). Ingress kieruje Prefix /admin do usługi admin z dodatkowym uwierzytelnianiem w kontrolerze. Co pójdzie nie tak w kontrolerze zachowującym się jak Traefik z laboratorium i jak to naprawić?"
+    },
+    {
+      "question": "Co dominuje opóźnienie z Internetu?",
+      "options": {
+        "A": "RTT (TCP, TLS, żądanie)",
+        "B": "DNS w klastrze",
+        "C": "GC",
+        "D": "Narzut kontrolera"
+      },
+      "correct": "A",
+      "explanation": "Sieć.",
+      "code": "Czas żądania: przez Ingress z TLS 4,8 ms, bezpośrednio do Service po HTTP 1,6 ms (w klastrze, bez opóźnień sieci). Z czego składa się różnica i jak wygląda to przy RTT 40 ms z Internetu?"
+    },
+    {
+      "question": "Co zmniejsza koszt TLS dla kolejnych żądań?",
+      "options": {
+        "A": "Krótszy certyfikat",
+        "B": "Keep-alive / HTTP/2 do Ingress",
+        "C": "HTTP/1.0",
+        "D": "Brak SNI"
+      },
+      "correct": "B",
+      "explanation": "Reużycie.",
+      "code": "Czas żądania: przez Ingress z TLS 4,8 ms, bezpośrednio do Service po HTTP 1,6 ms (w klastrze, bez opóźnień sieci). Z czego składa się różnica i jak wygląda to przy RTT 40 ms z Internetu?"
+    },
+    {
+      "question": "Gdzie w Gateway API definiuje się certyfikat?",
+      "options": {
+        "A": "W adnotacji",
+        "B": "W Service",
+        "C": "W listenerze Gateway (tls.certificateRefs)",
+        "D": "W HTTPRoute"
+      },
+      "correct": "C",
+      "explanation": "Gateway.",
+      "code": "Przepisz Ingress z laboratorium na Gateway API (Gateway + HTTPRoute), dodając przekierowanie HTTP → HTTPS i canary 10% dla users."
+    },
+    {
+      "question": "Jak zrobić canary 10%?",
+      "options": {
+        "A": "DNS round-robin",
+        "B": "Dwa Ingressy",
+        "C": "Adnotacja",
+        "D": "weight w backendRefs HTTPRoute"
+      },
+      "correct": "D",
+      "explanation": "Standard.",
+      "code": "Przepisz Ingress z laboratorium na Gateway API (Gateway + HTTPRoute), dodając przekierowanie HTTP → HTTPS i canary 10% dla users."
+    },
+    {
+      "question": "Ile wywołań przy 3 próbach w aplikacji i 3 w mesh?",
+      "options": {
+        "A": "6",
+        "B": "27",
+        "C": "3",
+        "D": "9"
+      },
+      "correct": "D",
+      "explanation": "3 × 3.",
+      "code": "Service mesh z ponowieniami 3× i aplikacja z Resilience4j retry 3×. Zależność pada całkowicie. Ile wywołań trafi do zależności na jedno żądanie użytkownika i co z tym zrobić?"
+    },
+    {
+      "question": "Co zapobiega retry storm?",
+      "options": {
+        "A": "Ponowienia w jednym miejscu, budżet i circuit breaker",
+        "B": "Więcej replik",
+        "C": "Krótszy DNS TTL",
+        "D": "HTTP/1.0"
+      },
+      "correct": "A",
+      "explanation": "Odporność.",
+      "code": "Service mesh z ponowieniami 3× i aplikacja z Resilience4j retry 3×. Zależność pada całkowicie. Ile wywołań trafi do zależności na jedno żądanie użytkownika i co z tym zrobić?"
+    },
+    {
+      "question": "Który test łapie problem z SNI/Secretem?",
+      "options": {
+        "A": "dig",
+        "B": "openssl s_client -servername host",
+        "C": "curl http://",
+        "D": "kubectl get pods"
+      },
+      "correct": "B",
+      "explanation": "Certyfikat.",
+      "code": "Wystawiasz aplikację Spring przez Ingress z TLS i ścieżkami do dwóch serwisów (cel Build Lab z planu). Napisz listę testów akceptacyjnych (6), które uruchomisz po wdrożeniu."
+    },
+    {
+      "question": "Który test łapie różnice Prefix?",
+      "options": {
+        "A": "Test DNS",
+        "B": "Test TLS",
+        "C": "Żądania na ścieżki graniczne (np. /ordersX)",
+        "D": "Test 200 na /orders"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Wystawiasz aplikację Spring przez Ingress z TLS i ścieżkami do dwóch serwisów (cel Build Lab z planu). Napisz listę testów akceptacyjnych (6), które uruchomisz po wdrożeniu."
+    },
+    {
+      "question": "Co wybrać przy wielu zespołach i potrzebie canary?",
+      "options": {
+        "A": "Gateway API",
+        "B": "Sam Ingress z adnotacjami",
+        "C": "NodePort",
+        "D": "hostNetwork"
+      },
+      "correct": "A",
+      "explanation": "Rozdział ról.",
+      "code": "Zdecyduj: Ingress, Gateway API czy service mesh dla: (a) jedna aplikacja Spring + panel admin, (b) 40 mikroserwisów w 8 zespołach, wymagany canary i rozdział ról, (c) wymóg audytu: wszystkie połączenia między serwisami szyfrowane i autoryzowane."
+    },
+    {
+      "question": "Co zapewnia mTLS między wszystkimi serwisami?",
+      "options": {
+        "A": "Ingress",
+        "B": "Gateway API sam",
+        "C": "Service mesh",
+        "D": "DNS"
+      },
+      "correct": "C",
+      "explanation": "Wschód–zachód.",
+      "code": "Zdecyduj: Ingress, Gateway API czy service mesh dla: (a) jedna aplikacja Spring + panel admin, (b) 40 mikroserwisów w 8 zespołach, wymagany canary i rozdział ról, (c) wymóg audytu: wszystkie połączenia między serwisami szyfrowane i autoryzowane."
+    },
+    {
+      "question": "Jakim protokołem Traefik łączył się z backendem?",
+      "options": {
+        "A": "gRPC",
+        "B": "HTTP/2 z TLS",
+        "C": "HTTP/3",
+        "D": "HTTP/1.1 bez TLS"
+      },
+      "correct": "D",
+      "explanation": "Terminacja.",
+      "code": "Klient negocjował z Traefikiem: * ALPN: curl offers h2,http/1.1 | * SSL connection using TLSv1.3 / TLS_AES_128_GCM_SHA256 / x25519 / id-ecPublicKey | * ALPN: server accepted h2, a backend to prosty serwer HTTP/1.1. Opisz dwa połączenia (klient–Ingress i Ingress–backend) i kiedy trzeba zadbać o HTTP/2 do backendu."
+    },
+    {
+      "question": "Kiedy potrzebne HTTP/2 do backendu?",
+      "options": {
+        "A": "Nigdy",
+        "B": "Dla gRPC i streamingu",
+        "C": "Dla przekierowań",
+        "D": "Zawsze dla REST"
+      },
+      "correct": "B",
+      "explanation": "h2c.",
+      "code": "Klient negocjował z Traefikiem: * ALPN: curl offers h2,http/1.1 | * SSL connection using TLSv1.3 / TLS_AES_128_GCM_SHA256 / x25519 / id-ecPublicKey | * ALPN: server accepted h2, a backend to prosty serwer HTTP/1.1. Opisz dwa połączenia (klient–Ingress i Ingress–backend) i kiedy trzeba zadbać o HTTP/2 do backendu."
+    }
+  ]
 }
