@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Brak timeoutu to przyszła awaria",
+      "body": "Każde wywołanie sieciowe może trwać wiecznie: partner zawiesza się, sieć gubi pakiety, baza czeka na blokadę. Bez limitu czasu wątek obsługujący żądanie czeka razem z nim — a pula wątków Tomcata, połączeń JDBC czy klienta HTTP jest skończona. Jeden wolny partner potrafi w ten sposób zatrzymać cały serwis, także endpointy, które w ogóle go nie wołają. To jedna z najczęstszych przyczyn kaskadowych awarii mikroserwisów.\n\nW tej lekcji poznasz rodzaje timeoutów (connect, read/response, write, pool acquire, całkowity), budżet czasu w łańcuchu wywołań, propagację deadline’u (gRPC deadline, nagłówki), dobór wartości z rozkładu opóźnień (p99) oraz test, który dowodzi, że serwis przetrwa wolną zależność. Laboratorium (Failure Lab) uruchamia Spring Boot 3.4 z 10 wątkami Tomcata przed partnerem WireMock: najpierw bez timeoutu, potem z timeoutem i budżetem czasu propagowanym nagłówkiem.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Rodzaje timeoutów",
+      "body": "connect — nawiązanie połączenia TCP/TLS (brak odpowiedzi na SYN, 12/01); read/response — oczekiwanie na odpowiedź lub kolejne bajty; write — wysłanie danych do wolnego odbiorcy; pool acquire — czekanie na wolne połączenie z puli (Hikari connectionTimeout, HC5 connectionRequestTimeout, Reactor pendingAcquireTimeout); całkowity (deadline) — limit całej operacji niezależnie od faz. Do tego timeouty po stronie serwera: zapytania SQL (statement timeout), transakcji, żądania w proxy (11/02), bezczynności połączeń.\n\nWiększość bibliotek ma domyślnie brak limitu lub limit bardzo długi: JDK HttpClient — brak (12/05), RestTemplate z SimpleClientHttpRequestFactory — brak, Hikari connectionTimeout — 30 s, pgjdbc socketTimeout — 0 (brak), nginx proxy_read_timeout — 60 s. Każdy z tych domyślnych wyborów to decyzja, której nie podjąłeś świadomie.",
+      "code": null,
+      "image": "netsec/ns12-07-1.svg",
+      "imageAlt": "Rodzaje timeoutów. connect: TCP/TLS: 1–3 s: brak SYN-ACK. read / response: odpowiedź: z p99: pool acquire: krótko. Deadline: cała operacja: budżet SLO: propagowany dalej. Domyślnie: brak lub bardzo długo."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kolejka do jednego okienka",
+      "body": "Tomcat z 10 wątkami to urząd z 10 urzędnikami. Partner bez timeoutu to telefon, który urzędnik wykonuje dla każdego interesanta — i czeka na słuchawce, aż ktoś odbierze. Gdy partner przestaje odbierać, po chwili wszyscy urzędnicy siedzą ze słuchawką przy uchu, a interesant, który chce tylko odebrać gotowy dokument (/ping), stoi w kolejce, choć jego sprawa zajmuje sekundę. Timeout to zasada „czekasz na sygnał najwyżej pół minuty, potem przepraszasz i obsługujesz następnego”. Budżet czasu to kartka od interesanta: „mam 3 minuty do odjazdu autobusu” — nie ma sensu dzwonić, jeśli rozmowa potrwa dłużej.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Failure Lab: wolny partner i 10 wątków",
+      "body": "Partner (WireMock) odpowiada po 20 s; 15 równoległych /checkout, po 2 s pomiar.\n\nBez timeoutu: tomcat.threads.busy = 10 z 10, /ping (endpoint bez partnera): „000 3.002511” — curl zrezygnował po 3 s, serwis niedostępny dla wszystkich. Wyniki /checkout: 10 × 200 po ok. 20 s, 5 × przerwane przez klienta po 25 s (kod 000 — czekały w kolejce za zajętymi wątkami); czasy: 20,3 s i 25 s.\n\nZ timeoutem 500 ms: tomcat.threads.busy = 0 w chwili pomiaru, /ping: „200 0.006387”, wszystkie /checkout: 503 w maks. 1,19 s, treść: {\"ms\":517,\"partnerTimeoutMs\":500,\"error\":\"partner: HttpTimeoutException\"}.\n\nRóżnica nie polega na tym, że partner zaczął działać — nie działa w obu wariantach. Różnica jest taka, że z timeoutem awaria partnera zostaje awarią jednej funkcji, a nie całego serwisu.",
+      "code": null,
+      "image": "netsec/ns12-07-2.svg",
+      "imageAlt": "Failure Lab. Bez timeoutu: 10/10 wątków: /ping: 000: 5 żądań porzuconych. Timeout 500 ms: /checkout: 503: /ping: 200: wątki wolne. Partner: nie działa w obu: 20 s opóźnienia: awaria jednej funkcji. Laboratorium: Spring Boot 3.4, WireMock."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Budżet czasu z propagacją",
+      "body": "Fragment kontrolera z laboratorium: pozostały budżet z nagłówka, wczesna rezygnacja, timeout partnera z reszty budżetu, przekazanie deadline’u dalej.",
+      "code": "@GetMapping(\"/checkout\")\nResponseEntity<?> checkout(@RequestHeader(value = \"X-Deadline-Ms\", required = false) Long budget) {\n  long t0 = System.nanoTime();\n  doOwnWork();                                                     // własna praca (15 ms)\n  long remaining = budget - elapsedMs(t0) - 10;                    // 10 ms rezerwy na odpowiedź\n  if (remaining < 50)                                              // i tak nie zdążymy — nie obciążaj partnera\n    return ResponseEntity.status(504).body(Map.of(\"error\", \"budżet wyczerpany\"));\n  long partnerTimeout = Math.min(remaining, CONFIGURED_TIMEOUT_MS);\n  return partner(partnerTimeout).get().uri(\"/partner\")\n      .header(\"X-Deadline-Ms\", String.valueOf(partnerTimeout))    // partner wie, ile ma czasu\n      .retrieve().toEntity(String.class);\n}\n// gRPC: stub.withDeadlineAfter(remaining, MILLISECONDS) — deadline propaguje się automatycznie przez kolejne wywołania"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Spring Boot, WireMock i trzy scenariusze",
+      "body": "Driver uruchamia aplikację ns12_timeouts (eclipse-temurin:21-jre, SERVER_TOMCAT_THREADS_MAX=10, Actuator na 9090), WireMock 3.13 sterowany przez API administracyjne i klienta curl.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_07_timeouts_lab.py\n\nA bez timeoutu:    threads.busy=10, /ping 000 3.002511\n  /checkout: 000,000,000,000,000,200,200,200,200,200,200,200,200,200,200\nB timeout 500 ms:  threads.busy=0, /ping 200 0.006387\n  /checkout: 503 (maks. 1,19 s)  {\"ms\":517,\"partnerTimeoutMs\":500,\"error\":\"partner: HttpTimeoutException\"}\nC budżet 300 ms:   {\"ms\":294,\"partnerTimeoutMs\":275,\"error\":\"partner: HttpTimeoutException\"} | 503 0.299867\n  budżet 40 ms:    {\"error\":\"budżet wyczerpany przed wywołaniem partnera\",\"remainingMs\":15} | 504 0.019708\n  żądań do partnera: 1, przekazany deadline: 275 ms\nD rozkład partnera (log-normalny, mediana 80 ms, n=300): p50 82, p90 139, p99 200, p99,9 269, max 269 ms\n  propozycja timeoutu: ok. 400 ms\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak dobrać timeouty",
+      "body": "1. Zmierz rozkład opóźnień zależności (metryki http.client.requests, histogramy): p50, p99, p99,9 — nie średnią.\n2. Timeout odpowiedzi ≈ p99,9 lub 2 × p99 (laboratorium: p99 200 ms → ok. 400 ms) — tak, by w normalnej pracy odcinać tylko prawdziwe anomalie.\n3. Connect krótko (1–3 s, w sieci lokalnej nawet 100–500 ms) — nawiązanie połączenia nie powinno trwać długo.\n4. Pool acquire krótko (100–500 ms) — kolejka na pulę to sygnał przeciążenia, nie stan normalny.\n5. Budżet całego żądania z SLO (np. 1 s) i rozpisanie go na wywołania (sekwencyjne sumują się, równoległe — max), z rezerwą.\n6. Timeouty malejące w głąb łańcucha: klient > proxy > serwis > zależność > baza (11/04).\n7. Propagacja deadline’u: nagłówek z pozostałym czasem lub absolutnym terminem, gRPC deadline, wczesna rezygnacja przy zbyt małej reszcie.\n8. Test: wolna zależność pod obciążeniem — serwis musi odpowiadać na pozostałe endpointy (jak /ping w laboratorium).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Budżet i deadline w łańcuchu",
+      "body": "Budżet czasu to maksymalny czas, jaki klient czeka na odpowiedź. Każda usługa w łańcuchu zużywa część i przekazuje resztę dalej. Jeśli serwis A ma 1 s, wydaje 100 ms na siebie i woła B z timeoutem 1 s, to B może pracować, gdy klient A już zrezygnował — praca na marne, która dodatkowo obciąża system w czasie awarii (amplifikacja). Propagacja deadline’u rozwiązuje to: A przekazuje B pozostały czas (laboratorium: przy budżecie 300 ms partner dostał nagłówek 275 ms, a wywołanie skończyło się po ok. 0,3 s: „{\"ms\":294,\"partnerTimeoutMs\":275,\"error\":\"partner: HttpTimeoutException\"} | 503 0.299867”).\n\nWczesna rezygnacja: gdy reszta budżetu jest mniejsza niż minimalny sensowny czas wywołania, lepiej od razu zwrócić błąd — przy budżecie 40 ms aplikacja odpowiedziała „{\"error\":\"budżet wyczerpany przed wywołaniem partnera\",\"remainingMs\":15} | 504 0.019708”, a WireMock odnotował łącznie 1 żądanie (tylko z poprzedniego scenariusza). gRPC robi to natywnie (deadline w metadanych, DEADLINE_EXCEEDED, Context przenoszony między wywołaniami); dla HTTP stosuje się własne nagłówki (np. X-Request-Deadline, grpc-timeout w gRPC-Web) albo Envoy x-envoy-expected-rq-timeout-ms.",
+      "code": null,
+      "image": "netsec/ns12-07-3.svg",
+      "imageAlt": "Budżet i deadline. Klient: budżet 300 ms: X-Deadline-Ms: reszta do partnera. Partner: timeout 275 ms: kończy przed klientem: bez pracy na marne. Budżet 40 ms: 504 od razu: partner nie wołany: wczesna rezygnacja. gRPC: deadline natywnie."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Timeouty w typowym serwisie Spring",
+      "body": "HTTP klienci: connect, response i deadline (12/05–12/06), Resilience4j TimeLimiter dla operacji asynchronicznych. JDBC: Hikari connectionTimeout (czekanie na pulę, np. 1–2 s), pgjdbc connectTimeout i socketTimeout (sekundy!), spring.jpa/JdbcTemplate query timeout, PostgreSQL statement_timeout i idle_in_transaction_session_timeout, @Transactional(timeout). Redis: Lettuce commandTimeout. Kafka: request.timeout.ms, delivery.timeout.ms, max.block.ms.\n\nSerwer: Tomcat connection-timeout (czas na pierwsze bajty żądania), keep-alive-timeout; Spring MVC asynchroniczne — spring.mvc.async.request-timeout. Serwer nie przerywa wątku, gdy klient zrezygnował — dlatego własne timeouty po stronie wywołań zależności są jedyną ochroną puli wątków. Wątki wirtualne (12/10) usuwają limit liczby wątków, ale nie zasobów pod spodem (pula JDBC, limity partnera) — timeouty nadal są potrzebne.",
+      "code": null,
+      "image": "netsec/ns12-07-4.svg",
+      "imageAlt": "Dobór wartości. Rozkład: p50 ~85 ms: p99 ~225 ms: długi ogon. Timeout: ≈ 2 × p99: nie ze średniej: nie 30 s „na zapas”. Łańcuch: malejąco w głąb: klient > proxy > serwis: > zależność > baza. Test wolnej zależności w CI."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki timeoutów",
+      "body": "Brak timeoutu (laboratorium: 10/10 wątków zajętych, /ping niedostępny). Timeout dłuższy niż budżet klienta (praca po rezygnacji klienta). Ten sam timeout na każdym poziomie (wszystkie warstwy wybijają jednocześnie, nie wiadomo, która zawiodła). Timeout dobrany ze średniej (odcina zbyt wiele normalnych żądań przy długim ogonie) albo „na zapas” 60 s (nie chroni niczego). Mylenie jednostek (pgjdbc w sekundach, Hikari w milisekundach).\n\nInne: timeout bez ponowienia tam, gdzie błąd jest przejściowy, i ponowienie bez budżetu (3 próby × timeout > budżet, 12/08); brak anulowania pracy po timeoucie (CompletableFuture.orTimeout nie przerywa zadania — trzeba cancel/interrupt); timeouty po stronie serwera tylko w proxy (aplikacja dalej pracuje, 11/04); testy wyłącznie z szybkimi zależnościami.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Jak udowodnić odporność testem",
+      "body": "Test „wolna zależność” powinien być częścią CI: zależność w WireMock z fixedDelay dużo większym niż timeout (albo Toxiproxy latency/timeout, 09/08), obciążenie liczbą równoległych żądań większą niż pula wątków, a asercje: (1) wywołania zależności kończą się kontrolowanym błędem w czasie ≈ timeout, (2) endpointy niezależne (health, ping, inne funkcje) odpowiadają w normalnym czasie, (3) pula wątków nie jest stale wypełniona (tomcat.threads.busy z portu zarządzania), (4) po ustąpieniu awarii serwis wraca do normy bez restartu.\n\nW laboratorium te same kroki dały dowód: bez timeoutu /ping „000 3.002511”, z timeoutem „200 0.006387”. Metryka tomcat.threads.busy na osobnym porcie zarządzania (management.server.port) jest kluczowa — Actuator na tym samym porcie co aplikacja też by nie odpowiedział.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja bez limitów",
+      "body": "Domyślne wartości i timeouty bez związku z budżetem.",
+      "code": "RestClient partner = RestClient.create(\"http://partner\");     // SimpleClientHttpRequestFactory / JDK — brak timeoutów\n\nspring.datasource.hikari.connection-timeout=30000              # 30 s czekania na połączenie z puli\nspring.datasource.url=jdbc:postgresql://db/shop                 # socketTimeout=0 (bez limitu)\n\n# każda warstwa 30 s: proxy 30, serwis 30, partner 30 — klient (10 s) dawno zrezygnował\n# timeout ze średniej: avg 94 ms → timeout 100 ms → odcina ~40% normalnych żądań\n\nCompletableFuture.supplyAsync(this::callPartner).orTimeout(1, SECONDS);   // zadanie dalej działa po timeoucie"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Timeouty z budżetu i z p99",
+      "body": "Wartości z pomiarów, malejące w głąb, deadline propagowany, test wolnej zależności.",
+      "code": "# budżet żądania /checkout: 1000 ms (SLO), partner p99 = 225 ms\npartner.connect-timeout=300ms\npartner.response-timeout=450ms                                 # ≈ 2 × p99\npartner.pool-acquire-timeout=200ms\nspring.datasource.hikari.connection-timeout=500\nspring.datasource.url=jdbc:postgresql://db/shop?connectTimeout=2&socketTimeout=5   # sekundy\n# w bazie: ALTER ROLE shop SET statement_timeout = '3s';\nmanagement.server.port=9090                                    # metryki dostępne przy wyczerpanych wątkach\n\n// deadline: pozostały budżet do partnera, wczesna rezygnacja (laboratorium: X-Deadline-Ms)\n// test CI: WireMock fixedDelay 20 s + 15 równoległych żądań → /ping < 100 ms, /checkout 503 w ≤ 0,6 s"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Bez timeoutu wolny partner zajął 10/10 wątków Tomcata i wyłączył także /ping („000 3.002511”); z timeoutem 500 ms /checkout zwracał 503 w ≤ 1,2 s, a /ping działał („200 0.006387”). Rodzaje: connect, read/response, write, pool acquire, całkowity (deadline). Dobór z rozkładu: p99 200 ms → timeout ok. 400 ms, nie ze średniej (89 ms). Budżet czasu malejący w głąb łańcucha, propagacja deadline’u (nagłówek, gRPC) i wczesna rezygnacja (budżet 40 ms → 504 bez wywołania partnera). Test wolnej zależności w CI.\n\nŹródła:\nGoogle SRE Book: Addressing Cascading Failures — https://sre.google/sre-book/addressing-cascading-failures/\ngRPC: Deadlines — https://grpc.io/docs/guides/deadlines/\nAWS Builders’ Library: Timeouts, retries and backoff with jitter — https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/\nSpring Boot: Tomcat properties (threads, connection-timeout) — https://docs.spring.io/spring-boot/appendix/application-properties/index.html#appendix.application-properties.server\nHikariCP: configuration (connectionTimeout) — https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby\nPostgreSQL JDBC: connection parameters (socketTimeout) — https://jdbc.postgresql.org/documentation/use/\nWireMock: Simulating faults and delays — https://wiremock.org/docs/simulating-faults/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Cały serwis stoi przez partnera — przygotuj analizę i test poprawki.\nNawet /health nie odpowiada, partner płatności wisi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: A.",
+      "solution": "Wniosek: Brak timeoutu, wyczerpane wątki.\nSprawdzenie: tomcat.threads.busy = max, thread dump.\nOdbiór: Timeouty, bulkhead.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ping wolny przy awarii partnera — przygotuj analizę i test poprawki.\nEndpointy bez partnera mają sekundy opóźnienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /ping 000.",
+      "solution": "Wniosek: Wspólna pula wątków zajęta.\nSprawdzenie: Metryki per endpoint.\nOdbiór: Timeout i izolacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient zrezygnował, praca trwa — przygotuj analizę i test poprawki.\nLogi pokazują zakończone przetwarzanie dla klientów, którzy dostali timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: C.",
+      "solution": "Wniosek: Timeout zależności dłuższy niż budżet klienta.\nSprawdzenie: Porównanie czasów.\nOdbiór: Propagacja deadline’u.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystkie warstwy wybijają naraz — przygotuj analizę i test poprawki.\nLogi każdej warstwy pokazują timeout po 30 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/04.",
+      "solution": "Wniosek: Identyczne timeouty.\nSprawdzenie: Konfiguracja.\nOdbiór: Malejące w głąb.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout ze średniej — przygotuj analizę i test poprawki.\nPo wdrożeniu 30% żądań do partnera kończy się timeoutem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: D.",
+      "solution": "Wniosek: Timeout ≈ średnia przy długim ogonie.\nSprawdzenie: Histogram opóźnień.\nOdbiór: Timeout z p99/p99,9.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "30 s czekania na pulę — przygotuj analizę i test poprawki.\nŻądania czekają pół minuty i kończą się błędem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pule.",
+      "solution": "Wniosek: Hikari connectionTimeout domyślnie 30 s.\nSprawdzenie: hikaricp.connections.pending.\nOdbiór: Krótki pool acquire.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "pgjdbc wisi godzinami — przygotuj analizę i test poprawki.\nWątek czeka na odpowiedź bazy po awarii sieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JDBC.",
+      "solution": "Wniosek: socketTimeout=0.\nSprawdzenie: Thread dump w SocketInputStream.\nOdbiór: socketTimeout (sekundy).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ponowienia przekraczają budżet — przygotuj analizę i test poprawki.\nKlient dostaje odpowiedź po 9 s przy budżecie 3 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/08.",
+      "solution": "Wniosek: 3 próby × 3 s.\nSprawdzenie: Logi ponowień.\nOdbiór: Budżet na wszystkie próby.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "orTimeout nie anuluje — przygotuj analizę i test poprawki.\nPo timeoucie zadania nadal obciążają pulę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Anulowanie.",
+      "solution": "Wniosek: CompletableFuture nie przerywa pracy.\nSprawdzenie: Liczba aktywnych zadań.\nOdbiór: cancel(true), interrupt, timeouty I/O.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Długi zapytanie SQL — przygotuj analizę i test poprawki.\nJedno zapytanie raportu blokuje tabelę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PostgreSQL.",
+      "solution": "Wniosek: Brak statement_timeout.\nSprawdzenie: pg_stat_activity.\nOdbiór: statement_timeout per rola.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bezczynna transakcja — przygotuj analizę i test poprawki.\nPołączenie w stanie idle in transaction trzyma blokady.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/11.",
+      "solution": "Wniosek: Wywołanie HTTP wewnątrz transakcji.\nSprawdzenie: pg_stat_activity.\nOdbiór: idle_in_transaction_session_timeout, HTTP poza transakcją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "gRPC bez deadline’u — przygotuj analizę i test poprawki.\nWywołania gRPC wiszą przy awarii serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. gRPC.",
+      "solution": "Wniosek: Brak withDeadlineAfter.\nSprawdzenie: Metryki gRPC.\nOdbiór: Deadline na każdym stubie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Health check na porcie aplikacji — przygotuj analizę i test poprawki.\nMonitoring nie widzi metryk w czasie awarii.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Actuator w tej samej puli wątków.\nSprawdzenie: Konfiguracja.\nOdbiór: management.server.port.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout proxy krótszy niż aplikacji — przygotuj analizę i test poprawki.\nProxy zwraca 504, aplikacja kończy później sukcesem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/04.",
+      "solution": "Wniosek: Odwrotna kolejność timeoutów.\nSprawdzenie: Logi obu warstw.\nOdbiór: Aplikacja < proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kafka producer blokuje — przygotuj analizę i test poprawki.\nsend() blokuje wątek przy niedostępnym brokerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kafka.",
+      "solution": "Wniosek: max.block.ms domyślnie 60 s.\nSprawdzenie: Thread dump.\nOdbiór: Krótszy max.block.ms.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Redis wolny — przygotuj analizę i test poprawki.\nWszystkie żądania czekają na Redis.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Redis.",
+      "solution": "Wniosek: Brak commandTimeout.\nSprawdzenie: Metryki Lettuce.\nOdbiór: commandTimeout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Budżet nie przekazywany — przygotuj analizę i test poprawki.\nKażda usługa zaczyna liczyć od nowa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Brak propagacji deadline’u.\nSprawdzenie: Nagłówki żądań.\nOdbiór: Nagłówek z resztą budżetu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wczesna rezygnacja zbyt agresywna — przygotuj analizę i test poprawki.\nUsługa odrzuca żądania, które by zdążyły.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kalibracja.",
+      "solution": "Wniosek: Za duży próg minimalny.\nSprawdzenie: Statystyki 504.\nOdbiór: Próg z p50 zależności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test tylko z szybkim mockiem — przygotuj analizę i test poprawki.\nBrak wykrycia problemu przed produkcją.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Testy bez opóźnień.\nSprawdzenie: Pokrycie scenariuszy.\nOdbiór: Test wolnej zależności w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wątki wirtualne bez timeoutów — przygotuj analizę i test poprawki.\nPo przejściu na wątki wirtualne pula JDBC się wyczerpuje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/10.",
+      "solution": "Wniosek: Wątki nie są już limitem, pula tak.\nSprawdzenie: hikaricp pending.\nOdbiór: Timeouty i limity nadal.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki A: threads.busy=10, /ping „000 3.002511”, /checkout: 000,000,000,000,000,200,200,200,200,200,200,200,200,200,200 (20,3 s i 25 s). Wyjaśnij, dlaczego 5 żądań dostało 000 po 25 s, a 10 dostało 200 po ok. 20 s.",
+      "hint": "10 wątków, kolejka.",
+      "solution": "10 wątków wzięło pierwsze 10 żądań i czekało na partnera 20 s (odpowiedź 200 po ~20 s). Pozostałe 5 (i /ping) czekało w kolejce Tomcata na wolny wątek — wątki zwolniły się dopiero po 20 s, kolejne wywołania partnera trwałyby kolejne 20 s, a curl miał limit 25 s → 000. Bez timeoutu czas oczekiwania kumuluje się: kolejka × czas zależności."
+    },
+    {
+      "prompt": "Rozpisz budżet 1000 ms dla /checkout, który sekwencyjnie woła: auth (p99 40 ms), magazyn (p99 120 ms), a potem równolegle płatności (p99 300 ms) i rabaty (p99 80 ms). Podaj timeouty i rezerwy.",
+      "hint": "Sekwencyjne się sumują, równoległe — max.",
+      "solution": "Własna praca ~50 ms, rezerwa na odpowiedź 50 ms → 900 ms na wywołania. Sekwencja: auth timeout 100 ms, magazyn 250 ms; równolegle: płatności 450 ms, rabaty 150 ms (krok równoległy = max = 450 ms). Suma najgorszego przypadku: 100 + 250 + 450 = 800 ms < 900 ms. Deadline propagowany: każde wywołanie dostaje min(timeout, reszta budżetu). Rabaty mogą mieć fallback (brak rabatu) zamiast błędu."
+    },
+    {
+      "prompt": "Rozkład partnera: p50 82, p90 139, p99 200, p99,9 269, średnia 89 ms. Oceń trzy propozycje timeoutu: 100 ms, 400 ms, 30 s.",
+      "hint": "Ile żądań odetnie każda.",
+      "solution": "100 ms ≈ okolice p50–p90 — odetnie kilkadziesiąt procent normalnych żądań (fałszywe błędy, więcej ponowień). 400 ms ≈ 2 × p99 — odcina tylko anomalie (poniżej 0,1% w normalnej pracy), szybko zwalnia wątki przy awarii. 30 s — w normalnej pracy nic nie odcina, ale przy awarii trzyma wątki 30 s, czyli praktycznie jak brak timeoutu (laboratorium A)."
+    },
+    {
+      "prompt": "Napisz test JUnit 5 (Spring Boot Test + WireMock) dowodzący, że wolny partner nie zatrzymuje serwisu (na wzór Failure Lab).",
+      "hint": "Asercje na /ping i czas /checkout.",
+      "solution": "@SpringBootTest(webEnvironment=RANDOM_PORT, properties={\"server.tomcat.threads.max=10\",\"partner.timeout=500ms\"}); WireMock stub /partner fixedDelay 20 000. W teście: 15 równoległych /checkout (wątki wirtualne), po 1 s: GET /ping → assertThat(czas) < 200 ms i 200; wszystkie /checkout → 503 i czas < 1 s; assertTimeoutPreemptively(Duration.ofSeconds(5), ...) dla całego scenariusza. Opcjonalnie metryka tomcat.threads.busy < 10 z MeterRegistry."
+    },
+    {
+      "prompt": "Serwis A (timeout do B: 5 s) woła B (timeout do C: 5 s), a klient A ma timeout 3 s. C zwalnia do 10 s. Opisz, co się dzieje w każdej warstwie i jak propagacja deadline’u zmienia sytuację.",
+      "hint": "Praca po rezygnacji klienta.",
+      "solution": "Klient rezygnuje po 3 s, A dalej czeka na B do 5 s, B czeka na C do 5 s — wątki A i B zajęte po próżnicy, a przy ponowieniach klienta liczba równoległych wywołań rośnie (amplifikacja). Z deadline’em: klient wysyła 3 s, A przekazuje B ~2,8 s, B przekazuje C ~2,6 s — wszyscy rezygnują przed klientem, wątki zwalniają się po ~3 s, C nie dostaje pracy, której wynik nikt nie odbierze."
+    },
+    {
+      "prompt": "Skonfiguruj timeouty dla stosu Spring + Hikari + PostgreSQL tak, by zawieszone zapytanie nie trzymało połączenia dłużej niż 5 s, a czekanie na pulę — dłużej niż 500 ms. Uwzględnij jednostki.",
+      "hint": "Trzy warstwy.",
+      "solution": "spring.datasource.hikari.connection-timeout=500 (ms, czekanie na pulę); JDBC URL: connectTimeout=2&socketTimeout=6 (sekundy — socket jako ostatnia linia obrony, nieco dłuższy niż statement); w PostgreSQL: ALTER ROLE app SET statement_timeout = '5s' (serwer przerywa zapytanie i zwalnia blokady); @Transactional(timeout = 5) lub JdbcTemplate.setQueryTimeout(5) po stronie aplikacji; idle_in_transaction_session_timeout = '10s'."
+    },
+    {
+      "prompt": "Zaproponuj format nagłówka deadline’u dla HTTP w Twojej organizacji (absolutny vs względny) i zasady jego obsługi w filtrze Springa.",
+      "hint": "Zegary, propagacja, wczesna rezygnacja.",
+      "solution": "Względny (X-Request-Timeout-Ms: pozostały czas) — odporny na różnice zegarów, każdy przeskok odejmuje czas w drodze; absolutny (X-Request-Deadline: epoch ms) — prostszy w liczeniu wielu przeskoków, ale wymaga zsynchronizowanych zegarów (NTP, 08/05). Filtr: odczyt nagłówka (lub domyślny budżet z konfiguracji), zapis deadline’u w kontekście żądania (ScopedValue/RequestContext), interceptor klientów HTTP ustawia timeout = min(skonfigurowany, reszta) i przekazuje nagłówek, przy reszcie < minimum — 504 od razu; metryka odrzuceń z powodu budżetu."
+    },
+    {
+      "prompt": "Na wątkach wirtualnych Tomcat nie ma już limitu 200 wątków. Czy Failure Lab nadal się powtórzy? Przeanalizuj, co się wyczerpie zamiast wątków.",
+      "hint": "Pule zasobów.",
+      "solution": "Wątki wirtualne nie zostaną wyczerpane, ale bez timeoutów rośnie liczba wiszących żądań: wyczerpie się pula połączeń HTTP do partnera (HC5 maxPerRoute — kolejka), pula JDBC (jeśli żądanie trzyma połączenie podczas wywołania partnera), pamięć (każde żądanie trzyma stan), deskryptory plików, limity partnera; klienci i tak dostaną timeouty od proxy. Objaw przesuwa się z „brak wątków” na „brak połączeń/pamięci” — timeouty i limity współbieżności nadal są konieczne."
+    },
+    {
+      "prompt": "Po incydencie z wolnym partnerem przygotuj listę zmian (action items) dla serwisu na podstawie laboratorium.",
+      "hint": "Timeouty, izolacja, testy, monitoring.",
+      "solution": "1) Inwentaryzacja wszystkich wywołań zewnętrznych i ich timeoutów (connect, response, pool, całkowity). 2) Wartości z p99 i budżetu SLO. 3) Propagacja deadline’u i wczesna rezygnacja. 4) Bulkhead dla partnera (osobny limit współbieżności, 12/09) i circuit breaker. 5) management.server.port i alert na tomcat.threads.busy > 80%. 6) Test wolnej zależności w CI. 7) Fallbacki dla funkcji niekrytycznych. 8) Przegląd domyślnych wartości bibliotek (Hikari, pgjdbc, Kafka, Redis)."
+    },
+    {
+      "prompt": "Podaj przykład, gdy timeout zależności może być dłuższy niż p99,9, i przykład, gdy powinien być krótszy niż p99.",
+      "hint": "Koszt błędu vs koszt czekania.",
+      "solution": "Dłuższy: operacje drogie do powtórzenia i rzadkie, bez użytkownika czekającego synchronicznie (batch, eksport, płatność z idempotencją, gdzie przerwanie oznacza niepewny stan) — lepiej poczekać niż ponawiać. Krótszy niż p99: wywołania z dobrym fallbackiem i pełną redundancją (hedged requests — po p95 wyślij drugie żądanie do innej repliki i weź szybszą odpowiedź; rekomendacje, które można pominąć) — obcięcie ogona poprawia p99 całego żądania."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Cały serwis stoi przez partnera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutu, wyczerpane wątki",
+        "B": "Identyczne timeouty",
+        "C": "Timeout zależności dłuższy niż budżet klienta",
+        "D": "Wspólna pula wątków zajęta"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: A.",
+      "code": "Nawet /health nie odpowiada, partner płatności wisi."
+    },
+    {
+      "question": "Cały serwis stoi przez partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja",
+        "B": "tomcat.threads.busy = max, thread dump",
+        "C": "Metryki per endpoint",
+        "D": "Porównanie czasów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: A.",
+      "code": "Nawet /health nie odpowiada, partner płatności wisi."
+    },
+    {
+      "question": "Cały serwis stoi przez partnera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeout i izolacja",
+        "B": "Propagacja deadline’u",
+        "C": "Malejące w głąb",
+        "D": "Timeouty, bulkhead"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: A.",
+      "code": "Nawet /health nie odpowiada, partner płatności wisi."
+    },
+    {
+      "question": "Ping wolny przy awarii partnera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Identyczne timeouty",
+        "B": "Timeout zależności dłuższy niż budżet klienta",
+        "C": "Wspólna pula wątków zajęta",
+        "D": "Brak timeoutu, wyczerpane wątki"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: /ping 000.",
+      "code": "Endpointy bez partnera mają sekundy opóźnienia."
+    },
+    {
+      "question": "Ping wolny przy awarii partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja",
+        "B": "Metryki per endpoint",
+        "C": "tomcat.threads.busy = max, thread dump",
+        "D": "Porównanie czasów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /ping 000.",
+      "code": "Endpointy bez partnera mają sekundy opóźnienia."
+    },
+    {
+      "question": "Ping wolny przy awarii partnera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeouty, bulkhead",
+        "B": "Malejące w głąb",
+        "C": "Propagacja deadline’u",
+        "D": "Timeout i izolacja"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /ping 000.",
+      "code": "Endpointy bez partnera mają sekundy opóźnienia."
+    },
+    {
+      "question": "Klient zrezygnował, praca trwa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólna pula wątków zajęta",
+        "B": "Brak timeoutu, wyczerpane wątki",
+        "C": "Timeout zależności dłuższy niż budżet klienta",
+        "D": "Identyczne timeouty"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: C.",
+      "code": "Logi pokazują zakończone przetwarzanie dla klientów, którzy dostali timeout."
+    },
+    {
+      "question": "Klient zrezygnował, praca trwa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie czasów",
+        "B": "Metryki per endpoint",
+        "C": "Konfiguracja",
+        "D": "tomcat.threads.busy = max, thread dump"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: C.",
+      "code": "Logi pokazują zakończone przetwarzanie dla klientów, którzy dostali timeout."
+    },
+    {
+      "question": "Klient zrezygnował, praca trwa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Malejące w głąb",
+        "B": "Timeouty, bulkhead",
+        "C": "Timeout i izolacja",
+        "D": "Propagacja deadline’u"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: C.",
+      "code": "Logi pokazują zakończone przetwarzanie dla klientów, którzy dostali timeout."
+    },
+    {
+      "question": "Wszystkie warstwy wybijają naraz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Identyczne timeouty",
+        "B": "Brak timeoutu, wyczerpane wątki",
+        "C": "Wspólna pula wątków zajęta",
+        "D": "Timeout zależności dłuższy niż budżet klienta"
+      },
+      "correct": "A",
+      "explanation": "11/04.",
+      "code": "Logi każdej warstwy pokazują timeout po 30 s."
+    },
+    {
+      "question": "Wszystkie warstwy wybijają naraz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per endpoint",
+        "B": "tomcat.threads.busy = max, thread dump",
+        "C": "Konfiguracja",
+        "D": "Porównanie czasów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/04.",
+      "code": "Logi każdej warstwy pokazują timeout po 30 s."
+    },
+    {
+      "question": "Wszystkie warstwy wybijają naraz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeout i izolacja",
+        "B": "Malejące w głąb",
+        "C": "Propagacja deadline’u",
+        "D": "Timeouty, bulkhead"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/04.",
+      "code": "Logi każdej warstwy pokazują timeout po 30 s."
+    },
+    {
+      "question": "Timeout ze średniej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólna pula wątków zajęta",
+        "B": "Timeout ≈ średnia przy długim ogonie",
+        "C": "Brak timeoutu, wyczerpane wątki",
+        "D": "Timeout zależności dłuższy niż budżet klienta"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: D.",
+      "code": "Po wdrożeniu 30% żądań do partnera kończy się timeoutem."
+    },
+    {
+      "question": "Timeout ze średniej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Histogram opóźnień",
+        "B": "Metryki per endpoint",
+        "C": "tomcat.threads.busy = max, thread dump",
+        "D": "Porównanie czasów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: D.",
+      "code": "Po wdrożeniu 30% żądań do partnera kończy się timeoutem."
+    },
+    {
+      "question": "Timeout ze średniej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeouty, bulkhead",
+        "B": "Propagacja deadline’u",
+        "C": "Timeout z p99/p99,9",
+        "D": "Timeout i izolacja"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: D.",
+      "code": "Po wdrożeniu 30% żądań do partnera kończy się timeoutem."
+    },
+    {
+      "question": "30 s czekania na pulę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout zależności dłuższy niż budżet klienta",
+        "B": "Brak timeoutu, wyczerpane wątki",
+        "C": "Wspólna pula wątków zajęta",
+        "D": "Hikari connectionTimeout domyślnie 30 s"
+      },
+      "correct": "D",
+      "explanation": "Pule.",
+      "code": "Żądania czekają pół minuty i kończą się błędem."
+    },
+    {
+      "question": "30 s czekania na pulę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per endpoint",
+        "B": "tomcat.threads.busy = max, thread dump",
+        "C": "hikaricp.connections.pending",
+        "D": "Porównanie czasów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pule.",
+      "code": "Żądania czekają pół minuty i kończą się błędem."
+    },
+    {
+      "question": "30 s czekania na pulę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótki pool acquire",
+        "B": "Timeouty, bulkhead",
+        "C": "Timeout i izolacja",
+        "D": "Propagacja deadline’u"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pule.",
+      "code": "Żądania czekają pół minuty i kończą się błędem."
+    },
+    {
+      "question": "pgjdbc wisi godzinami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout zależności dłuższy niż budżet klienta",
+        "B": "Wspólna pula wątków zajęta",
+        "C": "Brak timeoutu, wyczerpane wątki",
+        "D": "socketTimeout=0"
+      },
+      "correct": "D",
+      "explanation": "JDBC.",
+      "code": "Wątek czeka na odpowiedź bazy po awarii sieci."
+    },
+    {
+      "question": "pgjdbc wisi godzinami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy = max, thread dump",
+        "B": "Thread dump w SocketInputStream",
+        "C": "Porównanie czasów",
+        "D": "Metryki per endpoint"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JDBC.",
+      "code": "Wątek czeka na odpowiedź bazy po awarii sieci."
+    },
+    {
+      "question": "pgjdbc wisi godzinami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeouty, bulkhead",
+        "B": "socketTimeout (sekundy)",
+        "C": "Propagacja deadline’u",
+        "D": "Timeout i izolacja"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JDBC.",
+      "code": "Wątek czeka na odpowiedź bazy po awarii sieci."
+    },
+    {
+      "question": "Ponowienia przekraczają budżet — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutu, wyczerpane wątki",
+        "B": "Timeout zależności dłuższy niż budżet klienta",
+        "C": "3 próby × 3 s",
+        "D": "Wspólna pula wątków zajęta"
+      },
+      "correct": "C",
+      "explanation": "12/08.",
+      "code": "Klient dostaje odpowiedź po 9 s przy budżecie 3 s."
+    },
+    {
+      "question": "Ponowienia przekraczają budżet — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy = max, thread dump",
+        "B": "Metryki per endpoint",
+        "C": "Porównanie czasów",
+        "D": "Logi ponowień"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/08.",
+      "code": "Klient dostaje odpowiedź po 9 s przy budżecie 3 s."
+    },
+    {
+      "question": "Ponowienia przekraczają budżet — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Budżet na wszystkie próby",
+        "B": "Timeouty, bulkhead",
+        "C": "Propagacja deadline’u",
+        "D": "Timeout i izolacja"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/08.",
+      "code": "Klient dostaje odpowiedź po 9 s przy budżecie 3 s."
+    },
+    {
+      "question": "orTimeout nie anuluje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout zależności dłuższy niż budżet klienta",
+        "B": "Brak timeoutu, wyczerpane wątki",
+        "C": "CompletableFuture nie przerywa pracy",
+        "D": "Wspólna pula wątków zajęta"
+      },
+      "correct": "C",
+      "explanation": "Anulowanie.",
+      "code": "Po timeoucie zadania nadal obciążają pulę."
+    },
+    {
+      "question": "orTimeout nie anuluje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy = max, thread dump",
+        "B": "Metryki per endpoint",
+        "C": "Porównanie czasów",
+        "D": "Liczba aktywnych zadań"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Anulowanie.",
+      "code": "Po timeoucie zadania nadal obciążają pulę."
+    },
+    {
+      "question": "orTimeout nie anuluje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "cancel(true), interrupt, timeouty I/O",
+        "B": "Propagacja deadline’u",
+        "C": "Timeout i izolacja",
+        "D": "Timeouty, bulkhead"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Anulowanie.",
+      "code": "Po timeoucie zadania nadal obciążają pulę."
+    },
+    {
+      "question": "Długi zapytanie SQL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólna pula wątków zajęta",
+        "B": "Brak statement_timeout",
+        "C": "Brak timeoutu, wyczerpane wątki",
+        "D": "Timeout zależności dłuższy niż budżet klienta"
+      },
+      "correct": "B",
+      "explanation": "PostgreSQL.",
+      "code": "Jedno zapytanie raportu blokuje tabelę."
+    },
+    {
+      "question": "Długi zapytanie SQL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per endpoint",
+        "B": "pg_stat_activity",
+        "C": "Porównanie czasów",
+        "D": "tomcat.threads.busy = max, thread dump"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PostgreSQL.",
+      "code": "Jedno zapytanie raportu blokuje tabelę."
+    },
+    {
+      "question": "Długi zapytanie SQL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "statement_timeout per rola",
+        "B": "Timeouty, bulkhead",
+        "C": "Propagacja deadline’u",
+        "D": "Timeout i izolacja"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PostgreSQL.",
+      "code": "Jedno zapytanie raportu blokuje tabelę."
+    },
+    {
+      "question": "Bezczynna transakcja — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutu, wyczerpane wątki",
+        "B": "Wspólna pula wątków zajęta",
+        "C": "Timeout zależności dłuższy niż budżet klienta",
+        "D": "Wywołanie HTTP wewnątrz transakcji"
+      },
+      "correct": "D",
+      "explanation": "12/11.",
+      "code": "Połączenie w stanie idle in transaction trzyma blokady."
+    },
+    {
+      "question": "Bezczynna transakcja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy = max, thread dump",
+        "B": "Metryki per endpoint",
+        "C": "pg_stat_activity",
+        "D": "Porównanie czasów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/11.",
+      "code": "Połączenie w stanie idle in transaction trzyma blokady."
+    },
+    {
+      "question": "Bezczynna transakcja — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeout i izolacja",
+        "B": "idle_in_transaction_session_timeout, HTTP poza transakcją",
+        "C": "Timeouty, bulkhead",
+        "D": "Propagacja deadline’u"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/11.",
+      "code": "Połączenie w stanie idle in transaction trzyma blokady."
+    },
+    {
+      "question": "gRPC bez deadline’u — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak withDeadlineAfter",
+        "B": "Timeout zależności dłuższy niż budżet klienta",
+        "C": "Wspólna pula wątków zajęta",
+        "D": "Brak timeoutu, wyczerpane wątki"
+      },
+      "correct": "A",
+      "explanation": "gRPC.",
+      "code": "Wywołania gRPC wiszą przy awarii serwera."
+    },
+    {
+      "question": "gRPC bez deadline’u — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy = max, thread dump",
+        "B": "Metryki per endpoint",
+        "C": "Porównanie czasów",
+        "D": "Metryki gRPC"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. gRPC.",
+      "code": "Wywołania gRPC wiszą przy awarii serwera."
+    },
+    {
+      "question": "gRPC bez deadline’u — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeout i izolacja",
+        "B": "Propagacja deadline’u",
+        "C": "Deadline na każdym stubie",
+        "D": "Timeouty, bulkhead"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. gRPC.",
+      "code": "Wywołania gRPC wiszą przy awarii serwera."
+    },
+    {
+      "question": "Health check na porcie aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutu, wyczerpane wątki",
+        "B": "Timeout zależności dłuższy niż budżet klienta",
+        "C": "Actuator w tej samej puli wątków",
+        "D": "Wspólna pula wątków zajęta"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Monitoring nie widzi metryk w czasie awarii."
+    },
+    {
+      "question": "Health check na porcie aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per endpoint",
+        "B": "Konfiguracja",
+        "C": "Porównanie czasów",
+        "D": "tomcat.threads.busy = max, thread dump"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Monitoring nie widzi metryk w czasie awarii."
+    },
+    {
+      "question": "Health check na porcie aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "management.server.port",
+        "B": "Propagacja deadline’u",
+        "C": "Timeouty, bulkhead",
+        "D": "Timeout i izolacja"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Monitoring nie widzi metryk w czasie awarii."
+    },
+    {
+      "question": "Timeout proxy krótszy niż aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólna pula wątków zajęta",
+        "B": "Timeout zależności dłuższy niż budżet klienta",
+        "C": "Brak timeoutu, wyczerpane wątki",
+        "D": "Odwrotna kolejność timeoutów"
+      },
+      "correct": "D",
+      "explanation": "11/04.",
+      "code": "Proxy zwraca 504, aplikacja kończy później sukcesem."
+    },
+    {
+      "question": "Timeout proxy krótszy niż aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy = max, thread dump",
+        "B": "Logi obu warstw",
+        "C": "Metryki per endpoint",
+        "D": "Porównanie czasów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/04.",
+      "code": "Proxy zwraca 504, aplikacja kończy później sukcesem."
+    },
+    {
+      "question": "Timeout proxy krótszy niż aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeouty, bulkhead",
+        "B": "Timeout i izolacja",
+        "C": "Aplikacja < proxy",
+        "D": "Propagacja deadline’u"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/04.",
+      "code": "Proxy zwraca 504, aplikacja kończy później sukcesem."
+    },
+    {
+      "question": "Kafka producer blokuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout zależności dłuższy niż budżet klienta",
+        "B": "Brak timeoutu, wyczerpane wątki",
+        "C": "Wspólna pula wątków zajęta",
+        "D": "max.block.ms domyślnie 60 s"
+      },
+      "correct": "D",
+      "explanation": "Kafka.",
+      "code": "send() blokuje wątek przy niedostępnym brokerze."
+    },
+    {
+      "question": "Kafka producer blokuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump",
+        "B": "Metryki per endpoint",
+        "C": "tomcat.threads.busy = max, thread dump",
+        "D": "Porównanie czasów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kafka.",
+      "code": "send() blokuje wątek przy niedostępnym brokerze."
+    },
+    {
+      "question": "Kafka producer blokuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótszy max.block.ms",
+        "B": "Propagacja deadline’u",
+        "C": "Timeout i izolacja",
+        "D": "Timeouty, bulkhead"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kafka.",
+      "code": "send() blokuje wątek przy niedostępnym brokerze."
+    },
+    {
+      "question": "Redis wolny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutu, wyczerpane wątki",
+        "B": "Timeout zależności dłuższy niż budżet klienta",
+        "C": "Wspólna pula wątków zajęta",
+        "D": "Brak commandTimeout"
+      },
+      "correct": "D",
+      "explanation": "Redis.",
+      "code": "Wszystkie żądania czekają na Redis."
+    },
+    {
+      "question": "Redis wolny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy = max, thread dump",
+        "B": "Metryki Lettuce",
+        "C": "Metryki per endpoint",
+        "D": "Porównanie czasów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Redis.",
+      "code": "Wszystkie żądania czekają na Redis."
+    },
+    {
+      "question": "Redis wolny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeouty, bulkhead",
+        "B": "Timeout i izolacja",
+        "C": "commandTimeout",
+        "D": "Propagacja deadline’u"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Redis.",
+      "code": "Wszystkie żądania czekają na Redis."
+    },
+    {
+      "question": "Budżet nie przekazywany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak propagacji deadline’u",
+        "B": "Wspólna pula wątków zajęta",
+        "C": "Timeout zależności dłuższy niż budżet klienta",
+        "D": "Brak timeoutu, wyczerpane wątki"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Każda usługa zaczyna liczyć od nowa."
+    },
+    {
+      "question": "Budżet nie przekazywany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie czasów",
+        "B": "Nagłówki żądań",
+        "C": "Metryki per endpoint",
+        "D": "tomcat.threads.busy = max, thread dump"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Każda usługa zaczyna liczyć od nowa."
+    },
+    {
+      "question": "Budżet nie przekazywany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeouty, bulkhead",
+        "B": "Timeout i izolacja",
+        "C": "Nagłówek z resztą budżetu",
+        "D": "Propagacja deadline’u"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Każda usługa zaczyna liczyć od nowa."
+    },
+    {
+      "question": "Wczesna rezygnacja zbyt agresywna — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout zależności dłuższy niż budżet klienta",
+        "B": "Wspólna pula wątków zajęta",
+        "C": "Brak timeoutu, wyczerpane wątki",
+        "D": "Za duży próg minimalny"
+      },
+      "correct": "D",
+      "explanation": "Kalibracja.",
+      "code": "Usługa odrzuca żądania, które by zdążyły."
+    },
+    {
+      "question": "Wczesna rezygnacja zbyt agresywna — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy = max, thread dump",
+        "B": "Porównanie czasów",
+        "C": "Statystyki 504",
+        "D": "Metryki per endpoint"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kalibracja.",
+      "code": "Usługa odrzuca żądania, które by zdążyły."
+    },
+    {
+      "question": "Wczesna rezygnacja zbyt agresywna — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Propagacja deadline’u",
+        "B": "Próg z p50 zależności",
+        "C": "Timeout i izolacja",
+        "D": "Timeouty, bulkhead"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kalibracja.",
+      "code": "Usługa odrzuca żądania, które by zdążyły."
+    },
+    {
+      "question": "Test tylko z szybkim mockiem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutu, wyczerpane wątki",
+        "B": "Wspólna pula wątków zajęta",
+        "C": "Timeout zależności dłuższy niż budżet klienta",
+        "D": "Testy bez opóźnień"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Brak wykrycia problemu przed produkcją."
+    },
+    {
+      "question": "Test tylko z szybkim mockiem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pokrycie scenariuszy",
+        "B": "Porównanie czasów",
+        "C": "Metryki per endpoint",
+        "D": "tomcat.threads.busy = max, thread dump"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Brak wykrycia problemu przed produkcją."
+    },
+    {
+      "question": "Test tylko z szybkim mockiem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Test wolnej zależności w CI",
+        "B": "Timeouty, bulkhead",
+        "C": "Propagacja deadline’u",
+        "D": "Timeout i izolacja"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Brak wykrycia problemu przed produkcją."
+    },
+    {
+      "question": "Wątki wirtualne bez timeoutów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólna pula wątków zajęta",
+        "B": "Timeout zależności dłuższy niż budżet klienta",
+        "C": "Wątki nie są już limitem, pula tak",
+        "D": "Brak timeoutu, wyczerpane wątki"
+      },
+      "correct": "C",
+      "explanation": "12/10.",
+      "code": "Po przejściu na wątki wirtualne pula JDBC się wyczerpuje."
+    },
+    {
+      "question": "Wątki wirtualne bez timeoutów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per endpoint",
+        "B": "hikaricp pending",
+        "C": "tomcat.threads.busy = max, thread dump",
+        "D": "Porównanie czasów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/10.",
+      "code": "Po przejściu na wątki wirtualne pula JDBC się wyczerpuje."
+    },
+    {
+      "question": "Wątki wirtualne bez timeoutów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeout i izolacja",
+        "B": "Propagacja deadline’u",
+        "C": "Timeouty, bulkhead",
+        "D": "Timeouty i limity nadal"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/10.",
+      "code": "Po przejściu na wątki wirtualne pula JDBC się wyczerpuje."
+    },
+    {
+      "question": "Ile wątków było zajętych bez timeoutu w laboratorium?",
+      "options": {
+        "A": "5",
+        "B": "2",
+        "C": "0",
+        "D": "10 z 10"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zwrócił /ping bez timeoutu?",
+      "options": {
+        "A": "000 3.002511",
+        "B": "503",
+        "C": "200 0,01",
+        "D": "200 0.006387"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zwrócił /ping z timeoutem 500 ms?",
+      "options": {
+        "A": "000 3.002511",
+        "B": "000 3,0",
+        "C": "200 0.006387",
+        "D": "504"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki kod zwracał /checkout z timeoutem partnera?",
+      "options": {
+        "A": "200",
+        "B": "503",
+        "C": "000",
+        "D": "502"
+      },
+      "correct": "B",
+      "explanation": "Kontrolowany błąd."
+    },
+    {
+      "question": "Co oznacza kod 000 w curl?",
+      "options": {
+        "A": "Błąd DNS zawsze",
+        "B": "Przekierowanie",
+        "C": "Sukces",
+        "D": "Brak odpowiedzi HTTP (np. przekroczony -m)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki jest domyślny timeout JDK HttpClient?",
+      "options": {
+        "A": "10 s",
+        "B": "30 s",
+        "C": "Brak",
+        "D": "60 s"
+      },
+      "correct": "C",
+      "explanation": "12/05."
+    },
+    {
+      "question": "Jaki jest domyślny connectionTimeout Hikari?",
+      "options": {
+        "A": "5 min",
+        "B": "30 s",
+        "C": "Brak",
+        "D": "1 s"
+      },
+      "correct": "B",
+      "explanation": "Pula."
+    },
+    {
+      "question": "W jakich jednostkach jest socketTimeout pgjdbc?",
+      "options": {
+        "A": "Sekundy",
+        "B": "Minuty",
+        "C": "Milisekundy",
+        "D": "Mikrosekundy"
+      },
+      "correct": "A",
+      "explanation": "JDBC."
+    },
+    {
+      "question": "Co oznacza propagacja deadline’u?",
+      "options": {
+        "A": "Przekazanie pozostałego czasu kolejnym usługom",
+        "B": "Ponawianie żądań",
+        "C": "Kompresja",
+        "D": "Cache odpowiedzi"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: X-Deadline-Ms."
+    },
+    {
+      "question": "Ile ms budżetu przekazała aplikacja partnerowi przy budżecie 300 ms?",
+      "options": {
+        "A": "1000",
+        "B": "275",
+        "C": "0",
+        "D": "300"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zrobiła aplikacja przy budżecie 40 ms?",
+      "options": {
+        "A": "Zwróciła 200",
+        "B": "Czekała 1 s",
+        "C": "Wywołała partnera",
+        "D": "Zwróciła 504 bez wywołania partnera"
+      },
+      "correct": "D",
+      "explanation": "Wczesna rezygnacja."
+    },
+    {
+      "question": "Z jakiej statystyki dobierać timeout?",
+      "options": {
+        "A": "Minimum",
+        "B": "Mediany",
+        "C": "p99/p99,9 rozkładu opóźnień",
+        "D": "Średniej"
+      },
+      "correct": "C",
+      "explanation": "Długi ogon."
+    },
+    {
+      "question": "Ile wynosiło p99 partnera w laboratorium?",
+      "options": {
+        "A": "807 ms",
+        "B": "200 ms",
+        "C": "82 ms",
+        "D": "10 ms"
+      },
+      "correct": "B",
+      "explanation": "Rozkład log-normalny."
+    },
+    {
+      "question": "Jaka była mediana opóźnień partnera?",
+      "options": {
+        "A": "82 ms",
+        "B": "1 ms",
+        "C": "500 ms",
+        "D": "200 ms"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak układać timeouty w łańcuchu?",
+      "options": {
+        "A": "Rosnąco",
+        "B": "Równo",
+        "C": "Losowo",
+        "D": "Malejąco od klienta w głąb"
+      },
+      "correct": "D",
+      "explanation": "Budżet."
+    },
+    {
+      "question": "Co robi gRPC po przekroczeniu deadline’u?",
+      "options": {
+        "A": "Ponawia",
+        "B": "Ignoruje",
+        "C": "Zwraca DEADLINE_EXCEEDED i propaguje deadline dalej",
+        "D": "Zamyka serwer"
+      },
+      "correct": "C",
+      "explanation": "gRPC."
+    },
+    {
+      "question": "Czy CompletableFuture.orTimeout przerywa zadanie?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko w Javie 25",
+        "C": "Tylko na wątkach wirtualnych",
+        "D": "Nie — tylko kończy przyszłość wyjątkiem"
+      },
+      "correct": "D",
+      "explanation": "Anulowanie."
+    },
+    {
+      "question": "Po co Actuator na osobnym porcie w tym laboratorium?",
+      "options": {
+        "A": "Wymóg Springa",
+        "B": "Szybszy start",
+        "C": "Odpowiada mimo wyczerpanych wątków aplikacji",
+        "D": "Szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "management.server.port."
+    },
+    {
+      "question": "Który timeout PostgreSQL ogranicza czas zapytania?",
+      "options": {
+        "A": "tcp_keepalives_idle",
+        "B": "statement_timeout",
+        "C": "lock_timeout",
+        "D": "idle_session_timeout"
+      },
+      "correct": "B",
+      "explanation": "Serwer bazy."
+    },
+    {
+      "question": "Czy wątki wirtualne zastępują timeouty?",
+      "options": {
+        "A": "Nie — zasoby zewnętrzne nadal są ograniczone",
+        "B": "Tylko dla HTTP",
+        "C": "Tak",
+        "D": "Tylko dla JDBC"
+      },
+      "correct": "A",
+      "explanation": "12/10."
+    },
+    {
+      "question": "Gdzie czekały żądania z kodem 000?",
+      "options": {
+        "A": "W DNS",
+        "B": "W WireMock",
+        "C": "W proxy",
+        "D": "W kolejce na wolny wątek Tomcata"
+      },
+      "correct": "D",
+      "explanation": "Wątki.",
+      "code": "Wyniki A: threads.busy=10, /ping „000 3.002511”, /checkout: 000,000,000,000,000,200,200,200,200,200,200,200,200,200,200 (20,3 s i 25 s). Wyjaśnij, dlaczego 5 żądań dostało 000 po 25 s, a 10 dostało 200 po ok. 20 s."
+    },
+    {
+      "question": "Dlaczego /ping nie odpowiedział?",
+      "options": {
+        "A": "Wszystkie wątki były zajęte",
+        "B": "Brak sieci",
+        "C": "Błąd w kodzie /ping",
+        "D": "Port zamknięty"
+      },
+      "correct": "A",
+      "explanation": "Wspólna pula.",
+      "code": "Wyniki A: threads.busy=10, /ping „000 3.002511”, /checkout: 000,000,000,000,000,200,200,200,200,200,200,200,200,200,200 (20,3 s i 25 s). Wyjaśnij, dlaczego 5 żądań dostało 000 po 25 s, a 10 dostało 200 po ok. 20 s."
+    },
+    {
+      "question": "Jak liczyć czas kroków równoległych?",
+      "options": {
+        "A": "Minimum",
+        "B": "Maksimum z nich",
+        "C": "Średnia",
+        "D": "Suma"
+      },
+      "correct": "B",
+      "explanation": "Równoległość.",
+      "code": "Rozpisz budżet 1000 ms dla /checkout, który sekwencyjnie woła: auth (p99 40 ms), magazyn (p99 120 ms), a potem równolegle płatności (p99 300 ms) i rabaty (p99 80 ms). Podaj timeouty i rezerwy."
+    },
+    {
+      "question": "Co zrobić z niekrytycznymi rabatami przy timeoucie?",
+      "options": {
+        "A": "Błąd 500",
+        "B": "Czekać dłużej",
+        "C": "Fallback (bez rabatu)",
+        "D": "Ponawiać w nieskończoność"
+      },
+      "correct": "C",
+      "explanation": "Degradacja.",
+      "code": "Rozpisz budżet 1000 ms dla /checkout, który sekwencyjnie woła: auth (p99 40 ms), magazyn (p99 120 ms), a potem równolegle płatności (p99 300 ms) i rabaty (p99 80 ms). Podaj timeouty i rezerwy."
+    },
+    {
+      "question": "Która propozycja jest najlepsza?",
+      "options": {
+        "A": "400 ms",
+        "B": "100 ms",
+        "C": "Brak timeoutu",
+        "D": "30 s"
+      },
+      "correct": "A",
+      "explanation": "2 × p99.",
+      "code": "Rozkład partnera: p50 82, p90 139, p99 200, p99,9 269, średnia 89 ms. Oceń trzy propozycje timeoutu: 100 ms, 400 ms, 30 s."
+    },
+    {
+      "question": "Co jest złego w 30 s?",
+      "options": {
+        "A": "Jest za krótki",
+        "B": "Odcina za dużo",
+        "C": "Nic",
+        "D": "Przy awarii trzyma wątki prawie jak brak timeoutu"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium A.",
+      "code": "Rozkład partnera: p50 82, p90 139, p99 200, p99,9 269, średnia 89 ms. Oceń trzy propozycje timeoutu: 100 ms, 400 ms, 30 s."
+    },
+    {
+      "question": "Jakie wywołanie dowodzi braku kaskady?",
+      "options": {
+        "A": "/checkout zwraca 200",
+        "B": "/ping odpowiada szybko podczas awarii partnera",
+        "C": "Partner odpowiada",
+        "D": "Test kompiluje się"
+      },
+      "correct": "B",
+      "explanation": "Izolacja.",
+      "code": "Napisz test JUnit 5 (Spring Boot Test + WireMock) dowodzący, że wolny partner nie zatrzymuje serwisu (na wzór Failure Lab)."
+    },
+    {
+      "question": "Czym ograniczyć czas całego testu?",
+      "options": {
+        "A": "Thread.sleep",
+        "B": "Retry",
+        "C": "assertTimeoutPreemptively / @Timeout",
+        "D": "Brak ograniczenia"
+      },
+      "correct": "C",
+      "explanation": "Bezpieczeństwo testu.",
+      "code": "Napisz test JUnit 5 (Spring Boot Test + WireMock) dowodzący, że wolny partner nie zatrzymuje serwisu (na wzór Failure Lab)."
+    },
+    {
+      "question": "Co oznacza praca po rezygnacji klienta?",
+      "options": {
+        "A": "Mniejsze opóźnienia",
+        "B": "Cache",
+        "C": "Lepszą przepustowość",
+        "D": "Zasoby zużyte na odpowiedź, której nikt nie odbierze"
+      },
+      "correct": "D",
+      "explanation": "Marnotrawstwo.",
+      "code": "Serwis A (timeout do B: 5 s) woła B (timeout do C: 5 s), a klient A ma timeout 3 s. C zwalnia do 10 s. Opisz, co się dzieje w każdej warstwie i jak propagacja deadline’u zmienia sytuację."
+    },
+    {
+      "question": "Co daje propagacja deadline’u?",
+      "options": {
+        "A": "Wszystkie warstwy kończą przed klientem",
+        "B": "Więcej ponowień",
+        "C": "Nic",
+        "D": "Dłuższe czekanie"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium C.",
+      "code": "Serwis A (timeout do B: 5 s) woła B (timeout do C: 5 s), a klient A ma timeout 3 s. C zwalnia do 10 s. Opisz, co się dzieje w każdej warstwie i jak propagacja deadline’u zmienia sytuację."
+    },
+    {
+      "question": "W jakich jednostkach Hikari connection-timeout?",
+      "options": {
+        "A": "Mikrosekundy",
+        "B": "Milisekundy",
+        "C": "Minuty",
+        "D": "Sekundy"
+      },
+      "correct": "B",
+      "explanation": "Hikari.",
+      "code": "Skonfiguruj timeouty dla stosu Spring + Hikari + PostgreSQL tak, by zawieszone zapytanie nie trzymało połączenia dłużej niż 5 s, a czekanie na pulę — dłużej niż 500 ms. Uwzględnij jednostki."
+    },
+    {
+      "question": "Który timeout przerywa zapytanie po stronie bazy?",
+      "options": {
+        "A": "socketTimeout",
+        "B": "maxLifetime",
+        "C": "statement_timeout",
+        "D": "connectTimeout"
+      },
+      "correct": "C",
+      "explanation": "PostgreSQL.",
+      "code": "Skonfiguruj timeouty dla stosu Spring + Hikari + PostgreSQL tak, by zawieszone zapytanie nie trzymało połączenia dłużej niż 5 s, a czekanie na pulę — dłużej niż 500 ms. Uwzględnij jednostki."
+    },
+    {
+      "question": "Zaleta formatu względnego?",
+      "options": {
+        "A": "Wymagany przez HTTP",
+        "B": "Lepsza kompresja",
+        "C": "Niezależność od różnic zegarów",
+        "D": "Mniejszy nagłówek"
+      },
+      "correct": "C",
+      "explanation": "Zegary.",
+      "code": "Zaproponuj format nagłówka deadline’u dla HTTP w Twojej organizacji (absolutny vs względny) i zasady jego obsługi w filtrze Springa."
+    },
+    {
+      "question": "Gdzie ustawiać timeout wywołań wychodzących?",
+      "options": {
+        "A": "W każdym kontrolerze ręcznie",
+        "B": "W bazie",
+        "C": "W proxy",
+        "D": "W interceptorze klienta HTTP z deadline’u żądania"
+      },
+      "correct": "D",
+      "explanation": "Centralnie.",
+      "code": "Zaproponuj format nagłówka deadline’u dla HTTP w Twojej organizacji (absolutny vs względny) i zasady jego obsługi w filtrze Springa."
+    },
+    {
+      "question": "Co wyczerpie się zamiast wątków?",
+      "options": {
+        "A": "Porty serwera",
+        "B": "Pule połączeń, pamięć, limity partnera",
+        "C": "Nic",
+        "D": "Tylko CPU"
+      },
+      "correct": "B",
+      "explanation": "Zasoby.",
+      "code": "Na wątkach wirtualnych Tomcat nie ma już limitu 200 wątków. Czy Failure Lab nadal się powtórzy? Przeanalizuj, co się wyczerpie zamiast wątków."
+    },
+    {
+      "question": "Czy timeouty są nadal potrzebne?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko dla UDP",
+        "C": "Nie",
+        "D": "Tylko w HTTP/1.0"
+      },
+      "correct": "A",
+      "explanation": "12/10.",
+      "code": "Na wątkach wirtualnych Tomcat nie ma już limitu 200 wątków. Czy Failure Lab nadal się powtórzy? Przeanalizuj, co się wyczerpie zamiast wątków."
+    },
+    {
+      "question": "Który alert wykrywa problem przed całkowitą awarią?",
+      "options": {
+        "A": "Liczba restartów",
+        "B": "Wersja JDK",
+        "C": "tomcat.threads.busy > 80% (lub pending pul)",
+        "D": "Rozmiar logów"
+      },
+      "correct": "C",
+      "explanation": "Wczesny sygnał.",
+      "code": "Po incydencie z wolnym partnerem przygotuj listę zmian (action items) dla serwisu na podstawie laboratorium."
+    },
+    {
+      "question": "Co izoluje partnera od reszty serwisu?",
+      "options": {
+        "A": "Większy heap",
+        "B": "Więcej logów",
+        "C": "HTTP/2",
+        "D": "Bulkhead (limit współbieżności) i timeout"
+      },
+      "correct": "D",
+      "explanation": "12/09.",
+      "code": "Po incydencie z wolnym partnerem przygotuj listę zmian (action items) dla serwisu na podstawie laboratorium."
+    },
+    {
+      "question": "Czym są hedged requests?",
+      "options": {
+        "A": "Cache",
+        "B": "Drugie żądanie do innej repliki po przekroczeniu np. p95",
+        "C": "Ponawianie po błędzie 500",
+        "D": "Kompresja"
+      },
+      "correct": "B",
+      "explanation": "Ogon opóźnień.",
+      "code": "Podaj przykład, gdy timeout zależności może być dłuższy niż p99,9, i przykład, gdy powinien być krótszy niż p99."
+    },
+    {
+      "question": "Kiedy dłuższy timeout ma sens?",
+      "options": {
+        "A": "Operacje drogie do powtórzenia, bez czekającego użytkownika",
+        "B": "Dla /ping",
+        "C": "Dla health checków",
+        "D": "Zawsze"
+      },
+      "correct": "A",
+      "explanation": "Koszt.",
+      "code": "Podaj przykład, gdy timeout zależności może być dłuższy niż p99,9, i przykład, gdy powinien być krótszy niż p99."
+    }
+  ]
 }
