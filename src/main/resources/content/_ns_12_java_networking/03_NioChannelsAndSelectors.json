@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Jeden wątek, tysiące połączeń",
+      "body": "Model „wątek na połączenie” z poprzednich lekcji jest prosty, ale każdy wątek platformowy to stos w pamięci i jednostka planowania w jądrze. Przy dziesiątkach tysięcy w większości bezczynnych połączeń (WebSocket, long polling, klienci IoT, proxy) to za dużo — stąd problem C10K i odpowiedź: nieblokujące I/O i pętla zdarzeń. W Javie realizuje ją pakiet java.nio: ByteBuffer, SocketChannel, ServerSocketChannel i Selector, a na nich zbudowane są Netty, Tomcat NIO connector, Undertow, Jetty, Reactor Netty pod WebFlux, Kafka i Elasticsearch.\n\nW tej lekcji poznasz ByteBuffer (position, limit, flip, compact), nieblokujący SocketChannel, Selector i pętlę zdarzeń z OP_ACCEPT/OP_READ/OP_WRITE, częściowe zapisy i obsługę OP_WRITE oraz to, dlaczego event loop wygrywa przy wielu połączeniach. Laboratorium uruchamia serwer echo na jednym Selectorze i serwer wątek-na-połączenie, łączy do każdego 10 000 klientów i mierzy liczbę wątków oraz pamięć procesu.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "ByteBuffer: position, limit, capacity",
+      "body": "ByteBuffer to tablica bajtów z trzema wskaźnikami: capacity (rozmiar), position (gdzie następny zapis/odczyt), limit (granica). Zapis do bufora (put, channel.read(buf)) przesuwa position; flip() ustawia limit = position i position = 0 — bufor przechodzi z trybu zapisu w tryb odczytu; po częściowym odczycie compact() przesuwa nieodczytane bajty na początek i wraca do trybu zapisu; clear() zeruje wskaźniki (dane zostają, ale są „zapomniane”).\n\nLaboratorium krok po kroku: allocate(16): pos=0 lim=16 cap=16; put(HELLO): pos=5 lim=16 cap=16; flip(): pos=0 lim=5 cap=16; get(2)=HE: pos=2 lim=5 cap=16; compact(): pos=3 lim=16 cap=16 (nieodczytane LLO przesunięte na początek); put(!), flip, get: LLO!. Najczęstszy błąd: bez flip(): remaining=12 (zapis do kanału wysłałby 12 bajtów zer zamiast DATA). allocateDirect() tworzy bufor poza stertą (mniej kopiowania przy I/O, droższa alokacja — trzymaj w puli), heap buffer — zwykła tablica, tani w alokacji.",
+      "code": null,
+      "image": "netsec/ns12-03-1.svg",
+      "imageAlt": "ByteBuffer. put(HELLO): pos=5 lim=16: flip(): pos=0 lim=5. get(2): pos=2 lim=5: compact(): pos=3 lim=16. Błąd: brak flip(): remaining=12: wysyłasz zera. Laboratorium: NioLab buffers."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kelner obsługujący całą salę",
+      "body": "Wątek na połączenie to restauracja, w której do każdego stolika przypisany jest osobny kelner — stoi przy gościach przez cały posiłek, nawet gdy ci przez godzinę tylko rozmawiają. 10 000 stolików = 10 000 kelnerów. Selector to jeden kelner z pagerem: goście naciskają przycisk, gdy czegoś potrzebują (zdarzenie gotowości), a kelner obchodzi tylko te stoliki, które wezwały. Warunek: żadne zamówienie nie może zatrzymać kelnera na długo — jeśli zacznie sam gotować obiad (blokujące wywołanie), cała sala czeka.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "10 000 połączeń: Selector kontra wątki",
+      "body": "Ten sam test: 10 000 klientów NIO łączy się z serwerem echo, każdy wysyła 32 B i czeka na odpowiedź; pomiar /proc/<pid>/status serwera przy otwartych połączeniach.\n\nSerwer na Selectorze: bezczynny 18 wątków / 40 MB RSS, pod 10 000 połączeń — 20 wątków / 61 MB; nawiązanie wszystkich 459 ms, echo do wszystkich 222 ms.\nSerwer wątek-na-połączenie (-Xss512k): 10026 wątków / 502 MB RSS; nawiązanie 2453 ms (tworzenie wątków), echo 505 ms.\n\nKażde połączenie kosztowało serwer wątkowy ok. 47 KB pamięci rezydentnej (stos, struktury wątku, bufory) i jeden wątek jądra; serwer na Selectorze — kilka bajtów na klucz i 256-bajtowy bufor. Przy 100 000 połączeń model wątkowy wyczerpie limity (pamięć, ulimit -u, threads-max), a pętla zdarzeń dalej działa na jednym wątku.",
+      "code": null,
+      "image": "netsec/ns12-03-2.svg",
+      "imageAlt": "10 000 połączeń. Selector: 20 wątków: ~59 MB RSS: epoll. Wątek na połączenie: ~10 000 wątków: ~0,5 GB RSS: wolniejszy connect. Koszt: ~50 KB na wątek: limity pids: C10K. Pomiar /proc/<pid>/status przy otwartych połączeniach."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Pętla zdarzeń z Selectorem",
+      "body": "Rdzeń serwera echo z laboratorium: rejestracja kanałów, select, iteracja po gotowych kluczach, bufor per połączenie w attachment.",
+      "code": "Selector sel = Selector.open();\nServerSocketChannel ss = ServerSocketChannel.open();\nss.bind(new InetSocketAddress(9000), 4096);\nss.configureBlocking(false);\nss.register(sel, SelectionKey.OP_ACCEPT);\nwhile (true) {\n  sel.select();                                        // blokuje, aż coś będzie gotowe\n  Iterator<SelectionKey> it = sel.selectedKeys().iterator();\n  while (it.hasNext()) {\n    SelectionKey k = it.next(); it.remove();           // usuń! inaczej klucz wróci w następnej iteracji\n    if (k.isAcceptable()) {\n      SocketChannel c;\n      while ((c = ss.accept()) != null) {               // nieblokujący accept → null, gdy kolejka pusta\n        c.configureBlocking(false);\n        c.register(sel, SelectionKey.OP_READ, ByteBuffer.allocate(256));\n      }\n    } else if (k.isReadable()) {\n      SocketChannel c = (SocketChannel) k.channel();\n      ByteBuffer buf = (ByteBuffer) k.attachment();\n      if (c.read(buf) < 0) { k.cancel(); c.close(); continue; }   // −1 = klient zamknął\n      buf.flip(); c.write(buf);                         // może zapisać tylko część!\n      if (buf.hasRemaining()) k.interestOps(OP_READ | OP_WRITE);\n      buf.compact();\n    }\n  }\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: NioLab.java i 10 000 klientów",
+      "body": "Skrypt run.sh w kontenerze eclipse-temurin:25-jdk-alpine (ulimit nofile 65536) kompiluje NioLab.java, uruchamia tryb buffers, potem kolejno nio-server i thread-server, za każdym razem klienta z 10 000 połączeń i odczytuje Threads/VmRSS serwera z /proc.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_03_nio_lab.py\n\nallocate(16): pos=0 lim=16 cap=16\nput(HELLO): pos=5 lim=16 cap=16\nflip(): pos=0 lim=5 cap=16\nget(2)=HE: pos=2 lim=5 cap=16\ncompact(): pos=3 lim=16 cap=16 (nieodczytane LLO przesunięte na początek)\nput(!), flip, get: LLO!\nbez flip(): remaining=12 (zapis do kanału wysłałby 12 bajtów zer zamiast DATA)\nnieblokujący write 8 MiB do nieczytającego odbiorcy: kolejne write() = [2625195, 0], przyjęto łącznie 2625195 B, remaining=5763413\n\nnio-server:    bezczynny 18 wątków / 40 MB | 10 000 połączeń: 20 wątków / 61 MB | connect 459 ms, echo 222 ms\nthread-server: 10 000 połączeń: 10 026 wątków / 502 MB | connect 2453 ms, echo 505 ms\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Pisanie serwera NIO bez błędów",
+      "body": "1. Każdy kanał w trybie nieblokującym (configureBlocking(false)) przed register.\n2. Po każdym obsłużonym kluczu it.remove() — Selector nie czyści selectedKeys sam.\n3. accept/read w pętli do null/0 (lub obsługa po jednym, ale świadomie); read zwraca −1 → zamknij kanał i anuluj klucz.\n4. Bufor per połączenie (attachment) — dane mogą przyjść w kawałkach; ramkowanie jak w 12/01 (czekaj na całą ramkę w buforze).\n5. Zapis: write może przyjąć część danych; resztę trzymaj w buforze i zarejestruj OP_WRITE, a po opróżnieniu wyrejestruj (OP_WRITE zarejestrowane na stałe = pętla zajęta w 100%).\n6. Nic blokującego w wątku pętli: zapytania do bazy, wywołania HTTP, duże obliczenia — do osobnej puli, wynik z powrotem przez kolejkę i selector.wakeup().\n7. Limity: maksymalna liczba połączeń, rozmiar bufora per połączenie, timeouty bezczynności (Selector nie ma SO_TIMEOUT — sprawdzaj czas ostatniej aktywności).\n8. Wiele pętli: jeden Selector na rdzeń (jak EventLoopGroup w Netty), accept w osobnej pętli.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Częściowe zapisy i OP_WRITE",
+      "body": "W trybie nieblokującym write() kopiuje do bufora nadawczego jądra tyle, ile się zmieści, i natychmiast wraca. Gdy odbiorca nie czyta, bufory (nadawczy nadawcy i odbiorczy odbiorcy) się zapełniają: w laboratorium nieblokujący write 8 MiB do nieczytającego odbiorcy: kolejne write() = [2625195, 0], przyjęto łącznie 2625195 B, remaining=5763413. Pierwszy write przyjął 2 625 195 B (suma buforów jądra na loopbacku), następny — 0, a 5 763 413 B zostało w ByteBuffer aplikacji.\n\nPoprawna obsługa: zostaw resztę w buforze połączenia, zarejestruj OP_WRITE i dokończ zapis, gdy Selector zgłosi gotowość; po opróżnieniu bufora zdejmij OP_WRITE. Jednocześnie ogranicz, ile danych możesz zbuforować dla wolnego klienta (backpressure) — inaczej jeden klient, który nie czyta, zje pamięć serwera. Netty robi to przez WRITE_BUFFER_WATER_MARK i Channel.isWritable(), Reactor — przez sygnał żądania (request(n)) w strumieniach.",
+      "code": null,
+      "image": "netsec/ns12-03-3.svg",
+      "imageAlt": "Częściowe zapisy. write 8 MiB: ~2,6 MB przyjęte: potem 0: reszta w buforze. OP_WRITE: włącz przy zaległych: wyłącz po opróżnieniu: inaczej 100% CPU. Backpressure: limit bufora: przestań czytać: lub zamknij. Netty: WRITE_BUFFER_WATER_MARK."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie NIO pracuje za Ciebie",
+      "body": "Tomcat (od 8.5 domyślnie NIO connector): wątek Acceptor przyjmuje połączenia, Poller (Selector) czeka na dane, a dopiero gotowe żądanie trafia do puli wątków roboczych (server.tomcat.threads.max) — dlatego Tomcat utrzymuje do max-connections (8192) połączeń keep-alive przy 200 wątkach (11/04: uct=0 przy zajętych wątkach). Netty i Reactor Netty (WebFlux, Spring Cloud Gateway — 11/06): EventLoopGroup z kilkoma pętlami, cały kod handlerów działa w pętli — blokowanie zatrzymuje wszystkie połączenia tej pętli (12/04). Klienci: Kafka producer/consumer (Selector), Lettuce (Netty), JDK HttpClient (własny SelectorManager).\n\nWątki wirtualne (12/10) dają podobną skalowalność dla blokującego kodu: pod spodem JDK parkuje wątek wirtualny i używa mechanizmu poll jądra, więc 10 000 połączeń nie oznacza 10 000 wątków jądra. NIO nadal jest podstawą frameworków i protokołów wymagających pełnej kontroli (proxy, bramy, własne protokoły binarne).",
+      "code": null,
+      "image": "netsec/ns12-03-4.svg",
+      "imageAlt": "Pętla zdarzeń. select: gotowe klucze: it.remove(): accept / read / write. Nie blokuj: JDBC, HTTP, sleep: offload do puli: wakeup(). W praktyce: Tomcat Poller: Netty EventLoop: Kafka, Lettuce. Wątki wirtualne: skalowanie dla kodu blokującego."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki NIO",
+      "body": "Brak flip() przed zapisem (wysyłasz śmieci lub nic — laboratorium: remaining=12 zamiast 4). Brak it.remove() (ten sam klucz obsługiwany w kółko). OP_WRITE zarejestrowane na stałe (100% CPU — kanał prawie zawsze jest „gotowy do zapisu”). Ignorowanie wyniku write (utrata danych przy częściowym zapisie). Zakładanie, że read zwraca całą wiadomość (ramkowanie!). Blokujące operacje w pętli zdarzeń. Brak obsługi −1 i wyjątków (wyciek kanałów, Too many open files).\n\nInne: register z innego wątku niż pętla, gdy ta stoi w select() (zakleszczenie — używaj kolejki zadań i wakeup()), bufory direct alokowane per żądanie (powolne, wyciek pamięci poza stertą — -XX:MaxDirectMemorySize), brak limitu buforowanych danych dla wolnych klientów, jeden Selector dla wszystkiego przy dużym ruchu (nie wykorzystuje rdzeni). Własny serwer NIO w produkcji to rzadko dobry pomysł — użyj Netty lub frameworka.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "C10K, epoll i limity systemu",
+      "body": "Selector w Linuksie używa epoll: jądro utrzymuje zbiór obserwowanych deskryptorów i zwraca tylko gotowe, więc koszt select nie rośnie z liczbą bezczynnych połączeń (w przeciwieństwie do starego select/poll). Każde połączenie to nadal deskryptor pliku i bufory gniazda w jądrze — przy 10 000+ połączeń podnieś ulimit -n (laboratorium: 65536), sprawdź net.core.somaxconn i bufory, a po stronie klienta zakres portów efemerycznych (09/02).\n\nLimit wątków platformowych wyznaczają: pamięć (stos — rezerwacja -Xss i faktycznie używana część, plus struktury jądra), ulimit -u / pids.max w kontenerze (Kubernetes pids limit), kernel.threads-max. W laboratorium 10 000 wątków zajęło ok. 502 MB RSS mimo -Xss512k, a ich utworzenie wydłużyło nawiązanie połączeń z 459 do 2453 ms.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Pętla zdarzeń, która się zacina",
+      "body": "Brak flip i remove, OP_WRITE na stałe, ignorowany wynik write, blokujące wywołanie w pętli.",
+      "code": "while (true) {\n  sel.select();\n  for (SelectionKey k : sel.selectedKeys()) {          // brak remove() → klucz wraca w kółko\n    SocketChannel c = (SocketChannel) k.channel();\n    ByteBuffer buf = ByteBuffer.allocateDirect(64 * 1024);   // alokacja direct na każde zdarzenie\n    c.read(buf);                                        // −1 nieobsłużone, ramki nie złożone\n    String user = jdbc.queryForObject(...);             // BLOKUJE całą pętlę i wszystkie połączenia\n    c.write(buf);                                       // brak flip(), wynik write zignorowany\n    k.interestOps(OP_READ | OP_WRITE);                  // OP_WRITE na stałe → 100% CPU\n  }\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Pętla zdarzeń z offloadem i backpressure",
+      "body": "Praca blokująca w osobnej puli, wynik wraca do pętli przez kolejkę i wakeup, OP_WRITE tylko gdy są zaległe dane, limit bufora.",
+      "code": "ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();\nQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();\n...\nif (k.isReadable()) {\n  Conn conn = (Conn) k.attachment();\n  if (conn.ch.read(conn.in) < 0) { close(k); continue; }\n  for (byte[] frame; (frame = conn.nextFrame()) != null; ) {          // ramkowanie\n    workers.submit(() -> {\n      byte[] resp = handleBlocking(frame);                            // baza, HTTP — poza pętlą\n      tasks.add(() -> conn.enqueue(resp, k));                         // powrót do wątku pętli\n      sel.wakeup();\n    });\n  }\n}\nif (k.isWritable()) {\n  conn.out.flip(); conn.ch.write(conn.out); conn.out.compact();\n  if (conn.out.position() == 0) k.interestOps(SelectionKey.OP_READ);   // nic zaległego → bez OP_WRITE\n}\n// conn.enqueue: jeśli zaległe > 1 MB → przestań czytać od tego klienta (backpressure) lub zamknij\nfor (Runnable t; (t = tasks.poll()) != null; ) t.run();               // po każdym select"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "ByteBuffer: position/limit/capacity; flip przed odczytem, compact po częściowym odczycie, clear przed nowym zapisem. Nieblokujący kanał: accept/read zwracają null/0, write może przyjąć część danych (laboratorium: 2 625 195 B, potem 0) — reszta przez OP_WRITE, potem wyrejestruj. Selector (epoll): jeden wątek obsłużył 10 000 połączeń przy 20 wątkach i 61 MB, model wątkowy — 10 026 wątków i 502 MB. Nie blokuj pętli zdarzeń; ramkuj; ogranicz bufory (backpressure). W praktyce: Netty, Tomcat NIO, Reactor; dla blokującego kodu — wątki wirtualne.\n\nŹródła:\nJava SE 25: java.nio.ByteBuffer — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/ByteBuffer.html\nJava SE 25: java.nio.channels.Selector — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/Selector.html\nJava SE 25: SocketChannel — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/SocketChannel.html\nDan Kegel, The C10K problem — http://www.kegel.com/c10k.html\nLinux man 7 epoll — https://man7.org/linux/man-pages/man7/epoll.7.html\nApache Tomcat: HTTP Connector (NIO, maxConnections, acceptCount) — https://tomcat.apache.org/tomcat-10.1-doc/config/http.html\nNetty: User guide — https://netty.io/wiki/user-guide-for-4.x.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Klient dostaje zera — przygotuj analizę i test poprawki.\nSerwer NIO wysyła klientom puste/zerowe bajty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: bez flip.",
+      "solution": "Wniosek: Brak flip() przed write.\nSprawdzenie: Debug ByteBuffer (pos/lim).\nOdbiór: flip().\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "100% CPU bez ruchu — przygotuj analizę i test poprawki.\nSerwer NIO zużywa cały rdzeń przy bezczynności.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: OP_WRITE zarejestrowane na stałe.\nSprawdzenie: Profil: select zwraca natychmiast.\nOdbiór: OP_WRITE tylko przy zaległych danych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ten sam klucz w kółko — przygotuj analizę i test poprawki.\nHandler wywoływany wielokrotnie dla jednego zdarzenia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pętla.",
+      "solution": "Wniosek: Brak it.remove().\nSprawdzenie: Logi.\nOdbiór: Usuwanie z selectedKeys.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ucięte odpowiedzi — przygotuj analizę i test poprawki.\nDuże odpowiedzi docierają niepełne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: partial.",
+      "solution": "Wniosek: Ignorowany wynik write (częściowy zapis).\nSprawdzenie: Rozmiar wysłany vs oczekiwany.\nOdbiór: Reszta przez OP_WRITE.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszyscy klienci stoją — przygotuj analizę i test poprawki.\nWszystkie połączenia zamierają na sekundy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Event loop.",
+      "solution": "Wniosek: Blokujące wywołanie w pętli zdarzeń.\nSprawdzenie: Thread dump wątku pętli.\nOdbiór: Offload do puli.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "OOM poza stertą — przygotuj analizę i test poprawki.\nOutOfMemoryError: Direct buffer memory.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Direct.",
+      "solution": "Wniosek: allocateDirect per żądanie / wyciek.\nSprawdzenie: NMT, MaxDirectMemorySize.\nOdbiór: Pula buforów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolny klient zjada pamięć — przygotuj analizę i test poprawki.\nPamięć rośnie przy kliencie, który nie czyta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wodne znaki Netty.",
+      "solution": "Wniosek: Nieograniczone buforowanie odpowiedzi.\nSprawdzenie: Rozmiar kolejek per połączenie.\nOdbiór: Backpressure, limit, zamknięcie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Too many open files — przygotuj analizę i test poprawki.\nSerwer z 20 000 połączeń przestaje przyjmować nowe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 65536.",
+      "solution": "Wniosek: ulimit -n.\nSprawdzenie: cat /proc/<pid>/limits.\nOdbiór: Podniesienie limitu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wątki się kończą — przygotuj analizę i test poprawki.\nunable to create native thread przy 30 000 połączeń.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 10 027 wątków.",
+      "solution": "Wniosek: Wątek na połączenie, pids limit.\nSprawdzenie: ulimit -u, pids.max.\nOdbiór: NIO / wątki wirtualne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pamięć wątków — przygotuj analizę i test poprawki.\nSerwer z 10 000 połączeń zajmuje ponad 0,5 GB.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Stos i struktury wątków.\nSprawdzenie: VmRSS, NMT Thread.\nOdbiór: NIO / wirtualne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zakleszczenie przy register — przygotuj analizę i test poprawki.\nWątek roboczy wisi w register().",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wątki.",
+      "solution": "Wniosek: Selector w select() trzyma blokadę.\nSprawdzenie: jstack.\nOdbiór: Kolejka zadań + wakeup().\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyciek kanałów — przygotuj analizę i test poprawki.\nLiczba deskryptorów rośnie stale.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zasoby.",
+      "solution": "Wniosek: Brak close przy −1 lub wyjątku.\nSprawdzenie: ls /proc/<pid>/fd.\nOdbiór: Zamykanie w każdej ścieżce.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sklejone ramki w NIO — przygotuj analizę i test poprawki.\nParser widzi dwie wiadomości naraz.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/01.",
+      "solution": "Wniosek: Brak ramkowania w buforze połączenia.\nSprawdzenie: Logi.\nOdbiór: Ramkowanie z akumulacją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jeden rdzeń zajęty — przygotuj analizę i test poprawki.\nSerwer NIO nie skaluje się na wiele rdzeni.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. EventLoopGroup.",
+      "solution": "Wniosek: Jeden Selector.\nSprawdzenie: CPU per rdzeń.\nOdbiór: Wiele pętli (per rdzeń).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bezczynne połączenia wiszą — przygotuj analizę i test poprawki.\nTysiące martwych połączeń po awarii sieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Selector bez SO_TIMEOUT.",
+      "solution": "Wniosek: Brak timeoutów bezczynności.\nSprawdzenie: Czas ostatniej aktywności.\nOdbiór: Własny timer bezczynności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tomcat: 200 wątków, 8000 połączeń — przygotuj analizę i test poprawki.\nMonitoring pokazuje więcej połączeń niż wątków.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/04.",
+      "solution": "Wniosek: NIO connector (Poller) — normalne.\nSprawdzenie: Metryki Tomcata.\nOdbiór: Rozumienie modelu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WebFlux spowolniony — przygotuj analizę i test poprawki.\nEndpoint WebFlux z JDBC degraduje cały serwis.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/04.",
+      "solution": "Wniosek: Blokowanie event loop Reactor Netty.\nSprawdzenie: BlockHound.\nOdbiór: Schedulers.boundedElastic / R2DBC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kafka producer blokuje — przygotuj analizę i test poprawki.\nsend() blokuje wątek aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Klient NIO.",
+      "solution": "Wniosek: Pełny bufor (buffer.memory), max.block.ms.\nSprawdzenie: Metryki producenta.\nOdbiór: Dostroić buforowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pomiar latencji zaburzony — przygotuj analizę i test poprawki.\nKlient NIO raportuje złe czasy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pomiar.",
+      "solution": "Wniosek: Czas mierzony w złym miejscu pętli.\nSprawdzenie: Kod.\nOdbiór: Znaczniki per żądanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "connect w NIO — przygotuj analizę i test poprawki.\nNieblokujący connect „nie działa”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SocketChannel.",
+      "solution": "Wniosek: Brak finishConnect po OP_CONNECT.\nSprawdzenie: Kod.\nOdbiór: OP_CONNECT + finishConnect.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przejdź krok po kroku stan ByteBuffer (pos/lim/cap) dla: allocate(16), put(\"HELLO\"), flip(), get 2 bajty, compact(), put(\"!\"), flip(), odczyt całości. Porównaj z laboratorium: allocate(16): pos=0 lim=16 cap=16; put(HELLO): pos=5 lim=16 cap=16; flip(): pos=0 lim=5 cap=16; get(2)=HE: pos=2 lim=5 cap=16; compact(): pos=3 lim=16 cap=16 (nieodczytane LLO przesunięte na początek); put(!), flip, get: LLO!.",
+      "hint": "flip: lim=pos, pos=0.",
+      "solution": "0/16/16 → 5/16/16 → 0/5/16 → 2/5/16 (odczytano HE) → compact: LLO przesunięte na 0..2, pos=3 lim=16 → put(!): pos=4 → flip: 0/4/16 → odczyt „LLO!”. Zgodne z laboratorium."
+    },
+    {
+      "prompt": "Laboratorium: nieblokujący write 8 MiB do odbiorcy, który nie czyta: nieblokujący write 8 MiB do nieczytającego odbiorcy: kolejne write() = [2625195, 0], przyjęto łącznie 2625195 B, remaining=5763413. Napisz obsługę zapisu w serwerze NIO, która nie gubi danych i nie zużywa 100% CPU.",
+      "hint": "OP_WRITE włączane i wyłączane.",
+      "solution": "Bufor wyjściowy per połączenie. Przy wysyłce: out.put(dane); out.flip(); ch.write(out); out.compact(); jeśli out.position() > 0 → key.interestOps(ops | OP_WRITE). W isWritable: flip, write, compact; gdy pusty → interestOps(ops & ~OP_WRITE). Limit rozmiaru out (np. 1 MB): przekroczony → przestań czytać od klienta (zdejmij OP_READ) albo zamknij połączenie."
+    },
+    {
+      "prompt": "Wyniki: Selector 20 wątków / 61 MB, wątkowy 10 026 / 502 MB przy 10 000 połączeń. Oszacuj pamięć obu serwerów przy 100 000 połączeń i wskaż, który limit systemu padnie pierwszy w modelu wątkowym.",
+      "hint": "Liniowo per połączenie.",
+      "solution": "Wątkowy: ok. 47 KB × 100 000 ≈ 4.5 GB RSS plus 100 000 wątków jądra — wcześniej padnie limit wątków (ulimit -u, pids.max kontenera, kernel.threads-max ~ zależny od RAM) lub pamięć. Selector: bufory 256 B + klucze + struktury gniazd w jądrze — rzędu kilkudziesięciu–kilkuset MB, limitem będzie ulimit -n i pamięć jądra na bufory gniazd."
+    },
+    {
+      "prompt": "W serwerze NIO dodano w handlerze zapytanie JDBC trwające 50 ms. Przy 2000 żądań/s co się stanie i jak to przebudować?",
+      "hint": "Jedna pętla = 20 żądań/s.",
+      "solution": "Jedna pętla wykonuje zapytania sekwencyjnie: maks. 20 żądań/s (1000/50), kolejka rośnie, wszystkie połączenia (także bez zapytań) czekają — opóźnienia sekund, timeouty. Przebudowa: offload do puli (wątki wirtualne + semafor = rozmiar puli JDBC), wynik przez kolejkę i wakeup do pętli; albo sterownik nieblokujący (R2DBC) w modelu reaktywnym; albo zwykły serwer na wątkach wirtualnych, jeśli nie potrzebujesz NIO."
+    },
+    {
+      "prompt": "Zaimplementuj w serwerze NIO ramkowanie „długość + payload” z akumulacją w buforze połączenia (ramki mogą przyjść w kawałkach i sklejone).",
+      "hint": "Pętla wyciągania ramek po każdym read.",
+      "solution": "Po read: in.flip(); while (in.remaining() >= 4) { in.mark(); int len = in.getInt(); if (len > MAX) close; if (in.remaining() < len) { in.reset(); break; } byte[] f = new byte[len]; in.get(f); handle(f); } in.compact(); — niepełna ramka zostaje w buforze do następnego read. Bufor musi pomieścić MAX + 4 (lub rośnie do limitu)."
+    },
+    {
+      "prompt": "Tomcat ma server.tomcat.threads.max=200, max-connections=8192, accept-count=100. Klient otwiera 9000 połączeń keep-alive. Opisz, co się dzieje z połączeniem nr 8193 i 8293, korzystając z modelu Acceptor/Poller.",
+      "hint": "max-connections, potem kolejka jądra.",
+      "solution": "Do 8192 połączeń Acceptor przyjmuje i rejestruje w Pollerze (Selector) — wątki robocze tylko dla gotowych żądań. Po osiągnięciu max-connections Acceptor przestaje wołać accept: kolejne połączenia czekają w kolejce jądra (accept-count = backlog 100) — nr 8193…8293 mają handshake, ale nie są obsługiwane. Kolejne SYN-y są ignorowane → connect timeout u klienta (12/01)."
+    },
+    {
+      "prompt": "Porównaj trzy modele dla serwera WebSocket z 50 000 bezczynnych połączeń i rzadkimi wiadomościami: wątek platformowy na połączenie, NIO/Netty, wątki wirtualne. Kryteria: pamięć, złożoność kodu, ryzyka.",
+      "hint": "Laboratorium + 12/10.",
+      "solution": "Platformowe: ~50 000 wątków, kilka GB RSS, limity pids — nieakceptowalne. Netty: kilka wątków pętli, pamięć na bufory, kod asynchroniczny (handlery, ByteBuf, ryzyko blokowania pętli i wycieków ByteBuf) — sprawdzony standard. Wątki wirtualne: prosty kod blokujący, pamięć zbliżona do NIO (stosy na stercie, rosną dynamicznie), ryzyka: pinning, biblioteki z ThreadLocal, limity zasobów zewnętrznych — dobra opcja dla nowego kodu na JDK 21+."
+    },
+    {
+      "prompt": "Napisz klienta NIO otwierającego połączenia nieblokująco (OP_CONNECT) do 1000 serwerów z timeoutem 2 s na connect, bez wątku na połączenie.",
+      "hint": "finishConnect i własny timer.",
+      "solution": "Dla każdego adresu: SocketChannel.open(), configureBlocking(false), connect(addr) (zwraca false — w toku), register(sel, OP_CONNECT, deadline). Pętla: select(100); dla isConnectable: try { if (ch.finishConnect()) { interestOps(OP_READ/WRITE) } } catch (IOException e) { błąd: refused itp. }. Co iterację: przejdź po kluczach w OP_CONNECT z deadline < now → close i raport timeout (Selector sam nie ma timeoutów)."
+    },
+    {
+      "prompt": "Serwer Netty/NIO po tygodniu działania ma OutOfMemoryError: Direct buffer memory. Zaplanuj diagnozę i naprawę.",
+      "hint": "NMT, wycieki, pule.",
+      "solution": "Diagnoza: -XX:NativeMemoryTracking=summary + jcmd VM.native_memory (sekcja Other/NIO), metryka jvm.buffer.memory.used (Micrometer, pool direct), w Netty -Dio.netty.leakDetection.level=paranoid w teście (logi LEAK: ByteBuf.release() was not called). Przyczyny: allocateDirect per żądanie bez puli, niezwolnione ByteBuf, nieograniczone buforowanie dla wolnych klientów. Naprawa: pula buforów (PooledByteBufAllocator), release w finally/ReferenceCountUtil, limity (watermark), jawny -XX:MaxDirectMemorySize i alert."
+    },
+    {
+      "prompt": "Na podstawie laboratorium przygotuj test wydajności porównujący dwa serwery (metodologia: co mierzyć, jak, pułapki).",
+      "hint": "Te same warunki, otwarte połączenia.",
+      "solution": "Ten sam kontener i limity (ulimit, CPU), rozgrzewka, liczba połączeń jako parametr (1k, 10k, 50k), pomiar przy otwartych połączeniach: Threads i VmRSS z /proc, CPU, czas nawiązania i latencje echo (p50/p99, nie średnia), błędy. Pułapki: klient w tym samym procesie co serwer, zamykanie połączeń przed pomiarem (laboratorium musiało je wstrzymać), limit portów efemerycznych klienta, ulimit -n, pomiar tylko jednej próby."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Klient dostaje zera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak it.remove()",
+        "B": "Brak flip() przed write",
+        "C": "OP_WRITE zarejestrowane na stałe",
+        "D": "Ignorowany wynik write (częściowy zapis)"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: bez flip.",
+      "code": "Serwer NIO wysyła klientom puste/zerowe bajty."
+    },
+    {
+      "question": "Klient dostaje zera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozmiar wysłany vs oczekiwany",
+        "B": "Logi",
+        "C": "Debug ByteBuffer (pos/lim)",
+        "D": "Profil: select zwraca natychmiast"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: bez flip.",
+      "code": "Serwer NIO wysyła klientom puste/zerowe bajty."
+    },
+    {
+      "question": "Klient dostaje zera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "flip()",
+        "B": "Reszta przez OP_WRITE",
+        "C": "OP_WRITE tylko przy zaległych danych",
+        "D": "Usuwanie z selectedKeys"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: bez flip.",
+      "code": "Serwer NIO wysyła klientom puste/zerowe bajty."
+    },
+    {
+      "question": "100% CPU bez ruchu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak it.remove()",
+        "B": "Ignorowany wynik write (częściowy zapis)",
+        "C": "Brak flip() przed write",
+        "D": "OP_WRITE zarejestrowane na stałe"
+      },
+      "correct": "D",
+      "explanation": "Pułapka.",
+      "code": "Serwer NIO zużywa cały rdzeń przy bezczynności."
+    },
+    {
+      "question": "100% CPU bez ruchu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozmiar wysłany vs oczekiwany",
+        "B": "Logi",
+        "C": "Profil: select zwraca natychmiast",
+        "D": "Debug ByteBuffer (pos/lim)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Serwer NIO zużywa cały rdzeń przy bezczynności."
+    },
+    {
+      "question": "100% CPU bez ruchu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "flip()",
+        "B": "Reszta przez OP_WRITE",
+        "C": "Usuwanie z selectedKeys",
+        "D": "OP_WRITE tylko przy zaległych danych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Serwer NIO zużywa cały rdzeń przy bezczynności."
+    },
+    {
+      "question": "Ten sam klucz w kółko — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak it.remove()",
+        "B": "Ignorowany wynik write (częściowy zapis)",
+        "C": "OP_WRITE zarejestrowane na stałe",
+        "D": "Brak flip() przed write"
+      },
+      "correct": "A",
+      "explanation": "Pętla.",
+      "code": "Handler wywoływany wielokrotnie dla jednego zdarzenia."
+    },
+    {
+      "question": "Ten sam klucz w kółko — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil: select zwraca natychmiast",
+        "B": "Logi",
+        "C": "Rozmiar wysłany vs oczekiwany",
+        "D": "Debug ByteBuffer (pos/lim)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pętla.",
+      "code": "Handler wywoływany wielokrotnie dla jednego zdarzenia."
+    },
+    {
+      "question": "Ten sam klucz w kółko — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "flip()",
+        "B": "Reszta przez OP_WRITE",
+        "C": "Usuwanie z selectedKeys",
+        "D": "OP_WRITE tylko przy zaległych danych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pętla.",
+      "code": "Handler wywoływany wielokrotnie dla jednego zdarzenia."
+    },
+    {
+      "question": "Ucięte odpowiedzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak it.remove()",
+        "B": "Brak flip() przed write",
+        "C": "OP_WRITE zarejestrowane na stałe",
+        "D": "Ignorowany wynik write (częściowy zapis)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: partial.",
+      "code": "Duże odpowiedzi docierają niepełne."
+    },
+    {
+      "question": "Ucięte odpowiedzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozmiar wysłany vs oczekiwany",
+        "B": "Profil: select zwraca natychmiast",
+        "C": "Logi",
+        "D": "Debug ByteBuffer (pos/lim)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: partial.",
+      "code": "Duże odpowiedzi docierają niepełne."
+    },
+    {
+      "question": "Ucięte odpowiedzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usuwanie z selectedKeys",
+        "B": "Reszta przez OP_WRITE",
+        "C": "flip()",
+        "D": "OP_WRITE tylko przy zaległych danych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: partial.",
+      "code": "Duże odpowiedzi docierają niepełne."
+    },
+    {
+      "question": "Wszyscy klienci stoją — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak it.remove()",
+        "B": "OP_WRITE zarejestrowane na stałe",
+        "C": "Brak flip() przed write",
+        "D": "Blokujące wywołanie w pętli zdarzeń"
+      },
+      "correct": "D",
+      "explanation": "Event loop.",
+      "code": "Wszystkie połączenia zamierają na sekundy."
+    },
+    {
+      "question": "Wszyscy klienci stoją — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump wątku pętli",
+        "B": "Logi",
+        "C": "Profil: select zwraca natychmiast",
+        "D": "Debug ByteBuffer (pos/lim)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Event loop.",
+      "code": "Wszystkie połączenia zamierają na sekundy."
+    },
+    {
+      "question": "Wszyscy klienci stoją — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "OP_WRITE tylko przy zaległych danych",
+        "B": "Offload do puli",
+        "C": "Usuwanie z selectedKeys",
+        "D": "flip()"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Event loop.",
+      "code": "Wszystkie połączenia zamierają na sekundy."
+    },
+    {
+      "question": "OOM poza stertą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak it.remove()",
+        "B": "OP_WRITE zarejestrowane na stałe",
+        "C": "allocateDirect per żądanie / wyciek",
+        "D": "Brak flip() przed write"
+      },
+      "correct": "C",
+      "explanation": "Direct.",
+      "code": "OutOfMemoryError: Direct buffer memory."
+    },
+    {
+      "question": "OOM poza stertą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Debug ByteBuffer (pos/lim)",
+        "B": "Logi",
+        "C": "NMT, MaxDirectMemorySize",
+        "D": "Profil: select zwraca natychmiast"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Direct.",
+      "code": "OutOfMemoryError: Direct buffer memory."
+    },
+    {
+      "question": "OOM poza stertą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "OP_WRITE tylko przy zaległych danych",
+        "B": "Usuwanie z selectedKeys",
+        "C": "flip()",
+        "D": "Pula buforów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Direct.",
+      "code": "OutOfMemoryError: Direct buffer memory."
+    },
+    {
+      "question": "Wolny klient zjada pamięć — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nieograniczone buforowanie odpowiedzi",
+        "B": "Brak flip() przed write",
+        "C": "Brak it.remove()",
+        "D": "OP_WRITE zarejestrowane na stałe"
+      },
+      "correct": "A",
+      "explanation": "Wodne znaki Netty.",
+      "code": "Pamięć rośnie przy kliencie, który nie czyta."
+    },
+    {
+      "question": "Wolny klient zjada pamięć — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi",
+        "B": "Rozmiar kolejek per połączenie",
+        "C": "Debug ByteBuffer (pos/lim)",
+        "D": "Profil: select zwraca natychmiast"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wodne znaki Netty.",
+      "code": "Pamięć rośnie przy kliencie, który nie czyta."
+    },
+    {
+      "question": "Wolny klient zjada pamięć — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usuwanie z selectedKeys",
+        "B": "flip()",
+        "C": "Backpressure, limit, zamknięcie",
+        "D": "OP_WRITE tylko przy zaległych danych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wodne znaki Netty.",
+      "code": "Pamięć rośnie przy kliencie, który nie czyta."
+    },
+    {
+      "question": "Too many open files — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ulimit -n",
+        "B": "Brak flip() przed write",
+        "C": "OP_WRITE zarejestrowane na stałe",
+        "D": "Brak it.remove()"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 65536.",
+      "code": "Serwer z 20 000 połączeń przestaje przyjmować nowe."
+    },
+    {
+      "question": "Too many open files — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi",
+        "B": "cat /proc/<pid>/limits",
+        "C": "Profil: select zwraca natychmiast",
+        "D": "Debug ByteBuffer (pos/lim)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 65536.",
+      "code": "Serwer z 20 000 połączeń przestaje przyjmować nowe."
+    },
+    {
+      "question": "Too many open files — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "flip()",
+        "B": "OP_WRITE tylko przy zaległych danych",
+        "C": "Usuwanie z selectedKeys",
+        "D": "Podniesienie limitu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 65536.",
+      "code": "Serwer z 20 000 połączeń przestaje przyjmować nowe."
+    },
+    {
+      "question": "Wątki się kończą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak flip() przed write",
+        "B": "Wątek na połączenie, pids limit",
+        "C": "Brak it.remove()",
+        "D": "OP_WRITE zarejestrowane na stałe"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 10 027 wątków.",
+      "code": "unable to create native thread przy 30 000 połączeń."
+    },
+    {
+      "question": "Wątki się kończą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ulimit -u, pids.max",
+        "B": "Profil: select zwraca natychmiast",
+        "C": "Debug ByteBuffer (pos/lim)",
+        "D": "Logi"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 10 027 wątków.",
+      "code": "unable to create native thread przy 30 000 połączeń."
+    },
+    {
+      "question": "Wątki się kończą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "flip()",
+        "B": "OP_WRITE tylko przy zaległych danych",
+        "C": "NIO / wątki wirtualne",
+        "D": "Usuwanie z selectedKeys"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 10 027 wątków.",
+      "code": "unable to create native thread przy 30 000 połączeń."
+    },
+    {
+      "question": "Pamięć wątków — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "OP_WRITE zarejestrowane na stałe",
+        "B": "Brak it.remove()",
+        "C": "Brak flip() przed write",
+        "D": "Stos i struktury wątków"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Serwer z 10 000 połączeń zajmuje ponad 0,5 GB."
+    },
+    {
+      "question": "Pamięć wątków — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil: select zwraca natychmiast",
+        "B": "Debug ByteBuffer (pos/lim)",
+        "C": "Logi",
+        "D": "VmRSS, NMT Thread"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Serwer z 10 000 połączeń zajmuje ponad 0,5 GB."
+    },
+    {
+      "question": "Pamięć wątków — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usuwanie z selectedKeys",
+        "B": "NIO / wirtualne",
+        "C": "flip()",
+        "D": "OP_WRITE tylko przy zaległych danych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Serwer z 10 000 połączeń zajmuje ponad 0,5 GB."
+    },
+    {
+      "question": "Zakleszczenie przy register — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak it.remove()",
+        "B": "Brak flip() przed write",
+        "C": "Selector w select() trzyma blokadę",
+        "D": "OP_WRITE zarejestrowane na stałe"
+      },
+      "correct": "C",
+      "explanation": "Wątki.",
+      "code": "Wątek roboczy wisi w register()."
+    },
+    {
+      "question": "Zakleszczenie przy register — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack",
+        "B": "Debug ByteBuffer (pos/lim)",
+        "C": "Profil: select zwraca natychmiast",
+        "D": "Logi"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wątki.",
+      "code": "Wątek roboczy wisi w register()."
+    },
+    {
+      "question": "Zakleszczenie przy register — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "OP_WRITE tylko przy zaległych danych",
+        "B": "flip()",
+        "C": "Kolejka zadań + wakeup()",
+        "D": "Usuwanie z selectedKeys"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wątki.",
+      "code": "Wątek roboczy wisi w register()."
+    },
+    {
+      "question": "Wyciek kanałów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak flip() przed write",
+        "B": "Brak close przy −1 lub wyjątku",
+        "C": "OP_WRITE zarejestrowane na stałe",
+        "D": "Brak it.remove()"
+      },
+      "correct": "B",
+      "explanation": "Zasoby.",
+      "code": "Liczba deskryptorów rośnie stale."
+    },
+    {
+      "question": "Wyciek kanałów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ls /proc/<pid>/fd",
+        "B": "Profil: select zwraca natychmiast",
+        "C": "Debug ByteBuffer (pos/lim)",
+        "D": "Logi"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zasoby.",
+      "code": "Liczba deskryptorów rośnie stale."
+    },
+    {
+      "question": "Wyciek kanałów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "OP_WRITE tylko przy zaległych danych",
+        "B": "flip()",
+        "C": "Usuwanie z selectedKeys",
+        "D": "Zamykanie w każdej ścieżce"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zasoby.",
+      "code": "Liczba deskryptorów rośnie stale."
+    },
+    {
+      "question": "Sklejone ramki w NIO — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "OP_WRITE zarejestrowane na stałe",
+        "B": "Brak it.remove()",
+        "C": "Brak ramkowania w buforze połączenia",
+        "D": "Brak flip() przed write"
+      },
+      "correct": "C",
+      "explanation": "12/01.",
+      "code": "Parser widzi dwie wiadomości naraz."
+    },
+    {
+      "question": "Sklejone ramki w NIO — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil: select zwraca natychmiast",
+        "B": "Rozmiar wysłany vs oczekiwany",
+        "C": "Debug ByteBuffer (pos/lim)",
+        "D": "Logi"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/01.",
+      "code": "Parser widzi dwie wiadomości naraz."
+    },
+    {
+      "question": "Sklejone ramki w NIO — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ramkowanie z akumulacją",
+        "B": "Usuwanie z selectedKeys",
+        "C": "flip()",
+        "D": "OP_WRITE tylko przy zaległych danych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/01.",
+      "code": "Parser widzi dwie wiadomości naraz."
+    },
+    {
+      "question": "Jeden rdzeń zajęty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak flip() przed write",
+        "B": "Jeden Selector",
+        "C": "OP_WRITE zarejestrowane na stałe",
+        "D": "Brak it.remove()"
+      },
+      "correct": "B",
+      "explanation": "EventLoopGroup.",
+      "code": "Serwer NIO nie skaluje się na wiele rdzeni."
+    },
+    {
+      "question": "Jeden rdzeń zajęty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi",
+        "B": "Profil: select zwraca natychmiast",
+        "C": "CPU per rdzeń",
+        "D": "Debug ByteBuffer (pos/lim)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. EventLoopGroup.",
+      "code": "Serwer NIO nie skaluje się na wiele rdzeni."
+    },
+    {
+      "question": "Jeden rdzeń zajęty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wiele pętli (per rdzeń)",
+        "B": "flip()",
+        "C": "OP_WRITE tylko przy zaległych danych",
+        "D": "Usuwanie z selectedKeys"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. EventLoopGroup.",
+      "code": "Serwer NIO nie skaluje się na wiele rdzeni."
+    },
+    {
+      "question": "Bezczynne połączenia wiszą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak flip() przed write",
+        "B": "Brak timeoutów bezczynności",
+        "C": "Brak it.remove()",
+        "D": "OP_WRITE zarejestrowane na stałe"
+      },
+      "correct": "B",
+      "explanation": "Selector bez SO_TIMEOUT.",
+      "code": "Tysiące martwych połączeń po awarii sieci."
+    },
+    {
+      "question": "Bezczynne połączenia wiszą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi",
+        "B": "Profil: select zwraca natychmiast",
+        "C": "Debug ByteBuffer (pos/lim)",
+        "D": "Czas ostatniej aktywności"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Selector bez SO_TIMEOUT.",
+      "code": "Tysiące martwych połączeń po awarii sieci."
+    },
+    {
+      "question": "Bezczynne połączenia wiszą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usuwanie z selectedKeys",
+        "B": "flip()",
+        "C": "OP_WRITE tylko przy zaległych danych",
+        "D": "Własny timer bezczynności"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Selector bez SO_TIMEOUT.",
+      "code": "Tysiące martwych połączeń po awarii sieci."
+    },
+    {
+      "question": "Tomcat: 200 wątków, 8000 połączeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak it.remove()",
+        "B": "NIO connector (Poller) — normalne",
+        "C": "OP_WRITE zarejestrowane na stałe",
+        "D": "Brak flip() przed write"
+      },
+      "correct": "B",
+      "explanation": "11/04.",
+      "code": "Monitoring pokazuje więcej połączeń niż wątków."
+    },
+    {
+      "question": "Tomcat: 200 wątków, 8000 połączeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi",
+        "B": "Debug ByteBuffer (pos/lim)",
+        "C": "Metryki Tomcata",
+        "D": "Profil: select zwraca natychmiast"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/04.",
+      "code": "Monitoring pokazuje więcej połączeń niż wątków."
+    },
+    {
+      "question": "Tomcat: 200 wątków, 8000 połączeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rozumienie modelu",
+        "B": "OP_WRITE tylko przy zaległych danych",
+        "C": "flip()",
+        "D": "Usuwanie z selectedKeys"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/04.",
+      "code": "Monitoring pokazuje więcej połączeń niż wątków."
+    },
+    {
+      "question": "WebFlux spowolniony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Blokowanie event loop Reactor Netty",
+        "B": "OP_WRITE zarejestrowane na stałe",
+        "C": "Brak flip() przed write",
+        "D": "Brak it.remove()"
+      },
+      "correct": "A",
+      "explanation": "12/04.",
+      "code": "Endpoint WebFlux z JDBC degraduje cały serwis."
+    },
+    {
+      "question": "WebFlux spowolniony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Debug ByteBuffer (pos/lim)",
+        "B": "Profil: select zwraca natychmiast",
+        "C": "Logi",
+        "D": "BlockHound"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/04.",
+      "code": "Endpoint WebFlux z JDBC degraduje cały serwis."
+    },
+    {
+      "question": "WebFlux spowolniony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usuwanie z selectedKeys",
+        "B": "flip()",
+        "C": "Schedulers.boundedElastic / R2DBC",
+        "D": "OP_WRITE tylko przy zaległych danych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/04.",
+      "code": "Endpoint WebFlux z JDBC degraduje cały serwis."
+    },
+    {
+      "question": "Kafka producer blokuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "OP_WRITE zarejestrowane na stałe",
+        "B": "Pełny bufor (buffer.memory), max.block.ms",
+        "C": "Brak flip() przed write",
+        "D": "Brak it.remove()"
+      },
+      "correct": "B",
+      "explanation": "Klient NIO.",
+      "code": "send() blokuje wątek aplikacji."
+    },
+    {
+      "question": "Kafka producer blokuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi",
+        "B": "Metryki producenta",
+        "C": "Profil: select zwraca natychmiast",
+        "D": "Debug ByteBuffer (pos/lim)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Klient NIO.",
+      "code": "send() blokuje wątek aplikacji."
+    },
+    {
+      "question": "Kafka producer blokuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dostroić buforowanie",
+        "B": "flip()",
+        "C": "Usuwanie z selectedKeys",
+        "D": "OP_WRITE tylko przy zaległych danych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Klient NIO.",
+      "code": "send() blokuje wątek aplikacji."
+    },
+    {
+      "question": "Pomiar latencji zaburzony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "OP_WRITE zarejestrowane na stałe",
+        "B": "Brak flip() przed write",
+        "C": "Brak it.remove()",
+        "D": "Czas mierzony w złym miejscu pętli"
+      },
+      "correct": "D",
+      "explanation": "Pomiar.",
+      "code": "Klient NIO raportuje złe czasy."
+    },
+    {
+      "question": "Pomiar latencji zaburzony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil: select zwraca natychmiast",
+        "B": "Debug ByteBuffer (pos/lim)",
+        "C": "Kod",
+        "D": "Logi"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pomiar.",
+      "code": "Klient NIO raportuje złe czasy."
+    },
+    {
+      "question": "Pomiar latencji zaburzony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "OP_WRITE tylko przy zaległych danych",
+        "B": "flip()",
+        "C": "Usuwanie z selectedKeys",
+        "D": "Znaczniki per żądanie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pomiar.",
+      "code": "Klient NIO raportuje złe czasy."
+    },
+    {
+      "question": "connect w NIO — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak flip() przed write",
+        "B": "Brak it.remove()",
+        "C": "Brak finishConnect po OP_CONNECT",
+        "D": "OP_WRITE zarejestrowane na stałe"
+      },
+      "correct": "C",
+      "explanation": "SocketChannel.",
+      "code": "Nieblokujący connect „nie działa”."
+    },
+    {
+      "question": "connect w NIO — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi",
+        "B": "Kod",
+        "C": "Debug ByteBuffer (pos/lim)",
+        "D": "Profil: select zwraca natychmiast"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SocketChannel.",
+      "code": "Nieblokujący connect „nie działa”."
+    },
+    {
+      "question": "connect w NIO — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "OP_CONNECT + finishConnect",
+        "B": "flip()",
+        "C": "Usuwanie z selectedKeys",
+        "D": "OP_WRITE tylko przy zaległych danych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SocketChannel.",
+      "code": "Nieblokujący connect „nie działa”."
+    },
+    {
+      "question": "Co robi flip()?",
+      "options": {
+        "A": "Odwraca kolejność bajtów",
+        "B": "Zamyka kanał",
+        "C": "Czyści dane",
+        "D": "limit = position, position = 0 (tryb odczytu)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co robi compact()?",
+      "options": {
+        "A": "Kompresuje dane",
+        "B": "Zmniejsza capacity",
+        "C": "Przesuwa nieodczytane bajty na początek i wraca do trybu zapisu",
+        "D": "Usuwa wszystko"
+      },
+      "correct": "C",
+      "explanation": "LLO!."
+    },
+    {
+      "question": "Co robi clear()?",
+      "options": {
+        "A": "Kompresuje",
+        "B": "Ustawia position = 0 i limit = capacity",
+        "C": "Zamyka bufor",
+        "D": "Zeruje bajty"
+      },
+      "correct": "B",
+      "explanation": "Dane zostają."
+    },
+    {
+      "question": "Jaki był stan bufora po put(HELLO) i flip()?",
+      "options": {
+        "A": "pos=0 lim=5 cap=16",
+        "B": "pos=0 lim=16",
+        "C": "pos=5 lim=5",
+        "D": "pos=5 lim=16"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zwraca nieblokujący accept bez oczekujących połączeń?",
+      "options": {
+        "A": "null",
+        "B": "0",
+        "C": "−1",
+        "D": "Wyjątek"
+      },
+      "correct": "A",
+      "explanation": "NIO."
+    },
+    {
+      "question": "Co oznacza read zwracające −1?",
+      "options": {
+        "A": "Błąd sieci",
+        "B": "Pełny bufor",
+        "C": "Druga strona zamknęła połączenie (EOF)",
+        "D": "Brak danych"
+      },
+      "correct": "C",
+      "explanation": "Zamknij kanał."
+    },
+    {
+      "question": "Co zwrócił drugi nieblokujący write do nieczytającego odbiorcy?",
+      "options": {
+        "A": "−1",
+        "B": "8 MiB",
+        "C": "Wyjątek",
+        "D": "0"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Kiedy rejestrować OP_WRITE?",
+      "options": {
+        "A": "Przy accept",
+        "B": "Tylko gdy są zaległe dane do wysłania",
+        "C": "Nigdy",
+        "D": "Zawsze"
+      },
+      "correct": "B",
+      "explanation": "100% CPU."
+    },
+    {
+      "question": "Dlaczego trzeba wołać it.remove() na selectedKeys?",
+      "options": {
+        "A": "Bo klucz wygasa",
+        "B": "Dla wydajności GC",
+        "C": "Nie trzeba",
+        "D": "Selector nie usuwa obsłużonych kluczy sam"
+      },
+      "correct": "D",
+      "explanation": "Pętla."
+    },
+    {
+      "question": "Jakiego mechanizmu jądra używa Selector w Linuksie?",
+      "options": {
+        "A": "kqueue",
+        "B": "IOCP",
+        "C": "epoll",
+        "D": "select z bitmapą"
+      },
+      "correct": "C",
+      "explanation": "man 7 epoll."
+    },
+    {
+      "question": "Ile wątków miał serwer na Selectorze przy 10 000 połączeń?",
+      "options": {
+        "A": "20",
+        "B": "10 026",
+        "C": "10 000",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile pamięci RSS zajął serwer wątkowy przy 10 000 połączeń?",
+      "options": {
+        "A": "61 MB",
+        "B": "502 MB",
+        "C": "10 GB",
+        "D": "5 MB"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile pamięci RSS zajął serwer na Selectorze przy 10 000 połączeń?",
+      "options": {
+        "A": "502 MB",
+        "B": "2 GB",
+        "C": "1 MB",
+        "D": "61 MB"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Czym jest problem C10K?",
+      "options": {
+        "A": "10 000 wątków CPU",
+        "B": "Limit portów",
+        "C": "Obsługa 10 000 równoczesnych połączeń na jednym serwerze",
+        "D": "10 000 żądań na sekundę"
+      },
+      "correct": "C",
+      "explanation": "Kegel."
+    },
+    {
+      "question": "Jak wybudzić Selector stojący w select() z innego wątku?",
+      "options": {
+        "A": "selector.wakeup()",
+        "B": "Thread.interrupt na kanale",
+        "C": "notify()",
+        "D": "close()"
+      },
+      "correct": "A",
+      "explanation": "Kolejka zadań."
+    },
+    {
+      "question": "Czego nie wolno robić w wątku pętli zdarzeń?",
+      "options": {
+        "A": "Iterować kluczy",
+        "B": "Blokujących operacji (JDBC, HTTP, sleep)",
+        "C": "Czytać z kanału",
+        "D": "Zapisywać do kanału"
+      },
+      "correct": "B",
+      "explanation": "Event loop."
+    },
+    {
+      "question": "Czym różni się bufor direct od heap?",
+      "options": {
+        "A": "Jest na stosie",
+        "B": "Jest szybszy w alokacji",
+        "C": "Leży poza stertą (mniej kopiowania przy I/O, droższa alokacja)",
+        "D": "Jest szyfrowany"
+      },
+      "correct": "C",
+      "explanation": "allocateDirect."
+    },
+    {
+      "question": "Jak Tomcat NIO obsługuje więcej połączeń niż wątków?",
+      "options": {
+        "A": "Przez UDP",
+        "B": "Nie obsługuje",
+        "C": "Kolejkuje w RAM",
+        "D": "Poller (Selector) czeka na dane, wątki tylko dla gotowych żądań"
+      },
+      "correct": "D",
+      "explanation": "max-connections."
+    },
+    {
+      "question": "Czego wymaga nieblokujący connect?",
+      "options": {
+        "A": "accept()",
+        "B": "OP_CONNECT i finishConnect()",
+        "C": "bind()",
+        "D": "Tylko connect()"
+      },
+      "correct": "B",
+      "explanation": "SocketChannel."
+    },
+    {
+      "question": "Która opcja Netty ogranicza buforowanie dla wolnego klienta?",
+      "options": {
+        "A": "WRITE_BUFFER_WATER_MARK",
+        "B": "SO_BACKLOG",
+        "C": "SO_REUSEADDR",
+        "D": "TCP_NODELAY"
+      },
+      "correct": "A",
+      "explanation": "Backpressure."
+    },
+    {
+      "question": "Stan po compact()?",
+      "options": {
+        "A": "pos=0 lim=3",
+        "B": "pos=5 lim=16",
+        "C": "pos=2 lim=5",
+        "D": "pos=3 lim=16"
+      },
+      "correct": "D",
+      "explanation": "3 nieodczytane bajty.",
+      "code": "Przejdź krok po kroku stan ByteBuffer (pos/lim/cap) dla: allocate(16), put(\"HELLO\"), flip(), get 2 bajty, compact(), put(\"!\"), flip(), odczyt całości. Porównaj z laboratorium: allocate(16): pos=0 lim=16 cap=16; put(HELLO): pos=5 lim=16 cap=16; flip(): pos=0 lim=5 cap=16; get(2)=HE: pos=2 lim=5 cap=16; compact(): pos=3 lim=16 cap=16 (nieodczytane LLO przesunięte na początek); put(!), flip, get: LLO!."
+    },
+    {
+      "question": "Co odczytano na końcu?",
+      "options": {
+        "A": "LLO!",
+        "B": "!",
+        "C": "HELLO!",
+        "D": "HE"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Przejdź krok po kroku stan ByteBuffer (pos/lim/cap) dla: allocate(16), put(\"HELLO\"), flip(), get 2 bajty, compact(), put(\"!\"), flip(), odczyt całości. Porównaj z laboratorium: allocate(16): pos=0 lim=16 cap=16; put(HELLO): pos=5 lim=16 cap=16; flip(): pos=0 lim=5 cap=16; get(2)=HE: pos=2 lim=5 cap=16; compact(): pos=3 lim=16 cap=16 (nieodczytane LLO przesunięte na początek); put(!), flip, get: LLO!."
+    },
+    {
+      "question": "Co zrobić z niewysłaną resztą?",
+      "options": {
+        "A": "Wyrzucić",
+        "B": "Zamknąć kanał od razu",
+        "C": "Zostawić w buforze i zarejestrować OP_WRITE",
+        "D": "Wysłać w pętli while(true)"
+      },
+      "correct": "C",
+      "explanation": "Częściowy zapis.",
+      "code": "Laboratorium: nieblokujący write 8 MiB do odbiorcy, który nie czyta: nieblokujący write 8 MiB do nieczytającego odbiorcy: kolejne write() = [2625195, 0], przyjęto łącznie 2625195 B, remaining=5763413. Napisz obsługę zapisu w serwerze NIO, która nie gubi danych i nie zużywa 100% CPU."
+    },
+    {
+      "question": "Kiedy zdjąć OP_WRITE?",
+      "options": {
+        "A": "Po accept",
+        "B": "Gdy bufor wyjściowy jest pusty",
+        "C": "Nigdy",
+        "D": "Co sekundę"
+      },
+      "correct": "B",
+      "explanation": "CPU.",
+      "code": "Laboratorium: nieblokujący write 8 MiB do odbiorcy, który nie czyta: nieblokujący write 8 MiB do nieczytającego odbiorcy: kolejne write() = [2625195, 0], przyjęto łącznie 2625195 B, remaining=5763413. Napisz obsługę zapisu w serwerze NIO, która nie gubi danych i nie zużywa 100% CPU."
+    },
+    {
+      "question": "Co padnie pierwsze w modelu wątkowym?",
+      "options": {
+        "A": "Limit wątków / pamięć",
+        "B": "DNS",
+        "C": "Liczba portów serwera",
+        "D": "CPU"
+      },
+      "correct": "A",
+      "explanation": "Wątki.",
+      "code": "Wyniki: Selector 20 wątków / 61 MB, wątkowy 10 026 / 502 MB przy 10 000 połączeń. Oszacuj pamięć obu serwerów przy 100 000 połączeń i wskaż, który limit systemu padnie pierwszy w modelu wątkowym."
+    },
+    {
+      "question": "Co ogranicza serwer NIO przy 100 000 połączeń?",
+      "options": {
+        "A": "GC metaspace",
+        "B": "Liczba wątków",
+        "C": "Rozmiar stosu",
+        "D": "Limit deskryptorów i bufory jądra"
+      },
+      "correct": "D",
+      "explanation": "ulimit -n.",
+      "code": "Wyniki: Selector 20 wątków / 61 MB, wątkowy 10 026 / 502 MB przy 10 000 połączeń. Oszacuj pamięć obu serwerów przy 100 000 połączeń i wskaż, który limit systemu padnie pierwszy w modelu wątkowym."
+    },
+    {
+      "question": "Ile żądań/s obsłuży jedna pętla z zapytaniem 50 ms?",
+      "options": {
+        "A": "2000",
+        "B": "20",
+        "C": "200",
+        "D": "50"
+      },
+      "correct": "B",
+      "explanation": "1000/50.",
+      "code": "W serwerze NIO dodano w handlerze zapytanie JDBC trwające 50 ms. Przy 2000 żądań/s co się stanie i jak to przebudować?"
+    },
+    {
+      "question": "Jak przywrócić wydajność?",
+      "options": {
+        "A": "TCP_NODELAY",
+        "B": "Więcej Selectorów bez offloadu",
+        "C": "Offload blokujących zapytań poza pętlę",
+        "D": "Większy bufor"
+      },
+      "correct": "C",
+      "explanation": "Event loop.",
+      "code": "W serwerze NIO dodano w handlerze zapytanie JDBC trwające 50 ms. Przy 2000 żądań/s co się stanie i jak to przebudować?"
+    },
+    {
+      "question": "Co zrobić, gdy w buforze jest tylko część ramki?",
+      "options": {
+        "A": "Zamknąć połączenie",
+        "B": "Czytać blokująco",
+        "C": "Odrzucić",
+        "D": "reset() do znacznika i czekać na kolejne dane"
+      },
+      "correct": "D",
+      "explanation": "Akumulacja.",
+      "code": "Zaimplementuj w serwerze NIO ramkowanie „długość + payload” z akumulacją w buforze połączenia (ramki mogą przyjść w kawałkach i sklejone)."
+    },
+    {
+      "question": "Co wywołać po wyciągnięciu ramek?",
+      "options": {
+        "A": "rewind()",
+        "B": "clear()",
+        "C": "compact()",
+        "D": "flip()"
+      },
+      "correct": "C",
+      "explanation": "Reszta na początek.",
+      "code": "Zaimplementuj w serwerze NIO ramkowanie „długość + payload” z akumulacją w buforze połączenia (ramki mogą przyjść w kawałkach i sklejone)."
+    },
+    {
+      "question": "Gdzie czeka połączenie 8193?",
+      "options": {
+        "A": "W kolejce accept jądra (accept-count)",
+        "B": "W Pollerze",
+        "C": "Jest odrzucane RST",
+        "D": "W puli wątków"
+      },
+      "correct": "A",
+      "explanation": "max-connections osiągnięte.",
+      "code": "Tomcat ma server.tomcat.threads.max=200, max-connections=8192, accept-count=100. Klient otwiera 9000 połączeń keep-alive. Opisz, co się dzieje z połączeniem nr 8193 i 8293, korzystając z modelu Acceptor/Poller."
+    },
+    {
+      "question": "Co zobaczy klient, gdy kolejka też jest pełna?",
+      "options": {
+        "A": "RST",
+        "B": "Connect timeout",
+        "C": "EOF",
+        "D": "503"
+      },
+      "correct": "B",
+      "explanation": "SYN ignorowany.",
+      "code": "Tomcat ma server.tomcat.threads.max=200, max-connections=8192, accept-count=100. Klient otwiera 9000 połączeń keep-alive. Opisz, co się dzieje z połączeniem nr 8193 i 8293, korzystając z modelu Acceptor/Poller."
+    },
+    {
+      "question": "Który model odpada przy 50 000 połączeń?",
+      "options": {
+        "A": "Wątek platformowy na połączenie",
+        "B": "Wątki wirtualne",
+        "C": "Netty",
+        "D": "Wszystkie działają"
+      },
+      "correct": "A",
+      "explanation": "Pamięć.",
+      "code": "Porównaj trzy modele dla serwera WebSocket z 50 000 bezczynnych połączeń i rzadkimi wiadomościami: wątek platformowy na połączenie, NIO/Netty, wątki wirtualne. Kryteria: pamięć, złożoność kodu, ryzyka."
+    },
+    {
+      "question": "Główne ryzyko Netty?",
+      "options": {
+        "A": "Brak skalowania",
+        "B": "Blokowanie pętli zdarzeń i wycieki ByteBuf",
+        "C": "Za dużo wątków",
+        "D": "Brak TLS"
+      },
+      "correct": "B",
+      "explanation": "12/04.",
+      "code": "Porównaj trzy modele dla serwera WebSocket z 50 000 bezczynnych połączeń i rzadkimi wiadomościami: wątek platformowy na połączenie, NIO/Netty, wątki wirtualne. Kryteria: pamięć, złożoność kodu, ryzyka."
+    },
+    {
+      "question": "Co zwraca nieblokujący connect zwykle?",
+      "options": {
+        "A": "true zawsze",
+        "B": "−1",
+        "C": "null",
+        "D": "false (połączenie w toku)"
+      },
+      "correct": "D",
+      "explanation": "OP_CONNECT.",
+      "code": "Napisz klienta NIO otwierającego połączenia nieblokująco (OP_CONNECT) do 1000 serwerów z timeoutem 2 s na connect, bez wątku na połączenie."
+    },
+    {
+      "question": "Jak zrealizować timeout connect w NIO?",
+      "options": {
+        "A": "SO_TIMEOUT",
+        "B": "connect(addr, 2000)",
+        "C": "Własny deadline sprawdzany w pętli",
+        "D": "setKeepAlive"
+      },
+      "correct": "C",
+      "explanation": "Selector bez timeoutów.",
+      "code": "Napisz klienta NIO otwierającego połączenia nieblokująco (OP_CONNECT) do 1000 serwerów z timeoutem 2 s na connect, bez wątku na połączenie."
+    },
+    {
+      "question": "Którym narzędziem zmierzysz pamięć poza stertą?",
+      "options": {
+        "A": "Native Memory Tracking (jcmd VM.native_memory)",
+        "B": "jstack",
+        "C": "jmap -histo",
+        "D": "top -H"
+      },
+      "correct": "A",
+      "explanation": "NMT.",
+      "code": "Serwer Netty/NIO po tygodniu działania ma OutOfMemoryError: Direct buffer memory. Zaplanuj diagnozę i naprawę."
+    },
+    {
+      "question": "Typowa przyczyna w Netty?",
+      "options": {
+        "A": "DNS",
+        "B": "TCP_NODELAY",
+        "C": "Za mały stos",
+        "D": "Niezwolnione ByteBuf (release)"
+      },
+      "correct": "D",
+      "explanation": "Zliczanie referencji.",
+      "code": "Serwer Netty/NIO po tygodniu działania ma OutOfMemoryError: Direct buffer memory. Zaplanuj diagnozę i naprawę."
+    },
+    {
+      "question": "Kiedy mierzyć pamięć serwera?",
+      "options": {
+        "A": "Przed startem",
+        "B": "Losowo",
+        "C": "Przy otwartych połączeniach",
+        "D": "Po zamknięciu klienta"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Na podstawie laboratorium przygotuj test wydajności porównujący dwa serwery (metodologia: co mierzyć, jak, pułapki)."
+    },
+    {
+      "question": "Jaką statystykę latencji raportować?",
+      "options": {
+        "A": "Tylko średnią",
+        "B": "p50/p99",
+        "C": "Sumę",
+        "D": "Tylko maksimum"
+      },
+      "correct": "B",
+      "explanation": "Rozkład.",
+      "code": "Na podstawie laboratorium przygotuj test wydajności porównujący dwa serwery (metodologia: co mierzyć, jak, pułapki)."
+    }
+  ]
 }
