@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Ufać mniej niż wszystkim urzędom certyfikacji",
+      "body": "Klient Javy łączący się z API płatności partnera ufa domyślnie każdemu z ponad stu CA w cacerts. Jeśli którekolwiek z nich wystawi (przez błąd, włamanie albo nakaz) certyfikat dla pay.partner.test komuś innemu, klient go przyjmie. Certificate pinning zawęża zaufanie: klient akceptuje tylko określone klucze — serwera, CA partnera albo root — niezależnie od tego, co mówi reszta PKI. Cena: każda rotacja klucza może zamienić aplikację w „cegłę”, która nie połączy się z nikim, dopóki nie wydasz nowej wersji.\n\nW tej lekcji poznasz pinning certyfikatu, klucza publicznego (SPKI) i CA, historię HPKP, zastosowania w aplikacjach mobilnych i klientach usług, strategię zapasowych pinów oraz alternatywy (CT, krótkie certyfikaty, mTLS, prywatne CA). Laboratorium sprawdza pięć polityk przypinania wobec trzech rotacji i ataku MITM.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Co można przypiąć",
+      "body": "Certyfikat (cały DER) — każda wymiana certyfikatu łamie pin, nawet z tym samym kluczem. Klucz publiczny (SPKI: SubjectPublicKeyInfo) — pin przeżywa wymianę certyfikatu, jeśli klucz zostaje; standardowa forma to base64(SHA-256(SPKI DER)), zapisywana jako „sha256/…” (HPKP, OkHttp). CA (pośredni lub root) — pin przeżywa rotacje liści u tego wystawcy, ale nie zmianę CA.\n\nPiny w laboratorium (klucze wygenerowane w tym przebiegu):\nroot sha256/hFTP9uDlGqHy4xSPL6fTUMSVAUAzmp4qtRxKLxMip6c=\ni1   sha256/oLIlMTVF/Q2CwKO0TgCoH0RjJEpO8ZYvwldJVFZemF0=\ni2   sha256/9R+CH/CMZwEUrUBH7s36S7rJJzedY0sK/xXZrIp9II0=\nA    sha256/E662pWD/Syns7hWTReA4nYdkKKsU+n8C0lsC4SJ6COQ=\nB    sha256/+CN1ikwqddxXFJYsEhS9PdIm6Ov5+C6+zAkOv2l1618=\nC    sha256/SFOEsmrkj7+GNcjvCSM+BOxPkmBAXHUuBpVldX25Vvw=\n\nPin sprawdza się po normalnej walidacji PKIX (łańcuch, czas, nazwa) — jako dodatkowe ograniczenie, nie zamiast niej. Polityka zwykle mówi: co najmniej jeden klucz w zweryfikowanym łańcuchu musi być na liście pinów.",
+      "code": null,
+      "image": "netsec/ns07-11-1.svg",
+      "imageAlt": "Co przypiąć. Certyfikat: cały DER: łamie się przy: każdym odnowieniu. Klucz (SPKI): sha256/base64: przeżywa odnowienie: z tym samym kluczem. CA: pośredni lub root: przeżywa rotacje liści: nie zmianę CA. Pin sprawdza się po pełnej walidacji PKIX."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Zamek z listą kluczy",
+      "body": "Zwykłe zaufanie do CA to zamek, który otwiera każdy klucz dorobiony u licencjonowanego ślusarza (ponad sto zakładów). Pinning to zamek, który otwiera tylko klucze z Twojej listy. Bezpieczniej — ale jeśli zgubisz klucz i nie masz zapasowego na liście, nie wejdziesz do własnego domu, dopóki nie wymienisz zamka (nowa wersja aplikacji u wszystkich użytkowników). Dlatego na liście zawsze jest klucz zapasowy, trzymany w sejfie.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Pięć polityk, trzy rotacje, jeden atak",
+      "body": "Serwer partnera przechodzi trzy wersje: v1 (klucz A, pośredni I1), v2 (nowy klucz B, ten sam I1), v3 (klucz C, nowy pośredni I2 z tego samego roota). Atakujący MITM ma poprawny, zaufany certyfikat od innego CA. Klient robi prawdziwy handshake i sprawdza piny w zweryfikowanym łańcuchu:\n\n                        v1 (klucz A, I1)  v2 (klucz B, I1)  v3 (klucz C, I2)  MITM (inne zaufa\nbrak pinningu                         OK                OK                OK                OK\nliść A                                OK         ODRZUCONY         ODRZUCONY         ODRZUCONY\nliść A + zapasowy B                   OK                OK         ODRZUCONY         ODRZUCONY\npośredni I1                           OK                OK         ODRZUCONY         ODRZUCONY\nroot partnera                         OK                OK                OK         ODRZUCONY\n\nBez pinningu atak przechodzi (bo inne CA jest zaufane). Pin liścia łamie się przy pierwszej rotacji klucza. Zapasowy pin B ratuje rotację klucza, ale nie zmianę pośredniego CA. Pin I1 przeżywa rotacje liści, nie zmianę CA. Pin roota partnera przeżywa wszystkie trzy rotacje i blokuje MITM — kosztem zaufania do każdego certyfikatu wystawionego w PKI partnera.",
+      "code": null,
+      "image": "netsec/ns07-11-2.svg",
+      "imageAlt": "Macierz z laboratorium. Brak pinningu: v1–v3: OK: MITM: OK: zaufane CA = ryzyko. Liść / liść + zapas: A: tylko v1: A+B: v1, v2: v3 i MITM: nie. CA: I1: v1, v2: root: v1–v3: MITM: nie. Każdy pinning zatrzymał MITM; różnią się kosztem rotacji."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Obliczanie pinów i pinning w kliencie Java",
+      "body": "Pin SPKI policzysz openssl-em z certyfikatu lub klucza. OkHttp ma wbudowany CertificatePinner; dla HttpClient z JDK pinning dodaje się w X509TrustManager, który najpierw wykonuje zwykłą walidację, a potem sprawdza piny.",
+      "code": "# pin z certyfikatu serwera (SPKI → SHA-256 → base64)\nopenssl s_client -connect pay.partner.test:443 -servername pay.partner.test </dev/null 2>/dev/null \\\n | openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64\n\n// OkHttp\nCertificatePinner pinner = new CertificatePinner.Builder()\n    .add(\"pay.partner.test\", \"sha256/oLIlMTVF/Q2Cw…\")   // pośredni I1\n    .add(\"pay.partner.test\", \"sha256/hFTP9uDlGqHy4…\") // root (zapas)\n    .build();\n\n// JDK: TrustManager — najpierw PKIX, potem piny\npublic void checkServerTrusted(X509Certificate[] chain, String auth) throws CertificateException {\n  delegate.checkServerTrusted(chain, auth);                     // normalna walidacja\n  boolean ok = Arrays.stream(chain).map(c -> sha256b64(c.getPublicKey().getEncoded())).anyMatch(PINS::contains);\n  if (!ok) throw new CertificateException(\"Pin mismatch\");\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: macierz pinów",
+      "body": "Skrypt Pythona buduje openssl-em root partnera, dwa pośrednie, trzy wersje certyfikatu serwera i „obce” zaufane CA z certyfikatem MITM. Klient z truststore zawierającym oba CA robi prawdziwy handshake, pobiera zweryfikowany łańcuch (get_verified_chain, Python 3.13), liczy piny SPKI i stosuje pięć polityk.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns07_11_pinning_lab.py\n\npin root sha256/hFTP9uDlGqHy4xSPL6fTUMSVAUAzmp4qtRxKLxMip6c=\npin i1   sha256/oLIlMTVF/Q2CwKO0TgCoH0RjJEpO8ZYvwldJVFZemF0=\npin i2   sha256/9R+CH/CMZwEUrUBH7s36S7rJJzedY0sK/xXZrIp9II0=\npin A    sha256/E662pWD/Syns7hWTReA4nYdkKKsU+n8C0lsC4SJ6COQ=\npin B    sha256/+CN1ikwqddxXFJYsEhS9PdIm6Ov5+C6+zAkOv2l1618=\npin C    sha256/SFOEsmrkj7+GNcjvCSM+BOxPkmBAXHUuBpVldX25Vvw=\n\n                        v1 (klucz A, I1)  v2 (klucz B, I1)  v3 (klucz C, I2)  MITM (inne zaufa\nbrak pinningu                         OK                OK                OK                OK\nliść A                                OK         ODRZUCONY         ODRZUCONY         ODRZUCONY\nliść A + zapasowy B                   OK                OK         ODRZUCONY         ODRZUCONY\npośredni I1                           OK                OK         ODRZUCONY         ODRZUCONY\nroot partnera                         OK                OK                OK         ODRZUCONY\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Strategia pinningu, która nie zbuduje cegły",
+      "body": "1. Zastanów się, czy pinning jest potrzebny: klient z wąskim truststore (tylko CA partnera) lub mTLS często wystarcza i jest łatwiejszy do utrzymania.\n2. Pinuj klucze (SPKI), nie certyfikaty.\n3. Wybierz poziom: CA partnera (pośredni lub root) zamiast liścia — rotacje liści są częste (47 dni od 2029).\n4. Zawsze co najmniej dwa piny: aktualny i zapasowy klucz/CA, którego jeszcze nie używasz (wygenerowany i schowany offline).\n5. Uzgodnij z właścicielem serwera procedurę rotacji: zapowiedź, wydanie klienta z nowym pinem przed zmianą, okres nakładania.\n6. Możliwość aktualizacji pinów bez wydania aplikacji (konfiguracja zdalna podpisana kluczem), z bezpiecznym domyślnym zachowaniem.\n7. Monitoruj błędy pinningu (raportowanie) — nagły wzrost to rotacja albo atak.\n8. Testy: każdy pin z listy przechodzi, obcy certyfikat z zaufanego CA — nie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "HPKP: dlaczego pinning w przeglądarkach umarł",
+      "body": "HTTP Public Key Pinning (RFC 7469, 2015) pozwalał serwerom ogłaszać piny nagłówkiem Public-Key-Pins z max-age. W praktyce prowadził do samobójstw domen: błędny pin lub utrata kluczy blokowały stronę dla odwiedzających na miesiące, a atakujący z dostępem do serwera mógł ustawić złośliwe piny (ransom pinning). Chrome usunął HPKP w 2018 roku, inne przeglądarki również.\n\nZastąpiły go mechanizmy bez ryzyka cegły: Certificate Transparency (każde wystawienie jest jawne i monitorowane — lekcja 07/05), CAA (ograniczenie urzędów), statyczne piny wbudowane w przeglądarkę tylko dla wybranych domen dużych dostawców. Pinning przetrwał w aplikacjach mobilnych i klientach usług, gdzie dostawca kontroluje obie strony i proces aktualizacji.",
+      "code": null,
+      "image": "netsec/ns07-11-3.svg",
+      "imageAlt": "Historia i alternatywy. HPKP: RFC 7469: cegły, ransom pinning: usunięty 2018. Przeglądarki: CT + CAA: statyczne piny: dla wybranych. Backend: wąski truststore: mTLS: krótkie certyfikaty. Pinning przetrwał tam, gdzie dostawca kontroluje obie strony."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Kiedy pinning ma sens dla Java developera",
+      "body": "Integracja serwer–serwer z krytycznym partnerem (płatności, banki): zamiast pinów zwykle lepszy jest osobny truststore tylko z CA partnera (lekcja 07/07) — to jest pinning CA w praktyce, bez kodu i z łatwą rotacją. Gdy partner używa publicznego CA, osobny truststore z tym publicznym rootem wciąż zawęża zaufanie z ~120 do jednego CA. Aplikacje mobilne i desktopowe łączące się z własnym backendem: pinning kluczy z zapasowym pinem i możliwością zdalnej aktualizacji.\n\nPolityki z laboratorium przeżyły rotacje: liść A — 1 z 3, liść A + zapasowy B — 2, pośredni I1 — 2, root partnera — 3. Każda z nich zablokowała MITM z innego CA; brak pinningu — nie.",
+      "code": null,
+      "image": "netsec/ns07-11-4.svg",
+      "imageAlt": "Strategia bez cegły. Poziom: CA zamiast liścia: SPKI, nie certyfikat: ≥ 2 piny. Rotacja: zapas offline: zapowiedź partnera: nakładanie. Operacje: zdalna aktualizacja: metryka mismatch: test negatywny. Najpierw rozważ wąski truststore — to pinning CA bez kodu."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Cegła i fałszywe poczucie bezpieczeństwa",
+      "body": "Najczęstsza awaria: partner wymienia certyfikat (albo CA zmienia pośredni — Let’s Encrypt robi to regularnie) i wszystkie wersje aplikacji z pinem liścia lub pośredniego przestają działać, a aktualizacja w sklepie trwa dni. Bez zapasowego pinu i zdalnej konfiguracji nie ma szybkiego wyjścia.\n\nDruga pułapka: pinning bez normalnej walidacji (sprawdzenie samego pinu w TrustManagerze, który wcześniej nic nie weryfikował) — wtedy wystarczy podać certyfikat z przypiętym kluczem, nawet wygasły lub dla innej nazwy. Trzecia: pinning w środowisku z inspekcją TLS (firmowy proxy) — połączenia padają, a zespół dodaje wyjątek wyłączający pinning globalnie. Czwarta: piny wpisane w kod bez dokumentacji, skąd pochodzą i kiedy wygasają.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Alternatywy dla pinningu",
+      "body": "Wąski truststore: tylko CA, któremu naprawdę ufasz dla danej integracji (SSL bundle per partner). mTLS: partner uwierzytelnia Ciebie, a Ty jego z prywatnym CA — zaufanie jest dwustronne i zarządzane przez obie organizacje. Krótkie certyfikaty i CT: nieautoryzowane wydanie jest widoczne w CT, a skradziony certyfikat szybko wygasa. DANE (TLSA w DNSSEC): piny publikowane w DNS — popularne w poczcie (SMTP), rzadkie w HTTPS.\n\nDecyzja zależy od modelu zagrożeń (lekcja 15/06): przed kim się bronisz (kompromitacja publicznego CA? inspekcja TLS na urządzeniu? podsłuch w sieci?) i jak szybko możesz zaktualizować klientów. Dla backendu Javy w chmurze wąski truststore i mTLS dają większość korzyści pinningu bez ryzyka cegły.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Pinning, który się zemści",
+      "body": "Pin certyfikatu liścia bez zapasu, sprawdzany zamiast walidacji, wpisany na sztywno i z wyjątkiem wyłączającym go w debug.",
+      "code": "static final String PIN = \"sha256/E662pWD/Syns7hWTReA4nYd…\";   // liść, bez zapasu\n\npublic void checkServerTrusted(X509Certificate[] chain, String a) throws CertificateException {\n  // brak delegate.checkServerTrusted — nie sprawdza łańcucha, dat ani nazwy!\n  if (!PIN.equals(\"sha256/\" + sha256b64(chain[0].getPublicKey().getEncoded())))\n    throw new CertificateException(\"pin\");\n}\n\nif (BuildConfig.DEBUG) pinningEnabled = false;   // trafia do wersji produkcyjnej przez pomyłkę"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Pinning z zapasem albo wąski truststore",
+      "body": "Wariant 1: piny CA partnera (pośredni + root jako zapas) po pełnej walidacji, z raportowaniem błędów. Wariant 2 (zwykle lepszy na backendzie): osobny truststore tylko z CA partnera.",
+      "code": "// Wariant 1: piny po walidacji PKIX\nstatic final Set<String> PINS = Set.of(\n    \"sha256/oLIlMTVF/Q2CwKO…\",   // Partner Issuing 1 (aktualny)\n    \"sha256/hFTP9uDlGqHy4xS…\"); // Partner Root (zapas, przeżywa zmianę pośredniego)\npublic void checkServerTrusted(X509Certificate[] chain, String a) throws CertificateException {\n  delegate.checkServerTrusted(chain, a);                       // łańcuch, czas, nazwa (z SSLEngine/SSLSocket)\n  if (Arrays.stream(chain).noneMatch(c -> PINS.contains(\"sha256/\" + sha256b64(c.getPublicKey().getEncoded())))) {\n    metrics.counter(\"tls.pin.mismatch\").increment();\n    throw new CertificateException(\"Pin mismatch for \" + chain[0].getSubjectX500Principal());\n  }\n}\n\n# Wariant 2: Spring Boot — truststore tylko z CA partnera\nspring.ssl.bundle.pem.partner-pay.truststore.certificate=classpath:partner-root.pem"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Pinning zawęża zaufanie do wybranych kluczy: liścia (kruche), CA pośredniego lub roota (przeżywa rotacje liści). Pinuj SPKI (sha256/base64), sprawdzaj po pełnej walidacji PKIX, zawsze z zapasowym pinem i planem rotacji. HPKP w przeglądarkach zniknął przez ryzyko cegły; zastąpiły go CT i CAA. Na backendzie Javy wąski truststore per integracja i mTLS zwykle dają większość korzyści pinningu bez jego kosztów.\n\nŹródła:\nRFC 7469 HPKP (historyczne) — https://www.rfc-editor.org/rfc/rfc7469.html\nOWASP Pinning Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Pinning_Cheat_Sheet.html\nOkHttp CertificatePinner — https://square.github.io/okhttp/4.x/okhttp/okhttp3/-certificate-pinner/\nAndroid Network Security Configuration (pin-set) — https://developer.android.com/privacy-and-security/security-config\nChrome: removing HPKP — https://groups.google.com/a/chromium.org/g/blink-dev/c/he9tr7p3rZ8\nRFC 6698 DANE TLSA — https://www.rfc-editor.org/rfc/rfc6698.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Aplikacja padła po rotacji — przygotuj analizę i test poprawki.\nPo wymianie certyfikatu przez partnera wszystkie wersje aplikacji mobilnej nie łączą się z API.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: liść A → v2 ODRZUCONY.",
+      "solution": "Wniosek: Pin liścia bez zapasowego pinu.\nSprawdzenie: Porównać pin z aplikacji z SPKI nowego certyfikatu.\nOdbiór: Piny CA lub zapasowe, zdalna aktualizacja pinów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana pośredniego CA — przygotuj analizę i test poprawki.\nPartner nie zmieniał klucza, a pinning pośredniego CA przestał działać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: v3.",
+      "solution": "Wniosek: CA wydało certyfikat z innego pośredniego.\nSprawdzenie: Sprawdzić łańcuch i wystawcę nowego certyfikatu.\nOdbiór: Pin roota jako zapas lub wąski truststore z rootem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "MITM z zaufanym certyfikatem — przygotuj analizę i test poprawki.\nW teście bezpieczeństwa proxy z certyfikatem od zaufanego CA przechwytuje ruch klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: MITM.",
+      "solution": "Wniosek: Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny.\nSprawdzenie: Sprawdzić politykę zaufania klienta.\nOdbiór: Pinning CA partnera lub truststore tylko z CA partnera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pin bez walidacji — przygotuj analizę i test poprawki.\nTrustManager sprawdza tylko pin i akceptuje wygasły certyfikat.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dodatkowe ograniczenie.",
+      "solution": "Wniosek: Pinning zastąpił walidację PKIX zamiast ją uzupełnić.\nSprawdzenie: Przetestować wygasły certyfikat z przypiętym kluczem.\nOdbiór: Najpierw delegate.checkServerTrusted, potem pin.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Inspekcja TLS w firmie — przygotuj analizę i test poprawki.\nAplikacja z pinningiem nie działa w sieci firmowej z inspekcją TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Konflikt zabezpieczeń.",
+      "solution": "Wniosek: Proxy podstawia certyfikaty własnego CA.\nSprawdzenie: Sprawdzić wystawcę certyfikatu w sieci firmowej.\nOdbiór: Decyzja polityki: wyjątek dla zarządzanych urządzeń lub brak inspekcji dla tej domeny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Debug wyłącza pinning — przygotuj analizę i test poprawki.\nWersja produkcyjna ma wyłączony pinning przez flagę debug.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontrola wydania.",
+      "solution": "Wniosek: Konfiguracja debug trafiła do produkcji.\nSprawdzenie: Sprawdzić build produkcyjny.\nOdbiór: Pinning niezależny od flag debug, test w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pin certyfikatu, nie klucza — przygotuj analizę i test poprawki.\nPin całego certyfikatu łamie się przy każdym odnowieniu z tym samym kluczem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. sha256/base64.",
+      "solution": "Wniosek: Pinowanie certyfikatu zamiast SPKI.\nSprawdzenie: Porównać hash certyfikatu i SPKI.\nOdbiór: Pinowanie SPKI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak raportowania — przygotuj analizę i test poprawki.\nNikt nie wiedział o błędach pinningu przez tydzień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rotacja czy atak?",
+      "solution": "Wniosek: Brak metryk błędów pinningu.\nSprawdzenie: Sprawdzić logi i metryki klienta.\nOdbiór: Licznik tls.pin.mismatch z alertem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HPKP w starej konfiguracji — przygotuj analizę i test poprawki.\nSerwer nadal wysyła nagłówek Public-Key-Pins.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 7469 historyczny.",
+      "solution": "Wniosek: Przestarzały mechanizm bez wsparcia przeglądarek.\nSprawdzenie: Sprawdzić nagłówki odpowiedzi.\nOdbiór: Usunięcie nagłówka; CT i CAA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapasowy klucz nieznany — przygotuj analizę i test poprawki.\nZespół ma zapasowy pin, ale nikt nie wie, gdzie jest odpowiadający mu klucz prywatny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zapas musi istnieć.",
+      "solution": "Wniosek: Zapas bezużyteczny bez klucza.\nSprawdzenie: Zinwentaryzować klucze zapasowe.\nOdbiór: Klucz zapasowy w sejfie/HSM z procedurą użycia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pin w kodzie bez dokumentacji — przygotuj analizę i test poprawki.\nW kodzie są trzy piny i nikt nie wie, czemu odpowiadają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Utrzymanie.",
+      "solution": "Wniosek: Brak dokumentacji pinów.\nSprawdzenie: Policzyć SPKI certyfikatów partnera i porównać.\nOdbiór: Piny z opisem (CA/klucz, data, właściciel).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Backend z pinningiem liścia — przygotuj analizę i test poprawki.\nIntegracja serwer–serwer z partnerem używa pinu liścia w kodzie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wąski truststore.",
+      "solution": "Wniosek: Kruche rozwiązanie na backendzie.\nSprawdzenie: Ocenić rotacje partnera.\nOdbiór: Osobny truststore z CA partnera lub mTLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Let’s Encrypt zmienia pośredni — przygotuj analizę i test poprawki.\nPartner na Let’s Encrypt; pin pośredniego R10 przestał działać po zmianie na R11.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Publiczne CA.",
+      "solution": "Wniosek: Publiczne CA rotują pośrednie.\nSprawdzenie: Sprawdzić historię pośrednich CA.\nOdbiór: Pin roota (ISRG) lub brak pinningu pośredniego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient bez możliwości aktualizacji — przygotuj analizę i test poprawki.\nUrządzenie IoT z pinem nie może być zaktualizowane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Długi horyzont.",
+      "solution": "Wniosek: Ryzyko trwałej cegły.\nSprawdzenie: Ocenić cykl życia urządzenia.\nOdbiór: Pin roota z długim życiem, plan rotacji, mechanizm aktualizacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Złośliwe piny — przygotuj analizę i test poprawki.\nAtakujący z dostępem do serwera ustawił nagłówek HPKP z własnymi pinami (ransom pinning).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Powód wycofania HPKP.",
+      "solution": "Wniosek: Nadużycie mechanizmu pinningu po stronie serwera.\nSprawdzenie: Sprawdzić historię nagłówków.\nOdbiór: Brak HPKP; mechanizmy bez ryzyka.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pin root w mTLS — przygotuj analizę i test poprawki.\nZespół rozważa pinning przy mTLS z prywatnym CA.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pinning zbędny.",
+      "solution": "Wniosek: Prywatne CA w truststore już zawęża zaufanie.\nSprawdzenie: Porównać truststore z pinami.\nOdbiór: Wystarczy truststore z prywatnym CA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test tylko pozytywny — przygotuj analizę i test poprawki.\nTesty pinningu sprawdzają tylko poprawny certyfikat.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium jako wzór.",
+      "solution": "Wniosek: Brak testu negatywnego.\nSprawdzenie: Dodać test z certyfikatem od innego zaufanego CA.\nOdbiór: Test odrzuca certyfikat MITM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Android Network Security Config — przygotuj analizę i test poprawki.\nAplikacja mobilna ma pin-set bez expiration.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Android NSC.",
+      "solution": "Wniosek: Pin bez daty wygaśnięcia ryzykuje cegłę.\nSprawdzenie: Sprawdzić pin-set i expiration.\nOdbiór: Dwa piny i expiration w konfiguracji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DANE w poczcie — przygotuj analizę i test poprawki.\nZespół poczty pyta o pinning dla SMTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 6698.",
+      "solution": "Wniosek: DANE TLSA publikuje piny w DNSSEC.\nSprawdzenie: Sprawdzić DNSSEC i rekordy TLSA.\nOdbiór: TLSA dla serwerów MX z rotacją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Piny dla wielu środowisk — przygotuj analizę i test poprawki.\nTen sam build łączy się z testem i produkcją z różnymi CA.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Konfiguracja, nie kod.",
+      "solution": "Wniosek: Piny produkcyjne blokują test.\nSprawdzenie: Sprawdzić konfigurację per środowisko.\nOdbiór: Piny per środowisko w konfiguracji podpisanej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Polityka pinningu klienta: „brak pinningu”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?",
+      "hint": "Pin pasuje, jeśli którykolwiek klucz w zweryfikowanym łańcuchu jest na liście.",
+      "solution": "v1 (klucz A, I1): OK\nv2 (klucz B, I1): OK\nv3 (klucz C, I2): OK\nMITM (inne zaufane CA): OK"
+    },
+    {
+      "prompt": "Polityka pinningu klienta: „liść A”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?",
+      "hint": "Pin pasuje, jeśli którykolwiek klucz w zweryfikowanym łańcuchu jest na liście.",
+      "solution": "v1 (klucz A, I1): OK\nv2 (klucz B, I1): ODRZUCONY\nv3 (klucz C, I2): ODRZUCONY\nMITM (inne zaufane CA): ODRZUCONY"
+    },
+    {
+      "prompt": "Polityka pinningu klienta: „liść A + zapasowy B”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?",
+      "hint": "Pin pasuje, jeśli którykolwiek klucz w zweryfikowanym łańcuchu jest na liście.",
+      "solution": "v1 (klucz A, I1): OK\nv2 (klucz B, I1): OK\nv3 (klucz C, I2): ODRZUCONY\nMITM (inne zaufane CA): ODRZUCONY"
+    },
+    {
+      "prompt": "Polityka pinningu klienta: „pośredni I1”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?",
+      "hint": "Pin pasuje, jeśli którykolwiek klucz w zweryfikowanym łańcuchu jest na liście.",
+      "solution": "v1 (klucz A, I1): OK\nv2 (klucz B, I1): OK\nv3 (klucz C, I2): ODRZUCONY\nMITM (inne zaufane CA): ODRZUCONY"
+    },
+    {
+      "prompt": "Polityka pinningu klienta: „root partnera”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?",
+      "hint": "Pin pasuje, jeśli którykolwiek klucz w zweryfikowanym łańcuchu jest na liście.",
+      "solution": "v1 (klucz A, I1): OK\nv2 (klucz B, I1): OK\nv3 (klucz C, I2): OK\nMITM (inne zaufane CA): ODRZUCONY"
+    },
+    {
+      "prompt": "Partner zapowiada: za miesiąc nowy klucz serwera, za pół roku zmiana pośredniego CA (ten sam root). Twoja aplikacja mobilna ma pin liścia. Zaplanuj zmiany w aplikacji.",
+      "hint": "Zapas przed rotacją, poziom CA.",
+      "solution": "Teraz: wydać wersję z pinami: aktualny liść A, nowy klucz B (od partnera przed rotacją) i root partnera jako zapas na zmianę CA; lepiej od razu przejść na pin pośredniego + roota. Wymusić aktualizację przed datą rotacji. Po zmianie CA usunąć stare piny w kolejnych wydaniach."
+    },
+    {
+      "prompt": "Aplikacja mobilna ma 2 mln instalacji; 80% użytkowników aktualizuje aplikację w ciągu 14 dni, 95% w ciągu 60 dni. Partner chce zmienić klucz za 30 dni, a aplikacja ma tylko pin obecnego klucza. Ilu użytkowników straci dostęp w dniu rotacji, jeśli nowa wersja z zapasowym pinem wyjdzie dziś?",
+      "hint": "Po 30 dniach zaktualizowało się co najmniej 80% (dane dla 14 dni), ale mniej niż 95%.",
+      "solution": "Między 5% a 20% użytkowników nie ma nowej wersji: od 100 000 do 400 000 osób straci dostęp. Dlatego zapasowy pin musi być w aplikacji z dużym wyprzedzeniem (pół roku i więcej) albo aktualizowany zdalnie."
+    },
+    {
+      "prompt": "Zaprojektuj test integracyjny pinningu dla klienta Java: jakie trzy przypadki musi sprawdzić i jakiego wyniku oczekujesz?",
+      "hint": "Pozytywny, rotacja, MITM.",
+      "solution": "1) Serwer z kluczem z listy pinów → połączenie OK. 2) Serwer z zapasowym kluczem (symulacja rotacji) → OK. 3) Serwer z poprawnym certyfikatem od innego zaufanego CA (MITM) → CertificateException „Pin mismatch” i wzrost metryki. Dodatkowo: wygasły certyfikat z przypiętym kluczem → odrzucony przez walidację PKIX."
+    },
+    {
+      "prompt": "Policz pin SPKI dla certyfikatu serwera: wypisz polecenia openssl i format wyniku. Gdzie jeszcze możesz wziąć pin, zanim certyfikat powstanie?",
+      "hint": "x509 -pubkey → pkey -pubin -outform DER → dgst -sha256 -binary → base64.",
+      "solution": "openssl x509 -in cert.pem -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64 → „sha256/<44 znaki base64>”. Pin klucza zapasowego liczysz z klucza (openssl pkey -in backup.key -pubout -outform DER | …) zanim powstanie certyfikat."
+    },
+    {
+      "prompt": "Backend Spring Boot integruje się z bramą płatności partnera (publiczne CA, root „Partner Root”). Porównaj: (a) pinning pośredniego w TrustManagerze, (b) SSL bundle z truststore zawierającym tylko Partner Root, (c) mTLS z prywatnym CA partnera.",
+      "hint": "Ochrona przed MITM i koszt rotacji.",
+      "solution": "(a) chroni przed MITM, ale łamie się przy zmianie pośredniego; kod do utrzymania. (b) chroni przed MITM z innych CA, przeżywa rotacje liści i pośrednich, bez kodu — zwykle najlepszy. (c) dwustronne uwierzytelnienie, zaufanie tylko do prywatnego CA, wymaga współpracy partnera i zarządzania certyfikatami klienta."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Aplikacja padła po rotacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "B": "CA wydało certyfikat z innego pośredniego",
+        "C": "Pin liścia bez zapasowego pinu",
+        "D": "Pinning zastąpił walidację PKIX zamiast ją uzupełnić"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: liść A → v2 ODRZUCONY.",
+      "code": "Po wymianie certyfikatu przez partnera wszystkie wersje aplikacji mobilnej nie łączą się z API."
+    },
+    {
+      "question": "Aplikacja padła po rotacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przetestować wygasły certyfikat z przypiętym kluczem",
+        "B": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "C": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "D": "Sprawdzić politykę zaufania klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: liść A → v2 ODRZUCONY.",
+      "code": "Po wymianie certyfikatu przez partnera wszystkie wersje aplikacji mobilnej nie łączą się z API."
+    },
+    {
+      "question": "Aplikacja padła po rotacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pin roota jako zapas lub wąski truststore z rootem",
+        "B": "Najpierw delegate.checkServerTrusted, potem pin",
+        "C": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "D": "Piny CA lub zapasowe, zdalna aktualizacja pinów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: liść A → v2 ODRZUCONY.",
+      "code": "Po wymianie certyfikatu przez partnera wszystkie wersje aplikacji mobilnej nie łączą się z API."
+    },
+    {
+      "question": "Zmiana pośredniego CA — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CA wydało certyfikat z innego pośredniego",
+        "B": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "C": "Pin liścia bez zapasowego pinu",
+        "D": "Pinning zastąpił walidację PKIX zamiast ją uzupełnić"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: v3.",
+      "code": "Partner nie zmieniał klucza, a pinning pośredniego CA przestał działać."
+    },
+    {
+      "question": "Zmiana pośredniego CA — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić politykę zaufania klienta",
+        "B": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "C": "Przetestować wygasły certyfikat z przypiętym kluczem",
+        "D": "Porównać pin z aplikacji z SPKI nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: v3.",
+      "code": "Partner nie zmieniał klucza, a pinning pośredniego CA przestał działać."
+    },
+    {
+      "question": "Zmiana pośredniego CA — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najpierw delegate.checkServerTrusted, potem pin",
+        "B": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "C": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "D": "Pin roota jako zapas lub wąski truststore z rootem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: v3.",
+      "code": "Partner nie zmieniał klucza, a pinning pośredniego CA przestał działać."
+    },
+    {
+      "question": "MITM z zaufanym certyfikatem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pin liścia bez zapasowego pinu",
+        "B": "Pinning zastąpił walidację PKIX zamiast ją uzupełnić",
+        "C": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "D": "CA wydało certyfikat z innego pośredniego"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: MITM.",
+      "code": "W teście bezpieczeństwa proxy z certyfikatem od zaufanego CA przechwytuje ruch klienta."
+    },
+    {
+      "question": "MITM z zaufanym certyfikatem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić politykę zaufania klienta",
+        "B": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "C": "Przetestować wygasły certyfikat z przypiętym kluczem",
+        "D": "Porównać pin z aplikacji z SPKI nowego certyfikatu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: MITM.",
+      "code": "W teście bezpieczeństwa proxy z certyfikatem od zaufanego CA przechwytuje ruch klienta."
+    },
+    {
+      "question": "MITM z zaufanym certyfikatem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najpierw delegate.checkServerTrusted, potem pin",
+        "B": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "C": "Pin roota jako zapas lub wąski truststore z rootem",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: MITM.",
+      "code": "W teście bezpieczeństwa proxy z certyfikatem od zaufanego CA przechwytuje ruch klienta."
+    },
+    {
+      "question": "Pin bez walidacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pinning zastąpił walidację PKIX zamiast ją uzupełnić",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "D": "CA wydało certyfikat z innego pośredniego"
+      },
+      "correct": "A",
+      "explanation": "Dodatkowe ograniczenie.",
+      "code": "TrustManager sprawdza tylko pin i akceptuje wygasły certyfikat."
+    },
+    {
+      "question": "Pin bez walidacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "B": "Sprawdzić politykę zaufania klienta",
+        "C": "Przetestować wygasły certyfikat z przypiętym kluczem",
+        "D": "Porównać pin z aplikacji z SPKI nowego certyfikatu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dodatkowe ograniczenie.",
+      "code": "TrustManager sprawdza tylko pin i akceptuje wygasły certyfikat."
+    },
+    {
+      "question": "Pin bez walidacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "B": "Najpierw delegate.checkServerTrusted, potem pin",
+        "C": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "D": "Pin roota jako zapas lub wąski truststore z rootem"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dodatkowe ograniczenie.",
+      "code": "TrustManager sprawdza tylko pin i akceptuje wygasły certyfikat."
+    },
+    {
+      "question": "Inspekcja TLS w firmie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy podstawia certyfikaty własnego CA",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "D": "CA wydało certyfikat z innego pośredniego"
+      },
+      "correct": "A",
+      "explanation": "Konflikt zabezpieczeń.",
+      "code": "Aplikacja z pinningiem nie działa w sieci firmowej z inspekcją TLS."
+    },
+    {
+      "question": "Inspekcja TLS w firmie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "B": "Sprawdzić wystawcę certyfikatu w sieci firmowej",
+        "C": "Sprawdzić politykę zaufania klienta",
+        "D": "Sprawdzić łańcuch i wystawcę nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Konflikt zabezpieczeń.",
+      "code": "Aplikacja z pinningiem nie działa w sieci firmowej z inspekcją TLS."
+    },
+    {
+      "question": "Inspekcja TLS w firmie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pin roota jako zapas lub wąski truststore z rootem",
+        "B": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "C": "Decyzja polityki: wyjątek dla zarządzanych urządzeń lub brak inspekcji dla tej domeny",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Konflikt zabezpieczeń.",
+      "code": "Aplikacja z pinningiem nie działa w sieci firmowej z inspekcją TLS."
+    },
+    {
+      "question": "Debug wyłącza pinning — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CA wydało certyfikat z innego pośredniego",
+        "B": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "C": "Pin liścia bez zapasowego pinu",
+        "D": "Konfiguracja debug trafiła do produkcji"
+      },
+      "correct": "D",
+      "explanation": "Kontrola wydania.",
+      "code": "Wersja produkcyjna ma wyłączony pinning przez flagę debug."
+    },
+    {
+      "question": "Debug wyłącza pinning — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "B": "Sprawdzić build produkcyjny",
+        "C": "Sprawdzić politykę zaufania klienta",
+        "D": "Porównać pin z aplikacji z SPKI nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontrola wydania.",
+      "code": "Wersja produkcyjna ma wyłączony pinning przez flagę debug."
+    },
+    {
+      "question": "Debug wyłącza pinning — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pin roota jako zapas lub wąski truststore z rootem",
+        "B": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "C": "Pinning niezależny od flag debug, test w CI",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontrola wydania.",
+      "code": "Wersja produkcyjna ma wyłączony pinning przez flagę debug."
+    },
+    {
+      "question": "Pin certyfikatu, nie klucza — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pinowanie certyfikatu zamiast SPKI",
+        "B": "CA wydało certyfikat z innego pośredniego",
+        "C": "Pin liścia bez zapasowego pinu",
+        "D": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny"
+      },
+      "correct": "A",
+      "explanation": "sha256/base64.",
+      "code": "Pin całego certyfikatu łamie się przy każdym odnowieniu z tym samym kluczem."
+    },
+    {
+      "question": "Pin certyfikatu, nie klucza — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "B": "Sprawdzić politykę zaufania klienta",
+        "C": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "D": "Porównać hash certyfikatu i SPKI"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. sha256/base64.",
+      "code": "Pin całego certyfikatu łamie się przy każdym odnowieniu z tym samym kluczem."
+    },
+    {
+      "question": "Pin certyfikatu, nie klucza — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "B": "Pin roota jako zapas lub wąski truststore z rootem",
+        "C": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "D": "Pinowanie SPKI"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. sha256/base64.",
+      "code": "Pin całego certyfikatu łamie się przy każdym odnowieniu z tym samym kluczem."
+    },
+    {
+      "question": "Brak raportowania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "Brak metryk błędów pinningu",
+        "D": "CA wydało certyfikat z innego pośredniego"
+      },
+      "correct": "C",
+      "explanation": "Rotacja czy atak?",
+      "code": "Nikt nie wiedział o błędach pinningu przez tydzień."
+    },
+    {
+      "question": "Brak raportowania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić logi i metryki klienta",
+        "B": "Sprawdzić politykę zaufania klienta",
+        "C": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "D": "Sprawdzić łańcuch i wystawcę nowego certyfikatu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rotacja czy atak?",
+      "code": "Nikt nie wiedział o błędach pinningu przez tydzień."
+    },
+    {
+      "question": "Brak raportowania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "B": "Licznik tls.pin.mismatch z alertem",
+        "C": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "D": "Pin roota jako zapas lub wąski truststore z rootem"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rotacja czy atak?",
+      "code": "Nikt nie wiedział o błędach pinningu przez tydzień."
+    },
+    {
+      "question": "HPKP w starej konfiguracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pin liścia bez zapasowego pinu",
+        "B": "Przestarzały mechanizm bez wsparcia przeglądarek",
+        "C": "CA wydało certyfikat z innego pośredniego",
+        "D": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny"
+      },
+      "correct": "B",
+      "explanation": "RFC 7469 historyczny.",
+      "code": "Serwer nadal wysyła nagłówek Public-Key-Pins."
+    },
+    {
+      "question": "HPKP w starej konfiguracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić nagłówki odpowiedzi",
+        "B": "Sprawdzić politykę zaufania klienta",
+        "C": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "D": "Porównać pin z aplikacji z SPKI nowego certyfikatu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 7469 historyczny.",
+      "code": "Serwer nadal wysyła nagłówek Public-Key-Pins."
+    },
+    {
+      "question": "HPKP w starej konfiguracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pin roota jako zapas lub wąski truststore z rootem",
+        "B": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "C": "Usunięcie nagłówka; CT i CAA",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 7469 historyczny.",
+      "code": "Serwer nadal wysyła nagłówek Public-Key-Pins."
+    },
+    {
+      "question": "Zapasowy klucz nieznany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "CA wydało certyfikat z innego pośredniego",
+        "D": "Zapas bezużyteczny bez klucza"
+      },
+      "correct": "D",
+      "explanation": "Zapas musi istnieć.",
+      "code": "Zespół ma zapasowy pin, ale nikt nie wie, gdzie jest odpowiadający mu klucz prywatny."
+    },
+    {
+      "question": "Zapasowy klucz nieznany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić politykę zaufania klienta",
+        "B": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "C": "Zinwentaryzować klucze zapasowe",
+        "D": "Porównać pin z aplikacji z SPKI nowego certyfikatu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zapas musi istnieć.",
+      "code": "Zespół ma zapasowy pin, ale nikt nie wie, gdzie jest odpowiadający mu klucz prywatny."
+    },
+    {
+      "question": "Zapasowy klucz nieznany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pin roota jako zapas lub wąski truststore z rootem",
+        "B": "Klucz zapasowy w sejfie/HSM z procedurą użycia",
+        "C": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "D": "Piny CA lub zapasowe, zdalna aktualizacja pinów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zapas musi istnieć.",
+      "code": "Zespół ma zapasowy pin, ale nikt nie wie, gdzie jest odpowiadający mu klucz prywatny."
+    },
+    {
+      "question": "Pin w kodzie bez dokumentacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "B": "CA wydało certyfikat z innego pośredniego",
+        "C": "Pin liścia bez zapasowego pinu",
+        "D": "Brak dokumentacji pinów"
+      },
+      "correct": "D",
+      "explanation": "Utrzymanie.",
+      "code": "W kodzie są trzy piny i nikt nie wie, czemu odpowiadają."
+    },
+    {
+      "question": "Pin w kodzie bez dokumentacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć SPKI certyfikatów partnera i porównać",
+        "B": "Sprawdzić politykę zaufania klienta",
+        "C": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "D": "Sprawdzić łańcuch i wystawcę nowego certyfikatu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Utrzymanie.",
+      "code": "W kodzie są trzy piny i nikt nie wie, czemu odpowiadają."
+    },
+    {
+      "question": "Pin w kodzie bez dokumentacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "B": "Pin roota jako zapas lub wąski truststore z rootem",
+        "C": "Piny z opisem (CA/klucz, data, właściciel)",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Utrzymanie.",
+      "code": "W kodzie są trzy piny i nikt nie wie, czemu odpowiadają."
+    },
+    {
+      "question": "Backend z pinningiem liścia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "B": "CA wydało certyfikat z innego pośredniego",
+        "C": "Pin liścia bez zapasowego pinu",
+        "D": "Kruche rozwiązanie na backendzie"
+      },
+      "correct": "D",
+      "explanation": "Wąski truststore.",
+      "code": "Integracja serwer–serwer z partnerem używa pinu liścia w kodzie."
+    },
+    {
+      "question": "Backend z pinningiem liścia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ocenić rotacje partnera",
+        "B": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "C": "Sprawdzić politykę zaufania klienta",
+        "D": "Porównać pin z aplikacji z SPKI nowego certyfikatu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wąski truststore.",
+      "code": "Integracja serwer–serwer z partnerem używa pinu liścia w kodzie."
+    },
+    {
+      "question": "Backend z pinningiem liścia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "B": "Osobny truststore z CA partnera lub mTLS",
+        "C": "Pin roota jako zapas lub wąski truststore z rootem",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wąski truststore.",
+      "code": "Integracja serwer–serwer z partnerem używa pinu liścia w kodzie."
+    },
+    {
+      "question": "Let’s Encrypt zmienia pośredni — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Publiczne CA rotują pośrednie",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "D": "CA wydało certyfikat z innego pośredniego"
+      },
+      "correct": "A",
+      "explanation": "Publiczne CA.",
+      "code": "Partner na Let’s Encrypt; pin pośredniego R10 przestał działać po zmianie na R11."
+    },
+    {
+      "question": "Let’s Encrypt zmienia pośredni — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "B": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "C": "Sprawdzić politykę zaufania klienta",
+        "D": "Sprawdzić historię pośrednich CA"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Publiczne CA.",
+      "code": "Partner na Let’s Encrypt; pin pośredniego R10 przestał działać po zmianie na R11."
+    },
+    {
+      "question": "Let’s Encrypt zmienia pośredni — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pin roota jako zapas lub wąski truststore z rootem",
+        "B": "Pin roota (ISRG) lub brak pinningu pośredniego",
+        "C": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "D": "Piny CA lub zapasowe, zdalna aktualizacja pinów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Publiczne CA.",
+      "code": "Partner na Let’s Encrypt; pin pośredniego R10 przestał działać po zmianie na R11."
+    },
+    {
+      "question": "Klient bez możliwości aktualizacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "B": "CA wydało certyfikat z innego pośredniego",
+        "C": "Ryzyko trwałej cegły",
+        "D": "Pin liścia bez zapasowego pinu"
+      },
+      "correct": "C",
+      "explanation": "Długi horyzont.",
+      "code": "Urządzenie IoT z pinem nie może być zaktualizowane."
+    },
+    {
+      "question": "Klient bez możliwości aktualizacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "B": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "C": "Sprawdzić politykę zaufania klienta",
+        "D": "Ocenić cykl życia urządzenia"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Długi horyzont.",
+      "code": "Urządzenie IoT z pinem nie może być zaktualizowane."
+    },
+    {
+      "question": "Klient bez możliwości aktualizacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "B": "Pin roota z długim życiem, plan rotacji, mechanizm aktualizacji",
+        "C": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "D": "Pin roota jako zapas lub wąski truststore z rootem"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Długi horyzont.",
+      "code": "Urządzenie IoT z pinem nie może być zaktualizowane."
+    },
+    {
+      "question": "Złośliwe piny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CA wydało certyfikat z innego pośredniego",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "Nadużycie mechanizmu pinningu po stronie serwera",
+        "D": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny"
+      },
+      "correct": "C",
+      "explanation": "Powód wycofania HPKP.",
+      "code": "Atakujący z dostępem do serwera ustawił nagłówek HPKP z własnymi pinami (ransom pinning)."
+    },
+    {
+      "question": "Złośliwe piny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić historię nagłówków",
+        "B": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "C": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "D": "Sprawdzić politykę zaufania klienta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Powód wycofania HPKP.",
+      "code": "Atakujący z dostępem do serwera ustawił nagłówek HPKP z własnymi pinami (ransom pinning)."
+    },
+    {
+      "question": "Złośliwe piny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pin roota jako zapas lub wąski truststore z rootem",
+        "B": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "C": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "D": "Brak HPKP; mechanizmy bez ryzyka"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Powód wycofania HPKP.",
+      "code": "Atakujący z dostępem do serwera ustawił nagłówek HPKP z własnymi pinami (ransom pinning)."
+    },
+    {
+      "question": "Pin root w mTLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CA wydało certyfikat z innego pośredniego",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "Prywatne CA w truststore już zawęża zaufanie",
+        "D": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny"
+      },
+      "correct": "C",
+      "explanation": "Pinning zbędny.",
+      "code": "Zespół rozważa pinning przy mTLS z prywatnym CA."
+    },
+    {
+      "question": "Pin root w mTLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić politykę zaufania klienta",
+        "B": "Porównać truststore z pinami",
+        "C": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "D": "Porównać pin z aplikacji z SPKI nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pinning zbędny.",
+      "code": "Zespół rozważa pinning przy mTLS z prywatnym CA."
+    },
+    {
+      "question": "Pin root w mTLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wystarczy truststore z prywatnym CA",
+        "B": "Pin roota jako zapas lub wąski truststore z rootem",
+        "C": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pinning zbędny.",
+      "code": "Zespół rozważa pinning przy mTLS z prywatnym CA."
+    },
+    {
+      "question": "Test tylko pozytywny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pin liścia bez zapasowego pinu",
+        "B": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "C": "Brak testu negatywnego",
+        "D": "CA wydało certyfikat z innego pośredniego"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium jako wzór.",
+      "code": "Testy pinningu sprawdzają tylko poprawny certyfikat."
+    },
+    {
+      "question": "Test tylko pozytywny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "B": "Dodać test z certyfikatem od innego zaufanego CA",
+        "C": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "D": "Sprawdzić politykę zaufania klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium jako wzór.",
+      "code": "Testy pinningu sprawdzają tylko poprawny certyfikat."
+    },
+    {
+      "question": "Test tylko pozytywny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Test odrzuca certyfikat MITM",
+        "B": "Pin roota jako zapas lub wąski truststore z rootem",
+        "C": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium jako wzór.",
+      "code": "Testy pinningu sprawdzają tylko poprawny certyfikat."
+    },
+    {
+      "question": "Android Network Security Config — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CA wydało certyfikat z innego pośredniego",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "D": "Pin bez daty wygaśnięcia ryzykuje cegłę"
+      },
+      "correct": "D",
+      "explanation": "Android NSC.",
+      "code": "Aplikacja mobilna ma pin-set bez expiration."
+    },
+    {
+      "question": "Android Network Security Config — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "B": "Sprawdzić politykę zaufania klienta",
+        "C": "Sprawdzić pin-set i expiration",
+        "D": "Sprawdzić łańcuch i wystawcę nowego certyfikatu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Android NSC.",
+      "code": "Aplikacja mobilna ma pin-set bez expiration."
+    },
+    {
+      "question": "Android Network Security Config — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pin roota jako zapas lub wąski truststore z rootem",
+        "B": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "C": "Pinning CA partnera lub truststore tylko z CA partnera",
+        "D": "Dwa piny i expiration w konfiguracji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Android NSC.",
+      "code": "Aplikacja mobilna ma pin-set bez expiration."
+    },
+    {
+      "question": "DANE w poczcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DANE TLSA publikuje piny w DNSSEC",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "CA wydało certyfikat z innego pośredniego",
+        "D": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny"
+      },
+      "correct": "A",
+      "explanation": "RFC 6698.",
+      "code": "Zespół poczty pyta o pinning dla SMTP."
+    },
+    {
+      "question": "DANE w poczcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać pin z aplikacji z SPKI nowego certyfikatu",
+        "B": "Sprawdzić DNSSEC i rekordy TLSA",
+        "C": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "D": "Sprawdzić politykę zaufania klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 6698.",
+      "code": "Zespół poczty pyta o pinning dla SMTP."
+    },
+    {
+      "question": "DANE w poczcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "B": "Pin roota jako zapas lub wąski truststore z rootem",
+        "C": "TLSA dla serwerów MX z rotacją",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 6698.",
+      "code": "Zespół poczty pyta o pinning dla SMTP."
+    },
+    {
+      "question": "Piny dla wielu środowisk — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bez pinningu każde zaufane CA może wystawić certyfikat dla domeny",
+        "B": "Pin liścia bez zapasowego pinu",
+        "C": "CA wydało certyfikat z innego pośredniego",
+        "D": "Piny produkcyjne blokują test"
+      },
+      "correct": "D",
+      "explanation": "Konfiguracja, nie kod.",
+      "code": "Ten sam build łączy się z testem i produkcją z różnymi CA."
+    },
+    {
+      "question": "Piny dla wielu środowisk — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić łańcuch i wystawcę nowego certyfikatu",
+        "B": "Sprawdzić konfigurację per środowisko",
+        "C": "Sprawdzić politykę zaufania klienta",
+        "D": "Porównać pin z aplikacji z SPKI nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Konfiguracja, nie kod.",
+      "code": "Ten sam build łączy się z testem i produkcją z różnymi CA."
+    },
+    {
+      "question": "Piny dla wielu środowisk — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Piny per środowisko w konfiguracji podpisanej",
+        "B": "Piny CA lub zapasowe, zdalna aktualizacja pinów",
+        "C": "Pin roota jako zapas lub wąski truststore z rootem",
+        "D": "Pinning CA partnera lub truststore tylko z CA partnera"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Konfiguracja, nie kod.",
+      "code": "Ten sam build łączy się z testem i produkcją z różnymi CA."
+    },
+    {
+      "question": "Co oznacza SPKI?",
+      "options": {
+        "A": "SubjectPublicKeyInfo — zakodowany klucz publiczny z algorytmem",
+        "B": "Serial Public Key Index",
+        "C": "Secure Pin Key Item",
+        "D": "Signed PKI"
+      },
+      "correct": "A",
+      "explanation": "Pinowana struktura."
+    },
+    {
+      "question": "Jak zapisuje się pin w OkHttp?",
+      "options": {
+        "A": "sha1/base32",
+        "B": "sha256/base64(SHA-256(SPKI))",
+        "C": "md5/hex",
+        "D": "pin/serial"
+      },
+      "correct": "B",
+      "explanation": "HPKP format."
+    },
+    {
+      "question": "Co jest bardziej odporne na rotację: pin certyfikatu czy klucza?",
+      "options": {
+        "A": "Oba tak samo",
+        "B": "Certyfikatu",
+        "C": "Klucza (SPKI)",
+        "D": "Żaden"
+      },
+      "correct": "C",
+      "explanation": "Nowy certyfikat z tym samym kluczem."
+    },
+    {
+      "question": "Dlaczego potrzebny jest zapasowy pin?",
+      "options": {
+        "A": "Bo wymaga tego CA",
+        "B": "Dla HSTS",
+        "C": "Dla wydajności",
+        "D": "By przeżyć rotację klucza bez nowej wersji aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Uniknięcie cegły."
+    },
+    {
+      "question": "Kiedy sprawdzać pin?",
+      "options": {
+        "A": "Po pełnej walidacji PKIX",
+        "B": "Zamiast walidacji",
+        "C": "Przed DNS",
+        "D": "Tylko w debug"
+      },
+      "correct": "A",
+      "explanation": "Dodatkowe ograniczenie."
+    },
+    {
+      "question": "Który mechanizm przeglądarek wycofano w 2018 roku?",
+      "options": {
+        "A": "CT",
+        "B": "CAA",
+        "C": "HSTS",
+        "D": "HPKP"
+      },
+      "correct": "D",
+      "explanation": "RFC 7469."
+    },
+    {
+      "question": "Co zastąpiło HPKP w ochronie przed nieautoryzowanymi certyfikatami?",
+      "options": {
+        "A": "OCSP",
+        "B": "Certificate Transparency i CAA",
+        "C": "HSTS",
+        "D": "TLS 1.3"
+      },
+      "correct": "B",
+      "explanation": "Bez ryzyka cegły."
+    },
+    {
+      "question": "Co to jest „ransom pinning”?",
+      "options": {
+        "A": "Okup za klucz",
+        "B": "Kradzież biletów",
+        "C": "Ustawienie przez atakującego złośliwych pinów, by zablokować domenę",
+        "D": "Atak na CA"
+      },
+      "correct": "C",
+      "explanation": "Ryzyko HPKP."
+    },
+    {
+      "question": "Jaki pin przeżywa rotacje liści u tego samego CA?",
+      "options": {
+        "A": "Pin liścia",
+        "B": "Żaden",
+        "C": "Pin certyfikatu",
+        "D": "Pin CA (pośredniego lub roota)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która alternatywa daje backendowi większość korzyści pinningu?",
+      "options": {
+        "A": "Wąski truststore tylko z CA partnera",
+        "B": "Trust all",
+        "C": "cacerts",
+        "D": "HSTS"
+      },
+      "correct": "A",
+      "explanation": "SSL bundle per partner."
+    },
+    {
+      "question": "Gdzie w Androidzie konfiguruje się piny?",
+      "options": {
+        "A": "cacerts",
+        "B": "build.gradle",
+        "C": "Network Security Configuration (pin-set)",
+        "D": "AndroidManifest permissions"
+      },
+      "correct": "C",
+      "explanation": "Z expiration."
+    },
+    {
+      "question": "Co publikuje rekord TLSA (DANE)?",
+      "options": {
+        "A": "Polityki SPF",
+        "B": "Dane certyfikatu/klucza dla usługi w DNS z DNSSEC",
+        "C": "Adres IP",
+        "D": "Bilety sesji"
+      },
+      "correct": "B",
+      "explanation": "RFC 6698."
+    },
+    {
+      "question": "Ile rotacji z trzech przeżył pin liścia A w laboratorium?",
+      "options": {
+        "A": "2",
+        "B": "1",
+        "C": "0",
+        "D": "3"
+      },
+      "correct": "B",
+      "explanation": "Tylko v1."
+    },
+    {
+      "question": "Ile rotacji przeżył pin roota partnera w laboratorium?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Wszystkie."
+    },
+    {
+      "question": "Czy pin pośredniego I1 przeżył zmianę na I2?",
+      "options": {
+        "A": "Tak",
+        "B": "Zależy od TLS",
+        "C": "Nie",
+        "D": "Tylko z zapasem B"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: v3."
+    },
+    {
+      "question": "Czy brak pinningu zatrzymał MITM z innego zaufanego CA?",
+      "options": {
+        "A": "Tylko w TLS 1.3",
+        "B": "Częściowo",
+        "C": "Tak",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która polityka przeżyła rotację klucza (v2), ale nie zmianę CA (v3)?",
+      "options": {
+        "A": "brak pinningu",
+        "B": "liść A + zapasowy B (i pośredni I1)",
+        "C": "liść A",
+        "D": "root partnera"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile certyfikatów miał zweryfikowany łańcuch v1 w laboratorium?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "3",
+        "D": "4"
+      },
+      "correct": "C",
+      "explanation": "Liść, pośredni, root."
+    },
+    {
+      "question": "Co powinno się dziać przy niezgodności pinu?",
+      "options": {
+        "A": "Restart aplikacji",
+        "B": "Wyłączenie pinningu",
+        "C": "Ostrzeżenie i kontynuacja",
+        "D": "Odrzucenie połączenia i raport (metryka, log)"
+      },
+      "correct": "D",
+      "explanation": "Monitorowanie."
+    },
+    {
+      "question": "Jaki jest główny koszt pinningu?",
+      "options": {
+        "A": "Ryzyko braku połączenia po rotacji (cegła)",
+        "B": "Brak HTTP/2",
+        "C": "Większe certyfikaty",
+        "D": "Wolniejszy handshake"
+      },
+      "correct": "A",
+      "explanation": "Utrzymanie."
+    },
+    {
+      "question": "„brak pinningu” — ile z trzech wersji serwera zaakceptuje klient?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „brak pinningu”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "„brak pinningu” — czy MITM z innego zaufanego CA przejdzie?",
+      "options": {
+        "A": "Tylko bez SNI",
+        "B": "Nie",
+        "C": "Tak",
+        "D": "Tylko w TLS 1.2"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „brak pinningu”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "„liść A” — ile z trzech wersji serwera zaakceptuje klient?",
+      "options": {
+        "A": "3",
+        "B": "1",
+        "C": "2",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „liść A”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "„liść A” — czy MITM z innego zaufanego CA przejdzie?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko w TLS 1.2",
+        "C": "Tylko bez SNI",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „liść A”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "„liść A + zapasowy B” — ile z trzech wersji serwera zaakceptuje klient?",
+      "options": {
+        "A": "0",
+        "B": "2",
+        "C": "1",
+        "D": "3"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „liść A + zapasowy B”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "„liść A + zapasowy B” — czy MITM z innego zaufanego CA przejdzie?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko bez SNI",
+        "C": "Tylko w TLS 1.2",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „liść A + zapasowy B”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "„pośredni I1” — ile z trzech wersji serwera zaakceptuje klient?",
+      "options": {
+        "A": "3",
+        "B": "1",
+        "C": "2",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „pośredni I1”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "„pośredni I1” — czy MITM z innego zaufanego CA przejdzie?",
+      "options": {
+        "A": "Nie",
+        "B": "Tylko bez SNI",
+        "C": "Tak",
+        "D": "Tylko w TLS 1.2"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „pośredni I1”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "„root partnera” — ile z trzech wersji serwera zaakceptuje klient?",
+      "options": {
+        "A": "3",
+        "B": "0",
+        "C": "1",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „root partnera”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "„root partnera” — czy MITM z innego zaufanego CA przejdzie?",
+      "options": {
+        "A": "Tylko bez SNI",
+        "B": "Tak",
+        "C": "Nie",
+        "D": "Tylko w TLS 1.2"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Polityka pinningu klienta: „root partnera”. Serwer partnera przechodzi kolejno: v1 (klucz A, I1), v2 (klucz B, I1), v3 (klucz C, I2); potem atakujący przedstawia MITM (inne zaufane CA). Dla każdego przypadku: połączenie OK czy odrzucone?"
+    },
+    {
+      "question": "Co dodać do aplikacji przed rotacją klucza?",
+      "options": {
+        "A": "Nowy SNI",
+        "B": "HSTS",
+        "C": "Wyłączenie pinningu",
+        "D": "Pin nowego klucza B (zapas)"
+      },
+      "correct": "D",
+      "explanation": "Zapas przed zmianą.",
+      "code": "Partner zapowiada: za miesiąc nowy klucz serwera, za pół roku zmiana pośredniego CA (ten sam root). Twoja aplikacja mobilna ma pin liścia. Zaplanuj zmiany w aplikacji."
+    },
+    {
+      "question": "Jaki pin przeżyje zmianę pośredniego CA?",
+      "options": {
+        "A": "Pin liścia",
+        "B": "Pin roota partnera",
+        "C": "Pin certyfikatu",
+        "D": "Pin pośredniego"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: v3.",
+      "code": "Partner zapowiada: za miesiąc nowy klucz serwera, za pół roku zmiana pośredniego CA (ten sam root). Twoja aplikacja mobilna ma pin liścia. Zaplanuj zmiany w aplikacji."
+    },
+    {
+      "question": "Ilu użytkowników najwyżej straci dostęp (20%)?",
+      "options": {
+        "A": "2000000",
+        "B": "400000",
+        "C": "100000",
+        "D": "40000"
+      },
+      "correct": "B",
+      "explanation": "2 mln × 20%.",
+      "code": "Aplikacja mobilna ma 2 mln instalacji; 80% użytkowników aktualizuje aplikację w ciągu 14 dni, 95% w ciągu 60 dni. Partner chce zmienić klucz za 30 dni, a aplikacja ma tylko pin obecnego klucza. Ilu użytkowników straci dostęp w dniu rotacji, jeśli nowa wersja z zapasowym pinem wyjdzie dziś?"
+    },
+    {
+      "question": "Jak uniknąć problemu?",
+      "options": {
+        "A": "Zapasowy pin w aplikacji z dużym wyprzedzeniem lub zdalna aktualizacja pinów",
+        "B": "Przyspieszyć rotację",
+        "C": "Zmienić SNI",
+        "D": "Wyłączyć pinning"
+      },
+      "correct": "A",
+      "explanation": "Planowanie rotacji.",
+      "code": "Aplikacja mobilna ma 2 mln instalacji; 80% użytkowników aktualizuje aplikację w ciągu 14 dni, 95% w ciągu 60 dni. Partner chce zmienić klucz za 30 dni, a aplikacja ma tylko pin obecnego klucza. Ilu użytkowników straci dostęp w dniu rotacji, jeśli nowa wersja z zapasowym pinem wyjdzie dziś?"
+    },
+    {
+      "question": "Jaki wynik powinien dać serwer MITM z innego zaufanego CA?",
+      "options": {
+        "A": "Ostrzeżenie",
+        "B": "Timeout",
+        "C": "Odrzucenie (Pin mismatch)",
+        "D": "OK"
+      },
+      "correct": "C",
+      "explanation": "Test negatywny.",
+      "code": "Zaprojektuj test integracyjny pinningu dla klienta Java: jakie trzy przypadki musi sprawdzić i jakiego wyniku oczekujesz?"
+    },
+    {
+      "question": "Co powinien dać wygasły certyfikat z przypiętym kluczem?",
+      "options": {
+        "A": "OK, bo pin pasuje",
+        "B": "Ostrzeżenie",
+        "C": "Restart",
+        "D": "Odrzucenie przez walidację PKIX"
+      },
+      "correct": "D",
+      "explanation": "Pin nie zastępuje walidacji.",
+      "code": "Zaprojektuj test integracyjny pinningu dla klienta Java: jakie trzy przypadki musi sprawdzić i jakiego wyniku oczekujesz?"
+    },
+    {
+      "question": "Ile znaków ma base64 z 32-bajtowego SHA-256?",
+      "options": {
+        "A": "43",
+        "B": "44",
+        "C": "32",
+        "D": "64"
+      },
+      "correct": "B",
+      "explanation": "Z dopełnieniem =.",
+      "code": "Policz pin SPKI dla certyfikatu serwera: wypisz polecenia openssl i format wyniku. Gdzie jeszcze możesz wziąć pin, zanim certyfikat powstanie?"
+    },
+    {
+      "question": "Z czego liczysz pin klucza zapasowego?",
+      "options": {
+        "A": "Z klucza publicznego (pkey -pubout)",
+        "B": "Z CSR CA",
+        "C": "Z certyfikatu, którego jeszcze nie ma",
+        "D": "Z nazwy domeny"
+      },
+      "correct": "A",
+      "explanation": "Klucz istnieje wcześniej.",
+      "code": "Policz pin SPKI dla certyfikatu serwera: wypisz polecenia openssl i format wyniku. Gdzie jeszcze możesz wziąć pin, zanim certyfikat powstanie?"
+    },
+    {
+      "question": "Który wariant przeżywa zmianę pośredniego bez zmian w aplikacji?",
+      "options": {
+        "A": "żaden",
+        "B": "(a) i (b)",
+        "C": "(b) truststore tylko z Partner Root",
+        "D": "(a) pin pośredniego"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: root.",
+      "code": "Backend Spring Boot integruje się z bramą płatności partnera (publiczne CA, root „Partner Root”). Porównaj: (a) pinning pośredniego w TrustManagerze, (b) SSL bundle z truststore zawierającym tylko Partner Root, (c) mTLS z prywatnym CA partnera."
+    },
+    {
+      "question": "Który wariant uwierzytelnia też Twoją usługę?",
+      "options": {
+        "A": "żaden",
+        "B": "(a)",
+        "C": "(b)",
+        "D": "(c) mTLS"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 07/09.",
+      "code": "Backend Spring Boot integruje się z bramą płatności partnera (publiczne CA, root „Partner Root”). Porównaj: (a) pinning pośredniego w TrustManagerze, (b) SSL bundle z truststore zawierającym tylko Partner Root, (c) mTLS z prywatnym CA partnera."
+    }
+  ]
 }
