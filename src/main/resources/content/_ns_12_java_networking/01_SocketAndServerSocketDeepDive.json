@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Pod każdym klientem HTTP jest gniazdo",
+      "body": "RestClient, JDBC, Kafka, Redis — każdy klient sieciowy w Javie kończy się na gnieździe TCP: java.net.Socket (lub SocketChannel w NIO). Zrozumienie, co dzieje się w connect(), read() i write(), wyjaśnia większość zagadek produkcyjnych: dlaczego wywołanie wisi bez końca, dlaczego „Connection refused” przychodzi natychmiast, a „connect timed out” po kilkunastu sekundach, dlaczego wiadomości się sklejają i dlaczego małe żądania mają nagle 40 ms opóźnienia.\n\nW tej lekcji poznasz blokujące I/O na Socket i ServerSocket, backlog kolejki połączeń, connect z timeoutem i setSoTimeout, opcje SO_* i TCP_NODELAY, ramkowanie wiadomości (długość + payload) oraz granice serwera wątek-na-połączenie — jako rozwinięcie rozdziału Java 06 o sieci. Laboratorium uruchamia program SocketLab.java w kontenerze eclipse-temurin:25 na prawdziwym stosie TCP Linuksa i mierzy każde zjawisko.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Socket, ServerSocket i blokujące wywołania",
+      "body": "ServerSocket(port, backlog) tworzy gniazdo nasłuchujące: jądro samo kończy handshake TCP i odkłada gotowe połączenia do kolejki accept o długości backlog (ograniczonej przez net.core.somaxconn); accept() tylko je z niej zdejmuje. Socket.connect(adres, timeout) wysyła SYN i blokuje do SYN-ACK, RST albo upływu timeoutu. read() blokuje, aż przyjdą jakiekolwiek bajty (nie „cała wiadomość”), EOF (−1) lub upłynie SO_TIMEOUT; write() blokuje, gdy bufor nadawczy jest pełny (wolny odbiorca).\n\nDwa różne błędy connect w laboratorium: zamknięty port lokalny — „ConnectException: Connection refused (connect failed)” po 10 ms (RST natychmiast), adres, który nie odpowiada (10.255.255.1) — „SocketTimeoutException: Connect timed out” po 1503 ms, czyli dokładnie po ustawionym timeoucie 1500 ms. Bez timeoutu connect czekałby na systemowe ponowienia SYN (w Linuksie ok. 2 minut, tcp_syn_retries).",
+      "code": null,
+      "image": "netsec/ns12-01-1.svg",
+      "imageAlt": "connect i błędy. Port zamknięty: SYN → RST: ConnectException: kilka ms. Brak odpowiedzi: SYN bez SYN-ACK: Connect timed out: = connect timeout. Bez timeoutu: ponowienia SYN: ~2 min: wątek wisi. Laboratorium: JDK 25 na stosie Linuksa."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Recepcja z poczekalnią",
+      "body": "ServerSocket to recepcja z poczekalnią na backlog krzeseł. Jądro wpuszcza gości (kończy handshake) i sadza ich w poczekalni, nawet gdy nikt ich jeszcze nie obsługuje; accept() to pracownik wołający następnego. Gdy krzesła się skończą, nowi goście stoją pod drzwiami i nikt im nie otwiera (SYN bez odpowiedzi) — po chwili rezygnują (connect timeout). SO_TIMEOUT to cierpliwość pracownika przy okienku: jeśli klient milczy 500 ms, pracownik pyta „jest pan tam?” (wyjątek), ale klient nie zostaje wyproszony — rozmowę można kontynuować.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Backlog, timeouty i sklejone wiadomości",
+      "body": "Backlog 2, serwer nie woła accept(), 6 prób connect z timeoutem 1 s: ok 0ms, ok 0ms, ok 0ms, SocketTimeoutException 1001ms, SocketTimeoutException 1000ms, SocketTimeoutException 1002ms. ss: „LISTEN 3 2 [::ffff:127.0.0.1]:7001 *:*” — Recv-Q 3 to połączenia czekające w kolejce (backlog + 1 w Linuksie), Send-Q 2 to rozmiar kolejki. Późniejsze accept() zdjęło 3 połączenia. Klient nie dostaje błędu „kolejka pełna” — jądro po prostu nie odpowiada na SYN, a połączenia „ok” mogą czekać w kolejce długo, zanim serwer je zauważy.\n\nsetSoTimeout(500): „SocketTimeoutException: Read timed out po 501 ms”, a potem „odczyt po ponowieniu: late, isConnected=true, isClosed=false” — wyjątek nie zamyka gniazda.\n\nTrzy write() po {\"id\":n}, jeden read() po stronie serwera: [\"{\\\"id\\\":1}{\\\"id\\\":2}{\\\"id\\\":3}\"] — TCP nie zachowuje granic wiadomości. Ramka wysłana w dwóch kawałkach („{\\\"order\\\":” i „19}” z przerwą 200 ms): pierwszy read() zwrócił 9 bajtów.",
+      "code": null,
+      "image": "netsec/ns12-01-2.svg",
+      "imageAlt": "Kolejka accept. backlog = 2: 3 połączenia w kolejce: Recv-Q 3: handshake przez jądro. Kolejka pełna: SYN ignorowany: connect timeout: brak błędu po stronie serwera. accept(): zdejmuje z kolejki: 3 przyjęte później: Tomcat: accept-count. Połączenie przyjęte ≠ obsłużone."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Klient z timeoutami",
+      "body": "connect z timeoutem, SO_TIMEOUT na odczyt, try-with-resources. Bez tych dwóch liczb wywołanie może wisieć minutami albo w nieskończoność.",
+      "code": "try (Socket s = new Socket()) {\n    s.connect(new InetSocketAddress(\"partner.example\", 7000), 2_000);   // connect timeout: SYN bez odpowiedzi\n    s.setSoTimeout(5_000);                                               // każdy read() najwyżej 5 s\n    s.setTcpNoDelay(true);                                               // małe ramki bez czekania (Nagle)\n    s.setKeepAlive(true);                                                // wykrywanie martwych połączeń (domyślnie po 2 h!)\n    var out = new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));\n    var in  = new DataInputStream(new BufferedInputStream(s.getInputStream()));\n    byte[] p = json.getBytes(StandardCharsets.UTF_8);\n    out.writeInt(p.length); out.write(p); out.flush();                   // jedna ramka, jeden flush\n    int len = in.readInt();\n    if (len < 0 || len > 1_000_000) throw new IOException(\"zła długość ramki \" + len);\n    byte[] resp = new byte[len]; in.readFully(resp);                     // readFully: do skutku, nie jeden read()\n} catch (SocketTimeoutException e) {                                     // connect lub read\n} catch (ConnectException e) {                                           // RST: nikt nie słucha\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: SocketLab.java na stosie Linuksa",
+      "body": "Driver Pythona uruchamia java /lab/SocketLab.java (single-file source, JDK 25) w kontenerze eclipse-temurin:25-jdk-alpine; serwery i klienci działają w jednym procesie na interfejsie loopback, ss z iproute2 pokazuje kolejkę.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_01_socket_lab.py\n\nconnect zamknięty port:  ConnectException: Connection refused (connect failed) (10 ms)\nconnect bez odpowiedzi:  SocketTimeoutException: Connect timed out (1503 ms)\nbacklog=2, bez accept:   ok 0ms, ok 0ms, ok 0ms, SocketTimeoutException 1001ms, SocketTimeoutException 1000ms, SocketTimeoutException 1002ms\n  ss: LISTEN 3 2 [::ffff:127.0.0.1]:7001 *:*   accept później: 3\nsetSoTimeout(500):       SocketTimeoutException: Read timed out po 501 ms\n  potem:                 odczyt po ponowieniu: late, isConnected=true, isClosed=false\nnaiwny read 3 wiadomości: [\"{\\\"id\\\":1}{\\\"id\\\":2}{\\\"id\\\":3}\"]\nramki po 7 bajtów:       [\"{\\\"order\\\":17,\\\"items\\\":[\\\"kawa\\\",\\\"herbata\\\"]}\",\"{\\\"order\\\":18}\"]\nczęściowy read:          9 B z 12\nNagle (write+write+read): nodelay=false 44,17 ms/żądanie, nodelay=true 0,24 ms\npula 2 wątków, 4 klienci po 500 ms: connect 0 ms, odpowiedź po 502 ms | connect 0 ms, odpowiedź po 502 ms | connect 0 ms, odpowiedź po 1002 ms | connect 0 ms, odpowiedź po 1002 ms\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Własny protokół TCP krok po kroku",
+      "body": "1. Ramkowanie: nagłówek o stałej długości (4 bajty, big-endian) + payload; alternatywnie separator (linia) — tylko gdy treść nie może go zawierać.\n2. Limit długości ramki sprawdzany przed alokacją (inaczej „długość 2 GB” od złośliwego klienta = OutOfMemoryError).\n3. Odczyt przez DataInputStream.readInt/readFully — w pętli do skutku, bo read() może zwrócić dowolną część.\n4. Zapis: zbuforowany strumień, cała ramka i jeden flush() (lub TCP_NODELAY i jedna operacja write).\n5. Timeouty: connect, SO_TIMEOUT na każdy odczyt, a dla całej operacji — deadline sprawdzany w pętli (SO_TIMEOUT liczy się od ostatnich bajtów, więc wolny „kapiący” nadawca może trzymać połączenie bez końca).\n6. Zamykanie: try-with-resources, shutdownOutput() dla sygnału „koniec danych” (EOF u drugiej strony), obsługa −1 z read.\n7. Wersja protokołu w pierwszej ramce i zgodność wstecz.\n8. Test częściowych ramek (wysyłka po kilka bajtów z przerwami — laboratorium) i sklejonych ramek (kilka w jednym write).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "TCP_NODELAY, Nagle i opóźniony ACK",
+      "body": "Algorytm Nagle’a (RFC 896) wstrzymuje wysłanie małego segmentu, dopóki poprzednie dane nie zostaną potwierdzone. Odbiorca z kolei stosuje opóźniony ACK (do ok. 40 ms w Linuksie), czekając, czy nie będzie mógł potwierdzić razem z odpowiedzią. Wzorzec write–write–read (nagłówek i treść osobnymi write(), potem czekanie na odpowiedź) kończy się zakleszczeniem na czas opóźnionego ACK: drugi write czeka na ACK pierwszego, a serwer nie odpowiada, bo czeka na całość.\n\nW laboratorium: 44,17 ms na żądanie z domyślnym TCP_NODELAY=false i 0,24 ms z TCP_NODELAY=true — ponad stukrotna różnica na loopbacku. Naprawy: setTcpNoDelay(true) (robią to klienci HTTP, JDBC, Netty domyślnie) albo — lepiej — buforowanie i wysłanie całej ramki jednym write. Inne opcje: SO_RCVBUF/SO_SNDBUF (bufory, okno TCP), SO_KEEPALIVE (sondy po 2 h domyślnie, w JDK 11+ ExtendedSocketOptions.TCP_KEEPIDLE), SO_REUSEADDR (ponowne bind przy TIME_WAIT), SO_LINGER (0 = RST przy close — zwykle zły pomysł).",
+      "code": null,
+      "image": "netsec/ns12-01-3.svg",
+      "imageAlt": "Strumień i ramki. 3 × write: 1 × read: sklejone {\"id\":1}{\"id\":2}…: brak granic. Ramka w 2 częściach: read → 9 B z 12: częściowy odczyt: readFully. Długość + JSON: 4 B big-endian: limit 64 KiB: test po 7 bajtów. Nagle: write-write-read ≈ 40 ms."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Serwer wielowątkowy i jego granice",
+      "body": "Klasyczny serwer: pętla accept() w jednym wątku, każde połączenie do puli wątków. Pula ogranicza współbieżność — gdy wszystkie wątki są zajęte, nowe połączenia są już nawiązane (jądro skończyło handshake), ale czekają w kolejce executora. W laboratorium pula 2 wątków i 4 klientów z pracą 500 ms: connect 0 ms, odpowiedź po 502 ms; connect 0 ms, odpowiedź po 502 ms; connect 0 ms, odpowiedź po 1002 ms; connect 0 ms, odpowiedź po 1002 ms — connect zawsze natychmiastowy, a dwóch klientów czekało dodatkowe 500 ms. To ten sam mechanizm co wyczerpane wątki Tomcata (11/04): połączenie przyjęte, odpowiedzi brak.\n\nWątek na połączenie kosztuje pamięć stosu (domyślnie do 1 MB rezerwacji) i przełączanie kontekstu — przy tysiącach długich, w większości bezczynnych połączeń model się nie skaluje (C10K). Odpowiedzi: NIO z Selectorem (12/03), Netty (12/04) albo wątki wirtualne (12/10), które pozwalają zachować prosty, blokujący kod. Niezależnie od modelu potrzebne są limity: maksymalna liczba połączeń, timeouty bezczynności i ochrona przed klientami wysyłającymi dane po bajcie (slowloris).",
+      "code": null,
+      "image": "netsec/ns12-01-4.svg",
+      "imageAlt": "Wątki i limity. Pula 2: 4 klientów × 500 ms: dwóch czeka 1 s: connect 0 ms. Wątek na połączenie: pamięć stosu: C10K: NIO / Netty / wirtualne. Limity: liczba połączeń: deadline ramki: SO_TIMEOUT, keepalive. Slowloris: timeout od ostatnich bajtów."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki surowych gniazd",
+      "body": "Brak timeoutów (new Socket(host, port) bez connect timeout i bez SO_TIMEOUT — wątek wisi przy awarii sieci). Traktowanie read() jak „odbierz wiadomość” — działa na loopbacku w testach, psuje się w sieci z MTU i opóźnieniami (laboratorium: sklejone 3 wiadomości i 9 bajtów z 12). Brak limitu długości ramki. Wiele małych write() bez bufora (Nagle: 44,17 ms na żądanie). Nieobsłużony EOF (−1) i półzamknięte połączenia.\n\nInne: backlog domyślny 50 w ServerSocket (a ograniczony przez somaxconn) — pod falą połączeń SYN-y giną po cichu (laboratorium: 3 z 6 timeoutów); wycieki gniazd bez try-with-resources (Too many open files); SO_LINGER(0) zamieniające close w RST; ufanie danym z sieci przy deserializacji (ObjectInputStream z sieci = zdalne wykonanie kodu — tylko JSON/Protobuf z walidacją); brak TLS dla danych wrażliwych (12/12).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Gdzie spotkasz to w Spring i bibliotekach",
+      "body": "Te same parametry mają swoje nazwy w każdej bibliotece: JDBC (pgjdbc connectTimeout, socketTimeout — w sekundach), Hikari connectionTimeout (czekanie na połączenie z puli, nie TCP), Lettuce/Jedis (connectTimeout, timeout), Kafka (socket.connection.setup.timeout.ms, request.timeout.ms), Tomcat (server.tomcat.accept-count = backlog, max-connections, connection-timeout), klienci HTTP (12/05–12/06). Zawsze sprawdź jednostki i co dokładnie mierzy dany timeout.\n\nDiagnoza z zewnątrz: ss -tlnp (kolejka accept: Recv-Q/Send-Q), ss -tnp (stany połączeń, bufory), tcpdump (SYN bez SYN-ACK, RST, retransmisje — 09/03), jstack (wątki zablokowane w SocketInputStream.read / NioSocketImpl.park). W rozdziale Java 06 poznałeś API — tu widzisz, jak zachowuje się na prawdziwym stosie TCP.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Klient i serwer, które zawisną",
+      "body": "Brak timeoutów, read() jako wiadomość, brak limitu ramki, nieograniczone wątki, deserializacja z sieci.",
+      "code": "Socket s = new Socket(host, port);                 // connect bez timeoutu (minuty przy braku odpowiedzi)\nbyte[] buf = new byte[4096];\nint n = s.getInputStream().read(buf);              // „cała wiadomość”? — nie: część lub kilka sklejonych\nString msg = new String(buf, 0, n);\n\nout.write(header); out.write(body);                 // dwa małe write + czekanie na odpowiedź → Nagle 40 ms\n\nint len = in.readInt(); byte[] b = new byte[len];   // len = 2 000 000 000 od klienta → OOM\n\nwhile (true) { Socket c = ss.accept(); new Thread(() -> handle(c)).start(); }   // bez limitu wątków\nObject o = new ObjectInputStream(c.getInputStream()).readObject();              // RCE przez deserializację"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Ramki, timeouty, limity",
+      "body": "Ramka długość+JSON z limitem, readFully, timeouty, ograniczona pula i maksymalna liczba połączeń.",
+      "code": "ServerSocket ss = new ServerSocket(7000, 512);     // backlog (sprawdź też net.core.somaxconn)\nExecutorService pool = Executors.newFixedThreadPool(64);   // lub Executors.newVirtualThreadPerTaskExecutor() + semafor\nSemaphore conns = new Semaphore(1_000);\nwhile (true) {\n  Socket c = ss.accept();\n  if (!conns.tryAcquire()) { c.close(); continue; }        // limit połączeń\n  pool.submit(() -> {\n    try (c) {\n      c.setSoTimeout(30_000); c.setTcpNoDelay(true);\n      var in = new DataInputStream(new BufferedInputStream(c.getInputStream()));\n      var out = new DataOutputStream(new BufferedOutputStream(c.getOutputStream()));\n      while (true) {\n        int len = in.readInt();                              // EOFException = klient skończył\n        if (len < 0 || len > 64 * 1024) throw new IOException(\"ramka \" + len);\n        byte[] p = new byte[len]; in.readFully(p);\n        byte[] r = handle(p);                                // JSON z walidacją, bez ObjectInputStream\n        out.writeInt(r.length); out.write(r); out.flush();   // jedna ramka, jeden flush\n      }\n    } catch (IOException e) { /* log + metryka */ } finally { conns.release(); }\n  });\n}"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Jądro kończy handshake i kolejkuje połączenia (backlog; laboratorium: 3 przyjęte bez accept(), kolejne 3 — connect timeout). Connection refused = RST natychmiast (10 ms), connect timed out = brak odpowiedzi (tu po 1500 ms; bez timeoutu ~2 min). SO_TIMEOUT dotyczy pojedynczego read() i nie zamyka gniazda. TCP to strumień: read() zwraca dowolny kawałek — ramki długość+payload, readFully, limit długości. Nagle + opóźniony ACK: write-write-read = ~40 ms (44,17 vs 0,24 ms) — TCP_NODELAY lub jedna ramka. Pula wątków: połączenie przyjęte, odpowiedź czeka.\n\nŹródła:\nJava SE 25: java.net.Socket — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/Socket.html\nJava SE 25: java.net.StandardSocketOptions — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/StandardSocketOptions.html\nRFC 9293 Transmission Control Protocol — https://www.rfc-editor.org/rfc/rfc9293.html\nRFC 896 Congestion Control in IP/TCP (Nagle) — https://www.rfc-editor.org/rfc/rfc896.html\nLinux man 7 tcp (tcp_syn_retries, TCP_NODELAY) — https://man7.org/linux/man-pages/man7/tcp.7.html\nLinux man 2 listen (backlog, somaxconn) — https://man7.org/linux/man-pages/man2/listen.2.html\nOWASP: Deserialization Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Wywołanie wisi 2 minuty — przygotuj analizę i test poprawki.\nKlient czeka bardzo długo przy awarii partnera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: connect_blackhole.",
+      "solution": "Wniosek: connect bez timeoutu — systemowe ponowienia SYN.\nSprawdzenie: jstack: wątek w connect; tcpdump: SYN bez odpowiedzi.\nOdbiór: connect(addr, timeout).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Refused od razu — przygotuj analizę i test poprawki.\nConnectException po kilku ms.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: connect_closed.",
+      "solution": "Wniosek: Nikt nie słucha na porcie (RST).\nSprawdzenie: ss -tln po stronie serwera.\nOdbiór: Poprawny port/start usługi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wątek wisi na read — przygotuj analizę i test poprawki.\nWątki klienta zablokowane w read po awarii serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SO_TIMEOUT.",
+      "solution": "Wniosek: Brak SO_TIMEOUT, połączenie półotwarte.\nSprawdzenie: jstack, ss -tn.\nOdbiór: setSoTimeout, keepalive.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sklejone wiadomości — przygotuj analizę i test poprawki.\nParser JSON rzuca błąd „trailing data”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: naive.",
+      "solution": "Wniosek: Kilka wiadomości w jednym read.\nSprawdzenie: Logi z surowymi bajtami.\nOdbiór: Ramkowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ucięte wiadomości — przygotuj analizę i test poprawki.\nW produkcji sporadycznie niepełny JSON, lokalnie nigdy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 9 bajtów.",
+      "solution": "Wniosek: Jeden read() traktowany jak cała wiadomość.\nSprawdzenie: Rozmiar odczytów.\nOdbiór: readFully i ramki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "40 ms na żądanie — przygotuj analizę i test poprawki.\nProsty protokół ma stałe 40 ms opóźnienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: Nagle.",
+      "solution": "Wniosek: Nagle + opóźniony ACK (write-write-read).\nSprawdzenie: tcpdump: odstępy ~40 ms.\nOdbiór: TCP_NODELAY lub jedna ramka.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "OOM od klienta — przygotuj analizę i test poprawki.\nSerwer pada z OutOfMemoryError.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Walidacja.",
+      "solution": "Wniosek: Długość ramki bez limitu.\nSprawdzenie: Zrzut sterty, długość z sieci.\nOdbiór: Limit długości.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SYN-y giną pod obciążeniem — przygotuj analizę i test poprawki.\nPrzy skokach ruchu część klientów ma connect timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: backlog.",
+      "solution": "Wniosek: Pełna kolejka accept (backlog/somaxconn).\nSprawdzenie: ss -tln Recv-Q, nstat ListenOverflows.\nOdbiór: Większy backlog, szybszy accept.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Połączenie OK, brak odpowiedzi — przygotuj analizę i test poprawki.\nKlienci łączą się natychmiast, ale czekają sekundy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: pool2.",
+      "solution": "Wniosek: Wszystkie wątki puli zajęte.\nSprawdzenie: Metryki puli, jstack.\nOdbiór: Większa pula / wątki wirtualne / limity.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Too many open files — przygotuj analizę i test poprawki.\nSerwer przestaje przyjmować połączenia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zasoby.",
+      "solution": "Wniosek: Wyciek gniazd bez close.\nSprawdzenie: ls /proc/<pid>/fd | wc -l.\nOdbiór: try-with-resources.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RST przy zamknięciu — przygotuj analizę i test poprawki.\nKlient dostaje „connection reset” przy końcu odpowiedzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zamykanie.",
+      "solution": "Wniosek: SO_LINGER(0) lub zamknięcie z nieodczytanymi danymi.\nSprawdzenie: tcpdump.\nOdbiór: Normalne close, odczyt do EOF.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Martwe połączenia w puli — przygotuj analizę i test poprawki.\nPo awarii sieci pierwsze żądanie z puli zawsze pada.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pule.",
+      "solution": "Wniosek: Brak wykrywania półotwartych połączeń.\nSprawdzenie: Czas bezczynności.\nOdbiór: Keepalive, walidacja przy pobraniu, maxLifetime.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Slowloris — przygotuj analizę i test poprawki.\nKilkuset klientów wysyła bajt na minutę i blokuje serwer.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ochrona.",
+      "solution": "Wniosek: SO_TIMEOUT liczony od ostatnich bajtów.\nSprawdzenie: Liczba połączeń, wątki.\nOdbiór: Deadline na całą ramkę, limit połączeń.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Deserializacja z sieci — przygotuj analizę i test poprawki.\nSkaner wskazuje ObjectInputStream na porcie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. OWASP.",
+      "solution": "Wniosek: Natywna serializacja Javy z niezaufanego źródła.\nSprawdzenie: Przegląd kodu.\nOdbiór: JSON/Protobuf z walidacją, filtry deserializacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bind: Address already in use — przygotuj analizę i test poprawki.\nRestart serwera nie może zająć portu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bind.",
+      "solution": "Wniosek: Gniazda TIME_WAIT / inny proces.\nSprawdzenie: ss -tanp.\nOdbiór: SO_REUSEADDR, zatrzymanie procesu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolny upload — przygotuj analizę i test poprawki.\nDuże pliki przesyłane powoli przez sieć z dużym RTT.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 04/05.",
+      "solution": "Wniosek: Małe bufory/okno TCP.\nSprawdzenie: ss -ti (cwnd, rcv_space).\nOdbiór: Większe SO_RCVBUF/autotuning.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Keepalive po 2 godzinach — przygotuj analizę i test poprawki.\nNAT zrywa bezczynne połączenia po 5 min, aplikacja nie wie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. ExtendedSocketOptions.",
+      "solution": "Wniosek: Domyślny czas keepalive 2 h.\nSprawdzenie: Konfiguracja.\nOdbiór: TCP_KEEPIDLE, ping aplikacyjny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak EOF — przygotuj analizę i test poprawki.\nSerwer czeka na koniec danych, klient czeka na odpowiedź.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Półzamknięcie.",
+      "solution": "Wniosek: Klient nie zamknął strony zapisu.\nSprawdzenie: jstack obu stron.\nOdbiór: shutdownOutput() lub ramki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy zielone, produkcja nie — przygotuj analizę i test poprawki.\nProtokół działa w testach na localhost.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Loopback nie fragmentuje i nie opóźnia.\nSprawdzenie: Test z netem/kawałkami.\nOdbiór: Testy częściowych ramek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jednostki timeoutów — przygotuj analizę i test poprawki.\nsocketTimeout=30000 w pgjdbc blokuje 8 godzin.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JDBC.",
+      "solution": "Wniosek: pgjdbc używa sekund.\nSprawdzenie: Dokumentacja drivera.\nOdbiór: Sprawdzanie jednostek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Napisz serwer i klienta protokołu „długość + JSON” (4 bajty big-endian + UTF-8), z limitem ramki 64 KiB, timeoutami i testem częściowych ramek (wysyłka po 7 bajtów — jak w laboratorium: [\"{\\\"order\\\":17,\\\"items\\\":[\\\"kawa\\\",\\\"herbata\\\"]}\",\"{\\\"order\\\":18}\"]).",
+      "hint": "CODE_RIGHT.",
+      "solution": "Serwer: ServerSocket(port, backlog), pula/wątki wirtualne, per połączenie DataInputStream: readInt → walidacja 0..65536 → readFully → obsługa → writeInt+write+flush; SO_TIMEOUT. Klient: connect z timeoutem, ta sama ramka, readInt/readFully odpowiedzi. Test: klient wysyła ramkę po 7 bajtów z przerwami 20 ms (także nagłówek długości pocięty) i dwie ramki w jednym write — serwer musi odczytać dokładnie dwie wiadomości w obu przypadkach."
+    },
+    {
+      "prompt": "Wyniki backlogu: ok 0ms, ok 0ms, ok 0ms, SocketTimeoutException 1001ms, SocketTimeoutException 1000ms, SocketTimeoutException 1002ms; ss: „LISTEN 3 2 [::ffff:127.0.0.1]:7001 *:*”. Wyjaśnij, co widzi klient 1 i klient 4, i jak to przekłada się na Tomcat pod falą ruchu.",
+      "hint": "Kolejka w jądrze.",
+      "solution": "Klient 1: handshake zakończony przez jądro (connect ok w 0 ms), ale serwer jeszcze nie wywołał accept — klient wysyła dane, które leżą w buforze, i czeka. Klient 4: kolejka pełna (Recv-Q 3 = backlog+1), jądro ignoruje SYN → connect timeout po 1 s. Tomcat: accept-count (domyślnie 100) i max-connections — gdy Tomcat nie nadąża z accept, nowe połączenia kończą się timeoutem po stronie klienta/LB (502/504), bez śladu w logach aplikacji; diagnoza: ss -tln i nstat ListenOverflows."
+    },
+    {
+      "prompt": "Klient protokołu tekstowego wysyła nagłówek (10 B) i treść (90 B) dwoma write(), a potem czeka na odpowiedź. Laboratorium: 44,17 ms vs 0,24 ms. Wyjaśnij przebieg segmentów i podaj dwie poprawki z oceną.",
+      "hint": "Nagle i delayed ACK.",
+      "solution": "Pierwszy write (10 B) wychodzi od razu; drugi (90 B) Nagle wstrzymuje do ACK pierwszego. Serwer czeka na 100 B, nie ma czego potwierdzić „przy okazji” → opóźniony ACK po ~40 ms → wtedy klient wysyła 90 B. Poprawki: (1) BufferedOutputStream i jeden flush całej ramki — mniej segmentów i wywołań systemowych, najlepsza; (2) setTcpNoDelay(true) — usuwa czekanie, ale przy wielu małych write wysyła wiele małych segmentów (narzut)."
+    },
+    {
+      "prompt": "SO_TIMEOUT=5 s, a klient złośliwy wysyła 1 bajt co 4 s. Ramka ma 64 KiB. Jak długo jeden wątek serwera będzie zajęty i jak to naprawić?",
+      "hint": "Timeout od ostatnich bajtów.",
+      "solution": "SO_TIMEOUT dotyczy każdego read() z osobna — co 4 s przychodzi bajt, więc timeout nigdy nie wybija: 65 536 × 4 s ≈ 3 doby jednego wątku; kilkuset takich klientów blokuje serwer (slowloris). Naprawa: deadline na całą ramkę (czas startu ramki + limit, sprawdzany po każdym odczycie, przy przekroczeniu zamknięcie), minimalna przepustowość, limit połączeń per adres i globalny, mniejsze maksymalne ramki, reverse proxy z buforowaniem przed serwerem."
+    },
+    {
+      "prompt": "Porównaj komunikaty: „ConnectException: Connection refused (connect failed)” (10 ms) i „SocketTimeoutException: Connect timed out” (1503 ms). Co każdy mówi o stanie sieci i serwera i jakie polecenia potwierdzą diagnozę?",
+      "hint": "RST vs brak odpowiedzi.",
+      "solution": "Refused: host osiągalny, jądro odpowiedziało RST — usługa nie słucha na porcie (nie działa, zły port, bind na innym interfejsie); potwierdzenie: ss -tlnp na serwerze, tcpdump (SYN → RST). Connect timed out: brak jakiejkolwiek odpowiedzi — host wyłączony, trasa w próżnię, firewall DROP, pełna kolejka accept; potwierdzenie: tcpdump (SYN bez odpowiedzi, retransmisje), ip route get, reguły firewall/SG, ss -tln (Recv-Q) na serwerze."
+    },
+    {
+      "prompt": "Pula 2 wątków, 4 klienci: connect 0 ms, odpowiedź po 502 ms; connect 0 ms, odpowiedź po 502 ms; connect 0 ms, odpowiedź po 1002 ms; connect 0 ms, odpowiedź po 1002 ms. Przepisz serwer na wątki wirtualne. Co się zmieni w czasach, a jakie limity musisz zachować?",
+      "hint": "12/10.",
+      "solution": "Executors.newVirtualThreadPerTaskExecutor(): każde połączenie dostaje własny wątek wirtualny, praca 500 ms to blokujące czekanie (sleep/I/O) — wszyscy 4 klienci dostaną odpowiedź po ~500 ms. Limity nadal potrzebne: maksymalna liczba połączeń (semafor), zasoby zewnętrzne (pula DB, limity partnerów), pamięć na bufory, timeouty i deadline’y; wątki wirtualne nie przyspieszają pracy CPU."
+    },
+    {
+      "prompt": "Zaprojektuj test integracyjny (JUnit 5) dla serwera ramkowego, który wykryje błędy z laboratorium: sklejone ramki, częściowe ramki, zbyt duża ramka, klient milczący.",
+      "hint": "Cztery przypadki.",
+      "solution": "1) Dwie ramki w jednym write → serwer odpowiada dwa razy. 2) Ramka po 1–7 bajtów z Thread.sleep → poprawna odpowiedź. 3) Długość 10 MB w nagłówku → serwer zamyka połączenie bez alokacji (sprawdzenie, że kolejne połączenia działają). 4) Połączenie bez danych → zamknięte po deadline (assertTimeout). Serwer na porcie 0 (losowy), @Timeout na testach, Socket z SO_TIMEOUT po stronie testu."
+    },
+    {
+      "prompt": "Ustaw opcje gniazda klienta do partnera przez NAT, który zrywa bezczynne połączenia po 5 minutach (JDK 25). Uzasadnij każdą.",
+      "hint": "ExtendedSocketOptions.",
+      "solution": "s.setKeepAlive(true); s.setOption(ExtendedSocketOptions.TCP_KEEPIDLE, 120); TCP_KEEPINTERVAL 30; TCP_KEEPCOUNT 3 — sondy po 2 min ciszy utrzymują wpis NAT i wykrywają martwe połączenia w ~3,5 min; setSoTimeout dla odczytów; setTcpNoDelay(true) dla małych ramek; connect timeout. Alternatywa: ping na poziomie protokołu aplikacji co 60 s (działa także przez proxy L7)."
+    },
+    {
+      "prompt": "jstack pokazuje 200 wątków w stanie RUNNABLE w sun.nio.ch.NioSocketImpl.park / SocketInputStream.read. Co to oznacza i jak ustalić, na co czekają?",
+      "hint": "RUNNABLE w native read.",
+      "solution": "Wątki czekają na dane z gniazd (blokujący read — w JDK 13+ NioSocketImpl.park), Java raportuje je jako RUNNABLE/TIMED_WAITING mimo że nic nie robią. Ustalenie: ss -tnp dla procesu — z kim są połączenia i czy jest Recv-Q/Send-Q; czy mają SO_TIMEOUT (stos pokaże timedRead/park z timeoutem); tcpdump do wskazanego partnera. Typowo: brak timeoutu do wolnej zależności."
+    },
+    {
+      "prompt": "Porównaj ramkowanie separatorem (linia \\n), długością (4 bajty) i formatem samoopisującym (np. HTTP/2 frames, Protobuf z varint). Kiedy który?",
+      "hint": "Zalety i wady.",
+      "solution": "Separator: prosty, czytelny (telnet), ale treść nie może zawierać separatora (escapowanie), czytanie bajt po bajcie/bufor, limit długości linii konieczny. Długość: szybka (alokacja z góry), binarna, dowolna treść, wymaga limitu i wspólnej kolejności bajtów. Samoopisujący (varint Protobuf, ramki HTTP/2): kompaktowy, multipleksacja, wersjonowanie — przy złożonych protokołach lepiej użyć istniejącego (gRPC, HTTP) niż własnego."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Wywołanie wisi 2 minuty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "B": "Nikt nie słucha na porcie (RST)",
+        "C": "connect bez timeoutu — systemowe ponowienia SYN",
+        "D": "Kilka wiadomości w jednym read"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: connect_blackhole.",
+      "code": "Klient czeka bardzo długo przy awarii partnera."
+    },
+    {
+      "question": "Wywołanie wisi 2 minuty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi z surowymi bajtami",
+        "B": "ss -tln po stronie serwera",
+        "C": "jstack, ss -tn",
+        "D": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: connect_blackhole.",
+      "code": "Klient czeka bardzo długo przy awarii partnera."
+    },
+    {
+      "question": "Wywołanie wisi 2 minuty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connect(addr, timeout)",
+        "B": "setSoTimeout, keepalive",
+        "C": "Poprawny port/start usługi",
+        "D": "Ramkowanie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: connect_blackhole.",
+      "code": "Klient czeka bardzo długo przy awarii partnera."
+    },
+    {
+      "question": "Refused od razu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "connect bez timeoutu — systemowe ponowienia SYN",
+        "B": "Nikt nie słucha na porcie (RST)",
+        "C": "Kilka wiadomości w jednym read",
+        "D": "Brak SO_TIMEOUT, połączenie półotwarte"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: connect_closed.",
+      "code": "ConnectException po kilku ms."
+    },
+    {
+      "question": "Refused od razu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack, ss -tn",
+        "B": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "C": "ss -tln po stronie serwera",
+        "D": "Logi z surowymi bajtami"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: connect_closed.",
+      "code": "ConnectException po kilku ms."
+    },
+    {
+      "question": "Refused od razu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setSoTimeout, keepalive",
+        "B": "Poprawny port/start usługi",
+        "C": "Ramkowanie",
+        "D": "connect(addr, timeout)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: connect_closed.",
+      "code": "ConnectException po kilku ms."
+    },
+    {
+      "question": "Wątek wisi na read — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nikt nie słucha na porcie (RST)",
+        "B": "Kilka wiadomości w jednym read",
+        "C": "connect bez timeoutu — systemowe ponowienia SYN",
+        "D": "Brak SO_TIMEOUT, połączenie półotwarte"
+      },
+      "correct": "D",
+      "explanation": "SO_TIMEOUT.",
+      "code": "Wątki klienta zablokowane w read po awarii serwera."
+    },
+    {
+      "question": "Wątek wisi na read — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack, ss -tn",
+        "B": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "C": "Logi z surowymi bajtami",
+        "D": "ss -tln po stronie serwera"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SO_TIMEOUT.",
+      "code": "Wątki klienta zablokowane w read po awarii serwera."
+    },
+    {
+      "question": "Wątek wisi na read — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny port/start usługi",
+        "B": "setSoTimeout, keepalive",
+        "C": "connect(addr, timeout)",
+        "D": "Ramkowanie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SO_TIMEOUT.",
+      "code": "Wątki klienta zablokowane w read po awarii serwera."
+    },
+    {
+      "question": "Sklejone wiadomości — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kilka wiadomości w jednym read",
+        "B": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "C": "connect bez timeoutu — systemowe ponowienia SYN",
+        "D": "Nikt nie słucha na porcie (RST)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: naive.",
+      "code": "Parser JSON rzuca błąd „trailing data”."
+    },
+    {
+      "question": "Sklejone wiadomości — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack, ss -tn",
+        "B": "ss -tln po stronie serwera",
+        "C": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "D": "Logi z surowymi bajtami"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: naive.",
+      "code": "Parser JSON rzuca błąd „trailing data”."
+    },
+    {
+      "question": "Sklejone wiadomości — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny port/start usługi",
+        "B": "setSoTimeout, keepalive",
+        "C": "Ramkowanie",
+        "D": "connect(addr, timeout)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: naive.",
+      "code": "Parser JSON rzuca błąd „trailing data”."
+    },
+    {
+      "question": "Ucięte wiadomości — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nikt nie słucha na porcie (RST)",
+        "B": "connect bez timeoutu — systemowe ponowienia SYN",
+        "C": "Jeden read() traktowany jak cała wiadomość",
+        "D": "Brak SO_TIMEOUT, połączenie półotwarte"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 9 bajtów.",
+      "code": "W produkcji sporadycznie niepełny JSON, lokalnie nigdy."
+    },
+    {
+      "question": "Ucięte wiadomości — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "B": "Rozmiar odczytów",
+        "C": "ss -tln po stronie serwera",
+        "D": "jstack, ss -tn"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 9 bajtów.",
+      "code": "W produkcji sporadycznie niepełny JSON, lokalnie nigdy."
+    },
+    {
+      "question": "Ucięte wiadomości — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "readFully i ramki",
+        "B": "Poprawny port/start usługi",
+        "C": "connect(addr, timeout)",
+        "D": "setSoTimeout, keepalive"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 9 bajtów.",
+      "code": "W produkcji sporadycznie niepełny JSON, lokalnie nigdy."
+    },
+    {
+      "question": "40 ms na żądanie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "connect bez timeoutu — systemowe ponowienia SYN",
+        "B": "Nikt nie słucha na porcie (RST)",
+        "C": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "D": "Nagle + opóźniony ACK (write-write-read)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: Nagle.",
+      "code": "Prosty protokół ma stałe 40 ms opóźnienia."
+    },
+    {
+      "question": "40 ms na żądanie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack, ss -tn",
+        "B": "tcpdump: odstępy ~40 ms",
+        "C": "ss -tln po stronie serwera",
+        "D": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: Nagle.",
+      "code": "Prosty protokół ma stałe 40 ms opóźnienia."
+    },
+    {
+      "question": "40 ms na żądanie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connect(addr, timeout)",
+        "B": "setSoTimeout, keepalive",
+        "C": "Poprawny port/start usługi",
+        "D": "TCP_NODELAY lub jedna ramka"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: Nagle.",
+      "code": "Prosty protokół ma stałe 40 ms opóźnienia."
+    },
+    {
+      "question": "OOM od klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Długość ramki bez limitu",
+        "B": "connect bez timeoutu — systemowe ponowienia SYN",
+        "C": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "D": "Nikt nie słucha na porcie (RST)"
+      },
+      "correct": "A",
+      "explanation": "Walidacja.",
+      "code": "Serwer pada z OutOfMemoryError."
+    },
+    {
+      "question": "OOM od klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln po stronie serwera",
+        "B": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "C": "Zrzut sterty, długość z sieci",
+        "D": "jstack, ss -tn"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Walidacja.",
+      "code": "Serwer pada z OutOfMemoryError."
+    },
+    {
+      "question": "OOM od klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit długości",
+        "B": "connect(addr, timeout)",
+        "C": "setSoTimeout, keepalive",
+        "D": "Poprawny port/start usługi"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Walidacja.",
+      "code": "Serwer pada z OutOfMemoryError."
+    },
+    {
+      "question": "SYN-y giną pod obciążeniem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nikt nie słucha na porcie (RST)",
+        "B": "Pełna kolejka accept (backlog/somaxconn)",
+        "C": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "D": "connect bez timeoutu — systemowe ponowienia SYN"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: backlog.",
+      "code": "Przy skokach ruchu część klientów ma connect timeout."
+    },
+    {
+      "question": "SYN-y giną pod obciążeniem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack, ss -tn",
+        "B": "ss -tln po stronie serwera",
+        "C": "ss -tln Recv-Q, nstat ListenOverflows",
+        "D": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: backlog.",
+      "code": "Przy skokach ruchu część klientów ma connect timeout."
+    },
+    {
+      "question": "SYN-y giną pod obciążeniem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny port/start usługi",
+        "B": "connect(addr, timeout)",
+        "C": "setSoTimeout, keepalive",
+        "D": "Większy backlog, szybszy accept"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: backlog.",
+      "code": "Przy skokach ruchu część klientów ma connect timeout."
+    },
+    {
+      "question": "Połączenie OK, brak odpowiedzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "connect bez timeoutu — systemowe ponowienia SYN",
+        "B": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "C": "Nikt nie słucha na porcie (RST)",
+        "D": "Wszystkie wątki puli zajęte"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: pool2.",
+      "code": "Klienci łączą się natychmiast, ale czekają sekundy."
+    },
+    {
+      "question": "Połączenie OK, brak odpowiedzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack, ss -tn",
+        "B": "Metryki puli, jstack",
+        "C": "ss -tln po stronie serwera",
+        "D": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: pool2.",
+      "code": "Klienci łączą się natychmiast, ale czekają sekundy."
+    },
+    {
+      "question": "Połączenie OK, brak odpowiedzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connect(addr, timeout)",
+        "B": "setSoTimeout, keepalive",
+        "C": "Większa pula / wątki wirtualne / limity",
+        "D": "Poprawny port/start usługi"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: pool2.",
+      "code": "Klienci łączą się natychmiast, ale czekają sekundy."
+    },
+    {
+      "question": "Too many open files — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyciek gniazd bez close",
+        "B": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "C": "connect bez timeoutu — systemowe ponowienia SYN",
+        "D": "Nikt nie słucha na porcie (RST)"
+      },
+      "correct": "A",
+      "explanation": "Zasoby.",
+      "code": "Serwer przestaje przyjmować połączenia."
+    },
+    {
+      "question": "Too many open files — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack, ss -tn",
+        "B": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "C": "ss -tln po stronie serwera",
+        "D": "ls /proc/<pid>/fd | wc -l"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zasoby.",
+      "code": "Serwer przestaje przyjmować połączenia."
+    },
+    {
+      "question": "Too many open files — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connect(addr, timeout)",
+        "B": "try-with-resources",
+        "C": "setSoTimeout, keepalive",
+        "D": "Poprawny port/start usługi"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zasoby.",
+      "code": "Serwer przestaje przyjmować połączenia."
+    },
+    {
+      "question": "RST przy zamknięciu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SO_LINGER(0) lub zamknięcie z nieodczytanymi danymi",
+        "B": "Nikt nie słucha na porcie (RST)",
+        "C": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "D": "connect bez timeoutu — systemowe ponowienia SYN"
+      },
+      "correct": "A",
+      "explanation": "Zamykanie.",
+      "code": "Klient dostaje „connection reset” przy końcu odpowiedzi."
+    },
+    {
+      "question": "RST przy zamknięciu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln po stronie serwera",
+        "B": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "C": "tcpdump",
+        "D": "jstack, ss -tn"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zamykanie.",
+      "code": "Klient dostaje „connection reset” przy końcu odpowiedzi."
+    },
+    {
+      "question": "RST przy zamknięciu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connect(addr, timeout)",
+        "B": "Normalne close, odczyt do EOF",
+        "C": "setSoTimeout, keepalive",
+        "D": "Poprawny port/start usługi"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zamykanie.",
+      "code": "Klient dostaje „connection reset” przy końcu odpowiedzi."
+    },
+    {
+      "question": "Martwe połączenia w puli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak wykrywania półotwartych połączeń",
+        "B": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "C": "connect bez timeoutu — systemowe ponowienia SYN",
+        "D": "Nikt nie słucha na porcie (RST)"
+      },
+      "correct": "A",
+      "explanation": "Pule.",
+      "code": "Po awarii sieci pierwsze żądanie z puli zawsze pada."
+    },
+    {
+      "question": "Martwe połączenia w puli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "B": "ss -tln po stronie serwera",
+        "C": "Czas bezczynności",
+        "D": "jstack, ss -tn"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pule.",
+      "code": "Po awarii sieci pierwsze żądanie z puli zawsze pada."
+    },
+    {
+      "question": "Martwe połączenia w puli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setSoTimeout, keepalive",
+        "B": "connect(addr, timeout)",
+        "C": "Poprawny port/start usługi",
+        "D": "Keepalive, walidacja przy pobraniu, maxLifetime"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pule.",
+      "code": "Po awarii sieci pierwsze żądanie z puli zawsze pada."
+    },
+    {
+      "question": "Slowloris — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "connect bez timeoutu — systemowe ponowienia SYN",
+        "B": "Nikt nie słucha na porcie (RST)",
+        "C": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "D": "SO_TIMEOUT liczony od ostatnich bajtów"
+      },
+      "correct": "D",
+      "explanation": "Ochrona.",
+      "code": "Kilkuset klientów wysyła bajt na minutę i blokuje serwer."
+    },
+    {
+      "question": "Slowloris — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack, ss -tn",
+        "B": "ss -tln po stronie serwera",
+        "C": "Liczba połączeń, wątki",
+        "D": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ochrona.",
+      "code": "Kilkuset klientów wysyła bajt na minutę i blokuje serwer."
+    },
+    {
+      "question": "Slowloris — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deadline na całą ramkę, limit połączeń",
+        "B": "setSoTimeout, keepalive",
+        "C": "Poprawny port/start usługi",
+        "D": "connect(addr, timeout)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ochrona.",
+      "code": "Kilkuset klientów wysyła bajt na minutę i blokuje serwer."
+    },
+    {
+      "question": "Deserializacja z sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "connect bez timeoutu — systemowe ponowienia SYN",
+        "B": "Natywna serializacja Javy z niezaufanego źródła",
+        "C": "Nikt nie słucha na porcie (RST)",
+        "D": "Brak SO_TIMEOUT, połączenie półotwarte"
+      },
+      "correct": "B",
+      "explanation": "OWASP.",
+      "code": "Skaner wskazuje ObjectInputStream na porcie."
+    },
+    {
+      "question": "Deserializacja z sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln po stronie serwera",
+        "B": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "C": "Przegląd kodu",
+        "D": "jstack, ss -tn"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. OWASP.",
+      "code": "Skaner wskazuje ObjectInputStream na porcie."
+    },
+    {
+      "question": "Deserializacja z sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "JSON/Protobuf z walidacją, filtry deserializacji",
+        "B": "Poprawny port/start usługi",
+        "C": "setSoTimeout, keepalive",
+        "D": "connect(addr, timeout)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. OWASP.",
+      "code": "Skaner wskazuje ObjectInputStream na porcie."
+    },
+    {
+      "question": "Bind: Address already in use — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "B": "Nikt nie słucha na porcie (RST)",
+        "C": "connect bez timeoutu — systemowe ponowienia SYN",
+        "D": "Gniazda TIME_WAIT / inny proces"
+      },
+      "correct": "D",
+      "explanation": "Bind.",
+      "code": "Restart serwera nie może zająć portu."
+    },
+    {
+      "question": "Bind: Address already in use — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln po stronie serwera",
+        "B": "ss -tanp",
+        "C": "jstack, ss -tn",
+        "D": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bind.",
+      "code": "Restart serwera nie może zająć portu."
+    },
+    {
+      "question": "Bind: Address already in use — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SO_REUSEADDR, zatrzymanie procesu",
+        "B": "setSoTimeout, keepalive",
+        "C": "connect(addr, timeout)",
+        "D": "Poprawny port/start usługi"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bind.",
+      "code": "Restart serwera nie może zająć portu."
+    },
+    {
+      "question": "Wolny upload — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nikt nie słucha na porcie (RST)",
+        "B": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "C": "connect bez timeoutu — systemowe ponowienia SYN",
+        "D": "Małe bufory/okno TCP"
+      },
+      "correct": "D",
+      "explanation": "04/05.",
+      "code": "Duże pliki przesyłane powoli przez sieć z dużym RTT."
+    },
+    {
+      "question": "Wolny upload — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "B": "ss -ti (cwnd, rcv_space)",
+        "C": "jstack, ss -tn",
+        "D": "ss -tln po stronie serwera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 04/05.",
+      "code": "Duże pliki przesyłane powoli przez sieć z dużym RTT."
+    },
+    {
+      "question": "Wolny upload — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setSoTimeout, keepalive",
+        "B": "Poprawny port/start usługi",
+        "C": "Większe SO_RCVBUF/autotuning",
+        "D": "connect(addr, timeout)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 04/05.",
+      "code": "Duże pliki przesyłane powoli przez sieć z dużym RTT."
+    },
+    {
+      "question": "Keepalive po 2 godzinach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "connect bez timeoutu — systemowe ponowienia SYN",
+        "B": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "C": "Nikt nie słucha na porcie (RST)",
+        "D": "Domyślny czas keepalive 2 h"
+      },
+      "correct": "D",
+      "explanation": "ExtendedSocketOptions.",
+      "code": "NAT zrywa bezczynne połączenia po 5 min, aplikacja nie wie."
+    },
+    {
+      "question": "Keepalive po 2 godzinach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack, ss -tn",
+        "B": "Konfiguracja",
+        "C": "ss -tln po stronie serwera",
+        "D": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. ExtendedSocketOptions.",
+      "code": "NAT zrywa bezczynne połączenia po 5 min, aplikacja nie wie."
+    },
+    {
+      "question": "Keepalive po 2 godzinach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connect(addr, timeout)",
+        "B": "setSoTimeout, keepalive",
+        "C": "TCP_KEEPIDLE, ping aplikacyjny",
+        "D": "Poprawny port/start usługi"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. ExtendedSocketOptions.",
+      "code": "NAT zrywa bezczynne połączenia po 5 min, aplikacja nie wie."
+    },
+    {
+      "question": "Brak EOF — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient nie zamknął strony zapisu",
+        "B": "Nikt nie słucha na porcie (RST)",
+        "C": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "D": "connect bez timeoutu — systemowe ponowienia SYN"
+      },
+      "correct": "A",
+      "explanation": "Półzamknięcie.",
+      "code": "Serwer czeka na koniec danych, klient czeka na odpowiedź."
+    },
+    {
+      "question": "Brak EOF — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln po stronie serwera",
+        "B": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "C": "jstack obu stron",
+        "D": "jstack, ss -tn"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Półzamknięcie.",
+      "code": "Serwer czeka na koniec danych, klient czeka na odpowiedź."
+    },
+    {
+      "question": "Brak EOF — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connect(addr, timeout)",
+        "B": "shutdownOutput() lub ramki",
+        "C": "Poprawny port/start usługi",
+        "D": "setSoTimeout, keepalive"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Półzamknięcie.",
+      "code": "Serwer czeka na koniec danych, klient czeka na odpowiedź."
+    },
+    {
+      "question": "Testy zielone, produkcja nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nikt nie słucha na porcie (RST)",
+        "B": "connect bez timeoutu — systemowe ponowienia SYN",
+        "C": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "D": "Loopback nie fragmentuje i nie opóźnia"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Protokół działa w testach na localhost."
+    },
+    {
+      "question": "Testy zielone, produkcja nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test z netem/kawałkami",
+        "B": "jstack, ss -tn",
+        "C": "ss -tln po stronie serwera",
+        "D": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Protokół działa w testach na localhost."
+    },
+    {
+      "question": "Testy zielone, produkcja nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setSoTimeout, keepalive",
+        "B": "Poprawny port/start usługi",
+        "C": "connect(addr, timeout)",
+        "D": "Testy częściowych ramek"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Protokół działa w testach na localhost."
+    },
+    {
+      "question": "Jednostki timeoutów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "pgjdbc używa sekund",
+        "B": "Brak SO_TIMEOUT, połączenie półotwarte",
+        "C": "connect bez timeoutu — systemowe ponowienia SYN",
+        "D": "Nikt nie słucha na porcie (RST)"
+      },
+      "correct": "A",
+      "explanation": "JDBC.",
+      "code": "socketTimeout=30000 w pgjdbc blokuje 8 godzin."
+    },
+    {
+      "question": "Jednostki timeoutów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "jstack: wątek w connect; tcpdump: SYN bez odpowiedzi",
+        "B": "Dokumentacja drivera",
+        "C": "jstack, ss -tn",
+        "D": "ss -tln po stronie serwera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JDBC.",
+      "code": "socketTimeout=30000 w pgjdbc blokuje 8 godzin."
+    },
+    {
+      "question": "Jednostki timeoutów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connect(addr, timeout)",
+        "B": "Poprawny port/start usługi",
+        "C": "Sprawdzanie jednostek",
+        "D": "setSoTimeout, keepalive"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JDBC.",
+      "code": "socketTimeout=30000 w pgjdbc blokuje 8 godzin."
+    },
+    {
+      "question": "Kto kończy handshake TCP dla ServerSocket?",
+      "options": {
+        "A": "Jądro — przed wywołaniem accept()",
+        "B": "Metoda accept()",
+        "C": "Klient",
+        "D": "Aplikacja w read()"
+      },
+      "correct": "A",
+      "explanation": "Kolejka."
+    },
+    {
+      "question": "Co określa parametr backlog?",
+      "options": {
+        "A": "Timeout",
+        "B": "Liczbę wątków",
+        "C": "Długość kolejki połączeń czekających na accept()",
+        "D": "Rozmiar bufora"
+      },
+      "correct": "C",
+      "explanation": "listen(2)."
+    },
+    {
+      "question": "Ile połączeń przyjęło jądro przy backlog=2 w laboratorium?",
+      "options": {
+        "A": "0",
+        "B": "3",
+        "C": "2",
+        "D": "6"
+      },
+      "correct": "B",
+      "explanation": "backlog + 1."
+    },
+    {
+      "question": "Co dzieje się z SYN przy pełnej kolejce accept?",
+      "options": {
+        "A": "Klient dostaje 503",
+        "B": "Klient dostaje RST",
+        "C": "Serwer się restartuje",
+        "D": "Jest ignorowany — klient dostaje timeout"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Po jakim czasie przyszło Connection refused w laboratorium?",
+      "options": {
+        "A": "10 ms",
+        "B": "1500 ms",
+        "C": "40 ms",
+        "D": "2 min"
+      },
+      "correct": "A",
+      "explanation": "RST."
+    },
+    {
+      "question": "Co oznacza SocketTimeoutException: Connect timed out?",
+      "options": {
+        "A": "Błąd DNS",
+        "B": "Zamknięty port",
+        "C": "Brak odpowiedzi na SYN w czasie connect timeout",
+        "D": "Pełna pula"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak długo czekałby connect bez timeoutu w Linuksie?",
+      "options": {
+        "A": "Nieskończenie zawsze",
+        "B": "Około 2 minut (tcp_syn_retries)",
+        "C": "1 s",
+        "D": "30 ms"
+      },
+      "correct": "B",
+      "explanation": "Ponowienia SYN."
+    },
+    {
+      "question": "Czy SocketTimeoutException z read() zamyka gniazdo?",
+      "options": {
+        "A": "Tylko z TLS",
+        "B": "Tak",
+        "C": "Tylko w NIO",
+        "D": "Nie — można czytać dalej"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile wiadomości zwrócił jeden naiwny read() z trzech wysłanych?",
+      "options": {
+        "A": "Żadnej",
+        "B": "Jedną",
+        "C": "Wszystkie trzy sklejone",
+        "D": "Dwie"
+      },
+      "correct": "C",
+      "explanation": "Strumień."
+    },
+    {
+      "question": "Ile bajtów zwrócił pierwszy read() z ramki wysłanej w dwóch częściach?",
+      "options": {
+        "A": "4096",
+        "B": "12",
+        "C": "0",
+        "D": "9"
+      },
+      "correct": "D",
+      "explanation": "Część."
+    },
+    {
+      "question": "Która metoda czyta dokładnie N bajtów?",
+      "options": {
+        "A": "InputStream.read",
+        "B": "DataInputStream.readFully",
+        "C": "available",
+        "D": "skip"
+      },
+      "correct": "B",
+      "explanation": "Do skutku."
+    },
+    {
+      "question": "Po co limit długości ramki?",
+      "options": {
+        "A": "Ochrona przed alokacją ogromnej tablicy (OOM)",
+        "B": "TLS",
+        "C": "Kompresja",
+        "D": "Szybkość"
+      },
+      "correct": "A",
+      "explanation": "Walidacja."
+    },
+    {
+      "question": "Co powoduje wzorzec write-write-read bez TCP_NODELAY?",
+      "options": {
+        "A": "Utratę danych",
+        "B": "RST",
+        "C": "Błąd DNS",
+        "D": "Opóźnienie ~40 ms (Nagle + opóźniony ACK)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile trwało żądanie z TCP_NODELAY=true w laboratorium?",
+      "options": {
+        "A": "44,17 ms",
+        "B": "400 ms",
+        "C": "0,24 ms",
+        "D": "4 s"
+      },
+      "correct": "C",
+      "explanation": "Bez czekania."
+    },
+    {
+      "question": "Jak inaczej niż TCP_NODELAY uniknąć problemu Nagle’a?",
+      "options": {
+        "A": "Wysłać całą ramkę jednym write (bufor)",
+        "B": "SO_LINGER(0)",
+        "C": "Zwiększyć backlog",
+        "D": "Wyłączyć keepalive"
+      },
+      "correct": "A",
+      "explanation": "Buforowanie."
+    },
+    {
+      "question": "Po jakim czasie domyślnie startuje TCP keepalive w Linuksie?",
+      "options": {
+        "A": "Po 10 s",
+        "B": "Po 2 godzinach bezczynności",
+        "C": "Nigdy",
+        "D": "Po 1 minucie"
+      },
+      "correct": "B",
+      "explanation": "tcp_keepalive_time."
+    },
+    {
+      "question": "Co robi SO_LINGER z czasem 0?",
+      "options": {
+        "A": "Zamyka połączenie RST zamiast FIN",
+        "B": "Wyłącza Nagle",
+        "C": "Wydłuża zamykanie",
+        "D": "Zwiększa bufor"
+      },
+      "correct": "A",
+      "explanation": "Zwykle zły pomysł."
+    },
+    {
+      "question": "Dlaczego ObjectInputStream z sieci jest niebezpieczny?",
+      "options": {
+        "A": "Wymaga TLS",
+        "B": "Jest wolny",
+        "C": "Nie działa z TCP",
+        "D": "Deserializacja niezaufanych danych może wykonać kod"
+      },
+      "correct": "D",
+      "explanation": "OWASP."
+    },
+    {
+      "question": "Jak długo czekali klienci 3 i 4 przy puli 2 wątków i pracy 500 ms?",
+      "options": {
+        "A": "0 ms",
+        "B": "2000 ms",
+        "C": "Około 1000 ms",
+        "D": "500 ms"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która właściwość Tomcata odpowiada backlogowi?",
+      "options": {
+        "A": "server.port",
+        "B": "server.tomcat.accept-count",
+        "C": "server.tomcat.connection-timeout",
+        "D": "server.tomcat.max-threads"
+      },
+      "correct": "B",
+      "explanation": "Spring Boot."
+    },
+    {
+      "question": "Czym czytać payload ramki?",
+      "options": {
+        "A": "readLine",
+        "B": "readFully",
+        "C": "read raz",
+        "D": "available + read"
+      },
+      "correct": "B",
+      "explanation": "Do skutku.",
+      "code": "Napisz serwer i klienta protokołu „długość + JSON” (4 bajty big-endian + UTF-8), z limitem ramki 64 KiB, timeoutami i testem częściowych ramek (wysyłka po 7 bajtów — jak w laboratorium: [\"{\\\"order\\\":17,\\\"items\\\":[\\\"kawa\\\",\\\"herbata\\\"]}\",\"{\\\"order\\\":18}\"])."
+    },
+    {
+      "question": "Co sprawdzić przed alokacją bufora?",
+      "options": {
+        "A": "Typ JSON",
+        "B": "Wersję TLS",
+        "C": "Adres klienta",
+        "D": "Długość w limicie"
+      },
+      "correct": "D",
+      "explanation": "OOM.",
+      "code": "Napisz serwer i klienta protokołu „długość + JSON” (4 bajty big-endian + UTF-8), z limitem ramki 64 KiB, timeoutami i testem częściowych ramek (wysyłka po 7 bajtów — jak w laboratorium: [\"{\\\"order\\\":17,\\\"items\\\":[\\\"kawa\\\",\\\"herbata\\\"]}\",\"{\\\"order\\\":18}\"])."
+    },
+    {
+      "question": "Dlaczego klient 1 dostał ok?",
+      "options": {
+        "A": "Bo backlog=0",
+        "B": "Serwer wywołał accept",
+        "C": "Jądro zakończyło handshake i umieściło połączenie w kolejce",
+        "D": "Klient użył UDP"
+      },
+      "correct": "C",
+      "explanation": "Kolejka.",
+      "code": "Wyniki backlogu: ok 0ms, ok 0ms, ok 0ms, SocketTimeoutException 1001ms, SocketTimeoutException 1000ms, SocketTimeoutException 1002ms; ss: „LISTEN 3 2 [::ffff:127.0.0.1]:7001 *:*”. Wyjaśnij, co widzi klient 1 i klient 4, i jak to przekłada się na Tomcat pod falą ruchu."
+    },
+    {
+      "question": "Co zobaczy klient 4?",
+      "options": {
+        "A": "Connect timeout",
+        "B": "Odpowiedź 503",
+        "C": "RST",
+        "D": "EOF"
+      },
+      "correct": "A",
+      "explanation": "SYN ignorowany.",
+      "code": "Wyniki backlogu: ok 0ms, ok 0ms, ok 0ms, SocketTimeoutException 1001ms, SocketTimeoutException 1000ms, SocketTimeoutException 1002ms; ss: „LISTEN 3 2 [::ffff:127.0.0.1]:7001 *:*”. Wyjaśnij, co widzi klient 1 i klient 4, i jak to przekłada się na Tomcat pod falą ruchu."
+    },
+    {
+      "question": "Na co czeka drugi write przy Nagle?",
+      "options": {
+        "A": "Na timeout SO_TIMEOUT",
+        "B": "Na accept",
+        "C": "Na ACK poprzedniego segmentu",
+        "D": "Na DNS"
+      },
+      "correct": "C",
+      "explanation": "Nagle.",
+      "code": "Klient protokołu tekstowego wysyła nagłówek (10 B) i treść (90 B) dwoma write(), a potem czeka na odpowiedź. Laboratorium: 44,17 ms vs 0,24 ms. Wyjaśnij przebieg segmentów i podaj dwie poprawki z oceną."
+    },
+    {
+      "question": "Która poprawka jest najlepsza?",
+      "options": {
+        "A": "SO_LINGER(0)",
+        "B": "Wysłać całą ramkę jednym zapisem (bufor)",
+        "C": "Wyłączyć ACK",
+        "D": "Zwiększyć backlog"
+      },
+      "correct": "B",
+      "explanation": "Mniej segmentów.",
+      "code": "Klient protokołu tekstowego wysyła nagłówek (10 B) i treść (90 B) dwoma write(), a potem czeka na odpowiedź. Laboratorium: 44,17 ms vs 0,24 ms. Wyjaśnij przebieg segmentów i podaj dwie poprawki z oceną."
+    },
+    {
+      "question": "Dlaczego SO_TIMEOUT nie pomaga?",
+      "options": {
+        "A": "Liczy się od ostatnich odebranych bajtów",
+        "B": "Działa tylko na connect",
+        "C": "Jest ignorowany w Linuksie",
+        "D": "Wymaga TLS"
+      },
+      "correct": "A",
+      "explanation": "Per read.",
+      "code": "SO_TIMEOUT=5 s, a klient złośliwy wysyła 1 bajt co 4 s. Ramka ma 64 KiB. Jak długo jeden wątek serwera będzie zajęty i jak to naprawić?"
+    },
+    {
+      "question": "Co naprawia problem?",
+      "options": {
+        "A": "Większy backlog",
+        "B": "SO_REUSEADDR",
+        "C": "TCP_NODELAY",
+        "D": "Deadline na całą ramkę i limity połączeń"
+      },
+      "correct": "D",
+      "explanation": "Slowloris.",
+      "code": "SO_TIMEOUT=5 s, a klient złośliwy wysyła 1 bajt co 4 s. Ramka ma 64 KiB. Jak długo jeden wątek serwera będzie zajęty i jak to naprawić?"
+    },
+    {
+      "question": "Co oznacza Connection refused?",
+      "options": {
+        "A": "Firewall DROP",
+        "B": "Pełny dysk",
+        "C": "Brak trasy",
+        "D": "Host odpowiedział RST — port zamknięty"
+      },
+      "correct": "D",
+      "explanation": "04.",
+      "code": "Porównaj komunikaty: „ConnectException: Connection refused (connect failed)” (10 ms) i „SocketTimeoutException: Connect timed out” (1503 ms). Co każdy mówi o stanie sieci i serwera i jakie polecenia potwierdzą diagnozę?"
+    },
+    {
+      "question": "Co może oznaczać connect timed out?",
+      "options": {
+        "A": "Tylko TLS",
+        "B": "DROP, brak trasy, host wyłączony lub pełna kolejka",
+        "C": "Tylko DNS",
+        "D": "Tylko zły port"
+      },
+      "correct": "B",
+      "explanation": "Brak odpowiedzi.",
+      "code": "Porównaj komunikaty: „ConnectException: Connection refused (connect failed)” (10 ms) i „SocketTimeoutException: Connect timed out” (1503 ms). Co każdy mówi o stanie sieci i serwera i jakie polecenia potwierdzą diagnozę?"
+    },
+    {
+      "question": "Ile czekaliby klienci na wątkach wirtualnych?",
+      "options": {
+        "A": "1000 ms",
+        "B": "0 ms",
+        "C": "Około 500 ms każdy",
+        "D": "2000 ms"
+      },
+      "correct": "C",
+      "explanation": "Brak kolejki.",
+      "code": "Pula 2 wątków, 4 klienci: connect 0 ms, odpowiedź po 502 ms; connect 0 ms, odpowiedź po 502 ms; connect 0 ms, odpowiedź po 1002 ms; connect 0 ms, odpowiedź po 1002 ms. Przepisz serwer na wątki wirtualne. Co się zmieni w czasach, a jakie limity musisz zachować?"
+    },
+    {
+      "question": "Co nadal trzeba ograniczać?",
+      "options": {
+        "A": "Liczbę połączeń i zasoby zewnętrzne",
+        "B": "Tylko backlog",
+        "C": "Nic",
+        "D": "Rozmiar stosu"
+      },
+      "correct": "A",
+      "explanation": "Limity.",
+      "code": "Pula 2 wątków, 4 klienci: connect 0 ms, odpowiedź po 502 ms; connect 0 ms, odpowiedź po 502 ms; connect 0 ms, odpowiedź po 1002 ms; connect 0 ms, odpowiedź po 1002 ms. Przepisz serwer na wątki wirtualne. Co się zmieni w czasach, a jakie limity musisz zachować?"
+    },
+    {
+      "question": "Na jakim porcie uruchomić serwer w teście?",
+      "options": {
+        "A": "0 (losowy wolny port)",
+        "B": "8080 zawsze",
+        "C": "80",
+        "D": "22"
+      },
+      "correct": "A",
+      "explanation": "Izolacja.",
+      "code": "Zaprojektuj test integracyjny (JUnit 5) dla serwera ramkowego, który wykryje błędy z laboratorium: sklejone ramki, częściowe ramki, zbyt duża ramka, klient milczący."
+    },
+    {
+      "question": "Jak przetestować częściowe ramki?",
+      "options": {
+        "A": "Z TLS",
+        "B": "Przez HTTP",
+        "C": "Większym buforem",
+        "D": "Wysyłać po kilka bajtów z przerwami"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Zaprojektuj test integracyjny (JUnit 5) dla serwera ramkowego, który wykryje błędy z laboratorium: sklejone ramki, częściowe ramki, zbyt duża ramka, klient milczący."
+    },
+    {
+      "question": "Która opcja skraca czas do pierwszej sondy?",
+      "options": {
+        "A": "SO_LINGER",
+        "B": "TCP_KEEPIDLE",
+        "C": "SO_RCVBUF",
+        "D": "TCP_NODELAY"
+      },
+      "correct": "B",
+      "explanation": "Keepalive.",
+      "code": "Ustaw opcje gniazda klienta do partnera przez NAT, który zrywa bezczynne połączenia po 5 minutach (JDK 25). Uzasadnij każdą."
+    },
+    {
+      "question": "Dlaczego domyślny keepalive nie wystarczy?",
+      "options": {
+        "A": "Jest wyłączony w Javie",
+        "B": "Wymaga roota",
+        "C": "Startuje po 2 h, NAT zrywa po 5 min",
+        "D": "Działa tylko w UDP"
+      },
+      "correct": "C",
+      "explanation": "Czasy.",
+      "code": "Ustaw opcje gniazda klienta do partnera przez NAT, który zrywa bezczynne połączenia po 5 minutach (JDK 25). Uzasadnij każdą."
+    },
+    {
+      "question": "Co robią te wątki?",
+      "options": {
+        "A": "Czekają na lock",
+        "B": "Czekają na dane z gniazd",
+        "C": "Śpią w GC",
+        "D": "Liczą"
+      },
+      "correct": "B",
+      "explanation": "Blokujące I/O.",
+      "code": "jstack pokazuje 200 wątków w stanie RUNNABLE w sun.nio.ch.NioSocketImpl.park / SocketInputStream.read. Co to oznacza i jak ustalić, na co czekają?"
+    },
+    {
+      "question": "Jak ustalić partnerów?",
+      "options": {
+        "A": "top",
+        "B": "jmap",
+        "C": "df",
+        "D": "ss -tnp dla procesu"
+      },
+      "correct": "D",
+      "explanation": "Połączenia.",
+      "code": "jstack pokazuje 200 wątków w stanie RUNNABLE w sun.nio.ch.NioSocketImpl.park / SocketInputStream.read. Co to oznacza i jak ustalić, na co czekają?"
+    },
+    {
+      "question": "Wada ramkowania separatorem?",
+      "options": {
+        "A": "Nie działa w TCP",
+        "B": "Wymaga TLS",
+        "C": "Treść nie może zawierać separatora bez escapowania",
+        "D": "Jest binarne"
+      },
+      "correct": "C",
+      "explanation": "Escapowanie.",
+      "code": "Porównaj ramkowanie separatorem (linia \\n), długością (4 bajty) i formatem samoopisującym (np. HTTP/2 frames, Protobuf z varint). Kiedy który?"
+    },
+    {
+      "question": "Kiedy nie pisać własnego protokołu?",
+      "options": {
+        "A": "Gdy istniejący (HTTP, gRPC) wystarcza",
+        "B": "Tylko w Netty",
+        "C": "Tylko w UDP",
+        "D": "Zawsze pisać"
+      },
+      "correct": "A",
+      "explanation": "Pragmatyzm.",
+      "code": "Porównaj ramkowanie separatorem (linia \\n), długością (4 bajty) i formatem samoopisującym (np. HTTP/2 frames, Protobuf z varint). Kiedy który?"
+    }
+  ]
 }
