@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Pliki między firmami wciąż płyną „po staremu”",
+      "body": "Bank przysyła wyciągi przez SFTP, stary partner logistyczny przez FTP, urządzenia sieciowe pobierają firmware przez TFTP, a kopie zapasowe synchronizuje rsync. Integracje B2B na plikach to codzienność backendu Javy — i źródło incydentów: hasła FTP w jawnym tekście, „bezpieczne FTP”, które okazuje się czymś innym, niż myślał partner, tryb pasywny psujący się za NAT, pliki z danymi osobowymi przesyłane bez szyfrowania.\n\nW tej lekcji poznasz FTP (kanały sterujący i danych, tryb aktywny i pasywny), FTPS (explicit i implicit), SFTP (zupełnie inny protokół — podsystem SSH), SCP, TFTP i rsync oraz wybór protokołu do integracji. Laboratorium uruchamia własny serwer FTP z AUTH TLS, prawdziwe SFTP przez sshd, serwer TFTP na UDP i porównuje, co widać w przechwyconych bajtach.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "FTP: dwa kanały i dwa tryby",
+      "body": "FTP (RFC 959) używa kanału sterującego TCP/21 dla poleceń (USER, PASS, PASV, PORT, RETR, STOR, LIST) i osobnego połączenia na każdy transfer danych. W trybie aktywnym klient poleceniem PORT h1,h2,h3,h4,p1,p2 podaje swój adres i port (p1×256+p2), a serwer łączy się do klienta (ze źródłowego portu 20) — to psuje się za NAT i zaporą klienta. W trybie pasywnym klient wysyła PASV, serwer odpowiada 227 z adresem i portem, a klient łączy się do serwera — standard dziś, ale wymaga otwarcia zakresu portów pasywnych na zaporze serwera i poprawnego adresu w odpowiedzi 227 za NAT.\n\nW laboratorium tryb pasywny dał odpowiedź 227 (127,0,0,1,201,112) → port 51568, a tryb aktywny polecenie PORT (127,0,0,1,201,119) → port klienta 51575. Hasło partnera było widoczne w przechwyceniu kanału sterującego: true.",
+      "code": null,
+      "image": "netsec/ns08-03-1.svg",
+      "imageAlt": "FTP: dwa kanały. Sterowanie (21): USER, PASS: PASV / PORT: RETR, STOR. Pasywny: 227 (h,h,h,h,p1,p2): klient → serwer: zakres portów. Aktywny: PORT od klienta: serwer → klient: psuje NAT. Port = p1 × 256 + p2; hasło i dane jawnie."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Telefon do biura i kurier",
+      "body": "FTP to telefon do recepcji (kanał sterujący): mówisz, czego chcesz, a recepcja odpowiada „kurier podjedzie pod bramę numer 53443” (tryb pasywny — Ty jedziesz do nich) albo prosisz „przyślijcie kuriera pod mój adres” (tryb aktywny — oni jadą do Ciebie, co nie działa, gdy mieszkasz na strzeżonym osiedlu za NAT). Cała rozmowa przez telefon jest na głośniku — każdy słyszy hasło. SFTP to jedna rozmowa przez szyfrowany komunikator, w której zamawiasz i odbierasz paczki w tym samym kanale.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Cztery transfery tego samego pliku",
+      "body": "Plik raport.csv (2200 B, z numerami rachunków) przesłany na cztery sposoby:\n\nFTP pasywny: polecenia USER, PASS, TYPE, PASV, RETR, QUIT; hasło widoczne: true.\nFTP aktywny: polecenia USER, PASS, TYPE, PORT, RETR, QUIT; serwer łączy się do klienta.\nFTPS (AUTH TLS, PROT P): polecenia po AUTH zaszyfrowane; hasło widoczne: false; plik odebrany: 2200 B.\nSFTP przez sshd: 10874 B ruchu, czytelny tylko baner „SSH-2.0-OpenSSH_9.7”, numery rachunków widoczne: false.\n\nFTP za NAT: serwer z adresem wewnętrznym ogłosił w 227 adres 10.20.30.40 — klient z zewnątrz nie może się z nim połączyć (wynik: błąd: TimeoutError). To najczęstsza przyczyna „FTP loguje się, ale LIST wisi”.",
+      "code": null,
+      "image": "netsec/ns08-03-2.svg",
+      "imageAlt": "Cztery transfery. FTP: hasło widoczne: 227 lub PORT: za NAT: adres 10.x. FTPS: AUTH TLS, PROT P: hasło niewidoczne: problem z zaporą. SFTP: port 22, klucze: tylko baner jawnie: ~11 KB ruchu. Laboratorium: ten sam plik z numerami rachunków."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "SFTP z Javy (Spring Integration / Apache MINA SSHD)",
+      "body": "Do integracji plikowych w Spring: Spring Integration SFTP (oparty na Apache MINA SSHD od 6.0). Kluczowe: weryfikacja klucza hosta, logowanie kluczem, atomowe przenoszenie pliku po zakończeniu zapisu.",
+      "code": "@Bean\nDefaultSftpSessionFactory sftpSessionFactory() {\n  var f = new DefaultSftpSessionFactory(true);\n  f.setHost(\"sftp.bank.test\"); f.setPort(22); f.setUser(\"atlas\");\n  f.setPrivateKey(new FileSystemResource(\"/run/secrets/sftp_key\"));\n  f.setKnownHostsResource(new FileSystemResource(\"/etc/atlas/known_hosts_bank\"));   // weryfikacja klucza hosta\n  f.setAllowUnknownKeys(false);\n  return f;\n}\n\n@Bean\nIntegrationFlow statements(DefaultSftpSessionFactory sf) {\n  return IntegrationFlow.from(Sftp.inboundAdapter(sf)\n          .remoteDirectory(\"/out\").regexFilter(\".*\\\\.csv$\")\n          .localDirectory(new File(\"/data/inbox\")).deleteRemoteFiles(false),\n        e -> e.poller(Pollers.fixedDelay(Duration.ofMinutes(5))))\n      .handle(\"statementImporter\", \"importFile\").get();\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: FTP, FTPS, SFTP, TFTP, delta",
+      "body": "Skrypt Pythona: własny serwer FTP (USER, PASS, PASV, PORT, RETR, AUTH TLS/PBSZ/PROT) i klient ftplib przez rejestrujący proxy kanału sterującego; SFTP przez sshd z OpenSSH (podsystem sftp-server) i proxy; TFTP na UDP z blokami 512 B; przesyłanie różnicowe z blokami 4 KiB.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns08_03_filetransfer_lab.py\n\nFTP pasywny: 227 (127,0,0,1,201,112) → port 51568; hasło widoczne: true\nFTP aktywny: PORT 127,0,0,1,201,119 → port klienta 51575\nFTPS: hasło widoczne: false, odebrano 2200 B\nFTP za NAT: 227 z adresem 10.20.30.40 → błąd: TimeoutError\nSFTP: 10874 B, treść widoczna: false\nTFTP: plik 1300 B → 3 bloki DATA (ostatni 276 B), 7 pakietów, nowy port serwera (TID): true\nDelta: 256 bloków po 4096 B, zmienione 37, 200 → wysłano 8192 B (oszczędność 99,22%)\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wybór protokołu dla integracji B2B",
+      "body": "1. Czy można użyć API (HTTPS) zamiast plików? Często tak — z idempotencją i potwierdzeniami.\n2. Jeśli pliki: SFTP jako domyślny wybór (jeden port 22, klucze, łatwe przez NAT, dojrzałe biblioteki).\n3. FTPS, gdy partner ma infrastrukturę FTP: explicit (AUTH TLS na 21), PROT P dla danych, zakres portów pasywnych na zaporze; implicit (990) to przestarzała odmiana.\n4. Nigdy czyste FTP dla danych osobowych lub finansowych; ewentualnie tylko w izolowanej sieci z dodatkowym szyfrowaniem plików (PGP).\n5. Uwierzytelnianie: klucze (SFTP) lub certyfikaty klienta, osobne konto per partner, chroot do katalogu partnera.\n6. Integralność: sumy kontrolne lub podpisy plików, wzorzec zapisu do pliku tymczasowego i atomowej zmiany nazwy, pliki potwierdzeń.\n7. Monitoring: brak oczekiwanego pliku to też incydent; logi transferów do SIEM.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "FTPS i SFTP to różne protokoły",
+      "body": "FTPS = FTP + TLS (RFC 4217). Explicit: połączenie na 21, polecenie AUTH TLS, potem PBSZ 0 i PROT P (szyfrowanie danych); implicit: TLS od razu na 990 (dane 989). Zachowuje wszystkie problemy FTP z dwoma kanałami, a do tego zapora nie widzi już portów w zaszyfrowanym 227, więc nie może dynamicznie ich otwierać (helper FTP w zaporze przestaje działać).\n\nSFTP (SSH File Transfer Protocol) to podsystem SSH na porcie 22: binarne komunikaty (OPEN, READ, WRITE, STAT…) w kanale SSH, jedno połączenie, uwierzytelnianie SSH (klucze, certyfikaty). Z FTP łączy go tylko nazwa. SCP: starszy protokół kopiowania przez SSH, oparty na powłoce zdalnej — OpenSSH od wersji 9.0 domyślnie używa pod spodem SFTP. W laboratorium SFTP przesłał plik przez 10874 B zaszyfrowanego ruchu bez śladu numerów rachunków.",
+      "code": null,
+      "image": "netsec/ns08-03-3.svg",
+      "imageAlt": "FTPS ≠ SFTP. FTPS: FTP + TLS: 21 (explicit) / 990: dwa kanały. SFTP: podsystem SSH: 22, jedno połączenie: klucze, chroot. SCP: przez SSH: OpenSSH 9: SFTP: rsync -e ssh. „Bezpieczne FTP” — zawsze ustal, który protokół i port."
+    },
+    {
+      "type": "USAGE",
+      "heading": "TFTP i rsync",
+      "body": "TFTP (RFC 1350) na UDP/69: brak uwierzytelniania i szyfrowania, bloki po 512 B, każdy potwierdzany (ACK) przed wysłaniem następnego, serwer odpowiada z nowego portu (TID). W laboratorium plik 1300 B to 3 bloki DATA (ostatni 276 B — krótszy blok kończy transfer) i 7 pakietów razem z żądaniem RRQ. Zastosowania: bootowanie PXE, firmware i konfiguracje urządzeń sieciowych — wyłącznie w izolowanej sieci zarządzania.\n\nrsync przesyła tylko różnice: odbiorca wysyła skróty bloków swojej wersji pliku, nadawca szuka pasujących bloków (z sumą kroczącą — także przesuniętych) i wysyła tylko brakujące dane. W laboratorium (uproszczenie z blokami stałymi) plik 1 MiB z dwoma zmienionymi blokami wymagał przesłania 8192 B — oszczędność 99,22%. rsync zwykle działa przez SSH (rsync -e ssh), co daje mu szyfrowanie i uwierzytelnianie.",
+      "code": null,
+      "image": "netsec/ns08-03-4.svg",
+      "imageAlt": "TFTP i delta. TFTP: UDP 69, bez haseł: bloki 512 B + ACK: 1300 B = 3 bloki. rsync: skróty bloków: tylko różnice: 1 MiB → 8 KiB. Zastosowania: PXE, firmware: sieć zarządzania: kopie przez SSH. TFTP tylko w izolowanej sieci; rsync zwykle przez SSH."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "FTP w 2026 roku",
+      "body": "Czyste FTP przesyła login, hasło i dane jawnie (w laboratorium hasło było widoczne w przechwyceniu). Konta FTP partnerów bywają współdzielone, bez wygasania i z dostępem do całego dysku. Tryb aktywny wymaga połączeń przychodzących do klienta; pasywny — szerokiego zakresu portów na zaporze serwera i poprawnej konfiguracji adresu za NAT (pasv_address w vsftpd), inaczej klienci z zewnątrz dostają adres prywatny, jak w laboratorium.\n\nInne pułapki: „bezpieczne FTP” bez ustalenia, czy chodzi o FTPS, czy SFTP (różne porty, biblioteki, zapory); FTPS z PROT C (dane bez szyfrowania mimo TLS na sterowaniu); SFTP bez weryfikacji klucza hosta w kodzie (lekcja 08/02); przetwarzanie pliku, zanim partner skończył go zapisywać (brak wzorca tmp + rename); TFTP dostępny z sieci użytkowników.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Dane osobowe i zgodność",
+      "body": "Pliki B2B często zawierają dane osobowe i finansowe (RODO, PCI DSS, DORA). Wymagania praktyczne: szyfrowanie w transporcie (SFTP/FTPS z PROT P), szyfrowanie w spoczynku na serwerze plików, minimalizacja (tylko potrzebne kolumny), retencja i usuwanie plików po przetworzeniu, kontrola dostępu per partner, logi transferów, umowa powierzenia danych.\n\nDodatkowa warstwa: szyfrowanie i podpisywanie samych plików (OpenPGP, CMS/S-MIME) — chroni dane także na serwerze pośredniczącym i daje niezaprzeczalność („partner wysłał ten plik”). Banki często wymagają SFTP + PGP. Klucze PGP i SSH partnerów to sekrety z cyklem życia jak certyfikaty (rotacja, wygaśnięcie, odwołanie).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Integracja plikowa z problemami",
+      "body": "Czyste FTP z hasłem w konfiguracji, tryb aktywny, brak weryfikacji klucza hosta przy SFTP i przetwarzanie niedokończonych plików.",
+      "code": "// Apache Commons Net — czyste FTP\nFTPClient ftp = new FTPClient();\nftp.connect(\"ftp.partner.test\");\nftp.login(\"atlas\", \"Partner#2026\");          // hasło jawnie w sieci i w kodzie\nftp.enterLocalActiveMode();                    // serwer łączy się do nas — zapora, NAT\nftp.retrieveFile(\"/out/raport.csv\", out);\n\n// SFTP bez weryfikacji\nsessionFactory.setAllowUnknownKeys(true);\n\n// przetwarzanie pliku, który partner wciąż zapisuje\nif (Files.exists(inbox.resolve(\"raport.csv\"))) importer.run();"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "SFTP z kluczem, weryfikacją i atomowym przekazaniem",
+      "body": "SFTP z kluczem z sekretów i known_hosts, wzorzec zapisu przez plik tymczasowy, suma kontrolna i opcjonalnie PGP.",
+      "code": "var f = new DefaultSftpSessionFactory(true);\nf.setHost(\"sftp.partner.test\"); f.setUser(\"atlas\");\nf.setPrivateKey(new FileSystemResource(\"/run/secrets/partner_sftp_key\"));\nf.setKnownHostsResource(new FileSystemResource(\"/etc/atlas/known_hosts_partner\"));\nf.setAllowUnknownKeys(false);\n\n// wysyłka: zapis do .part, potem atomowy rename\nSftp.outboundAdapter(f).remoteDirectory(\"/in\")\n    .temporaryFileSuffix(\".part\").useTemporaryFileName(true);\n\n// odbiór: tylko pliki z gotowym potwierdzeniem i poprawną sumą\nif (Files.exists(inbox.resolve(\"raport.csv.sha256\")) && checksumOk(inbox, \"raport.csv\")) importer.run();\n\n# po stronie serwera (OpenSSH): chroot per partner, tylko SFTP\nMatch Group partners\n  ChrootDirectory /srv/sftp/%u\n  ForceCommand internal-sftp\n  AllowTcpForwarding no"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "FTP: kanał sterujący 21 i osobne połączenia danych; aktywny (PORT, serwer łączy się do klienta) i pasywny (PASV/227, klient łączy się do serwera); hasła i dane jawnie. FTPS = FTP + TLS (explicit AUTH TLS na 21, PROT P; implicit 990). SFTP = podsystem SSH na 22, jedno połączenie, klucze — domyślny wybór dla integracji. TFTP: UDP 69, bloki 512 B, bez uwierzytelniania — tylko sieć zarządzania. rsync przesyła różnice, zwykle przez SSH. Dla danych wrażliwych: SFTP, weryfikacja klucza hosta, zapis tmp+rename, sumy kontrolne, ewentualnie PGP.\n\nŹródła:\nRFC 959 FTP — https://www.rfc-editor.org/rfc/rfc959.html\nRFC 4217 FTP over TLS — https://www.rfc-editor.org/rfc/rfc4217.html\nRFC 1350 TFTP — https://www.rfc-editor.org/rfc/rfc1350.html\nSFTP (draft-ietf-secsh-filexfer-02) — https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02\nOpenSSH 9.0: scp używa SFTP — https://www.openssh.com/txt/release-9.0\nrsync algorithm — https://rsync.samba.org/tech_report/\nSpring Integration SFTP — https://docs.spring.io/spring-integration/reference/sftp.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Hasło FTP w przechwyceniu — przygotuj analizę i test poprawki.\nAnaliza ruchu pokazuje USER i PASS partnera jawnym tekstem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: hasło widoczne.",
+      "solution": "Wniosek: Czyste FTP bez TLS.\nSprawdzenie: Przechwycić kanał sterujący na porcie 21.\nOdbiór: Migracja na SFTP lub FTPS z PROT P.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "LIST wisi po zalogowaniu — przygotuj analizę i test poprawki.\nKlient loguje się do FTP, ale listowanie katalogu wisi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 227 z adresem 10.x.",
+      "solution": "Wniosek: Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem).\nSprawdzenie: Sprawdzić tryb i odpowiedź 227 lub polecenie PORT.\nOdbiór: Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "FTPS za zaporą — przygotuj analizę i test poprawki.\nPo włączeniu FTPS transfery przestały działać, choć logowanie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Helper FTP nie działa z TLS.",
+      "solution": "Wniosek: Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie.\nSprawdzenie: Sprawdzić zakres portów pasywnych i reguły.\nOdbiór: Stały zakres portów pasywnych otwarty na zaporze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PROT C — przygotuj analizę i test poprawki.\nFTPS jest włączone, ale pliki płyną jawnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 4217.",
+      "solution": "Wniosek: Kanał danych bez ochrony (PROT C).\nSprawdzenie: Przechwycić kanał danych.\nOdbiór: PROT P wymagane przez serwer.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "„Bezpieczne FTP” — przygotuj analizę i test poprawki.\nPartner prosi o „bezpieczne FTP”, zespół konfiguruje FTPS, partner łączy się na 22.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Różne protokoły.",
+      "solution": "Wniosek: Nieporozumienie: partner miał na myśli SFTP.\nSprawdzenie: Ustalić protokół i port na piśmie.\nOdbiór: Uzgodniona specyfikacja integracji (SFTP, port, klucze).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SFTP bez weryfikacji klucza — przygotuj analizę i test poprawki.\nIntegracja SFTP ma setAllowUnknownKeys(true).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 08/02.",
+      "solution": "Wniosek: Brak weryfikacji klucza hosta — możliwy MITM.\nSprawdzenie: Przejrzeć konfigurację sesji.\nOdbiór: known_hosts partnera i allowUnknownKeys(false).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Niedokończony plik — przygotuj analizę i test poprawki.\nImporter przetworzył plik w połowie zapisu i zaimportował niekompletne dane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Integralność.",
+      "solution": "Wniosek: Brak wzorca zapisu tmp + rename lub plików potwierdzeń.\nSprawdzenie: Porównać czasy zapisu i przetwarzania.\nOdbiór: Plik .part i atomowy rename, suma kontrolna.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TFTP dostępne z biura — przygotuj analizę i test poprawki.\nSerwer TFTP z konfiguracjami przełączników odpowiada z sieci użytkowników.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 1350.",
+      "solution": "Wniosek: Brak uwierzytelniania — każdy pobierze konfiguracje z hasłami.\nSprawdzenie: Skan UDP/69 z sieci biurowej.\nOdbiór: TFTP tylko w sieci zarządzania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto FTP współdzielone — przygotuj analizę i test poprawki.\nTrzech partnerów używa tego samego konta FTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najmniejsze uprawnienia.",
+      "solution": "Wniosek: Brak rozdzielenia dostępu i rozliczalności.\nSprawdzenie: Sprawdzić konta i katalogi.\nOdbiór: Osobne konto i chroot per partner.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tryb aktywny z chmury — przygotuj analizę i test poprawki.\nAplikacja w chmurze nie może pobrać plików w trybie aktywnym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: PORT.",
+      "solution": "Wniosek: Serwer nie może połączyć się do klienta za NAT.\nSprawdzenie: Sprawdzić tryb w kliencie.\nOdbiór: Tryb pasywny lub SFTP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolna synchronizacja — przygotuj analizę i test poprawki.\nNocna kopia 200 GB trwa 6 godzin, choć zmienia się kilka plików.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: oszczędność 99%.",
+      "solution": "Wniosek: Kopiowanie całości zamiast różnic.\nSprawdzenie: Sprawdzić narzędzie kopii.\nOdbiór: rsync przez SSH lub narzędzie z deduplikacją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SCP i wildcardy — przygotuj analizę i test poprawki.\nSkrypt scp z niezaufanego serwera nadpisał nieoczekiwane pliki lokalne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CVE-2019-6111.",
+      "solution": "Wniosek: Stary protokół SCP ufał serwerowi w nazwach plików.\nSprawdzenie: Sprawdzić wersję OpenSSH.\nOdbiór: OpenSSH ≥ 9.0 (SCP przez SFTP) lub sftp/rsync.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pliki z danymi osobowymi na serwerze — przygotuj analizę i test poprawki.\nSerwer SFTP trzyma pliki z PESEL od dwóch lat.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RODO.",
+      "solution": "Wniosek: Brak retencji i usuwania.\nSprawdzenie: Przejrzeć katalogi i polityki.\nOdbiór: Retencja, usuwanie po przetworzeniu, szyfrowanie w spoczynku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz PGP partnera wygasł — przygotuj analizę i test poprawki.\nSzyfrowanie plików dla banku nagle zawodzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Cykl życia kluczy.",
+      "solution": "Wniosek: Wygasły klucz publiczny PGP partnera.\nSprawdzenie: Sprawdzić daty klucza.\nOdbiór: Nowy klucz od partnera i monitoring dat.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak pliku to też incydent — przygotuj analizę i test poprawki.\nBank nie przysłał wyciągu, nikt tego nie zauważył przez 3 dni.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dostępność procesu.",
+      "solution": "Wniosek: Brak monitoringu oczekiwanych plików.\nSprawdzenie: Sprawdzić alerty na brak pliku.\nOdbiór: Alert, gdy plik nie pojawi się w oknie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "FTP implicit na 990 — przygotuj analizę i test poprawki.\nPartner podaje port 990.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przestarzała odmiana.",
+      "solution": "Wniosek: FTPS implicit — TLS od pierwszego bajtu.\nSprawdzenie: Sprawdzić klienta (FTP_TLS explicit nie zadziała).\nOdbiór: Konfiguracja implicit lub uzgodnienie explicit na 21.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Chroot nie działa — przygotuj analizę i test poprawki.\nPartner SFTP widzi cały system plików.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Izolacja.",
+      "solution": "Wniosek: Brak ChrootDirectory i ForceCommand internal-sftp.\nSprawdzenie: Zalogować się kontem partnera i ls /.\nOdbiór: Match Group partners z chroot.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Commons Net w nowym kodzie — przygotuj analizę i test poprawki.\nNowy serwis używa czystego FTPClient do danych płatniczych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wybór protokołu.",
+      "solution": "Wniosek: Wybór protokołu bez szyfrowania.\nSprawdzenie: Przegląd architektury integracji.\nOdbiór: SFTP (Spring Integration) lub API HTTPS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Integralność pliku — przygotuj analizę i test poprawki.\nPlik od partnera różni się od tego, co partner twierdzi, że wysłał.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Niezaprzeczalność.",
+      "solution": "Wniosek: Brak sumy kontrolnej lub podpisu.\nSprawdzenie: Porównać sumy SHA-256.\nOdbiór: Plik sumy lub podpis PGP przy każdym pliku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Firmware przez TFTP z Internetu — przygotuj analizę i test poprawki.\nUrządzenia w oddziale pobierają firmware przez TFTP z serwera w centrali przez Internet.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tylko izolowana sieć.",
+      "solution": "Wniosek: TFTP bez szyfrowania i uwierzytelniania przez sieć publiczną.\nSprawdzenie: Sprawdzić trasę ruchu UDP/69.\nOdbiór: Tunel VPN lub HTTPS z podpisanym firmware.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedź serwera FTP: 227 Entering Passive Mode (127,0,0,1,201,112). Podaj adres i port, z którym klient nawiąże połączenie danych.",
+      "hint": "Cztery pierwsze liczby to IP, port = p1 × 256 + p2.",
+      "solution": "127.0.0.1:51568 (201 × 256 + 112)."
+    },
+    {
+      "prompt": "Klient FTP wysyła PORT 127,0,0,1,201,119. Co zrobi serwer i dlaczego to nie zadziała dla klienta za NAT?",
+      "hint": "Tryb aktywny.",
+      "solution": "Serwer połączy się do 127.0.0.1:51575 (z portu 20). Za NAT klient podaje adres prywatny, a połączenie przychodzące i tak blokuje NAT/zapora."
+    },
+    {
+      "prompt": "Serwer FTP za NAT odpowiada 227 (10,20,30,40,201,132), a klient z Internetu nie może pobrać pliku. Przyczyna i poprawka?",
+      "hint": "Adres w 227.",
+      "solution": "Serwer ogłasza adres prywatny 10.20.30.40. Poprawka: pasv_address (vsftpd) / PassivePorts i MasqueradeAddress (ProFTPD) z adresem publicznym oraz otwarty zakres portów pasywnych; lepiej — SFTP."
+    },
+    {
+      "prompt": "Porównaj, co widać w przechwyceniu kanału sterującego: FTP (hasło widoczne: true) i FTPS po AUTH TLS (hasło widoczne: false). Jakie polecenia FTPS są jeszcze jawne?",
+      "hint": "AUTH TLS przed handshake’iem.",
+      "solution": "Przed AUTH TLS jawne są: baner 220 i polecenie AUTH TLS z odpowiedzią 234; potem handshake TLS i wszystkie dalsze polecenia (USER, PASS, PBSZ, PROT, PASV, RETR) są zaszyfrowane. Dane chroni dopiero PROT P."
+    },
+    {
+      "prompt": "Plik 2200 B przesłano przez SFTP. Przechwycono 10874 B ruchu. Co widać w przechwyceniu i dlaczego ruchu jest kilka razy więcej niż danych?",
+      "hint": "Kanał SSH.",
+      "solution": "Widoczny tylko baner „SSH-2.0-OpenSSH_9.7”; reszta to zaszyfrowane pakiety SSH: wymiana kluczy, klucz hosta, uwierzytelnienie, otwarcie podsystemu sftp i komunikaty SFTP (OPEN, WRITE, CLOSE). Narzut jest stały — przy dużych plikach proporcja maleje."
+    },
+    {
+      "prompt": "Ile bloków DATA i ile pakietów UDP (RRQ + DATA + ACK) potrzeba, by TFTP przesłał plik 1300 B? A plik dokładnie 1024 B?",
+      "hint": "Krótszy niż 512 B blok kończy transfer; przy wielokrotności 512 potrzebny pusty blok.",
+      "solution": "1300 B: bloki 512 + 512 + 276 → 3 DATA, 3 ACK + RRQ = 7 pakietów. 1024 B: 512 + 512 + pusty blok 0 B → 3 DATA, 3 ACK, razem 7."
+    },
+    {
+      "prompt": "Plik 1 MiB, bloki 4 KiB, zmieniły się 2 bloki. Ile bajtów prześle przesyłanie różnicowe i jaka to oszczędność? Ile przy pliku 10 GiB z tymi samymi dwoma zmianami?",
+      "hint": "Liczba bloków × rozmiar.",
+      "solution": "1 MiB: 256 bloków, wysłane 2 × 4096 = 8192 B, oszczędność 99,22%. 10 GiB: nadal 8 KiB danych (plus skróty bloków: 2 621 440 bloków — narzut sygnatur rośnie z rozmiarem)."
+    },
+    {
+      "prompt": "Bank wymaga: SFTP, klucz SSH Ed25519, pliki szyfrowane PGP, potwierdzenie odbioru. Zaprojektuj przepływ odbioru wyciągów w Spring Integration.",
+      "hint": "Weryfikacja, atomowość, integralność, potwierdzenie.",
+      "solution": "Sftp.inboundAdapter z kluczem z sekretów i known_hosts banku (allowUnknownKeys=false), filtr *.csv.pgp z plikiem gotowości, odszyfrowanie i weryfikacja podpisu PGP, import, przeniesienie do archiwum, wysłanie pliku potwierdzenia (lub ACK przez API), alert przy braku pliku w oknie i logi transferu do SIEM."
+    },
+    {
+      "prompt": "Skonfiguruj serwer OpenSSH dla partnerów: tylko SFTP, każdy partner w swoim katalogu, bez tuneli.",
+      "hint": "Match Group, ChrootDirectory, ForceCommand.",
+      "solution": "Match Group partners: ChrootDirectory /srv/sftp/%u (katalog należący do root, podkatalogi in/out partnera), ForceCommand internal-sftp, AllowTcpForwarding no, X11Forwarding no, PasswordAuthentication no."
+    },
+    {
+      "prompt": "Wybierz protokół dla: (a) codzienne wyciągi z banku z danymi osobowymi, (b) firmware przełączników w sieci zarządzania, (c) synchronizacja 200 GB zdjęć między serwerami, (d) stary partner, który ma tylko FTP.",
+      "hint": "Bezpieczeństwo, środowisko, efektywność.",
+      "solution": "(a) SFTP + PGP. (b) TFTP tylko w izolowanej sieci zarządzania (lepiej SCP/HTTPS, jeśli urządzenia obsługują). (c) rsync przez SSH. (d) FTPS explicit z PROT P i stałym zakresem portów pasywnych, plan migracji na SFTP; czyste FTP — tylko z dodatkowym szyfrowaniem plików (PGP) i ograniczeniem adresów."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Hasło FTP w przechwyceniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "B": "Kanał danych bez ochrony (PROT C)",
+        "C": "Czyste FTP bez TLS",
+        "D": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: hasło widoczne.",
+      "code": "Analiza ruchu pokazuje USER i PASS partnera jawnym tekstem."
+    },
+    {
+      "question": "Hasło FTP w przechwyceniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić kanał danych",
+        "B": "Przechwycić kanał sterujący na porcie 21",
+        "C": "Sprawdzić zakres portów pasywnych i reguły",
+        "D": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: hasło widoczne.",
+      "code": "Analiza ruchu pokazuje USER i PASS partnera jawnym tekstem."
+    },
+    {
+      "question": "Hasło FTP w przechwyceniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stały zakres portów pasywnych otwarty na zaporze",
+        "B": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "C": "PROT P wymagane przez serwer",
+        "D": "Migracja na SFTP lub FTPS z PROT P"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: hasło widoczne.",
+      "code": "Analiza ruchu pokazuje USER i PASS partnera jawnym tekstem."
+    },
+    {
+      "question": "LIST wisi po zalogowaniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "B": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "C": "Kanał danych bez ochrony (PROT C)",
+        "D": "Czyste FTP bez TLS"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 227 z adresem 10.x.",
+      "code": "Klient loguje się do FTP, ale listowanie katalogu wisi."
+    },
+    {
+      "question": "LIST wisi po zalogowaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "B": "Przechwycić kanał sterujący na porcie 21",
+        "C": "Sprawdzić zakres portów pasywnych i reguły",
+        "D": "Przechwycić kanał danych"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 227 z adresem 10.x.",
+      "code": "Klient loguje się do FTP, ale listowanie katalogu wisi."
+    },
+    {
+      "question": "LIST wisi po zalogowaniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Migracja na SFTP lub FTPS z PROT P",
+        "B": "Stały zakres portów pasywnych otwarty na zaporze",
+        "C": "PROT P wymagane przez serwer",
+        "D": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 227 z adresem 10.x.",
+      "code": "Klient loguje się do FTP, ale listowanie katalogu wisi."
+    },
+    {
+      "question": "FTPS za zaporą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "B": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "C": "Kanał danych bez ochrony (PROT C)",
+        "D": "Czyste FTP bez TLS"
+      },
+      "correct": "B",
+      "explanation": "Helper FTP nie działa z TLS.",
+      "code": "Po włączeniu FTPS transfery przestały działać, choć logowanie działa."
+    },
+    {
+      "question": "FTPS za zaporą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić kanał danych",
+        "B": "Przechwycić kanał sterujący na porcie 21",
+        "C": "Sprawdzić zakres portów pasywnych i reguły",
+        "D": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Helper FTP nie działa z TLS.",
+      "code": "Po włączeniu FTPS transfery przestały działać, choć logowanie działa."
+    },
+    {
+      "question": "FTPS za zaporą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Migracja na SFTP lub FTPS z PROT P",
+        "B": "PROT P wymagane przez serwer",
+        "C": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "D": "Stały zakres portów pasywnych otwarty na zaporze"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Helper FTP nie działa z TLS.",
+      "code": "Po włączeniu FTPS transfery przestały działać, choć logowanie działa."
+    },
+    {
+      "question": "PROT C — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Czyste FTP bez TLS",
+        "B": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "C": "Kanał danych bez ochrony (PROT C)",
+        "D": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie"
+      },
+      "correct": "C",
+      "explanation": "RFC 4217.",
+      "code": "FTPS jest włączone, ale pliki płyną jawnie."
+    },
+    {
+      "question": "PROT C — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres portów pasywnych i reguły",
+        "B": "Przechwycić kanał danych",
+        "C": "Przechwycić kanał sterujący na porcie 21",
+        "D": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 4217.",
+      "code": "FTPS jest włączone, ale pliki płyną jawnie."
+    },
+    {
+      "question": "PROT C — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PROT P wymagane przez serwer",
+        "B": "Migracja na SFTP lub FTPS z PROT P",
+        "C": "Stały zakres portów pasywnych otwarty na zaporze",
+        "D": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 4217.",
+      "code": "FTPS jest włączone, ale pliki płyną jawnie."
+    },
+    {
+      "question": "„Bezpieczne FTP” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "B": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "C": "Nieporozumienie: partner miał na myśli SFTP",
+        "D": "Czyste FTP bez TLS"
+      },
+      "correct": "C",
+      "explanation": "Różne protokoły.",
+      "code": "Partner prosi o „bezpieczne FTP”, zespół konfiguruje FTPS, partner łączy się na 22."
+    },
+    {
+      "question": "„Bezpieczne FTP” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ustalić protokół i port na piśmie",
+        "B": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "C": "Przechwycić kanał sterujący na porcie 21",
+        "D": "Sprawdzić zakres portów pasywnych i reguły"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Różne protokoły.",
+      "code": "Partner prosi o „bezpieczne FTP”, zespół konfiguruje FTPS, partner łączy się na 22."
+    },
+    {
+      "question": "„Bezpieczne FTP” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Migracja na SFTP lub FTPS z PROT P",
+        "B": "Uzgodniona specyfikacja integracji (SFTP, port, klucze)",
+        "C": "Stały zakres portów pasywnych otwarty na zaporze",
+        "D": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Różne protokoły.",
+      "code": "Partner prosi o „bezpieczne FTP”, zespół konfiguruje FTPS, partner łączy się na 22."
+    },
+    {
+      "question": "SFTP bez weryfikacji klucza — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Czyste FTP bez TLS",
+        "B": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "C": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "D": "Brak weryfikacji klucza hosta — możliwy MITM"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 08/02.",
+      "code": "Integracja SFTP ma setAllowUnknownKeys(true)."
+    },
+    {
+      "question": "SFTP bez weryfikacji klucza — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić kanał sterujący na porcie 21",
+        "B": "Przejrzeć konfigurację sesji",
+        "C": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "D": "Sprawdzić zakres portów pasywnych i reguły"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 08/02.",
+      "code": "Integracja SFTP ma setAllowUnknownKeys(true)."
+    },
+    {
+      "question": "SFTP bez weryfikacji klucza — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "B": "Migracja na SFTP lub FTPS z PROT P",
+        "C": "Stały zakres portów pasywnych otwarty na zaporze",
+        "D": "known_hosts partnera i allowUnknownKeys(false)"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 08/02.",
+      "code": "Integracja SFTP ma setAllowUnknownKeys(true)."
+    },
+    {
+      "question": "Niedokończony plik — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak wzorca zapisu tmp + rename lub plików potwierdzeń",
+        "B": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "C": "Czyste FTP bez TLS",
+        "D": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)"
+      },
+      "correct": "A",
+      "explanation": "Integralność.",
+      "code": "Importer przetworzył plik w połowie zapisu i zaimportował niekompletne dane."
+    },
+    {
+      "question": "Niedokończony plik — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić kanał sterujący na porcie 21",
+        "B": "Sprawdzić zakres portów pasywnych i reguły",
+        "C": "Porównać czasy zapisu i przetwarzania",
+        "D": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Integralność.",
+      "code": "Importer przetworzył plik w połowie zapisu i zaimportował niekompletne dane."
+    },
+    {
+      "question": "Niedokończony plik — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "B": "Stały zakres portów pasywnych otwarty na zaporze",
+        "C": "Plik .part i atomowy rename, suma kontrolna",
+        "D": "Migracja na SFTP lub FTPS z PROT P"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Integralność.",
+      "code": "Importer przetworzył plik w połowie zapisu i zaimportował niekompletne dane."
+    },
+    {
+      "question": "TFTP dostępne z biura — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "B": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "C": "Czyste FTP bez TLS",
+        "D": "Brak uwierzytelniania — każdy pobierze konfiguracje z hasłami"
+      },
+      "correct": "D",
+      "explanation": "RFC 1350.",
+      "code": "Serwer TFTP z konfiguracjami przełączników odpowiada z sieci użytkowników."
+    },
+    {
+      "question": "TFTP dostępne z biura — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan UDP/69 z sieci biurowej",
+        "B": "Sprawdzić zakres portów pasywnych i reguły",
+        "C": "Przechwycić kanał sterujący na porcie 21",
+        "D": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 1350.",
+      "code": "Serwer TFTP z konfiguracjami przełączników odpowiada z sieci użytkowników."
+    },
+    {
+      "question": "TFTP dostępne z biura — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Migracja na SFTP lub FTPS z PROT P",
+        "B": "TFTP tylko w sieci zarządzania",
+        "C": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "D": "Stały zakres portów pasywnych otwarty na zaporze"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 1350.",
+      "code": "Serwer TFTP z konfiguracjami przełączników odpowiada z sieci użytkowników."
+    },
+    {
+      "question": "Konto FTP współdzielone — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "B": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "C": "Czyste FTP bez TLS",
+        "D": "Brak rozdzielenia dostępu i rozliczalności"
+      },
+      "correct": "D",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Trzech partnerów używa tego samego konta FTP."
+    },
+    {
+      "question": "Konto FTP współdzielone — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "B": "Sprawdzić konta i katalogi",
+        "C": "Przechwycić kanał sterujący na porcie 21",
+        "D": "Sprawdzić zakres portów pasywnych i reguły"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najmniejsze uprawnienia.",
+      "code": "Trzech partnerów używa tego samego konta FTP."
+    },
+    {
+      "question": "Konto FTP współdzielone — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobne konto i chroot per partner",
+        "B": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "C": "Stały zakres portów pasywnych otwarty na zaporze",
+        "D": "Migracja na SFTP lub FTPS z PROT P"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najmniejsze uprawnienia.",
+      "code": "Trzech partnerów używa tego samego konta FTP."
+    },
+    {
+      "question": "Tryb aktywny z chmury — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Czyste FTP bez TLS",
+        "B": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "C": "Serwer nie może połączyć się do klienta za NAT",
+        "D": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: PORT.",
+      "code": "Aplikacja w chmurze nie może pobrać plików w trybie aktywnym."
+    },
+    {
+      "question": "Tryb aktywny z chmury — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "B": "Sprawdzić tryb w kliencie",
+        "C": "Przechwycić kanał sterujący na porcie 21",
+        "D": "Sprawdzić zakres portów pasywnych i reguły"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: PORT.",
+      "code": "Aplikacja w chmurze nie może pobrać plików w trybie aktywnym."
+    },
+    {
+      "question": "Tryb aktywny z chmury — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tryb pasywny lub SFTP",
+        "B": "Stały zakres portów pasywnych otwarty na zaporze",
+        "C": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "D": "Migracja na SFTP lub FTPS z PROT P"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: PORT.",
+      "code": "Aplikacja w chmurze nie może pobrać plików w trybie aktywnym."
+    },
+    {
+      "question": "Wolna synchronizacja — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "B": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "C": "Kopiowanie całości zamiast różnic",
+        "D": "Czyste FTP bez TLS"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: oszczędność 99%.",
+      "code": "Nocna kopia 200 GB trwa 6 godzin, choć zmienia się kilka plików."
+    },
+    {
+      "question": "Wolna synchronizacja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić kanał sterujący na porcie 21",
+        "B": "Sprawdzić zakres portów pasywnych i reguły",
+        "C": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "D": "Sprawdzić narzędzie kopii"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: oszczędność 99%.",
+      "code": "Nocna kopia 200 GB trwa 6 godzin, choć zmienia się kilka plików."
+    },
+    {
+      "question": "Wolna synchronizacja — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stały zakres portów pasywnych otwarty na zaporze",
+        "B": "Migracja na SFTP lub FTPS z PROT P",
+        "C": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "D": "rsync przez SSH lub narzędzie z deduplikacją"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: oszczędność 99%.",
+      "code": "Nocna kopia 200 GB trwa 6 godzin, choć zmienia się kilka plików."
+    },
+    {
+      "question": "SCP i wildcardy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Czyste FTP bez TLS",
+        "B": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "C": "Stary protokół SCP ufał serwerowi w nazwach plików",
+        "D": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie"
+      },
+      "correct": "C",
+      "explanation": "CVE-2019-6111.",
+      "code": "Skrypt scp z niezaufanego serwera nadpisał nieoczekiwane pliki lokalne."
+    },
+    {
+      "question": "SCP i wildcardy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres portów pasywnych i reguły",
+        "B": "Sprawdzić wersję OpenSSH",
+        "C": "Przechwycić kanał sterujący na porcie 21",
+        "D": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CVE-2019-6111.",
+      "code": "Skrypt scp z niezaufanego serwera nadpisał nieoczekiwane pliki lokalne."
+    },
+    {
+      "question": "SCP i wildcardy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "OpenSSH ≥ 9.0 (SCP przez SFTP) lub sftp/rsync",
+        "B": "Stały zakres portów pasywnych otwarty na zaporze",
+        "C": "Migracja na SFTP lub FTPS z PROT P",
+        "D": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CVE-2019-6111.",
+      "code": "Skrypt scp z niezaufanego serwera nadpisał nieoczekiwane pliki lokalne."
+    },
+    {
+      "question": "Pliki z danymi osobowymi na serwerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "B": "Brak retencji i usuwania",
+        "C": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "D": "Czyste FTP bez TLS"
+      },
+      "correct": "B",
+      "explanation": "RODO.",
+      "code": "Serwer SFTP trzyma pliki z PESEL od dwóch lat."
+    },
+    {
+      "question": "Pliki z danymi osobowymi na serwerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przejrzeć katalogi i polityki",
+        "B": "Sprawdzić zakres portów pasywnych i reguły",
+        "C": "Przechwycić kanał sterujący na porcie 21",
+        "D": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RODO.",
+      "code": "Serwer SFTP trzyma pliki z PESEL od dwóch lat."
+    },
+    {
+      "question": "Pliki z danymi osobowymi na serwerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stały zakres portów pasywnych otwarty na zaporze",
+        "B": "Migracja na SFTP lub FTPS z PROT P",
+        "C": "Retencja, usuwanie po przetworzeniu, szyfrowanie w spoczynku",
+        "D": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RODO.",
+      "code": "Serwer SFTP trzyma pliki z PESEL od dwóch lat."
+    },
+    {
+      "question": "Klucz PGP partnera wygasł — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "B": "Czyste FTP bez TLS",
+        "C": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "D": "Wygasły klucz publiczny PGP partnera"
+      },
+      "correct": "D",
+      "explanation": "Cykl życia kluczy.",
+      "code": "Szyfrowanie plików dla banku nagle zawodzi."
+    },
+    {
+      "question": "Klucz PGP partnera wygasł — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres portów pasywnych i reguły",
+        "B": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "C": "Przechwycić kanał sterujący na porcie 21",
+        "D": "Sprawdzić daty klucza"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Cykl życia kluczy.",
+      "code": "Szyfrowanie plików dla banku nagle zawodzi."
+    },
+    {
+      "question": "Klucz PGP partnera wygasł — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz od partnera i monitoring dat",
+        "B": "Stały zakres portów pasywnych otwarty na zaporze",
+        "C": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "D": "Migracja na SFTP lub FTPS z PROT P"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Cykl życia kluczy.",
+      "code": "Szyfrowanie plików dla banku nagle zawodzi."
+    },
+    {
+      "question": "Brak pliku to też incydent — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Czyste FTP bez TLS",
+        "B": "Brak monitoringu oczekiwanych plików",
+        "C": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "D": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)"
+      },
+      "correct": "B",
+      "explanation": "Dostępność procesu.",
+      "code": "Bank nie przysłał wyciągu, nikt tego nie zauważył przez 3 dni."
+    },
+    {
+      "question": "Brak pliku to też incydent — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "B": "Sprawdzić zakres portów pasywnych i reguły",
+        "C": "Sprawdzić alerty na brak pliku",
+        "D": "Przechwycić kanał sterujący na porcie 21"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dostępność procesu.",
+      "code": "Bank nie przysłał wyciągu, nikt tego nie zauważył przez 3 dni."
+    },
+    {
+      "question": "Brak pliku to też incydent — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "B": "Alert, gdy plik nie pojawi się w oknie",
+        "C": "Migracja na SFTP lub FTPS z PROT P",
+        "D": "Stały zakres portów pasywnych otwarty na zaporze"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dostępność procesu.",
+      "code": "Bank nie przysłał wyciągu, nikt tego nie zauważył przez 3 dni."
+    },
+    {
+      "question": "FTP implicit na 990 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Czyste FTP bez TLS",
+        "B": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "C": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "D": "FTPS implicit — TLS od pierwszego bajtu"
+      },
+      "correct": "D",
+      "explanation": "Przestarzała odmiana.",
+      "code": "Partner podaje port 990."
+    },
+    {
+      "question": "FTP implicit na 990 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić kanał sterujący na porcie 21",
+        "B": "Sprawdzić zakres portów pasywnych i reguły",
+        "C": "Sprawdzić klienta (FTP_TLS explicit nie zadziała)",
+        "D": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przestarzała odmiana.",
+      "code": "Partner podaje port 990."
+    },
+    {
+      "question": "FTP implicit na 990 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja implicit lub uzgodnienie explicit na 21",
+        "B": "Stały zakres portów pasywnych otwarty na zaporze",
+        "C": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "D": "Migracja na SFTP lub FTPS z PROT P"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przestarzała odmiana.",
+      "code": "Partner podaje port 990."
+    },
+    {
+      "question": "Chroot nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Czyste FTP bez TLS",
+        "B": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "C": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "D": "Brak ChrootDirectory i ForceCommand internal-sftp"
+      },
+      "correct": "D",
+      "explanation": "Izolacja.",
+      "code": "Partner SFTP widzi cały system plików."
+    },
+    {
+      "question": "Chroot nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zalogować się kontem partnera i ls /",
+        "B": "Sprawdzić zakres portów pasywnych i reguły",
+        "C": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "D": "Przechwycić kanał sterujący na porcie 21"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Izolacja.",
+      "code": "Partner SFTP widzi cały system plików."
+    },
+    {
+      "question": "Chroot nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Migracja na SFTP lub FTPS z PROT P",
+        "B": "Match Group partners z chroot",
+        "C": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "D": "Stały zakres portów pasywnych otwarty na zaporze"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Izolacja.",
+      "code": "Partner SFTP widzi cały system plików."
+    },
+    {
+      "question": "Commons Net w nowym kodzie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "B": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "C": "Wybór protokołu bez szyfrowania",
+        "D": "Czyste FTP bez TLS"
+      },
+      "correct": "C",
+      "explanation": "Wybór protokołu.",
+      "code": "Nowy serwis używa czystego FTPClient do danych płatniczych."
+    },
+    {
+      "question": "Commons Net w nowym kodzie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić zakres portów pasywnych i reguły",
+        "B": "Przegląd architektury integracji",
+        "C": "Przechwycić kanał sterujący na porcie 21",
+        "D": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wybór protokołu.",
+      "code": "Nowy serwis używa czystego FTPClient do danych płatniczych."
+    },
+    {
+      "question": "Commons Net w nowym kodzie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Migracja na SFTP lub FTPS z PROT P",
+        "B": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "C": "SFTP (Spring Integration) lub API HTTPS",
+        "D": "Stały zakres portów pasywnych otwarty na zaporze"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wybór protokołu.",
+      "code": "Nowy serwis używa czystego FTPClient do danych płatniczych."
+    },
+    {
+      "question": "Integralność pliku — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak sumy kontrolnej lub podpisu",
+        "B": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "C": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie",
+        "D": "Czyste FTP bez TLS"
+      },
+      "correct": "A",
+      "explanation": "Niezaprzeczalność.",
+      "code": "Plik od partnera różni się od tego, co partner twierdzi, że wysłał."
+    },
+    {
+      "question": "Integralność pliku — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić kanał sterujący na porcie 21",
+        "B": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "C": "Sprawdzić zakres portów pasywnych i reguły",
+        "D": "Porównać sumy SHA-256"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Niezaprzeczalność.",
+      "code": "Plik od partnera różni się od tego, co partner twierdzi, że wysłał."
+    },
+    {
+      "question": "Integralność pliku — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "B": "Stały zakres portów pasywnych otwarty na zaporze",
+        "C": "Plik sumy lub podpis PGP przy każdym pliku",
+        "D": "Migracja na SFTP lub FTPS z PROT P"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Niezaprzeczalność.",
+      "code": "Plik od partnera różni się od tego, co partner twierdzi, że wysłał."
+    },
+    {
+      "question": "Firmware przez TFTP z Internetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "TFTP bez szyfrowania i uwierzytelniania przez sieć publiczną",
+        "B": "Zapora lub NAT blokuje kanał danych (aktywny lub pasywny z złym adresem)",
+        "C": "Czyste FTP bez TLS",
+        "D": "Zapora nie widzi zaszyfrowanych portów w 227 i nie otwiera ich dynamicznie"
+      },
+      "correct": "A",
+      "explanation": "Tylko izolowana sieć.",
+      "code": "Urządzenia w oddziale pobierają firmware przez TFTP z serwera w centrali przez Internet."
+    },
+    {
+      "question": "Firmware przez TFTP z Internetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić kanał sterujący na porcie 21",
+        "B": "Sprawdzić trasę ruchu UDP/69",
+        "C": "Sprawdzić tryb i odpowiedź 227 lub polecenie PORT",
+        "D": "Sprawdzić zakres portów pasywnych i reguły"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tylko izolowana sieć.",
+      "code": "Urządzenia w oddziale pobierają firmware przez TFTP z serwera w centrali przez Internet."
+    },
+    {
+      "question": "Firmware przez TFTP z Internetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Migracja na SFTP lub FTPS z PROT P",
+        "B": "Stały zakres portów pasywnych otwarty na zaporze",
+        "C": "Tryb pasywny z poprawnym pasv_address i zakresem portów na zaporze",
+        "D": "Tunel VPN lub HTTPS z podpisanym firmware"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tylko izolowana sieć.",
+      "code": "Urządzenia w oddziale pobierają firmware przez TFTP z serwera w centrali przez Internet."
+    },
+    {
+      "question": "Na jakim porcie działa kanał sterujący FTP?",
+      "options": {
+        "A": "21",
+        "B": "20",
+        "C": "990",
+        "D": "22"
+      },
+      "correct": "A",
+      "explanation": "Dane osobno."
+    },
+    {
+      "question": "Kto inicjuje połączenie danych w trybie aktywnym FTP?",
+      "options": {
+        "A": "Proxy",
+        "B": "Nikt",
+        "C": "Klient łączy się do serwera",
+        "D": "Serwer łączy się do klienta"
+      },
+      "correct": "D",
+      "explanation": "PORT."
+    },
+    {
+      "question": "Kto inicjuje połączenie danych w trybie pasywnym?",
+      "options": {
+        "A": "Brama NAT",
+        "B": "Nikt",
+        "C": "Klient łączy się do serwera",
+        "D": "Serwer łączy się do klienta"
+      },
+      "correct": "C",
+      "explanation": "PASV/227."
+    },
+    {
+      "question": "Jak obliczyć port z odpowiedzi 227 (…,p1,p2)?",
+      "options": {
+        "A": "p2 × 256 + p1",
+        "B": "p1 × 256 + p2",
+        "C": "p1 × p2",
+        "D": "p1 + p2"
+      },
+      "correct": "B",
+      "explanation": "16 bitów."
+    },
+    {
+      "question": "Co to jest FTPS explicit?",
+      "options": {
+        "A": "TFTP z TLS",
+        "B": "TLS od razu na 990",
+        "C": "FTP przez SSH",
+        "D": "FTP na 21 z poleceniem AUTH TLS"
+      },
+      "correct": "D",
+      "explanation": "RFC 4217."
+    },
+    {
+      "question": "Na jakim porcie działa FTPS implicit?",
+      "options": {
+        "A": "990",
+        "B": "989 (sterowanie)",
+        "C": "21",
+        "D": "22"
+      },
+      "correct": "A",
+      "explanation": "989 dla danych."
+    },
+    {
+      "question": "Co oznacza PROT P w FTPS?",
+      "options": {
+        "A": "Brak szyfrowania",
+        "B": "Szyfrowanie kanału danych",
+        "C": "Tryb pasywny",
+        "D": "Protokół IPv6"
+      },
+      "correct": "B",
+      "explanation": "PROT C = jawnie."
+    },
+    {
+      "question": "Czym jest SFTP?",
+      "options": {
+        "A": "Rozszerzeniem HTTP",
+        "B": "Szyfrowanym TFTP",
+        "C": "Podsystemem SSH do operacji na plikach",
+        "D": "FTP z TLS"
+      },
+      "correct": "C",
+      "explanation": "Port 22."
+    },
+    {
+      "question": "Na jakim porcie działa SFTP?",
+      "options": {
+        "A": "115",
+        "B": "21",
+        "C": "990",
+        "D": "22"
+      },
+      "correct": "D",
+      "explanation": "Jak SSH."
+    },
+    {
+      "question": "Czego pod spodem używa scp w OpenSSH ≥ 9.0?",
+      "options": {
+        "A": "SFTP",
+        "B": "FTP",
+        "C": "TFTP",
+        "D": "rcp"
+      },
+      "correct": "A",
+      "explanation": "Release 9.0."
+    },
+    {
+      "question": "Na jakim porcie i transporcie działa TFTP?",
+      "options": {
+        "A": "21/TCP",
+        "B": "69/UDP",
+        "C": "69/TCP",
+        "D": "161/UDP"
+      },
+      "correct": "B",
+      "explanation": "RFC 1350."
+    },
+    {
+      "question": "Jaki rozmiar bloku DATA ma klasyczny TFTP?",
+      "options": {
+        "A": "1024 B",
+        "B": "1460 B",
+        "C": "512 B",
+        "D": "64 KB"
+      },
+      "correct": "C",
+      "explanation": "Krótszy blok kończy transfer."
+    },
+    {
+      "question": "Czy TFTP ma uwierzytelnianie?",
+      "options": {
+        "A": "Tak, klucze",
+        "B": "Tak, hasło",
+        "C": "Tylko z TLS",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Tylko izolowana sieć."
+    },
+    {
+      "question": "Co przesyła rsync przy aktualizacji pliku?",
+      "options": {
+        "A": "Cały plik zawsze",
+        "B": "Tylko metadane",
+        "C": "Tylko różnice (brakujące bloki)",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Suma krocząca."
+    },
+    {
+      "question": "Którą bibliotekę wykorzystuje Spring Integration SFTP od wersji 6?",
+      "options": {
+        "A": "Netty",
+        "B": "Apache MINA SSHD",
+        "C": "JSch",
+        "D": "Commons Net"
+      },
+      "correct": "B",
+      "explanation": "Klient SSH."
+    },
+    {
+      "question": "Ile bloków DATA miał transfer TFTP pliku 1300 B w laboratorium?",
+      "options": {
+        "A": "3",
+        "B": "1",
+        "C": "4",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "512 + 512 + 276."
+    },
+    {
+      "question": "Ile pakietów UDP (z RRQ) wymagał transfer TFTP w laboratorium?",
+      "options": {
+        "A": "4",
+        "B": "7",
+        "C": "3",
+        "D": "6"
+      },
+      "correct": "B",
+      "explanation": "RRQ + 3 DATA + 3 ACK."
+    },
+    {
+      "question": "Jaką oszczędność dało przesyłanie różnicowe w laboratorium?",
+      "options": {
+        "A": "10%",
+        "B": "0%",
+        "C": "99,22%",
+        "D": "50%"
+      },
+      "correct": "C",
+      "explanation": "2 bloki z 256."
+    },
+    {
+      "question": "Czy numery rachunków były widoczne w przechwyceniu SFTP?",
+      "options": {
+        "A": "Częściowo",
+        "B": "Tak",
+        "C": "Tylko nazwa pliku",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Kanał SSH."
+    },
+    {
+      "question": "Jaki adres ogłosił serwer FTP za NAT w laboratorium?",
+      "options": {
+        "A": "10.20.30.40",
+        "B": "203.0.113.10",
+        "C": "127.0.0.1",
+        "D": "0.0.0.0"
+      },
+      "correct": "A",
+      "explanation": "Adres prywatny."
+    },
+    {
+      "question": "Jaki port wynika z odpowiedzi 227?",
+      "options": {
+        "A": "51568",
+        "B": "20",
+        "C": "28873",
+        "D": "313"
+      },
+      "correct": "A",
+      "explanation": "p1 × 256 + p2.",
+      "code": "Odpowiedź serwera FTP: 227 Entering Passive Mode (127,0,0,1,201,112). Podaj adres i port, z którym klient nawiąże połączenie danych."
+    },
+    {
+      "question": "Kto łączy się z tym portem?",
+      "options": {
+        "A": "Serwer",
+        "B": "Proxy",
+        "C": "Klient (tryb pasywny)",
+        "D": "Nikt"
+      },
+      "correct": "C",
+      "explanation": "PASV.",
+      "code": "Odpowiedź serwera FTP: 227 Entering Passive Mode (127,0,0,1,201,112). Podaj adres i port, z którym klient nawiąże połączenie danych."
+    },
+    {
+      "question": "Do jakiego portu klienta połączy się serwer?",
+      "options": {
+        "A": "320",
+        "B": "20",
+        "C": "21",
+        "D": "51575"
+      },
+      "correct": "D",
+      "explanation": "p1 × 256 + p2.",
+      "code": "Klient FTP wysyła PORT 127,0,0,1,201,119. Co zrobi serwer i dlaczego to nie zadziała dla klienta za NAT?"
+    },
+    {
+      "question": "Z jakiego portu źródłowego tradycyjnie łączy się serwer w trybie aktywnym?",
+      "options": {
+        "A": "990",
+        "B": "20",
+        "C": "22",
+        "D": "21"
+      },
+      "correct": "B",
+      "explanation": "ftp-data.",
+      "code": "Klient FTP wysyła PORT 127,0,0,1,201,119. Co zrobi serwer i dlaczego to nie zadziała dla klienta za NAT?"
+    },
+    {
+      "question": "Jaki adres ogłosił serwer?",
+      "options": {
+        "A": "8.8.8.8",
+        "B": "10.20.30.40",
+        "C": "127.0.0.1",
+        "D": "0.0.0.0"
+      },
+      "correct": "B",
+      "explanation": "Prywatny.",
+      "code": "Serwer FTP za NAT odpowiada 227 (10,20,30,40,201,132), a klient z Internetu nie może pobrać pliku. Przyczyna i poprawka?"
+    },
+    {
+      "question": "Co jeszcze trzeba otworzyć na zaporze serwera dla trybu pasywnego?",
+      "options": {
+        "A": "Port 69/UDP",
+        "B": "Port 20",
+        "C": "Port 22",
+        "D": "Zakres portów pasywnych"
+      },
+      "correct": "D",
+      "explanation": "Kanał danych.",
+      "code": "Serwer FTP za NAT odpowiada 227 (10,20,30,40,201,132), a klient z Internetu nie może pobrać pliku. Przyczyna i poprawka?"
+    },
+    {
+      "question": "Które polecenie FTPS jest jeszcze jawne?",
+      "options": {
+        "A": "AUTH TLS",
+        "B": "PASS",
+        "C": "PROT P",
+        "D": "RETR"
+      },
+      "correct": "A",
+      "explanation": "Przed TLS.",
+      "code": "Porównaj, co widać w przechwyceniu kanału sterującego: FTP (hasło widoczne: true) i FTPS po AUTH TLS (hasło widoczne: false). Jakie polecenia FTPS są jeszcze jawne?"
+    },
+    {
+      "question": "Co chroni kanał danych w FTPS?",
+      "options": {
+        "A": "PBSZ 0",
+        "B": "AUTH TLS",
+        "C": "PROT P",
+        "D": "PASV"
+      },
+      "correct": "C",
+      "explanation": "RFC 4217.",
+      "code": "Porównaj, co widać w przechwyceniu kanału sterującego: FTP (hasło widoczne: true) i FTPS po AUTH TLS (hasło widoczne: false). Jakie polecenia FTPS są jeszcze jawne?"
+    },
+    {
+      "question": "Co jest czytelne w przechwyceniu SFTP?",
+      "options": {
+        "A": "Nazwa pliku",
+        "B": "Tylko baner SSH",
+        "C": "Hasło",
+        "D": "Treść pliku"
+      },
+      "correct": "B",
+      "explanation": "Szyfrowany kanał.",
+      "code": "Plik 2200 B przesłano przez SFTP. Przechwycono 10874 B ruchu. Co widać w przechwyceniu i dlaczego ruchu jest kilka razy więcej niż danych?"
+    },
+    {
+      "question": "Dlaczego narzut jest duży przy małym pliku?",
+      "options": {
+        "A": "Duże bloki TFTP",
+        "B": "Retransmisje",
+        "C": "Kompresja",
+        "D": "Stały koszt handshake’u SSH"
+      },
+      "correct": "D",
+      "explanation": "Proporcja maleje przy dużych plikach.",
+      "code": "Plik 2200 B przesłano przez SFTP. Przechwycono 10874 B ruchu. Co widać w przechwyceniu i dlaczego ruchu jest kilka razy więcej niż danych?"
+    },
+    {
+      "question": "Ile bloków DATA dla pliku 1300 B?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "4",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Ile bloków DATA i ile pakietów UDP (RRQ + DATA + ACK) potrzeba, by TFTP przesłał plik 1300 B? A plik dokładnie 1024 B?"
+    },
+    {
+      "question": "Ile bloków DATA dla pliku 1024 B?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "3 (ostatni pusty)",
+        "D": "4"
+      },
+      "correct": "C",
+      "explanation": "Sygnał końca.",
+      "code": "Ile bloków DATA i ile pakietów UDP (RRQ + DATA + ACK) potrzeba, by TFTP przesłał plik 1300 B? A plik dokładnie 1024 B?"
+    },
+    {
+      "question": "Ile bajtów danych wyśle delta dla 1 MiB?",
+      "options": {
+        "A": "4096",
+        "B": "16384",
+        "C": "1048576",
+        "D": "8192"
+      },
+      "correct": "D",
+      "explanation": "2 bloki.",
+      "code": "Plik 1 MiB, bloki 4 KiB, zmieniły się 2 bloki. Ile bajtów prześle przesyłanie różnicowe i jaka to oszczędność? Ile przy pliku 10 GiB z tymi samymi dwoma zmianami?"
+    },
+    {
+      "question": "Ile bloków ma plik 1 MiB przy blokach 4 KiB?",
+      "options": {
+        "A": "128",
+        "B": "512",
+        "C": "256",
+        "D": "1024"
+      },
+      "correct": "C",
+      "explanation": "1 MiB / 4 KiB.",
+      "code": "Plik 1 MiB, bloki 4 KiB, zmieniły się 2 bloki. Ile bajtów prześle przesyłanie różnicowe i jaka to oszczędność? Ile przy pliku 10 GiB z tymi samymi dwoma zmianami?"
+    },
+    {
+      "question": "Jak zweryfikować, że plik pochodzi od banku?",
+      "options": {
+        "A": "Podpis PGP banku",
+        "B": "Godzina",
+        "C": "Nazwa pliku",
+        "D": "Rozmiar"
+      },
+      "correct": "A",
+      "explanation": "Niezaprzeczalność.",
+      "code": "Bank wymaga: SFTP, klucz SSH Ed25519, pliki szyfrowane PGP, potwierdzenie odbioru. Zaprojektuj przepływ odbioru wyciągów w Spring Integration."
+    },
+    {
+      "question": "Co zapobiega przetwarzaniu niedokończonego pliku?",
+      "options": {
+        "A": "Szybszy poller",
+        "B": "Plik gotowości lub zapis tmp + rename",
+        "C": "Krótszy timeout",
+        "D": "PROT P"
+      },
+      "correct": "B",
+      "explanation": "Atomowość.",
+      "code": "Bank wymaga: SFTP, klucz SSH Ed25519, pliki szyfrowane PGP, potwierdzenie odbioru. Zaprojektuj przepływ odbioru wyciągów w Spring Integration."
+    },
+    {
+      "question": "Która dyrektywa ogranicza partnera do SFTP?",
+      "options": {
+        "A": "AllowUsers",
+        "B": "PermitRootLogin",
+        "C": "Subsystem",
+        "D": "ForceCommand internal-sftp"
+      },
+      "correct": "D",
+      "explanation": "Brak powłoki.",
+      "code": "Skonfiguruj serwer OpenSSH dla partnerów: tylko SFTP, każdy partner w swoim katalogu, bez tuneli."
+    },
+    {
+      "question": "Która dyrektywa zamyka partnera w katalogu?",
+      "options": {
+        "A": "HostKey",
+        "B": "AuthorizedKeysFile",
+        "C": "ChrootDirectory",
+        "D": "PidFile"
+      },
+      "correct": "C",
+      "explanation": "Izolacja.",
+      "code": "Skonfiguruj serwer OpenSSH dla partnerów: tylko SFTP, każdy partner w swoim katalogu, bez tuneli."
+    },
+    {
+      "question": "Co wybrać do wyciągów bankowych z danymi osobowymi?",
+      "options": {
+        "A": "HTTP",
+        "B": "SFTP + PGP",
+        "C": "FTP",
+        "D": "TFTP"
+      },
+      "correct": "B",
+      "explanation": "Szyfrowanie i podpis.",
+      "code": "Wybierz protokół dla: (a) codzienne wyciągi z banku z danymi osobowymi, (b) firmware przełączników w sieci zarządzania, (c) synchronizacja 200 GB zdjęć między serwerami, (d) stary partner, który ma tylko FTP."
+    },
+    {
+      "question": "Co wybrać do synchronizacji dużych katalogów?",
+      "options": {
+        "A": "rsync przez SSH",
+        "B": "TFTP",
+        "C": "SCP całości codziennie",
+        "D": "FTP aktywny"
+      },
+      "correct": "A",
+      "explanation": "Przesyłanie różnic.",
+      "code": "Wybierz protokół dla: (a) codzienne wyciągi z banku z danymi osobowymi, (b) firmware przełączników w sieci zarządzania, (c) synchronizacja 200 GB zdjęć między serwerami, (d) stary partner, który ma tylko FTP."
+    }
+  ]
 }
