@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Serwis, który wie, kto dzwoni",
+      "body": "Usługa wypłat Atlas przyjmuje wywołania od kilku innych serwisów w klastrze. Token w nagłówku można ukraść z logów, adres IP poda zmienia się przy każdym wdrożeniu, a sieć wewnętrzna nie jest zaufana (Zero Trust, lekcja 15/07). Mutual TLS dodaje do handshake’u certyfikat klienta: serwer sprawdza, że klient ma klucz prywatny do certyfikatu wystawionego przez zaufane CA usług, i dopiero wtedy rozmawia. Aplikacja dostaje z certyfikatu tożsamość wywołującego i stosuje autoryzację.\n\nW tej lekcji poznasz przebieg mTLS (CertificateRequest, Certificate i CertificateVerify klienta), tożsamości usług w certyfikatach (SAN URI, SPIFFE), konfigurację w Spring Boot, nginx i kliencie Java, mapowanie certyfikatu na uprawnienia i rotację. Laboratorium sprawdza sześć klientów: od poprawnego po certyfikat z obcego CA.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jak przebiega mTLS",
+      "body": "W TLS 1.3 serwer po Certificate i CertificateVerify wysyła CertificateRequest z listą akceptowanych algorytmów podpisu i (opcjonalnie) nazwami zaufanych CA. Klient odpowiada swoim Certificate (łańcuch), CertificateVerify (podpis nad przebiegiem handshake’u kluczem prywatnym) i Finished. Serwer waliduje łańcuch klienta względem swojego truststore, sprawdza czas, EKU clientAuth i podpis — tak samo jak klient sprawdza serwer.\n\nTryby serwera: need (wymagany — brak certyfikatu kończy handshake), want (opcjonalny — aplikacja decyduje), none. W TLS 1.3 brak certyfikatu przy trybie need kończy się alertem certificate_required; w TLS 1.2 zwykle handshake_failure lub bad_certificate. Klient dowiaduje się o odrzuceniu dopiero po wysłaniu Finished (TLS 1.3) — w JDK wyjątek pojawia się przy pierwszym odczycie.",
+      "code": null,
+      "image": "netsec/ns07-09-1.svg",
+      "imageAlt": "Przebieg mTLS (TLS 1.3). Serwer →: Certificate: CertificateVerify: CertificateRequest. Klient →: Certificate (łańcuch): CertificateVerify: Finished. Serwer: waliduje łańcuch: czas, EKU clientAuth: → alert lub dane. Klient dowiaduje się o odrzuceniu przy pierwszym odczycie."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Przepustka w obie strony",
+      "body": "Zwykłe HTTPS to wejście do banku: Ty sprawdzasz, że to prawdziwy bank (szyld, licencja), ale bank wpuszcza każdego. mTLS to wejście do skarbca: strażnik też pokazuje legitymację, a Ty musisz pokazać przepustkę wydaną przez ten bank — i podpisać się na liście, by udowodnić, że przepustka jest Twoja. Przepustka mówi, kim jesteś (uwierzytelnienie); to, do których sejfów możesz podejść, sprawdza strażnik przy każdym sejfie (autoryzacja).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Sześciu klientów usługi wypłat",
+      "body": "Serwer wymaga certyfikatu klienta z CA usług Atlas i autoryzuje tożsamości: spiffe://atlas.test/ns/app/sa/reports → PAYOUTS_READ, spiffe://atlas.test/ns/app/sa/payout-approver → PAYOUTS_APPROVE. Wyniki (sonda JDK 25 z keystore PKCS12):\n\nbrak certyfikatu klienta            serwer: TLS odrzucone (PEER_DID_NOT_RETURN_A_CERTIFICATE)\n                                    klient: (certificate_required) Received fatal alert: certificate_required\nreports (poprawny)                  serwer: TLS OK, tożsamość spiffe://atlas.test/ns/app/sa/reports, rola PAYOUTS_READ\n                                    klient: OK TLSv1.3 read=65\nbilling (poprawny, brak uprawnień)  serwer: TLS OK, tożsamość spiffe://atlas.test/ns/app/sa/billing, rola brak → 403\n                                    klient: OK TLSv1.3 read=68\nreports, certyfikat wygasły         serwer: TLS odrzucone (CERTIFICATE_VERIFY_FAILED)\n                                    klient: (certificate_expired) Received fatal alert: certificate_expired\nreports, EKU tylko serverAuth       serwer: TLS odrzucone (CERTIFICATE_VERIFY_FAILED)\n                                    klient: (unsupported_certificate) Received fatal alert: unsupported_certificate\nobce CA                             serwer: TLS odrzucone (CERTIFICATE_VERIFY_FAILED)\n                                    klient: (unknown_ca) Received fatal alert: unknown_ca\n\nTrzy rodzaje wyniku: odrzucenie w TLS (brak certyfikatu, wygasły, zły cel klucza, obce CA — każdy z innym alertem), TLS poprawny i dostęp (reports), TLS poprawny i odmowa w aplikacji (billing: ma ważny certyfikat, ale nie ma uprawnień do wypłat). Uwierzytelnienie i autoryzacja to dwie różne decyzje.",
+      "code": null,
+      "image": "netsec/ns07-09-2.svg",
+      "imageAlt": "Sześciu klientów. Odrzuceni w TLS: brak: certificate_required: obce CA: unknown_ca: wygasły, EKU. TLS OK + dostęp: reports: SPIFFE ID w SAN: PAYOUTS_READ. TLS OK + 403: billing: poprawny certyfikat: brak roli. Uwierzytelnienie (TLS) i autoryzacja (aplikacja) to dwie decyzje."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "mTLS w Spring Boot i w kliencie Java",
+      "body": "Serwer: server.ssl.client-auth=need i truststore z CA usług. Spring Security mapuje certyfikat na Authentication (x509()), domyślnie z CN; dla SPIFFE lepiej własny ekstraktor z SAN URI. Klient: SSL bundle z keystore (certyfikat + klucz) i truststore.",
+      "code": "# serwer (application.yml)\nserver:\n  ssl:\n    bundle: payouts-server          # keystore serwera + truststore z CA usług\n    client-auth: need\n\n// Spring Security: tożsamość z SAN URI (SPIFFE), nie z CN\nhttp.x509(x -> x.x509PrincipalExtractor(cert -> cert.getSubjectAlternativeNames().stream()\n        .filter(n -> (Integer) n.get(0) == 6)          // 6 = uniformResourceIdentifier\n        .map(n -> (String) n.get(1)).findFirst().orElseThrow()))\n    .authorizeHttpRequests(a -> a\n        .requestMatchers(HttpMethod.GET, \"/payouts/**\").hasAuthority(\"PAYOUTS_READ\")\n        .requestMatchers(HttpMethod.POST, \"/payouts/*/approve\").hasAuthority(\"PAYOUTS_APPROVE\")\n        .anyRequest().denyAll());\n\n// klient: RestClient z bundle zawierającym keystore klienta\nRestClient.builder().requestFactory(ClientHttpRequestFactoryBuilder.detect()\n    .build(ClientHttpRequestFactorySettings.ofSslBundle(sslBundles.getBundle(\"reports-client\")))).build();"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: uwierzytelnienie i autoryzacja",
+      "body": "Skrypt Pythona buduje openssl-em CA usług (root + intermediate), certyfikat serwera i certyfikaty klientów z tożsamością SPIFFE w SAN URI (w tym wygasły, z EKU serverAuth i z obcego CA). Serwer Pythona wymaga certyfikatu, mapuje SAN URI na rolę i odpowiada „A” (dostęp) lub „D” (odmowa); sonda JDK z keystore PKCS12 raportuje wynik po stronie klienta.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns07_09_mtls_lab.py\n\nbrak certyfikatu klienta            serwer: TLS odrzucone (PEER_DID_NOT_RETURN_A_CERTIFICATE)\n                                    klient: (certificate_required) Received fatal alert: certificate_required\nreports (poprawny)                  serwer: TLS OK, tożsamość spiffe://atlas.test/ns/app/sa/reports, rola PAYOUTS_READ\n                                    klient: OK TLSv1.3 read=65\nbilling (poprawny, brak uprawnień)  serwer: TLS OK, tożsamość spiffe://atlas.test/ns/app/sa/billing, rola brak → 403\n                                    klient: OK TLSv1.3 read=68\nreports, certyfikat wygasły         serwer: TLS odrzucone (CERTIFICATE_VERIFY_FAILED)\n                                    klient: (certificate_expired) Received fatal alert: certificate_expired\nreports, EKU tylko serverAuth       serwer: TLS odrzucone (CERTIFICATE_VERIFY_FAILED)\n                                    klient: (unsupported_certificate) Received fatal alert: unsupported_certificate\nobce CA                             serwer: TLS odrzucone (CERTIFICATE_VERIFY_FAILED)\n                                    klient: (unknown_ca) Received fatal alert: unknown_ca\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wdrożenie mTLS między dwoma serwisami",
+      "body": "1. CA usług: osobne od CA dla serwerów publicznych (step-ca, Vault PKI, cert-manager, SPIRE w siatce usług).\n2. Tożsamość w certyfikacie: SAN URI spiffe://domena/ns/<przestrzeń>/sa/<konto> lub DNS nazwy usługi; EKU clientAuth (i serverAuth, jeśli usługa jest też serwerem).\n3. Krótkie certyfikaty (godziny–dni) wystawiane automatycznie i przeładowywane bez restartu.\n4. Serwer: client-auth=need, truststore z CA usług (nie z cacerts!), mapowanie SAN → tożsamość → uprawnienia.\n5. Klient: keystore z certyfikatem i kluczem, truststore z CA serwera, weryfikacja nazwy serwera.\n6. Test negatywny: klient bez certyfikatu i z certyfikatem innej tożsamości dostaje odmowę (w TLS lub 403).\n7. Logowanie: tożsamość wywołującego z certyfikatu w logach dostępu i audycie.\n8. Rotacja: nakładające się okresy ważności; przy zmianie CA — oba CA w truststore na czas przejścia.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Tożsamość z certyfikatu: CN, SAN, SPIFFE",
+      "body": "Najprostsze mapowanie bierze CN z subject (Spring Security x509() domyślnie wyciąga go wyrażeniem regularnym CN=(.*?),). To kruche: CN nie ma struktury, a ten sam CN może dostać certyfikat od innego zaufanego CA. Lepsze: SAN URI w ustalonym formacie — SPIFFE ID spiffe://zaufana-domena/ścieżka (np. spiffe://atlas.test/ns/app/sa/reports), wystawiane automatycznie przez SPIRE lub siatkę usług (Istio, Linkerd) na podstawie tożsamości obciążenia (konto usługi Kubernetes).\n\nZasady: truststore serwera mTLS zawiera tylko CA usług (każde CA w truststore może wystawić „dowolną” tożsamość); mapowanie certyfikat → tożsamość jest jawne i testowane; uprawnienia nadaje się tożsamościom, nie certyfikatom (certyfikaty się zmieniają). W laboratorium billing ma poprawny certyfikat od CA usług, ale jego SPIFFE ID nie ma roli dla wypłat — TLS przechodzi, aplikacja odmawia.",
+      "code": null,
+      "image": "netsec/ns07-09-3.svg",
+      "imageAlt": "Tożsamość z certyfikatu. CN: kruche: bez struktury: dowolne CA. SAN URI (SPIFFE): spiffe://atlas.test/: ns/app/sa/reports: SPIRE, Istio. Zasady: truststore: CA usług: uprawnienia per ID: testy negatywne. Każde CA w truststore serwera mTLS może wystawić dowolną tożsamość."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Alerty mTLS i gdzie szukać przyczyny",
+      "body": "Przy mTLS role się odwracają: to serwer waliduje certyfikat klienta, a klient dostaje alert. Z laboratorium:\n• brak certyfikatu klienta → klient: certificate_required (serwer: PEER_DID_NOT_RETURN_A_CERTIFICATE)\n• reports, certyfikat wygasły → klient: certificate_expired (serwer: CERTIFICATE_VERIFY_FAILED)\n• reports, EKU tylko serverAuth → klient: unsupported_certificate (serwer: CERTIFICATE_VERIFY_FAILED)\n• obce CA → klient: unknown_ca (serwer: CERTIFICATE_VERIFY_FAILED)\n\nObce CA → unknown_ca: serwer nie ufa wystawcy certyfikatu klienta (sprawdź truststore serwera i „Acceptable client certificate CA names” w openssl s_client). Wygasły → certificate_expired. EKU serverAuth zamiast clientAuth → unsupported_certificate. Brak certyfikatu → certificate_required (TLS 1.3): klient nie ma keystore albo żaden jego certyfikat nie pasuje do listy CA z CertificateRequest — JSSE wtedy po cichu nie wysyła nic.",
+      "code": null,
+      "image": "netsec/ns07-09-4.svg",
+      "imageAlt": "Alerty mTLS. certificate_required: klient bez certyfikatu: lub nie pasuje do CA: keystore klienta. unknown_ca: obce CA: truststore serwera: lista CA w CR. expired / unsupported: wygasły: EKU serverAuth: rotacja, EKU. Przy mTLS waliduje serwer, alert dostaje klient."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "cacerts jako truststore mTLS i „want” zamiast „need”",
+      "body": "Serwer mTLS z truststore = cacerts JDK ufa certyfikatom klienta od każdego publicznego CA — każdy, kto kupi certyfikat dla swojej domeny, przejdzie uwierzytelnienie, a mapowanie po CN może dać mu cudzą tożsamość. Truststore serwera mTLS zawiera wyłącznie CA usług.\n\nclient-auth=want bez sprawdzenia w aplikacji: handshake bez certyfikatu przechodzi, a jeśli kontrolery nie wymagają uwierzytelnienia X.509, endpoint jest otwarty. Za proxy terminującym TLS (nginx, Envoy) aplikacja nie widzi certyfikatu — proxy przekazuje go w nagłówku (X-Forwarded-Client-Cert, ssl-client-cert). Aplikacja musi przyjmować ten nagłówek tylko od proxy, inaczej klient sam go ustawi i podszyje się pod dowolną tożsamość.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Rotacja i siatka usług",
+      "body": "Certyfikaty klientów rotuje się częściej niż serwerowe — przy SPIRE lub Istio co godzinę. Klient Java musi przeładować keystore bez restartu (SSL bundles z reload-on-rotation, własny X509ExtendedKeyManager czytający aktualny plik, lub sidecar terminujący mTLS). Przy wymianie CA usług truststore serwerów musi zawierać stare i nowe CA, zanim klienci dostaną certyfikaty z nowego.\n\nSiatka usług (Istio, Linkerd) przenosi mTLS do sidecarów: aplikacja rozmawia po HTTP z lokalnym proxy, a ruch między podami jest szyfrowany i uwierzytelniony automatycznie, z tożsamością SPIFFE; polityki autoryzacji (AuthorizationPolicy w Istio) działają na tych tożsamościach. Dla Java developera oznacza to mniej kodu TLS, ale wciąż trzeba rozumieć, kto ma którą tożsamość i jak ją widać w nagłówkach.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "mTLS, które niczego nie gwarantuje",
+      "body": "Truststore serwera to cacerts, tryb want bez wymagania uwierzytelnienia, tożsamość z nagłówka ustawianego przez klienta i mapowanie po CN.",
+      "code": "server:\n  ssl:\n    client-auth: want                           # bez certyfikatu też przejdzie\n    trust-store: ${java.home}/lib/security/cacerts   # każdy publiczny CA\n\n// tożsamość z nagłówka — klient może go ustawić sam, jeśli ominie proxy\nString caller = request.getHeader(\"X-Client-Cert-CN\");\nif (caller.equals(\"reports\")) approve(id);\n\n// Spring Security: domyślny ekstraktor CN — „CN=reports” od dowolnego zaufanego CA\nhttp.x509(withDefaults());"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "mTLS z jawnym zaufaniem i autoryzacją",
+      "body": "Need, truststore tylko z CA usług, tożsamość z SAN URI, autoryzacja per tożsamość i nagłówek od proxy przyjmowany tylko z adresu proxy.",
+      "code": "server:\n  ssl:\n    bundle: payouts-server                       # truststore: wyłącznie CA usług Atlas\n    client-auth: need\n\n// tożsamość SPIFFE z SAN URI, uprawnienia per tożsamość\nhttp.x509(x -> x.x509PrincipalExtractor(SpiffeIds::fromSanUri))\n    .authorizeHttpRequests(a -> a\n        .requestMatchers(HttpMethod.POST, \"/payouts/*/approve\").hasAuthority(\"PAYOUTS_APPROVE\")\n        .anyRequest().authenticated());\n\n# nginx przed aplikacją: weryfikacja i przekazanie certyfikatu tylko przez zaufany kanał\nssl_verify_client on;\nssl_client_certificate /etc/nginx/atlas-services-ca.pem;\nproxy_set_header X-Forwarded-Client-Cert $ssl_client_escaped_cert;   # aplikacja ufa nagłówkowi tylko od nginx (sieć/mTLS)"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "mTLS: serwer wysyła CertificateRequest, klient odpowiada Certificate i CertificateVerify; serwer waliduje łańcuch, czas, EKU clientAuth. Alerty dla klienta: certificate_required (brak), unknown_ca (obce CA), certificate_expired, unsupported_certificate (zły cel). Tożsamość bierz z SAN URI (SPIFFE), nie z CN; truststore serwera mTLS zawiera tylko CA usług; autoryzacja to osobna decyzja aplikacji. Rotacja krótkich certyfikatów wymaga przeładowania bez restartu, a za proxy — bezpiecznego przekazania certyfikatu.\n\nŹródła:\nRFC 8446 §4.3.2 CertificateRequest, §4.4 — https://www.rfc-editor.org/rfc/rfc8446.html\nSPIFFE ID i X.509-SVID — https://github.com/spiffe/spiffe/blob/main/standards/X509-SVID.md\nSpring Boot: server.ssl.client-auth — https://docs.spring.io/spring-boot/reference/web/servlet.html\nSpring Security X.509 — https://docs.spring.io/spring-security/reference/servlet/authentication/x509.html\nnginx ssl_verify_client — https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_verify_client\nIstio mutual TLS — https://istio.io/latest/docs/concepts/security/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "certificate_required — przygotuj analizę i test poprawki.\nPo włączeniu mTLS klient zgłasza Received fatal alert: certificate_required.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest).\nSprawdzenie: javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał.\nOdbiór: Klient z keystore z certyfikatem od CA usług.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "unknown_ca od serwera — przygotuj analizę i test poprawki.\nKlient z certyfikatem dostaje unknown_ca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: obce CA.",
+      "solution": "Wniosek: Serwer nie ufa CA certyfikatu klienta.\nSprawdzenie: openssl s_client: Acceptable client certificate CA names.\nOdbiór: Certyfikat klienta od CA usług lub CA dodane do truststore serwera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wygasły certyfikat usługi — przygotuj analizę i test poprawki.\nO północy serwis raportów przestał łączyć się z wypłatami (certificate_expired).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Certyfikat klienta wygasł, rotacja nie zadziałała.\nSprawdzenie: Odczytać daty certyfikatu w keystore klienta.\nOdbiór: Automatyczna rotacja i alert na wygasanie certyfikatów klientów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat serwera jako klienta — przygotuj analizę i test poprawki.\nUsługa używa swojego certyfikatu serwera do wywołań wychodzących i dostaje unsupported_certificate.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: EKU nie zawiera clientAuth.\nSprawdzenie: openssl x509 -ext extendedKeyUsage.\nOdbiór: Certyfikat z clientAuth (lub obu EKU).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Billing zatwierdza wypłaty — przygotuj analizę i test poprawki.\nLogi pokazują POST /payouts/approve od billing z certyfikatem od CA usług.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: billing → 403.",
+      "solution": "Wniosek: Brak autoryzacji per tożsamość — sam poprawny certyfikat wystarcza.\nSprawdzenie: Sprawdzić reguły autoryzacji dla tożsamości.\nOdbiór: Tylko tożsamość payout-approver ma PAYOUTS_APPROVE.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Truststore = cacerts — przygotuj analizę i test poprawki.\nSerwer mTLS ufa cacerts i przyjmuje certyfikat od publicznego CA.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najczęstszy błąd.",
+      "solution": "Wniosek: Każdy z publicznym certyfikatem przechodzi uwierzytelnienie.\nSprawdzenie: Wylistować truststore serwera.\nOdbiór: Truststore wyłącznie z CA usług.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tożsamość z CN — przygotuj analizę i test poprawki.\nDwa różne CA wystawiły certyfikat z CN=reports i oba mają dostęp.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CN jest kruche.",
+      "solution": "Wniosek: Mapowanie po CN bez kontroli wystawcy.\nSprawdzenie: Przejrzeć ekstraktor tożsamości.\nOdbiór: Tożsamość z SAN URI (SPIFFE) i jedno CA usług.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "want bez wymagań — przygotuj analizę i test poprawki.\nEndpoint wypłat odpowiada klientom bez certyfikatu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Test negatywny.",
+      "solution": "Wniosek: client-auth=want, a aplikacja nie wymaga uwierzytelnienia.\nSprawdzenie: Wywołać endpoint bez certyfikatu.\nOdbiór: client-auth=need lub wymaganie uwierzytelnienia X.509 w Security.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nagłówek certyfikatu od klienta — przygotuj analizę i test poprawki.\nKlient omija nginx i wysyła X-Forwarded-Client-Cert ze spreparowanym certyfikatem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zaufanie do nagłówków.",
+      "solution": "Wniosek: Aplikacja ufa nagłówkowi z dowolnego źródła.\nSprawdzenie: Sprawdzić, czy aplikacja jest osiągalna bez proxy.\nOdbiór: Aplikacja dostępna tylko przez proxy (NetworkPolicy, mTLS proxy→app).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rotacja CA usług — przygotuj analizę i test poprawki.\nPo wymianie CA usług połowa wywołań kończy się unknown_ca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Plan rotacji.",
+      "solution": "Wniosek: Serwery mają tylko nowe CA, a część klientów stary certyfikat.\nSprawdzenie: Porównać wystawców certyfikatów klientów i truststore serwerów.\nOdbiór: Oba CA w truststore na czas przejścia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Restart przy rotacji — przygotuj analizę i test poprawki.\nCertyfikat klienta odnawia się co godzinę, a usługa wymaga restartu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Krótkie certyfikaty.",
+      "solution": "Wniosek: Keystore ładowany tylko przy starcie.\nSprawdzenie: Sprawdzić mechanizm przeładowania.\nOdbiór: SSL bundles z reload-on-rotation lub sidecar.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak tożsamości w logach — przygotuj analizę i test poprawki.\nLogi dostępu nie mówią, która usługa wykonała operację.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rozliczalność.",
+      "solution": "Wniosek: Tożsamość z certyfikatu nie jest logowana.\nSprawdzenie: Sprawdzić format logów i MDC.\nOdbiór: Tożsamość SPIFFE w logach i audycie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Istio PERMISSIVE — przygotuj analizę i test poprawki.\nPo wdrożeniu Istio ruch nadal przychodzi bez mTLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Siatka usług.",
+      "solution": "Wniosek: PeerAuthentication w trybie PERMISSIVE.\nSprawdzenie: Sprawdzić politykę PeerAuthentication.\nOdbiór: Tryb STRICT po migracji wszystkich klientów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient nie widzi CertificateRequest — przygotuj analizę i test poprawki.\nKlient ma keystore, ale nie wysyła certyfikatu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JSSE wybiera certyfikat po CA.",
+      "solution": "Wniosek: Lista CA w CertificateRequest nie pasuje do wystawcy certyfikatu klienta.\nSprawdzenie: javax.net.debug: certificate_authorities w CertificateRequest.\nOdbiór: Certyfikat od CA z listy lub poprawny truststore serwera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat z kluczem RSA 1024 — przygotuj analizę i test poprawki.\nKlient z certyfikatem RSA 1024 jest odrzucany.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Polityka algorytmów.",
+      "solution": "Wniosek: Zbyt słaby klucz (jdk.certpath.disabledAlgorithms / polityka serwera).\nSprawdzenie: Odczytać długość klucza.\nOdbiór: Klucz EC P-256 lub RSA ≥ 2048.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "mTLS do bazy — przygotuj analizę i test poprawki.\nPostgreSQL wymaga certyfikatu klienta, a aplikacja łączy się hasłem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 07/12.",
+      "solution": "Wniosek: Konfiguracja sterownika bez sslcert/sslkey.\nSprawdzenie: Sprawdzić parametry połączenia JDBC.\nOdbiór: sslmode=verify-full, sslcert, sslkey (PK8) i sslrootcert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kopiowany keystore — przygotuj analizę i test poprawki.\nTen sam keystore klienta jest używany przez pięć różnych usług.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najmniejsze uprawnienia.",
+      "solution": "Wniosek: Wspólna tożsamość uniemożliwia rozróżnienie i autoryzację.\nSprawdzenie: Porównać certyfikaty używane przez usługi.\nOdbiór: Osobna tożsamość i certyfikat dla każdej usługi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odwołanie certyfikatu klienta — przygotuj analizę i test poprawki.\nPrzejęty pod ma certyfikat ważny jeszcze 30 dni.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Krótkie certyfikaty.",
+      "solution": "Wniosek: Długie certyfikaty i brak odwołań w mTLS.\nSprawdzenie: Sprawdzić czas życia certyfikatów usług.\nOdbiór: Certyfikaty na godziny i blokada tożsamości w autoryzacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Weryfikacja nazwy serwera przy mTLS — przygotuj analizę i test poprawki.\nKlient z mTLS nie sprawdza nazwy serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Mutual = obie strony.",
+      "solution": "Wniosek: Uwierzytelnienie tylko w jedną stronę faktycznie.\nSprawdzenie: Sprawdzić endpoint identification klienta.\nOdbiór: Weryfikacja nazwy serwera także przy mTLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test tylko pozytywny — przygotuj analizę i test poprawki.\nTesty mTLS sprawdzają tylko poprawnego klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium jako wzór.",
+      "solution": "Wniosek: Brak testów negatywnych.\nSprawdzenie: Dodać przypadki bez certyfikatu, z obcego CA i bez uprawnień.\nOdbiór: Testy integracyjne odrzucają wszystkie złe przypadki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „brak certyfikatu klienta”. Jaki będzie wynik po stronie serwera i klienta?",
+      "hint": "Najpierw TLS (łańcuch, czas, EKU), potem autoryzacja tożsamości z SAN URI.",
+      "solution": "Serwer: TLS odrzucone (PEER_DID_NOT_RETURN_A_CERTIFICATE).\nKlient: (certificate_required) Received fatal alert: certificate_required."
+    },
+    {
+      "prompt": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „reports (poprawny)”. Jaki będzie wynik po stronie serwera i klienta?",
+      "hint": "Najpierw TLS (łańcuch, czas, EKU), potem autoryzacja tożsamości z SAN URI.",
+      "solution": "Serwer: TLS OK, tożsamość spiffe://atlas.test/ns/app/sa/reports, rola PAYOUTS_READ.\nKlient: OK TLSv1.3 read=65."
+    },
+    {
+      "prompt": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „billing (poprawny, brak uprawnień)”. Jaki będzie wynik po stronie serwera i klienta?",
+      "hint": "Najpierw TLS (łańcuch, czas, EKU), potem autoryzacja tożsamości z SAN URI.",
+      "solution": "Serwer: TLS OK, tożsamość spiffe://atlas.test/ns/app/sa/billing, rola brak → 403.\nKlient: OK TLSv1.3 read=68."
+    },
+    {
+      "prompt": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „reports, certyfikat wygasły”. Jaki będzie wynik po stronie serwera i klienta?",
+      "hint": "Najpierw TLS (łańcuch, czas, EKU), potem autoryzacja tożsamości z SAN URI.",
+      "solution": "Serwer: TLS odrzucone (CERTIFICATE_VERIFY_FAILED).\nKlient: (certificate_expired) Received fatal alert: certificate_expired."
+    },
+    {
+      "prompt": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „reports, EKU tylko serverAuth”. Jaki będzie wynik po stronie serwera i klienta?",
+      "hint": "Najpierw TLS (łańcuch, czas, EKU), potem autoryzacja tożsamości z SAN URI.",
+      "solution": "Serwer: TLS odrzucone (CERTIFICATE_VERIFY_FAILED).\nKlient: (unsupported_certificate) Received fatal alert: unsupported_certificate."
+    },
+    {
+      "prompt": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „obce CA”. Jaki będzie wynik po stronie serwera i klienta?",
+      "hint": "Najpierw TLS (łańcuch, czas, EKU), potem autoryzacja tożsamości z SAN URI.",
+      "solution": "Serwer: TLS odrzucone (CERTIFICATE_VERIFY_FAILED).\nKlient: (unknown_ca) Received fatal alert: unknown_ca."
+    },
+    {
+      "prompt": "Certyfikaty usług są wystawiane na 24 h i odnawiane po 16 h. Ile razy dziennie każda z 30 usług przeładowuje certyfikat i ile godzin zapasu ma zespół, jeśli wystawianie przestanie działać tuż po odnowieniu?",
+      "hint": "Odnowienie co 16 h; ważność 24 h.",
+      "solution": "24 / 16 = 1,5 odnowienia dziennie na usługę → 45 przeładowań dziennie dla 30 usług. Zapas po ostatnim odnowieniu: 24 h ważności (pierwsza nieudana próba po 16 h, potem 8 h na reakcję)."
+    },
+    {
+      "prompt": "Serwer mTLS ma w truststore cacerts JDK i mapuje tożsamość po CN. Opisz atak i naprawę.",
+      "hint": "Kto może dostać certyfikat od publicznego CA?",
+      "solution": "Atak: ktokolwiek kupuje publiczny certyfikat (np. dla reports.atakujacy.example z CN=reports lub CN skonfigurowanym w mapowaniu) i przechodzi uwierzytelnienie; mapowanie po CN daje mu tożsamość „reports”. Naprawa: truststore tylko z CA usług, tożsamość z SAN URI (SPIFFE) z kontrolą domeny zaufania, autoryzacja per tożsamość."
+    },
+    {
+      "prompt": "Aplikacja za nginx odczytuje tożsamość z nagłówka X-Forwarded-Client-Cert. W jakich warunkach jest to bezpieczne?",
+      "hint": "Kto może ustawić ten nagłówek?",
+      "solution": "Tylko gdy: nginx weryfikuje certyfikat (ssl_verify_client on), nadpisuje nagłówek (nie przepuszcza wartości od klienta), aplikacja jest osiągalna wyłącznie przez nginx (NetworkPolicy, mTLS nginx→aplikacja) i przyjmuje nagłówek tylko od niego."
+    },
+    {
+      "prompt": "Klient Java ma keystore z certyfikatem od CA „Atlas Service Issuing”, ale serwer odpowiada certificate_required. W javax.net.debug widać CertificateRequest z certificate_authorities: „CN=Partner Root”. Co się dzieje?",
+      "hint": "JSSE wybiera certyfikat klienta pasujący do listy CA.",
+      "solution": "Serwer akceptuje tylko certyfikaty od Partner Root; JSSE nie znalazł pasującego certyfikatu w keystore i nie wysłał żadnego → certificate_required. Naprawa: certyfikat klienta od CA akceptowanego przez serwer albo zmiana truststore serwera (jeśli to nasz serwer)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "certificate_required — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "EKU nie zawiera clientAuth",
+        "B": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "C": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "D": "Serwer nie ufa CA certyfikatu klienta"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Po włączeniu mTLS klient zgłasza Received fatal alert: certificate_required."
+    },
+    {
+      "question": "certificate_required — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl x509 -ext extendedKeyUsage",
+        "B": "openssl s_client: Acceptable client certificate CA names",
+        "C": "Odczytać daty certyfikatu w keystore klienta",
+        "D": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Po włączeniu mTLS klient zgłasza Received fatal alert: certificate_required."
+    },
+    {
+      "question": "certificate_required — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient z keystore z certyfikatem od CA usług",
+        "B": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "C": "Certyfikat z clientAuth (lub obu EKU)",
+        "D": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Po włączeniu mTLS klient zgłasza Received fatal alert: certificate_required."
+    },
+    {
+      "question": "unknown_ca od serwera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "B": "EKU nie zawiera clientAuth",
+        "C": "Serwer nie ufa CA certyfikatu klienta",
+        "D": "Certyfikat klienta wygasł, rotacja nie zadziałała"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: obce CA.",
+      "code": "Klient z certyfikatem dostaje unknown_ca."
+    },
+    {
+      "question": "unknown_ca od serwera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "B": "openssl s_client: Acceptable client certificate CA names",
+        "C": "Odczytać daty certyfikatu w keystore klienta",
+        "D": "openssl x509 -ext extendedKeyUsage"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: obce CA.",
+      "code": "Klient z certyfikatem dostaje unknown_ca."
+    },
+    {
+      "question": "unknown_ca od serwera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "B": "Certyfikat z clientAuth (lub obu EKU)",
+        "C": "Klient z keystore z certyfikatem od CA usług",
+        "D": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: obce CA.",
+      "code": "Klient z certyfikatem dostaje unknown_ca."
+    },
+    {
+      "question": "Wygasły certyfikat usługi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "B": "Serwer nie ufa CA certyfikatu klienta",
+        "C": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "D": "EKU nie zawiera clientAuth"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "O północy serwis raportów przestał łączyć się z wypłatami (certificate_expired)."
+    },
+    {
+      "question": "Wygasły certyfikat usługi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client: Acceptable client certificate CA names",
+        "B": "openssl x509 -ext extendedKeyUsage",
+        "C": "Odczytać daty certyfikatu w keystore klienta",
+        "D": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "O północy serwis raportów przestał łączyć się z wypłatami (certificate_expired)."
+    },
+    {
+      "question": "Wygasły certyfikat usługi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat z clientAuth (lub obu EKU)",
+        "B": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "C": "Klient z keystore z certyfikatem od CA usług",
+        "D": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "O północy serwis raportów przestał łączyć się z wypłatami (certificate_expired)."
+    },
+    {
+      "question": "Certyfikat serwera jako klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "B": "Serwer nie ufa CA certyfikatu klienta",
+        "C": "EKU nie zawiera clientAuth",
+        "D": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Usługa używa swojego certyfikatu serwera do wywołań wychodzących i dostaje unsupported_certificate."
+    },
+    {
+      "question": "Certyfikat serwera jako klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl x509 -ext extendedKeyUsage",
+        "B": "openssl s_client: Acceptable client certificate CA names",
+        "C": "Odczytać daty certyfikatu w keystore klienta",
+        "D": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Usługa używa swojego certyfikatu serwera do wywołań wychodzących i dostaje unsupported_certificate."
+    },
+    {
+      "question": "Certyfikat serwera jako klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "B": "Certyfikat z clientAuth (lub obu EKU)",
+        "C": "Klient z keystore z certyfikatem od CA usług",
+        "D": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Usługa używa swojego certyfikatu serwera do wywołań wychodzących i dostaje unsupported_certificate."
+    },
+    {
+      "question": "Billing zatwierdza wypłaty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak autoryzacji per tożsamość — sam poprawny certyfikat wystarcza",
+        "B": "Serwer nie ufa CA certyfikatu klienta",
+        "C": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "D": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: billing → 403.",
+      "code": "Logi pokazują POST /payouts/approve od billing z certyfikatem od CA usług."
+    },
+    {
+      "question": "Billing zatwierdza wypłaty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać daty certyfikatu w keystore klienta",
+        "B": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "C": "Sprawdzić reguły autoryzacji dla tożsamości",
+        "D": "openssl s_client: Acceptable client certificate CA names"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: billing → 403.",
+      "code": "Logi pokazują POST /payouts/approve od billing z certyfikatem od CA usług."
+    },
+    {
+      "question": "Billing zatwierdza wypłaty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "B": "Tylko tożsamość payout-approver ma PAYOUTS_APPROVE",
+        "C": "Klient z keystore z certyfikatem od CA usług",
+        "D": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: billing → 403.",
+      "code": "Logi pokazują POST /payouts/approve od billing z certyfikatem od CA usług."
+    },
+    {
+      "question": "Truststore = cacerts — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer nie ufa CA certyfikatu klienta",
+        "B": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "C": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "D": "Każdy z publicznym certyfikatem przechodzi uwierzytelnienie"
+      },
+      "correct": "D",
+      "explanation": "Najczęstszy błąd.",
+      "code": "Serwer mTLS ufa cacerts i przyjmuje certyfikat od publicznego CA."
+    },
+    {
+      "question": "Truststore = cacerts — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client: Acceptable client certificate CA names",
+        "B": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "C": "Wylistować truststore serwera",
+        "D": "Odczytać daty certyfikatu w keystore klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najczęstszy błąd.",
+      "code": "Serwer mTLS ufa cacerts i przyjmuje certyfikat od publicznego CA."
+    },
+    {
+      "question": "Truststore = cacerts — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "B": "Klient z keystore z certyfikatem od CA usług",
+        "C": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "D": "Truststore wyłącznie z CA usług"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najczęstszy błąd.",
+      "code": "Serwer mTLS ufa cacerts i przyjmuje certyfikat od publicznego CA."
+    },
+    {
+      "question": "Tożsamość z CN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Mapowanie po CN bez kontroli wystawcy",
+        "B": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "C": "Serwer nie ufa CA certyfikatu klienta",
+        "D": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)"
+      },
+      "correct": "A",
+      "explanation": "CN jest kruche.",
+      "code": "Dwa różne CA wystawiły certyfikat z CN=reports i oba mają dostęp."
+    },
+    {
+      "question": "Tożsamość z CN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać daty certyfikatu w keystore klienta",
+        "B": "Przejrzeć ekstraktor tożsamości",
+        "C": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "D": "openssl s_client: Acceptable client certificate CA names"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CN jest kruche.",
+      "code": "Dwa różne CA wystawiły certyfikat z CN=reports i oba mają dostęp."
+    },
+    {
+      "question": "Tożsamość z CN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "B": "Tożsamość z SAN URI (SPIFFE) i jedno CA usług",
+        "C": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "D": "Klient z keystore z certyfikatem od CA usług"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CN jest kruche.",
+      "code": "Dwa różne CA wystawiły certyfikat z CN=reports i oba mają dostęp."
+    },
+    {
+      "question": "want bez wymagań — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "B": "Serwer nie ufa CA certyfikatu klienta",
+        "C": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "D": "client-auth=want, a aplikacja nie wymaga uwierzytelnienia"
+      },
+      "correct": "D",
+      "explanation": "Test negatywny.",
+      "code": "Endpoint wypłat odpowiada klientom bez certyfikatu."
+    },
+    {
+      "question": "want bez wymagań — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wywołać endpoint bez certyfikatu",
+        "B": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "C": "openssl s_client: Acceptable client certificate CA names",
+        "D": "Odczytać daty certyfikatu w keystore klienta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Test negatywny.",
+      "code": "Endpoint wypłat odpowiada klientom bez certyfikatu."
+    },
+    {
+      "question": "want bez wymagań — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient z keystore z certyfikatem od CA usług",
+        "B": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "C": "client-auth=need lub wymaganie uwierzytelnienia X.509 w Security",
+        "D": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Test negatywny.",
+      "code": "Endpoint wypłat odpowiada klientom bez certyfikatu."
+    },
+    {
+      "question": "Nagłówek certyfikatu od klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja ufa nagłówkowi z dowolnego źródła",
+        "B": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "C": "Serwer nie ufa CA certyfikatu klienta",
+        "D": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)"
+      },
+      "correct": "A",
+      "explanation": "Zaufanie do nagłówków.",
+      "code": "Klient omija nginx i wysyła X-Forwarded-Client-Cert ze spreparowanym certyfikatem."
+    },
+    {
+      "question": "Nagłówek certyfikatu od klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "B": "Odczytać daty certyfikatu w keystore klienta",
+        "C": "openssl s_client: Acceptable client certificate CA names",
+        "D": "Sprawdzić, czy aplikacja jest osiągalna bez proxy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zaufanie do nagłówków.",
+      "code": "Klient omija nginx i wysyła X-Forwarded-Client-Cert ze spreparowanym certyfikatem."
+    },
+    {
+      "question": "Nagłówek certyfikatu od klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "B": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "C": "Aplikacja dostępna tylko przez proxy (NetworkPolicy, mTLS proxy→app)",
+        "D": "Klient z keystore z certyfikatem od CA usług"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zaufanie do nagłówków.",
+      "code": "Klient omija nginx i wysyła X-Forwarded-Client-Cert ze spreparowanym certyfikatem."
+    },
+    {
+      "question": "Rotacja CA usług — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "B": "Serwery mają tylko nowe CA, a część klientów stary certyfikat",
+        "C": "Serwer nie ufa CA certyfikatu klienta",
+        "D": "Certyfikat klienta wygasł, rotacja nie zadziałała"
+      },
+      "correct": "B",
+      "explanation": "Plan rotacji.",
+      "code": "Po wymianie CA usług połowa wywołań kończy się unknown_ca."
+    },
+    {
+      "question": "Rotacja CA usług — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać wystawców certyfikatów klientów i truststore serwerów",
+        "B": "openssl s_client: Acceptable client certificate CA names",
+        "C": "Odczytać daty certyfikatu w keystore klienta",
+        "D": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Plan rotacji.",
+      "code": "Po wymianie CA usług połowa wywołań kończy się unknown_ca."
+    },
+    {
+      "question": "Rotacja CA usług — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient z keystore z certyfikatem od CA usług",
+        "B": "Oba CA w truststore na czas przejścia",
+        "C": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "D": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Plan rotacji.",
+      "code": "Po wymianie CA usług połowa wywołań kończy się unknown_ca."
+    },
+    {
+      "question": "Restart przy rotacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer nie ufa CA certyfikatu klienta",
+        "B": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "C": "Keystore ładowany tylko przy starcie",
+        "D": "Certyfikat klienta wygasł, rotacja nie zadziałała"
+      },
+      "correct": "C",
+      "explanation": "Krótkie certyfikaty.",
+      "code": "Certyfikat klienta odnawia się co godzinę, a usługa wymaga restartu."
+    },
+    {
+      "question": "Restart przy rotacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client: Acceptable client certificate CA names",
+        "B": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "C": "Odczytać daty certyfikatu w keystore klienta",
+        "D": "Sprawdzić mechanizm przeładowania"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Krótkie certyfikaty.",
+      "code": "Certyfikat klienta odnawia się co godzinę, a usługa wymaga restartu."
+    },
+    {
+      "question": "Restart przy rotacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "B": "Klient z keystore z certyfikatem od CA usług",
+        "C": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "D": "SSL bundles z reload-on-rotation lub sidecar"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Krótkie certyfikaty.",
+      "code": "Certyfikat klienta odnawia się co godzinę, a usługa wymaga restartu."
+    },
+    {
+      "question": "Brak tożsamości w logach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "B": "Tożsamość z certyfikatu nie jest logowana",
+        "C": "Serwer nie ufa CA certyfikatu klienta",
+        "D": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)"
+      },
+      "correct": "B",
+      "explanation": "Rozliczalność.",
+      "code": "Logi dostępu nie mówią, która usługa wykonała operację."
+    },
+    {
+      "question": "Brak tożsamości w logach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać daty certyfikatu w keystore klienta",
+        "B": "openssl s_client: Acceptable client certificate CA names",
+        "C": "Sprawdzić format logów i MDC",
+        "D": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rozliczalność.",
+      "code": "Logi dostępu nie mówią, która usługa wykonała operację."
+    },
+    {
+      "question": "Brak tożsamości w logach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tożsamość SPIFFE w logach i audycie",
+        "B": "Klient z keystore z certyfikatem od CA usług",
+        "C": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "D": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rozliczalność.",
+      "code": "Logi dostępu nie mówią, która usługa wykonała operację."
+    },
+    {
+      "question": "Istio PERMISSIVE — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "PeerAuthentication w trybie PERMISSIVE",
+        "B": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "C": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "D": "Serwer nie ufa CA certyfikatu klienta"
+      },
+      "correct": "A",
+      "explanation": "Siatka usług.",
+      "code": "Po wdrożeniu Istio ruch nadal przychodzi bez mTLS."
+    },
+    {
+      "question": "Istio PERMISSIVE — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać daty certyfikatu w keystore klienta",
+        "B": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "C": "openssl s_client: Acceptable client certificate CA names",
+        "D": "Sprawdzić politykę PeerAuthentication"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Siatka usług.",
+      "code": "Po wdrożeniu Istio ruch nadal przychodzi bez mTLS."
+    },
+    {
+      "question": "Istio PERMISSIVE — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient z keystore z certyfikatem od CA usług",
+        "B": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "C": "Tryb STRICT po migracji wszystkich klientów",
+        "D": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Siatka usług.",
+      "code": "Po wdrożeniu Istio ruch nadal przychodzi bez mTLS."
+    },
+    {
+      "question": "Klient nie widzi CertificateRequest — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "B": "Lista CA w CertificateRequest nie pasuje do wystawcy certyfikatu klienta",
+        "C": "Serwer nie ufa CA certyfikatu klienta",
+        "D": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)"
+      },
+      "correct": "B",
+      "explanation": "JSSE wybiera certyfikat po CA.",
+      "code": "Klient ma keystore, ale nie wysyła certyfikatu."
+    },
+    {
+      "question": "Klient nie widzi CertificateRequest — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać daty certyfikatu w keystore klienta",
+        "B": "javax.net.debug: certificate_authorities w CertificateRequest",
+        "C": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "D": "openssl s_client: Acceptable client certificate CA names"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JSSE wybiera certyfikat po CA.",
+      "code": "Klient ma keystore, ale nie wysyła certyfikatu."
+    },
+    {
+      "question": "Klient nie widzi CertificateRequest — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "B": "Klient z keystore z certyfikatem od CA usług",
+        "C": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "D": "Certyfikat od CA z listy lub poprawny truststore serwera"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JSSE wybiera certyfikat po CA.",
+      "code": "Klient ma keystore, ale nie wysyła certyfikatu."
+    },
+    {
+      "question": "Certyfikat z kluczem RSA 1024 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer nie ufa CA certyfikatu klienta",
+        "B": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "C": "Zbyt słaby klucz (jdk.certpath.disabledAlgorithms / polityka serwera)",
+        "D": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)"
+      },
+      "correct": "C",
+      "explanation": "Polityka algorytmów.",
+      "code": "Klient z certyfikatem RSA 1024 jest odrzucany."
+    },
+    {
+      "question": "Certyfikat z kluczem RSA 1024 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odczytać długość klucza",
+        "B": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "C": "openssl s_client: Acceptable client certificate CA names",
+        "D": "Odczytać daty certyfikatu w keystore klienta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Polityka algorytmów.",
+      "code": "Klient z certyfikatem RSA 1024 jest odrzucany."
+    },
+    {
+      "question": "Certyfikat z kluczem RSA 1024 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient z keystore z certyfikatem od CA usług",
+        "B": "Klucz EC P-256 lub RSA ≥ 2048",
+        "C": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "D": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Polityka algorytmów.",
+      "code": "Klient z certyfikatem RSA 1024 jest odrzucany."
+    },
+    {
+      "question": "mTLS do bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Konfiguracja sterownika bez sslcert/sslkey",
+        "B": "Serwer nie ufa CA certyfikatu klienta",
+        "C": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "D": "Certyfikat klienta wygasł, rotacja nie zadziałała"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 07/12.",
+      "code": "PostgreSQL wymaga certyfikatu klienta, a aplikacja łączy się hasłem."
+    },
+    {
+      "question": "mTLS do bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "B": "openssl s_client: Acceptable client certificate CA names",
+        "C": "Sprawdzić parametry połączenia JDBC",
+        "D": "Odczytać daty certyfikatu w keystore klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 07/12.",
+      "code": "PostgreSQL wymaga certyfikatu klienta, a aplikacja łączy się hasłem."
+    },
+    {
+      "question": "mTLS do bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "B": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "C": "Klient z keystore z certyfikatem od CA usług",
+        "D": "sslmode=verify-full, sslcert, sslkey (PK8) i sslrootcert"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 07/12.",
+      "code": "PostgreSQL wymaga certyfikatu klienta, a aplikacja łączy się hasłem."
+    },
+    {
+      "question": "Kopiowany keystore — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "B": "Serwer nie ufa CA certyfikatu klienta",
+        "C": "Wspólna tożsamość uniemożliwia rozróżnienie i autoryzację",
+        "D": "Certyfikat klienta wygasł, rotacja nie zadziałała"
+      },
+      "correct": "C",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Ten sam keystore klienta jest używany przez pięć różnych usług."
+    },
+    {
+      "question": "Kopiowany keystore — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "B": "Porównać certyfikaty używane przez usługi",
+        "C": "Odczytać daty certyfikatu w keystore klienta",
+        "D": "openssl s_client: Acceptable client certificate CA names"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najmniejsze uprawnienia.",
+      "code": "Ten sam keystore klienta jest używany przez pięć różnych usług."
+    },
+    {
+      "question": "Kopiowany keystore — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "B": "Klient z keystore z certyfikatem od CA usług",
+        "C": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "D": "Osobna tożsamość i certyfikat dla każdej usługi"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najmniejsze uprawnienia.",
+      "code": "Ten sam keystore klienta jest używany przez pięć różnych usług."
+    },
+    {
+      "question": "Odwołanie certyfikatu klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Długie certyfikaty i brak odwołań w mTLS",
+        "B": "Serwer nie ufa CA certyfikatu klienta",
+        "C": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "D": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)"
+      },
+      "correct": "A",
+      "explanation": "Krótkie certyfikaty.",
+      "code": "Przejęty pod ma certyfikat ważny jeszcze 30 dni."
+    },
+    {
+      "question": "Odwołanie certyfikatu klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "B": "openssl s_client: Acceptable client certificate CA names",
+        "C": "Odczytać daty certyfikatu w keystore klienta",
+        "D": "Sprawdzić czas życia certyfikatów usług"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Krótkie certyfikaty.",
+      "code": "Przejęty pod ma certyfikat ważny jeszcze 30 dni."
+    },
+    {
+      "question": "Odwołanie certyfikatu klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikaty na godziny i blokada tożsamości w autoryzacji",
+        "B": "Klient z keystore z certyfikatem od CA usług",
+        "C": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "D": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Krótkie certyfikaty.",
+      "code": "Przejęty pod ma certyfikat ważny jeszcze 30 dni."
+    },
+    {
+      "question": "Weryfikacja nazwy serwera przy mTLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "B": "Serwer nie ufa CA certyfikatu klienta",
+        "C": "Uwierzytelnienie tylko w jedną stronę faktycznie",
+        "D": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)"
+      },
+      "correct": "C",
+      "explanation": "Mutual = obie strony.",
+      "code": "Klient z mTLS nie sprawdza nazwy serwera."
+    },
+    {
+      "question": "Weryfikacja nazwy serwera przy mTLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "B": "Sprawdzić endpoint identification klienta",
+        "C": "openssl s_client: Acceptable client certificate CA names",
+        "D": "Odczytać daty certyfikatu w keystore klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Mutual = obie strony.",
+      "code": "Klient z mTLS nie sprawdza nazwy serwera."
+    },
+    {
+      "question": "Weryfikacja nazwy serwera przy mTLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera",
+        "B": "Weryfikacja nazwy serwera także przy mTLS",
+        "C": "Klient z keystore z certyfikatem od CA usług",
+        "D": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Mutual = obie strony.",
+      "code": "Klient z mTLS nie sprawdza nazwy serwera."
+    },
+    {
+      "question": "Test tylko pozytywny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat klienta wygasł, rotacja nie zadziałała",
+        "B": "Klient nie wysłał certyfikatu (brak keystore lub żaden certyfikat nie pasuje do CA z CertificateRequest)",
+        "C": "Serwer nie ufa CA certyfikatu klienta",
+        "D": "Brak testów negatywnych"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium jako wzór.",
+      "code": "Testy mTLS sprawdzają tylko poprawnego klienta."
+    },
+    {
+      "question": "Test tylko pozytywny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client: Acceptable client certificate CA names",
+        "B": "javax.net.debug=ssl:handshake: czy klient zobaczył CertificateRequest i co wysłał",
+        "C": "Dodać przypadki bez certyfikatu, z obcego CA i bez uprawnień",
+        "D": "Odczytać daty certyfikatu w keystore klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium jako wzór.",
+      "code": "Testy mTLS sprawdzają tylko poprawnego klienta."
+    },
+    {
+      "question": "Test tylko pozytywny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Testy integracyjne odrzucają wszystkie złe przypadki",
+        "B": "Automatyczna rotacja i alert na wygasanie certyfikatów klientów",
+        "C": "Klient z keystore z certyfikatem od CA usług",
+        "D": "Certyfikat klienta od CA usług lub CA dodane do truststore serwera"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium jako wzór.",
+      "code": "Testy mTLS sprawdzają tylko poprawnego klienta."
+    },
+    {
+      "question": "Która wiadomość TLS prosi klienta o certyfikat?",
+      "options": {
+        "A": "EncryptedExtensions",
+        "B": "ServerHello",
+        "C": "CertificateRequest",
+        "D": "NewSessionTicket"
+      },
+      "correct": "C",
+      "explanation": "Serwer → klient."
+    },
+    {
+      "question": "Co klient wysyła przy mTLS oprócz certyfikatu?",
+      "options": {
+        "A": "CertificateVerify (podpis nad przebiegiem)",
+        "B": "Klucz prywatny",
+        "C": "Hasło",
+        "D": "CSR"
+      },
+      "correct": "A",
+      "explanation": "Dowód posiadania klucza."
+    },
+    {
+      "question": "Jakie EKU musi mieć certyfikat klienta?",
+      "options": {
+        "A": "OCSPSigning",
+        "B": "codeSigning",
+        "C": "serverAuth",
+        "D": "clientAuth"
+      },
+      "correct": "D",
+      "explanation": "TLS Web Client Authentication."
+    },
+    {
+      "question": "Jaki alert TLS 1.3 dostaje klient bez certyfikatu?",
+      "options": {
+        "A": "protocol_version",
+        "B": "certificate_required",
+        "C": "bad_record_mac",
+        "D": "unknown_ca"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki alert dostaje klient z certyfikatem od obcego CA?",
+      "options": {
+        "A": "unknown_ca",
+        "B": "certificate_expired",
+        "C": "handshake_failure",
+        "D": "certificate_required"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki alert dostał klient z EKU serverAuth?",
+      "options": {
+        "A": "unknown_ca",
+        "B": "unsupported_certificate",
+        "C": "certificate_expired",
+        "D": "bad_certificate"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co oznacza client-auth=need w Spring Boot?",
+      "options": {
+        "A": "Wymagany tylko dla POST",
+        "B": "Opcjonalny",
+        "C": "Wyłączony",
+        "D": "Certyfikat klienta jest wymagany"
+      },
+      "correct": "D",
+      "explanation": "need / want / none."
+    },
+    {
+      "question": "Jak wygląda SPIFFE ID?",
+      "options": {
+        "A": "urn:spiffe:usługa",
+        "B": "https://spiffe/usługa",
+        "C": "spiffe://zaufana-domena/ścieżka",
+        "D": "CN=usługa"
+      },
+      "correct": "C",
+      "explanation": "W SAN URI."
+    },
+    {
+      "question": "Gdzie w certyfikacie umieszcza się SPIFFE ID?",
+      "options": {
+        "A": "W EKU",
+        "B": "W CN",
+        "C": "W issuer",
+        "D": "W SAN jako URI"
+      },
+      "correct": "D",
+      "explanation": "X.509-SVID."
+    },
+    {
+      "question": "Co powinien zawierać truststore serwera mTLS?",
+      "options": {
+        "A": "Certyfikaty serwerów",
+        "B": "Wyłącznie CA usług",
+        "C": "cacerts JDK",
+        "D": "Wszystkie CA systemu"
+      },
+      "correct": "B",
+      "explanation": "Najmniejsze zaufanie."
+    },
+    {
+      "question": "Skąd domyślnie Spring Security x509() bierze nazwę użytkownika?",
+      "options": {
+        "A": "Z issuer",
+        "B": "Z SAN URI",
+        "C": "Z CN w subject",
+        "D": "Z numeru seryjnego"
+      },
+      "correct": "C",
+      "explanation": "subjectPrincipalRegex."
+    },
+    {
+      "question": "Jak przekazać certyfikat klienta z nginx do aplikacji?",
+      "options": {
+        "A": "Nagłówkiem (np. $ssl_client_escaped_cert) przez zaufany kanał",
+        "B": "Przez DNS",
+        "C": "Nie da się",
+        "D": "W ciasteczku"
+      },
+      "correct": "A",
+      "explanation": "Aplikacja ufa tylko proxy."
+    },
+    {
+      "question": "Czym różni się uwierzytelnienie od autoryzacji w mTLS?",
+      "options": {
+        "A": "Autoryzacja jest w CA",
+        "B": "Niczym",
+        "C": "TLS daje uprawnienia",
+        "D": "TLS potwierdza tożsamość, aplikacja decyduje o uprawnieniach"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: billing."
+    },
+    {
+      "question": "Jaki tryb Istio wymusza mTLS?",
+      "options": {
+        "A": "PERMISSIVE",
+        "B": "STRICT",
+        "C": "DISABLE",
+        "D": "UNSET"
+      },
+      "correct": "B",
+      "explanation": "PeerAuthentication."
+    },
+    {
+      "question": "Jaką tożsamość miał klient reports w laboratorium?",
+      "options": {
+        "A": "spiffe://atlas.test/ns/app/sa/reports",
+        "B": "CN=reports",
+        "C": "reports.atlas.test",
+        "D": "spiffe://atlas.test/reports"
+      },
+      "correct": "A",
+      "explanation": "SAN URI."
+    },
+    {
+      "question": "Jaką rolę dostał reports w laboratorium?",
+      "options": {
+        "A": "PAYOUTS_APPROVE",
+        "B": "brak",
+        "C": "PAYOUTS_READ",
+        "D": "ADMIN"
+      },
+      "correct": "C",
+      "explanation": "Mapowanie tożsamości."
+    },
+    {
+      "question": "Co się stało z billing w laboratorium?",
+      "options": {
+        "A": "Pełny dostęp",
+        "B": "Odrzucenie w TLS",
+        "C": "unknown_ca",
+        "D": "TLS OK, odmowa w aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Brak roli."
+    },
+    {
+      "question": "Ile przypadków w laboratorium zostało odrzuconych w TLS?",
+      "options": {
+        "A": "1",
+        "B": "6",
+        "C": "4",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "Brak, wygasły, EKU, obce CA."
+    },
+    {
+      "question": "Co jest potrzebne przy rotacji CA usług?",
+      "options": {
+        "A": "Restart wszystkich usług jednocześnie",
+        "B": "Oba CA w truststore serwerów na czas przejścia",
+        "C": "Nowe SPIFFE ID",
+        "D": "Wyłączenie mTLS"
+      },
+      "correct": "B",
+      "explanation": "Nakładanie."
+    },
+    {
+      "question": "Kiedy w TLS 1.3 klient dowiaduje się o odrzuceniu jego certyfikatu?",
+      "options": {
+        "A": "Po wysłaniu Finished — przy pierwszym odczycie",
+        "B": "Przed ServerHello",
+        "C": "Po 30 s",
+        "D": "Nigdy"
+      },
+      "correct": "A",
+      "explanation": "JDK: wyjątek przy odczycie."
+    },
+    {
+      "question": "„brak certyfikatu klienta” — jaki jest wynik?",
+      "options": {
+        "A": "TLS OK, odmowa w aplikacji (403)",
+        "B": "Odrzucenie w TLS (alert certificate_expired)",
+        "C": "Dostęp (rola PAYOUTS_READ)",
+        "D": "Odrzucenie w TLS (alert certificate_required)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „brak certyfikatu klienta”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„brak certyfikatu klienta” — na którym etapie zapada decyzja?",
+      "options": {
+        "A": "W bazie danych",
+        "B": "W handshake’u TLS (uwierzytelnienie)",
+        "C": "W aplikacji (autoryzacja)",
+        "D": "W DNS"
+      },
+      "correct": "B",
+      "explanation": "Dwie różne decyzje.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „brak certyfikatu klienta”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„reports (poprawny)” — jaki jest wynik?",
+      "options": {
+        "A": "Dostęp (rola PAYOUTS_READ)",
+        "B": "Odrzucenie w TLS (alert certificate_expired)",
+        "C": "Odrzucenie w TLS (alert certificate_required)",
+        "D": "TLS OK, odmowa w aplikacji (403)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „reports (poprawny)”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„reports (poprawny)” — na którym etapie zapada decyzja?",
+      "options": {
+        "A": "W handshake’u TLS (uwierzytelnienie)",
+        "B": "W DNS",
+        "C": "W aplikacji (autoryzacja)",
+        "D": "W load balancerze L4"
+      },
+      "correct": "C",
+      "explanation": "Dwie różne decyzje.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „reports (poprawny)”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„billing (poprawny, brak uprawnień)” — jaki jest wynik?",
+      "options": {
+        "A": "Dostęp (rola PAYOUTS_READ)",
+        "B": "TLS OK, odmowa w aplikacji (403)",
+        "C": "Odrzucenie w TLS (alert certificate_required)",
+        "D": "Odrzucenie w TLS (alert certificate_expired)"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „billing (poprawny, brak uprawnień)”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„billing (poprawny, brak uprawnień)” — na którym etapie zapada decyzja?",
+      "options": {
+        "A": "W DNS",
+        "B": "W load balancerze L4",
+        "C": "W handshake’u TLS (uwierzytelnienie)",
+        "D": "W aplikacji (autoryzacja)"
+      },
+      "correct": "D",
+      "explanation": "Dwie różne decyzje.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „billing (poprawny, brak uprawnień)”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„reports, certyfikat wygasły” — jaki jest wynik?",
+      "options": {
+        "A": "Odrzucenie w TLS (alert certificate_expired)",
+        "B": "TLS OK, odmowa w aplikacji (403)",
+        "C": "Odrzucenie w TLS (alert certificate_required)",
+        "D": "Dostęp (rola PAYOUTS_READ)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „reports, certyfikat wygasły”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„reports, certyfikat wygasły” — na którym etapie zapada decyzja?",
+      "options": {
+        "A": "W bazie danych",
+        "B": "W aplikacji (autoryzacja)",
+        "C": "W handshake’u TLS (uwierzytelnienie)",
+        "D": "W DNS"
+      },
+      "correct": "C",
+      "explanation": "Dwie różne decyzje.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „reports, certyfikat wygasły”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„reports, EKU tylko serverAuth” — jaki jest wynik?",
+      "options": {
+        "A": "Odrzucenie w TLS (alert unsupported_certificate)",
+        "B": "TLS OK, odmowa w aplikacji (403)",
+        "C": "Odrzucenie w TLS (alert certificate_required)",
+        "D": "Dostęp (rola PAYOUTS_READ)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „reports, EKU tylko serverAuth”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„reports, EKU tylko serverAuth” — na którym etapie zapada decyzja?",
+      "options": {
+        "A": "W aplikacji (autoryzacja)",
+        "B": "W DNS",
+        "C": "W bazie danych",
+        "D": "W handshake’u TLS (uwierzytelnienie)"
+      },
+      "correct": "D",
+      "explanation": "Dwie różne decyzje.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „reports, EKU tylko serverAuth”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„obce CA” — jaki jest wynik?",
+      "options": {
+        "A": "Odrzucenie w TLS (alert certificate_required)",
+        "B": "TLS OK, odmowa w aplikacji (403)",
+        "C": "Odrzucenie w TLS (alert unknown_ca)",
+        "D": "Dostęp (rola PAYOUTS_READ)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „obce CA”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "„obce CA” — na którym etapie zapada decyzja?",
+      "options": {
+        "A": "W DNS",
+        "B": "W handshake’u TLS (uwierzytelnienie)",
+        "C": "W aplikacji (autoryzacja)",
+        "D": "W bazie danych"
+      },
+      "correct": "B",
+      "explanation": "Dwie różne decyzje.",
+      "code": "Serwer usługi wypłat: client-auth=need, truststore z CA usług Atlas, autoryzacja: reports → PAYOUTS_READ, payout-approver → PAYOUTS_APPROVE. Klient: „obce CA”. Jaki będzie wynik po stronie serwera i klienta?"
+    },
+    {
+      "question": "Ile odnowień dziennie dla 30 usług?",
+      "options": {
+        "A": "45",
+        "B": "720",
+        "C": "16",
+        "D": "30"
+      },
+      "correct": "A",
+      "explanation": "1,5 × 30.",
+      "code": "Certyfikaty usług są wystawiane na 24 h i odnawiane po 16 h. Ile razy dziennie każda z 30 usług przeładowuje certyfikat i ile godzin zapasu ma zespół, jeśli wystawianie przestanie działać tuż po odnowieniu?"
+    },
+    {
+      "question": "Ile godzin zostaje od pierwszej nieudanej próby odnowienia do wygaśnięcia?",
+      "options": {
+        "A": "16",
+        "B": "8",
+        "C": "0",
+        "D": "24"
+      },
+      "correct": "B",
+      "explanation": "24 − 16.",
+      "code": "Certyfikaty usług są wystawiane na 24 h i odnawiane po 16 h. Ile razy dziennie każda z 30 usług przeładowuje certyfikat i ile godzin zapasu ma zespół, jeśli wystawianie przestanie działać tuż po odnowieniu?"
+    },
+    {
+      "question": "Co jest główną przyczyną podatności?",
+      "options": {
+        "A": "TLS 1.3",
+        "B": "Brak ALPN",
+        "C": "Za krótkie certyfikaty",
+        "D": "Truststore z publicznymi CA w serwerze mTLS"
+      },
+      "correct": "D",
+      "explanation": "Każde CA w truststore może wystawić tożsamość.",
+      "code": "Serwer mTLS ma w truststore cacerts JDK i mapuje tożsamość po CN. Opisz atak i naprawę."
+    },
+    {
+      "question": "Skąd bezpieczniej brać tożsamość?",
+      "options": {
+        "A": "Z adresu IP",
+        "B": "Z nagłówka User-Agent",
+        "C": "Z SAN URI (SPIFFE) od CA usług",
+        "D": "Z CN"
+      },
+      "correct": "C",
+      "explanation": "Struktura i jedno CA.",
+      "code": "Serwer mTLS ma w truststore cacerts JDK i mapuje tożsamość po CN. Opisz atak i naprawę."
+    },
+    {
+      "question": "Co musi zrobić proxy z nagłówkiem od klienta?",
+      "options": {
+        "A": "Przekazać bez zmian",
+        "B": "Zaszyfrować",
+        "C": "Nadpisać go własną wartością",
+        "D": "Usunąć certyfikat"
+      },
+      "correct": "C",
+      "explanation": "Inaczej podszycie.",
+      "code": "Aplikacja za nginx odczytuje tożsamość z nagłówka X-Forwarded-Client-Cert. W jakich warunkach jest to bezpieczne?"
+    },
+    {
+      "question": "Jak zapewnić, że aplikacja nie dostanie ruchu z pominięciem proxy?",
+      "options": {
+        "A": "Długie hasło",
+        "B": "NetworkPolicy/mTLS tylko z proxy",
+        "C": "Baner",
+        "D": "Krótszy TTL DNS"
+      },
+      "correct": "B",
+      "explanation": "Zero Trust.",
+      "code": "Aplikacja za nginx odczytuje tożsamość z nagłówka X-Forwarded-Client-Cert. W jakich warunkach jest to bezpieczne?"
+    },
+    {
+      "question": "Dlaczego klient nie wysłał certyfikatu?",
+      "options": {
+        "A": "Żaden certyfikat w keystore nie pasował do CA z CertificateRequest",
+        "B": "Brak SNI",
+        "C": "Brak sieci",
+        "D": "Za stary JDK"
+      },
+      "correct": "A",
+      "explanation": "Wybór KeyManagera.",
+      "code": "Klient Java ma keystore z certyfikatem od CA „Atlas Service Issuing”, ale serwer odpowiada certificate_required. W javax.net.debug widać CertificateRequest z certificate_authorities: „CN=Partner Root”. Co się dzieje?"
+    },
+    {
+      "question": "Jaki alert dostał klient?",
+      "options": {
+        "A": "bad_certificate",
+        "B": "unknown_ca",
+        "C": "handshake_failure",
+        "D": "certificate_required"
+      },
+      "correct": "D",
+      "explanation": "TLS 1.3.",
+      "code": "Klient Java ma keystore z certyfikatem od CA „Atlas Service Issuing”, ale serwer odpowiada certificate_required. W javax.net.debug widać CertificateRequest z certificate_authorities: „CN=Partner Root”. Co się dzieje?"
+    }
+  ]
 }
