@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Komunikaty zamiast wywołań",
+      "body": "Systemy rozproszone coraz częściej rozmawiają asynchronicznie: zamówienie trafia do kolejki RabbitMQ, zdarzenia domenowe do Kafki, czujniki w hali publikują pomiary przez MQTT, a urządzenia na baterii odpowiadają przez CoAP. Brokery stają się centralnym nerwem firmy — i celem: otwarty broker MQTT bez hasła ujawnia dane z fabryki i pozwala sterować urządzeniami, Kafka bez ACL pozwala każdemu serwisowi czytać zdarzenia płatności, a RabbitMQ z kontem guest/guest dostępnym z sieci to klasyk audytów.\n\nW tej lekcji poznasz model publish/subscribe kontra kolejki, MQTT (topiki, wildcardy, QoS 0/1/2, retained, Last Will), AMQP 0-9-1 (exchange, queue, binding) i AMQP 1.0, protokół Kafki (binarny, partycje, klucze) i CoAP na UDP, a także zabezpieczanie brokerów: TLS, uwierzytelnianie i ACL. Laboratorium uruchamia własny broker MQTT z ACL i bez, symuluje routing RabbitMQ, liczy partycje Kafki prawdziwym murmur2 i wysyła zapytanie CoAP.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Pub/sub i kolejki",
+      "body": "Kolejka (point-to-point): wiadomość odbiera jeden konsument z grupy — rozdzielanie pracy (zadania, zamówienia do obsługi). Publish/subscribe: wiadomość trafia do wszystkich subskrybentów tematu — rozgłaszanie zdarzeń. Kafka łączy oba modele: temat podzielony na partycje, każda grupa konsumentów dostaje wszystkie wiadomości, a w ramach grupy każda partycja ma jednego konsumenta; wiadomości zostają w logu (retencja) i można je czytać ponownie.\n\nGwarancje dostarczenia: at-most-once (może zginąć), at-least-once (może się powtórzyć — konsument musi być idempotentny), exactly-once (w Kafce: idempotentny producent + transakcje, w obrębie Kafki). Kolejność: w MQTT i AMQP w obrębie kanału/kolejki, w Kafce — w obrębie partycji, dlatego klucz (np. id klienta) decyduje o partycji.",
+      "code": null,
+      "image": "netsec/ns08-08-1.svg",
+      "imageAlt": "Modele komunikacji. Kolejka: jeden konsument: podział pracy: RabbitMQ, SQS. Pub/sub: wszyscy subskrybenci: rozgłaszanie: MQTT, SNS. Log (Kafka): partycje, offsety: grupy konsumentów: retencja, odtwarzanie. At-least-once wymaga idempotentnych konsumentów."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Tablica ogłoszeń, sortownia i dziennik",
+      "body": "MQTT to tablica ogłoszeń z przegródkami (topiki): czujnik przypina kartkę do „hala/1/czujnik-17/temperatura”, a każdy, kto obserwuje tę przegródkę (lub całą „hala/+/+/temperatura”), dostaje kopię. RabbitMQ to sortownia pocztowa: listy trafiają do sortowni (exchange), która według reguł (binding) wrzuca je do skrzynek (kolejek), z których odbierają adresaci. Kafka to dziennik pokładowy podzielony na tomy (partycje): wpisy się dopisuje, nie usuwa; każdy czytelnik ma własną zakładkę (offset) i może wrócić do dowolnej strony.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "MQTT na drucie: hasło, Last Will i retained",
+      "body": "Laboratorium: czujnik-17 łączy się z brokerem (CONNECT z loginem i hasłem), publikuje status „online” (QoS 1, retained), dwa pomiary i — bez ACL — fałszywy pomiar w imieniu innego czujnika, po czym połączenie zostaje zerwane. Bez TLS w przechwyceniu (919 B) widać login, hasło S3nsor!17 i wszystkie wartości.\n\nDashboard (subskrypcje hala/+/+/temperatura i status) dostał: hala/1/czujnik-17/status = online; hala/1/czujnik-17/temperatura = 21.4; hala/1/czujnik-17/temperatura = 21.6; hala/2/czujnik-99/temperatura = 99.9; hala/1/czujnik-17/status = offline. Ostatni wpis to Last Will — wiadomość „offline”, którą broker opublikował sam po zerwaniu połączenia. Klient, który podłączył się później, od razu dostał zachowaną (retained) wartość: hala/1/czujnik-17/status = offline. Intruz z subskrypcją „#” dostał SUBACK 1 (przyjęto) i 5 wiadomości — wszystko, co płynęło przez broker.",
+      "code": null,
+      "image": "netsec/ns08-08-2.svg",
+      "imageAlt": "MQTT w laboratorium. CONNECT: login + hasło jawnie: bez TLS: CONNACK 5 przy złym. Wiadomości: QoS 1 → PUBACK: retained „online”: Will „offline”. Bez ACL: intruz: „#”: wszystkie wiadomości: podszycie pod czujnik. TLS 8883, konto per urządzenie, ACL."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Spring: RabbitMQ i Kafka z TLS i uwierzytelnianiem",
+      "body": "Spring Boot konfiguruje połączenia do brokerów właściwościami; kluczowe: TLS, osobne konto per usługa, potwierdzenia i idempotencja po stronie konsumenta.",
+      "code": "# RabbitMQ (AMQP 0-9-1 przez TLS 5671)\nspring.rabbitmq.host=mq.atlas.test\nspring.rabbitmq.port=5671\nspring.rabbitmq.ssl.enabled=true\nspring.rabbitmq.username=svc-orders\nspring.rabbitmq.password=${RABBIT_PASSWORD}\nspring.rabbitmq.publisher-confirm-type=correlated\nspring.rabbitmq.listener.simple.acknowledge-mode=auto\n\n# Kafka (SASL_SSL + SCRAM)\nspring.kafka.bootstrap-servers=kafka-1.atlas.test:9093\nspring.kafka.security.protocol=SASL_SSL\nspring.kafka.properties.sasl.mechanism=SCRAM-SHA-512\nspring.kafka.properties.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username=\"svc-billing\" password=\"${KAFKA_PASSWORD}\";\nspring.kafka.producer.properties.enable.idempotence=true\nspring.kafka.producer.acks=all\n\n@KafkaListener(topics = \"payments\", groupId = \"billing\")\nvoid on(ConsumerRecord<String, PaymentEvent> r) {\n  if (processed.exists(r.value().eventId())) return;    // at-least-once → idempotencja\n  billing.apply(r.value()); processed.save(r.value().eventId());\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: MQTT, AMQP, Kafka, CoAP",
+      "body": "Skrypt Pythona: broker MQTT 3.1.1 (CONNECT, SUBSCRIBE z + i #, PUBLISH QoS 0/1, retained, Last Will, ACL), rejestrujący proxy; routing exchange RabbitMQ; murmur2 z Kafki sprawdzony wektorami z testów Kafki; żądanie ApiVersions; CoAP GET przez UDP.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns08_08_messaging_lab.py\n\nMQTT bez ACL: intruz „#” → SUBACK 1, 5 wiadomości; hasło widoczne w 919 B\nMQTT z ACL:   intruz „#” → SUBACK 128 (0x80 = odmowa), wiadomości: 0; odrzucona publikacja: czujnik-17 → hala/2/czujnik-99/temperatura\nLast Will po zerwaniu: status offline; nowy klient dostaje retained „offline”\nzłe hasło → CONNACK 5 (not authorized); QoS 1 → PUBACK (typ 4)\nAMQP: orders/order.created → q-billing; events/order.pl.created → q-audit, q-orders-all, q-pl\nKafka (6 partycji): klient-1001→3, klient-1002→1, klient-1003→0, klient-1001→3, klient-2002→2, klient-1001→3\nKafka ApiVersions: 000000130012000000000007000961746c61732d617070 (23 B)\nCoAP GET /hala/1/temperatura: 25 B → ACK 2.05 „21.4” (13 B); HTTP: 106 B samego żądania\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Zabezpieczanie brokera",
+      "body": "1. TLS na wszystkich połączeniach: MQTT 8883, AMQPS 5671, Kafka SASL_SSL (zwykle 9093), CoAP przez DTLS (5684) lub OSCORE.\n2. Uwierzytelnianie: osobne konto (lub certyfikat klienta) per usługa i per urządzenie; brak kont domyślnych (guest/guest RabbitMQ działa tylko z localhost — nie zmieniaj tego), brak anonimowego dostępu (Mosquitto 2.x domyślnie go blokuje).\n3. Autoryzacja: ACL na topiki i operacje (MQTT: czujnik pisze tylko do swojego poddrzewa; Kafka: ACL per temat i grupa; RabbitMQ: vhost i uprawnienia configure/write/read).\n4. Sieć: brokery w segmencie wewnętrznym, panel zarządzania (RabbitMQ 15672, Kafka UI, ZooKeeper 2181) niedostępny publicznie.\n5. Limity: rozmiar wiadomości, liczba połączeń i subskrypcji, kwoty Kafki — ochrona przed DoS.\n6. Dane: nie przesyłaj sekretów w treści; szyfrowanie na poziomie pola dla danych wrażliwych; retencja zgodna z RODO.\n7. Schematy (Schema Registry, walidacja JSON) — chronią konsumentów przed złośliwymi lub błędnymi wiadomościami.\n8. Monitoring: nieudane logowania, odmowy ACL, nagły wzrost subskrypcji z wildcardami.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "MQTT w szczegółach",
+      "body": "MQTT (TCP 1883, TLS 8883, także przez WebSocket) to lekki protokół pub/sub dla IoT. Pakiety: CONNECT (client id, login, hasło, keep-alive, Last Will), CONNACK, PUBLISH, PUBACK, SUBSCRIBE/SUBACK, PINGREQ, DISCONNECT. Topiki to ścieżki z „/”; w subskrypcjach „+” zastępuje jeden poziom, „#” wszystkie pozostałe. QoS 0 — co najwyżej raz (bez potwierdzenia), QoS 1 — co najmniej raz (PUBACK, możliwe duplikaty), QoS 2 — dokładnie raz (czteroetapowy PUBREC/PUBREL/PUBCOMP).\n\nRetained: broker zapamiętuje ostatnią wiadomość tematu i oddaje ją każdemu nowemu subskrybentowi. Last Will: wiadomość zarejestrowana w CONNECT, publikowana przez broker, gdy klient zniknie bez DISCONNECT — w laboratorium „offline” dla statusu czujnika. Bez ACL każdy zalogowany klient może subskrybować „#” i publikować do dowolnego tematu, także podszywając się pod inne urządzenia (w laboratorium fałszywy pomiar 99.9 dotarł do dashboardu); z ACL broker odrzucił „#” (SUBACK 0x80) i publikację poza poddrzewem czujnika.",
+      "code": null,
+      "image": "netsec/ns08-08-3.svg",
+      "imageAlt": "ACL brokera. Czujnik: write hala/+/%u/#: tylko swoje poddrzewo: cudze → DENIED. Dashboard: read …/temperatura: read …/status: bez #. Intruz: SUBSCRIBE #: SUBACK 0x80: 0 wiadomości. Laboratorium: z ACL fałszywy pomiar nie dotarł."
+    },
+    {
+      "type": "USAGE",
+      "heading": "AMQP, Kafka i CoAP",
+      "body": "AMQP 0-9-1 (RabbitMQ, 5672/5671): klient otwiera połączenie (nagłówek AMQP\\x00\\x00\\x09\\x01), kanały, deklaruje exchange, kolejki i bindingi. Exchange direct kieruje po dokładnym kluczu, topic — po wzorcu z „*” (jedno słowo) i „#” (zero lub więcej słów), fanout — do wszystkich. W laboratorium: events/order.pl.created → q-audit, q-orders-all, q-pl; events/user.de.login → q-audit; orders/order.cancelled → (brak kolejki — wiadomość odrzucona lub do alternate exchange). AMQP 1.0 (ActiveMQ Artemis, Azure Service Bus) to inny protokół o tej samej nazwie.\n\nKafka (9092/9093): własny binarny protokół na TCP — każde żądanie to długość, api_key, wersja, correlation id, client id (ApiVersions w laboratorium: 23 B). Producent wybiera partycję jako murmur2(klucz) mod liczba partycji — ten sam klucz zawsze trafia do tej samej partycji (klient-1001 → 3 trzy razy), co gwarantuje kolejność zdarzeń jednego klienta. CoAP (RFC 7252, UDP 5683, DTLS 5684): REST dla urządzeń z ograniczonymi zasobami — 4-bajtowy nagłówek, opcje (Uri-Path), wiadomości Confirmable z ACK; w laboratorium GET zajął 25 B, a odpowiedź 2.05 Content 13 B (żądanie HTTP z minimalnymi nagłówkami: 106 B).",
+      "code": null,
+      "image": "netsec/ns08-08-4.svg",
+      "imageAlt": "AMQP, Kafka, CoAP. AMQP 0-9-1: exchange → binding: direct / topic / fanout: 5672 / 5671. Kafka: murmur2(klucz) mod N: kolejność w partycji: SASL_SSL + ACL. CoAP: UDP 5683, nagłówek 4 B: CON → ACK 2.05: DTLS 5684. Ten sam klucz Kafki → ta sama partycja."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Broker jako otwarta tablica",
+      "body": "Najczęstsze błędy: broker MQTT na 1883 dostępny z Internetu bez hasła (Shodan pokazuje dziesiątki tysięcy — dane z fabryk, inteligentnych domów, telemetria pojazdów; publikacja do topiku sterującego = sterowanie urządzeniem), wspólne konto dla wszystkich urządzeń (przejęcie jednego czujnika = dostęp do wszystkich), brak ACL (subskrypcja „#”), hasła w CONNECT bez TLS, panel RabbitMQ 15672 publicznie, Kafka z PLAINTEXT i bez ACL w „zaufanej sieci”, ZooKeeper bez uwierzytelnienia.\n\nPo stronie aplikacji: brak idempotencji przy at-least-once (podwójne obciążenie klienta po ponowieniu), deserializacja Javy z niezaufanych wiadomości (ObjectInputStream, stary JMS ObjectMessage, Jackson z default typing — zdalne wykonanie kodu), brak dead-letter queue (zatrute wiadomości blokują kolejkę), klucz Kafki losowy, gdy potrzebna jest kolejność, zbyt duże wiadomości (pliki w brokerze zamiast odnośników do magazynu obiektów).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Jak wybierać",
+      "body": "RabbitMQ (AMQP): zadania i komendy między usługami, złożony routing, priorytety, TTL, DLQ, umiarkowane wolumeny. Kafka: strumienie zdarzeń, wysoka przepustowość, odtwarzanie historii, event sourcing, CDC (Debezium), wielu niezależnych konsumentów. MQTT: urządzenia IoT, słabe łącza, mobilne, miliony połączeń, prosty pub/sub (Mosquitto, EMQX, HiveMQ, AWS IoT Core z certyfikatami X.509 per urządzenie). CoAP: urządzenia na baterii, sieci 6LoWPAN/LwM2M. W chmurze: SQS/SNS, Pub/Sub, Event Hubs (z protokołem Kafki), Service Bus (AMQP 1.0).\n\nZ Javy: Spring AMQP, Spring for Apache Kafka, Eclipse Paho lub HiveMQ MQTT Client, Eclipse Californium (CoAP), Spring Cloud Stream jako abstrakcja. Testy: Testcontainers z prawdziwym brokerem. Observability: śledzenie rozproszone przez nagłówki wiadomości (traceparent w nagłówkach Kafki/AMQP).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Broker i konsument na skróty",
+      "body": "Mosquitto z anonimowym dostępem na 1883, Kafka PLAINTEXT, konsument deserializujący obiekty Javy i bez idempotencji.",
+      "code": "# mosquitto.conf\nlistener 1883 0.0.0.0\nallow_anonymous true\n\n# server.properties (Kafka)\nlisteners=PLAINTEXT://0.0.0.0:9092\nallow.everyone.if.no.acl.found=true\n\n// konsument\n@RabbitListener(queues = \"orders\")\nvoid on(Message m) throws Exception {\n  var o = (Order) new ObjectInputStream(new ByteArrayInputStream(m.getBody())).readObject();   // RCE\n  payments.charge(o);                                       // ponowienie = podwójne obciążenie\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "TLS, konta per klient, ACL, bezpieczna deserializacja",
+      "body": "Mosquitto z TLS, hasłami i ACL per urządzenie, Kafka SASL_SSL z ACL, konsument JSON ze schematem i idempotencją, DLQ.",
+      "code": "# mosquitto.conf\nlistener 8883\ncafile /etc/mosquitto/ca.crt\ncertfile /etc/mosquitto/server.crt\nkeyfile /etc/mosquitto/server.key\nrequire_certificate true                   # certyfikat per urządzenie\nuse_identity_as_username true\nallow_anonymous false\nacl_file /etc/mosquitto/acl\n# acl: pattern write hala/+/%u/#   |   user dashboard  topic read hala/+/+/temperatura\n\n# Kafka\nlisteners=SASL_SSL://0.0.0.0:9093\nallow.everyone.if.no.acl.found=false\n# kafka-acls --add --allow-principal User:svc-billing --operation Read --topic payments --group billing\n\n@RabbitListener(queues = \"orders\")\nvoid on(@Valid @Payload OrderDto o) {                       // Jackson do DTO, bez default typing\n  if (!processed.markIfNew(o.orderId())) return;\n  payments.charge(o);\n}   // błąd po N próbach → x-dead-letter-exchange"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Kolejka: jeden konsument wiadomości; pub/sub: wszyscy subskrybenci; Kafka: partycje, grupy konsumentów, log z retencją. MQTT: 1883/8883, topiki z + i #, QoS 0/1/2, retained, Last Will — bez ACL każdy czyta „#” i podszywa się pod urządzenia. AMQP 0-9-1: exchange (direct/topic/fanout) → binding → queue, 5672/5671. Kafka: binarny protokół, partycja = murmur2(klucz) mod N, kolejność w partycji, SASL_SSL + ACL. CoAP: UDP 5683, 4-bajtowy nagłówek, DTLS 5684. Zawsze TLS, konto per klient, ACL, limity, idempotentni konsumenci, bez deserializacji obiektów Javy.\n\nŹródła:\nMQTT Version 3.1.1 (OASIS) — https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html\nMQTT Version 5.0 — https://docs.oasis-open.org/mqtt/mqtt/v5.0/mqtt-v5.0.html\nRabbitMQ: Exchanges and routing — https://www.rabbitmq.com/tutorials/amqp-concepts\nRabbitMQ Access Control — https://www.rabbitmq.com/docs/access-control\nApache Kafka Protocol — https://kafka.apache.org/protocol\nApache Kafka Security — https://kafka.apache.org/documentation/#security\nRFC 7252 CoAP — https://www.rfc-editor.org/rfc/rfc7252.html\nMosquitto: Authentication methods — https://mosquitto.org/documentation/authentication-methods/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Broker MQTT w Shodanie — przygotuj analizę i test poprawki.\nZewnętrzny skan: broker firmy na 1883 przyjmuje połączenia anonimowe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Mosquitto 2 domyślnie blokuje.",
+      "solution": "Wniosek: allow_anonymous true i ekspozycja publiczna.\nSprawdzenie: Połączyć się i subskrybować $SYS/#.\nOdbiór: TLS, uwierzytelnianie, ACL, brak ekspozycji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Subskrypcja # — przygotuj analizę i test poprawki.\nKonto dashboardu odbiera telemetrię wszystkich klientów platformy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 0x80 z ACL.",
+      "solution": "Wniosek: Brak ACL — wildcard # na wszystkie topiki.\nSprawdzenie: Sprawdzić ACL i SUBACK.\nOdbiór: ACL per klient, odmowa # (SUBACK 0x80).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fałszywy pomiar — przygotuj analizę i test poprawki.\nDashboard pokazuje 99,9°C w hali 2, czujnik twierdzi, że nic nie wysłał.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: DENIED z ACL.",
+      "solution": "Wniosek: Inny klient publikuje w imieniu czujnika.\nSprawdzenie: Logi brokera: client id i użytkownik publikacji.\nOdbiór: ACL: zapis tylko do własnego poddrzewa (%u).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wspólne konto urządzeń — przygotuj analizę i test poprawki.\nWyciek firmware ujawnił login i hasło używane przez 10 000 urządzeń.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AWS IoT Core.",
+      "solution": "Wniosek: Jedno poświadczenie dla wszystkich.\nSprawdzenie: Analiza firmware.\nOdbiór: Certyfikat X.509 per urządzenie, rotacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasło MQTT w przechwyceniu — przygotuj analizę i test poprawki.\nAnaliza Wi-Fi w hali ujawnia hasła czujników.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: hasło widoczne.",
+      "solution": "Wniosek: MQTT na 1883 bez TLS.\nSprawdzenie: Przechwycić CONNECT.\nOdbiór: MQTT przez TLS 8883.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fałszywe „offline” — przygotuj analizę i test poprawki.\nStatus urządzenia skacze na offline, choć działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: Last Will.",
+      "solution": "Wniosek: Last Will publikowany przy zrywanych połączeniach (keep-alive, NAT).\nSprawdzenie: Logi rozłączeń i keep-alive.\nOdbiór: Dostrojenie keep-alive, status z retained i znacznikiem czasu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podwójne obciążenie — przygotuj analizę i test poprawki.\nKlient został obciążony dwa razy za jedno zamówienie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Gwarancje dostarczenia.",
+      "solution": "Wniosek: At-least-once bez idempotencji konsumenta.\nSprawdzenie: Sprawdzić identyfikator zdarzenia w obu obciążeniach.\nOdbiór: Idempotencja po eventId, outbox.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zdarzenia w złej kolejności — przygotuj analizę i test poprawki.\n„Zamówienie anulowane” przetworzone przed „zamówienie utworzone”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: ten sam klucz → ta sama partycja.",
+      "solution": "Wniosek: Różne partycje dla zdarzeń jednego zamówienia.\nSprawdzenie: Sprawdzić klucz producenta.\nOdbiór: Klucz = orderId.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kafka bez ACL — przygotuj analizę i test poprawki.\nNowy serwis analityczny bez zgody czyta temat payments.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najmniejsze uprawnienia.",
+      "solution": "Wniosek: allow.everyone.if.no.acl.found=true i PLAINTEXT.\nSprawdzenie: Lista ACL i listenerów.\nOdbiór: SASL_SSL, ACL per temat i grupa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "guest/guest z sieci — przygotuj analizę i test poprawki.\nAudyt: konto guest RabbitMQ działa zdalnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Domyślnie tylko localhost.",
+      "solution": "Wniosek: Zmieniona domyślna blokada loopback_users.\nSprawdzenie: Konfiguracja rabbitmq.conf.\nOdbiór: Usunięcie guest, konta per usługa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Panel 15672 publicznie — przygotuj analizę i test poprawki.\nPanel zarządzania RabbitMQ dostępny z Internetu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Powierzchnia ataku.",
+      "solution": "Wniosek: Ekspozycja interfejsu administracyjnego.\nSprawdzenie: Skan zewnętrzny.\nOdbiór: Dostęp tylko z sieci administracyjnej/VPN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ObjectMessage i RCE — przygotuj analizę i test poprawki.\nPentester wykonuje kod na serwerze, wysyłając spreparowaną wiadomość do kolejki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Deserializacja.",
+      "solution": "Wniosek: Deserializacja obiektów Javy z wiadomości.\nSprawdzenie: Przegląd konsumentów.\nOdbiór: JSON do DTO, allowlista typów, brak ObjectInputStream.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zatruta wiadomość — przygotuj analizę i test poprawki.\nKolejka stoi, jedna wiadomość powoduje wyjątek w pętli.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Odporność.",
+      "solution": "Wniosek: Brak dead-letter queue i limitu prób.\nSprawdzenie: Liczniki redelivery.\nOdbiór: DLQ po N próbach, alert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pliki w Kafce — przygotuj analizę i test poprawki.\nBroker zwalnia, wiadomości mają po 20 MB.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Claim check.",
+      "solution": "Wniosek: Duże ładunki w brokerze.\nSprawdzenie: Rozkład rozmiarów wiadomości.\nOdbiór: Plik w magazynie obiektów, w wiadomości odnośnik.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sterowanie przez MQTT — przygotuj analizę i test poprawki.\nKtoś opublikował polecenie otwarcia bramy na topik sterujący.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bezpieczeństwo IoT.",
+      "solution": "Wniosek: Brak autoryzacji publikacji do topików sterujących.\nSprawdzenie: Log publikacji.\nOdbiór: ACL, podpisywanie poleceń, potwierdzenie po stronie urządzenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ZooKeeper otwarty — przygotuj analizę i test poprawki.\nPort 2181 klastra Kafki dostępny bez uwierzytelnienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Migracja na KRaft.",
+      "solution": "Wniosek: Starszy klaster z ZooKeeperem bez SASL.\nSprawdzenie: Skan i konfiguracja.\nOdbiór: KRaft lub SASL na ZooKeeperze, segmentacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DoS przez subskrypcje — przygotuj analizę i test poprawki.\nJeden klient otworzył 50 000 subskrypcji i broker przestał odpowiadać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kwoty.",
+      "solution": "Wniosek: Brak limitów per klient.\nSprawdzenie: Metryki brokera.\nOdbiór: Limity połączeń, subskrypcji, rozmiaru wiadomości.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CoAP bez DTLS — przygotuj analizę i test poprawki.\nUrządzenia CoAP w sieci miejskiej odpowiadają każdemu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Amplifikacja UDP.",
+      "solution": "Wniosek: CoAP na 5683 bez zabezpieczeń, możliwa amplifikacja.\nSprawdzenie: Skan UDP 5683.\nOdbiór: DTLS/OSCORE, brak ekspozycji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retained z danymi osobowymi — przygotuj analizę i test poprawki.\nKażdy nowy subskrybent widzi ostatnią lokalizację pracownika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RODO.",
+      "solution": "Wniosek: Wiadomość retained z danymi wrażliwymi.\nSprawdzenie: Lista retained na brokerze.\nOdbiór: Brak retained dla danych osobowych, ACL, czyszczenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "AMQP 0-9-1 vs 1.0 — przygotuj analizę i test poprawki.\nKlient Qpid (AMQP 1.0) nie łączy się z RabbitMQ 3.x bez wtyczki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nagłówek AMQP 0-9-1.",
+      "solution": "Wniosek: Dwa różne protokoły o tej samej nazwie.\nSprawdzenie: Wersje protokołu.\nOdbiór: Wtyczka AMQP 1.0 lub właściwy klient.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Subskrypcje: (a) hala/+/+/temperatura, (b) hala/1/#, (c) hala/+/czujnik-17/status. Które pasują do: hala/1/czujnik-17/temperatura, hala/2/czujnik-99/temperatura, hala/1/czujnik-17/status, hala/1?",
+      "hint": "+ = jeden poziom, # = reszta (także zero poziomów).",
+      "solution": "hala/1/czujnik-17/temperatura: a, b. hala/2/czujnik-99/temperatura: a. hala/1/czujnik-17/status: b, c. hala/1: b (# obejmuje też poziom rodzica)."
+    },
+    {
+      "prompt": "Laboratorium bez ACL: czujnik-17 opublikował 99.9 do hala/2/czujnik-99/temperatura, a intruz z „#” dostał 5 wiadomości. Zaprojektuj ACL dla czujników i dashboardu w Mosquitto.",
+      "hint": "pattern z %u.",
+      "solution": "pattern write hala/+/%u/# (każdy czujnik pisze tylko do swojego poddrzewa — identyfikator z certyfikatu lub loginu); user dashboard: topic read hala/+/+/temperatura, topic read hala/+/+/status; brak read # dla kogokolwiek poza kontem audytowym. Laboratorium z ACL: SUBACK 128 dla intruza, publikacja do cudzego poddrzewa odrzucona."
+    },
+    {
+      "prompt": "Status czujnika: publikacja „online” z retained przy połączeniu i Last Will „offline” z retained. Opisz, co zobaczy dashboard: (1) w trakcie pracy, (2) po zerwaniu połączenia, (3) dashboard podłączony godzinę później.",
+      "hint": "Last Will + retained.",
+      "solution": "(1) online (retained). (2) broker publikuje Will „offline”, nadpisując retained. (3) nowy klient od razu dostaje retained „offline” — laboratorium: hala/1/czujnik-17/status = offline. Przy czystym DISCONNECT Will nie jest publikowany — urządzenie powinno samo wysłać „offline”."
+    },
+    {
+      "prompt": "Bindings: q-audit ← events „#”, q-pl ← events „*.pl.*”, q-orders-all ← events „order.#”. Dokąd trafią: order.pl.created, user.de.login, order, order.pl?",
+      "hint": "* = jedno słowo, # = zero lub więcej.",
+      "solution": "order.pl.created: q-audit, q-orders-all, q-pl. user.de.login: q-audit. order: q-audit, q-orders-all („#” = zero słów). order.pl: q-audit, q-orders-all (*.pl.* wymaga trzech słów)."
+    },
+    {
+      "prompt": "Temat Kafki ma 6 partycji. Laboratorium: klient-1001→3, klient-1002→1, klient-1003→0, klient-1001→3, klient-2002→2, klient-1001→3. Co się stanie z kolejnością zdarzeń klienta-1001 po zwiększeniu liczby partycji do 12?",
+      "hint": "mod N.",
+      "solution": "Dziś wszystkie zdarzenia klient-1001 trafiają do partycji 3 — kolejność zachowana. Po zmianie na 12 partycji murmur2 mod 12 może dać inną partycję: nowe zdarzenia trafią gdzie indziej niż stare — przejściowo konsumenci mogą przetworzyć je w złej kolejności. Liczbę partycji planuje się z zapasem; zmiana wymaga migracji lub tolerancji w konsumentach."
+    },
+    {
+      "prompt": "Zdekoduj żądanie Kafki z laboratorium: 000000130012000000000007000961746c61732d617070.",
+      "hint": "int32 długość, int16 api_key, int16 wersja, int32 correlation id, string client id.",
+      "solution": "00000013 — długość 19 B; 0012 — api_key 18 (ApiVersions); 0000 — wersja 0; 00000007 — correlation id 7; 0009 + „atlas-app” — client id. Brak szyfrowania: na PLAINTEXT widać też tematy, klucze i wartości wiadomości."
+    },
+    {
+      "prompt": "Zdekoduj żądanie CoAP z laboratorium: 420112346726b468616c6101310b74656d7065726174757261.",
+      "hint": "Bajt 0: wersja (2 bity), typ (2), TKL (4); bajt 1: kod; 2–3: MID; token; opcje (delta|długość).",
+      "solution": "42: wersja 1, typ 0 (Confirmable), token 2 B; 01: kod 0.01 GET; 1234: MID; 2 B tokenu; b4 „hala” (opcja 11 Uri-Path, 4 B), 01 „1” (delta 0), 0b „temperatura”. Odpowiedź: ACK 2.05 z tym samym MID i tokenem, ładunek „21.4”."
+    },
+    {
+      "prompt": "Konsument RabbitMQ obciąża kartę klienta. Broker dostarcza at-least-once; po restarcie konsumenta część wiadomości przyszła ponownie. Zaprojektuj przetwarzanie odporne na duplikaty i zatrute wiadomości.",
+      "hint": "Idempotencja, DLQ.",
+      "solution": "Każda wiadomość ma eventId; w jednej transakcji z obciążeniem zapis eventId w tabeli processed (unikalny klucz) — duplikat kończy się bez efektu; ack po commit. Błąd: N ponowień z backoffem, potem x-dead-letter-exchange do DLQ z alertem. Płatność u operatora z kluczem idempotencji = eventId."
+    },
+    {
+      "prompt": "Platforma IoT: 50 000 czujników, MQTT. Zaprojektuj uwierzytelnianie, autoryzację i transport.",
+      "hint": "Certyfikat per urządzenie.",
+      "solution": "MQTT przez TLS 8883 z mTLS: certyfikat X.509 per urządzenie (CN = identyfikator), wydawany przy produkcji/rejestracji, odwoływalny; broker: use_identity_as_username, ACL pattern write telemetry/%u/#, read commands/%u/#; polecenia sterujące podpisane i z potwierdzeniem; limity połączeń i rozmiaru; monitoring odmów ACL; brak wspólnych haseł w firmware."
+    },
+    {
+      "prompt": "Wybierz protokół/broker: (a) zdarzenia zamówień czytane przez 6 zespołów, z odtwarzaniem historii; (b) zadania generowania PDF z priorytetami i DLQ; (c) telemetria 50 000 czujników przez GSM; (d) termometr na baterii w sieci 6LoWPAN.",
+      "hint": "Kafka, RabbitMQ, MQTT, CoAP.",
+      "solution": "(a) Kafka — log, wiele grup konsumentów, retencja. (b) RabbitMQ — kolejka zadań, priorytety, DLQ. (c) MQTT — lekki, keep-alive, QoS, słabe łącza. (d) CoAP — UDP, mały nagłówek, Confirmable."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Broker MQTT w Shodanie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "allow_anonymous true i ekspozycja publiczna",
+        "B": "Brak ACL — wildcard # na wszystkie topiki",
+        "C": "Jedno poświadczenie dla wszystkich",
+        "D": "Inny klient publikuje w imieniu czujnika"
+      },
+      "correct": "A",
+      "explanation": "Mosquitto 2 domyślnie blokuje.",
+      "code": "Zewnętrzny skan: broker firmy na 1883 przyjmuje połączenia anonimowe."
+    },
+    {
+      "question": "Broker MQTT w Shodanie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi brokera: client id i użytkownik publikacji",
+        "B": "Analiza firmware",
+        "C": "Połączyć się i subskrybować $SYS/#",
+        "D": "Sprawdzić ACL i SUBACK"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Mosquitto 2 domyślnie blokuje.",
+      "code": "Zewnętrzny skan: broker firmy na 1883 przyjmuje połączenia anonimowe."
+    },
+    {
+      "question": "Broker MQTT w Shodanie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "B": "Certyfikat X.509 per urządzenie, rotacja",
+        "C": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "D": "TLS, uwierzytelnianie, ACL, brak ekspozycji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Mosquitto 2 domyślnie blokuje.",
+      "code": "Zewnętrzny skan: broker firmy na 1883 przyjmuje połączenia anonimowe."
+    },
+    {
+      "question": "Subskrypcja # — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "allow_anonymous true i ekspozycja publiczna",
+        "B": "Brak ACL — wildcard # na wszystkie topiki",
+        "C": "Jedno poświadczenie dla wszystkich",
+        "D": "Inny klient publikuje w imieniu czujnika"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 0x80 z ACL.",
+      "code": "Konto dashboardu odbiera telemetrię wszystkich klientów platformy."
+    },
+    {
+      "question": "Subskrypcja # — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić ACL i SUBACK",
+        "B": "Połączyć się i subskrybować $SYS/#",
+        "C": "Analiza firmware",
+        "D": "Logi brokera: client id i użytkownik publikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 0x80 z ACL.",
+      "code": "Konto dashboardu odbiera telemetrię wszystkich klientów platformy."
+    },
+    {
+      "question": "Subskrypcja # — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "B": "Certyfikat X.509 per urządzenie, rotacja",
+        "C": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "D": "ACL: zapis tylko do własnego poddrzewa (%u)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 0x80 z ACL.",
+      "code": "Konto dashboardu odbiera telemetrię wszystkich klientów platformy."
+    },
+    {
+      "question": "Fałszywy pomiar — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Jedno poświadczenie dla wszystkich",
+        "B": "allow_anonymous true i ekspozycja publiczna",
+        "C": "Brak ACL — wildcard # na wszystkie topiki",
+        "D": "Inny klient publikuje w imieniu czujnika"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: DENIED z ACL.",
+      "code": "Dashboard pokazuje 99,9°C w hali 2, czujnik twierdzi, że nic nie wysłał."
+    },
+    {
+      "question": "Fałszywy pomiar — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Analiza firmware",
+        "B": "Logi brokera: client id i użytkownik publikacji",
+        "C": "Sprawdzić ACL i SUBACK",
+        "D": "Połączyć się i subskrybować $SYS/#"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: DENIED z ACL.",
+      "code": "Dashboard pokazuje 99,9°C w hali 2, czujnik twierdzi, że nic nie wysłał."
+    },
+    {
+      "question": "Fałszywy pomiar — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "B": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "C": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "D": "Certyfikat X.509 per urządzenie, rotacja"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: DENIED z ACL.",
+      "code": "Dashboard pokazuje 99,9°C w hali 2, czujnik twierdzi, że nic nie wysłał."
+    },
+    {
+      "question": "Wspólne konto urządzeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Inny klient publikuje w imieniu czujnika",
+        "B": "Brak ACL — wildcard # na wszystkie topiki",
+        "C": "Jedno poświadczenie dla wszystkich",
+        "D": "allow_anonymous true i ekspozycja publiczna"
+      },
+      "correct": "C",
+      "explanation": "AWS IoT Core.",
+      "code": "Wyciek firmware ujawnił login i hasło używane przez 10 000 urządzeń."
+    },
+    {
+      "question": "Wspólne konto urządzeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić ACL i SUBACK",
+        "B": "Analiza firmware",
+        "C": "Logi brokera: client id i użytkownik publikacji",
+        "D": "Połączyć się i subskrybować $SYS/#"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AWS IoT Core.",
+      "code": "Wyciek firmware ujawnił login i hasło używane przez 10 000 urządzeń."
+    },
+    {
+      "question": "Wspólne konto urządzeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "B": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "C": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "D": "Certyfikat X.509 per urządzenie, rotacja"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AWS IoT Core.",
+      "code": "Wyciek firmware ujawnił login i hasło używane przez 10 000 urządzeń."
+    },
+    {
+      "question": "Hasło MQTT w przechwyceniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Inny klient publikuje w imieniu czujnika",
+        "B": "allow_anonymous true i ekspozycja publiczna",
+        "C": "MQTT na 1883 bez TLS",
+        "D": "Brak ACL — wildcard # na wszystkie topiki"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: hasło widoczne.",
+      "code": "Analiza Wi-Fi w hali ujawnia hasła czujników."
+    },
+    {
+      "question": "Hasło MQTT w przechwyceniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się i subskrybować $SYS/#",
+        "B": "Przechwycić CONNECT",
+        "C": "Sprawdzić ACL i SUBACK",
+        "D": "Logi brokera: client id i użytkownik publikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: hasło widoczne.",
+      "code": "Analiza Wi-Fi w hali ujawnia hasła czujników."
+    },
+    {
+      "question": "Hasło MQTT w przechwyceniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "B": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "C": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "D": "MQTT przez TLS 8883"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: hasło widoczne.",
+      "code": "Analiza Wi-Fi w hali ujawnia hasła czujników."
+    },
+    {
+      "question": "Fałszywe „offline” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Last Will publikowany przy zrywanych połączeniach (keep-alive, NAT)",
+        "B": "Inny klient publikuje w imieniu czujnika",
+        "C": "allow_anonymous true i ekspozycja publiczna",
+        "D": "Brak ACL — wildcard # na wszystkie topiki"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: Last Will.",
+      "code": "Status urządzenia skacze na offline, choć działa."
+    },
+    {
+      "question": "Fałszywe „offline” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się i subskrybować $SYS/#",
+        "B": "Sprawdzić ACL i SUBACK",
+        "C": "Logi brokera: client id i użytkownik publikacji",
+        "D": "Logi rozłączeń i keep-alive"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: Last Will.",
+      "code": "Status urządzenia skacze na offline, choć działa."
+    },
+    {
+      "question": "Fałszywe „offline” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dostrojenie keep-alive, status z retained i znacznikiem czasu",
+        "B": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "C": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "D": "TLS, uwierzytelnianie, ACL, brak ekspozycji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: Last Will.",
+      "code": "Status urządzenia skacze na offline, choć działa."
+    },
+    {
+      "question": "Podwójne obciążenie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Inny klient publikuje w imieniu czujnika",
+        "B": "Brak ACL — wildcard # na wszystkie topiki",
+        "C": "At-least-once bez idempotencji konsumenta",
+        "D": "allow_anonymous true i ekspozycja publiczna"
+      },
+      "correct": "C",
+      "explanation": "Gwarancje dostarczenia.",
+      "code": "Klient został obciążony dwa razy za jedno zamówienie."
+    },
+    {
+      "question": "Podwójne obciążenie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się i subskrybować $SYS/#",
+        "B": "Sprawdzić identyfikator zdarzenia w obu obciążeniach",
+        "C": "Sprawdzić ACL i SUBACK",
+        "D": "Logi brokera: client id i użytkownik publikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Gwarancje dostarczenia.",
+      "code": "Klient został obciążony dwa razy za jedno zamówienie."
+    },
+    {
+      "question": "Podwójne obciążenie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "B": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "C": "Idempotencja po eventId, outbox",
+        "D": "TLS, uwierzytelnianie, ACL, brak ekspozycji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Gwarancje dostarczenia.",
+      "code": "Klient został obciążony dwa razy za jedno zamówienie."
+    },
+    {
+      "question": "Zdarzenia w złej kolejności — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "allow_anonymous true i ekspozycja publiczna",
+        "B": "Różne partycje dla zdarzeń jednego zamówienia",
+        "C": "Inny klient publikuje w imieniu czujnika",
+        "D": "Brak ACL — wildcard # na wszystkie topiki"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: ten sam klucz → ta sama partycja.",
+      "code": "„Zamówienie anulowane” przetworzone przed „zamówienie utworzone”."
+    },
+    {
+      "question": "Zdarzenia w złej kolejności — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi brokera: client id i użytkownik publikacji",
+        "B": "Sprawdzić ACL i SUBACK",
+        "C": "Połączyć się i subskrybować $SYS/#",
+        "D": "Sprawdzić klucz producenta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: ten sam klucz → ta sama partycja.",
+      "code": "„Zamówienie anulowane” przetworzone przed „zamówienie utworzone”."
+    },
+    {
+      "question": "Zdarzenia w złej kolejności — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klucz = orderId",
+        "B": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "C": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "D": "ACL per klient, odmowa # (SUBACK 0x80)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: ten sam klucz → ta sama partycja.",
+      "code": "„Zamówienie anulowane” przetworzone przed „zamówienie utworzone”."
+    },
+    {
+      "question": "Kafka bez ACL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "allow_anonymous true i ekspozycja publiczna",
+        "B": "allow.everyone.if.no.acl.found=true i PLAINTEXT",
+        "C": "Brak ACL — wildcard # na wszystkie topiki",
+        "D": "Inny klient publikuje w imieniu czujnika"
+      },
+      "correct": "B",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Nowy serwis analityczny bez zgody czyta temat payments."
+    },
+    {
+      "question": "Kafka bez ACL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista ACL i listenerów",
+        "B": "Logi brokera: client id i użytkownik publikacji",
+        "C": "Sprawdzić ACL i SUBACK",
+        "D": "Połączyć się i subskrybować $SYS/#"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najmniejsze uprawnienia.",
+      "code": "Nowy serwis analityczny bez zgody czyta temat payments."
+    },
+    {
+      "question": "Kafka bez ACL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "B": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "C": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "D": "SASL_SSL, ACL per temat i grupa"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najmniejsze uprawnienia.",
+      "code": "Nowy serwis analityczny bez zgody czyta temat payments."
+    },
+    {
+      "question": "guest/guest z sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Inny klient publikuje w imieniu czujnika",
+        "B": "Brak ACL — wildcard # na wszystkie topiki",
+        "C": "Zmieniona domyślna blokada loopback_users",
+        "D": "allow_anonymous true i ekspozycja publiczna"
+      },
+      "correct": "C",
+      "explanation": "Domyślnie tylko localhost.",
+      "code": "Audyt: konto guest RabbitMQ działa zdalnie."
+    },
+    {
+      "question": "guest/guest z sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi brokera: client id i użytkownik publikacji",
+        "B": "Połączyć się i subskrybować $SYS/#",
+        "C": "Konfiguracja rabbitmq.conf",
+        "D": "Sprawdzić ACL i SUBACK"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Domyślnie tylko localhost.",
+      "code": "Audyt: konto guest RabbitMQ działa zdalnie."
+    },
+    {
+      "question": "guest/guest z sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "B": "Usunięcie guest, konta per usługa",
+        "C": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "D": "ACL per klient, odmowa # (SUBACK 0x80)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Domyślnie tylko localhost.",
+      "code": "Audyt: konto guest RabbitMQ działa zdalnie."
+    },
+    {
+      "question": "Panel 15672 publicznie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ACL — wildcard # na wszystkie topiki",
+        "B": "Inny klient publikuje w imieniu czujnika",
+        "C": "allow_anonymous true i ekspozycja publiczna",
+        "D": "Ekspozycja interfejsu administracyjnego"
+      },
+      "correct": "D",
+      "explanation": "Powierzchnia ataku.",
+      "code": "Panel zarządzania RabbitMQ dostępny z Internetu."
+    },
+    {
+      "question": "Panel 15672 publicznie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan zewnętrzny",
+        "B": "Logi brokera: client id i użytkownik publikacji",
+        "C": "Sprawdzić ACL i SUBACK",
+        "D": "Połączyć się i subskrybować $SYS/#"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Powierzchnia ataku.",
+      "code": "Panel zarządzania RabbitMQ dostępny z Internetu."
+    },
+    {
+      "question": "Panel 15672 publicznie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "B": "Dostęp tylko z sieci administracyjnej/VPN",
+        "C": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "D": "ACL per klient, odmowa # (SUBACK 0x80)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Powierzchnia ataku.",
+      "code": "Panel zarządzania RabbitMQ dostępny z Internetu."
+    },
+    {
+      "question": "ObjectMessage i RCE — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ACL — wildcard # na wszystkie topiki",
+        "B": "Inny klient publikuje w imieniu czujnika",
+        "C": "Deserializacja obiektów Javy z wiadomości",
+        "D": "allow_anonymous true i ekspozycja publiczna"
+      },
+      "correct": "C",
+      "explanation": "Deserializacja.",
+      "code": "Pentester wykonuje kod na serwerze, wysyłając spreparowaną wiadomość do kolejki."
+    },
+    {
+      "question": "ObjectMessage i RCE — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd konsumentów",
+        "B": "Sprawdzić ACL i SUBACK",
+        "C": "Logi brokera: client id i użytkownik publikacji",
+        "D": "Połączyć się i subskrybować $SYS/#"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Deserializacja.",
+      "code": "Pentester wykonuje kod na serwerze, wysyłając spreparowaną wiadomość do kolejki."
+    },
+    {
+      "question": "ObjectMessage i RCE — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "B": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "C": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "D": "JSON do DTO, allowlista typów, brak ObjectInputStream"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Deserializacja.",
+      "code": "Pentester wykonuje kod na serwerze, wysyłając spreparowaną wiadomość do kolejki."
+    },
+    {
+      "question": "Zatruta wiadomość — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak dead-letter queue i limitu prób",
+        "B": "allow_anonymous true i ekspozycja publiczna",
+        "C": "Brak ACL — wildcard # na wszystkie topiki",
+        "D": "Inny klient publikuje w imieniu czujnika"
+      },
+      "correct": "A",
+      "explanation": "Odporność.",
+      "code": "Kolejka stoi, jedna wiadomość powoduje wyjątek w pętli."
+    },
+    {
+      "question": "Zatruta wiadomość — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi brokera: client id i użytkownik publikacji",
+        "B": "Połączyć się i subskrybować $SYS/#",
+        "C": "Liczniki redelivery",
+        "D": "Sprawdzić ACL i SUBACK"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Odporność.",
+      "code": "Kolejka stoi, jedna wiadomość powoduje wyjątek w pętli."
+    },
+    {
+      "question": "Zatruta wiadomość — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "B": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "C": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "D": "DLQ po N próbach, alert"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Odporność.",
+      "code": "Kolejka stoi, jedna wiadomość powoduje wyjątek w pętli."
+    },
+    {
+      "question": "Pliki w Kafce — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ACL — wildcard # na wszystkie topiki",
+        "B": "Duże ładunki w brokerze",
+        "C": "Inny klient publikuje w imieniu czujnika",
+        "D": "allow_anonymous true i ekspozycja publiczna"
+      },
+      "correct": "B",
+      "explanation": "Claim check.",
+      "code": "Broker zwalnia, wiadomości mają po 20 MB."
+    },
+    {
+      "question": "Pliki w Kafce — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi brokera: client id i użytkownik publikacji",
+        "B": "Sprawdzić ACL i SUBACK",
+        "C": "Połączyć się i subskrybować $SYS/#",
+        "D": "Rozkład rozmiarów wiadomości"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Claim check.",
+      "code": "Broker zwalnia, wiadomości mają po 20 MB."
+    },
+    {
+      "question": "Pliki w Kafce — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "B": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "C": "Plik w magazynie obiektów, w wiadomości odnośnik",
+        "D": "ACL: zapis tylko do własnego poddrzewa (%u)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Claim check.",
+      "code": "Broker zwalnia, wiadomości mają po 20 MB."
+    },
+    {
+      "question": "Sterowanie przez MQTT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "allow_anonymous true i ekspozycja publiczna",
+        "B": "Brak autoryzacji publikacji do topików sterujących",
+        "C": "Brak ACL — wildcard # na wszystkie topiki",
+        "D": "Inny klient publikuje w imieniu czujnika"
+      },
+      "correct": "B",
+      "explanation": "Bezpieczeństwo IoT.",
+      "code": "Ktoś opublikował polecenie otwarcia bramy na topik sterujący."
+    },
+    {
+      "question": "Sterowanie przez MQTT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log publikacji",
+        "B": "Połączyć się i subskrybować $SYS/#",
+        "C": "Sprawdzić ACL i SUBACK",
+        "D": "Logi brokera: client id i użytkownik publikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bezpieczeństwo IoT.",
+      "code": "Ktoś opublikował polecenie otwarcia bramy na topik sterujący."
+    },
+    {
+      "question": "Sterowanie przez MQTT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "B": "ACL, podpisywanie poleceń, potwierdzenie po stronie urządzenia",
+        "C": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "D": "ACL: zapis tylko do własnego poddrzewa (%u)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bezpieczeństwo IoT.",
+      "code": "Ktoś opublikował polecenie otwarcia bramy na topik sterujący."
+    },
+    {
+      "question": "ZooKeeper otwarty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Starszy klaster z ZooKeeperem bez SASL",
+        "B": "allow_anonymous true i ekspozycja publiczna",
+        "C": "Inny klient publikuje w imieniu czujnika",
+        "D": "Brak ACL — wildcard # na wszystkie topiki"
+      },
+      "correct": "A",
+      "explanation": "Migracja na KRaft.",
+      "code": "Port 2181 klastra Kafki dostępny bez uwierzytelnienia."
+    },
+    {
+      "question": "ZooKeeper otwarty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się i subskrybować $SYS/#",
+        "B": "Sprawdzić ACL i SUBACK",
+        "C": "Logi brokera: client id i użytkownik publikacji",
+        "D": "Skan i konfiguracja"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Migracja na KRaft.",
+      "code": "Port 2181 klastra Kafki dostępny bez uwierzytelnienia."
+    },
+    {
+      "question": "ZooKeeper otwarty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "B": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "C": "KRaft lub SASL na ZooKeeperze, segmentacja",
+        "D": "ACL per klient, odmowa # (SUBACK 0x80)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Migracja na KRaft.",
+      "code": "Port 2181 klastra Kafki dostępny bez uwierzytelnienia."
+    },
+    {
+      "question": "DoS przez subskrypcje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ACL — wildcard # na wszystkie topiki",
+        "B": "Brak limitów per klient",
+        "C": "allow_anonymous true i ekspozycja publiczna",
+        "D": "Inny klient publikuje w imieniu czujnika"
+      },
+      "correct": "B",
+      "explanation": "Kwoty.",
+      "code": "Jeden klient otworzył 50 000 subskrypcji i broker przestał odpowiadać."
+    },
+    {
+      "question": "DoS przez subskrypcje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się i subskrybować $SYS/#",
+        "B": "Logi brokera: client id i użytkownik publikacji",
+        "C": "Metryki brokera",
+        "D": "Sprawdzić ACL i SUBACK"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kwoty.",
+      "code": "Jeden klient otworzył 50 000 subskrypcji i broker przestał odpowiadać."
+    },
+    {
+      "question": "DoS przez subskrypcje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "B": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "C": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "D": "Limity połączeń, subskrypcji, rozmiaru wiadomości"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kwoty.",
+      "code": "Jeden klient otworzył 50 000 subskrypcji i broker przestał odpowiadać."
+    },
+    {
+      "question": "CoAP bez DTLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CoAP na 5683 bez zabezpieczeń, możliwa amplifikacja",
+        "B": "Inny klient publikuje w imieniu czujnika",
+        "C": "Brak ACL — wildcard # na wszystkie topiki",
+        "D": "allow_anonymous true i ekspozycja publiczna"
+      },
+      "correct": "A",
+      "explanation": "Amplifikacja UDP.",
+      "code": "Urządzenia CoAP w sieci miejskiej odpowiadają każdemu."
+    },
+    {
+      "question": "CoAP bez DTLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan UDP 5683",
+        "B": "Sprawdzić ACL i SUBACK",
+        "C": "Połączyć się i subskrybować $SYS/#",
+        "D": "Logi brokera: client id i użytkownik publikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Amplifikacja UDP.",
+      "code": "Urządzenia CoAP w sieci miejskiej odpowiadają każdemu."
+    },
+    {
+      "question": "CoAP bez DTLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "B": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "C": "DTLS/OSCORE, brak ekspozycji",
+        "D": "ACL per klient, odmowa # (SUBACK 0x80)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Amplifikacja UDP.",
+      "code": "Urządzenia CoAP w sieci miejskiej odpowiadają każdemu."
+    },
+    {
+      "question": "Retained z danymi osobowymi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ACL — wildcard # na wszystkie topiki",
+        "B": "Inny klient publikuje w imieniu czujnika",
+        "C": "allow_anonymous true i ekspozycja publiczna",
+        "D": "Wiadomość retained z danymi wrażliwymi"
+      },
+      "correct": "D",
+      "explanation": "RODO.",
+      "code": "Każdy nowy subskrybent widzi ostatnią lokalizację pracownika."
+    },
+    {
+      "question": "Retained z danymi osobowymi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się i subskrybować $SYS/#",
+        "B": "Lista retained na brokerze",
+        "C": "Logi brokera: client id i użytkownik publikacji",
+        "D": "Sprawdzić ACL i SUBACK"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RODO.",
+      "code": "Każdy nowy subskrybent widzi ostatnią lokalizację pracownika."
+    },
+    {
+      "question": "Retained z danymi osobowymi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak retained dla danych osobowych, ACL, czyszczenie",
+        "B": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "C": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "D": "ACL per klient, odmowa # (SUBACK 0x80)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RODO.",
+      "code": "Każdy nowy subskrybent widzi ostatnią lokalizację pracownika."
+    },
+    {
+      "question": "AMQP 0-9-1 vs 1.0 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "allow_anonymous true i ekspozycja publiczna",
+        "B": "Inny klient publikuje w imieniu czujnika",
+        "C": "Dwa różne protokoły o tej samej nazwie",
+        "D": "Brak ACL — wildcard # na wszystkie topiki"
+      },
+      "correct": "C",
+      "explanation": "Nagłówek AMQP 0-9-1.",
+      "code": "Klient Qpid (AMQP 1.0) nie łączy się z RabbitMQ 3.x bez wtyczki."
+    },
+    {
+      "question": "AMQP 0-9-1 vs 1.0 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić ACL i SUBACK",
+        "B": "Wersje protokołu",
+        "C": "Połączyć się i subskrybować $SYS/#",
+        "D": "Logi brokera: client id i użytkownik publikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nagłówek AMQP 0-9-1.",
+      "code": "Klient Qpid (AMQP 1.0) nie łączy się z RabbitMQ 3.x bez wtyczki."
+    },
+    {
+      "question": "AMQP 0-9-1 vs 1.0 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ACL per klient, odmowa # (SUBACK 0x80)",
+        "B": "ACL: zapis tylko do własnego poddrzewa (%u)",
+        "C": "TLS, uwierzytelnianie, ACL, brak ekspozycji",
+        "D": "Wtyczka AMQP 1.0 lub właściwy klient"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nagłówek AMQP 0-9-1.",
+      "code": "Klient Qpid (AMQP 1.0) nie łączy się z RabbitMQ 3.x bez wtyczki."
+    },
+    {
+      "question": "Na jakim porcie działa MQTT bez TLS?",
+      "options": {
+        "A": "9092",
+        "B": "1883",
+        "C": "5672",
+        "D": "8883"
+      },
+      "correct": "B",
+      "explanation": "TLS: 8883."
+    },
+    {
+      "question": "Na jakim porcie działa MQTT przez TLS?",
+      "options": {
+        "A": "5684",
+        "B": "1883",
+        "C": "8883",
+        "D": "5671"
+      },
+      "correct": "C",
+      "explanation": "IANA."
+    },
+    {
+      "question": "Co oznacza „+” w subskrypcji MQTT?",
+      "options": {
+        "A": "Dokładnie jeden poziom tematu",
+        "B": "Znak plus w nazwie",
+        "C": "QoS 1",
+        "D": "Wszystkie pozostałe poziomy"
+      },
+      "correct": "A",
+      "explanation": "„#” = wszystko dalej."
+    },
+    {
+      "question": "Co oznacza „#” w subskrypcji MQTT?",
+      "options": {
+        "A": "Komentarz",
+        "B": "QoS 2",
+        "C": "Jeden poziom",
+        "D": "Wszystkie pozostałe poziomy (w tym zero)"
+      },
+      "correct": "D",
+      "explanation": "Musi być na końcu."
+    },
+    {
+      "question": "Co gwarantuje MQTT QoS 1?",
+      "options": {
+        "A": "Co najwyżej raz",
+        "B": "Dokładnie raz",
+        "C": "Dostarczenie co najmniej raz (możliwe duplikaty)",
+        "D": "Kolejność globalną"
+      },
+      "correct": "C",
+      "explanation": "PUBACK."
+    },
+    {
+      "question": "Co to jest wiadomość retained?",
+      "options": {
+        "A": "Wiadomość prywatna",
+        "B": "Wiadomość z QoS 2",
+        "C": "Wiadomość usunięta",
+        "D": "Ostatnia wiadomość tematu oddawana nowym subskrybentom"
+      },
+      "correct": "D",
+      "explanation": "Zachowana przez broker."
+    },
+    {
+      "question": "Kiedy broker publikuje Last Will?",
+      "options": {
+        "A": "Przy SUBSCRIBE",
+        "B": "Gdy klient rozłączy się bez DISCONNECT",
+        "C": "Przy każdym połączeniu",
+        "D": "Co minutę"
+      },
+      "correct": "B",
+      "explanation": "Zerwanie połączenia."
+    },
+    {
+      "question": "Jaki kod SUBACK oznacza odmowę w MQTT 3.1.1?",
+      "options": {
+        "A": "0x80",
+        "B": "0x02",
+        "C": "0x01",
+        "D": "0x00"
+      },
+      "correct": "A",
+      "explanation": "Failure."
+    },
+    {
+      "question": "Na jakich portach działa AMQP 0-9-1 bez i z TLS?",
+      "options": {
+        "A": "1883 i 8883",
+        "B": "5672 i 5671",
+        "C": "5683 i 5684",
+        "D": "9092 i 9093"
+      },
+      "correct": "B",
+      "explanation": "RabbitMQ."
+    },
+    {
+      "question": "Jak kieruje wiadomości exchange typu fanout?",
+      "options": {
+        "A": "Do wszystkich powiązanych kolejek",
+        "B": "Po wzorcu",
+        "C": "Do jednej losowej",
+        "D": "Po dokładnym kluczu"
+      },
+      "correct": "A",
+      "explanation": "Rozgłaszanie."
+    },
+    {
+      "question": "Co oznacza „*” w kluczu bindingu exchange topic?",
+      "options": {
+        "A": "Dowolny znak",
+        "B": "Zero lub więcej słów",
+        "C": "Wszystkie kolejki",
+        "D": "Dokładnie jedno słowo"
+      },
+      "correct": "D",
+      "explanation": "„#” = zero lub więcej."
+    },
+    {
+      "question": "Jak Kafka domyślnie wybiera partycję dla wiadomości z kluczem?",
+      "options": {
+        "A": "Losowo",
+        "B": "Po rozmiarze",
+        "C": "murmur2(klucz) mod liczba partycji",
+        "D": "Round-robin zawsze"
+      },
+      "correct": "C",
+      "explanation": "Ten sam klucz → ta sama partycja."
+    },
+    {
+      "question": "W jakim zakresie Kafka gwarantuje kolejność?",
+      "options": {
+        "A": "Nie gwarantuje",
+        "B": "W obrębie partycji",
+        "C": "W całym klastrze",
+        "D": "W obrębie brokera"
+      },
+      "correct": "B",
+      "explanation": "Klucz decyduje."
+    },
+    {
+      "question": "Który protokół bezpieczeństwa Kafki łączy TLS i uwierzytelnianie SASL?",
+      "options": {
+        "A": "SASL_PLAINTEXT",
+        "B": "PLAINTEXT",
+        "C": "SASL_SSL",
+        "D": "SSL_PLAIN"
+      },
+      "correct": "C",
+      "explanation": "Np. SCRAM."
+    },
+    {
+      "question": "Na jakim porcie i transporcie działa CoAP?",
+      "options": {
+        "A": "5683/UDP",
+        "B": "5683/TCP",
+        "C": "80/UDP",
+        "D": "1883/TCP"
+      },
+      "correct": "A",
+      "explanation": "DTLS: 5684."
+    },
+    {
+      "question": "Jaki rozmiar ma stały nagłówek CoAP?",
+      "options": {
+        "A": "12 B",
+        "B": "8 B",
+        "C": "20 B",
+        "D": "4 B"
+      },
+      "correct": "D",
+      "explanation": "Ver, T, TKL, kod, MID."
+    },
+    {
+      "question": "Co oznacza kod CoAP 2.05?",
+      "options": {
+        "A": "Content (sukces z treścią)",
+        "B": "Bad Request",
+        "C": "Created",
+        "D": "Not Found"
+      },
+      "correct": "A",
+      "explanation": "Jak HTTP 200."
+    },
+    {
+      "question": "Ile wiadomości dostał intruz z „#” na brokerze bez ACL w laboratorium?",
+      "options": {
+        "A": "0",
+        "B": "100",
+        "C": "5",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Wszystko."
+    },
+    {
+      "question": "Do której partycji (z 6) trafił klucz klient-1001 w laboratorium?",
+      "options": {
+        "A": "5",
+        "B": "3",
+        "C": "4",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "murmur2."
+    },
+    {
+      "question": "Ile bajtów miało żądanie CoAP GET w laboratorium?",
+      "options": {
+        "A": "4",
+        "B": "64",
+        "C": "106",
+        "D": "25"
+      },
+      "correct": "D",
+      "explanation": "Ścieżka w opcjach."
+    },
+    {
+      "question": "Które subskrypcje pasują do hala/2/czujnik-99/temperatura?",
+      "options": {
+        "A": "Tylko (a)",
+        "B": "(a) i (b)",
+        "C": "(b) i (c)",
+        "D": "Żadna"
+      },
+      "correct": "A",
+      "explanation": "+ na dwóch poziomach.",
+      "code": "Subskrypcje: (a) hala/+/+/temperatura, (b) hala/1/#, (c) hala/+/czujnik-17/status. Które pasują do: hala/1/czujnik-17/temperatura, hala/2/czujnik-99/temperatura, hala/1/czujnik-17/status, hala/1?"
+    },
+    {
+      "question": "Czy hala/1/# pasuje do tematu hala/1?",
+      "options": {
+        "A": "Tylko z QoS 2",
+        "B": "Nie",
+        "C": "Tylko retained",
+        "D": "Tak"
+      },
+      "correct": "D",
+      "explanation": "# obejmuje zero poziomów.",
+      "code": "Subskrypcje: (a) hala/+/+/temperatura, (b) hala/1/#, (c) hala/+/czujnik-17/status. Które pasują do: hala/1/czujnik-17/temperatura, hala/2/czujnik-99/temperatura, hala/1/czujnik-17/status, hala/1?"
+    },
+    {
+      "question": "Co oznacza %u w ACL Mosquitto?",
+      "options": {
+        "A": "Dowolny poziom",
+        "B": "Client id zawsze",
+        "C": "Nazwę użytkownika klienta",
+        "D": "Numer portu"
+      },
+      "correct": "C",
+      "explanation": "Wzorzec per klient.",
+      "code": "Laboratorium bez ACL: czujnik-17 opublikował 99.9 do hala/2/czujnik-99/temperatura, a intruz z „#” dostał 5 wiadomości. Zaprojektuj ACL dla czujników i dashboardu w Mosquitto."
+    },
+    {
+      "question": "Co broker z ACL zwrócił intruzowi na „#”?",
+      "options": {
+        "A": "CONNACK 5",
+        "B": "SUBACK 0x80",
+        "C": "SUBACK 0x01",
+        "D": "PUBACK"
+      },
+      "correct": "B",
+      "explanation": "Odmowa.",
+      "code": "Laboratorium bez ACL: czujnik-17 opublikował 99.9 do hala/2/czujnik-99/temperatura, a intruz z „#” dostał 5 wiadomości. Zaprojektuj ACL dla czujników i dashboardu w Mosquitto."
+    },
+    {
+      "question": "Kiedy Will nie zostanie opublikowany?",
+      "options": {
+        "A": "Po timeout keep-alive",
+        "B": "Po restarcie brokera",
+        "C": "Przy zerwaniu TCP",
+        "D": "Przy czystym DISCONNECT"
+      },
+      "correct": "D",
+      "explanation": "Tylko nieoczekiwane rozłączenie.",
+      "code": "Status czujnika: publikacja „online” z retained przy połączeniu i Last Will „offline” z retained. Opisz, co zobaczy dashboard: (1) w trakcie pracy, (2) po zerwaniu połączenia, (3) dashboard podłączony godzinę później."
+    },
+    {
+      "question": "Dlaczego późny klient od razu zna status?",
+      "options": {
+        "A": "Kafka",
+        "B": "QoS 2",
+        "C": "Wiadomość retained",
+        "D": "Kolejka trwała"
+      },
+      "correct": "C",
+      "explanation": "Ostatnia wartość.",
+      "code": "Status czujnika: publikacja „online” z retained przy połączeniu i Last Will „offline” z retained. Opisz, co zobaczy dashboard: (1) w trakcie pracy, (2) po zerwaniu połączenia, (3) dashboard podłączony godzinę później."
+    },
+    {
+      "question": "Dokąd trafi order.pl.created?",
+      "options": {
+        "A": "q-orders-all, q-pl",
+        "B": "q-audit, q-orders-all, q-pl",
+        "C": "q-pl",
+        "D": "q-audit"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Bindings: q-audit ← events „#”, q-pl ← events „*.pl.*”, q-orders-all ← events „order.#”. Dokąd trafią: order.pl.created, user.de.login, order, order.pl?"
+    },
+    {
+      "question": "Czy order.pl pasuje do *.pl.*?",
+      "options": {
+        "A": "Nie (wymaga trzech słów)",
+        "B": "Tylko z fanout",
+        "C": "Tak",
+        "D": "Tylko z direct"
+      },
+      "correct": "A",
+      "explanation": "* = dokładnie jedno.",
+      "code": "Bindings: q-audit ← events „#”, q-pl ← events „*.pl.*”, q-orders-all ← events „order.#”. Dokąd trafią: order.pl.created, user.de.login, order, order.pl?"
+    },
+    {
+      "question": "Dlaczego wszystkie zdarzenia klient-1001 są w jednej partycji?",
+      "options": {
+        "A": "Ten sam klucz → ten sam murmur2 mod N",
+        "B": "Rozmiar wiadomości",
+        "C": "Round-robin",
+        "D": "Losowość"
+      },
+      "correct": "A",
+      "explanation": "Partycjonowanie po kluczu.",
+      "code": "Temat Kafki ma 6 partycji. Laboratorium: klient-1001→3, klient-1002→1, klient-1003→0, klient-1001→3, klient-2002→2, klient-1001→3. Co się stanie z kolejnością zdarzeń klienta-1001 po zwiększeniu liczby partycji do 12?"
+    },
+    {
+      "question": "Co grozi po zmianie liczby partycji?",
+      "options": {
+        "A": "Nic",
+        "B": "Zmiana przypisania kluczy i zaburzenie kolejności",
+        "C": "Utrata danych",
+        "D": "Wyłączenie TLS"
+      },
+      "correct": "B",
+      "explanation": "mod N.",
+      "code": "Temat Kafki ma 6 partycji. Laboratorium: klient-1001→3, klient-1002→1, klient-1003→0, klient-1001→3, klient-2002→2, klient-1001→3. Co się stanie z kolejnością zdarzeń klienta-1001 po zwiększeniu liczby partycji do 12?"
+    },
+    {
+      "question": "Jaki api_key ma ApiVersions?",
+      "options": {
+        "A": "1",
+        "B": "0",
+        "C": "18",
+        "D": "3"
+      },
+      "correct": "C",
+      "explanation": "0 = Produce, 1 = Fetch, 3 = Metadata.",
+      "code": "Zdekoduj żądanie Kafki z laboratorium: 000000130012000000000007000961746c61732d617070."
+    },
+    {
+      "question": "Jaki client id zawiera żądanie?",
+      "options": {
+        "A": "kafka",
+        "B": "admin",
+        "C": "svc-billing",
+        "D": "atlas-app"
+      },
+      "correct": "D",
+      "explanation": "String z długością int16.",
+      "code": "Zdekoduj żądanie Kafki z laboratorium: 000000130012000000000007000961746c61732d617070."
+    },
+    {
+      "question": "Jaki kod ma żądanie?",
+      "options": {
+        "A": "4.04",
+        "B": "2.05",
+        "C": "0.01 GET",
+        "D": "0.02 POST"
+      },
+      "correct": "C",
+      "explanation": "Bajt 1.",
+      "code": "Zdekoduj żądanie CoAP z laboratorium: 420112346726b468616c6101310b74656d7065726174757261."
+    },
+    {
+      "question": "Jaka opcja przenosi segmenty ścieżki?",
+      "options": {
+        "A": "Uri-Path (11)",
+        "B": "Observe (6)",
+        "C": "Uri-Host (3)",
+        "D": "Content-Format (12)"
+      },
+      "correct": "A",
+      "explanation": "Delta 11.",
+      "code": "Zdekoduj żądanie CoAP z laboratorium: 420112346726b468616c6101310b74656d7065726174757261."
+    },
+    {
+      "question": "Co zapobiega podwójnemu obciążeniu?",
+      "options": {
+        "A": "QoS 0",
+        "B": "Fanout",
+        "C": "Większa kolejka",
+        "D": "Idempotencja po eventId"
+      },
+      "correct": "D",
+      "explanation": "At-least-once.",
+      "code": "Konsument RabbitMQ obciąża kartę klienta. Broker dostarcza at-least-once; po restarcie konsumenta część wiadomości przyszła ponownie. Zaprojektuj przetwarzanie odporne na duplikaty i zatrute wiadomości."
+    },
+    {
+      "question": "Dokąd trafia wiadomość po wyczerpaniu prób?",
+      "options": {
+        "A": "Do Kafki",
+        "B": "Do dead-letter queue",
+        "C": "Z powrotem na początek",
+        "D": "Do /dev/null"
+      },
+      "correct": "B",
+      "explanation": "DLQ.",
+      "code": "Konsument RabbitMQ obciąża kartę klienta. Broker dostarcza at-least-once; po restarcie konsumenta część wiadomości przyszła ponownie. Zaprojektuj przetwarzanie odporne na duplikaty i zatrute wiadomości."
+    },
+    {
+      "question": "Jak uwierzytelniać urządzenia?",
+      "options": {
+        "A": "Anonimowo",
+        "B": "Certyfikat X.509 per urządzenie (mTLS)",
+        "C": "Adres IP",
+        "D": "Wspólne hasło"
+      },
+      "correct": "B",
+      "explanation": "Odwoływalny.",
+      "code": "Platforma IoT: 50 000 czujników, MQTT. Zaprojektuj uwierzytelnianie, autoryzację i transport."
+    },
+    {
+      "question": "Gdzie urządzenie może publikować?",
+      "options": {
+        "A": "Tylko do własnego poddrzewa telemetry/<id>/#",
+        "B": "Do commands/#",
+        "C": "Do #",
+        "D": "Do dowolnego tematu"
+      },
+      "correct": "A",
+      "explanation": "ACL.",
+      "code": "Platforma IoT: 50 000 czujników, MQTT. Zaprojektuj uwierzytelnianie, autoryzację i transport."
+    },
+    {
+      "question": "Co wybrać dla zdarzeń czytanych przez wiele zespołów z historią?",
+      "options": {
+        "A": "CoAP",
+        "B": "MQTT QoS 0",
+        "C": "Kafka",
+        "D": "RabbitMQ"
+      },
+      "correct": "C",
+      "explanation": "Log z retencją.",
+      "code": "Wybierz protokół/broker: (a) zdarzenia zamówień czytane przez 6 zespołów, z odtwarzaniem historii; (b) zadania generowania PDF z priorytetami i DLQ; (c) telemetria 50 000 czujników przez GSM; (d) termometr na baterii w sieci 6LoWPAN."
+    },
+    {
+      "question": "Co wybrać dla urządzenia na baterii w 6LoWPAN?",
+      "options": {
+        "A": "Kafka",
+        "B": "AMQP",
+        "C": "RDP",
+        "D": "CoAP"
+      },
+      "correct": "D",
+      "explanation": "UDP, mały nagłówek.",
+      "code": "Wybierz protokół/broker: (a) zdarzenia zamówień czytane przez 6 zespołów, z odtwarzaniem historii; (b) zadania generowania PDF z priorytetami i DLQ; (c) telemetria 50 000 czujników przez GSM; (d) termometr na baterii w sieci 6LoWPAN."
+    }
+  ]
 }
