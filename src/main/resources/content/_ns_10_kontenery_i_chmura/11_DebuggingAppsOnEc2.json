@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Pięć przyczyn naraz",
+      "body": "„Aplikacja na EC2 nie odpowiada” rzadko ma jedną przyczynę. Po migracji zmieniono adres EIP, a rekord DNS wskazuje stary; podsieć nie ma trasy do Internet Gateway; security group wpuszcza tylko SSH; obraz systemu ma włączony firewalld; a aplikacja słucha na 127.0.0.1. Każda poprawka odsłania następny problem, a objaw zmienia się z kroku na krok — kto nie zapisuje dowodów, kręci się w kółko.\n\nW tej lekcji poznasz checklistę diagnozy aplikacji na EC2 (DNS i adres publiczny, trasa, SG, NACL, zapora systemu, bind aplikacji, proces i logi), EC2 Instance Connect i SSM Session Manager zamiast otwartego SSH, Reachability Analyzer oraz metadane instancji z IMDSv2 (token, hop limit, rola IAM). Laboratorium buduje symulowaną instancję na prawdziwym jądrze z pięcioma nałożonymi błędami i usuwa je po kolei z dowodem po każdym kroku, a potem pokazuje IMDSv2 i to, dlaczego kontener na instancji nie dostaje metadanych przy hop limit 1.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Checklista warstwa po warstwie",
+      "body": "1. DNS: czy nazwa wskazuje aktualny publiczny adres (EIP/publiczny IP instancji albo ALB)? 2. Adres publiczny: czy instancja go ma (podsieć publiczna, EIP)? 3. Trasa: czy tablica routingu podsieci ma 0.0.0.0/0 → IGW (lub ruch idzie przez ALB)? 4. Security group: czy wpuszcza port aplikacji ze źródła klienta (lub SG ALB)? 5. NACL: oba kierunki z portami efemerycznymi (10/09). 6. Zapora systemu: firewalld/ufw/nftables/iptables w instancji. 7. Aplikacja: czy proces działa (systemctl status, journalctl), czy słucha na 0.0.0.0 i właściwym porcie (ss -tlnp). 8. Odpowiedź: kod HTTP i logi aplikacji.\n\nKolejność ma znaczenie: kroki 1–5 sprawdzasz z zewnątrz i w konsoli/CLI AWS (Reachability Analyzer analizuje 3–5 jednym wywołaniem), 6–8 — na instancji przez SSM Session Manager. Objaw podpowiada warstwę: timeout = 1–6 (coś porzuca), refused = 7 (system odpowiada RST, nic nie słucha), kod HTTP = 8.",
+      "code": null,
+      "image": "netsec/ns10-11-1.svg",
+      "imageAlt": "Checklista EC2. Z zewnątrz: DNS, EIP: trasa do IGW: SG, NACL. Na instancji: zapora systemu: bind i proces: logi, kod HTTP. Objaw: timeout: 1–6: refused: bind/proces: kod HTTP: aplikacja. Reachability Analyzer + SSM."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Pięć zamkniętych drzwi",
+      "body": "Klient idzie do sklepu pod adresem z ulotki (DNS) — ale sklep się przeprowadził. Pod nowym adresem nie ma dojazdu z głównej drogi (trasa do IGW). Jest dojazd, ale ochrona wpuszcza tylko dostawców (SG). Ochrona wpuszcza, ale drzwi sklepu są zamknięte od środka (zapora systemu). Drzwi otwarte, ale sprzedawca obsługuje tylko zaplecze (bind 127.0.0.1). Dopiero gdy wszystkie pięć drzwi jest otwartych, klient kupuje. Każde zamknięte drzwi wyglądają z ulicy tak samo — „nie da się wejść” — różni je dopiero sprawdzenie na miejscu.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Laboratorium: naprawa krok po kroku",
+      "body": "Klient z „Internetu” łączy się z http://shop.lab.test:8080 po każdej poprawce:\n\n0. Start: 198.51.100.99 -> FAIL OSError — dowód: rekord DNS: 198.51.100.99 shop.lab.test; EIP instancji: 198.51.100.40.\n1. Poprawiony rekord DNS: 198.51.100.40 -> FAIL TimeoutError — dowód z routera VPC: 10.0.1.0/24 dev v1 proto kernel scope link src 10.0.1.1 | 10.255.0.0/30 dev v0 proto kernel scope link src 10.255.0.1 | --- | RTNETLINK answers: Network unreachable.\n2. Dodana trasa 0.0.0.0/0 → IGW: 198.51.100.40 -> FAIL TimeoutError — dowód (SG na ENI): oifname \"v1\" ip saddr 192.0.2.0/24 tcp dport 22 accept comment \"sg-web: 22 z sieci admin\" | oifname \"v1\" counter packets 4 bytes 240 drop comment \"sg-web: domyslnie odrzuc\".\n3. SG z regułą 8080: 198.51.100.40 -> FAIL TimeoutError — dowód (zapora systemu): tcp dport 8080 counter packets 2 bytes 120 drop comment \"firewalld/ufw: 8080 zablokowany\".\n4. Zapora systemu wyłączona dla 8080: 198.51.100.40 -> FAIL ConnectionRefusedError — zmiana objawu z timeout na refused! Dowód (ss -tlnp): LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=45,fd=3)).\n5. Aplikacja na 0.0.0.0: 198.51.100.40 -> HTTP/1.0 200 OK (LISTEN 0 5 0.0.0.0:8080 0.0.0.0:* users:((\"python3\",pid=115,fd=3))).\n\nCztery pierwsze przeszkody dawały ten sam objaw (brak odpowiedzi), piąta — inny (RST). Bez zapisanych dowodów nie da się powiedzieć, czy poprawka zadziałała.",
+      "code": null,
+      "image": "netsec/ns10-11-2.svg",
+      "imageAlt": "Pięć przeszkód. 0–1: stary EIP w DNS: brak trasy do IGW: timeout. 2–3: SG tylko 22: firewalld 8080: timeout. 4–5: bind 127.0.0.1: refused: 0.0.0.0 → 200. Objaw po każdej poprawce."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Diagnoza z CLI AWS i z instancji",
+      "body": "Polecenia dla kroków checklisty; dostęp do instancji przez SSM zamiast SSH.",
+      "code": "# 1–2 DNS i adres\ndig +short shop.example ; aws ec2 describe-instances --instance-ids i-0abc… --query 'Reservations[].Instances[].PublicIpAddress'\n# 3–5 trasa, SG, NACL — jednym narzędziem\naws ec2 create-network-insights-path --source igw-0123 --destination i-0abc… --protocol tcp --destination-port 8080\naws ec2 start-network-insights-analysis --network-insights-path-id nip-…\n# 6–8 na instancji (bez otwartego 22)\naws ssm start-session --target i-0abc…\nsudo ss -tlnp | grep 8080                  # bind i proces\nsudo nft list ruleset ; sudo firewall-cmd --list-all ; sudo ufw status\nsystemctl status shop ; journalctl -u shop --since -15min\ncurl -s localhost:8080/actuator/health\n# metadane (IMDSv2)\nTOKEN=$(curl -s -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 300' http://169.254.169.254/latest/api/token)\ncurl -s -H \"X-aws-ec2-metadata-token: $TOKEN\" http://169.254.169.254/latest/meta-data/public-ipv4"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: symulowana instancja",
+      "body": "Scenariusz w kontenerze: przestrzenie inet, igw (1:1 NAT dla EIP), vpc (router, SG na ENI), ec2 (aplikacja, zapora systemu, IMDS na sąsiednim węźle 169.254.169.254) i ctr (kontener za mostem w instancji).",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_11_ec2_lab.py\n\nkrok 0: 198.51.100.99 -> FAIL OSError\nkrok 1: 198.51.100.40 -> FAIL TimeoutError\nkrok 2: 198.51.100.40 -> FAIL TimeoutError\nkrok 3: 198.51.100.40 -> FAIL TimeoutError\nkrok 4: 198.51.100.40 -> FAIL ConnectionRefusedError\nkrok 5: 198.51.100.40 -> HTTP/1.0 200 OK\n\nIMDS bez tokenu (IMDSv1): Unauthorized [401]\nPUT /latest/api/token → token 32 znaków\nGET instance-id z tokenem: i-0abc123def4567890 [200]\nrola IAM: shop-web-role\nkontener za mostem, hop limit 1: [000] rc=28 (IpInHdrErrors na instancji: 3)\n  SYN-ACK z IMDS na interfejsie instancji: 08:49:18.694609 IP (tos 0x0, ttl 1, id 0, offset 0, flags [DF], proto TCP (6), length 60)\nkontener, hop limit 2: <token> [200]\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Bezpieczny dostęp do instancji",
+      "body": "1. SSM Session Manager: agent SSM na instancji (w AMI Amazon Linux domyślnie), rola instancji z AmazonSSMManagedInstanceCore, dostęp do endpointów ssm/ssmmessages/ec2messages (NAT lub interface endpoints). Brak otwartego portu 22, sesje logowane do CloudWatch/S3, uprawnienia przez IAM.\n2. EC2 Instance Connect: krótkotrwały klucz SSH wypychany przez API (60 s), połączenie z przeglądarki lub CLI; wymaga 22 z zakresu usługi lub Instance Connect Endpoint dla podsieci prywatnych.\n3. Port forwarding przez SSM (AWS-StartPortForwardingSessionToRemoteHost) zamiast bastionu dla dostępu do RDS z laptopa.\n4. Bez kluczy SSH współdzielonych przez zespół; jeśli SSH, to z SG ograniczoną do sieci administracyjnej i z certyfikatami (08/02).\n5. Wszystkie zmiany diagnostyczne (otwarte porty, wyłączona zapora) cofnięte po incydencie i odnotowane.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "IMDSv2: token i hop limit",
+      "body": "Usługa metadanych instancji (169.254.169.254, także fd00:ec2::254) udostępnia instance-id, adresy, dane użytkownika i — co najważniejsze — tymczasowe poświadczenia roli IAM (iam/security-credentials/<rola>). IMDSv1 odpowiadał na zwykłe GET, co czyniło go celem ataków SSRF (aplikacja nakłoniona do pobrania URL-a zwraca atakującemu klucze — tak doszło do wycieku Capital One w 2019 r.). IMDSv2 wymaga sesji: najpierw PUT /latest/api/token z nagłówkiem X-aws-ec2-metadata-token-ttl-seconds, potem GET z nagłówkiem X-aws-ec2-metadata-token. W laboratorium GET bez tokenu → Unauthorized [401], z tokenem → i-0abc123def4567890 [200].\n\nDodatkowo odpowiedź na PUT ma TTL równy hop limit (domyślnie 1): dociera do instancji, ale nie przetrwa przekazania dalej. Kontener za mostem w instancji (Docker bridge) nie dostał tokenu: [000] rc=28 — tcpdump na instancji pokazał SYN-ACK z „ttl 1”, a licznik IpInHdrErrors 3 (pakiety odrzucone z powodu TTL przy przekazaniu). Z hop limit 2 kontener otrzymał token (<token> [200]). AWS zaleca: wymuszenie IMDSv2 (HttpTokens=required) i hop limit 2 tylko tam, gdzie kontenery na instancji naprawdę potrzebują metadanych.",
+      "code": null,
+      "image": "netsec/ns10-11-3.svg",
+      "imageAlt": "IMDSv2. Token: PUT /latest/api/token: TTL w nagłówku: GET z X-aws-…-token. Ochrona: IMDSv1 → 401: SSRF bez PUT: HttpTokens=required. Hop limit: TTL odpowiedzi: 1: kontener nie dostaje: 2: dostaje. Laboratorium: IpInHdrErrors na instancji."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Rola instancji i SDK Javy",
+      "body": "AWS SDK for Java 2.x pobiera poświadczenia w łańcuchu dostawców: zmienne środowiskowe, profil, kontener (ECS: AWS_CONTAINER_CREDENTIALS_FULL_URI, EKS: IRSA/Pod Identity), a na końcu IMDS (InstanceProfileCredentialsProvider, domyślnie IMDSv2 z fallbackiem). Na EC2 z aplikacją w Dockerze i hop limit 1 SDK w kontenerze nie dostaje tokenu i po timeoutach zgłasza „Unable to load credentials from any of the providers in the chain” — klasyczny objaw opisany w laboratorium.\n\nRozwiązania: hop limit 2 (aws ec2 modify-instance-metadata-options --http-put-response-hop-limit 2) dla kontenerów na EC2, przekazanie poświadczeń inną drogą (ECS z rolą zadania, EKS z Pod Identity — lepsze, bo każdy pod ma własną rolę zamiast roli całej instancji), wyłączenie dostępu kontenerów do IMDS (hop limit 1 celowo, iptables na docker0), gdy nie potrzebują AWS. Wyłącz IMDSv1 (HttpTokens=required) — chroni przed SSRF w aplikacjach, które pobierają URL-e od użytkowników (generatory PDF, webhooki, importery).",
+      "code": null,
+      "image": "netsec/ns10-11-4.svg",
+      "imageAlt": "Dostęp i poświadczenia. Dostęp: SSM Session Manager: Instance Connect: bez portu 22. SDK Javy: łańcuch dostawców: IMDS na końcu: „Unable to load credentials”. Kontenery: hop limit 2: lub rola zadania/poda: najmniejsze uprawnienia. Instancja w podsieci prywatnej za ALB."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki diagnozy EC2",
+      "body": "Poprawianie po omacku bez sprawdzania objawu po każdej zmianie (laboratorium: objaw zmieniał się z timeout na refused dopiero na kroku 4). Otwarcie SG na 0.0.0.0/0 „na chwilę” i zapomnienie. Wyłączenie zapory systemu zamiast dodania reguły. EIP odłączony przy zatrzymaniu/odtworzeniu instancji i DNS wskazujący stary adres. Publiczny IP automatyczny (zmienia się po stop/start) w rekordzie DNS zamiast EIP lub ALB.\n\nInne: SSH otwarte na świat zamiast SSM, brak agenta SSM lub endpointów w podsieci prywatnej (Session Manager nie działa), IMDSv1 włączony (SSRF), hop limit 1 i kontenery bez poświadczeń (lub odwrotnie: hop limit 2 i każdy kontener z dostępem do roli instancji), aplikacja startująca przed siecią (systemd bez After=network-online.target), logi aplikacji tylko na dysku instancji, która zniknęła w autoskalowaniu.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Java na EC2 — dobre praktyki",
+      "body": "Uruchamiaj aplikację jako usługę systemd z Restart=on-failure, After=network-online.target, limitami (LimitNOFILE) i logami do journald → CloudWatch Agent. Bind 0.0.0.0 (lub adres instancji) i port zgodny z target group. Wystawiaj aplikację przez ALB w podsieci publicznej, instancję trzymaj w podsieci prywatnej bez publicznego IP — wtedy kroki 1–3 checklisty dotyczą ALB, a SG instancji wpuszcza tylko SG ALB.\n\nPoświadczenia: rola instancji (bez kluczy w plikach), SDK z łańcuchem domyślnym, IMDSv2 wymuszony. Health: /actuator/health dla target group, metryki do CloudWatch/Prometheus. Diagnoza bez SSH: SSM Run Command (AWS-RunShellScript) z zestawem poleceń checklisty — wynik w konsoli, historia w CloudTrail.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Instancja skonfigurowana na skróty",
+      "body": "SSH ze świata, IMDSv1, publiczny IP w DNS, aplikacja na localhost, zapora systemu wyłączona „bo blokowała”.",
+      "code": "aws ec2 authorize-security-group-ingress --group-id sg-web --protocol tcp --port 22 --cidr 0.0.0.0/0\naws ec2 modify-instance-metadata-options --instance-id i-0abc… --http-tokens optional   # IMDSv1\n# Route 53: A shop.example → 3.120.x.x (automatyczny publiczny IP — zmieni się po stop/start)\n\n# /etc/systemd/system/shop.service\nExecStart=/usr/bin/java -Dserver.address=127.0.0.1 -jar /opt/shop/app.jar\n\nsudo systemctl disable --now firewalld          # zamiast dodać regułę dla 8080"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Instancja za ALB, SSM i IMDSv2",
+      "body": "Instancja w podsieci prywatnej, SG tylko od ALB, IMDSv2 wymuszony, hop limit dobrany do kontenerów, usługa systemd.",
+      "code": "aws ec2 run-instances … --subnet-id subnet-app-a --no-associate-public-ip-address \\\n  --iam-instance-profile Name=shop-web --metadata-options HttpTokens=required,HttpPutResponseHopLimit=1\n# SG: inbound 8080 tylko z sg-alb; brak 22; dostęp: aws ssm start-session\n\n# /etc/systemd/system/shop.service\n[Unit]\nAfter=network-online.target\nWants=network-online.target\n[Service]\nExecStart=/usr/bin/java -Dserver.port=8080 -jar /opt/shop/app.jar\nRestart=on-failure\nLimitNOFILE=65535\n\n# zapora systemu: reguła zamiast wyłączenia\nsudo firewall-cmd --permanent --add-port=8080/tcp && sudo firewall-cmd --reload\n\n# kontenery na EC2 potrzebujące roli: hop limit 2 (lub lepiej ECS/EKS z rolą zadania/poda)\naws ec2 modify-instance-metadata-options --instance-id i-0abc… --http-put-response-hop-limit 2"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Checklista: DNS → adres publiczny/EIP → trasa do IGW (lub ALB) → SG → NACL → zapora systemu → bind i proces → logi i kod HTTP. Timeout = coś porzuca (1–6), refused = nic nie słucha (7), kod HTTP = aplikacja. Usuwaj po jednej przyczynie i mierz objaw po każdej (laboratorium: timeout ×4, refused, 200). Dostęp: SSM Session Manager/EC2 Instance Connect zamiast otwartego 22. Reachability Analyzer dla tras, SG i NACL. IMDSv2: PUT token + GET z nagłówkiem, HttpTokens=required przeciw SSRF; hop limit = TTL odpowiedzi — 1 blokuje kontenery za mostem (TTL exceeded), 2 je wpuszcza.\n\nŹródła:\nAWS: Troubleshoot connecting to your instance — https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/TroubleshootingInstancesConnecting.html\nAWS: Use IMDSv2 — https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html\nAWS: Instance metadata options (hop limit) — https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-IMDS-existing-instances.html\nAWS Systems Manager Session Manager — https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html\nAWS: EC2 Instance Connect — https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-linux-inst-eic.html\nAWS: Reachability Analyzer — https://docs.aws.amazon.com/vpc/latest/reachability/what-is-reachability-analyzer.html\nAWS SDK for Java 2.x: Default credentials provider chain — https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/credentials-chain.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "DNS ze starym adresem — przygotuj analizę i test poprawki.\nPo odtworzeniu instancji nazwa wskazuje nieużywany adres.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: krok 0.",
+      "solution": "Wniosek: Rekord A z adresem poprzedniej instancji/EIP.\nSprawdzenie: dig vs adres instancji.\nOdbiór: EIP lub alias do ALB.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak trasy do IGW — przygotuj analizę i test poprawki.\nInstancja z publicznym IP nieosiągalna.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: krok 1.",
+      "solution": "Wniosek: Tablica podsieci bez 0.0.0.0/0 → IGW.\nSprawdzenie: Tablica routingu, Reachability Analyzer.\nOdbiór: Trasa do IGW lub ALB.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SG tylko SSH — przygotuj analizę i test poprawki.\nPort aplikacji niedostępny z Internetu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: krok 2.",
+      "solution": "Wniosek: Brak reguły inbound dla 8080.\nSprawdzenie: Reguły SG, Flow Logs REJECT.\nOdbiór: Reguła dla SG ALB (lub źródła).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "firewalld w obrazie — przygotuj analizę i test poprawki.\nPo zmianie AMI aplikacja niedostępna, SG poprawna.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: krok 3.",
+      "solution": "Wniosek: Zapora systemu blokuje port.\nSprawdzenie: sudo nft list ruleset / firewall-cmd.\nOdbiór: Reguła zapory systemu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Refused po poprawkach sieci — przygotuj analizę i test poprawki.\nPo otwarciu SG i zapory objaw zmienił się na Connection refused.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: krok 4.",
+      "solution": "Wniosek: Aplikacja na 127.0.0.1 lub nie działa.\nSprawdzenie: ss -tlnp, systemctl status.\nOdbiór: Bind 0.0.0.0, uruchomienie usługi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Publiczny IP zmienia się — przygotuj analizę i test poprawki.\nPo stop/start instancji DNS nie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Adresy.",
+      "solution": "Wniosek: Automatyczny publiczny IP zmienia się.\nSprawdzenie: Opis instancji.\nOdbiór: EIP lub ALB.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Session Manager nie działa — przygotuj analizę i test poprawki.\naws ssm start-session: TargetNotConnected.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SSM.",
+      "solution": "Wniosek: Brak agenta, roli lub dostępu do endpointów SSM.\nSprawdzenie: Rola instancji, endpoints/NAT.\nOdbiór: AmazonSSMManagedInstanceCore + endpoints ssm, ssmmessages, ec2messages.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SSH z Internetu — przygotuj analizę i test poprawki.\nLogi auth pełne prób logowania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ekspozycja.",
+      "solution": "Wniosek: SG z 22 z 0.0.0.0/0.\nSprawdzenie: Reguły SG.\nOdbiór: SSM zamiast SSH.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontener bez poświadczeń — przygotuj analizę i test poprawki.\nSDK w kontenerze na EC2: Unable to load credentials.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: IMDS.",
+      "solution": "Wniosek: IMDSv2 z hop limit 1 — odpowiedź nie przechodzi przez most.\nSprawdzenie: Opcje metadanych instancji.\nOdbiór: Hop limit 2 lub rola zadania/poda.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SSRF i klucze roli — przygotuj analizę i test poprawki.\nPentest: generator PDF pobrał http://169.254.169.254/… i ujawnił klucze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Capital One.",
+      "solution": "Wniosek: IMDSv1 włączony.\nSprawdzenie: HttpTokens.\nOdbiór: HttpTokens=required, walidacja URL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontener ma dostęp do roli instancji — przygotuj analizę i test poprawki.\nKażdy kontener na instancji ma uprawnienia roli instancji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najmniejsze uprawnienia.",
+      "solution": "Wniosek: Hop limit 2 dla wszystkich.\nSprawdzenie: Opcje metadanych.\nOdbiór: Role per zadanie/pod, hop limit 1, blokada IMDS dla kontenerów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja startuje przed siecią — przygotuj analizę i test poprawki.\nPo restarcie instancji aplikacja nie łączy się z bazą do ręcznego restartu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. systemd.",
+      "solution": "Wniosek: systemd bez After=network-online.target.\nSprawdzenie: journalctl -b.\nOdbiór: Zależność od sieci, Restart=on-failure.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logi zniknęły — przygotuj analizę i test poprawki.\nInstancja z autoskalowania została usunięta razem z logami incydentu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obserwowalność.",
+      "solution": "Wniosek: Logi tylko na dysku.\nSprawdzenie: Konfiguracja logowania.\nOdbiór: CloudWatch Agent / centralne logi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NACL blokuje odpowiedzi — przygotuj analizę i test poprawki.\nSG i zapora poprawne, nadal timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/09.",
+      "solution": "Wniosek: NACL bez portów efemerycznych.\nSprawdzenie: Flow Logs ACCEPT + REJECT.\nOdbiór: Reguły NACL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reachability Analyzer wskazuje SG — przygotuj analizę i test poprawki.\nAnaliza pokazuje blokadę w SG instancji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Narzędzie.",
+      "solution": "Wniosek: Brak reguły dla źródła.\nSprawdzenie: Wynik analizy (explanations).\nOdbiór: Reguła SG.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Health check ALB a instancja — przygotuj analizę i test poprawki.\nALB oznacza instancję jako unhealthy po migracji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/10.",
+      "solution": "Wniosek: SG instancji bez reguły od SG ALB.\nSprawdzenie: describe-target-health.\nOdbiór: Reguła od SG ALB.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port aplikacji inny niż target group — przygotuj analizę i test poprawki.\nInstancja odpowiada na 8081, target group na 8080.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Konfiguracja.",
+      "solution": "Wniosek: Zmiana portu w konfiguracji aplikacji.\nSprawdzenie: ss -tlnp vs target group.\nOdbiór: Spójny port.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Za mało deskryptorów — przygotuj analizę i test poprawki.\nPod obciążeniem aplikacja odrzuca połączenia: Too many open files.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. System.",
+      "solution": "Wniosek: Domyślny limit NOFILE.\nSprawdzenie: cat /proc/<pid>/limits.\nOdbiór: LimitNOFILE w systemd.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiany diagnostyczne zostały — przygotuj analizę i test poprawki.\nPo incydencie SG nadal ma 0.0.0.0/0 na 8080.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Higiena.",
+      "solution": "Wniosek: Brak cofnięcia zmian.\nSprawdzenie: Config/Security Hub.\nOdbiór: Procedura sprzątania, IaC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Instance Connect w podsieci prywatnej — przygotuj analizę i test poprawki.\nNie da się połączyć z instancją bez publicznego IP przez Instance Connect.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dostęp.",
+      "solution": "Wniosek: Brak EC2 Instance Connect Endpoint.\nSprawdzenie: Konfiguracja.\nOdbiór: Instance Connect Endpoint lub SSM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sekwencja z laboratorium: 0: 198.51.100.99 -> FAIL OSError; 1: 198.51.100.40 -> FAIL TimeoutError; 2: 198.51.100.40 -> FAIL TimeoutError; 3: 198.51.100.40 -> FAIL TimeoutError; 4: 198.51.100.40 -> FAIL ConnectionRefusedError; 5: 198.51.100.40 -> HTTP/1.0 200 OK. Dla każdego kroku podaj warstwę, którą naprawiono, i dowód, który wskazał następną.",
+      "hint": "ev1–ev5.",
+      "solution": "0→1 DNS (stary EIP rekord DNS: 198.51.100.99 shop.lab.test; EIP instancji: 198.51.100.40); 1→2 trasa (router VPC: brak trasy domyślnej, „Network unreachable”); 2→3 SG (licznik reguły domyślnego odrzucenia rośnie); 3→4 zapora systemu (licznik reguły drop 8080); 4→5 bind (ss: 127.0.0.1:8080 → refused). Po kroku 5: 200 OK."
+    },
+    {
+      "prompt": "Na podstawie objawu „timeout” po każdej z pierwszych czterech przeszkód: jak szybko zawęzić, która z nich jest aktywna, bez zgadywania? Wypisz narzędzie dla każdej.",
+      "hint": "Flow Logs, Reachability, tcpdump na instancji.",
+      "solution": "DNS: dig nazwy vs EIP/publiczny IP instancji (od razu). Trasa/SG/NACL: Reachability Analyzer z IGW do ENI na 8080 (wskaże komponent) lub Flow Logs (brak rekordów = trasa; REJECT = SG/NACL). Zapora systemu: tcpdump na instancji (SYN dociera, brak SYN-ACK) + nft list ruleset / firewall-cmd. Razem: dwa narzędzia z zewnątrz i jedno na instancji przez SSM."
+    },
+    {
+      "prompt": "IMDS z laboratorium: GET bez tokenu → Unauthorized [401], PUT token → 32 znaków, GET z tokenem → i-0abc123def4567890 [200]. Napisz polecenia curl i wyjaśnij, dlaczego ten schemat utrudnia SSRF.",
+      "hint": "PUT z nagłówkiem.",
+      "solution": "TOKEN=$(curl -s -X PUT -H \"X-aws-ec2-metadata-token-ttl-seconds: 300\" http://169.254.169.254/latest/api/token); curl -s -H \"X-aws-ec2-metadata-token: $TOKEN\" http://169.254.169.254/latest/meta-data/instance-id. Typowa podatność SSRF pozwala wykonać GET na podany URL — nie pozwala na PUT z własnym nagłówkiem, więc nie uzyska tokenu; do tego proxy z X-Forwarded-For są odrzucane przez IMDSv2."
+    },
+    {
+      "prompt": "Kontener na EC2: [000] rc=28, IpInHdrErrors=3, tcpdump: „08:49:18.694609 IP (tos 0x0, ttl 1, id 0, offset 0, flags [DF], proto TCP (6), length 60)”. Wyjaśnij mechanizm i porównaj trzy rozwiązania.",
+      "hint": "TTL 1, przekazanie przez docker0.",
+      "solution": "Odpowiedź IMDS ma TTL = hop limit 1: dociera do instancji (TTL 1 przy odbiorze), ale przekazanie do kontenera przez most zmniejszyłoby TTL do 0 — jądro odrzuca pakiet (IpInHdrErrors). Rozwiązania: hop limit 2 (kontenery dostają rolę instancji — szeroko), rola per zadanie/pod (ECS task role, EKS Pod Identity — najlepiej), brak dostępu kontenerów do IMDS (hop limit 1 celowo + blokada na docker0), gdy nie potrzebują AWS. Laboratorium z hop limit 2: <token> [200]."
+    },
+    {
+      "prompt": "Aplikacja Spring w Dockerze na EC2 nie startuje: „Unable to load credentials from any of the providers in the chain”. Instancja ma rolę, IMDSv2 wymuszony. Postaw diagnozę jednym poleceniem i podaj poprawkę.",
+      "hint": "Hop limit.",
+      "solution": "aws ec2 describe-instances --instance-ids i-… --query \"Reservations[].Instances[].MetadataOptions\" → HttpPutResponseHopLimit: 1. Kontener za mostem nie otrzymuje tokenu (jak w laboratorium), SDK przechodzi przez łańcuch i kończy błędem. Poprawka: --http-put-response-hop-limit 2 albo przeniesienie na ECS z rolą zadania."
+    },
+    {
+      "prompt": "Skonfiguruj dostęp administratora do instancji w podsieci prywatnej bez NAT, bez portu 22 i bez bastionu. Wypisz wymagane elementy.",
+      "hint": "SSM + endpoints.",
+      "solution": "Agent SSM w AMI; rola instancji z AmazonSSMManagedInstanceCore; interface endpoints: com.amazonaws.<region>.ssm, ssmmessages, ec2messages (z prywatnym DNS i SG 443 z podsieci instancji); opcjonalnie kms i logs dla szyfrowania i logowania sesji; uprawnienia IAM dla administratorów (ssm:StartSession z warunkiem na tagi). Połączenie: aws ssm start-session --target i-…."
+    },
+    {
+      "prompt": "Rekord DNS shop.example wskazuje automatyczny publiczny IP instancji. Po zatrzymaniu i uruchomieniu instancji klienci dostają timeout. Wyjaśnij i zaproponuj docelową architekturę.",
+      "hint": "EIP vs ALB.",
+      "solution": "Automatyczny publiczny IP jest zwalniany przy zatrzymaniu i przydzielany nowy przy starcie — rekord wskazuje cudzy/nieużywany adres (jak krok 0 w laboratorium: rekord DNS: 198.51.100.99 shop.lab.test; EIP instancji: 198.51.100.40). Docelowo: ALB w podsieciach publicznych (rekord alias w Route 53), instancje w podsieciach prywatnych bez publicznych IP; ewentualnie EIP, jeśli musi być pojedyncza instancja z publicznym adresem."
+    },
+    {
+      "prompt": "Napisz skrypt dla SSM Run Command (AWS-RunShellScript), który zbierze dowody kroków 6–8 checklisty na instancji.",
+      "hint": "ss, zapora, systemd, curl lokalny.",
+      "solution": "#!/bin/sh\nss -tlnp | grep -E \":8080 \"; nft list ruleset 2>/dev/null | grep -nE \"8080|drop\"; firewall-cmd --list-all 2>/dev/null; ufw status 2>/dev/null; systemctl status shop --no-pager | head -5; journalctl -u shop --since -15min --no-pager | tail -20; curl -s -o /dev/null -w \"%{http_code}\\n\" localhost:8080/actuator/health; curl -s -o /dev/null -w \"%{http_code}\\n\" $(hostname -I | cut -d\" \" -f1):8080/actuator/health — drugie curl po adresie instancji ujawnia bind 127.0.0.1."
+    },
+    {
+      "prompt": "Zaprojektuj opcje metadanych dla trzech typów instancji: (a) serwer aplikacji Java bez kontenerów, (b) host Dockera z kontenerami potrzebującymi S3, (c) host kontenerów bez potrzeby AWS API.",
+      "hint": "HttpTokens i hop limit.",
+      "solution": "(a) HttpTokens=required, hop limit 1. (b) HttpTokens=required, hop limit 2 (albo lepiej ECS z rolą zadania zamiast roli instancji). (c) HttpTokens=required, hop limit 1 i dodatkowo blokada 169.254.169.254 dla ruchu z docker0 (iptables/nft) — kontenery nie mogą użyć roli instancji. Wszędzie: brak IMDSv1, rola instancji z minimalnymi uprawnieniami."
+    },
+    {
+      "prompt": "Po incydencie lista zmian zawiera: SG 0.0.0.0/0 na 8080 i 22, firewalld wyłączony, hop limit 2. Które zmiany cofnąć i jakimi poprawnymi ustawieniami je zastąpić?",
+      "hint": "Najmniejsze uprawnienia.",
+      "solution": "Cofnąć 22 z 0.0.0.0/0 (SSM). 8080 z 0.0.0.0/0 zastąpić regułą od SG ALB. firewalld włączyć z regułą dla 8080. Hop limit 2 — zostawić tylko, jeśli kontenery wymagają roli instancji; inaczej 1 (lub role per zadanie). Zapisać wszystko w IaC, by drift nie wrócił."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "DNS ze starym adresem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "Rekord A z adresem poprzedniej instancji/EIP",
+        "C": "Zapora systemu blokuje port",
+        "D": "Tablica podsieci bez 0.0.0.0/0 → IGW"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: krok 0.",
+      "code": "Po odtworzeniu instancji nazwa wskazuje nieużywany adres."
+    },
+    {
+      "question": "DNS ze starym adresem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sudo nft list ruleset / firewall-cmd",
+        "B": "Reguły SG, Flow Logs REJECT",
+        "C": "Tablica routingu, Reachability Analyzer",
+        "D": "dig vs adres instancji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: krok 0.",
+      "code": "Po odtworzeniu instancji nazwa wskazuje nieużywany adres."
+    },
+    {
+      "question": "DNS ze starym adresem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub alias do ALB",
+        "B": "Reguła dla SG ALB (lub źródła)",
+        "C": "Reguła zapory systemu",
+        "D": "Trasa do IGW lub ALB"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: krok 0.",
+      "code": "Po odtworzeniu instancji nazwa wskazuje nieużywany adres."
+    },
+    {
+      "question": "Brak trasy do IGW — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora systemu blokuje port",
+        "B": "Brak reguły inbound dla 8080",
+        "C": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "D": "Rekord A z adresem poprzedniej instancji/EIP"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: krok 1.",
+      "code": "Instancja z publicznym IP nieosiągalna."
+    },
+    {
+      "question": "Brak trasy do IGW — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG, Flow Logs REJECT",
+        "B": "Tablica routingu, Reachability Analyzer",
+        "C": "dig vs adres instancji",
+        "D": "sudo nft list ruleset / firewall-cmd"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: krok 1.",
+      "code": "Instancja z publicznym IP nieosiągalna."
+    },
+    {
+      "question": "Brak trasy do IGW — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła zapory systemu",
+        "B": "EIP lub alias do ALB",
+        "C": "Trasa do IGW lub ALB",
+        "D": "Reguła dla SG ALB (lub źródła)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: krok 1.",
+      "code": "Instancja z publicznym IP nieosiągalna."
+    },
+    {
+      "question": "SG tylko SSH — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "Rekord A z adresem poprzedniej instancji/EIP",
+        "C": "Zapora systemu blokuje port",
+        "D": "Tablica podsieci bez 0.0.0.0/0 → IGW"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: krok 2.",
+      "code": "Port aplikacji niedostępny z Internetu."
+    },
+    {
+      "question": "SG tylko SSH — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sudo nft list ruleset / firewall-cmd",
+        "B": "Tablica routingu, Reachability Analyzer",
+        "C": "dig vs adres instancji",
+        "D": "Reguły SG, Flow Logs REJECT"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: krok 2.",
+      "code": "Port aplikacji niedostępny z Internetu."
+    },
+    {
+      "question": "SG tylko SSH — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła zapory systemu",
+        "B": "Trasa do IGW lub ALB",
+        "C": "Reguła dla SG ALB (lub źródła)",
+        "D": "EIP lub alias do ALB"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: krok 2.",
+      "code": "Port aplikacji niedostępny z Internetu."
+    },
+    {
+      "question": "firewalld w obrazie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekord A z adresem poprzedniej instancji/EIP",
+        "B": "Brak reguły inbound dla 8080",
+        "C": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "D": "Zapora systemu blokuje port"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: krok 3.",
+      "code": "Po zmianie AMI aplikacja niedostępna, SG poprawna."
+    },
+    {
+      "question": "firewalld w obrazie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sudo nft list ruleset / firewall-cmd",
+        "B": "dig vs adres instancji",
+        "C": "Tablica routingu, Reachability Analyzer",
+        "D": "Reguły SG, Flow Logs REJECT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: krok 3.",
+      "code": "Po zmianie AMI aplikacja niedostępna, SG poprawna."
+    },
+    {
+      "question": "firewalld w obrazie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do IGW lub ALB",
+        "B": "Reguła zapory systemu",
+        "C": "Reguła dla SG ALB (lub źródła)",
+        "D": "EIP lub alias do ALB"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: krok 3.",
+      "code": "Po zmianie AMI aplikacja niedostępna, SG poprawna."
+    },
+    {
+      "question": "Refused po poprawkach sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "C": "Aplikacja na 127.0.0.1 lub nie działa",
+        "D": "Rekord A z adresem poprzedniej instancji/EIP"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: krok 4.",
+      "code": "Po otwarciu SG i zapory objaw zmienił się na Connection refused."
+    },
+    {
+      "question": "Refused po poprawkach sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp, systemctl status",
+        "B": "Tablica routingu, Reachability Analyzer",
+        "C": "dig vs adres instancji",
+        "D": "Reguły SG, Flow Logs REJECT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: krok 4.",
+      "code": "Po otwarciu SG i zapory objaw zmienił się na Connection refused."
+    },
+    {
+      "question": "Refused po poprawkach sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub alias do ALB",
+        "B": "Bind 0.0.0.0, uruchomienie usługi",
+        "C": "Reguła dla SG ALB (lub źródła)",
+        "D": "Trasa do IGW lub ALB"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: krok 4.",
+      "code": "Po otwarciu SG i zapory objaw zmienił się na Connection refused."
+    },
+    {
+      "question": "Publiczny IP zmienia się — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "Rekord A z adresem poprzedniej instancji/EIP",
+        "C": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "D": "Automatyczny publiczny IP zmienia się"
+      },
+      "correct": "D",
+      "explanation": "Adresy.",
+      "code": "Po stop/start instancji DNS nie działa."
+    },
+    {
+      "question": "Publiczny IP zmienia się — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis instancji",
+        "B": "Tablica routingu, Reachability Analyzer",
+        "C": "dig vs adres instancji",
+        "D": "Reguły SG, Flow Logs REJECT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Adresy.",
+      "code": "Po stop/start instancji DNS nie działa."
+    },
+    {
+      "question": "Publiczny IP zmienia się — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do IGW lub ALB",
+        "B": "Reguła dla SG ALB (lub źródła)",
+        "C": "EIP lub alias do ALB",
+        "D": "EIP lub ALB"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Adresy.",
+      "code": "Po stop/start instancji DNS nie działa."
+    },
+    {
+      "question": "Session Manager nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "B": "Rekord A z adresem poprzedniej instancji/EIP",
+        "C": "Brak agenta, roli lub dostępu do endpointów SSM",
+        "D": "Brak reguły inbound dla 8080"
+      },
+      "correct": "C",
+      "explanation": "SSM.",
+      "code": "aws ssm start-session: TargetNotConnected."
+    },
+    {
+      "question": "Session Manager nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica routingu, Reachability Analyzer",
+        "B": "Rola instancji, endpoints/NAT",
+        "C": "Reguły SG, Flow Logs REJECT",
+        "D": "dig vs adres instancji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SSM.",
+      "code": "aws ssm start-session: TargetNotConnected."
+    },
+    {
+      "question": "Session Manager nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla SG ALB (lub źródła)",
+        "B": "Trasa do IGW lub ALB",
+        "C": "EIP lub alias do ALB",
+        "D": "AmazonSSMManagedInstanceCore + endpoints ssm, ssmmessages, ec2messages"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SSM.",
+      "code": "aws ssm start-session: TargetNotConnected."
+    },
+    {
+      "question": "SSH z Internetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "B": "SG z 22 z 0.0.0.0/0",
+        "C": "Rekord A z adresem poprzedniej instancji/EIP",
+        "D": "Brak reguły inbound dla 8080"
+      },
+      "correct": "B",
+      "explanation": "Ekspozycja.",
+      "code": "Logi auth pełne prób logowania."
+    },
+    {
+      "question": "SSH z Internetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG, Flow Logs REJECT",
+        "B": "dig vs adres instancji",
+        "C": "Reguły SG",
+        "D": "Tablica routingu, Reachability Analyzer"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ekspozycja.",
+      "code": "Logi auth pełne prób logowania."
+    },
+    {
+      "question": "SSH z Internetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SSM zamiast SSH",
+        "B": "EIP lub alias do ALB",
+        "C": "Reguła dla SG ALB (lub źródła)",
+        "D": "Trasa do IGW lub ALB"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ekspozycja.",
+      "code": "Logi auth pełne prób logowania."
+    },
+    {
+      "question": "Kontener bez poświadczeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "B": "Rekord A z adresem poprzedniej instancji/EIP",
+        "C": "Brak reguły inbound dla 8080",
+        "D": "IMDSv2 z hop limit 1 — odpowiedź nie przechodzi przez most"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: IMDS.",
+      "code": "SDK w kontenerze na EC2: Unable to load credentials."
+    },
+    {
+      "question": "Kontener bez poświadczeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica routingu, Reachability Analyzer",
+        "B": "Opcje metadanych instancji",
+        "C": "Reguły SG, Flow Logs REJECT",
+        "D": "dig vs adres instancji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: IMDS.",
+      "code": "SDK w kontenerze na EC2: Unable to load credentials."
+    },
+    {
+      "question": "Kontener bez poświadczeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub alias do ALB",
+        "B": "Trasa do IGW lub ALB",
+        "C": "Hop limit 2 lub rola zadania/poda",
+        "D": "Reguła dla SG ALB (lub źródła)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: IMDS.",
+      "code": "SDK w kontenerze na EC2: Unable to load credentials."
+    },
+    {
+      "question": "SSRF i klucze roli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "IMDSv1 włączony",
+        "B": "Brak reguły inbound dla 8080",
+        "C": "Rekord A z adresem poprzedniej instancji/EIP",
+        "D": "Tablica podsieci bez 0.0.0.0/0 → IGW"
+      },
+      "correct": "A",
+      "explanation": "Capital One.",
+      "code": "Pentest: generator PDF pobrał http://169.254.169.254/… i ujawnił klucze."
+    },
+    {
+      "question": "SSRF i klucze roli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "HttpTokens",
+        "B": "Reguły SG, Flow Logs REJECT",
+        "C": "dig vs adres instancji",
+        "D": "Tablica routingu, Reachability Analyzer"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Capital One.",
+      "code": "Pentest: generator PDF pobrał http://169.254.169.254/… i ujawnił klucze."
+    },
+    {
+      "question": "SSRF i klucze roli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla SG ALB (lub źródła)",
+        "B": "HttpTokens=required, walidacja URL",
+        "C": "Trasa do IGW lub ALB",
+        "D": "EIP lub alias do ALB"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Capital One.",
+      "code": "Pentest: generator PDF pobrał http://169.254.169.254/… i ujawnił klucze."
+    },
+    {
+      "question": "Kontener ma dostęp do roli instancji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "C": "Hop limit 2 dla wszystkich",
+        "D": "Rekord A z adresem poprzedniej instancji/EIP"
+      },
+      "correct": "C",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Każdy kontener na instancji ma uprawnienia roli instancji."
+    },
+    {
+      "question": "Kontener ma dostęp do roli instancji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica routingu, Reachability Analyzer",
+        "B": "Reguły SG, Flow Logs REJECT",
+        "C": "dig vs adres instancji",
+        "D": "Opcje metadanych"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najmniejsze uprawnienia.",
+      "code": "Każdy kontener na instancji ma uprawnienia roli instancji."
+    },
+    {
+      "question": "Kontener ma dostęp do roli instancji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub alias do ALB",
+        "B": "Role per zadanie/pod, hop limit 1, blokada IMDS dla kontenerów",
+        "C": "Trasa do IGW lub ALB",
+        "D": "Reguła dla SG ALB (lub źródła)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najmniejsze uprawnienia.",
+      "code": "Każdy kontener na instancji ma uprawnienia roli instancji."
+    },
+    {
+      "question": "Aplikacja startuje przed siecią — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "C": "Rekord A z adresem poprzedniej instancji/EIP",
+        "D": "systemd bez After=network-online.target"
+      },
+      "correct": "D",
+      "explanation": "systemd.",
+      "code": "Po restarcie instancji aplikacja nie łączy się z bazą do ręcznego restartu."
+    },
+    {
+      "question": "Aplikacja startuje przed siecią — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG, Flow Logs REJECT",
+        "B": "dig vs adres instancji",
+        "C": "journalctl -b",
+        "D": "Tablica routingu, Reachability Analyzer"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. systemd.",
+      "code": "Po restarcie instancji aplikacja nie łączy się z bazą do ręcznego restartu."
+    },
+    {
+      "question": "Aplikacja startuje przed siecią — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zależność od sieci, Restart=on-failure",
+        "B": "Reguła dla SG ALB (lub źródła)",
+        "C": "EIP lub alias do ALB",
+        "D": "Trasa do IGW lub ALB"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. systemd.",
+      "code": "Po restarcie instancji aplikacja nie łączy się z bazą do ręcznego restartu."
+    },
+    {
+      "question": "Logi zniknęły — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "B": "Brak reguły inbound dla 8080",
+        "C": "Logi tylko na dysku",
+        "D": "Rekord A z adresem poprzedniej instancji/EIP"
+      },
+      "correct": "C",
+      "explanation": "Obserwowalność.",
+      "code": "Instancja z autoskalowania została usunięta razem z logami incydentu."
+    },
+    {
+      "question": "Logi zniknęły — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja logowania",
+        "B": "Reguły SG, Flow Logs REJECT",
+        "C": "dig vs adres instancji",
+        "D": "Tablica routingu, Reachability Analyzer"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obserwowalność.",
+      "code": "Instancja z autoskalowania została usunięta razem z logami incydentu."
+    },
+    {
+      "question": "Logi zniknęły — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla SG ALB (lub źródła)",
+        "B": "Trasa do IGW lub ALB",
+        "C": "EIP lub alias do ALB",
+        "D": "CloudWatch Agent / centralne logi"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obserwowalność.",
+      "code": "Instancja z autoskalowania została usunięta razem z logami incydentu."
+    },
+    {
+      "question": "NACL blokuje odpowiedzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "NACL bez portów efemerycznych",
+        "C": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "D": "Rekord A z adresem poprzedniej instancji/EIP"
+      },
+      "correct": "B",
+      "explanation": "10/09.",
+      "code": "SG i zapora poprawne, nadal timeout."
+    },
+    {
+      "question": "NACL blokuje odpowiedzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica routingu, Reachability Analyzer",
+        "B": "dig vs adres instancji",
+        "C": "Flow Logs ACCEPT + REJECT",
+        "D": "Reguły SG, Flow Logs REJECT"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/09.",
+      "code": "SG i zapora poprawne, nadal timeout."
+    },
+    {
+      "question": "NACL blokuje odpowiedzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do IGW lub ALB",
+        "B": "EIP lub alias do ALB",
+        "C": "Reguła dla SG ALB (lub źródła)",
+        "D": "Reguły NACL"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/09.",
+      "code": "SG i zapora poprawne, nadal timeout."
+    },
+    {
+      "question": "Reachability Analyzer wskazuje SG — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "Brak reguły dla źródła",
+        "C": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "D": "Rekord A z adresem poprzedniej instancji/EIP"
+      },
+      "correct": "B",
+      "explanation": "Narzędzie.",
+      "code": "Analiza pokazuje blokadę w SG instancji."
+    },
+    {
+      "question": "Reachability Analyzer wskazuje SG — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik analizy (explanations)",
+        "B": "Tablica routingu, Reachability Analyzer",
+        "C": "dig vs adres instancji",
+        "D": "Reguły SG, Flow Logs REJECT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Narzędzie.",
+      "code": "Analiza pokazuje blokadę w SG instancji."
+    },
+    {
+      "question": "Reachability Analyzer wskazuje SG — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub alias do ALB",
+        "B": "Trasa do IGW lub ALB",
+        "C": "Reguła dla SG ALB (lub źródła)",
+        "D": "Reguła SG"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Narzędzie.",
+      "code": "Analiza pokazuje blokadę w SG instancji."
+    },
+    {
+      "question": "Health check ALB a instancja — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "SG instancji bez reguły od SG ALB",
+        "C": "Rekord A z adresem poprzedniej instancji/EIP",
+        "D": "Tablica podsieci bez 0.0.0.0/0 → IGW"
+      },
+      "correct": "B",
+      "explanation": "10/10.",
+      "code": "ALB oznacza instancję jako unhealthy po migracji."
+    },
+    {
+      "question": "Health check ALB a instancja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG, Flow Logs REJECT",
+        "B": "dig vs adres instancji",
+        "C": "describe-target-health",
+        "D": "Tablica routingu, Reachability Analyzer"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/10.",
+      "code": "ALB oznacza instancję jako unhealthy po migracji."
+    },
+    {
+      "question": "Health check ALB a instancja — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła od SG ALB",
+        "B": "EIP lub alias do ALB",
+        "C": "Trasa do IGW lub ALB",
+        "D": "Reguła dla SG ALB (lub źródła)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/10.",
+      "code": "ALB oznacza instancję jako unhealthy po migracji."
+    },
+    {
+      "question": "Port aplikacji inny niż target group — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "B": "Brak reguły inbound dla 8080",
+        "C": "Zmiana portu w konfiguracji aplikacji",
+        "D": "Rekord A z adresem poprzedniej instancji/EIP"
+      },
+      "correct": "C",
+      "explanation": "Konfiguracja.",
+      "code": "Instancja odpowiada na 8081, target group na 8080."
+    },
+    {
+      "question": "Port aplikacji inny niż target group — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig vs adres instancji",
+        "B": "Reguły SG, Flow Logs REJECT",
+        "C": "Tablica routingu, Reachability Analyzer",
+        "D": "ss -tlnp vs target group"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Konfiguracja.",
+      "code": "Instancja odpowiada na 8081, target group na 8080."
+    },
+    {
+      "question": "Port aplikacji inny niż target group — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub alias do ALB",
+        "B": "Spójny port",
+        "C": "Trasa do IGW lub ALB",
+        "D": "Reguła dla SG ALB (lub źródła)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Konfiguracja.",
+      "code": "Instancja odpowiada na 8081, target group na 8080."
+    },
+    {
+      "question": "Za mało deskryptorów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślny limit NOFILE",
+        "B": "Rekord A z adresem poprzedniej instancji/EIP",
+        "C": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "D": "Brak reguły inbound dla 8080"
+      },
+      "correct": "A",
+      "explanation": "System.",
+      "code": "Pod obciążeniem aplikacja odrzuca połączenia: Too many open files."
+    },
+    {
+      "question": "Za mało deskryptorów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica routingu, Reachability Analyzer",
+        "B": "dig vs adres instancji",
+        "C": "Reguły SG, Flow Logs REJECT",
+        "D": "cat /proc/<pid>/limits"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. System.",
+      "code": "Pod obciążeniem aplikacja odrzuca połączenia: Too many open files."
+    },
+    {
+      "question": "Za mało deskryptorów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "LimitNOFILE w systemd",
+        "B": "Reguła dla SG ALB (lub źródła)",
+        "C": "EIP lub alias do ALB",
+        "D": "Trasa do IGW lub ALB"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. System.",
+      "code": "Pod obciążeniem aplikacja odrzuca połączenia: Too many open files."
+    },
+    {
+      "question": "Zmiany diagnostyczne zostały — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguły inbound dla 8080",
+        "B": "Brak cofnięcia zmian",
+        "C": "Rekord A z adresem poprzedniej instancji/EIP",
+        "D": "Tablica podsieci bez 0.0.0.0/0 → IGW"
+      },
+      "correct": "B",
+      "explanation": "Higiena.",
+      "code": "Po incydencie SG nadal ma 0.0.0.0/0 na 8080."
+    },
+    {
+      "question": "Zmiany diagnostyczne zostały — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica routingu, Reachability Analyzer",
+        "B": "Reguły SG, Flow Logs REJECT",
+        "C": "Config/Security Hub",
+        "D": "dig vs adres instancji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Higiena.",
+      "code": "Po incydencie SG nadal ma 0.0.0.0/0 na 8080."
+    },
+    {
+      "question": "Zmiany diagnostyczne zostały — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla SG ALB (lub źródła)",
+        "B": "EIP lub alias do ALB",
+        "C": "Trasa do IGW lub ALB",
+        "D": "Procedura sprzątania, IaC"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Higiena.",
+      "code": "Po incydencie SG nadal ma 0.0.0.0/0 na 8080."
+    },
+    {
+      "question": "Instance Connect w podsieci prywatnej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekord A z adresem poprzedniej instancji/EIP",
+        "B": "Brak EC2 Instance Connect Endpoint",
+        "C": "Tablica podsieci bez 0.0.0.0/0 → IGW",
+        "D": "Brak reguły inbound dla 8080"
+      },
+      "correct": "B",
+      "explanation": "Dostęp.",
+      "code": "Nie da się połączyć z instancją bez publicznego IP przez Instance Connect."
+    },
+    {
+      "question": "Instance Connect w podsieci prywatnej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja",
+        "B": "dig vs adres instancji",
+        "C": "Tablica routingu, Reachability Analyzer",
+        "D": "Reguły SG, Flow Logs REJECT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dostęp.",
+      "code": "Nie da się połączyć z instancją bez publicznego IP przez Instance Connect."
+    },
+    {
+      "question": "Instance Connect w podsieci prywatnej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub alias do ALB",
+        "B": "Reguła dla SG ALB (lub źródła)",
+        "C": "Instance Connect Endpoint lub SSM",
+        "D": "Trasa do IGW lub ALB"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dostęp.",
+      "code": "Nie da się połączyć z instancją bez publicznego IP przez Instance Connect."
+    },
+    {
+      "question": "Jaka kolejność checklisty diagnozy EC2?",
+      "options": {
+        "A": "DNS → adres → trasa → SG → NACL → zapora systemu → bind/proces → logi",
+        "B": "Zapora → trasa → DNS",
+        "C": "Logi → DNS → SG",
+        "D": "SG → DNS → bind"
+      },
+      "correct": "A",
+      "explanation": "Warstwy."
+    },
+    {
+      "question": "Co oznacza timeout przy łączeniu z instancją?",
+      "options": {
+        "A": "Zły certyfikat",
+        "B": "Błąd aplikacji",
+        "C": "Nic nie słucha",
+        "D": "Coś porzuca ruch (DNS/trasa/SG/NACL/zapora)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: kroki 0–3."
+    },
+    {
+      "question": "Co oznacza Connection refused?",
+      "options": {
+        "A": "DNS",
+        "B": "Instancja odpowiada RST — nic nie słucha na porcie/adresie",
+        "C": "NACL blokuje",
+        "D": "SG blokuje"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: krok 4."
+    },
+    {
+      "question": "Czym zastąpić otwarty port 22?",
+      "options": {
+        "A": "Telnet",
+        "B": "Port 2222",
+        "C": "SSM Session Manager (lub EC2 Instance Connect)",
+        "D": "VNC"
+      },
+      "correct": "C",
+      "explanation": "Bez ekspozycji."
+    },
+    {
+      "question": "Jakiej polityki IAM potrzebuje instancja dla SSM?",
+      "options": {
+        "A": "AmazonS3ReadOnlyAccess",
+        "B": "Brak",
+        "C": "AdministratorAccess",
+        "D": "AmazonSSMManagedInstanceCore"
+      },
+      "correct": "D",
+      "explanation": "Rola instancji."
+    },
+    {
+      "question": "Jaki adres ma usługa metadanych instancji?",
+      "options": {
+        "A": "127.0.0.1",
+        "B": "169.254.169.254",
+        "C": "169.254.169.253",
+        "D": "10.0.0.2"
+      },
+      "correct": "B",
+      "explanation": "IMDS."
+    },
+    {
+      "question": "Jak rozpoczyna się sesja IMDSv2?",
+      "options": {
+        "A": "POST /token",
+        "B": "GET /latest/meta-data",
+        "C": "PUT /latest/api/token z nagłówkiem TTL",
+        "D": "DELETE /session"
+      },
+      "correct": "C",
+      "explanation": "Token."
+    },
+    {
+      "question": "Jaki nagłówek niesie token IMDSv2?",
+      "options": {
+        "A": "X-aws-ec2-metadata-token",
+        "B": "X-Amz-Token",
+        "C": "Authorization",
+        "D": "Cookie"
+      },
+      "correct": "A",
+      "explanation": "GET z tokenem."
+    },
+    {
+      "question": "Co zwrócił IMDS na GET bez tokenu w laboratorium?",
+      "options": {
+        "A": "200 z danymi",
+        "B": "404",
+        "C": "401 Unauthorized",
+        "D": "403"
+      },
+      "correct": "C",
+      "explanation": "IMDSv2 wymuszony."
+    },
+    {
+      "question": "Co oznacza HttpTokens=required?",
+      "options": {
+        "A": "Wyłączenie IMDS",
+        "B": "Wymóg TLS",
+        "C": "Token na 6 h",
+        "D": "Wymuszenie IMDSv2 (brak IMDSv1)"
+      },
+      "correct": "D",
+      "explanation": "SSRF."
+    },
+    {
+      "question": "Czym jest hop limit IMDS?",
+      "options": {
+        "A": "Czas ważności tokenu",
+        "B": "TTL odpowiedzi PUT — ile skoków może pokonać",
+        "C": "Liczba ról",
+        "D": "Liczba tokenów"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Dlaczego kontener za mostem nie dostaje tokenu przy hop limit 1?",
+      "options": {
+        "A": "Odpowiedź z TTL 1 ginie przy przekazaniu przez instancję",
+        "B": "Brak DNS",
+        "C": "IMDS blokuje Dockera",
+        "D": "Brak roli"
+      },
+      "correct": "A",
+      "explanation": "TTL exceeded."
+    },
+    {
+      "question": "Jaki hop limit zaleca AWS dla kontenerów na EC2 potrzebujących IMDS?",
+      "options": {
+        "A": "2",
+        "B": "64",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Lub rola zadania/poda."
+    },
+    {
+      "question": "Jaki licznik jądra rósł na instancji przy odrzuceniu odpowiedzi z TTL 1?",
+      "options": {
+        "A": "UdpNoPorts",
+        "B": "IpOutNoRoutes",
+        "C": "TcpRetransSegs",
+        "D": "IpInHdrErrors"
+      },
+      "correct": "D",
+      "explanation": "nstat."
+    },
+    {
+      "question": "Jaki atak umożliwia IMDSv1?",
+      "options": {
+        "A": "SQL injection",
+        "B": "SSRF prowadzący do kradzieży poświadczeń roli",
+        "C": "XSS",
+        "D": "DDoS"
+      },
+      "correct": "B",
+      "explanation": "Capital One."
+    },
+    {
+      "question": "Jak SDK Javy 2.x pobiera poświadczenia na EC2 na końcu łańcucha?",
+      "options": {
+        "A": "Z pliku w repozytorium",
+        "B": "Z DNS",
+        "C": "Z IMDS (InstanceProfileCredentialsProvider)",
+        "D": "Z S3"
+      },
+      "correct": "C",
+      "explanation": "Łańcuch domyślny."
+    },
+    {
+      "question": "Co analizuje Reachability Analyzer?",
+      "options": {
+        "A": "Logi aplikacji",
+        "B": "Konfigurację tras, SG i NACL między źródłem a celem",
+        "C": "Wydajność",
+        "D": "Koszty"
+      },
+      "correct": "B",
+      "explanation": "Bez wysyłania ruchu."
+    },
+    {
+      "question": "Dlaczego rekord DNS nie powinien wskazywać automatycznego publicznego IP?",
+      "options": {
+        "A": "Zmienia się po stop/start instancji",
+        "B": "Nie działa z IPv4",
+        "C": "Jest wolniejszy",
+        "D": "Jest płatny"
+      },
+      "correct": "A",
+      "explanation": "EIP lub ALB."
+    },
+    {
+      "question": "Ile przyczyn usunięto w laboratorium, zanim aplikacja odpowiedziała 200?",
+      "options": {
+        "A": "1",
+        "B": "3",
+        "C": "5",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Na którym kroku objaw zmienił się z timeout na refused?",
+      "options": {
+        "A": "Po poprawie DNS",
+        "B": "Po zmianie bind",
+        "C": "Po dodaniu trasy",
+        "D": "Po wyłączeniu blokady w zaporze systemu (krok 4)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Który dowód wskazał zaporę systemu?",
+      "options": {
+        "A": "ip route",
+        "B": "dig",
+        "C": "ss",
+        "D": "Licznik reguły drop 8080 w nftables instancji"
+      },
+      "correct": "D",
+      "explanation": "ev4.",
+      "code": "Sekwencja z laboratorium: 0: 198.51.100.99 -> FAIL OSError; 1: 198.51.100.40 -> FAIL TimeoutError; 2: 198.51.100.40 -> FAIL TimeoutError; 3: 198.51.100.40 -> FAIL TimeoutError; 4: 198.51.100.40 -> FAIL ConnectionRefusedError; 5: 198.51.100.40 -> HTTP/1.0 200 OK. Dla każdego kroku podaj warstwę, którą naprawiono, i dowód, który wskazał następną."
+    },
+    {
+      "question": "Dlaczego krok 4 dał refused zamiast timeout?",
+      "options": {
+        "A": "Zapora odrzuciła RST",
+        "B": "DNS",
+        "C": "Pakiet dotarł do instancji, ale nic nie słuchało na adresie",
+        "D": "Brak trasy"
+      },
+      "correct": "C",
+      "explanation": "RST od jądra.",
+      "code": "Sekwencja z laboratorium: 0: 198.51.100.99 -> FAIL OSError; 1: 198.51.100.40 -> FAIL TimeoutError; 2: 198.51.100.40 -> FAIL TimeoutError; 3: 198.51.100.40 -> FAIL TimeoutError; 4: 198.51.100.40 -> FAIL ConnectionRefusedError; 5: 198.51.100.40 -> HTTP/1.0 200 OK. Dla każdego kroku podaj warstwę, którą naprawiono, i dowód, który wskazał następną."
+    },
+    {
+      "question": "Co pokaże tcpdump na instancji, gdy blokuje zapora systemu?",
+      "options": {
+        "A": "Odpowiedź 200",
+        "B": "SYN dociera, brak SYN-ACK",
+        "C": "Brak SYN",
+        "D": "RST"
+      },
+      "correct": "B",
+      "explanation": "Pakiet przed filtrem.",
+      "code": "Na podstawie objawu „timeout” po każdej z pierwszych czterech przeszkód: jak szybko zawęzić, która z nich jest aktywna, bez zgadywania? Wypisz narzędzie dla każdej."
+    },
+    {
+      "question": "Co oznacza brak rekordów Flow Logs dla ruchu?",
+      "options": {
+        "A": "Pakiety nie dotarły do ENI (np. trasa/DNS)",
+        "B": "SG odrzuca",
+        "C": "Sukces",
+        "D": "Aplikacja nie działa"
+      },
+      "correct": "A",
+      "explanation": "Brak ruchu.",
+      "code": "Na podstawie objawu „timeout” po każdej z pierwszych czterech przeszkód: jak szybko zawęzić, która z nich jest aktywna, bez zgadywania? Wypisz narzędzie dla każdej."
+    },
+    {
+      "question": "Jaka metoda HTTP pobiera token?",
+      "options": {
+        "A": "POST",
+        "B": "PUT",
+        "C": "DELETE",
+        "D": "GET"
+      },
+      "correct": "B",
+      "explanation": "IMDSv2.",
+      "code": "IMDS z laboratorium: GET bez tokenu → Unauthorized [401], PUT token → 32 znaków, GET z tokenem → i-0abc123def4567890 [200]. Napisz polecenia curl i wyjaśnij, dlaczego ten schemat utrudnia SSRF."
+    },
+    {
+      "question": "Dlaczego SSRF zwykle nie zdobędzie tokenu?",
+      "options": {
+        "A": "Nie wykona PUT z niestandardowym nagłówkiem",
+        "B": "IMDS wymaga TLS",
+        "C": "Token ma 1 s",
+        "D": "Token jest szyfrowany"
+      },
+      "correct": "A",
+      "explanation": "Ograniczenia SSRF.",
+      "code": "IMDS z laboratorium: GET bez tokenu → Unauthorized [401], PUT token → 32 znaków, GET z tokenem → i-0abc123def4567890 [200]. Napisz polecenia curl i wyjaśnij, dlaczego ten schemat utrudnia SSRF."
+    },
+    {
+      "question": "Dlaczego pakiet ginie na instancji?",
+      "options": {
+        "A": "Brak trasy",
+        "B": "IMDS odrzuca",
+        "C": "TTL spadłby do 0 przy przekazaniu",
+        "D": "Zapora instancji"
+      },
+      "correct": "C",
+      "explanation": "TTL exceeded.",
+      "code": "Kontener na EC2: [000] rc=28, IpInHdrErrors=3, tcpdump: „08:49:18.694609 IP (tos 0x0, ttl 1, id 0, offset 0, flags [DF], proto TCP (6), length 60)”. Wyjaśnij mechanizm i porównaj trzy rozwiązania."
+    },
+    {
+      "question": "Które rozwiązanie daje najmniejsze uprawnienia?",
+      "options": {
+        "A": "Hop limit 64",
+        "B": "Hop limit 2",
+        "C": "IMDSv1",
+        "D": "Rola per zadanie/pod"
+      },
+      "correct": "D",
+      "explanation": "Izolacja.",
+      "code": "Kontener na EC2: [000] rc=28, IpInHdrErrors=3, tcpdump: „08:49:18.694609 IP (tos 0x0, ttl 1, id 0, offset 0, flags [DF], proto TCP (6), length 60)”. Wyjaśnij mechanizm i porównaj trzy rozwiązania."
+    },
+    {
+      "question": "Które pole sprawdzić?",
+      "options": {
+        "A": "InstanceType",
+        "B": "KeyName",
+        "C": "HttpPutResponseHopLimit",
+        "D": "HttpTokens"
+      },
+      "correct": "C",
+      "explanation": "MetadataOptions.",
+      "code": "Aplikacja Spring w Dockerze na EC2 nie startuje: „Unable to load credentials from any of the providers in the chain”. Instancja ma rolę, IMDSv2 wymuszony. Postaw diagnozę jednym poleceniem i podaj poprawkę."
+    },
+    {
+      "question": "Co pokazuje błąd SDK?",
+      "options": {
+        "A": "Żaden dostawca w łańcuchu nie dał poświadczeń",
+        "B": "Brak sieci",
+        "C": "Złe hasło",
+        "D": "Błąd SQL"
+      },
+      "correct": "A",
+      "explanation": "Łańcuch.",
+      "code": "Aplikacja Spring w Dockerze na EC2 nie startuje: „Unable to load credentials from any of the providers in the chain”. Instancja ma rolę, IMDSv2 wymuszony. Postaw diagnozę jednym poleceniem i podaj poprawkę."
+    },
+    {
+      "question": "Ile endpointów interface jest wymaganych dla Session Managera?",
+      "options": {
+        "A": "0",
+        "B": "3 (ssm, ssmmessages, ec2messages)",
+        "C": "5",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Bez NAT.",
+      "code": "Skonfiguruj dostęp administratora do instancji w podsieci prywatnej bez NAT, bez portu 22 i bez bastionu. Wypisz wymagane elementy."
+    },
+    {
+      "question": "Czy potrzebny jest port 22?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko IPv6",
+        "C": "Tylko dla root",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "SSM.",
+      "code": "Skonfiguruj dostęp administratora do instancji w podsieci prywatnej bez NAT, bez portu 22 i bez bastionu. Wypisz wymagane elementy."
+    },
+    {
+      "question": "Co dzieje się z automatycznym publicznym IP po stop/start?",
+      "options": {
+        "A": "Zostaje",
+        "B": "Zmienia się",
+        "C": "Znika na stałe",
+        "D": "Zamienia się w EIP"
+      },
+      "correct": "B",
+      "explanation": "Pula AWS.",
+      "code": "Rekord DNS shop.example wskazuje automatyczny publiczny IP instancji. Po zatrzymaniu i uruchomieniu instancji klienci dostają timeout. Wyjaśnij i zaproponuj docelową architekturę."
+    },
+    {
+      "question": "Jaki rekord dla ALB?",
+      "options": {
+        "A": "Alias A/AAAA w Route 53",
+        "B": "TXT",
+        "C": "MX",
+        "D": "A z adresem IP ALB"
+      },
+      "correct": "A",
+      "explanation": "10/10.",
+      "code": "Rekord DNS shop.example wskazuje automatyczny publiczny IP instancji. Po zatrzymaniu i uruchomieniu instancji klienci dostają timeout. Wyjaśnij i zaproponuj docelową architekturę."
+    },
+    {
+      "question": "Które polecenie wykryje bind na localhost?",
+      "options": {
+        "A": "ping",
+        "B": "aws s3 ls",
+        "C": "ss -tlnp (i curl po adresie instancji)",
+        "D": "dig"
+      },
+      "correct": "C",
+      "explanation": "Adres lokalny.",
+      "code": "Napisz skrypt dla SSM Run Command (AWS-RunShellScript), który zbierze dowody kroków 6–8 checklisty na instancji."
+    },
+    {
+      "question": "Dlaczego curl po adresie instancji, a nie tylko localhost?",
+      "options": {
+        "A": "Omija SG",
+        "B": "Szybszy",
+        "C": "Wymaga TLS",
+        "D": "Localhost działa także przy bind 127.0.0.1"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: krok 4.",
+      "code": "Napisz skrypt dla SSM Run Command (AWS-RunShellScript), który zbierze dowody kroków 6–8 checklisty na instancji."
+    },
+    {
+      "question": "Jaki hop limit dla hosta kontenerów bez potrzeby AWS API?",
+      "options": {
+        "A": "64",
+        "B": "0",
+        "C": "2",
+        "D": "1 (+ blokada IMDS dla kontenerów)"
+      },
+      "correct": "D",
+      "explanation": "Izolacja.",
+      "code": "Zaprojektuj opcje metadanych dla trzech typów instancji: (a) serwer aplikacji Java bez kontenerów, (b) host Dockera z kontenerami potrzebującymi S3, (c) host kontenerów bez potrzeby AWS API."
+    },
+    {
+      "question": "Co zawsze wymusić?",
+      "options": {
+        "A": "HttpTokens=optional",
+        "B": "HttpTokens=required",
+        "C": "IMDS wyłączony zawsze",
+        "D": "Hop limit 64"
+      },
+      "correct": "B",
+      "explanation": "IMDSv2.",
+      "code": "Zaprojektuj opcje metadanych dla trzech typów instancji: (a) serwer aplikacji Java bez kontenerów, (b) host Dockera z kontenerami potrzebującymi S3, (c) host kontenerów bez potrzeby AWS API."
+    },
+    {
+      "question": "Czym zastąpić 8080 z 0.0.0.0/0?",
+      "options": {
+        "A": "Regułą od SG ALB",
+        "B": "0.0.0.0/0 na 80",
+        "C": "NACL allow all",
+        "D": "Usunięciem SG"
+      },
+      "correct": "A",
+      "explanation": "Za ALB.",
+      "code": "Po incydencie lista zmian zawiera: SG 0.0.0.0/0 na 8080 i 22, firewalld wyłączony, hop limit 2. Które zmiany cofnąć i jakimi poprawnymi ustawieniami je zastąpić?"
+    },
+    {
+      "question": "Co zrobić z firewalld?",
+      "options": {
+        "A": "Ustawić policy accept",
+        "B": "Usunąć pakiet",
+        "C": "Włączyć z regułą dla portu aplikacji",
+        "D": "Zostawić wyłączony"
+      },
+      "correct": "C",
+      "explanation": "Reguła zamiast wyłączenia.",
+      "code": "Po incydencie lista zmian zawiera: SG 0.0.0.0/0 na 8080 i 22, firewalld wyłączony, hop limit 2. Które zmiany cofnąć i jakimi poprawnymi ustawieniami je zastąpić?"
+    }
+  ]
 }
