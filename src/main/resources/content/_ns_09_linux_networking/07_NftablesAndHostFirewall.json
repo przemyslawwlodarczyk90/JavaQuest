@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Zapora hosta: ostatnia linia i częsty winowajca",
+      "body": "„Serwer przyjmuje połączenia tylko z niektórych adresów”, „z mojego laptopa działa, z serwera CI — timeout”, „po aktualizacji systemu aplikacja przestała odpowiadać z zewnątrz”. Za każdym z tych zgłoszeń może stać zapora hosta: nftables (następca iptables w Linuksie), z nakładkami ufw lub firewalld i z regułami, które dopisuje Docker. Java developer nie musi być administratorem zapory, ale musi umieć rozpoznać jej objawy i przeczytać reguły.\n\nW tej lekcji poznasz architekturę netfilter (hooki, tabele, łańcuchy, priorytety, polityka), reguły stanowe z conntrack, DROP kontra REJECT (tcp reset, icmp) i ich objawy w Javie, liczniki i śledzenie (nft monitor trace), iptables-nft, ufw, firewalld oraz łańcuch DOCKER-USER. Laboratorium stawia serwer z zaporą nftables i łączy się do niego prawdziwym programem Java z czterech adresów — każdy dostaje inny objaw.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Netfilter: hooki, tabele, łańcuchy",
+      "body": "Netfilter to punkty zaczepienia (hooki) w ścieżce pakietu w jądrze: prerouting (zaraz po odebraniu), input (do lokalnego procesu), forward (przekazywany dalej — np. do kontenera), output (z lokalnego procesu), postrouting (przed wysłaniem). nftables grupuje reguły w tabele (rodzina ip, ip6, inet — oba stosy, arp, bridge, netdev) i łańcuchy bazowe przypięte do hooka z typem (filter, nat, route), priorytetem i polityką (accept lub drop dla pakietów, które nie pasowały do żadnej reguły).\n\nReguła = dopasowania (ip saddr, tcp dport, iif, ct state, meta) + instrukcje (counter, log, limit) + werdykt (accept, drop, reject, jump/goto). Reguły sprawdzane są po kolei; pierwszy werdykt końcowy wygrywa. Zapora z laboratorium:\n  chain input {\n    type filter hook input priority filter; policy drop;\n    ct state established,related counter accept comment \"odpowiedzi\"\n    ct state invalid counter drop\n    iif lo accept\n    ip saddr 10.90.0.20 meta nftrace set 1\n    ip saddr 10.90.0.10 tcp dport 8080 counter accept comment \"aplikacja\"\n    ip saddr 10.90.0.30 tcp dport 8080 counter reject with tcp reset comment \"reject-rst\"\n    ip saddr 10.90.0.40 tcp dport 8080 counter reject with icmpx admin-prohibited comment \"reject-icmp\"\n    counter comment \"polityka-drop\"\n  }",
+      "code": null,
+      "image": "netsec/ns09-07-1.svg",
+      "imageAlt": "Netfilter i nftables. Hooki: prerouting → input: forward: output → postrouting. Struktura: tabela (inet): łańcuch: hook, priorytet: polityka drop/accept. Reguła: dopasowanie: counter, log: accept / drop / reject. Reguły po kolei — pierwszy werdykt wygrywa."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Ochroniarz z listą i dwiema reakcjami",
+      "body": "Zapora to ochroniarz przy drzwiach z listą: zna stałych bywalców (established — już wpuszczeni wracają bez kontroli), sprawdza nazwiska nowych (reguły po kolei). Kogoś spoza listy może zignorować — gość stoi i czeka, aż się znudzi (DROP → timeout). Może też od razu powiedzieć „nie wejdziesz” (REJECT → natychmiastowa odmowa). Dla gościa to ogromna różnica: przy ignorowaniu nie wie, czy ktoś w ogóle jest w budynku; przy odmowie wie, że budynek działa, ale go nie wpuszczają.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Cztery adresy, cztery objawy w Javie",
+      "body": "Program Java (Socket.connect z timeoutem 3 s) uruchomiony w kontenerach z czterech adresów do tego samego serwera 10.90.0.2:8080:\n\n10.90.0.10 (reguła accept): OK (HTTP/1.0 200 OK) po 15 ms\n10.90.0.20 (polityka drop): SocketTimeoutException: Connect timed out po 3012 ms\n10.90.0.30 (reject with tcp reset): ConnectException: Connection refused (connect failed) po 9 ms\n10.90.0.40 (reject with icmpx admin-prohibited): NoRouteToHostException: Host is unreachable (connect failed) po 7 ms\n\nLiczniki reguł po teście: odpowiedzi = 5, aplikacja = 1, reject-rst = 1, reject-icmp = 1, polityka-drop = 3. Polityka drop zliczyła 3 pakiety od 10.90.0.20 — pierwszy SYN i retransmisje, zanim Java się poddała. Ten sam objaw co DROP daje port, na którym nic nie słucha, ale zapora i tak wszystko odrzuca: 10.90.0.10 → port 9090: SocketTimeoutException po 3011 ms.",
+      "code": null,
+      "image": "netsec/ns09-07-2.svg",
+      "imageAlt": "Cztery objawy w Javie. accept (.10): HTTP 200: kilkanaście ms: licznik aplikacja. drop (.20): Connect timed out: 3 s (timeout): 3 SYN w liczniku. reject (.30 / .40): tcp reset → refused: icmpx → No route to host: kilka ms. Prawdziwy program Java w kontenerze JDK 25."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ściąga nftables",
+      "body": "Odczyt, diagnostyka i bezpieczne zmiany.",
+      "code": "nft list ruleset                       # wszystko (także reguły Dockera przez iptables-nft)\nnft -a list chain inet host input      # z numerami handle (do usuwania/wstawiania)\nnft list ruleset | grep -E 'counter packets [1-9]'   # reguły, które coś złapały\n\nnft add rule inet host input ip saddr 10.20.0.0/16 tcp dport 8080 counter accept\nnft insert rule inet host input position 7 ip saddr 10.90.0.20 tcp dport 8080 accept   # PRZED regułą 7\nnft delete rule inet host input handle 12\n\n# śledzenie konkretnego ruchu\nnft add rule inet host input ip saddr 10.90.0.20 meta nftrace set 1\nnft monitor trace\n\n# trwała konfiguracja\nnft -f /etc/nftables.conf ; systemctl enable --now nftables\n\n# nakładki\nufw status verbose ; firewall-cmd --list-all ; iptables-save   # iptables-nft pokazuje reguły w nft"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: zapora nftables i klient Java",
+      "body": "Driver Pythona tworzy sieć Dockera 10.90.0.0/24, kontener serwera z HTTP na 8080 i zaporą nftables (CAP_NET_ADMIN — reguły tylko w przestrzeni kontenera), a następnie uruchamia kontenery JDK 25 z różnymi adresami i programem Probe.java.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns09_07_nftables_lab.py\n\n10.90.0.10    → OK HTTP/1.0 200 OK 15\n10.90.0.20    → java.net.SocketTimeoutException Connect timed out 3012\n10.90.0.30    → java.net.ConnectException Connection refused (connect failed) 9\n10.90.0.40    → java.net.NoRouteToHostException Host is unreachable (connect failed) 7\nafter_insert  → OK HTTP/1.0 200 OK 9\nclosed_dropped → java.net.SocketTimeoutException Connect timed out 3011\n\nliczniki: odpowiedzi=5, aplikacja=1, reject-rst=1, reject-icmp=1, polityka-drop=3\nnft monitor trace dla 10.90.0.20:\ninet host input rule ip saddr 10.90.0.20 meta nftrace set 1 (verdict continue)\ninet host input rule counter packets 0 bytes 0 comment \"polityka-drop\" (verdict continue)\ninet host input verdict continue\ninet host input policy drop\nconntrack: ipv4 2 tcp 6 112 TIME_WAIT src=10.90.0.10 dst=10.90.0.2 sport=48196 dport=8080 src=10.90.0.2 dst=10.90.0.10 sport=8080 dport=48196 [ASSURED] mark=0 zone=0 use=2\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "„Działa tylko z niektórych adresów” — diagnoza",
+      "body": "1. Objaw po stronie klienta: timeout (DROP lub ginie po drodze) czy natychmiastowa odmowa (REJECT lub nic nie słucha) czy No route to host (REJECT ICMP lub problem routingu).\n2. Na serwerze: ss -tlnp — czy usługa słucha i na jakim adresie (09/02).\n3. tcpdump na serwerze z filtrem na adres klienta: czy SYN dociera; tcpdump widzi pakiet przed łańcuchem input, więc „SYN jest, SYN-ACK brak” przy działającej usłudze wskazuje zaporę hosta.\n4. nft list ruleset (lub iptables-save, ufw status, firewall-cmd --list-all): reguły dla portu i adresu; nft -a dla kolejności.\n5. Liczniki: wyzeruj (nft reset counters), powtórz próbę, sprawdź, która reguła drgnęła.\n6. nft monitor trace z meta nftrace set 1 dla adresu klienta: pełna ścieżka pakietu przez reguły i werdykt.\n7. Poprawka w trwałej konfiguracji (plik nftables, ufw, firewalld, zarządzanie konfiguracją) — nie tylko w działającym jądrze.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "DROP, REJECT i objawy w Javie",
+      "body": "DROP: pakiet znika bez śladu. Klient retransmituje SYN (1 s, potem coraz rzadziej) i po swoim timeoucie zgłasza SocketTimeoutException: Connect timed out (bez timeoutu w kodzie — dopiero po ok. 2 min przy domyślnych 6 retransmisjach jądra). W laboratorium: 3012 ms przy timeoucie 3000.\n\nREJECT with tcp reset: zapora odsyła RST w imieniu hosta — klient od razu dostaje ConnectException: Connection refused (9 ms), nieodróżnialne od portu bez usługi. REJECT z ICMP (icmpx admin-prohibited, host-unreachable, port-unreachable): Java mapuje ICMP admin-prohibited/host-unreachable na NoRouteToHostException: Host is unreachable (7 ms), a port-unreachable dla TCP na Connection refused. Wniosek dla diagnozy: „No route to host” przy poprawnym routingu to bardzo często zapora z REJECT, nie routing.",
+      "code": null,
+      "image": "netsec/ns09-07-3.svg",
+      "imageAlt": "DROP kontra REJECT. DROP: cisza: retransmisje SYN: timeout (127 s bez limitu). REJECT RST: jak zamknięty port: Connection refused: natychmiast. REJECT ICMP: admin-prohibited: NoRouteToHost: to nie zawsze routing. Chmura (SG, NACL, NetworkPolicy): zawsze DROP."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Reguły stanowe, kolejność i nakładki",
+      "body": "Reguła „ct state established,related accept” na początku łańcucha wpuszcza odpowiedzi na połączenia, które host sam nawiązał, i kolejne pakiety już zaakceptowanych połączeń — w laboratorium złapała 5 pakietów. Bez niej trzeba by otwierać porty efemeryczne dla odpowiedzi. „ct state invalid drop” odrzuca pakiety niepasujące do żadnego połączenia. Wpis conntrack z laboratorium: ipv4 2 tcp 6 112 TIME_WAIT src=10.90.0.10 dst=10.90.0.2 sport=48196 dport=8080 src=10.90.0.2 dst=10.90.0.10 sport=8080 dport=48196 [ASSURED] mark=0 zone=0 use=2.\n\nKolejność ma znaczenie: dopisanie accept na końcu łańcucha nic nie da, jeśli wcześniej jest reguła drop/reject dla tego ruchu — w laboratorium wstawienie (nft insert … position) reguły accept dla 10.90.0.20 przed regułami odrzucającymi zmieniło wynik na „HTTP/1.0 200 OK”. ufw (Ubuntu) i firewalld (RHEL) generują reguły nftables/iptables z prostszej konfiguracji — pracuj w narzędziu, które zarządza zaporą na danym hoście, inaczej zmiany zostaną nadpisane. iptables w nowych systemach to zwykle iptables-nft (te same reguły widać w nft list ruleset).",
+      "code": null,
+      "image": "netsec/ns09-07-4.svg",
+      "imageAlt": "Diagnoza i zmiany. Dowód: tcpdump: SYN dociera?: liczniki reguł: nft monitor trace. Kolejność: nft -a (handle): insert przed reject: add na końcu. Trwałość: /etc/nftables.conf: ufw / firewalld: Docker: DOCKER-USER. Zmiany przez SSH z automatycznym wycofaniem."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Docker, kolejność i zatrzaśnięcie się",
+      "body": "Docker dopisuje własne łańcuchy (DOCKER, DOCKER-FORWARD, DOCKER-USER) i reguły NAT; ruch do opublikowanych portów idzie przez forward, nie input — ufw deny i reguły input go nie blokują (09/06). Filtry dla kontenerów dodaje się w DOCKER-USER. flush ruleset na hoście z Dockerem kasuje jego reguły (kontenery tracą sieć do restartu Dockera).\n\nInne pułapki: polityka drop na input bez reguły dla established i dla SSH — zmiana przez SSH zamyka Ci sesję (stosuj nft -f z plikiem i automatycznym wycofaniem, np. at now + 5 min z przywróceniem, albo firewall-cmd z --timeout); reguły tylko dla IPv4 w tabeli ip, gdy usługa działa też po IPv6 (użyj rodziny inet); REJECT na zewnętrznym interfejsie ułatwia skanowanie (szybka odpowiedź), DROP spowalnia skanery, ale też utrudnia diagnozę legalnym klientom; logowanie wszystkich odrzuceń bez limit rate zalewa dziennik.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Zapora a aplikacja Java",
+      "body": "Timeout połączenia w kodzie jest obowiązkowy właśnie z powodu DROP: bez connectTimeout wątek czeka minutami (domyślne retransmisje SYN w Linuksie: tcp_syn_retries = 6, ok. 127 s). HttpClient: connectTimeout; JDBC: connectTimeout/loginTimeout sterownika; HikariCP: connectionTimeout. Rozróżniaj wyjątki w logach: SocketTimeoutException (connect timed out) → ruch ginie (zapora DROP, security group, routing), ConnectException: Connection refused → nic nie słucha lub REJECT tcp reset, NoRouteToHostException → brak trasy lub REJECT ICMP.\n\nW chmurze rolę zapory hosta pełnią też security groups i NACL (zawsze DROP — tylko timeouty) oraz NetworkPolicy w Kubernetes (zwykle DROP). Dlatego „Connection refused” w chmurze zwykle wskazuje na samą aplikację/port, a timeout — na reguły sieciowe.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Zapora, która utrudnia życie",
+      "body": "Polityka drop bez established i SSH, reguła accept na końcu po regule odrzucającej, tylko IPv4, flush na hoście z Dockerem, klient Java bez timeoutu.",
+      "code": "nft add table ip f\nnft add chain ip f in '{ type filter hook input priority 0; policy drop; }'   # odcina SSH i odpowiedzi\nnft add rule ip f in tcp dport 8080 drop\nnft add rule ip f in ip saddr 10.20.0.0/16 tcp dport 8080 accept          # za późno — nigdy nie zadziała\n\nnft flush ruleset                                     # kasuje reguły Dockera\n\n// klient\nnew Socket(\"10.90.0.2\", 8080);                         // bez timeoutu: przy DROP ok. 2 min czekania"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Zapora stanowa, czytelna i trwała",
+      "body": "Rodzina inet, established na początku, SSH tylko z sieci administracyjnej, liczniki i komentarze, ograniczone logowanie, plik konfiguracyjny; w Javie timeout i rozróżnienie wyjątków.",
+      "code": "# /etc/nftables.conf\ntable inet host {\n  chain input {\n    type filter hook input priority filter; policy drop;\n    ct state established,related accept\n    ct state invalid drop\n    iif lo accept\n    ip saddr 10.99.0.0/24 tcp dport 22 accept comment \"ssh-admin\"\n    ip saddr 10.20.0.0/16 tcp dport 8080 counter accept comment \"aplikacja\"\n    icmp type echo-request limit rate 5/second accept\n    limit rate 10/minute log prefix \"nft-drop \" counter\n  }\n}\n# nft -c -f /etc/nftables.conf (sprawdzenie) && nft -f /etc/nftables.conf\n\n// klient\ntry (var s = new Socket()) { s.connect(new InetSocketAddress(host, 8080), 3000); }\ncatch (SocketTimeoutException e) { /* DROP / sieć */ }\ncatch (NoRouteToHostException e) { /* trasa lub REJECT ICMP */ }\ncatch (ConnectException e) { /* nic nie słucha / REJECT RST */ }"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Netfilter: hooki prerouting, input, forward, output, postrouting; nftables: tabele (inet = IPv4+IPv6), łańcuchy bazowe z typem, priorytetem i polityką, reguły sprawdzane po kolei. Reguły stanowe: ct state established,related accept na początku. DROP → SocketTimeoutException (retransmisje SYN), REJECT tcp reset → Connection refused (natychmiast), REJECT ICMP admin-prohibited → NoRouteToHostException. Diagnoza: tcpdump (czy SYN dociera), nft list ruleset, liczniki, nft monitor trace. Kolejność reguł (insert vs add). Docker: forward i DOCKER-USER. Timeout połączenia w kodzie zawsze.\n\nŹródła:\nnftables wiki — https://wiki.nftables.org/\nnft(8) — https://www.netfilter.org/projects/nftables/manpage.html\nnftables: Ruleset debug/tracing — https://wiki.nftables.org/wiki-nftables/index.php/Ruleset_debug/tracing\nNetfilter hooks — https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks\nDocker: Packet filtering and firewalls — https://docs.docker.com/engine/network/packet-filtering-firewalls/\nfirewalld documentation — https://firewalld.org/documentation/\ntcp(7) (tcp_syn_retries) — https://man7.org/linux/man-pages/man7/tcp.7.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Działa tylko z niektórych adresów — przygotuj analizę i test poprawki.\nKlienci z jednej podsieci łączą się, z innej — timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: .10 vs .20.",
+      "solution": "Wniosek: Reguła accept tylko dla jednej podsieci, reszta polityka drop.\nSprawdzenie: tcpdump (SYN dociera), nft list ruleset.\nOdbiór: Reguła dla brakującej podsieci w trwałej konfiguracji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Connection refused mimo działającej usługi — przygotuj analizę i test poprawki.\nss -tlnp pokazuje LISTEN, klient dostaje refused.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: .30.",
+      "solution": "Wniosek: REJECT with tcp reset dla adresu klienta.\nSprawdzenie: Liczniki reguł reject.\nOdbiór: Korekta reguły.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "No route to host przy poprawnej trasie — przygotuj analizę i test poprawki.\nKlient Java: NoRouteToHostException, ping bramy działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: .40.",
+      "solution": "Wniosek: REJECT z ICMP admin-prohibited/host-unreachable.\nSprawdzenie: tcpdump icmp na kliencie.\nOdbiór: Korekta reguły zapory.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wątki czekają 2 minuty — przygotuj analizę i test poprawki.\nPrzy awarii zapory wątki HTTP wiszą ok. 127 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. tcp_syn_retries.",
+      "solution": "Wniosek: DROP + brak connectTimeout w kliencie.\nSprawdzenie: Zrzut wątków (connect).\nOdbiór: Timeout połączenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Accept na końcu nie działa — przygotuj analizę i test poprawki.\nDopisano regułę accept, nic się nie zmieniło.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: insert.",
+      "solution": "Wniosek: Wcześniejsza reguła drop/reject wygrywa.\nSprawdzenie: nft -a list chain (kolejność).\nOdbiór: nft insert przed regułą odrzucającą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zatrzaśnięcie przez SSH — przygotuj analizę i test poprawki.\nPo zmianie zapory administrator stracił dostęp SSH.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bezpieczne zmiany.",
+      "solution": "Wniosek: Polityka drop bez reguły dla SSH/established.\nSprawdzenie: Konsola awaryjna.\nOdbiór: Plik z regułą SSH, zmiana z automatycznym wycofaniem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontenery bez sieci po zmianie zapory — przygotuj analizę i test poprawki.\nPo nft flush ruleset kontenery Dockera straciły łączność.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Docker.",
+      "solution": "Wniosek: Usunięte reguły i NAT Dockera.\nSprawdzenie: nft list ruleset (brak DOCKER).\nOdbiór: Restart Dockera, nie flush całości.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ufw nie blokuje kontenera — przygotuj analizę i test poprawki.\nOpublikowany port kontenera dostępny mimo ufw deny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 09/06.",
+      "solution": "Wniosek: Ruch idzie przez forward (DNAT).\nSprawdzenie: iptables -S DOCKER-USER.\nOdbiór: Reguły w DOCKER-USER.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Działa po IPv4, nie po IPv6 — przygotuj analizę i test poprawki.\nKlienci z IPv6 dostają timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dual stack.",
+      "solution": "Wniosek: Reguły tylko w tabeli ip.\nSprawdzenie: nft list ruleset (rodziny).\nOdbiór: Tabela inet.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiany znikają po restarcie — przygotuj analizę i test poprawki.\nReguła działała do restartu serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Narzędzie zarządzające.",
+      "solution": "Wniosek: Zmiana tylko w działającym jądrze.\nSprawdzenie: Porównać z /etc/nftables.conf / ufw / firewalld.\nOdbiór: Trwała konfiguracja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "firewalld nadpisuje reguły — przygotuj analizę i test poprawki.\nRęczne reguły nft znikają po reload firewalld.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Jedno narzędzie.",
+      "solution": "Wniosek: firewalld zarządza zaporą.\nSprawdzenie: firewall-cmd --list-all.\nOdbiór: Zmiany przez firewall-cmd --permanent.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dziennik zalany logami — przygotuj analizę i test poprawki.\njournald pełen wpisów „nft-drop”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Logowanie.",
+      "solution": "Wniosek: Logowanie bez limitu.\nSprawdzenie: journalctl -k | grep nft.\nOdbiór: limit rate w regule log.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout tylko z CI — przygotuj analizę i test poprawki.\nPipeline CI nie łączy się z serwerem testowym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Polityka drop.",
+      "solution": "Wniosek: Adres runnera CI nie jest na liście.\nSprawdzenie: tcpdump/liczniki dla adresu runnera.\nOdbiór: Reguła dla puli adresów CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedzi blokowane — przygotuj analizę i test poprawki.\nSerwer nie może pobrać nic z Internetu, choć output jest otwarty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stanowość.",
+      "solution": "Wniosek: Brak ct state established w input — odpowiedzi odrzucane.\nSprawdzenie: Liczniki, trace.\nOdbiór: Reguła established,related accept.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ct state invalid — przygotuj analizę i test poprawki.\nCzęść pakietów odrzucana jako invalid przy asymetrycznym routingu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Asymetria.",
+      "solution": "Wniosek: Conntrack widzi tylko połowę połączenia.\nSprawdzenie: Trace, conntrack.\nOdbiór: Symetryczny routing lub wyjątek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Security group w chmurze — przygotuj analizę i test poprawki.\nW AWS klient dostaje timeout, zapora hosta jest otwarta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Chmura.",
+      "solution": "Wniosek: Security group (zawsze DROP).\nSprawdzenie: VPC Flow Logs (REJECT).\nOdbiór: Reguła w security group.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NetworkPolicy — przygotuj analizę i test poprawki.\nPod nie łączy się z bazą po wdrożeniu polityk.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kubernetes.",
+      "solution": "Wniosek: NetworkPolicy bez reguły egress/ingress.\nSprawdzenie: kubectl describe networkpolicy.\nOdbiór: Polityka dopuszczająca ruch.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skaner szybko mapuje porty — przygotuj analizę i test poprawki.\nZewnętrzny skan błyskawicznie rozróżnia porty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Trade-off.",
+      "solution": "Wniosek: REJECT na interfejsie publicznym.\nSprawdzenie: Wynik skanu (closed vs filtered).\nOdbiór: DROP na zewnątrz, REJECT wewnątrz.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kto odrzucił? — przygotuj analizę i test poprawki.\nNie wiadomo, która reguła odrzuca ruch.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: trace.",
+      "solution": "Wniosek: Wiele łańcuchów i narzędzi.\nSprawdzenie: nft monitor trace z nftrace.\nOdbiór: Trace i liczniki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "iptables i nft razem — przygotuj analizę i test poprawki.\nReguły widoczne w iptables-save i nft list różnią się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Mieszanie.",
+      "solution": "Wniosek: iptables-legacy obok nft.\nSprawdzenie: update-alternatives --display iptables.\nOdbiór: Jedno zaplecze (iptables-nft).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki laboratorium: 10.90.0.10 → OK HTTP/1.0 200 OK 15; 10.90.0.20 → java.net.SocketTimeoutException Connect timed out 3012; 10.90.0.30 → java.net.ConnectException Connection refused (connect failed) 9; 10.90.0.40 → java.net.NoRouteToHostException Host is unreachable (connect failed) 7. Przypisz każdemu adresowi regułę zapory i wyjaśnij czas odpowiedzi.",
+      "hint": "accept, drop, reject tcp reset, reject icmpx.",
+      "solution": ".10 — reguła accept: połączenie i odpowiedź HTTP. .20 — brak reguły, polityka drop: SYN-y bez odpowiedzi, timeout po 3 s ustawionych w Javie. .30 — reject with tcp reset: RST po jednym RTT → Connection refused w kilka ms. .40 — reject with icmpx admin-prohibited: ICMP → NoRouteToHostException w kilka ms."
+    },
+    {
+      "prompt": "Polityka drop zliczyła 3 pakiety od 10.90.0.20 w ciągu 3 s. Skąd tyle i ile byłoby bez timeoutu w kodzie przy tcp_syn_retries = 6?",
+      "hint": "Retransmisje SYN z podwajaniem.",
+      "solution": "Pierwszy SYN i retransmisje po ok. 1 s i ok. 3 s (podwajany RTO) — dlatego 3 przed upływem 3 s. Bez timeoutu: 1 + 6 retransmisji = 7 SYN-ów (po 1, 2, 4, 8, 16, 32 s), błąd po ok. 127 s (1+2+4+8+16+32+64)."
+    },
+    {
+      "prompt": "Ślad nft monitor trace dla 10.90.0.20:\ninet host input packet: iif \"eth0\" ether saddr de:d3:cc:36:ae:b9 ether daddr 1e:fe:d6:96:f5:ba ip saddr 10.90.0.20 ip daddr 10.90.0.2 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 26990 ip protocol tcp ip length 60 tcp sport 36802 tcp dport 8080 tcp flags == syn tcp window 64240\ninet host input rule ip saddr 10.90.0.20 meta nftrace set 1 (verdict continue)\ninet host input rule counter packets 0 bytes 0 comment \"polityka-drop\" (verdict continue)\ninet host input verdict continue\ninet host input policy drop\nPrzeczytaj, przez które reguły przeszedł pakiet i jaki był werdykt.",
+      "hint": "verdict continue → policy.",
+      "solution": "Pakiet SYN do 8080 wszedł do łańcucha input, dopasował regułę z nftrace (continue), nie pasował do reguł accept/reject dla innych adresów, przeszedł przez licznik „polityka-drop” (continue), łańcuch się skończył i zadziałała polityka drop."
+    },
+    {
+      "prompt": "Administrator dopisał nft add rule inet host input ip saddr 10.90.0.20 tcp dport 8080 accept na końcu łańcucha z laboratorium. Czy pomoże? Jak to zrobić poprawnie?",
+      "hint": "Polityka vs reguły odrzucające.",
+      "solution": "W tym łańcuchu dopisanie na końcu zadziała tylko dlatego, że wcześniej nie ma reguły odrzucającej dla .20 (licznik „polityka-drop” ma tylko counter, bez werdyktu); gdyby wcześniej była reguła drop/reject dla 8080 lub dla podsieci, reguła na końcu nigdy by nie zadziałała. Bezpiecznie: nft -a list chain → nft insert rule … position <handle> przed regułami odrzucającymi (laboratorium: wynik „HTTP/1.0 200 OK”), potem trwała konfiguracja."
+    },
+    {
+      "prompt": "Zmapuj wyjątki Javy na hipotezy i pierwsze narzędzie: SocketTimeoutException (connect), ConnectException: Connection refused, NoRouteToHostException, UnknownHostException.",
+      "hint": "Warstwy.",
+      "solution": "Timeout → DROP (zapora, security group, NetworkPolicy) lub ginie po drodze; tcpdump po stronie serwera. Refused → nic nie słucha lub REJECT tcp reset; ss -tlnp na serwerze. NoRouteToHost → brak trasy lub REJECT ICMP; ip route get + tcpdump icmp na kliencie. UnknownHost → DNS; dig/getent."
+    },
+    {
+      "prompt": "Napisz trwałą konfigurację nftables dla serwera aplikacji: SSH tylko z 10.99.0.0/24, aplikacja 8443 z 10.20.0.0/16, ping ograniczony, logowanie odrzuceń z limitem, IPv4 i IPv6.",
+      "hint": "table inet, established na początku.",
+      "solution": "table inet host { chain input { type filter hook input priority filter; policy drop; ct state established,related accept; ct state invalid drop; iif lo accept; ip saddr 10.99.0.0/24 tcp dport 22 accept; ip saddr 10.20.0.0/16 tcp dport 8443 accept; icmp type echo-request limit rate 5/second accept; icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, echo-request } accept; limit rate 10/minute log prefix \"nft-drop \" } } — w /etc/nftables.conf, sprawdzenie nft -c -f."
+    },
+    {
+      "prompt": "Na hoście z Dockerem trzeba zablokować dostęp do opublikowanego portu 5432 spoza 10.20.0.0/16. Napisz regułę i wyjaśnij, dlaczego nie w input.",
+      "hint": "DOCKER-USER.",
+      "solution": "iptables -I DOCKER-USER -i eth0 -p tcp --dport 5432 ! -s 10.20.0.0/16 -j DROP (uwaga: po DNAT port docelowy to port kontenera; przy -p 5433:5432 filtruj po 5432 lub użyj -m conntrack --ctorigdstport 5433). Ruch do kontenera po DNAT idzie łańcuchem forward, więc input (i ufw) go nie widzi; DOCKER-USER jest sprawdzany przed regułami Dockera."
+    },
+    {
+      "prompt": "Zmieniasz zaporę na zdalnym serwerze przez SSH. Opisz bezpieczną procedurę, która nie odetnie Cię przy błędzie.",
+      "hint": "Automatyczne wycofanie.",
+      "solution": "1) Kopia: nft list ruleset > /root/backup.nft. 2) Nowa konfiguracja w pliku, nft -c -f (składnia). 3) Zaplanuj wycofanie: echo \"nft -f /root/backup.nft\" | at now + 5 min (lub firewall-cmd --timeout / ufw z sesją w screen). 4) nft -f nowy.nft. 5) Z nowej sesji SSH sprawdź dostęp i działanie usług. 6) Anuluj wycofanie (atrm) i zapisz trwale."
+    },
+    {
+      "prompt": "W AWS aplikacja dostaje SocketTimeoutException do RDS, w on-premise ten sam błąd daje Connection refused. Wyjaśnij różnicę i wskaż, gdzie szukać w AWS.",
+      "hint": "Security groups zawsze DROP.",
+      "solution": "Security groups i NACL nie odsyłają RST ani ICMP — zablokowany ruch zawsze kończy się timeoutem; on-premise zapora z REJECT daje natychmiastową odmowę. W AWS: reguły inbound SG bazy (port 5432 z SG aplikacji), NACL podsieci (także ruch powrotny na porty efemeryczne), VPC Flow Logs (REJECT), Reachability Analyzer."
+    },
+    {
+      "prompt": "Licznik „odpowiedzi” (established,related) w laboratorium = 5. Co by się stało z klientem .10, gdyby tej reguły zabrakło, a reguła accept dla .10 obejmowała tylko tcp dport 8080?",
+      "hint": "Kierunek pakietów.",
+      "solution": "Dla połączenia przychodzącego do serwera pakiety klienta mają dport 8080, więc reguła accept nadal by je wpuszczała — połączenie by działało. Problem pojawiłby się dla połączeń wychodzących z serwera (np. do bazy, DNS, aktualizacji): odpowiedzi przychodzą na porty efemeryczne serwera i zostałyby odrzucone polityką drop — serwer „nie ma Internetu”."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Działa tylko z niektórych adresów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DROP + brak connectTimeout w kliencie",
+        "B": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "C": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "D": "REJECT with tcp reset dla adresu klienta"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: .10 vs .20.",
+      "code": "Klienci z jednej podsieci łączą się, z innej — timeout."
+    },
+    {
+      "question": "Działa tylko z niektórych adresów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), nft list ruleset",
+        "B": "Liczniki reguł reject",
+        "C": "tcpdump icmp na kliencie",
+        "D": "Zrzut wątków (connect)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: .10 vs .20.",
+      "code": "Klienci z jednej podsieci łączą się, z innej — timeout."
+    },
+    {
+      "question": "Działa tylko z niektórych adresów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły",
+        "B": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "C": "Korekta reguły zapory",
+        "D": "Timeout połączenia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: .10 vs .20.",
+      "code": "Klienci z jednej podsieci łączą się, z innej — timeout."
+    },
+    {
+      "question": "Connection refused mimo działającej usługi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DROP + brak connectTimeout w kliencie",
+        "B": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "C": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "D": "REJECT with tcp reset dla adresu klienta"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: .30.",
+      "code": "ss -tlnp pokazuje LISTEN, klient dostaje refused."
+    },
+    {
+      "question": "Connection refused mimo działającej usługi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), nft list ruleset",
+        "B": "Zrzut wątków (connect)",
+        "C": "Liczniki reguł reject",
+        "D": "tcpdump icmp na kliencie"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: .30.",
+      "code": "ss -tlnp pokazuje LISTEN, klient dostaje refused."
+    },
+    {
+      "question": "Connection refused mimo działającej usługi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "B": "Korekta reguły",
+        "C": "Timeout połączenia",
+        "D": "Korekta reguły zapory"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: .30.",
+      "code": "ss -tlnp pokazuje LISTEN, klient dostaje refused."
+    },
+    {
+      "question": "No route to host przy poprawnej trasie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "B": "REJECT with tcp reset dla adresu klienta",
+        "C": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "D": "DROP + brak connectTimeout w kliencie"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: .40.",
+      "code": "Klient Java: NoRouteToHostException, ping bramy działa."
+    },
+    {
+      "question": "No route to host przy poprawnej trasie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zrzut wątków (connect)",
+        "B": "Liczniki reguł reject",
+        "C": "tcpdump (SYN dociera), nft list ruleset",
+        "D": "tcpdump icmp na kliencie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: .40.",
+      "code": "Klient Java: NoRouteToHostException, ping bramy działa."
+    },
+    {
+      "question": "No route to host przy poprawnej trasie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły zapory",
+        "B": "Timeout połączenia",
+        "C": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "D": "Korekta reguły"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: .40.",
+      "code": "Klient Java: NoRouteToHostException, ping bramy działa."
+    },
+    {
+      "question": "Wątki czekają 2 minuty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "B": "REJECT with tcp reset dla adresu klienta",
+        "C": "DROP + brak connectTimeout w kliencie",
+        "D": "REJECT z ICMP admin-prohibited/host-unreachable"
+      },
+      "correct": "C",
+      "explanation": "tcp_syn_retries.",
+      "code": "Przy awarii zapory wątki HTTP wiszą ok. 127 s."
+    },
+    {
+      "question": "Wątki czekają 2 minuty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump icmp na kliencie",
+        "B": "tcpdump (SYN dociera), nft list ruleset",
+        "C": "Liczniki reguł reject",
+        "D": "Zrzut wątków (connect)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. tcp_syn_retries.",
+      "code": "Przy awarii zapory wątki HTTP wiszą ok. 127 s."
+    },
+    {
+      "question": "Wątki czekają 2 minuty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły",
+        "B": "Timeout połączenia",
+        "C": "Korekta reguły zapory",
+        "D": "Reguła dla brakującej podsieci w trwałej konfiguracji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. tcp_syn_retries.",
+      "code": "Przy awarii zapory wątki HTTP wiszą ok. 127 s."
+    },
+    {
+      "question": "Accept na końcu nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "B": "Wcześniejsza reguła drop/reject wygrywa",
+        "C": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "D": "REJECT with tcp reset dla adresu klienta"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: insert.",
+      "code": "Dopisano regułę accept, nic się nie zmieniło."
+    },
+    {
+      "question": "Accept na końcu nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczniki reguł reject",
+        "B": "tcpdump icmp na kliencie",
+        "C": "nft -a list chain (kolejność)",
+        "D": "tcpdump (SYN dociera), nft list ruleset"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: insert.",
+      "code": "Dopisano regułę accept, nic się nie zmieniło."
+    },
+    {
+      "question": "Accept na końcu nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły zapory",
+        "B": "Korekta reguły",
+        "C": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "D": "nft insert przed regułą odrzucającą"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: insert.",
+      "code": "Dopisano regułę accept, nic się nie zmieniło."
+    },
+    {
+      "question": "Zatrzaśnięcie przez SSH — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Polityka drop bez reguły dla SSH/established",
+        "B": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "C": "REJECT with tcp reset dla adresu klienta",
+        "D": "Reguła accept tylko dla jednej podsieci, reszta polityka drop"
+      },
+      "correct": "A",
+      "explanation": "Bezpieczne zmiany.",
+      "code": "Po zmianie zapory administrator stracił dostęp SSH."
+    },
+    {
+      "question": "Zatrzaśnięcie przez SSH — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konsola awaryjna",
+        "B": "tcpdump icmp na kliencie",
+        "C": "Liczniki reguł reject",
+        "D": "tcpdump (SYN dociera), nft list ruleset"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bezpieczne zmiany.",
+      "code": "Po zmianie zapory administrator stracił dostęp SSH."
+    },
+    {
+      "question": "Zatrzaśnięcie przez SSH — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły",
+        "B": "Korekta reguły zapory",
+        "C": "Plik z regułą SSH, zmiana z automatycznym wycofaniem",
+        "D": "Reguła dla brakującej podsieci w trwałej konfiguracji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bezpieczne zmiany.",
+      "code": "Po zmianie zapory administrator stracił dostęp SSH."
+    },
+    {
+      "question": "Kontenery bez sieci po zmianie zapory — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "REJECT with tcp reset dla adresu klienta",
+        "B": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "C": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "D": "Usunięte reguły i NAT Dockera"
+      },
+      "correct": "D",
+      "explanation": "Docker.",
+      "code": "Po nft flush ruleset kontenery Dockera straciły łączność."
+    },
+    {
+      "question": "Kontenery bez sieci po zmianie zapory — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump icmp na kliencie",
+        "B": "nft list ruleset (brak DOCKER)",
+        "C": "tcpdump (SYN dociera), nft list ruleset",
+        "D": "Liczniki reguł reject"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Docker.",
+      "code": "Po nft flush ruleset kontenery Dockera straciły łączność."
+    },
+    {
+      "question": "Kontenery bez sieci po zmianie zapory — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły zapory",
+        "B": "Restart Dockera, nie flush całości",
+        "C": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "D": "Korekta reguły"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Docker.",
+      "code": "Po nft flush ruleset kontenery Dockera straciły łączność."
+    },
+    {
+      "question": "ufw nie blokuje kontenera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ruch idzie przez forward (DNAT)",
+        "B": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "C": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "D": "REJECT with tcp reset dla adresu klienta"
+      },
+      "correct": "A",
+      "explanation": "09/06.",
+      "code": "Opublikowany port kontenera dostępny mimo ufw deny."
+    },
+    {
+      "question": "ufw nie blokuje kontenera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump icmp na kliencie",
+        "B": "tcpdump (SYN dociera), nft list ruleset",
+        "C": "iptables -S DOCKER-USER",
+        "D": "Liczniki reguł reject"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 09/06.",
+      "code": "Opublikowany port kontenera dostępny mimo ufw deny."
+    },
+    {
+      "question": "ufw nie blokuje kontenera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły",
+        "B": "Korekta reguły zapory",
+        "C": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "D": "Reguły w DOCKER-USER"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 09/06.",
+      "code": "Opublikowany port kontenera dostępny mimo ufw deny."
+    },
+    {
+      "question": "Działa po IPv4, nie po IPv6 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "B": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "C": "REJECT with tcp reset dla adresu klienta",
+        "D": "Reguły tylko w tabeli ip"
+      },
+      "correct": "D",
+      "explanation": "Dual stack.",
+      "code": "Klienci z IPv6 dostają timeout."
+    },
+    {
+      "question": "Działa po IPv4, nie po IPv6 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), nft list ruleset",
+        "B": "nft list ruleset (rodziny)",
+        "C": "tcpdump icmp na kliencie",
+        "D": "Liczniki reguł reject"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dual stack.",
+      "code": "Klienci z IPv6 dostają timeout."
+    },
+    {
+      "question": "Działa po IPv4, nie po IPv6 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "B": "Korekta reguły zapory",
+        "C": "Tabela inet",
+        "D": "Korekta reguły"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dual stack.",
+      "code": "Klienci z IPv6 dostają timeout."
+    },
+    {
+      "question": "Zmiany znikają po restarcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmiana tylko w działającym jądrze",
+        "B": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "C": "REJECT with tcp reset dla adresu klienta",
+        "D": "Reguła accept tylko dla jednej podsieci, reszta polityka drop"
+      },
+      "correct": "A",
+      "explanation": "Narzędzie zarządzające.",
+      "code": "Reguła działała do restartu serwera."
+    },
+    {
+      "question": "Zmiany znikają po restarcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać z /etc/nftables.conf / ufw / firewalld",
+        "B": "tcpdump icmp na kliencie",
+        "C": "Liczniki reguł reject",
+        "D": "tcpdump (SYN dociera), nft list ruleset"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Narzędzie zarządzające.",
+      "code": "Reguła działała do restartu serwera."
+    },
+    {
+      "question": "Zmiany znikają po restarcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "B": "Korekta reguły",
+        "C": "Korekta reguły zapory",
+        "D": "Trwała konfiguracja"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Narzędzie zarządzające.",
+      "code": "Reguła działała do restartu serwera."
+    },
+    {
+      "question": "firewalld nadpisuje reguły — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "B": "REJECT with tcp reset dla adresu klienta",
+        "C": "firewalld zarządza zaporą",
+        "D": "Reguła accept tylko dla jednej podsieci, reszta polityka drop"
+      },
+      "correct": "C",
+      "explanation": "Jedno narzędzie.",
+      "code": "Ręczne reguły nft znikają po reload firewalld."
+    },
+    {
+      "question": "firewalld nadpisuje reguły — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump icmp na kliencie",
+        "B": "firewall-cmd --list-all",
+        "C": "tcpdump (SYN dociera), nft list ruleset",
+        "D": "Liczniki reguł reject"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Jedno narzędzie.",
+      "code": "Ręczne reguły nft znikają po reload firewalld."
+    },
+    {
+      "question": "firewalld nadpisuje reguły — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "B": "Korekta reguły",
+        "C": "Korekta reguły zapory",
+        "D": "Zmiany przez firewall-cmd --permanent"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Jedno narzędzie.",
+      "code": "Ręczne reguły nft znikają po reload firewalld."
+    },
+    {
+      "question": "Dziennik zalany logami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Logowanie bez limitu",
+        "B": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "C": "REJECT with tcp reset dla adresu klienta",
+        "D": "REJECT z ICMP admin-prohibited/host-unreachable"
+      },
+      "correct": "A",
+      "explanation": "Logowanie.",
+      "code": "journald pełen wpisów „nft-drop”."
+    },
+    {
+      "question": "Dziennik zalany logami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump icmp na kliencie",
+        "B": "tcpdump (SYN dociera), nft list ruleset",
+        "C": "journalctl -k | grep nft",
+        "D": "Liczniki reguł reject"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Logowanie.",
+      "code": "journald pełen wpisów „nft-drop”."
+    },
+    {
+      "question": "Dziennik zalany logami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "B": "limit rate w regule log",
+        "C": "Korekta reguły",
+        "D": "Korekta reguły zapory"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Logowanie.",
+      "code": "journald pełen wpisów „nft-drop”."
+    },
+    {
+      "question": "Timeout tylko z CI — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "REJECT with tcp reset dla adresu klienta",
+        "B": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "C": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "D": "Adres runnera CI nie jest na liście"
+      },
+      "correct": "D",
+      "explanation": "Polityka drop.",
+      "code": "Pipeline CI nie łączy się z serwerem testowym."
+    },
+    {
+      "question": "Timeout tylko z CI — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), nft list ruleset",
+        "B": "Liczniki reguł reject",
+        "C": "tcpdump/liczniki dla adresu runnera",
+        "D": "tcpdump icmp na kliencie"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Polityka drop.",
+      "code": "Pipeline CI nie łączy się z serwerem testowym."
+    },
+    {
+      "question": "Timeout tylko z CI — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla puli adresów CI",
+        "B": "Korekta reguły zapory",
+        "C": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "D": "Korekta reguły"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Polityka drop.",
+      "code": "Pipeline CI nie łączy się z serwerem testowym."
+    },
+    {
+      "question": "Odpowiedzi blokowane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "B": "Brak ct state established w input — odpowiedzi odrzucane",
+        "C": "REJECT with tcp reset dla adresu klienta",
+        "D": "Reguła accept tylko dla jednej podsieci, reszta polityka drop"
+      },
+      "correct": "B",
+      "explanation": "Stanowość.",
+      "code": "Serwer nie może pobrać nic z Internetu, choć output jest otwarty."
+    },
+    {
+      "question": "Odpowiedzi blokowane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczniki reguł reject",
+        "B": "tcpdump icmp na kliencie",
+        "C": "tcpdump (SYN dociera), nft list ruleset",
+        "D": "Liczniki, trace"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stanowość.",
+      "code": "Serwer nie może pobrać nic z Internetu, choć output jest otwarty."
+    },
+    {
+      "question": "Odpowiedzi blokowane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły",
+        "B": "Korekta reguły zapory",
+        "C": "Reguła established,related accept",
+        "D": "Reguła dla brakującej podsieci w trwałej konfiguracji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stanowość.",
+      "code": "Serwer nie może pobrać nic z Internetu, choć output jest otwarty."
+    },
+    {
+      "question": "ct state invalid — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Conntrack widzi tylko połowę połączenia",
+        "B": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "C": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "D": "REJECT with tcp reset dla adresu klienta"
+      },
+      "correct": "A",
+      "explanation": "Asymetria.",
+      "code": "Część pakietów odrzucana jako invalid przy asymetrycznym routingu."
+    },
+    {
+      "question": "ct state invalid — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump icmp na kliencie",
+        "B": "Trace, conntrack",
+        "C": "Liczniki reguł reject",
+        "D": "tcpdump (SYN dociera), nft list ruleset"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Asymetria.",
+      "code": "Część pakietów odrzucana jako invalid przy asymetrycznym routingu."
+    },
+    {
+      "question": "ct state invalid — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Symetryczny routing lub wyjątek",
+        "B": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "C": "Korekta reguły",
+        "D": "Korekta reguły zapory"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Asymetria.",
+      "code": "Część pakietów odrzucana jako invalid przy asymetrycznym routingu."
+    },
+    {
+      "question": "Security group w chmurze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "B": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "C": "REJECT with tcp reset dla adresu klienta",
+        "D": "Security group (zawsze DROP)"
+      },
+      "correct": "D",
+      "explanation": "Chmura.",
+      "code": "W AWS klient dostaje timeout, zapora hosta jest otwarta."
+    },
+    {
+      "question": "Security group w chmurze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump icmp na kliencie",
+        "B": "Liczniki reguł reject",
+        "C": "VPC Flow Logs (REJECT)",
+        "D": "tcpdump (SYN dociera), nft list ruleset"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Chmura.",
+      "code": "W AWS klient dostaje timeout, zapora hosta jest otwarta."
+    },
+    {
+      "question": "Security group w chmurze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły",
+        "B": "Reguła w security group",
+        "C": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "D": "Korekta reguły zapory"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Chmura.",
+      "code": "W AWS klient dostaje timeout, zapora hosta jest otwarta."
+    },
+    {
+      "question": "NetworkPolicy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "REJECT with tcp reset dla adresu klienta",
+        "B": "NetworkPolicy bez reguły egress/ingress",
+        "C": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "D": "REJECT z ICMP admin-prohibited/host-unreachable"
+      },
+      "correct": "B",
+      "explanation": "Kubernetes.",
+      "code": "Pod nie łączy się z bazą po wdrożeniu polityk."
+    },
+    {
+      "question": "NetworkPolicy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), nft list ruleset",
+        "B": "Liczniki reguł reject",
+        "C": "kubectl describe networkpolicy",
+        "D": "tcpdump icmp na kliencie"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kubernetes.",
+      "code": "Pod nie łączy się z bazą po wdrożeniu polityk."
+    },
+    {
+      "question": "NetworkPolicy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły zapory",
+        "B": "Korekta reguły",
+        "C": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "D": "Polityka dopuszczająca ruch"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kubernetes.",
+      "code": "Pod nie łączy się z bazą po wdrożeniu polityk."
+    },
+    {
+      "question": "Skaner szybko mapuje porty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "REJECT na interfejsie publicznym",
+        "B": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "C": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "D": "REJECT with tcp reset dla adresu klienta"
+      },
+      "correct": "A",
+      "explanation": "Trade-off.",
+      "code": "Zewnętrzny skan błyskawicznie rozróżnia porty."
+    },
+    {
+      "question": "Skaner szybko mapuje porty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump icmp na kliencie",
+        "B": "Wynik skanu (closed vs filtered)",
+        "C": "tcpdump (SYN dociera), nft list ruleset",
+        "D": "Liczniki reguł reject"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Trade-off.",
+      "code": "Zewnętrzny skan błyskawicznie rozróżnia porty."
+    },
+    {
+      "question": "Skaner szybko mapuje porty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DROP na zewnątrz, REJECT wewnątrz",
+        "B": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "C": "Korekta reguły zapory",
+        "D": "Korekta reguły"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Trade-off.",
+      "code": "Zewnętrzny skan błyskawicznie rozróżnia porty."
+    },
+    {
+      "question": "Kto odrzucił? — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "REJECT z ICMP admin-prohibited/host-unreachable",
+        "B": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "C": "REJECT with tcp reset dla adresu klienta",
+        "D": "Wiele łańcuchów i narzędzi"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: trace.",
+      "code": "Nie wiadomo, która reguła odrzuca ruch."
+    },
+    {
+      "question": "Kto odrzucił? — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), nft list ruleset",
+        "B": "Liczniki reguł reject",
+        "C": "nft monitor trace z nftrace",
+        "D": "tcpdump icmp na kliencie"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: trace.",
+      "code": "Nie wiadomo, która reguła odrzuca ruch."
+    },
+    {
+      "question": "Kto odrzucił? — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Korekta reguły zapory",
+        "B": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "C": "Korekta reguły",
+        "D": "Trace i liczniki"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: trace.",
+      "code": "Nie wiadomo, która reguła odrzuca ruch."
+    },
+    {
+      "question": "iptables i nft razem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "iptables-legacy obok nft",
+        "B": "Reguła accept tylko dla jednej podsieci, reszta polityka drop",
+        "C": "REJECT with tcp reset dla adresu klienta",
+        "D": "REJECT z ICMP admin-prohibited/host-unreachable"
+      },
+      "correct": "A",
+      "explanation": "Mieszanie.",
+      "code": "Reguły widoczne w iptables-save i nft list różnią się."
+    },
+    {
+      "question": "iptables i nft razem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump icmp na kliencie",
+        "B": "update-alternatives --display iptables",
+        "C": "Liczniki reguł reject",
+        "D": "tcpdump (SYN dociera), nft list ruleset"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Mieszanie.",
+      "code": "Reguły widoczne w iptables-save i nft list różnią się."
+    },
+    {
+      "question": "iptables i nft razem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła dla brakującej podsieci w trwałej konfiguracji",
+        "B": "Korekta reguły",
+        "C": "Jedno zaplecze (iptables-nft)",
+        "D": "Korekta reguły zapory"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Mieszanie.",
+      "code": "Reguły widoczne w iptables-save i nft list różnią się."
+    },
+    {
+      "question": "Który hook netfilter obsługuje pakiety do lokalnego procesu?",
+      "options": {
+        "A": "input",
+        "B": "output",
+        "C": "postrouting",
+        "D": "forward"
+      },
+      "correct": "A",
+      "explanation": "Do aplikacji na hoście."
+    },
+    {
+      "question": "Który hook obsługuje pakiety przekazywane do kontenera po DNAT?",
+      "options": {
+        "A": "output",
+        "B": "forward",
+        "C": "prerouting tylko",
+        "D": "input"
+      },
+      "correct": "B",
+      "explanation": "Routing przez host."
+    },
+    {
+      "question": "Co oznacza rodzina inet w nftables?",
+      "options": {
+        "A": "Mostki",
+        "B": "Tylko IPv4",
+        "C": "Tylko IPv6",
+        "D": "IPv4 i IPv6 w jednej tabeli"
+      },
+      "correct": "D",
+      "explanation": "Dual stack."
+    },
+    {
+      "question": "Co określa polityka łańcucha?",
+      "options": {
+        "A": "Logowanie",
+        "B": "Priorytet",
+        "C": "Werdykt dla pakietów niepasujących do żadnej reguły",
+        "D": "Kolejność reguł"
+      },
+      "correct": "C",
+      "explanation": "policy drop/accept."
+    },
+    {
+      "question": "Co robi reguła ct state established,related accept?",
+      "options": {
+        "A": "Wpuszcza odpowiedzi i pakiety istniejących połączeń",
+        "B": "Resetuje połączenia",
+        "C": "Blokuje nowe połączenia",
+        "D": "Loguje"
+      },
+      "correct": "A",
+      "explanation": "Stanowość."
+    },
+    {
+      "question": "Jaki objaw w Javie daje DROP?",
+      "options": {
+        "A": "UnknownHostException",
+        "B": "SocketTimeoutException: Connect timed out",
+        "C": "NoRouteToHostException",
+        "D": "Connection refused"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: .20."
+    },
+    {
+      "question": "Jaki objaw daje REJECT with tcp reset?",
+      "options": {
+        "A": "SocketTimeoutException",
+        "B": "NoRouteToHostException",
+        "C": "SSLHandshakeException",
+        "D": "ConnectException: Connection refused"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: .30."
+    },
+    {
+      "question": "Jaki objaw daje REJECT z icmpx admin-prohibited?",
+      "options": {
+        "A": "Timeout",
+        "B": "Connection refused",
+        "C": "NoRouteToHostException: Host is unreachable",
+        "D": "BindException"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: .40."
+    },
+    {
+      "question": "Ile trwa domyślne czekanie na SYN-ACK bez timeoutu w Linuksie?",
+      "options": {
+        "A": "1 s",
+        "B": "10 min",
+        "C": "3 s",
+        "D": "Ok. 127 s (6 retransmisji)"
+      },
+      "correct": "D",
+      "explanation": "tcp_syn_retries."
+    },
+    {
+      "question": "Jak wstawić regułę przed istniejącą?",
+      "options": {
+        "A": "nft insert rule … position <handle>",
+        "B": "nft append",
+        "C": "nft replace",
+        "D": "nft add rule"
+      },
+      "correct": "A",
+      "explanation": "Kolejność."
+    },
+    {
+      "question": "Jak zobaczyć numery handle reguł?",
+      "options": {
+        "A": "nft list handles",
+        "B": "nft -h",
+        "C": "nft -a list chain …",
+        "D": "nft show"
+      },
+      "correct": "C",
+      "explanation": "-a."
+    },
+    {
+      "question": "Jak prześledzić drogę pakietu przez reguły?",
+      "options": {
+        "A": "nft debug",
+        "B": "meta nftrace set 1 + nft monitor trace",
+        "C": "tcpdump -nft",
+        "D": "iptables -L -v"
+      },
+      "correct": "B",
+      "explanation": "Tracing."
+    },
+    {
+      "question": "Jak wyzerować liczniki?",
+      "options": {
+        "A": "nft reset counters",
+        "B": "nft clear",
+        "C": "nft flush counters",
+        "D": "nft zero"
+      },
+      "correct": "A",
+      "explanation": "Przed testem."
+    },
+    {
+      "question": "Gdzie dodać filtr dla ruchu do kontenerów Dockera?",
+      "options": {
+        "A": "INPUT",
+        "B": "DOCKER-ISOLATION",
+        "C": "DOCKER-USER",
+        "D": "OUTPUT"
+      },
+      "correct": "C",
+      "explanation": "Przed regułami Dockera."
+    },
+    {
+      "question": "Co pokazuje iptables-save na nowych systemach z iptables-nft?",
+      "options": {
+        "A": "Tylko NAT",
+        "B": "Inne reguły niż nft",
+        "C": "Nic",
+        "D": "Reguły zapisane w nftables przez warstwę zgodności"
+      },
+      "correct": "D",
+      "explanation": "Wspólne zaplecze."
+    },
+    {
+      "question": "Jakie narzędzie zarządza zaporą w RHEL domyślnie?",
+      "options": {
+        "A": "pf",
+        "B": "firewalld",
+        "C": "Windows Firewall",
+        "D": "ufw"
+      },
+      "correct": "B",
+      "explanation": "firewall-cmd."
+    },
+    {
+      "question": "Jaki typ odpowiedzi daje security group AWS dla zablokowanego ruchu?",
+      "options": {
+        "A": "Brak (DROP — timeout)",
+        "B": "RST",
+        "C": "HTTP 403",
+        "D": "ICMP"
+      },
+      "correct": "A",
+      "explanation": "Zawsze ciche."
+    },
+    {
+      "question": "Ile pakietów od 10.90.0.20 zliczyła polityka drop w laboratorium?",
+      "options": {
+        "A": "0",
+        "B": "1",
+        "C": "10",
+        "D": "3"
+      },
+      "correct": "D",
+      "explanation": "SYN + retransmisje."
+    },
+    {
+      "question": "Po ilu ms klient z 10.90.0.30 dostał Connection refused w laboratorium?",
+      "options": {
+        "A": "3000",
+        "B": "127000",
+        "C": "9",
+        "D": "3012"
+      },
+      "correct": "C",
+      "explanation": "Natychmiast."
+    },
+    {
+      "question": "Jaki wynik dał klient z 10.90.0.20 po wstawieniu reguły accept przed regułami odrzucającymi?",
+      "options": {
+        "A": "No route to host",
+        "B": "Połączenie udane (HTTP 200)",
+        "C": "Timeout",
+        "D": "Connection refused"
+      },
+      "correct": "B",
+      "explanation": "Kolejność."
+    },
+    {
+      "question": "Który adres trafił w politykę drop?",
+      "options": {
+        "A": "10.90.0.30",
+        "B": "10.90.0.10",
+        "C": "10.90.0.20",
+        "D": "10.90.0.40"
+      },
+      "correct": "C",
+      "explanation": "Timeout.",
+      "code": "Wyniki laboratorium: 10.90.0.10 → OK HTTP/1.0 200 OK 15; 10.90.0.20 → java.net.SocketTimeoutException Connect timed out 3012; 10.90.0.30 → java.net.ConnectException Connection refused (connect failed) 9; 10.90.0.40 → java.net.NoRouteToHostException Host is unreachable (connect failed) 7. Przypisz każdemu adresowi regułę zapory i wyjaśnij czas odpowiedzi."
+    },
+    {
+      "question": "Który wynik odpowiada REJECT ICMP?",
+      "options": {
+        "A": "NoRouteToHostException",
+        "B": "HTTP 200",
+        "C": "Connection refused",
+        "D": "Connect timed out"
+      },
+      "correct": "A",
+      "explanation": "admin-prohibited.",
+      "code": "Wyniki laboratorium: 10.90.0.10 → OK HTTP/1.0 200 OK 15; 10.90.0.20 → java.net.SocketTimeoutException Connect timed out 3012; 10.90.0.30 → java.net.ConnectException Connection refused (connect failed) 9; 10.90.0.40 → java.net.NoRouteToHostException Host is unreachable (connect failed) 7. Przypisz każdemu adresowi regułę zapory i wyjaśnij czas odpowiedzi."
+    },
+    {
+      "question": "Ile SYN-ów wyśle Linux przy tcp_syn_retries = 6?",
+      "options": {
+        "A": "3",
+        "B": "6",
+        "C": "1",
+        "D": "7"
+      },
+      "correct": "D",
+      "explanation": "1 + 6.",
+      "code": "Polityka drop zliczyła 3 pakiety od 10.90.0.20 w ciągu 3 s. Skąd tyle i ile byłoby bez timeoutu w kodzie przy tcp_syn_retries = 6?"
+    },
+    {
+      "question": "Po ilu sekundach zgłosi błąd bez timeoutu?",
+      "options": {
+        "A": "600",
+        "B": "ok. 127",
+        "C": "3",
+        "D": "30"
+      },
+      "correct": "B",
+      "explanation": "Suma podwajanych odstępów.",
+      "code": "Polityka drop zliczyła 3 pakiety od 10.90.0.20 w ciągu 3 s. Skąd tyle i ile byłoby bez timeoutu w kodzie przy tcp_syn_retries = 6?"
+    },
+    {
+      "question": "Jaki był ostateczny werdykt?",
+      "options": {
+        "A": "accept",
+        "B": "continue",
+        "C": "reject",
+        "D": "policy drop"
+      },
+      "correct": "D",
+      "explanation": "Koniec łańcucha.",
+      "code": "Ślad nft monitor trace dla 10.90.0.20:\ninet host input packet: iif \"eth0\" ether saddr de:d3:cc:36:ae:b9 ether daddr 1e:fe:d6:96:f5:ba ip saddr 10.90.0.20 ip daddr 10.90.0.2 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 26990 ip protocol tcp ip length 60 tcp sport 36802 tcp dport 8080 tcp flags == syn tcp window 64240\ninet host input rule ip saddr 10.90.0.20 meta nftrace set 1 (verdict continue)\ninet host input rule counter packets 0 bytes 0 comment \"polityka-drop\" (verdict continue)\ninet host input verdict continue\ninet host input policy drop\nPrzeczytaj, przez które reguły przeszedł pakiet i jaki był werdykt."
+    },
+    {
+      "question": "Co oznacza verdict continue?",
+      "options": {
+        "A": "Pakiet odrzucony",
+        "B": "Reguła nie zakończyła oceny, sprawdzane są dalsze",
+        "C": "Pakiet zaakceptowany",
+        "D": "Błąd"
+      },
+      "correct": "B",
+      "explanation": "Brak werdyktu końcowego.",
+      "code": "Ślad nft monitor trace dla 10.90.0.20:\ninet host input packet: iif \"eth0\" ether saddr de:d3:cc:36:ae:b9 ether daddr 1e:fe:d6:96:f5:ba ip saddr 10.90.0.20 ip daddr 10.90.0.2 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 26990 ip protocol tcp ip length 60 tcp sport 36802 tcp dport 8080 tcp flags == syn tcp window 64240\ninet host input rule ip saddr 10.90.0.20 meta nftrace set 1 (verdict continue)\ninet host input rule counter packets 0 bytes 0 comment \"polityka-drop\" (verdict continue)\ninet host input verdict continue\ninet host input policy drop\nPrzeczytaj, przez które reguły przeszedł pakiet i jaki był werdykt."
+    },
+    {
+      "question": "Co decyduje o skuteczności nowej reguły?",
+      "options": {
+        "A": "Jej pozycja względem reguł z werdyktem",
+        "B": "Rodzina tabeli tylko",
+        "C": "Komentarz",
+        "D": "Licznik"
+      },
+      "correct": "A",
+      "explanation": "Kolejność.",
+      "code": "Administrator dopisał nft add rule inet host input ip saddr 10.90.0.20 tcp dport 8080 accept na końcu łańcucha z laboratorium. Czy pomoże? Jak to zrobić poprawnie?"
+    },
+    {
+      "question": "Którym poleceniem wstawić regułę przed inną?",
+      "options": {
+        "A": "nft add rule",
+        "B": "nft reset",
+        "C": "nft insert rule … position",
+        "D": "nft flush"
+      },
+      "correct": "C",
+      "explanation": "insert.",
+      "code": "Administrator dopisał nft add rule inet host input ip saddr 10.90.0.20 tcp dport 8080 accept na końcu łańcucha z laboratorium. Czy pomoże? Jak to zrobić poprawnie?"
+    },
+    {
+      "question": "Pierwsze narzędzie dla Connection refused?",
+      "options": {
+        "A": "dig",
+        "B": "openssl",
+        "C": "ss -tlnp na serwerze",
+        "D": "ip neigh"
+      },
+      "correct": "C",
+      "explanation": "Czy coś słucha.",
+      "code": "Zmapuj wyjątki Javy na hipotezy i pierwsze narzędzie: SocketTimeoutException (connect), ConnectException: Connection refused, NoRouteToHostException, UnknownHostException."
+    },
+    {
+      "question": "Pierwsze narzędzie dla UnknownHostException?",
+      "options": {
+        "A": "ss",
+        "B": "dig / getent hosts",
+        "C": "nft list",
+        "D": "tcpdump"
+      },
+      "correct": "B",
+      "explanation": "DNS.",
+      "code": "Zmapuj wyjątki Javy na hipotezy i pierwsze narzędzie: SocketTimeoutException (connect), ConnectException: Connection refused, NoRouteToHostException, UnknownHostException."
+    },
+    {
+      "question": "Dlaczego potrzebne są reguły icmpv6 dla neighbor discovery?",
+      "options": {
+        "A": "Bez nich IPv6 przestanie działać (odpowiednik ARP)",
+        "B": "Dla TLS",
+        "C": "Nie są potrzebne",
+        "D": "Dla DNS"
+      },
+      "correct": "A",
+      "explanation": "NDP.",
+      "code": "Napisz trwałą konfigurację nftables dla serwera aplikacji: SSH tylko z 10.99.0.0/24, aplikacja 8443 z 10.20.0.0/16, ping ograniczony, logowanie odrzuceń z limitem, IPv4 i IPv6."
+    },
+    {
+      "question": "Jak sprawdzić plik przed załadowaniem?",
+      "options": {
+        "A": "nft -t",
+        "B": "nft check",
+        "C": "nft --dry",
+        "D": "nft -c -f plik"
+      },
+      "correct": "D",
+      "explanation": "Check.",
+      "code": "Napisz trwałą konfigurację nftables dla serwera aplikacji: SSH tylko z 10.99.0.0/24, aplikacja 8443 z 10.20.0.0/16, ping ograniczony, logowanie odrzuceń z limitem, IPv4 i IPv6."
+    },
+    {
+      "question": "Dlaczego nie łańcuch input?",
+      "options": {
+        "A": "input nie istnieje",
+        "B": "Docker blokuje input",
+        "C": "Bo to IPv6",
+        "D": "Ruch do kontenera po DNAT idzie przez forward"
+      },
+      "correct": "D",
+      "explanation": "09/06.",
+      "code": "Na hoście z Dockerem trzeba zablokować dostęp do opublikowanego portu 5432 spoza 10.20.0.0/16. Napisz regułę i wyjaśnij, dlaczego nie w input."
+    },
+    {
+      "question": "Który łańcuch jest przeznaczony na własne reguły?",
+      "options": {
+        "A": "DOCKER",
+        "B": "DOCKER-USER",
+        "C": "POSTROUTING",
+        "D": "DOCKER-ISOLATION-STAGE-1"
+      },
+      "correct": "B",
+      "explanation": "Docker.",
+      "code": "Na hoście z Dockerem trzeba zablokować dostęp do opublikowanego portu 5432 spoza 10.20.0.0/16. Napisz regułę i wyjaśnij, dlaczego nie w input."
+    },
+    {
+      "question": "Co chroni przed zatrzaśnięciem się?",
+      "options": {
+        "A": "Polityka drop",
+        "B": "Większy timeout SSH",
+        "C": "Zaplanowane automatyczne przywrócenie poprzednich reguł",
+        "D": "Restart serwera"
+      },
+      "correct": "C",
+      "explanation": "at now + 5 min.",
+      "code": "Zmieniasz zaporę na zdalnym serwerze przez SSH. Opisz bezpieczną procedurę, która nie odetnie Cię przy błędzie."
+    },
+    {
+      "question": "Jak sprawdzić, że nowe reguły nie odcinają SSH?",
+      "options": {
+        "A": "Otworzyć nową sesję SSH przed anulowaniem wycofania",
+        "B": "curl -k",
+        "C": "dig",
+        "D": "ping"
+      },
+      "correct": "A",
+      "explanation": "Nowa sesja.",
+      "code": "Zmieniasz zaporę na zdalnym serwerze przez SSH. Opisz bezpieczną procedurę, która nie odetnie Cię przy błędzie."
+    },
+    {
+      "question": "Jak security group traktuje zablokowany ruch?",
+      "options": {
+        "A": "Zwraca 403",
+        "B": "Wysyła RST",
+        "C": "Cicho odrzuca (timeout)",
+        "D": "Wysyła ICMP"
+      },
+      "correct": "C",
+      "explanation": "DROP.",
+      "code": "W AWS aplikacja dostaje SocketTimeoutException do RDS, w on-premise ten sam błąd daje Connection refused. Wyjaśnij różnicę i wskaż, gdzie szukać w AWS."
+    },
+    {
+      "question": "Które narzędzie AWS pokaże odrzucone połączenia?",
+      "options": {
+        "A": "S3 access logs",
+        "B": "VPC Flow Logs",
+        "C": "Route 53 logs",
+        "D": "CloudTrail"
+      },
+      "correct": "B",
+      "explanation": "REJECT w logach.",
+      "code": "W AWS aplikacja dostaje SocketTimeoutException do RDS, w on-premise ten sam błąd daje Connection refused. Wyjaśnij różnicę i wskaż, gdzie szukać w AWS."
+    },
+    {
+      "question": "Czy klient .10 dalej by się połączył?",
+      "options": {
+        "A": "Tak (pakiety mają dport 8080)",
+        "B": "Tylko z RST",
+        "C": "Nie",
+        "D": "Tylko po IPv6"
+      },
+      "correct": "A",
+      "explanation": "Kierunek.",
+      "code": "Licznik „odpowiedzi” (established,related) w laboratorium = 5. Co by się stało z klientem .10, gdyby tej reguły zabrakło, a reguła accept dla .10 obejmowała tylko tcp dport 8080?"
+    },
+    {
+      "question": "Co by przestało działać?",
+      "options": {
+        "A": "Liczniki",
+        "B": "SSH z .10",
+        "C": "Logowanie",
+        "D": "Połączenia wychodzące z serwera (odpowiedzi odrzucane)"
+      },
+      "correct": "D",
+      "explanation": "Stanowość.",
+      "code": "Licznik „odpowiedzi” (established,related) w laboratorium = 5. Co by się stało z klientem .10, gdyby tej reguły zabrakło, a reguła accept dla .10 obejmowała tylko tcp dport 8080?"
+    }
+  ]
 }
