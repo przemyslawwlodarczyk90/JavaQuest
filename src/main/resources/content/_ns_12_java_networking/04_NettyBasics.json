@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Silnik pod spodem połowy ekosystemu",
+      "body": "Netty to asynchroniczny framework sieciowy zbudowany na Java NIO (12/03). Rzadko piszesz w nim bezpośrednio, ale działa pod Spring WebFlux i Spring Cloud Gateway (Reactor Netty), gRPC Java, klientem Redis Lettuce, Elasticsearch/OpenSearch, Cassandra driver, Vert.x, Micronaut i Quarkus. Gdy coś tam spowalnia, przecieka pamięć poza stertą albo pojawia się „LEAK: ByteBuf.release() was not called”, musisz rozumieć model Netty.\n\nW tej lekcji poznasz EventLoopGroup i EventLoop, Channel i ChannelPipeline z handlerami inbound/outbound, ByteBuf i zliczanie referencji, miejsca, w których spotkasz Netty, oraz dwa najczęstsze błędy: blokowanie event loopa i wycieki ByteBuf. Laboratorium buduje serwer HTTP na Netty 4.1 z dwoma wątkami event loop, obciąża go i porównuje opóźnienia szybkiego endpointu bez blokowania, z blokującym handlerem i z pracą przeniesioną do osobnej puli.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "EventLoopGroup, Channel, Pipeline",
+      "body": "EventLoop to wątek z własnym Selectorem i kolejką zadań; EventLoopGroup to grupa takich pętli. Serwer ma zwykle grupę boss (accept, 1 wątek) i worker (obsługa połączeń, domyślnie 2 × rdzenie). Każdy Channel (połączenie) jest przypisany do jednej pętli na całe życie — wszystkie jego zdarzenia i handlery wykonują się w tym jednym wątku, więc handler nie potrzebuje synchronizacji, ale też nie może blokować.\n\nChannelPipeline to łańcuch handlerów: zdarzenia przychodzące (channelRead) płyną od głowy do ogona przez ChannelInboundHandler, wychodzące (write) — od ogona do głowy przez ChannelOutboundHandler. W laboratorium potok: „codec -> aggregator -> app -> DefaultChannelPipeline$TailContext#0” — HttpServerCodec dekoduje bajty na obiekty HTTP i koduje odpowiedzi, HttpObjectAggregator składa żądanie w FullHttpRequest (limit 64 KiB), app to logika. Konfiguracja przez ServerBootstrap: group, channel(NioServerSocketChannel / Epoll), childOption (TCP_NODELAY), childHandler (ChannelInitializer).",
+      "code": null,
+      "image": "netsec/ns12-04-1.svg",
+      "imageAlt": "Model Netty. EventLoopGroup: boss: accept: worker: kanały: pętla = wątek + Selector. Channel: jedna pętla na zawsze: bez synchronizacji: nie blokuj. Pipeline: codec → aggregator → app: inbound: głowa → ogon: outbound: ogon → głowa. Laboratorium: Netty 4.1.119, 2 wątki worker."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Linia montażowa z jednym robotnikiem na stanowisku",
+      "body": "Pipeline to linia montażowa: dekoder rozpakowuje paczkę, agregator kompletuje części, handler aplikacji składa produkt, enkoder pakuje odpowiedź. Event loop to robotnik obsługujący kilkaset linii naraz, przechodząc od jednej do drugiej, gdy coś na niej czeka. Jeśli robotnik przy jednej linii zacznie czekać 300 ms na dostawę (Thread.sleep, JDBC), wszystkie jego pozostałe linie stoją. Rozwiązanie: oddać czekanie komuś innemu (pula) i wrócić do pracy; gdy dostawa przyjdzie, ktoś poda gotową część robotnikowi (writeAndFlush przekazuje zadanie do pętli kanału).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Zablokowany event loop w liczbach",
+      "body": "16 klientów (każdy własne połączenie keep-alive) wysyła po 25 żądań /fast; serwer ma 2 wątki worker.\n\nTylko /fast: p50 8,7 ms, p99 104 ms, max 281 ms, całość 892 ms.\n/fast + 4 klientów wołających /block (Thread.sleep(300) w handlerze): p50 604,5 ms, p99 923,1 ms, max 1211,3 ms, całość 19717 ms — wywołań /block: 133. Szybki endpoint, który nic nie robi, czekał średnio ponad pół sekundy, bo jego połączenie było przypisane do pętli zajętej spaniem cudzego żądania.\n/fast + 4 klientów wołających /offload (ten sam sleep w puli wątków wirtualnych, odpowiedź przez ctx.writeAndFlush): p50 3 ms, p99 71,7 ms, max 72,6 ms, całość 272 ms — tak samo szybko jak bez obciążenia.\n\nW metrykach aplikacji objaw wygląda jak „cały serwis zwolnił”, choć CPU jest niskie — typowy podpis blokowania pętli zdarzeń w WebFlux/Gateway.",
+      "code": null,
+      "image": "netsec/ns12-04-2.svg",
+      "imageAlt": "Zablokowany event loop. Tylko /fast: p50 kilka–kilkanaście ms: 16 połączeń × 25: 2 pętle. + /block: sleep 300 ms w pętli: p50 ~600 ms: wszyscy na tej pętli czekają. + /offload: sleep w innej puli: p50 jak bez obciążenia: writeAndFlush wraca do pętli. Objaw: wolno przy niskim CPU."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Serwer HTTP na Netty",
+      "body": "Bootstrap i handler z laboratorium (skrót).",
+      "code": "NioEventLoopGroup boss = new NioEventLoopGroup(1), workers = new NioEventLoopGroup(2);\nnew ServerBootstrap().group(boss, workers)\n    .channel(NioServerSocketChannel.class)\n    .childOption(ChannelOption.TCP_NODELAY, true)\n    .childHandler(new ChannelInitializer<SocketChannel>() {\n      protected void initChannel(SocketChannel ch) {\n        ch.pipeline().addLast(\"codec\", new HttpServerCodec())\n                     .addLast(\"aggregator\", new HttpObjectAggregator(64 * 1024))\n                     .addLast(\"app\", new App());\n      }\n    }).bind(8080).sync();\n\nclass App extends SimpleChannelInboundHandler<FullHttpRequest> {   // zwalnia req po channelRead0\n  protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest req) {\n    var body = Unpooled.copiedBuffer(\"fast\", CharsetUtil.UTF_8);\n    var r = new DefaultFullHttpResponse(HTTP_1_1, OK, body);\n    r.headers().setInt(CONTENT_LENGTH, body.readableBytes());\n    ctx.writeAndFlush(r);                                            // ByteBuf zwolni enkoder po zapisie\n  }\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Netty 4.1 pod obciążeniem",
+      "body": "Projekt Maven ns12_netty (netty-codec-http 4.1.119.Final), uruchomienie w kontenerze eclipse-temurin:25 z limitem 2 CPU; generator obciążenia (JDK HttpClient HTTP/1.1) w tym samym procesie; ResourceLeakDetector w trybie PARANOID.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_04_netty_lab.py\n\npotok: codec -> aggregator -> app -> DefaultChannelPipeline$TailContext#0\nworkers: 2\n/fast:            p50 8,7 ms, p99 104 ms, max 281 ms, całość 892 ms\n/fast + /block:   p50 604,5 ms, p99 923,1 ms, max 1211,3 ms, całość 19717 ms  (wywołań /block: 133)\n/fast + /offload: p50 3 ms, p99 71,7 ms, max 72,6 ms, całość 272 ms\nwyciek: 200 ByteBuf bez release() → raportów: 1\n  SEVERE: LEAK: ByteBuf.release() was not called before it's garbage-collected. See https://netty.io/wiki/reference-counted-objects.html for more information.\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak nie zablokować event loopa",
+      "body": "1. Znajdź kod, który wykonuje się w wątku pętli: handlery Netty, operatory Reactor bez publishOn/subscribeOn, filtry Spring Cloud Gateway, kontrolery WebFlux zwracające Mono/Flux.\n2. Wyeliminuj blokujące wywołania: JDBC, RestTemplate, blokujące klienty, Thread.sleep, synchronizowane sekcje z długim czasem, duże obliczenia, logowanie synchroniczne do wolnego appendera.\n3. Gdy blokowanie jest nieuniknione: osobna pula (Netty: DefaultEventExecutorGroup przy addLast; Reactor: Schedulers.boundedElastic(); zwykły ExecutorService) i odpowiedź przez ctx.writeAndFlush — Netty sam przekaże ją do pętli kanału.\n4. Wykrywanie: BlockHound w testach (rzuca wyjątek przy blokującym wywołaniu w wątku nieblokującym), metryki opóźnień i liczby zadań w kolejce pętli, thread dump (wątki reactor-http-nio-*/nioEventLoopGroup-* w sleep/park/socketRead).\n5. Nie rób ciężkiej pracy CPU w pętli — też blokuje (np. szyfrowanie dużych plików, parsowanie ogromnego JSON); przenieś do puli.\n6. Testuj pod współbieżnością z mieszanką szybkich i wolnych żądań (jak laboratorium) — pojedyncze żądanie nie pokaże problemu.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "ByteBuf i zliczanie referencji",
+      "body": "ByteBuf to bufor Netty z osobnymi indeksami readerIndex i writerIndex (bez flip, w przeciwieństwie do ByteBuffer), dostępny jako heap lub direct, z pulą (PooledByteBufAllocator — domyślny) i kompozycją bez kopiowania (CompositeByteBuf, slice, duplicate). Bufory z puli implementują ReferenceCounted: refCnt = 1 po alokacji, retain() zwiększa, release() zmniejsza, przy 0 pamięć wraca do puli. Kto ostatni używa bufora, ten go zwalnia: SimpleChannelInboundHandler zwalnia wiadomość po channelRead0, enkoder zwalnia ByteBuf po zapisie do gniazda; jeśli przekazujesz wiadomość dalej (ctx.fireChannelRead) — nie zwalniaj; jeśli ją konsumujesz w ChannelInboundHandlerAdapter — zwolnij (ReferenceCountUtil.release).\n\nWyciek = bufor zebrany przez GC bez release(): pamięć direct z puli nie wraca, aż OutOfMemoryError: Direct buffer memory. ResourceLeakDetector próbkuje alokacje (poziomy DISABLED, SIMPLE — domyślny, ~1%, ADVANCED, PARANOID — każda) i loguje miejsce. W laboratorium 200 buforów bez release() dało raport: „LEAK: ByteBuf.release() was not called before it's garbage-collected. See https://netty.io/wiki/reference-counted-objects.html for more information.” z rekordem dostępu wskazującym linię w kodzie.",
+      "code": null,
+      "image": "netsec/ns12-04-3.svg",
+      "imageAlt": "ByteBuf. Indeksy: readerIndex: writerIndex: bez flip. refCnt: 1 po alokacji: retain / release: 0 → do puli. Wyciek: GC bez release: LEAK w logach: OOM Direct buffer memory. Kto ostatni używa, ten zwalnia."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie spotkasz Netty i jego ustawienia",
+      "body": "Spring WebFlux / Spring Cloud Gateway (Reactor Netty): wątki reactor-http-nio-N (liczba = rdzenie, reactor.netty.ioWorkerCount), pula połączeń klienta (ConnectionProvider: maxConnections, pendingAcquireTimeout, maxIdleTime), timeouty (responseTimeout, ChannelOption.CONNECT_TIMEOUT_MILLIS), metryki reactor.netty.* w Micrometer. gRPC Java: NettyServerBuilder, maxConnectionAge (rebalans za L4 — 11/03), keepAliveTime. Lettuce: jeden kanał Netty na połączenie Redis współdzielony przez wątki — blokujące komendy (BLPOP) psują go dla wszystkich.\n\nTransport: NIO (przenośny), Epoll/KQueue (natywny, mniej narzutu, dodatkowe opcje jak TCP_KEEPIDLE, SO_REUSEPORT), io_uring (Netty 4.2). Netty 4.2 zmienia domyślny alokator na adaptacyjny i ujednolica IoHandler. Opcje warte znajomości: SO_BACKLOG (kolejka accept), WRITE_BUFFER_WATER_MARK i isWritable() (backpressure — 12/03), ALLOCATOR, AUTO_READ (wstrzymanie odczytu przy przeciążeniu).",
+      "code": null,
+      "image": "netsec/ns12-04-4.svg",
+      "imageAlt": "Netty w ekosystemie. Reactor Netty: WebFlux, Gateway: ConnectionProvider: reactor-http-nio-N. gRPC, Lettuce: maxConnectionAge: kanał współdzielony: nie blokuj komendami. Diagnoza: BlockHound: pending.tasks: NMT, leak detection. Transport: NIO, Epoll, io_uring (4.2)."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki Netty",
+      "body": "Blokowanie event loopa (laboratorium: p50 szybkiego endpointu z 8,7 do 604,5 ms). Wycieki ByteBuf (brak release przy konsumowaniu, podwójne release → IllegalReferenceCountException, release po przekazaniu dalej). Zapis z obcego wątku w pętli while bez sprawdzania isWritable — kolejka zapisu rośnie bez limitu (OOM). Zapomniany HttpObjectAggregator z dużym limitem (pamięć na każde żądanie) lub bez limitu.\n\nInne: tworzenie EventLoopGroup per żądanie/klienta (wątki i Selectory bez końca — jedna grupa na aplikację), brak shutdownGracefully przy zatrzymaniu, ThreadLocal w handlerach (pętla obsługuje wiele połączeń — dane „przeciekają” między żądaniami), synchronizacja między pętlami, ignorowanie ChannelFuture (błędy zapisu niewidoczne — addListener z obsługą błędu), brak idle timeoutu (IdleStateHandler) dla martwych połączeń.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Diagnoza Netty w produkcji",
+      "body": "Objawy blokowania: rosnące opóźnienia wszystkich endpointów przy niskim CPU, wątki event loop w thread dumpie w stanach TIMED_WAITING/BLOCKED lub w stosie socketRead/JDBC, metryka reactor.netty.eventloop.pending.tasks rosnąca. Narzędzia: BlockHound (agent w testach — idealny do CI WebFlux/Gateway), JFR (zdarzenia jdk.ThreadSleep, jdk.SocketRead z wątków pętli), async-profiler w trybie wall-clock.\n\nObjawy wycieków: rosnąca pamięć direct (jvm.buffer.memory.used{id=direct}, NMT), logi LEAK (włącz -Dio.netty.leakDetection.level=advanced w środowisku testowym — PARANOID kosztuje), OOM Direct buffer memory. W Reactor Netty wyciek często wynika z nieskonsumowanego ciała odpowiedzi klienta (WebClient: zawsze czytaj albo jawnie odrzucaj body — releaseBody/bodyToMono(Void)).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Handler, który zatrzymuje wszystkich",
+      "body": "Blokowanie w pętli, konsumpcja bez release, zapis bez backpressure, grupa per klient.",
+      "code": "class Bad extends ChannelInboundHandlerAdapter {\n  public void channelRead(ChannelHandlerContext ctx, Object msg) {\n    ByteBuf in = (ByteBuf) msg;\n    String user = jdbc.queryForObject(...);        // blokuje event loop — stoją wszystkie kanały pętli\n    Thread.sleep(300);                             // to samo (laboratorium: /block)\n    ctx.writeAndFlush(reply(user));                // in nigdy nie zwolniony → LEAK\n  }\n}\nwhile (hasMore()) ctx.writeAndFlush(nextChunk());   // bez isWritable() → nieograniczona kolejka zapisu\n\nWebClient client = WebClient.builder()\n    .clientConnector(new ReactorClientHttpConnector(HttpClient.create(ConnectionProvider.newConnection())))\n    .build();                                       // nowe połączenie na żądanie; tworzone per wywołanie"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Offload, release i backpressure",
+      "body": "Praca blokująca poza pętlą, zwalnianie buforów, zapis z kontrolą isWritable, wspólne zasoby klienta.",
+      "code": "class Good extends SimpleChannelInboundHandler<FullHttpRequest> {     // automatyczny release żądania\n  static final ExecutorService BLOCKING = Executors.newVirtualThreadPerTaskExecutor();\n  protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest req) {\n    String id = req.uri();                                         // skopiuj, czego potrzebujesz — req zostanie zwolniony\n    BLOCKING.submit(() -> {\n      String user = jdbc.queryForObject(...);                      // laboratorium: /offload\n      ctx.writeAndFlush(reply(user))                               // Netty przekaże zapis do pętli kanału\n         .addListener(f -> { if (!f.isSuccess()) log.warn(\"zapis\", f.cause()); });\n    });\n  }\n}\n// strumieniowanie: pisz, dopóki ctx.channel().isWritable(); wznów w channelWritabilityChanged\n// WebFlux: blokujące wywołania → Mono.fromCallable(...).subscribeOn(Schedulers.boundedElastic())\n// testy: BlockHound.install(); -Dio.netty.leakDetection.level=paranoid\n// jedna EventLoopGroup / jeden WebClient na aplikację, shutdownGracefully przy zatrzymaniu"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "EventLoop = wątek + Selector + kolejka zadań; kanał przypisany do jednej pętli na zawsze. ChannelPipeline: handlery inbound (głowa → ogon) i outbound (ogon → głowa); laboratorium: codec -> aggregator -> app -> DefaultChannelPipeline$TailContext#0. Nie blokuj pętli: Thread.sleep(300) w handlerze podniósł p50 szybkiego endpointu z 8,7 do 604,5 ms, offload do puli — 3 ms. ByteBuf: readerIndex/writerIndex, pula, refCnt — kto ostatni używa, ten zwalnia; wyciek wykrywa ResourceLeakDetector („LEAK: ByteBuf.release() was not called”). Netty działa pod WebFlux, Gateway, gRPC, Lettuce; w testach BlockHound.\n\nŹródła:\nNetty: User guide for 4.x — https://netty.io/wiki/user-guide-for-4.x.html\nNetty: Reference counted objects — https://netty.io/wiki/reference-counted-objects.html\nNetty: Thread model / ChannelPipeline (Javadoc) — https://netty.io/4.1/api/io/netty/channel/ChannelPipeline.html\nReactor Netty Reference Guide — https://projectreactor.io/docs/netty/release/reference/\nBlockHound — https://github.com/reactor/BlockHound\nSpring Framework: WebFlux concurrency model — https://docs.spring.io/spring-framework/reference/web/webflux/new-framework.html#webflux-concurrency-model\nNetty 4.2 migration guide — https://netty.io/wiki/netty-4.2-migration-guide.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "WebFlux zwalnia przy niskim CPU — przygotuj analizę i test poprawki.\nWszystkie endpointy WebFlux mają sekundy opóźnienia, CPU 10%.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /block.",
+      "solution": "Wniosek: Blokujące wywołanie w wątku reactor-http-nio.\nSprawdzenie: Thread dump, BlockHound.\nOdbiór: subscribeOn(boundedElastic) lub nieblokujący klient.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Gateway z blokującym filtrem — przygotuj analizę i test poprawki.\nSpring Cloud Gateway ma wysokie p99 po dodaniu filtra.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/06.",
+      "solution": "Wniosek: Filtr woła blokujący serwis.\nSprawdzenie: Profil wall-clock.\nOdbiór: Filtr reaktywny lub offload.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "OOM Direct buffer memory — przygotuj analizę i test poprawki.\nSerwis Netty pada po kilku dniach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: LEAK.",
+      "solution": "Wniosek: Wyciek ByteBuf.\nSprawdzenie: Logi LEAK, NMT.\nOdbiór: release() / SimpleChannelInboundHandler.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "IllegalReferenceCountException — przygotuj analizę i test poprawki.\nrefCnt: 0 przy zapisie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. refCnt.",
+      "solution": "Wniosek: Podwójne release / użycie po zwolnieniu.\nSprawdzenie: Stos wyjątku.\nOdbiór: Jasna własność bufora.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nieskonsumowane body WebClient — przygotuj analizę i test poprawki.\nPula połączeń WebClient się wyczerpuje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Reactor Netty.",
+      "solution": "Wniosek: Odpowiedź bez odczytu ciała.\nSprawdzenie: Metryki ConnectionProvider.\nOdbiór: bodyToMono / releaseBody.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rosnąca kolejka zapisu — przygotuj analizę i test poprawki.\nPamięć rośnie przy wolnych klientach strumieniowania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Backpressure.",
+      "solution": "Wniosek: Zapis bez isWritable.\nSprawdzenie: Heap/direct dump.\nOdbiór: Watermark i isWritable.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lettuce i BLPOP — przygotuj analizę i test poprawki.\nWszystkie komendy Redis czekają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kanał współdzielony.",
+      "solution": "Wniosek: Blokująca komenda na współdzielonym połączeniu.\nSprawdzenie: Latencja komend.\nOdbiór: Osobne połączenie dla blokujących.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tysiące wątków nioEventLoopGroup — przygotuj analizę i test poprawki.\nLiczba wątków rośnie z każdym żądaniem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zasoby.",
+      "solution": "Wniosek: EventLoopGroup tworzona per klient.\nSprawdzenie: Thread dump.\nOdbiór: Jedna grupa na aplikację.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dane innego użytkownika — przygotuj analizę i test poprawki.\nHandler zwraca dane z poprzedniego żądania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wątki.",
+      "solution": "Wniosek: ThreadLocal w wątku pętli.\nSprawdzenie: Przegląd kodu.\nOdbiór: Atrybuty kanału / kontekst Reactor.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Martwe połączenia — przygotuj analizę i test poprawki.\nTysiące bezczynnych połączeń po awarii sieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Timeout.",
+      "solution": "Wniosek: Brak IdleStateHandler.\nSprawdzenie: Liczba kanałów.\nOdbiór: IdleStateHandler + zamykanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błędy zapisu niewidoczne — przygotuj analizę i test poprawki.\nKlienci nie dostają odpowiedzi, brak logów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Asynchroniczność.",
+      "solution": "Wniosek: Ignorowany ChannelFuture.\nSprawdzenie: Listener na zapisie.\nOdbiór: addListener z obsługą błędu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duże żądania zjadają pamięć — przygotuj analizę i test poprawki.\nPamięć rośnie przy uploadach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Aggregator.",
+      "solution": "Wniosek: HttpObjectAggregator z dużym limitem.\nSprawdzenie: Rozmiar agregacji.\nOdbiór: Strumieniowanie / mały limit.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "gRPC bez rebalansu — przygotuj analizę i test poprawki.\nNowe pody gRPC bez ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/03.",
+      "solution": "Wniosek: Długie połączenia HTTP/2.\nSprawdzenie: Liczba połączeń.\nOdbiór: maxConnectionAge.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolne logowanie — przygotuj analizę i test poprawki.\nOpóźnienia rosną przy intensywnym logowaniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Logi.",
+      "solution": "Wniosek: Synchroniczny appender w pętli.\nSprawdzenie: Profil.\nOdbiór: Async appender.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ciężkie CPU w pętli — przygotuj analizę i test poprawki.\nKompresja dużych plików spowalnia wszystkich.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CPU też blokuje.",
+      "solution": "Wniosek: Praca CPU w event loop.\nSprawdzenie: Profil CPU.\nOdbiór: Osobna pula.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak shutdownGracefully — przygotuj analizę i test poprawki.\nTesty zostawiają wątki, JVM nie kończy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zasoby.",
+      "solution": "Wniosek: Grupy nie zamknięte.\nSprawdzenie: Thread dump po testach.\nOdbiór: shutdownGracefully.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Natywny transport nie ładuje się — przygotuj analizę i test poprawki.\nEpoll niedostępny w obrazie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Transport.",
+      "solution": "Wniosek: Brak biblioteki natywnej dla architektury.\nSprawdzenie: Logi startu.\nOdbiór: Odpowiedni classifier lub NIO.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pending tasks rośnie — przygotuj analizę i test poprawki.\nMetryka zadań w kolejce pętli stale rośnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Metryki.",
+      "solution": "Wniosek: Pętla nie nadąża (blokowanie lub przeciążenie).\nSprawdzenie: reactor.netty.eventloop.pending.tasks.\nOdbiór: Offload, więcej pętli, skalowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Za mało pętli — przygotuj analizę i test poprawki.\n4 rdzenie, ale tylko 1 wątek IO.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Konfiguracja.",
+      "solution": "Wniosek: Zła konfiguracja ioWorkerCount.\nSprawdzenie: Thread dump.\nOdbiór: Domyślna liczba = rdzenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy nie wykrywają blokowania — przygotuj analizę i test poprawki.\nProblem wychodzi dopiero na produkcji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Brak BlockHound i testów współbieżnych.\nSprawdzenie: Pipeline CI.\nOdbiór: BlockHound + test mieszany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki: /fast p50 8,7 ms, p99 104 ms, max 281 ms, całość 892 ms; z /block p50 604,5 ms, p99 923,1 ms, max 1211,3 ms, całość 19717 ms; z /offload p50 3 ms, p99 71,7 ms, max 72,6 ms, całość 272 ms. Wyjaśnij, dlaczego zablokowanie dwóch handlerów spowolniło żądania na wszystkich połączeniach i oszacuj p50 przy 8 wątkach worker.",
+      "hint": "Kanał przypisany do pętli.",
+      "solution": "Kanały są przypisane po kolei do 2 pętli; 4 klienci /block zajmują obie pętle sleepami po 300 ms, więc każde żądanie /fast na kanale tej pętli czeka w kolejce za blokującymi zadaniami (≈ pół okresu blokady i więcej przy kumulacji → ~600 ms). Przy 8 pętlach 4 blokujące kanały zablokują ok. połowę pętli — połowa szybkich połączeń nadal czeka setki ms, druga połowa nie: p50 może spaść, ale p99 zostanie wysokie. Więcej pętli nie rozwiązuje problemu — tylko zmniejsza prawdopodobieństwo trafienia."
+    },
+    {
+      "prompt": "Przepisz handler /block na wersję nieblokującą na trzy sposoby: (a) DefaultEventExecutorGroup w pipeline, (b) własny ExecutorService + ctx.writeAndFlush, (c) w WebFlux. Porównaj.",
+      "hint": "Gdzie wykonuje się handler.",
+      "solution": "(a) pipeline.addLast(new DefaultEventExecutorGroup(16), \"app\", handler) — cały handler działa w osobnej grupie, kolejność per kanał zachowana, ale grupa ma stałą liczbę wątków (kolejka przy przeciążeniu). (b) w channelRead0 skopiuj dane i submit do puli (np. wątki wirtualne + semafor), zapis ctx.writeAndFlush z innego wątku — Netty przekaże go do pętli; elastyczne, wymaga obsługi kolejności i release. (c) Mono.fromCallable(blocking).subscribeOn(Schedulers.boundedElastic()) — idiomatyczne w WebFlux, limit wątków boundedElastic (10 × rdzenie)."
+    },
+    {
+      "prompt": "Log: „LEAK: ByteBuf.release() was not called before it's garbage-collected. See https://netty.io/wiki/reference-counted-objects.html for more information.”. Znajdź przyczynę w poniższych sytuacjach i napraw: (1) ChannelInboundHandlerAdapter konsumuje ByteBuf, (2) handler przekazuje msg dalej i też go zwalnia, (3) WebClient bez odczytu body.",
+      "hint": "Własność bufora.",
+      "solution": "(1) Brak release — dodaj ReferenceCountUtil.release(msg) w finally lub użyj SimpleChannelInboundHandler. (2) Podwójne zwolnienie — przy ctx.fireChannelRead(msg) własność przechodzi dalej, nie wywołuj release (inaczej IllegalReferenceCountException u następnego). (3) Nieodczytane ciało trzyma bufor/połączenie — zawsze konsumuj (bodyToMono, toBodilessEntity) lub releaseBody()."
+    },
+    {
+      "prompt": "Zaprojektuj test CI, który wykryje blokowanie event loopa w aplikacji WebFlux/Gateway, zanim trafi na produkcję.",
+      "hint": "BlockHound + obciążenie mieszane.",
+      "solution": "1) BlockHound.install() w teście (lub reactor-tools agent) — każde blokujące wywołanie w wątku nieblokującym rzuca BlockingOperationError; testy integracyjne wszystkich tras. 2) Test obciążeniowy mieszany (jak laboratorium): szybki endpoint pod obciążeniem razem z endpointami wołającymi zależności z opóźnieniem (WireMock delay) — asercja p99 szybkiego endpointu < próg. 3) Metryka reactor.netty.eventloop.pending.tasks w teście. 4) Lint/ArchUnit: zakaz importów RestTemplate/JdbcTemplate w pakietach reaktywnych."
+    },
+    {
+      "prompt": "Klient WebClient do partnera: 500 żądań/s, czasem partner odpowiada 10 s. Zaprojektuj ConnectionProvider i timeouty Reactor Netty.",
+      "hint": "maxConnections, pendingAcquire, responseTimeout.",
+      "solution": "ConnectionProvider.builder(\"partner\").maxConnections(200).pendingAcquireMaxCount(500).pendingAcquireTimeout(Duration.ofMillis(500)).maxIdleTime(Duration.ofSeconds(30)).maxLifeTime(Duration.ofMinutes(5)).evictInBackground(Duration.ofSeconds(30)).metrics(true); HttpClient.create(provider).option(CONNECT_TIMEOUT_MILLIS, 2000).responseTimeout(Duration.ofSeconds(2)); jeden WebClient na aplikację; circuit breaker (12/09) na partnerze. Uzasadnienie: limit połączeń chroni partnera i aplikację, krótki pendingAcquireTimeout daje szybki błąd zamiast kolejki, responseTimeout ucina 10-sekundowe odpowiedzi."
+    },
+    {
+      "prompt": "Thread dump WebFlux pokazuje: \"reactor-http-nio-3\" TIMED_WAITING at java.lang.Thread.sleep / at com.zaxxer.hikari.pool.HikariPool.getConnection. Postaw diagnozę i podaj poprawkę.",
+      "hint": "JDBC w pętli.",
+      "solution": "Wątek pętli Reactor Netty czeka na połączenie z puli Hikari — kod JDBC (JPA/JdbcTemplate) wywołany bezpośrednio w łańcuchu reaktywnym. Każde czekanie blokuje wszystkie połączenia HTTP tej pętli. Poprawka: przenieść wywołanie do Schedulers.boundedElastic() (Mono.fromCallable(...).subscribeOn(...)) z limitem współbieżności zgodnym z pulą, albo przejść na R2DBC, albo — jeśli aplikacja jest w większości blokująca — Spring MVC na wątkach wirtualnych (12/10)."
+    },
+    {
+      "prompt": "Dodaj do serwera z laboratorium IdleStateHandler zamykający połączenia bez ruchu przez 60 s i LoggingHandler tylko w trybie debug. W którym miejscu potoku i dlaczego?",
+      "hint": "Kolejność handlerów.",
+      "solution": "pipeline.addLast(\"idle\", new IdleStateHandler(60, 0, 0)) na początku (przed codec), a w App: userEventTriggered(ctx, evt) { if (evt instanceof IdleStateEvent) ctx.close(); }. LoggingHandler na samym początku (bajty) lub po codec (obiekty HTTP) — zależnie, co chcesz widzieć; tylko w debug, bo loguje każdy bajt. Idle blisko głowy, żeby liczyć każdą aktywność kanału."
+    },
+    {
+      "prompt": "Porównaj dla nowego serwisu proxy HTTP o dużej liczbie połączeń: surowe NIO (12/03), Netty, Spring Cloud Gateway, Spring MVC na wątkach wirtualnych.",
+      "hint": "Kontrola vs produktywność.",
+      "solution": "Surowe NIO: pełna kontrola, dużo kodu i błędów (bufory, ramkowanie, TLS) — tylko do nauki. Netty: wydajny, dojrzały, kontrola nad protokołem, ale model asynchroniczny i ByteBuf. Spring Cloud Gateway: gotowe trasy, filtry, limity (11/06) na Netty — najlepszy dla bramy API. Spring MVC + wątki wirtualne: prosty kod blokujący, dobry do usług z wywołaniami zależności; jako proxy strumieniujące mniej efektywny niż Netty przy bardzo dużej liczbie połączeń i dużym ruchu."
+    },
+    {
+      "prompt": "Serwis gRPC Java ma 4 instancje za NLB. Po skalowaniu do 8 nowe instancje są puste. Jakie ustawienia Netty/gRPC zmienisz i dlaczego?",
+      "hint": "maxConnectionAge.",
+      "solution": "NettyServerBuilder.maxConnectionAge(Duration.ofMinutes(5)).maxConnectionAgeGrace(Duration.ofSeconds(30)) — serwer wysyła GOAWAY po 5 min, klienci łączą się ponownie i NLB rozkłada nowe połączenia także na nowe instancje; keepAliveTime/permitKeepAliveTime dla wykrywania martwych połączeń. Alternatywnie balansowanie po stronie klienta (round_robin przez DNS headless) lub L7 LB rozumiejący HTTP/2 (11/03)."
+    },
+    {
+      "prompt": "Opisz, jak zmierzysz w produkcji, czy event loop jest przeciążony (bez BlockHound), i jakie progi alertów ustawisz.",
+      "hint": "Metryki pętli, opóźnienia, dumpy.",
+      "solution": "Metryki Reactor Netty: reactor.netty.eventloop.pending.tasks (per pętla) — alert, gdy > 0 przez minutę lub rośnie; opóźnienie planowania: zadanie testowe co sekundę do każdej pętli i pomiar czasu wykonania (lag) — alert > 50 ms; p99 endpointów przy niskim CPU; okresowe JFR z zdarzeniami jdk.ThreadSleep/SocketRead w wątkach reactor-http-nio; thread dump przy alercie. Do tego jvm.buffer.memory.used{id=direct} dla wycieków."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "WebFlux zwalnia przy niskim CPU — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podwójne release / użycie po zwolnieniu",
+        "B": "Wyciek ByteBuf",
+        "C": "Blokujące wywołanie w wątku reactor-http-nio",
+        "D": "Filtr woła blokujący serwis"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: /block.",
+      "code": "Wszystkie endpointy WebFlux mają sekundy opóźnienia, CPU 10%."
+    },
+    {
+      "question": "WebFlux zwalnia przy niskim CPU — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, BlockHound",
+        "B": "Profil wall-clock",
+        "C": "Stos wyjątku",
+        "D": "Logi LEAK, NMT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /block.",
+      "code": "Wszystkie endpointy WebFlux mają sekundy opóźnienia, CPU 10%."
+    },
+    {
+      "question": "WebFlux zwalnia przy niskim CPU — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Filtr reaktywny lub offload",
+        "B": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "C": "release() / SimpleChannelInboundHandler",
+        "D": "Jasna własność bufora"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /block.",
+      "code": "Wszystkie endpointy WebFlux mają sekundy opóźnienia, CPU 10%."
+    },
+    {
+      "question": "Gateway z blokującym filtrem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Blokujące wywołanie w wątku reactor-http-nio",
+        "B": "Wyciek ByteBuf",
+        "C": "Podwójne release / użycie po zwolnieniu",
+        "D": "Filtr woła blokujący serwis"
+      },
+      "correct": "D",
+      "explanation": "11/06.",
+      "code": "Spring Cloud Gateway ma wysokie p99 po dodaniu filtra."
+    },
+    {
+      "question": "Gateway z blokującym filtrem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi LEAK, NMT",
+        "B": "Thread dump, BlockHound",
+        "C": "Profil wall-clock",
+        "D": "Stos wyjątku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/06.",
+      "code": "Spring Cloud Gateway ma wysokie p99 po dodaniu filtra."
+    },
+    {
+      "question": "Gateway z blokującym filtrem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Filtr reaktywny lub offload",
+        "B": "release() / SimpleChannelInboundHandler",
+        "C": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "D": "Jasna własność bufora"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/06.",
+      "code": "Spring Cloud Gateway ma wysokie p99 po dodaniu filtra."
+    },
+    {
+      "question": "OOM Direct buffer memory — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Filtr woła blokujący serwis",
+        "B": "Wyciek ByteBuf",
+        "C": "Podwójne release / użycie po zwolnieniu",
+        "D": "Blokujące wywołanie w wątku reactor-http-nio"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: LEAK.",
+      "code": "Serwis Netty pada po kilku dniach."
+    },
+    {
+      "question": "OOM Direct buffer memory — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, BlockHound",
+        "B": "Profil wall-clock",
+        "C": "Stos wyjątku",
+        "D": "Logi LEAK, NMT"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: LEAK.",
+      "code": "Serwis Netty pada po kilku dniach."
+    },
+    {
+      "question": "OOM Direct buffer memory — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "release() / SimpleChannelInboundHandler",
+        "B": "Jasna własność bufora",
+        "C": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "D": "Filtr reaktywny lub offload"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: LEAK.",
+      "code": "Serwis Netty pada po kilku dniach."
+    },
+    {
+      "question": "IllegalReferenceCountException — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Blokujące wywołanie w wątku reactor-http-nio",
+        "B": "Podwójne release / użycie po zwolnieniu",
+        "C": "Filtr woła blokujący serwis",
+        "D": "Wyciek ByteBuf"
+      },
+      "correct": "B",
+      "explanation": "refCnt.",
+      "code": "refCnt: 0 przy zapisie."
+    },
+    {
+      "question": "IllegalReferenceCountException — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil wall-clock",
+        "B": "Thread dump, BlockHound",
+        "C": "Stos wyjątku",
+        "D": "Logi LEAK, NMT"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. refCnt.",
+      "code": "refCnt: 0 przy zapisie."
+    },
+    {
+      "question": "IllegalReferenceCountException — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Filtr reaktywny lub offload",
+        "B": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "C": "release() / SimpleChannelInboundHandler",
+        "D": "Jasna własność bufora"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. refCnt.",
+      "code": "refCnt: 0 przy zapisie."
+    },
+    {
+      "question": "Nieskonsumowane body WebClient — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyciek ByteBuf",
+        "B": "Filtr woła blokujący serwis",
+        "C": "Blokujące wywołanie w wątku reactor-http-nio",
+        "D": "Odpowiedź bez odczytu ciała"
+      },
+      "correct": "D",
+      "explanation": "Reactor Netty.",
+      "code": "Pula połączeń WebClient się wyczerpuje."
+    },
+    {
+      "question": "Nieskonsumowane body WebClient — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil wall-clock",
+        "B": "Metryki ConnectionProvider",
+        "C": "Thread dump, BlockHound",
+        "D": "Logi LEAK, NMT"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Reactor Netty.",
+      "code": "Pula połączeń WebClient się wyczerpuje."
+    },
+    {
+      "question": "Nieskonsumowane body WebClient — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "B": "release() / SimpleChannelInboundHandler",
+        "C": "bodyToMono / releaseBody",
+        "D": "Filtr reaktywny lub offload"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Reactor Netty.",
+      "code": "Pula połączeń WebClient się wyczerpuje."
+    },
+    {
+      "question": "Rosnąca kolejka zapisu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapis bez isWritable",
+        "B": "Wyciek ByteBuf",
+        "C": "Blokujące wywołanie w wątku reactor-http-nio",
+        "D": "Filtr woła blokujący serwis"
+      },
+      "correct": "A",
+      "explanation": "Backpressure.",
+      "code": "Pamięć rośnie przy wolnych klientach strumieniowania."
+    },
+    {
+      "question": "Rosnąca kolejka zapisu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, BlockHound",
+        "B": "Profil wall-clock",
+        "C": "Heap/direct dump",
+        "D": "Logi LEAK, NMT"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Backpressure.",
+      "code": "Pamięć rośnie przy wolnych klientach strumieniowania."
+    },
+    {
+      "question": "Rosnąca kolejka zapisu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "B": "Watermark i isWritable",
+        "C": "release() / SimpleChannelInboundHandler",
+        "D": "Filtr reaktywny lub offload"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Backpressure.",
+      "code": "Pamięć rośnie przy wolnych klientach strumieniowania."
+    },
+    {
+      "question": "Lettuce i BLPOP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Blokująca komenda na współdzielonym połączeniu",
+        "B": "Filtr woła blokujący serwis",
+        "C": "Blokujące wywołanie w wątku reactor-http-nio",
+        "D": "Wyciek ByteBuf"
+      },
+      "correct": "A",
+      "explanation": "Kanał współdzielony.",
+      "code": "Wszystkie komendy Redis czekają."
+    },
+    {
+      "question": "Lettuce i BLPOP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, BlockHound",
+        "B": "Profil wall-clock",
+        "C": "Logi LEAK, NMT",
+        "D": "Latencja komend"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kanał współdzielony.",
+      "code": "Wszystkie komendy Redis czekają."
+    },
+    {
+      "question": "Lettuce i BLPOP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "B": "release() / SimpleChannelInboundHandler",
+        "C": "Osobne połączenie dla blokujących",
+        "D": "Filtr reaktywny lub offload"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kanał współdzielony.",
+      "code": "Wszystkie komendy Redis czekają."
+    },
+    {
+      "question": "Tysiące wątków nioEventLoopGroup — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "EventLoopGroup tworzona per klient",
+        "B": "Filtr woła blokujący serwis",
+        "C": "Blokujące wywołanie w wątku reactor-http-nio",
+        "D": "Wyciek ByteBuf"
+      },
+      "correct": "A",
+      "explanation": "Zasoby.",
+      "code": "Liczba wątków rośnie z każdym żądaniem."
+    },
+    {
+      "question": "Tysiące wątków nioEventLoopGroup — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil wall-clock",
+        "B": "Thread dump",
+        "C": "Thread dump, BlockHound",
+        "D": "Logi LEAK, NMT"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zasoby.",
+      "code": "Liczba wątków rośnie z każdym żądaniem."
+    },
+    {
+      "question": "Tysiące wątków nioEventLoopGroup — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Filtr reaktywny lub offload",
+        "B": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "C": "release() / SimpleChannelInboundHandler",
+        "D": "Jedna grupa na aplikację"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zasoby.",
+      "code": "Liczba wątków rośnie z każdym żądaniem."
+    },
+    {
+      "question": "Dane innego użytkownika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Filtr woła blokujący serwis",
+        "B": "Wyciek ByteBuf",
+        "C": "ThreadLocal w wątku pętli",
+        "D": "Blokujące wywołanie w wątku reactor-http-nio"
+      },
+      "correct": "C",
+      "explanation": "Wątki.",
+      "code": "Handler zwraca dane z poprzedniego żądania."
+    },
+    {
+      "question": "Dane innego użytkownika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu",
+        "B": "Logi LEAK, NMT",
+        "C": "Thread dump, BlockHound",
+        "D": "Profil wall-clock"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wątki.",
+      "code": "Handler zwraca dane z poprzedniego żądania."
+    },
+    {
+      "question": "Dane innego użytkownika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "B": "Atrybuty kanału / kontekst Reactor",
+        "C": "release() / SimpleChannelInboundHandler",
+        "D": "Filtr reaktywny lub offload"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wątki.",
+      "code": "Handler zwraca dane z poprzedniego żądania."
+    },
+    {
+      "question": "Martwe połączenia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyciek ByteBuf",
+        "B": "Filtr woła blokujący serwis",
+        "C": "Blokujące wywołanie w wątku reactor-http-nio",
+        "D": "Brak IdleStateHandler"
+      },
+      "correct": "D",
+      "explanation": "Timeout.",
+      "code": "Tysiące bezczynnych połączeń po awarii sieci."
+    },
+    {
+      "question": "Martwe połączenia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil wall-clock",
+        "B": "Logi LEAK, NMT",
+        "C": "Liczba kanałów",
+        "D": "Thread dump, BlockHound"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Timeout.",
+      "code": "Tysiące bezczynnych połączeń po awarii sieci."
+    },
+    {
+      "question": "Martwe połączenia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "IdleStateHandler + zamykanie",
+        "B": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "C": "release() / SimpleChannelInboundHandler",
+        "D": "Filtr reaktywny lub offload"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Timeout.",
+      "code": "Tysiące bezczynnych połączeń po awarii sieci."
+    },
+    {
+      "question": "Błędy zapisu niewidoczne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Filtr woła blokujący serwis",
+        "B": "Blokujące wywołanie w wątku reactor-http-nio",
+        "C": "Wyciek ByteBuf",
+        "D": "Ignorowany ChannelFuture"
+      },
+      "correct": "D",
+      "explanation": "Asynchroniczność.",
+      "code": "Klienci nie dostają odpowiedzi, brak logów."
+    },
+    {
+      "question": "Błędy zapisu niewidoczne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil wall-clock",
+        "B": "Listener na zapisie",
+        "C": "Logi LEAK, NMT",
+        "D": "Thread dump, BlockHound"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Asynchroniczność.",
+      "code": "Klienci nie dostają odpowiedzi, brak logów."
+    },
+    {
+      "question": "Błędy zapisu niewidoczne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Filtr reaktywny lub offload",
+        "B": "addListener z obsługą błędu",
+        "C": "release() / SimpleChannelInboundHandler",
+        "D": "subscribeOn(boundedElastic) lub nieblokujący klient"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Asynchroniczność.",
+      "code": "Klienci nie dostają odpowiedzi, brak logów."
+    },
+    {
+      "question": "Duże żądania zjadają pamięć — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Blokujące wywołanie w wątku reactor-http-nio",
+        "B": "Filtr woła blokujący serwis",
+        "C": "HttpObjectAggregator z dużym limitem",
+        "D": "Wyciek ByteBuf"
+      },
+      "correct": "C",
+      "explanation": "Aggregator.",
+      "code": "Pamięć rośnie przy uploadach."
+    },
+    {
+      "question": "Duże żądania zjadają pamięć — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi LEAK, NMT",
+        "B": "Thread dump, BlockHound",
+        "C": "Profil wall-clock",
+        "D": "Rozmiar agregacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Aggregator.",
+      "code": "Pamięć rośnie przy uploadach."
+    },
+    {
+      "question": "Duże żądania zjadają pamięć — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Strumieniowanie / mały limit",
+        "B": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "C": "Filtr reaktywny lub offload",
+        "D": "release() / SimpleChannelInboundHandler"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Aggregator.",
+      "code": "Pamięć rośnie przy uploadach."
+    },
+    {
+      "question": "gRPC bez rebalansu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Długie połączenia HTTP/2",
+        "B": "Blokujące wywołanie w wątku reactor-http-nio",
+        "C": "Filtr woła blokujący serwis",
+        "D": "Wyciek ByteBuf"
+      },
+      "correct": "A",
+      "explanation": "11/03.",
+      "code": "Nowe pody gRPC bez ruchu."
+    },
+    {
+      "question": "gRPC bez rebalansu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, BlockHound",
+        "B": "Logi LEAK, NMT",
+        "C": "Liczba połączeń",
+        "D": "Profil wall-clock"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/03.",
+      "code": "Nowe pody gRPC bez ruchu."
+    },
+    {
+      "question": "gRPC bez rebalansu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "B": "release() / SimpleChannelInboundHandler",
+        "C": "Filtr reaktywny lub offload",
+        "D": "maxConnectionAge"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/03.",
+      "code": "Nowe pody gRPC bez ruchu."
+    },
+    {
+      "question": "Wolne logowanie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Filtr woła blokujący serwis",
+        "B": "Synchroniczny appender w pętli",
+        "C": "Blokujące wywołanie w wątku reactor-http-nio",
+        "D": "Wyciek ByteBuf"
+      },
+      "correct": "B",
+      "explanation": "Logi.",
+      "code": "Opóźnienia rosną przy intensywnym logowaniu."
+    },
+    {
+      "question": "Wolne logowanie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, BlockHound",
+        "B": "Profil wall-clock",
+        "C": "Profil",
+        "D": "Logi LEAK, NMT"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Logi.",
+      "code": "Opóźnienia rosną przy intensywnym logowaniu."
+    },
+    {
+      "question": "Wolne logowanie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Async appender",
+        "B": "release() / SimpleChannelInboundHandler",
+        "C": "Filtr reaktywny lub offload",
+        "D": "subscribeOn(boundedElastic) lub nieblokujący klient"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Logi.",
+      "code": "Opóźnienia rosną przy intensywnym logowaniu."
+    },
+    {
+      "question": "Ciężkie CPU w pętli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyciek ByteBuf",
+        "B": "Praca CPU w event loop",
+        "C": "Filtr woła blokujący serwis",
+        "D": "Blokujące wywołanie w wątku reactor-http-nio"
+      },
+      "correct": "B",
+      "explanation": "CPU też blokuje.",
+      "code": "Kompresja dużych plików spowalnia wszystkich."
+    },
+    {
+      "question": "Ciężkie CPU w pętli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi LEAK, NMT",
+        "B": "Thread dump, BlockHound",
+        "C": "Profil wall-clock",
+        "D": "Profil CPU"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CPU też blokuje.",
+      "code": "Kompresja dużych plików spowalnia wszystkich."
+    },
+    {
+      "question": "Ciężkie CPU w pętli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "B": "Filtr reaktywny lub offload",
+        "C": "release() / SimpleChannelInboundHandler",
+        "D": "Osobna pula"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CPU też blokuje.",
+      "code": "Kompresja dużych plików spowalnia wszystkich."
+    },
+    {
+      "question": "Brak shutdownGracefully — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Blokujące wywołanie w wątku reactor-http-nio",
+        "B": "Wyciek ByteBuf",
+        "C": "Grupy nie zamknięte",
+        "D": "Filtr woła blokujący serwis"
+      },
+      "correct": "C",
+      "explanation": "Zasoby.",
+      "code": "Testy zostawiają wątki, JVM nie kończy."
+    },
+    {
+      "question": "Brak shutdownGracefully — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump po testach",
+        "B": "Thread dump, BlockHound",
+        "C": "Logi LEAK, NMT",
+        "D": "Profil wall-clock"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zasoby.",
+      "code": "Testy zostawiają wątki, JVM nie kończy."
+    },
+    {
+      "question": "Brak shutdownGracefully — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Filtr reaktywny lub offload",
+        "B": "shutdownGracefully",
+        "C": "release() / SimpleChannelInboundHandler",
+        "D": "subscribeOn(boundedElastic) lub nieblokujący klient"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zasoby.",
+      "code": "Testy zostawiają wątki, JVM nie kończy."
+    },
+    {
+      "question": "Natywny transport nie ładuje się — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyciek ByteBuf",
+        "B": "Filtr woła blokujący serwis",
+        "C": "Brak biblioteki natywnej dla architektury",
+        "D": "Blokujące wywołanie w wątku reactor-http-nio"
+      },
+      "correct": "C",
+      "explanation": "Transport.",
+      "code": "Epoll niedostępny w obrazie."
+    },
+    {
+      "question": "Natywny transport nie ładuje się — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi LEAK, NMT",
+        "B": "Logi startu",
+        "C": "Thread dump, BlockHound",
+        "D": "Profil wall-clock"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Transport.",
+      "code": "Epoll niedostępny w obrazie."
+    },
+    {
+      "question": "Natywny transport nie ładuje się — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Filtr reaktywny lub offload",
+        "B": "release() / SimpleChannelInboundHandler",
+        "C": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "D": "Odpowiedni classifier lub NIO"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Transport.",
+      "code": "Epoll niedostępny w obrazie."
+    },
+    {
+      "question": "Pending tasks rośnie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pętla nie nadąża (blokowanie lub przeciążenie)",
+        "B": "Wyciek ByteBuf",
+        "C": "Blokujące wywołanie w wątku reactor-http-nio",
+        "D": "Filtr woła blokujący serwis"
+      },
+      "correct": "A",
+      "explanation": "Metryki.",
+      "code": "Metryka zadań w kolejce pętli stale rośnie."
+    },
+    {
+      "question": "Pending tasks rośnie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil wall-clock",
+        "B": "Thread dump, BlockHound",
+        "C": "Logi LEAK, NMT",
+        "D": "reactor.netty.eventloop.pending.tasks"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Metryki.",
+      "code": "Metryka zadań w kolejce pętli stale rośnie."
+    },
+    {
+      "question": "Pending tasks rośnie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "release() / SimpleChannelInboundHandler",
+        "B": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "C": "Offload, więcej pętli, skalowanie",
+        "D": "Filtr reaktywny lub offload"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Metryki.",
+      "code": "Metryka zadań w kolejce pętli stale rośnie."
+    },
+    {
+      "question": "Za mało pętli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Blokujące wywołanie w wątku reactor-http-nio",
+        "B": "Zła konfiguracja ioWorkerCount",
+        "C": "Filtr woła blokujący serwis",
+        "D": "Wyciek ByteBuf"
+      },
+      "correct": "B",
+      "explanation": "Konfiguracja.",
+      "code": "4 rdzenie, ale tylko 1 wątek IO."
+    },
+    {
+      "question": "Za mało pętli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump",
+        "B": "Thread dump, BlockHound",
+        "C": "Profil wall-clock",
+        "D": "Logi LEAK, NMT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Konfiguracja.",
+      "code": "4 rdzenie, ale tylko 1 wątek IO."
+    },
+    {
+      "question": "Za mało pętli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "B": "Filtr reaktywny lub offload",
+        "C": "Domyślna liczba = rdzenie",
+        "D": "release() / SimpleChannelInboundHandler"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Konfiguracja.",
+      "code": "4 rdzenie, ale tylko 1 wątek IO."
+    },
+    {
+      "question": "Testy nie wykrywają blokowania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Filtr woła blokujący serwis",
+        "B": "Blokujące wywołanie w wątku reactor-http-nio",
+        "C": "Wyciek ByteBuf",
+        "D": "Brak BlockHound i testów współbieżnych"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Problem wychodzi dopiero na produkcji."
+    },
+    {
+      "question": "Testy nie wykrywają blokowania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pipeline CI",
+        "B": "Thread dump, BlockHound",
+        "C": "Profil wall-clock",
+        "D": "Logi LEAK, NMT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Problem wychodzi dopiero na produkcji."
+    },
+    {
+      "question": "Testy nie wykrywają blokowania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "subscribeOn(boundedElastic) lub nieblokujący klient",
+        "B": "BlockHound + test mieszany",
+        "C": "Filtr reaktywny lub offload",
+        "D": "release() / SimpleChannelInboundHandler"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Problem wychodzi dopiero na produkcji."
+    },
+    {
+      "question": "Czym jest EventLoop w Netty?",
+      "options": {
+        "A": "Buforem",
+        "B": "Kanałem",
+        "C": "Wątkiem z Selectorem i kolejką zadań",
+        "D": "Pulą wątków"
+      },
+      "correct": "C",
+      "explanation": "Model."
+    },
+    {
+      "question": "Ile pętli obsługuje jeden kanał?",
+      "options": {
+        "A": "Zawsze jedną, przez całe życie",
+        "B": "Wszystkie naraz",
+        "C": "Dwie",
+        "D": "Dowolną"
+      },
+      "correct": "A",
+      "explanation": "Brak synchronizacji."
+    },
+    {
+      "question": "Do czego służy grupa boss?",
+      "options": {
+        "A": "Logowania",
+        "B": "Przyjmowania połączeń (accept)",
+        "C": "Obsługi żądań",
+        "D": "Szyfrowania"
+      },
+      "correct": "B",
+      "explanation": "ServerBootstrap."
+    },
+    {
+      "question": "W którą stronę płyną zdarzenia inbound w pipeline?",
+      "options": {
+        "A": "Od ogona do głowy",
+        "B": "Losowo",
+        "C": "Tylko do pierwszego handlera",
+        "D": "Od głowy do ogona"
+      },
+      "correct": "D",
+      "explanation": "Pipeline."
+    },
+    {
+      "question": "Jaki był potok handlerów w laboratorium?",
+      "options": {
+        "A": "codec -> app",
+        "B": "app -> codec",
+        "C": "aggregator -> codec -> app",
+        "D": "codec -> aggregator -> app -> DefaultChannelPipeline$TailContext#0"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co robi HttpObjectAggregator?",
+      "options": {
+        "A": "Składa części HTTP w FullHttpRequest (z limitem)",
+        "B": "Szyfruje",
+        "C": "Balansuje",
+        "D": "Kompresuje"
+      },
+      "correct": "A",
+      "explanation": "Pamięć."
+    },
+    {
+      "question": "Ile wynosiło p50 /fast bez blokowania?",
+      "options": {
+        "A": "3 s",
+        "B": "300 ms",
+        "C": "8,7 ms",
+        "D": "604,5 ms"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile wynosiło p50 /fast przy blokującym handlerze?",
+      "options": {
+        "A": "1 ms",
+        "B": "604,5 ms",
+        "C": "8,7 ms",
+        "D": "5 s"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile wynosiło p50 /fast przy offloadzie?",
+      "options": {
+        "A": "300 ms",
+        "B": "604,5 ms",
+        "C": "1200 ms",
+        "D": "3 ms"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Dlaczego offload przywrócił opóźnienia?",
+      "options": {
+        "A": "Pętla nie czeka — sleep w innej puli, zapis wraca do pętli",
+        "B": "Bo wyłączono keep-alive",
+        "C": "Bo dodano wątki pętli",
+        "D": "Bo sleep był krótszy"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Czym różni się ByteBuf od ByteBuffer?",
+      "options": {
+        "A": "Brak różnic",
+        "B": "Osobne readerIndex i writerIndex, bez flip",
+        "C": "ByteBuf nie ma pojemności",
+        "D": "ByteBuf jest tylko heap"
+      },
+      "correct": "B",
+      "explanation": "API."
+    },
+    {
+      "question": "Jaka jest początkowa wartość refCnt ByteBuf?",
+      "options": {
+        "A": "−1",
+        "B": "2",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "ReferenceCounted."
+    },
+    {
+      "question": "Kto zwalnia FullHttpRequest w SimpleChannelInboundHandler?",
+      "options": {
+        "A": "Enkoder",
+        "B": "Sam handler po channelRead0",
+        "C": "GC",
+        "D": "Programista zawsze"
+      },
+      "correct": "B",
+      "explanation": "Automatycznie."
+    },
+    {
+      "question": "Co wykrywa ResourceLeakDetector?",
+      "options": {
+        "A": "ByteBuf zebrane przez GC bez release()",
+        "B": "Wycieki wątków",
+        "C": "Blokowanie",
+        "D": "Martwe połączenia"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki jest domyślny poziom wykrywania wycieków?",
+      "options": {
+        "A": "ADVANCED",
+        "B": "PARANOID",
+        "C": "SIMPLE (próbkowanie)",
+        "D": "DISABLED"
+      },
+      "correct": "C",
+      "explanation": "Koszt."
+    },
+    {
+      "question": "Jakie narzędzie wykrywa blokowanie w testach Reactor?",
+      "options": {
+        "A": "JMH",
+        "B": "Checkstyle",
+        "C": "JaCoCo",
+        "D": "BlockHound"
+      },
+      "correct": "D",
+      "explanation": "Agent."
+    },
+    {
+      "question": "Którym schedulerem w Reactorze wykonywać blokujące wywołania?",
+      "options": {
+        "A": "Schedulers.immediate()",
+        "B": "Schedulers.parallel()",
+        "C": "Schedulers.boundedElastic()",
+        "D": "Wątek pętli"
+      },
+      "correct": "C",
+      "explanation": "WebFlux."
+    },
+    {
+      "question": "Po co WRITE_BUFFER_WATER_MARK?",
+      "options": {
+        "A": "TLS",
+        "B": "Szybszy accept",
+        "C": "Kompresja",
+        "D": "Ograniczenie buforowanego zapisu (isWritable)"
+      },
+      "correct": "D",
+      "explanation": "Backpressure."
+    },
+    {
+      "question": "Który handler zamyka bezczynne połączenia?",
+      "options": {
+        "A": "IdleStateHandler",
+        "B": "LoggingHandler",
+        "C": "HttpServerCodec",
+        "D": "SslHandler"
+      },
+      "correct": "A",
+      "explanation": "Timeout."
+    },
+    {
+      "question": "Gdzie Netty działa w ekosystemie Spring?",
+      "options": {
+        "A": "Tomcat MVC",
+        "B": "Reactor Netty pod WebFlux i Spring Cloud Gateway",
+        "C": "Hibernate",
+        "D": "Spring Batch"
+      },
+      "correct": "B",
+      "explanation": "Reaktywny stos."
+    },
+    {
+      "question": "Dlaczego szybkie żądania czekały?",
+      "options": {
+        "A": "Nagle",
+        "B": "Ich kanały były przypisane do zablokowanych pętli",
+        "C": "Brak wątków w puli JDBC",
+        "D": "Zły DNS"
+      },
+      "correct": "B",
+      "explanation": "Jedna pętla na kanał.",
+      "code": "Wyniki: /fast p50 8,7 ms, p99 104 ms, max 281 ms, całość 892 ms; z /block p50 604,5 ms, p99 923,1 ms, max 1211,3 ms, całość 19717 ms; z /offload p50 3 ms, p99 71,7 ms, max 72,6 ms, całość 272 ms. Wyjaśnij, dlaczego zablokowanie dwóch handlerów spowolniło żądania na wszystkich połączeniach i oszacuj p50 przy 8 wątkach worker."
+    },
+    {
+      "question": "Czy więcej pętli rozwiązuje problem?",
+      "options": {
+        "A": "Pogarsza zawsze",
+        "B": "Tak, przy 3 pętlach",
+        "C": "Nie — tylko zmniejsza część dotkniętych połączeń",
+        "D": "Tak, całkowicie"
+      },
+      "correct": "C",
+      "explanation": "p99.",
+      "code": "Wyniki: /fast p50 8,7 ms, p99 104 ms, max 281 ms, całość 892 ms; z /block p50 604,5 ms, p99 923,1 ms, max 1211,3 ms, całość 19717 ms; z /offload p50 3 ms, p99 71,7 ms, max 72,6 ms, całość 272 ms. Wyjaśnij, dlaczego zablokowanie dwóch handlerów spowolniło żądania na wszystkich połączeniach i oszacuj p50 przy 8 wątkach worker."
+    },
+    {
+      "question": "Co gwarantuje DefaultEventExecutorGroup per kanał?",
+      "options": {
+        "A": "Kolejność zdarzeń kanału",
+        "B": "Nieograniczoną współbieżność",
+        "C": "Brak opóźnień",
+        "D": "TLS"
+      },
+      "correct": "A",
+      "explanation": "Executor per kanał.",
+      "code": "Przepisz handler /block na wersję nieblokującą na trzy sposoby: (a) DefaultEventExecutorGroup w pipeline, (b) własny ExecutorService + ctx.writeAndFlush, (c) w WebFlux. Porównaj."
+    },
+    {
+      "question": "Czy writeAndFlush z obcego wątku jest bezpieczny?",
+      "options": {
+        "A": "Tylko z synchronized",
+        "B": "Nie",
+        "C": "Tylko w HTTP/2",
+        "D": "Tak — Netty przekazuje zadanie do pętli kanału"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: /offload.",
+      "code": "Przepisz handler /block na wersję nieblokującą na trzy sposoby: (a) DefaultEventExecutorGroup w pipeline, (b) własny ExecutorService + ctx.writeAndFlush, (c) w WebFlux. Porównaj."
+    },
+    {
+      "question": "Kto zwalnia bufor przekazany przez fireChannelRead?",
+      "options": {
+        "A": "Następny handler w potoku",
+        "B": "Ten, który przekazał",
+        "C": "GC",
+        "D": "Nikt"
+      },
+      "correct": "A",
+      "explanation": "Własność.",
+      "code": "Log: „LEAK: ByteBuf.release() was not called before it's garbage-collected. See https://netty.io/wiki/reference-counted-objects.html for more information.”. Znajdź przyczynę w poniższych sytuacjach i napraw: (1) ChannelInboundHandlerAdapter konsumuje ByteBuf, (2) handler przekazuje msg dalej i też go zwalnia, (3) WebClient bez odczytu body."
+    },
+    {
+      "question": "Co zrobić z niepotrzebnym body w WebClient?",
+      "options": {
+        "A": "Ustawić timeout",
+        "B": "Zignorować",
+        "C": "Zamknąć JVM",
+        "D": "Skonsumować lub releaseBody()"
+      },
+      "correct": "D",
+      "explanation": "Reactor Netty.",
+      "code": "Log: „LEAK: ByteBuf.release() was not called before it's garbage-collected. See https://netty.io/wiki/reference-counted-objects.html for more information.”. Znajdź przyczynę w poniższych sytuacjach i napraw: (1) ChannelInboundHandlerAdapter konsumuje ByteBuf, (2) handler przekazuje msg dalej i też go zwalnia, (3) WebClient bez odczytu body."
+    },
+    {
+      "question": "Co robi BlockHound?",
+      "options": {
+        "A": "Mierzy CPU",
+        "B": "Wykrywa blokujące wywołania w wątkach nieblokujących",
+        "C": "Szyfruje",
+        "D": "Wykrywa wycieki ByteBuf"
+      },
+      "correct": "B",
+      "explanation": "Agent.",
+      "code": "Zaprojektuj test CI, który wykryje blokowanie event loopa w aplikacji WebFlux/Gateway, zanim trafi na produkcję."
+    },
+    {
+      "question": "Jaką asercję w teście obciążeniowym?",
+      "options": {
+        "A": "Średnia CPU",
+        "B": "Brak logów",
+        "C": "p99 szybkiego endpointu poniżej progu przy wolnych zależnościach",
+        "D": "Liczba wątków = 1"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Zaprojektuj test CI, który wykryje blokowanie event loopa w aplikacji WebFlux/Gateway, zanim trafi na produkcję."
+    },
+    {
+      "question": "Co ogranicza oczekiwanie na wolne połączenie z puli?",
+      "options": {
+        "A": "maxIdleTime",
+        "B": "pendingAcquireTimeout",
+        "C": "responseTimeout",
+        "D": "CONNECT_TIMEOUT_MILLIS"
+      },
+      "correct": "B",
+      "explanation": "Pula.",
+      "code": "Klient WebClient do partnera: 500 żądań/s, czasem partner odpowiada 10 s. Zaprojektuj ConnectionProvider i timeouty Reactor Netty."
+    },
+    {
+      "question": "Ile WebClientów tworzyć?",
+      "options": {
+        "A": "Jeden (współdzielony) na partnera/aplikację",
+        "B": "Na użytkownika",
+        "C": "Na żądanie",
+        "D": "Na wątek"
+      },
+      "correct": "A",
+      "explanation": "Zasoby.",
+      "code": "Klient WebClient do partnera: 500 żądań/s, czasem partner odpowiada 10 s. Zaprojektuj ConnectionProvider i timeouty Reactor Netty."
+    },
+    {
+      "question": "Co jest problemem?",
+      "options": {
+        "A": "DNS",
+        "B": "Za mała pula Hikari wyłącznie",
+        "C": "GC",
+        "D": "JDBC wykonywane w wątku event loop"
+      },
+      "correct": "D",
+      "explanation": "Blokowanie.",
+      "code": "Thread dump WebFlux pokazuje: \"reactor-http-nio-3\" TIMED_WAITING at java.lang.Thread.sleep / at com.zaxxer.hikari.pool.HikariPool.getConnection. Postaw diagnozę i podaj poprawkę."
+    },
+    {
+      "question": "Która alternatywa architektoniczna?",
+      "options": {
+        "A": "Większy Xss",
+        "B": "HTTP/1.0",
+        "C": "Spring MVC na wątkach wirtualnych",
+        "D": "Więcej wątków pętli"
+      },
+      "correct": "C",
+      "explanation": "12/10.",
+      "code": "Thread dump WebFlux pokazuje: \"reactor-http-nio-3\" TIMED_WAITING at java.lang.Thread.sleep / at com.zaxxer.hikari.pool.HikariPool.getConnection. Postaw diagnozę i podaj poprawkę."
+    },
+    {
+      "question": "Co wysyła IdleStateHandler po bezczynności?",
+      "options": {
+        "A": "RST",
+        "B": "IdleStateEvent do userEventTriggered",
+        "C": "Wyjątek",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Zdarzenie.",
+      "code": "Dodaj do serwera z laboratorium IdleStateHandler zamykający połączenia bez ruchu przez 60 s i LoggingHandler tylko w trybie debug. W którym miejscu potoku i dlaczego?"
+    },
+    {
+      "question": "Gdzie dodać LoggingHandler, by widzieć surowe bajty?",
+      "options": {
+        "A": "Na końcu",
+        "B": "Po app",
+        "C": "W innym kanale",
+        "D": "Na początku potoku (przed codec)"
+      },
+      "correct": "D",
+      "explanation": "Kolejność.",
+      "code": "Dodaj do serwera z laboratorium IdleStateHandler zamykający połączenia bez ruchu przez 60 s i LoggingHandler tylko w trybie debug. W którym miejscu potoku i dlaczego?"
+    },
+    {
+      "question": "Który wybór dla bramy API?",
+      "options": {
+        "A": "Surowe NIO",
+        "B": "Spring Batch",
+        "C": "Spring Cloud Gateway",
+        "D": "UDP"
+      },
+      "correct": "C",
+      "explanation": "Gotowe funkcje.",
+      "code": "Porównaj dla nowego serwisu proxy HTTP o dużej liczbie połączeń: surowe NIO (12/03), Netty, Spring Cloud Gateway, Spring MVC na wątkach wirtualnych."
+    },
+    {
+      "question": "Kiedy surowe NIO?",
+      "options": {
+        "A": "Do nauki / bardzo specyficzne potrzeby",
+        "B": "Zawsze w produkcji",
+        "C": "Dla REST CRUD",
+        "D": "Dla Spring Data"
+      },
+      "correct": "A",
+      "explanation": "Koszt.",
+      "code": "Porównaj dla nowego serwisu proxy HTTP o dużej liczbie połączeń: surowe NIO (12/03), Netty, Spring Cloud Gateway, Spring MVC na wątkach wirtualnych."
+    },
+    {
+      "question": "Co robi maxConnectionAge?",
+      "options": {
+        "A": "Wymusza okresowe zamknięcie połączenia (GOAWAY) i ponowne połączenie klientów",
+        "B": "Zwiększa liczbę wątków",
+        "C": "Wyłącza TLS",
+        "D": "Ogranicza rozmiar wiadomości"
+      },
+      "correct": "A",
+      "explanation": "Rebalans.",
+      "code": "Serwis gRPC Java ma 4 instancje za NLB. Po skalowaniu do 8 nowe instancje są puste. Jakie ustawienia Netty/gRPC zmienisz i dlaczego?"
+    },
+    {
+      "question": "Dlaczego nowe instancje były puste?",
+      "options": {
+        "A": "Brak portu",
+        "B": "Klienci trzymali stare długie połączenia HTTP/2",
+        "C": "Błąd DNS",
+        "D": "Za mało CPU"
+      },
+      "correct": "B",
+      "explanation": "L4.",
+      "code": "Serwis gRPC Java ma 4 instancje za NLB. Po skalowaniu do 8 nowe instancje są puste. Jakie ustawienia Netty/gRPC zmienisz i dlaczego?"
+    },
+    {
+      "question": "Która metryka pokazuje kolejkę pętli?",
+      "options": {
+        "A": "process.cpu.usage",
+        "B": "jvm.threads.live",
+        "C": "reactor.netty.eventloop.pending.tasks",
+        "D": "http.server.requests.count"
+      },
+      "correct": "C",
+      "explanation": "Reactor Netty.",
+      "code": "Opisz, jak zmierzysz w produkcji, czy event loop jest przeciążony (bez BlockHound), i jakie progi alertów ustawisz."
+    },
+    {
+      "question": "Co to jest lag pętli?",
+      "options": {
+        "A": "Czas GC",
+        "B": "RTT TCP",
+        "C": "Czas DNS",
+        "D": "Opóźnienie wykonania zadania wysłanego do pętli"
+      },
+      "correct": "D",
+      "explanation": "Planowanie.",
+      "code": "Opisz, jak zmierzysz w produkcji, czy event loop jest przeciążony (bez BlockHound), i jakie progi alertów ustawisz."
+    }
+  ]
 }
