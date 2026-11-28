@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Metoda zamiast zgadywania",
+      "body": "„Aplikacja nie działa” to nie diagnoza. Między przeglądarką a bazą danych jest kilka warstw: rozwiązanie nazwy, połączenie TCP, uzgodnienie TLS, protokół HTTP, logika aplikacji i jej zależności (baza, kolejka, API partnera). Każda może zawieść i każda ma swój objaw, narzędzie i dowód. Doświadczeni inżynierowie nie są szybsi, bo zgadują lepiej — są szybsi, bo sprawdzają warstwy po kolei i na każdej zbierają dowód, zanim przejdą dalej.\n\nW tej lekcji poznasz diagnozę warstwa po warstwie (DNS → TCP → TLS → HTTP → aplikacja → baza), technikę dziel-i-zwyciężaj, pytanie „czy to w ogóle sieć?”, drzewo decyzyjne objaw → hipoteza → narzędzie → dowód, korelację logów, metryk i pcap oraz pisanie zgłoszenia z dowodami. Laboratorium buduje środowisko z dziewięcioma celami — jeden zdrowy, osiem zepsutych na różnych warstwach — i sondę, która automatycznie znajduje pierwszą niedziałającą warstwę.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Sześć warstw i ich podpisy",
+      "body": "DNS: nazwa → adres (dig, getent hosts); podpis awarii: UnknownHostException, NXDOMAIN, SERVFAIL, długi time_namelookup. TCP: połączenie z adresem i portem (nc, curl, ss); podpisy: Connection refused (RST — nic nie słucha/REJECT), timeout (DROP, routing), No route to host. TLS: uzgodnienie i weryfikacja (openssl s_client); podpisy: PKIX, hostname mismatch, expired, protocol_version, handshake_failure.\n\nHTTP: żądanie i odpowiedź (curl -v); podpisy: 4xx (klient: zła ścieżka, brak autoryzacji), 5xx (serwer), brak odpowiedzi po połączeniu (read timeout). Aplikacja: wolne odpowiedzi, wyjątki w logach, kody biznesowe. Zależności: baza, broker, partner — widoczne w logach aplikacji (PSQLException, timeouts puli), metrykach (pula, opóźnienia zapytań) i w tych samych pięciu warstwach, tylko z perspektywy aplikacji jako klienta.",
+      "code": null,
+      "image": "netsec/ns09-09-1.svg",
+      "imageAlt": "Sześć warstw. DNS / TCP: dig, getent: nc, ss: NXDOMAIN, refused, timeout. TLS / HTTP: openssl s_client: curl -v -w: PKIX, 4xx/5xx. Aplikacja / zależności: logi, metryki: tracing: pula, baza, partner. Jedno pytanie, jedno narzędzie, jeden dowód na warstwę."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Hydraulik w bloku",
+      "body": "Gdy w mieszkaniu nie leci woda, hydraulik nie zaczyna od rozkręcania kranu. Pyta: czy jest woda w całym bloku (sieć, DNS), czy zawór w piwnicy jest otwarty (zapora), czy rura do mieszkania jest drożna (TCP), czy licznik nie jest zablokowany (TLS), czy kran działa (HTTP), czy filtr w kranie nie jest zapchany (aplikacja), czy bojler grzeje (baza). Każdy krok ma prosty test i wynik, który wyklucza połowę hipotez.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Dziewięć celów, pierwsza niedziałająca warstwa",
+      "body": "Sonda z laboratorium (DNS → TCP → TLS → HTTP → APP) dla każdego URL:\n\nzdrowy: https://ok.atlas.test:8443/health → OK (status 200)\nnxdomain: https://missing.atlas.test:8443/health → DNS (gaierror: Name does not resolve, 11 ms)\nrefused: https://ok.atlas.test:8001/ → TCP (ConnectionRefusedError: [Errno 111] Connection refused, 11 ms)\ndrop: https://ok.atlas.test:8002/ → TCP (TimeoutError: timed out, 2003 ms)\ntls-nazwa: https://wrong.atlas.test:8444/health → TLS (SSLCertVerificationError: Hostname mismatch, certificate is not valid for 'wrong.atlas.test'., 16 ms)\nwolny: https://ok.atlas.test:8443/slow → APP (status 200, wolna odpowiedź, 1533 ms)\nbaza: https://ok.atlas.test:8443/orders → APP (status 500, body {\"error\": \"org.postgresql.util.PSQLException: Connection to db.atlas.test:5432 refused\"}, 76 ms)\nkonserwacja: https://ok.atlas.test:8443/maint → APP (status 503, Retry-After 120, body {\"error\": \"maintenance\"}, 74 ms)\nzawieszony: https://ok.atlas.test:8443/hang → HTTP (timeout czytania odpowiedzi: The read operation timed out, 2004 ms)\n\nDwa przypadki „TCP” różnią się czasem: refused po 11 ms (RST), DROP po 2003 ms (timeout sondy). Trzy przypadki „APP” różnią się dowodem: wolna odpowiedź (200 po 1533 ms), 500 z wyjątkiem bazy w treści, 503 z Retry-After. Zawieszona odpowiedź to porażka na warstwie HTTP: połączenie i TLS działają, ale nie przychodzi ani bajt odpowiedzi.",
+      "code": null,
+      "image": "netsec/ns09-09-2.svg",
+      "imageAlt": "Dziewięć celów laboratorium. Sieć: nxdomain → DNS: refused / drop → TCP: tls-nazwa → TLS. HTTP: zawieszony: brak odpowiedzi: read timeout. Aplikacja: wolny 1,5 s: 500 + PSQLException: 503 + Retry-After. Trzy z dziewięciu awarii nie są problemem sieci."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Jednolinijkowce dla każdej warstwy",
+      "body": "Ściąga do przypięcia — każda linia odpowiada na jedno pytanie.",
+      "code": "# DNS\ndig +short api.atlas.test ; getent hosts api.atlas.test\n# TCP\nnc -zv -w 3 api.atlas.test 443\n# TLS\nopenssl s_client -connect api.atlas.test:443 -servername api.atlas.test </dev/null 2>/dev/null | grep -E 'Verify return|Protocol'\n# HTTP + czasy etapów\ncurl -sS -o /dev/null -w 'dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} code=%{http_code}\\n' https://api.atlas.test/health\n# Aplikacja\nkubectl logs deploy/api --since=10m | grep -E 'ERROR|Exception' | tail\ncurl -s localhost:8080/actuator/health | jq\n# Zależności (z miejsca, w którym działa aplikacja!)\nkubectl exec deploy/api -- sh -c 'nc -zv -w 3 db.atlas.test 5432'\n\n# sonda z laboratorium: wszystkie warstwy naraz\npython3 ns09_09_probe.py --cafile ca.pem https://api.atlas.test/health"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: środowisko z ośmioma awariami i sonda",
+      "body": "Scenariusz w kontenerze: serwer DNS (Python), aplikacja HTTPS z endpointami /health, /slow, /hang, /orders (500 z wyjątkiem bazy), /maint (503), port 8444 z certyfikatem dla innej nazwy, port 8001 bez usługi, port 8002 za DROP; klient w osobnym namespace z własnym resolv.conf; sonda ns09_09_probe.py.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns09_09_method_lab.py\n\nzdrowy       OK    DNS 23 | TCP 10 | TLS 25 | HTTP 74 | APP 74\nnxdomain     DNS   DNS✗ 11\nrefused      TCP   DNS 11 | TCP✗ 11\ndrop         TCP   DNS 11 | TCP✗ 2003\ntls-nazwa    TLS   DNS 11 | TCP 11 | TLS✗ 16\nwolny        APP   DNS 11 | TCP 11 | TLS 16 | HTTP 1533 | APP✗ 1533\nbaza         APP   DNS 11 | TCP 10 | TLS 14 | HTTP 76 | APP✗ 76\nkonserwacja  APP   DNS 11 | TCP 11 | TLS 16 | HTTP 74 | APP✗ 74\nzawieszony   HTTP  DNS 11 | TCP 10 | TLS 17 | HTTP✗ 2004\n\ndig missing.atlas.test: ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 11086\nnc do db.atlas.test:5432 z klienta: rc=1\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Drzewo decyzji: od objawu do dowodu",
+      "body": "1. Zakres: kto (wszyscy/część użytkowników/jedna usługa), od kiedy (wdrożenie? zmiana infrastruktury? certyfikat?), skąd (wszystkie lokalizacje/jedna sieć). Część klientów + od wdrożenia → aplikacja; jedna lokalizacja → sieć/DNS tej lokalizacji.\n2. Odtwórz z miejsca, gdzie działa aplikacja (pod, serwer), nie z laptopa.\n3. DNS: czy nazwa rozwiązuje się na właściwy adres? NIE → resolver, strefa, split-horizon (05).\n4. TCP: czy port odpowiada? refused → usługa/REJECT (09/02); timeout → zapora/SG/routing (09/07, 09/01).\n5. TLS: czy handshake i weryfikacja przechodzą? NIE → certyfikat, łańcuch, nazwa, wersja (07, 09/05).\n6. HTTP: kod i czas: 4xx → żądanie klienta (ścieżka, autoryzacja), 5xx → serwer, brak odpowiedzi → zawieszona aplikacja (zrzut wątków).\n7. Aplikacja i zależności: logi z tym samym identyfikatorem korelacji, metryki (pula, opóźnienia, błędy), test zależności z poziomu aplikacji.\n8. Na każdym kroku zapisz polecenie i wynik — to gotowy materiał do zgłoszenia.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Dziel i zwyciężaj, „czy to sieć?”",
+      "body": "Dziel i zwyciężaj: zamiast iść od jednej strony, sprawdź środek ścieżki — jeśli TCP do usługi działa, problem jest wyżej (TLS, HTTP, aplikacja); jeśli nie działa, niżej (DNS, routing, zapora). Porównuj: działa z jednego miejsca, nie z drugiego → różnica jest w ścieżce lub konfiguracji klienta; działa po IP, nie po nazwie → DNS; działa przez curl, nie z Javy → truststore, proxy, wersja TLS, DNS cache JVM.\n\nPytanie „czy to w ogóle sieć?”: w laboratorium trzy z dziewięciu awarii (wolny endpoint, 500 z wyjątkiem bazy, 503 konserwacji) mają w pełni sprawną sieć — DNS, TCP, TLS i HTTP działają w kilkadziesiąt ms, a problem leży w aplikacji lub jej zależności. Zanim zgłosisz „problem z siecią”, pokaż, która warstwa sieci zawiodła — inaczej zgłoszenie wróci (słusznie) z pytaniem o dowód.",
+      "code": null,
+      "image": "netsec/ns09-09-3.svg",
+      "imageAlt": "Dziel i zwyciężaj. Środek ścieżki: TCP działa?: tak → wyżej: nie → niżej. Porównania: IP vs nazwa: curl vs Java: miejsce A vs B. Czy to sieć?: czasy warstw: ms vs sekundy: dowód przed zgłoszeniem. Testuj z miejsca, w którym działa aplikacja."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Korelacja: logi, metryki, pcap i zgłoszenie",
+      "body": "Logi mówią co (wyjątek, kod, identyfikator żądania), metryki — ile i od kiedy (odsetek błędów, opóźnienia p95/p99, wykorzystanie puli), pcap — co było na drucie (SYN bez odpowiedzi, RST od pośrednika, alert TLS). Łącz je czasem (UTC, zsynchronizowane zegary — 08/05) i identyfikatorem korelacji (traceparent/X-Request-ID w logach aplikacji, proxy i bramy). Rozbieżności są informacją: aplikacja loguje timeout, a pcap pokazuje odpowiedź po 2,1 s → limit klienta 2 s jest za krótki; partner twierdzi, że odpowiedział, a pcap nie ma odpowiedzi → problem po drodze.\n\nZgłoszenie do zespołu infrastruktury lub partnera: (1) objaw i wpływ (kto, ile, od kiedy), (2) ścieżka (źródło → cel, adresy, porty, nazwy), (3) warstwa, która zawodzi, z dowodem (polecenie + wynik, np. „nc -zv 10.1.30.5 5432 → timeout po 3 s z podów w 10.20.0.0/16; z 10.30.0.0/16 działa”), (4) co wykluczyłeś, (5) załączniki (wycinek pcap, curl -w, znaczniki czasu UTC), (6) oczekiwanie. Takie zgłoszenie rozwiązuje się w godziny, nie w dni.",
+      "code": null,
+      "image": "netsec/ns09-09-4.svg",
+      "imageAlt": "Korelacja i zgłoszenie. Dane: logi: co: metryki: ile, od kiedy: pcap: co na drucie. Łącznik: czas UTC: traceparent: X-Request-ID. Zgłoszenie: objaw, wpływ, ścieżka: warstwa + dowód: wykluczone, oczekiwanie. Zgłoszenie z dowodem rozwiązuje się w godziny."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Najczęstsze błędy w diagnozie",
+      "body": "Zaczynanie od restartu (znika dowód, a problem wraca), testowanie z laptopa zamiast z miejsca, w którym działa aplikacja (inny DNS, inna sieć, inna zapora, inny truststore), ping jako test usługi (ICMP może być zablokowany, a TCP działać — i odwrotnie), curl -k „bo działa” (09/05), patrzenie tylko w logi aplikacji (nie zobaczysz zapory), zmienianie kilku rzeczy naraz (nie wiadomo, co pomogło).\n\nInne: brak znaczników czasu i strefy w notatkach, mylenie refused z timeoutem, ignorowanie przypadków „działa częściowo” (jeden węzeł za LB, jeden resolver, jedna strefa dostępności), zgłoszenie „sieć nie działa” bez warstwy i dowodu, brak hipotezy (zbieranie wszystkiego bez celu), zapominanie o cache (DNS w JVM, połączenia w puli, sesje TLS) — po naprawie trzeba je odświeżyć, inaczej problem „trwa”.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Diagnoza z perspektywy aplikacji Java",
+      "body": "Wyjątki Javy to podpisy warstw: UnknownHostException (DNS), ConnectException: Connection refused / SocketTimeoutException: Connect timed out / NoRouteToHostException (TCP), SSLHandshakeException z PKIX, „No subject alternative names”, protocol_version (TLS), kody HTTP i HttpTimeoutException (HTTP), SocketTimeoutException: Read timed out (zawieszony serwer), wyjątki puli i sterownika — HikariPool … Connection is not available, PSQLException (zależność).\n\nZbieraj je z kontekstem: adres i port celu, czas trwania, identyfikator żądania. Spring Boot Actuator (health z zależnościami, metrics http.client.requests, hikaricp.connections), Micrometer Tracing (traceparent) i logi strukturalne dają gotowe dane do korelacji. Przydatne narzędzia w kontenerze diagnostycznym (kubectl debug, nicolaka/netshoot): dig, nc, curl, openssl, tcpdump, ss — czyli wszystko z tego rozdziału.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Diagnoza i zgłoszenie bez dowodów",
+      "body": "Restart „na wszelki wypadek”, test z laptopa, ping jako dowód, zgłoszenie bez warstwy.",
+      "code": "# 09:12 aplikacja zgłasza błędy połączeń z bazą\nkubectl rollout restart deploy/api      # dowody znikają, po 20 min problem wraca\n\nping db.atlas.test                      # z laptopa, przez VPN: „działa, to nie sieć”\n\n# zgłoszenie do zespołu sieci\nTemat: Sieć nie działa!!!\nTreść: Aplikacja nie łączy się z bazą, napraw pilnie."
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Diagnoza warstwowa i zgłoszenie z dowodem",
+      "body": "Kroki z miejsca działania aplikacji, zapis poleceń i wyników, zgłoszenie z warstwą, zakresem i załącznikami.",
+      "code": "kubectl debug -it deploy/api --image=nicolaka/netshoot -- sh\n  getent hosts db.atlas.test          # 10.1.30.5 (DNS OK)\n  nc -zv -w 3 10.1.30.5 5432          # Operation timed out (TCP FAIL — timeout, nie refused)\n  tcpdump -nn -c 6 host 10.1.30.5 and port 5432   # [S] retransmitowane, brak [S.]\n\n# zgłoszenie\nTemat: TCP timeout z podów 10.20.0.0/16 do db 10.1.30.5:5432 od 09:05 UTC\nWpływ: 100% zapytań API do bazy (endpointy /orders, /payments)\nŚcieżka: pody api (10.20.4.0/24, węzły node-7..9) → 10.1.30.5:5432 (PostgreSQL)\nDowód: nc -zv → timeout 3 s; tcpdump: SYN bez SYN-ACK (wycinek pcap w załączniku)\nWykluczone: DNS (poprawny adres), baza (z 10.30.0.0/16 łączy się poprawnie), aplikacja\nZmiany: 09:00 UTC wdrożenie reguł security group sg-db (CHG-4411)\nOczekiwanie: weryfikacja reguł dla 10.20.0.0/16 → 5432"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Diagnozuj po warstwach: DNS → TCP → TLS → HTTP → aplikacja → zależności; na każdej jedno pytanie, jedno narzędzie, jeden dowód. Podpisy: NXDOMAIN/UnknownHost, refused (szybko) vs timeout (wolno), PKIX/hostname/expired, 4xx/5xx/brak odpowiedzi, wolne 200, 500 z wyjątkiem zależności, 503 z Retry-After. Dziel i zwyciężaj, porównuj miejsca i sposoby (IP vs nazwa, curl vs Java). Najpierw „czy to sieć?”. Testuj z miejsca, gdzie działa aplikacja. Koreluj logi, metryki i pcap czasem UTC i identyfikatorem żądania. Zgłoszenie: objaw, wpływ, ścieżka, warstwa z dowodem, co wykluczone, załączniki.\n\nŹródła:\nGoogle SRE Book: Effective Troubleshooting — https://sre.google/sre-book/effective-troubleshooting/\nBrendan Gregg: The USE Method — https://www.brendangregg.com/usemethod.html\nW3C Trace Context (traceparent) — https://www.w3.org/TR/trace-context/\nSpring Boot Actuator — https://docs.spring.io/spring-boot/reference/actuator/index.html\nnicolaka/netshoot — https://github.com/nicolaka/netshoot\nRFC 9110 HTTP Semantics (kody, Retry-After) — https://www.rfc-editor.org/rfc/rfc9110.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Nic nie działa po nazwie — przygotuj analizę i test poprawki.\nWszystkie wywołania do partnera: UnknownHostException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: nxdomain.",
+      "solution": "Wniosek: DNS (NXDOMAIN/SERVFAIL lub resolver).\nSprawdzenie: dig nazwa, getent hosts z poda.\nOdbiór: Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Refused w kilka ms — przygotuj analizę i test poprawki.\nPołączenia do usługi odrzucane natychmiast.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: refused.",
+      "solution": "Wniosek: Nic nie słucha lub REJECT.\nSprawdzenie: ss -tlnp na celu, nc -zv.\nOdbiór: Uruchomienie usługi / poprawny port.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout po 3 s — przygotuj analizę i test poprawki.\nPołączenia kończą się timeoutem po czasie limitu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: drop.",
+      "solution": "Wniosek: DROP: zapora, security group, routing.\nSprawdzenie: nc -zv, tcpdump po stronie celu.\nOdbiór: Reguła sieciowa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błąd certyfikatu po migracji — przygotuj analizę i test poprawki.\nKlienci zgłaszają hostname mismatch po zmianie nazwy usługi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: tls-nazwa.",
+      "solution": "Wniosek: Certyfikat bez nowej nazwy w SAN.\nSprawdzenie: openssl s_client -verify_hostname.\nOdbiór: Nowy certyfikat z SAN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystko zielone, a wolno — przygotuj analizę i test poprawki.\nSieć odpowiada w ms, a strona ładuje się 1,5 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: wolny.",
+      "solution": "Wniosek: Aplikacja (zapytanie, blokada, zewnętrzne wywołanie).\nSprawdzenie: curl -w (ttfb − tls), profilowanie, tracing.\nOdbiór: Optymalizacja w aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "500 z wyjątkiem bazy — przygotuj analizę i test poprawki.\nAPI zwraca 500, w treści/logach PSQLException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: baza.",
+      "solution": "Wniosek: Zależność (baza) niedostępna dla aplikacji.\nSprawdzenie: Test bazy z poda aplikacji (nc, psql).\nOdbiór: Diagnoza warstw dla bazy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "503 z Retry-After — przygotuj analizę i test poprawki.\nKlienci dostają 503 z Retry-After: 120.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: konserwacja.",
+      "solution": "Wniosek: Zamierzona konserwacja lub ochrona przed przeciążeniem.\nSprawdzenie: Nagłówki odpowiedzi, komunikaty zmian.\nOdbiór: Ponowienie po czasie, komunikacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Połączenie jest, odpowiedzi brak — przygotuj analizę i test poprawki.\nTLS przechodzi, potem czytanie kończy się timeoutem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: zawieszony.",
+      "solution": "Wniosek: Zawieszona aplikacja (wątki, blokada, pula).\nSprawdzenie: Zrzut wątków, metryki puli.\nOdbiór: Usunięcie blokady, timeouty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Działa z laptopa, nie z poda — przygotuj analizę i test poprawki.\nZ laptopa curl działa, z poda timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Miejsce testu.",
+      "solution": "Wniosek: Różnica ścieżki: sieć poda, egress, NetworkPolicy.\nSprawdzenie: Testy z poda (kubectl debug).\nOdbiór: Reguła egress / trasa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Działa po IP, nie po nazwie — przygotuj analizę i test poprawki.\ncurl https://10.0.8.21 działa (z -k), po nazwie nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Porównanie.",
+      "solution": "Wniosek: DNS lub nazwa w certyfikacie.\nSprawdzenie: dig, s_client -servername.\nOdbiór: Rekord DNS / SAN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "curl działa, Java nie — przygotuj analizę i test poprawki.\ncurl łączy się z partnerem, Java rzuca PKIX.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Porównanie narzędzi.",
+      "solution": "Wniosek: Truststore JVM bez CA partnera.\nSprawdzenie: keytool -list, javax.net.debug.\nOdbiór: Import CA do truststore aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Część użytkowników — przygotuj analizę i test poprawki.\nBłędy zgłasza 30% użytkowników.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Częściowe awarie.",
+      "solution": "Wniosek: Jeden z węzłów za LB lub jeden resolver.\nSprawdzenie: Test każdego węzła (--resolve), statystyki LB.\nOdbiór: Naprawa węzła, wyłączenie z puli.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Od wdrożenia — przygotuj analizę i test poprawki.\nBłędy zaczęły się 5 minut po wdrożeniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Korelacja ze zmianą.",
+      "solution": "Wniosek: Zmiana w aplikacji lub konfiguracji.\nSprawdzenie: Diff konfiguracji, wycofanie na próbę.\nOdbiór: Rollback i analiza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Restart pomógł na 20 minut — przygotuj analizę i test poprawki.\nPo restarcie aplikacja działa, po 20 min znowu błędy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dowody przed restartem.",
+      "solution": "Wniosek: Wyciek (połączenia, wątki) lub zrywanie bezczynnych połączeń.\nSprawdzenie: Metryki puli i CLOSE_WAIT przed restartem.\nOdbiór: Naprawa przyczyny zamiast restartów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ping działa, usługa nie — przygotuj analizę i test poprawki.\nPing do serwera OK, aplikacja nie łączy się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ping ≠ TCP.",
+      "solution": "Wniosek: ICMP przepuszczany, TCP na porcie blokowany.\nSprawdzenie: nc -zv na port.\nOdbiór: Reguła dla portu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ping nie działa, usługa tak — przygotuj analizę i test poprawki.\nMonitoring ping alarmuje, aplikacja działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ping ≠ usługa.",
+      "solution": "Wniosek: ICMP blokowany na zaporze/SG.\nSprawdzenie: Test TCP portu.\nOdbiór: Monitoring TCP/HTTP zamiast ping.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zgłoszenie odbite — przygotuj analizę i test poprawki.\nZespół sieci odrzucił zgłoszenie „sieć nie działa”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Szablon zgłoszenia.",
+      "solution": "Wniosek: Brak warstwy i dowodu.\nSprawdzenie: Przegląd zgłoszenia.\nOdbiór: Zgłoszenie z warstwą, ścieżką i dowodem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rozbieżność logów i pcap — przygotuj analizę i test poprawki.\nAplikacja loguje timeout po 2 s, pcap pokazuje odpowiedź po 2,1 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Korelacja.",
+      "solution": "Wniosek: Limit klienta krótszy niż czas odpowiedzi.\nSprawdzenie: Korelacja czasów.\nOdbiór: Budżet czasu z partnerem, dłuższy limit lub szybsza usługa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po naprawie DNS dalej błędy — przygotuj analizę i test poprawki.\nRekord poprawiono 10 minut temu, aplikacja dalej łączy się ze starym adresem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 05/03.",
+      "solution": "Wniosek: Cache DNS w JVM lub połączenia w puli.\nSprawdzenie: networkaddress.cache.ttl, metryki puli.\nOdbiór: Odświeżenie cache/puli, krótszy TTL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak korelacji między usługami — przygotuj analizę i test poprawki.\nNie da się powiązać błędu w bramie z logami aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. W3C Trace Context.",
+      "solution": "Wniosek: Brak identyfikatora korelacji.\nSprawdzenie: Nagłówki traceparent/X-Request-ID.\nOdbiór: Propagacja trace context, logi strukturalne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sonda dla pięciu celów: nxdomain: https://missing.atlas.test:8443/health → DNS (gaierror: Name does not resolve, 11 ms); refused: https://ok.atlas.test:8001/ → TCP (ConnectionRefusedError: [Errno 111] Connection refused, 11 ms); drop: https://ok.atlas.test:8002/ → TCP (TimeoutError: timed out, 2003 ms); tls-nazwa: https://wrong.atlas.test:8444/health → TLS (SSLCertVerificationError: Hostname mismatch, certificate is not valid for 'wrong.atlas.test'., 16 ms); zawieszony: https://ok.atlas.test:8443/hang → HTTP (timeout czytania odpowiedzi: The read operation timed out, 2004 ms). Dla każdego wskaż warstwę i następne narzędzie.",
+      "hint": "Pierwsza warstwa z FAIL.",
+      "solution": "nxdomain → DNS: dig/strefa/resolver. refused → TCP (RST): ss -tlnp na celu. drop → TCP (timeout): tcpdump po stronie celu, reguły zapory/SG. tls-nazwa → TLS: openssl s_client -verify_hostname, SAN certyfikatu. zawieszony → HTTP (brak odpowiedzi): zrzut wątków aplikacji, metryki puli."
+    },
+    {
+      "prompt": "Trzy cele z błędem na warstwie APP: wolny: https://ok.atlas.test:8443/slow → APP (status 200, wolna odpowiedź, 1533 ms); baza: https://ok.atlas.test:8443/orders → APP (status 500, body {\"error\": \"org.postgresql.util.PSQLException: Connection to db.atlas.test:5432 refused\"}, 76 ms); konserwacja: https://ok.atlas.test:8443/maint → APP (status 503, Retry-After 120, body {\"error\": \"maintenance\"}, 74 ms). Czy to problemy sieci? Co powiesz zespołowi, który zgłasza „sieć jest wolna”?",
+      "hint": "Czy to w ogóle sieć?",
+      "solution": "Nie — DNS, TCP i TLS kończą się w kilkadziesiąt ms. wolny: czas w aplikacji (TTFB 1,5 s przy TLS ok. 15 ms). baza: aplikacja nie łączy się z bazą — diagnoza warstw dla bazy z poda aplikacji (nc db:5432 → rc=1). konserwacja: zamierzone 503 z Retry-After. Zespołowi: pokaż czasy warstw (curl -w) — sieć dodaje milisekundy, reszta to aplikacja."
+    },
+    {
+      "prompt": "Incydent: „Aplikacja w nowym klastrze rzuca UnknownHostException dla db.prod.atlas.” Podaj pierwsze trzy kroki diagnozy.",
+      "hint": "DNS z miejsca aplikacji.",
+      "solution": "1) Z poda: getent hosts db.prod.atlas i dig db.prod.atlas — NXDOMAIN/SERVFAIL/timeout? 2) cat /etc/resolv.conf w podzie (search, ndots, nameserver = CoreDNS) i dig @<CoreDNS> oraz @<resolver firmowy> — czy CoreDNS forwarduje strefę prod.atlas do resolwera wewnętrznego. 3) Porównanie z działającym klastrem (konfiguracja CoreDNS, private hosted zone/split-horizon przypięta do nowego VPC)."
+    },
+    {
+      "prompt": "Incydent: „Raz dziennie ok. 2:00 zapytania do bazy zrywają się z „Connection reset”.” Podaj pierwsze trzy kroki.",
+      "hint": "Pośrednik, bezczynność, harmonogram.",
+      "solution": "1) Korelacja czasu: co dzieje się o 2:00 (kopie zapasowe, failover bazy, rotacja, zadania wsadowe)? 2) Przechwycenie RST po obu stronach (tcpdump filtr RST) — czy baza je wysyła, czy pośrednik (zapora/NAT z timeoutem bezczynności). 3) Konfiguracja puli: maxLifetime/idleTimeout vs timeout pośrednika; keepalive TCP."
+    },
+    {
+      "prompt": "Incydent: „Strona ładuje się 8 s tylko dla użytkowników z jednego oddziału.” Podaj pierwsze trzy kroki.",
+      "hint": "Jedna lokalizacja.",
+      "solution": "1) curl -w z oddziału i z centrali do tej samej strony — który etap rośnie (DNS? TCP/RTT? TTFB?). 2) mtr do serwera z oddziału — opóźnienie, straty na konkretnym skoku; ping z dużym pakietem (MTU/PMTUD przez VPN). 3) Rozmiar i liczba zasobów strony (wolne łącze × duże zasoby), cache/CDN dla oddziału."
+    },
+    {
+      "prompt": "Incydent: „Po zmianie security group serwis płatności nie łączy się z HSM.” Podaj pierwsze trzy kroki i treść zgłoszenia.",
+      "hint": "TCP timeout po zmianie.",
+      "solution": "1) Z hosta/poda płatności: nc -zv -w 3 hsm:port → timeout? 2) VPC Flow Logs/tcpdump: SYN wychodzi, brak odpowiedzi → reguła SG/NACL. 3) Diff zmiany SG (źródła, porty, egress z serwisu i ingress do HSM). Zgłoszenie: „TCP timeout z sg-payments (10.40.2.0/24) do HSM 10.50.0.10:1792 od wdrożenia CHG-…; nc i flow logs w załączniku; DNS i HSM sprawne z innego źródła”."
+    },
+    {
+      "prompt": "Incydent: „Health check Kubernetes oznacza pody jako niegotowe co kilka minut.” Podaj pierwsze trzy kroki.",
+      "hint": "Probe vs aplikacja.",
+      "solution": "1) kubectl describe pod (zdarzenia readiness: timeout? kod?) i konfiguracja sondy (timeoutSeconds, ścieżka, port). 2) Z węzła/poda debug: curl -w do endpointu readiness — czas odpowiedzi vs timeoutSeconds (często 1 s). 3) Co robi endpoint: czy sprawdza zależności (baza, partner) i czy ich chwilowa wolność wyłącza pod (kaskada); metryki GC i puli wątków w tym czasie."
+    },
+    {
+      "prompt": "Incydent: „Nowy partner nie może wywołać naszego webhooka — „connection timed out”.” Podaj pierwsze trzy kroki.",
+      "hint": "Ruch przychodzący do nas.",
+      "solution": "1) Czy nazwa webhooka rozwiązuje się publicznie na właściwy adres (dig z zewnątrz)? 2) Czy port jest osiągalny z Internetu (test z zewnętrznego punktu, np. curl z maszyny w chmurze) — LB, security group/WAF, allowlista adresów partnera. 3) Logi LB/WAF i ingress: czy żądania partnera w ogóle dochodzą (brak = sieć/LB; są i odrzucane = WAF/aplikacja)."
+    },
+    {
+      "prompt": "Napisz zgłoszenie (6 elementów) dla awarii „drop” z laboratorium: klient 10.60.1.2, cel ok.atlas.test:8002.",
+      "hint": "Objaw, wpływ, ścieżka, dowód, wykluczone, oczekiwanie.",
+      "solution": "Temat: TCP timeout 10.60.1.2 → 10.60.1.1:8002 (ok.atlas.test). Wpływ: wszystkie połączenia do usługi na 8002. Ścieżka: namespace klienta 10.60.1.2 → serwer 10.60.1.1:8002. Dowód: sonda — DNS OK (11 ms), TCP timeout po 2003 ms; tcpdump: SYN bez SYN-ACK. Wykluczone: DNS, routing (8443 na tym samym hoście działa w 10 ms). Oczekiwanie: weryfikacja reguł zapory hosta dla 8002."
+    },
+    {
+      "prompt": "Incydent: „Od 9:00 wszystkie połączenia do partnera kończą się PKIX path building failed.” Podaj pierwsze trzy kroki.",
+      "hint": "TLS od określonej godziny.",
+      "solution": "1) openssl s_client -connect partner:443 -servername partner -showcerts: nowy certyfikat? Nowy pośredni? Brak łańcucha (kod 21)? 2) Daty i wystawca (x509 -dates -issuer) — rotacja certyfikatu/CA partnera o 9:00? 3) Truststore aplikacji: czy zawiera nowe CA (keytool -list) — jeśli partner zmienił CA, import nowego CA (po weryfikacji), jeśli brak pośredniego — zgłoszenie do partnera."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Nic nie działa po nazwie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "B": "DROP: zapora, security group, routing",
+        "C": "Nic nie słucha lub REJECT",
+        "D": "Certyfikat bez nowej nazwy w SAN"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: nxdomain.",
+      "code": "Wszystkie wywołania do partnera: UnknownHostException."
+    },
+    {
+      "question": "Nic nie działa po nazwie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -verify_hostname",
+        "B": "ss -tlnp na celu, nc -zv",
+        "C": "nc -zv, tcpdump po stronie celu",
+        "D": "dig nazwa, getent hosts z poda"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: nxdomain.",
+      "code": "Wszystkie wywołania do partnera: UnknownHostException."
+    },
+    {
+      "question": "Nic nie działa po nazwie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy certyfikat z SAN",
+        "B": "Uruchomienie usługi / poprawny port",
+        "C": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "D": "Reguła sieciowa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: nxdomain.",
+      "code": "Wszystkie wywołania do partnera: UnknownHostException."
+    },
+    {
+      "question": "Refused w kilka ms — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "B": "Nic nie słucha lub REJECT",
+        "C": "Certyfikat bez nowej nazwy w SAN",
+        "D": "DROP: zapora, security group, routing"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: refused.",
+      "code": "Połączenia do usługi odrzucane natychmiast."
+    },
+    {
+      "question": "Refused w kilka ms — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig nazwa, getent hosts z poda",
+        "B": "nc -zv, tcpdump po stronie celu",
+        "C": "ss -tlnp na celu, nc -zv",
+        "D": "openssl s_client -verify_hostname"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: refused.",
+      "code": "Połączenia do usługi odrzucane natychmiast."
+    },
+    {
+      "question": "Refused w kilka ms — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła sieciowa",
+        "B": "Nowy certyfikat z SAN",
+        "C": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "D": "Uruchomienie usługi / poprawny port"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: refused.",
+      "code": "Połączenia do usługi odrzucane natychmiast."
+    },
+    {
+      "question": "Timeout po 3 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DROP: zapora, security group, routing",
+        "B": "Certyfikat bez nowej nazwy w SAN",
+        "C": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "D": "Nic nie słucha lub REJECT"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: drop.",
+      "code": "Połączenia kończą się timeoutem po czasie limitu."
+    },
+    {
+      "question": "Timeout po 3 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -verify_hostname",
+        "B": "nc -zv, tcpdump po stronie celu",
+        "C": "ss -tlnp na celu, nc -zv",
+        "D": "dig nazwa, getent hosts z poda"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: drop.",
+      "code": "Połączenia kończą się timeoutem po czasie limitu."
+    },
+    {
+      "question": "Timeout po 3 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła sieciowa",
+        "B": "Uruchomienie usługi / poprawny port",
+        "C": "Nowy certyfikat z SAN",
+        "D": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: drop.",
+      "code": "Połączenia kończą się timeoutem po czasie limitu."
+    },
+    {
+      "question": "Błąd certyfikatu po migracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nic nie słucha lub REJECT",
+        "B": "Certyfikat bez nowej nazwy w SAN",
+        "C": "DROP: zapora, security group, routing",
+        "D": "DNS (NXDOMAIN/SERVFAIL lub resolver)"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: tls-nazwa.",
+      "code": "Klienci zgłaszają hostname mismatch po zmianie nazwy usługi."
+    },
+    {
+      "question": "Błąd certyfikatu po migracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nc -zv, tcpdump po stronie celu",
+        "B": "ss -tlnp na celu, nc -zv",
+        "C": "openssl s_client -verify_hostname",
+        "D": "dig nazwa, getent hosts z poda"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: tls-nazwa.",
+      "code": "Klienci zgłaszają hostname mismatch po zmianie nazwy usługi."
+    },
+    {
+      "question": "Błąd certyfikatu po migracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła sieciowa",
+        "B": "Uruchomienie usługi / poprawny port",
+        "C": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "D": "Nowy certyfikat z SAN"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: tls-nazwa.",
+      "code": "Klienci zgłaszają hostname mismatch po zmianie nazwy usługi."
+    },
+    {
+      "question": "Wszystko zielone, a wolno — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja (zapytanie, blokada, zewnętrzne wywołanie)",
+        "B": "Nic nie słucha lub REJECT",
+        "C": "DROP: zapora, security group, routing",
+        "D": "DNS (NXDOMAIN/SERVFAIL lub resolver)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: wolny.",
+      "code": "Sieć odpowiada w ms, a strona ładuje się 1,5 s."
+    },
+    {
+      "question": "Wszystko zielone, a wolno — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp na celu, nc -zv",
+        "B": "curl -w (ttfb − tls), profilowanie, tracing",
+        "C": "dig nazwa, getent hosts z poda",
+        "D": "nc -zv, tcpdump po stronie celu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: wolny.",
+      "code": "Sieć odpowiada w ms, a strona ładuje się 1,5 s."
+    },
+    {
+      "question": "Wszystko zielone, a wolno — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "B": "Uruchomienie usługi / poprawny port",
+        "C": "Optymalizacja w aplikacji",
+        "D": "Reguła sieciowa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: wolny.",
+      "code": "Sieć odpowiada w ms, a strona ładuje się 1,5 s."
+    },
+    {
+      "question": "500 z wyjątkiem bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "B": "Nic nie słucha lub REJECT",
+        "C": "DROP: zapora, security group, routing",
+        "D": "Zależność (baza) niedostępna dla aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: baza.",
+      "code": "API zwraca 500, w treści/logach PSQLException."
+    },
+    {
+      "question": "500 z wyjątkiem bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test bazy z poda aplikacji (nc, psql)",
+        "B": "ss -tlnp na celu, nc -zv",
+        "C": "dig nazwa, getent hosts z poda",
+        "D": "nc -zv, tcpdump po stronie celu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: baza.",
+      "code": "API zwraca 500, w treści/logach PSQLException."
+    },
+    {
+      "question": "500 z wyjątkiem bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Uruchomienie usługi / poprawny port",
+        "B": "Reguła sieciowa",
+        "C": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "D": "Diagnoza warstw dla bazy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: baza.",
+      "code": "API zwraca 500, w treści/logach PSQLException."
+    },
+    {
+      "question": "503 z Retry-After — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "B": "DROP: zapora, security group, routing",
+        "C": "Zamierzona konserwacja lub ochrona przed przeciążeniem",
+        "D": "Nic nie słucha lub REJECT"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: konserwacja.",
+      "code": "Klienci dostają 503 z Retry-After: 120."
+    },
+    {
+      "question": "503 z Retry-After — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nc -zv, tcpdump po stronie celu",
+        "B": "Nagłówki odpowiedzi, komunikaty zmian",
+        "C": "ss -tlnp na celu, nc -zv",
+        "D": "dig nazwa, getent hosts z poda"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: konserwacja.",
+      "code": "Klienci dostają 503 z Retry-After: 120."
+    },
+    {
+      "question": "503 z Retry-After — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Uruchomienie usługi / poprawny port",
+        "B": "Ponowienie po czasie, komunikacja",
+        "C": "Reguła sieciowa",
+        "D": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: konserwacja.",
+      "code": "Klienci dostają 503 z Retry-After: 120."
+    },
+    {
+      "question": "Połączenie jest, odpowiedzi brak — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nic nie słucha lub REJECT",
+        "B": "DROP: zapora, security group, routing",
+        "C": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "D": "Zawieszona aplikacja (wątki, blokada, pula)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: zawieszony.",
+      "code": "TLS przechodzi, potem czytanie kończy się timeoutem."
+    },
+    {
+      "question": "Połączenie jest, odpowiedzi brak — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig nazwa, getent hosts z poda",
+        "B": "ss -tlnp na celu, nc -zv",
+        "C": "Zrzut wątków, metryki puli",
+        "D": "nc -zv, tcpdump po stronie celu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: zawieszony.",
+      "code": "TLS przechodzi, potem czytanie kończy się timeoutem."
+    },
+    {
+      "question": "Połączenie jest, odpowiedzi brak — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie blokady, timeouty",
+        "B": "Reguła sieciowa",
+        "C": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "D": "Uruchomienie usługi / poprawny port"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: zawieszony.",
+      "code": "TLS przechodzi, potem czytanie kończy się timeoutem."
+    },
+    {
+      "question": "Działa z laptopa, nie z poda — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "B": "Różnica ścieżki: sieć poda, egress, NetworkPolicy",
+        "C": "DROP: zapora, security group, routing",
+        "D": "Nic nie słucha lub REJECT"
+      },
+      "correct": "B",
+      "explanation": "Miejsce testu.",
+      "code": "Z laptopa curl działa, z poda timeout."
+    },
+    {
+      "question": "Działa z laptopa, nie z poda — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Testy z poda (kubectl debug)",
+        "B": "nc -zv, tcpdump po stronie celu",
+        "C": "dig nazwa, getent hosts z poda",
+        "D": "ss -tlnp na celu, nc -zv"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Miejsce testu.",
+      "code": "Z laptopa curl działa, z poda timeout."
+    },
+    {
+      "question": "Działa z laptopa, nie z poda — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła sieciowa",
+        "B": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "C": "Reguła egress / trasa",
+        "D": "Uruchomienie usługi / poprawny port"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Miejsce testu.",
+      "code": "Z laptopa curl działa, z poda timeout."
+    },
+    {
+      "question": "Działa po IP, nie po nazwie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DROP: zapora, security group, routing",
+        "B": "Nic nie słucha lub REJECT",
+        "C": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "D": "DNS lub nazwa w certyfikacie"
+      },
+      "correct": "D",
+      "explanation": "Porównanie.",
+      "code": "curl https://10.0.8.21 działa (z -k), po nazwie nie."
+    },
+    {
+      "question": "Działa po IP, nie po nazwie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig, s_client -servername",
+        "B": "nc -zv, tcpdump po stronie celu",
+        "C": "dig nazwa, getent hosts z poda",
+        "D": "ss -tlnp na celu, nc -zv"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Porównanie.",
+      "code": "curl https://10.0.8.21 działa (z -k), po nazwie nie."
+    },
+    {
+      "question": "Działa po IP, nie po nazwie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła sieciowa",
+        "B": "Uruchomienie usługi / poprawny port",
+        "C": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "D": "Rekord DNS / SAN"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Porównanie.",
+      "code": "curl https://10.0.8.21 działa (z -k), po nazwie nie."
+    },
+    {
+      "question": "curl działa, Java nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DROP: zapora, security group, routing",
+        "B": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "C": "Truststore JVM bez CA partnera",
+        "D": "Nic nie słucha lub REJECT"
+      },
+      "correct": "C",
+      "explanation": "Porównanie narzędzi.",
+      "code": "curl łączy się z partnerem, Java rzuca PKIX."
+    },
+    {
+      "question": "curl działa, Java nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig nazwa, getent hosts z poda",
+        "B": "keytool -list, javax.net.debug",
+        "C": "ss -tlnp na celu, nc -zv",
+        "D": "nc -zv, tcpdump po stronie celu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Porównanie narzędzi.",
+      "code": "curl łączy się z partnerem, Java rzuca PKIX."
+    },
+    {
+      "question": "curl działa, Java nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Uruchomienie usługi / poprawny port",
+        "B": "Import CA do truststore aplikacji",
+        "C": "Reguła sieciowa",
+        "D": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Porównanie narzędzi.",
+      "code": "curl łączy się z partnerem, Java rzuca PKIX."
+    },
+    {
+      "question": "Część użytkowników — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "B": "DROP: zapora, security group, routing",
+        "C": "Nic nie słucha lub REJECT",
+        "D": "Jeden z węzłów za LB lub jeden resolver"
+      },
+      "correct": "D",
+      "explanation": "Częściowe awarie.",
+      "code": "Błędy zgłasza 30% użytkowników."
+    },
+    {
+      "question": "Część użytkowników — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig nazwa, getent hosts z poda",
+        "B": "ss -tlnp na celu, nc -zv",
+        "C": "Test każdego węzła (--resolve), statystyki LB",
+        "D": "nc -zv, tcpdump po stronie celu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Częściowe awarie.",
+      "code": "Błędy zgłasza 30% użytkowników."
+    },
+    {
+      "question": "Część użytkowników — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa węzła, wyłączenie z puli",
+        "B": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "C": "Reguła sieciowa",
+        "D": "Uruchomienie usługi / poprawny port"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Częściowe awarie.",
+      "code": "Błędy zgłasza 30% użytkowników."
+    },
+    {
+      "question": "Od wdrożenia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "B": "DROP: zapora, security group, routing",
+        "C": "Zmiana w aplikacji lub konfiguracji",
+        "D": "Nic nie słucha lub REJECT"
+      },
+      "correct": "C",
+      "explanation": "Korelacja ze zmianą.",
+      "code": "Błędy zaczęły się 5 minut po wdrożeniu."
+    },
+    {
+      "question": "Od wdrożenia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig nazwa, getent hosts z poda",
+        "B": "nc -zv, tcpdump po stronie celu",
+        "C": "ss -tlnp na celu, nc -zv",
+        "D": "Diff konfiguracji, wycofanie na próbę"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Korelacja ze zmianą.",
+      "code": "Błędy zaczęły się 5 minut po wdrożeniu."
+    },
+    {
+      "question": "Od wdrożenia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "B": "Rollback i analiza",
+        "C": "Uruchomienie usługi / poprawny port",
+        "D": "Reguła sieciowa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Korelacja ze zmianą.",
+      "code": "Błędy zaczęły się 5 minut po wdrożeniu."
+    },
+    {
+      "question": "Restart pomógł na 20 minut — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyciek (połączenia, wątki) lub zrywanie bezczynnych połączeń",
+        "B": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "C": "DROP: zapora, security group, routing",
+        "D": "Nic nie słucha lub REJECT"
+      },
+      "correct": "A",
+      "explanation": "Dowody przed restartem.",
+      "code": "Po restarcie aplikacja działa, po 20 min znowu błędy."
+    },
+    {
+      "question": "Restart pomógł na 20 minut — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig nazwa, getent hosts z poda",
+        "B": "ss -tlnp na celu, nc -zv",
+        "C": "nc -zv, tcpdump po stronie celu",
+        "D": "Metryki puli i CLOSE_WAIT przed restartem"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dowody przed restartem.",
+      "code": "Po restarcie aplikacja działa, po 20 min znowu błędy."
+    },
+    {
+      "question": "Restart pomógł na 20 minut — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa przyczyny zamiast restartów",
+        "B": "Uruchomienie usługi / poprawny port",
+        "C": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "D": "Reguła sieciowa"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dowody przed restartem.",
+      "code": "Po restarcie aplikacja działa, po 20 min znowu błędy."
+    },
+    {
+      "question": "Ping działa, usługa nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "B": "Nic nie słucha lub REJECT",
+        "C": "ICMP przepuszczany, TCP na porcie blokowany",
+        "D": "DROP: zapora, security group, routing"
+      },
+      "correct": "C",
+      "explanation": "Ping ≠ TCP.",
+      "code": "Ping do serwera OK, aplikacja nie łączy się."
+    },
+    {
+      "question": "Ping działa, usługa nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp na celu, nc -zv",
+        "B": "nc -zv na port",
+        "C": "nc -zv, tcpdump po stronie celu",
+        "D": "dig nazwa, getent hosts z poda"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ping ≠ TCP.",
+      "code": "Ping do serwera OK, aplikacja nie łączy się."
+    },
+    {
+      "question": "Ping działa, usługa nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Uruchomienie usługi / poprawny port",
+        "B": "Reguła dla portu",
+        "C": "Reguła sieciowa",
+        "D": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ping ≠ TCP.",
+      "code": "Ping do serwera OK, aplikacja nie łączy się."
+    },
+    {
+      "question": "Ping nie działa, usługa tak — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nic nie słucha lub REJECT",
+        "B": "DROP: zapora, security group, routing",
+        "C": "ICMP blokowany na zaporze/SG",
+        "D": "DNS (NXDOMAIN/SERVFAIL lub resolver)"
+      },
+      "correct": "C",
+      "explanation": "Ping ≠ usługa.",
+      "code": "Monitoring ping alarmuje, aplikacja działa."
+    },
+    {
+      "question": "Ping nie działa, usługa tak — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test TCP portu",
+        "B": "dig nazwa, getent hosts z poda",
+        "C": "ss -tlnp na celu, nc -zv",
+        "D": "nc -zv, tcpdump po stronie celu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ping ≠ usługa.",
+      "code": "Monitoring ping alarmuje, aplikacja działa."
+    },
+    {
+      "question": "Ping nie działa, usługa tak — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Uruchomienie usługi / poprawny port",
+        "B": "Reguła sieciowa",
+        "C": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "D": "Monitoring TCP/HTTP zamiast ping"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ping ≠ usługa.",
+      "code": "Monitoring ping alarmuje, aplikacja działa."
+    },
+    {
+      "question": "Zgłoszenie odbite — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak warstwy i dowodu",
+        "B": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "C": "Nic nie słucha lub REJECT",
+        "D": "DROP: zapora, security group, routing"
+      },
+      "correct": "A",
+      "explanation": "Szablon zgłoszenia.",
+      "code": "Zespół sieci odrzucił zgłoszenie „sieć nie działa”."
+    },
+    {
+      "question": "Zgłoszenie odbite — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig nazwa, getent hosts z poda",
+        "B": "nc -zv, tcpdump po stronie celu",
+        "C": "Przegląd zgłoszenia",
+        "D": "ss -tlnp na celu, nc -zv"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Szablon zgłoszenia.",
+      "code": "Zespół sieci odrzucił zgłoszenie „sieć nie działa”."
+    },
+    {
+      "question": "Zgłoszenie odbite — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła sieciowa",
+        "B": "Zgłoszenie z warstwą, ścieżką i dowodem",
+        "C": "Uruchomienie usługi / poprawny port",
+        "D": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Szablon zgłoszenia.",
+      "code": "Zespół sieci odrzucił zgłoszenie „sieć nie działa”."
+    },
+    {
+      "question": "Rozbieżność logów i pcap — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nic nie słucha lub REJECT",
+        "B": "DROP: zapora, security group, routing",
+        "C": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "D": "Limit klienta krótszy niż czas odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "Korelacja.",
+      "code": "Aplikacja loguje timeout po 2 s, pcap pokazuje odpowiedź po 2,1 s."
+    },
+    {
+      "question": "Rozbieżność logów i pcap — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja czasów",
+        "B": "dig nazwa, getent hosts z poda",
+        "C": "ss -tlnp na celu, nc -zv",
+        "D": "nc -zv, tcpdump po stronie celu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Korelacja.",
+      "code": "Aplikacja loguje timeout po 2 s, pcap pokazuje odpowiedź po 2,1 s."
+    },
+    {
+      "question": "Rozbieżność logów i pcap — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "B": "Uruchomienie usługi / poprawny port",
+        "C": "Budżet czasu z partnerem, dłuższy limit lub szybsza usługa",
+        "D": "Reguła sieciowa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Korelacja.",
+      "code": "Aplikacja loguje timeout po 2 s, pcap pokazuje odpowiedź po 2,1 s."
+    },
+    {
+      "question": "Po naprawie DNS dalej błędy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nic nie słucha lub REJECT",
+        "B": "Cache DNS w JVM lub połączenia w puli",
+        "C": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "D": "DROP: zapora, security group, routing"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 05/03.",
+      "code": "Rekord poprawiono 10 minut temu, aplikacja dalej łączy się ze starym adresem."
+    },
+    {
+      "question": "Po naprawie DNS dalej błędy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nc -zv, tcpdump po stronie celu",
+        "B": "dig nazwa, getent hosts z poda",
+        "C": "ss -tlnp na celu, nc -zv",
+        "D": "networkaddress.cache.ttl, metryki puli"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 05/03.",
+      "code": "Rekord poprawiono 10 minut temu, aplikacja dalej łączy się ze starym adresem."
+    },
+    {
+      "question": "Po naprawie DNS dalej błędy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła sieciowa",
+        "B": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "C": "Uruchomienie usługi / poprawny port",
+        "D": "Odświeżenie cache/puli, krótszy TTL"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 05/03.",
+      "code": "Rekord poprawiono 10 minut temu, aplikacja dalej łączy się ze starym adresem."
+    },
+    {
+      "question": "Brak korelacji między usługami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak identyfikatora korelacji",
+        "B": "DNS (NXDOMAIN/SERVFAIL lub resolver)",
+        "C": "Nic nie słucha lub REJECT",
+        "D": "DROP: zapora, security group, routing"
+      },
+      "correct": "A",
+      "explanation": "W3C Trace Context.",
+      "code": "Nie da się powiązać błędu w bramie z logami aplikacji."
+    },
+    {
+      "question": "Brak korelacji między usługami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp na celu, nc -zv",
+        "B": "Nagłówki traceparent/X-Request-ID",
+        "C": "nc -zv, tcpdump po stronie celu",
+        "D": "dig nazwa, getent hosts z poda"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. W3C Trace Context.",
+      "code": "Nie da się powiązać błędu w bramie z logami aplikacji."
+    },
+    {
+      "question": "Brak korelacji między usługami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Uruchomienie usługi / poprawny port",
+        "B": "Naprawa rekordu/resolwera, zgłoszenie z wynikiem dig",
+        "C": "Propagacja trace context, logi strukturalne",
+        "D": "Reguła sieciowa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. W3C Trace Context.",
+      "code": "Nie da się powiązać błędu w bramie z logami aplikacji."
+    },
+    {
+      "question": "Jaka jest kolejność warstw w diagnozie z lekcji?",
+      "options": {
+        "A": "TLS → TCP → DNS → HTTP",
+        "B": "Aplikacja → baza → DNS",
+        "C": "DNS → TCP → TLS → HTTP → aplikacja → zależności",
+        "D": "HTTP → DNS → TLS → TCP"
+      },
+      "correct": "C",
+      "explanation": "Od dołu do góry."
+    },
+    {
+      "question": "Który wyjątek Javy wskazuje warstwę DNS?",
+      "options": {
+        "A": "SSLHandshakeException",
+        "B": "UnknownHostException",
+        "C": "ConnectException",
+        "D": "HttpTimeoutException"
+      },
+      "correct": "B",
+      "explanation": "Nazwa."
+    },
+    {
+      "question": "Co oznacza Connection refused w kilka ms?",
+      "options": {
+        "A": "Błąd DNS",
+        "B": "Błąd TLS",
+        "C": "DROP",
+        "D": "RST — nic nie słucha lub REJECT"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: refused."
+    },
+    {
+      "question": "Co oznacza timeout połączenia po czasie limitu?",
+      "options": {
+        "A": "Pakiety giną (DROP, routing, SG)",
+        "B": "Port zamknięty z RST",
+        "C": "Błąd 500",
+        "D": "Zły certyfikat"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: drop."
+    },
+    {
+      "question": "Który wynik oznacza problem warstwy TLS?",
+      "options": {
+        "A": "Connection refused",
+        "B": "NXDOMAIN",
+        "C": "HTTP 503",
+        "D": "Hostname mismatch przy weryfikacji certyfikatu"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co oznacza HTTP 503 z Retry-After?",
+      "options": {
+        "A": "Usługa chwilowo niedostępna, ponów po wskazanym czasie",
+        "B": "Brak autoryzacji",
+        "C": "Zła nazwa",
+        "D": "Błąd klienta"
+      },
+      "correct": "A",
+      "explanation": "RFC 9110."
+    },
+    {
+      "question": "Co oznacza 500 z wyjątkiem PSQLException w treści?",
+      "options": {
+        "A": "Awaria TLS",
+        "B": "Awaria DNS klienta",
+        "C": "Awaria zależności (bazy) widziana przez aplikację",
+        "D": "Zły adres URL"
+      },
+      "correct": "C",
+      "explanation": "Zależność."
+    },
+    {
+      "question": "Na jakiej warstwie zawiodła „zawieszona” odpowiedź w laboratorium?",
+      "options": {
+        "A": "TLS",
+        "B": "HTTP (brak odpowiedzi po połączeniu)",
+        "C": "TCP",
+        "D": "DNS"
+      },
+      "correct": "B",
+      "explanation": "Read timeout."
+    },
+    {
+      "question": "Skąd testować podczas diagnozy?",
+      "options": {
+        "A": "Z przeglądarki",
+        "B": "Zawsze z laptopa",
+        "C": "Z miejsca, w którym działa aplikacja",
+        "D": "Z serwera DNS"
+      },
+      "correct": "C",
+      "explanation": "Ta sama ścieżka."
+    },
+    {
+      "question": "Co oznacza „działa po IP, nie po nazwie”?",
+      "options": {
+        "A": "Problem z DNS lub nazwą w certyfikacie",
+        "B": "Problem z HTTP/2",
+        "C": "Problem z bazą",
+        "D": "Problem z zaporą"
+      },
+      "correct": "A",
+      "explanation": "Porównanie."
+    },
+    {
+      "question": "Dlaczego ping nie jest testem usługi?",
+      "options": {
+        "A": "Ping wymaga TLS",
+        "B": "ICMP i TCP na porcie mogą być traktowane różnie",
+        "C": "Ping jest za wolny",
+        "D": "Ping nie działa w Linuksie"
+      },
+      "correct": "B",
+      "explanation": "Inne protokoły."
+    },
+    {
+      "question": "Co łączy logi z różnych usług?",
+      "options": {
+        "A": "Numer portu",
+        "B": "PID",
+        "C": "Adres MAC",
+        "D": "Identyfikator korelacji (traceparent / X-Request-ID)"
+      },
+      "correct": "D",
+      "explanation": "W3C Trace Context."
+    },
+    {
+      "question": "Dlaczego restart na początku diagnozy szkodzi?",
+      "options": {
+        "A": "Nie szkodzi",
+        "B": "Wyłącza TLS",
+        "C": "Usuwa dowody, a przyczyna zwykle wraca",
+        "D": "Psuje DNS"
+      },
+      "correct": "C",
+      "explanation": "Najpierw dowody."
+    },
+    {
+      "question": "Co powinno zawierać zgłoszenie do zespołu sieci?",
+      "options": {
+        "A": "Zrzut ekranu przeglądarki",
+        "B": "Hasła",
+        "C": "Tylko „pilne!”",
+        "D": "Objaw, wpływ, ścieżkę, warstwę z dowodem, co wykluczono"
+      },
+      "correct": "D",
+      "explanation": "Szablon."
+    },
+    {
+      "question": "Co pokazuje curl -w time_starttransfer minus time_appconnect?",
+      "options": {
+        "A": "Czas od końca TLS do pierwszego bajtu (sieć + serwer)",
+        "B": "Czas DNS",
+        "C": "Czas TLS",
+        "D": "Czas TCP"
+      },
+      "correct": "A",
+      "explanation": "Aplikacja."
+    },
+    {
+      "question": "Jaki czas miał TCP przy DROP w laboratorium?",
+      "options": {
+        "A": "0 ms",
+        "B": "ok. 2003 ms (timeout sondy)",
+        "C": "11 ms",
+        "D": "10 s"
+      },
+      "correct": "B",
+      "explanation": "2 s limitu."
+    },
+    {
+      "question": "Ile celów w laboratorium miało w pełni sprawną sieć, a problem w aplikacji?",
+      "options": {
+        "A": "0",
+        "B": "8",
+        "C": "1",
+        "D": "3 (wolny, baza, konserwacja)"
+      },
+      "correct": "D",
+      "explanation": "APP."
+    },
+    {
+      "question": "Ile ms trwała wolna odpowiedź w laboratorium?",
+      "options": {
+        "A": "ok. 2000",
+        "B": "ok. 1533",
+        "C": "ok. 10",
+        "D": "ok. 76"
+      },
+      "correct": "B",
+      "explanation": "Endpoint /slow."
+    },
+    {
+      "question": "Co pokazał dig dla missing.atlas.test w laboratorium?",
+      "options": {
+        "A": "status: NXDOMAIN",
+        "B": "REFUSED",
+        "C": "status: NOERROR",
+        "D": "status: SERVFAIL"
+      },
+      "correct": "A",
+      "explanation": "Brak nazwy."
+    },
+    {
+      "question": "Jakie narzędzie zbiera wszystkie warstwy naraz w laboratorium?",
+      "options": {
+        "A": "tcpdump",
+        "B": "ip route",
+        "C": "Sonda ns09_09_probe.py",
+        "D": "ss"
+      },
+      "correct": "C",
+      "explanation": "Pierwsza niedziałająca warstwa."
+    },
+    {
+      "question": "Która warstwa zawiodła dla „drop”?",
+      "options": {
+        "A": "APP",
+        "B": "TLS",
+        "C": "DNS",
+        "D": "TCP (timeout)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Sonda dla pięciu celów: nxdomain: https://missing.atlas.test:8443/health → DNS (gaierror: Name does not resolve, 11 ms); refused: https://ok.atlas.test:8001/ → TCP (ConnectionRefusedError: [Errno 111] Connection refused, 11 ms); drop: https://ok.atlas.test:8002/ → TCP (TimeoutError: timed out, 2003 ms); tls-nazwa: https://wrong.atlas.test:8444/health → TLS (SSLCertVerificationError: Hostname mismatch, certificate is not valid for 'wrong.atlas.test'., 16 ms); zawieszony: https://ok.atlas.test:8443/hang → HTTP (timeout czytania odpowiedzi: The read operation timed out, 2004 ms). Dla każdego wskaż warstwę i następne narzędzie."
+    },
+    {
+      "question": "Następne narzędzie dla „zawieszony”?",
+      "options": {
+        "A": "openssl",
+        "B": "dig",
+        "C": "Zrzut wątków aplikacji (jstack)",
+        "D": "nc"
+      },
+      "correct": "C",
+      "explanation": "Aplikacja nie odpowiada.",
+      "code": "Sonda dla pięciu celów: nxdomain: https://missing.atlas.test:8443/health → DNS (gaierror: Name does not resolve, 11 ms); refused: https://ok.atlas.test:8001/ → TCP (ConnectionRefusedError: [Errno 111] Connection refused, 11 ms); drop: https://ok.atlas.test:8002/ → TCP (TimeoutError: timed out, 2003 ms); tls-nazwa: https://wrong.atlas.test:8444/health → TLS (SSLCertVerificationError: Hostname mismatch, certificate is not valid for 'wrong.atlas.test'., 16 ms); zawieszony: https://ok.atlas.test:8443/hang → HTTP (timeout czytania odpowiedzi: The read operation timed out, 2004 ms). Dla każdego wskaż warstwę i następne narzędzie."
+    },
+    {
+      "question": "Ile celów z warstwą APP miało problem sieciowy?",
+      "options": {
+        "A": "3",
+        "B": "0",
+        "C": "1",
+        "D": "2"
+      },
+      "correct": "B",
+      "explanation": "Sieć działa.",
+      "code": "Trzy cele z błędem na warstwie APP: wolny: https://ok.atlas.test:8443/slow → APP (status 200, wolna odpowiedź, 1533 ms); baza: https://ok.atlas.test:8443/orders → APP (status 500, body {\"error\": \"org.postgresql.util.PSQLException: Connection to db.atlas.test:5432 refused\"}, 76 ms); konserwacja: https://ok.atlas.test:8443/maint → APP (status 503, Retry-After 120, body {\"error\": \"maintenance\"}, 74 ms). Czy to problemy sieci? Co powiesz zespołowi, który zgłasza „sieć jest wolna”?"
+    },
+    {
+      "question": "Co pokazuje, że wolny endpoint to nie sieć?",
+      "options": {
+        "A": "Krótkie czasy DNS/TCP/TLS i długi TTFB",
+        "B": "Kod 200",
+        "C": "Port 8443",
+        "D": "Brak RST"
+      },
+      "correct": "A",
+      "explanation": "Rozbicie czasu.",
+      "code": "Trzy cele z błędem na warstwie APP: wolny: https://ok.atlas.test:8443/slow → APP (status 200, wolna odpowiedź, 1533 ms); baza: https://ok.atlas.test:8443/orders → APP (status 500, body {\"error\": \"org.postgresql.util.PSQLException: Connection to db.atlas.test:5432 refused\"}, 76 ms); konserwacja: https://ok.atlas.test:8443/maint → APP (status 503, Retry-After 120, body {\"error\": \"maintenance\"}, 74 ms). Czy to problemy sieci? Co powiesz zespołowi, który zgłasza „sieć jest wolna”?"
+    },
+    {
+      "question": "Gdzie wykonać dig?",
+      "options": {
+        "A": "W podzie aplikacji",
+        "B": "Na laptopie",
+        "C": "W przeglądarce",
+        "D": "Na serwerze DNS"
+      },
+      "correct": "A",
+      "explanation": "Miejsce działania.",
+      "code": "Incydent: „Aplikacja w nowym klastrze rzuca UnknownHostException dla db.prod.atlas.” Podaj pierwsze trzy kroki diagnozy."
+    },
+    {
+      "question": "Co często brakuje w nowym klastrze?",
+      "options": {
+        "A": "IPv6",
+        "B": "Zapory",
+        "C": "Certyfikatu",
+        "D": "Forwardowania strefy wewnętrznej / powiązania prywatnej strefy z VPC"
+      },
+      "correct": "D",
+      "explanation": "Split-horizon.",
+      "code": "Incydent: „Aplikacja w nowym klastrze rzuca UnknownHostException dla db.prod.atlas.” Podaj pierwsze trzy kroki diagnozy."
+    },
+    {
+      "question": "Co sprawdzić najpierw przy zerwaniach o 2:00?",
+      "options": {
+        "A": "Certyfikat",
+        "B": "DNS",
+        "C": "Co dzieje się o 2:00 (korelacja ze zdarzeniami)",
+        "D": "HTTP/2"
+      },
+      "correct": "C",
+      "explanation": "Harmonogram.",
+      "code": "Incydent: „Raz dziennie ok. 2:00 zapytania do bazy zrywają się z „Connection reset”.” Podaj pierwsze trzy kroki."
+    },
+    {
+      "question": "Jak ustalić źródło RST?",
+      "options": {
+        "A": "curl -k",
+        "B": "Przechwycenie po obu stronach",
+        "C": "dig",
+        "D": "ping"
+      },
+      "correct": "B",
+      "explanation": "09/03.",
+      "code": "Incydent: „Raz dziennie ok. 2:00 zapytania do bazy zrywają się z „Connection reset”.” Podaj pierwsze trzy kroki."
+    },
+    {
+      "question": "Które narzędzie pokaże straty na skokach?",
+      "options": {
+        "A": "dig",
+        "B": "ss",
+        "C": "mtr",
+        "D": "keytool"
+      },
+      "correct": "C",
+      "explanation": "Ścieżka.",
+      "code": "Incydent: „Strona ładuje się 8 s tylko dla użytkowników z jednego oddziału.” Podaj pierwsze trzy kroki."
+    },
+    {
+      "question": "Co porównać między lokalizacjami?",
+      "options": {
+        "A": "Czasy etapów curl -w",
+        "B": "Wersję Javy",
+        "C": "Certyfikat CA",
+        "D": "Logi bazy"
+      },
+      "correct": "A",
+      "explanation": "Gdzie rośnie czas.",
+      "code": "Incydent: „Strona ładuje się 8 s tylko dla użytkowników z jednego oddziału.” Podaj pierwsze trzy kroki."
+    },
+    {
+      "question": "Jakiego objawu się spodziewać przy blokadzie przez SG?",
+      "options": {
+        "A": "NXDOMAIN",
+        "B": "Connection refused",
+        "C": "PKIX",
+        "D": "Timeout (SG zawsze DROP)"
+      },
+      "correct": "D",
+      "explanation": "09/07.",
+      "code": "Incydent: „Po zmianie security group serwis płatności nie łączy się z HSM.” Podaj pierwsze trzy kroki i treść zgłoszenia."
+    },
+    {
+      "question": "Co załączyć do zgłoszenia?",
+      "options": {
+        "A": "Hasło HSM",
+        "B": "Wynik nc, flow logs, numer zmiany, ścieżkę",
+        "C": "Zrzut ekranu z przeglądarki",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Dowody.",
+      "code": "Incydent: „Po zmianie security group serwis płatności nie łączy się z HSM.” Podaj pierwsze trzy kroki i treść zgłoszenia."
+    },
+    {
+      "question": "Gdzie widać przyczynę niegotowości?",
+      "options": {
+        "A": "openssl",
+        "B": "ip neigh",
+        "C": "dig",
+        "D": "kubectl describe pod (zdarzenia sondy)"
+      },
+      "correct": "D",
+      "explanation": "Events.",
+      "code": "Incydent: „Health check Kubernetes oznacza pody jako niegotowe co kilka minut.” Podaj pierwsze trzy kroki."
+    },
+    {
+      "question": "Jaka konfiguracja sondy często jest za krótka?",
+      "options": {
+        "A": "port",
+        "B": "timeoutSeconds (domyślnie 1 s)",
+        "C": "path",
+        "D": "initialDelay 0"
+      },
+      "correct": "B",
+      "explanation": "Readiness.",
+      "code": "Incydent: „Health check Kubernetes oznacza pody jako niegotowe co kilka minut.” Podaj pierwsze trzy kroki."
+    },
+    {
+      "question": "Skąd testować webhook?",
+      "options": {
+        "A": "Z zewnętrznego punktu w Internecie",
+        "B": "Z poda w klastrze",
+        "C": "Z laptopa w VPN",
+        "D": "Z bazy"
+      },
+      "correct": "A",
+      "explanation": "Perspektywa partnera.",
+      "code": "Incydent: „Nowy partner nie może wywołać naszego webhooka — „connection timed out”.” Podaj pierwsze trzy kroki."
+    },
+    {
+      "question": "Co rozstrzyga, czy żądania docierają?",
+      "options": {
+        "A": "dig wewnętrzny",
+        "B": "Logi bazy",
+        "C": "Logi LB/WAF/ingress",
+        "D": "JFR"
+      },
+      "correct": "C",
+      "explanation": "Brzeg.",
+      "code": "Incydent: „Nowy partner nie może wywołać naszego webhooka — „connection timed out”.” Podaj pierwsze trzy kroki."
+    },
+    {
+      "question": "Który dowód wyklucza routing?",
+      "options": {
+        "A": "dig",
+        "B": "Inny port na tym samym hoście działa",
+        "C": "Certyfikat",
+        "D": "Ping bramy"
+      },
+      "correct": "B",
+      "explanation": "Ten sam host.",
+      "code": "Napisz zgłoszenie (6 elementów) dla awarii „drop” z laboratorium: klient 10.60.1.2, cel ok.atlas.test:8002."
+    },
+    {
+      "question": "Jaki objaw TCP podać?",
+      "options": {
+        "A": "Refused",
+        "B": "NXDOMAIN",
+        "C": "PKIX",
+        "D": "Timeout (nie refused)"
+      },
+      "correct": "D",
+      "explanation": "Rozróżnienie.",
+      "code": "Napisz zgłoszenie (6 elementów) dla awarii „drop” z laboratorium: klient 10.60.1.2, cel ok.atlas.test:8002."
+    },
+    {
+      "question": "Co sprawdzić najpierw przy PKIX od 9:00?",
+      "options": {
+        "A": "Łańcuch i certyfikat serwera (s_client -showcerts)",
+        "B": "DNS",
+        "C": "Zaporę",
+        "D": "Logi bazy"
+      },
+      "correct": "A",
+      "explanation": "Zmiana o 9:00.",
+      "code": "Incydent: „Od 9:00 wszystkie połączenia do partnera kończą się PKIX path building failed.” Podaj pierwsze trzy kroki."
+    },
+    {
+      "question": "Kod 21 w s_client wskazuje na?",
+      "options": {
+        "A": "Zła nazwa",
+        "B": "Wygasły",
+        "C": "Brak certyfikatu pośredniego/nieznane CA",
+        "D": "Sukces"
+      },
+      "correct": "C",
+      "explanation": "09/05.",
+      "code": "Incydent: „Od 9:00 wszystkie połączenia do partnera kończą się PKIX path building failed.” Podaj pierwsze trzy kroki."
+    }
+  ]
 }
