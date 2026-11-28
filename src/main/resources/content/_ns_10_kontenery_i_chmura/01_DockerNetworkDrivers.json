@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Ten sam kontener, pięć różnych sieci",
+      "body": "docker run bez opcji podłącza kontener do domyślnego mostu docker0. Wystarczy jednak --network, by kontener dostał zupełnie inną sieć: własny most z DNS po nazwach, stos sieciowy hosta, brak sieci, adres w podsieci fizycznej (macvlan) albo sieć rozciągniętą na wiele hostów (overlay). Wybór sterownika decyduje o tym, czy kontenery znajdą się po nazwach, czy porty trzeba publikować, czy działa izolacja i jak ruch wychodzi na świat.\n\nW tej lekcji poznasz sterowniki bridge (domyślny i użytkownika), host, none, macvlan/ipvlan i overlay, różnicę DNS w domyślnym i własnym moście, docker network inspect oraz reguły NAT tworzone przez Dockera. Laboratorium działa na prawdziwym Dockerze: porównuje rozwiązywanie nazw, izolację, sieć host i none, tworzy sieć macvlan i śledzi pakiet z kontenera przez docker0 i MASQUERADE jednoczesnym tcpdumpem po obu stronach.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Sterowniki sieci Dockera",
+      "body": "bridge — domyślny: most Linux (docker0 dla sieci „bridge”, br-<id> dla sieci użytkownika), para veth na kontener, adres z podsieci mostu, NAT na wyjściu, publikacja portów przez DNAT (lekcja 09/06). host — kontener używa przestrzeni sieciowej hosta: te same interfejsy, adresy i porty, brak NAT i izolacji. none — tylko lo. macvlan — kontener dostaje własny adres MAC i IP w sieci fizycznej (podinterfejs rodzica, np. eth0), widoczny w LAN jak osobne urządzenie; ipvlan — podobnie, ale ze wspólnym MAC rodzica (L2) lub routowaniem (L3). overlay — sieć wielohostowa (Swarm) z tunelowaniem VXLAN między węzłami.\n\nW laboratorium docker network ls pokazał: bridge:bridge, host:host, none:null, ns1001-mac:macvlan, ns1001-user:bridge. Sieć użytkownika z inspect: sterownik bridge, podsieć 10.123.0.0/24, brama 10.123.0.1, most br-018508c8e06c, kontenery: ns1001-u1 10.123.0.2/24; ns1001-u2 10.123.0.3/24.",
+      "code": null,
+      "image": "netsec/ns10-01-1.svg",
+      "imageAlt": "Sterowniki. bridge: docker0 / br-<id>: veth + NAT: publikacja -p. host / none: stos hosta: brak izolacji: none: tylko lo. macvlan / overlay: MAC i IP w LAN: ipvlan: wspólny MAC: overlay: VXLAN 4789. Laboratorium: prawdziwy Docker."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Biuro, open space i samodzielny lokal",
+      "body": "Domyślny bridge to wspólny open space bez tabliczek z nazwiskami: wszyscy się widzą, ale trzeba znać numer biurka (IP). Sieć użytkownika to pokój zespołu z recepcją znającą wszystkie nazwiska (DNS) i drzwiami zamkniętymi dla innych zespołów. host to praca przy biurku szefa — używasz jego telefonu i adresu. none to izolatka bez telefonu. macvlan to wynajęcie osobnego lokalu przy tej samej ulicy — własny adres, listonosz (LAN) widzi Cię jako osobny budynek.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "DNS: domyślny most kontra sieć użytkownika",
+      "body": "Domyślny bridge: resolv.conf kontenera — „nameserver 192.168.65.7” (kopiowany z hosta Dockera), getent hosts ns1001-b → „brak: ns1001-b”, ale ping po IP działa: 1 packets transmitted, 1 received, 0% packet loss, time 0ms. Trasy kontenera: default via 172.17.0.1 dev eth0 ; 172.17.0.0/16 dev eth0 proto kernel scope link src 172.17.0.2.\n\nSieć użytkownika: resolv.conf — „nameserver 127.0.0.11” (wbudowany serwer DNS Dockera), getent hosts ns1001-u2 → „10.123.0.3 ns1001-u2 ns1001-u2”, alias sieciowy api → „10.123.0.3 api api”. Kontener z sieci użytkownika nie dosięga kontenera z domyślnego mostu: 1 packets transmitted, 0 received, 100% packet loss, time 0ms — różne mosty są izolowane regułami DOCKER-ISOLATION/DOCKER-FORWARD. Dlatego w Compose i własnych sieciach łączysz się po nazwie usługi, a w domyślnym moście — nie (stare --link jest przestarzałe).",
+      "code": null,
+      "image": "netsec/ns10-01-2.svg",
+      "imageAlt": "DNS i izolacja. Domyślny bridge: resolv hosta: brak nazw: ping po IP działa. Sieć użytkownika: 127.0.0.11: nazwy i aliasy: izolacja od innych sieci. Wniosek: zawsze własna sieć: alias db: connect dla wyjątków. Między mostami: 100% strat."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ściąga docker network",
+      "body": "Tworzenie sieci, podłączanie, inspekcja.",
+      "code": "docker network ls\ndocker network create --subnet 10.123.0.0/24 app-net        # sieć użytkownika (bridge) z DNS\ndocker run -d --name api --network app-net --network-alias api myapi\ndocker network connect --alias billing app-net worker         # druga sieć dla działającego kontenera\ndocker network inspect app-net --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{\"\\n\"}}{{end}}'\ndocker run --rm --network host nicolaka/netshoot ss -tlnp     # widok sieci hosta\ndocker run --rm --network none alpine ip addr                 # tylko lo\ndocker network create -d macvlan --subnet 192.168.1.0/24 --gateway 192.168.1.1 -o parent=eth0 lan\ndocker network create -d ipvlan -o ipvlan_mode=l2 -o parent=eth0 --subnet 192.168.1.0/24 lan2\ndocker swarm init && docker network create -d overlay --attachable mesh   # overlay (Swarm)\n\n# NAT i filtry Dockera na hoście\nsudo iptables-save -t nat | grep -E 'MASQUERADE|DOCKER'\nbridge link | grep docker0"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: pięć sterowników na prawdziwym Dockerze",
+      "body": "Driver Pythona uruchamia kontenery netsec-ns09:2 w różnych sieciach, sprawdza DNS i łączność, tworzy macvlan i śledzi ping z kontenera do bramy hosta Dockera tcpdumpem uruchomionym w kontenerze --network host --privileged na docker0 i eth0 jednocześnie.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_01_drivers_lab.py\n\nbridge: resolv „nameserver 192.168.65.7”, nazwa: „brak: ns1001-b”, ping po IP: OK\nużytkownika: resolv „nameserver 127.0.0.11”, nazwa i alias: OK, ping do domyślnego mostu: 0 received\nhost: interfejsy hosta Dockera — lo, eth0, docker0, 10 mostów br-<id> i 4 interfejsów veth\nnone: lo UNKNOWN 127.0.0.1/8 ::1/128\nmacvlan: eth0@if3 UP 192.168.250.11/24, macvlan mode bridge, ping m1→m2: 1 received\n\ntcpdump na docker0: IP 172.17.0.2 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64\ntcpdump na eth0:    IP 192.168.65.3 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64\nreguła: -A POSTROUTING -s 172.17.0.0/16 ! -o docker0 -j MASQUERADE\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Który sterownik wybrać",
+      "body": "1. Aplikacje i ich zależności na jednym hoście: sieć użytkownika (bridge) — DNS po nazwach, izolacja od innych projektów, publikacja tylko tego, co musi być dostępne z zewnątrz.\n2. Segmentacja: kilka sieci użytkownika (frontend, backend, db) i kontenery podłączone tylko do potrzebnych (lekcja 10/03); internal: true dla sieci bez wyjścia na świat.\n3. host: gdy potrzebujesz pełnej wydajności sieci lub dostępu do interfejsów hosta (narzędzia diagnostyczne, agent monitoringu, niektóre serwery UDP) — świadomie, bo znika izolacja i pojawiają się konflikty portów.\n4. none: zadania wsadowe bez sieci (przetwarzanie plików) — minimalna powierzchnia ataku.\n5. macvlan/ipvlan: urządzenia i usługi, które muszą mieć adres w LAN (np. legacy, multicast, integracje wymagające stałego IP), ze świadomością, że host domyślnie nie rozmawia z własnymi kontenerami macvlan.\n6. overlay: wiele hostów w Swarm; w Kubernetes rolę tę przejmuje CNI (lekcja 10/05).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Droga pakietu: veth, docker0, MASQUERADE",
+      "body": "Kontener ma eth0 (koniec pary veth) z adresem 172.17.0.2 i trasą domyślną przez 172.17.0.1 (adres docker0). Drugi koniec veth jest portem mostu: 254: veth0106e07@services1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master docker0 stat… Pakiet do świata trafia na docker0, host go przekazuje (ip_forward) i w postrouting reguła „-A POSTROUTING -s 172.17.0.0/16 ! -o docker0 -j MASQUERADE” podmienia źródło na adres interfejsu wyjściowego.\n\nLaboratorium złapało to samo żądanie ICMP po obu stronach jednocześnie: na docker0 — „IP 172.17.0.2 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64” (adres kontenera), na eth0 hosta Dockera — „IP 192.168.65.3 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64” (adres hosta po NAT). Odpowiedź wraca na adres hosta, conntrack odwraca translację i dostarcza ją do kontenera. W Docker Desktop „host Dockera” to maszyna wirtualna (WSL2/Hyper-V/Apple Virtualization), a nie Twój Windows czy macOS — dlatego jej eth0 ma adres z wewnętrznej podsieci Docker Desktop.",
+      "code": null,
+      "image": "netsec/ns10-01-3.svg",
+      "imageAlt": "Droga pakietu. Kontener: eth0 172.17.0.2: default via 172.17.0.1: veth. docker0: port mostu: ip_forward: źródło: kontener. eth0 hosta: MASQUERADE: źródło: host: conntrack wraca. tcpdump jednocześnie na docker0 i eth0."
+    },
+    {
+      "type": "USAGE",
+      "heading": "host, none, macvlan w praktyce",
+      "body": "--network host: kontener widzi wszystkie interfejsy hosta Dockera (lo, eth0, docker0, 10 mostów br-<id> i 4 interfejsów veth w laboratorium), słucha bezpośrednio na portach hosta (-p jest ignorowane), localhost to localhost hosta. Konsekwencje: brak izolacji sieciowej, konflikty portów, aplikacja widzi ruch hosta (np. może się podpiąć do usług na 127.0.0.1 hosta). W Docker Desktop host network dotyczy maszyny wirtualnej (nowsze wersje oferują opcjonalne mapowanie na hosta).\n\n--network none: lo UNKNOWN 127.0.0.1/8 ::1/128 — brak jakiejkolwiek łączności. macvlan w laboratorium: kontener z interfejsem „macvlan mode bridge” i adresem 192.168.250.11 w podsieci rodzica, łączność między kontenerami macvlan działa. W prawdziwym LAN switch musi akceptować wiele MAC na porcie (port security!), a host domyślnie nie dosięga swoich kontenerów macvlan (potrzebny dodatkowy interfejs macvlan na hoście). Na Wi-Fi macvlan zwykle nie działa (punkty dostępu odrzucają obce MAC) — wtedy ipvlan.",
+      "code": null,
+      "image": "netsec/ns10-01-4.svg",
+      "imageAlt": "Kiedy który. Aplikacje: sieć użytkownika: segmentacja: internal: true. Wyjątki: host: agent, narzędzia: none: batch: macvlan: adres w LAN. Pułapki: pule vs VPN: Wi-Fi i port security: MTU overlay. default-address-pools w daemon.json."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki sterowników",
+      "body": "Kontenery w domyślnym moście „nie widzą się po nazwie” — rozwiązanie to sieć użytkownika, nie wpisy w /etc/hosts ani --link. Kontener z --network host w produkcji „bo szybciej” — utrata izolacji i konflikty portów; publikacja -p z host network nic nie robi. Domyślne pule adresów Dockera (172.17.0.0/16, 172.18–31.x, 192.168.x przy wyczerpaniu) kolidują z sieciami firmowymi i VPN — ustaw default-address-pools.\n\nInne: macvlan na Wi-Fi lub z port security, overlay bez otwartych portów 4789/UDP (VXLAN), 7946 i 2377 między węzłami, MTU overlay większe niż ścieżki (VXLAN dodaje 50 B — 09/10 etap 5), zakładanie, że ruch między sieciami użytkownika jest możliwy (jest izolowany — potrzebny docker network connect), DNS 127.0.0.11 niedostępny z --network host (tam działa resolv.conf hosta).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Dla Java developera",
+      "body": "Testcontainers tworzy dla testów osobne sieci użytkownika (Network.newNetwork()) — kontenery łączą się po aliasach (withNetworkAliases(\"db\")), a test z hosta przez zmapowany port (getMappedPort). Aplikacja Spring w kontenerze łączy się z bazą po nazwie usługi (jdbc:postgresql://db:5432/app), nie po localhost (lekcja 10/02). Wbudowany DNS Dockera ma TTL 600 s dla rekordów — przy restartach kontenerów z nowym IP JVM może trzymać stary adres zgodnie z networkaddress.cache.ttl (lekcja 05/03).\n\nDiagnoza: docker network inspect (kto jest w sieci, jakie adresy), docker exec … ip route / cat /etc/resolv.conf, docker run --rm --network container:<app> nicolaka/netshoot (narzędzia w przestrzeni aplikacji), docker run --rm --network host --privileged … tcpdump -i docker0 (widok mostu, jak w laboratorium).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Sieć kontenerów na skróty",
+      "body": "Domyślny most z --link, host network dla aplikacji, publikowanie bazy i kolidujące pule adresów.",
+      "code": "docker run -d --name db postgres:18\ndocker run -d --name app --link db:db myapp                  # przestarzałe --link w domyślnym moście\ndocker run -d --network host myapp                            # brak izolacji, -p ignorowane\ndocker run -d -p 5432:5432 postgres:18                        # baza na wszystkich interfejsach hosta\n\n# /etc/docker/daemon.json — brak pul: 172.18.0.0/16 koliduje z VPN firmy\n{}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Sieci użytkownika, aliasy i kontrolowane pule",
+      "body": "Sieć projektu z DNS, baza bez publikacji portu, aplikacja publikowana na localhost lub przez proxy, pule adresów spoza sieci firmowej.",
+      "code": "docker network create --subnet 10.123.0.0/24 shop-net\ndocker run -d --name db --network shop-net --network-alias db postgres:18          # bez -p\ndocker run -d --name app --network shop-net -p 127.0.0.1:8080:8080 \\\n  -e SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/shop myapp\n\n# /etc/docker/daemon.json\n{\n  \"default-address-pools\": [ { \"base\": \"10.200.0.0/16\", \"size\": 24 } ],\n  \"bip\": \"10.199.0.1/24\"\n}\n\n# diagnoza\ndocker network inspect shop-net\ndocker run --rm --network container:app nicolaka/netshoot dig db"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "bridge domyślny (docker0): brak DNS po nazwach, NAT; sieć użytkownika (br-<id>): wbudowany DNS 127.0.0.11, aliasy, izolacja od innych sieci; host: stos hosta, brak izolacji i NAT, -p ignorowane; none: tylko lo; macvlan/ipvlan: adres w LAN, uwaga na Wi-Fi, port security i komunikację z hostem; overlay: wiele hostów (VXLAN 4789/UDP). Pakiet: eth0 kontenera → veth → most → ip_forward → MASQUERADE → interfejs hosta. default-address-pools przeciw kolizjom z VPN. W Docker Desktop host Dockera to VM.\n\nŹródła:\nDocker: Networking overview — https://docs.docker.com/engine/network/\nDocker: Bridge network driver — https://docs.docker.com/engine/network/drivers/bridge/\nDocker: Host network driver — https://docs.docker.com/engine/network/drivers/host/\nDocker: Macvlan network driver — https://docs.docker.com/engine/network/drivers/macvlan/\nDocker: Overlay network driver — https://docs.docker.com/engine/network/drivers/overlay/\nDocker: Packet filtering and firewalls — https://docs.docker.com/engine/network/packet-filtering-firewalls/\nTestcontainers: Networking — https://java.testcontainers.org/features/networking/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Brak DNS po nazwach — przygotuj analizę i test poprawki.\nKontener app nie rozwiązuje nazwy db, ping po IP działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: bridge_name.",
+      "solution": "Wniosek: Oba kontenery w domyślnym moście.\nSprawdzenie: getent hosts db; cat /etc/resolv.conf.\nOdbiór: Sieć użytkownika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontenery z różnych projektów się nie widzą — przygotuj analizę i test poprawki.\nUsługa z projektu A nie łączy się z B.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: izolacja.",
+      "solution": "Wniosek: Różne sieci użytkownika są izolowane.\nSprawdzenie: docker network inspect obu.\nOdbiór: docker network connect lub wspólna sieć.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "host network i konflikt portów — przygotuj analizę i test poprawki.\nDruga instancja z --network host nie startuje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Brak izolacji.",
+      "solution": "Wniosek: Port zajęty na hoście.\nSprawdzenie: ss -tlnp na hoście.\nOdbiór: Sieć bridge i publikacja portów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "-p ignorowane — przygotuj analizę i test poprawki.\ndocker run --network host -p 9000:8080 — aplikacja słucha na 8080, nie na 9000.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. host.",
+      "solution": "Wniosek: W host network nie ma DNAT.\nSprawdzenie: docker inspect NetworkMode.\nOdbiór: Konfiguracja portu w aplikacji lub bridge.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolizja z VPN — przygotuj analizę i test poprawki.\nPo uruchomieniu Compose brak dostępu do firmowego 172.20.x.x.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pule.",
+      "solution": "Wniosek: Docker utworzył sieć w zakresie firmy.\nSprawdzenie: ip route na hoście.\nOdbiór: default-address-pools.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "macvlan na Wi-Fi — przygotuj analizę i test poprawki.\nKontener macvlan na laptopie nie ma łączności.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. macvlan.",
+      "solution": "Wniosek: Punkt dostępu odrzuca obce MAC.\nSprawdzenie: tcpdump, typ interfejsu rodzica.\nOdbiór: ipvlan lub bridge.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Host nie widzi kontenera macvlan — przygotuj analizę i test poprawki.\nZ hosta nie da się połączyć z kontenerem macvlan, z innych maszyn tak.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Znana właściwość.",
+      "solution": "Wniosek: Ograniczenie macvlan (rodzic nie rozmawia z podinterfejsami).\nSprawdzenie: Test z innej maszyny.\nOdbiór: Interfejs macvlan na hoście.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port security na switchu — przygotuj analizę i test poprawki.\nPo wdrożeniu macvlan port switcha zablokował się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. macvlan w LAN.",
+      "solution": "Wniosek: Wiele MAC na porcie narusza port security.\nSprawdzenie: Logi switcha.\nOdbiór: Uzgodnienie z zespołem sieci, ipvlan.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Overlay bez łączności — przygotuj analizę i test poprawki.\nKontenery na różnych węzłach Swarm nie widzą się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. VXLAN.",
+      "solution": "Wniosek: Zablokowany UDP 4789 / 7946.\nSprawdzenie: tcpdump udp port 4789.\nOdbiór: Otwarcie portów między węzłami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duże odpowiedzi w overlay — przygotuj analizę i test poprawki.\nNa overlay duże odpowiedzi wiszą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 09/10 etap 5.",
+      "solution": "Wniosek: MTU 1500 w kontenerze przy VXLAN.\nSprawdzenie: ping -M do między kontenerami.\nOdbiór: MTU sieci overlay (np. 1450).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak Internetu w kontenerze — przygotuj analizę i test poprawki.\nKontener nie wychodzi na świat, inne działają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: MASQUERADE.",
+      "solution": "Wniosek: Sieć z internal: true lub brak MASQUERADE.\nSprawdzenie: docker network inspect (Internal), iptables -t nat.\nOdbiór: Właściwa sieć.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "none w zadaniu, które potrzebuje sieci — przygotuj analizę i test poprawki.\nZadanie wsadowe nie pobiera danych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. none.",
+      "solution": "Wniosek: --network none.\nSprawdzenie: docker inspect.\nOdbiór: Odpowiednia sieć.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Partner widzi adres hosta — przygotuj analizę i test poprawki.\nAllowlista partnera zawiera adres kontenera, połączenia odrzucane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: trace.",
+      "solution": "Wniosek: MASQUERADE — partner widzi adres hosta.\nSprawdzenie: tcpdump na wyjściu.\nOdbiór: Allowlista z adresem NAT/egress.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Docker Desktop i host network — przygotuj analizę i test poprawki.\nAplikacja z --network host na Windows nie jest dostępna z przeglądarki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. VM.",
+      "solution": "Wniosek: Host Dockera to VM, nie Windows.\nSprawdzenie: docker run --network host ip addr.\nOdbiór: Publikacja portów lub tryb host networking Docker Desktop.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS 127.0.0.11 nie odpowiada — przygotuj analizę i test poprawki.\nW kontenerze z host network nazwy kontenerów nie działają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 127.0.0.11.",
+      "solution": "Wniosek: Wbudowany DNS działa tylko w sieciach użytkownika.\nSprawdzenie: resolv.conf.\nOdbiór: Sieć użytkownika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy integracyjne kolidują — przygotuj analizę i test poprawki.\nRównoległe testy Testcontainers łączą się z cudzymi bazami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Testcontainers.",
+      "solution": "Wniosek: Wspólna sieć i te same aliasy.\nSprawdzenie: Network.newNetwork per test/klasę.\nOdbiór: Osobne sieci.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stary IP po restarcie — przygotuj analizę i test poprawki.\nPo restarcie bazy aplikacja łączy się ze starym adresem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 05/03.",
+      "solution": "Wniosek: Cache DNS w JVM.\nSprawdzenie: networkaddress.cache.ttl.\nOdbiór: Krótki TTL cache JVM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nieznane mosty br-* — przygotuj analizę i test poprawki.\nNa serwerze dziesiątki interfejsów br-* i veth.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Higiena.",
+      "solution": "Wniosek: Pozostałości po projektach i testach.\nSprawdzenie: docker network ls, prune.\nOdbiór: docker network prune.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ruch między sieciami przez hosta — przygotuj analizę i test poprawki.\nKontener z sieci A łączy się z opublikowanym portem kontenera z sieci B przez adres hosta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Izolacja ≠ porty.",
+      "solution": "Wniosek: Publikacja portu obchodzi izolację sieci.\nSprawdzenie: Reguły DNAT.\nOdbiór: Publikacja na 127.0.0.1, jawne połączenia sieci.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Agent monitoringu w kontenerze — przygotuj analizę i test poprawki.\nAgent nie widzi interfejsów hosta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wyjątek uzasadniony.",
+      "solution": "Wniosek: Sieć bridge zamiast host.\nSprawdzenie: ip link w kontenerze.\nOdbiór: Świadome --network host dla agenta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Laboratorium: w domyślnym moście getent hosts ns1001-b → „brak: ns1001-b”, w sieci użytkownika → „10.123.0.3 ns1001-u2 ns1001-u2”. Wyjaśnij różnicę na podstawie resolv.conf obu kontenerów.",
+      "hint": "127.0.0.11.",
+      "solution": "Domyślny most: resolv.conf skopiowany z hosta („nameserver 192.168.65.7”) — zewnętrzny resolver nie zna nazw kontenerów. Sieć użytkownika: „nameserver 127.0.0.11” — wbudowany DNS Dockera zna nazwy i aliasy kontenerów w tej sieci i przekazuje resztę dalej."
+    },
+    {
+      "prompt": "Śledzenie pakietu: docker0 — „IP 172.17.0.2 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64”; eth0 — „IP 192.168.65.3 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64”. Wskaż miejsce i regułę translacji.",
+      "hint": "postrouting.",
+      "solution": "Pakiet opuszcza kontener z adresem 172.17.0.2 (widać na docker0), host przekazuje go na eth0, w postrouting reguła „-A POSTROUTING -s 172.17.0.0/16 ! -o docker0 -j MASQUERADE” podmienia źródło na adres eth0 hosta Dockera. Odpowiedź wraca na adres hosta, conntrack odwraca NAT — na docker0 widać odpowiedź do 172.17.0.2."
+    },
+    {
+      "prompt": "Kontener z sieci użytkownika pingował kontener z domyślnego mostu: 1 packets transmitted, 0 received, 100% packet loss, time 0ms. Dlaczego i jak umożliwić tę komunikację bez publikowania portów?",
+      "hint": "Izolacja sieci.",
+      "solution": "Docker izoluje ruch między różnymi mostami (łańcuchy DOCKER-ISOLATION / DOCKER-FORWARD). Rozwiązanie: docker network connect <sieć> <kontener> — kontener dostaje drugi interfejs w tej sieci; lepiej od razu umieścić usługi, które mają rozmawiać, we wspólnej sieci użytkownika."
+    },
+    {
+      "prompt": "Porównaj dla aplikacji Spring: sieć użytkownika z -p 127.0.0.1:8080:8080 oraz --network host. Wymień 4 różnice.",
+      "hint": "Izolacja, porty, DNS, localhost.",
+      "solution": "Sieć użytkownika: własna przestrzeń (izolacja), publikacja przez DNAT tylko na localhost hosta, DNS po nazwach kontenerów (127.0.0.11), localhost = sam kontener. host: brak izolacji, aplikacja słucha bezpośrednio na portach hosta (konflikty, -p ignorowane), DNS z resolv.conf hosta (brak nazw kontenerów), localhost = host (dostęp do usług hosta na 127.0.0.1)."
+    },
+    {
+      "prompt": "Interfejsy widoczne z --network host w laboratorium: lo, eth0, docker0, 10 mostów br-<id> i 4 interfejsów veth. Co z tego wynika dla bezpieczeństwa kontenera z host network?",
+      "hint": "Widok hosta.",
+      "solution": "Kontener widzi i może używać wszystkich interfejsów hosta Dockera, w tym mostów innych projektów; może słuchać na dowolnym porcie hosta, łączyć się z usługami hosta na 127.0.0.1 i (z uprawnieniami) podsłuchiwać ruch. Przejęcie takiego kontenera daje znacznie większy zasięg niż kontenera w bridge."
+    },
+    {
+      "prompt": "Firma ma VPN 172.16.0.0/12. Po uruchomieniu kilku projektów Compose część pracowników traci dostęp do serwerów firmowych. Wyjaśnij i podaj konfigurację daemon.json.",
+      "hint": "Pule.",
+      "solution": "Docker przydziela sieciom użytkownika kolejne podsieci 172.17–31.0.0/16 — mieszczą się w 172.16.0.0/12 i trasy do nich (most lokalny) wygrywają z trasą VPN. Rozwiązanie: { \"bip\": \"10.199.0.1/24\", \"default-address-pools\": [ { \"base\": \"10.200.0.0/16\", \"size\": 24 } ] } i odtworzenie sieci."
+    },
+    {
+      "prompt": "Utwórz sieć macvlan dla kontenera, który musi mieć adres 192.168.1.50 w biurowej sieci 192.168.1.0/24 (brama .1, interfejs eth0). Jakie są dwa ograniczenia, o których trzeba powiedzieć zespołowi sieci?",
+      "hint": "MAC i host.",
+      "solution": "docker network create -d macvlan --subnet 192.168.1.0/24 --gateway 192.168.1.1 -o parent=eth0 lan; docker run --network lan --ip 192.168.1.50 … Ograniczenia: dodatkowy adres MAC na porcie switcha (port security, limity MAC), host nie komunikuje się z kontenerem macvlan bez dodatkowego interfejsu macvlan na hoście; adres musi być wykluczony z puli DHCP."
+    },
+    {
+      "prompt": "Sieć użytkownika z inspect: ns1001-u1 10.123.0.2/24; ns1001-u2 10.123.0.3/24, brama 10.123.0.1. Jaki adres ma interfejs br-018508c8e06c na hoście i jak go sprawdzić?",
+      "hint": "Brama = adres mostu.",
+      "solution": "Most br-018508c8e06c ma adres bramy 10.123.0.1/24 (ip addr show br-018508c8e06c w przestrzeni hosta Dockera — w Docker Desktop: docker run --rm --network host … ip addr). Kontenery mają trasę domyślną przez ten adres."
+    },
+    {
+      "prompt": "W testach Testcontainers dwa równoległe testy uruchamiają kontener z aliasem db we wspólnej sieci. Co się stanie i jak to naprawić?",
+      "hint": "Duplikaty aliasów.",
+      "solution": "Wbudowany DNS zwróci oba adresy dla db (round-robin) — test A może połączyć się z bazą testu B (losowe błędy, wycieki danych między testami). Naprawa: Network.newNetwork() na klasę/test, aliasy unikalne w obrębie sieci, sprzątanie sieci po testach."
+    },
+    {
+      "prompt": "Kontener z --network host nie rozwiązuje nazwy db, choć kontener db jest w sieci shop-net. Wyjaśnij i zaproponuj dwa rozwiązania.",
+      "hint": "127.0.0.11 tylko w sieciach użytkownika.",
+      "solution": "W host network kontener używa resolv.conf hosta, a wbudowany DNS Dockera (127.0.0.11) obsługuje tylko kontenery w sieciach użytkownika. Rozwiązania: przenieść kontener do shop-net (zalecane) lub łączyć się przez opublikowany port db na localhost hosta (wymaga publikacji, zwykle niepożądane dla bazy)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Brak DNS po nazwach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Port zajęty na hoście",
+        "B": "Oba kontenery w domyślnym moście",
+        "C": "Różne sieci użytkownika są izolowane",
+        "D": "W host network nie ma DNAT"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: bridge_name.",
+      "code": "Kontener app nie rozwiązuje nazwy db, ping po IP działa."
+    },
+    {
+      "question": "Brak DNS po nazwach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect obu",
+        "B": "docker inspect NetworkMode",
+        "C": "getent hosts db; cat /etc/resolv.conf",
+        "D": "ss -tlnp na hoście"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: bridge_name.",
+      "code": "Kontener app nie rozwiązuje nazwy db, ping po IP działa."
+    },
+    {
+      "question": "Brak DNS po nazwach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć użytkownika",
+        "B": "Sieć bridge i publikacja portów",
+        "C": "Konfiguracja portu w aplikacji lub bridge",
+        "D": "docker network connect lub wspólna sieć"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: bridge_name.",
+      "code": "Kontener app nie rozwiązuje nazwy db, ping po IP działa."
+    },
+    {
+      "question": "Kontenery z różnych projektów się nie widzą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "W host network nie ma DNAT",
+        "B": "Oba kontenery w domyślnym moście",
+        "C": "Port zajęty na hoście",
+        "D": "Różne sieci użytkownika są izolowane"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: izolacja.",
+      "code": "Usługa z projektu A nie łączy się z B."
+    },
+    {
+      "question": "Kontenery z różnych projektów się nie widzą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db; cat /etc/resolv.conf",
+        "B": "ss -tlnp na hoście",
+        "C": "docker inspect NetworkMode",
+        "D": "docker network inspect obu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: izolacja.",
+      "code": "Usługa z projektu A nie łączy się z B."
+    },
+    {
+      "question": "Kontenery z różnych projektów się nie widzą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć bridge i publikacja portów",
+        "B": "Sieć użytkownika",
+        "C": "docker network connect lub wspólna sieć",
+        "D": "Konfiguracja portu w aplikacji lub bridge"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: izolacja.",
+      "code": "Usługa z projektu A nie łączy się z B."
+    },
+    {
+      "question": "host network i konflikt portów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Oba kontenery w domyślnym moście",
+        "B": "Port zajęty na hoście",
+        "C": "Różne sieci użytkownika są izolowane",
+        "D": "W host network nie ma DNAT"
+      },
+      "correct": "B",
+      "explanation": "Brak izolacji.",
+      "code": "Druga instancja z --network host nie startuje."
+    },
+    {
+      "question": "host network i konflikt portów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp na hoście",
+        "B": "docker network inspect obu",
+        "C": "docker inspect NetworkMode",
+        "D": "getent hosts db; cat /etc/resolv.conf"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Brak izolacji.",
+      "code": "Druga instancja z --network host nie startuje."
+    },
+    {
+      "question": "host network i konflikt portów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć użytkownika",
+        "B": "Sieć bridge i publikacja portów",
+        "C": "docker network connect lub wspólna sieć",
+        "D": "Konfiguracja portu w aplikacji lub bridge"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Brak izolacji.",
+      "code": "Druga instancja z --network host nie startuje."
+    },
+    {
+      "question": "-p ignorowane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "W host network nie ma DNAT",
+        "B": "Różne sieci użytkownika są izolowane",
+        "C": "Oba kontenery w domyślnym moście",
+        "D": "Port zajęty na hoście"
+      },
+      "correct": "A",
+      "explanation": "host.",
+      "code": "docker run --network host -p 9000:8080 — aplikacja słucha na 8080, nie na 9000."
+    },
+    {
+      "question": "-p ignorowane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db; cat /etc/resolv.conf",
+        "B": "ss -tlnp na hoście",
+        "C": "docker network inspect obu",
+        "D": "docker inspect NetworkMode"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. host.",
+      "code": "docker run --network host -p 9000:8080 — aplikacja słucha na 8080, nie na 9000."
+    },
+    {
+      "question": "-p ignorowane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "docker network connect lub wspólna sieć",
+        "B": "Sieć bridge i publikacja portów",
+        "C": "Konfiguracja portu w aplikacji lub bridge",
+        "D": "Sieć użytkownika"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. host.",
+      "code": "docker run --network host -p 9000:8080 — aplikacja słucha na 8080, nie na 9000."
+    },
+    {
+      "question": "Kolizja z VPN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Docker utworzył sieć w zakresie firmy",
+        "B": "Port zajęty na hoście",
+        "C": "Oba kontenery w domyślnym moście",
+        "D": "Różne sieci użytkownika są izolowane"
+      },
+      "correct": "A",
+      "explanation": "Pule.",
+      "code": "Po uruchomieniu Compose brak dostępu do firmowego 172.20.x.x."
+    },
+    {
+      "question": "Kolizja z VPN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect obu",
+        "B": "ip route na hoście",
+        "C": "getent hosts db; cat /etc/resolv.conf",
+        "D": "ss -tlnp na hoście"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pule.",
+      "code": "Po uruchomieniu Compose brak dostępu do firmowego 172.20.x.x."
+    },
+    {
+      "question": "Kolizja z VPN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "docker network connect lub wspólna sieć",
+        "B": "Sieć bridge i publikacja portów",
+        "C": "Sieć użytkownika",
+        "D": "default-address-pools"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pule.",
+      "code": "Po uruchomieniu Compose brak dostępu do firmowego 172.20.x.x."
+    },
+    {
+      "question": "macvlan na Wi-Fi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne sieci użytkownika są izolowane",
+        "B": "Port zajęty na hoście",
+        "C": "Punkt dostępu odrzuca obce MAC",
+        "D": "Oba kontenery w domyślnym moście"
+      },
+      "correct": "C",
+      "explanation": "macvlan.",
+      "code": "Kontener macvlan na laptopie nie ma łączności."
+    },
+    {
+      "question": "macvlan na Wi-Fi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump, typ interfejsu rodzica",
+        "B": "ss -tlnp na hoście",
+        "C": "docker network inspect obu",
+        "D": "getent hosts db; cat /etc/resolv.conf"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. macvlan.",
+      "code": "Kontener macvlan na laptopie nie ma łączności."
+    },
+    {
+      "question": "macvlan na Wi-Fi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć użytkownika",
+        "B": "Sieć bridge i publikacja portów",
+        "C": "docker network connect lub wspólna sieć",
+        "D": "ipvlan lub bridge"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. macvlan.",
+      "code": "Kontener macvlan na laptopie nie ma łączności."
+    },
+    {
+      "question": "Host nie widzi kontenera macvlan — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Oba kontenery w domyślnym moście",
+        "B": "Ograniczenie macvlan (rodzic nie rozmawia z podinterfejsami)",
+        "C": "Port zajęty na hoście",
+        "D": "Różne sieci użytkownika są izolowane"
+      },
+      "correct": "B",
+      "explanation": "Znana właściwość.",
+      "code": "Z hosta nie da się połączyć z kontenerem macvlan, z innych maszyn tak."
+    },
+    {
+      "question": "Host nie widzi kontenera macvlan — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp na hoście",
+        "B": "getent hosts db; cat /etc/resolv.conf",
+        "C": "Test z innej maszyny",
+        "D": "docker network inspect obu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Znana właściwość.",
+      "code": "Z hosta nie da się połączyć z kontenerem macvlan, z innych maszyn tak."
+    },
+    {
+      "question": "Host nie widzi kontenera macvlan — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć bridge i publikacja portów",
+        "B": "docker network connect lub wspólna sieć",
+        "C": "Sieć użytkownika",
+        "D": "Interfejs macvlan na hoście"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Znana właściwość.",
+      "code": "Z hosta nie da się połączyć z kontenerem macvlan, z innych maszyn tak."
+    },
+    {
+      "question": "Port security na switchu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne sieci użytkownika są izolowane",
+        "B": "Port zajęty na hoście",
+        "C": "Wiele MAC na porcie narusza port security",
+        "D": "Oba kontenery w domyślnym moście"
+      },
+      "correct": "C",
+      "explanation": "macvlan w LAN.",
+      "code": "Po wdrożeniu macvlan port switcha zablokował się."
+    },
+    {
+      "question": "Port security na switchu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi switcha",
+        "B": "docker network inspect obu",
+        "C": "ss -tlnp na hoście",
+        "D": "getent hosts db; cat /etc/resolv.conf"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. macvlan w LAN.",
+      "code": "Po wdrożeniu macvlan port switcha zablokował się."
+    },
+    {
+      "question": "Port security na switchu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć bridge i publikacja portów",
+        "B": "Uzgodnienie z zespołem sieci, ipvlan",
+        "C": "docker network connect lub wspólna sieć",
+        "D": "Sieć użytkownika"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. macvlan w LAN.",
+      "code": "Po wdrożeniu macvlan port switcha zablokował się."
+    },
+    {
+      "question": "Overlay bez łączności — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zablokowany UDP 4789 / 7946",
+        "B": "Różne sieci użytkownika są izolowane",
+        "C": "Port zajęty na hoście",
+        "D": "Oba kontenery w domyślnym moście"
+      },
+      "correct": "A",
+      "explanation": "VXLAN.",
+      "code": "Kontenery na różnych węzłach Swarm nie widzą się."
+    },
+    {
+      "question": "Overlay bez łączności — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect obu",
+        "B": "ss -tlnp na hoście",
+        "C": "getent hosts db; cat /etc/resolv.conf",
+        "D": "tcpdump udp port 4789"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. VXLAN.",
+      "code": "Kontenery na różnych węzłach Swarm nie widzą się."
+    },
+    {
+      "question": "Overlay bez łączności — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć bridge i publikacja portów",
+        "B": "docker network connect lub wspólna sieć",
+        "C": "Otwarcie portów między węzłami",
+        "D": "Sieć użytkownika"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. VXLAN.",
+      "code": "Kontenery na różnych węzłach Swarm nie widzą się."
+    },
+    {
+      "question": "Duże odpowiedzi w overlay — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Port zajęty na hoście",
+        "B": "MTU 1500 w kontenerze przy VXLAN",
+        "C": "Oba kontenery w domyślnym moście",
+        "D": "Różne sieci użytkownika są izolowane"
+      },
+      "correct": "B",
+      "explanation": "09/10 etap 5.",
+      "code": "Na overlay duże odpowiedzi wiszą."
+    },
+    {
+      "question": "Duże odpowiedzi w overlay — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ping -M do między kontenerami",
+        "B": "docker network inspect obu",
+        "C": "getent hosts db; cat /etc/resolv.conf",
+        "D": "ss -tlnp na hoście"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 09/10 etap 5.",
+      "code": "Na overlay duże odpowiedzi wiszą."
+    },
+    {
+      "question": "Duże odpowiedzi w overlay — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć bridge i publikacja portów",
+        "B": "MTU sieci overlay (np. 1450)",
+        "C": "Sieć użytkownika",
+        "D": "docker network connect lub wspólna sieć"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 09/10 etap 5.",
+      "code": "Na overlay duże odpowiedzi wiszą."
+    },
+    {
+      "question": "Brak Internetu w kontenerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Oba kontenery w domyślnym moście",
+        "B": "Port zajęty na hoście",
+        "C": "Sieć z internal: true lub brak MASQUERADE",
+        "D": "Różne sieci użytkownika są izolowane"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: MASQUERADE.",
+      "code": "Kontener nie wychodzi na świat, inne działają."
+    },
+    {
+      "question": "Brak Internetu w kontenerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp na hoście",
+        "B": "getent hosts db; cat /etc/resolv.conf",
+        "C": "docker network inspect obu",
+        "D": "docker network inspect (Internal), iptables -t nat"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: MASQUERADE.",
+      "code": "Kontener nie wychodzi na świat, inne działają."
+    },
+    {
+      "question": "Brak Internetu w kontenerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Właściwa sieć",
+        "B": "Sieć użytkownika",
+        "C": "docker network connect lub wspólna sieć",
+        "D": "Sieć bridge i publikacja portów"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: MASQUERADE.",
+      "code": "Kontener nie wychodzi na świat, inne działają."
+    },
+    {
+      "question": "none w zadaniu, które potrzebuje sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Port zajęty na hoście",
+        "B": "Różne sieci użytkownika są izolowane",
+        "C": "--network none",
+        "D": "Oba kontenery w domyślnym moście"
+      },
+      "correct": "C",
+      "explanation": "none.",
+      "code": "Zadanie wsadowe nie pobiera danych."
+    },
+    {
+      "question": "none w zadaniu, które potrzebuje sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect obu",
+        "B": "docker inspect",
+        "C": "ss -tlnp na hoście",
+        "D": "getent hosts db; cat /etc/resolv.conf"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. none.",
+      "code": "Zadanie wsadowe nie pobiera danych."
+    },
+    {
+      "question": "none w zadaniu, które potrzebuje sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "docker network connect lub wspólna sieć",
+        "B": "Sieć użytkownika",
+        "C": "Sieć bridge i publikacja portów",
+        "D": "Odpowiednia sieć"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. none.",
+      "code": "Zadanie wsadowe nie pobiera danych."
+    },
+    {
+      "question": "Partner widzi adres hosta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "MASQUERADE — partner widzi adres hosta",
+        "B": "Port zajęty na hoście",
+        "C": "Oba kontenery w domyślnym moście",
+        "D": "Różne sieci użytkownika są izolowane"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: trace.",
+      "code": "Allowlista partnera zawiera adres kontenera, połączenia odrzucane."
+    },
+    {
+      "question": "Partner widzi adres hosta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db; cat /etc/resolv.conf",
+        "B": "ss -tlnp na hoście",
+        "C": "docker network inspect obu",
+        "D": "tcpdump na wyjściu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: trace.",
+      "code": "Allowlista partnera zawiera adres kontenera, połączenia odrzucane."
+    },
+    {
+      "question": "Partner widzi adres hosta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć użytkownika",
+        "B": "docker network connect lub wspólna sieć",
+        "C": "Allowlista z adresem NAT/egress",
+        "D": "Sieć bridge i publikacja portów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: trace.",
+      "code": "Allowlista partnera zawiera adres kontenera, połączenia odrzucane."
+    },
+    {
+      "question": "Docker Desktop i host network — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne sieci użytkownika są izolowane",
+        "B": "Host Dockera to VM, nie Windows",
+        "C": "Oba kontenery w domyślnym moście",
+        "D": "Port zajęty na hoście"
+      },
+      "correct": "B",
+      "explanation": "VM.",
+      "code": "Aplikacja z --network host na Windows nie jest dostępna z przeglądarki."
+    },
+    {
+      "question": "Docker Desktop i host network — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect obu",
+        "B": "docker run --network host ip addr",
+        "C": "ss -tlnp na hoście",
+        "D": "getent hosts db; cat /etc/resolv.conf"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. VM.",
+      "code": "Aplikacja z --network host na Windows nie jest dostępna z przeglądarki."
+    },
+    {
+      "question": "Docker Desktop i host network — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "docker network connect lub wspólna sieć",
+        "B": "Sieć bridge i publikacja portów",
+        "C": "Publikacja portów lub tryb host networking Docker Desktop",
+        "D": "Sieć użytkownika"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. VM.",
+      "code": "Aplikacja z --network host na Windows nie jest dostępna z przeglądarki."
+    },
+    {
+      "question": "DNS 127.0.0.11 nie odpowiada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wbudowany DNS działa tylko w sieciach użytkownika",
+        "B": "Oba kontenery w domyślnym moście",
+        "C": "Różne sieci użytkownika są izolowane",
+        "D": "Port zajęty na hoście"
+      },
+      "correct": "A",
+      "explanation": "127.0.0.11.",
+      "code": "W kontenerze z host network nazwy kontenerów nie działają."
+    },
+    {
+      "question": "DNS 127.0.0.11 nie odpowiada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect obu",
+        "B": "ss -tlnp na hoście",
+        "C": "getent hosts db; cat /etc/resolv.conf",
+        "D": "resolv.conf"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 127.0.0.11.",
+      "code": "W kontenerze z host network nazwy kontenerów nie działają."
+    },
+    {
+      "question": "DNS 127.0.0.11 nie odpowiada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja portu w aplikacji lub bridge",
+        "B": "docker network connect lub wspólna sieć",
+        "C": "Sieć bridge i publikacja portów",
+        "D": "Sieć użytkownika"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 127.0.0.11.",
+      "code": "W kontenerze z host network nazwy kontenerów nie działają."
+    },
+    {
+      "question": "Testy integracyjne kolidują — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólna sieć i te same aliasy",
+        "B": "Oba kontenery w domyślnym moście",
+        "C": "Port zajęty na hoście",
+        "D": "Różne sieci użytkownika są izolowane"
+      },
+      "correct": "A",
+      "explanation": "Testcontainers.",
+      "code": "Równoległe testy Testcontainers łączą się z cudzymi bazami."
+    },
+    {
+      "question": "Testy integracyjne kolidują — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect obu",
+        "B": "Network.newNetwork per test/klasę",
+        "C": "ss -tlnp na hoście",
+        "D": "getent hosts db; cat /etc/resolv.conf"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Testcontainers.",
+      "code": "Równoległe testy Testcontainers łączą się z cudzymi bazami."
+    },
+    {
+      "question": "Testy integracyjne kolidują — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć użytkownika",
+        "B": "Sieć bridge i publikacja portów",
+        "C": "Osobne sieci",
+        "D": "docker network connect lub wspólna sieć"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Testcontainers.",
+      "code": "Równoległe testy Testcontainers łączą się z cudzymi bazami."
+    },
+    {
+      "question": "Stary IP po restarcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Cache DNS w JVM",
+        "B": "Różne sieci użytkownika są izolowane",
+        "C": "Oba kontenery w domyślnym moście",
+        "D": "Port zajęty na hoście"
+      },
+      "correct": "A",
+      "explanation": "05/03.",
+      "code": "Po restarcie bazy aplikacja łączy się ze starym adresem."
+    },
+    {
+      "question": "Stary IP po restarcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp na hoście",
+        "B": "getent hosts db; cat /etc/resolv.conf",
+        "C": "networkaddress.cache.ttl",
+        "D": "docker network inspect obu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 05/03.",
+      "code": "Po restarcie bazy aplikacja łączy się ze starym adresem."
+    },
+    {
+      "question": "Stary IP po restarcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "docker network connect lub wspólna sieć",
+        "B": "Krótki TTL cache JVM",
+        "C": "Sieć użytkownika",
+        "D": "Sieć bridge i publikacja portów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 05/03.",
+      "code": "Po restarcie bazy aplikacja łączy się ze starym adresem."
+    },
+    {
+      "question": "Nieznane mosty br-* — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Oba kontenery w domyślnym moście",
+        "B": "Różne sieci użytkownika są izolowane",
+        "C": "Port zajęty na hoście",
+        "D": "Pozostałości po projektach i testach"
+      },
+      "correct": "D",
+      "explanation": "Higiena.",
+      "code": "Na serwerze dziesiątki interfejsów br-* i veth."
+    },
+    {
+      "question": "Nieznane mosty br-* — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network ls, prune",
+        "B": "docker network inspect obu",
+        "C": "getent hosts db; cat /etc/resolv.conf",
+        "D": "ss -tlnp na hoście"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Higiena.",
+      "code": "Na serwerze dziesiątki interfejsów br-* i veth."
+    },
+    {
+      "question": "Nieznane mosty br-* — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć bridge i publikacja portów",
+        "B": "Sieć użytkownika",
+        "C": "docker network prune",
+        "D": "docker network connect lub wspólna sieć"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Higiena.",
+      "code": "Na serwerze dziesiątki interfejsów br-* i veth."
+    },
+    {
+      "question": "Ruch między sieciami przez hosta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Port zajęty na hoście",
+        "B": "Publikacja portu obchodzi izolację sieci",
+        "C": "Oba kontenery w domyślnym moście",
+        "D": "Różne sieci użytkownika są izolowane"
+      },
+      "correct": "B",
+      "explanation": "Izolacja ≠ porty.",
+      "code": "Kontener z sieci A łączy się z opublikowanym portem kontenera z sieci B przez adres hosta."
+    },
+    {
+      "question": "Ruch między sieciami przez hosta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db; cat /etc/resolv.conf",
+        "B": "docker network inspect obu",
+        "C": "ss -tlnp na hoście",
+        "D": "Reguły DNAT"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Izolacja ≠ porty.",
+      "code": "Kontener z sieci A łączy się z opublikowanym portem kontenera z sieci B przez adres hosta."
+    },
+    {
+      "question": "Ruch między sieciami przez hosta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć użytkownika",
+        "B": "Publikacja na 127.0.0.1, jawne połączenia sieci",
+        "C": "Sieć bridge i publikacja portów",
+        "D": "docker network connect lub wspólna sieć"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Izolacja ≠ porty.",
+      "code": "Kontener z sieci A łączy się z opublikowanym portem kontenera z sieci B przez adres hosta."
+    },
+    {
+      "question": "Agent monitoringu w kontenerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sieć bridge zamiast host",
+        "B": "Różne sieci użytkownika są izolowane",
+        "C": "Port zajęty na hoście",
+        "D": "Oba kontenery w domyślnym moście"
+      },
+      "correct": "A",
+      "explanation": "Wyjątek uzasadniony.",
+      "code": "Agent nie widzi interfejsów hosta."
+    },
+    {
+      "question": "Agent monitoringu w kontenerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db; cat /etc/resolv.conf",
+        "B": "docker network inspect obu",
+        "C": "ip link w kontenerze",
+        "D": "ss -tlnp na hoście"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wyjątek uzasadniony.",
+      "code": "Agent nie widzi interfejsów hosta."
+    },
+    {
+      "question": "Agent monitoringu w kontenerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieć bridge i publikacja portów",
+        "B": "docker network connect lub wspólna sieć",
+        "C": "Sieć użytkownika",
+        "D": "Świadome --network host dla agenta"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wyjątek uzasadniony.",
+      "code": "Agent nie widzi interfejsów hosta."
+    },
+    {
+      "question": "Jak nazywa się domyślny most Dockera?",
+      "options": {
+        "A": "br0",
+        "B": "virbr0",
+        "C": "docker0",
+        "D": "cni0"
+      },
+      "correct": "C",
+      "explanation": "Sieć „bridge”."
+    },
+    {
+      "question": "Jak nazywają się mosty sieci użytkownika?",
+      "options": {
+        "A": "ovs0",
+        "B": "br-<id>",
+        "C": "docker1",
+        "D": "vethXXX"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki serwer DNS widzi kontener w sieci użytkownika?",
+      "options": {
+        "A": "127.0.0.11",
+        "B": "Brak",
+        "C": "172.17.0.1",
+        "D": "8.8.8.8"
+      },
+      "correct": "A",
+      "explanation": "Wbudowany DNS."
+    },
+    {
+      "question": "Czy kontenery w domyślnym moście rozwiązują swoje nazwy?",
+      "options": {
+        "A": "Tylko z host",
+        "B": "Tak",
+        "C": "Tylko IPv6",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co robi --network-alias?",
+      "options": {
+        "A": "Publikuje port",
+        "B": "Tworzy sieć",
+        "C": "Zmienia hostname systemu",
+        "D": "Dodaje dodatkową nazwę DNS kontenera w sieci"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: api."
+    },
+    {
+      "question": "Czy sieci użytkownika są domyślnie izolowane od siebie?",
+      "options": {
+        "A": "Tylko IPv4",
+        "B": "Tylko w Swarm",
+        "C": "Tak",
+        "D": "Nie"
+      },
+      "correct": "C",
+      "explanation": "DOCKER-ISOLATION."
+    },
+    {
+      "question": "Co oznacza --network host?",
+      "options": {
+        "A": "Kontener używa stosu sieciowego hosta",
+        "B": "Brak sieci",
+        "C": "Sieć macvlan",
+        "D": "Nowy most"
+      },
+      "correct": "A",
+      "explanation": "Brak izolacji."
+    },
+    {
+      "question": "Czy -p działa z --network host?",
+      "options": {
+        "A": "Tylko w Swarm",
+        "B": "Nie — jest ignorowane",
+        "C": "Tak",
+        "D": "Tylko dla UDP"
+      },
+      "correct": "B",
+      "explanation": "Brak DNAT."
+    },
+    {
+      "question": "Co ma kontener z --network none?",
+      "options": {
+        "A": "eth0 i lo",
+        "B": "Interfejsy hosta",
+        "C": "Tylko lo",
+        "D": "Adres z LAN"
+      },
+      "correct": "C",
+      "explanation": "Izolacja."
+    },
+    {
+      "question": "Co daje macvlan?",
+      "options": {
+        "A": "DNS po nazwach",
+        "B": "Tunel VXLAN",
+        "C": "NAT",
+        "D": "Własny MAC i IP kontenera w sieci fizycznej"
+      },
+      "correct": "D",
+      "explanation": "Jak osobne urządzenie."
+    },
+    {
+      "question": "Czym ipvlan różni się od macvlan?",
+      "options": {
+        "A": "Kontenery dzielą MAC rodzica",
+        "B": "Działa tylko w Swarm",
+        "C": "Ma własne MAC",
+        "D": "Nie ma IP"
+      },
+      "correct": "A",
+      "explanation": "L2/L3."
+    },
+    {
+      "question": "Jaki tunel wykorzystuje overlay Dockera?",
+      "options": {
+        "A": "IPsec zawsze",
+        "B": "VXLAN (UDP 4789)",
+        "C": "WireGuard",
+        "D": "GRE"
+      },
+      "correct": "B",
+      "explanation": "Swarm."
+    },
+    {
+      "question": "Która reguła daje kontenerom wyjście na świat?",
+      "options": {
+        "A": "MASQUERADE dla podsieci kontenerów",
+        "B": "REJECT",
+        "C": "DNAT",
+        "D": "LOG"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak zmienić domyślne pule adresów Dockera?",
+      "options": {
+        "A": "docker network prune",
+        "B": "--dns",
+        "C": "default-address-pools w daemon.json",
+        "D": "iptables"
+      },
+      "correct": "C",
+      "explanation": "Kolizje z VPN."
+    },
+    {
+      "question": "Czym jest „host Dockera” w Docker Desktop?",
+      "options": {
+        "A": "Kontenerem",
+        "B": "Routerem",
+        "C": "Windows/macOS bezpośrednio",
+        "D": "Maszyną wirtualną"
+      },
+      "correct": "D",
+      "explanation": "WSL2/Hyper-V."
+    },
+    {
+      "question": "Jak podłączyć działający kontener do drugiej sieci?",
+      "options": {
+        "A": "docker link",
+        "B": "docker network connect",
+        "C": "docker attach",
+        "D": "docker run --net"
+      },
+      "correct": "B",
+      "explanation": "Wiele sieci."
+    },
+    {
+      "question": "Jaki adres źródłowy miał ping na docker0 w laboratorium?",
+      "options": {
+        "A": "10.123.0.2",
+        "B": "127.0.0.1",
+        "C": "192.168.65.3",
+        "D": "172.17.0.2"
+      },
+      "correct": "D",
+      "explanation": "Przed NAT."
+    },
+    {
+      "question": "Jaki adres źródłowy miał ten sam ping na eth0 hosta Dockera?",
+      "options": {
+        "A": "192.168.65.3",
+        "B": "172.17.0.2",
+        "C": "127.0.0.11",
+        "D": "10.123.0.1"
+      },
+      "correct": "A",
+      "explanation": "Po MASQUERADE."
+    },
+    {
+      "question": "Jaką bramę domyślną miał kontener w domyślnym moście?",
+      "options": {
+        "A": "192.168.65.1",
+        "B": "172.17.0.1",
+        "C": "127.0.0.11",
+        "D": "10.123.0.1"
+      },
+      "correct": "B",
+      "explanation": "docker0."
+    },
+    {
+      "question": "Jaki tryb miał interfejs macvlan w laboratorium?",
+      "options": {
+        "A": "macvlan mode private",
+        "B": "ipvlan l3",
+        "C": "macvlan mode bridge",
+        "D": "vxlan"
+      },
+      "correct": "C",
+      "explanation": "Domyślny."
+    },
+    {
+      "question": "Który serwer zna nazwy kontenerów?",
+      "options": {
+        "A": "8.8.8.8",
+        "B": "Resolver hosta",
+        "C": "docker0",
+        "D": "Wbudowany DNS 127.0.0.11"
+      },
+      "correct": "D",
+      "explanation": "Sieć użytkownika.",
+      "code": "Laboratorium: w domyślnym moście getent hosts ns1001-b → „brak: ns1001-b”, w sieci użytkownika → „10.123.0.3 ns1001-u2 ns1001-u2”. Wyjaśnij różnicę na podstawie resolv.conf obu kontenerów."
+    },
+    {
+      "question": "Jak naprawić brak nazw w domyślnym moście?",
+      "options": {
+        "A": "host network",
+        "B": "/etc/hosts",
+        "C": "Przenieść kontenery do sieci użytkownika",
+        "D": "--link"
+      },
+      "correct": "C",
+      "explanation": "Zalecane.",
+      "code": "Laboratorium: w domyślnym moście getent hosts ns1001-b → „brak: ns1001-b”, w sieci użytkownika → „10.123.0.3 ns1001-u2 ns1001-u2”. Wyjaśnij różnicę na podstawie resolv.conf obu kontenerów."
+    },
+    {
+      "question": "W którym hooku działa MASQUERADE?",
+      "options": {
+        "A": "postrouting",
+        "B": "prerouting",
+        "C": "input",
+        "D": "output"
+      },
+      "correct": "A",
+      "explanation": "Przed wysłaniem.",
+      "code": "Śledzenie pakietu: docker0 — „IP 172.17.0.2 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64”; eth0 — „IP 192.168.65.3 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64”. Wskaż miejsce i regułę translacji."
+    },
+    {
+      "question": "Jaki adres widzi cel?",
+      "options": {
+        "A": "127.0.0.1",
+        "B": "Adres interfejsu wyjściowego hosta",
+        "C": "docker0",
+        "D": "Adres kontenera"
+      },
+      "correct": "B",
+      "explanation": "Po NAT.",
+      "code": "Śledzenie pakietu: docker0 — „IP 172.17.0.2 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64”; eth0 — „IP 192.168.65.3 > 192.168.65.1: ICMP echo request, id 8, seq 1, length 64”. Wskaż miejsce i regułę translacji."
+    },
+    {
+      "question": "Co blokuje ruch między sieciami?",
+      "options": {
+        "A": "MTU",
+        "B": "Reguły izolacji Dockera między mostami",
+        "C": "Brak trasy w kontenerze",
+        "D": "DNS"
+      },
+      "correct": "B",
+      "explanation": "DOCKER-FORWARD.",
+      "code": "Kontener z sieci użytkownika pingował kontener z domyślnego mostu: 1 packets transmitted, 0 received, 100% packet loss, time 0ms. Dlaczego i jak umożliwić tę komunikację bez publikowania portów?"
+    },
+    {
+      "question": "Jak połączyć kontener z drugą siecią?",
+      "options": {
+        "A": "docker network connect",
+        "B": "-p",
+        "C": "--privileged",
+        "D": "docker link"
+      },
+      "correct": "A",
+      "explanation": "Drugi interfejs.",
+      "code": "Kontener z sieci użytkownika pingował kontener z domyślnego mostu: 1 packets transmitted, 0 received, 100% packet loss, time 0ms. Dlaczego i jak umożliwić tę komunikację bez publikowania portów?"
+    },
+    {
+      "question": "W którym trybie localhost oznacza hosta?",
+      "options": {
+        "A": "none",
+        "B": "bridge",
+        "C": "sieć użytkownika",
+        "D": "host"
+      },
+      "correct": "D",
+      "explanation": "Wspólny stos.",
+      "code": "Porównaj dla aplikacji Spring: sieć użytkownika z -p 127.0.0.1:8080:8080 oraz --network host. Wymień 4 różnice."
+    },
+    {
+      "question": "W którym trybie działają nazwy kontenerów?",
+      "options": {
+        "A": "domyślny bridge",
+        "B": "host",
+        "C": "Sieć użytkownika",
+        "D": "none"
+      },
+      "correct": "C",
+      "explanation": "127.0.0.11.",
+      "code": "Porównaj dla aplikacji Spring: sieć użytkownika z -p 127.0.0.1:8080:8080 oraz --network host. Wymień 4 różnice."
+    },
+    {
+      "question": "Czy kontener z host network widzi mosty innych projektów?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko lo",
+        "C": "Nie",
+        "D": "Tylko docker0"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Interfejsy widoczne z --network host w laboratorium: lo, eth0, docker0, 10 mostów br-<id> i 4 interfejsów veth. Co z tego wynika dla bezpieczeństwa kontenera z host network?"
+    },
+    {
+      "question": "Kiedy host network jest uzasadnione?",
+      "options": {
+        "A": "Dla każdej aplikacji Spring",
+        "B": "Agent monitoringu/narzędzia sieciowe, świadomie",
+        "C": "Dla bazy danych",
+        "D": "Zawsze dla wydajności"
+      },
+      "correct": "B",
+      "explanation": "Wyjątek.",
+      "code": "Interfejsy widoczne z --network host w laboratorium: lo, eth0, docker0, 10 mostów br-<id> i 4 interfejsów veth. Co z tego wynika dla bezpieczeństwa kontenera z host network?"
+    },
+    {
+      "question": "Dlaczego trasa do mostu wygrywa z VPN?",
+      "options": {
+        "A": "DNS",
+        "B": "NAT",
+        "C": "Mniejsza metryka zawsze",
+        "D": "Bardziej szczegółowy prefiks (/16 w 172.16.0.0/12)"
+      },
+      "correct": "D",
+      "explanation": "Longest prefix.",
+      "code": "Firma ma VPN 172.16.0.0/12. Po uruchomieniu kilku projektów Compose część pracowników traci dostęp do serwerów firmowych. Wyjaśnij i podaj konfigurację daemon.json."
+    },
+    {
+      "question": "Co zmienić?",
+      "options": {
+        "A": "dns",
+        "B": "log-driver",
+        "C": "default-address-pools i bip",
+        "D": "MTU"
+      },
+      "correct": "C",
+      "explanation": "daemon.json.",
+      "code": "Firma ma VPN 172.16.0.0/12. Po uruchomieniu kilku projektów Compose część pracowników traci dostęp do serwerów firmowych. Wyjaśnij i podaj konfigurację daemon.json."
+    },
+    {
+      "question": "Który parametr wskazuje interfejs fizyczny?",
+      "options": {
+        "A": "--ip-range",
+        "B": "-o parent=eth0",
+        "C": "--gateway",
+        "D": "--subnet"
+      },
+      "correct": "B",
+      "explanation": "Rodzic.",
+      "code": "Utwórz sieć macvlan dla kontenera, który musi mieć adres 192.168.1.50 w biurowej sieci 192.168.1.0/24 (brama .1, interfejs eth0). Jakie są dwa ograniczenia, o których trzeba powiedzieć zespołowi sieci?"
+    },
+    {
+      "question": "Co trzeba wykluczyć z DHCP?",
+      "options": {
+        "A": "Bramę",
+        "B": "Cały /24",
+        "C": "Adres przydzielony kontenerowi",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Konflikt IP.",
+      "code": "Utwórz sieć macvlan dla kontenera, który musi mieć adres 192.168.1.50 w biurowej sieci 192.168.1.0/24 (brama .1, interfejs eth0). Jakie są dwa ograniczenia, o których trzeba powiedzieć zespołowi sieci?"
+    },
+    {
+      "question": "Jaki adres ma most sieci użytkownika?",
+      "options": {
+        "A": "10.123.0.1",
+        "B": "10.123.0.0",
+        "C": "172.17.0.1",
+        "D": "127.0.0.11"
+      },
+      "correct": "A",
+      "explanation": "Brama.",
+      "code": "Sieć użytkownika z inspect: ns1001-u1 10.123.0.2/24; ns1001-u2 10.123.0.3/24, brama 10.123.0.1. Jaki adres ma interfejs br-018508c8e06c na hoście i jak go sprawdzić?"
+    },
+    {
+      "question": "Skąd kontener zna bramę?",
+      "options": {
+        "A": "Z ARP",
+        "B": "Z DHCP Windows",
+        "C": "Z DNS",
+        "D": "Z trasy default via <adres mostu>"
+      },
+      "correct": "D",
+      "explanation": "IPAM Dockera.",
+      "code": "Sieć użytkownika z inspect: ns1001-u1 10.123.0.2/24; ns1001-u2 10.123.0.3/24, brama 10.123.0.1. Jaki adres ma interfejs br-018508c8e06c na hoście i jak go sprawdzić?"
+    },
+    {
+      "question": "Co zwróci DNS przy dwóch kontenerach z aliasem db w jednej sieci?",
+      "options": {
+        "A": "Błąd",
+        "B": "Adres hosta",
+        "C": "Pierwszy",
+        "D": "Oba adresy"
+      },
+      "correct": "D",
+      "explanation": "Round-robin.",
+      "code": "W testach Testcontainers dwa równoległe testy uruchamiają kontener z aliasem db we wspólnej sieci. Co się stanie i jak to naprawić?"
+    },
+    {
+      "question": "Jak izolować testy?",
+      "options": {
+        "A": "host network",
+        "B": "Osobna sieć na klasę/test",
+        "C": "Wspólna sieć",
+        "D": "none"
+      },
+      "correct": "B",
+      "explanation": "Network.newNetwork().",
+      "code": "W testach Testcontainers dwa równoległe testy uruchamiają kontener z aliasem db we wspólnej sieci. Co się stanie i jak to naprawić?"
+    },
+    {
+      "question": "Dlaczego nazwa db nie działa?",
+      "options": {
+        "A": "MTU",
+        "B": "Zły port",
+        "C": "Host network nie używa wbudowanego DNS Dockera",
+        "D": "db jest wyłączony"
+      },
+      "correct": "C",
+      "explanation": "resolv.conf hosta.",
+      "code": "Kontener z --network host nie rozwiązuje nazwy db, choć kontener db jest w sieci shop-net. Wyjaśnij i zaproponuj dwa rozwiązania."
+    },
+    {
+      "question": "Które rozwiązanie jest zalecane?",
+      "options": {
+        "A": "Przeniesienie do sieci shop-net",
+        "B": "Publikacja bazy na 0.0.0.0",
+        "C": "Wpis w /etc/hosts",
+        "D": "--privileged"
+      },
+      "correct": "A",
+      "explanation": "Sieć użytkownika.",
+      "code": "Kontener z --network host nie rozwiązuje nazwy db, choć kontener db jest w sieci shop-net. Wyjaśnij i zaproponuj dwa rozwiązania."
+    }
+  ]
 }
