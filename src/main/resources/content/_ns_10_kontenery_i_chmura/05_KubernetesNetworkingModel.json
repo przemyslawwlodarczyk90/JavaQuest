@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Sieć Kubernetes w jednym zdaniu i w praktyce",
+      "body": "Kubernetes obiecuje prostą rzecz: każdy pod ma własny adres IP i może rozmawiać z każdym innym podem bez NAT, a Service daje stały adres i nazwę dla zmieniającego się zestawu podów. Pod spodem działa wtyczka CNI (adresy i trasy), kube-proxy lub eBPF (translacja adresu Service na adres poda), CoreDNS (nazwy) i kontroler EndpointSlice (lista gotowych podów). Gdy aplikacja Java w klastrze „nie widzi” serwisu, trzeba wiedzieć, który z tych elementów zawiódł.\n\nW tej lekcji poznasz płaską sieć podów i CNI, Service ClusterIP, NodePort i LoadBalancer, kube-proxy (iptables/IPVS) i eBPF (Cilium), Endpoints/EndpointSlices, wpływ readiness probe na ruch, DNS w klastrze oraz kubectl port-forward i kubectl debug. Laboratorium działa na prawdziwym klastrze k3s uruchomionym w kontenerze Dockera: trzy repliki aplikacji, Service, pod klienta i odczyt rzeczywistych reguł kube-proxy z węzła.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Pody, CNI i Service",
+      "body": "Pod to jedna przestrzeń sieciowa (09/06) dla jego kontenerów: wspólny adres i localhost. CNI (w k3s: flannel) przydziela adres z podsieci węzła i tworzy parę veth do mostu cni0; trasy między węzłami robi overlay (VXLAN) lub routing. W laboratorium pody api mają adresy 10.42.0.12, 10.42.0.13, 10.42.0.14 (sieć podów 10.42.0.0/16), pod klienta ma trasy: default via 10.42.0.1 dev eth0; 10.42.0.0/24 dev eth0 proto kernel scope link src 10.42.0.15; 10.42.0.0/16 via 10.42.0.1 dev eth0; węzeł: 10.42.0.0/24 dev cni0 proto kernel scope link src 10.42.0.1.\n\nService ClusterIP to wirtualny adres (w laboratorium 10.43.60.199 z puli 10.43.0.0/16) — żaden interfejs go nie ma; istnieje tylko w regułach translacji. Selektor (app: api) wskazuje pody, kontroler zapisuje ich gotowe adresy w EndpointSlice: 10.42.0.12 (ready), 10.42.0.13 (ready), 10.42.0.14 (ready). NodePort otwiera port (30000–32767) na każdym węźle, LoadBalancer dodatkowo zamawia zewnętrzny LB u dostawcy chmury (lub ServiceLB/MetalLB lokalnie).",
+      "code": null,
+      "image": "netsec/ns10-05-1.svg",
+      "imageAlt": "Pod, CNI, Service. Pod: własny IP (10.42.x): wspólny localhost: veth → cni0. Service: ClusterIP (10.43.x): selektor → pody: NodePort / LB. EndpointSlice: adresy podów: ready / not ready: źródło reguł. Laboratorium: k3s (flannel, kube-proxy iptables)."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Centrala telefoniczna firmy",
+      "body": "Pod to pracownik z własnym numerem wewnętrznym (adres poda) — numery zmieniają się przy każdej przeprowadzce (restarcie). Service to numer działu (ClusterIP): dzwonisz na „sprzedaż”, a centrala (kube-proxy) losowo łączy z jednym z dyżurnych. Lista dyżurnych (EndpointSlice) aktualizuje się na bieżąco: kto zgłosi „jestem zajęty” (readiness pada), przestaje dostawać połączenia, choć nadal jest w biurze. Książka telefoniczna (CoreDNS) zamienia nazwę działu na jego numer.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Rozkład ruchu i reguły kube-proxy",
+      "body": "60 żądań z poda klienta na http://api/ rozłożyło się: …6p99m: 25, …vlwdh: 16, …zlbxg: 19. Nie robi tego żaden load balancer — robią to reguły iptables na węźle. Łańcuch Service KUBE-SVC-SHTZF5BDVNM4PWVW:\n\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.12:8080\" -m statistic --mode random --probability 0.33333333349 -j KUBE-SEP-KHUB6UMCH5I4QFWL\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.13:8080\" -m statistic --mode random --probability 0.50000000000 -j KUBE-SEP-FZDRN5YYFVQSDHED\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.14:8080\" -j KUBE-SEP-YGGLNW4NAPO3TP3D\n\nPierwsza reguła wybiera pierwszy endpoint z prawdopodobieństwem 0.33333333349, druga z pozostałych — 0.50000000000, trzecia bierze resztę: każdy pod dostaje ⅓. Łańcuch endpointu robi DNAT: -A KUBE-SEP-KHUB6UMCH5I4QFWL -p tcp -m comment --comment \"lab1005/api\" -m tcp -j DNAT --to-destination 10.42.0.12:8080. Rozkład jest losowy per połączenie (nie per żądanie!): klient z keep-alive przez minutę może trafiać w ten sam pod.",
+      "code": null,
+      "image": "netsec/ns10-05-2.svg",
+      "imageAlt": "kube-proxy iptables. KUBE-SERVICES: ClusterIP:port: → KUBE-SVC-…: per Service. KUBE-SVC: statistic random: 1/3, 1/2, reszta: per połączenie. KUBE-SEP: DNAT: → IP poda:port: conntrack wraca. 60 żądań ≈ po 20 na pod."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ściąga sieci Kubernetes",
+      "body": "Polecenia do diagnozy Service, endpointów, DNS i ruchu.",
+      "code": "kubectl get pods -o wide                         # adresy podów i węzły\nkubectl get svc api -o wide                      # ClusterIP, porty, selektor\nkubectl get endpointslices -l kubernetes.io/service-name=api -o wide\nkubectl describe svc api                         # Endpoints: puste = selektor lub readiness!\nkubectl exec -it client -- curl -sv http://api/\nkubectl exec -it client -- cat /etc/resolv.conf  # search, nameserver, ndots:5\nkubectl exec -it client -- getent hosts api.default.svc.cluster.local\nkubectl port-forward svc/api 8080:80             # tunel z laptopa do Service\nkubectl debug -it pod/api-x --image=nicolaka/netshoot --target=api   # narzędzia w przestrzeni poda\n\n# na węźle (kube-proxy w trybie iptables)\niptables-save -t nat | grep -E 'KUBE-SVC|KUBE-SEP' | grep api\nipvsadm -Ln                                      # tryb IPVS\ncilium service list                              # Cilium/eBPF"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: k3s w Dockerze",
+      "body": "Driver Pythona uruchamia rancher/k3s w kontenerze --privileged, importuje obraz laboratorium do containerd klastra, wdraża Deployment z readiness probe (plik /tmp/ready), dwa Service (ClusterIP, NodePort 30080) i pod klienta, a reguły czyta iptables-save z węzła.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_05_k8s_lab.py\n\npody: api-…6p99m 10.42.0.12, api-…vlwdh 10.42.0.13, api-…zlbxg 10.42.0.14\nService api: ClusterIP 10.43.60.199; EndpointSlice: 10.42.0.12 (ready), 10.42.0.13 (ready), 10.42.0.14 (ready)\n60 żądań: …6p99m: 25, …vlwdh: 16, …zlbxg: 19\nDNS: api → 10.43.60.199, api.lab1005.svc.cluster.local → 10.43.60.199\nresolv.conf: search lab1005.svc.cluster.local svc.cluster.local cluster.local | nameserver 10.43.0.10 | options ndots:5\nNodePort: curl 172.17.0.2:30080 → api-7b64c97bf-zlbxg\nreadiness pada w api-…6p99m: EndpointSlice 10.42.0.12 (NOT ready), 10.42.0.13 (ready), 10.42.0.14 (ready)\n60 żądań po: …vlwdh: 28, …zlbxg: 32; reguł KUBE-SEP: 2\nbezpośrednio na IP niegotowego poda: api-…6p99m\nkubectl debug (efemeryczny kontener): LISTEN 0 5 0.0.0.0:8080 0.0.0.0:* users:((\"python3\",pid=1,fd=3)) | eth0@if16 UP 10.42.0.13/24 fe80::4459:d5ff:fe39:59e/64\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Serwis nie odpowiada w klastrze — kolejność",
+      "body": "1. DNS: kubectl exec klient -- getent hosts api(.ns.svc.cluster.local) — brak = zła nazwa/namespace lub CoreDNS (05/07).\n2. Service: kubectl get svc — czy istnieje, jaki port i targetPort (port Service ≠ port kontenera).\n3. Endpoints: kubectl get endpointslices — puste? Selektor nie pasuje do etykiet podów albo żaden pod nie jest gotowy (readiness).\n4. Pod bezpośrednio: curl http://<IP poda>:<port kontenera> z klienta — działa → problem w Service/kube-proxy; nie działa → aplikacja (bind 127.0.0.1? zły port?) lub NetworkPolicy (10/07).\n5. W podzie: kubectl debug --target, ss -tlnp — czy aplikacja słucha na 0.0.0.0 i właściwym porcie.\n6. Na węźle: reguły kube-proxy (iptables-save -t nat | grep <svc>) lub cilium service list.\n7. Z zewnątrz: NodePort/LoadBalancer/Ingress (10/06) — security groups i health checki LB w chmurze.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Readiness a ruch",
+      "body": "Readiness probe decyduje, czy pod jest w EndpointSlice jako ready. Gdy probe pada, kontroler oznacza endpoint jako niegotowy, a kube-proxy usuwa go z reguł — pod żyje, ale nie dostaje ruchu przez Service. W laboratorium po usunięciu pliku /tmp/ready w jednym podzie: EndpointSlice „10.42.0.12 (NOT ready), 10.42.0.13 (ready), 10.42.0.14 (ready)”, w łańcuchu Service zostały 2 reguły KUBE-SEP, a 60 żądań rozłożyło się tylko na dwa pody: …vlwdh: 28, …zlbxg: 32. Ten sam pod nadal odpowiadał na swoim adresie IP (api-…6p99m) — readiness nie jest zaporą.\n\nLiveness probe to co innego: niepowodzenie restartuje kontener. Startup probe chroni wolno startujące aplikacje (Spring Boot z dużym kontekstem) przed zabiciem przez liveness. Dla Spring Boot: /actuator/health/readiness (może zależeć od bazy) i /actuator/health/liveness (bez zależności zewnętrznych — 10/04).",
+      "code": null,
+      "image": "netsec/ns10-05-3.svg",
+      "imageAlt": "Readiness a ruch. Probe pada: Ready = false: endpoint not ready: pod żyje. kube-proxy: usuwa KUBE-SEP: 2 reguły z 3: ruch na 2 pody. Ale: IP poda nadal odpowiada: readiness ≠ zapora: NetworkPolicy (10/07). liveness = restart, readiness = wyłączenie z ruchu."
+    },
+    {
+      "type": "USAGE",
+      "heading": "DNS w klastrze i ndots",
+      "body": "resolv.conf poda z laboratorium: search lab1005.svc.cluster.local svc.cluster.local cluster.local | nameserver 10.43.0.10 | options ndots:5. nameserver to ClusterIP usługi CoreDNS. Nazwa api rozwiązuje się przez listę search do api.<namespace>.svc.cluster.local → ClusterIP (10.43.60.199). Z innego namespace: api.<ns> lub pełna nazwa. ndots:5 oznacza, że nazwy z mniej niż pięcioma kropkami są najpierw próbowane z dopiskami search — zapytanie o api.partner.com generuje najpierw api.partner.com.<ns>.svc.cluster.local, …svc.cluster.local, …cluster.local (NXDOMAIN), a dopiero potem właściwą nazwę: 3–4 razy więcej zapytań DNS dla każdej nazwy zewnętrznej.\n\nZaradzenie: pełne nazwy z kropką na końcu (api.partner.com.), dnsConfig.options ndots: 2 w podzie, NodeLocal DNSCache, krótszy TTL cache w JVM (05/03). Headless Service (clusterIP: None) zwraca adresy podów zamiast ClusterIP — dla StatefulSetów (kafka-0.kafka-headless…) i klientów, które same równoważą obciążenie (gRPC).",
+      "code": null,
+      "image": "netsec/ns10-05-4.svg",
+      "imageAlt": "DNS w klastrze. Nazwy: svc.ns.svc.cluster.local: search: ns, svc, cluster: nameserver = CoreDNS. ndots:5: nazwy zewnętrzne: +3 zapytania NXDOMAIN: kropka na końcu. Headless: clusterIP: None: adresy podów: StatefulSet, gRPC. Diagnoza: DNS → Service → EndpointSlice → pod."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Najczęstsze błędy",
+      "body": "Service z selektorem niepasującym do etykiet (literówka, inna wersja etykiety) — Endpoints puste, połączenia odrzucane lub timeout. targetPort wskazujący zły port kontenera albo nazwę portu, której nie ma. Aplikacja w kontenerze słuchająca na 127.0.0.1 (09/02) — readiness przez exec przechodzi, ruch z Service nie. Readiness zależna od zewnętrznych zależności w liveness (kaskadowe restarty).\n\nInne: oczekiwanie równego rozkładu przy długich połączeniach (gRPC/HTTP/2 i keep-alive przyklejają się do jednego poda — potrzebny LB na poziomie żądań: mesh, klient gRPC z round_robin, headless Service), externalTrafficPolicy: Cluster ukrywające adres klienta (SNAT na węźle) vs Local (zachowuje adres, ale tylko węzły z podami odpowiadają), sessionAffinity mylona z „sticky sessions” aplikacji, port-forward używany jako mechanizm produkcyjny, sieć podów nakładająca się na sieć firmową lub VPC (10.42.0.0/16 vs 10.0.0.0/8 w firmie).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Spring Boot w klastrze",
+      "body": "Konfiguracja przez nazwy Service: jdbc:postgresql://postgres.data.svc.cluster.local:5432/app, spring.data.redis.host=redis.cache — nigdy adresy podów. Graceful shutdown: server.shutdown=graceful i preStop sleep kilka sekund, bo kube-proxy usuwa pod z reguł asynchronicznie — bez tego zamykany pod dostaje jeszcze żądania (502/connection refused przy wdrożeniach). Probes: management.endpoint.health.probes.enabled=true daje /actuator/health/liveness i /readiness.\n\nKlienci HTTP z pulą (HttpClient, WebClient, Feign) trzymają połączenia do konkretnych podów — po skalowaniu nowe pody dostają ruch dopiero, gdy połączenia się odnowią (maxLifetime/maxIdleTime puli klienta). Diagnoza: kubectl debug z narzędziami (jak w laboratorium — efemeryczny kontener widział gniazdo python3 na 0.0.0.0:8080 i adres poda) zamiast instalowania curl w obrazie produkcyjnym.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Service i pod skonfigurowane na pułapki",
+      "body": "Selektor z literówką, targetPort niezgodny z kontenerem, aplikacja na localhost, liveness zależna od bazy, brak graceful shutdown.",
+      "code": "apiVersion: v1\nkind: Service\nmetadata: { name: api }\nspec:\n  selector: { app: api-service }        # pody mają app: api → brak endpointów\n  ports: [{ port: 80, targetPort: 8081 }]  # kontener słucha na 8080\n---\n# Deployment (fragment)\n        env: [{ name: SERVER_ADDRESS, value: \"127.0.0.1\" }]\n        livenessProbe:\n          httpGet: { path: /actuator/health, port: 8080 }   # zawiera bazę → restarty przy awarii bazy\n        # brak readinessProbe i preStop"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Service, probes i graceful shutdown",
+      "body": "Spójne etykiety i nazwane porty, osobne sondy, preStop i graceful shutdown, nazwy Service w konfiguracji.",
+      "code": "apiVersion: v1\nkind: Service\nmetadata: { name: api }\nspec:\n  selector: { app: api }\n  ports: [{ name: http, port: 80, targetPort: http }]\n---\n# Deployment (fragment)\n        ports: [{ name: http, containerPort: 8080 }]\n        env:\n        - { name: SERVER_SHUTDOWN, value: graceful }\n        - { name: SPRING_DATASOURCE_URL, value: \"jdbc:postgresql://postgres.data.svc.cluster.local:5432/app\" }\n        startupProbe:   { httpGet: { path: /actuator/health/liveness,  port: http }, failureThreshold: 30, periodSeconds: 2 }\n        livenessProbe:  { httpGet: { path: /actuator/health/liveness,  port: http } }\n        readinessProbe: { httpGet: { path: /actuator/health/readiness, port: http }, periodSeconds: 5 }\n        lifecycle:\n          preStop: { exec: { command: [\"sleep\", \"5\"] } }\n      terminationGracePeriodSeconds: 30"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Każdy pod ma własny adres w płaskiej sieci (CNI: veth, most, overlay/routing). Service ClusterIP to wirtualny adres w regułach kube-proxy (iptables: KUBE-SVC z prawdopodobieństwami → KUBE-SEP z DNAT; IPVS; eBPF w Cilium). EndpointSlice zawiera gotowe pody — readiness wyłącza pod z ruchu Service, ale nie blokuje bezpośredniego IP. NodePort 30000–32767 na każdym węźle, LoadBalancer przez dostawcę. DNS: <svc>.<ns>.svc.cluster.local, ndots:5 mnoży zapytania o nazwy zewnętrzne. Diagnoza: DNS → Service → EndpointSlice → IP poda → ss w podzie (kubectl debug) → reguły węzła.\n\nŹródła:\nKubernetes: Cluster Networking — https://kubernetes.io/docs/concepts/cluster-administration/networking/\nKubernetes: Service — https://kubernetes.io/docs/concepts/services-networking/service/\nKubernetes: EndpointSlices — https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/\nKubernetes: Virtual IPs and Service Proxies — https://kubernetes.io/docs/reference/networking/virtual-ips/\nKubernetes: DNS for Services and Pods — https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/\nKubernetes: Liveness, Readiness and Startup Probes — https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes\nk3s: Networking — https://docs.k3s.io/networking",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Endpoints puste — przygotuj analizę i test poprawki.\nkubectl describe svc api: Endpoints: <none>, połączenia kończą się błędem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: EndpointSlice.",
+      "solution": "Wniosek: Selektor nie pasuje do etykiet podów lub pody niegotowe.\nSprawdzenie: kubectl get pods --show-labels, endpointslices.\nOdbiór: Poprawny selektor / readiness.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zły targetPort — przygotuj analizę i test poprawki.\nService odpowiada connection refused, pod działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Port Service ≠ kontenera.",
+      "solution": "Wniosek: targetPort wskazuje port, na którym nic nie słucha.\nSprawdzenie: kubectl get svc -o yaml, ss w podzie.\nOdbiór: Nazwany port i spójny targetPort.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Readiness pada — przygotuj analizę i test poprawki.\nJeden pod przestaje dostawać ruch, choć działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Readiness probe zwraca błąd.\nSprawdzenie: EndpointSlice (ready: false), describe pod.\nOdbiór: Naprawa zależności lub probe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kaskadowe restarty — przygotuj analizę i test poprawki.\nPrzy awarii bazy wszystkie pody restartują się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/04.",
+      "solution": "Wniosek: Liveness zależna od bazy.\nSprawdzenie: kubectl get events.\nOdbiór: Liveness bez zależności, baza w readiness.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "502 przy wdrożeniu — przygotuj analizę i test poprawki.\nPodczas rolling update klienci dostają 502.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Asynchroniczność.",
+      "solution": "Wniosek: Pod zamykany, zanim kube-proxy/LB usunął go z ruchu.\nSprawdzenie: Logi Ingress/LB, czasy zakończenia.\nOdbiór: preStop sleep + graceful shutdown.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nierówny rozkład gRPC — przygotuj analizę i test poprawki.\nJeden pod przyjmuje 90% ruchu gRPC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rozkład per połączenie.",
+      "solution": "Wniosek: HTTP/2: jedno długie połączenie → jeden pod.\nSprawdzenie: Metryki podów.\nOdbiór: Headless Service + round_robin w kliencie lub mesh.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS wolny dla nazw zewnętrznych — przygotuj analizę i test poprawki.\nWywołania api.partner.com mają +20 ms na DNS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: resolv.conf.",
+      "solution": "Wniosek: ndots:5 — kolejne zapytania z search.\nSprawdzenie: Logi CoreDNS / tcpdump port 53.\nOdbiór: Nazwy z kropką na końcu, ndots: 2, NodeLocal DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nazwa z innego namespace — przygotuj analizę i test poprawki.\nPod nie rozwiązuje „billing”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. search.",
+      "solution": "Wniosek: Service w innym namespace.\nSprawdzenie: getent hosts billing.<ns>.\nOdbiór: Nazwa z namespace lub FQDN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NodePort niedostępny z zewnątrz — przygotuj analizę i test poprawki.\ncurl na węzeł:30080 z sieci firmowej kończy się timeoutem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: NodePort OK z wnętrza.",
+      "solution": "Wniosek: Security group/zapora węzłów.\nSprawdzenie: Test z poda vs z zewnątrz.\nOdbiór: Reguły SG lub LoadBalancer/Ingress.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Adres klienta zawsze węzła — przygotuj analizę i test poprawki.\nAplikacja loguje adres węzła zamiast klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SNAT.",
+      "solution": "Wniosek: externalTrafficPolicy: Cluster (SNAT).\nSprawdzenie: Logi, konfiguracja Service.\nOdbiór: externalTrafficPolicy: Local lub X-Forwarded-For przez Ingress.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja na localhost — przygotuj analizę i test poprawki.\nReadiness exec przechodzi, Service nie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: debug.",
+      "solution": "Wniosek: Bind 127.0.0.1.\nSprawdzenie: kubectl debug --target, ss -tlnp.\nOdbiór: Bind 0.0.0.0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sieć podów koliduje — przygotuj analizę i test poprawki.\nPody nie łączą się z bazą on-premise 10.42.x.x.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Planowanie adresów.",
+      "solution": "Wniosek: Sieć podów nakłada się na sieć firmową.\nSprawdzenie: Konfiguracja CNI.\nOdbiór: Inny cluster-cidr.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "port-forward w produkcji — przygotuj analizę i test poprawki.\nIntegracja działa przez kubectl port-forward na serwerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. port-forward.",
+      "solution": "Wniosek: Tymczasowy mechanizm debugowy.\nSprawdzenie: Procesy na serwerze.\nOdbiór: Ingress/LoadBalancer.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po skalowaniu nowe pody bez ruchu — przygotuj analizę i test poprawki.\nPo dodaniu replik nowe pody prawie bez żądań.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Keep-alive.",
+      "solution": "Wniosek: Klienci trzymają stare połączenia.\nSprawdzenie: Metryki połączeń.\nOdbiór: maxLifetime puli klienta, LB per żądanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Headless dla StatefulSet — przygotuj analizę i test poprawki.\nKlient Kafka nie łączy się z brokerem po nazwie kafka-0.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DNS podów.",
+      "solution": "Wniosek: Brak headless Service.\nSprawdzenie: kubectl get svc (clusterIP None).\nOdbiór: Headless Service.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CoreDNS przeciążony — przygotuj analizę i test poprawki.\nLosowe UnknownHostException pod obciążeniem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 05/07.",
+      "solution": "Wniosek: Zbyt wiele zapytań (ndots, brak cache).\nSprawdzenie: Metryki CoreDNS.\nOdbiór: NodeLocal DNSCache, cache JVM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod bez curl — przygotuj analizę i test poprawki.\nW podzie produkcyjnym brak narzędzi diagnostycznych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Obraz minimalny (słusznie).\nSprawdzenie: kubectl debug.\nOdbiór: Efemeryczny kontener z narzędziami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "sessionAffinity — przygotuj analizę i test poprawki.\nUżytkownicy tracą sesję co kilka żądań.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Affinity to plaster.",
+      "solution": "Wniosek: Sesja w pamięci poda, brak współdzielonego store.\nSprawdzenie: Konfiguracja aplikacji.\nOdbiór: Sesje w Redis lub stateless.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bezpośredni ruch na IP poda — przygotuj analizę i test poprawki.\nMonitoring odpytuje pody po IP z pominięciem readiness.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: direct_victim.",
+      "solution": "Wniosek: Readiness dotyczy tylko Service.\nSprawdzenie: Konfiguracja monitoringu.\nOdbiór: Świadome odpytywanie / NetworkPolicy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "kube-proxy w IPVS — przygotuj analizę i test poprawki.\nReguły iptables nie pokazują Service.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tryby.",
+      "solution": "Wniosek: Tryb IPVS.\nSprawdzenie: ipvsadm -Ln.\nOdbiór: Diagnoza właściwym narzędziem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguły kube-proxy z laboratorium:\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.12:8080\" -m statistic --mode random --probability 0.33333333349 -j KUBE-SEP-KHUB6UMCH5I4QFWL\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.13:8080\" -m statistic --mode random --probability 0.50000000000 -j KUBE-SEP-FZDRN5YYFVQSDHED\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.14:8080\" -j KUBE-SEP-YGGLNW4NAPO3TP3D\nPolicz faktyczne prawdopodobieństwo trafienia w każdy endpoint.",
+      "hint": "Druga reguła działa tylko, gdy pierwsza nie zadziałała.",
+      "solution": "P1 = 0.33333333349 ≈ 1/3; P2 = (1 − 1/3) × 0,5 = 1/3; P3 = reszta = 1/3. Dla 4 podów reguły miałyby 0,25, 0,333, 0,5, reszta. Laboratorium: …6p99m: 25, …vlwdh: 16, …zlbxg: 19 z 60 połączeń."
+    },
+    {
+      "prompt": "Po wyłączeniu readiness w jednym podzie: EndpointSlice 10.42.0.12 (NOT ready), 10.42.0.13 (ready), 10.42.0.14 (ready), reguł KUBE-SEP: 2, rozkład: …vlwdh: 28, …zlbxg: 32, bezpośrednio na IP poda: odpowiedź. Wyjaśnij przepływ od probe do reguł.",
+      "hint": "kubelet → EndpointSlice → kube-proxy.",
+      "solution": "kubelet wykonuje probe i ustawia warunek Ready poda na false → kontroler EndpointSlice oznacza endpoint ready: false → kube-proxy na każdym węźle usuwa łańcuch KUBE-SEP tego poda z łańcucha Service (zostały 2). Ruch przez Service omija pod, ale jego IP nadal jest osiągalne — readiness nie jest izolacją (do tego NetworkPolicy, 10/07)."
+    },
+    {
+      "prompt": "Aplikacja w namespace shop wywołuje api.partner.com. Z resolv.conf (search lab1005.svc.cluster.local svc.cluster.local cluster.local | nameserver 10.43.0.10 | options ndots:5) policz, ile zapytań DNS wyśle resolver, zanim spróbuje właściwej nazwy, i podaj dwie poprawki.",
+      "hint": "ndots:5, trzy domeny search.",
+      "solution": "api.partner.com ma 2 kropki < 5 → najpierw z każdą domeną search: api.partner.com.shop.svc.cluster.local, .svc.cluster.local, .cluster.local (3 × NXDOMAIN, często × 2 dla A i AAAA), potem właściwa nazwa. Poprawki: FQDN z kropką na końcu (api.partner.com.), dnsConfig.options ndots: \"2\" w podzie; dodatkowo NodeLocal DNSCache."
+    },
+    {
+      "prompt": "Service ma Endpoints: <none>. Pody: app=api-v2, Service: selector app=api. Napisz trzy polecenia dowodu i poprawkę.",
+      "hint": "Etykiety.",
+      "solution": "kubectl get svc api -o jsonpath={.spec.selector}; kubectl get pods --show-labels; kubectl get endpointslices -l kubernetes.io/service-name=api. Poprawka: selektor zgodny z etykietami (np. app: api + osobna etykieta version: v2) — selektor Service nie powinien zawierać wersji, jeśli wdrożenia mają się podmieniać."
+    },
+    {
+      "prompt": "Diagnoza krok po kroku: klient w podzie dostaje timeout do http://billing.payments/. Napisz 6 kroków z oczekiwanymi wynikami.",
+      "hint": "DNS → Service → EndpointSlice → IP poda → ss → reguły/NetworkPolicy.",
+      "solution": "1) getent hosts billing.payments → ClusterIP (brak = nazwa/CoreDNS). 2) kubectl -n payments get svc billing → port/targetPort. 3) get endpointslices → gotowe adresy (puste = selektor/readiness). 4) curl IP_poda:port z klienta → działa = problem w Service; timeout = NetworkPolicy lub aplikacja. 5) kubectl debug --target, ss -tlnp → 0.0.0.0:port. 6) iptables-save -t nat | grep billing / kubectl get networkpolicy -n payments."
+    },
+    {
+      "prompt": "Klient gRPC (HTTP/2) w podzie A łączy się z Service greeter (3 repliki) i całość ruchu trafia do jednego poda. Wyjaśnij na podstawie reguł z laboratorium i podaj dwa rozwiązania.",
+      "hint": "Losowanie per połączenie.",
+      "solution": "kube-proxy losuje endpoint przy nawiązaniu połączenia TCP; HTTP/2 multipleksuje wszystkie wywołania w jednym długim połączeniu → jeden pod. Rozwiązania: headless Service + klient z round_robin (DNS zwraca adresy podów, klient trzyma połączenie do każdego), service mesh (Envoy/Linkerd równoważy per żądanie), okresowe odnawianie połączeń (max connection age po stronie serwera)."
+    },
+    {
+      "prompt": "Podczas rolling update API klienci dostają kilkadziesiąt błędów 502 z Ingress. Wyjaśnij przyczynę wynikającą z asynchroniczności i podaj konfigurację Spring Boot + Kubernetes.",
+      "hint": "preStop, graceful.",
+      "solution": "Po decyzji o zakończeniu poda kubelet wysyła SIGTERM, a równolegle kontroler usuwa endpoint — kube-proxy i Ingress aktualizują się z opóźnieniem, więc kończący się pod dostaje jeszcze żądania, a aplikacja już się zamyka. Konfiguracja: lifecycle.preStop sleep 5–10 s (czas na propagację), server.shutdown=graceful i spring.lifecycle.timeout-per-shutdown-phase=20s, terminationGracePeriodSeconds > suma, readiness wyłączająca pod przy zamykaniu."
+    },
+    {
+      "prompt": "NodePort 30080 z laboratorium odpowiadał z wnętrza klastra (curl 172.17.0.2:30080 → api-…). Z sieci firmowej jest timeout. Wymień trzy miejsca do sprawdzenia i powiedz, dlaczego w produkcji zwykle zamiast NodePort używa się LoadBalancer/Ingress.",
+      "hint": "SG, zapora, adres węzła.",
+      "solution": "Sprawdzić: security group/NACL węzłów (port 30080 z adresów firmowych), zaporę hosta węzła, czy adres węzła jest osiągalny z sieci firmowej (prywatna podsieć, routing/VPN). W produkcji: węzły się zmieniają (autoskalowanie), porty 30000+ i adresy węzłów nie nadają się dla klientów — LoadBalancer daje stały adres i health checki, Ingress dodatkowo TLS i routing HTTP (10/06)."
+    },
+    {
+      "prompt": "Wynik kubectl debug z laboratorium: State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess | LISTEN 0 5 0.0.0.0:8080 0.0.0.0:* users:((\"python3\",pid=1,fd=3)) | lo UNKNOWN 127.0.0.1/8 ::1/128 | eth0@if16 UP 10.42.0.13/24 fe80::4459:d5ff:fe39:59e/64. Co ustaliłeś i dlaczego to lepsze niż kubectl exec do kontenera aplikacji?",
+      "hint": "Efemeryczny kontener, ta sama przestrzeń.",
+      "solution": "Aplikacja (python3, PID 1 w przestrzeni procesów celu) słucha na 0.0.0.0:8080, pod ma adres z sieci podów na eth0 — więc ruch z Service może dotrzeć. kubectl debug dodaje kontener z narzędziami (ss, ip, tcpdump) do istniejącego poda bez zmiany obrazu aplikacji i bez restartu; kubectl exec wymaga narzędzi w obrazie produkcyjnym (a te nie powinny tam być)."
+    },
+    {
+      "prompt": "Dwie aplikacje w różnych namespace’ach: frontend w web, api w backend. Napisz konfigurację URL dla frontendu i wyjaśnij, co się stanie, jeśli użyje nazwy „api”.",
+      "hint": "search zaczyna się od własnego namespace.",
+      "solution": "URL: http://api.backend.svc.cluster.local/ (lub api.backend). Sama nazwa api zostanie rozszerzona na api.web.svc.cluster.local — w namespace web jej nie ma → NXDOMAIN, potem próby z svc.cluster.local i cluster.local też zawiodą → UnknownHostException (albo — gorzej — trafi do innego Service o tej nazwie w namespace web)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Endpoints puste — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Readiness probe zwraca błąd",
+        "B": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "C": "targetPort wskazuje port, na którym nic nie słucha",
+        "D": "Liveness zależna od bazy"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: EndpointSlice.",
+      "code": "kubectl describe svc api: Endpoints: <none>, połączenia kończą się błędem."
+    },
+    {
+      "question": "Endpoints puste — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get events",
+        "B": "EndpointSlice (ready: false), describe pod",
+        "C": "kubectl get pods --show-labels, endpointslices",
+        "D": "kubectl get svc -o yaml, ss w podzie"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: EndpointSlice.",
+      "code": "kubectl describe svc api: Endpoints: <none>, połączenia kończą się błędem."
+    },
+    {
+      "question": "Endpoints puste — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny selektor / readiness",
+        "B": "Liveness bez zależności, baza w readiness",
+        "C": "Naprawa zależności lub probe",
+        "D": "Nazwany port i spójny targetPort"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: EndpointSlice.",
+      "code": "kubectl describe svc api: Endpoints: <none>, połączenia kończą się błędem."
+    },
+    {
+      "question": "Zły targetPort — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Liveness zależna od bazy",
+        "B": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "C": "Readiness probe zwraca błąd",
+        "D": "targetPort wskazuje port, na którym nic nie słucha"
+      },
+      "correct": "D",
+      "explanation": "Port Service ≠ kontenera.",
+      "code": "Service odpowiada connection refused, pod działa."
+    },
+    {
+      "question": "Zły targetPort — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get events",
+        "B": "EndpointSlice (ready: false), describe pod",
+        "C": "kubectl get svc -o yaml, ss w podzie",
+        "D": "kubectl get pods --show-labels, endpointslices"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Port Service ≠ kontenera.",
+      "code": "Service odpowiada connection refused, pod działa."
+    },
+    {
+      "question": "Zły targetPort — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa zależności lub probe",
+        "B": "Poprawny selektor / readiness",
+        "C": "Liveness bez zależności, baza w readiness",
+        "D": "Nazwany port i spójny targetPort"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Port Service ≠ kontenera.",
+      "code": "Service odpowiada connection refused, pod działa."
+    },
+    {
+      "question": "Readiness pada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Readiness probe zwraca błąd",
+        "B": "Liveness zależna od bazy",
+        "C": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "D": "targetPort wskazuje port, na którym nic nie słucha"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Jeden pod przestaje dostawać ruch, choć działa."
+    },
+    {
+      "question": "Readiness pada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get events",
+        "B": "EndpointSlice (ready: false), describe pod",
+        "C": "kubectl get svc -o yaml, ss w podzie",
+        "D": "kubectl get pods --show-labels, endpointslices"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Jeden pod przestaje dostawać ruch, choć działa."
+    },
+    {
+      "question": "Readiness pada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Liveness bez zależności, baza w readiness",
+        "B": "Naprawa zależności lub probe",
+        "C": "Nazwany port i spójny targetPort",
+        "D": "Poprawny selektor / readiness"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Jeden pod przestaje dostawać ruch, choć działa."
+    },
+    {
+      "question": "Kaskadowe restarty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Liveness zależna od bazy",
+        "B": "targetPort wskazuje port, na którym nic nie słucha",
+        "C": "Readiness probe zwraca błąd",
+        "D": "Selektor nie pasuje do etykiet podów lub pody niegotowe"
+      },
+      "correct": "A",
+      "explanation": "10/04.",
+      "code": "Przy awarii bazy wszystkie pody restartują się."
+    },
+    {
+      "question": "Kaskadowe restarty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get pods --show-labels, endpointslices",
+        "B": "EndpointSlice (ready: false), describe pod",
+        "C": "kubectl get svc -o yaml, ss w podzie",
+        "D": "kubectl get events"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/04.",
+      "code": "Przy awarii bazy wszystkie pody restartują się."
+    },
+    {
+      "question": "Kaskadowe restarty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa zależności lub probe",
+        "B": "Nazwany port i spójny targetPort",
+        "C": "Liveness bez zależności, baza w readiness",
+        "D": "Poprawny selektor / readiness"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/04.",
+      "code": "Przy awarii bazy wszystkie pody restartują się."
+    },
+    {
+      "question": "502 przy wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Readiness probe zwraca błąd",
+        "B": "targetPort wskazuje port, na którym nic nie słucha",
+        "C": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "D": "Pod zamykany, zanim kube-proxy/LB usunął go z ruchu"
+      },
+      "correct": "D",
+      "explanation": "Asynchroniczność.",
+      "code": "Podczas rolling update klienci dostają 502."
+    },
+    {
+      "question": "502 przy wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi Ingress/LB, czasy zakończenia",
+        "B": "kubectl get pods --show-labels, endpointslices",
+        "C": "EndpointSlice (ready: false), describe pod",
+        "D": "kubectl get svc -o yaml, ss w podzie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Asynchroniczność.",
+      "code": "Podczas rolling update klienci dostają 502."
+    },
+    {
+      "question": "502 przy wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwany port i spójny targetPort",
+        "B": "preStop sleep + graceful shutdown",
+        "C": "Poprawny selektor / readiness",
+        "D": "Naprawa zależności lub probe"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Asynchroniczność.",
+      "code": "Podczas rolling update klienci dostają 502."
+    },
+    {
+      "question": "Nierówny rozkład gRPC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Readiness probe zwraca błąd",
+        "B": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "C": "HTTP/2: jedno długie połączenie → jeden pod",
+        "D": "targetPort wskazuje port, na którym nic nie słucha"
+      },
+      "correct": "C",
+      "explanation": "Rozkład per połączenie.",
+      "code": "Jeden pod przyjmuje 90% ruchu gRPC."
+    },
+    {
+      "question": "Nierówny rozkład gRPC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get svc -o yaml, ss w podzie",
+        "B": "kubectl get pods --show-labels, endpointslices",
+        "C": "Metryki podów",
+        "D": "EndpointSlice (ready: false), describe pod"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rozkład per połączenie.",
+      "code": "Jeden pod przyjmuje 90% ruchu gRPC."
+    },
+    {
+      "question": "Nierówny rozkład gRPC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny selektor / readiness",
+        "B": "Headless Service + round_robin w kliencie lub mesh",
+        "C": "Naprawa zależności lub probe",
+        "D": "Nazwany port i spójny targetPort"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rozkład per połączenie.",
+      "code": "Jeden pod przyjmuje 90% ruchu gRPC."
+    },
+    {
+      "question": "DNS wolny dla nazw zewnętrznych — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ndots:5 — kolejne zapytania z search",
+        "B": "targetPort wskazuje port, na którym nic nie słucha",
+        "C": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "D": "Readiness probe zwraca błąd"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: resolv.conf.",
+      "code": "Wywołania api.partner.com mają +20 ms na DNS."
+    },
+    {
+      "question": "DNS wolny dla nazw zewnętrznych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get pods --show-labels, endpointslices",
+        "B": "EndpointSlice (ready: false), describe pod",
+        "C": "kubectl get svc -o yaml, ss w podzie",
+        "D": "Logi CoreDNS / tcpdump port 53"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: resolv.conf.",
+      "code": "Wywołania api.partner.com mają +20 ms na DNS."
+    },
+    {
+      "question": "DNS wolny dla nazw zewnętrznych — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa zależności lub probe",
+        "B": "Nazwy z kropką na końcu, ndots: 2, NodeLocal DNS",
+        "C": "Nazwany port i spójny targetPort",
+        "D": "Poprawny selektor / readiness"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: resolv.conf.",
+      "code": "Wywołania api.partner.com mają +20 ms na DNS."
+    },
+    {
+      "question": "Nazwa z innego namespace — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Readiness probe zwraca błąd",
+        "B": "targetPort wskazuje port, na którym nic nie słucha",
+        "C": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "D": "Service w innym namespace"
+      },
+      "correct": "D",
+      "explanation": "search.",
+      "code": "Pod nie rozwiązuje „billing”."
+    },
+    {
+      "question": "Nazwa z innego namespace — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts billing.<ns>",
+        "B": "kubectl get pods --show-labels, endpointslices",
+        "C": "kubectl get svc -o yaml, ss w podzie",
+        "D": "EndpointSlice (ready: false), describe pod"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. search.",
+      "code": "Pod nie rozwiązuje „billing”."
+    },
+    {
+      "question": "Nazwa z innego namespace — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwany port i spójny targetPort",
+        "B": "Naprawa zależności lub probe",
+        "C": "Nazwa z namespace lub FQDN",
+        "D": "Poprawny selektor / readiness"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. search.",
+      "code": "Pod nie rozwiązuje „billing”."
+    },
+    {
+      "question": "NodePort niedostępny z zewnątrz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "targetPort wskazuje port, na którym nic nie słucha",
+        "B": "Security group/zapora węzłów",
+        "C": "Readiness probe zwraca błąd",
+        "D": "Selektor nie pasuje do etykiet podów lub pody niegotowe"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: NodePort OK z wnętrza.",
+      "code": "curl na węzeł:30080 z sieci firmowej kończy się timeoutem."
+    },
+    {
+      "question": "NodePort niedostępny z zewnątrz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get svc -o yaml, ss w podzie",
+        "B": "kubectl get pods --show-labels, endpointslices",
+        "C": "EndpointSlice (ready: false), describe pod",
+        "D": "Test z poda vs z zewnątrz"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: NodePort OK z wnętrza.",
+      "code": "curl na węzeł:30080 z sieci firmowej kończy się timeoutem."
+    },
+    {
+      "question": "NodePort niedostępny z zewnątrz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa zależności lub probe",
+        "B": "Poprawny selektor / readiness",
+        "C": "Reguły SG lub LoadBalancer/Ingress",
+        "D": "Nazwany port i spójny targetPort"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: NodePort OK z wnętrza.",
+      "code": "curl na węzeł:30080 z sieci firmowej kończy się timeoutem."
+    },
+    {
+      "question": "Adres klienta zawsze węzła — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "externalTrafficPolicy: Cluster (SNAT)",
+        "B": "targetPort wskazuje port, na którym nic nie słucha",
+        "C": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "D": "Readiness probe zwraca błąd"
+      },
+      "correct": "A",
+      "explanation": "SNAT.",
+      "code": "Aplikacja loguje adres węzła zamiast klienta."
+    },
+    {
+      "question": "Adres klienta zawsze węzła — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "EndpointSlice (ready: false), describe pod",
+        "B": "Logi, konfiguracja Service",
+        "C": "kubectl get pods --show-labels, endpointslices",
+        "D": "kubectl get svc -o yaml, ss w podzie"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SNAT.",
+      "code": "Aplikacja loguje adres węzła zamiast klienta."
+    },
+    {
+      "question": "Adres klienta zawsze węzła — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwany port i spójny targetPort",
+        "B": "Poprawny selektor / readiness",
+        "C": "Naprawa zależności lub probe",
+        "D": "externalTrafficPolicy: Local lub X-Forwarded-For przez Ingress"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SNAT.",
+      "code": "Aplikacja loguje adres węzła zamiast klienta."
+    },
+    {
+      "question": "Aplikacja na localhost — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "targetPort wskazuje port, na którym nic nie słucha",
+        "B": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "C": "Bind 127.0.0.1",
+        "D": "Readiness probe zwraca błąd"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: debug.",
+      "code": "Readiness exec przechodzi, Service nie działa."
+    },
+    {
+      "question": "Aplikacja na localhost — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl debug --target, ss -tlnp",
+        "B": "kubectl get pods --show-labels, endpointslices",
+        "C": "kubectl get svc -o yaml, ss w podzie",
+        "D": "EndpointSlice (ready: false), describe pod"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: debug.",
+      "code": "Readiness exec przechodzi, Service nie działa."
+    },
+    {
+      "question": "Aplikacja na localhost — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny selektor / readiness",
+        "B": "Bind 0.0.0.0",
+        "C": "Nazwany port i spójny targetPort",
+        "D": "Naprawa zależności lub probe"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: debug.",
+      "code": "Readiness exec przechodzi, Service nie działa."
+    },
+    {
+      "question": "Sieć podów koliduje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sieć podów nakłada się na sieć firmową",
+        "B": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "C": "Readiness probe zwraca błąd",
+        "D": "targetPort wskazuje port, na którym nic nie słucha"
+      },
+      "correct": "A",
+      "explanation": "Planowanie adresów.",
+      "code": "Pody nie łączą się z bazą on-premise 10.42.x.x."
+    },
+    {
+      "question": "Sieć podów koliduje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get pods --show-labels, endpointslices",
+        "B": "kubectl get svc -o yaml, ss w podzie",
+        "C": "Konfiguracja CNI",
+        "D": "EndpointSlice (ready: false), describe pod"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Planowanie adresów.",
+      "code": "Pody nie łączą się z bazą on-premise 10.42.x.x."
+    },
+    {
+      "question": "Sieć podów koliduje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwany port i spójny targetPort",
+        "B": "Naprawa zależności lub probe",
+        "C": "Poprawny selektor / readiness",
+        "D": "Inny cluster-cidr"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Planowanie adresów.",
+      "code": "Pody nie łączą się z bazą on-premise 10.42.x.x."
+    },
+    {
+      "question": "port-forward w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "B": "targetPort wskazuje port, na którym nic nie słucha",
+        "C": "Tymczasowy mechanizm debugowy",
+        "D": "Readiness probe zwraca błąd"
+      },
+      "correct": "C",
+      "explanation": "port-forward.",
+      "code": "Integracja działa przez kubectl port-forward na serwerze."
+    },
+    {
+      "question": "port-forward w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get svc -o yaml, ss w podzie",
+        "B": "Procesy na serwerze",
+        "C": "EndpointSlice (ready: false), describe pod",
+        "D": "kubectl get pods --show-labels, endpointslices"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. port-forward.",
+      "code": "Integracja działa przez kubectl port-forward na serwerze."
+    },
+    {
+      "question": "port-forward w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwany port i spójny targetPort",
+        "B": "Poprawny selektor / readiness",
+        "C": "Naprawa zależności lub probe",
+        "D": "Ingress/LoadBalancer"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. port-forward.",
+      "code": "Integracja działa przez kubectl port-forward na serwerze."
+    },
+    {
+      "question": "Po skalowaniu nowe pody bez ruchu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klienci trzymają stare połączenia",
+        "B": "Readiness probe zwraca błąd",
+        "C": "targetPort wskazuje port, na którym nic nie słucha",
+        "D": "Selektor nie pasuje do etykiet podów lub pody niegotowe"
+      },
+      "correct": "A",
+      "explanation": "Keep-alive.",
+      "code": "Po dodaniu replik nowe pody prawie bez żądań."
+    },
+    {
+      "question": "Po skalowaniu nowe pody bez ruchu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "EndpointSlice (ready: false), describe pod",
+        "B": "kubectl get svc -o yaml, ss w podzie",
+        "C": "Metryki połączeń",
+        "D": "kubectl get pods --show-labels, endpointslices"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Keep-alive.",
+      "code": "Po dodaniu replik nowe pody prawie bez żądań."
+    },
+    {
+      "question": "Po skalowaniu nowe pody bez ruchu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny selektor / readiness",
+        "B": "maxLifetime puli klienta, LB per żądanie",
+        "C": "Naprawa zależności lub probe",
+        "D": "Nazwany port i spójny targetPort"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Keep-alive.",
+      "code": "Po dodaniu replik nowe pody prawie bez żądań."
+    },
+    {
+      "question": "Headless dla StatefulSet — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "B": "Readiness probe zwraca błąd",
+        "C": "targetPort wskazuje port, na którym nic nie słucha",
+        "D": "Brak headless Service"
+      },
+      "correct": "D",
+      "explanation": "DNS podów.",
+      "code": "Klient Kafka nie łączy się z brokerem po nazwie kafka-0."
+    },
+    {
+      "question": "Headless dla StatefulSet — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get svc (clusterIP None)",
+        "B": "kubectl get svc -o yaml, ss w podzie",
+        "C": "kubectl get pods --show-labels, endpointslices",
+        "D": "EndpointSlice (ready: false), describe pod"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DNS podów.",
+      "code": "Klient Kafka nie łączy się z brokerem po nazwie kafka-0."
+    },
+    {
+      "question": "Headless dla StatefulSet — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny selektor / readiness",
+        "B": "Naprawa zależności lub probe",
+        "C": "Headless Service",
+        "D": "Nazwany port i spójny targetPort"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DNS podów.",
+      "code": "Klient Kafka nie łączy się z brokerem po nazwie kafka-0."
+    },
+    {
+      "question": "CoreDNS przeciążony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "B": "Zbyt wiele zapytań (ndots, brak cache)",
+        "C": "targetPort wskazuje port, na którym nic nie słucha",
+        "D": "Readiness probe zwraca błąd"
+      },
+      "correct": "B",
+      "explanation": "05/07.",
+      "code": "Losowe UnknownHostException pod obciążeniem."
+    },
+    {
+      "question": "CoreDNS przeciążony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki CoreDNS",
+        "B": "EndpointSlice (ready: false), describe pod",
+        "C": "kubectl get svc -o yaml, ss w podzie",
+        "D": "kubectl get pods --show-labels, endpointslices"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 05/07.",
+      "code": "Losowe UnknownHostException pod obciążeniem."
+    },
+    {
+      "question": "CoreDNS przeciążony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny selektor / readiness",
+        "B": "Nazwany port i spójny targetPort",
+        "C": "Naprawa zależności lub probe",
+        "D": "NodeLocal DNSCache, cache JVM"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 05/07.",
+      "code": "Losowe UnknownHostException pod obciążeniem."
+    },
+    {
+      "question": "Pod bez curl — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "targetPort wskazuje port, na którym nic nie słucha",
+        "B": "Readiness probe zwraca błąd",
+        "C": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "D": "Obraz minimalny (słusznie)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "W podzie produkcyjnym brak narzędzi diagnostycznych."
+    },
+    {
+      "question": "Pod bez curl — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get svc -o yaml, ss w podzie",
+        "B": "kubectl debug",
+        "C": "kubectl get pods --show-labels, endpointslices",
+        "D": "EndpointSlice (ready: false), describe pod"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "W podzie produkcyjnym brak narzędzi diagnostycznych."
+    },
+    {
+      "question": "Pod bez curl — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Efemeryczny kontener z narzędziami",
+        "B": "Nazwany port i spójny targetPort",
+        "C": "Naprawa zależności lub probe",
+        "D": "Poprawny selektor / readiness"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "W podzie produkcyjnym brak narzędzi diagnostycznych."
+    },
+    {
+      "question": "sessionAffinity — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "B": "Readiness probe zwraca błąd",
+        "C": "Sesja w pamięci poda, brak współdzielonego store",
+        "D": "targetPort wskazuje port, na którym nic nie słucha"
+      },
+      "correct": "C",
+      "explanation": "Affinity to plaster.",
+      "code": "Użytkownicy tracą sesję co kilka żądań."
+    },
+    {
+      "question": "sessionAffinity — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl get pods --show-labels, endpointslices",
+        "B": "Konfiguracja aplikacji",
+        "C": "kubectl get svc -o yaml, ss w podzie",
+        "D": "EndpointSlice (ready: false), describe pod"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Affinity to plaster.",
+      "code": "Użytkownicy tracą sesję co kilka żądań."
+    },
+    {
+      "question": "sessionAffinity — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwany port i spójny targetPort",
+        "B": "Poprawny selektor / readiness",
+        "C": "Naprawa zależności lub probe",
+        "D": "Sesje w Redis lub stateless"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Affinity to plaster.",
+      "code": "Użytkownicy tracą sesję co kilka żądań."
+    },
+    {
+      "question": "Bezpośredni ruch na IP poda — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "targetPort wskazuje port, na którym nic nie słucha",
+        "B": "Selektor nie pasuje do etykiet podów lub pody niegotowe",
+        "C": "Readiness dotyczy tylko Service",
+        "D": "Readiness probe zwraca błąd"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: direct_victim.",
+      "code": "Monitoring odpytuje pody po IP z pominięciem readiness."
+    },
+    {
+      "question": "Bezpośredni ruch na IP poda — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja monitoringu",
+        "B": "kubectl get pods --show-labels, endpointslices",
+        "C": "EndpointSlice (ready: false), describe pod",
+        "D": "kubectl get svc -o yaml, ss w podzie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: direct_victim.",
+      "code": "Monitoring odpytuje pody po IP z pominięciem readiness."
+    },
+    {
+      "question": "Bezpośredni ruch na IP poda — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwany port i spójny targetPort",
+        "B": "Naprawa zależności lub probe",
+        "C": "Świadome odpytywanie / NetworkPolicy",
+        "D": "Poprawny selektor / readiness"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: direct_victim.",
+      "code": "Monitoring odpytuje pody po IP z pominięciem readiness."
+    },
+    {
+      "question": "kube-proxy w IPVS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Readiness probe zwraca błąd",
+        "B": "Tryb IPVS",
+        "C": "targetPort wskazuje port, na którym nic nie słucha",
+        "D": "Selektor nie pasuje do etykiet podów lub pody niegotowe"
+      },
+      "correct": "B",
+      "explanation": "Tryby.",
+      "code": "Reguły iptables nie pokazują Service."
+    },
+    {
+      "question": "kube-proxy w IPVS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ipvsadm -Ln",
+        "B": "kubectl get pods --show-labels, endpointslices",
+        "C": "kubectl get svc -o yaml, ss w podzie",
+        "D": "EndpointSlice (ready: false), describe pod"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tryby.",
+      "code": "Reguły iptables nie pokazują Service."
+    },
+    {
+      "question": "kube-proxy w IPVS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa zależności lub probe",
+        "B": "Poprawny selektor / readiness",
+        "C": "Nazwany port i spójny targetPort",
+        "D": "Diagnoza właściwym narzędziem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tryby.",
+      "code": "Reguły iptables nie pokazują Service."
+    },
+    {
+      "question": "Jaką właściwość ma model sieci Kubernetes?",
+      "options": {
+        "A": "Pody dzielą IP węzła",
+        "B": "Pody nie mają IP",
+        "C": "Komunikacja tylko przez NodePort",
+        "D": "Każdy pod ma własny IP i komunikuje się z innymi bez NAT"
+      },
+      "correct": "D",
+      "explanation": "Płaska sieć."
+    },
+    {
+      "question": "Kto przydziela adresy podom?",
+      "options": {
+        "A": "Wtyczka CNI",
+        "B": "kube-proxy",
+        "C": "CoreDNS",
+        "D": "kubelet sam bez CNI"
+      },
+      "correct": "A",
+      "explanation": "flannel, Calico, Cilium."
+    },
+    {
+      "question": "Czym jest ClusterIP?",
+      "options": {
+        "A": "Adresem węzła",
+        "B": "Wirtualnym adresem Service w regułach translacji",
+        "C": "Adresem poda",
+        "D": "Adresem LB"
+      },
+      "correct": "B",
+      "explanation": "Brak interfejsu."
+    },
+    {
+      "question": "Co zawiera EndpointSlice?",
+      "options": {
+        "A": "Reguły iptables",
+        "B": "Certyfikaty",
+        "C": "Adresy podów Service z warunkami gotowości",
+        "D": "Rekordy DNS"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak kube-proxy (iptables) rozkłada ruch na 3 pody?",
+      "options": {
+        "A": "Według obciążenia CPU",
+        "B": "Round-robin per żądanie",
+        "C": "Zawsze pierwszy pod",
+        "D": "Reguły statistic z prawdopodobieństwem 1/3, 1/2, reszta"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Kiedy rozkład jest losowany?",
+      "options": {
+        "A": "Per pod",
+        "B": "Per nowe połączenie",
+        "C": "Per minutę",
+        "D": "Per żądanie HTTP"
+      },
+      "correct": "B",
+      "explanation": "Keep-alive przykleja."
+    },
+    {
+      "question": "Jaki zakres portów ma NodePort domyślnie?",
+      "options": {
+        "A": "30000–32767",
+        "B": "8000–9000",
+        "C": "49152–65535",
+        "D": "1–1023"
+      },
+      "correct": "A",
+      "explanation": "Każdy węzeł."
+    },
+    {
+      "question": "Co robi readiness probe po niepowodzeniu?",
+      "options": {
+        "A": "Zmienia IP",
+        "B": "Usuwa pod",
+        "C": "Wyłącza pod z ruchu Service (endpoint niegotowy)",
+        "D": "Restartuje kontener"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co robi liveness probe po niepowodzeniu?",
+      "options": {
+        "A": "Skaluje",
+        "B": "Nic",
+        "C": "Restartuje kontener",
+        "D": "Wyłącza z ruchu"
+      },
+      "correct": "C",
+      "explanation": "Różnica."
+    },
+    {
+      "question": "Czy pod z nieudanym readiness odpowiada na swój IP?",
+      "options": {
+        "A": "Tak — readiness nie jest zaporą",
+        "B": "Tylko po DNS",
+        "C": "Nie",
+        "D": "Tylko z węzła"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaka jest pełna nazwa DNS Service api w namespace shop?",
+      "options": {
+        "A": "api.cluster.local",
+        "B": "api.shop.svc.cluster.local",
+        "C": "api.svc.shop",
+        "D": "shop.api.svc"
+      },
+      "correct": "B",
+      "explanation": "DNS."
+    },
+    {
+      "question": "Co oznacza ndots:5 w resolv.conf poda?",
+      "options": {
+        "A": "TTL 5 s",
+        "B": "Maksymalnie 5 zapytań",
+        "C": "5 serwerów DNS",
+        "D": "Nazwy z mniej niż 5 kropkami są najpierw próbowane z domenami search"
+      },
+      "correct": "D",
+      "explanation": "Więcej zapytań."
+    },
+    {
+      "question": "Co zwraca headless Service?",
+      "options": {
+        "A": "ClusterIP",
+        "B": "Adresy podów zamiast ClusterIP",
+        "C": "Adres węzła",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "clusterIP: None."
+    },
+    {
+      "question": "Co robi kubectl port-forward svc/api 8080:80?",
+      "options": {
+        "A": "Tworzy Ingress",
+        "B": "Tworzy NodePort",
+        "C": "Zmienia targetPort",
+        "D": "Tuneluje lokalny port do Service przez API serwer"
+      },
+      "correct": "D",
+      "explanation": "Debug."
+    },
+    {
+      "question": "Co robi kubectl debug --target?",
+      "options": {
+        "A": "Dodaje efemeryczny kontener współdzielący przestrzeń procesów kontenera docelowego",
+        "B": "Zmienia obraz",
+        "C": "Restartuje pod",
+        "D": "Kopiuje pliki"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zmienia externalTrafficPolicy: Local?",
+      "options": {
+        "A": "Zmienia port",
+        "B": "Wyłącza NAT całkowicie",
+        "C": "Zachowuje adres klienta, ruch tylko do podów na węźle",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "SNAT."
+    },
+    {
+      "question": "Jaki ClusterIP miał Service api w laboratorium?",
+      "options": {
+        "A": "10.43.0.10",
+        "B": "10.42.0.12",
+        "C": "172.17.0.2",
+        "D": "10.43.60.199"
+      },
+      "correct": "D",
+      "explanation": "Pula 10.43.0.0/16."
+    },
+    {
+      "question": "Ile reguł KUBE-SEP miał łańcuch Service po wyłączeniu jednego poda?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "0",
+        "D": "3"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki jest adres serwera DNS w resolv.conf poda w laboratorium?",
+      "options": {
+        "A": "10.43.0.10",
+        "B": "8.8.8.8",
+        "C": "10.43.60.199",
+        "D": "127.0.0.11"
+      },
+      "correct": "A",
+      "explanation": "ClusterIP CoreDNS."
+    },
+    {
+      "question": "Jakie prawdopodobieństwo ma pierwsza reguła rozkładu dla 3 podów?",
+      "options": {
+        "A": "1",
+        "B": "0,5",
+        "C": "ok. 0,333",
+        "D": "0,25"
+      },
+      "correct": "C",
+      "explanation": "1/3."
+    },
+    {
+      "question": "Jakie jest efektywne prawdopodobieństwo drugiego endpointu?",
+      "options": {
+        "A": "1/4",
+        "B": "1/2",
+        "C": "1/3",
+        "D": "2/3"
+      },
+      "correct": "C",
+      "explanation": "(1 − 1/3) × 1/2.",
+      "code": "Reguły kube-proxy z laboratorium:\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.12:8080\" -m statistic --mode random --probability 0.33333333349 -j KUBE-SEP-KHUB6UMCH5I4QFWL\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.13:8080\" -m statistic --mode random --probability 0.50000000000 -j KUBE-SEP-FZDRN5YYFVQSDHED\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.14:8080\" -j KUBE-SEP-YGGLNW4NAPO3TP3D\nPolicz faktyczne prawdopodobieństwo trafienia w każdy endpoint."
+    },
+    {
+      "question": "Jakie byłoby prawdopodobieństwo pierwszej reguły przy 4 podach?",
+      "options": {
+        "A": "0,333",
+        "B": "0,25",
+        "C": "0,5",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "1/n.",
+      "code": "Reguły kube-proxy z laboratorium:\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.12:8080\" -m statistic --mode random --probability 0.33333333349 -j KUBE-SEP-KHUB6UMCH5I4QFWL\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.13:8080\" -m statistic --mode random --probability 0.50000000000 -j KUBE-SEP-FZDRN5YYFVQSDHED\n-A KUBE-SVC-SHTZF5BDVNM4PWVW -m comment --comment \"lab1005/api -> 10.42.0.14:8080\" -j KUBE-SEP-YGGLNW4NAPO3TP3D\nPolicz faktyczne prawdopodobieństwo trafienia w każdy endpoint."
+    },
+    {
+      "question": "Kto usuwa pod z reguł iptables?",
+      "options": {
+        "A": "kube-proxy",
+        "B": "CNI",
+        "C": "CoreDNS",
+        "D": "kubelet"
+      },
+      "correct": "A",
+      "explanation": "Na każdym węźle.",
+      "code": "Po wyłączeniu readiness w jednym podzie: EndpointSlice 10.42.0.12 (NOT ready), 10.42.0.13 (ready), 10.42.0.14 (ready), reguł KUBE-SEP: 2, rozkład: …vlwdh: 28, …zlbxg: 32, bezpośrednio na IP poda: odpowiedź. Wyjaśnij przepływ od probe do reguł."
+    },
+    {
+      "question": "Czy readiness blokuje ruch bezpośrednio na IP poda?",
+      "options": {
+        "A": "Tylko z innych namespace",
+        "B": "Tylko TCP",
+        "C": "Tak",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Po wyłączeniu readiness w jednym podzie: EndpointSlice 10.42.0.12 (NOT ready), 10.42.0.13 (ready), 10.42.0.14 (ready), reguł KUBE-SEP: 2, rozkład: …vlwdh: 28, …zlbxg: 32, bezpośrednio na IP poda: odpowiedź. Wyjaśnij przepływ od probe do reguł."
+    },
+    {
+      "question": "Ile nieudanych prób (dla jednego typu rekordu) przed właściwą nazwą?",
+      "options": {
+        "A": "1",
+        "B": "0",
+        "C": "5",
+        "D": "3"
+      },
+      "correct": "D",
+      "explanation": "Trzy domeny search.",
+      "code": "Aplikacja w namespace shop wywołuje api.partner.com. Z resolv.conf (search lab1005.svc.cluster.local svc.cluster.local cluster.local | nameserver 10.43.0.10 | options ndots:5) policz, ile zapytań DNS wyśle resolver, zanim spróbuje właściwej nazwy, i podaj dwie poprawki."
+    },
+    {
+      "question": "Co wyłącza przeszukiwanie search dla jednej nazwy?",
+      "options": {
+        "A": "ndots:5",
+        "B": "Kropka na końcu nazwy",
+        "C": "IPv6",
+        "D": "Krótszy TTL"
+      },
+      "correct": "B",
+      "explanation": "FQDN.",
+      "code": "Aplikacja w namespace shop wywołuje api.partner.com. Z resolv.conf (search lab1005.svc.cluster.local svc.cluster.local cluster.local | nameserver 10.43.0.10 | options ndots:5) policz, ile zapytań DNS wyśle resolver, zanim spróbuje właściwej nazwy, i podaj dwie poprawki."
+    },
+    {
+      "question": "Co powoduje puste Endpoints?",
+      "options": {
+        "A": "Zły ClusterIP",
+        "B": "Zły NodePort",
+        "C": "Selektor niepasujący do etykiet podów",
+        "D": "Brak CoreDNS"
+      },
+      "correct": "C",
+      "explanation": "Etykiety.",
+      "code": "Service ma Endpoints: <none>. Pody: app=api-v2, Service: selector app=api. Napisz trzy polecenia dowodu i poprawkę."
+    },
+    {
+      "question": "Które polecenie pokaże etykiety podów?",
+      "options": {
+        "A": "kubectl get pods --show-labels",
+        "B": "kubectl top",
+        "C": "kubectl get svc",
+        "D": "kubectl logs"
+      },
+      "correct": "A",
+      "explanation": "Dowód.",
+      "code": "Service ma Endpoints: <none>. Pody: app=api-v2, Service: selector app=api. Napisz trzy polecenia dowodu i poprawkę."
+    },
+    {
+      "question": "Co oznacza timeout bezpośrednio na IP poda?",
+      "options": {
+        "A": "Zły selektor",
+        "B": "NetworkPolicy lub problem aplikacji/poda",
+        "C": "Brak ClusterIP",
+        "D": "Zły DNS"
+      },
+      "correct": "B",
+      "explanation": "Pomija Service.",
+      "code": "Diagnoza krok po kroku: klient w podzie dostaje timeout do http://billing.payments/. Napisz 6 kroków z oczekiwanymi wynikami."
+    },
+    {
+      "question": "Co sprawdzić, gdy IP poda działa, a Service nie?",
+      "options": {
+        "A": "CoreDNS",
+        "B": "Certyfikaty",
+        "C": "targetPort, EndpointSlice i reguły kube-proxy",
+        "D": "CNI"
+      },
+      "correct": "C",
+      "explanation": "Warstwa Service.",
+      "code": "Diagnoza krok po kroku: klient w podzie dostaje timeout do http://billing.payments/. Napisz 6 kroków z oczekiwanymi wynikami."
+    },
+    {
+      "question": "Na jakim poziomie kube-proxy równoważy ruch?",
+      "options": {
+        "A": "Połączenia TCP",
+        "B": "Wiadomości gRPC",
+        "C": "Żądania HTTP",
+        "D": "Pakietu"
+      },
+      "correct": "A",
+      "explanation": "Per połączenie.",
+      "code": "Klient gRPC (HTTP/2) w podzie A łączy się z Service greeter (3 repliki) i całość ruchu trafia do jednego poda. Wyjaśnij na podstawie reguł z laboratorium i podaj dwa rozwiązania."
+    },
+    {
+      "question": "Co daje headless Service klientowi gRPC?",
+      "options": {
+        "A": "Jeden ClusterIP",
+        "B": "TLS",
+        "C": "NodePort",
+        "D": "Adresy wszystkich podów do własnego round_robin"
+      },
+      "correct": "D",
+      "explanation": "clusterIP: None.",
+      "code": "Klient gRPC (HTTP/2) w podzie A łączy się z Service greeter (3 repliki) i całość ruchu trafia do jednego poda. Wyjaśnij na podstawie reguł z laboratorium i podaj dwa rozwiązania."
+    },
+    {
+      "question": "Po co preStop sleep?",
+      "options": {
+        "A": "By szybciej wystartować",
+        "B": "By ruch przestał trafiać do poda, zanim aplikacja się zamknie",
+        "C": "By zmienić IP",
+        "D": "By zwolnić pamięć"
+      },
+      "correct": "B",
+      "explanation": "Propagacja.",
+      "code": "Podczas rolling update API klienci dostają kilkadziesiąt błędów 502 z Ingress. Wyjaśnij przyczynę wynikającą z asynchroniczności i podaj konfigurację Spring Boot + Kubernetes."
+    },
+    {
+      "question": "Która właściwość Spring Boot kończy żądania w toku?",
+      "options": {
+        "A": "server.shutdown=graceful",
+        "B": "server.port",
+        "C": "server.address",
+        "D": "spring.main.lazy-initialization"
+      },
+      "correct": "A",
+      "explanation": "Graceful.",
+      "code": "Podczas rolling update API klienci dostają kilkadziesiąt błędów 502 z Ingress. Wyjaśnij przyczynę wynikającą z asynchroniczności i podaj konfigurację Spring Boot + Kubernetes."
+    },
+    {
+      "question": "Co najczęściej blokuje NodePort w chmurze?",
+      "options": {
+        "A": "CoreDNS",
+        "B": "Readiness",
+        "C": "Security group węzłów",
+        "D": "kube-proxy"
+      },
+      "correct": "C",
+      "explanation": "DROP.",
+      "code": "NodePort 30080 z laboratorium odpowiadał z wnętrza klastra (curl 172.17.0.2:30080 → api-…). Z sieci firmowej jest timeout. Wymień trzy miejsca do sprawdzenia i powiedz, dlaczego w produkcji zwykle zamiast NodePort używa się LoadBalancer/Ingress."
+    },
+    {
+      "question": "Dlaczego nie NodePort dla klientów?",
+      "options": {
+        "A": "Jest wolniejszy",
+        "B": "Nie działa z TCP",
+        "C": "Wymaga headless",
+        "D": "Zmienne węzły i nietypowe porty; brak stałego adresu i TLS"
+      },
+      "correct": "D",
+      "explanation": "LB/Ingress.",
+      "code": "NodePort 30080 z laboratorium odpowiadał z wnętrza klastra (curl 172.17.0.2:30080 → api-…). Z sieci firmowej jest timeout. Wymień trzy miejsca do sprawdzenia i powiedz, dlaczego w produkcji zwykle zamiast NodePort używa się LoadBalancer/Ingress."
+    },
+    {
+      "question": "Na jakim adresie słucha aplikacja?",
+      "options": {
+        "A": "::1:8080",
+        "B": "0.0.0.0:8080",
+        "C": "127.0.0.1:8080",
+        "D": "10.43.x.x:80"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Wynik kubectl debug z laboratorium: State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess | LISTEN 0 5 0.0.0.0:8080 0.0.0.0:* users:((\"python3\",pid=1,fd=3)) | lo UNKNOWN 127.0.0.1/8 ::1/128 | eth0@if16 UP 10.42.0.13/24 fe80::4459:d5ff:fe39:59e/64. Co ustaliłeś i dlaczego to lepsze niż kubectl exec do kontenera aplikacji?"
+    },
+    {
+      "question": "Co daje kubectl debug względem exec?",
+      "options": {
+        "A": "Narzędzia bez zmiany obrazu aplikacji i bez restartu",
+        "B": "Inny adres IP",
+        "C": "Szybszy pod",
+        "D": "Uprawnienia roota na węźle zawsze"
+      },
+      "correct": "A",
+      "explanation": "Efemeryczny kontener.",
+      "code": "Wynik kubectl debug z laboratorium: State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess | LISTEN 0 5 0.0.0.0:8080 0.0.0.0:* users:((\"python3\",pid=1,fd=3)) | lo UNKNOWN 127.0.0.1/8 ::1/128 | eth0@if16 UP 10.42.0.13/24 fe80::4459:d5ff:fe39:59e/64. Co ustaliłeś i dlaczego to lepsze niż kubectl exec do kontenera aplikacji?"
+    },
+    {
+      "question": "Jak rozszerzy się nazwa api w namespace web?",
+      "options": {
+        "A": "api.com",
+        "B": "api.cluster.local tylko",
+        "C": "api.backend.svc.cluster.local",
+        "D": "api.web.svc.cluster.local"
+      },
+      "correct": "D",
+      "explanation": "Pierwsza domena search.",
+      "code": "Dwie aplikacje w różnych namespace’ach: frontend w web, api w backend. Napisz konfigurację URL dla frontendu i wyjaśnij, co się stanie, jeśli użyje nazwy „api”."
+    },
+    {
+      "question": "Jaką nazwę podać?",
+      "options": {
+        "A": "api.svc",
+        "B": "api",
+        "C": "api.backend (lub pełną FQDN)",
+        "D": "backend"
+      },
+      "correct": "C",
+      "explanation": "Z namespace.",
+      "code": "Dwie aplikacje w różnych namespace’ach: frontend w web, api w backend. Napisz konfigurację URL dla frontendu i wyjaśnij, co się stanie, jeśli użyje nazwy „api”."
+    }
+  ]
 }
