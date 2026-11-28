@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Wiele domen, jeden adres, mniej obiegów",
+      "body": "Na jednym adresie IP bramy API Atlas działa kilkanaście domen: api, admin, reports, partnerzy. Serwer musi wiedzieć, który certyfikat pokazać, zanim zacznie szyfrować — do tego służy SNI. Musi też wiedzieć, czy klient mówi HTTP/2, czy HTTP/1.1 — to ALPN. A klient, który łączy się setki razy dziennie, nie chce za każdym razem płacić pełnego handshake’u — pomaga wznawianie sesji, a w skrajnym przypadku 0-RTT, z ryzykiem powtórzenia.\n\nW tej lekcji poznasz SNI i jego prywatnościowy następca ECH, ALPN, bilety sesji i PSK w TLS 1.3, 0-RTT z ochroną przed powtórzeniem oraz wpływ tych mechanizmów na load balancery i klientów Javy. Laboratorium uruchamia jeden serwer z trzema certyfikatami i mierzy, ile bajtów oszczędza wznowienie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "SNI i wybór certyfikatu",
+      "body": "Server Name Indication (RFC 6066) to rozszerzenie ClientHello z nazwą hosta, z którą klient chce się połączyć. Serwer (lub load balancer) wybiera na tej podstawie certyfikat i konfigurację — bez SNI hosting wielu domen HTTPS na jednym IP wymagałby certyfikatu z wszystkimi nazwami. Gdy klient nie wyśle SNI (połączenie po adresie IP, stare biblioteki), serwer zwraca certyfikat domyślny.\n\nSNI jest jawne w ClientHello — widzi je każdy na ścieżce, a zapory i filtry treści używają go do blokowania. Encrypted Client Hello (ECH, RFC 9849 i towarzyszące dokumenty) szyfruje wewnętrzne ClientHello kluczem publicznym opublikowanym w rekordzie DNS HTTPS; na zewnątrz widać tylko nazwę wspólną dla dostawcy (np. CDN).",
+      "code": null,
+      "image": "netsec/ns07-06-1.svg",
+      "imageAlt": "SNI i ECH. SNI: nazwa w ClientHello: jawna: wybór certyfikatu. Bez SNI: połączenie po IP: certyfikat domyślny: błąd nazwy. ECH: klucz z DNS HTTPS: wewn. ClientHello: na zewnątrz: CDN. Domyślny vhost powinien odrzucać nieznane SNI."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Recepcja biurowca z wieloma firmami",
+      "body": "Do biurowca (adres IP) przychodzi kurier. Recepcja pyta: „do której firmy?” (SNI) i podaje mu identyfikator tej firmy (certyfikat). Kurier, który nie powie, do kogo idzie, dostaje identyfikator administracji budynku (certyfikat domyślny) — i jeśli szedł do firmy X, uzna, że trafił źle. ALPN to pytanie „w jakim języku rozmawiamy?”. Bilet sesji to przepustka stałego gościa: następnym razem recepcja nie sprawdza dowodu od nowa.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Jeden serwer, trzy certyfikaty",
+      "body": "Serwer z laboratorium ma certyfikaty dla api.atlas.test, admin.atlas.test i domyślny default.atlas.test; callback SNI wybiera właściwy:\n\napi.atlas.test        → certyfikat api.atlas.test, ALPN h2\nadmin.atlas.test      → certyfikat admin.atlas.test, ALPN h2\nreports.atlas.test    → błąd: Hostname mismatch, certificate is not valid for 'reports.atlas.test'.\nbrak SNI (po IP)      → certyfikat default.atlas.test, ALPN h2\n\nNazwa bez własnego certyfikatu (reports) dostaje certyfikat domyślny, którego klient nie akceptuje — błąd nazwy, nie błąd zaufania. Połączenie bez SNI (klient wyłączył sprawdzanie nazwy, by to pokazać) dostaje certyfikat domyślny. W Javie typowy objaw braku SNI to łączenie po adresie IP albo stare wersje bibliotek z wyłączonym SNI (jsse.enableSNIExtension=false).",
+      "code": null,
+      "image": "netsec/ns07-06-2.svg",
+      "imageAlt": "Jeden IP, trzy certyfikaty. api / admin: własne certyfikaty: OK: ALPN h2. reports: brak certyfikatu: domyślny: Hostname mismatch. po IP: brak SNI: default.atlas.test: sprawdź klienta. Callback SNI wybiera kontekst przed wysłaniem certyfikatu."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "SNI i ALPN w kliencie i serwerze Java",
+      "body": "HttpClient z JDK wysyła SNI automatycznie dla nazw DNS i negocjuje h2 przez ALPN. Przy SSLSocket możesz ustawić je jawnie; po stronie serwera Spring Boot wiele certyfikatów obsłużysz przez SSL bundles na osobnych konektorach albo — częściej — na proxy.",
+      "code": "// klient: SNI i ALPN jawnie\nSSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket(\"api.atlas.test\", 443);\nSSLParameters p = s.getSSLParameters();\np.setServerNames(List.of(new SNIHostName(\"api.atlas.test\")));\np.setApplicationProtocols(new String[]{\"h2\", \"http/1.1\"});\np.setEndpointIdentificationAlgorithm(\"HTTPS\");      // weryfikacja nazwy\ns.setSSLParameters(p);\ns.startHandshake();\nString proto = s.getApplicationProtocol();            // \"h2\"\n\n# nginx: certyfikat per server_name (SNI)\nserver { listen 443 ssl; server_name api.atlas.test;   ssl_certificate api.pem; ... }\nserver { listen 443 ssl; server_name admin.atlas.test; ssl_certificate admin.pem; ... }\nserver { listen 443 ssl default_server; ssl_reject_handshake on; }   # nieznane SNI: odrzuć"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: SNI, ALPN i wznowienie",
+      "body": "Skrypt Pythona generuje trzy certyfikaty, uruchamia serwer TLS 1.3 z callbackiem SNI i ALPN (h2, http/1.1), łączy klientów z różnymi nazwami i listami ALPN, a przez proxy liczy bajty od serwera dla pełnego handshake’u i dla wznowienia biletem sesji z tego samego kontekstu klienta.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns07_06_sni_lab.py\n\napi.atlas.test        → certyfikat api.atlas.test, ALPN h2\nadmin.atlas.test      → certyfikat admin.atlas.test, ALPN h2\nreports.atlas.test    → błąd: Hostname mismatch, certificate is not valid for 'reports.atlas.test'.\nbrak SNI (po IP)      → certyfikat default.atlas.test, ALPN h2\n\nklient [h2, http/1.1] → h2\nklient [http/1.1] → http/1.1\nklient [spdy/3] → brak (bez ALPN)\n\nPełny handshake: 1430 B od serwera\nWznowiony biletem: 592 B, session_reused=True (−58,6%)\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Diagnoza „dostaję zły certyfikat”",
+      "body": "1. openssl s_client -connect IP:443 -servername nazwa — porównaj z wywołaniem bez -servername; różne certyfikaty = serwer wybiera po SNI.\n2. Sprawdź, czy klient łączy się po nazwie (nie po IP) i czy biblioteka wysyła SNI (Wireshark: tls.handshake.extensions_server_name).\n3. Na load balancerze: lista certyfikatów i reguł SNI, certyfikat domyślny. Na nginx: server_name i default_server.\n4. Jeśli pośrednik (proxy, CDN) terminuje TLS — certyfikat pochodzi od niego, nie od aplikacji.\n5. ALPN: openssl s_client -alpn h2 — „ALPN protocol: h2” albo „No ALPN negotiated”.\n6. Dla HTTP/2 za load balancerem L4 (passthrough) ALPN negocjuje backend; za L7 — balancer, a do backendu może iść HTTP/1.1.\n7. Zapisz, kto terminuje TLS dla każdej domeny — to najczęstsze źródło nieporozumień.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Wznawianie sesji i PSK w TLS 1.3",
+      "body": "Po handshake’u serwer wysyła NewSessionTicket: zaszyfrowany kluczem serwera stan sesji (lub identyfikator). Przy kolejnym połączeniu klient dołącza bilet w rozszerzeniu pre_shared_key; serwer odtwarza sekret i pomija certyfikat i podpis. Zwykle łączy się to z nowym ECDHE (tryb psk_dhe_ke), więc forward secrecy jest zachowana dla nowych danych. W laboratorium serwer wysłał przy pełnym handshake’u 1430 B (z certyfikatem), przy wznowieniu 592 B — o 58,6% mniej, a klient nie weryfikuje ponownie łańcucha.\n\nKonsekwencje: klucz szyfrujący bilety (STEK) jest krytycznym sekretem — kto go ukradnie, może odszyfrować sesje wznowione z biletów; trzeba go rotować i współdzielić między instancjami za load balancerem (inaczej wznowienie działa tylko na tej samej instancji). Bilety mają ograniczony czas życia (w TLS 1.3 maks. 7 dni).",
+      "code": null,
+      "image": "netsec/ns07-06-3.svg",
+      "imageAlt": "Wznowienie z biletem. Pełny: certyfikat + podpis: 1430 B od serwera: weryfikacja łańcucha. Wznowiony: pre_shared_key: 592 B (−58%): bez certyfikatu. Klucz biletów: wspólny dla farmy: rotowany: max 7 dni. psk_dhe_ke zachowuje forward secrecy dla nowych danych."
+    },
+    {
+      "type": "USAGE",
+      "heading": "0-RTT: dane w pierwszym locie",
+      "body": "Przy wznowieniu klient może wysłać dane aplikacji razem z ClientHello (early_data), szyfrowane kluczem z PSK — bez czekania na odpowiedź serwera. Zysk: jeden obieg mniej. Koszt: dane 0-RTT nie mają ochrony przed powtórzeniem — atakujący może przechwycić ClientHello z danymi i wysłać je ponownie, a serwer wykona żądanie drugi raz. Mechanizmy po stronie serwera (jednorazowe bilety, okna czasowe) ograniczają, ale nie eliminują ryzyka w systemach rozproszonych.\n\nZasada (RFC 8470): tylko bezpieczne i idempotentne żądania przez 0-RTT; serwer/pośrednik oznacza takie żądania nagłówkiem Early-Data: 1, a aplikacja może odpowiedzieć 425 Too Early. Python i JDK domyślnie nie wysyłają 0-RTT; spotkasz go w przeglądarkach i CDN (Cloudflare) oraz w HTTP/3 (lekcja 04/11).",
+      "code": null,
+      "image": "netsec/ns07-06-4.svg",
+      "imageAlt": "0-RTT. Zysk: dane z ClientHello: −1 RTT: przy wznowieniu. Ryzyko: powtórzenie: replay: brak ochrony. Zasada: tylko GET bez efektów: Early-Data: 1: 425 Too Early. RFC 8470: aplikacja decyduje, co wolno przyjąć wcześnie."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Load balancery, passthrough i domyślny certyfikat",
+      "body": "Load balancer L4 z TLS passthrough nie widzi niczego poza ClientHello — może kierować ruch po SNI, ale nie po ścieżce HTTP, a certyfikat musi być na backendzie. L7 terminuje TLS: zna ścieżki i nagłówki, ale ruch do backendu wymaga ponownego szyfrowania (re-encryption), jeśli ma być chroniony. Wznawianie sesji przez farmę serwerów wymaga wspólnych kluczy biletów.\n\nCertyfikat domyślny to częste źródło wycieków informacji: skaner łączący się po IP bez SNI dostaje certyfikat z listą wewnętrznych nazw w SAN. Lepiej: domyślny vhost, który odrzuca handshake bez znanego SNI (ssl_reject_handshake w nginx). Z drugiej strony, ECH i DNS HTTPS zmieniają diagnostykę — wewnętrzne SNI nie jest widoczne w capture bez kluczy.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "ALPN w praktyce Java",
+      "body": "ALPN (RFC 7301) negocjuje protokół aplikacji w handshake’u: klient wysyła listę (h2, http/1.1), serwer wybiera jeden (w TLS 1.3 w zaszyfrowanym EncryptedExtensions). Brak wspólnego protokołu: serwer może zakończyć handshake alertem no_application_protocol albo — jak w laboratorium dla „spdy/3” — po prostu nie wybrać żadnego (połączenie bez ALPN, klient musi zdecydować sam). HTTP/2 przez TLS wymaga ALPN „h2”.\n\nJDK obsługuje ALPN od 9 (i 8u252). java.net.http.HttpClient z Version.HTTP_2 próbuje h2 i spada do HTTP/1.1, jeśli serwer nie wybierze h2. gRPC wymaga h2 — błąd „ALPN negotiation failed” zwykle oznacza proxy terminujące TLS bez obsługi HTTP/2.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracje, które ujawniają lub psują",
+      "body": "Domyślny certyfikat z wewnętrznymi nazwami, wyłączone SNI w kliencie Java, 0-RTT dla płatności i różne klucze biletów na instancjach.",
+      "code": "# domyślny certyfikat z całą listą wewnętrznych nazw w SAN\nserver { listen 443 ssl default_server; ssl_certificate internal-wildcard-all.pem; }\n\n# stary obejściowy przełącznik w kliencie Java\n-Djsse.enableSNIExtension=false\n\n# CDN: 0-RTT włączone dla całego API\nPOST /api/payments  (wysłane jako early data, brak obsługi Early-Data)\n\n# każda instancja z własnym losowym kluczem biletów — wznawianie działa losowo"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Bezpieczne odpowiedniki",
+      "body": "Domyślny vhost odrzuca nieznane SNI, klient wysyła SNI, 0-RTT tylko dla bezpiecznych metod z obsługą 425 i wspólne, rotowane klucze biletów.",
+      "code": "server { listen 443 ssl default_server; ssl_reject_handshake on; }\n\n# nginx: wspólny, rotowany klucz biletów dla farmy (lub wyłączone bilety)\nssl_session_ticket_key /etc/nginx/tickets/current.key;\nssl_session_ticket_key /etc/nginx/tickets/previous.key;\nssl_early_data on;\nproxy_set_header Early-Data $ssl_early_data;\n\n// Spring: odrzucenie danych wczesnych dla metod zmieniających stan\nif (\"1\".equals(req.getHeader(\"Early-Data\")) && !\"GET\".equals(req.getMethod())) {\n  res.setStatus(425); return;          // Too Early (RFC 8470)\n}"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "SNI wskazuje nazwę hosta w jawnym ClientHello i pozwala serwerowi wybrać certyfikat; bez SNI serwer zwraca domyślny. ECH szyfruje SNI z kluczem z rekordu DNS HTTPS. ALPN negocjuje protokół (h2, http/1.1). Wznowienie z biletem (PSK) pomija certyfikat i podpis — w laboratorium o 58,6% mniej bajtów — ale wymaga ochrony i rotacji kluczy biletów. 0-RTT oszczędza obieg kosztem ryzyka powtórzenia: tylko żądania idempotentne, 425 Too Early dla reszty.\n\nŹródła:\nRFC 6066 (SNI) — https://www.rfc-editor.org/rfc/rfc6066.html\nRFC 7301 ALPN — https://www.rfc-editor.org/rfc/rfc7301.html\nRFC 8446 §2.2–2.3, §4.6.1 (PSK, 0-RTT, bilety) — https://www.rfc-editor.org/rfc/rfc8446.html\nRFC 8470 Using Early Data in HTTP — https://www.rfc-editor.org/rfc/rfc8470.html\nTLS Encrypted Client Hello (IETF TLS WG) — https://datatracker.ietf.org/wg/tls/documents/\nRFC 9460 SVCB/HTTPS (ech) — https://www.rfc-editor.org/rfc/rfc9460.html\nnginx ssl_reject_handshake — https://nginx.org/en/docs/http/ngx_http_ssl_module.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Zły certyfikat po IP — przygotuj analizę i test poprawki.\nKlient łączy się z https://198.51.100.20 i dostaje certyfikat default.atlas.test.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: brak SNI.",
+      "solution": "Wniosek: Brak SNI przy połączeniu po adresie IP.\nSprawdzenie: Porównać openssl s_client z -servername i bez.\nOdbiór: Klient łączy się po nazwie DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowa domena bez certyfikatu — przygotuj analizę i test poprawki.\nreports.atlas.test zwraca błąd nazwy, choć DNS wskazuje bramę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: Hostname mismatch.",
+      "solution": "Wniosek: Brak certyfikatu dla tej nazwy — serwer zwraca domyślny.\nSprawdzenie: Sprawdzić konfigurację SNI na bramie.\nOdbiór: Certyfikat dla reports dodany do bramy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyciek nazw przez certyfikat domyślny — przygotuj analizę i test poprawki.\nSkaner po IP dostał certyfikat z SAN zawierającym 40 wewnętrznych nazw.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. ssl_reject_handshake.",
+      "solution": "Wniosek: Certyfikat domyślny ujawnia strukturę usług.\nSprawdzenie: Połączyć się po IP bez SNI.\nOdbiór: Domyślny vhost odrzuca handshake bez znanego SNI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "gRPC: ALPN failed — przygotuj analizę i test poprawki.\nKlient gRPC zgłasza „ALPN negotiation failed”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. gRPC wymaga h2.",
+      "solution": "Wniosek: Pośrednik terminujący TLS nie oferuje h2.\nSprawdzenie: openssl s_client -alpn h2 do pośrednika.\nOdbiór: Pośrednik obsługuje HTTP/2 lub passthrough do backendu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HTTP/1.1 zamiast HTTP/2 — przygotuj analizę i test poprawki.\nHttpClient z HTTP_2 rozmawia HTTP/1.1.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: wybór serwera.",
+      "solution": "Wniosek: Serwer nie wybiera h2 w ALPN.\nSprawdzenie: Sprawdzić wynik ALPN.\nOdbiór: Serwer ogłasza h2.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wznowienie tylko czasem — przygotuj analizę i test poprawki.\nWznawianie sesji działa dla co trzeciego połączenia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Farma serwerów.",
+      "solution": "Wniosek: Instancje za load balancerem mają różne klucze biletów.\nSprawdzenie: Sprawdzić konfigurację kluczy biletów na instancjach.\nOdbiór: Wspólny, rotowany klucz biletów lub sticky TLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz biletów na zawsze — przygotuj analizę i test poprawki.\nKlucz szyfrujący bilety nie był zmieniany od roku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEK.",
+      "solution": "Wniosek: Kradzież klucza pozwala odszyfrować sesje wznowione z biletów.\nSprawdzenie: Sprawdzić daty i rotację kluczy biletów.\nOdbiór: Rotacja co kilka godzin/dzień z kluczem poprzednim do odszyfrowania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podwójna płatność — przygotuj analizę i test poprawki.\nLogi pokazują dwie identyczne płatności oznaczone Early-Data: 1.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8470.",
+      "solution": "Wniosek: Żądanie nieidempotentne przyjęte przez 0-RTT i powtórzone.\nSprawdzenie: Sprawdzić obsługę nagłówka Early-Data.\nOdbiór: 425 Too Early dla metod zmieniających stan.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SNI wyłączone w kliencie — przygotuj analizę i test poprawki.\nKlient Java na starej konfiguracji ma -Djsse.enableSNIExtension=false.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pozostałość po obejściach.",
+      "solution": "Wniosek: Brak SNI — serwer zwraca zły certyfikat.\nSprawdzenie: Przejrzeć opcje JVM.\nOdbiór: Opcja usunięta, SNI włączone.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Filtr po SNI — przygotuj analizę i test poprawki.\nZapora firmowa blokuje usługę na podstawie SNI.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. ECH utrudnia takie filtrowanie.",
+      "solution": "Wniosek: SNI jest jawne.\nSprawdzenie: Przechwycić ClientHello.\nOdbiór: Decyzja polityki: wyjątek lub inna nazwa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ECH a monitoring — przygotuj analizę i test poprawki.\nPo włączeniu ECH przez CDN narzędzie bezpieczeństwa nie widzi nazw usług.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kompromis prywatności.",
+      "solution": "Wniosek: Wewnętrzne SNI jest szyfrowane.\nSprawdzenie: Sprawdzić rekordy HTTPS z parametrem ech.\nOdbiór: Monitoring na punktach końcowych lub polityka DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "L4 passthrough i ścieżki — przygotuj analizę i test poprawki.\nLoad balancer L4 nie może kierować ruchu po ścieżce /api.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rozdział ról.",
+      "solution": "Wniosek: Przy passthrough balancer widzi tylko ClientHello.\nSprawdzenie: Sprawdzić tryb balancera.\nOdbiór: Routing po SNI lub balancer L7 z re-encryption.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Re-encryption pominięte — przygotuj analizę i test poprawki.\nBalancer L7 terminuje TLS i wysyła ruch do backendu po HTTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zero Trust.",
+      "solution": "Wniosek: Ruch wewnętrzny bez szyfrowania.\nSprawdzenie: Przechwycić ruch między balancerem a backendem.\nOdbiór: TLS do backendu (re-encryption) lub mTLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak wspólnego ALPN — przygotuj analizę i test poprawki.\nKlient oferuje tylko „spdy/3” i połączenie działa bez ALPN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: None.",
+      "solution": "Wniosek: Serwer nie wybrał protokołu.\nSprawdzenie: Sprawdzić selected_alpn_protocol.\nOdbiór: Klient oferuje h2/http/1.1 lub serwer odrzuca handshake.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wznowienie a weryfikacja — przygotuj analizę i test poprawki.\nPo wymianie certyfikatu klienci z biletami nie widzą nowego certyfikatu przez godzinę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bilety omijają certyfikat.",
+      "solution": "Wniosek: Wznowione sesje nie przesyłają certyfikatu.\nSprawdzenie: Sprawdzić czas życia biletów.\nOdbiór: Krótsze życie biletów lub rotacja klucza biletów przy wymianie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "0-RTT dla GET z efektami — przygotuj analizę i test poprawki.\nGET /api/reports/generate uruchamia generowanie raportu i przyjmuje 0-RTT.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Idempotencja ≠ bezpieczeństwo metody.",
+      "solution": "Wniosek: Metoda GET z efektami ubocznymi nie jest bezpieczna dla 0-RTT.\nSprawdzenie: Przejrzeć efekty uboczne endpointów GET.\nOdbiór: GET bez efektów; generowanie przez POST, 425 dla 0-RTT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiele certyfikatów w Spring Boot — przygotuj analizę i test poprawki.\nZespół chce obsłużyć dwie domeny w jednej aplikacji Spring Boot.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Prościej na proxy.",
+      "solution": "Wniosek: Potrzebny wybór certyfikatu po SNI.\nSprawdzenie: Ocenić SSL bundles i proxy.\nOdbiór: Terminacja na proxy z SNI lub osobne konektory.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Szybsze połączenia mobilne — przygotuj analizę i test poprawki.\nAplikacja mobilna łączy się co minutę i zużywa baterię na handshake’i.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: −58%.",
+      "solution": "Wniosek: Pełne handshake’i bez wznowienia.\nSprawdzenie: Sprawdzić session_reused w logach serwera.\nOdbiór: Wznawianie sesji i pule połączeń.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test z curl po IP — przygotuj analizę i test poprawki.\nTester sprawdza curl https://IP/health i zgłasza zły certyfikat.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. --resolve ustawia SNI.",
+      "solution": "Wniosek: Test bez SNI nie odpowiada ruchowi klientów.\nSprawdzenie: Użyć curl --resolve api.atlas.test:443:IP.\nOdbiór: Testy z właściwą nazwą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak no_application_protocol — przygotuj analizę i test poprawki.\nKlient gRPC dostaje niejasny błąd zamiast alertu ALPN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lepsza diagnostyka.",
+      "solution": "Wniosek: Serwer nie odrzuca połączenia bez wspólnego ALPN.\nSprawdzenie: Sprawdzić zachowanie serwera.\nOdbiór: Serwer wysyła no_application_protocol.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: api.atlas.test. Który certyfikat dostanie i czy połączenie przejdzie weryfikację?",
+      "hint": "Wybór po SNI; brak dopasowania → domyślny.",
+      "solution": "Certyfikat api.atlas.test; połączenie OK, ALPN h2."
+    },
+    {
+      "prompt": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: admin.atlas.test. Który certyfikat dostanie i czy połączenie przejdzie weryfikację?",
+      "hint": "Wybór po SNI; brak dopasowania → domyślny.",
+      "solution": "Certyfikat admin.atlas.test; połączenie OK, ALPN h2."
+    },
+    {
+      "prompt": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: reports.atlas.test. Który certyfikat dostanie i czy połączenie przejdzie weryfikację?",
+      "hint": "Wybór po SNI; brak dopasowania → domyślny.",
+      "solution": "Certyfikat domyślny default.atlas.test; weryfikacja: Hostname mismatch, certificate is not valid for 'reports.atlas.test'."
+    },
+    {
+      "prompt": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: brak SNI (po IP). Który certyfikat dostanie i czy połączenie przejdzie weryfikację?",
+      "hint": "Wybór po SNI; brak dopasowania → domyślny.",
+      "solution": "Certyfikat default.atlas.test; połączenie OK, ALPN h2."
+    },
+    {
+      "prompt": "Serwer oferuje ALPN [h2, http/1.1]. Klient wysyła [h2, http/1.1]. Jaki protokół zostanie wybrany?",
+      "hint": "Serwer wybiera pierwszy pasujący z własnej preferencji spośród oferowanych przez klienta.",
+      "solution": "Wynik: h2."
+    },
+    {
+      "prompt": "Serwer oferuje ALPN [h2, http/1.1]. Klient wysyła [http/1.1]. Jaki protokół zostanie wybrany?",
+      "hint": "Serwer wybiera pierwszy pasujący z własnej preferencji spośród oferowanych przez klienta.",
+      "solution": "Wynik: http/1.1."
+    },
+    {
+      "prompt": "Serwer oferuje ALPN [h2, http/1.1]. Klient wysyła [spdy/3]. Jaki protokół zostanie wybrany?",
+      "hint": "Serwer wybiera pierwszy pasujący z własnej preferencji spośród oferowanych przez klienta.",
+      "solution": "Wynik: brak ALPN — serwer nie wybrał protokołu (może też wysłać alert no_application_protocol)."
+    },
+    {
+      "prompt": "Farma 4 instancji nginx za balancerem L4 (round robin). Każda instancja ma własny losowy klucz biletów. Klient łączy się 8 razy z biletem z pierwszego połączenia. Ile wznowień się uda (średnio) i jak to naprawić?",
+      "hint": "Bilet odszyfruje tylko instancja, która go wydała.",
+      "solution": "Średnio 1/4 połączeń trafi na instancję, która wydała bilet: ok. 2 z 8. Naprawa: wspólny, rotowany klucz biletów (ssl_session_ticket_key z bieżącym i poprzednim kluczem) albo sticky sessions na balancerze."
+    },
+    {
+      "prompt": "Pełny handshake: serwer wysłał 1430 B. Wznowienie biletem: 592 B. Policz oszczędność i wyjaśnij, czego serwer nie wysłał.",
+      "hint": "(pełny − wznowiony) / pełny.",
+      "solution": "Oszczędność 58,6%. Serwer nie wysłał certyfikatu i CertificateVerify; klient nie weryfikował łańcucha."
+    },
+    {
+      "prompt": "CDN ma włączone 0-RTT. Aplikacja ma endpointy: GET /reports, POST /payments, PUT /profile, GET /export?generate=true (uruchamia zadanie). Które mogą przyjąć dane 0-RTT?",
+      "hint": "Tylko bezpieczne i idempotentne bez efektów ubocznych.",
+      "solution": "Tylko GET /reports. POST /payments i PUT /profile zmieniają stan (PUT jest idempotentny, ale i tak lepiej odrzucić); GET /export?generate=true ma efekt uboczny. Dla nich 425 Too Early."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Zły certyfikat po IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "B": "Certyfikat domyślny ujawnia strukturę usług",
+        "C": "Pośrednik terminujący TLS nie oferuje h2",
+        "D": "Brak SNI przy połączeniu po adresie IP"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: brak SNI.",
+      "code": "Klient łączy się z https://198.51.100.20 i dostaje certyfikat default.atlas.test."
+    },
+    {
+      "question": "Zły certyfikat po IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać openssl s_client z -servername i bez",
+        "B": "Sprawdzić konfigurację SNI na bramie",
+        "C": "Połączyć się po IP bez SNI",
+        "D": "openssl s_client -alpn h2 do pośrednika"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: brak SNI.",
+      "code": "Klient łączy się z https://198.51.100.20 i dostaje certyfikat default.atlas.test."
+    },
+    {
+      "question": "Zły certyfikat po IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pośrednik obsługuje HTTP/2 lub passthrough do backendu",
+        "B": "Certyfikat dla reports dodany do bramy",
+        "C": "Klient łączy się po nazwie DNS",
+        "D": "Domyślny vhost odrzuca handshake bez znanego SNI"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: brak SNI.",
+      "code": "Klient łączy się z https://198.51.100.20 i dostaje certyfikat default.atlas.test."
+    },
+    {
+      "question": "Nowa domena bez certyfikatu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNI przy połączeniu po adresie IP",
+        "B": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "C": "Pośrednik terminujący TLS nie oferuje h2",
+        "D": "Certyfikat domyślny ujawnia strukturę usług"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: Hostname mismatch.",
+      "code": "reports.atlas.test zwraca błąd nazwy, choć DNS wskazuje bramę."
+    },
+    {
+      "question": "Nowa domena bez certyfikatu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się po IP bez SNI",
+        "B": "Sprawdzić konfigurację SNI na bramie",
+        "C": "openssl s_client -alpn h2 do pośrednika",
+        "D": "Porównać openssl s_client z -servername i bez"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: Hostname mismatch.",
+      "code": "reports.atlas.test zwraca błąd nazwy, choć DNS wskazuje bramę."
+    },
+    {
+      "question": "Nowa domena bez certyfikatu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat dla reports dodany do bramy",
+        "B": "Klient łączy się po nazwie DNS",
+        "C": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "D": "Pośrednik obsługuje HTTP/2 lub passthrough do backendu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: Hostname mismatch.",
+      "code": "reports.atlas.test zwraca błąd nazwy, choć DNS wskazuje bramę."
+    },
+    {
+      "question": "Wyciek nazw przez certyfikat domyślny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNI przy połączeniu po adresie IP",
+        "B": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "C": "Certyfikat domyślny ujawnia strukturę usług",
+        "D": "Pośrednik terminujący TLS nie oferuje h2"
+      },
+      "correct": "C",
+      "explanation": "ssl_reject_handshake.",
+      "code": "Skaner po IP dostał certyfikat z SAN zawierającym 40 wewnętrznych nazw."
+    },
+    {
+      "question": "Wyciek nazw przez certyfikat domyślny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać openssl s_client z -servername i bez",
+        "B": "Sprawdzić konfigurację SNI na bramie",
+        "C": "openssl s_client -alpn h2 do pośrednika",
+        "D": "Połączyć się po IP bez SNI"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. ssl_reject_handshake.",
+      "code": "Skaner po IP dostał certyfikat z SAN zawierającym 40 wewnętrznych nazw."
+    },
+    {
+      "question": "Wyciek nazw przez certyfikat domyślny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pośrednik obsługuje HTTP/2 lub passthrough do backendu",
+        "B": "Klient łączy się po nazwie DNS",
+        "C": "Certyfikat dla reports dodany do bramy",
+        "D": "Domyślny vhost odrzuca handshake bez znanego SNI"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. ssl_reject_handshake.",
+      "code": "Skaner po IP dostał certyfikat z SAN zawierającym 40 wewnętrznych nazw."
+    },
+    {
+      "question": "gRPC: ALPN failed — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNI przy połączeniu po adresie IP",
+        "B": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "C": "Pośrednik terminujący TLS nie oferuje h2",
+        "D": "Certyfikat domyślny ujawnia strukturę usług"
+      },
+      "correct": "C",
+      "explanation": "gRPC wymaga h2.",
+      "code": "Klient gRPC zgłasza „ALPN negotiation failed”."
+    },
+    {
+      "question": "gRPC: ALPN failed — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić konfigurację SNI na bramie",
+        "B": "openssl s_client -alpn h2 do pośrednika",
+        "C": "Porównać openssl s_client z -servername i bez",
+        "D": "Połączyć się po IP bez SNI"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. gRPC wymaga h2.",
+      "code": "Klient gRPC zgłasza „ALPN negotiation failed”."
+    },
+    {
+      "question": "gRPC: ALPN failed — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pośrednik obsługuje HTTP/2 lub passthrough do backendu",
+        "B": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "C": "Certyfikat dla reports dodany do bramy",
+        "D": "Klient łączy się po nazwie DNS"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. gRPC wymaga h2.",
+      "code": "Klient gRPC zgłasza „ALPN negotiation failed”."
+    },
+    {
+      "question": "HTTP/1.1 zamiast HTTP/2 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "B": "Serwer nie wybiera h2 w ALPN",
+        "C": "Brak SNI przy połączeniu po adresie IP",
+        "D": "Certyfikat domyślny ujawnia strukturę usług"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: wybór serwera.",
+      "code": "HttpClient z HTTP_2 rozmawia HTTP/1.1."
+    },
+    {
+      "question": "HTTP/1.1 zamiast HTTP/2 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić wynik ALPN",
+        "B": "Sprawdzić konfigurację SNI na bramie",
+        "C": "Połączyć się po IP bez SNI",
+        "D": "Porównać openssl s_client z -servername i bez"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: wybór serwera.",
+      "code": "HttpClient z HTTP_2 rozmawia HTTP/1.1."
+    },
+    {
+      "question": "HTTP/1.1 zamiast HTTP/2 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient łączy się po nazwie DNS",
+        "B": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "C": "Serwer ogłasza h2",
+        "D": "Certyfikat dla reports dodany do bramy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: wybór serwera.",
+      "code": "HttpClient z HTTP_2 rozmawia HTTP/1.1."
+    },
+    {
+      "question": "Wznowienie tylko czasem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat domyślny ujawnia strukturę usług",
+        "B": "Brak SNI przy połączeniu po adresie IP",
+        "C": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "D": "Instancje za load balancerem mają różne klucze biletów"
+      },
+      "correct": "D",
+      "explanation": "Farma serwerów.",
+      "code": "Wznawianie sesji działa dla co trzeciego połączenia."
+    },
+    {
+      "question": "Wznowienie tylko czasem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się po IP bez SNI",
+        "B": "Sprawdzić konfigurację kluczy biletów na instancjach",
+        "C": "Porównać openssl s_client z -servername i bez",
+        "D": "Sprawdzić konfigurację SNI na bramie"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Farma serwerów.",
+      "code": "Wznawianie sesji działa dla co trzeciego połączenia."
+    },
+    {
+      "question": "Wznowienie tylko czasem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient łączy się po nazwie DNS",
+        "B": "Certyfikat dla reports dodany do bramy",
+        "C": "Wspólny, rotowany klucz biletów lub sticky TLS",
+        "D": "Domyślny vhost odrzuca handshake bez znanego SNI"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Farma serwerów.",
+      "code": "Wznawianie sesji działa dla co trzeciego połączenia."
+    },
+    {
+      "question": "Klucz biletów na zawsze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat domyślny ujawnia strukturę usług",
+        "B": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "C": "Brak SNI przy połączeniu po adresie IP",
+        "D": "Kradzież klucza pozwala odszyfrować sesje wznowione z biletów"
+      },
+      "correct": "D",
+      "explanation": "STEK.",
+      "code": "Klucz szyfrujący bilety nie był zmieniany od roku."
+    },
+    {
+      "question": "Klucz biletów na zawsze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić daty i rotację kluczy biletów",
+        "B": "Połączyć się po IP bez SNI",
+        "C": "Porównać openssl s_client z -servername i bez",
+        "D": "Sprawdzić konfigurację SNI na bramie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEK.",
+      "code": "Klucz szyfrujący bilety nie był zmieniany od roku."
+    },
+    {
+      "question": "Klucz biletów na zawsze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient łączy się po nazwie DNS",
+        "B": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "C": "Certyfikat dla reports dodany do bramy",
+        "D": "Rotacja co kilka godzin/dzień z kluczem poprzednim do odszyfrowania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEK.",
+      "code": "Klucz szyfrujący bilety nie był zmieniany od roku."
+    },
+    {
+      "question": "Podwójna płatność — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNI przy połączeniu po adresie IP",
+        "B": "Żądanie nieidempotentne przyjęte przez 0-RTT i powtórzone",
+        "C": "Certyfikat domyślny ujawnia strukturę usług",
+        "D": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny"
+      },
+      "correct": "B",
+      "explanation": "RFC 8470.",
+      "code": "Logi pokazują dwie identyczne płatności oznaczone Early-Data: 1."
+    },
+    {
+      "question": "Podwójna płatność — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić obsługę nagłówka Early-Data",
+        "B": "Sprawdzić konfigurację SNI na bramie",
+        "C": "Połączyć się po IP bez SNI",
+        "D": "Porównać openssl s_client z -servername i bez"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8470.",
+      "code": "Logi pokazują dwie identyczne płatności oznaczone Early-Data: 1."
+    },
+    {
+      "question": "Podwójna płatność — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "B": "Klient łączy się po nazwie DNS",
+        "C": "425 Too Early dla metod zmieniających stan",
+        "D": "Certyfikat dla reports dodany do bramy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8470.",
+      "code": "Logi pokazują dwie identyczne płatności oznaczone Early-Data: 1."
+    },
+    {
+      "question": "SNI wyłączone w kliencie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat domyślny ujawnia strukturę usług",
+        "B": "Brak SNI — serwer zwraca zły certyfikat",
+        "C": "Brak SNI przy połączeniu po adresie IP",
+        "D": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny"
+      },
+      "correct": "B",
+      "explanation": "Pozostałość po obejściach.",
+      "code": "Klient Java na starej konfiguracji ma -Djsse.enableSNIExtension=false."
+    },
+    {
+      "question": "SNI wyłączone w kliencie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się po IP bez SNI",
+        "B": "Sprawdzić konfigurację SNI na bramie",
+        "C": "Przejrzeć opcje JVM",
+        "D": "Porównać openssl s_client z -servername i bez"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pozostałość po obejściach.",
+      "code": "Klient Java na starej konfiguracji ma -Djsse.enableSNIExtension=false."
+    },
+    {
+      "question": "SNI wyłączone w kliencie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Opcja usunięta, SNI włączone",
+        "B": "Klient łączy się po nazwie DNS",
+        "C": "Certyfikat dla reports dodany do bramy",
+        "D": "Domyślny vhost odrzuca handshake bez znanego SNI"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pozostałość po obejściach.",
+      "code": "Klient Java na starej konfiguracji ma -Djsse.enableSNIExtension=false."
+    },
+    {
+      "question": "Filtr po SNI — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "B": "Certyfikat domyślny ujawnia strukturę usług",
+        "C": "Brak SNI przy połączeniu po adresie IP",
+        "D": "SNI jest jawne"
+      },
+      "correct": "D",
+      "explanation": "ECH utrudnia takie filtrowanie.",
+      "code": "Zapora firmowa blokuje usługę na podstawie SNI."
+    },
+    {
+      "question": "Filtr po SNI — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się po IP bez SNI",
+        "B": "Sprawdzić konfigurację SNI na bramie",
+        "C": "Przechwycić ClientHello",
+        "D": "Porównać openssl s_client z -servername i bez"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. ECH utrudnia takie filtrowanie.",
+      "code": "Zapora firmowa blokuje usługę na podstawie SNI."
+    },
+    {
+      "question": "Filtr po SNI — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Decyzja polityki: wyjątek lub inna nazwa",
+        "B": "Certyfikat dla reports dodany do bramy",
+        "C": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "D": "Klient łączy się po nazwie DNS"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. ECH utrudnia takie filtrowanie.",
+      "code": "Zapora firmowa blokuje usługę na podstawie SNI."
+    },
+    {
+      "question": "ECH a monitoring — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat domyślny ujawnia strukturę usług",
+        "B": "Wewnętrzne SNI jest szyfrowane",
+        "C": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "D": "Brak SNI przy połączeniu po adresie IP"
+      },
+      "correct": "B",
+      "explanation": "Kompromis prywatności.",
+      "code": "Po włączeniu ECH przez CDN narzędzie bezpieczeństwa nie widzi nazw usług."
+    },
+    {
+      "question": "ECH a monitoring — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać openssl s_client z -servername i bez",
+        "B": "Połączyć się po IP bez SNI",
+        "C": "Sprawdzić konfigurację SNI na bramie",
+        "D": "Sprawdzić rekordy HTTPS z parametrem ech"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kompromis prywatności.",
+      "code": "Po włączeniu ECH przez CDN narzędzie bezpieczeństwa nie widzi nazw usług."
+    },
+    {
+      "question": "ECH a monitoring — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient łączy się po nazwie DNS",
+        "B": "Monitoring na punktach końcowych lub polityka DNS",
+        "C": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "D": "Certyfikat dla reports dodany do bramy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kompromis prywatności.",
+      "code": "Po włączeniu ECH przez CDN narzędzie bezpieczeństwa nie widzi nazw usług."
+    },
+    {
+      "question": "L4 passthrough i ścieżki — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "B": "Brak SNI przy połączeniu po adresie IP",
+        "C": "Certyfikat domyślny ujawnia strukturę usług",
+        "D": "Przy passthrough balancer widzi tylko ClientHello"
+      },
+      "correct": "D",
+      "explanation": "Rozdział ról.",
+      "code": "Load balancer L4 nie może kierować ruchu po ścieżce /api."
+    },
+    {
+      "question": "L4 passthrough i ścieżki — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić tryb balancera",
+        "B": "Porównać openssl s_client z -servername i bez",
+        "C": "Sprawdzić konfigurację SNI na bramie",
+        "D": "Połączyć się po IP bez SNI"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rozdział ról.",
+      "code": "Load balancer L4 nie może kierować ruchu po ścieżce /api."
+    },
+    {
+      "question": "L4 passthrough i ścieżki — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat dla reports dodany do bramy",
+        "B": "Klient łączy się po nazwie DNS",
+        "C": "Routing po SNI lub balancer L7 z re-encryption",
+        "D": "Domyślny vhost odrzuca handshake bez znanego SNI"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rozdział ról.",
+      "code": "Load balancer L4 nie może kierować ruchu po ścieżce /api."
+    },
+    {
+      "question": "Re-encryption pominięte — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat domyślny ujawnia strukturę usług",
+        "B": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "C": "Brak SNI przy połączeniu po adresie IP",
+        "D": "Ruch wewnętrzny bez szyfrowania"
+      },
+      "correct": "D",
+      "explanation": "Zero Trust.",
+      "code": "Balancer L7 terminuje TLS i wysyła ruch do backendu po HTTP."
+    },
+    {
+      "question": "Re-encryption pominięte — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się po IP bez SNI",
+        "B": "Sprawdzić konfigurację SNI na bramie",
+        "C": "Przechwycić ruch między balancerem a backendem",
+        "D": "Porównać openssl s_client z -servername i bez"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zero Trust.",
+      "code": "Balancer L7 terminuje TLS i wysyła ruch do backendu po HTTP."
+    },
+    {
+      "question": "Re-encryption pominięte — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "B": "TLS do backendu (re-encryption) lub mTLS",
+        "C": "Certyfikat dla reports dodany do bramy",
+        "D": "Klient łączy się po nazwie DNS"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zero Trust.",
+      "code": "Balancer L7 terminuje TLS i wysyła ruch do backendu po HTTP."
+    },
+    {
+      "question": "Brak wspólnego ALPN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer nie wybrał protokołu",
+        "B": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "C": "Brak SNI przy połączeniu po adresie IP",
+        "D": "Certyfikat domyślny ujawnia strukturę usług"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: None.",
+      "code": "Klient oferuje tylko „spdy/3” i połączenie działa bez ALPN."
+    },
+    {
+      "question": "Brak wspólnego ALPN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać openssl s_client z -servername i bez",
+        "B": "Sprawdzić konfigurację SNI na bramie",
+        "C": "Sprawdzić selected_alpn_protocol",
+        "D": "Połączyć się po IP bez SNI"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: None.",
+      "code": "Klient oferuje tylko „spdy/3” i połączenie działa bez ALPN."
+    },
+    {
+      "question": "Brak wspólnego ALPN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient oferuje h2/http/1.1 lub serwer odrzuca handshake",
+        "B": "Klient łączy się po nazwie DNS",
+        "C": "Certyfikat dla reports dodany do bramy",
+        "D": "Domyślny vhost odrzuca handshake bez znanego SNI"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: None.",
+      "code": "Klient oferuje tylko „spdy/3” i połączenie działa bez ALPN."
+    },
+    {
+      "question": "Wznowienie a weryfikacja — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNI przy połączeniu po adresie IP",
+        "B": "Wznowione sesje nie przesyłają certyfikatu",
+        "C": "Certyfikat domyślny ujawnia strukturę usług",
+        "D": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny"
+      },
+      "correct": "B",
+      "explanation": "Bilety omijają certyfikat.",
+      "code": "Po wymianie certyfikatu klienci z biletami nie widzą nowego certyfikatu przez godzinę."
+    },
+    {
+      "question": "Wznowienie a weryfikacja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się po IP bez SNI",
+        "B": "Porównać openssl s_client z -servername i bez",
+        "C": "Sprawdzić konfigurację SNI na bramie",
+        "D": "Sprawdzić czas życia biletów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bilety omijają certyfikat.",
+      "code": "Po wymianie certyfikatu klienci z biletami nie widzą nowego certyfikatu przez godzinę."
+    },
+    {
+      "question": "Wznowienie a weryfikacja — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat dla reports dodany do bramy",
+        "B": "Klient łączy się po nazwie DNS",
+        "C": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "D": "Krótsze życie biletów lub rotacja klucza biletów przy wymianie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bilety omijają certyfikat.",
+      "code": "Po wymianie certyfikatu klienci z biletami nie widzą nowego certyfikatu przez godzinę."
+    },
+    {
+      "question": "0-RTT dla GET z efektami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat domyślny ujawnia strukturę usług",
+        "B": "Metoda GET z efektami ubocznymi nie jest bezpieczna dla 0-RTT",
+        "C": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "D": "Brak SNI przy połączeniu po adresie IP"
+      },
+      "correct": "B",
+      "explanation": "Idempotencja ≠ bezpieczeństwo metody.",
+      "code": "GET /api/reports/generate uruchamia generowanie raportu i przyjmuje 0-RTT."
+    },
+    {
+      "question": "0-RTT dla GET z efektami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się po IP bez SNI",
+        "B": "Porównać openssl s_client z -servername i bez",
+        "C": "Przejrzeć efekty uboczne endpointów GET",
+        "D": "Sprawdzić konfigurację SNI na bramie"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Idempotencja ≠ bezpieczeństwo metody.",
+      "code": "GET /api/reports/generate uruchamia generowanie raportu i przyjmuje 0-RTT."
+    },
+    {
+      "question": "0-RTT dla GET z efektami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "GET bez efektów; generowanie przez POST, 425 dla 0-RTT",
+        "B": "Klient łączy się po nazwie DNS",
+        "C": "Certyfikat dla reports dodany do bramy",
+        "D": "Domyślny vhost odrzuca handshake bez znanego SNI"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Idempotencja ≠ bezpieczeństwo metody.",
+      "code": "GET /api/reports/generate uruchamia generowanie raportu i przyjmuje 0-RTT."
+    },
+    {
+      "question": "Wiele certyfikatów w Spring Boot — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Potrzebny wybór certyfikatu po SNI",
+        "B": "Certyfikat domyślny ujawnia strukturę usług",
+        "C": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "D": "Brak SNI przy połączeniu po adresie IP"
+      },
+      "correct": "A",
+      "explanation": "Prościej na proxy.",
+      "code": "Zespół chce obsłużyć dwie domeny w jednej aplikacji Spring Boot."
+    },
+    {
+      "question": "Wiele certyfikatów w Spring Boot — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić konfigurację SNI na bramie",
+        "B": "Ocenić SSL bundles i proxy",
+        "C": "Połączyć się po IP bez SNI",
+        "D": "Porównać openssl s_client z -servername i bez"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Prościej na proxy.",
+      "code": "Zespół chce obsłużyć dwie domeny w jednej aplikacji Spring Boot."
+    },
+    {
+      "question": "Wiele certyfikatów w Spring Boot — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klient łączy się po nazwie DNS",
+        "B": "Certyfikat dla reports dodany do bramy",
+        "C": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "D": "Terminacja na proxy z SNI lub osobne konektory"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Prościej na proxy.",
+      "code": "Zespół chce obsłużyć dwie domeny w jednej aplikacji Spring Boot."
+    },
+    {
+      "question": "Szybsze połączenia mobilne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNI przy połączeniu po adresie IP",
+        "B": "Certyfikat domyślny ujawnia strukturę usług",
+        "C": "Pełne handshake’i bez wznowienia",
+        "D": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: −58%.",
+      "code": "Aplikacja mobilna łączy się co minutę i zużywa baterię na handshake’i."
+    },
+    {
+      "question": "Szybsze połączenia mobilne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączyć się po IP bez SNI",
+        "B": "Sprawdzić session_reused w logach serwera",
+        "C": "Porównać openssl s_client z -servername i bez",
+        "D": "Sprawdzić konfigurację SNI na bramie"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: −58%.",
+      "code": "Aplikacja mobilna łączy się co minutę i zużywa baterię na handshake’i."
+    },
+    {
+      "question": "Szybsze połączenia mobilne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "B": "Certyfikat dla reports dodany do bramy",
+        "C": "Wznawianie sesji i pule połączeń",
+        "D": "Klient łączy się po nazwie DNS"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: −58%.",
+      "code": "Aplikacja mobilna łączy się co minutę i zużywa baterię na handshake’i."
+    },
+    {
+      "question": "Test z curl po IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "B": "Brak SNI przy połączeniu po adresie IP",
+        "C": "Certyfikat domyślny ujawnia strukturę usług",
+        "D": "Test bez SNI nie odpowiada ruchowi klientów"
+      },
+      "correct": "D",
+      "explanation": "--resolve ustawia SNI.",
+      "code": "Tester sprawdza curl https://IP/health i zgłasza zły certyfikat."
+    },
+    {
+      "question": "Test z curl po IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Użyć curl --resolve api.atlas.test:443:IP",
+        "B": "Porównać openssl s_client z -servername i bez",
+        "C": "Połączyć się po IP bez SNI",
+        "D": "Sprawdzić konfigurację SNI na bramie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. --resolve ustawia SNI.",
+      "code": "Tester sprawdza curl https://IP/health i zgłasza zły certyfikat."
+    },
+    {
+      "question": "Test z curl po IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat dla reports dodany do bramy",
+        "B": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "C": "Klient łączy się po nazwie DNS",
+        "D": "Testy z właściwą nazwą"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. --resolve ustawia SNI.",
+      "code": "Tester sprawdza curl https://IP/health i zgłasza zły certyfikat."
+    },
+    {
+      "question": "Brak no_application_protocol — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak certyfikatu dla tej nazwy — serwer zwraca domyślny",
+        "B": "Brak SNI przy połączeniu po adresie IP",
+        "C": "Serwer nie odrzuca połączenia bez wspólnego ALPN",
+        "D": "Certyfikat domyślny ujawnia strukturę usług"
+      },
+      "correct": "C",
+      "explanation": "Lepsza diagnostyka.",
+      "code": "Klient gRPC dostaje niejasny błąd zamiast alertu ALPN."
+    },
+    {
+      "question": "Brak no_application_protocol — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić konfigurację SNI na bramie",
+        "B": "Sprawdzić zachowanie serwera",
+        "C": "Połączyć się po IP bez SNI",
+        "D": "Porównać openssl s_client z -servername i bez"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lepsza diagnostyka.",
+      "code": "Klient gRPC dostaje niejasny błąd zamiast alertu ALPN."
+    },
+    {
+      "question": "Brak no_application_protocol — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Serwer wysyła no_application_protocol",
+        "B": "Domyślny vhost odrzuca handshake bez znanego SNI",
+        "C": "Klient łączy się po nazwie DNS",
+        "D": "Certyfikat dla reports dodany do bramy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lepsza diagnostyka.",
+      "code": "Klient gRPC dostaje niejasny błąd zamiast alertu ALPN."
+    },
+    {
+      "question": "W której wiadomości klient wysyła SNI?",
+      "options": {
+        "A": "Finished",
+        "B": "ClientHello",
+        "C": "Certificate",
+        "D": "ServerHello"
+      },
+      "correct": "B",
+      "explanation": "Jawnie."
+    },
+    {
+      "question": "Który RFC definiuje SNI?",
+      "options": {
+        "A": "RFC 8446",
+        "B": "RFC 7301",
+        "C": "RFC 5280",
+        "D": "RFC 6066"
+      },
+      "correct": "D",
+      "explanation": "TLS Extensions."
+    },
+    {
+      "question": "Który RFC definiuje ALPN?",
+      "options": {
+        "A": "RFC 9000",
+        "B": "RFC 6066",
+        "C": "RFC 7301",
+        "D": "RFC 8470"
+      },
+      "correct": "C",
+      "explanation": "Application-Layer Protocol Negotiation."
+    },
+    {
+      "question": "Co zwraca serwer, gdy klient nie wyśle SNI?",
+      "options": {
+        "A": "Certyfikat domyślny",
+        "B": "Nic",
+        "C": "Wszystkie certyfikaty",
+        "D": "Błąd zawsze"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Gdzie ECH publikuje klucz publiczny?",
+      "options": {
+        "A": "W rekordzie DNS HTTPS (parametr ech)",
+        "B": "W CRL",
+        "C": "W certyfikacie",
+        "D": "W ServerHello"
+      },
+      "correct": "A",
+      "explanation": "RFC 9460."
+    },
+    {
+      "question": "Co szyfruje ECH?",
+      "options": {
+        "A": "Bilety sesji",
+        "B": "Certyfikat",
+        "C": "Dane aplikacji",
+        "D": "Wewnętrzne ClientHello z prawdziwym SNI"
+      },
+      "correct": "D",
+      "explanation": "Na zewnątrz nazwa wspólna."
+    },
+    {
+      "question": "Kto wybiera protokół w ALPN?",
+      "options": {
+        "A": "Load balancer zawsze",
+        "B": "Serwer z listy klienta",
+        "C": "CA",
+        "D": "Klient"
+      },
+      "correct": "B",
+      "explanation": "Wybór serwera."
+    },
+    {
+      "question": "Gdzie w TLS 1.3 serwer przekazuje wybrany ALPN?",
+      "options": {
+        "A": "Certificate",
+        "B": "NewSessionTicket",
+        "C": "EncryptedExtensions",
+        "D": "ServerHello"
+      },
+      "correct": "C",
+      "explanation": "Zaszyfrowane."
+    },
+    {
+      "question": "Jaki identyfikator ALPN oznacza HTTP/2 przez TLS?",
+      "options": {
+        "A": "h2",
+        "B": "spdy/3",
+        "C": "http/2",
+        "D": "h2c"
+      },
+      "correct": "A",
+      "explanation": "h2c = cleartext."
+    },
+    {
+      "question": "Co zawiera NewSessionTicket?",
+      "options": {
+        "A": "Alert",
+        "B": "Certyfikat",
+        "C": "Bilet do wznowienia sesji (PSK)",
+        "D": "Listę szyfrów"
+      },
+      "correct": "C",
+      "explanation": "Po handshake’u."
+    },
+    {
+      "question": "Co pomija wznowiony handshake TLS 1.3?",
+      "options": {
+        "A": "ClientHello",
+        "B": "Finished",
+        "C": "ECDHE zawsze",
+        "D": "Certyfikat i CertificateVerify"
+      },
+      "correct": "D",
+      "explanation": "PSK."
+    },
+    {
+      "question": "Jaki maksymalny czas życia biletu dopuszcza TLS 1.3?",
+      "options": {
+        "A": "1 rok",
+        "B": "7 dni",
+        "C": "1 dzień",
+        "D": "30 dni"
+      },
+      "correct": "B",
+      "explanation": "RFC 8446."
+    },
+    {
+      "question": "Co grozi przy kradzieży klucza biletów (STEK)?",
+      "options": {
+        "A": "Nic",
+        "B": "Utrata certyfikatu",
+        "C": "Wyłączenie SNI",
+        "D": "Odszyfrowanie sesji wznowionych z biletów"
+      },
+      "correct": "D",
+      "explanation": "Rotuj klucze."
+    },
+    {
+      "question": "Jakie ryzyko ma 0-RTT?",
+      "options": {
+        "A": "Brak certyfikatu",
+        "B": "Utrata ALPN",
+        "C": "Powtórzenie danych przez atakującego",
+        "D": "Brak szyfrowania"
+      },
+      "correct": "C",
+      "explanation": "Replay."
+    },
+    {
+      "question": "Jaki kod HTTP oznacza „Too Early”?",
+      "options": {
+        "A": "429",
+        "B": "425",
+        "C": "409",
+        "D": "412"
+      },
+      "correct": "B",
+      "explanation": "RFC 8470."
+    },
+    {
+      "question": "Jaki nagłówek oznacza żądanie z danymi 0-RTT?",
+      "options": {
+        "A": "Early-Data: 1",
+        "B": "Upgrade",
+        "C": "Expect",
+        "D": "Alt-Svc"
+      },
+      "correct": "A",
+      "explanation": "Ustawia pośrednik."
+    },
+    {
+      "question": "Ile bajtów wysłał serwer przy pełnym handshake’u w laboratorium?",
+      "options": {
+        "A": "512",
+        "B": "592",
+        "C": "1430",
+        "D": "64"
+      },
+      "correct": "C",
+      "explanation": "Z certyfikatem."
+    },
+    {
+      "question": "O ile procent mniej bajtów wysłał serwer przy wznowieniu?",
+      "options": {
+        "A": "90%",
+        "B": "10%",
+        "C": "0%",
+        "D": "58,6%"
+      },
+      "correct": "D",
+      "explanation": "Bez certyfikatu."
+    },
+    {
+      "question": "Jaki ALPN wynegocjował klient oferujący tylko http/1.1?",
+      "options": {
+        "A": "http/1.1",
+        "B": "brak",
+        "C": "h2",
+        "D": "spdy/3"
+      },
+      "correct": "A",
+      "explanation": "Wybór z listy klienta."
+    },
+    {
+      "question": "Jak curl ustawić SNI przy połączeniu na konkretny adres IP?",
+      "options": {
+        "A": "curl --sni",
+        "B": "curl --resolve api.atlas.test:443:IP https://api.atlas.test/",
+        "C": "curl -k https://IP",
+        "D": "curl -H Host:"
+      },
+      "correct": "B",
+      "explanation": "Właściwe SNI i weryfikacja."
+    },
+    {
+      "question": "Klient „api.atlas.test” — wynik połączenia?",
+      "options": {
+        "A": "Błąd nazwy (certyfikat domyślny)",
+        "B": "OK, certyfikat api.atlas.test",
+        "C": "OK, certyfikat admin.atlas.test",
+        "D": "OK, certyfikat default.atlas.test"
+      },
+      "correct": "B",
+      "explanation": "Callback SNI.",
+      "code": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: api.atlas.test. Który certyfikat dostanie i czy połączenie przejdzie weryfikację?"
+    },
+    {
+      "question": "Klient „api.atlas.test” — czy serwer otrzymał nazwę w SNI?",
+      "options": {
+        "A": "Nie",
+        "B": "Tylko po IP",
+        "C": "Tylko przy wznowieniu",
+        "D": "Tak"
+      },
+      "correct": "D",
+      "explanation": "ClientHello.",
+      "code": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: api.atlas.test. Który certyfikat dostanie i czy połączenie przejdzie weryfikację?"
+    },
+    {
+      "question": "Klient „admin.atlas.test” — wynik połączenia?",
+      "options": {
+        "A": "OK, certyfikat admin.atlas.test",
+        "B": "OK, certyfikat default.atlas.test",
+        "C": "OK, certyfikat api.atlas.test",
+        "D": "Błąd nazwy (certyfikat domyślny)"
+      },
+      "correct": "A",
+      "explanation": "Callback SNI.",
+      "code": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: admin.atlas.test. Który certyfikat dostanie i czy połączenie przejdzie weryfikację?"
+    },
+    {
+      "question": "Klient „admin.atlas.test” — czy serwer otrzymał nazwę w SNI?",
+      "options": {
+        "A": "Tylko po IP",
+        "B": "Nie",
+        "C": "Tak",
+        "D": "Tylko przy wznowieniu"
+      },
+      "correct": "C",
+      "explanation": "ClientHello.",
+      "code": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: admin.atlas.test. Który certyfikat dostanie i czy połączenie przejdzie weryfikację?"
+    },
+    {
+      "question": "Klient „reports.atlas.test” — wynik połączenia?",
+      "options": {
+        "A": "Błąd nazwy (certyfikat domyślny)",
+        "B": "OK, certyfikat admin.atlas.test",
+        "C": "OK, certyfikat api.atlas.test",
+        "D": "OK, certyfikat default.atlas.test"
+      },
+      "correct": "A",
+      "explanation": "Callback SNI.",
+      "code": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: reports.atlas.test. Który certyfikat dostanie i czy połączenie przejdzie weryfikację?"
+    },
+    {
+      "question": "Klient „reports.atlas.test” — czy serwer otrzymał nazwę w SNI?",
+      "options": {
+        "A": "Tylko po IP",
+        "B": "Tak",
+        "C": "Nie",
+        "D": "Tylko przy wznowieniu"
+      },
+      "correct": "B",
+      "explanation": "ClientHello.",
+      "code": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: reports.atlas.test. Który certyfikat dostanie i czy połączenie przejdzie weryfikację?"
+    },
+    {
+      "question": "Klient „brak SNI (po IP)” — wynik połączenia?",
+      "options": {
+        "A": "OK, certyfikat admin.atlas.test",
+        "B": "OK, certyfikat api.atlas.test",
+        "C": "Błąd nazwy (certyfikat domyślny)",
+        "D": "OK, certyfikat default.atlas.test"
+      },
+      "correct": "D",
+      "explanation": "Callback SNI.",
+      "code": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: brak SNI (po IP). Który certyfikat dostanie i czy połączenie przejdzie weryfikację?"
+    },
+    {
+      "question": "Klient „brak SNI (po IP)” — czy serwer otrzymał nazwę w SNI?",
+      "options": {
+        "A": "Tylko przy TLS 1.2",
+        "B": "Tylko z ALPN",
+        "C": "Nie",
+        "D": "Tak"
+      },
+      "correct": "C",
+      "explanation": "ClientHello.",
+      "code": "Serwer ma certyfikaty dla api.atlas.test i admin.atlas.test oraz domyślny default.atlas.test. Klient łączy się: brak SNI (po IP). Który certyfikat dostanie i czy połączenie przejdzie weryfikację?"
+    },
+    {
+      "question": "Klient ALPN [h2, http/1.1] — wynik?",
+      "options": {
+        "A": "brak ALPN",
+        "B": "h2",
+        "C": "http/1.1",
+        "D": "spdy/3"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Serwer oferuje ALPN [h2, http/1.1]. Klient wysyła [h2, http/1.1]. Jaki protokół zostanie wybrany?"
+    },
+    {
+      "question": "Klient ALPN [h2, http/1.1] — kto podejmuje decyzję?",
+      "options": {
+        "A": "Klient",
+        "B": "CA",
+        "C": "Load balancer zawsze",
+        "D": "Serwer"
+      },
+      "correct": "D",
+      "explanation": "RFC 7301.",
+      "code": "Serwer oferuje ALPN [h2, http/1.1]. Klient wysyła [h2, http/1.1]. Jaki protokół zostanie wybrany?"
+    },
+    {
+      "question": "Klient ALPN [http/1.1] — wynik?",
+      "options": {
+        "A": "http/1.1",
+        "B": "h2",
+        "C": "brak ALPN",
+        "D": "spdy/3"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Serwer oferuje ALPN [h2, http/1.1]. Klient wysyła [http/1.1]. Jaki protokół zostanie wybrany?"
+    },
+    {
+      "question": "Klient ALPN [http/1.1] — kto podejmuje decyzję?",
+      "options": {
+        "A": "Load balancer zawsze",
+        "B": "CA",
+        "C": "Serwer",
+        "D": "Klient"
+      },
+      "correct": "C",
+      "explanation": "RFC 7301.",
+      "code": "Serwer oferuje ALPN [h2, http/1.1]. Klient wysyła [http/1.1]. Jaki protokół zostanie wybrany?"
+    },
+    {
+      "question": "Klient ALPN [spdy/3] — wynik?",
+      "options": {
+        "A": "h2",
+        "B": "spdy/3",
+        "C": "http/1.1",
+        "D": "brak ALPN"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Serwer oferuje ALPN [h2, http/1.1]. Klient wysyła [spdy/3]. Jaki protokół zostanie wybrany?"
+    },
+    {
+      "question": "Klient ALPN [spdy/3] — kto podejmuje decyzję?",
+      "options": {
+        "A": "Klient",
+        "B": "Serwer",
+        "C": "CA",
+        "D": "Load balancer zawsze"
+      },
+      "correct": "B",
+      "explanation": "RFC 7301.",
+      "code": "Serwer oferuje ALPN [h2, http/1.1]. Klient wysyła [spdy/3]. Jaki protokół zostanie wybrany?"
+    },
+    {
+      "question": "Ile z 8 wznowień uda się średnio?",
+      "options": {
+        "A": "4",
+        "B": "8",
+        "C": "2",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "1/4 instancji.",
+      "code": "Farma 4 instancji nginx za balancerem L4 (round robin). Każda instancja ma własny losowy klucz biletów. Klient łączy się 8 razy z biletem z pierwszego połączenia. Ile wznowień się uda (średnio) i jak to naprawić?"
+    },
+    {
+      "question": "Co naprawia problem?",
+      "options": {
+        "A": "Wspólny, rotowany klucz biletów dla farmy",
+        "B": "Dłuższe bilety",
+        "C": "Więcej instancji",
+        "D": "Wyłączenie SNI"
+      },
+      "correct": "A",
+      "explanation": "STEK współdzielony.",
+      "code": "Farma 4 instancji nginx za balancerem L4 (round robin). Każda instancja ma własny losowy klucz biletów. Klient łączy się 8 razy z biletem z pierwszego połączenia. Ile wznowień się uda (średnio) i jak to naprawić?"
+    },
+    {
+      "question": "Ile procent bajtów oszczędza wznowienie?",
+      "options": {
+        "A": "90%",
+        "B": "58,6%",
+        "C": "10%",
+        "D": "50%"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Pełny handshake: serwer wysłał 1430 B. Wznowienie biletem: 592 B. Policz oszczędność i wyjaśnij, czego serwer nie wysłał."
+    },
+    {
+      "question": "Czego serwer nie wysyła przy wznowieniu?",
+      "options": {
+        "A": "Certyfikatu i CertificateVerify",
+        "B": "Danych aplikacji",
+        "C": "Finished",
+        "D": "ServerHello"
+      },
+      "correct": "A",
+      "explanation": "PSK.",
+      "code": "Pełny handshake: serwer wysłał 1430 B. Wznowienie biletem: 592 B. Policz oszczędność i wyjaśnij, czego serwer nie wysłał."
+    },
+    {
+      "question": "Który endpoint może przyjąć 0-RTT?",
+      "options": {
+        "A": "GET /export?generate=true",
+        "B": "PUT /profile",
+        "C": "POST /payments",
+        "D": "GET /reports"
+      },
+      "correct": "D",
+      "explanation": "Bezpieczny i bez efektów.",
+      "code": "CDN ma włączone 0-RTT. Aplikacja ma endpointy: GET /reports, POST /payments, PUT /profile, GET /export?generate=true (uruchamia zadanie). Które mogą przyjąć dane 0-RTT?"
+    },
+    {
+      "question": "Jak odpowiedzieć na POST z Early-Data: 1?",
+      "options": {
+        "A": "409 Conflict",
+        "B": "301",
+        "C": "425 Too Early",
+        "D": "200 OK"
+      },
+      "correct": "C",
+      "explanation": "RFC 8470.",
+      "code": "CDN ma włączone 0-RTT. Aplikacja ma endpointy: GET /reports, POST /payments, PUT /profile, GET /export?generate=true (uruchamia zadanie). Które mogą przyjąć dane 0-RTT?"
+    }
+  ]
 }
