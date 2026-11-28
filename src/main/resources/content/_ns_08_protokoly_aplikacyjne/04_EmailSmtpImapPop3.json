@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Każda aplikacja wysyła maile",
+      "body": "Rejestracja, reset hasła, faktura, alert — backend w Javie wysyła pocztę od pierwszego dnia. Poczta to też jeden z najstarszych i najbardziej nadużywanych systemów Internetu: phishing podszywa się pod nadawców, bo SMTP z natury nie sprawdza, kto pisze; hasła do skrzynek wyciekają przez połączenia bez TLS; aplikacje lądują w spamie, bo nie rozumieją różnicy między kopertą a nagłówkiem From.\n\nW tej lekcji przejdziesz drogę wiadomości (MUA → MSA → MTA → MDA → skrzynka), dialog SMTP z kodami odpowiedzi, porty 25/587/465, STARTTLS i jego słabości, kopertę kontra nagłówki oraz IMAP i POP3. Laboratorium uruchamia własne serwery SMTP, POP3 i IMAP, wysyła wiadomości z smtplib przez rejestrujący proxy i pokazuje, co widać w przechwyceniu.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Droga wiadomości i role serwerów",
+      "body": "MUA (Mail User Agent) — klient: Thunderbird, Outlook, aplikacja Spring. MSA (Mail Submission Agent) — przyjmuje pocztę od uwierzytelnionych użytkowników i aplikacji (port 587 z STARTTLS lub 465 z TLS od początku). MTA (Mail Transfer Agent) — przekazuje pocztę między domenami na porcie 25: odczytuje rekordy MX domeny odbiorcy i łączy się z serwerem o najniższym priorytecie (w laboratorium kolejność: mx1.atlas.test → mx2.atlas.test → backup.provider.test). MDA (Mail Delivery Agent) — zapisuje do skrzynki. Odczyt: IMAP (143/993) lub POP3 (110/995).\n\nAplikacja nigdy nie powinna sama dostarczać poczty na port 25 serwerów odbiorców — wysyła przez MSA (własny serwer, Microsoft 365, Google Workspace) lub API dostawcy (SES, SendGrid, Mailgun), który dba o reputację IP, SPF/DKIM i obsługę odbić.",
+      "code": null,
+      "image": "netsec/ns08-04-1.svg",
+      "imageAlt": "Droga wiadomości. Wysyłka: MUA / aplikacja: → MSA 587/465: AUTH + TLS. Przekazanie: MTA → MX odbiorcy: port 25: priorytet MX. Odbiór: MDA → skrzynka: IMAP 993: POP3 995. Aplikacja wysyła przez MSA lub API, nie bezpośrednio na 25."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Koperta i list w środku",
+      "body": "SMTP rozróżnia kopertę i list. Koperta (MAIL FROM, RCPT TO) mówi listonoszowi, komu doręczyć i dokąd odesłać zwrot. List w środku (nagłówki From:, To:, Subject: i treść) to to, co widzi czytelnik. Nic w samym SMTP nie wymaga, by nadawca na kopercie zgadzał się z podpisem w liście — tak jak na poczcie możesz nadać list z dowolnym podpisem. W laboratorium koperta miała adres bounces+u123@mailer.example, a nagłówek From: „Prezes Atlas <prezes@atlas.test>” i serwer przyjął wiadomość bez sprzeciwu. Dlatego powstały SPF, DKIM i DMARC (lekcja 15/04 i rozdział o phishingu).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Dialog SMTP krok po kroku",
+      "body": "Sesja submission z laboratorium (polecenia, które otrzymał serwer): EHLO → STARTTLS → EHLO → AUTH → MAIL → RCPT → DATA → QUIT.\n\n220 mx.atlas.test ESMTP\nEHLO app.atlas.test\n250-STARTTLS\n250 AUTH PLAIN\nSTARTTLS\n220 2.0.0 Ready to start TLS\n— handshake TLS, potem ponownie EHLO —\nAUTH PLAIN <base64>\n235 2.7.0 Authentication successful\nMAIL FROM:<noreply@atlas.test>\n250 2.1.0 Ok\nRCPT TO:<ola@atlas.test>\n250 2.1.5 Ok\nDATA\n354 End data with <CR><LF>.<CR><LF>\n(nagłówki, pusta linia, treść, linia z samą kropką)\n250 2.0.0 Ok: queued as A1B2C3\nQUIT\n\nKody: 2xx sukces, 3xx czekam na dalsze dane, 4xx błąd tymczasowy (spróbuj później), 5xx błąd trwały. W laboratorium RCPT TO zwróciło: lokalny adresat 250, pełna skrzynka 452, obca domena bez uwierzytelnienia 550 (serwer nie jest otwartym przekaźnikiem).",
+      "code": null,
+      "image": "netsec/ns08-04-2.svg",
+      "imageAlt": "Dialog SMTP. Powitanie: 220, EHLO: 250-STARTTLS: AUTH PLAIN. Koperta: MAIL FROM: RCPT TO: 250 / 452 / 550. Treść: DATA → 354: nagłówki + treść: „.” → 250 queued. 2xx sukces, 3xx czekam, 4xx tymczasowy, 5xx trwały."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Spring Boot Mail i Jakarta Mail",
+      "body": "spring-boot-starter-mail konfiguruje JavaMailSender (Jakarta Mail / Angus Mail). Kluczowe: port 587, wymagany STARTTLS, uwierzytelnienie, timeouty.",
+      "code": "# application.properties\nspring.mail.host=smtp.atlas.test\nspring.mail.port=587\nspring.mail.username=app@atlas.test\nspring.mail.password=${SMTP_PASSWORD}\nspring.mail.properties.mail.smtp.auth=true\nspring.mail.properties.mail.smtp.starttls.enable=true\nspring.mail.properties.mail.smtp.starttls.required=true       # bez TLS — błąd, nie wysyłka jawnie\nspring.mail.properties.mail.smtp.ssl.checkserveridentity=true\nspring.mail.properties.mail.smtp.connectiontimeout=5000\nspring.mail.properties.mail.smtp.timeout=10000\n\n@Service\nclass ResetMailer {\n  private final JavaMailSender mail;\n  ResetMailer(JavaMailSender mail) { this.mail = mail; }\n  void send(String to, String link) {\n    var m = new SimpleMailMessage();\n    m.setFrom(\"Atlas <noreply@atlas.test>\");\n    m.setTo(to); m.setSubject(\"Reset hasła\");\n    m.setText(\"Link ważny 15 minut: \" + link);\n    mail.send(m);\n  }\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: pięć sesji SMTP, POP3 i IMAP",
+      "body": "Skrypt Pythona: własny serwer SMTP (EHLO, STARTTLS, AUTH PLAIN, MAIL, RCPT, DATA z usuwaniem dot-stuffingu), klient smtplib przez rejestrujący proxy; serwery POP3 i IMAP z klientami poplib i imaplib.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns08_04_mail_lab.py\n\nBez TLS:     AUTH PLAIN AGFwcEBhdGxhcy50ZXN0AE1haWwjSGFzbG8yMDI2 → base64 = „|app@atlas.test|Mail#Haslo2026”; treść widoczna: true\nSTARTTLS:    jawne tylko ehlo, STARTTLS; hasło/treść widoczne: false/false (3169 B)\nTLS od razu: czytelnych poleceń: 0 (3048 B)\nStripping:   serwer nie ogłosił STARTTLS → klient oportunistyczny wysłał jawnie, treść widoczna: true\nWymóg TLS po stronie serwera: AUTH → 538, ale hasło już przeszło jawnie: „|app@atlas.test|Mail#Haslo2026”\nKoperta bounces+u123@mailer.example vs From: Prezes Atlas <prezes@atlas.test>\nRCPT: {\"ola@atlas.test\":250,\"kto@full.test\":452,\"ofiara@gdzie-indziej.test\":550}\nPOP3: USER PASS STAT RETR DELE QUIT → na serwerze usunięto wiadomość 1\nIMAP: UNSEEN przed 1,2, po FETCH 1 (wiadomości zostają na serwerze)\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Konfiguracja wysyłki poczty z aplikacji",
+      "body": "1. Wybierz kanał: MSA firmowy (587) lub API dostawcy; nigdy bezpośrednio na port 25 odbiorców.\n2. Wymuś TLS po stronie klienta: starttls.required=true (lub port 465 z mail.smtp.ssl.enable) i weryfikację nazwy serwera.\n3. Dane logowania z menedżera sekretów; najlepiej osobne konto/klucz API tylko do wysyłki, z limitem.\n4. Domena nadawcy: SPF obejmujący dostawcę, podpis DKIM, polityka DMARC (rozdział o phishingu).\n5. Adres koperty (Return-Path) pod Twoją kontrolą — tam trafiają odbicia; obsługuj je (wyłącz adresy z 5xx).\n6. Wysyłka asynchroniczna (kolejka, outbox), ponowienia przy 4xx, brak ponowień przy 5xx, idempotencja.\n7. Treść: nie wysyłaj haseł ani pełnych danych wrażliwych; linki z krótką ważnością.\n8. Testy: Mailpit/MailHog/GreenMail lokalnie i w testach integracyjnych — nigdy produkcyjny serwer.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Porty 25, 587, 465 i STARTTLS",
+      "body": "25 — MTA↔MTA (przekazywanie między domenami); dostawcy chmury i sieci domowe zwykle blokują ruch wychodzący na 25 z maszyn klientów. 587 — submission (RFC 6409): klient łączy się jawnie, EHLO, serwer ogłasza STARTTLS, klient przełącza na TLS i dopiero potem AUTH. 465 — submission z TLS od pierwszego bajtu (RFC 8314 zaleca go jako preferowany: brak fazy jawnej).\n\nSłabość STARTTLS: faza przed TLS jest jawna i niechroniona. Atakujący na ścieżce usuwa „250-STARTTLS” z odpowiedzi EHLO (STARTTLS stripping), a klient oportunistyczny wysyła wszystko jawnie — w laboratorium dokładnie tak się stało. Co gorsza, serwer wymagający TLS do AUTH (kod 538) nie pomaga: klient wysłał AUTH PLAIN z hasłem, zanim dostał odmowę. Ochrona musi być po stronie klienta: wymagany TLS lub port 465. Między serwerami MTA: MTA-STS (RFC 8461) i DANE (TLSA z DNSSEC) wymuszają TLS z weryfikacją certyfikatu; TLS-RPT raportuje błędy.",
+      "code": null,
+      "image": "netsec/ns08-04-3.svg",
+      "imageAlt": "Porty i TLS. 587 STARTTLS: faza jawna: można usunąć STARTTLS: wymagaj po stronie klienta. 465 TLS: od pierwszego bajtu: brak fazy jawnej: RFC 8314. MTA↔MTA: oportunistyczny: MTA-STS, DANE: TLS-RPT. Laboratorium: stripping → hasło i treść jawnie."
+    },
+    {
+      "type": "USAGE",
+      "heading": "IMAP i POP3",
+      "body": "POP3 (110, z TLS 995) pobiera wiadomości i zwykle usuwa je z serwera: w laboratorium sesja USER PASS STAT RETR DELE QUIT pobrała wiadomość „Wyciag” i oznaczyła ją do usunięcia. Prosty, jedno urządzenie, brak folderów i flag synchronizowanych między klientami.\n\nIMAP (143, z TLS 993) trzyma pocztę na serwerze: foldery, flagi (\\Seen, \\Flagged, \\Deleted), wyszukiwanie po stronie serwera, IDLE (powiadomienia push), wiele urządzeń. W laboratorium SEARCH UNSEEN zwrócił 1,2, a po FETCH wiadomości 2 już tylko 1 — pobranie bez BODY.PEEK ustawia flagę \\Seen. Aplikacje Java czytające skrzynkę (np. przetwarzanie faktur z maila) używają IMAPS z Jakarta Mail lub Spring Integration Mail (ImapIdleChannelAdapter); uwierzytelnianie do Microsoft 365 i Gmail wymaga dziś OAuth 2.0 (XOAUTH2) zamiast haseł.",
+      "code": null,
+      "image": "netsec/ns08-04-4.svg",
+      "imageAlt": "IMAP kontra POP3. POP3: RETR + DELE: poczta znika z serwera: jedno urządzenie. IMAP: foldery, flagi: \\Seen po FETCH: IDLE, wiele urządzeń. Z Javy: Jakarta Mail: IMAPS + OAuth2: idempotencja po Message-ID. Laboratorium: UNSEEN 1,2 → po FETCH 2 tylko 1."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "STARTTLS „jeśli się da” i inne błędy",
+      "body": "mail.smtp.starttls.enable=true bez starttls.required=true to tryb oportunistyczny: gdy serwer (lub atakujący) nie ogłosi STARTTLS, Jakarta Mail wyśle hasło i treść jawnie — jak w laboratorium. AUTH PLAIN to tylko base64, nie szyfrowanie: AGFwcEBhdGxhcy50ZXN0AE1haWwjSGFzbG8yMDI2 dekoduje się natychmiast do „|app@atlas.test|Mail#Haslo2026”.\n\nInne pułapki: mail.smtp.ssl.trust=* (akceptacja dowolnego certyfikatu), wysyłanie synchronicznie w żądaniu HTTP (timeout serwera pocztowego blokuje wątki), ponawianie przy 5xx (blokada za spam), brak obsługi odbić, nagłówek From z domeny, której SPF/DKIM nie obejmuje (spam lub odrzucenie przez DMARC), wstrzykiwanie nagłówków (CRLF w temacie lub adresie z formularza), otwarty przekaźnik (relay) po błędnej konfiguracji serwera, produkcyjne dane w testach wysyłanych do prawdziwych adresów.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Dot-stuffing, MIME i kodowania",
+      "body": "Treść w DATA kończy linia z samą kropką. Linia treści zaczynająca się od kropki jest więc podwajana przez klienta („..”) i odpakowywana przez serwer (dot-stuffing, RFC 5321 §4.5.2) — laboratorium sprawdziło, że linia „.linia zaczynająca się od kropki” dotarła bez zmian. Biblioteki robią to za Ciebie; własne klienty SMTP na gniazdach — nie.\n\nMIME (RFC 2045–2049) opisuje wieloczęściowe wiadomości (tekst + HTML + załączniki), kodowania quoted-printable i base64 oraz nagłówki z polskimi znakami (=?UTF-8?B?…?=). SMTPUTF8 (RFC 6531) pozwala na adresy z Unicode. MimeMessageHelper w Springu obsługuje to poprawnie; ręczne sklejanie nagłówków z danych użytkownika grozi wstrzyknięciem nagłówków.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Wysyłka poczty z lukami",
+      "body": "STARTTLS oportunistyczny, ufanie każdemu certyfikatowi, temat z formularza bez walidacji i wysyłka synchroniczna w kontrolerze.",
+      "code": "spring.mail.port=25\nspring.mail.properties.mail.smtp.starttls.enable=true      # bez required — może pójść jawnie\nspring.mail.properties.mail.smtp.ssl.trust=*                # dowolny certyfikat\n\n@PostMapping(\"/contact\")\nvoid contact(@RequestParam String subject, @RequestParam String from) throws Exception {\n  MimeMessage m = sender.createMimeMessage();\n  m.setHeader(\"From\", from);                                 // podszywanie i CRLF injection\n  m.setHeader(\"Subject\", subject);\n  m.setText(\"Twoje nowe hasło: \" + newPassword);              // hasło mailem\n  sender.send(m);                                            // blokuje wątek HTTP\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Wysyłka bezpieczna i odporna",
+      "body": "Port 587 z wymaganym STARTTLS lub 465, weryfikacja certyfikatu, stały nadawca, Reply-To z walidacją, wysyłka asynchroniczna z outboxa.",
+      "code": "spring.mail.port=587\nspring.mail.properties.mail.smtp.starttls.enable=true\nspring.mail.properties.mail.smtp.starttls.required=true\nspring.mail.properties.mail.smtp.ssl.checkserveridentity=true\n\n@PostMapping(\"/contact\")\nvoid contact(@Valid @RequestBody ContactForm f) {             // @Email, @Size, brak CR/LF\n  outbox.save(new OutgoingMail(\"kontakt@atlas.test\", f.email(), f.subject(), f.text()));\n}\n\n@Scheduled(fixedDelay = 5000)\nvoid flush() {\n  for (var o : outbox.pending()) {\n    var h = new MimeMessageHelper(sender.createMimeMessage(), \"UTF-8\");\n    h.setFrom(\"Atlas <noreply@atlas.test>\");                  // domena z SPF/DKIM\n    h.setReplyTo(o.replyTo()); h.setTo(\"kontakt@atlas.test\");\n    h.setSubject(o.subject()); h.setText(o.text());\n    try { sender.send(h.getMimeMessage()); outbox.sent(o); }\n    catch (MailException e) { outbox.retryOrFail(o, e); }       // 4xx ponów, 5xx porzuć\n  }\n}"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Droga: MUA → MSA (587/465) → MTA (25, rekordy MX) → MDA → skrzynka → IMAP (993) lub POP3 (995). Dialog SMTP: EHLO, [STARTTLS], AUTH, MAIL FROM, RCPT TO, DATA, QUIT; kody 2xx/3xx/4xx/5xx. Koperta (MAIL FROM) ≠ nagłówek From: — SMTP nie weryfikuje nadawcy, od tego są SPF/DKIM/DMARC. AUTH PLAIN to base64, nie szyfrowanie. STARTTLS oportunistyczny można usunąć — wymuszaj TLS po stronie klienta (starttls.required, port 465); między serwerami MTA-STS i DANE. IMAP trzyma pocztę na serwerze z flagami, POP3 pobiera i usuwa.\n\nŹródła:\nRFC 5321 SMTP — https://www.rfc-editor.org/rfc/rfc5321.html\nRFC 5322 Internet Message Format — https://www.rfc-editor.org/rfc/rfc5322.html\nRFC 3207 SMTP STARTTLS — https://www.rfc-editor.org/rfc/rfc3207.html\nRFC 8314 Cleartext Considered Obsolete — https://www.rfc-editor.org/rfc/rfc8314.html\nRFC 8461 MTA-STS — https://www.rfc-editor.org/rfc/rfc8461.html\nRFC 9051 IMAP4rev2 — https://www.rfc-editor.org/rfc/rfc9051.html\nRFC 1939 POP3 — https://www.rfc-editor.org/rfc/rfc1939.html\nSpring Boot: Sending Email — https://docs.spring.io/spring-boot/reference/io/email.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Hasło SMTP w przechwyceniu — przygotuj analizę i test poprawki.\nW ruchu z serwera aplikacji widać AUTH PLAIN z ciągiem base64.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: base64 → hasło.",
+      "solution": "Wniosek: Wysyłka bez TLS; base64 to nie szyfrowanie.\nSprawdzenie: Zdekodować ciąg i sprawdzić konfigurację starttls.\nOdbiór: starttls.required=true lub port 465, rotacja hasła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "STARTTLS zniknął — przygotuj analizę i test poprawki.\nMonitoring pokazuje, że wysyłka od tygodnia idzie bez TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: stripping.",
+      "solution": "Wniosek: Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny.\nSprawdzenie: Porównać odpowiedź EHLO z różnych sieci.\nOdbiór: Wymagany TLS po stronie klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "538 i wyciek hasła — przygotuj analizę i test poprawki.\nSerwer odrzuca AUTH bez TLS (538), a zespół uważa, że hasło jest bezpieczne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 538 po fakcie.",
+      "solution": "Wniosek: Klient wysłał AUTH z hasłem, zanim dostał odmowę.\nSprawdzenie: Przechwycić sesję.\nOdbiór: Wymuszenie TLS po stronie klienta, rotacja hasła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Maile w spamie — przygotuj analizę i test poprawki.\nMaile z aplikacji trafiają do spamu u odbiorców.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rozdział o phishingu.",
+      "solution": "Wniosek: From: z domeny bez SPF/DKIM dla dostawcy wysyłki.\nSprawdzenie: Sprawdzić nagłówki Authentication-Results u odbiorcy.\nOdbiór: SPF, DKIM i DMARC dla domeny nadawcy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podszycie pod prezesa — przygotuj analizę i test poprawki.\nKsięgowość dostała maila „od prezesa” z prośbą o przelew.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: koperta ≠ From.",
+      "solution": "Wniosek: Nagłówek From: podrobiony, koperta z innej domeny.\nSprawdzenie: Porównać Return-Path, From i wyniki DMARC.\nOdbiór: DMARC p=reject, oznaczanie maili zewnętrznych, procedura weryfikacji przelewów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port 25 zablokowany w chmurze — przygotuj analizę i test poprawki.\nAplikacja w chmurze nie może wysłać maila na port 25.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. MSA, nie MTA.",
+      "solution": "Wniosek: Dostawca blokuje wychodzący ruch na 25.\nSprawdzenie: Test połączenia na 25 i 587.\nOdbiór: Submission 587/465 lub API dostawcy poczty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Otwarty przekaźnik — przygotuj analizę i test poprawki.\nSerwer pocztowy firmy rozsyła spam do obcych domen.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 550 dla obcej domeny.",
+      "solution": "Wniosek: Relay bez uwierzytelnienia.\nSprawdzenie: Test RCPT TO do obcej domeny bez AUTH.\nOdbiór: Relay tylko dla uwierzytelnionych lub sieci wewnętrznych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wątki HTTP zablokowane — przygotuj analizę i test poprawki.\nPrzy awarii serwera SMTP endpoint rejestracji przestał odpowiadać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Odporność.",
+      "solution": "Wniosek: Wysyłka synchroniczna bez timeoutów.\nSprawdzenie: Sprawdzić zrzut wątków.\nOdbiór: Outbox i wysyłka asynchroniczna, timeouty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ponowienia przy 5xx — przygotuj analizę i test poprawki.\nAplikacja co minutę ponawia wysyłkę na nieistniejący adres.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 452 vs 550.",
+      "solution": "Wniosek: Brak rozróżnienia 4xx i 5xx.\nSprawdzenie: Przejrzeć logikę ponowień.\nOdbiór: Ponawianie tylko 4xx, wyłączenie adresu po 5xx.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CRLF w temacie — przygotuj analizę i test poprawki.\nFormularz kontaktowy pozwolił dodać nagłówek Bcc do tysięcy adresów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Header injection.",
+      "solution": "Wniosek: Wstrzyknięcie nagłówków z danych użytkownika.\nSprawdzenie: Sprawdzić walidację pól.\nOdbiór: Walidacja, MimeMessageHelper, stały nadawca.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ssl.trust=* — przygotuj analizę i test poprawki.\nKonfiguracja poczty akceptuje dowolny certyfikat serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 07/07.",
+      "solution": "Wniosek: Brak weryfikacji — MITM.\nSprawdzenie: Przejrzeć mail.smtp.ssl.*.\nOdbiór: Weryfikacja certyfikatu i nazwy serwera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "POP3 usuwa pocztę — przygotuj analizę i test poprawki.\nPo skonfigurowaniu skrzynki w nowym kliencie zniknęły maile z telefonu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: DELE.",
+      "solution": "Wniosek: POP3 pobiera i usuwa z serwera.\nSprawdzenie: Sprawdzić protokół w klientach.\nOdbiór: IMAP dla wielu urządzeń.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Faktury czytane dwa razy — przygotuj analizę i test poprawki.\nUsługa przetwarzania faktur z maila zaimportowała fakturę dwukrotnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: FETCH ustawia \\Seen.",
+      "solution": "Wniosek: Brak oznaczania przetworzonych wiadomości i idempotencji.\nSprawdzenie: Sprawdzić flagi i klucz idempotencji.\nOdbiór: Flaga \\Seen lub przeniesienie do folderu, idempotencja po Message-ID.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logowanie hasłem do Microsoft 365 — przygotuj analizę i test poprawki.\nUsługa czytająca skrzynkę przestała działać po wyłączeniu Basic Auth.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nowoczesne uwierzytelnianie.",
+      "solution": "Wniosek: Dostawca wymaga OAuth 2.0.\nSprawdzenie: Sprawdzić metodę uwierzytelnienia IMAP.\nOdbiór: XOAUTH2 z tokenem aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy wysłały maile klientom — przygotuj analizę i test poprawki.\nTesty integracyjne użyły produkcyjnej konfiguracji SMTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Środowiska.",
+      "solution": "Wniosek: Brak izolacji środowisk.\nSprawdzenie: Sprawdzić profile Springa.\nOdbiór: GreenMail/Mailpit w testach, osobne poświadczenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasło w mailu — przygotuj analizę i test poprawki.\nAplikacja wysyła nowe hasło użytkownika mailem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Minimalizacja.",
+      "solution": "Wniosek: Hasło w skrzynkach i kopiach zapasowych.\nSprawdzenie: Przejrzeć szablony.\nOdbiór: Link resetu z krótką ważnością.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odbicia na adres noreply — przygotuj analizę i test poprawki.\nOdbicia wracają na nieistniejącą skrzynkę i nikt ich nie obsługuje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Koperta.",
+      "solution": "Wniosek: Return-Path bez obsługi.\nSprawdzenie: Sprawdzić adres koperty.\nOdbiór: Adres odbić z przetwarzaniem (webhook dostawcy).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Między serwerami bez TLS — przygotuj analizę i test poprawki.\nRaport TLS-RPT pokazuje, że część poczty do partnera idzie jawnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8461.",
+      "solution": "Wniosek: Oportunistyczny STARTTLS między MTA.\nSprawdzenie: Sprawdzić MTA-STS domeny partnera.\nOdbiór: MTA-STS w trybie enforce lub DANE.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Własny klient SMTP na gniazdach — przygotuj analizę i test poprawki.\nMail z linią zaczynającą się od kropki dotarł obcięty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: dot-stuffing.",
+      "solution": "Wniosek: Brak dot-stuffingu.\nSprawdzenie: Porównać treść wysłaną i odebraną.\nOdbiór: Biblioteka (Jakarta Mail) zamiast własnego klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kod 452 w logach — przygotuj analizę i test poprawki.\nWysyłka do jednego odbiorcy zwraca 452.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 4xx = tymczasowy.",
+      "solution": "Wniosek: Błąd tymczasowy — pełna skrzynka lub limit.\nSprawdzenie: Sprawdzić kod rozszerzony 4.2.2.\nOdbiór: Ponowienie później z backoffem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W przechwyceniu widzisz: AUTH PLAIN AGFwcEBhdGxhcy50ZXN0AE1haWwjSGFzbG8yMDI2. Zdekoduj i oceń incydent.",
+      "hint": "base64, separator \\0.",
+      "solution": "base64 → \\0app@atlas.test\\0Mail#Haslo2026 (pola: authzid pusty, login, hasło). Hasło skompromitowane: natychmiastowa rotacja, przegląd logów wysyłki, wymuszenie TLS (starttls.required lub 465)."
+    },
+    {
+      "prompt": "Porównaj przechwycenia: bez TLS (749 B, widoczne: ehlo, AUTH, mail, rcpt, data), STARTTLS (3169 B, widoczne: ehlo, STARTTLS), TLS od razu (3048 B, widoczne: brak). Co ujawnia faza jawna STARTTLS?",
+      "hint": "EHLO.",
+      "solution": "Faza jawna STARTTLS ujawnia baner serwera, nazwę z EHLO (np. app.atlas.test) i listę rozszerzeń — i co ważniejsze, jest niechroniona: można ją zmodyfikować (usunąć STARTTLS). Port 465 nie ma fazy jawnej."
+    },
+    {
+      "prompt": "Laboratorium: serwer nie ogłosił STARTTLS, klient z trybem oportunistycznym wysłał wszystko jawnie, a serwer wymagający TLS zwrócił 538 dopiero po otrzymaniu AUTH PLAIN. Jakie wnioski dla konfiguracji aplikacji Spring?",
+      "hint": "Strona, która musi wymuszać.",
+      "solution": "Wymuszanie TLS musi być po stronie klienta: mail.smtp.starttls.required=true (Jakarta Mail przerwie przed AUTH) lub port 465 z mail.smtp.ssl.enable=true; plus weryfikacja certyfikatu i nazwy. Wymóg po stronie serwera chroni serwer, nie hasło klienta."
+    },
+    {
+      "prompt": "Laboratorium: MAIL FROM:<bounces+u123@mailer.example>, nagłówek From: Prezes Atlas <prezes@atlas.test>. Serwer przyjął. Co zobaczy odbiorca, czym jest każdy adres i jak domena atlas.test może się bronić?",
+      "hint": "Koperta, nagłówek, DMARC.",
+      "solution": "Odbiorca widzi From: „Prezes Atlas <prezes@atlas.test>”; koperta (Return-Path) wskazuje domenę mailer.example (tam idą odbicia, ją sprawdza SPF). DMARC wymaga zgodności (alignment) domeny From z domeną SPF lub DKIM — polityka p=reject dla atlas.test odrzuci taką wiadomość."
+    },
+    {
+      "prompt": "RCPT TO zwraca: ola@atlas.test → 250, kto@full.test → 452, ofiara@gdzie-indziej.test → 550. Jak aplikacja powinna zareagować na każdy?",
+      "hint": "2xx/4xx/5xx.",
+      "solution": "250: przyjęty. 452: tymczasowy (pełna skrzynka) — ponowienie z backoffem, po wielu dniach porzucenie. 550: trwały — nie ponawiać, oznaczyć adres jako niedoręczalny; tu też dowód, że serwer nie jest otwartym przekaźnikiem."
+    },
+    {
+      "prompt": "Rekordy MX domeny: 20 mx2.atlas.test, 10 mx1.atlas.test, 30 backup.provider.test. W jakiej kolejności MTA nadawcy spróbuje dostarczyć i co się stanie, gdy backup ma słabsze filtry antyspamowe?",
+      "hint": "Niższy priorytet najpierw.",
+      "solution": "Kolejność: mx1.atlas.test → mx2.atlas.test → backup.provider.test. Spamerzy celowo kierują ruch na zapasowe MX, licząc na słabsze filtry — zapasowy MX musi mieć te same filtry i listę prawidłowych adresatów (inaczej przyjmie i potem odbije — backscatter)."
+    },
+    {
+      "prompt": "Usługa czyta faktury ze skrzynki przez IMAP. Laboratorium: SEARCH UNSEEN → 1,2, po FETCH wiadomości 2 → 1. Zaprojektuj przetwarzanie odporne na awarię w trakcie i na duplikaty.",
+      "hint": "PEEK, idempotencja, foldery.",
+      "solution": "Pobieraj z BODY.PEEK (nie zmienia \\Seen), przetwórz, zapisz Message-ID w bazie (klucz idempotencji), dopiero potem ustaw flagę lub przenieś do folderu Processed (MOVE). Awaria między krokami = ponowne przetworzenie odrzucone po Message-ID. IMAPS 993, OAuth2 dla M365/Gmail."
+    },
+    {
+      "prompt": "Użytkownik skarży się, że po dodaniu skrzynki na laptopie zniknęły maile z telefonu. Laboratorium POP3: USER PASS STAT RETR DELE QUIT. Wyjaśnij.",
+      "hint": "DELE.",
+      "solution": "Klient POP3 na laptopie pobrał wiadomości (RETR) i usunął je z serwera (DELE + QUIT) — telefon już ich nie widzi. Rozwiązanie: IMAP (stan na serwerze, flagi synchronizowane) lub opcja „zostaw kopię na serwerze”."
+    },
+    {
+      "prompt": "Formularz kontaktowy przyjmuje pole „temat”. Atakujący wysyła: „Pytanie\\r\\nBcc: lista@ofiary.test”. Co się stanie przy ręcznym setHeader i jak temu zapobiec?",
+      "hint": "Header injection.",
+      "solution": "CRLF kończy nagłówek Subject i dodaje Bcc — serwer rozsyła spam z Twojej domeny (reputacja, blokady). Zapobieganie: walidacja (brak CR/LF), MimeMessageHelper.setSubject (koduje), stały From, limit wysyłek, wysyłka do stałego adresu kontaktowego z Reply-To."
+    },
+    {
+      "prompt": "Zespół ma do wyboru: (a) własny Postfix wysyłający bezpośrednio na port 25 odbiorców, (b) submission 587 do Microsoft 365, (c) API dostawcy (SES). Oceń dla aplikacji wysyłającej 50 000 maili transakcyjnych dziennie.",
+      "hint": "Reputacja, odbicia, blokady.",
+      "solution": "(a) najgorsze: reputacja IP od zera, blokady portu 25 w chmurze, samodzielna obsługa SPF/DKIM/odbić. (b) limity wysyłki M365 (ok. 10 000 odbiorców/dzień na skrzynkę) — nie do masowych transakcyjnych. (c) najlepsze: reputacja, DKIM, webhooki odbić i skarg, limity skalowalne; wymaga SPF/DKIM/DMARC dla domeny."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Hasło SMTP w przechwyceniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "From: z domeny bez SPF/DKIM dla dostawcy wysyłki",
+        "B": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "C": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "D": "Klient wysłał AUTH z hasłem, zanim dostał odmowę"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: base64 → hasło.",
+      "code": "W ruchu z serwera aplikacji widać AUTH PLAIN z ciągiem base64."
+    },
+    {
+      "question": "Hasło SMTP w przechwyceniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź EHLO z różnych sieci",
+        "B": "Sprawdzić nagłówki Authentication-Results u odbiorcy",
+        "C": "Przechwycić sesję",
+        "D": "Zdekodować ciąg i sprawdzić konfigurację starttls"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: base64 → hasło.",
+      "code": "W ruchu z serwera aplikacji widać AUTH PLAIN z ciągiem base64."
+    },
+    {
+      "question": "Hasło SMTP w przechwyceniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "starttls.required=true lub port 465, rotacja hasła",
+        "B": "Wymagany TLS po stronie klienta",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "SPF, DKIM i DMARC dla domeny nadawcy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: base64 → hasło.",
+      "code": "W ruchu z serwera aplikacji widać AUTH PLAIN z ciągiem base64."
+    },
+    {
+      "question": "STARTTLS zniknął — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "B": "From: z domeny bez SPF/DKIM dla dostawcy wysyłki",
+        "C": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "D": "Klient wysłał AUTH z hasłem, zanim dostał odmowę"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: stripping.",
+      "code": "Monitoring pokazuje, że wysyłka od tygodnia idzie bez TLS."
+    },
+    {
+      "question": "STARTTLS zniknął — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź EHLO z różnych sieci",
+        "B": "Sprawdzić nagłówki Authentication-Results u odbiorcy",
+        "C": "Przechwycić sesję",
+        "D": "Zdekodować ciąg i sprawdzić konfigurację starttls"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: stripping.",
+      "code": "Monitoring pokazuje, że wysyłka od tygodnia idzie bez TLS."
+    },
+    {
+      "question": "STARTTLS zniknął — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SPF, DKIM i DMARC dla domeny nadawcy",
+        "B": "Wymagany TLS po stronie klienta",
+        "C": "starttls.required=true lub port 465, rotacja hasła",
+        "D": "Wymuszenie TLS po stronie klienta, rotacja hasła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: stripping.",
+      "code": "Monitoring pokazuje, że wysyłka od tygodnia idzie bez TLS."
+    },
+    {
+      "question": "538 i wyciek hasła — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "From: z domeny bez SPF/DKIM dla dostawcy wysyłki",
+        "B": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "C": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "D": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 538 po fakcie.",
+      "code": "Serwer odrzuca AUTH bez TLS (538), a zespół uważa, że hasło jest bezpieczne."
+    },
+    {
+      "question": "538 i wyciek hasła — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić nagłówki Authentication-Results u odbiorcy",
+        "B": "Porównać odpowiedź EHLO z różnych sieci",
+        "C": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "D": "Przechwycić sesję"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 538 po fakcie.",
+      "code": "Serwer odrzuca AUTH bez TLS (538), a zespół uważa, że hasło jest bezpieczne."
+    },
+    {
+      "question": "538 i wyciek hasła — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wymagany TLS po stronie klienta",
+        "B": "starttls.required=true lub port 465, rotacja hasła",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "SPF, DKIM i DMARC dla domeny nadawcy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 538 po fakcie.",
+      "code": "Serwer odrzuca AUTH bez TLS (538), a zespół uważa, że hasło jest bezpieczne."
+    },
+    {
+      "question": "Maile w spamie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "From: z domeny bez SPF/DKIM dla dostawcy wysyłki",
+        "B": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "C": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "D": "Klient wysłał AUTH z hasłem, zanim dostał odmowę"
+      },
+      "correct": "A",
+      "explanation": "Rozdział o phishingu.",
+      "code": "Maile z aplikacji trafiają do spamu u odbiorców."
+    },
+    {
+      "question": "Maile w spamie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "B": "Porównać odpowiedź EHLO z różnych sieci",
+        "C": "Przechwycić sesję",
+        "D": "Sprawdzić nagłówki Authentication-Results u odbiorcy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rozdział o phishingu.",
+      "code": "Maile z aplikacji trafiają do spamu u odbiorców."
+    },
+    {
+      "question": "Maile w spamie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wymagany TLS po stronie klienta",
+        "B": "SPF, DKIM i DMARC dla domeny nadawcy",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "starttls.required=true lub port 465, rotacja hasła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rozdział o phishingu.",
+      "code": "Maile z aplikacji trafiają do spamu u odbiorców."
+    },
+    {
+      "question": "Podszycie pod prezesa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "B": "Nagłówek From: podrobiony, koperta z innej domeny",
+        "C": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "D": "Wysyłka bez TLS; base64 to nie szyfrowanie"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: koperta ≠ From.",
+      "code": "Księgowość dostała maila „od prezesa” z prośbą o przelew."
+    },
+    {
+      "question": "Podszycie pod prezesa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić sesję",
+        "B": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "C": "Porównać Return-Path, From i wyniki DMARC",
+        "D": "Porównać odpowiedź EHLO z różnych sieci"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: koperta ≠ From.",
+      "code": "Księgowość dostała maila „od prezesa” z prośbą o przelew."
+    },
+    {
+      "question": "Podszycie pod prezesa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "starttls.required=true lub port 465, rotacja hasła",
+        "B": "Wymagany TLS po stronie klienta",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "DMARC p=reject, oznaczanie maili zewnętrznych, procedura weryfikacji przelewów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: koperta ≠ From.",
+      "code": "Księgowość dostała maila „od prezesa” z prośbą o przelew."
+    },
+    {
+      "question": "Port 25 zablokowany w chmurze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dostawca blokuje wychodzący ruch na 25",
+        "B": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "C": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "D": "Wysyłka bez TLS; base64 to nie szyfrowanie"
+      },
+      "correct": "A",
+      "explanation": "MSA, nie MTA.",
+      "code": "Aplikacja w chmurze nie może wysłać maila na port 25."
+    },
+    {
+      "question": "Port 25 zablokowany w chmurze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź EHLO z różnych sieci",
+        "B": "Przechwycić sesję",
+        "C": "Test połączenia na 25 i 587",
+        "D": "Zdekodować ciąg i sprawdzić konfigurację starttls"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. MSA, nie MTA.",
+      "code": "Aplikacja w chmurze nie może wysłać maila na port 25."
+    },
+    {
+      "question": "Port 25 zablokowany w chmurze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "B": "starttls.required=true lub port 465, rotacja hasła",
+        "C": "Wymagany TLS po stronie klienta",
+        "D": "Submission 587/465 lub API dostawcy poczty"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. MSA, nie MTA.",
+      "code": "Aplikacja w chmurze nie może wysłać maila na port 25."
+    },
+    {
+      "question": "Otwarty przekaźnik — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Relay bez uwierzytelnienia",
+        "B": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "C": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "D": "Wysyłka bez TLS; base64 to nie szyfrowanie"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 550 dla obcej domeny.",
+      "code": "Serwer pocztowy firmy rozsyła spam do obcych domen."
+    },
+    {
+      "question": "Otwarty przekaźnik — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź EHLO z różnych sieci",
+        "B": "Test RCPT TO do obcej domeny bez AUTH",
+        "C": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "D": "Przechwycić sesję"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 550 dla obcej domeny.",
+      "code": "Serwer pocztowy firmy rozsyła spam do obcych domen."
+    },
+    {
+      "question": "Otwarty przekaźnik — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Relay tylko dla uwierzytelnionych lub sieci wewnętrznych",
+        "B": "Wymagany TLS po stronie klienta",
+        "C": "starttls.required=true lub port 465, rotacja hasła",
+        "D": "Wymuszenie TLS po stronie klienta, rotacja hasła"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 550 dla obcej domeny.",
+      "code": "Serwer pocztowy firmy rozsyła spam do obcych domen."
+    },
+    {
+      "question": "Wątki HTTP zablokowane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "B": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "C": "Wysyłka synchroniczna bez timeoutów",
+        "D": "Wysyłka bez TLS; base64 to nie szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "Odporność.",
+      "code": "Przy awarii serwera SMTP endpoint rejestracji przestał odpowiadać."
+    },
+    {
+      "question": "Wątki HTTP zablokowane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić sesję",
+        "B": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "C": "Porównać odpowiedź EHLO z różnych sieci",
+        "D": "Sprawdzić zrzut wątków"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Odporność.",
+      "code": "Przy awarii serwera SMTP endpoint rejestracji przestał odpowiadać."
+    },
+    {
+      "question": "Wątki HTTP zablokowane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wymagany TLS po stronie klienta",
+        "B": "Outbox i wysyłka asynchroniczna, timeouty",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "starttls.required=true lub port 465, rotacja hasła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Odporność.",
+      "code": "Przy awarii serwera SMTP endpoint rejestracji przestał odpowiadać."
+    },
+    {
+      "question": "Ponowienia przy 5xx — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "B": "Brak rozróżnienia 4xx i 5xx",
+        "C": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "D": "Klient wysłał AUTH z hasłem, zanim dostał odmowę"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 452 vs 550.",
+      "code": "Aplikacja co minutę ponawia wysyłkę na nieistniejący adres."
+    },
+    {
+      "question": "Ponowienia przy 5xx — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić sesję",
+        "B": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "C": "Przejrzeć logikę ponowień",
+        "D": "Porównać odpowiedź EHLO z różnych sieci"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 452 vs 550.",
+      "code": "Aplikacja co minutę ponawia wysyłkę na nieistniejący adres."
+    },
+    {
+      "question": "Ponowienia przy 5xx — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ponawianie tylko 4xx, wyłączenie adresu po 5xx",
+        "B": "starttls.required=true lub port 465, rotacja hasła",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "Wymagany TLS po stronie klienta"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 452 vs 550.",
+      "code": "Aplikacja co minutę ponawia wysyłkę na nieistniejący adres."
+    },
+    {
+      "question": "CRLF w temacie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "B": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "C": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "D": "Wstrzyknięcie nagłówków z danych użytkownika"
+      },
+      "correct": "D",
+      "explanation": "Header injection.",
+      "code": "Formularz kontaktowy pozwolił dodać nagłówek Bcc do tysięcy adresów."
+    },
+    {
+      "question": "CRLF w temacie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić walidację pól",
+        "B": "Porównać odpowiedź EHLO z różnych sieci",
+        "C": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "D": "Przechwycić sesję"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Header injection.",
+      "code": "Formularz kontaktowy pozwolił dodać nagłówek Bcc do tysięcy adresów."
+    },
+    {
+      "question": "CRLF w temacie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wymagany TLS po stronie klienta",
+        "B": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "C": "Walidacja, MimeMessageHelper, stały nadawca",
+        "D": "starttls.required=true lub port 465, rotacja hasła"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Header injection.",
+      "code": "Formularz kontaktowy pozwolił dodać nagłówek Bcc do tysięcy adresów."
+    },
+    {
+      "question": "ssl.trust=* — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "B": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "C": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "D": "Brak weryfikacji — MITM"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 07/07.",
+      "code": "Konfiguracja poczty akceptuje dowolny certyfikat serwera."
+    },
+    {
+      "question": "ssl.trust=* — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź EHLO z różnych sieci",
+        "B": "Przejrzeć mail.smtp.ssl.*",
+        "C": "Przechwycić sesję",
+        "D": "Zdekodować ciąg i sprawdzić konfigurację starttls"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 07/07.",
+      "code": "Konfiguracja poczty akceptuje dowolny certyfikat serwera."
+    },
+    {
+      "question": "ssl.trust=* — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Weryfikacja certyfikatu i nazwy serwera",
+        "B": "Wymagany TLS po stronie klienta",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "starttls.required=true lub port 465, rotacja hasła"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 07/07.",
+      "code": "Konfiguracja poczty akceptuje dowolny certyfikat serwera."
+    },
+    {
+      "question": "POP3 usuwa pocztę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "B": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "C": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "D": "POP3 pobiera i usuwa z serwera"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: DELE.",
+      "code": "Po skonfigurowaniu skrzynki w nowym kliencie zniknęły maile z telefonu."
+    },
+    {
+      "question": "POP3 usuwa pocztę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź EHLO z różnych sieci",
+        "B": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "C": "Sprawdzić protokół w klientach",
+        "D": "Przechwycić sesję"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: DELE.",
+      "code": "Po skonfigurowaniu skrzynki w nowym kliencie zniknęły maile z telefonu."
+    },
+    {
+      "question": "POP3 usuwa pocztę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wymagany TLS po stronie klienta",
+        "B": "IMAP dla wielu urządzeń",
+        "C": "starttls.required=true lub port 465, rotacja hasła",
+        "D": "Wymuszenie TLS po stronie klienta, rotacja hasła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: DELE.",
+      "code": "Po skonfigurowaniu skrzynki w nowym kliencie zniknęły maile z telefonu."
+    },
+    {
+      "question": "Faktury czytane dwa razy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "B": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "C": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "D": "Brak oznaczania przetworzonych wiadomości i idempotencji"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: FETCH ustawia \\Seen.",
+      "code": "Usługa przetwarzania faktur z maila zaimportowała fakturę dwukrotnie."
+    },
+    {
+      "question": "Faktury czytane dwa razy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić flagi i klucz idempotencji",
+        "B": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "C": "Przechwycić sesję",
+        "D": "Porównać odpowiedź EHLO z różnych sieci"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: FETCH ustawia \\Seen.",
+      "code": "Usługa przetwarzania faktur z maila zaimportowała fakturę dwukrotnie."
+    },
+    {
+      "question": "Faktury czytane dwa razy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "starttls.required=true lub port 465, rotacja hasła",
+        "B": "Flaga \\Seen lub przeniesienie do folderu, idempotencja po Message-ID",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "Wymagany TLS po stronie klienta"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: FETCH ustawia \\Seen.",
+      "code": "Usługa przetwarzania faktur z maila zaimportowała fakturę dwukrotnie."
+    },
+    {
+      "question": "Logowanie hasłem do Microsoft 365 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "B": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "C": "Dostawca wymaga OAuth 2.0",
+        "D": "Wysyłka bez TLS; base64 to nie szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "Nowoczesne uwierzytelnianie.",
+      "code": "Usługa czytająca skrzynkę przestała działać po wyłączeniu Basic Auth."
+    },
+    {
+      "question": "Logowanie hasłem do Microsoft 365 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź EHLO z różnych sieci",
+        "B": "Sprawdzić metodę uwierzytelnienia IMAP",
+        "C": "Przechwycić sesję",
+        "D": "Zdekodować ciąg i sprawdzić konfigurację starttls"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nowoczesne uwierzytelnianie.",
+      "code": "Usługa czytająca skrzynkę przestała działać po wyłączeniu Basic Auth."
+    },
+    {
+      "question": "Logowanie hasłem do Microsoft 365 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "starttls.required=true lub port 465, rotacja hasła",
+        "B": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "C": "Wymagany TLS po stronie klienta",
+        "D": "XOAUTH2 z tokenem aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nowoczesne uwierzytelnianie.",
+      "code": "Usługa czytająca skrzynkę przestała działać po wyłączeniu Basic Auth."
+    },
+    {
+      "question": "Testy wysłały maile klientom — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak izolacji środowisk",
+        "B": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "C": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "D": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny"
+      },
+      "correct": "A",
+      "explanation": "Środowiska.",
+      "code": "Testy integracyjne użyły produkcyjnej konfiguracji SMTP."
+    },
+    {
+      "question": "Testy wysłały maile klientom — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać odpowiedź EHLO z różnych sieci",
+        "B": "Przechwycić sesję",
+        "C": "Sprawdzić profile Springa",
+        "D": "Zdekodować ciąg i sprawdzić konfigurację starttls"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Środowiska.",
+      "code": "Testy integracyjne użyły produkcyjnej konfiguracji SMTP."
+    },
+    {
+      "question": "Testy wysłały maile klientom — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wymagany TLS po stronie klienta",
+        "B": "starttls.required=true lub port 465, rotacja hasła",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "GreenMail/Mailpit w testach, osobne poświadczenia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Środowiska.",
+      "code": "Testy integracyjne użyły produkcyjnej konfiguracji SMTP."
+    },
+    {
+      "question": "Hasło w mailu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Hasło w skrzynkach i kopiach zapasowych",
+        "B": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "C": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "D": "Wysyłka bez TLS; base64 to nie szyfrowanie"
+      },
+      "correct": "A",
+      "explanation": "Minimalizacja.",
+      "code": "Aplikacja wysyła nowe hasło użytkownika mailem."
+    },
+    {
+      "question": "Hasło w mailu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "B": "Przejrzeć szablony",
+        "C": "Przechwycić sesję",
+        "D": "Porównać odpowiedź EHLO z różnych sieci"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Minimalizacja.",
+      "code": "Aplikacja wysyła nowe hasło użytkownika mailem."
+    },
+    {
+      "question": "Hasło w mailu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "starttls.required=true lub port 465, rotacja hasła",
+        "B": "Wymagany TLS po stronie klienta",
+        "C": "Link resetu z krótką ważnością",
+        "D": "Wymuszenie TLS po stronie klienta, rotacja hasła"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Minimalizacja.",
+      "code": "Aplikacja wysyła nowe hasło użytkownika mailem."
+    },
+    {
+      "question": "Odbicia na adres noreply — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "B": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "C": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "D": "Return-Path bez obsługi"
+      },
+      "correct": "D",
+      "explanation": "Koperta.",
+      "code": "Odbicia wracają na nieistniejącą skrzynkę i nikt ich nie obsługuje."
+    },
+    {
+      "question": "Odbicia na adres noreply — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "B": "Przechwycić sesję",
+        "C": "Sprawdzić adres koperty",
+        "D": "Porównać odpowiedź EHLO z różnych sieci"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Koperta.",
+      "code": "Odbicia wracają na nieistniejącą skrzynkę i nikt ich nie obsługuje."
+    },
+    {
+      "question": "Odbicia na adres noreply — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Adres odbić z przetwarzaniem (webhook dostawcy)",
+        "B": "starttls.required=true lub port 465, rotacja hasła",
+        "C": "Wymagany TLS po stronie klienta",
+        "D": "Wymuszenie TLS po stronie klienta, rotacja hasła"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Koperta.",
+      "code": "Odbicia wracają na nieistniejącą skrzynkę i nikt ich nie obsługuje."
+    },
+    {
+      "question": "Między serwerami bez TLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "B": "Oportunistyczny STARTTLS między MTA",
+        "C": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "D": "Klient wysłał AUTH z hasłem, zanim dostał odmowę"
+      },
+      "correct": "B",
+      "explanation": "RFC 8461.",
+      "code": "Raport TLS-RPT pokazuje, że część poczty do partnera idzie jawnie."
+    },
+    {
+      "question": "Między serwerami bez TLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić MTA-STS domeny partnera",
+        "B": "Przechwycić sesję",
+        "C": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "D": "Porównać odpowiedź EHLO z różnych sieci"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8461.",
+      "code": "Raport TLS-RPT pokazuje, że część poczty do partnera idzie jawnie."
+    },
+    {
+      "question": "Między serwerami bez TLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "starttls.required=true lub port 465, rotacja hasła",
+        "B": "MTA-STS w trybie enforce lub DANE",
+        "C": "Wymagany TLS po stronie klienta",
+        "D": "Wymuszenie TLS po stronie klienta, rotacja hasła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8461.",
+      "code": "Raport TLS-RPT pokazuje, że część poczty do partnera idzie jawnie."
+    },
+    {
+      "question": "Własny klient SMTP na gniazdach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "B": "Klient wysłał AUTH z hasłem, zanim dostał odmowę",
+        "C": "Brak dot-stuffingu",
+        "D": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: dot-stuffing.",
+      "code": "Mail z linią zaczynającą się od kropki dotarł obcięty."
+    },
+    {
+      "question": "Własny klient SMTP na gniazdach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "B": "Porównać odpowiedź EHLO z różnych sieci",
+        "C": "Przechwycić sesję",
+        "D": "Porównać treść wysłaną i odebraną"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: dot-stuffing.",
+      "code": "Mail z linią zaczynającą się od kropki dotarł obcięty."
+    },
+    {
+      "question": "Własny klient SMTP na gniazdach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wymagany TLS po stronie klienta",
+        "B": "Biblioteka (Jakarta Mail) zamiast własnego klienta",
+        "C": "Wymuszenie TLS po stronie klienta, rotacja hasła",
+        "D": "starttls.required=true lub port 465, rotacja hasła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: dot-stuffing.",
+      "code": "Mail z linią zaczynającą się od kropki dotarł obcięty."
+    },
+    {
+      "question": "Kod 452 w logach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pośrednik usuwa STARTTLS z EHLO, klient oportunistyczny",
+        "B": "Wysyłka bez TLS; base64 to nie szyfrowanie",
+        "C": "Błąd tymczasowy — pełna skrzynka lub limit",
+        "D": "Klient wysłał AUTH z hasłem, zanim dostał odmowę"
+      },
+      "correct": "C",
+      "explanation": "4xx = tymczasowy.",
+      "code": "Wysyłka do jednego odbiorcy zwraca 452."
+    },
+    {
+      "question": "Kod 452 w logach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycić sesję",
+        "B": "Porównać odpowiedź EHLO z różnych sieci",
+        "C": "Zdekodować ciąg i sprawdzić konfigurację starttls",
+        "D": "Sprawdzić kod rozszerzony 4.2.2"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 4xx = tymczasowy.",
+      "code": "Wysyłka do jednego odbiorcy zwraca 452."
+    },
+    {
+      "question": "Kod 452 w logach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ponowienie później z backoffem",
+        "B": "Wymagany TLS po stronie klienta",
+        "C": "starttls.required=true lub port 465, rotacja hasła",
+        "D": "Wymuszenie TLS po stronie klienta, rotacja hasła"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 4xx = tymczasowy.",
+      "code": "Wysyłka do jednego odbiorcy zwraca 452."
+    },
+    {
+      "question": "Jaki port służy do przekazywania poczty między serwerami (MTA↔MTA)?",
+      "options": {
+        "A": "587",
+        "B": "465",
+        "C": "25",
+        "D": "993"
+      },
+      "correct": "C",
+      "explanation": "Rekordy MX."
+    },
+    {
+      "question": "Jaki port służy do wysyłki z klienta z STARTTLS (submission)?",
+      "options": {
+        "A": "110",
+        "B": "143",
+        "C": "25",
+        "D": "587"
+      },
+      "correct": "D",
+      "explanation": "RFC 6409."
+    },
+    {
+      "question": "Czym różni się port 465 od 587?",
+      "options": {
+        "A": "Niczym",
+        "B": "465 ma TLS od pierwszego bajtu, 587 przełącza przez STARTTLS",
+        "C": "465 to IMAP",
+        "D": "465 jest bez szyfrowania"
+      },
+      "correct": "B",
+      "explanation": "RFC 8314."
+    },
+    {
+      "question": "Jakie porty mają IMAP i IMAPS?",
+      "options": {
+        "A": "143 i 993",
+        "B": "110 i 995",
+        "C": "25 i 465",
+        "D": "389 i 636"
+      },
+      "correct": "A",
+      "explanation": "Na serwerze."
+    },
+    {
+      "question": "Jakie porty mają POP3 i POP3S?",
+      "options": {
+        "A": "143 i 993",
+        "B": "110 i 995",
+        "C": "587 i 465",
+        "D": "21 i 990"
+      },
+      "correct": "B",
+      "explanation": "Pobierz i usuń."
+    },
+    {
+      "question": "Co oznacza kod SMTP 4xx?",
+      "options": {
+        "A": "Błąd tymczasowy — można ponowić później",
+        "B": "Czekam na dane",
+        "C": "Błąd trwały",
+        "D": "Sukces"
+      },
+      "correct": "A",
+      "explanation": "Np. 452."
+    },
+    {
+      "question": "Co oznacza kod SMTP 5xx?",
+      "options": {
+        "A": "Błąd tymczasowy",
+        "B": "Sukces",
+        "C": "Przekierowanie",
+        "D": "Błąd trwały — nie ponawiać"
+      },
+      "correct": "D",
+      "explanation": "Np. 550."
+    },
+    {
+      "question": "Co oznacza odpowiedź 354?",
+      "options": {
+        "A": "Koniec sesji",
+        "B": "Błąd",
+        "C": "Serwer czeka na treść po DATA",
+        "D": "Uwierzytelniono"
+      },
+      "correct": "C",
+      "explanation": "3xx."
+    },
+    {
+      "question": "Czym jest AUTH PLAIN bez TLS?",
+      "options": {
+        "A": "Login i hasło zakodowane base64 — czytelne dla każdego",
+        "B": "Token OAuth",
+        "C": "Hash hasła",
+        "D": "Szyfrowane hasło"
+      },
+      "correct": "A",
+      "explanation": "Base64 to nie szyfrowanie."
+    },
+    {
+      "question": "Czym jest STARTTLS stripping?",
+      "options": {
+        "A": "Wyciek kluczy",
+        "B": "Atak na certyfikat",
+        "C": "Atak DoS",
+        "D": "Usunięcie ogłoszenia STARTTLS przez atakującego, by klient wysłał jawnie"
+      },
+      "correct": "D",
+      "explanation": "Faza jawna."
+    },
+    {
+      "question": "Co chroni przekazywanie poczty między MTA przed stripping?",
+      "options": {
+        "A": "MX",
+        "B": "SPF",
+        "C": "MTA-STS lub DANE",
+        "D": "POP3"
+      },
+      "correct": "C",
+      "explanation": "RFC 8461."
+    },
+    {
+      "question": "Co to jest koperta SMTP?",
+      "options": {
+        "A": "Nagłówek From:",
+        "B": "MAIL FROM i RCPT TO — adresy dla doręczenia i odbić",
+        "C": "Załącznik",
+        "D": "Temat"
+      },
+      "correct": "B",
+      "explanation": "Nie widzi jej czytelnik."
+    },
+    {
+      "question": "Czy SMTP sam weryfikuje nagłówek From:?",
+      "options": {
+        "A": "Tylko z TLS",
+        "B": "Nie",
+        "C": "Tak",
+        "D": "Tylko na 587"
+      },
+      "correct": "B",
+      "explanation": "SPF/DKIM/DMARC."
+    },
+    {
+      "question": "Który rekord DNS wskazuje serwery poczty domeny?",
+      "options": {
+        "A": "PTR",
+        "B": "A",
+        "C": "TXT",
+        "D": "MX"
+      },
+      "correct": "D",
+      "explanation": "Priorytety."
+    },
+    {
+      "question": "Który serwer MX jest próbowany najpierw?",
+      "options": {
+        "A": "Ostatni w strefie",
+        "B": "Losowy",
+        "C": "O najniższej wartości priorytetu",
+        "D": "O najwyższej"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 10 przed 20."
+    },
+    {
+      "question": "Co to jest dot-stuffing?",
+      "options": {
+        "A": "Podwajanie kropki na początku linii treści w DATA",
+        "B": "Kompresja",
+        "C": "Szyfrowanie",
+        "D": "Kodowanie base64"
+      },
+      "correct": "A",
+      "explanation": "RFC 5321 §4.5.2."
+    },
+    {
+      "question": "Którą właściwość Jakarta Mail ustawić, by wymusić STARTTLS?",
+      "options": {
+        "A": "mail.smtp.ssl.trust=*",
+        "B": "mail.smtp.auth=false",
+        "C": "mail.debug=true",
+        "D": "mail.smtp.starttls.required=true"
+      },
+      "correct": "D",
+      "explanation": "Bez trybu oportunistycznego."
+    },
+    {
+      "question": "Co robi POP3 DELE?",
+      "options": {
+        "A": "Pobiera wiadomość",
+        "B": "Wysyła maila",
+        "C": "Oznacza wiadomość do usunięcia z serwera",
+        "D": "Ustawia flagę Seen"
+      },
+      "correct": "C",
+      "explanation": "Usunięcie przy QUIT."
+    },
+    {
+      "question": "Która flaga IMAP oznacza przeczytaną wiadomość?",
+      "options": {
+        "A": "\\Seen",
+        "B": "\\Draft",
+        "C": "\\Deleted",
+        "D": "\\Recent"
+      },
+      "correct": "A",
+      "explanation": "FETCH ją ustawia."
+    },
+    {
+      "question": "Jaki kod zwrócił serwer z laboratorium na AUTH bez TLS przy wymogu szyfrowania?",
+      "options": {
+        "A": "535",
+        "B": "538",
+        "C": "250",
+        "D": "421"
+      },
+      "correct": "B",
+      "explanation": "Po wysłaniu hasła."
+    },
+    {
+      "question": "Co zawiera ciąg AUTH PLAIN?",
+      "options": {
+        "A": "Login i hasło zakodowane base64",
+        "B": "Szyfrowane hasło",
+        "C": "Token",
+        "D": "Hash hasła"
+      },
+      "correct": "A",
+      "explanation": "Base64 to nie szyfrowanie.",
+      "code": "W przechwyceniu widzisz: AUTH PLAIN AGFwcEBhdGxhcy50ZXN0AE1haWwjSGFzbG8yMDI2. Zdekoduj i oceń incydent."
+    },
+    {
+      "question": "Jaki jest pierwszy krok po wykryciu?",
+      "options": {
+        "A": "Wyłączenie DKIM",
+        "B": "Zmiana MX",
+        "C": "Rotacja hasła",
+        "D": "Zmiana tematu maili"
+      },
+      "correct": "C",
+      "explanation": "Poświadczenie wyciekło.",
+      "code": "W przechwyceniu widzisz: AUTH PLAIN AGFwcEBhdGxhcy50ZXN0AE1haWwjSGFzbG8yMDI2. Zdekoduj i oceń incydent."
+    },
+    {
+      "question": "Które polecenia są jawne przy STARTTLS?",
+      "options": {
+        "A": "MAIL i RCPT",
+        "B": "EHLO i STARTTLS",
+        "C": "AUTH i DATA",
+        "D": "Żadne"
+      },
+      "correct": "B",
+      "explanation": "Przed handshake’iem.",
+      "code": "Porównaj przechwycenia: bez TLS (749 B, widoczne: ehlo, AUTH, mail, rcpt, data), STARTTLS (3169 B, widoczne: ehlo, STARTTLS), TLS od razu (3048 B, widoczne: brak). Co ujawnia faza jawna STARTTLS?"
+    },
+    {
+      "question": "Który wariant nie ma fazy jawnej?",
+      "options": {
+        "A": "110",
+        "B": "587 z STARTTLS",
+        "C": "25",
+        "D": "465 (TLS od początku)"
+      },
+      "correct": "D",
+      "explanation": "RFC 8314.",
+      "code": "Porównaj przechwycenia: bez TLS (749 B, widoczne: ehlo, AUTH, mail, rcpt, data), STARTTLS (3169 B, widoczne: ehlo, STARTTLS), TLS od razu (3048 B, widoczne: brak). Co ujawnia faza jawna STARTTLS?"
+    },
+    {
+      "question": "Która właściwość chroni przed wysłaniem hasła jawnie?",
+      "options": {
+        "A": "mail.smtp.starttls.enable=true",
+        "B": "mail.smtp.starttls.required=true",
+        "C": "mail.smtp.ssl.trust=*",
+        "D": "mail.smtp.auth=true"
+      },
+      "correct": "B",
+      "explanation": "Bez trybu oportunistycznego.",
+      "code": "Laboratorium: serwer nie ogłosił STARTTLS, klient z trybem oportunistycznym wysłał wszystko jawnie, a serwer wymagający TLS zwrócił 538 dopiero po otrzymaniu AUTH PLAIN. Jakie wnioski dla konfiguracji aplikacji Spring?"
+    },
+    {
+      "question": "Dlaczego 538 od serwera nie ochroniło hasła?",
+      "options": {
+        "A": "538 to sukces",
+        "B": "Serwer zapisał hasło",
+        "C": "Klient wysłał je przed odpowiedzią",
+        "D": "TLS był włączony"
+      },
+      "correct": "C",
+      "explanation": "Kolejność.",
+      "code": "Laboratorium: serwer nie ogłosił STARTTLS, klient z trybem oportunistycznym wysłał wszystko jawnie, a serwer wymagający TLS zwrócił 538 dopiero po otrzymaniu AUTH PLAIN. Jakie wnioski dla konfiguracji aplikacji Spring?"
+    },
+    {
+      "question": "Który adres widzi czytelnik?",
+      "options": {
+        "A": "Nagłówek From:",
+        "B": "MAIL FROM",
+        "C": "Return-Path w kopercie",
+        "D": "RCPT TO"
+      },
+      "correct": "A",
+      "explanation": "Nagłówek.",
+      "code": "Laboratorium: MAIL FROM:<bounces+u123@mailer.example>, nagłówek From: Prezes Atlas <prezes@atlas.test>. Serwer przyjął. Co zobaczy odbiorca, czym jest każdy adres i jak domena atlas.test może się bronić?"
+    },
+    {
+      "question": "Który mechanizm wymaga zgodności From z SPF/DKIM?",
+      "options": {
+        "A": "POP3",
+        "B": "MX",
+        "C": "STARTTLS",
+        "D": "DMARC"
+      },
+      "correct": "D",
+      "explanation": "Alignment.",
+      "code": "Laboratorium: MAIL FROM:<bounces+u123@mailer.example>, nagłówek From: Prezes Atlas <prezes@atlas.test>. Serwer przyjął. Co zobaczy odbiorca, czym jest każdy adres i jak domena atlas.test może się bronić?"
+    },
+    {
+      "question": "Jak traktować 452?",
+      "options": {
+        "A": "Ponowić później",
+        "B": "Usunąć adres",
+        "C": "Ignorować",
+        "D": "Wysłać ponownie od razu w pętli"
+      },
+      "correct": "A",
+      "explanation": "Tymczasowy.",
+      "code": "RCPT TO zwraca: ola@atlas.test → 250, kto@full.test → 452, ofiara@gdzie-indziej.test → 550. Jak aplikacja powinna zareagować na każdy?"
+    },
+    {
+      "question": "Jak traktować 550?",
+      "options": {
+        "A": "Zmienić MX",
+        "B": "Nie ponawiać, oznaczyć adres",
+        "C": "Wyłączyć TLS",
+        "D": "Ponawiać co minutę"
+      },
+      "correct": "B",
+      "explanation": "Trwały.",
+      "code": "RCPT TO zwraca: ola@atlas.test → 250, kto@full.test → 452, ofiara@gdzie-indziej.test → 550. Jak aplikacja powinna zareagować na każdy?"
+    },
+    {
+      "question": "Który MX jest próbowany pierwszy?",
+      "options": {
+        "A": "backup.provider.test (30)",
+        "B": "Losowy",
+        "C": "mx1.atlas.test (10)",
+        "D": "mx2.atlas.test (20)"
+      },
+      "correct": "C",
+      "explanation": "Niższa wartość.",
+      "code": "Rekordy MX domeny: 20 mx2.atlas.test, 10 mx1.atlas.test, 30 backup.provider.test. W jakiej kolejności MTA nadawcy spróbuje dostarczyć i co się stanie, gdy backup ma słabsze filtry antyspamowe?"
+    },
+    {
+      "question": "Dlaczego słaby zapasowy MX to ryzyko?",
+      "options": {
+        "A": "Nie ma MX",
+        "B": "Jest wolniejszy",
+        "C": "Nie ma TLS z definicji",
+        "D": "Spamerzy go celują, by ominąć filtry"
+      },
+      "correct": "D",
+      "explanation": "Te same filtry wszędzie.",
+      "code": "Rekordy MX domeny: 20 mx2.atlas.test, 10 mx1.atlas.test, 30 backup.provider.test. W jakiej kolejności MTA nadawcy spróbuje dostarczyć i co się stanie, gdy backup ma słabsze filtry antyspamowe?"
+    },
+    {
+      "question": "Co sprawia, że FETCH nie oznacza wiadomości jako przeczytanej?",
+      "options": {
+        "A": "EXAMINE na innym folderze",
+        "B": "BODY.PEEK[]",
+        "C": "LOGOUT",
+        "D": "SELECT"
+      },
+      "correct": "B",
+      "explanation": "Bez zmiany flag.",
+      "code": "Usługa czyta faktury ze skrzynki przez IMAP. Laboratorium: SEARCH UNSEEN → 1,2, po FETCH wiadomości 2 → 1. Zaprojektuj przetwarzanie odporne na awarię w trakcie i na duplikaty."
+    },
+    {
+      "question": "Co służy jako klucz idempotencji wiadomości?",
+      "options": {
+        "A": "Message-ID",
+        "B": "Data",
+        "C": "Temat",
+        "D": "Rozmiar"
+      },
+      "correct": "A",
+      "explanation": "Unikalny identyfikator.",
+      "code": "Usługa czyta faktury ze skrzynki przez IMAP. Laboratorium: SEARCH UNSEEN → 1,2, po FETCH wiadomości 2 → 1. Zaprojektuj przetwarzanie odporne na awarię w trakcie i na duplikaty."
+    },
+    {
+      "question": "Które polecenie POP3 usuwa wiadomość?",
+      "options": {
+        "A": "USER",
+        "B": "RETR",
+        "C": "STAT",
+        "D": "DELE"
+      },
+      "correct": "D",
+      "explanation": "Przy QUIT.",
+      "code": "Użytkownik skarży się, że po dodaniu skrzynki na laptopie zniknęły maile z telefonu. Laboratorium POP3: USER PASS STAT RETR DELE QUIT. Wyjaśnij."
+    },
+    {
+      "question": "Który protokół zachowuje pocztę na serwerze dla wielu urządzeń?",
+      "options": {
+        "A": "SMTP",
+        "B": "POP3",
+        "C": "IMAP",
+        "D": "TFTP"
+      },
+      "correct": "C",
+      "explanation": "Foldery i flagi.",
+      "code": "Użytkownik skarży się, że po dodaniu skrzynki na laptopie zniknęły maile z telefonu. Laboratorium POP3: USER PASS STAT RETR DELE QUIT. Wyjaśnij."
+    },
+    {
+      "question": "Jaka podatność to umożliwia?",
+      "options": {
+        "A": "XSS",
+        "B": "Wstrzyknięcie nagłówków (CRLF)",
+        "C": "SSRF",
+        "D": "SQL injection"
+      },
+      "correct": "B",
+      "explanation": "Header injection.",
+      "code": "Formularz kontaktowy przyjmuje pole „temat”. Atakujący wysyła: „Pytanie\\r\\nBcc: lista@ofiary.test”. Co się stanie przy ręcznym setHeader i jak temu zapobiec?"
+    },
+    {
+      "question": "Co ogranicza skutki?",
+      "options": {
+        "A": "Walidacja CR/LF i stały adresat",
+        "B": "Port 25",
+        "C": "Wyłączenie TLS",
+        "D": "POP3"
+      },
+      "correct": "A",
+      "explanation": "Formularz nie decyduje o adresatach.",
+      "code": "Formularz kontaktowy przyjmuje pole „temat”. Atakujący wysyła: „Pytanie\\r\\nBcc: lista@ofiary.test”. Co się stanie przy ręcznym setHeader i jak temu zapobiec?"
+    },
+    {
+      "question": "Która opcja najlepiej pasuje do 50 000 maili transakcyjnych dziennie?",
+      "options": {
+        "A": "Postfix na 25",
+        "B": "Skrzynka M365 przez 587",
+        "C": "POP3",
+        "D": "API dostawcy (SES)"
+      },
+      "correct": "D",
+      "explanation": "Skala i reputacja.",
+      "code": "Zespół ma do wyboru: (a) własny Postfix wysyłający bezpośrednio na port 25 odbiorców, (b) submission 587 do Microsoft 365, (c) API dostawcy (SES). Oceń dla aplikacji wysyłającej 50 000 maili transakcyjnych dziennie."
+    },
+    {
+      "question": "Dlaczego wysyłka na 25 z chmury zwykle zawodzi?",
+      "options": {
+        "A": "MX nie działa",
+        "B": "Brak IMAP",
+        "C": "Dostawcy blokują port 25 i IP nie ma reputacji",
+        "D": "Port 25 ma TLS"
+      },
+      "correct": "C",
+      "explanation": "Blokady.",
+      "code": "Zespół ma do wyboru: (a) własny Postfix wysyłający bezpośrednio na port 25 odbiorców, (b) submission 587 do Microsoft 365, (c) API dostawcy (SES). Oceń dla aplikacji wysyłającej 50 000 maili transakcyjnych dziennie."
+    }
+  ]
 }
