@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss: sześć awarii, zero wskazówek",
+      "body": "Przez cały rozdział każde narzędzie miało swoją lekcję. W prawdziwym incydencie nikt nie mówi, które jest potrzebne: dostajesz objaw („nie działa”, „wisi”, „wolno”) i musisz sam przejść metodą z lekcji 09/09 od warstwy do warstwy, zebrać dowód i naprawić. Ten maraton to sześć kolejnych zepsutych środowisk na prawdziwym jądrze Linuksa — każde odblokowuje następne dopiero po naprawie i weryfikacji.\n\nTopologia: klient (10.1.1.2) — router (10.1.1.1 | 10.2.2.1) — serwer (10.2.2.2), trzy przestrzenie sieciowe połączone parami veth. Etapy wykorzystują wszystko z rozdziału: ss (09/02), ip route i ip neigh (09/01), tcpdump i liczniki nftables (09/03, 09/07), openssl s_client (09/05), ping z DF i reguły MSS (09/06, lekcja 03), dig i resolv.conf (05). Dla każdego etapu laboratorium zapisuje objaw, dowód, naprawę i wynik po naprawie — to wzór raportu, który możesz oddać jako rozwiązanie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Etap 1 i 2: refused i timeout z dwóch różnych powodów",
+      "body": "Etap 1 — objaw: „curl: (7) Failed to connect to 10.2.2.2 port 8080 after 0 ms: Could not connect to server”. Natychmiastowa odmowa = RST, więc pakiet dotarł do hosta, ale nic nie słucha na adresie docelowym. Dowód (ss -tlnp na serwerze): LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=29,fd=3)) — usługa słucha tylko na loopback. Naprawa: bind na 0.0.0.0 (w Springu server.address). Weryfikacja: 200/3B/0.001568s (kod/rozmiar/czas).\n\nEtap 2 — objaw: „curl: (28) Connection timed out after 4003 milliseconds”. Timeout, ale zapora jest pusta. Dowód z serwera: ip route get 10.1.1.2 i ip neigh: 10.1.1.2 via 10.2.2.254 dev s0 src 10.2.2.2 uid 0 cache 10.2.2.254 dev s0 INCOMPLETE — odpowiedzi serwera idą do nieistniejącej bramy 10.2.2.254 (ARP bez odpowiedzi). SYN dociera, SYN-ACK ginie. Naprawa: trasa domyślna przez 10.2.2.1. Weryfikacja: 200/3B/0.001116s. Lekcja: timeout nie zawsze oznacza zaporę — trasa powrotna to druga połowa każdego połączenia.",
+      "code": null,
+      "image": "netsec/ns09-10-1.svg",
+      "imageAlt": "Etapy 1–2. Etap 1: refused w 0 ms: ss: 127.0.0.1:8080: bind 0.0.0.0. Etap 2: timeout, zapora pusta: route via 10.2.2.254: neigh INCOMPLETE. Wniosek: refused = RST: timeout ≠ zawsze zapora: trasa powrotna. cli — rtr — srv, prawdziwe jądro."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Escape room dla inżyniera",
+      "body": "Maraton działa jak pokój zagadek: każda zagadka ma rozwiązanie, ale żeby je znaleźć, musisz użyć właściwego narzędzia we właściwej kolejności, a klucz do następnych drzwi dostajesz dopiero po rozwiązaniu bieżącej. Zgadywanie („może restart?”) nie otwiera drzwi — otwiera je dowód: wynik polecenia, który jednoznacznie wskazuje przyczynę.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Etap 3 i 4: zapora i łańcuch certyfikatów",
+      "body": "Etap 3 — objaw: „curl: (28) Connection timed out after 4002 milliseconds” (znowu timeout). Dowód: tcpdump na interfejsie serwera pokazuje przychodzące SYN-y bez odpowiedzi, a licznik reguły drgnął:\nIP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460,sackOK,TS val 13942\nIP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460,sackOK,TS val 13942\nsaddr 10.1.1.0/24 tcp dport 8080 counter packets 10 bytes 560 drop\nNaprawa: usunięcie reguły DROP (w prawdziwym systemie — poprawka w trwałej konfiguracji). Weryfikacja: 200/3B/0.001265s.\n\nEtap 4 — objaw: „curl: (60) SSL certificate problem: unable to get local issuer certificate”. Dowód (openssl s_client): 0 s:CN=api.marathon.test | Verify return code: 21 (unable to verify the first certificate) — serwer wysyła tylko liść. Naprawa: konfiguracja z pełnym łańcuchem (liść + pośredni). Weryfikacja: 200/3B/0.005500s; s_client po naprawie: 0 s:CN=api.marathon.test | 1 s:CN=Marathon Issuing | Verify return code: 0 (ok) | Verify return code: 0 (ok) | Verify return code: 0 (ok).",
+      "code": null,
+      "image": "netsec/ns09-10-2.svg",
+      "imageAlt": "Etapy 3–4. Etap 3: timeout: tcpdump: [S] bez [S.]: licznik drop rośnie. Etap 4: curl (60): s_client: tylko liść: kod 21 → fullchain → 0. Wniosek: dowód po stronie serwera: łańcuch od operatora: bez -k. Ten sam objaw, różne przyczyny."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Dowody z etapów — polecenia",
+      "body": "Każde polecenie odpowiada jednemu etapowi; wynik jest dowodem w raporcie.",
+      "code": "# 1 — refused: czy i gdzie słucha?\nip netns exec srv ss -tlnp 'sport = :8080'\n# 2 — timeout przy pustej zaporze: trasa powrotna\nip netns exec srv ip route get 10.1.1.2 ; ip netns exec srv ip neigh show 10.2.2.254\n# 3 — timeout: czy SYN dociera i która reguła go zjada\nip netns exec srv tcpdump -i s0 -nn -c 2 'tcp port 8080 and tcp[tcpflags] == tcp-syn'\nip netns exec srv nft list ruleset | grep counter\n# 4 — TLS: łańcuch i kod weryfikacji\nopenssl s_client -connect 10.2.2.2:8443 -servername api.marathon.test -CAfile root.pem </dev/null | grep -E '^ [0-9] s:|Verify return'\n# 5 — małe działa, duże wisi: MTU ścieżki\nip netns exec srv ping -M do -s 1372 -c1 10.1.1.2 ; ip netns exec srv ping -M do -s 1400 -c1 10.1.1.2\n# 6 — wolno po nazwie: czas DNS i kolejność resolwerów\ncurl -o /dev/null -w 'dns=%{time_namelookup}\\n' http://api.marathon.test:8080/health ; cat /etc/resolv.conf"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: maraton na prawdziwym jądrze",
+      "body": "Scenariusz w kontenerze --privileged: trzy przestrzenie, dwie pary veth, serwer HTTP/HTTPS w Pythonie, PKI w openssl, nftables, mini-DNS; każdy etap psuje jedno, mierzy objaw, zbiera dowód, naprawia i weryfikuje.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns09_10_marathon_lab.py\n\nEtap 1 (usługa na 127.0.0.1)\n  objaw: curl: (7) Failed to connect to 10.2.2.2 port 8080 after 0 ms: Could not connect to server\n  dowód: LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=29,fd=3))\n  po naprawie: 200/3B/0.001568s\nEtap 2 (zła brama serwera)\n  objaw: curl: (28) Connection timed out after 4003 milliseconds\n  dowód: 10.1.1.2 via 10.2.2.254 dev s0 src 10.2.2.2 uid 0 cache 10.2.2.254 dev s0 INCOMPLETE\n  po naprawie: 200/3B/0.001116s\nEtap 3 (DROP w zaporze)\n  objaw: curl: (28) Connection timed out after 4002 milliseconds\n  dowód: IP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460,sackOK,TS val 13942 | IP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], s\n  po naprawie: 200/3B/0.001265s\nEtap 4 (brak certyfikatu pośredniego)\n  objaw: curl: (60) SSL certificate problem: unable to get local issuer certificate\n  dowód: 0 s:CN=api.marathon.test | Verify return code: 21 (unable to verify the first certificate)\n  po naprawie: 200/3B/0.005500s\nEtap 5 (czarna dziura MTU)\n  objaw: curl: (28) Operation timed out after 4002 milliseconds with 0 out of 300000 bytes received\n  dowód: 1 packets transmitted, 1 received, 0% packet loss, time 0ms | 1 packets transmitted, 0 received, 100% packet loss, time 0ms | icmp type destination-unreachable \n  po naprawie: 200/300000B/0.001925s\nEtap 6 (martwy pierwszy resolver)\n  objaw: 200 dns=2.005817s total=2.008943s\n  dowód: ;; communications error to 10.2.2.53#53: timed out | 10.2.2.2 | nameserver 10.2.2.53 | nameserver 10.2.2.2 | options timeout:2 attempts:1\n  po naprawie: 200 dns=0.000599s total=0.001822s\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak przejść maraton (i prawdziwy incydent)",
+      "body": "1. Zapisz objaw dokładnie: komunikat, kod wyjścia, czas trwania (refused po 0 ms ≠ timeout po 4 s).\n2. Zadaj pytanie warstwy: DNS? TCP (refused/timeout)? TLS (kod weryfikacji)? HTTP (kod, rozmiar)? Rozmiar ma znaczenie — „małe działa, duże nie” to sygnał MTU.\n3. Wybierz jedno narzędzie, które rozstrzyga hipotezę, i uruchom je po właściwej stronie (serwer dla „czy słucha”, „czy SYN dociera”, „którędy odpowiedź”; klient dla DNS i TLS).\n4. Zapisz dowód (polecenie + wynik) — bez niego naprawa jest zgadywaniem.\n5. Napraw minimalnie jedną rzecz.\n6. Zweryfikuj tym samym poleceniem, którym zmierzyłeś objaw (laboratorium: curl -w przed i po).\n7. Zapisz w raporcie: objaw → dowód → przyczyna → naprawa → weryfikacja; dopiero potem następny etap.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Etap 5: czarna dziura MTU",
+      "body": "Objaw: małe odpowiedzi działają (200/3B/0.001000s), duże wiszą: „curl: (28) Operation timed out after 4002 milliseconds with 0 out of 300000 bytes received” — połączenie i nagłówki dochodzą, treść nie. To podpis czarnej dziury PMTUD: na ścieżce jest łącze z mniejszym MTU (tu interfejs routera w stronę klienta: mtu 1400), pakiety pełnej wielkości z flagą DF są odrzucane, a komunikat ICMP „fragmentation needed”, który powinien powiedzieć serwerowi, by zmniejszył pakiety, jest blokowany.\n\nDowody: ping z DF i 1372 B danych (1400 B pakietu) — „1 packets transmitted, 1 received, 0% packet loss, time 0ms”, z 1400 B danych — „1 packets transmitted, 0 received, 100% packet loss, time 0ms”; licznik reguły na routerze: icmp type destination-unreachable counter packets 8 bytes 4608 drop (odrzucone ICMP destination-unreachable). Naprawa: MSS clamping na routerze — tcp flags syn tcp option maxseg size set 1360 (dla SYN-ów, 1400 − 40 B nagłówków), dzięki czemu obie strony ustalają segmenty mieszczące się w łączu; alternatywa: odblokowanie ICMP typu 3 kod 4 (zalecane — RFC 4890 dla IPv6, ogólna dobra praktyka). Weryfikacja: 200/300000B/0.001925s.",
+      "code": null,
+      "image": "netsec/ns09-10-3.svg",
+      "imageAlt": "Etap 5: czarna dziura MTU. Objaw: małe 200: duże 0 B po 4 s: nagłówki doszły. Dowód: ping -M do 1372 OK: 1400 FAIL: ICMP type 3 odrzucane. Naprawa: MSS clamp 1360: lub ICMP frag-needed: 300 000 B OK. MTU ścieżki = 1400 (1372 + 28)."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Etap 6: martwy pierwszy resolver",
+      "body": "Objaw: wszystko działa, ale każde pierwsze żądanie po nazwie trwa ponad 2 sekundy: 200 dns=2.005817s total=2.008943s. Rozbicie curl -w pokazuje, że cały czas zjada DNS (time_namelookup). Dowód: dig do pierwszego serwera z resolv.conf — „;; communications error to 10.2.2.53#53: timed out”, do drugiego — odpowiedź 10.2.2.2; resolv.conf: nameserver 10.2.2.53; nameserver 10.2.2.2; options timeout:2 attempts:1. Klient pyta najpierw martwy resolver, czeka timeout (tu 2 s), potem pyta drugi.\n\nNaprawa: usunięcie martwego resolwera (lub naprawa), ewentualnie options rotate/timeout:1. Weryfikacja: 200 dns=0.000599s total=0.001822s — DNS z 2,006 s do 0,001 s. W Javie ten objaw jest częściowo maskowany przez cache JVM (networkaddress.cache.ttl) — pierwsze żądanie po wygaśnięciu wpisu jest wolne, kolejne szybkie, co daje „losowe” skoki opóźnień w metrykach p99.",
+      "code": null,
+      "image": "netsec/ns09-10-4.svg",
+      "imageAlt": "Etap 6 i raport. Etap 6: dns = 2 s: dig @pierwszy: timed out: usuń martwy resolver. Raport: objaw → dowód: przyczyna → naprawa: weryfikacja. Zasada: jedna zmiana naraz: ten sam pomiar: trwała poprawka. DNS 2,0 s → 0,0004 s po naprawie."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki maratonu",
+      "body": "Dwa etapy (2 i 3) mają identyczny objaw — timeout — i zupełnie różne przyczyny: trasa powrotna i zapora. Kto po etapie 3 „zawsze sprawdza zaporę”, w etapie 2 zmarnuje czas; kto patrzy tylko na klienta, nie zobaczy żadnego z nich — oba dowody są po stronie serwera. Etap 4 „działa w przeglądarce” w prawdziwym świecie (przeglądarka uzupełnia łańcuch). Etap 5 wygląda jak awaria aplikacji („200, ale bez treści”), a jest problemem sieci; restart aplikacji niczego nie zmieni.\n\nOgólne: naprawianie bez dowodu (zmiana kilku rzeczy naraz), brak weryfikacji tym samym poleceniem, którym zmierzono objaw, naprawy tymczasowe zamiast trwałych (reguła nft dodana ręcznie znika po restarcie), wyłączanie zabezpieczeń zamiast naprawy (curl -k w etapie 4, wyłączenie zapory w etapie 3, otwarcie wszystkich ICMP w etapie 5 zamiast potrzebnych typów).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Jak te etapy wyglądają w Javie i w chmurze",
+      "body": "1: ConnectException: Connection refused (aplikacja w kontenerze na localhost — 09/02, 10/02). 2: SocketTimeoutException: Connect timed out (asymetryczny routing, zła trasa w VPC, brak trasy powrotnej przez VPN). 3: SocketTimeoutException (security group, NetworkPolicy — w chmurze prawie zawsze DROP). 4: SSLHandshakeException: PKIX path building failed (brak pośredniego). 5: odpowiedź HTTP z nagłówkami, potem SocketTimeoutException: Read timed out przy dużych odpowiedziach (VPN, tunel IPsec/GRE, overlay VXLAN bez dopasowanego MTU). 6: wysokie p99 i UnknownHostException przy krótkich timeoutach DNS (pierwszy resolver w DHCP niedostępny).\n\nW chmurze ten sam zestaw narzędzi uruchamiasz z poda debug lub instancji w tej samej podsieci; zamiast tcpdump na routerze — VPC Flow Logs i Reachability Analyzer; zamiast nft list — reguły security group, NACL i tablice tras. Metoda się nie zmienia.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Jak przegrać maraton",
+      "body": "Restart na każdy objaw, wyłączenie weryfikacji, usunięcie całej zapory, „naprawa” bez pomiaru.",
+      "code": "# etap 1\nsystemctl restart app            # dalej słucha na 127.0.0.1\n# etap 3\nnft flush ruleset                # usuwa też potrzebne reguły (i Dockera)\n# etap 4\ncurl -k https://api.marathon.test:8443/health   # „działa”\n# etap 5\nnft add rule inet rf out accept  # otwiera wszystko zamiast ICMP frag-needed\n# etap 6\necho 'nameserver 8.8.8.8' > /etc/resolv.conf     # omija firmowy DNS i split-horizon"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Raport z maratonu",
+      "body": "Dla każdego etapu: objaw, dowód, przyczyna, naprawa, weryfikacja — w formie, którą można wkleić do zgłoszenia.",
+      "code": "Etap 1  objaw: curl (7) refused po 0 ms\n        dowód: ss -tlnp → LISTEN 127.0.0.1:8080\n        naprawa: bind 0.0.0.0 (server.address)   weryfikacja: 200\nEtap 2  objaw: timeout 4 s, zapora pusta\n        dowód: ip route get 10.1.1.2 → via 10.2.2.254; ip neigh → INCOMPLETE\n        naprawa: default via 10.2.2.1           weryfikacja: 200\nEtap 3  objaw: timeout 4 s\n        dowód: tcpdump → [S] bez [S.]; licznik reguły drop rośnie\n        naprawa: reguła accept dla 10.1.1.0/24 w /etc/nftables.conf   weryfikacja: 200\nEtap 4  objaw: curl (60) unable to get local issuer\n        dowód: s_client → tylko liść, Verify return code 21\n        naprawa: fullchain (liść + pośredni)     weryfikacja: 200, kod 0\nEtap 5  objaw: małe 200, duże 0 B po 4 s\n        dowód: ping -M do 1400 OK / 1428 FAIL; ICMP type 3 odrzucane na routerze\n        naprawa: MSS clamp 1360 (lub przepuszczenie ICMP frag-needed)   weryfikacja: 300000 B\nEtap 6  objaw: dns=2,0 s\n        dowód: dig @pierwszy → timed out; resolv.conf: martwy pierwszy\n        naprawa: usunięcie martwego resolwera   weryfikacja: dns=0,0004 s"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Maraton: (1) refused + ss → słucha na 127.0.0.1; (2) timeout + ip route get/ip neigh na serwerze → zła trasa powrotna; (3) timeout + tcpdump/liczniki → DROP w zaporze; (4) curl 60 + s_client kod 21 → brak pośredniego; (5) małe działa, duże wisi + ping -M do → czarna dziura MTU, MSS clamping lub ICMP frag-needed; (6) dns ≈ timeout + dig → martwy pierwszy resolver. Ten sam objaw (timeout) może mieć różne przyczyny — dowód zbieraj po właściwej stronie. Zawsze: objaw → dowód → naprawa → weryfikacja tym samym pomiarem → trwała poprawka.\n\nŹródła:\nRFC 1191 Path MTU Discovery — https://www.rfc-editor.org/rfc/rfc1191.html\nRFC 2923 TCP Problems with Path MTU Discovery — https://www.rfc-editor.org/rfc/rfc2923.html\nnftables: Mangling TCP options (MSS) — https://wiki.nftables.org/wiki-nftables/index.php/Mangling_packet_headers\nresolv.conf(5) — https://man7.org/linux/man-pages/man5/resolv.conf.5.html\nGoogle SRE Book: Effective Troubleshooting — https://sre.google/sre-book/effective-troubleshooting/\nip-route(8) — https://man7.org/linux/man-pages/man8/ip-route.8.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Etap 1 w produkcji — przygotuj analizę i test poprawki.\nNowa usługa w kontenerze odrzuca połączenia z innych podów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 1.",
+      "solution": "Wniosek: Nasłuch na 127.0.0.1.\nSprawdzenie: ss -tlnp w podzie.\nOdbiór: server.address=0.0.0.0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Etap 2 w produkcji — przygotuj analizę i test poprawki.\nPo dodaniu drugiego interfejsu serwer przestał odpowiadać klientom z jednej sieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 2.",
+      "solution": "Wniosek: Odpowiedzi idą inną trasą (asymetria, zła brama).\nSprawdzenie: ip route get <klient> na serwerze, tcpdump na obu interfejsach.\nOdbiór: Routing źródłowy lub poprawna trasa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Etap 3 w produkcji — przygotuj analizę i test poprawki.\nPo wdrożeniu hardeningu część klientów ma timeouty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 3.",
+      "solution": "Wniosek: Nowa reguła DROP.\nSprawdzenie: tcpdump (SYN dociera), liczniki reguł.\nOdbiór: Reguła w trwałej konfiguracji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Etap 4 w produkcji — przygotuj analizę i test poprawki.\nPo odnowieniu certyfikatu klienci Java zgłaszają PKIX.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 4.",
+      "solution": "Wniosek: Wdrożono sam liść bez pośredniego.\nSprawdzenie: s_client -showcerts (kod 21).\nOdbiór: fullchain.pem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Etap 5 w produkcji — przygotuj analizę i test poprawki.\nPrzez nowy tunel IPsec API zwraca nagłówki, ale duże odpowiedzi wiszą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 5.",
+      "solution": "Wniosek: Czarna dziura MTU.\nSprawdzenie: ping -M do z rosnącym rozmiarem.\nOdbiór: MSS clamping na bramie tunelu, ICMP frag-needed.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Etap 6 w produkcji — przygotuj analizę i test poprawki.\nLosowe skoki opóźnień p99 o 5 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 6.",
+      "solution": "Wniosek: Martwy resolver na liście.\nSprawdzenie: curl -w time_namelookup, dig do każdego.\nOdbiór: Usunięcie z DHCP/konfiguracji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa timeouty, dwie przyczyny — przygotuj analizę i test poprawki.\nZespół „naprawił zaporę”, a timeout został.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etapy 2 i 3.",
+      "solution": "Wniosek: Przyczyną była trasa powrotna, nie zapora.\nSprawdzenie: ip route get na serwerze.\nOdbiór: Diagnoza po stronie serwera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Restart nie pomógł — przygotuj analizę i test poprawki.\nRestart aplikacji nie usunął wiszących dużych odpowiedzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 5.",
+      "solution": "Wniosek: Problem sieciowy (MTU), nie aplikacji.\nSprawdzenie: Test rozmiarów.\nOdbiór: Naprawa ścieżki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "curl -k jako naprawa — przygotuj analizę i test poprawki.\nSkrypt wdrożeniowy dostał -k po błędzie certyfikatu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 4.",
+      "solution": "Wniosek: Ukrycie problemu łańcucha.\nSprawdzenie: s_client.\nOdbiór: Pełny łańcuch, bez -k.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyłączona zapora — przygotuj analizę i test poprawki.\nPo incydencie zapora hosta została wyłączona „tymczasowo”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 3.",
+      "solution": "Wniosek: Naprawa przez usunięcie kontroli.\nSprawdzenie: nft list ruleset.\nOdbiór: Precyzyjna reguła, ponowne włączenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystkie ICMP otwarte — przygotuj analizę i test poprawki.\nPo problemie z MTU otwarto cały ruch ICMP z Internetu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 5.",
+      "solution": "Wniosek: Nadmierne otwarcie.\nSprawdzenie: Reguły ICMP.\nOdbiór: Przepuszczenie tylko potrzebnych typów (frag-needed, PTB, echo z limitem).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS publiczny zamiast firmowego — przygotuj analizę i test poprawki.\nPo problemie z resolverem ustawiono 8.8.8.8.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 6.",
+      "solution": "Wniosek: Utrata split-horizon i kontroli.\nSprawdzenie: resolv.conf, dig nazw wewnętrznych.\nOdbiór: Naprawa resolwera firmowego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak weryfikacji — przygotuj analizę i test poprawki.\nZgłoszenie zamknięto po zmianie bez testu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Raport.",
+      "solution": "Wniosek: Brak pomiaru po naprawie.\nSprawdzenie: Ten sam test co objaw.\nOdbiór: Weryfikacja tym samym poleceniem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Naprawa nietrwała — przygotuj analizę i test poprawki.\nProblem wrócił po restarcie serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Trwałość.",
+      "solution": "Wniosek: Zmiana tylko w działającym systemie.\nSprawdzenie: Konfiguracja trwała.\nOdbiór: netplan/nftables.conf/systemd.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raport bez dowodów — przygotuj analizę i test poprawki.\nPost-mortem nie wyjaśnia, skąd wiadomo, co było przyczyną.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: raport.",
+      "solution": "Wniosek: Brak zapisanych poleceń i wyników.\nSprawdzenie: Przegląd notatek.\nOdbiór: Format objaw → dowód → naprawa → weryfikacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "MTU w Kubernetes overlay — przygotuj analizę i test poprawki.\nPody na różnych węzłach: duże odpowiedzi wiszą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 5.",
+      "solution": "Wniosek: MTU poda 1500 przy VXLAN (−50 B).\nSprawdzenie: ping -M do między podami.\nOdbiór: MTU CNI (np. 1450).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Asymetria przez VPN — przygotuj analizę i test poprawki.\nRuch do sieci oddziału działa w jedną stronę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 2.",
+      "solution": "Wniosek: Brak trasy powrotnej przez VPN w oddziale.\nSprawdzenie: ip route get po obu stronach.\nOdbiór: Trasa powrotna.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Łańcuch po zmianie CA — przygotuj analizę i test poprawki.\nPo zmianie wystawcy certyfikatu część klientów działa, część nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 4.",
+      "solution": "Wniosek: Nowy pośredni nie jest wysyłany / brak nowego CA w truststore.\nSprawdzenie: s_client, keytool.\nOdbiór: Pełny łańcuch, aktualizacja truststore.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapora po aktualizacji systemu — przygotuj analizę i test poprawki.\nPo aktualizacji pakietów firewalld włączył domyślną strefę z DROP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 3.",
+      "solution": "Wniosek: Nowe domyślne reguły.\nSprawdzenie: firewall-cmd --list-all, liczniki.\nOdbiór: Konfiguracja strefy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Resolver w DHCP — przygotuj analizę i test poprawki.\nNowe laptopy w biurze mają 5-sekundowe opóźnienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etap 6 + 08/09.",
+      "solution": "Wniosek: DHCP rozdaje martwy resolver jako pierwszy.\nSprawdzenie: ipconfig /all / resolvectl status.\nOdbiór: Poprawka opcji 6 w DHCP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Etap 1: objaw „curl: (7) Failed to connect to 10.2.2.2 port 8080 after 0 ms: Could not connect to server”, dowód: LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=29,fd=3)). Dlaczego objawem jest odmowa, a nie timeout, i jak to naprawić w Spring Boot w kontenerze?",
+      "hint": "RST od jądra.",
+      "solution": "Pakiet SYN dociera do hosta 10.2.2.2:8080, ale nie ma gniazda LISTEN na tym adresie (tylko 127.0.0.1) — jądro odpowiada RST → natychmiastowa odmowa. Spring Boot: server.address=0.0.0.0 (lub usunąć server.address=localhost). Weryfikacja: 200/3B/0.001568s."
+    },
+    {
+      "prompt": "Etap 2: zapora serwera jest pusta, objaw: „curl: (28) Connection timed out after 4003 milliseconds”. Dowód: 10.1.1.2 via 10.2.2.254 dev s0 src 10.2.2.2 uid 0 cache 10.2.2.254 dev s0 INCOMPLETE. Wyjaśnij, gdzie ginie połączenie i co zobaczyłby tcpdump po stronie serwera.",
+      "hint": "SYN-ACK.",
+      "solution": "SYN od klienta dociera (tcpdump: [S] przychodzące), serwer odpowiada SYN-ACK, ale wysyła go przez bramę 10.2.2.254, której MAC nie zna (INCOMPLETE) — odpowiedź nie opuszcza hosta, klient retransmituje SYN i kończy timeoutem. tcpdump: [S] przychodzące i zapytania ARP „who-has 10.2.2.254” bez odpowiedzi; brak [S.] na drucie."
+    },
+    {
+      "prompt": "Etap 3 — dowód: IP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460,sackOK,TS val 13942 | IP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460,sackOK,TS val 13942 | saddr 10.1.1.0/24 tcp dport 8080 counter packets 10 bytes 560 drop. Odczytaj, ile prób SYN złapał tcpdump i co mówi licznik reguły.",
+      "hint": "Retransmisje i liczniki.",
+      "solution": "tcpdump złapał dwa SYN-y tego samego połączenia (ten sam port źródłowy i seq — retransmisja po ok. 1 s); licznik reguły drop pokazuje łączną liczbę odrzuconych pakietów od początku etapu (wszystkie SYN-y z prób curl). Razem: pakiety docierają i są celowo odrzucane przez regułę — przyczyna w zaporze serwera."
+    },
+    {
+      "prompt": "Etap 4 — przed: 0 s:CN=api.marathon.test | Verify return code: 21 (unable to verify the first certificate); po: 0 s:CN=api.marathon.test | 1 s:CN=Marathon Issuing | Verify return code: 0 (ok) | Verify return code: 0 (ok) | Verify return code: 0 (ok). Co dokładnie się zmieniło i dlaczego klienci Java to zauważą, a przeglądarka mogłaby nie?",
+      "hint": "Pośredni w łańcuchu.",
+      "solution": "Serwer zaczął wysyłać certyfikat pośredni (pozycja 1: Marathon Issuing), więc klient może zbudować ścieżkę liść → pośredni → zaufany root; kod weryfikacji 21 → 0. Java i curl nie pobierają brakujących pośrednich (brak AIA fetch domyślnie), przeglądarki często uzupełniają je z cache lub AIA — dlatego „w przeglądarce działa”."
+    },
+    {
+      "prompt": "Etap 5 — dowody: 1 packets transmitted, 1 received, 0% packet loss, time 0ms | 1 packets transmitted, 0 received, 100% packet loss, time 0ms | icmp type destination-unreachable counter packets 8 bytes 4608 drop | mtu 1400. Policz MTU ścieżki z wyników ping i uzasadnij wartość MSS w regule naprawczej.",
+      "hint": "Dane + 28 B; MSS = MTU − 40.",
+      "solution": "Ping z 1372 B danych przechodzi (1372 + 8 ICMP + 20 IP = 1400 B), z 1400 B (1428 B pakietu) nie → MTU ścieżki = 1400. MSS = 1400 − 20 (IP) − 20 (TCP) = 1360 — reguła tcp flags syn tcp option maxseg size set 1360 wymusza to w SYN-ach przechodzących przez router. Weryfikacja: 200/300000B/0.001925s."
+    },
+    {
+      "prompt": "Etap 5: dlaczego małe odpowiedzi działały (200/3B/0.001000s), a duże nie? Dlaczego blokowanie ICMP to częsta przyczyna?",
+      "hint": "DF, frag-needed.",
+      "solution": "Mała odpowiedź mieści się w jednym pakiecie < 1400 B i przechodzi; duże transfery wysyłają segmenty MSS 1460 (pakiety 1500 B z DF), które router odrzuca. PMTUD wymaga, by router wysłał ICMP „fragmentation needed” — tu reguła na routerze je odrzucała (licznik w dowodach), więc serwer nigdy się nie dowiedział i retransmitował te same za duże pakiety. Zapory, które „dla bezpieczeństwa” blokują całe ICMP, tworzą takie czarne dziury."
+    },
+    {
+      "prompt": "Etap 6: 200 dns=2.005817s total=2.008943s → po naprawie 200 dns=0.000599s total=0.001822s. resolv.conf przed: nameserver 10.2.2.53; nameserver 10.2.2.2; options timeout:2 attempts:1. Ile maksymalnie może trwać rozwiązanie nazwy przy timeout:2 attempts:1 i dwóch serwerach, gdy oba są martwe? A przy domyślnych wartościach glibc (timeout:5 attempts:2)?",
+      "hint": "timeout × attempts × serwery.",
+      "solution": "Przy timeout:2 attempts:1 i dwóch martwych: 2 × 1 × 2 = 4 s (potem błąd). Domyślnie glibc: 5 s × 2 próby × 2 serwery = 20 s, zanim aplikacja dostanie UnknownHostException — przy krótkich timeoutach HTTP zobaczy timeout zamiast błędu DNS. W laboratorium martwy był tylko pierwszy: 2,006 s."
+    },
+    {
+      "prompt": "Uszereguj etapy według tego, po której stronie trzeba zebrać rozstrzygający dowód: klient, serwer, router.",
+      "hint": "Gdzie pakiet ginie albo gdzie jest konfiguracja.",
+      "solution": "Serwer: 1 (ss), 2 (ip route get/ip neigh), 3 (tcpdump + liczniki). Klient: 4 (s_client — co serwer wysyła, widziane od klienta), 6 (resolv.conf, dig klienta). Router/ścieżka: 5 (ping z DF ujawnia MTU, licznik ICMP na routerze). Wniosek: badanie tylko od strony klienta wystarcza w połowie przypadków."
+    },
+    {
+      "prompt": "Zamień każdy etap na objaw w aplikacji Java (wyjątek lub zachowanie).",
+      "hint": "Lekcja 09/09.",
+      "solution": "1: ConnectException: Connection refused. 2 i 3: SocketTimeoutException: Connect timed out. 4: SSLHandshakeException: PKIX path building failed. 5: nagłówki odebrane, potem SocketTimeoutException: Read timed out / HttpTimeoutException tylko przy dużych odpowiedziach. 6: pierwsze żądanie po wygaśnięciu cache DNS JVM wolne o czas timeoutu resolwera; przy krótkich limitach — UnknownHostException lub timeout."
+    },
+    {
+      "prompt": "Napisz pełny raport z maratonu (6 linii, po jednej na etap: objaw → dowód → naprawa → weryfikacja) na podstawie wyników laboratorium.",
+      "hint": "Wzór z CODE_RIGHT.",
+      "solution": "1) curl: (7) Failed to connect to 10.2.2.2 port 8080 after 0 ms: Could not connect to server → LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=29,fd=3)) → naprawa → 200/3B/0.001568s; 2) curl: (28) Connection timed out after 4003 milliseconds → 10.1.1.2 via 10.2.2.254 dev s0 src 10.2.2.2 uid 0 cache 10.2.2.254 dev s0 INCOMPLETE → naprawa → 200/3B/0.001116s; 3) curl: (28) Connection timed out after 4002 milliseconds → IP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460 → naprawa → 200/3B/0.001265s; 4) curl: (60) SSL certificate problem: unable to get local issuer certificate → 0 s:CN=api.marathon.test | Verify return code: 21 (unable to verify the first certificate) → naprawa → 200/3B/0.005500s; 5) curl: (28) Operation timed out after 4002 milliseconds with 0 out of 300000 bytes received → 1 packets transmitted, 1 received, 0% packet loss, time 0ms | 1 packets transmitted, 0 rec → naprawa → 200/300000B/0.001925s; 6) 200 dns=2.005817s total=2.008943s → ;; communications error to 10.2.2.53#53: timed out | 10.2.2.2 | nameserver 10.2.2.53 | nam → naprawa → 200 dns=0.000599s total=0.001822s"
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Etap 1 w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wdrożono sam liść bez pośredniego",
+        "B": "Nowa reguła DROP",
+        "C": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "D": "Nasłuch na 127.0.0.1"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: etap 1.",
+      "code": "Nowa usługa w kontenerze odrzuca połączenia z innych podów."
+    },
+    {
+      "question": "Etap 1 w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "B": "tcpdump (SYN dociera), liczniki reguł",
+        "C": "ss -tlnp w podzie",
+        "D": "s_client -showcerts (kod 21)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 1.",
+      "code": "Nowa usługa w kontenerze odrzuca połączenia z innych podów."
+    },
+    {
+      "question": "Etap 1 w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Routing źródłowy lub poprawna trasa",
+        "C": "Reguła w trwałej konfiguracji",
+        "D": "fullchain.pem"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 1.",
+      "code": "Nowa usługa w kontenerze odrzuca połączenia z innych podów."
+    },
+    {
+      "question": "Etap 2 w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "C": "Wdrożono sam liść bez pośredniego",
+        "D": "Nowa reguła DROP"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: etap 2.",
+      "code": "Po dodaniu drugiego interfejsu serwer przestał odpowiadać klientom z jednej sieci."
+    },
+    {
+      "question": "Etap 2 w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp w podzie",
+        "B": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "C": "tcpdump (SYN dociera), liczniki reguł",
+        "D": "s_client -showcerts (kod 21)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 2.",
+      "code": "Po dodaniu drugiego interfejsu serwer przestał odpowiadać klientom z jednej sieci."
+    },
+    {
+      "question": "Etap 2 w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Routing źródłowy lub poprawna trasa",
+        "B": "Reguła w trwałej konfiguracji",
+        "C": "server.address=0.0.0.0",
+        "D": "fullchain.pem"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 2.",
+      "code": "Po dodaniu drugiego interfejsu serwer przestał odpowiadać klientom z jednej sieci."
+    },
+    {
+      "question": "Etap 3 w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "C": "Wdrożono sam liść bez pośredniego",
+        "D": "Nowa reguła DROP"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: etap 3.",
+      "code": "Po wdrożeniu hardeningu część klientów ma timeouty."
+    },
+    {
+      "question": "Etap 3 w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "B": "s_client -showcerts (kod 21)",
+        "C": "tcpdump (SYN dociera), liczniki reguł",
+        "D": "ss -tlnp w podzie"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 3.",
+      "code": "Po wdrożeniu hardeningu część klientów ma timeouty."
+    },
+    {
+      "question": "Etap 3 w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "fullchain.pem",
+        "B": "Routing źródłowy lub poprawna trasa",
+        "C": "Reguła w trwałej konfiguracji",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 3.",
+      "code": "Po wdrożeniu hardeningu część klientów ma timeouty."
+    },
+    {
+      "question": "Etap 4 w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowa reguła DROP",
+        "B": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Wdrożono sam liść bez pośredniego"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: etap 4.",
+      "code": "Po odnowieniu certyfikatu klienci Java zgłaszają PKIX."
+    },
+    {
+      "question": "Etap 4 w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "s_client -showcerts (kod 21)",
+        "B": "tcpdump (SYN dociera), liczniki reguł",
+        "C": "ss -tlnp w podzie",
+        "D": "ip route get <klient> na serwerze, tcpdump na obu interfejsach"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 4.",
+      "code": "Po odnowieniu certyfikatu klienci Java zgłaszają PKIX."
+    },
+    {
+      "question": "Etap 4 w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła w trwałej konfiguracji",
+        "B": "fullchain.pem",
+        "C": "server.address=0.0.0.0",
+        "D": "Routing źródłowy lub poprawna trasa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 4.",
+      "code": "Po odnowieniu certyfikatu klienci Java zgłaszają PKIX."
+    },
+    {
+      "question": "Etap 5 w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "B": "Nowa reguła DROP",
+        "C": "Czarna dziura MTU",
+        "D": "Nasłuch na 127.0.0.1"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: etap 5.",
+      "code": "Przez nowy tunel IPsec API zwraca nagłówki, ale duże odpowiedzi wiszą."
+    },
+    {
+      "question": "Etap 5 w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp w podzie",
+        "B": "ping -M do z rosnącym rozmiarem",
+        "C": "tcpdump (SYN dociera), liczniki reguł",
+        "D": "ip route get <klient> na serwerze, tcpdump na obu interfejsach"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 5.",
+      "code": "Przez nowy tunel IPsec API zwraca nagłówki, ale duże odpowiedzi wiszą."
+    },
+    {
+      "question": "Etap 5 w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Routing źródłowy lub poprawna trasa",
+        "C": "Reguła w trwałej konfiguracji",
+        "D": "MSS clamping na bramie tunelu, ICMP frag-needed"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 5.",
+      "code": "Przez nowy tunel IPsec API zwraca nagłówki, ale duże odpowiedzi wiszą."
+    },
+    {
+      "question": "Etap 6 w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Martwy resolver na liście",
+        "B": "Nasłuch na 127.0.0.1",
+        "C": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "D": "Nowa reguła DROP"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: etap 6.",
+      "code": "Losowe skoki opóźnień p99 o 5 s."
+    },
+    {
+      "question": "Etap 6 w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -w time_namelookup, dig do każdego",
+        "B": "tcpdump (SYN dociera), liczniki reguł",
+        "C": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "D": "ss -tlnp w podzie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 6.",
+      "code": "Losowe skoki opóźnień p99 o 5 s."
+    },
+    {
+      "question": "Etap 6 w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła w trwałej konfiguracji",
+        "B": "Usunięcie z DHCP/konfiguracji",
+        "C": "server.address=0.0.0.0",
+        "D": "Routing źródłowy lub poprawna trasa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 6.",
+      "code": "Losowe skoki opóźnień p99 o 5 s."
+    },
+    {
+      "question": "Dwa timeouty, dwie przyczyny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "B": "Nowa reguła DROP",
+        "C": "Przyczyną była trasa powrotna, nie zapora",
+        "D": "Nasłuch na 127.0.0.1"
+      },
+      "correct": "C",
+      "explanation": "Etapy 2 i 3.",
+      "code": "Zespół „naprawił zaporę”, a timeout został."
+    },
+    {
+      "question": "Dwa timeouty, dwie przyczyny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), liczniki reguł",
+        "B": "ss -tlnp w podzie",
+        "C": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "D": "ip route get na serwerze"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etapy 2 i 3.",
+      "code": "Zespół „naprawił zaporę”, a timeout został."
+    },
+    {
+      "question": "Dwa timeouty, dwie przyczyny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Diagnoza po stronie serwera",
+        "C": "Routing źródłowy lub poprawna trasa",
+        "D": "Reguła w trwałej konfiguracji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etapy 2 i 3.",
+      "code": "Zespół „naprawił zaporę”, a timeout został."
+    },
+    {
+      "question": "Restart nie pomógł — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Problem sieciowy (MTU), nie aplikacji",
+        "B": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Nowa reguła DROP"
+      },
+      "correct": "A",
+      "explanation": "Etap 5.",
+      "code": "Restart aplikacji nie usunął wiszących dużych odpowiedzi."
+    },
+    {
+      "question": "Restart nie pomógł — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), liczniki reguł",
+        "B": "ss -tlnp w podzie",
+        "C": "Test rozmiarów",
+        "D": "ip route get <klient> na serwerze, tcpdump na obu interfejsach"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 5.",
+      "code": "Restart aplikacji nie usunął wiszących dużych odpowiedzi."
+    },
+    {
+      "question": "Restart nie pomógł — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła w trwałej konfiguracji",
+        "B": "Routing źródłowy lub poprawna trasa",
+        "C": "server.address=0.0.0.0",
+        "D": "Naprawa ścieżki"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 5.",
+      "code": "Restart aplikacji nie usunął wiszących dużych odpowiedzi."
+    },
+    {
+      "question": "curl -k jako naprawa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Nowa reguła DROP",
+        "C": "Ukrycie problemu łańcucha",
+        "D": "Odpowiedzi idą inną trasą (asymetria, zła brama)"
+      },
+      "correct": "C",
+      "explanation": "Etap 4.",
+      "code": "Skrypt wdrożeniowy dostał -k po błędzie certyfikatu."
+    },
+    {
+      "question": "curl -k jako naprawa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "s_client",
+        "B": "tcpdump (SYN dociera), liczniki reguł",
+        "C": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "D": "ss -tlnp w podzie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 4.",
+      "code": "Skrypt wdrożeniowy dostał -k po błędzie certyfikatu."
+    },
+    {
+      "question": "curl -k jako naprawa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Routing źródłowy lub poprawna trasa",
+        "C": "Reguła w trwałej konfiguracji",
+        "D": "Pełny łańcuch, bez -k"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 4.",
+      "code": "Skrypt wdrożeniowy dostał -k po błędzie certyfikatu."
+    },
+    {
+      "question": "Wyłączona zapora — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Naprawa przez usunięcie kontroli",
+        "C": "Nowa reguła DROP",
+        "D": "Odpowiedzi idą inną trasą (asymetria, zła brama)"
+      },
+      "correct": "B",
+      "explanation": "Etap 3.",
+      "code": "Po incydencie zapora hosta została wyłączona „tymczasowo”."
+    },
+    {
+      "question": "Wyłączona zapora — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nft list ruleset",
+        "B": "ss -tlnp w podzie",
+        "C": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "D": "tcpdump (SYN dociera), liczniki reguł"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 3.",
+      "code": "Po incydencie zapora hosta została wyłączona „tymczasowo”."
+    },
+    {
+      "question": "Wyłączona zapora — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Routing źródłowy lub poprawna trasa",
+        "B": "server.address=0.0.0.0",
+        "C": "Precyzyjna reguła, ponowne włączenie",
+        "D": "Reguła w trwałej konfiguracji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 3.",
+      "code": "Po incydencie zapora hosta została wyłączona „tymczasowo”."
+    },
+    {
+      "question": "Wszystkie ICMP otwarte — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Nadmierne otwarcie",
+        "C": "Nowa reguła DROP",
+        "D": "Odpowiedzi idą inną trasą (asymetria, zła brama)"
+      },
+      "correct": "B",
+      "explanation": "Etap 5.",
+      "code": "Po problemie z MTU otwarto cały ruch ICMP z Internetu."
+    },
+    {
+      "question": "Wszystkie ICMP otwarte — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "B": "tcpdump (SYN dociera), liczniki reguł",
+        "C": "ss -tlnp w podzie",
+        "D": "Reguły ICMP"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 5.",
+      "code": "Po problemie z MTU otwarto cały ruch ICMP z Internetu."
+    },
+    {
+      "question": "Wszystkie ICMP otwarte — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przepuszczenie tylko potrzebnych typów (frag-needed, PTB, echo z limitem)",
+        "B": "server.address=0.0.0.0",
+        "C": "Reguła w trwałej konfiguracji",
+        "D": "Routing źródłowy lub poprawna trasa"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 5.",
+      "code": "Po problemie z MTU otwarto cały ruch ICMP z Internetu."
+    },
+    {
+      "question": "DNS publiczny zamiast firmowego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowa reguła DROP",
+        "B": "Nasłuch na 127.0.0.1",
+        "C": "Utrata split-horizon i kontroli",
+        "D": "Odpowiedzi idą inną trasą (asymetria, zła brama)"
+      },
+      "correct": "C",
+      "explanation": "Etap 6.",
+      "code": "Po problemie z resolverem ustawiono 8.8.8.8."
+    },
+    {
+      "question": "DNS publiczny zamiast firmowego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), liczniki reguł",
+        "B": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "C": "ss -tlnp w podzie",
+        "D": "resolv.conf, dig nazw wewnętrznych"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 6.",
+      "code": "Po problemie z resolverem ustawiono 8.8.8.8."
+    },
+    {
+      "question": "DNS publiczny zamiast firmowego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła w trwałej konfiguracji",
+        "B": "Naprawa resolwera firmowego",
+        "C": "Routing źródłowy lub poprawna trasa",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 6.",
+      "code": "Po problemie z resolverem ustawiono 8.8.8.8."
+    },
+    {
+      "question": "Brak weryfikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "B": "Nowa reguła DROP",
+        "C": "Brak pomiaru po naprawie",
+        "D": "Nasłuch na 127.0.0.1"
+      },
+      "correct": "C",
+      "explanation": "Raport.",
+      "code": "Zgłoszenie zamknięto po zmianie bez testu."
+    },
+    {
+      "question": "Brak weryfikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ten sam test co objaw",
+        "B": "ss -tlnp w podzie",
+        "C": "tcpdump (SYN dociera), liczniki reguł",
+        "D": "ip route get <klient> na serwerze, tcpdump na obu interfejsach"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Raport.",
+      "code": "Zgłoszenie zamknięto po zmianie bez testu."
+    },
+    {
+      "question": "Brak weryfikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła w trwałej konfiguracji",
+        "B": "server.address=0.0.0.0",
+        "C": "Routing źródłowy lub poprawna trasa",
+        "D": "Weryfikacja tym samym poleceniem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Raport.",
+      "code": "Zgłoszenie zamknięto po zmianie bez testu."
+    },
+    {
+      "question": "Naprawa nietrwała — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowa reguła DROP",
+        "B": "Zmiana tylko w działającym systemie",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Odpowiedzi idą inną trasą (asymetria, zła brama)"
+      },
+      "correct": "B",
+      "explanation": "Trwałość.",
+      "code": "Problem wrócił po restarcie serwera."
+    },
+    {
+      "question": "Naprawa nietrwała — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), liczniki reguł",
+        "B": "Konfiguracja trwała",
+        "C": "ss -tlnp w podzie",
+        "D": "ip route get <klient> na serwerze, tcpdump na obu interfejsach"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Trwałość.",
+      "code": "Problem wrócił po restarcie serwera."
+    },
+    {
+      "question": "Naprawa nietrwała — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Routing źródłowy lub poprawna trasa",
+        "C": "netplan/nftables.conf/systemd",
+        "D": "Reguła w trwałej konfiguracji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Trwałość.",
+      "code": "Problem wrócił po restarcie serwera."
+    },
+    {
+      "question": "Raport bez dowodów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Nowa reguła DROP",
+        "C": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "D": "Brak zapisanych poleceń i wyników"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: raport.",
+      "code": "Post-mortem nie wyjaśnia, skąd wiadomo, co było przyczyną."
+    },
+    {
+      "question": "Raport bez dowodów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd notatek",
+        "B": "tcpdump (SYN dociera), liczniki reguł",
+        "C": "ss -tlnp w podzie",
+        "D": "ip route get <klient> na serwerze, tcpdump na obu interfejsach"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: raport.",
+      "code": "Post-mortem nie wyjaśnia, skąd wiadomo, co było przyczyną."
+    },
+    {
+      "question": "Raport bez dowodów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Routing źródłowy lub poprawna trasa",
+        "B": "Reguła w trwałej konfiguracji",
+        "C": "Format objaw → dowód → naprawa → weryfikacja",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: raport.",
+      "code": "Post-mortem nie wyjaśnia, skąd wiadomo, co było przyczyną."
+    },
+    {
+      "question": "MTU w Kubernetes overlay — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Nowa reguła DROP",
+        "C": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "D": "MTU poda 1500 przy VXLAN (−50 B)"
+      },
+      "correct": "D",
+      "explanation": "Etap 5.",
+      "code": "Pody na różnych węzłach: duże odpowiedzi wiszą."
+    },
+    {
+      "question": "MTU w Kubernetes overlay — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp w podzie",
+        "B": "ping -M do między podami",
+        "C": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "D": "tcpdump (SYN dociera), liczniki reguł"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 5.",
+      "code": "Pody na różnych węzłach: duże odpowiedzi wiszą."
+    },
+    {
+      "question": "MTU w Kubernetes overlay — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MTU CNI (np. 1450)",
+        "B": "Routing źródłowy lub poprawna trasa",
+        "C": "Reguła w trwałej konfiguracji",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 5.",
+      "code": "Pody na różnych węzłach: duże odpowiedzi wiszą."
+    },
+    {
+      "question": "Asymetria przez VPN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "B": "Nasłuch na 127.0.0.1",
+        "C": "Nowa reguła DROP",
+        "D": "Brak trasy powrotnej przez VPN w oddziale"
+      },
+      "correct": "D",
+      "explanation": "Etap 2.",
+      "code": "Ruch do sieci oddziału działa w jedną stronę."
+    },
+    {
+      "question": "Asymetria przez VPN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump (SYN dociera), liczniki reguł",
+        "B": "ip route get po obu stronach",
+        "C": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "D": "ss -tlnp w podzie"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 2.",
+      "code": "Ruch do sieci oddziału działa w jedną stronę."
+    },
+    {
+      "question": "Asymetria przez VPN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa powrotna",
+        "B": "Routing źródłowy lub poprawna trasa",
+        "C": "Reguła w trwałej konfiguracji",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 2.",
+      "code": "Ruch do sieci oddziału działa w jedną stronę."
+    },
+    {
+      "question": "Łańcuch po zmianie CA — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Nowa reguła DROP",
+        "C": "Nowy pośredni nie jest wysyłany / brak nowego CA w truststore",
+        "D": "Odpowiedzi idą inną trasą (asymetria, zła brama)"
+      },
+      "correct": "C",
+      "explanation": "Etap 4.",
+      "code": "Po zmianie wystawcy certyfikatu część klientów działa, część nie."
+    },
+    {
+      "question": "Łańcuch po zmianie CA — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "s_client, keytool",
+        "B": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "C": "ss -tlnp w podzie",
+        "D": "tcpdump (SYN dociera), liczniki reguł"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 4.",
+      "code": "Po zmianie wystawcy certyfikatu część klientów działa, część nie."
+    },
+    {
+      "question": "Łańcuch po zmianie CA — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Routing źródłowy lub poprawna trasa",
+        "C": "Reguła w trwałej konfiguracji",
+        "D": "Pełny łańcuch, aktualizacja truststore"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 4.",
+      "code": "Po zmianie wystawcy certyfikatu część klientów działa, część nie."
+    },
+    {
+      "question": "Zapora po aktualizacji systemu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Nowe domyślne reguły",
+        "C": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "D": "Nowa reguła DROP"
+      },
+      "correct": "B",
+      "explanation": "Etap 3.",
+      "code": "Po aktualizacji pakietów firewalld włączył domyślną strefę z DROP."
+    },
+    {
+      "question": "Zapora po aktualizacji systemu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route get <klient> na serwerze, tcpdump na obu interfejsach",
+        "B": "ss -tlnp w podzie",
+        "C": "firewall-cmd --list-all, liczniki",
+        "D": "tcpdump (SYN dociera), liczniki reguł"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 3.",
+      "code": "Po aktualizacji pakietów firewalld włączył domyślną strefę z DROP."
+    },
+    {
+      "question": "Zapora po aktualizacji systemu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Routing źródłowy lub poprawna trasa",
+        "B": "server.address=0.0.0.0",
+        "C": "Reguła w trwałej konfiguracji",
+        "D": "Konfiguracja strefy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 3.",
+      "code": "Po aktualizacji pakietów firewalld włączył domyślną strefę z DROP."
+    },
+    {
+      "question": "Resolver w DHCP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "DHCP rozdaje martwy resolver jako pierwszy",
+        "C": "Odpowiedzi idą inną trasą (asymetria, zła brama)",
+        "D": "Nowa reguła DROP"
+      },
+      "correct": "B",
+      "explanation": "Etap 6 + 08/09.",
+      "code": "Nowe laptopy w biurze mają 5-sekundowe opóźnienia."
+    },
+    {
+      "question": "Resolver w DHCP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ipconfig /all / resolvectl status",
+        "B": "ss -tlnp w podzie",
+        "C": "tcpdump (SYN dociera), liczniki reguł",
+        "D": "ip route get <klient> na serwerze, tcpdump na obu interfejsach"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etap 6 + 08/09.",
+      "code": "Nowe laptopy w biurze mają 5-sekundowe opóźnienia."
+    },
+    {
+      "question": "Resolver w DHCP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Routing źródłowy lub poprawna trasa",
+        "B": "server.address=0.0.0.0",
+        "C": "Poprawka opcji 6 w DHCP",
+        "D": "Reguła w trwałej konfiguracji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etap 6 + 08/09.",
+      "code": "Nowe laptopy w biurze mają 5-sekundowe opóźnienia."
+    },
+    {
+      "question": "Jaki objaw miał etap 1?",
+      "options": {
+        "A": "Natychmiastowa odmowa połączenia (curl 7)",
+        "B": "Błąd certyfikatu",
+        "C": "Wolny DNS",
+        "D": "Timeout"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jakie narzędzie dało dowód w etapie 1?",
+      "options": {
+        "A": "openssl",
+        "B": "dig",
+        "C": "ping -M do",
+        "D": "ss -tlnp na serwerze"
+      },
+      "correct": "D",
+      "explanation": "Adres nasłuchu."
+    },
+    {
+      "question": "Dlaczego w etapie 2 połączenie kończyło się timeoutem?",
+      "options": {
+        "A": "Zapora DROP",
+        "B": "Zły certyfikat",
+        "C": "Odpowiedzi serwera szły do nieistniejącej bramy",
+        "D": "Brak usługi"
+      },
+      "correct": "C",
+      "explanation": "Trasa powrotna."
+    },
+    {
+      "question": "Jaki stan miał sąsiad 10.2.2.254 w etapie 2?",
+      "options": {
+        "A": "STALE",
+        "B": "INCOMPLETE",
+        "C": "REACHABLE",
+        "D": "PERMANENT"
+      },
+      "correct": "B",
+      "explanation": "ARP bez odpowiedzi."
+    },
+    {
+      "question": "Jaki dowód rozstrzygnął etap 3?",
+      "options": {
+        "A": "dig",
+        "B": "ss -tlnp",
+        "C": "x509 -dates",
+        "D": "tcpdump: SYN dociera bez odpowiedzi + licznik reguły drop"
+      },
+      "correct": "D",
+      "explanation": "Zapora."
+    },
+    {
+      "question": "Jaki kod weryfikacji dał s_client w etapie 4?",
+      "options": {
+        "A": "10",
+        "B": "21 (unable to verify the first certificate)",
+        "C": "0",
+        "D": "62"
+      },
+      "correct": "B",
+      "explanation": "Brak pośredniego."
+    },
+    {
+      "question": "Jak naprawiono etap 4?",
+      "options": {
+        "A": "Konfiguracja z pełnym łańcuchem (liść + pośredni)",
+        "B": "Nowy klucz",
+        "C": "Zmiana portu",
+        "D": "curl -k"
+      },
+      "correct": "A",
+      "explanation": "fullchain."
+    },
+    {
+      "question": "Jaki objaw miał etap 5?",
+      "options": {
+        "A": "Błąd certyfikatu",
+        "B": "Błąd DNS",
+        "C": "Małe odpowiedzi działały, duże wisiały",
+        "D": "Wszystko refused"
+      },
+      "correct": "C",
+      "explanation": "Czarna dziura MTU."
+    },
+    {
+      "question": "Jakie MTU miał interfejs routera w stronę klienta w etapie 5?",
+      "options": {
+        "A": "1400",
+        "B": "9000",
+        "C": "1280",
+        "D": "1500"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki rozmiar danych ping z DF przechodził w etapie 5?",
+      "options": {
+        "A": "8972 B",
+        "B": "1472 B",
+        "C": "1400 B danych",
+        "D": "1372 B (pakiet 1400 B)"
+      },
+      "correct": "D",
+      "explanation": "28 B nagłówków."
+    },
+    {
+      "question": "Co blokowało PMTUD w etapie 5?",
+      "options": {
+        "A": "TLS",
+        "B": "Odrzucanie ICMP destination-unreachable na routerze",
+        "C": "DNS",
+        "D": "Zapora serwera"
+      },
+      "correct": "B",
+      "explanation": "frag-needed."
+    },
+    {
+      "question": "Jaką wartość MSS ustawiono w etapie 5?",
+      "options": {
+        "A": "1460",
+        "B": "536",
+        "C": "1360",
+        "D": "1400"
+      },
+      "correct": "C",
+      "explanation": "1400 − 40."
+    },
+    {
+      "question": "Jaki objaw miał etap 6?",
+      "options": {
+        "A": "Brak odpowiedzi HTTP",
+        "B": "Refused",
+        "C": "PKIX",
+        "D": "Każde żądanie po nazwie trwało ponad 2 s (DNS)"
+      },
+      "correct": "D",
+      "explanation": "time_namelookup."
+    },
+    {
+      "question": "Ile trwało rozwiązywanie nazwy przed naprawą etapu 6?",
+      "options": {
+        "A": "0 s",
+        "B": "10 s",
+        "C": "2,006 s",
+        "D": "0,001 s"
+      },
+      "correct": "C",
+      "explanation": "Timeout resolwera."
+    },
+    {
+      "question": "Co jest wspólne dla etapów 2 i 3?",
+      "options": {
+        "A": "Objaw: timeout",
+        "B": "Przyczyna: DNS",
+        "C": "Przyczyna: zapora",
+        "D": "Objaw: refused"
+      },
+      "correct": "A",
+      "explanation": "Różne przyczyny."
+    },
+    {
+      "question": "Po której stronie zebrano dowody etapów 1–3?",
+      "options": {
+        "A": "Tylko u klienta",
+        "B": "Po stronie serwera",
+        "C": "Na routerze",
+        "D": "W DNS"
+      },
+      "correct": "B",
+      "explanation": "Gdzie pakiet ginie."
+    },
+    {
+      "question": "Co oznacza „200, ale 0 B po 4 s”?",
+      "options": {
+        "A": "Nagłówki doszły, treść utknęła — podejrzenie MTU",
+        "B": "Błąd DNS",
+        "C": "Brak usługi",
+        "D": "Sukces"
+      },
+      "correct": "A",
+      "explanation": "Etap 5."
+    },
+    {
+      "question": "Jaka jest kolejność raportu z etapu?",
+      "options": {
+        "A": "Dowód → restart",
+        "B": "Naprawa → objaw",
+        "C": "Restart → raport",
+        "D": "Objaw → dowód → przyczyna → naprawa → weryfikacja"
+      },
+      "correct": "D",
+      "explanation": "Wzór."
+    },
+    {
+      "question": "Dlaczego weryfikować tym samym poleceniem co objaw?",
+      "options": {
+        "A": "Nie ma znaczenia",
+        "B": "Bo szybciej",
+        "C": "By udowodnić, że objaw zniknął w tych samych warunkach",
+        "D": "Dla logów"
+      },
+      "correct": "C",
+      "explanation": "Porównywalność."
+    },
+    {
+      "question": "Który etap w Javie dałby Read timed out przy dużych odpowiedziach?",
+      "options": {
+        "A": "4",
+        "B": "5 (MTU)",
+        "C": "6",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Nagłówki OK, treść nie."
+    },
+    {
+      "question": "Dlaczego odmowa, a nie timeout?",
+      "options": {
+        "A": "Jądro odpowiada RST — brak gniazda na tym adresie",
+        "B": "DNS",
+        "C": "Zapora DROP",
+        "D": "Brak trasy"
+      },
+      "correct": "A",
+      "explanation": "RST.",
+      "code": "Etap 1: objaw „curl: (7) Failed to connect to 10.2.2.2 port 8080 after 0 ms: Could not connect to server”, dowód: LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=29,fd=3)). Dlaczego objawem jest odmowa, a nie timeout, i jak to naprawić w Spring Boot w kontenerze?"
+    },
+    {
+      "question": "Gdzie zebrać dowód?",
+      "options": {
+        "A": "U klienta: dig",
+        "B": "Na serwerze: ss -tlnp",
+        "C": "W przeglądarce",
+        "D": "Na routerze: nft"
+      },
+      "correct": "B",
+      "explanation": "Adres nasłuchu.",
+      "code": "Etap 1: objaw „curl: (7) Failed to connect to 10.2.2.2 port 8080 after 0 ms: Could not connect to server”, dowód: LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=29,fd=3)). Dlaczego objawem jest odmowa, a nie timeout, i jak to naprawić w Spring Boot w kontenerze?"
+    },
+    {
+      "question": "Gdzie ginie połączenie?",
+      "options": {
+        "A": "W zaporze",
+        "B": "W DNS",
+        "C": "Na trasie powrotnej serwera",
+        "D": "W TLS"
+      },
+      "correct": "C",
+      "explanation": "Zła brama.",
+      "code": "Etap 2: zapora serwera jest pusta, objaw: „curl: (28) Connection timed out after 4003 milliseconds”. Dowód: 10.1.1.2 via 10.2.2.254 dev s0 src 10.2.2.2 uid 0 cache 10.2.2.254 dev s0 INCOMPLETE. Wyjaśnij, gdzie ginie połączenie i co zobaczyłby tcpdump po stronie serwera."
+    },
+    {
+      "question": "Co pokaże tcpdump arp na serwerze?",
+      "options": {
+        "A": "RST",
+        "B": "Nic",
+        "C": "Odpowiedzi ARP",
+        "D": "Zapytania who-has 10.2.2.254 bez odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "INCOMPLETE.",
+      "code": "Etap 2: zapora serwera jest pusta, objaw: „curl: (28) Connection timed out after 4003 milliseconds”. Dowód: 10.1.1.2 via 10.2.2.254 dev s0 src 10.2.2.2 uid 0 cache 10.2.2.254 dev s0 INCOMPLETE. Wyjaśnij, gdzie ginie połączenie i co zobaczyłby tcpdump po stronie serwera."
+    },
+    {
+      "question": "Co oznaczają dwa SYN z tym samym seq?",
+      "options": {
+        "A": "Duplikat sieci",
+        "B": "Atak",
+        "C": "Retransmisję tego samego połączenia",
+        "D": "Dwa połączenia"
+      },
+      "correct": "C",
+      "explanation": "Ten sam port i seq.",
+      "code": "Etap 3 — dowód: IP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460,sackOK,TS val 13942 | IP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460,sackOK,TS val 13942 | saddr 10.1.1.0/24 tcp dport 8080 counter packets 10 bytes 560 drop. Odczytaj, ile prób SYN złapał tcpdump i co mówi licznik reguły."
+    },
+    {
+      "question": "Co potwierdza licznik reguły drop?",
+      "options": {
+        "A": "Że to ta reguła odrzuca ruch",
+        "B": "Że usługa nie działa",
+        "C": "Że DNS jest zły",
+        "D": "Nic"
+      },
+      "correct": "A",
+      "explanation": "Dowód.",
+      "code": "Etap 3 — dowód: IP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460,sackOK,TS val 13942 | IP 10.1.1.2.40692 > 10.2.2.2.8080: Flags [S], seq 2863179050, win 64240, options [mss 1460,sackOK,TS val 13942 | saddr 10.1.1.0/24 tcp dport 8080 counter packets 10 bytes 560 drop. Odczytaj, ile prób SYN złapał tcpdump i co mówi licznik reguły."
+    },
+    {
+      "question": "Co pojawiło się w łańcuchu po naprawie?",
+      "options": {
+        "A": "Nowy klucz",
+        "B": "Nowy root",
+        "C": "SNI",
+        "D": "Certyfikat pośredni (pozycja 1)"
+      },
+      "correct": "D",
+      "explanation": "fullchain.",
+      "code": "Etap 4 — przed: 0 s:CN=api.marathon.test | Verify return code: 21 (unable to verify the first certificate); po: 0 s:CN=api.marathon.test | 1 s:CN=Marathon Issuing | Verify return code: 0 (ok) | Verify return code: 0 (ok) | Verify return code: 0 (ok). Co dokładnie się zmieniło i dlaczego klienci Java to zauważą, a przeglądarka mogłaby nie?"
+    },
+    {
+      "question": "Jaki kod weryfikacji po naprawie?",
+      "options": {
+        "A": "62",
+        "B": "0 (ok)",
+        "C": "21",
+        "D": "10"
+      },
+      "correct": "B",
+      "explanation": "Sukces.",
+      "code": "Etap 4 — przed: 0 s:CN=api.marathon.test | Verify return code: 21 (unable to verify the first certificate); po: 0 s:CN=api.marathon.test | 1 s:CN=Marathon Issuing | Verify return code: 0 (ok) | Verify return code: 0 (ok) | Verify return code: 0 (ok). Co dokładnie się zmieniło i dlaczego klienci Java to zauważą, a przeglądarka mogłaby nie?"
+    },
+    {
+      "question": "Jakie jest MTU ścieżki?",
+      "options": {
+        "A": "1372",
+        "B": "1500",
+        "C": "1400",
+        "D": "1360"
+      },
+      "correct": "C",
+      "explanation": "1372 + 28.",
+      "code": "Etap 5 — dowody: 1 packets transmitted, 1 received, 0% packet loss, time 0ms | 1 packets transmitted, 0 received, 100% packet loss, time 0ms | icmp type destination-unreachable counter packets 8 bytes 4608 drop | mtu 1400. Policz MTU ścieżki z wyników ping i uzasadnij wartość MSS w regule naprawczej."
+    },
+    {
+      "question": "Ile wynosi MSS dla MTU 1400?",
+      "options": {
+        "A": "1360",
+        "B": "1400",
+        "C": "1460",
+        "D": "1372"
+      },
+      "correct": "A",
+      "explanation": "−40 B.",
+      "code": "Etap 5 — dowody: 1 packets transmitted, 1 received, 0% packet loss, time 0ms | 1 packets transmitted, 0 received, 100% packet loss, time 0ms | icmp type destination-unreachable counter packets 8 bytes 4608 drop | mtu 1400. Policz MTU ścieżki z wyników ping i uzasadnij wartość MSS w regule naprawczej."
+    },
+    {
+      "question": "Dlaczego małe odpowiedzi działają?",
+      "options": {
+        "A": "Są szyfrowane",
+        "B": "Mieszczą się w pakietach mniejszych niż MTU ścieżki",
+        "C": "Mają inny port",
+        "D": "Omijają router"
+      },
+      "correct": "B",
+      "explanation": "Rozmiar.",
+      "code": "Etap 5: dlaczego małe odpowiedzi działały (200/3B/0.001000s), a duże nie? Dlaczego blokowanie ICMP to częsta przyczyna?"
+    },
+    {
+      "question": "Co musi przejść, by PMTUD działało?",
+      "options": {
+        "A": "ARP",
+        "B": "DNS",
+        "C": "ICMP echo",
+        "D": "ICMP fragmentation needed (typ 3 kod 4)"
+      },
+      "correct": "D",
+      "explanation": "RFC 1191.",
+      "code": "Etap 5: dlaczego małe odpowiedzi działały (200/3B/0.001000s), a duże nie? Dlaczego blokowanie ICMP to częsta przyczyna?"
+    },
+    {
+      "question": "Ile trwa rozwiązanie przy timeout:2, attempts:1 i dwóch martwych serwerach?",
+      "options": {
+        "A": "2 s",
+        "B": "1 s",
+        "C": "4 s",
+        "D": "20 s"
+      },
+      "correct": "C",
+      "explanation": "2 × 1 × 2.",
+      "code": "Etap 6: 200 dns=2.005817s total=2.008943s → po naprawie 200 dns=0.000599s total=0.001822s. resolv.conf przed: nameserver 10.2.2.53; nameserver 10.2.2.2; options timeout:2 attempts:1. Ile maksymalnie może trwać rozwiązanie nazwy przy timeout:2 attempts:1 i dwóch serwerach, gdy oba są martwe? A przy domyślnych wartościach glibc (timeout:5 attempts:2)?"
+    },
+    {
+      "question": "Ile przy domyślnych glibc (5 s, 2 próby, 2 serwery)?",
+      "options": {
+        "A": "20 s",
+        "B": "10 s",
+        "C": "5 s",
+        "D": "4 s"
+      },
+      "correct": "A",
+      "explanation": "5 × 2 × 2.",
+      "code": "Etap 6: 200 dns=2.005817s total=2.008943s → po naprawie 200 dns=0.000599s total=0.001822s. resolv.conf przed: nameserver 10.2.2.53; nameserver 10.2.2.2; options timeout:2 attempts:1. Ile maksymalnie może trwać rozwiązanie nazwy przy timeout:2 attempts:1 i dwóch serwerach, gdy oba są martwe? A przy domyślnych wartościach glibc (timeout:5 attempts:2)?"
+    },
+    {
+      "question": "Gdzie zebrano dowód etapu 5?",
+      "options": {
+        "A": "W DNS",
+        "B": "Tylko u klienta",
+        "C": "W logach aplikacji",
+        "D": "Na ścieżce/routerze (ping z DF, licznik ICMP)"
+      },
+      "correct": "D",
+      "explanation": "Ścieżka.",
+      "code": "Uszereguj etapy według tego, po której stronie trzeba zebrać rozstrzygający dowód: klient, serwer, router."
+    },
+    {
+      "question": "Gdzie zebrano dowód etapu 6?",
+      "options": {
+        "A": "Na serwerze",
+        "B": "U klienta (resolv.conf, dig)",
+        "C": "W zaporze",
+        "D": "Na routerze"
+      },
+      "correct": "B",
+      "explanation": "Resolver klienta.",
+      "code": "Uszereguj etapy według tego, po której stronie trzeba zebrać rozstrzygający dowód: klient, serwer, router."
+    },
+    {
+      "question": "Który etap daje PKIX?",
+      "options": {
+        "A": "1",
+        "B": "5",
+        "C": "6",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "Brak pośredniego.",
+      "code": "Zamień każdy etap na objaw w aplikacji Java (wyjątek lub zachowanie)."
+    },
+    {
+      "question": "Które etapy dają Connect timed out?",
+      "options": {
+        "A": "5 i 6",
+        "B": "tylko 1",
+        "C": "2 i 3",
+        "D": "1 i 4"
+      },
+      "correct": "C",
+      "explanation": "Timeout.",
+      "code": "Zamień każdy etap na objaw w aplikacji Java (wyjątek lub zachowanie)."
+    },
+    {
+      "question": "Który element raportu najczęściej się pomija?",
+      "options": {
+        "A": "Weryfikację tym samym pomiarem",
+        "B": "Naprawę",
+        "C": "Objaw",
+        "D": "Numer etapu"
+      },
+      "correct": "A",
+      "explanation": "Dowód skuteczności.",
+      "code": "Napisz pełny raport z maratonu (6 linii, po jednej na etap: objaw → dowód → naprawa → weryfikacja) na podstawie wyników laboratorium."
+    },
+    {
+      "question": "Co powinno znaleźć się jako „dowód”?",
+      "options": {
+        "A": "Opinia zespołu",
+        "B": "Polecenie i jego wynik",
+        "C": "„Chyba zapora”",
+        "D": "Restart"
+      },
+      "correct": "B",
+      "explanation": "Konkret.",
+      "code": "Napisz pełny raport z maratonu (6 linii, po jednej na etap: objaw → dowód → naprawa → weryfikacja) na podstawie wyników laboratorium."
+    }
+  ]
 }
