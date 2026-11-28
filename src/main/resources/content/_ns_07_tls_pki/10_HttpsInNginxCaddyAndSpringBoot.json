@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Gdzie kończy się TLS",
+      "body": "Aplikacja Spring Boot Atlas stoi za nginx (albo Caddy, Traefik, load balancerem chmury). Ktoś musi trzymać certyfikat, przekierować HTTP na HTTPS, ustawić HSTS i powiedzieć aplikacji, że żądanie przyszło szyfrowane. Gdy któryś z tych elementów zawiedzie, objawy są zaskakujące: nieskończona pętla przekierowań, linki do http:// w odpowiedziach, adres klienta zamiast prawdziwego zawsze 127.0.0.1, ciasteczka bez Secure.\n\nW tej lekcji poznasz tryby terminacji TLS (na proxy, passthrough, re-encryption), przekierowanie HTTP→HTTPS i HSTS z preload, nagłówki Forwarded/X-Forwarded-* i ich konfigurację w Spring Boot, ustawienia TLS w nginx, Caddy i Spring Boot oraz przeładowanie certyfikatów. Laboratorium buduje proxy terminujące TLS i backend na prawdziwych gniazdach i odtwarza pętlę przekierowań.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Terminacja, passthrough, re-encryption",
+      "body": "Terminacja na proxy: proxy ma certyfikat, odszyfrowuje ruch i przekazuje do aplikacji HTTP — aplikacja nie zajmuje się TLS, ale musi wiedzieć, że klient używał HTTPS (nagłówki), a ruch proxy→aplikacja jest jawny. Passthrough (L4): proxy przekazuje bajty TLS bez odszyfrowania, kierując po SNI — certyfikat i TLS są w aplikacji, proxy nie widzi ścieżek ani nagłówków. Re-encryption: proxy terminuje TLS klienta i otwiera nowe połączenie TLS (albo mTLS) do aplikacji — szyfrowanie na całej trasie, proxy wciąż widzi HTTP.\n\nWybór zależy od wymagań: Zero Trust i dane wrażliwe → re-encryption lub mTLS do backendu (lekcja 07/09); routing po ścieżkach, WAF, cache → terminacja lub re-encryption; wymóg, by tylko aplikacja widziała treść → passthrough.",
+      "code": null,
+      "image": "netsec/ns07-10-1.svg",
+      "imageAlt": "Tryby TLS na brzegu. Terminacja: proxy ma certyfikat: backend po HTTP: nagłówki X-Forwarded. Passthrough: proxy L4, SNI: TLS w aplikacji: brak WAF/ścieżek. Re-encryption: TLS klient→proxy: TLS proxy→app: szyfrowanie całą trasą. Zapisz, kto trzyma certyfikat i czy ruch wewnętrzny jest szyfrowany."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Recepcja z tłumaczem",
+      "body": "Klient mówi do recepcji po „szyfrowanemu” (HTTPS). Recepcja (proxy) tłumaczy i przekazuje sprawę urzędnikowi (aplikacji) zwykłym językiem, dołączając karteczkę „klient przyszedł szyfrowanym wejściem, nazywa się X” (X-Forwarded-Proto, X-Forwarded-For). Urzędnik, który nie czyta karteczek, uważa, że klient przyszedł zwykłym wejściem, i odsyła go do szyfrowanego — klient wraca przez recepcję, i tak w kółko. Urzędnik, który czyta karteczki od każdego, da się oszukać klientowi z własną karteczką — dlatego czyta tylko te od recepcji.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Pętla przekierowań z laboratorium",
+      "body": "Backend wymaga HTTPS dla /secure (jak requiresSecure w Spring Security) i buduje adresy bezwzględne w przekierowaniach (/login). Proxy terminuje TLS, dodaje HSTS i X-Forwarded-Proto: https.\n\nBackend bez zaufania do X-Forwarded-*:\n  http://…/home     301 https://…/home → 200\n  https://…/secure  PĘTLA: 302 https://…/secure → 302 https://…/secure → 302 https://…/secure → 302 https://…/secure → …\n  https://…/login   302 http://…/home → 301 https://…/home → 200\n\nBackend z zaufaniem do adresu proxy:\n  http://…/home     301 https://…/home → 200\n  https://…/secure  200\n  https://…/login   302 https://…/home → 200\n\nBez zaufania backend widzi każde żądanie jako HTTP: /secure przekierowuje bez końca, a /login kieruje na http:// (proxy naprawia to kolejnym 301, ale ciasteczka i tokeny mogą już wyciec przez HTTP). Z zaufaniem backend widzi {\"scheme\":\"https\",\"client\":\"203.0.113.50\"} — schemat https i prawdziwy adres klienta z X-Forwarded-For.",
+      "code": null,
+      "image": "netsec/ns07-10-2.svg",
+      "imageAlt": "Pętla przekierowań. Bez zaufania: /secure: 302 → 302 → …: /login: http:// → 301: isSecure() = false. Z zaufaniem: /secure: 200: /login: https://: klient 203.0.113.50. Wspólne: port 80 → 301: HSTS na HTTPS: proxy nadpisuje nagłówki. Laboratorium: prawdziwe proxy TLS i backend na gniazdach."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "nginx z przekierowaniem, HSTS i nagłówkami",
+      "body": "Konfiguracja według profilu Intermediate Mozilli, z przekierowaniem, HSTS, OCSP stapling i nagłówkami dla aplikacji Spring.",
+      "code": "server {\n    listen 80;\n    server_name api.atlas.test;\n    location /.well-known/acme-challenge/ { root /var/www/acme; }   # wyjątek dla ACME\n    location / { return 301 https://$host$request_uri; }\n}\nserver {\n    listen 443 ssl;\n    http2 on;\n    server_name api.atlas.test;\n    ssl_certificate     /etc/ssl/api.fullchain.pem;\n    ssl_certificate_key /etc/ssl/api.key;\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_stapling on; ssl_stapling_verify on;\n    add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;\n    location / {\n        proxy_pass https://reports-api:8443;                     # re-encryption\n        proxy_ssl_verify on; proxy_ssl_trusted_certificate /etc/ssl/atlas-internal-ca.pem;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;\n        proxy_set_header Host              $host;\n    }\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: proxy, backend, klient",
+      "body": "Skrypt Pythona uruchamia backend HTTP (dwa tryby zaufania do nagłówków), proxy z nasłuchem HTTPS (certyfikat z openssl, HSTS, X-Forwarded-Proto/For) i nasłuchem HTTP z 301, a klient http.client podąża za przekierowaniami (maks. 6). Linter sprawdza przykładową konfigurację nginx i Spring Boot.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns07_10_edge_lab.py\n\n== bez zaufania do X-Forwarded-* ==\n  http://…/home     301 https://…/home → 200\n  https://…/secure  PĘTLA: 302 https://…/secure → 302 https://…/secure → 302 https://…/secure → 302 https://…/secure → …\n  https://…/login   302 http://…/home → 301 https://…/home → 200\n== z zaufaniem do proxy ==\n  http://…/home     301 https://…/home → 200\n  https://…/secure  200\n  https://…/login   302 https://…/home → 200\n\nLinter nginx: TLS 1.0/1.1 włączone; brak TLS 1.3; brak nagłówka HSTS; certyfikat bez łańcucha (fullchain?); brak X-Forwarded-Proto do backendu; ruch do backendu niezaszyfrowany (rozważ re-encryption)\nLinter Spring: brak server.forward-headers-strategy (aplikacja nie zobaczy https z proxy)\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "HTTPS dla aplikacji Spring Boot za proxy",
+      "body": "1. Zdecyduj o trybie: terminacja, re-encryption czy passthrough; zapisz, kto trzyma certyfikat.\n2. Certyfikat: ACME (Caddy automatycznie, certbot/cert-manager dla nginx), fullchain, ECDSA P-256 lub RSA 2048.\n3. Port 80: tylko 301 na https (z wyjątkiem /.well-known/acme-challenge).\n4. TLS: profil Intermediate (TLS 1.2 ECDHE+AEAD, TLS 1.3), OCSP stapling, HTTP/2.\n5. HSTS: zacznij od krótkiego max-age (np. 300), po weryfikacji 31536000 z includeSubDomains; preload dopiero, gdy wszystkie subdomeny mają HTTPS.\n6. Nagłówki do aplikacji: X-Forwarded-Proto/For/Host lub Forwarded (RFC 7239); usuwaj wartości przychodzące od klienta.\n7. Spring Boot: server.forward-headers-strategy=native (Tomcat RemoteIpValve) lub framework; zaufane adresy proxy (server.tomcat.remoteip.internal-proxies).\n8. Test: testssl.sh, curl -I http:// (301), curl -I https:// (HSTS), endpoint pokazujący request.isSecure() i getRemoteAddr().",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "HSTS i preload",
+      "body": "Strict-Transport-Security (RFC 6797) mówi przeglądarce: przez max-age sekund łącz się z tą domeną wyłącznie po HTTPS, nawet gdy użytkownik wpisze http://, a błędy certyfikatu traktuj jako nieprzekraczalne. Pierwsza wizyta po HTTP pozostaje jednak podatna (SSL stripping) — dlatego istnieje lista HSTS preload wbudowana w przeglądarki. Wymagania listy: poprawny certyfikat, przekierowanie HTTP→HTTPS, HSTS na domenie głównej z max-age co najmniej 31536000 (1 rok = 365 dni), includeSubDomains i preload.\n\nUwaga: preload i includeSubDomains obejmują wszystkie subdomeny (także wewnętrzne, jeśli są pod tą domeną) i są trudne do cofnięcia — usunięcie z listy trwa miesiącami. HSTS dotyczy przeglądarek; klienci Javy (HttpClient) go nie stosują — dla nich bezpieczeństwo zapewnia konfiguracja (tylko https:// w URL-ach).",
+      "code": null,
+      "image": "netsec/ns07-10-3.svg",
+      "imageAlt": "HSTS. Start: max-age=300: test, łatwe wycofanie: bez preload. Docelowo: max-age=31536000: includeSubDomains: po audycie subdomen. Preload: lista w przeglądarkach: pierwsza wizyta chroniona: trudne do cofnięcia. HSTS chroni przeglądarki; klientów Javy chroni konfiguracja."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Spring Boot: forward headers i TLS w aplikacji",
+      "body": "Za proxy: server.forward-headers-strategy=native (Tomcat RemoteIpValve, Jetty, Undertow) albo framework (ForwardedHeaderFilter). Tomcat domyślnie ufa nagłówkom tylko od adresów prywatnych i lokalnych (server.tomcat.remoteip.internal-proxies) — w chmurze z publicznymi adresami load balancera trzeba to ustawić jawnie. Efekt: request.isSecure() = true, getScheme() = https, getRemoteAddr() = adres klienta, adresy w przekierowaniach i linkach HATEOAS z https, ciasteczka sesji z Secure.\n\nTLS w samej aplikacji (passthrough, re-encryption, mTLS): server.ssl.bundle z SSL bundles (PEM z cert-managera, reload-on-rotation), server.ssl.enabled-protocols, server.http2.enabled=true. Przeładowanie certyfikatu bez restartu działa w Spring Boot 3.2+ dla wbudowanego Tomcata i Netty.",
+      "code": null,
+      "image": "netsec/ns07-10-4.svg",
+      "imageAlt": "Spring Boot za proxy. Nagłówki: forward-headers-strategy: native / framework: isSecure, adres klienta. Zaufanie: internal-proxies: tylko adresy proxy: nie .*. TLS w aplikacji: SSL bundle (PEM): reload-on-rotation: HTTP/2. Zbyt mało zaufania = pętle; zbyt dużo = podrabianie IP i schematu."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Zaufanie do nagłówków od każdego",
+      "body": "Aplikacja, która ufa X-Forwarded-For i X-Forwarded-Proto od dowolnego klienta, pozwala podrobić adres IP (obejście list dozwolonych adresów, limitów, fałszywe logi) i schemat (ciasteczka bez Secure, błędne decyzje bezpieczeństwa). Laboratorium ufa nagłówkom tylko od adresu proxy (127.0.0.1); proxy nadpisuje wartości od klienta. W Spring Boot: internal-proxies dopasowane do adresów Twoich proxy, a aplikacja niedostępna z pominięciem proxy.\n\nInne pułapki: przekierowanie 301 bez wyjątku dla /.well-known/acme-challenge (ACME HTTP-01 przestaje działać — Let’s Encrypt podąża za przekierowaniem na HTTPS, więc zwykle działa, ale nie przy błędnym certyfikacie); HSTS z includeSubDomains na domenie, której subdomeny mają tylko HTTP; certyfikat bez łańcucha (lekcja 07/04); przeładowanie certyfikatu tylko przez restart nginx bez reload.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Caddy, Traefik i chmura",
+      "body": "Caddy włącza HTTPS automatycznie: sam uzyskuje i odnawia certyfikaty ACME, przekierowuje HTTP, ustawia rozsądne TLS i OCSP stapling; konfiguracja „api.atlas.test { reverse_proxy reports-api:8080 }” wystarcza. Dodaje X-Forwarded-For/Proto/Host. Traefik i ingress-nginx w Kubernetes współpracują z cert-managerem. Load balancery chmury (AWS ALB, GCP HTTPS LB, Azure Application Gateway) terminują TLS z certyfikatami z menedżera certyfikatów i przekazują X-Forwarded-Proto.\n\nNiezależnie od narzędzia te same pytania: kto ma certyfikat i jak jest odnawiany, czy ruch do backendu jest szyfrowany, jak aplikacja dowiaduje się o HTTPS i adresie klienta, komu ufa w nagłówkach, gdzie jest HSTS. W laboratorium linter wskazał w przykładowej konfiguracji nginx: TLS 1.0/1.1 włączone; brak TLS 1.3; brak nagłówka HSTS; certyfikat bez łańcucha (fullchain?); brak X-Forwarded-Proto do backendu; ruch do backendu niezaszyfrowany (rozważ re-encryption).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja, która „działa”, ale ma luki",
+      "body": "Brak HSTS i TLS 1.3, stare protokoły, jawny ruch do backendu, brak nagłówków, aplikacja ufająca każdemu nagłówkowi.",
+      "code": "server {\n    listen 80;\n    server_name api.atlas.test;\n    return 301 https://$host$request_uri;\n}\nserver {\n    listen 443 ssl;\n    http2 on;\n    server_name api.atlas.test;\n    ssl_certificate     /etc/ssl/api.crt;\n    ssl_certificate_key /etc/ssl/api.key;\n    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;\n    location / {\n        proxy_pass http://reports-api:8080;\n    }\n}\n\n# application.properties\nserver.forward-headers-strategy=framework\nserver.tomcat.remoteip.internal-proxies=.*          # ufa X-Forwarded-* od każdego\n\n// kod: decyzja bezpieczeństwa na podstawie nagłówka od klienta\nif (request.getHeader(\"X-Forwarded-For\").startsWith(\"10.\")) allowAdmin();"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Konfiguracja kompletna",
+      "body": "Caddy z automatycznym HTTPS i re-encryption do aplikacji, Spring Boot ufający tylko adresom proxy i TLS w aplikacji z SSL bundle.",
+      "code": "# Caddyfile\napi.atlas.test {\n    header Strict-Transport-Security \"max-age=31536000; includeSubDomains\"\n    reverse_proxy https://reports-api:8443 {\n        transport http { tls_trust_pool file /etc/caddy/atlas-internal-ca.pem }\n    }\n}\n\n# application.yml (Spring Boot)\nserver:\n  port: 8443\n  ssl: { bundle: reports-server, enabled-protocols: TLSv1.3,TLSv1.2 }\n  http2: { enabled: true }\n  forward-headers-strategy: native\n  tomcat:\n    remoteip:\n      internal-proxies: 10\\\\.20\\\\.0\\\\.(1[0-9])       # tylko adresy proxy\nspring.ssl.bundle.pem.reports-server:\n  reload-on-rotation: true\n  keystore: { certificate: file:/tls/tls.crt, private-key: file:/tls/tls.key }"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Tryby: terminacja (aplikacja po HTTP, musi znać schemat z nagłówków), passthrough (TLS w aplikacji, routing po SNI), re-encryption (TLS na całej trasie). Port 80 → 301 na HTTPS, HSTS z max-age i ostrożnym includeSubDomains/preload. Aplikacja za proxy potrzebuje forward headers (Spring Boot: server.forward-headers-strategy) i zaufania tylko do adresów proxy — bez tego pętle przekierowań i linki http://, z nadmiernym zaufaniem podrabianie IP. Certyfikaty z ACME i przeładowanie bez restartu.\n\nŹródła:\nRFC 6797 HSTS — https://www.rfc-editor.org/rfc/rfc6797.html\nHSTS preload — https://hstspreload.org/\nRFC 7239 Forwarded — https://www.rfc-editor.org/rfc/rfc7239.html\nMozilla SSL Configuration Generator — https://ssl-config.mozilla.org/\nSpring Boot: running behind a proxy — https://docs.spring.io/spring-boot/how-to/webserver.html#howto.webserver.use-behind-a-proxy-server\nCaddy automatic HTTPS — https://caddyserver.com/docs/automatic-https\nnginx ngx_http_ssl_module — https://nginx.org/en/docs/http/ngx_http_ssl_module.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Pętla przekierowań — przygotuj analizę i test poprawki.\nPo przeniesieniu aplikacji za proxy strona /secure przekierowuje sama na siebie w nieskończoność.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: PĘTLA.",
+      "solution": "Wniosek: Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie.\nSprawdzenie: Sprawdzić request.isSecure() i nagłówki od proxy.\nOdbiór: server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Linki http:// w odpowiedziach — przygotuj analizę i test poprawki.\nOdpowiedzi API zawierają linki http://api.atlas.test/... mimo HTTPS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /login.",
+      "solution": "Wniosek: Aplikacja buduje adresy ze schematu, który widzi (http).\nSprawdzenie: Porównać schemat w logu aplikacji z X-Forwarded-Proto.\nOdbiór: Forward headers włączone, linki z https.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zawsze 127.0.0.1 w logach — przygotuj analizę i test poprawki.\nLogi aplikacji pokazują adres proxy zamiast klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: client 203.0.113.50.",
+      "solution": "Wniosek: Aplikacja nie czyta X-Forwarded-For.\nSprawdzenie: Sprawdzić getRemoteAddr i konfigurację RemoteIpValve.\nOdbiór: Adres klienta z nagłówka od zaufanego proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podrobiony X-Forwarded-For — przygotuj analizę i test poprawki.\nAtakujący omija listę dozwolonych adresów, wysyłając X-Forwarded-For: 10.0.0.5.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zaufanie do nagłówków.",
+      "solution": "Wniosek: Aplikacja ufa nagłówkowi od każdego.\nSprawdzenie: Wysłać żądanie z nagłówkiem bezpośrednio do aplikacji.\nOdbiór: internal-proxies tylko dla adresów proxy, aplikacja niedostępna z pominięciem proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ciasteczko bez Secure — przygotuj analizę i test poprawki.\nCiasteczko sesji nie ma flagi Secure mimo HTTPS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 06/05.",
+      "solution": "Wniosek: Aplikacja uważa połączenie za HTTP.\nSprawdzenie: Sprawdzić nagłówki Set-Cookie i isSecure.\nOdbiór: Forward headers lub server.servlet.session.cookie.secure=true.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak HSTS — przygotuj analizę i test poprawki.\nSkan zgłasza brak Strict-Transport-Security.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 6797.",
+      "solution": "Wniosek: Przeglądarki mogą łączyć się po HTTP przy pierwszej wizycie lub po wpisaniu http://.\nSprawdzenie: curl -I https://... i sprawdzić nagłówek.\nOdbiór: HSTS z max-age=31536000 (po okresie próbnym).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "includeSubDomains zepsuł intranet — przygotuj analizę i test poprawki.\nPo włączeniu HSTS z includeSubDomains wewnętrzne serwisy po HTTP przestały działać w przeglądarkach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Trudne do cofnięcia.",
+      "solution": "Wniosek: HSTS obejmuje wszystkie subdomeny.\nSprawdzenie: Sprawdzić subdomeny bez HTTPS.\nOdbiór: HTTPS na wszystkich subdomenach przed includeSubDomains.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Preload za wcześnie — przygotuj analizę i test poprawki.\nDomena trafiła na listę preload, a stara aplikacja na subdomenie ma tylko HTTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. hstspreload.org.",
+      "solution": "Wniosek: Preload obejmuje subdomeny we wszystkich przeglądarkach.\nSprawdzenie: Sprawdzić listę preload i subdomeny.\nOdbiór: HTTPS wszędzie; usunięcie z listy trwa miesiącami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jawny ruch do backendu — przygotuj analizę i test poprawki.\nAudyt wykazał, że ruch między load balancerem a aplikacją z danymi osobowymi idzie po HTTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zero Trust.",
+      "solution": "Wniosek: Terminacja bez re-encryption.\nSprawdzenie: Przechwycić ruch w sieci wewnętrznej.\nOdbiór: Re-encryption lub mTLS do backendu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Passthrough i WAF — przygotuj analizę i test poprawki.\nPo przejściu na TLS passthrough WAF przestał działać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kompromis widoczności.",
+      "solution": "Wniosek: Proxy L4 nie widzi HTTP.\nSprawdzenie: Sprawdzić tryb balancera.\nOdbiór: Terminacja lub re-encryption na proxy z WAF.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ACME po 301 — przygotuj analizę i test poprawki.\nOdnowienie certyfikatu przez HTTP-01 zawodzi po dodaniu przekierowania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 07/05.",
+      "solution": "Wniosek: Wyzwanie ACME jest przekierowywane lub blokowane.\nSprawdzenie: curl -I http://domena/.well-known/acme-challenge/test.\nOdbiór: Wyjątek dla ścieżki ACME lub DNS-01.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat po odnowieniu nieaktywny — przygotuj analizę i test poprawki.\ncertbot odnowił certyfikat, ale nginx nadal serwuje stary.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przeładowanie konfiguracji.",
+      "solution": "Wniosek: nginx nie został przeładowany.\nSprawdzenie: openssl s_client i daty certyfikatu.\nOdbiór: Hook deploy z nginx -s reload.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Restart przy rotacji w Spring — przygotuj analizę i test poprawki.\nAplikacja z TLS wymaga restartu przy każdej rotacji certyfikatu z cert-managera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Boot 3.2+.",
+      "solution": "Wniosek: Brak przeładowania SSL bundle.\nSprawdzenie: Sprawdzić wersję Spring Boot i konfigurację bundle.\nOdbiór: reload-on-rotation: true.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HTTP/2 nie działa za proxy — przygotuj analizę i test poprawki.\nKlienci zawsze używają HTTP/1.1.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 07/06.",
+      "solution": "Wniosek: Proxy bez HTTP/2 lub ALPN.\nSprawdzenie: openssl s_client -alpn h2.\nOdbiór: http2 on w nginx (od 1.25.1) lub domyślnie w Caddy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Load balancer z publicznymi IP — przygotuj analizę i test poprawki.\nZa ALB z publicznymi adresami aplikacja Spring ignoruje X-Forwarded-*.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Chmura.",
+      "solution": "Wniosek: Tomcat ufa domyślnie tylko adresom prywatnym.\nSprawdzenie: Porównać adres źródłowy proxy z internal-proxies.\nOdbiór: internal-proxies ustawione na adresy balancera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwie warstwy proxy — przygotuj analizę i test poprawki.\nZa CDN i nginx X-Forwarded-For zawiera dwa adresy, aplikacja bierze zły.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ostrożnie z łańcuchem.",
+      "solution": "Wniosek: Łańcuch proxy i trusted proxies.\nSprawdzenie: Sprawdzić kolejność adresów w nagłówku.\nOdbiór: Ufaj obu warstwom (trusted-proxies) i bierz pierwszy niezaufany od prawej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TLS 1.0 na proxy — przygotuj analizę i test poprawki.\nSkan proxy pokazuje TLS 1.0 i 1.1.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: linter.",
+      "solution": "Wniosek: Stara konfiguracja ssl_protocols.\nSprawdzenie: testssl.sh na adres proxy.\nOdbiór: TLSv1.2 TLSv1.3.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Redirect na http po logowaniu — przygotuj analizę i test poprawki.\nPo zalogowaniu Spring Security przekierowuje na http://.../home.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 302 http://.",
+      "solution": "Wniosek: Aplikacja buduje adres bezwzględny ze schematu http.\nSprawdzenie: Sprawdzić Location w odpowiedzi.\nOdbiór: Forward headers włączone.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak 301 z HTTP — przygotuj analizę i test poprawki.\nPort 80 serwuje aplikację po HTTP zamiast przekierowania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pierwszy krok.",
+      "solution": "Wniosek: Brak przekierowania pozwala na ruch nieszyfrowany.\nSprawdzenie: curl -I http://domena/.\nOdbiór: Port 80 tylko 301 na https.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ręczne certyfikaty na proxy — przygotuj analizę i test poprawki.\nCertyfikat proxy był odnawiany ręcznie i wygasł w święta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 07/05.",
+      "solution": "Wniosek: Brak automatyzacji.\nSprawdzenie: Sprawdzić proces odnowień.\nOdbiór: Caddy/certbot/cert-manager z ACME i alert wygasania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Proxy terminuje TLS i dodaje X-Forwarded-Proto: https. Backend NIE ufa nagłówkom. Klient pobiera http://api.atlas.test/home. Opisz łańcuch odpowiedzi i wynik.",
+      "hint": "Backend widzi każde żądanie jako HTTP; /secure wymaga HTTPS; /login buduje adres ze schematu.",
+      "solution": "301 https://…/home → 200 — wynik 200."
+    },
+    {
+      "prompt": "Proxy terminuje TLS i dodaje X-Forwarded-Proto: https. Backend NIE ufa nagłówkom. Klient pobiera https://api.atlas.test/secure. Opisz łańcuch odpowiedzi i wynik.",
+      "hint": "Backend widzi każde żądanie jako HTTP; /secure wymaga HTTPS; /login buduje adres ze schematu.",
+      "solution": "PĘTLA: 302 https://…/secure → 302 https://…/secure → 302 https://…/secure → 302 https://…/secure → … — pętla po 6 przekierowaniach."
+    },
+    {
+      "prompt": "Proxy terminuje TLS i dodaje X-Forwarded-Proto: https. Backend NIE ufa nagłówkom. Klient pobiera https://api.atlas.test/login. Opisz łańcuch odpowiedzi i wynik.",
+      "hint": "Backend widzi każde żądanie jako HTTP; /secure wymaga HTTPS; /login buduje adres ze schematu.",
+      "solution": "302 http://…/home → 301 https://…/home → 200 — wynik 200."
+    },
+    {
+      "prompt": "Ten sam scenariusz, ale backend ufa X-Forwarded-* od adresu proxy. Klient pobiera http://api.atlas.test/home. Opisz łańcuch.",
+      "hint": "Backend widzi https.",
+      "solution": "301 https://…/home → 200 — wynik 200."
+    },
+    {
+      "prompt": "Ten sam scenariusz, ale backend ufa X-Forwarded-* od adresu proxy. Klient pobiera https://api.atlas.test/secure. Opisz łańcuch.",
+      "hint": "Backend widzi https.",
+      "solution": "200 — wynik 200."
+    },
+    {
+      "prompt": "Ten sam scenariusz, ale backend ufa X-Forwarded-* od adresu proxy. Klient pobiera https://api.atlas.test/login. Opisz łańcuch.",
+      "hint": "Backend widzi https.",
+      "solution": "302 https://…/home → 200 — wynik 200."
+    },
+    {
+      "prompt": "Za CDN (adres 198.51.100.7) i nginx (10.20.0.11) aplikacja dostaje X-Forwarded-For: 203.0.113.50, 198.51.100.7. Zaufane proxy: 10.20.0.11 i 198.51.100.7. Jaki adres klienta powinna przyjąć aplikacja i dlaczego nie zawsze pierwszy z listy?",
+      "hint": "Idź od prawej, pomijając zaufane proxy.",
+      "solution": "Od prawej: 198.51.100.7 — zaufane (CDN), pomijamy; 203.0.113.50 — pierwszy niezaufany → adres klienta. Pierwszy z listy bywa ustawiony przez samego klienta (może dopisać fałszywy adres na początku), dlatego liczy się pierwszy niezaufany od prawej."
+    },
+    {
+      "prompt": "Wybierz tryb TLS na brzegu dla: (a) API z danymi płatniczymi wymagającego WAF i szyfrowania całej trasy, (b) usługi, w której tylko aplikacja może widzieć treść (proxy nie może odszyfrować), (c) prostego panelu wewnętrznego za siecią firmy.",
+      "hint": "Terminacja, passthrough, re-encryption.",
+      "solution": "(a) re-encryption (WAF widzi HTTP, ruch do aplikacji szyfrowany, najlepiej mTLS); (b) passthrough (routing po SNI, certyfikat w aplikacji); (c) terminacja na proxy z ruchem wewnętrznym — świadoma decyzja, lub re-encryption, jeśli polityka Zero Trust tego wymaga."
+    },
+    {
+      "prompt": "HSTS: max-age=31536000. Ile to dni? Jaką wartość ustawisz na początek wdrożenia i po co? Jakie warunki musi spełnić domena, by trafić na listę preload?",
+      "hint": "31536000 / 86400.",
+      "solution": "365 dni. Na start np. max-age=300 (5 min), żeby szybko wycofać błąd; potem tydzień, miesiąc, rok. Preload: poprawny certyfikat, 301 z HTTP, HSTS na domenie głównej z max-age ≥ 31536000, includeSubDomains i preload — po sprawdzeniu, że wszystkie subdomeny mają HTTPS."
+    },
+    {
+      "prompt": "Linter znalazł w przykładowej konfiguracji nginx: TLS 1.0/1.1 włączone; brak TLS 1.3; brak nagłówka HSTS; certyfikat bez łańcucha (fullchain?); brak X-Forwarded-Proto do backendu; ruch do backendu niezaszyfrowany (rozważ re-encryption). Ułóż poprawki od najpilniejszej.",
+      "hint": "Najpierw to, co osłabia ochronę klientów.",
+      "solution": "1) TLS 1.0/1.1 → TLSv1.2 TLSv1.3. 2) fullchain. 3) HSTS. 4) X-Forwarded-Proto (i For/Host) do backendu + forward headers w Spring. 5) Re-encryption do backendu (proxy_pass https:// z weryfikacją CA). 6) TLS 1.3 włączone razem z punktem 1."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Pętla przekierowań — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja ufa nagłówkowi od każdego",
+        "B": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "C": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "D": "Aplikacja nie czyta X-Forwarded-For"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: PĘTLA.",
+      "code": "Po przeniesieniu aplikacji za proxy strona /secure przekierowuje sama na siebie w nieskończoność."
+    },
+    {
+      "question": "Pętla przekierowań — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "B": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "C": "Wysłać żądanie z nagłówkiem bezpośrednio do aplikacji",
+        "D": "Porównać schemat w logu aplikacji z X-Forwarded-Proto"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: PĘTLA.",
+      "code": "Po przeniesieniu aplikacji za proxy strona /secure przekierowuje sama na siebie w nieskończoność."
+    },
+    {
+      "question": "Pętla przekierowań — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "B": "internal-proxies tylko dla adresów proxy, aplikacja niedostępna z pominięciem proxy",
+        "C": "Forward headers włączone, linki z https",
+        "D": "Adres klienta z nagłówka od zaufanego proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: PĘTLA.",
+      "code": "Po przeniesieniu aplikacji za proxy strona /secure przekierowuje sama na siebie w nieskończoność."
+    },
+    {
+      "question": "Linki http:// w odpowiedziach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie czyta X-Forwarded-For",
+        "B": "Aplikacja ufa nagłówkowi od każdego",
+        "C": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "D": "Aplikacja buduje adresy ze schematu, który widzi (http)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: /login.",
+      "code": "Odpowiedzi API zawierają linki http://api.atlas.test/... mimo HTTPS."
+    },
+    {
+      "question": "Linki http:// w odpowiedziach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wysłać żądanie z nagłówkiem bezpośrednio do aplikacji",
+        "B": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "C": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "D": "Sprawdzić request.isSecure() i nagłówki od proxy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /login.",
+      "code": "Odpowiedzi API zawierają linki http://api.atlas.test/... mimo HTTPS."
+    },
+    {
+      "question": "Linki http:// w odpowiedziach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "internal-proxies tylko dla adresów proxy, aplikacja niedostępna z pominięciem proxy",
+        "B": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "C": "Adres klienta z nagłówka od zaufanego proxy",
+        "D": "Forward headers włączone, linki z https"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /login.",
+      "code": "Odpowiedzi API zawierają linki http://api.atlas.test/... mimo HTTPS."
+    },
+    {
+      "question": "Zawsze 127.0.0.1 w logach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "B": "Aplikacja nie czyta X-Forwarded-For",
+        "C": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "D": "Aplikacja ufa nagłówkowi od każdego"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: client 203.0.113.50.",
+      "code": "Logi aplikacji pokazują adres proxy zamiast klienta."
+    },
+    {
+      "question": "Zawsze 127.0.0.1 w logach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "B": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "C": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "D": "Wysłać żądanie z nagłówkiem bezpośrednio do aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: client 203.0.113.50.",
+      "code": "Logi aplikacji pokazują adres proxy zamiast klienta."
+    },
+    {
+      "question": "Zawsze 127.0.0.1 w logach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Forward headers włączone, linki z https",
+        "B": "Adres klienta z nagłówka od zaufanego proxy",
+        "C": "internal-proxies tylko dla adresów proxy, aplikacja niedostępna z pominięciem proxy",
+        "D": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: client 203.0.113.50.",
+      "code": "Logi aplikacji pokazują adres proxy zamiast klienta."
+    },
+    {
+      "question": "Podrobiony X-Forwarded-For — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "B": "Aplikacja nie czyta X-Forwarded-For",
+        "C": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "D": "Aplikacja ufa nagłówkowi od każdego"
+      },
+      "correct": "D",
+      "explanation": "Zaufanie do nagłówków.",
+      "code": "Atakujący omija listę dozwolonych adresów, wysyłając X-Forwarded-For: 10.0.0.5."
+    },
+    {
+      "question": "Podrobiony X-Forwarded-For — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wysłać żądanie z nagłówkiem bezpośrednio do aplikacji",
+        "B": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "C": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "D": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zaufanie do nagłówków.",
+      "code": "Atakujący omija listę dozwolonych adresów, wysyłając X-Forwarded-For: 10.0.0.5."
+    },
+    {
+      "question": "Podrobiony X-Forwarded-For — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Forward headers włączone, linki z https",
+        "B": "Adres klienta z nagłówka od zaufanego proxy",
+        "C": "internal-proxies tylko dla adresów proxy, aplikacja niedostępna z pominięciem proxy",
+        "D": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zaufanie do nagłówków.",
+      "code": "Atakujący omija listę dozwolonych adresów, wysyłając X-Forwarded-For: 10.0.0.5."
+    },
+    {
+      "question": "Ciasteczko bez Secure — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "B": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "C": "Aplikacja nie czyta X-Forwarded-For",
+        "D": "Aplikacja uważa połączenie za HTTP"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 06/05.",
+      "code": "Ciasteczko sesji nie ma flagi Secure mimo HTTPS."
+    },
+    {
+      "question": "Ciasteczko bez Secure — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "B": "Sprawdzić nagłówki Set-Cookie i isSecure",
+        "C": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "D": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 06/05.",
+      "code": "Ciasteczko sesji nie ma flagi Secure mimo HTTPS."
+    },
+    {
+      "question": "Ciasteczko bez Secure — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Forward headers włączone, linki z https",
+        "B": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "C": "Forward headers lub server.servlet.session.cookie.secure=true",
+        "D": "Adres klienta z nagłówka od zaufanego proxy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 06/05.",
+      "code": "Ciasteczko sesji nie ma flagi Secure mimo HTTPS."
+    },
+    {
+      "question": "Brak HSTS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przeglądarki mogą łączyć się po HTTP przy pierwszej wizycie lub po wpisaniu http://",
+        "B": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "C": "Aplikacja nie czyta X-Forwarded-For",
+        "D": "Aplikacja buduje adresy ze schematu, który widzi (http)"
+      },
+      "correct": "A",
+      "explanation": "RFC 6797.",
+      "code": "Skan zgłasza brak Strict-Transport-Security."
+    },
+    {
+      "question": "Brak HSTS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -I https://... i sprawdzić nagłówek",
+        "B": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "C": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "D": "Porównać schemat w logu aplikacji z X-Forwarded-Proto"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 6797.",
+      "code": "Skan zgłasza brak Strict-Transport-Security."
+    },
+    {
+      "question": "Brak HSTS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Forward headers włączone, linki z https",
+        "B": "Adres klienta z nagłówka od zaufanego proxy",
+        "C": "HSTS z max-age=31536000 (po okresie próbnym)",
+        "D": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 6797.",
+      "code": "Skan zgłasza brak Strict-Transport-Security."
+    },
+    {
+      "question": "includeSubDomains zepsuł intranet — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "B": "HSTS obejmuje wszystkie subdomeny",
+        "C": "Aplikacja nie czyta X-Forwarded-For",
+        "D": "Aplikacja buduje adresy ze schematu, który widzi (http)"
+      },
+      "correct": "B",
+      "explanation": "Trudne do cofnięcia.",
+      "code": "Po włączeniu HSTS z includeSubDomains wewnętrzne serwisy po HTTP przestały działać w przeglądarkach."
+    },
+    {
+      "question": "includeSubDomains zepsuł intranet — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "B": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "C": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "D": "Sprawdzić subdomeny bez HTTPS"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Trudne do cofnięcia.",
+      "code": "Po włączeniu HSTS z includeSubDomains wewnętrzne serwisy po HTTP przestały działać w przeglądarkach."
+    },
+    {
+      "question": "includeSubDomains zepsuł intranet — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Forward headers włączone, linki z https",
+        "B": "Adres klienta z nagłówka od zaufanego proxy",
+        "C": "HTTPS na wszystkich subdomenach przed includeSubDomains",
+        "D": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Trudne do cofnięcia.",
+      "code": "Po włączeniu HSTS z includeSubDomains wewnętrzne serwisy po HTTP przestały działać w przeglądarkach."
+    },
+    {
+      "question": "Preload za wcześnie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie czyta X-Forwarded-For",
+        "B": "Preload obejmuje subdomeny we wszystkich przeglądarkach",
+        "C": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "D": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie"
+      },
+      "correct": "B",
+      "explanation": "hstspreload.org.",
+      "code": "Domena trafiła na listę preload, a stara aplikacja na subdomenie ma tylko HTTP."
+    },
+    {
+      "question": "Preload za wcześnie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić listę preload i subdomeny",
+        "B": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "C": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "D": "Sprawdzić request.isSecure() i nagłówki od proxy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. hstspreload.org.",
+      "code": "Domena trafiła na listę preload, a stara aplikacja na subdomenie ma tylko HTTP."
+    },
+    {
+      "question": "Preload za wcześnie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Forward headers włączone, linki z https",
+        "B": "Adres klienta z nagłówka od zaufanego proxy",
+        "C": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "D": "HTTPS wszędzie; usunięcie z listy trwa miesiącami"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. hstspreload.org.",
+      "code": "Domena trafiła na listę preload, a stara aplikacja na subdomenie ma tylko HTTP."
+    },
+    {
+      "question": "Jawny ruch do backendu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "B": "Terminacja bez re-encryption",
+        "C": "Aplikacja nie czyta X-Forwarded-For",
+        "D": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie"
+      },
+      "correct": "B",
+      "explanation": "Zero Trust.",
+      "code": "Audyt wykazał, że ruch między load balancerem a aplikacją z danymi osobowymi idzie po HTTP."
+    },
+    {
+      "question": "Jawny ruch do backendu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "B": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "C": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "D": "Przechwycić ruch w sieci wewnętrznej"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zero Trust.",
+      "code": "Audyt wykazał, że ruch między load balancerem a aplikacją z danymi osobowymi idzie po HTTP."
+    },
+    {
+      "question": "Jawny ruch do backendu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "B": "Adres klienta z nagłówka od zaufanego proxy",
+        "C": "Re-encryption lub mTLS do backendu",
+        "D": "Forward headers włączone, linki z https"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zero Trust.",
+      "code": "Audyt wykazał, że ruch między load balancerem a aplikacją z danymi osobowymi idzie po HTTP."
+    },
+    {
+      "question": "Passthrough i WAF — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy L4 nie widzi HTTP",
+        "B": "Aplikacja nie czyta X-Forwarded-For",
+        "C": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "D": "Aplikacja buduje adresy ze schematu, który widzi (http)"
+      },
+      "correct": "A",
+      "explanation": "Kompromis widoczności.",
+      "code": "Po przejściu na TLS passthrough WAF przestał działać."
+    },
+    {
+      "question": "Passthrough i WAF — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić tryb balancera",
+        "B": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "C": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "D": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kompromis widoczności.",
+      "code": "Po przejściu na TLS passthrough WAF przestał działać."
+    },
+    {
+      "question": "Passthrough i WAF — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "B": "Forward headers włączone, linki z https",
+        "C": "Terminacja lub re-encryption na proxy z WAF",
+        "D": "Adres klienta z nagłówka od zaufanego proxy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kompromis widoczności.",
+      "code": "Po przejściu na TLS passthrough WAF przestał działać."
+    },
+    {
+      "question": "ACME po 301 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "B": "Aplikacja nie czyta X-Forwarded-For",
+        "C": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "D": "Wyzwanie ACME jest przekierowywane lub blokowane"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 07/05.",
+      "code": "Odnowienie certyfikatu przez HTTP-01 zawodzi po dodaniu przekierowania."
+    },
+    {
+      "question": "ACME po 301 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "B": "curl -I http://domena/.well-known/acme-challenge/test",
+        "C": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "D": "Sprawdzić request.isSecure() i nagłówki od proxy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 07/05.",
+      "code": "Odnowienie certyfikatu przez HTTP-01 zawodzi po dodaniu przekierowania."
+    },
+    {
+      "question": "ACME po 301 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek dla ścieżki ACME lub DNS-01",
+        "B": "Forward headers włączone, linki z https",
+        "C": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "D": "Adres klienta z nagłówka od zaufanego proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 07/05.",
+      "code": "Odnowienie certyfikatu przez HTTP-01 zawodzi po dodaniu przekierowania."
+    },
+    {
+      "question": "Certyfikat po odnowieniu nieaktywny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "B": "Aplikacja nie czyta X-Forwarded-For",
+        "C": "nginx nie został przeładowany",
+        "D": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie"
+      },
+      "correct": "C",
+      "explanation": "Przeładowanie konfiguracji.",
+      "code": "certbot odnowił certyfikat, ale nginx nadal serwuje stary."
+    },
+    {
+      "question": "Certyfikat po odnowieniu nieaktywny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "B": "openssl s_client i daty certyfikatu",
+        "C": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "D": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przeładowanie konfiguracji.",
+      "code": "certbot odnowił certyfikat, ale nginx nadal serwuje stary."
+    },
+    {
+      "question": "Certyfikat po odnowieniu nieaktywny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "B": "Forward headers włączone, linki z https",
+        "C": "Adres klienta z nagłówka od zaufanego proxy",
+        "D": "Hook deploy z nginx -s reload"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przeładowanie konfiguracji.",
+      "code": "certbot odnowił certyfikat, ale nginx nadal serwuje stary."
+    },
+    {
+      "question": "Restart przy rotacji w Spring — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie czyta X-Forwarded-For",
+        "B": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "C": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "D": "Brak przeładowania SSL bundle"
+      },
+      "correct": "D",
+      "explanation": "Boot 3.2+.",
+      "code": "Aplikacja z TLS wymaga restartu przy każdej rotacji certyfikatu z cert-managera."
+    },
+    {
+      "question": "Restart przy rotacji w Spring — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "B": "Sprawdzić wersję Spring Boot i konfigurację bundle",
+        "C": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "D": "Porównać schemat w logu aplikacji z X-Forwarded-Proto"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Boot 3.2+.",
+      "code": "Aplikacja z TLS wymaga restartu przy każdej rotacji certyfikatu z cert-managera."
+    },
+    {
+      "question": "Restart przy rotacji w Spring — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "reload-on-rotation: true",
+        "B": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "C": "Adres klienta z nagłówka od zaufanego proxy",
+        "D": "Forward headers włączone, linki z https"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Boot 3.2+.",
+      "code": "Aplikacja z TLS wymaga restartu przy każdej rotacji certyfikatu z cert-managera."
+    },
+    {
+      "question": "HTTP/2 nie działa za proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "B": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "C": "Proxy bez HTTP/2 lub ALPN",
+        "D": "Aplikacja nie czyta X-Forwarded-For"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 07/06.",
+      "code": "Klienci zawsze używają HTTP/1.1."
+    },
+    {
+      "question": "HTTP/2 nie działa za proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -alpn h2",
+        "B": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "C": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "D": "Porównać schemat w logu aplikacji z X-Forwarded-Proto"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 07/06.",
+      "code": "Klienci zawsze używają HTTP/1.1."
+    },
+    {
+      "question": "HTTP/2 nie działa za proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Forward headers włączone, linki z https",
+        "B": "Adres klienta z nagłówka od zaufanego proxy",
+        "C": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "D": "http2 on w nginx (od 1.25.1) lub domyślnie w Caddy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 07/06.",
+      "code": "Klienci zawsze używają HTTP/1.1."
+    },
+    {
+      "question": "Load balancer z publicznymi IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "B": "Aplikacja nie czyta X-Forwarded-For",
+        "C": "Tomcat ufa domyślnie tylko adresom prywatnym",
+        "D": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie"
+      },
+      "correct": "C",
+      "explanation": "Chmura.",
+      "code": "Za ALB z publicznymi adresami aplikacja Spring ignoruje X-Forwarded-*."
+    },
+    {
+      "question": "Load balancer z publicznymi IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "B": "Porównać adres źródłowy proxy z internal-proxies",
+        "C": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "D": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Chmura.",
+      "code": "Za ALB z publicznymi adresami aplikacja Spring ignoruje X-Forwarded-*."
+    },
+    {
+      "question": "Load balancer z publicznymi IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "B": "internal-proxies ustawione na adresy balancera",
+        "C": "Forward headers włączone, linki z https",
+        "D": "Adres klienta z nagłówka od zaufanego proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Chmura.",
+      "code": "Za ALB z publicznymi adresami aplikacja Spring ignoruje X-Forwarded-*."
+    },
+    {
+      "question": "Dwie warstwy proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "B": "Aplikacja nie czyta X-Forwarded-For",
+        "C": "Łańcuch proxy i trusted proxies",
+        "D": "Aplikacja buduje adresy ze schematu, który widzi (http)"
+      },
+      "correct": "C",
+      "explanation": "Ostrożnie z łańcuchem.",
+      "code": "Za CDN i nginx X-Forwarded-For zawiera dwa adresy, aplikacja bierze zły."
+    },
+    {
+      "question": "Dwie warstwy proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "B": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "C": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "D": "Sprawdzić kolejność adresów w nagłówku"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ostrożnie z łańcuchem.",
+      "code": "Za CDN i nginx X-Forwarded-For zawiera dwa adresy, aplikacja bierze zły."
+    },
+    {
+      "question": "Dwie warstwy proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ufaj obu warstwom (trusted-proxies) i bierz pierwszy niezaufany od prawej",
+        "B": "Forward headers włączone, linki z https",
+        "C": "Adres klienta z nagłówka od zaufanego proxy",
+        "D": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ostrożnie z łańcuchem.",
+      "code": "Za CDN i nginx X-Forwarded-For zawiera dwa adresy, aplikacja bierze zły."
+    },
+    {
+      "question": "TLS 1.0 na proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Stara konfiguracja ssl_protocols",
+        "B": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "C": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "D": "Aplikacja nie czyta X-Forwarded-For"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: linter.",
+      "code": "Skan proxy pokazuje TLS 1.0 i 1.1."
+    },
+    {
+      "question": "TLS 1.0 na proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "B": "testssl.sh na adres proxy",
+        "C": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "D": "Porównać schemat w logu aplikacji z X-Forwarded-Proto"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: linter.",
+      "code": "Skan proxy pokazuje TLS 1.0 i 1.1."
+    },
+    {
+      "question": "TLS 1.0 na proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Adres klienta z nagłówka od zaufanego proxy",
+        "B": "Forward headers włączone, linki z https",
+        "C": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "D": "TLSv1.2 TLSv1.3"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: linter.",
+      "code": "Skan proxy pokazuje TLS 1.0 i 1.1."
+    },
+    {
+      "question": "Redirect na http po logowaniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie czyta X-Forwarded-For",
+        "B": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "C": "Aplikacja buduje adres bezwzględny ze schematu http",
+        "D": "Aplikacja buduje adresy ze schematu, który widzi (http)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 302 http://.",
+      "code": "Po zalogowaniu Spring Security przekierowuje na http://.../home."
+    },
+    {
+      "question": "Redirect na http po logowaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "B": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "C": "Sprawdzić Location w odpowiedzi",
+        "D": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 302 http://.",
+      "code": "Po zalogowaniu Spring Security przekierowuje na http://.../home."
+    },
+    {
+      "question": "Redirect na http po logowaniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "B": "Forward headers włączone",
+        "C": "Forward headers włączone, linki z https",
+        "D": "Adres klienta z nagłówka od zaufanego proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 302 http://.",
+      "code": "Po zalogowaniu Spring Security przekierowuje na http://.../home."
+    },
+    {
+      "question": "Brak 301 z HTTP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie czyta X-Forwarded-For",
+        "B": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "C": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "D": "Brak przekierowania pozwala na ruch nieszyfrowany"
+      },
+      "correct": "D",
+      "explanation": "Pierwszy krok.",
+      "code": "Port 80 serwuje aplikację po HTTP zamiast przekierowania."
+    },
+    {
+      "question": "Brak 301 z HTTP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -I http://domena/",
+        "B": "Porównać schemat w logu aplikacji z X-Forwarded-Proto",
+        "C": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "D": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pierwszy krok.",
+      "code": "Port 80 serwuje aplikację po HTTP zamiast przekierowania."
+    },
+    {
+      "question": "Brak 301 z HTTP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Adres klienta z nagłówka od zaufanego proxy",
+        "B": "Port 80 tylko 301 na https",
+        "C": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "D": "Forward headers włączone, linki z https"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pierwszy krok.",
+      "code": "Port 80 serwuje aplikację po HTTP zamiast przekierowania."
+    },
+    {
+      "question": "Ręczne certyfikaty na proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak automatyzacji",
+        "B": "Aplikacja nie wie, że klient używa HTTPS, i wymusza przekierowanie",
+        "C": "Aplikacja buduje adresy ze schematu, który widzi (http)",
+        "D": "Aplikacja nie czyta X-Forwarded-For"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 07/05.",
+      "code": "Certyfikat proxy był odnawiany ręcznie i wygasł w święta."
+    },
+    {
+      "question": "Ręczne certyfikaty na proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić getRemoteAddr i konfigurację RemoteIpValve",
+        "B": "Sprawdzić request.isSecure() i nagłówki od proxy",
+        "C": "Sprawdzić proces odnowień",
+        "D": "Porównać schemat w logu aplikacji z X-Forwarded-Proto"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 07/05.",
+      "code": "Certyfikat proxy był odnawiany ręcznie i wygasł w święta."
+    },
+    {
+      "question": "Ręczne certyfikaty na proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Adres klienta z nagłówka od zaufanego proxy",
+        "B": "server.forward-headers-strategy i zaufane adresy proxy; /secure zwraca 200",
+        "C": "Forward headers włączone, linki z https",
+        "D": "Caddy/certbot/cert-manager z ACME i alert wygasania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 07/05.",
+      "code": "Certyfikat proxy był odnawiany ręcznie i wygasł w święta."
+    },
+    {
+      "question": "Co oznacza terminacja TLS na proxy?",
+      "options": {
+        "A": "Proxy przekazuje bajty TLS bez zmian",
+        "B": "Klient wyłącza TLS",
+        "C": "Proxy odszyfrowuje ruch i przekazuje go dalej",
+        "D": "Aplikacja odszyfrowuje"
+      },
+      "correct": "C",
+      "explanation": "Aplikacja widzi HTTP."
+    },
+    {
+      "question": "Co oznacza TLS passthrough?",
+      "options": {
+        "A": "Proxy przekazuje zaszyfrowany ruch do aplikacji bez odszyfrowania",
+        "B": "Brak TLS",
+        "C": "Proxy terminuje TLS",
+        "D": "Podwójne szyfrowanie"
+      },
+      "correct": "A",
+      "explanation": "Routing po SNI."
+    },
+    {
+      "question": "Co oznacza re-encryption?",
+      "options": {
+        "A": "Klient szyfruje dwa razy",
+        "B": "Proxy terminuje TLS klienta i zestawia nowe TLS do backendu",
+        "C": "Brak certyfikatu",
+        "D": "Passthrough"
+      },
+      "correct": "B",
+      "explanation": "Szyfrowanie na całej trasie."
+    },
+    {
+      "question": "Który nagłówek przekazuje schemat oryginalnego żądania?",
+      "options": {
+        "A": "Via",
+        "B": "X-Forwarded-Host",
+        "C": "X-Real-IP",
+        "D": "X-Forwarded-Proto"
+      },
+      "correct": "D",
+      "explanation": "Lub Forwarded: proto=https."
+    },
+    {
+      "question": "Który RFC standaryzuje nagłówek Forwarded?",
+      "options": {
+        "A": "RFC 7239",
+        "B": "RFC 6797",
+        "C": "RFC 6066",
+        "D": "RFC 7231"
+      },
+      "correct": "A",
+      "explanation": "Zastępuje X-Forwarded-*."
+    },
+    {
+      "question": "Co robi nagłówek HSTS?",
+      "options": {
+        "A": "Wyłącza HTTP/2",
+        "B": "Przekierowuje na HTTPS po stronie serwera",
+        "C": "Każe przeglądarce łączyć się z domeną tylko po HTTPS przez max-age",
+        "D": "Szyfruje treść"
+      },
+      "correct": "C",
+      "explanation": "RFC 6797."
+    },
+    {
+      "question": "Jakie minimalne max-age wymaga lista HSTS preload?",
+      "options": {
+        "A": "300 s",
+        "B": "86400 s",
+        "C": "2592000 s",
+        "D": "31536000 s (1 rok)"
+      },
+      "correct": "D",
+      "explanation": "Plus includeSubDomains i preload."
+    },
+    {
+      "question": "Czy java.net.http.HttpClient stosuje HSTS?",
+      "options": {
+        "A": "Tylko z preload",
+        "B": "Nie — to mechanizm przeglądarek",
+        "C": "Tak",
+        "D": "Tylko w HTTP/2"
+      },
+      "correct": "B",
+      "explanation": "Bezpieczeństwo przez konfigurację URL."
+    },
+    {
+      "question": "Która właściwość Spring Boot włącza obsługę nagłówków od proxy?",
+      "options": {
+        "A": "server.forward-headers-strategy",
+        "B": "server.ssl.enabled",
+        "C": "server.proxy.enabled",
+        "D": "spring.mvc.forward"
+      },
+      "correct": "A",
+      "explanation": "native lub framework."
+    },
+    {
+      "question": "Której właściwości Tomcat używa do listy zaufanych proxy?",
+      "options": {
+        "A": "server.proxy.list",
+        "B": "server.tomcat.trusted",
+        "C": "spring.security.proxies",
+        "D": "server.tomcat.remoteip.internal-proxies"
+      },
+      "correct": "D",
+      "explanation": "Domyślnie adresy prywatne."
+    },
+    {
+      "question": "Co zwraca request.isSecure() za proxy bez forward headers?",
+      "options": {
+        "A": "zależy od JDK",
+        "B": "false",
+        "C": "true",
+        "D": "null"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki kod HTTP zwykle przekierowuje z HTTP na HTTPS?",
+      "options": {
+        "A": "404",
+        "B": "500",
+        "C": "301",
+        "D": "200"
+      },
+      "correct": "C",
+      "explanation": "Lub 308."
+    },
+    {
+      "question": "Jak Caddy uzyskuje certyfikaty?",
+      "options": {
+        "A": "Z cacerts",
+        "B": "Automatycznie przez ACME",
+        "C": "Nie obsługuje TLS",
+        "D": "Ręcznie"
+      },
+      "correct": "B",
+      "explanation": "Automatic HTTPS."
+    },
+    {
+      "question": "Która dyrektywa nginx włącza OCSP stapling?",
+      "options": {
+        "A": "ssl_stapling on",
+        "B": "ssl_ocsp on",
+        "C": "ocsp_enable",
+        "D": "ssl_verify on"
+      },
+      "correct": "A",
+      "explanation": "Plus ssl_stapling_verify."
+    },
+    {
+      "question": "Od której wersji Spring Boot SSL bundles obsługują przeładowanie?",
+      "options": {
+        "A": "2.7",
+        "B": "3.0",
+        "C": "3.2",
+        "D": "2.5"
+      },
+      "correct": "C",
+      "explanation": "reload-on-rotation."
+    },
+    {
+      "question": "Co się dzieje z /secure w laboratorium bez zaufania do nagłówków?",
+      "options": {
+        "A": "Błąd TLS",
+        "B": "200 OK",
+        "C": "404",
+        "D": "Nieskończona pętla przekierowań"
+      },
+      "correct": "D",
+      "explanation": "Backend widzi http."
+    },
+    {
+      "question": "Jaki adres klienta widzi backend z zaufaniem w laboratorium?",
+      "options": {
+        "A": "brak",
+        "B": "127.0.0.1",
+        "C": "10.0.0.1",
+        "D": "203.0.113.50"
+      },
+      "correct": "D",
+      "explanation": "X-Forwarded-For od proxy."
+    },
+    {
+      "question": "Ile problemów znalazł linter w przykładowej konfiguracji nginx?",
+      "options": {
+        "A": "10",
+        "B": "6",
+        "C": "2",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Dlaczego wyjątek dla /.well-known/acme-challenge na porcie 80?",
+      "options": {
+        "A": "Dla HSTS",
+        "B": "Dla wydajności",
+        "C": "Wyzwanie ACME HTTP-01 musi być dostępne po HTTP",
+        "D": "Dla HTTP/2"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 07/05."
+    },
+    {
+      "question": "Co ryzykujesz, ustawiając internal-proxies=.*?",
+      "options": {
+        "A": "Każdy klient może podrobić IP i schemat nagłówkami",
+        "B": "Brak HTTP/2",
+        "C": "Wolniejsze działanie",
+        "D": "Nic"
+      },
+      "correct": "A",
+      "explanation": "Zaufanie do nagłówków."
+    },
+    {
+      "question": "Bez zaufania, http://…/home — jaki wynik?",
+      "options": {
+        "A": "Błąd TLS",
+        "B": "Końcowo 200 (po przekierowaniach)",
+        "C": "404",
+        "D": "Nieskończona pętla przekierowań"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Proxy terminuje TLS i dodaje X-Forwarded-Proto: https. Backend NIE ufa nagłówkom. Klient pobiera http://api.atlas.test/home. Opisz łańcuch odpowiedzi i wynik."
+    },
+    {
+      "question": "Bez zaufania, http://…/home — jaki status ma pierwsza odpowiedź?",
+      "options": {
+        "A": "404",
+        "B": "302",
+        "C": "200",
+        "D": "301"
+      },
+      "correct": "D",
+      "explanation": "Pierwszy skok.",
+      "code": "Proxy terminuje TLS i dodaje X-Forwarded-Proto: https. Backend NIE ufa nagłówkom. Klient pobiera http://api.atlas.test/home. Opisz łańcuch odpowiedzi i wynik."
+    },
+    {
+      "question": "Bez zaufania, https://…/secure — jaki wynik?",
+      "options": {
+        "A": "Nieskończona pętla przekierowań",
+        "B": "404",
+        "C": "Błąd TLS",
+        "D": "Końcowo 200 (po przekierowaniach)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Proxy terminuje TLS i dodaje X-Forwarded-Proto: https. Backend NIE ufa nagłówkom. Klient pobiera https://api.atlas.test/secure. Opisz łańcuch odpowiedzi i wynik."
+    },
+    {
+      "question": "Bez zaufania, https://…/secure — jaki status ma pierwsza odpowiedź?",
+      "options": {
+        "A": "301",
+        "B": "200",
+        "C": "302",
+        "D": "404"
+      },
+      "correct": "C",
+      "explanation": "Pierwszy skok.",
+      "code": "Proxy terminuje TLS i dodaje X-Forwarded-Proto: https. Backend NIE ufa nagłówkom. Klient pobiera https://api.atlas.test/secure. Opisz łańcuch odpowiedzi i wynik."
+    },
+    {
+      "question": "Bez zaufania, https://…/login — jaki wynik?",
+      "options": {
+        "A": "Końcowo 200 (po przekierowaniach)",
+        "B": "Błąd TLS",
+        "C": "Nieskończona pętla przekierowań",
+        "D": "404"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Proxy terminuje TLS i dodaje X-Forwarded-Proto: https. Backend NIE ufa nagłówkom. Klient pobiera https://api.atlas.test/login. Opisz łańcuch odpowiedzi i wynik."
+    },
+    {
+      "question": "Bez zaufania, https://…/login — jaki status ma pierwsza odpowiedź?",
+      "options": {
+        "A": "200",
+        "B": "404",
+        "C": "301",
+        "D": "302"
+      },
+      "correct": "D",
+      "explanation": "Pierwszy skok.",
+      "code": "Proxy terminuje TLS i dodaje X-Forwarded-Proto: https. Backend NIE ufa nagłówkom. Klient pobiera https://api.atlas.test/login. Opisz łańcuch odpowiedzi i wynik."
+    },
+    {
+      "question": "Z zaufaniem, http://…/home — ile odpowiedzi w łańcuchu?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "6",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Ten sam scenariusz, ale backend ufa X-Forwarded-* od adresu proxy. Klient pobiera http://api.atlas.test/home. Opisz łańcuch."
+    },
+    {
+      "question": "Z zaufaniem, http://…/home — jaki status końcowy?",
+      "options": {
+        "A": "404",
+        "B": "302",
+        "C": "200",
+        "D": "301"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Ten sam scenariusz, ale backend ufa X-Forwarded-* od adresu proxy. Klient pobiera http://api.atlas.test/home. Opisz łańcuch."
+    },
+    {
+      "question": "Z zaufaniem, https://…/secure — ile odpowiedzi w łańcuchu?",
+      "options": {
+        "A": "2",
+        "B": "1",
+        "C": "3",
+        "D": "6"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Ten sam scenariusz, ale backend ufa X-Forwarded-* od adresu proxy. Klient pobiera https://api.atlas.test/secure. Opisz łańcuch."
+    },
+    {
+      "question": "Z zaufaniem, https://…/secure — jaki status końcowy?",
+      "options": {
+        "A": "302",
+        "B": "404",
+        "C": "200",
+        "D": "301"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Ten sam scenariusz, ale backend ufa X-Forwarded-* od adresu proxy. Klient pobiera https://api.atlas.test/secure. Opisz łańcuch."
+    },
+    {
+      "question": "Z zaufaniem, https://…/login — ile odpowiedzi w łańcuchu?",
+      "options": {
+        "A": "3",
+        "B": "6",
+        "C": "1",
+        "D": "2"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Ten sam scenariusz, ale backend ufa X-Forwarded-* od adresu proxy. Klient pobiera https://api.atlas.test/login. Opisz łańcuch."
+    },
+    {
+      "question": "Z zaufaniem, https://…/login — jaki status końcowy?",
+      "options": {
+        "A": "200",
+        "B": "301",
+        "C": "302",
+        "D": "404"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Ten sam scenariusz, ale backend ufa X-Forwarded-* od adresu proxy. Klient pobiera https://api.atlas.test/login. Opisz łańcuch."
+    },
+    {
+      "question": "Jaki adres klienta przyjąć?",
+      "options": {
+        "A": "pierwszy z listy zawsze",
+        "B": "198.51.100.7",
+        "C": "10.20.0.11",
+        "D": "203.0.113.50"
+      },
+      "correct": "D",
+      "explanation": "Pierwszy niezaufany od prawej.",
+      "code": "Za CDN (adres 198.51.100.7) i nginx (10.20.0.11) aplikacja dostaje X-Forwarded-For: 203.0.113.50, 198.51.100.7. Zaufane proxy: 10.20.0.11 i 198.51.100.7. Jaki adres klienta powinna przyjąć aplikacja i dlaczego nie zawsze pierwszy z listy?"
+    },
+    {
+      "question": "Dlaczego nie brać zawsze pierwszego adresu z listy?",
+      "options": {
+        "A": "Bo jest za długi",
+        "B": "Klient może go dopisać sam",
+        "C": "Bo wymaga DNS",
+        "D": "Bo to IPv6"
+      },
+      "correct": "B",
+      "explanation": "Podrabianie nagłówka.",
+      "code": "Za CDN (adres 198.51.100.7) i nginx (10.20.0.11) aplikacja dostaje X-Forwarded-For: 203.0.113.50, 198.51.100.7. Zaufane proxy: 10.20.0.11 i 198.51.100.7. Jaki adres klienta powinna przyjąć aplikacja i dlaczego nie zawsze pierwszy z listy?"
+    },
+    {
+      "question": "Który tryb dla API płatniczego z WAF?",
+      "options": {
+        "A": "Brak TLS",
+        "B": "Passthrough",
+        "C": "Re-encryption",
+        "D": "Tylko HSTS"
+      },
+      "correct": "C",
+      "explanation": "WAF + szyfrowanie trasy.",
+      "code": "Wybierz tryb TLS na brzegu dla: (a) API z danymi płatniczymi wymagającego WAF i szyfrowania całej trasy, (b) usługi, w której tylko aplikacja może widzieć treść (proxy nie może odszyfrować), (c) prostego panelu wewnętrznego za siecią firmy."
+    },
+    {
+      "question": "Który tryb, gdy proxy nie może odszyfrować treści?",
+      "options": {
+        "A": "Passthrough",
+        "B": "HTTP",
+        "C": "Re-encryption",
+        "D": "Terminacja"
+      },
+      "correct": "A",
+      "explanation": "Routing po SNI.",
+      "code": "Wybierz tryb TLS na brzegu dla: (a) API z danymi płatniczymi wymagającego WAF i szyfrowania całej trasy, (b) usługi, w której tylko aplikacja może widzieć treść (proxy nie może odszyfrować), (c) prostego panelu wewnętrznego za siecią firmy."
+    },
+    {
+      "question": "Ile dni to max-age=31536000?",
+      "options": {
+        "A": "366",
+        "B": "365",
+        "C": "30",
+        "D": "31"
+      },
+      "correct": "B",
+      "explanation": "1 rok.",
+      "code": "HSTS: max-age=31536000. Ile to dni? Jaką wartość ustawisz na początek wdrożenia i po co? Jakie warunki musi spełnić domena, by trafić na listę preload?"
+    },
+    {
+      "question": "Który warunek preload jest najbardziej ryzykowny?",
+      "options": {
+        "A": "max-age",
+        "B": "przekierowanie 301",
+        "C": "poprawny certyfikat",
+        "D": "includeSubDomains — obejmuje wszystkie subdomeny"
+      },
+      "correct": "D",
+      "explanation": "Trudne do cofnięcia.",
+      "code": "HSTS: max-age=31536000. Ile to dni? Jaką wartość ustawisz na początek wdrożenia i po co? Jakie warunki musi spełnić domena, by trafić na listę preload?"
+    },
+    {
+      "question": "Która poprawka usuwa pętle przekierowań w aplikacji?",
+      "options": {
+        "A": "X-Forwarded-Proto + forward headers w Spring",
+        "B": "HSTS",
+        "C": "fullchain",
+        "D": "TLS 1.3"
+      },
+      "correct": "A",
+      "explanation": "Aplikacja widzi https.",
+      "code": "Linter znalazł w przykładowej konfiguracji nginx: TLS 1.0/1.1 włączone; brak TLS 1.3; brak nagłówka HSTS; certyfikat bez łańcucha (fullchain?); brak X-Forwarded-Proto do backendu; ruch do backendu niezaszyfrowany (rozważ re-encryption). Ułóż poprawki od najpilniejszej."
+    },
+    {
+      "question": "Która poprawka szyfruje ruch do backendu?",
+      "options": {
+        "A": "301 z HTTP",
+        "B": "HSTS",
+        "C": "proxy_pass https:// z weryfikacją CA (re-encryption)",
+        "D": "OCSP stapling"
+      },
+      "correct": "C",
+      "explanation": "Zero Trust.",
+      "code": "Linter znalazł w przykładowej konfiguracji nginx: TLS 1.0/1.1 włączone; brak TLS 1.3; brak nagłówka HSTS; certyfikat bez łańcucha (fullchain?); brak X-Forwarded-Proto do backendu; ruch do backendu niezaszyfrowany (rozważ re-encryption). Ułóż poprawki od najpilniejszej."
+    }
+  ]
 }
