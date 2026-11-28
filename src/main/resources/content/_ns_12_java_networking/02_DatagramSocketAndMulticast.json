@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Datagram: wyślij i zapomnij",
+      "body": "UDP nie zestawia połączenia, nie potwierdza, nie porządkuje i nie retransmituje — wysyła pojedyncze datagramy, które dotrą raz, wcale albo (rzadziej) dwa razy lub w innej kolejności. W zamian daje brak handshake’u, brak blokowania kolejki przez zgubiony pakiet i możliwość multicastu. Programista Java spotyka UDP w DNS (05), syslog i metrykach (StatsD), QUIC/HTTP/3 (04/11), VoIP i grach, odkrywaniu usług (mDNS, Hazelcast/JGroups multicast) i telemetrii.\n\nW tej lekcji poznasz DatagramSocket i DatagramPacket, granice rozmiaru i obcinanie, brak gwarancji dostarczenia i własne potwierdzenia, MulticastSocket i grupy, DatagramChannel w trybie nieblokującym. Laboratorium uruchamia UdpLab.java w kontenerze eclipse-temurin:25 i mierzy straty pod tc netem loss 10%.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "DatagramSocket i DatagramPacket",
+      "body": "DatagramSocket(port) wiąże gniazdo; send(DatagramPacket z adresem) wysyła jeden datagram, receive(DatagramPacket z buforem) blokuje do odebrania jednego datagramu (granice wiadomości są zachowane — inaczej niż w TCP). Maksymalny ładunek UDP po IPv4 to 65 507 B (65 535 − 20 IP − 8 UDP): w laboratorium 65 507 B — „ok”, odebrano 65507 B; 65 508 B — „SocketException: Message too large”.\n\nW praktyce datagram większy niż MTU ścieżki (zwykle 1500 → 1472 B ładunku) jest fragmentowany przez IP, a zgubienie jednego fragmentu gubi cały datagram; wiele sieci i firewalli fragmenty odrzuca. Bezpieczny rozmiar w internecie to ok. 1200 B (tak robi QUIC i DNS z EDNS). Bufor odbiorczy mniejszy niż datagram obcina go bez wyjątku: wysłano 1200 B do bufora 100 B — getLength() = 100, a reszta: „brak (SocketTimeoutException)”.",
+      "code": null,
+      "image": "netsec/ns12-02-1.svg",
+      "imageAlt": "Datagram. Granice: 1 send = 1 receive: ≤ 65 507 B: praktycznie ≤ 1200 B. Bufor za mały: obcięcie bez błędu: getLength = 100: reszta przepada. Fragmentacja: > MTU: 1 fragment zgubiony: = cały datagram. Laboratorium: JDK 25, eclipse-temurin."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Pocztówki zamiast rozmowy",
+      "body": "TCP to rozmowa telefoniczna: zestawiasz połączenie, druga strona potwierdza, że słyszy, a jeśli coś zagłuszy, powtarzasz. UDP to pocztówki: każda ma adres i krótką treść, wrzucasz do skrzynki i nie wiesz, czy dotarła. Pocztówki mogą przyjść w innej kolejności, niektóre zginą. Jeśli potrzebujesz pewności, numerujesz je i prosisz o odpisanie „dostałem nr 17” — czyli sam budujesz kawałek TCP. Multicast to tablica ogłoszeń: przypinasz jedną kartkę, czytają ją wszyscy, którzy zapisali się do grupy.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Straty pod netem 10%",
+      "body": "Konfiguracja: „qdisc netem 800f: root refcnt 2 limit 1000 delay 2ms loss 10% seed 14374022998962874212”. Nadawca wysłał 1000 datagramów z numerem sekwencyjnym; odbiorca otrzymał 906, zgubionych 94 (9,4%), poza kolejnością 0, pierwsze luki: 22, 28, 35, 48, 55, 79, 86, 94. Ani nadawca, ani odbiorca nie dostali żadnego błędu — jedynym sposobem wykrycia strat jest numeracja w ładunku.\n\nStop-and-wait z własnymi ACK i retransmisją po 50 ms: 200 wiadomości, dostarczono 200, retransmisji 46, duplikatów u odbiorcy 18 (zgubił się ACK, nadawca wysłał ponownie wiadomość, która już dotarła), czas 3387 ms. Niezawodność kosztuje opóźnienie i wymaga deduplikacji po stronie odbiorcy.",
+      "code": null,
+      "image": "netsec/ns12-02-2.svg",
+      "imageAlt": "Straty pod netem 10%. 1000 wysłanych: ~900 odebranych: zero wyjątków: luki tylko z numeracji. Stop-and-wait: ACK + retransmisja 50 ms: 200/200 dostarczonych: ~48 retransmisji. Duplikaty: zgubiony ACK: ponowiona wiadomość: deduplikacja po numerze. Niezawodność kosztuje opóźnienie."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Nadawca i odbiorca z numeracją",
+      "body": "Każdy datagram niesie numer sekwencyjny; odbiorca wykrywa luki, duplikaty i zmianę kolejności.",
+      "code": "// nadawca\ntry (DatagramSocket tx = new DatagramSocket()) {\n  var to = new InetSocketAddress(\"metrics.internal\", 8125);\n  for (int seq = 0; seq < n; seq++) {\n    byte[] b = ByteBuffer.allocate(12).putInt(seq).putLong(value(seq)).array();   // ≤ 1200 B\n    tx.send(new DatagramPacket(b, b.length, to));\n  }\n}\n// odbiorca\ntry (DatagramSocket rx = new DatagramSocket(8125)) {\n  rx.setReceiveBufferSize(4 << 20);               // bufor jądra: przy seriach przepełnienie = straty\n  rx.setSoTimeout(5_000);\n  byte[] buf = new byte[1500];                      // ≥ największy oczekiwany datagram\n  BitSet seen = new BitSet();\n  while (running) {\n    DatagramPacket p = new DatagramPacket(buf, buf.length);\n    rx.receive(p);                                  // jeden datagram, granice zachowane\n    int seq = ByteBuffer.wrap(p.getData(), 0, p.getLength()).getInt();\n    if (seen.get(seq)) duplicates++; else seen.set(seq);\n  }\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: UdpLab.java",
+      "body": "Driver Pythona uruchamia java /lab/UdpLab.java w kontenerze z NET_ADMIN; program sam dodaje i usuwa tc netem na interfejsie lo.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_02_udp_lab.py\n\nsend 65507 B: ok   send 65508 B: SocketException: Message too large\nbufor 100 B dla 1200 B: getLength=100, reszta: brak (SocketTimeoutException)\nport zamknięty, connect(): PortUnreachableException: null\nport zamknięty, bez connect(): SocketTimeoutException: Receive timed out\nmulticast 239.1.2.3: gniazdo0: cena:BTC=101000 | gniazdo1: cena:BTC=101000 | gniazdo2: brak (bez joinGroup)\n  ip maddr: inet 239.1.2.3 users 2\nDatagramChannel nieblokujący, pusto: receive → null; po wysłaniu: od 127.0.0.1, 4 B\nnetem: qdisc netem 800f: root refcnt 2 limit 1000 delay 2ms loss 10% seed 14374022998962874212\nnumerowane: wysłane 1000, odebrane 906, zgubione 94, luki 22,28,35,48,55,79,86,94\nstop-and-wait: 200/200, retransmisje 46, duplikaty 18, 3387 ms\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Kiedy i jak używać UDP",
+      "body": "1. Zadaj pytanie: czy stara wiadomość ma jeszcze wartość? Jeśli nie (pozycja w grze, próbka metryki, ramka głosu) — UDP pasuje; jeśli każda wiadomość musi dotrzeć w kolejności — wybierz TCP lub QUIC.\n2. Rozmiar: ≤ 1200 B na datagram (bez fragmentacji), bufor odbiorczy ≥ największy datagram.\n3. Numeracja i znacznik czasu w każdym datagramie — wykrywanie strat, duplikatów, kolejności, opóźnień.\n4. Niezawodność tylko tam, gdzie potrzebna: ACK/NACK, retransmisja z timeoutem i limitem prób, deduplikacja po numerze u odbiorcy.\n5. Kontrola przeciążenia: nie wysyłaj szybciej, niż sieć i odbiorca przyjmą (pacing), reaguj na straty — UDP nie zrobi tego za ciebie.\n6. Bezpieczeństwo: brak handshake’u = łatwe podszywanie się pod adres źródłowy; uwierzytelniaj wiadomości (HMAC, DTLS), nie odpowiadaj większymi pakietami niż żądanie (amplifikacja).\n7. Monitoring: netstat -su / nstat (UdpRcvbufErrors, InErrors), straty po numeracji.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Błędy, których nie widać",
+      "body": "UDP nie zgłasza strat — nadawca dowiaduje się tylko o błędach lokalnych (zbyt duży datagram, brak trasy). Wyjątek: komunikat ICMP port unreachable od odbiorcy. Jądro przekazuje go aplikacji tylko dla gniazda „połączonego” (connect() ustala stały adres zdalny): w laboratorium połączone gniazdo dostało „PortUnreachableException: null”, a niepołączone — „SocketTimeoutException: Receive timed out”, czyli nic, tylko upływ timeoutu.\n\nDruga ukryta strata to przepełnienie bufora odbiorczego jądra (SO_RCVBUF): gdy aplikacja czyta wolniej niż przychodzą datagramy, nadmiar jest odrzucany i licznik UdpRcvbufErrors rośnie. Typowe przy seriach metryk/logów i pauzach GC odbiorcy. Pomaga większy bufor (setReceiveBufferSize, ograniczony przez net.core.rmem_max), szybka pętla odbioru z przekazaniem pracy innym wątkom i mniej, większych datagramów.",
+      "code": null,
+      "image": "netsec/ns12-02-3.svg",
+      "imageAlt": "Ciche błędy. ICMP port unreachable: connect() → wyjątek: bez connect → timeout: PortUnreachableException. Bufor jądra: pełny → odrzucenia: UdpRcvbufErrors: pauzy GC. Bezpieczeństwo: podrobiony adres: amplifikacja: HMAC / DTLS. Monitoruj nstat i numerację."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Multicast i DatagramChannel",
+      "body": "MulticastSocket.joinGroup(grupa, interfejs) zapisuje gniazdo do grupy (adresy 224.0.0.0/4, lokalne organizacyjnie 239.0.0.0/8); jądro wysyła IGMP membership report, a przełączniki z IGMP snooping dostarczają ruch tylko do zainteresowanych portów. W laboratorium: „gniazdo0: cena:BTC=101000”, „gniazdo1: cena:BTC=101000”, „gniazdo2: brak (bez joinGroup)”, ip maddr: „inet 239.1.2.3 users 2”. TTL multicastu (setTimeToLive) ogranicza zasięg — 1 = tylko sieć lokalna. Multicast zwykle nie działa w chmurze publicznej (VPC AWS bez Transit Gateway multicast) i w wielu sieciach Kubernetes — dlatego Hazelcast czy JGroups w chmurze przełącza się na odkrywanie przez API/DNS.\n\nDatagramChannel (NIO) obsługuje UDP w trybie nieblokującym i z Selectorem (12/03): receive na pustym kanale zwraca null zamiast blokować, po nadejściu danych — „od 127.0.0.1, 4 B”. Kanał pozwala też na join grup (MembershipKey) i wysyłkę bez kopiowania przez ByteBuffer bezpośredni.",
+      "code": null,
+      "image": "netsec/ns12-02-4.svg",
+      "imageAlt": "Multicast i NIO. joinGroup: 239.1.2.3: IGMP: ip maddr: 2 z 3 gniazd. Zasięg: TTL 1: IGMP snooping: brak w VPC / CNI. DatagramChannel: nieblokujący: receive → null: Selector. HTTP/3 i QUIC budują niezawodność nad UDP."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki UDP w Javie",
+      "body": "Bufor DatagramPacket mniejszy niż datagram — obcięcie bez błędu (laboratorium: 100 B z 1200). Ponowne użycie tego samego DatagramPacket bez resetu długości (setLength(buf.length)) — po małym datagramie bufor „kurczy się”. Zakładanie dostarczenia, kolejności i unikalności. Duże datagramy (fragmentacja, odrzucanie przez firewalle). Brak SO_TIMEOUT w receive — wątek wisi na zawsze. Oczekiwanie PortUnreachableException bez connect().\n\nBezpieczeństwo: adres źródłowy UDP łatwo podrobić — nie ufaj mu jako tożsamości; serwer odpowiadający dużą odpowiedzią na małe zapytanie (DNS, NTP monlist, memcached) staje się narzędziem amplifikacji DDoS; brak szyfrowania (używaj DTLS lub QUIC). Wydajność: jeden datagram na wywołanie systemowe — przy dużym ruchu wąskie gardło (pomaga NIO, batching, GSO w nowszych jądrach).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "UDP, QUIC i Java",
+      "body": "HTTP/3 i QUIC (04/11) budują nad UDP wszystko, czego UDP nie ma: szyfrowanie TLS 1.3, potwierdzenia, retransmisje, kontrolę przeciążenia i strumienie bez blokowania czoła kolejki. JDK 26 dodaje HTTP/3 do java.net.http.HttpClient (JEP 517), Netty ma netty-incubator-codec-quic. Pisanie własnej niezawodności nad UDP ma sens w niszach (gry, telemetria, protokoły czasu rzeczywistego); w pozostałych przypadkach wybierz TCP lub QUIC.\n\nW codziennej pracy: klienty StatsD/Micrometer statsd wysyłają metryki po UDP (straty akceptowalne), syslog UDP gubi logi przy przeciążeniu (lepiej TCP/TLS lub agent), JVM rozwiązuje DNS po UDP (z przejściem na TCP dla dużych odpowiedzi), a przy problemach ze stratami sprawdź nstat UdpRcvbufErrors na odbiorcy i tcpdump po obu stronach (09/03).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Odbiorca, który gubi dane i wisi",
+      "body": "Za mały bufor, brak timeoutu, ponowne użycie pakietu, ufanie adresowi źródłowemu, duże datagramy.",
+      "code": "DatagramSocket rx = new DatagramSocket(9999);           // brak SO_TIMEOUT — receive blokuje na zawsze\nbyte[] buf = new byte[100];                              // datagramy mają do 1200 B → obcięte bez błędu\nDatagramPacket p = new DatagramPacket(buf, buf.length);\nwhile (true) {\n  rx.receive(p);                                         // p.getLength() maleje po małym datagramie\n  process(p);                                            // ciężka praca w pętli odbioru → przepełnienie SO_RCVBUF\n  if (p.getAddress().equals(ADMIN)) runCommand(p);       // adres źródłowy da się podrobić\n}\n// nadawca: datagram 60 KB przez internet → fragmentacja, częste straty\n// oczekiwanie PortUnreachableException bez connect()"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Odbiorca odporny",
+      "body": "Bufor na największy datagram, timeout, reset długości, szybka pętla z kolejką, uwierzytelnianie treści.",
+      "code": "try (DatagramSocket rx = new DatagramSocket(9999)) {\n  rx.setReceiveBufferSize(4 << 20);\n  rx.setSoTimeout(1_000);\n  byte[] buf = new byte[1500];\n  DatagramPacket p = new DatagramPacket(buf, buf.length);\n  while (running) {\n    p.setLength(buf.length);                               // reset przed każdym receive\n    try { rx.receive(p); } catch (SocketTimeoutException e) { continue; }\n    byte[] copy = Arrays.copyOf(p.getData(), p.getLength());\n    if (!hmacValid(copy)) { badAuth.increment(); continue; }   // tożsamość z treści, nie z adresu\n    queue.offer(copy);                                     // praca w innych wątkach\n  }\n}\n// nadawca: ≤ 1200 B, numer sekwencyjny + znacznik czasu, pacing\n// niezawodność: ACK + retransmisja z limitem + deduplikacja po numerze (jak stop-and-wait w laboratorium)"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "UDP: pojedyncze datagramy z zachowaniem granic, bez połączenia, potwierdzeń i kolejności. Maks. 65 507 B ładunku (65 508 → „Message too large”), praktycznie ≤ 1200 B. Za mały bufor obcina bez błędu. Straty są ciche: pod netem 10% zgubiono 94/1000 bez żadnego wyjątku — wykrywa je tylko numeracja. PortUnreachableException tylko dla connect(). Własna niezawodność: ACK, retransmisja, deduplikacja (laboratorium: 46 retransmisji, 18 duplikatów, 200/200 dostarczonych). Multicast: joinGroup, IGMP, TTL, zwykle niedostępny w chmurze. DatagramChannel: nieblokujący, receive → null.\n\nŹródła:\nRFC 768 User Datagram Protocol — https://www.rfc-editor.org/rfc/rfc768.html\nRFC 8085 UDP Usage Guidelines — https://www.rfc-editor.org/rfc/rfc8085.html\nJava SE 25: DatagramSocket — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/DatagramSocket.html\nJava SE 25: MulticastSocket — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/MulticastSocket.html\nJava SE 25: DatagramChannel — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/DatagramChannel.html\nLinux man 8 tc-netem — https://man7.org/linux/man-pages/man8/tc-netem.8.html\nCISA: UDP-Based Amplification Attacks — https://www.cisa.gov/news-events/alerts/2014/01/17/udp-based-amplification-attacks",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Brakujące metryki — przygotuj analizę i test poprawki.\nDashboard pokazuje dziury w metrykach StatsD przy szczycie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bufor.",
+      "solution": "Wniosek: Przepełnienie bufora odbiorczego agenta.\nSprawdzenie: nstat UdpRcvbufErrors.\nOdbiór: Większy SO_RCVBUF, agregacja, więcej odbiorców.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obcięte wiadomości — przygotuj analizę i test poprawki.\nJSON z UDP jest ucięty w połowie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 100 B.",
+      "solution": "Wniosek: Bufor DatagramPacket mniejszy niż datagram.\nSprawdzenie: getLength vs oczekiwany rozmiar.\nOdbiór: Bufor ≥ maks. datagram.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kurczący się bufor — przygotuj analizę i test poprawki.\nPo małej wiadomości kolejne są obcinane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Ponowne użycie DatagramPacket bez setLength.\nSprawdzenie: Przegląd kodu.\nOdbiór: setLength(buf.length) przed receive.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wątek wisi — przygotuj analizę i test poprawki.\nOdbiornik nie kończy pracy przy zamykaniu aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Timeout.",
+      "solution": "Wniosek: receive bez SO_TIMEOUT.\nSprawdzenie: jstack.\nOdbiór: setSoTimeout lub close() z innego wątku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Straty w internecie — przygotuj analizę i test poprawki.\nDuże datagramy (8 KB) giną częściej niż małe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. MTU.",
+      "solution": "Wniosek: Fragmentacja IP.\nSprawdzenie: tcpdump: fragmenty.\nOdbiór: ≤ 1200 B.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak błędu przy złym porcie — przygotuj analizę i test poprawki.\nWysyłka do złego portu „działa”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: UDP nie zgłasza błędów bez connect().\nSprawdzenie: tcpdump: ICMP port unreachable.\nOdbiór: connect() lub potwierdzenia aplikacyjne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Multicast w chmurze — przygotuj analizę i test poprawki.\nKlaster Hazelcast nie odnajduje członków w AWS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Multicast.",
+      "solution": "Wniosek: Brak multicastu w VPC.\nSprawdzenie: Logi odkrywania.\nOdbiór: Odkrywanie przez API/DNS (aws, kubernetes).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Multicast tylko w jednym segmencie — przygotuj analizę i test poprawki.\nOdbiorcy w innej podsieci nic nie dostają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zasięg.",
+      "solution": "Wniosek: TTL 1 / brak routingu multicast.\nSprawdzenie: Konfiguracja TTL i routerów.\nOdbiór: TTL i PIM lub unicast.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duplikaty po retransmisji — przygotuj analizę i test poprawki.\nOperacja wykonana dwa razy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: duplikaty.",
+      "solution": "Wniosek: Zgubiony ACK, nadawca ponowił.\nSprawdzenie: Logi z numerami.\nOdbiór: Deduplikacja po numerze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolejność zdarzeń — przygotuj analizę i test poprawki.\nZdarzenia przetwarzane w złej kolejności.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kolejność.",
+      "solution": "Wniosek: UDP nie gwarantuje kolejności.\nSprawdzenie: Numeracja.\nOdbiór: Bufor porządkujący lub TCP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podszyty adres — przygotuj analizę i test poprawki.\nKomenda administracyjna z „zaufanego” adresu wykonana przez atakującego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spoofing.",
+      "solution": "Wniosek: Tożsamość po adresie źródłowym UDP.\nSprawdzenie: Przegląd protokołu.\nOdbiór: HMAC/DTLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Amplifikacja — przygotuj analizę i test poprawki.\nSerwer UDP uczestniczy w DDoS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CISA.",
+      "solution": "Wniosek: Duża odpowiedź na małe zapytanie bez uwierzytelnienia.\nSprawdzenie: Ruch wychodzący.\nOdbiór: Odpowiedź ≤ żądanie, limit, uwierzytelnienie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Syslog gubi logi — przygotuj analizę i test poprawki.\nPrzy incydencie brakuje logów z najważniejszych minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Logi.",
+      "solution": "Wniosek: Syslog po UDP przy przeciążeniu.\nSprawdzenie: Porównanie liczników.\nOdbiór: TCP/TLS lub lokalny agent z buforem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "GC a straty — przygotuj analizę i test poprawki.\nStraty pakietów korelują z pauzami GC odbiorcy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JVM.",
+      "solution": "Wniosek: Pauza → bufor jądra się przepełnia.\nSprawdzenie: Logi GC + UdpRcvbufErrors.\nOdbiór: Większy bufor, krótsze pauzy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zbyt szybki nadawca — przygotuj analizę i test poprawki.\nStraty rosną przy zwiększaniu tempa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8085.",
+      "solution": "Wniosek: Brak kontroli przeciążenia.\nSprawdzenie: Straty vs tempo.\nOdbiór: Pacing, reakcja na straty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Message too large — przygotuj analizę i test poprawki.\nsend rzuca SocketException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Datagram > 65 507 B.\nSprawdzenie: Rozmiar.\nOdbiór: Podział na mniejsze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Firewall blokuje UDP — przygotuj analizę i test poprawki.\nKlient QUIC wraca do TCP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 04/11.",
+      "solution": "Wniosek: UDP/443 zablokowany.\nSprawdzenie: Test UDP.\nOdbiór: Odblokowanie lub akceptacja fallbacku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retransmisja bez limitu — przygotuj analizę i test poprawki.\nNadawca w pętli przy martwym odbiorcy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Niezawodność.",
+      "solution": "Wniosek: Brak limitu prób.\nSprawdzenie: Logi.\nOdbiór: Limit prób i backoff.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NAT i UDP — przygotuj analizę i test poprawki.\nOdpowiedzi UDP przestają docierać po minucie ciszy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NAT.",
+      "solution": "Wniosek: Krótki timeout UDP w NAT.\nSprawdzenie: Czas do zerwania.\nOdbiór: Keepalive co <30 s.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS po TCP — przygotuj analizę i test poprawki.\nDuże odpowiedzi DNS (DNSSEC) wymagają TCP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 05.",
+      "solution": "Wniosek: Flaga TC w odpowiedzi UDP.\nSprawdzenie: dig +tcp.\nOdbiór: Zezwolenie na TCP/53.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zaimplementuj odbiorcę numerowanych datagramów, który raportuje co 10 s: odebrane, zgubione, duplikaty, poza kolejnością i opóźnienie p99 (znacznik czasu w datagramie). Laboratorium: 906/1000, luki 22, 28, 35, 48, 55, 79, 86, 94.",
+      "hint": "BitSet lub okno przesuwne.",
+      "solution": "Datagram: seq (long) + czas wysłania (System.currentTimeMillis lub nanoTime z synchronizacją zegarów). Odbiorca: okno ostatnich N numerów (BitSet przesuwany), maxSeq; nowy seq < maxSeq − N → za stary; już w oknie → duplikat; seq < maxSeq → poza kolejnością. Zgubione = maxSeq + 1 − unikalne (z korektą o okno). Opóźnienie: teraz − czas wysłania do histogramu (HdrHistogram/Micrometer). Raport co 10 s i reset liczników."
+    },
+    {
+      "prompt": "Stop-and-wait: 200 wiadomości, 46 retransmisji, 18 duplikatów, 3387 ms przy loss 10% w obie strony i delay 2 ms. Oszacuj oczekiwaną liczbę retransmisji i wyjaśnij, dlaczego czas jest tak duży. Jak przyspieszyć?",
+      "hint": "Prawdopodobieństwo sukcesu rundy.",
+      "solution": "Runda się udaje, gdy dotrze wiadomość i ACK: 0,9 × 0,9 = 0,81 → oczekiwana liczba prób 1/0,81 ≈ 1,23 → ok. 47 retransmisji na 200 (laboratorium: 46). Duplikaty: wiadomość dotarła, zginął ACK (0,9 × 0,1 ≈ 9% prób). Czas: każda strata kosztuje timeout 50 ms, a każda wiadomość czeka na ACK (RTT ~4 ms) — brak równoległości. Przyspieszenie: okno przesuwne (wiele wiadomości w locie, selektywne ACK), adaptacyjny timeout z RTT, NACK zamiast ACK dla strumieni."
+    },
+    {
+      "prompt": "Zaprojektuj protokół rozsyłania kursów walut do 50 odbiorców w jednej sieci lokalnej (aktualizacja co 100 ms, ważna tylko najnowsza). Uzasadnij multicast vs unicast vs TCP i opisz obsługę strat.",
+      "hint": "Najnowsza wartość wygrywa.",
+      "solution": "Multicast UDP (239.x, TTL 1): jeden datagram dla wszystkich, IGMP snooping ogranicza ruch. Każdy datagram: numer, znacznik czasu, pełny stan (nie delta) — zgubiona aktualizacja jest zastępowana następną po 100 ms, więc retransmisje zbędne. Odbiorca odrzuca starsze numery. Okresowo HMAC dla uwierzytelnienia. TCP do 50 odbiorców = 50 połączeń i blokowanie przez wolnych; unicast UDP = 50 kopii. W chmurze bez multicastu: unicast lub broker (Kafka/Redis pub/sub)."
+    },
+    {
+      "prompt": "Wynik: „PortUnreachableException: null” (connect) vs „SocketTimeoutException: Receive timed out” (bez connect). Wyjaśnij mechanizm i powiedz, kiedy w kliencie UDP warto użyć connect().",
+      "hint": "ICMP i dopasowanie gniazda.",
+      "solution": "Odbiorca bez gniazda na porcie odsyła ICMP port unreachable. Jądro może przypisać ten błąd tylko gniazdu połączonemu z tym adresem zdalnym (connect ustala parę adresów), więc kolejne receive/send zgłasza PortUnreachableException; gniazdo niepołączone (wiele adresów) błędu nie dostaje — widzi tylko timeout. connect() warto użyć w kliencie rozmawiającym z jednym serwerem (DNS, metryki do jednego agenta): szybka detekcja martwego serwera, filtrowanie datagramów od innych nadawców, nieco mniejszy narzut send."
+    },
+    {
+      "prompt": "Agent metryk gubi 5% datagramów tylko w szczycie, a nstat pokazuje rosnący UdpRcvbufErrors. Zaproponuj trzy zmiany w odbiorcy Java i jedną po stronie nadawców.",
+      "hint": "Bufor, pętla, rozmiar.",
+      "solution": "Odbiorca: setReceiveBufferSize(16 MB) i podniesienie net.core.rmem_max; pętla odbioru bez przetwarzania (kopiuj do kolejki, inne wątki agregują); kilka gniazd z SO_REUSEPORT na wielu wątkach (DatagramChannel z setOption(StandardSocketOptions.SO_REUSEPORT)). Nadawcy: agregacja po stronie klienta (Micrometer step) i pakowanie wielu metryk w jeden datagram ≤ 1200 B — mniej datagramów na sekundę."
+    },
+    {
+      "prompt": "Serwer UDP odpowiada na zapytanie 40 B odpowiedzią 4000 B bez uwierzytelnienia. Oceń ryzyko i zaprojektuj zabezpieczenia.",
+      "hint": "Amplifikacja 100×.",
+      "solution": "Atakujący podrabia adres źródłowy ofiary i wysyła małe zapytania — serwer zalewa ofiarę 100× większym ruchem (amplifikacja, jak DNS/NTP/memcached). Zabezpieczenia: odpowiedź nie większa niż żądanie przed weryfikacją klienta (mechanizm cookie/token jak w QUIC Retry, DNS cookies), uwierzytelnienie (HMAC), limit odpowiedzi per adres, nasłuch tylko w sieci wewnętrznej, monitoring ruchu wychodzącego."
+    },
+    {
+      "prompt": "Napisz odbiór UDP na DatagramChannel z Selectorem, obsługujący dwa porty naraz w jednym wątku. Laboratorium: pusty receive → null.",
+      "hint": "configureBlocking(false), register OP_READ.",
+      "solution": "Dwa DatagramChannel.open().bind(port), configureBlocking(false), register(selector, OP_READ, nazwa). Pętla: selector.select(1000); dla każdego wybranego klucza: ch = key.channel(); while ((from = ch.receive(buf.clear())) != null) { buf.flip(); handle(key.attachment(), from, buf); }. receive w trybie nieblokującym zwraca null, gdy nie ma więcej datagramów — tak opróżniasz kolejkę po jednym select."
+    },
+    {
+      "prompt": "Klaster Hazelcast działa lokalnie (multicast), ale w Kubernetes członkowie się nie widzą. Wyjaśnij przyczynę na podstawie wiedzy o multicaście i podaj konfigurację zastępczą.",
+      "hint": "CNI i chmura.",
+      "solution": "Większość sieci Kubernetes (CNI w chmurze, VPC) nie przenosi multicastu między węzłami, a IGMP/routing multicast nie jest skonfigurowany — joinGroup działa lokalnie, ale pakiety nie docierają do innych podów. Zastępczo: hazelcast.network.join.multicast.enabled=false, kubernetes.enabled=true (odkrywanie przez API Kubernetes lub DNS headless service), w AWS — discovery aws (tagi). Ogólnie: odkrywanie przez rejestr/DNS zamiast multicastu."
+    },
+    {
+      "prompt": "Porównaj dla telemetrii z 10 000 urządzeń: UDP bez potwierdzeń, UDP z własnymi ACK, TCP, QUIC/HTTP/3, MQTT. Kryteria: straty, koszt na urządzeniu, NAT, bezpieczeństwo.",
+      "hint": "Kompromisy.",
+      "solution": "UDP bez ACK: najtańszy, straty akceptowalne dla próbek, brak bezpieczeństwa bez DTLS, NAT wymaga keepalive. UDP z ACK: własny kod, ryzyko błędów, sens tylko w niszach. TCP: niezawodny, utrzymanie 10 000 połączeń na serwerze (NIO/Netty), TLS dodaje koszt handshake. QUIC: niezawodny, szyfrowany, migracja połączeń przy zmianie sieci (mobilne), nowsze biblioteki. MQTT (nad TCP/TLS): gotowy protokół IoT z QoS 0/1/2, retained messages, broker — zwykle najlepszy wybór dla urządzeń."
+    },
+    {
+      "prompt": "Napisz test integracyjny odbiorcy UDP pod stratami bez uprawnień do tc (CI bez NET_ADMIN). Jak zasymulować straty, duplikaty i zmianę kolejności?",
+      "hint": "Proxy UDP w teście.",
+      "solution": "Między nadawcą a odbiorcą w teście uruchom mały proxy UDP (DatagramSocket na losowym porcie), który z zadanym ziarnem Random odrzuca 10% datagramów, duplikuje 2% i opóźnia 5% (kolejka z czasem wysłania) — deterministyczny i bez uprawnień. Asercje: raport odbiorcy (zgubione, duplikaty, poza kolejnością) zgodny z licznikami proxy; dla protokołu z ACK — wszystkie wiadomości dostarczone dokładnie raz. Toxiproxy obsługuje tylko TCP."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Brakujące metryki — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "receive bez SO_TIMEOUT",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Bufor DatagramPacket mniejszy niż datagram"
+      },
+      "correct": "C",
+      "explanation": "Bufor.",
+      "code": "Dashboard pokazuje dziury w metrykach StatsD przy szczycie."
+    },
+    {
+      "question": "Brakujące metryki — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu",
+        "B": "nstat UdpRcvbufErrors",
+        "C": "jstack",
+        "D": "getLength vs oczekiwany rozmiar"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bufor.",
+      "code": "Dashboard pokazuje dziury w metrykach StatsD przy szczycie."
+    },
+    {
+      "question": "Brakujące metryki — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "B": "setLength(buf.length) przed receive",
+        "C": "setSoTimeout lub close() z innego wątku",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bufor.",
+      "code": "Dashboard pokazuje dziury w metrykach StatsD przy szczycie."
+    },
+    {
+      "question": "Obcięte wiadomości — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "receive bez SO_TIMEOUT",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Bufor DatagramPacket mniejszy niż datagram"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 100 B.",
+      "code": "JSON z UDP jest ucięty w połowie."
+    },
+    {
+      "question": "Obcięte wiadomości — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getLength vs oczekiwany rozmiar",
+        "B": "jstack",
+        "C": "Przegląd kodu",
+        "D": "nstat UdpRcvbufErrors"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 100 B.",
+      "code": "JSON z UDP jest ucięty w połowie."
+    },
+    {
+      "question": "Obcięte wiadomości — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setSoTimeout lub close() z innego wątku",
+        "B": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "C": "setLength(buf.length) przed receive",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 100 B.",
+      "code": "JSON z UDP jest ucięty w połowie."
+    },
+    {
+      "question": "Kurczący się bufor — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bufor DatagramPacket mniejszy niż datagram",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "receive bez SO_TIMEOUT",
+        "D": "Przepełnienie bufora odbiorczego agenta"
+      },
+      "correct": "B",
+      "explanation": "Pułapka.",
+      "code": "Po małej wiadomości kolejne są obcinane."
+    },
+    {
+      "question": "Kurczący się bufor — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nstat UdpRcvbufErrors",
+        "B": "jstack",
+        "C": "Przegląd kodu",
+        "D": "getLength vs oczekiwany rozmiar"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Po małej wiadomości kolejne są obcinane."
+    },
+    {
+      "question": "Kurczący się bufor — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setLength(buf.length) przed receive",
+        "B": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "C": "Bufor ≥ maks. datagram",
+        "D": "setSoTimeout lub close() z innego wątku"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Po małej wiadomości kolejne są obcinane."
+    },
+    {
+      "question": "Wątek wisi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przepełnienie bufora odbiorczego agenta",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "Bufor DatagramPacket mniejszy niż datagram",
+        "D": "receive bez SO_TIMEOUT"
+      },
+      "correct": "D",
+      "explanation": "Timeout.",
+      "code": "Odbiornik nie kończy pracy przy zamykaniu aplikacji."
+    },
+    {
+      "question": "Wątek wisi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getLength vs oczekiwany rozmiar",
+        "B": "Przegląd kodu",
+        "C": "jstack",
+        "D": "nstat UdpRcvbufErrors"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Timeout.",
+      "code": "Odbiornik nie kończy pracy przy zamykaniu aplikacji."
+    },
+    {
+      "question": "Wątek wisi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "B": "setSoTimeout lub close() z innego wątku",
+        "C": "setLength(buf.length) przed receive",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Timeout.",
+      "code": "Odbiornik nie kończy pracy przy zamykaniu aplikacji."
+    },
+    {
+      "question": "Straty w internecie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bufor DatagramPacket mniejszy niż datagram",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Fragmentacja IP"
+      },
+      "correct": "D",
+      "explanation": "MTU.",
+      "code": "Duże datagramy (8 KB) giną częściej niż małe."
+    },
+    {
+      "question": "Straty w internecie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump: fragmenty",
+        "B": "nstat UdpRcvbufErrors",
+        "C": "getLength vs oczekiwany rozmiar",
+        "D": "Przegląd kodu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. MTU.",
+      "code": "Duże datagramy (8 KB) giną częściej niż małe."
+    },
+    {
+      "question": "Straty w internecie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setLength(buf.length) przed receive",
+        "B": "≤ 1200 B",
+        "C": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. MTU.",
+      "code": "Duże datagramy (8 KB) giną częściej niż małe."
+    },
+    {
+      "question": "Brak błędu przy złym porcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne użycie DatagramPacket bez setLength",
+        "B": "Przepełnienie bufora odbiorczego agenta",
+        "C": "UDP nie zgłasza błędów bez connect()",
+        "D": "Bufor DatagramPacket mniejszy niż datagram"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Wysyłka do złego portu „działa”."
+    },
+    {
+      "question": "Brak błędu przy złym porcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getLength vs oczekiwany rozmiar",
+        "B": "tcpdump: ICMP port unreachable",
+        "C": "nstat UdpRcvbufErrors",
+        "D": "Przegląd kodu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Wysyłka do złego portu „działa”."
+    },
+    {
+      "question": "Brak błędu przy złym porcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connect() lub potwierdzenia aplikacyjne",
+        "B": "setLength(buf.length) przed receive",
+        "C": "Bufor ≥ maks. datagram",
+        "D": "Większy SO_RCVBUF, agregacja, więcej odbiorców"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Wysyłka do złego portu „działa”."
+    },
+    {
+      "question": "Multicast w chmurze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bufor DatagramPacket mniejszy niż datagram",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Brak multicastu w VPC"
+      },
+      "correct": "D",
+      "explanation": "Multicast.",
+      "code": "Klaster Hazelcast nie odnajduje członków w AWS."
+    },
+    {
+      "question": "Multicast w chmurze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu",
+        "B": "getLength vs oczekiwany rozmiar",
+        "C": "Logi odkrywania",
+        "D": "nstat UdpRcvbufErrors"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Multicast.",
+      "code": "Klaster Hazelcast nie odnajduje członków w AWS."
+    },
+    {
+      "question": "Multicast w chmurze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "B": "setLength(buf.length) przed receive",
+        "C": "Odkrywanie przez API/DNS (aws, kubernetes)",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Multicast.",
+      "code": "Klaster Hazelcast nie odnajduje członków w AWS."
+    },
+    {
+      "question": "Multicast tylko w jednym segmencie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne użycie DatagramPacket bez setLength",
+        "B": "TTL 1 / brak routingu multicast",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Bufor DatagramPacket mniejszy niż datagram"
+      },
+      "correct": "B",
+      "explanation": "Zasięg.",
+      "code": "Odbiorcy w innej podsieci nic nie dostają."
+    },
+    {
+      "question": "Multicast tylko w jednym segmencie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getLength vs oczekiwany rozmiar",
+        "B": "nstat UdpRcvbufErrors",
+        "C": "Przegląd kodu",
+        "D": "Konfiguracja TTL i routerów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zasięg.",
+      "code": "Odbiorcy w innej podsieci nic nie dostają."
+    },
+    {
+      "question": "Multicast tylko w jednym segmencie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TTL i PIM lub unicast",
+        "B": "setLength(buf.length) przed receive",
+        "C": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zasięg.",
+      "code": "Odbiorcy w innej podsieci nic nie dostają."
+    },
+    {
+      "question": "Duplikaty po retransmisji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne użycie DatagramPacket bez setLength",
+        "B": "Zgubiony ACK, nadawca ponowił",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Bufor DatagramPacket mniejszy niż datagram"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: duplikaty.",
+      "code": "Operacja wykonana dwa razy."
+    },
+    {
+      "question": "Duplikaty po retransmisji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getLength vs oczekiwany rozmiar",
+        "B": "nstat UdpRcvbufErrors",
+        "C": "Przegląd kodu",
+        "D": "Logi z numerami"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: duplikaty.",
+      "code": "Operacja wykonana dwa razy."
+    },
+    {
+      "question": "Duplikaty po retransmisji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deduplikacja po numerze",
+        "B": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "C": "Bufor ≥ maks. datagram",
+        "D": "setLength(buf.length) przed receive"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: duplikaty.",
+      "code": "Operacja wykonana dwa razy."
+    },
+    {
+      "question": "Kolejność zdarzeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bufor DatagramPacket mniejszy niż datagram",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "UDP nie gwarantuje kolejności",
+        "D": "Przepełnienie bufora odbiorczego agenta"
+      },
+      "correct": "C",
+      "explanation": "Kolejność.",
+      "code": "Zdarzenia przetwarzane w złej kolejności."
+    },
+    {
+      "question": "Kolejność zdarzeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu",
+        "B": "getLength vs oczekiwany rozmiar",
+        "C": "nstat UdpRcvbufErrors",
+        "D": "Numeracja"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kolejność.",
+      "code": "Zdarzenia przetwarzane w złej kolejności."
+    },
+    {
+      "question": "Kolejność zdarzeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "B": "Bufor porządkujący lub TCP",
+        "C": "setLength(buf.length) przed receive",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kolejność.",
+      "code": "Zdarzenia przetwarzane w złej kolejności."
+    },
+    {
+      "question": "Podszyty adres — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tożsamość po adresie źródłowym UDP",
+        "B": "Bufor DatagramPacket mniejszy niż datagram",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Ponowne użycie DatagramPacket bez setLength"
+      },
+      "correct": "A",
+      "explanation": "Spoofing.",
+      "code": "Komenda administracyjna z „zaufanego” adresu wykonana przez atakującego."
+    },
+    {
+      "question": "Podszyty adres — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nstat UdpRcvbufErrors",
+        "B": "Przegląd kodu",
+        "C": "Przegląd protokołu",
+        "D": "getLength vs oczekiwany rozmiar"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spoofing.",
+      "code": "Komenda administracyjna z „zaufanego” adresu wykonana przez atakującego."
+    },
+    {
+      "question": "Podszyty adres — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "HMAC/DTLS",
+        "B": "Bufor ≥ maks. datagram",
+        "C": "setLength(buf.length) przed receive",
+        "D": "Większy SO_RCVBUF, agregacja, więcej odbiorców"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spoofing.",
+      "code": "Komenda administracyjna z „zaufanego” adresu wykonana przez atakującego."
+    },
+    {
+      "question": "Amplifikacja — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przepełnienie bufora odbiorczego agenta",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "Bufor DatagramPacket mniejszy niż datagram",
+        "D": "Duża odpowiedź na małe zapytanie bez uwierzytelnienia"
+      },
+      "correct": "D",
+      "explanation": "CISA.",
+      "code": "Serwer UDP uczestniczy w DDoS."
+    },
+    {
+      "question": "Amplifikacja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu",
+        "B": "nstat UdpRcvbufErrors",
+        "C": "Ruch wychodzący",
+        "D": "getLength vs oczekiwany rozmiar"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CISA.",
+      "code": "Serwer UDP uczestniczy w DDoS."
+    },
+    {
+      "question": "Amplifikacja — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setLength(buf.length) przed receive",
+        "B": "Odpowiedź ≤ żądanie, limit, uwierzytelnienie",
+        "C": "Bufor ≥ maks. datagram",
+        "D": "Większy SO_RCVBUF, agregacja, więcej odbiorców"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CISA.",
+      "code": "Serwer UDP uczestniczy w DDoS."
+    },
+    {
+      "question": "Syslog gubi logi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bufor DatagramPacket mniejszy niż datagram",
+        "B": "Syslog po UDP przy przeciążeniu",
+        "C": "Ponowne użycie DatagramPacket bez setLength",
+        "D": "Przepełnienie bufora odbiorczego agenta"
+      },
+      "correct": "B",
+      "explanation": "Logi.",
+      "code": "Przy incydencie brakuje logów z najważniejszych minut."
+    },
+    {
+      "question": "Syslog gubi logi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nstat UdpRcvbufErrors",
+        "B": "Przegląd kodu",
+        "C": "getLength vs oczekiwany rozmiar",
+        "D": "Porównanie liczników"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Logi.",
+      "code": "Przy incydencie brakuje logów z najważniejszych minut."
+    },
+    {
+      "question": "Syslog gubi logi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TCP/TLS lub lokalny agent z buforem",
+        "B": "Bufor ≥ maks. datagram",
+        "C": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "D": "setLength(buf.length) przed receive"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Logi.",
+      "code": "Przy incydencie brakuje logów z najważniejszych minut."
+    },
+    {
+      "question": "GC a straty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przepełnienie bufora odbiorczego agenta",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "Pauza → bufor jądra się przepełnia",
+        "D": "Bufor DatagramPacket mniejszy niż datagram"
+      },
+      "correct": "C",
+      "explanation": "JVM.",
+      "code": "Straty pakietów korelują z pauzami GC odbiorcy."
+    },
+    {
+      "question": "GC a straty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu",
+        "B": "nstat UdpRcvbufErrors",
+        "C": "Logi GC + UdpRcvbufErrors",
+        "D": "getLength vs oczekiwany rozmiar"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JVM.",
+      "code": "Straty pakietów korelują z pauzami GC odbiorcy."
+    },
+    {
+      "question": "GC a straty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większy bufor, krótsze pauzy",
+        "B": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "C": "setLength(buf.length) przed receive",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JVM.",
+      "code": "Straty pakietów korelują z pauzami GC odbiorcy."
+    },
+    {
+      "question": "Zbyt szybki nadawca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne użycie DatagramPacket bez setLength",
+        "B": "Brak kontroli przeciążenia",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Bufor DatagramPacket mniejszy niż datagram"
+      },
+      "correct": "B",
+      "explanation": "RFC 8085.",
+      "code": "Straty rosną przy zwiększaniu tempa."
+    },
+    {
+      "question": "Zbyt szybki nadawca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getLength vs oczekiwany rozmiar",
+        "B": "Przegląd kodu",
+        "C": "nstat UdpRcvbufErrors",
+        "D": "Straty vs tempo"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8085.",
+      "code": "Straty rosną przy zwiększaniu tempa."
+    },
+    {
+      "question": "Zbyt szybki nadawca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setLength(buf.length) przed receive",
+        "B": "Bufor ≥ maks. datagram",
+        "C": "Pacing, reakcja na straty",
+        "D": "Większy SO_RCVBUF, agregacja, więcej odbiorców"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8085.",
+      "code": "Straty rosną przy zwiększaniu tempa."
+    },
+    {
+      "question": "Message too large — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne użycie DatagramPacket bez setLength",
+        "B": "Datagram > 65 507 B",
+        "C": "Bufor DatagramPacket mniejszy niż datagram",
+        "D": "Przepełnienie bufora odbiorczego agenta"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "send rzuca SocketException."
+    },
+    {
+      "question": "Message too large — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu",
+        "B": "nstat UdpRcvbufErrors",
+        "C": "getLength vs oczekiwany rozmiar",
+        "D": "Rozmiar"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "send rzuca SocketException."
+    },
+    {
+      "question": "Message too large — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Podział na mniejsze",
+        "B": "setLength(buf.length) przed receive",
+        "C": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "send rzuca SocketException."
+    },
+    {
+      "question": "Firewall blokuje UDP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne użycie DatagramPacket bez setLength",
+        "B": "Przepełnienie bufora odbiorczego agenta",
+        "C": "Bufor DatagramPacket mniejszy niż datagram",
+        "D": "UDP/443 zablokowany"
+      },
+      "correct": "D",
+      "explanation": "04/11.",
+      "code": "Klient QUIC wraca do TCP."
+    },
+    {
+      "question": "Firewall blokuje UDP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test UDP",
+        "B": "Przegląd kodu",
+        "C": "getLength vs oczekiwany rozmiar",
+        "D": "nstat UdpRcvbufErrors"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 04/11.",
+      "code": "Klient QUIC wraca do TCP."
+    },
+    {
+      "question": "Firewall blokuje UDP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Bufor ≥ maks. datagram",
+        "B": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "C": "Odblokowanie lub akceptacja fallbacku",
+        "D": "setLength(buf.length) przed receive"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 04/11.",
+      "code": "Klient QUIC wraca do TCP."
+    },
+    {
+      "question": "Retransmisja bez limitu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne użycie DatagramPacket bez setLength",
+        "B": "Brak limitu prób",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Bufor DatagramPacket mniejszy niż datagram"
+      },
+      "correct": "B",
+      "explanation": "Niezawodność.",
+      "code": "Nadawca w pętli przy martwym odbiorcy."
+    },
+    {
+      "question": "Retransmisja bez limitu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu",
+        "B": "nstat UdpRcvbufErrors",
+        "C": "Logi",
+        "D": "getLength vs oczekiwany rozmiar"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Niezawodność.",
+      "code": "Nadawca w pętli przy martwym odbiorcy."
+    },
+    {
+      "question": "Retransmisja bez limitu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit prób i backoff",
+        "B": "setLength(buf.length) przed receive",
+        "C": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Niezawodność.",
+      "code": "Nadawca w pętli przy martwym odbiorcy."
+    },
+    {
+      "question": "NAT i UDP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przepełnienie bufora odbiorczego agenta",
+        "B": "Bufor DatagramPacket mniejszy niż datagram",
+        "C": "Ponowne użycie DatagramPacket bez setLength",
+        "D": "Krótki timeout UDP w NAT"
+      },
+      "correct": "D",
+      "explanation": "NAT.",
+      "code": "Odpowiedzi UDP przestają docierać po minucie ciszy."
+    },
+    {
+      "question": "NAT i UDP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nstat UdpRcvbufErrors",
+        "B": "Czas do zerwania",
+        "C": "Przegląd kodu",
+        "D": "getLength vs oczekiwany rozmiar"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NAT.",
+      "code": "Odpowiedzi UDP przestają docierać po minucie ciszy."
+    },
+    {
+      "question": "NAT i UDP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setLength(buf.length) przed receive",
+        "B": "Większy SO_RCVBUF, agregacja, więcej odbiorców",
+        "C": "Keepalive co <30 s",
+        "D": "Bufor ≥ maks. datagram"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NAT.",
+      "code": "Odpowiedzi UDP przestają docierać po minucie ciszy."
+    },
+    {
+      "question": "DNS po TCP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bufor DatagramPacket mniejszy niż datagram",
+        "B": "Ponowne użycie DatagramPacket bez setLength",
+        "C": "Przepełnienie bufora odbiorczego agenta",
+        "D": "Flaga TC w odpowiedzi UDP"
+      },
+      "correct": "D",
+      "explanation": "05.",
+      "code": "Duże odpowiedzi DNS (DNSSEC) wymagają TCP."
+    },
+    {
+      "question": "DNS po TCP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dig +tcp",
+        "B": "getLength vs oczekiwany rozmiar",
+        "C": "nstat UdpRcvbufErrors",
+        "D": "Przegląd kodu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 05.",
+      "code": "Duże odpowiedzi DNS (DNSSEC) wymagają TCP."
+    },
+    {
+      "question": "DNS po TCP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "setLength(buf.length) przed receive",
+        "B": "Zezwolenie na TCP/53",
+        "C": "Bufor ≥ maks. datagram",
+        "D": "Większy SO_RCVBUF, agregacja, więcej odbiorców"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 05.",
+      "code": "Duże odpowiedzi DNS (DNSSEC) wymagają TCP."
+    },
+    {
+      "question": "Czy UDP zachowuje granice wiadomości?",
+      "options": {
+        "A": "Nie",
+        "B": "Tylko w multicast",
+        "C": "Tak — jeden receive to jeden datagram",
+        "D": "Tylko w IPv6"
+      },
+      "correct": "C",
+      "explanation": "Inaczej niż TCP."
+    },
+    {
+      "question": "Jaki jest maksymalny ładunek UDP po IPv4?",
+      "options": {
+        "A": "65 507 B",
+        "B": "65 535 B",
+        "C": "1472 B",
+        "D": "1500 B"
+      },
+      "correct": "A",
+      "explanation": "65 535 − 20 − 8."
+    },
+    {
+      "question": "Co zgłosiła Java przy datagramie 65 508 B?",
+      "options": {
+        "A": "ok",
+        "B": "SocketException: Message too large",
+        "C": "PortUnreachableException",
+        "D": "SocketTimeoutException"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki jest bezpieczny rozmiar datagramu w internecie?",
+      "options": {
+        "A": "64 KB",
+        "B": "100 B",
+        "C": "9000 B",
+        "D": "Około 1200 B"
+      },
+      "correct": "D",
+      "explanation": "QUIC, DNS."
+    },
+    {
+      "question": "Co się dzieje z datagramem większym niż bufor DatagramPacket?",
+      "options": {
+        "A": "Rzuca wyjątek",
+        "B": "Jest dzielony na dwa receive",
+        "C": "Jest obcinany bez błędu",
+        "D": "Jest odrzucany z ICMP"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile datagramów zgubiono przy netem loss 10% w laboratorium?",
+      "options": {
+        "A": "1000",
+        "B": "10",
+        "C": "0",
+        "D": "94"
+      },
+      "correct": "D",
+      "explanation": "Na 1000."
+    },
+    {
+      "question": "Czy nadawca dostał wyjątek przy stratach?",
+      "options": {
+        "A": "Nie — straty są ciche",
+        "B": "Tylko przy 50%",
+        "C": "Tak, IOException",
+        "D": "Tak, PortUnreachable"
+      },
+      "correct": "A",
+      "explanation": "Numeracja."
+    },
+    {
+      "question": "Kiedy Java zgłasza PortUnreachableException?",
+      "options": {
+        "A": "Zawsze",
+        "B": "Dla gniazda po connect(), po ICMP port unreachable",
+        "C": "Nigdy",
+        "D": "Tylko w multicast"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zwrócił receive bez connect() przy zamkniętym porcie?",
+      "options": {
+        "A": "PortUnreachableException: null",
+        "B": "SocketTimeoutException: Receive timed out",
+        "C": "EOF",
+        "D": "0 B"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Skąd biorą się duplikaty w stop-and-wait?",
+      "options": {
+        "A": "Multicast",
+        "B": "Za duży bufor",
+        "C": "Zgubiony ACK — nadawca ponawia dostarczoną wiadomość",
+        "D": "Błąd jądra"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile retransmisji wykonał stop-and-wait dla 200 wiadomości?",
+      "options": {
+        "A": "0",
+        "B": "200",
+        "C": "2",
+        "D": "46"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która metoda zapisuje gniazdo do grupy multicast?",
+      "options": {
+        "A": "joinGroup",
+        "B": "bind",
+        "C": "connect",
+        "D": "setTimeToLive"
+      },
+      "correct": "A",
+      "explanation": "MulticastSocket."
+    },
+    {
+      "question": "Jaki zakres to multicast organizacyjnie lokalny?",
+      "options": {
+        "A": "10.0.0.0/8",
+        "B": "127.0.0.0/8",
+        "C": "239.0.0.0/8",
+        "D": "169.254.0.0/16"
+      },
+      "correct": "C",
+      "explanation": "RFC 2365."
+    },
+    {
+      "question": "Co ogranicza zasięg multicastu?",
+      "options": {
+        "A": "Port",
+        "B": "SO_TIMEOUT",
+        "C": "SO_RCVBUF",
+        "D": "TTL"
+      },
+      "correct": "D",
+      "explanation": "setTimeToLive."
+    },
+    {
+      "question": "Który protokół zgłasza członkostwo w grupie?",
+      "options": {
+        "A": "DHCP",
+        "B": "IGMP",
+        "C": "ICMP",
+        "D": "ARP"
+      },
+      "correct": "B",
+      "explanation": "ip maddr."
+    },
+    {
+      "question": "Czy gniazdo bez joinGroup dostało wiadomość multicast w laboratorium?",
+      "options": {
+        "A": "Nie",
+        "B": "Duplikat",
+        "C": "Tylko połowę",
+        "D": "Tak"
+      },
+      "correct": "A",
+      "explanation": "JDK wyłącza IP_MULTICAST_ALL."
+    },
+    {
+      "question": "Co zwraca receive nieblokującego DatagramChannel bez danych?",
+      "options": {
+        "A": "Pusty adres",
+        "B": "0",
+        "C": "null",
+        "D": "Wyjątek"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Który licznik jądra pokazuje przepełnienie bufora UDP?",
+      "options": {
+        "A": "IpForwDatagrams",
+        "B": "TcpExtListenOverflows",
+        "C": "IcmpOutEchos",
+        "D": "UdpRcvbufErrors"
+      },
+      "correct": "D",
+      "explanation": "nstat."
+    },
+    {
+      "question": "Dlaczego adres źródłowy UDP nie jest tożsamością?",
+      "options": {
+        "A": "Łatwo go podrobić",
+        "B": "Zmienia się co pakiet",
+        "C": "Nie istnieje",
+        "D": "Jest szyfrowany"
+      },
+      "correct": "A",
+      "explanation": "Spoofing."
+    },
+    {
+      "question": "Co buduje QUIC nad UDP?",
+      "options": {
+        "A": "Multicast",
+        "B": "Szyfrowanie, potwierdzenia, kontrolę przeciążenia i strumienie",
+        "C": "DNS",
+        "D": "Tylko kompresję"
+      },
+      "correct": "B",
+      "explanation": "04/11."
+    },
+    {
+      "question": "Jak wykryć duplikat?",
+      "options": {
+        "A": "Nie da się",
+        "B": "Po adresie źródłowym",
+        "C": "Numer już widziany w oknie",
+        "D": "Po rozmiarze"
+      },
+      "correct": "C",
+      "explanation": "Numeracja.",
+      "code": "Zaimplementuj odbiorcę numerowanych datagramów, który raportuje co 10 s: odebrane, zgubione, duplikaty, poza kolejnością i opóźnienie p99 (znacznik czasu w datagramie). Laboratorium: 906/1000, luki 22, 28, 35, 48, 55, 79, 86, 94."
+    },
+    {
+      "question": "Skąd opóźnienie?",
+      "options": {
+        "A": "Z DNS",
+        "B": "Z TCP",
+        "C": "Z ICMP",
+        "D": "Znacznik czasu nadawcy w datagramie"
+      },
+      "correct": "D",
+      "explanation": "Ładunek.",
+      "code": "Zaimplementuj odbiorcę numerowanych datagramów, który raportuje co 10 s: odebrane, zgubione, duplikaty, poza kolejnością i opóźnienie p99 (znacznik czasu w datagramie). Laboratorium: 906/1000, luki 22, 28, 35, 48, 55, 79, 86, 94."
+    },
+    {
+      "question": "Ile wynosi szansa udanej rundy?",
+      "options": {
+        "A": "0,9",
+        "B": "0,81",
+        "C": "0,5",
+        "D": "0,99"
+      },
+      "correct": "B",
+      "explanation": "0,9 × 0,9.",
+      "code": "Stop-and-wait: 200 wiadomości, 46 retransmisji, 18 duplikatów, 3387 ms przy loss 10% w obie strony i delay 2 ms. Oszacuj oczekiwaną liczbę retransmisji i wyjaśnij, dlaczego czas jest tak duży. Jak przyspieszyć?"
+    },
+    {
+      "question": "Co najbardziej przyspieszy przesył?",
+      "options": {
+        "A": "Okno przesuwne (wiele wiadomości w locie)",
+        "B": "Większe datagramy 64 KB",
+        "C": "Dłuższy timeout",
+        "D": "Wyłączenie ACK"
+      },
+      "correct": "A",
+      "explanation": "Równoległość.",
+      "code": "Stop-and-wait: 200 wiadomości, 46 retransmisji, 18 duplikatów, 3387 ms przy loss 10% w obie strony i delay 2 ms. Oszacuj oczekiwaną liczbę retransmisji i wyjaśnij, dlaczego czas jest tak duży. Jak przyspieszyć?"
+    },
+    {
+      "question": "Dlaczego pełny stan zamiast delty?",
+      "options": {
+        "A": "Kompresja",
+        "B": "Szyfrowanie",
+        "C": "Mniejszy rozmiar",
+        "D": "Zgubiona aktualizacja nie psuje kolejnych"
+      },
+      "correct": "D",
+      "explanation": "Odporność.",
+      "code": "Zaprojektuj protokół rozsyłania kursów walut do 50 odbiorców w jednej sieci lokalnej (aktualizacja co 100 ms, ważna tylko najnowsza). Uzasadnij multicast vs unicast vs TCP i opisz obsługę strat."
+    },
+    {
+      "question": "Co odbiorca robi ze starszym numerem?",
+      "options": {
+        "A": "Odrzuca",
+        "B": "Prosi o retransmisję",
+        "C": "Stosuje",
+        "D": "Zamyka gniazdo"
+      },
+      "correct": "A",
+      "explanation": "Najnowsza wygrywa.",
+      "code": "Zaprojektuj protokół rozsyłania kursów walut do 50 odbiorców w jednej sieci lokalnej (aktualizacja co 100 ms, ważna tylko najnowsza). Uzasadnij multicast vs unicast vs TCP i opisz obsługę strat."
+    },
+    {
+      "question": "Co wysyła host przy braku gniazda na porcie UDP?",
+      "options": {
+        "A": "SYN-ACK",
+        "B": "ICMP port unreachable",
+        "C": "RST",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "ICMP.",
+      "code": "Wynik: „PortUnreachableException: null” (connect) vs „SocketTimeoutException: Receive timed out” (bez connect). Wyjaśnij mechanizm i powiedz, kiedy w kliencie UDP warto użyć connect()."
+    },
+    {
+      "question": "Dodatkowa zaleta connect() w UDP?",
+      "options": {
+        "A": "Kolejność",
+        "B": "Gwarancja dostarczenia",
+        "C": "Odbiór tylko od wskazanego adresu",
+        "D": "Szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "Filtrowanie.",
+      "code": "Wynik: „PortUnreachableException: null” (connect) vs „SocketTimeoutException: Receive timed out” (bez connect). Wyjaśnij mechanizm i powiedz, kiedy w kliencie UDP warto użyć connect()."
+    },
+    {
+      "question": "Co oznacza UdpRcvbufErrors?",
+      "options": {
+        "A": "Zły port",
+        "B": "Odrzucenia przez pełny bufor odbiorczy",
+        "C": "Błędy sum kontrolnych",
+        "D": "Straty w sieci"
+      },
+      "correct": "B",
+      "explanation": "Bufor.",
+      "code": "Agent metryk gubi 5% datagramów tylko w szczycie, a nstat pokazuje rosnący UdpRcvbufErrors. Zaproponuj trzy zmiany w odbiorcy Java i jedną po stronie nadawców."
+    },
+    {
+      "question": "Co zrobić w pętli odbioru?",
+      "options": {
+        "A": "Tylko odbiór i przekazanie do kolejki",
+        "B": "Parsowanie i zapis do bazy",
+        "C": "Sleep",
+        "D": "Logowanie każdego pakietu"
+      },
+      "correct": "A",
+      "explanation": "Szybkość.",
+      "code": "Agent metryk gubi 5% datagramów tylko w szczycie, a nstat pokazuje rosnący UdpRcvbufErrors. Zaproponuj trzy zmiany w odbiorcy Java i jedną po stronie nadawców."
+    },
+    {
+      "question": "Na czym polega amplifikacja?",
+      "options": {
+        "A": "Szyfrowanie ruchu",
+        "B": "Kompresja",
+        "C": "Multicast",
+        "D": "Mała prośba z podrobionym adresem → duża odpowiedź do ofiary"
+      },
+      "correct": "D",
+      "explanation": "DDoS.",
+      "code": "Serwer UDP odpowiada na zapytanie 40 B odpowiedzią 4000 B bez uwierzytelnienia. Oceń ryzyko i zaprojektuj zabezpieczenia."
+    },
+    {
+      "question": "Jak QUIC się przed tym broni?",
+      "options": {
+        "A": "Nie broni",
+        "B": "Multicastem",
+        "C": "Limit odpowiedzi przed weryfikacją adresu (Retry/token)",
+        "D": "TCP"
+      },
+      "correct": "C",
+      "explanation": "RFC 9000.",
+      "code": "Serwer UDP odpowiada na zapytanie 40 B odpowiedzią 4000 B bez uwierzytelnienia. Oceń ryzyko i zaprojektuj zabezpieczenia."
+    },
+    {
+      "question": "Co zwraca receive, gdy kolejka pusta?",
+      "options": {
+        "A": "−1",
+        "B": "0",
+        "C": "Wyjątek",
+        "D": "null"
+      },
+      "correct": "D",
+      "explanation": "Nieblokujący.",
+      "code": "Napisz odbiór UDP na DatagramChannel z Selectorem, obsługujący dwa porty naraz w jednym wątku. Laboratorium: pusty receive → null."
+    },
+    {
+      "question": "Jakie zdarzenie rejestrujesz?",
+      "options": {
+        "A": "OP_ACCEPT",
+        "B": "OP_READ",
+        "C": "OP_WRITE zawsze",
+        "D": "OP_CONNECT"
+      },
+      "correct": "B",
+      "explanation": "UDP.",
+      "code": "Napisz odbiór UDP na DatagramChannel z Selectorem, obsługujący dwa porty naraz w jednym wątku. Laboratorium: pusty receive → null."
+    },
+    {
+      "question": "Dlaczego multicast nie działa między podami?",
+      "options": {
+        "A": "Sieć/CNI nie przenosi multicastu",
+        "B": "Brak portu 5701",
+        "C": "Zły TTL zawsze",
+        "D": "Błąd Hazelcasta"
+      },
+      "correct": "A",
+      "explanation": "Infrastruktura.",
+      "code": "Klaster Hazelcast działa lokalnie (multicast), ale w Kubernetes członkowie się nie widzą. Wyjaśnij przyczynę na podstawie wiedzy o multicaście i podaj konfigurację zastępczą."
+    },
+    {
+      "question": "Czym zastąpić multicast?",
+      "options": {
+        "A": "Broadcastem",
+        "B": "Większym TTL",
+        "C": "Odkrywaniem przez API Kubernetes / DNS headless",
+        "D": "ICMP"
+      },
+      "correct": "C",
+      "explanation": "Discovery.",
+      "code": "Klaster Hazelcast działa lokalnie (multicast), ale w Kubernetes członkowie się nie widzą. Wyjaśnij przyczynę na podstawie wiedzy o multicaście i podaj konfigurację zastępczą."
+    },
+    {
+      "question": "Który wybór zwykle najlepszy dla IoT?",
+      "options": {
+        "A": "MQTT nad TLS",
+        "B": "FTP",
+        "C": "Multicast",
+        "D": "Własny UDP z ACK"
+      },
+      "correct": "A",
+      "explanation": "Gotowy protokół.",
+      "code": "Porównaj dla telemetrii z 10 000 urządzeń: UDP bez potwierdzeń, UDP z własnymi ACK, TCP, QUIC/HTTP/3, MQTT. Kryteria: straty, koszt na urządzeniu, NAT, bezpieczeństwo."
+    },
+    {
+      "question": "Co daje QUIC przy urządzeniach mobilnych?",
+      "options": {
+        "A": "Multicast",
+        "B": "Migrację połączeń przy zmianie sieci",
+        "C": "Mniejsze MTU",
+        "D": "Brak szyfrowania"
+      },
+      "correct": "B",
+      "explanation": "Connection ID.",
+      "code": "Porównaj dla telemetrii z 10 000 urządzeń: UDP bez potwierdzeń, UDP z własnymi ACK, TCP, QUIC/HTTP/3, MQTT. Kryteria: straty, koszt na urządzeniu, NAT, bezpieczeństwo."
+    },
+    {
+      "question": "Jak symulować straty bez tc?",
+      "options": {
+        "A": "connect()",
+        "B": "Większy bufor",
+        "C": "Toxiproxy",
+        "D": "Proxy UDP w teście z losowym odrzucaniem"
+      },
+      "correct": "D",
+      "explanation": "Bez uprawnień.",
+      "code": "Napisz test integracyjny odbiorcy UDP pod stratami bez uprawnień do tc (CI bez NET_ADMIN). Jak zasymulować straty, duplikaty i zmianę kolejności?"
+    },
+    {
+      "question": "Po co ziarno Random?",
+      "options": {
+        "A": "Multicast",
+        "B": "Szybkość",
+        "C": "Powtarzalność testu",
+        "D": "Szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "Determinizm.",
+      "code": "Napisz test integracyjny odbiorcy UDP pod stratami bez uprawnień do tc (CI bez NET_ADMIN). Jak zasymulować straty, duplikaty i zmianę kolejności?"
+    }
+  ]
 }
