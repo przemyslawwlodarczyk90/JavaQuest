@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Czas to infrastruktura",
+      "body": "Serwer API ma zegar przestawiony o dwa dni. Skutki: klienci TLS odrzucają jego certyfikat („not yet valid” albo „expired”), tokeny JWT, które wystawia, są od razu przeterminowane u odbiorców, logowanie Kerberos/AD przestaje działać, korelacja logów w SIEM pokazuje zdarzenia w złej kolejności, a zadania cron uruchamiają się nie wtedy, kiedy trzeba. Wszystko to bez jednej zmiany w kodzie.\n\nW tej lekcji poznasz NTP (UDP 123): pakiet, cztery znaczniki czasu, offset i opóźnienie, stratum, wybór źródeł i odrzucanie „fałszywych zegarów”, chrony i systemd-timesyncd, bezpieczny NTS, PTP w zarysie, czas w kontenerach oraz różnicę między zegarem ściennym a monotonicznym w Javie. Laboratorium uruchamia serwery NTP z przesuniętymi zegarami i pokazuje skutki złego czasu dla TLS, JWT, Kerberosa i Javy.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "NTP: cztery znaczniki czasu",
+      "body": "Klient wysyła pakiet (48 B, tryb 3) ze znacznikiem T1 (czas wysłania wg klienta). Serwer zapisuje T2 (odbiór) i T3 (wysłanie odpowiedzi, tryb 4) wg swojego zegara i odsyła także T1 (origin). Klient notuje T4 (odbiór). Offset θ = ((T2 − T1) + (T3 − T4)) / 2 — o ile zegar klienta odbiega od serwera; opóźnienie δ = (T4 − T1) − (T3 − T2) — czas podróży w obie strony bez czasu przetwarzania na serwerze.\n\nW laboratorium serwer z zegarem przesuniętym o +250 ms i opóźnieniem 20 ms w każdą stronę dał offset 249,9 ms i opóźnienie 41,1 ms — dokładnie. Wzór zakłada symetrię ścieżki: przy opóźnieniu 60 ms tylko w jedną stronę i prawdziwym offsecie 0 klient obliczył 30,5 ms — błąd równy połowie asymetrii. Znaczniki NTP liczą sekundy od 1900 roku (różnica do epoki Uniksa: 2208988800 s); era 32-bitowa kończy się w 2036 roku.",
+      "code": null,
+      "image": "netsec/ns08-05-1.svg",
+      "imageAlt": "Cztery znaczniki NTP. Klient: T1 wysłanie: T4 odbiór: tryb 3. Serwer: T2 odbiór: T3 wysłanie: tryb 4, origin = T1. Wynik: θ = ((T2−T1)+(T3−T4))/2: δ = (T4−T1)−(T3−T2): asymetria → błąd δ/2. Laboratorium: +250 ms zmierzone dokładnie; asymetria 60 ms → błąd 30 ms."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Telefon do zegarynki z opóźnieniem",
+      "body": "Dzwonisz do kolegi i pytasz o godzinę. Notujesz, kiedy zadałeś pytanie (T1) i kiedy usłyszałeś odpowiedź (T4); kolega podaje, kiedy usłyszał pytanie (T2) i kiedy odpowiedział (T3). Jeśli rozmowa w obie strony trwała tyle samo, wiesz dokładnie, o ile Twój zegarek się spieszy. Jeśli głos do niego szedł dłużej niż z powrotem (asymetryczna trasa), pomylisz się o połowę różnicy — i nie masz jak tego wykryć z jednego pomiaru. Gdy pytasz czterech kolegów, a jeden twierdzi, że jest pojutrze — odrzucasz go, bo trzech pozostałych zgadza się ze sobą.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Wybór źródeł i odrzucenie fałszywego zegara",
+      "body": "Cztery serwery z laboratorium:\n\nntp1: offset 10,1 ms, stratum 2\nntp2: offset -4,9 ms, stratum 2\nntp3: offset 4,1 ms, stratum 2\nzly: offset 172800 s (2 doby), stratum 1\n\nKażde źródło wyznacza przedział [θ − δ/2 − błąd, θ + δ/2 + błąd]. Algorytm przecięcia (Marzullo, w ntpd i chrony) szuka punktu wspólnego dla największej liczby przedziałów: zgodziło się 3 źródeł (ntp1, ntp2, ntp3), a „zly” został odrzucony jako falseticker — mimo że ogłaszał lepszy stratum 1. Wniosek praktyczny: co najmniej 4 niezależne źródła; przy 2 źródłach nie wiadomo, które kłamie.",
+      "code": null,
+      "image": "netsec/ns08-05-2.svg",
+      "imageAlt": "Wybór źródeł. Zgodne: ntp1, ntp2, ntp3: przedziały się przecinają: ± kilka ms. Falseticker: zly, stratum 1: +2 doby: odrzucony (x). Zasada: ≥ 4 źródła: algorytm przecięcia: stratum ≠ prawda. Przy dwóch źródłach nie wiadomo, które kłamie."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "chrony: konfiguracja i diagnoza",
+      "body": "chrony to domyślny klient NTP w RHEL, Fedorze, Ubuntu 25+ i wielu obrazach chmurowych. Konfiguracja źródeł, NTS, ograniczenie skoków i polecenia diagnostyczne.",
+      "code": "# /etc/chrony/chrony.conf\nserver time.cloudflare.com iburst nts       # NTS: uwierzytelnione źródło\nserver ptbtime1.ptb.de iburst nts\npool 2.pl.pool.ntp.org iburst maxsources 2\nserver 169.254.169.123 iburst prefer         # lokalne źródło w chmurze (AWS Time Sync)\nmakestep 1.0 3                               # skok tylko przy starcie, potem płynna korekta\nrtcsync\n\nchronyc tracking        # offset systemu, stratum, częstotliwość, Leap status\nchronyc sources -v      # źródła: * wybrane, + łączone, - odrzucone, x falseticker, ? nieosiągalne\nchronyc authdata        # stan NTS\ntimedatectl status      # „System clock synchronized: yes”\n\n# Windows: w32tm /query /status ; w32tm /stripchart /computer:time.windows.com"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: NTP i skutki złego czasu",
+      "body": "Skrypt Pythona: serwery NTP na UDP (pakiet RFC 5905) z przesuniętymi zegarami i sztucznym opóźnieniem, klient liczący θ i δ, algorytm przecięcia; openssl verify -attime certyfikatu ważnego 1 dzień, weryfikacja JWT HS256 z tolerancją 60 s, reguła 5 minut Kerberosa i program Javy z Clock.offset.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns08_05_ntp_lab.py\n\nSerwer +250 ms, 20 ms w każdą stronę: θ = 249,9 ms, δ = 41,1 ms (pakiet 48 B, tryb 4, v4, refid GPS)\nAsymetria 60/0 ms, prawdziwy offset 0: θ = 30,5 ms\nWybór źródeł: zgodne ntp1, ntp2, ntp3; odrzucony: zly (+2 doby)\nTLS (openssl verify -attime): teraz OK, +2 dni „certificate has expired”, −2 dni „certificate is not yet valid”\nJava checkValidity z Clock.offset: 0 → OK, +2 d → CertificateExpiredException, −2 d → CertificateNotYetValidException\nJWT (exp = +15 min, leeway 60 s): teraz ok, +2 d expired, −2 d not yet valid, −30 s ok\nKerberos (5 min): odchylenie 4 min OK, 6 min KRB_AP_ERR_SKEW\nJava sleep(200): zegar ścienny 202 ms, monotoniczny 201 ms\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Czas w infrastrukturze — lista kontrolna",
+      "body": "1. Każdy host (VM, węzeł Kubernetes, urządzenie sieciowe) synchronizuje czas przez chrony/timesyncd/w32time — brak wyjątków.\n2. Co najmniej 4 źródła lub lokalne źródło dostawcy chmury (AWS 169.254.169.123, GCP metadata.google.internal, Azure host) plus zapasowe.\n3. Wewnętrzne serwery NTP (stratum 2–3) dla sieci bez dostępu do Internetu; zapora wpuszcza UDP 123 tylko do nich.\n4. NTS tam, gdzie źródła są w Internecie; ograniczenie skoków (makestep tylko przy starcie).\n5. Kontenery nie ustawiają czasu — dzielą zegar jądra hosta; synchronizuj węzły, nie pody.\n6. Monitoring: alert przy |offset| > 100 ms lub „unsynchronised” (node_exporter: node_timex_offset_seconds, node_timex_sync_status).\n7. Logi w UTC z dokładnością do ms i strefą (ISO 8601) — korelacja w SIEM.\n8. Tolerancje w aplikacjach: leeway dla JWT (30–60 s), nie godziny.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Stratum, sekunda przestępna i NTS",
+      "body": "Stratum to odległość od źródła odniesienia: stratum 0 — zegar atomowy, GPS (nie w sieci); stratum 1 — serwer podłączony bezpośrednio do takiego źródła (refid np. GPS, PPS); stratum 2 — synchronizuje się ze stratum 1 itd.; 16 — niezsynchronizowany. Niższy stratum nie oznacza dokładniejszego zegara dla Ciebie — liczy się opóźnienie, stabilność i zgodność z innymi źródłami (laboratorium: stratum 1 był kłamcą).\n\nSekunda przestępna (leap second): bity LI w nagłówku zapowiadają wstawienie sekundy; duzi dostawcy stosują „leap smear” (rozłożenie sekundy na 24 h) — nie mieszaj źródeł smear i non-smear. Klasyczny NTP nie ma uwierzytelnienia (opcjonalne klucze symetryczne rzadko używane), więc atakujący na ścieżce może przesunąć zegar. NTS (Network Time Security, RFC 8915) wymienia klucze przez TLS 1.3 (NTS-KE, TCP 4460), a pakiety NTP chroni rozszerzeniami z uwierzytelnieniem AEAD. Klient sprawdza też, czy origin w odpowiedzi to jego T1 — laboratorium to weryfikuje.",
+      "code": null,
+      "image": "netsec/ns08-05-3.svg",
+      "imageAlt": "Hierarchia i bezpieczeństwo. Stratum: 0: GPS, atom: 1: serwer przy źródle: 16: brak synchronizacji. Klasyczny NTP: bez uwierzytelnienia: podmiana odpowiedzi: origin = T1. NTS: NTS-KE TLS 1.3 (4460): AEAD w pakietach: RFC 8915. chrony + NTS + lokalne źródło dostawcy chmury."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie zły czas boli Java developera",
+      "body": "TLS: certyfikat ważny od–do; zegar klienta w przyszłości → „expired”, w przeszłości → „not yet valid” (laboratorium: openssl i Java X509Certificate.checkValidity dały te same wyniki). Krótkie certyfikaty (90 dni, wkrótce 47) i OCSP z ważnością godzin czynią to jeszcze bardziej wrażliwym.\n\nJWT i OAuth: exp, nbf, iat; biblioteki (Nimbus, jjwt, Spring Security) mają tolerancję zegara (clock skew, domyślnie 60 s w Spring Security) — przy rozjechanych zegarach tokeny są odrzucane. Kerberos/AD: odchylenie > 5 min → KRB_AP_ERR_SKEW. TOTP (MFA): okna 30 s. Podpisy AWS SigV4: ±15 min. Bazy i systemy rozproszone: znaczniki czasu wersji, TTL, rozstrzyganie konfliktów „ostatni zapis wygrywa”, lease w Kafce i ZooKeeperze/etcd — opierają się na zegarach. Logi i śledzenie: spany z różnych hostów w złej kolejności.",
+      "code": null,
+      "image": "netsec/ns08-05-4.svg",
+      "imageAlt": "Skutki złego czasu. TLS: +2 d: expired: −2 d: not yet valid: Java to samo. Tokeny: JWT exp/nbf ± 60 s: TOTP 30 s: SigV4 15 min. Kerberos i logi: 5 min skew: kolejność zdarzeń: cron, TTL, lease. W Javie: Clock jako zależność, nanoTime do odcinków."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Zegar ścienny do mierzenia czasu",
+      "body": "System.currentTimeMillis() i Instant.now() to zegar ścienny — może skoczyć w przód lub w tył przy korekcie NTP, ręcznej zmianie lub wznowieniu VM. Mierzenie czasu wykonania, timeoutów i odstępów zegarem ściennym daje ujemne czasy, zawieszone timery lub przedwczesne wygaśnięcia. Do odcinków czasu używaj System.nanoTime() (monotoniczny, bez związku z datą); w laboratorium oba pokazały ~200 ms, ale tylko nanoTime jest odporny na skok zegara.\n\nInne pułapki: testy zależne od Instant.now() (zamiast wstrzykniętego Clock), zakładanie zsynchronizowanych zegarów między serwerami (porównywanie znaczników z dwóch hostów co do milisekundy), duża tolerancja „na wszelki wypadek” (leeway 1 h maskuje problem i wydłuża życie skradzionego tokenu), kontenery z SYS_TIME, które przestawiają zegar całego węzła, VM bez synchronizacji po wznowieniu ze snapshotu, wyłączony NTP „bo blokował zaporę”.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Clock w Javie, PTP i czas w kontenerach",
+      "body": "java.time.Clock jako zależność: produkcja Clock.systemUTC(), testy Clock.fixed lub Clock.offset (laboratorium tak symulowało przesunięty zegar). Spring: bean Clock wstrzykiwany do serwisów; Spring Security JwtTimestampValidator przyjmuje Clock i clockSkew. Duration i Instant do logiki biznesowej, nanoTime do pomiaru wydajności (lub Micrometer Timer).\n\nPTP (IEEE 1588, Precision Time Protocol) daje dokładność mikro- i nanosekundową dzięki znacznikom sprzętowym w kartach sieciowych — giełdy (MiFID II wymaga 100 µs), telekomunikacja 5G, przemysł; chrony obsługuje PTP i znaczniki sprzętowe. Kontenery: brak przestrzeni nazw czasu dla zegara ściennego (time namespace w Linuksie obejmuje tylko zegary monotoniczne/boottime), więc pod widzi czas węzła — problemy z czasem w Kubernetes to problemy węzła.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Czas na skróty",
+      "body": "Pomiar zegarem ściennym, Instant.now() w logice bez możliwości testowania, ogromna tolerancja JWT i wyłączona synchronizacja w obrazie.",
+      "code": "long start = System.currentTimeMillis();\ncallPartner();\nlong took = System.currentTimeMillis() - start;      // ujemne po korekcie zegara\n\nboolean expired(Token t) {\n  return Instant.now().isAfter(t.expiresAt());      // nie da się przetestować\n}\n\nNimbusJwtDecoder d = NimbusJwtDecoder.withJwkSetUri(uri).build();\nd.setJwtValidator(new JwtTimestampValidator(Duration.ofHours(2)));  // „żeby nie było błędów”\n\n# Dockerfile węzła/VM\nRUN systemctl disable chronyd"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Czas mierzony i wstrzykiwany poprawnie",
+      "body": "nanoTime do odcinków, Clock jako zależność, rozsądna tolerancja i monitoring offsetu.",
+      "code": "long t0 = System.nanoTime();\ncallPartner();\nDuration took = Duration.ofNanos(System.nanoTime() - t0);   // monotoniczny\n\n@Service\nclass TokenService {\n  private final Clock clock;                       // Clock.systemUTC() w produkcji\n  TokenService(Clock clock) { this.clock = clock; }\n  boolean expired(Token t) { return Instant.now(clock).isAfter(t.expiresAt()); }\n}\n// test: new TokenService(Clock.fixed(Instant.parse(\"2026-11-28T10:00:00Z\"), ZoneOffset.UTC))\n\nvar v = new JwtTimestampValidator(Duration.ofSeconds(60));\nv.setClock(clock);\n\n# alert (Prometheus)\nabs(node_timex_offset_seconds) > 0.1 or node_timex_sync_status == 0"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "NTP: UDP 123, pakiet 48 B, znaczniki T1–T4; θ = ((T2−T1)+(T3−T4))/2, δ = (T4−T1)−(T3−T2); asymetria ścieżki daje błąd równy połowie różnicy. Stratum = odległość od źródła odniesienia, nie gwarancja jakości. Kilka źródeł (≥ 4) i algorytm przecięcia odrzucają falsetickery. chrony + NTS (RFC 8915) to dziś standard; w chmurze lokalne źródło dostawcy. Zły czas psuje TLS, JWT, Kerberos (5 min), TOTP, SigV4, logi. W Javie: Clock jako zależność, nanoTime do odcinków, rozsądny clock skew. Kontenery dzielą zegar z węzłem.\n\nŹródła:\nRFC 5905 NTPv4 — https://www.rfc-editor.org/rfc/rfc5905.html\nRFC 8915 Network Time Security — https://www.rfc-editor.org/rfc/rfc8915.html\nRFC 8633 NTP Best Current Practices — https://www.rfc-editor.org/rfc/rfc8633.html\nchrony documentation — https://chrony-project.org/documentation.html\nAWS Time Sync Service — https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/set-time.html\nJava java.time.Clock — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/Clock.html\nSpring Security JwtTimestampValidator — https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Certyfikat „not yet valid” — przygotuj analizę i test poprawki.\nJeden serwer aplikacji odrzuca nowo wdrożony certyfikat partnera jako jeszcze nieważny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: −2 dni.",
+      "solution": "Wniosek: Zegar serwera opóźniony.\nSprawdzenie: Porównać date -u / chronyc tracking z wzorcem.\nOdbiór: Synchronizacja NTP i alert na offset.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tokeny od razu przeterminowane — przygotuj analizę i test poprawki.\nUżytkownicy jednego węzła dostają 401 zaraz po zalogowaniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: +2 dni → expired.",
+      "solution": "Wniosek: Zegar węzła z resource serverem w przyszłości.\nSprawdzenie: Porównać iat tokenu z czasem węzła.\nOdbiór: Naprawa NTP; tolerancja 60 s, nie godziny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "KRB_AP_ERR_SKEW — przygotuj analizę i test poprawki.\nLogowanie do aplikacji z SSO Kerberos nie działa z jednego serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 6 min → błąd.",
+      "solution": "Wniosek: Odchylenie zegara powyżej 5 minut.\nSprawdzenie: w32tm /stripchart lub chronyc tracking.\nOdbiór: Synchronizacja z kontrolerem domeny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kłamiący serwer stratum 1 — przygotuj analizę i test poprawki.\nPo dodaniu nowego „dokładnego” źródła część hostów przesunęła zegar.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: odrzucony mimo stratum 1.",
+      "solution": "Wniosek: Fałszywe źródło przy zbyt małej liczbie źródeł.\nSprawdzenie: chronyc sources -v (x = falseticker).\nOdbiór: Co najmniej 4 źródła, usunięcie złego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa źródła — przygotuj analizę i test poprawki.\nHost ma dwa serwery NTP, które różnią się o 3 s; chrony waha się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Algorytm przecięcia.",
+      "solution": "Wniosek: Przy dwóch źródłach nie da się wskazać kłamcy.\nSprawdzenie: Sprawdzić konfigurację źródeł.\nOdbiór: 4 źródła lub źródło dostawcy + zapasowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ujemny czas wykonania — przygotuj analizę i test poprawki.\nMetryki pokazują ujemne czasy odpowiedzi w nocy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zegar monotoniczny.",
+      "solution": "Wniosek: Pomiar currentTimeMillis i korekta zegara.\nSprawdzenie: Zestawić z logami chrony.\nOdbiór: System.nanoTime lub Micrometer Timer.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logi w złej kolejności — przygotuj analizę i test poprawki.\nW SIEM odpowiedź pojawia się przed żądaniem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Korelacja.",
+      "solution": "Wniosek: Rozjechane zegary hostów.\nSprawdzenie: Porównać offsety hostów.\nOdbiór: NTP wszędzie, znaczniki UTC z ms.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod z SYS_TIME — przygotuj analizę i test poprawki.\nPo wdrożeniu nowego poda zegar całego węzła się przestawił.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontenery dzielą zegar.",
+      "solution": "Wniosek: Kontener z uprawnieniem CAP_SYS_TIME zmienia zegar jądra.\nSprawdzenie: Przejrzeć securityContext.\nOdbiór: Usunąć CAP_SYS_TIME, synchronizacja na węźle.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "VM po snapshocie — przygotuj analizę i test poprawki.\nPo przywróceniu VM ze snapshotu z tygodnia aplikacja odrzuca wszystkie tokeny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Skok przy starcie.",
+      "solution": "Wniosek: Zegar VM cofnięty do czasu snapshotu.\nSprawdzenie: date -u po starcie.\nOdbiór: makestep przy starcie, integracja z hiperwizorem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NTP zablokowany na zaporze — przygotuj analizę i test poprawki.\nSerwery w sieci prywatnej powoli dryfują.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Infrastruktura.",
+      "solution": "Wniosek: Brak dostępu do UDP 123.\nSprawdzenie: chronyc sources pokazuje ?.\nOdbiór: Wewnętrzne serwery NTP lub źródło dostawcy chmury.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TOTP nie działa — przygotuj analizę i test poprawki.\nKody MFA użytkownika są odrzucane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Okno TOTP.",
+      "solution": "Wniosek: Zegar telefonu lub serwera rozjechany o ponad okno 30 s.\nSprawdzenie: Porównać czas serwera z wzorcem.\nOdbiór: NTP na serwerze, tolerancja ±1 okno.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SigV4 odrzucony — przygotuj analizę i test poprawki.\nWywołania AWS kończą się RequestTimeTooSkewed.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Źródło dostawcy.",
+      "solution": "Wniosek: Zegar hosta przesunięty ponad 15 minut.\nSprawdzenie: Sprawdzić offset.\nOdbiór: Synchronizacja (AWS Time Sync 169.254.169.123).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Leeway 2 godziny — przygotuj analizę i test poprawki.\nAudyt: walidator JWT ma tolerancję 2 h.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 16.",
+      "solution": "Wniosek: Maskowanie problemów z czasem, dłuższe życie skradzionych tokenów.\nSprawdzenie: Przegląd konfiguracji.\nOdbiór: 60 s + naprawa NTP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Mieszanie smear i non-smear — przygotuj analizę i test poprawki.\nW noc sekundy przestępnej zegary hostów rozjechały się o ułamki sekundy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sekunda przestępna.",
+      "solution": "Wniosek: Mieszanie źródeł z leap smear i bez.\nSprawdzenie: Sprawdzić źródła.\nOdbiór: Jednolite źródła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Atak na NTP — przygotuj analizę i test poprawki.\nKtoś w sieci przesuwa czas hostów, by ożywić wygasły certyfikat.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8915.",
+      "solution": "Wniosek: Nieuwierzytelniony NTP podatny na podmianę odpowiedzi.\nSprawdzenie: Sprawdzić źródła i ruch UDP 123.\nOdbiór: NTS, wiele źródeł, ograniczenie skoków.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test zależny od daty — przygotuj analizę i test poprawki.\nTest przestaje przechodzić 1 marca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. java.time.Clock.",
+      "solution": "Wniosek: Logika z Instant.now() bez wstrzykniętego Clock.\nSprawdzenie: Przejrzeć kod.\nOdbiór: Clock jako zależność, Clock.fixed w testach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cron dwa razy — przygotuj analizę i test poprawki.\nZadanie nocne uruchomiło się dwa razy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. makestep tylko przy starcie.",
+      "solution": "Wniosek: Skok zegara wstecz przez godzinę wykonania.\nSprawdzenie: Logi chrony.\nOdbiór: Płynna korekta (slew) i idempotencja zadań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Asymetryczne łącze — przygotuj analizę i test poprawki.\nOddział przez łącze satelitarne ma stały offset ~40 ms.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: błąd = połowa asymetrii.",
+      "solution": "Wniosek: Asymetria opóźnień w obie strony.\nSprawdzenie: Porównać opóźnienia tam i z powrotem.\nOdbiór: Lokalny serwer NTP lub źródło GPS w oddziale.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Giełda i MiFID II — przygotuj analizę i test poprawki.\nRegulator wymaga znaczników z dokładnością 100 µs.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. IEEE 1588.",
+      "solution": "Wniosek: NTP przez sieć nie wystarcza.\nSprawdzenie: Pomiar dokładności.\nOdbiór: PTP ze znacznikami sprzętowymi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rok 2036 — przygotuj analizę i test poprawki.\nUrządzenie IoT z NTP pokazuje rok 1900 po aktualizacji firmware.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Era 32-bitowa.",
+      "solution": "Wniosek: Obsługa ery NTP i wartości 0.\nSprawdzenie: Przetestować na dacie granicznej.\nOdbiór: Poprawna obsługa ery, NTPv4.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Znaczniki: T1 = 10,000 s, T2 = 10,270 s, T3 = 10,271 s, T4 = 10,041 s (wszystkie w sekundach wg zegarów obu stron). Policz offset i opóźnienie.",
+      "hint": "θ = ((T2−T1)+(T3−T4))/2, δ = (T4−T1)−(T3−T2).",
+      "solution": "θ = (0,270 + 0,230)/2 = 0,250 s (zegar klienta spóźnia się o 250 ms). δ = 0,041 − 0,001 = 0,040 s. To odpowiada laboratorium: offset 249,9 ms, opóźnienie 41,1 ms."
+    },
+    {
+      "prompt": "Prawdziwy offset wynosi 0, ale ścieżka do serwera ma 60 ms, a z powrotem 0 ms. Ile obliczy klient? Porównaj z laboratorium (30,5 ms).",
+      "hint": "Połowa asymetrii.",
+      "solution": "T2 − T1 = 60 ms, T3 − T4 ≈ 0 → θ = 30 ms. Klient błędnie uzna, że jest 30 ms do tyłu; z jednego serwera nie da się tego wykryć. Laboratorium: 30,5 ms."
+    },
+    {
+      "prompt": "chronyc sources pokazuje: ntp1 +10 ms, ntp2 −5 ms, ntp3 +4 ms, zly +172800 s (stratum 1). Które źródło zostanie wybrane, a które odrzucone? Dlaczego stratum 1 nie pomógł?",
+      "hint": "Przecięcie przedziałów.",
+      "solution": "Zgodne: ntp1, ntp2, ntp3 — ich przedziały się przecinają; „zly” jest poza nimi (falseticker, oznaczenie x). Stratum mówi tylko o odległości od źródła odniesienia, nie o prawdziwości — większość zgodnych źródeł wygrywa."
+    },
+    {
+      "prompt": "Certyfikat api.atlas.test ważny 1 dzień od teraz. Co zwróci walidacja przy zegarze klienta +2 dni, −2 dni i teraz (openssl verify -attime, Java checkValidity)?",
+      "hint": "expired / not yet valid.",
+      "solution": "Teraz: OK / OK. +2 dni: „certificate has expired” / CertificateExpiredException. −2 dni: „certificate is not yet valid” / CertificateNotYetValidException."
+    },
+    {
+      "prompt": "Token JWT: nbf = teraz, exp = teraz + 15 min, walidator z tolerancją 60 s. Jaki wynik przy zegarze walidatora: teraz, −30 s, +2 dni, −2 dni?",
+      "hint": "Porównaj z exp + leeway i nbf − leeway.",
+      "solution": "teraz: ok; −30 s: ok (w tolerancji nbf); +2 d: expired; −2 d: not yet valid. Tolerancja 60 s pokrywa drobne różnice, nie usterki NTP."
+    },
+    {
+      "prompt": "Logowanie Kerberos do aplikacji działa z serwera A (odchylenie 4 min), nie działa z B (6 min) i C (−7 min). Wyjaśnij i napraw.",
+      "hint": "5 minut.",
+      "solution": "Kerberos odrzuca żądania przy odchyleniu > 5 min (KRB_AP_ERR_SKEW): A OK, B KRB_AP_ERR_SKEW, C KRB_AP_ERR_SKEW. Naprawa: synchronizacja wszystkich z kontrolerem domeny (hierarchia w32time) lub wspólnym NTP; A też wymaga poprawy — 4 min to blisko progu."
+    },
+    {
+      "prompt": "Kod mierzy czas odpowiedzi: long t = System.currentTimeMillis(); call(); log(System.currentTimeMillis() - t). W nocy metryki pokazały −998 ms. Co się stało i jak to poprawić?",
+      "hint": "Skok zegara.",
+      "solution": "Zegar ścienny cofnął się o ok. sekundę (korekta NTP krokiem, sekunda przestępna bez smear lub ręczna zmiana) w trakcie wywołania. Poprawka: System.nanoTime() (monotoniczny) lub Micrometer Timer; w chrony makestep tylko przy starcie."
+    },
+    {
+      "prompt": "Zaprojektuj synchronizację czasu dla klastra Kubernetes w AWS i sieci biurowej bez bezpośredniego dostępu do Internetu dla serwerów.",
+      "hint": "Źródła, hierarchia, monitoring.",
+      "solution": "Węzły EKS: chrony z AWS Time Sync (169.254.169.123) + zapasowe; pody bez CAP_SYS_TIME. Biuro: 2–3 wewnętrzne serwery NTP (stratum 2) synchronizowane przez NTS z ≥ 4 źródłami publicznymi; serwery i urządzenia sieciowe tylko z nich (zapora: UDP 123 tylko do wewnętrznych). Monitoring offsetu i sync_status z alertem > 100 ms."
+    },
+    {
+      "prompt": "Atakujący w sieci hotelowej chce, by laptop zaakceptował wygasły certyfikat przechwycony rok temu. Jak wykorzysta NTP i co chroni przed tym atakiem?",
+      "hint": "Cofnięcie zegara.",
+      "solution": "Podrabia odpowiedzi NTP (nieuwierzytelniony UDP), cofając zegar laptopa do okresu ważności starego certyfikatu (i np. starej odpowiedzi OCSP). Ochrona: NTS, wiele źródeł, ograniczenie skoków po starcie (makestep), sprawdzanie origin timestamp, a po stronie TLS krótkie certyfikaty, CT i revocation; systemy często odrzucają duże skoki wstecz."
+    },
+    {
+      "prompt": "Przepisz klasę z Instant.now() w logice wygasania sesji tak, by była testowalna, i napisz test sprawdzający wygaśnięcie po 30 minutach.",
+      "hint": "Clock jako zależność.",
+      "solution": "SessionService(Clock clock) i Instant.now(clock). Test: var c = Clock.fixed(T0, UTC) do utworzenia sesji; potem new SessionService(Clock.offset(c, Duration.ofMinutes(31))).expired(s) == true, a z offsetem 29 min false. Laboratorium używało Clock.offset do symulacji przesuniętego zegara."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Certyfikat „not yet valid” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Fałszywe źródło przy zbyt małej liczbie źródeł",
+        "B": "Odchylenie zegara powyżej 5 minut",
+        "C": "Zegar węzła z resource serverem w przyszłości",
+        "D": "Zegar serwera opóźniony"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: −2 dni.",
+      "code": "Jeden serwer aplikacji odrzuca nowo wdrożony certyfikat partnera jako jeszcze nieważny."
+    },
+    {
+      "question": "Certyfikat „not yet valid” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać iat tokenu z czasem węzła",
+        "B": "w32tm /stripchart lub chronyc tracking",
+        "C": "Porównać date -u / chronyc tracking z wzorcem",
+        "D": "chronyc sources -v (x = falseticker)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: −2 dni.",
+      "code": "Jeden serwer aplikacji odrzuca nowo wdrożony certyfikat partnera jako jeszcze nieważny."
+    },
+    {
+      "question": "Certyfikat „not yet valid” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Co najmniej 4 źródła, usunięcie złego",
+        "B": "Synchronizacja NTP i alert na offset",
+        "C": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "D": "Synchronizacja z kontrolerem domeny"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: −2 dni.",
+      "code": "Jeden serwer aplikacji odrzuca nowo wdrożony certyfikat partnera jako jeszcze nieważny."
+    },
+    {
+      "question": "Tokeny od razu przeterminowane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zegar węzła z resource serverem w przyszłości",
+        "B": "Zegar serwera opóźniony",
+        "C": "Odchylenie zegara powyżej 5 minut",
+        "D": "Fałszywe źródło przy zbyt małej liczbie źródeł"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: +2 dni → expired.",
+      "code": "Użytkownicy jednego węzła dostają 401 zaraz po zalogowaniu."
+    },
+    {
+      "question": "Tokeny od razu przeterminowane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "w32tm /stripchart lub chronyc tracking",
+        "B": "Porównać iat tokenu z czasem węzła",
+        "C": "chronyc sources -v (x = falseticker)",
+        "D": "Porównać date -u / chronyc tracking z wzorcem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: +2 dni → expired.",
+      "code": "Użytkownicy jednego węzła dostają 401 zaraz po zalogowaniu."
+    },
+    {
+      "question": "Tokeny od razu przeterminowane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Synchronizacja z kontrolerem domeny",
+        "B": "Synchronizacja NTP i alert na offset",
+        "C": "Co najmniej 4 źródła, usunięcie złego",
+        "D": "Naprawa NTP; tolerancja 60 s, nie godziny"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: +2 dni → expired.",
+      "code": "Użytkownicy jednego węzła dostają 401 zaraz po zalogowaniu."
+    },
+    {
+      "question": "KRB_AP_ERR_SKEW — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zegar węzła z resource serverem w przyszłości",
+        "B": "Zegar serwera opóźniony",
+        "C": "Odchylenie zegara powyżej 5 minut",
+        "D": "Fałszywe źródło przy zbyt małej liczbie źródeł"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 6 min → błąd.",
+      "code": "Logowanie do aplikacji z SSO Kerberos nie działa z jednego serwera."
+    },
+    {
+      "question": "KRB_AP_ERR_SKEW — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "w32tm /stripchart lub chronyc tracking",
+        "B": "chronyc sources -v (x = falseticker)",
+        "C": "Porównać iat tokenu z czasem węzła",
+        "D": "Porównać date -u / chronyc tracking z wzorcem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 6 min → błąd.",
+      "code": "Logowanie do aplikacji z SSO Kerberos nie działa z jednego serwera."
+    },
+    {
+      "question": "KRB_AP_ERR_SKEW — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Synchronizacja z kontrolerem domeny",
+        "B": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "C": "Synchronizacja NTP i alert na offset",
+        "D": "Co najmniej 4 źródła, usunięcie złego"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 6 min → błąd.",
+      "code": "Logowanie do aplikacji z SSO Kerberos nie działa z jednego serwera."
+    },
+    {
+      "question": "Kłamiący serwer stratum 1 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zegar serwera opóźniony",
+        "B": "Zegar węzła z resource serverem w przyszłości",
+        "C": "Fałszywe źródło przy zbyt małej liczbie źródeł",
+        "D": "Odchylenie zegara powyżej 5 minut"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: odrzucony mimo stratum 1.",
+      "code": "Po dodaniu nowego „dokładnego” źródła część hostów przesunęła zegar."
+    },
+    {
+      "question": "Kłamiący serwer stratum 1 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać date -u / chronyc tracking z wzorcem",
+        "B": "chronyc sources -v (x = falseticker)",
+        "C": "Porównać iat tokenu z czasem węzła",
+        "D": "w32tm /stripchart lub chronyc tracking"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: odrzucony mimo stratum 1.",
+      "code": "Po dodaniu nowego „dokładnego” źródła część hostów przesunęła zegar."
+    },
+    {
+      "question": "Kłamiący serwer stratum 1 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Synchronizacja NTP i alert na offset",
+        "B": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "C": "Synchronizacja z kontrolerem domeny",
+        "D": "Co najmniej 4 źródła, usunięcie złego"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: odrzucony mimo stratum 1.",
+      "code": "Po dodaniu nowego „dokładnego” źródła część hostów przesunęła zegar."
+    },
+    {
+      "question": "Dwa źródła — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zegar węzła z resource serverem w przyszłości",
+        "B": "Zegar serwera opóźniony",
+        "C": "Odchylenie zegara powyżej 5 minut",
+        "D": "Przy dwóch źródłach nie da się wskazać kłamcy"
+      },
+      "correct": "D",
+      "explanation": "Algorytm przecięcia.",
+      "code": "Host ma dwa serwery NTP, które różnią się o 3 s; chrony waha się."
+    },
+    {
+      "question": "Dwa źródła — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać date -u / chronyc tracking z wzorcem",
+        "B": "Sprawdzić konfigurację źródeł",
+        "C": "w32tm /stripchart lub chronyc tracking",
+        "D": "Porównać iat tokenu z czasem węzła"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Algorytm przecięcia.",
+      "code": "Host ma dwa serwery NTP, które różnią się o 3 s; chrony waha się."
+    },
+    {
+      "question": "Dwa źródła — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "B": "Synchronizacja NTP i alert na offset",
+        "C": "4 źródła lub źródło dostawcy + zapasowe",
+        "D": "Synchronizacja z kontrolerem domeny"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Algorytm przecięcia.",
+      "code": "Host ma dwa serwery NTP, które różnią się o 3 s; chrony waha się."
+    },
+    {
+      "question": "Ujemny czas wykonania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pomiar currentTimeMillis i korekta zegara",
+        "B": "Zegar serwera opóźniony",
+        "C": "Zegar węzła z resource serverem w przyszłości",
+        "D": "Odchylenie zegara powyżej 5 minut"
+      },
+      "correct": "A",
+      "explanation": "Zegar monotoniczny.",
+      "code": "Metryki pokazują ujemne czasy odpowiedzi w nocy."
+    },
+    {
+      "question": "Ujemny czas wykonania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać iat tokenu z czasem węzła",
+        "B": "w32tm /stripchart lub chronyc tracking",
+        "C": "Porównać date -u / chronyc tracking z wzorcem",
+        "D": "Zestawić z logami chrony"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zegar monotoniczny.",
+      "code": "Metryki pokazują ujemne czasy odpowiedzi w nocy."
+    },
+    {
+      "question": "Ujemny czas wykonania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "System.nanoTime lub Micrometer Timer",
+        "B": "Synchronizacja NTP i alert na offset",
+        "C": "Synchronizacja z kontrolerem domeny",
+        "D": "Naprawa NTP; tolerancja 60 s, nie godziny"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zegar monotoniczny.",
+      "code": "Metryki pokazują ujemne czasy odpowiedzi w nocy."
+    },
+    {
+      "question": "Logi w złej kolejności — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odchylenie zegara powyżej 5 minut",
+        "B": "Zegar węzła z resource serverem w przyszłości",
+        "C": "Rozjechane zegary hostów",
+        "D": "Zegar serwera opóźniony"
+      },
+      "correct": "C",
+      "explanation": "Korelacja.",
+      "code": "W SIEM odpowiedź pojawia się przed żądaniem."
+    },
+    {
+      "question": "Logi w złej kolejności — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać iat tokenu z czasem węzła",
+        "B": "Porównać offsety hostów",
+        "C": "w32tm /stripchart lub chronyc tracking",
+        "D": "Porównać date -u / chronyc tracking z wzorcem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Korelacja.",
+      "code": "W SIEM odpowiedź pojawia się przed żądaniem."
+    },
+    {
+      "question": "Logi w złej kolejności — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Synchronizacja NTP i alert na offset",
+        "B": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "C": "Synchronizacja z kontrolerem domeny",
+        "D": "NTP wszędzie, znaczniki UTC z ms"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Korelacja.",
+      "code": "W SIEM odpowiedź pojawia się przed żądaniem."
+    },
+    {
+      "question": "Pod z SYS_TIME — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kontener z uprawnieniem CAP_SYS_TIME zmienia zegar jądra",
+        "B": "Zegar serwera opóźniony",
+        "C": "Zegar węzła z resource serverem w przyszłości",
+        "D": "Odchylenie zegara powyżej 5 minut"
+      },
+      "correct": "A",
+      "explanation": "Kontenery dzielą zegar.",
+      "code": "Po wdrożeniu nowego poda zegar całego węzła się przestawił."
+    },
+    {
+      "question": "Pod z SYS_TIME — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać date -u / chronyc tracking z wzorcem",
+        "B": "Przejrzeć securityContext",
+        "C": "w32tm /stripchart lub chronyc tracking",
+        "D": "Porównać iat tokenu z czasem węzła"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontenery dzielą zegar.",
+      "code": "Po wdrożeniu nowego poda zegar całego węzła się przestawił."
+    },
+    {
+      "question": "Pod z SYS_TIME — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "B": "Synchronizacja z kontrolerem domeny",
+        "C": "Usunąć CAP_SYS_TIME, synchronizacja na węźle",
+        "D": "Synchronizacja NTP i alert na offset"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontenery dzielą zegar.",
+      "code": "Po wdrożeniu nowego poda zegar całego węzła się przestawił."
+    },
+    {
+      "question": "VM po snapshocie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zegar serwera opóźniony",
+        "B": "Zegar VM cofnięty do czasu snapshotu",
+        "C": "Odchylenie zegara powyżej 5 minut",
+        "D": "Zegar węzła z resource serverem w przyszłości"
+      },
+      "correct": "B",
+      "explanation": "Skok przy starcie.",
+      "code": "Po przywróceniu VM ze snapshotu z tygodnia aplikacja odrzuca wszystkie tokeny."
+    },
+    {
+      "question": "VM po snapshocie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "w32tm /stripchart lub chronyc tracking",
+        "B": "Porównać date -u / chronyc tracking z wzorcem",
+        "C": "Porównać iat tokenu z czasem węzła",
+        "D": "date -u po starcie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Skok przy starcie.",
+      "code": "Po przywróceniu VM ze snapshotu z tygodnia aplikacja odrzuca wszystkie tokeny."
+    },
+    {
+      "question": "VM po snapshocie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "makestep przy starcie, integracja z hiperwizorem",
+        "B": "Synchronizacja NTP i alert na offset",
+        "C": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "D": "Synchronizacja z kontrolerem domeny"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Skok przy starcie.",
+      "code": "Po przywróceniu VM ze snapshotu z tygodnia aplikacja odrzuca wszystkie tokeny."
+    },
+    {
+      "question": "NTP zablokowany na zaporze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zegar serwera opóźniony",
+        "B": "Zegar węzła z resource serverem w przyszłości",
+        "C": "Brak dostępu do UDP 123",
+        "D": "Odchylenie zegara powyżej 5 minut"
+      },
+      "correct": "C",
+      "explanation": "Infrastruktura.",
+      "code": "Serwery w sieci prywatnej powoli dryfują."
+    },
+    {
+      "question": "NTP zablokowany na zaporze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "chronyc sources pokazuje ?",
+        "B": "w32tm /stripchart lub chronyc tracking",
+        "C": "Porównać iat tokenu z czasem węzła",
+        "D": "Porównać date -u / chronyc tracking z wzorcem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Infrastruktura.",
+      "code": "Serwery w sieci prywatnej powoli dryfują."
+    },
+    {
+      "question": "NTP zablokowany na zaporze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Synchronizacja z kontrolerem domeny",
+        "B": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "C": "Synchronizacja NTP i alert na offset",
+        "D": "Wewnętrzne serwery NTP lub źródło dostawcy chmury"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Infrastruktura.",
+      "code": "Serwery w sieci prywatnej powoli dryfują."
+    },
+    {
+      "question": "TOTP nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odchylenie zegara powyżej 5 minut",
+        "B": "Zegar telefonu lub serwera rozjechany o ponad okno 30 s",
+        "C": "Zegar węzła z resource serverem w przyszłości",
+        "D": "Zegar serwera opóźniony"
+      },
+      "correct": "B",
+      "explanation": "Okno TOTP.",
+      "code": "Kody MFA użytkownika są odrzucane."
+    },
+    {
+      "question": "TOTP nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "w32tm /stripchart lub chronyc tracking",
+        "B": "Porównać iat tokenu z czasem węzła",
+        "C": "Porównać czas serwera z wzorcem",
+        "D": "Porównać date -u / chronyc tracking z wzorcem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Okno TOTP.",
+      "code": "Kody MFA użytkownika są odrzucane."
+    },
+    {
+      "question": "TOTP nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "B": "Synchronizacja NTP i alert na offset",
+        "C": "NTP na serwerze, tolerancja ±1 okno",
+        "D": "Synchronizacja z kontrolerem domeny"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Okno TOTP.",
+      "code": "Kody MFA użytkownika są odrzucane."
+    },
+    {
+      "question": "SigV4 odrzucony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zegar węzła z resource serverem w przyszłości",
+        "B": "Zegar hosta przesunięty ponad 15 minut",
+        "C": "Zegar serwera opóźniony",
+        "D": "Odchylenie zegara powyżej 5 minut"
+      },
+      "correct": "B",
+      "explanation": "Źródło dostawcy.",
+      "code": "Wywołania AWS kończą się RequestTimeTooSkewed."
+    },
+    {
+      "question": "SigV4 odrzucony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać date -u / chronyc tracking z wzorcem",
+        "B": "w32tm /stripchart lub chronyc tracking",
+        "C": "Porównać iat tokenu z czasem węzła",
+        "D": "Sprawdzić offset"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Źródło dostawcy.",
+      "code": "Wywołania AWS kończą się RequestTimeTooSkewed."
+    },
+    {
+      "question": "SigV4 odrzucony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Synchronizacja (AWS Time Sync 169.254.169.123)",
+        "B": "Synchronizacja z kontrolerem domeny",
+        "C": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "D": "Synchronizacja NTP i alert na offset"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Źródło dostawcy.",
+      "code": "Wywołania AWS kończą się RequestTimeTooSkewed."
+    },
+    {
+      "question": "Leeway 2 godziny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zegar serwera opóźniony",
+        "B": "Odchylenie zegara powyżej 5 minut",
+        "C": "Maskowanie problemów z czasem, dłuższe życie skradzionych tokenów",
+        "D": "Zegar węzła z resource serverem w przyszłości"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 16.",
+      "code": "Audyt: walidator JWT ma tolerancję 2 h."
+    },
+    {
+      "question": "Leeway 2 godziny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "w32tm /stripchart lub chronyc tracking",
+        "B": "Porównać date -u / chronyc tracking z wzorcem",
+        "C": "Porównać iat tokenu z czasem węzła",
+        "D": "Przegląd konfiguracji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 16.",
+      "code": "Audyt: walidator JWT ma tolerancję 2 h."
+    },
+    {
+      "question": "Leeway 2 godziny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "B": "60 s + naprawa NTP",
+        "C": "Synchronizacja NTP i alert na offset",
+        "D": "Synchronizacja z kontrolerem domeny"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 16.",
+      "code": "Audyt: walidator JWT ma tolerancję 2 h."
+    },
+    {
+      "question": "Mieszanie smear i non-smear — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Mieszanie źródeł z leap smear i bez",
+        "B": "Zegar serwera opóźniony",
+        "C": "Zegar węzła z resource serverem w przyszłości",
+        "D": "Odchylenie zegara powyżej 5 minut"
+      },
+      "correct": "A",
+      "explanation": "Sekunda przestępna.",
+      "code": "W noc sekundy przestępnej zegary hostów rozjechały się o ułamki sekundy."
+    },
+    {
+      "question": "Mieszanie smear i non-smear — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "w32tm /stripchart lub chronyc tracking",
+        "B": "Porównać date -u / chronyc tracking z wzorcem",
+        "C": "Sprawdzić źródła",
+        "D": "Porównać iat tokenu z czasem węzła"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sekunda przestępna.",
+      "code": "W noc sekundy przestępnej zegary hostów rozjechały się o ułamki sekundy."
+    },
+    {
+      "question": "Mieszanie smear i non-smear — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Synchronizacja NTP i alert na offset",
+        "B": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "C": "Synchronizacja z kontrolerem domeny",
+        "D": "Jednolite źródła"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sekunda przestępna.",
+      "code": "W noc sekundy przestępnej zegary hostów rozjechały się o ułamki sekundy."
+    },
+    {
+      "question": "Atak na NTP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odchylenie zegara powyżej 5 minut",
+        "B": "Nieuwierzytelniony NTP podatny na podmianę odpowiedzi",
+        "C": "Zegar serwera opóźniony",
+        "D": "Zegar węzła z resource serverem w przyszłości"
+      },
+      "correct": "B",
+      "explanation": "RFC 8915.",
+      "code": "Ktoś w sieci przesuwa czas hostów, by ożywić wygasły certyfikat."
+    },
+    {
+      "question": "Atak na NTP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić źródła i ruch UDP 123",
+        "B": "w32tm /stripchart lub chronyc tracking",
+        "C": "Porównać date -u / chronyc tracking z wzorcem",
+        "D": "Porównać iat tokenu z czasem węzła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8915.",
+      "code": "Ktoś w sieci przesuwa czas hostów, by ożywić wygasły certyfikat."
+    },
+    {
+      "question": "Atak na NTP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "B": "Synchronizacja NTP i alert na offset",
+        "C": "NTS, wiele źródeł, ograniczenie skoków",
+        "D": "Synchronizacja z kontrolerem domeny"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8915.",
+      "code": "Ktoś w sieci przesuwa czas hostów, by ożywić wygasły certyfikat."
+    },
+    {
+      "question": "Test zależny od daty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zegar węzła z resource serverem w przyszłości",
+        "B": "Logika z Instant.now() bez wstrzykniętego Clock",
+        "C": "Zegar serwera opóźniony",
+        "D": "Odchylenie zegara powyżej 5 minut"
+      },
+      "correct": "B",
+      "explanation": "java.time.Clock.",
+      "code": "Test przestaje przechodzić 1 marca."
+    },
+    {
+      "question": "Test zależny od daty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać iat tokenu z czasem węzła",
+        "B": "Porównać date -u / chronyc tracking z wzorcem",
+        "C": "w32tm /stripchart lub chronyc tracking",
+        "D": "Przejrzeć kod"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. java.time.Clock.",
+      "code": "Test przestaje przechodzić 1 marca."
+    },
+    {
+      "question": "Test zależny od daty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Clock jako zależność, Clock.fixed w testach",
+        "B": "Synchronizacja NTP i alert na offset",
+        "C": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "D": "Synchronizacja z kontrolerem domeny"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. java.time.Clock.",
+      "code": "Test przestaje przechodzić 1 marca."
+    },
+    {
+      "question": "Cron dwa razy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odchylenie zegara powyżej 5 minut",
+        "B": "Skok zegara wstecz przez godzinę wykonania",
+        "C": "Zegar serwera opóźniony",
+        "D": "Zegar węzła z resource serverem w przyszłości"
+      },
+      "correct": "B",
+      "explanation": "makestep tylko przy starcie.",
+      "code": "Zadanie nocne uruchomiło się dwa razy."
+    },
+    {
+      "question": "Cron dwa razy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi chrony",
+        "B": "w32tm /stripchart lub chronyc tracking",
+        "C": "Porównać iat tokenu z czasem węzła",
+        "D": "Porównać date -u / chronyc tracking z wzorcem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. makestep tylko przy starcie.",
+      "code": "Zadanie nocne uruchomiło się dwa razy."
+    },
+    {
+      "question": "Cron dwa razy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "B": "Synchronizacja z kontrolerem domeny",
+        "C": "Synchronizacja NTP i alert na offset",
+        "D": "Płynna korekta (slew) i idempotencja zadań"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. makestep tylko przy starcie.",
+      "code": "Zadanie nocne uruchomiło się dwa razy."
+    },
+    {
+      "question": "Asymetryczne łącze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odchylenie zegara powyżej 5 minut",
+        "B": "Zegar węzła z resource serverem w przyszłości",
+        "C": "Asymetria opóźnień w obie strony",
+        "D": "Zegar serwera opóźniony"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: błąd = połowa asymetrii.",
+      "code": "Oddział przez łącze satelitarne ma stały offset ~40 ms."
+    },
+    {
+      "question": "Asymetryczne łącze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "w32tm /stripchart lub chronyc tracking",
+        "B": "Porównać opóźnienia tam i z powrotem",
+        "C": "Porównać date -u / chronyc tracking z wzorcem",
+        "D": "Porównać iat tokenu z czasem węzła"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: błąd = połowa asymetrii.",
+      "code": "Oddział przez łącze satelitarne ma stały offset ~40 ms."
+    },
+    {
+      "question": "Asymetryczne łącze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Synchronizacja NTP i alert na offset",
+        "B": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "C": "Synchronizacja z kontrolerem domeny",
+        "D": "Lokalny serwer NTP lub źródło GPS w oddziale"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: błąd = połowa asymetrii.",
+      "code": "Oddział przez łącze satelitarne ma stały offset ~40 ms."
+    },
+    {
+      "question": "Giełda i MiFID II — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odchylenie zegara powyżej 5 minut",
+        "B": "Zegar serwera opóźniony",
+        "C": "NTP przez sieć nie wystarcza",
+        "D": "Zegar węzła z resource serverem w przyszłości"
+      },
+      "correct": "C",
+      "explanation": "IEEE 1588.",
+      "code": "Regulator wymaga znaczników z dokładnością 100 µs."
+    },
+    {
+      "question": "Giełda i MiFID II — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pomiar dokładności",
+        "B": "Porównać date -u / chronyc tracking z wzorcem",
+        "C": "Porównać iat tokenu z czasem węzła",
+        "D": "w32tm /stripchart lub chronyc tracking"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. IEEE 1588.",
+      "code": "Regulator wymaga znaczników z dokładnością 100 µs."
+    },
+    {
+      "question": "Giełda i MiFID II — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Synchronizacja NTP i alert na offset",
+        "B": "Synchronizacja z kontrolerem domeny",
+        "C": "Naprawa NTP; tolerancja 60 s, nie godziny",
+        "D": "PTP ze znacznikami sprzętowymi"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. IEEE 1588.",
+      "code": "Regulator wymaga znaczników z dokładnością 100 µs."
+    },
+    {
+      "question": "Rok 2036 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odchylenie zegara powyżej 5 minut",
+        "B": "Obsługa ery NTP i wartości 0",
+        "C": "Zegar węzła z resource serverem w przyszłości",
+        "D": "Zegar serwera opóźniony"
+      },
+      "correct": "B",
+      "explanation": "Era 32-bitowa.",
+      "code": "Urządzenie IoT z NTP pokazuje rok 1900 po aktualizacji firmware."
+    },
+    {
+      "question": "Rok 2036 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "w32tm /stripchart lub chronyc tracking",
+        "B": "Porównać date -u / chronyc tracking z wzorcem",
+        "C": "Przetestować na dacie granicznej",
+        "D": "Porównać iat tokenu z czasem węzła"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Era 32-bitowa.",
+      "code": "Urządzenie IoT z NTP pokazuje rok 1900 po aktualizacji firmware."
+    },
+    {
+      "question": "Rok 2036 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna obsługa ery, NTPv4",
+        "B": "Synchronizacja NTP i alert na offset",
+        "C": "Synchronizacja z kontrolerem domeny",
+        "D": "Naprawa NTP; tolerancja 60 s, nie godziny"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Era 32-bitowa.",
+      "code": "Urządzenie IoT z NTP pokazuje rok 1900 po aktualizacji firmware."
+    },
+    {
+      "question": "Na jakim porcie i transporcie działa NTP?",
+      "options": {
+        "A": "123/TCP",
+        "B": "123/UDP",
+        "C": "4460/TCP",
+        "D": "161/UDP"
+      },
+      "correct": "B",
+      "explanation": "NTS-KE na 4460/TCP."
+    },
+    {
+      "question": "Jaki rozmiar ma podstawowy pakiet NTP?",
+      "options": {
+        "A": "32 B",
+        "B": "64 B",
+        "C": "48 B",
+        "D": "128 B"
+      },
+      "correct": "C",
+      "explanation": "Bez rozszerzeń."
+    },
+    {
+      "question": "Jak liczy się offset NTP?",
+      "options": {
+        "A": "T4−T1",
+        "B": "(T4−T1)−(T3−T2)",
+        "C": "T3−T2",
+        "D": "((T2−T1)+(T3−T4))/2"
+      },
+      "correct": "D",
+      "explanation": "Średnia dwóch różnic."
+    },
+    {
+      "question": "Jak liczy się opóźnienie NTP?",
+      "options": {
+        "A": "(T4−T1)−(T3−T2)",
+        "B": "T4+T1",
+        "C": "((T2−T1)+(T3−T4))/2",
+        "D": "T2−T1"
+      },
+      "correct": "A",
+      "explanation": "Bez czasu na serwerze."
+    },
+    {
+      "question": "Jaki błąd daje asymetria ścieżki?",
+      "options": {
+        "A": "Połowę różnicy opóźnień",
+        "B": "Zero",
+        "C": "Podwojoną różnicę",
+        "D": "Całą różnicę"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co oznacza stratum 1?",
+      "options": {
+        "A": "Niezsynchronizowany",
+        "B": "Serwer podłączony bezpośrednio do źródła odniesienia (GPS, atom)",
+        "C": "Najgorszy serwer",
+        "D": "Klient"
+      },
+      "correct": "B",
+      "explanation": "Stratum 0 to źródło."
+    },
+    {
+      "question": "Co oznacza stratum 16?",
+      "options": {
+        "A": "Najlepszy",
+        "B": "Serwer GPS",
+        "C": "Niezsynchronizowany",
+        "D": "NTS"
+      },
+      "correct": "C",
+      "explanation": "Wartość specjalna."
+    },
+    {
+      "question": "Ile źródeł NTP zalecić, by wykryć jedno fałszywe?",
+      "options": {
+        "A": "2",
+        "B": "Nie ma znaczenia",
+        "C": "1",
+        "D": "Co najmniej 4"
+      },
+      "correct": "D",
+      "explanation": "Przecięcie przedziałów."
+    },
+    {
+      "question": "Co oznacza „x” w chronyc sources?",
+      "options": {
+        "A": "Wybrane źródło",
+        "B": "NTS włączone",
+        "C": "Źródło odrzucone jako falseticker",
+        "D": "Nieosiągalne"
+      },
+      "correct": "C",
+      "explanation": "* = wybrane."
+    },
+    {
+      "question": "Czym jest NTS?",
+      "options": {
+        "A": "Protokół PTP",
+        "B": "Uwierzytelnienie NTP z kluczami z TLS 1.3 (RFC 8915)",
+        "C": "Nowa wersja SNMP",
+        "D": "Szyfrowanie DNS"
+      },
+      "correct": "B",
+      "explanation": "NTS-KE + rozszerzenia."
+    },
+    {
+      "question": "Jakie odchylenie zegara toleruje domyślnie Kerberos?",
+      "options": {
+        "A": "1 godzinę",
+        "B": "60 s",
+        "C": "30 s",
+        "D": "5 minut"
+      },
+      "correct": "D",
+      "explanation": "KRB_AP_ERR_SKEW."
+    },
+    {
+      "question": "Jaką domyślną tolerancję zegara ma JwtTimestampValidator w Spring Security?",
+      "options": {
+        "A": "60 s",
+        "B": "5 min",
+        "C": "0",
+        "D": "1 h"
+      },
+      "correct": "A",
+      "explanation": "clockSkew."
+    },
+    {
+      "question": "Którego zegara używać do mierzenia odcinków czasu w Javie?",
+      "options": {
+        "A": "new Date()",
+        "B": "System.currentTimeMillis()",
+        "C": "System.nanoTime()",
+        "D": "LocalDateTime.now()"
+      },
+      "correct": "C",
+      "explanation": "Monotoniczny."
+    },
+    {
+      "question": "Jak testować kod zależny od czasu w Javie?",
+      "options": {
+        "A": "Nie testować",
+        "B": "Wstrzyknąć java.time.Clock i użyć Clock.fixed",
+        "C": "Thread.sleep",
+        "D": "Zmieniać zegar systemowy"
+      },
+      "correct": "B",
+      "explanation": "Zależność."
+    },
+    {
+      "question": "Czy pod Kubernetes ma własny zegar ścienny?",
+      "options": {
+        "A": "Tak, zawsze",
+        "B": "Tylko w Windows",
+        "C": "Tylko z NTS",
+        "D": "Nie — dzieli zegar jądra węzła"
+      },
+      "correct": "D",
+      "explanation": "Synchronizuj węzły."
+    },
+    {
+      "question": "Od którego roku liczą się znaczniki NTP?",
+      "options": {
+        "A": "1900",
+        "B": "1601",
+        "C": "1970",
+        "D": "2000"
+      },
+      "correct": "A",
+      "explanation": "Różnica 2208988800 s."
+    },
+    {
+      "question": "Do czego służy PTP?",
+      "options": {
+        "A": "Zastąpienie DNS",
+        "B": "Transfer plików",
+        "C": "Synchronizacja z dokładnością mikro- i nanosekund dzięki znacznikom sprzętowym",
+        "D": "Szyfrowanie NTP"
+      },
+      "correct": "C",
+      "explanation": "IEEE 1588."
+    },
+    {
+      "question": "Co dał openssl verify z czasem +2 dni dla certyfikatu ważnego 1 dzień?",
+      "options": {
+        "A": "certificate has expired",
+        "B": "certificate is not yet valid",
+        "C": "OK",
+        "D": "unable to get local issuer certificate"
+      },
+      "correct": "A",
+      "explanation": "-attime."
+    },
+    {
+      "question": "Jaki wyjątek rzuciła Java checkValidity przy zegarze −2 dni?",
+      "options": {
+        "A": "CertificateParsingException",
+        "B": "CertificateNotYetValidException",
+        "C": "SSLHandshakeException",
+        "D": "CertificateExpiredException"
+      },
+      "correct": "B",
+      "explanation": "Jeszcze nieważny."
+    },
+    {
+      "question": "Ile źródeł uznał za zgodne algorytm przecięcia w laboratorium?",
+      "options": {
+        "A": "2",
+        "B": "1",
+        "C": "4",
+        "D": "3"
+      },
+      "correct": "D",
+      "explanation": "Falseticker odrzucony."
+    },
+    {
+      "question": "Ile wynosi offset?",
+      "options": {
+        "A": "270 ms",
+        "B": "230 ms",
+        "C": "40 ms",
+        "D": "250 ms"
+      },
+      "correct": "D",
+      "explanation": "Średnia.",
+      "code": "Znaczniki: T1 = 10,000 s, T2 = 10,270 s, T3 = 10,271 s, T4 = 10,041 s (wszystkie w sekundach wg zegarów obu stron). Policz offset i opóźnienie."
+    },
+    {
+      "question": "Ile wynosi opóźnienie?",
+      "options": {
+        "A": "40 ms",
+        "B": "250 ms",
+        "C": "1 ms",
+        "D": "41 ms"
+      },
+      "correct": "A",
+      "explanation": "Bez czasu na serwerze.",
+      "code": "Znaczniki: T1 = 10,000 s, T2 = 10,270 s, T3 = 10,271 s, T4 = 10,041 s (wszystkie w sekundach wg zegarów obu stron). Policz offset i opóźnienie."
+    },
+    {
+      "question": "Jaki offset obliczy klient?",
+      "options": {
+        "A": "−30 ms",
+        "B": "0 ms",
+        "C": "+30 ms",
+        "D": "+60 ms"
+      },
+      "correct": "C",
+      "explanation": "Połowa asymetrii.",
+      "code": "Prawdziwy offset wynosi 0, ale ścieżka do serwera ma 60 ms, a z powrotem 0 ms. Ile obliczy klient? Porównaj z laboratorium (30,5 ms)."
+    },
+    {
+      "question": "Czy klient może wykryć asymetrię z jednego pomiaru?",
+      "options": {
+        "A": "Tak, ze stratum",
+        "B": "Nie",
+        "C": "Tak, z δ",
+        "D": "Tak, z refid"
+      },
+      "correct": "B",
+      "explanation": "Założenie symetrii.",
+      "code": "Prawdziwy offset wynosi 0, ale ścieżka do serwera ma 60 ms, a z powrotem 0 ms. Ile obliczy klient? Porównaj z laboratorium (30,5 ms)."
+    },
+    {
+      "question": "Które źródło zostanie odrzucone?",
+      "options": {
+        "A": "zly",
+        "B": "ntp1",
+        "C": "ntp2",
+        "D": "ntp3"
+      },
+      "correct": "A",
+      "explanation": "Falseticker.",
+      "code": "chronyc sources pokazuje: ntp1 +10 ms, ntp2 −5 ms, ntp3 +4 ms, zly +172800 s (stratum 1). Które źródło zostanie wybrane, a które odrzucone? Dlaczego stratum 1 nie pomógł?"
+    },
+    {
+      "question": "Ile źródeł się zgadza?",
+      "options": {
+        "A": "4",
+        "B": "2",
+        "C": "3",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "chronyc sources pokazuje: ntp1 +10 ms, ntp2 −5 ms, ntp3 +4 ms, zly +172800 s (stratum 1). Które źródło zostanie wybrane, a które odrzucone? Dlaczego stratum 1 nie pomógł?"
+    },
+    {
+      "question": "Co przy zegarze +2 dni?",
+      "options": {
+        "A": "OK",
+        "B": "Certyfikat wygasł",
+        "C": "Zła nazwa",
+        "D": "Jeszcze nieważny"
+      },
+      "correct": "B",
+      "explanation": "Po notAfter.",
+      "code": "Certyfikat api.atlas.test ważny 1 dzień od teraz. Co zwróci walidacja przy zegarze klienta +2 dni, −2 dni i teraz (openssl verify -attime, Java checkValidity)?"
+    },
+    {
+      "question": "Co przy zegarze −2 dni?",
+      "options": {
+        "A": "Wygasł",
+        "B": "Odwołany",
+        "C": "OK",
+        "D": "Certyfikat jeszcze nieważny"
+      },
+      "correct": "D",
+      "explanation": "Przed notBefore.",
+      "code": "Certyfikat api.atlas.test ważny 1 dzień od teraz. Co zwróci walidacja przy zegarze klienta +2 dni, −2 dni i teraz (openssl verify -attime, Java checkValidity)?"
+    },
+    {
+      "question": "Wynik przy −30 s?",
+      "options": {
+        "A": "not yet valid",
+        "B": "expired",
+        "C": "bad signature",
+        "D": "ok"
+      },
+      "correct": "D",
+      "explanation": "Tolerancja 60 s.",
+      "code": "Token JWT: nbf = teraz, exp = teraz + 15 min, walidator z tolerancją 60 s. Jaki wynik przy zegarze walidatora: teraz, −30 s, +2 dni, −2 dni?"
+    },
+    {
+      "question": "Wynik przy +2 dniach?",
+      "options": {
+        "A": "bad signature",
+        "B": "expired",
+        "C": "not yet valid",
+        "D": "ok"
+      },
+      "correct": "B",
+      "explanation": "Po exp.",
+      "code": "Token JWT: nbf = teraz, exp = teraz + 15 min, walidator z tolerancją 60 s. Jaki wynik przy zegarze walidatora: teraz, −30 s, +2 dni, −2 dni?"
+    },
+    {
+      "question": "Który serwer działa?",
+      "options": {
+        "A": "C (−7 min)",
+        "B": "B (6 min)",
+        "C": "A (4 min)",
+        "D": "Żaden"
+      },
+      "correct": "C",
+      "explanation": "Poniżej 5 min.",
+      "code": "Logowanie Kerberos do aplikacji działa z serwera A (odchylenie 4 min), nie działa z B (6 min) i C (−7 min). Wyjaśnij i napraw."
+    },
+    {
+      "question": "Jaki błąd zwraca Kerberos?",
+      "options": {
+        "A": "KRB_AP_ERR_SKEW",
+        "B": "KDC_ERR_PREAUTH_FAILED",
+        "C": "KRB_AP_ERR_BAD_INTEGRITY",
+        "D": "KRB_AP_ERR_TKT_EXPIRED"
+      },
+      "correct": "A",
+      "explanation": "Skew.",
+      "code": "Logowanie Kerberos do aplikacji działa z serwera A (odchylenie 4 min), nie działa z B (6 min) i C (−7 min). Wyjaśnij i napraw."
+    },
+    {
+      "question": "Który zegar jest monotoniczny?",
+      "options": {
+        "A": "new Date()",
+        "B": "Instant.now()",
+        "C": "System.nanoTime()",
+        "D": "System.currentTimeMillis()"
+      },
+      "correct": "C",
+      "explanation": "Nie cofa się.",
+      "code": "Kod mierzy czas odpowiedzi: long t = System.currentTimeMillis(); call(); log(System.currentTimeMillis() - t). W nocy metryki pokazały −998 ms. Co się stało i jak to poprawić?"
+    },
+    {
+      "question": "Co spowodowało wartość ujemną?",
+      "options": {
+        "A": "Skok zegara ściennego wstecz",
+        "B": "Za mały heap",
+        "C": "GC",
+        "D": "Błąd JIT"
+      },
+      "correct": "A",
+      "explanation": "Korekta czasu.",
+      "code": "Kod mierzy czas odpowiedzi: long t = System.currentTimeMillis(); call(); log(System.currentTimeMillis() - t). W nocy metryki pokazały −998 ms. Co się stało i jak to poprawić?"
+    },
+    {
+      "question": "Skąd węzły w AWS biorą czas?",
+      "options": {
+        "A": "Z własnego zegara bez synchronizacji",
+        "B": "Z poda",
+        "C": "Z DNS",
+        "D": "AWS Time Sync 169.254.169.123"
+      },
+      "correct": "D",
+      "explanation": "Źródło dostawcy.",
+      "code": "Zaprojektuj synchronizację czasu dla klastra Kubernetes w AWS i sieci biurowej bez bezpośredniego dostępu do Internetu dla serwerów."
+    },
+    {
+      "question": "Jak ograniczyć NTP w sieci serwerowej?",
+      "options": {
+        "A": "NTP przez HTTP",
+        "B": "UDP 123 tylko do wewnętrznych serwerów NTP",
+        "C": "Blokada całego UDP",
+        "D": "Otwarcie 123 na świat"
+      },
+      "correct": "B",
+      "explanation": "Hierarchia.",
+      "code": "Zaprojektuj synchronizację czasu dla klastra Kubernetes w AWS i sieci biurowej bez bezpośredniego dostępu do Internetu dla serwerów."
+    },
+    {
+      "question": "Co umożliwia atak?",
+      "options": {
+        "A": "IPv6",
+        "B": "Brak DNS",
+        "C": "Brak uwierzytelnienia klasycznego NTP",
+        "D": "Słabe hasło Wi-Fi"
+      },
+      "correct": "C",
+      "explanation": "Podrobione odpowiedzi.",
+      "code": "Atakujący w sieci hotelowej chce, by laptop zaakceptował wygasły certyfikat przechwycony rok temu. Jak wykorzysta NTP i co chroni przed tym atakiem?"
+    },
+    {
+      "question": "Który mechanizm uwierzytelnia NTP?",
+      "options": {
+        "A": "DHCP",
+        "B": "DNSSEC",
+        "C": "SNMPv3",
+        "D": "NTS (RFC 8915)"
+      },
+      "correct": "D",
+      "explanation": "TLS 1.3 + AEAD.",
+      "code": "Atakujący w sieci hotelowej chce, by laptop zaakceptował wygasły certyfikat przechwycony rok temu. Jak wykorzysta NTP i co chroni przed tym atakiem?"
+    },
+    {
+      "question": "Która metoda tworzy zegar przesunięty względem innego?",
+      "options": {
+        "A": "Clock.fixed",
+        "B": "Clock.offset",
+        "C": "Clock.systemUTC",
+        "D": "Clock.tick"
+      },
+      "correct": "B",
+      "explanation": "Symulacja.",
+      "code": "Przepisz klasę z Instant.now() w logice wygasania sesji tak, by była testowalna, i napisz test sprawdzający wygaśnięcie po 30 minutach."
+    },
+    {
+      "question": "Który zegar wstrzyknąć w produkcji?",
+      "options": {
+        "A": "Clock.systemUTC()",
+        "B": "null",
+        "C": "Clock.offset +2d",
+        "D": "Clock.fixed"
+      },
+      "correct": "A",
+      "explanation": "UTC.",
+      "code": "Przepisz klasę z Instant.now() w logice wygasania sesji tak, by była testowalna, i napisz test sprawdzający wygaśnięcie po 30 minutach."
+    }
+  ]
 }
