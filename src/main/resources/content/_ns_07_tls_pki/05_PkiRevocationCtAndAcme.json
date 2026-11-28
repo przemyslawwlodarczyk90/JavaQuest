@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Co, jeśli klucz wycieknie albo CA się pomyli",
+      "body": "Certyfikat jest ważny do daty notAfter — ale co, jeśli klucz prywatny serwera wyciekł tydzień po wystawieniu, albo urząd certyfikacji wystawił certyfikat dla Twojej domeny komuś obcemu? PKI ma na to trzy odpowiedzi: odwołanie (CRL, OCSP), przejrzystość (Certificate Transparency — każdy publiczny certyfikat trafia do jawnych dzienników, które możesz monitorować) i automatyzację (ACME — krótkie certyfikaty odnawiane bez ludzi, więc odwołanie przestaje być tak ważne).\n\nW tej lekcji poznasz mechanizmy odwołań i ich realne ograniczenia, budowę dzienników CT na drzewach Merkle, protokół ACME z wyzwaniami HTTP-01 i DNS-01 oraz trend skracania ważności certyfikatów. Laboratorium odwołuje certyfikat we własnym CA, sprawdza go przez CRL i OCSP, liczy dowód włączenia w drzewie Merkle i wartości wyzwań ACME.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "CRL i OCSP",
+      "body": "CRL (Certificate Revocation List, RFC 5280): podpisana przez CA lista numerów seryjnych odwołanych certyfikatów z datą następnej aktualizacji, publikowana pod adresem z rozszerzenia CRL Distribution Points. Klient pobiera całą listę — przy dużych CA to megabajty. OCSP (RFC 6960): klient pyta respondera z rozszerzenia Authority Information Access o status jednego certyfikatu i dostaje podpisaną odpowiedź good, revoked lub unknown. Wady OCSP: opóźnienie, prywatność (CA widzi, jakie strony odwiedzasz), dostępność respondera.\n\nOCSP stapling (rozszerzenie status_request): serwer sam pobiera odpowiedź OCSP i dołącza ją do handshake’u — klient nie pyta CA. Rozszerzenia certyfikatu z laboratorium:\nX509v3 CRL Distribution Points: \n    Full Name:\n      URI:http://crl.atlas.test/issuing.crl\nAuthority Information Access: \n    OCSP - URI:http://ocsp.atlas.test",
+      "code": null,
+      "image": "netsec/ns07-05-1.svg",
+      "imageAlt": "Odwołania. CRL: lista seriali: podpis CA: Next Update. OCSP: pytanie o 1 cert.: good / revoked: prywatność, dostępność. Stapling: serwer dołącza: odpowiedź OCSP: klient nie pyta CA. W praktyce soft-fail — dlatego CRLSets, CRLite i krótkie certyfikaty."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Zastrzeżona karta płatnicza",
+      "body": "Gdy zgubisz kartę, bank ją zastrzega. Sklep może sprawdzić kartę na dwa sposoby: przeglądać wydrukowaną co tydzień listę zastrzeżonych kart (CRL — duża, nieaktualna przez kilka dni) albo zapytać bank przy każdej transakcji (OCSP — aktualne, ale bank wie, gdzie robisz zakupy, a gdy linia nie działa, sklep musi zdecydować, czy przyjąć płatność). Karty wydawane na tydzień (krótkie certyfikaty) w ogóle nie potrzebują zastrzegania — zgubiona karta i tak zaraz wygaśnie.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Odwołanie w laboratorium",
+      "body": "CA wystawiło dwa certyfikaty: api.atlas.test i old-api.atlas.test. Drugi odwołano z przyczyną keyCompromise — w CRL pojawił się jego numer seryjny (2002). Wyniki:\n\napi.atlas.test — CRL: OK, OCSP: good (odpowiedź 723 B)\nold-api.atlas.test — CRL: 23: certificate revoked, OCSP: revoked (keyCompromise, odpowiedź 744 B)\n\nOdpowiedź OCSP podpisuje osobny certyfikat respondera z EKU OCSPSigning, wystawiony przez to samo CA. CRL ma datę następnej aktualizacji (default_crl_days = 7) — przez ten czas klient z zapamiętaną listą nie dowie się o nowych odwołaniach.",
+      "code": null,
+      "image": "netsec/ns07-05-2.svg",
+      "imageAlt": "Laboratorium: odwołanie. api.atlas.test: CRL: OK: OCSP: good: ważny. old-api.atlas.test: CRL: 23 revoked: OCSP: revoked: keyCompromise. Responder: cert. OCSPSigning: podpis odpowiedzi: to samo CA. Odwołanie nie zastępuje wymiany klucza."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Sprawdzanie odwołań ręcznie i w Javie",
+      "body": "openssl pozwala sprawdzić CRL i OCSP dla dowolnego certyfikatu. W JDK sprawdzanie odwołań jest domyślnie wyłączone dla TLS i trzeba je włączyć jawnie.",
+      "code": "# OCSP dla certyfikatu serwera (adres z AIA)\nopenssl s_client -connect api.atlas.test:443 -servername api.atlas.test -showcerts </dev/null  # zapisz leaf i issuer\nopenssl ocsp -issuer issuer.pem -cert leaf.pem -url http://ocsp.atlas.test -resp_text\n# czy serwer zszywa OCSP?\nopenssl s_client -connect api.atlas.test:443 -servername api.atlas.test -status </dev/null | grep -A3 'OCSP response'\n\n// Java: włączenie sprawdzania odwołań w PKIX\nSecurity.setProperty(\"ocsp.enable\", \"true\");\nSystem.setProperty(\"com.sun.net.ssl.checkRevocation\", \"true\");\nSystem.setProperty(\"com.sun.security.enableCRLDP\", \"true\");\n// lub PKIXRevocationChecker z opcjami SOFT_FAIL / PREFER_CRLS\n// serwer JSSE: jdk.tls.server.enableStatusRequestExtension=true (stapling)"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: CRL, OCSP, Merkle, ACME",
+      "body": "Skrypt Pythona tworzy CA openssl ca, odwołuje certyfikat, generuje CRL, uruchamia responder OCSP w trybie plikowym i weryfikuje odpowiedzi. Implementuje drzewo Merkle z RFC 6962 (dla 7 wpisów: korzeń i dowód włączenia wpisu 5) oraz odcisk JWK z RFC 7638 (wektor z dokumentu) i wartości wyzwań ACME. Generator lekcji liczy korzeń drzewa i wartość DNS-01 niezależnie w Node.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns07_05_pki_lab.py\n\napi.atlas.test      CRL OK  OCSP good\nold-api.atlas.test  CRL 23: certificate revoked  OCSP revoked (keyCompromise)\n\nCT: korzeń drzewa (7 wpisów) ae5fc2615336a0a019587e0de1ba4d9f8b71529459d375fc3ab39dd5488fa3cd\n    dowód włączenia wpisu 5: 3 węzły → poprawny: true, podrobiony wpis: false\nACME: odcisk RFC 7638 NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs (zgodny z dokumentem)\n  HTTP-01 http://api.atlas.test/.well-known/acme-challenge/evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA\n          → evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA.oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U\n  DNS-01  _acme-challenge.api.atlas.test TXT \"ZaJgFtIV4WA0t2MzN7kbSk0sfRd2GZjaxRqaSTAK6lI\"\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Automatyczne certyfikaty z ACME",
+      "body": "1. Klient ACME (certbot, acme.sh, Caddy, cert-manager, Traefik) zakłada konto: para kluczy i rejestracja u CA (Let’s Encrypt, ZeroSSL, step-ca w sieci wewnętrznej).\n2. Zamówienie (order) dla nazw z SAN; CA zwraca autoryzacje z wyzwaniami.\n3. HTTP-01: serwer udostępnia pod http://domena/.well-known/acme-challenge/<token> treść token.odcisk_klucza_konta. DNS-01: rekord TXT _acme-challenge.domena = base64url(SHA-256(token.odcisk)). TLS-ALPN-01: specjalny certyfikat w handshake’u z ALPN acme-tls/1.\n4. CA sprawdza wyzwanie (z wielu punktów sieci), klient wysyła CSR, CA wystawia certyfikat.\n5. Odnowienie automatycznie, zwykle po 2/3 ważności; ARI (ACME Renewal Information) pozwala CA zasugerować termin.\n6. DNS-01 jest jedyną drogą do certyfikatów wildcard i działa dla serwerów niedostępnych z Internetu — ale wymaga poświadczeń do API DNS (chroń je, ogranicz do rekordów _acme-challenge).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Certificate Transparency",
+      "body": "CT (RFC 6962, wersja 2 w RFC 9162) to publiczne dzienniki tylko do dopisywania, do których CA zgłaszają każdy wystawiony certyfikat. Dziennik zwraca SCT (Signed Certificate Timestamp) — obietnicę dodania wpisu; przeglądarki (Chrome, Safari) wymagają SCT z kilku dzienników, inaczej odrzucają certyfikat. Dzienniki są drzewami Merkle: skrót liścia SHA-256(0x00 ‖ wpis), węzła SHA-256(0x01 ‖ lewy ‖ prawy). Prefiksy uniemożliwiają podanie węzła jako liścia.\n\nDowód włączenia to lista skrótów rodzeństwa na ścieżce od liścia do korzenia — dla 7 wpisów 3 skróty zamiast całego dziennika; podrobiony wpis z tym samym dowodem nie daje tego korzenia. Dowody spójności pokazują, że nowsza wersja drzewa zawiera starszą (nic nie usunięto). Dla obrońcy CT to narzędzie: monitorujesz certyfikaty wystawiane dla swoich domen (crt.sh, Cert Spotter, Facebook CT Monitor) i wykrywasz nieautoryzowane wydania, phishingowe nazwy i zapomniane subdomeny.",
+      "code": null,
+      "image": "netsec/ns07-05-3.svg",
+      "imageAlt": "Certificate Transparency. Dziennik: tylko dopisywanie: drzewo Merkle: SCT dla CA. Dowody: włączenia: 3 skróty: spójności: 0x00 liść, 0x01 węzeł. Obrona: crt.sh, Cert Spotter: nieautoryzowane wydania: phishing, shadow IT. CAA zapobiega wydaniom, CT je wykrywa."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Dlaczego odwołania w praktyce zawodzą",
+      "body": "Przeglądarki stosują „soft-fail”: gdy responder OCSP nie odpowiada, połączenie i tak jest nawiązywane — atakujący, który blokuje ruch do respondera, neutralizuje odwołanie. Chrome nie sprawdza OCSP online, używa własnych list CRLSets; Firefox — CRLite (skompresowany zbiór wszystkich odwołań). Let’s Encrypt w 2025 roku zakończył obsługę OCSP i przeszedł na CRL, wskazując problemy z prywatnością i kosztami.\n\nStąd trend: krótkie certyfikaty. CA/Browser Forum przyjęło harmonogram skrócenia maksymalnej ważności do 47 dni (2029) i ponownego użycia walidacji domeny do 10 dni; Let’s Encrypt oferuje certyfikaty 6-dniowe. Skompromitowany klucz z certyfikatem na kilka dni jest mniejszym problemem niż odwołanie, którego nikt nie sprawdza. Dla aplikacji Java w sieci wewnętrznej: włączaj sprawdzanie odwołań tam, gdzie CA je wiarygodnie publikuje, i preferuj krótkie certyfikaty z automatyczną rotacją.",
+      "code": null,
+      "image": "netsec/ns07-05-4.svg",
+      "imageAlt": "ACME i krótkie certyfikaty. HTTP-01: /.well-known/…/token: token.odcisk: port 80. DNS-01: _acme-challenge TXT: base64url(SHA-256): wildcard. Trend: 398 → 200 → 47 dni: automatyzacja: alert < 14 dni. Krótki certyfikat z automatyczną rotacją to najlepsze „odwołanie”."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Hard-fail, który kładzie produkcję",
+      "body": "Włączenie w Javie sprawdzania odwołań w trybie hard-fail (domyślnym dla PKIXRevocationChecker) oznacza, że niedostępność respondera OCSP lub serwera CRL zrywa wszystkie połączenia TLS. Każda awaria infrastruktury CA staje się awarią Twojej usługi, a zapora blokująca ruch wychodzący do OCSP — przyczyną „losowych” błędów. Rozważ SOFT_FAIL z monitoringiem, OCSP stapling po stronie serwerów i lokalne cache CRL.\n\nDruga pułapka: odwołanie bez wymiany. Po wycieku klucza trzeba: wygenerować nowy klucz (nie tylko nowy certyfikat z tym samym kluczem), wdrożyć nowy certyfikat, odwołać stary i sprawdzić w CT, czy nie wystawiono innych certyfikatów dla domeny. Trzecia: poświadczenia DNS-01 z uprawnieniem do całej strefy na każdym serwerze — wyciek pozwala przejąć domenę; użyj delegacji _acme-challenge (CNAME do strefy z ograniczonym dostępem).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "CAA i monitorowanie wydań",
+      "body": "Rekord CAA (lekcja 05/02) mówi, które CA mogą wystawiać certyfikaty dla domeny; rozszerzenia accounturi i validationmethods (RFC 8657) ograniczają wydawanie do konkretnego konta ACME i metody wyzwania. Razem z monitorowaniem CT tworzą obronę przed nieautoryzowanymi certyfikatami: CAA zapobiega, CT wykrywa.\n\nDla zespołu Java: certyfikaty wewnętrzne wystawiane przez step-ca lub Vault PKI po ACME albo bezpośrednio (cert-manager w Kubernetes), krótkie (24 h – 30 dni), automatycznie przeładowywane w aplikacji (Spring Boot SSL bundles z reload-on-update, lekcja 07/10). Alert na certyfikaty wygasające w ciągu 14 dni (Prometheus blackbox_exporter: probe_ssl_earliest_cert_expiry) jako zabezpieczenie, gdy automatyzacja zawiedzie.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "PKI zarządzane ręcznie",
+      "body": "Certyfikat roczny z kalendarza w Outlooku, odwołanie bez wymiany klucza, hard-fail OCSP bez monitoringu i token DNS z dostępem do całej strefy na każdym serwerze.",
+      "code": "# „przypomnienie: odnowić certyfikat api.atlas.test” — 3 dni po wygaśnięciu\n\n# po wycieku klucza\ncertbot renew --force-renewal --reuse-key        # ten sam (ujawniony) klucz!\n\n// hard-fail dla całej JVM, responder niedostępny przez zaporę\nSecurity.setProperty(\"ocsp.enable\", \"true\");\n\n# ~/.secrets/dns.ini na każdym serwerze aplikacji\ndns_cloudflare_api_token = <token z uprawnieniem Zone:Edit dla atlas.test>"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "PKI zautomatyzowane i monitorowane",
+      "body": "Krótkie certyfikaty z ACME, nowy klucz przy odnowieniu, stapling, CAA z kontem ACME, delegacja DNS-01 i monitoring CT.",
+      "code": "# Caddy: automatyczne ACME, nowy klucz, OCSP stapling domyślnie\napi.atlas.test {\n  reverse_proxy reports-api:8080\n}\n\n# CAA: tylko Let’s Encrypt, tylko nasze konto, tylko dns-01\natlas.test. CAA 0 issue \"letsencrypt.org; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/123456; validationmethods=dns-01\"\n\n# delegacja DNS-01 do osobnej strefy z ograniczonym tokenem\n_acme-challenge.api.atlas.test. CNAME api.acme-validation.atlas-dns.test.\n\n# monitoring\n- CT: Cert Spotter / crt.sh — alert na nowy certyfikat dla *.atlas.test\n- Prometheus: probe_ssl_earliest_cert_expiry - time() < 14 * 86400  → alert"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Odwołania: CRL (lista, aktualizowana okresowo), OCSP (zapytanie o jeden certyfikat), OCSP stapling (serwer dołącza odpowiedź); w praktyce soft-fail i problemy z prywatnością, dlatego przeglądarki używają CRLSets/CRLite, a Let’s Encrypt porzucił OCSP. CT: publiczne dzienniki Merkle z dowodami włączenia i spójności, SCT wymagane przez przeglądarki, monitorowanie wydań dla domeny. ACME: automatyczne wystawianie z wyzwaniami HTTP-01, DNS-01, TLS-ALPN-01. Trend: certyfikaty coraz krótsze (47 dni w 2029), automatyzacja obowiązkowa.\n\nŹródła:\nRFC 5280 (CRL) — https://www.rfc-editor.org/rfc/rfc5280.html\nRFC 6960 OCSP — https://www.rfc-editor.org/rfc/rfc6960.html\nRFC 6962 / RFC 9162 Certificate Transparency — https://www.rfc-editor.org/rfc/rfc9162.html\nRFC 8555 ACME — https://www.rfc-editor.org/rfc/rfc8555.html\nRFC 7638 JWK Thumbprint — https://www.rfc-editor.org/rfc/rfc7638.html\nRFC 8657 CAA accounturi/validationmethods — https://www.rfc-editor.org/rfc/rfc8657.html\nLet’s Encrypt: Ending OCSP Support — https://letsencrypt.org/2024/12/05/ending-ocsp/\nCA/Browser Forum ballot SC-081 — https://cabforum.org/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Klucz wyciekł do repozytorium — przygotuj analizę i test poprawki.\nKlucz prywatny certyfikatu api.atlas.test trafił do publicznego repozytorium.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: keyCompromise.",
+      "solution": "Wniosek: Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem.\nSprawdzenie: Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne.\nOdbiór: Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odnowienie z tym samym kluczem — przygotuj analizę i test poprawki.\nPo incydencie zespół odnowił certyfikat z flagą --reuse-key.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Odwołanie ≠ wymiana klucza.",
+      "solution": "Wniosek: Ujawniony klucz nadal w użyciu.\nSprawdzenie: Porównać klucz publiczny starego i nowego certyfikatu.\nOdbiór: Nowy klucz prywatny przy każdym odnowieniu po incydencie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nieznany certyfikat w CT — przygotuj analizę i test poprawki.\nMonitoring CT pokazuje certyfikat dla login.atlas.test wystawiony przez nieznane CA.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CT wykrywa, CAA zapobiega.",
+      "solution": "Wniosek: Możliwe nieautoryzowane wydanie lub shadow IT.\nSprawdzenie: Sprawdzić wydawcę, czas i kto zamawiał.\nOdbiór: CAA ograniczające CA i konto ACME, wyjaśnienie wydania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hard-fail OCSP — przygotuj analizę i test poprawki.\nPo włączeniu sprawdzania odwołań w Javie część połączeń losowo pada.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Każda awaria CA = Twoja awaria.",
+      "solution": "Wniosek: Responder OCSP jest nieosiągalny przez zaporę.\nSprawdzenie: Sprawdzić ruch wychodzący do adresu z AIA.\nOdbiór: Stapling po stronie serwerów, soft-fail z monitoringiem lub dostęp do respondera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lista CRL nieaktualna — przygotuj analizę i test poprawki.\nOdwołany certyfikat jest akceptowany jeszcze przez kilka dni.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 7 dni.",
+      "solution": "Wniosek: Klient używa zapamiętanej CRL do daty Next Update.\nSprawdzenie: Odczytać Next Update w CRL.\nOdbiór: Krótszy okres publikacji CRL lub OCSP, a przede wszystkim krótkie certyfikaty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wildcard przez HTTP-01 — przygotuj analizę i test poprawki.\nZamówienie certyfikatu *.atlas.test przez HTTP-01 kończy się błędem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8555.",
+      "solution": "Wniosek: Wildcard wymaga wyzwania DNS-01.\nSprawdzenie: Sprawdzić typ wyzwania w kliencie ACME.\nOdbiór: DNS-01 z delegacją _acme-challenge.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token DNS na serwerach — przygotuj analizę i test poprawki.\nKażdy serwer aplikacji ma token API DNS z prawem edycji całej strefy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najmniejsze uprawnienia.",
+      "solution": "Wniosek: Wyciek tokenu pozwala przejąć domenę.\nSprawdzenie: Przejrzeć zakres tokenów API DNS.\nOdbiór: Delegacja _acme-challenge do osobnej strefy i token tylko do niej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat wygasł w nocy — przygotuj analizę i test poprawki.\nUsługa padła o 02:00 z powodu wygasłego certyfikatu; automatyczne odnowienie nie działało od miesiąca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Automatyzacja też zawodzi.",
+      "solution": "Wniosek: Brak monitoringu wygasania i błędów odnowienia.\nSprawdzenie: Sprawdzić logi klienta ACME i alerty.\nOdbiór: Alert 14 dni przed wygaśnięciem i na błędy odnowień.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Responder śledzi użytkowników — przygotuj analizę i test poprawki.\nDział prywatności pyta, czy CA widzi strony odwiedzane przez pracowników.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Prywatność OCSP.",
+      "solution": "Wniosek: Zapytania OCSP ujawniają odwiedzane serwery.\nSprawdzenie: Sprawdzić, czy serwery zszywają OCSP.\nOdbiór: Stapling lub mechanizmy przeglądarek (CRLSets, CRLite).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiele dzienników CT — przygotuj analizę i test poprawki.\nCertyfikat z wewnętrznego CA nie działa w Chrome publicznie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Chrome wymaga SCT.",
+      "solution": "Wniosek: Brak SCT — certyfikat nie trafił do dzienników CT.\nSprawdzenie: Sprawdzić rozszerzenie SCT w certyfikacie.\nOdbiór: Publiczne certyfikaty tylko z publicznych CA (z SCT); wewnętrzne tylko wewnątrz.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyzwanie HTTP-01 za przekierowaniem — przygotuj analizę i test poprawki.\nWalidacja HTTP-01 zawodzi, bo serwer przekierowuje wszystko na inną domenę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Port 80 musi odpowiadać.",
+      "solution": "Wniosek: CA nie znajduje tokenu pod oczekiwanym adresem.\nSprawdzenie: Sprawdzić odpowiedź na /.well-known/acme-challenge/.\nOdbiór: Wyjątek dla ścieżki ACME w regułach przekierowań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapora blokuje walidację — przygotuj analizę i test poprawki.\nWalidacja HTTP-01 zawodzi z niektórych lokalizacji CA.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Multi-perspective validation.",
+      "solution": "Wniosek: CA sprawdza wyzwanie z wielu punktów, zapora wpuszcza tylko z kraju.\nSprawdzenie: Sprawdzić reguły geograficzne na porcie 80.\nOdbiór: Dostęp do ścieżki ACME z Internetu lub DNS-01.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Limit wydań — przygotuj analizę i test poprawki.\nTesty wdrożenia wyczerpały limit certyfikatów Let’s Encrypt na tydzień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Limity per domena.",
+      "solution": "Wniosek: Rate limits środowiska produkcyjnego CA.\nSprawdzenie: Sprawdzić liczbę zamówień.\nOdbiór: Testy na środowisku staging CA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ręczne certyfikaty wewnętrzne — przygotuj analizę i test poprawki.\nWewnętrzne certyfikaty wystawiane ręcznie na 5 lat, nikt nie wie, gdzie są.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ten sam trend wewnątrz.",
+      "solution": "Wniosek: Brak automatyzacji i inwentarza.\nSprawdzenie: Zinwentaryzować certyfikaty skanem i z CT/CA.\nOdbiór: Wewnętrzne CA z ACME (step-ca) i krótkie certyfikaty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dowód włączenia nie pasuje — przygotuj analizę i test poprawki.\nAudytor dostaje od dziennika dowód włączenia, który nie prowadzi do opublikowanego korzenia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: podrobiony wpis → false.",
+      "solution": "Wniosek: Dziennik może być niespójny lub wpis podrobiony.\nSprawdzenie: Zweryfikować dowód i dowody spójności.\nOdbiór: Zgłoszenie do operatorów przeglądarek, dziennik wykluczony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Phishing w CT — przygotuj analizę i test poprawki.\nW CT pojawiają się certyfikaty dla atlas-login-secure.example.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 15/04.",
+      "solution": "Wniosek: Kampania phishingowa z domeną podobną.\nSprawdzenie: Monitorować CT pod kątem nazw podobnych.\nOdbiór: Zgłoszenie domeny, blokada i ostrzeżenie użytkowników.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stapling nieaktualny — przygotuj analizę i test poprawki.\nSerwer zszywa przeterminowaną odpowiedź OCSP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Konfiguracja serwera.",
+      "solution": "Wniosek: Serwer nie odświeża odpowiedzi.\nSprawdzenie: Sprawdzić openssl s_client -status (This/Next Update).\nOdbiór: Odświeżanie staplingu przed wygaśnięciem odpowiedzi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przyczyna odwołania — przygotuj analizę i test poprawki.\nCertyfikat odwołano z przyczyną „unspecified” po wycieku klucza.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: keyCompromise.",
+      "solution": "Wniosek: Brak informacji dla stron ufających.\nSprawdzenie: Sprawdzić reason w CRL/OCSP.\nOdbiór: Przyczyna keyCompromise przy wycieku klucza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto ACME bez ochrony — przygotuj analizę i test poprawki.\nKlucz konta ACME leży w repozytorium konfiguracji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8657.",
+      "solution": "Wniosek: Klucz konta pozwala zamawiać certyfikaty dla zweryfikowanych domen.\nSprawdzenie: Sprawdzić przechowywanie klucza konta.\nOdbiór: Klucz konta w menedżerze sekretów, CAA z accounturi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapomniana subdomena w CT — przygotuj analizę i test poprawki.\nCT pokazuje certyfikaty dla staging-old.atlas.test, którego nikt nie zna.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 15/03.",
+      "solution": "Wniosek: Zapomniana usługa (shadow IT) z publicznym certyfikatem.\nSprawdzenie: Sprawdzić DNS i serwer dla tej nazwy.\nOdbiór: Usługa wyłączona lub wpisana do CMDB.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CA odwołało certyfikat old-api.atlas.test z przyczyną keyCompromise. Co pokażą: openssl verify -crl_check z aktualną CRL, zapytanie OCSP, i co z klientem, który ma zapamiętaną CRL sprzed odwołania?",
+      "hint": "Next Update w CRL.",
+      "solution": "CRL: 23: certificate revoked; OCSP: revoked (keyCompromise). Klient ze starą CRL zaakceptuje certyfikat do momentu pobrania nowej listy (Next Update, w laboratorium 7 dni)."
+    },
+    {
+      "prompt": "Drzewo Merkle RFC 6962 dla 7 wpisów: ile poziomów ma drzewo i ile skrótów zawiera dowód włączenia wpisu nr 5? Dlaczego liście i węzły mają różne prefiksy?",
+      "hint": "Podział na największą potęgę 2 mniejszą od n.",
+      "solution": "Podział 7 = 4 + 3, potem 3 = 2 + 1, 2 = 1 + 1. Dowód dla wpisu 5: 3 skróty (rodzeństwo na ścieżce). Prefiksy 0x00 (liść) i 0x01 (węzeł) uniemożliwiają podanie wewnętrznego węzła jako liścia (atak drugiego przeciwobrazu)."
+    },
+    {
+      "prompt": "Weryfikujesz dowód włączenia: liść „certyfikat-5”, dowód z dziennika i podpisany korzeń ae5fc2615336a0a0…. Co da weryfikacja dla prawdziwego wpisu, a co dla podrobionego z tym samym dowodem?",
+      "hint": "Odtwórz korzeń z liścia i dowodu.",
+      "solution": "Prawdziwy: true; podrobiony: false. Inny liść daje inny skrót, a więc inny korzeń."
+    },
+    {
+      "prompt": "Konto ACME ma klucz EC (JWK x=f83OJ3D2…, y=x_FEzRu9…). Token wyzwania: evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA. Podaj treść odpowiedzi HTTP-01 i adres, pod którym CA jej szuka.",
+      "hint": "Key authorization = token + \".\" + odcisk JWK (RFC 7638).",
+      "solution": "Adres: http://api.atlas.test/.well-known/acme-challenge/evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA\nTreść: evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA.oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U"
+    },
+    {
+      "prompt": "To samo wyzwanie przez DNS-01: jaka nazwa rekordu i jaka wartość TXT?",
+      "hint": "base64url(SHA-256(key authorization)).",
+      "solution": "_acme-challenge.api.atlas.test TXT \"ZaJgFtIV4WA0t2MzN7kbSk0sfRd2GZjaxRqaSTAK6lI\""
+    },
+    {
+      "prompt": "Odcisk JWK z RFC 7638: klucz RSA z e=AQAB i n z dokumentu. Jaka jest kolejność pól w kanonicznym JSON i jaki wynik?",
+      "hint": "Tylko pola wymagane, alfabetycznie, bez spacji.",
+      "solution": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"0vx7…\"} → SHA-256 → base64url = NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
+    },
+    {
+      "prompt": "Firma ma 40 domen z certyfikatami 47-dniowymi. Klient ACME odnawia po 2/3 ważności. Ile odnowień rocznie i ile dni zapasu ma zespół, gdy odnowienie zawiedzie?",
+      "hint": "2/3 z 47 dni ≈ 31 dni.",
+      "solution": "Odnowienie co ~31 dni → ~12 rocznie na domenę, 40 × 12 = 480. Zapas: 47 − 31 = 16 dni na wykrycie i naprawę — stąd alert przy < 14 dniach do wygaśnięcia."
+    },
+    {
+      "prompt": "Włączasz sprawdzanie odwołań w kliencie Java do partnera. Responder OCSP partnera bywa niedostępny. Porównaj hard-fail i soft-fail oraz zaproponuj konfigurację.",
+      "hint": "PKIXRevocationChecker.Option.SOFT_FAIL.",
+      "solution": "Hard-fail: niedostępność respondera = zerwanie połączeń (awaria partnera CA staje się Twoją). Soft-fail: połączenie trwa, ale odwołanie może zostać pominięte. Propozycja: SOFT_FAIL + logowanie/alert na brak odpowiedzi, preferowanie OCSP stapling od serwera partnera, cache CRL; dla krytycznych integracji — krótkie certyfikaty i mTLS z własnym CA."
+    },
+    {
+      "prompt": "Monitoring CT pokazał certyfikat dla login.atlas.test wystawiony wczoraj przez CA, z którego firma nie korzysta. Ułóż kroki reakcji.",
+      "hint": "Wyjaśnienie, odwołanie, zapobieganie.",
+      "solution": "1) Sprawdź, czy ktoś w firmie zamówił (shadow IT). 2) Jeśli nie — zgłoś CA prośbę o odwołanie (misissuance) i incydent. 3) Sprawdź DNS i hosting nazwy. 4) Dodaj/zawęź CAA (issue tylko używane CA, accounturi). 5) Zgłoś CA/B Forum i przeglądarkom przy błędzie CA."
+    },
+    {
+      "prompt": "Po wycieku klucza zespół wykonał: certbot renew --force-renewal --reuse-key. Co jest nie tak i jaka jest poprawna kolejność działań?",
+      "hint": "Klucz jest ujawniony.",
+      "solution": "--reuse-key zostawia ujawniony klucz. Poprawnie: nowy klucz i nowy certyfikat → wdrożenie → odwołanie starego certyfikatu (keyCompromise) → przegląd CT pod kątem innych certyfikatów z tym kluczem lub dla domeny → usunięcie klucza z repozytorium i historii."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Klucz wyciekł do repozytorium — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "B": "Ujawniony klucz nadal w użyciu",
+        "C": "Responder OCSP jest nieosiągalny przez zaporę",
+        "D": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: keyCompromise.",
+      "code": "Klucz prywatny certyfikatu api.atlas.test trafił do publicznego repozytorium."
+    },
+    {
+      "question": "Klucz wyciekł do repozytorium — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "B": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "C": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "D": "Sprawdzić ruch wychodzący do adresu z AIA"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: keyCompromise.",
+      "code": "Klucz prywatny certyfikatu api.atlas.test trafił do publicznego repozytorium."
+    },
+    {
+      "question": "Klucz wyciekł do repozytorium — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "B": "Stapling po stronie serwerów, soft-fail z monitoringiem lub dostęp do respondera",
+        "C": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "D": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: keyCompromise.",
+      "code": "Klucz prywatny certyfikatu api.atlas.test trafił do publicznego repozytorium."
+    },
+    {
+      "question": "Odnowienie z tym samym kluczem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ujawniony klucz nadal w użyciu",
+        "B": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "C": "Responder OCSP jest nieosiągalny przez zaporę",
+        "D": "Możliwe nieautoryzowane wydanie lub shadow IT"
+      },
+      "correct": "A",
+      "explanation": "Odwołanie ≠ wymiana klucza.",
+      "code": "Po incydencie zespół odnowił certyfikat z flagą --reuse-key."
+    },
+    {
+      "question": "Odnowienie z tym samym kluczem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "B": "Sprawdzić ruch wychodzący do adresu z AIA",
+        "C": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "D": "Sprawdzić wydawcę, czas i kto zamawiał"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Odwołanie ≠ wymiana klucza.",
+      "code": "Po incydencie zespół odnowił certyfikat z flagą --reuse-key."
+    },
+    {
+      "question": "Odnowienie z tym samym kluczem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "B": "Stapling po stronie serwerów, soft-fail z monitoringiem lub dostęp do respondera",
+        "C": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "D": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Odwołanie ≠ wymiana klucza.",
+      "code": "Po incydencie zespół odnowił certyfikat z flagą --reuse-key."
+    },
+    {
+      "question": "Nieznany certyfikat w CT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "B": "Ujawniony klucz nadal w użyciu",
+        "C": "Responder OCSP jest nieosiągalny przez zaporę",
+        "D": "Możliwe nieautoryzowane wydanie lub shadow IT"
+      },
+      "correct": "D",
+      "explanation": "CT wykrywa, CAA zapobiega.",
+      "code": "Monitoring CT pokazuje certyfikat dla login.atlas.test wystawiony przez nieznane CA."
+    },
+    {
+      "question": "Nieznany certyfikat w CT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "B": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "C": "Sprawdzić ruch wychodzący do adresu z AIA",
+        "D": "Porównać klucz publiczny starego i nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CT wykrywa, CAA zapobiega.",
+      "code": "Monitoring CT pokazuje certyfikat dla login.atlas.test wystawiony przez nieznane CA."
+    },
+    {
+      "question": "Nieznany certyfikat w CT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "B": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "C": "Stapling po stronie serwerów, soft-fail z monitoringiem lub dostęp do respondera",
+        "D": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CT wykrywa, CAA zapobiega.",
+      "code": "Monitoring CT pokazuje certyfikat dla login.atlas.test wystawiony przez nieznane CA."
+    },
+    {
+      "question": "Hard-fail OCSP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "B": "Responder OCSP jest nieosiągalny przez zaporę",
+        "C": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "D": "Ujawniony klucz nadal w użyciu"
+      },
+      "correct": "B",
+      "explanation": "Każda awaria CA = Twoja awaria.",
+      "code": "Po włączeniu sprawdzania odwołań w Javie część połączeń losowo pada."
+    },
+    {
+      "question": "Hard-fail OCSP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "B": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "C": "Sprawdzić ruch wychodzący do adresu z AIA",
+        "D": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Każda awaria CA = Twoja awaria.",
+      "code": "Po włączeniu sprawdzania odwołań w Javie część połączeń losowo pada."
+    },
+    {
+      "question": "Hard-fail OCSP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stapling po stronie serwerów, soft-fail z monitoringiem lub dostęp do respondera",
+        "B": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "C": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "D": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Każda awaria CA = Twoja awaria.",
+      "code": "Po włączeniu sprawdzania odwołań w Javie część połączeń losowo pada."
+    },
+    {
+      "question": "Lista CRL nieaktualna — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "B": "Ujawniony klucz nadal w użyciu",
+        "C": "Klient używa zapamiętanej CRL do daty Next Update",
+        "D": "Możliwe nieautoryzowane wydanie lub shadow IT"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 7 dni.",
+      "code": "Odwołany certyfikat jest akceptowany jeszcze przez kilka dni."
+    },
+    {
+      "question": "Lista CRL nieaktualna — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "B": "Odczytać Next Update w CRL",
+        "C": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "D": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 7 dni.",
+      "code": "Odwołany certyfikat jest akceptowany jeszcze przez kilka dni."
+    },
+    {
+      "question": "Lista CRL nieaktualna — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "B": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "C": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "D": "Krótszy okres publikacji CRL lub OCSP, a przede wszystkim krótkie certyfikaty"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 7 dni.",
+      "code": "Odwołany certyfikat jest akceptowany jeszcze przez kilka dni."
+    },
+    {
+      "question": "Wildcard przez HTTP-01 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wildcard wymaga wyzwania DNS-01",
+        "B": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "C": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "D": "Ujawniony klucz nadal w użyciu"
+      },
+      "correct": "A",
+      "explanation": "RFC 8555.",
+      "code": "Zamówienie certyfikatu *.atlas.test przez HTTP-01 kończy się błędem."
+    },
+    {
+      "question": "Wildcard przez HTTP-01 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "B": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "C": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "D": "Sprawdzić typ wyzwania w kliencie ACME"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8555.",
+      "code": "Zamówienie certyfikatu *.atlas.test przez HTTP-01 kończy się błędem."
+    },
+    {
+      "question": "Wildcard przez HTTP-01 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DNS-01 z delegacją _acme-challenge",
+        "B": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "C": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "D": "Nowy klucz prywatny przy każdym odnowieniu po incydencie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8555.",
+      "code": "Zamówienie certyfikatu *.atlas.test przez HTTP-01 kończy się błędem."
+    },
+    {
+      "question": "Token DNS na serwerach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "B": "Ujawniony klucz nadal w użyciu",
+        "C": "Wyciek tokenu pozwala przejąć domenę",
+        "D": "Możliwe nieautoryzowane wydanie lub shadow IT"
+      },
+      "correct": "C",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Każdy serwer aplikacji ma token API DNS z prawem edycji całej strefy."
+    },
+    {
+      "question": "Token DNS na serwerach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "B": "Przejrzeć zakres tokenów API DNS",
+        "C": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "D": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najmniejsze uprawnienia.",
+      "code": "Każdy serwer aplikacji ma token API DNS z prawem edycji całej strefy."
+    },
+    {
+      "question": "Token DNS na serwerach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "B": "Delegacja _acme-challenge do osobnej strefy i token tylko do niej",
+        "C": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "D": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najmniejsze uprawnienia.",
+      "code": "Każdy serwer aplikacji ma token API DNS z prawem edycji całej strefy."
+    },
+    {
+      "question": "Certyfikat wygasł w nocy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak monitoringu wygasania i błędów odnowienia",
+        "B": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "C": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "D": "Ujawniony klucz nadal w użyciu"
+      },
+      "correct": "A",
+      "explanation": "Automatyzacja też zawodzi.",
+      "code": "Usługa padła o 02:00 z powodu wygasłego certyfikatu; automatyczne odnowienie nie działało od miesiąca."
+    },
+    {
+      "question": "Certyfikat wygasł w nocy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "B": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "C": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "D": "Sprawdzić logi klienta ACME i alerty"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Automatyzacja też zawodzi.",
+      "code": "Usługa padła o 02:00 z powodu wygasłego certyfikatu; automatyczne odnowienie nie działało od miesiąca."
+    },
+    {
+      "question": "Certyfikat wygasł w nocy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "B": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "C": "Alert 14 dni przed wygaśnięciem i na błędy odnowień",
+        "D": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Automatyzacja też zawodzi.",
+      "code": "Usługa padła o 02:00 z powodu wygasłego certyfikatu; automatyczne odnowienie nie działało od miesiąca."
+    },
+    {
+      "question": "Responder śledzi użytkowników — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ujawniony klucz nadal w użyciu",
+        "B": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "C": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "D": "Zapytania OCSP ujawniają odwiedzane serwery"
+      },
+      "correct": "D",
+      "explanation": "Prywatność OCSP.",
+      "code": "Dział prywatności pyta, czy CA widzi strony odwiedzane przez pracowników."
+    },
+    {
+      "question": "Responder śledzi użytkowników — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "B": "Sprawdzić, czy serwery zszywają OCSP",
+        "C": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "D": "Porównać klucz publiczny starego i nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Prywatność OCSP.",
+      "code": "Dział prywatności pyta, czy CA widzi strony odwiedzane przez pracowników."
+    },
+    {
+      "question": "Responder śledzi użytkowników — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stapling lub mechanizmy przeglądarek (CRLSets, CRLite)",
+        "B": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "C": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "D": "Nowy klucz prywatny przy każdym odnowieniu po incydencie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Prywatność OCSP.",
+      "code": "Dział prywatności pyta, czy CA widzi strony odwiedzane przez pracowników."
+    },
+    {
+      "question": "Wiele dzienników CT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "B": "Ujawniony klucz nadal w użyciu",
+        "C": "Brak SCT — certyfikat nie trafił do dzienników CT",
+        "D": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem"
+      },
+      "correct": "C",
+      "explanation": "Chrome wymaga SCT.",
+      "code": "Certyfikat z wewnętrznego CA nie działa w Chrome publicznie."
+    },
+    {
+      "question": "Wiele dzienników CT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "B": "Sprawdzić rozszerzenie SCT w certyfikacie",
+        "C": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "D": "Porównać klucz publiczny starego i nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Chrome wymaga SCT.",
+      "code": "Certyfikat z wewnętrznego CA nie działa w Chrome publicznie."
+    },
+    {
+      "question": "Wiele dzienników CT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "B": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "C": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "D": "Publiczne certyfikaty tylko z publicznych CA (z SCT); wewnętrzne tylko wewnątrz"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Chrome wymaga SCT.",
+      "code": "Certyfikat z wewnętrznego CA nie działa w Chrome publicznie."
+    },
+    {
+      "question": "Wyzwanie HTTP-01 za przekierowaniem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "B": "Ujawniony klucz nadal w użyciu",
+        "C": "CA nie znajduje tokenu pod oczekiwanym adresem",
+        "D": "Możliwe nieautoryzowane wydanie lub shadow IT"
+      },
+      "correct": "C",
+      "explanation": "Port 80 musi odpowiadać.",
+      "code": "Walidacja HTTP-01 zawodzi, bo serwer przekierowuje wszystko na inną domenę."
+    },
+    {
+      "question": "Wyzwanie HTTP-01 za przekierowaniem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić odpowiedź na /.well-known/acme-challenge/",
+        "B": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "C": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "D": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Port 80 musi odpowiadać.",
+      "code": "Walidacja HTTP-01 zawodzi, bo serwer przekierowuje wszystko na inną domenę."
+    },
+    {
+      "question": "Wyzwanie HTTP-01 za przekierowaniem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek dla ścieżki ACME w regułach przekierowań",
+        "B": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "C": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "D": "Nowy klucz prywatny przy każdym odnowieniu po incydencie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Port 80 musi odpowiadać.",
+      "code": "Walidacja HTTP-01 zawodzi, bo serwer przekierowuje wszystko na inną domenę."
+    },
+    {
+      "question": "Zapora blokuje walidację — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ujawniony klucz nadal w użyciu",
+        "B": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "C": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "D": "CA sprawdza wyzwanie z wielu punktów, zapora wpuszcza tylko z kraju"
+      },
+      "correct": "D",
+      "explanation": "Multi-perspective validation.",
+      "code": "Walidacja HTTP-01 zawodzi z niektórych lokalizacji CA."
+    },
+    {
+      "question": "Zapora blokuje walidację — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "B": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "C": "Sprawdzić reguły geograficzne na porcie 80",
+        "D": "Sprawdzić wydawcę, czas i kto zamawiał"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Multi-perspective validation.",
+      "code": "Walidacja HTTP-01 zawodzi z niektórych lokalizacji CA."
+    },
+    {
+      "question": "Zapora blokuje walidację — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "B": "Dostęp do ścieżki ACME z Internetu lub DNS-01",
+        "C": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "D": "Nowy klucz prywatny przy każdym odnowieniu po incydencie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Multi-perspective validation.",
+      "code": "Walidacja HTTP-01 zawodzi z niektórych lokalizacji CA."
+    },
+    {
+      "question": "Limit wydań — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ujawniony klucz nadal w użyciu",
+        "B": "Rate limits środowiska produkcyjnego CA",
+        "C": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "D": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem"
+      },
+      "correct": "B",
+      "explanation": "Limity per domena.",
+      "code": "Testy wdrożenia wyczerpały limit certyfikatów Let’s Encrypt na tydzień."
+    },
+    {
+      "question": "Limit wydań — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "B": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "C": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "D": "Sprawdzić liczbę zamówień"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Limity per domena.",
+      "code": "Testy wdrożenia wyczerpały limit certyfikatów Let’s Encrypt na tydzień."
+    },
+    {
+      "question": "Limit wydań — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "B": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "C": "Testy na środowisku staging CA",
+        "D": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Limity per domena.",
+      "code": "Testy wdrożenia wyczerpały limit certyfikatów Let’s Encrypt na tydzień."
+    },
+    {
+      "question": "Ręczne certyfikaty wewnętrzne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak automatyzacji i inwentarza",
+        "B": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "C": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "D": "Ujawniony klucz nadal w użyciu"
+      },
+      "correct": "A",
+      "explanation": "Ten sam trend wewnątrz.",
+      "code": "Wewnętrzne certyfikaty wystawiane ręcznie na 5 lat, nikt nie wie, gdzie są."
+    },
+    {
+      "question": "Ręczne certyfikaty wewnętrzne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "B": "Zinwentaryzować certyfikaty skanem i z CT/CA",
+        "C": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "D": "Porównać klucz publiczny starego i nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ten sam trend wewnątrz.",
+      "code": "Wewnętrzne certyfikaty wystawiane ręcznie na 5 lat, nikt nie wie, gdzie są."
+    },
+    {
+      "question": "Ręczne certyfikaty wewnętrzne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wewnętrzne CA z ACME (step-ca) i krótkie certyfikaty",
+        "B": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "C": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "D": "Nowy klucz prywatny przy każdym odnowieniu po incydencie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ten sam trend wewnątrz.",
+      "code": "Wewnętrzne certyfikaty wystawiane ręcznie na 5 lat, nikt nie wie, gdzie są."
+    },
+    {
+      "question": "Dowód włączenia nie pasuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "B": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "C": "Dziennik może być niespójny lub wpis podrobiony",
+        "D": "Ujawniony klucz nadal w użyciu"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: podrobiony wpis → false.",
+      "code": "Audytor dostaje od dziennika dowód włączenia, który nie prowadzi do opublikowanego korzenia."
+    },
+    {
+      "question": "Dowód włączenia nie pasuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "B": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "C": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "D": "Zweryfikować dowód i dowody spójności"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: podrobiony wpis → false.",
+      "code": "Audytor dostaje od dziennika dowód włączenia, który nie prowadzi do opublikowanego korzenia."
+    },
+    {
+      "question": "Dowód włączenia nie pasuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "B": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "C": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "D": "Zgłoszenie do operatorów przeglądarek, dziennik wykluczony"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: podrobiony wpis → false.",
+      "code": "Audytor dostaje od dziennika dowód włączenia, który nie prowadzi do opublikowanego korzenia."
+    },
+    {
+      "question": "Phishing w CT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "B": "Kampania phishingowa z domeną podobną",
+        "C": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "D": "Ujawniony klucz nadal w użyciu"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 15/04.",
+      "code": "W CT pojawiają się certyfikaty dla atlas-login-secure.example."
+    },
+    {
+      "question": "Phishing w CT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "B": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "C": "Monitorować CT pod kątem nazw podobnych",
+        "D": "Sprawdzić wydawcę, czas i kto zamawiał"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 15/04.",
+      "code": "W CT pojawiają się certyfikaty dla atlas-login-secure.example."
+    },
+    {
+      "question": "Phishing w CT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgłoszenie domeny, blokada i ostrzeżenie użytkowników",
+        "B": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "C": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "D": "Nowy klucz prywatny przy każdym odnowieniu po incydencie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 15/04.",
+      "code": "W CT pojawiają się certyfikaty dla atlas-login-secure.example."
+    },
+    {
+      "question": "Stapling nieaktualny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwe nieautoryzowane wydanie lub shadow IT",
+        "B": "Ujawniony klucz nadal w użyciu",
+        "C": "Serwer nie odświeża odpowiedzi",
+        "D": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem"
+      },
+      "correct": "C",
+      "explanation": "Konfiguracja serwera.",
+      "code": "Serwer zszywa przeterminowaną odpowiedź OCSP."
+    },
+    {
+      "question": "Stapling nieaktualny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "B": "Sprawdzić openssl s_client -status (This/Next Update)",
+        "C": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "D": "Sprawdzić wydawcę, czas i kto zamawiał"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Konfiguracja serwera.",
+      "code": "Serwer zszywa przeterminowaną odpowiedź OCSP."
+    },
+    {
+      "question": "Stapling nieaktualny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "B": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "C": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "D": "Odświeżanie staplingu przed wygaśnięciem odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Konfiguracja serwera.",
+      "code": "Serwer zszywa przeterminowaną odpowiedź OCSP."
+    },
+    {
+      "question": "Przyczyna odwołania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak informacji dla stron ufających",
+        "B": "Ujawniony klucz nadal w użyciu",
+        "C": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "D": "Możliwe nieautoryzowane wydanie lub shadow IT"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: keyCompromise.",
+      "code": "Certyfikat odwołano z przyczyną „unspecified” po wycieku klucza."
+    },
+    {
+      "question": "Przyczyna odwołania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "B": "Sprawdzić reason w CRL/OCSP",
+        "C": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "D": "Porównać klucz publiczny starego i nowego certyfikatu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: keyCompromise.",
+      "code": "Certyfikat odwołano z przyczyną „unspecified” po wycieku klucza."
+    },
+    {
+      "question": "Przyczyna odwołania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "B": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "C": "Przyczyna keyCompromise przy wycieku klucza",
+        "D": "Nowy klucz prywatny przy każdym odnowieniu po incydencie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: keyCompromise.",
+      "code": "Certyfikat odwołano z przyczyną „unspecified” po wycieku klucza."
+    },
+    {
+      "question": "Konto ACME bez ochrony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klucz konta pozwala zamawiać certyfikaty dla zweryfikowanych domen",
+        "B": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "C": "Ujawniony klucz nadal w użyciu",
+        "D": "Możliwe nieautoryzowane wydanie lub shadow IT"
+      },
+      "correct": "A",
+      "explanation": "RFC 8657.",
+      "code": "Klucz konta ACME leży w repozytorium konfiguracji."
+    },
+    {
+      "question": "Konto ACME bez ochrony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "B": "Sprawdzić wydawcę, czas i kto zamawiał",
+        "C": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "D": "Sprawdzić przechowywanie klucza konta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8657.",
+      "code": "Klucz konta ACME leży w repozytorium konfiguracji."
+    },
+    {
+      "question": "Konto ACME bez ochrony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "B": "Klucz konta w menedżerze sekretów, CAA z accounturi",
+        "C": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "D": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8657.",
+      "code": "Klucz konta ACME leży w repozytorium konfiguracji."
+    },
+    {
+      "question": "Zapomniana subdomena w CT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klucz skompromitowany — certyfikat trzeba odwołać i wymienić razem z kluczem",
+        "B": "Ujawniony klucz nadal w użyciu",
+        "C": "Zapomniana usługa (shadow IT) z publicznym certyfikatem",
+        "D": "Możliwe nieautoryzowane wydanie lub shadow IT"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 15/03.",
+      "code": "CT pokazuje certyfikaty dla staging-old.atlas.test, którego nikt nie zna."
+    },
+    {
+      "question": "Zapomniana subdomena w CT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić DNS i serwer dla tej nazwy",
+        "B": "Sprawdzić, które certyfikaty używają tego klucza i w CT, czy są inne",
+        "C": "Porównać klucz publiczny starego i nowego certyfikatu",
+        "D": "Sprawdzić wydawcę, czas i kto zamawiał"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 15/03.",
+      "code": "CT pokazuje certyfikaty dla staging-old.atlas.test, którego nikt nie zna."
+    },
+    {
+      "question": "Zapomniana subdomena w CT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowy klucz prywatny przy każdym odnowieniu po incydencie",
+        "B": "CAA ograniczające CA i konto ACME, wyjaśnienie wydania",
+        "C": "Nowy klucz i certyfikat wdrożone, stary odwołany (keyCompromise), sekret usunięty z historii",
+        "D": "Usługa wyłączona lub wpisana do CMDB"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 15/03.",
+      "code": "CT pokazuje certyfikaty dla staging-old.atlas.test, którego nikt nie zna."
+    },
+    {
+      "question": "Co zawiera CRL?",
+      "options": {
+        "A": "Klucze prywatne",
+        "B": "Listę domen",
+        "C": "Listę zaufanych CA",
+        "D": "Podpisaną listę numerów seryjnych odwołanych certyfikatów"
+      },
+      "correct": "D",
+      "explanation": "RFC 5280."
+    },
+    {
+      "question": "Jakie statusy zwraca OCSP?",
+      "options": {
+        "A": "valid, expired",
+        "B": "ok, fail",
+        "C": "good, revoked, unknown",
+        "D": "allow, deny"
+      },
+      "correct": "C",
+      "explanation": "RFC 6960."
+    },
+    {
+      "question": "Co to jest OCSP stapling?",
+      "options": {
+        "A": "Szyfrowanie OCSP",
+        "B": "Serwer dołącza aktualną odpowiedź OCSP do handshake’u",
+        "C": "Wymiana kluczy",
+        "D": "Zszywanie certyfikatów w łańcuch"
+      },
+      "correct": "B",
+      "explanation": "status_request."
+    },
+    {
+      "question": "Gdzie certyfikat wskazuje adres respondera OCSP?",
+      "options": {
+        "A": "W rozszerzeniu Authority Information Access",
+        "B": "W CN",
+        "C": "W basicConstraints",
+        "D": "W SAN"
+      },
+      "correct": "A",
+      "explanation": "AIA."
+    },
+    {
+      "question": "Co oznacza „soft-fail” przy sprawdzaniu odwołań?",
+      "options": {
+        "A": "Brak odpowiedzi respondera nie blokuje połączenia",
+        "B": "Odrzucenie każdego certyfikatu",
+        "C": "Ponowienie 3 razy",
+        "D": "Wyłączenie TLS"
+      },
+      "correct": "A",
+      "explanation": "Słabość OCSP."
+    },
+    {
+      "question": "Czego używa Chrome zamiast OCSP online?",
+      "options": {
+        "A": "DANE",
+        "B": "OCSP Must-Staple zawsze",
+        "C": "Pinningu",
+        "D": "CRLSets"
+      },
+      "correct": "D",
+      "explanation": "Własne listy."
+    },
+    {
+      "question": "Czego używa Firefox do odwołań?",
+      "options": {
+        "A": "HPKP",
+        "B": "CRLite",
+        "C": "CAA",
+        "D": "OCSP bez wyjątków"
+      },
+      "correct": "B",
+      "explanation": "Skompresowany zbiór."
+    },
+    {
+      "question": "Co ogłosił Let’s Encrypt w sprawie OCSP?",
+      "options": {
+        "A": "Obowiązkowy OCSP",
+        "B": "Nic",
+        "C": "Zakończenie obsługi OCSP na rzecz CRL (2025)",
+        "D": "Nowy responder"
+      },
+      "correct": "C",
+      "explanation": "Prywatność i koszty."
+    },
+    {
+      "question": "Co zwraca dziennik CT po zgłoszeniu certyfikatu?",
+      "options": {
+        "A": "Klucz",
+        "B": "SCT (Signed Certificate Timestamp)",
+        "C": "CRL",
+        "D": "Nowy certyfikat"
+      },
+      "correct": "B",
+      "explanation": "Obietnica dodania."
+    },
+    {
+      "question": "Jak liczy się skrót liścia w RFC 6962?",
+      "options": {
+        "A": "SHA-256(wpis)",
+        "B": "SHA-256(0x01 ‖ wpis)",
+        "C": "MD5(wpis)",
+        "D": "SHA-256(0x00 ‖ wpis)"
+      },
+      "correct": "D",
+      "explanation": "Prefiks domeny."
+    },
+    {
+      "question": "Ile skrótów ma dowód włączenia wpisu w drzewie 7 wpisów w laboratorium?",
+      "options": {
+        "A": "3",
+        "B": "1",
+        "C": "7",
+        "D": "6"
+      },
+      "correct": "A",
+      "explanation": "log₂."
+    },
+    {
+      "question": "Które wyzwanie ACME pozwala uzyskać certyfikat wildcard?",
+      "options": {
+        "A": "HTTP-01",
+        "B": "TLS-ALPN-01",
+        "C": "DNS-01",
+        "D": "Żadne"
+      },
+      "correct": "C",
+      "explanation": "RFC 8555."
+    },
+    {
+      "question": "Gdzie serwer publikuje odpowiedź na wyzwanie HTTP-01?",
+      "options": {
+        "A": "/.well-known/security.txt",
+        "B": "/acme",
+        "C": "/robots.txt",
+        "D": "/.well-known/acme-challenge/<token>"
+      },
+      "correct": "D",
+      "explanation": "Port 80."
+    },
+    {
+      "question": "Jak liczy się wartość TXT dla DNS-01?",
+      "options": {
+        "A": "SHA-1(domena)",
+        "B": "base64url(SHA-256(token.odcisk_klucza))",
+        "C": "token",
+        "D": "Odcisk klucza"
+      },
+      "correct": "B",
+      "explanation": "Key authorization."
+    },
+    {
+      "question": "Co definiuje RFC 7638?",
+      "options": {
+        "A": "CT",
+        "B": "Protokół ACME",
+        "C": "Odcisk (thumbprint) klucza JWK",
+        "D": "OCSP"
+      },
+      "correct": "C",
+      "explanation": "Kanoniczny JSON + SHA-256."
+    },
+    {
+      "question": "Do jakiej maksymalnej ważności skrócą się publiczne certyfikaty w 2029?",
+      "options": {
+        "A": "47 dni",
+        "B": "398 dni",
+        "C": "200 dni",
+        "D": "90 dni"
+      },
+      "correct": "A",
+      "explanation": "CA/B Forum."
+    },
+    {
+      "question": "Co pozwala ograniczyć wydawanie certyfikatów do konta ACME?",
+      "options": {
+        "A": "DMARC",
+        "B": "SPF",
+        "C": "CAA z accounturi (RFC 8657)",
+        "D": "HSTS"
+      },
+      "correct": "C",
+      "explanation": "validationmethods też."
+    },
+    {
+      "question": "Jaki status OCSP dostał odwołany certyfikat w laboratorium?",
+      "options": {
+        "A": "expired",
+        "B": "good",
+        "C": "unknown",
+        "D": "revoked"
+      },
+      "correct": "D",
+      "explanation": "keyCompromise."
+    },
+    {
+      "question": "Jaki kod openssl verify -crl_check dostał odwołany certyfikat?",
+      "options": {
+        "A": "10: certificate has expired",
+        "B": "23: certificate revoked",
+        "C": "OK",
+        "D": "20: unable to get local issuer certificate"
+      },
+      "correct": "B",
+      "explanation": "certificate revoked."
+    },
+    {
+      "question": "Jaki odcisk JWK daje wektor RSA z RFC 7638?",
+      "options": {
+        "A": "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
+        "B": "Ny8bLsXh8",
+        "C": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "D": "AQAB"
+      },
+      "correct": "A",
+      "explanation": "Zgodny z dokumentem."
+    },
+    {
+      "question": "Jaki wynik daje OCSP dla odwołanego certyfikatu?",
+      "options": {
+        "A": "unknown",
+        "B": "expired",
+        "C": "good",
+        "D": "revoked"
+      },
+      "correct": "D",
+      "explanation": "Podpisana odpowiedź.",
+      "code": "CA odwołało certyfikat old-api.atlas.test z przyczyną keyCompromise. Co pokażą: openssl verify -crl_check z aktualną CRL, zapytanie OCSP, i co z klientem, który ma zapamiętaną CRL sprzed odwołania?"
+    },
+    {
+      "question": "Co z klientem ze starą CRL?",
+      "options": {
+        "A": "Wyłączy TLS",
+        "B": "Zaakceptuje certyfikat do pobrania nowej CRL",
+        "C": "Odrzuci go natychmiast",
+        "D": "Zapyta OCSP automatycznie"
+      },
+      "correct": "B",
+      "explanation": "Okno ryzyka.",
+      "code": "CA odwołało certyfikat old-api.atlas.test z przyczyną keyCompromise. Co pokażą: openssl verify -crl_check z aktualną CRL, zapytanie OCSP, i co z klientem, który ma zapamiętaną CRL sprzed odwołania?"
+    },
+    {
+      "question": "Ile skrótów zawiera dowód włączenia wpisu 5?",
+      "options": {
+        "A": "3",
+        "B": "5",
+        "C": "2",
+        "D": "7"
+      },
+      "correct": "A",
+      "explanation": "Rodzeństwo na ścieżce.",
+      "code": "Drzewo Merkle RFC 6962 dla 7 wpisów: ile poziomów ma drzewo i ile skrótów zawiera dowód włączenia wpisu nr 5? Dlaczego liście i węzły mają różne prefiksy?"
+    },
+    {
+      "question": "Jaki prefiks ma skrót węzła wewnętrznego?",
+      "options": {
+        "A": "0x00",
+        "B": "Brak prefiksu",
+        "C": "0x01",
+        "D": "0xff"
+      },
+      "correct": "C",
+      "explanation": "RFC 6962.",
+      "code": "Drzewo Merkle RFC 6962 dla 7 wpisów: ile poziomów ma drzewo i ile skrótów zawiera dowód włączenia wpisu nr 5? Dlaczego liście i węzły mają różne prefiksy?"
+    },
+    {
+      "question": "Co daje weryfikacja prawdziwego wpisu?",
+      "options": {
+        "A": "true",
+        "B": "wyjątek",
+        "C": "false",
+        "D": "zależy od SCT"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Weryfikujesz dowód włączenia: liść „certyfikat-5”, dowód z dziennika i podpisany korzeń ae5fc2615336a0a0…. Co da weryfikacja dla prawdziwego wpisu, a co dla podrobionego z tym samym dowodem?"
+    },
+    {
+      "question": "Co daje weryfikacja podrobionego wpisu?",
+      "options": {
+        "A": "zależy od długości dowodu",
+        "B": "błąd sieci",
+        "C": "true",
+        "D": "false"
+      },
+      "correct": "D",
+      "explanation": "Inny korzeń.",
+      "code": "Weryfikujesz dowód włączenia: liść „certyfikat-5”, dowód z dziennika i podpisany korzeń ae5fc2615336a0a0…. Co da weryfikacja dla prawdziwego wpisu, a co dla podrobionego z tym samym dowodem?"
+    },
+    {
+      "question": "Jak zaczyna się odcisk klucza konta?",
+      "options": {
+        "A": "NzbLsXh8uD",
+        "B": "AQAB",
+        "C": "oKIywvGUpT",
+        "D": "evaGxfADs6"
+      },
+      "correct": "C",
+      "explanation": "RFC 7638.",
+      "code": "Konto ACME ma klucz EC (JWK x=f83OJ3D2…, y=x_FEzRu9…). Token wyzwania: evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA. Podaj treść odpowiedzi HTTP-01 i adres, pod którym CA jej szuka."
+    },
+    {
+      "question": "Na jakim porcie CA sprawdza HTTP-01?",
+      "options": {
+        "A": "8080",
+        "B": "80",
+        "C": "443",
+        "D": "53"
+      },
+      "correct": "B",
+      "explanation": "Zawsze HTTP.",
+      "code": "Konto ACME ma klucz EC (JWK x=f83OJ3D2…, y=x_FEzRu9…). Token wyzwania: evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA. Podaj treść odpowiedzi HTTP-01 i adres, pod którym CA jej szuka."
+    },
+    {
+      "question": "Jaka jest wartość rekordu TXT?",
+      "options": {
+        "A": "ZaJgFtIV4WA0t2MzN7kbSk0sfRd2GZjaxRqaSTAK6lI",
+        "B": "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
+        "C": "evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA",
+        "D": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U"
+      },
+      "correct": "A",
+      "explanation": "SHA-256 i base64url.",
+      "code": "To samo wyzwanie przez DNS-01: jaka nazwa rekordu i jaka wartość TXT?"
+    },
+    {
+      "question": "Jak nazywa się rekord DNS-01?",
+      "options": {
+        "A": "acme-challenge.api.atlas.test",
+        "B": "api.atlas.test",
+        "C": "_acme-challenge.api.atlas.test",
+        "D": "_acme.atlas.test"
+      },
+      "correct": "C",
+      "explanation": "RFC 8555 §8.4.",
+      "code": "To samo wyzwanie przez DNS-01: jaka nazwa rekordu i jaka wartość TXT?"
+    },
+    {
+      "question": "Jaka kolejność pól dla klucza RSA?",
+      "options": {
+        "A": "n, e, kty",
+        "B": "kty, n, e",
+        "C": "dowolna",
+        "D": "e, kty, n"
+      },
+      "correct": "D",
+      "explanation": "Alfabetycznie.",
+      "code": "Odcisk JWK z RFC 7638: klucz RSA z e=AQAB i n z dokumentu. Jaka jest kolejność pól w kanonicznym JSON i jaki wynik?"
+    },
+    {
+      "question": "Jaki odcisk daje wektor z RFC 7638?",
+      "options": {
+        "A": "0vx7agoebGcQ",
+        "B": "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
+        "C": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "D": "AQAB"
+      },
+      "correct": "B",
+      "explanation": "Zgodny z dokumentem.",
+      "code": "Odcisk JWK z RFC 7638: klucz RSA z e=AQAB i n z dokumentu. Jaka jest kolejność pól w kanonicznym JSON i jaki wynik?"
+    },
+    {
+      "question": "Ile dni zapasu zostaje po nieudanym odnowieniu?",
+      "options": {
+        "A": "31",
+        "B": "2",
+        "C": "16",
+        "D": "47"
+      },
+      "correct": "C",
+      "explanation": "47 − 31.",
+      "code": "Firma ma 40 domen z certyfikatami 47-dniowymi. Klient ACME odnawia po 2/3 ważności. Ile odnowień rocznie i ile dni zapasu ma zespół, gdy odnowienie zawiedzie?"
+    },
+    {
+      "question": "Ile odnowień rocznie dla 40 domen?",
+      "options": {
+        "A": "480",
+        "B": "120",
+        "C": "1880",
+        "D": "40"
+      },
+      "correct": "A",
+      "explanation": "≈ 12 na domenę.",
+      "code": "Firma ma 40 domen z certyfikatami 47-dniowymi. Klient ACME odnawia po 2/3 ważności. Ile odnowień rocznie i ile dni zapasu ma zespół, gdy odnowienie zawiedzie?"
+    },
+    {
+      "question": "Co się stanie przy hard-fail i niedostępnym responderze?",
+      "options": {
+        "A": "Certyfikat zostanie odnowiony",
+        "B": "Klient użyje HTTP",
+        "C": "Nic",
+        "D": "Połączenia zostaną zerwane"
+      },
+      "correct": "D",
+      "explanation": "Ryzyko dostępności.",
+      "code": "Włączasz sprawdzanie odwołań w kliencie Java do partnera. Responder OCSP partnera bywa niedostępny. Porównaj hard-fail i soft-fail oraz zaproponuj konfigurację."
+    },
+    {
+      "question": "Która opcja PKIXRevocationChecker łagodzi problem?",
+      "options": {
+        "A": "NO_FALLBACK",
+        "B": "SOFT_FAIL",
+        "C": "ONLY_END_ENTITY",
+        "D": "PREFER_CRLS"
+      },
+      "correct": "B",
+      "explanation": "Plus monitoring.",
+      "code": "Włączasz sprawdzanie odwołań w kliencie Java do partnera. Responder OCSP partnera bywa niedostępny. Porównaj hard-fail i soft-fail oraz zaproponuj konfigurację."
+    },
+    {
+      "question": "Co zapobiegnie takim wydaniom w przyszłości?",
+      "options": {
+        "A": "Krótszy TTL",
+        "B": "DMARC",
+        "C": "HSTS",
+        "D": "Rekord CAA ograniczający CA (i konto)"
+      },
+      "correct": "D",
+      "explanation": "CAA zapobiega, CT wykrywa.",
+      "code": "Monitoring CT pokazał certyfikat dla login.atlas.test wystawiony wczoraj przez CA, z którego firma nie korzysta. Ułóż kroki reakcji."
+    },
+    {
+      "question": "Do kogo zwrócić się o odwołanie?",
+      "options": {
+        "A": "Do rejestratora domeny",
+        "B": "Do dostawcy chmury",
+        "C": "Do CA, które wystawiło certyfikat",
+        "D": "Do przeglądarki"
+      },
+      "correct": "C",
+      "explanation": "Problem misissuance.",
+      "code": "Monitoring CT pokazał certyfikat dla login.atlas.test wystawiony wczoraj przez CA, z którego firma nie korzysta. Ułóż kroki reakcji."
+    },
+    {
+      "question": "Dlaczego --reuse-key jest błędem po wycieku?",
+      "options": {
+        "A": "Nowy certyfikat ma ten sam ujawniony klucz",
+        "B": "Bo zmieni się domena",
+        "C": "Bo certyfikat będzie dłuższy",
+        "D": "Bo CA odrzuci zamówienie"
+      },
+      "correct": "A",
+      "explanation": "Klucz to sekret.",
+      "code": "Po wycieku klucza zespół wykonał: certbot renew --force-renewal --reuse-key. Co jest nie tak i jaka jest poprawna kolejność działań?"
+    },
+    {
+      "question": "Jaką przyczynę odwołania podać?",
+      "options": {
+        "A": "superseded",
+        "B": "keyCompromise",
+        "C": "cessationOfOperation",
+        "D": "unspecified"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Po wycieku klucza zespół wykonał: certbot renew --force-renewal --reuse-key. Co jest nie tak i jaka jest poprawna kolejność działań?"
+    }
+  ]
 }
