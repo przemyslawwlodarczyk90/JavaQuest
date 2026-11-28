@@ -64,6 +64,7 @@ function LoginPage() {
       <p className="auth-switch">
         Nie masz konta? <Link to="/rejestracja">Zarejestruj się</Link>
       </p>
+      <p className="auth-switch"><Link to="/">Przeglądaj jako gość →</Link></p>
     </section>
   )
 }

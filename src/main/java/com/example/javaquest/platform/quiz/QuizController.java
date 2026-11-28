@@ -1,5 +1,6 @@
 package com.example.javaquest.platform.quiz;
 
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -36,6 +37,11 @@ class QuizController {
     QuizService.QuizStatus getStatus(@PathVariable String chapterSlug, @PathVariable String lessonSlug,
                                      Authentication authentication) {
         return quizService.getStatus(authentication.getName(), chapterSlug, lessonSlug);
+    }
+
+    @GetMapping("/preview")
+    List<QuizService.PreviewQuestion> preview(@PathVariable String chapterSlug, @PathVariable String lessonSlug) {
+        return quizService.preview(chapterSlug, lessonSlug);
     }
 
     @PostMapping("/attempts")

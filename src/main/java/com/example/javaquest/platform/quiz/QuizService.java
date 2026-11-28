@@ -45,6 +45,17 @@ class QuizService {
                         AnswerView answer) {
     }
 
+    record PreviewQuestion(String question, String code, Map<String, String> options) {
+    }
+
+    @Transactional(readOnly = true)
+    List<PreviewQuestion> preview(String chapterSlug, String lessonSlug) {
+        return pool(chapterSlug, lessonSlug).values().stream()
+                .limit(3)
+                .map(q -> new PreviewQuestion(q.getQuestion(), q.getCode(), options(q)))
+                .toList();
+    }
+
     record AttemptView(Long id, List<QuestionView> questions) {
     }
 
@@ -215,11 +226,7 @@ class QuizService {
     private AttemptView view(QuizAttempt attempt, Map<Integer, QuizQuestion> pool) {
         List<QuestionView> questions = attempt.getQuestions().stream().map(aq -> {
             QuizQuestion q = pool.get(aq.getQuestionNo());
-            Map<String, String> options = new LinkedHashMap<>();
-            options.put("A", q.getOptionA());
-            options.put("B", q.getOptionB());
-            options.put("C", q.getOptionC());
-            options.put("D", q.getOptionD());
+            Map<String, String> options = options(q);
             // Poprawna odpowiedz i wyjasnienie tylko dla pytan, na ktore juz odpowiedziano.
             AnswerView answer = aq.isAnswered()
                     ? new AnswerView(aq.getSelectedOption(), aq.getCorrect(), q.getCorrectOption(), q.getExplanation())
@@ -227,6 +234,15 @@ class QuizService {
             return new QuestionView(aq.getPosition(), q.getQuestion(), q.getCode(), options, answer);
         }).toList();
         return new AttemptView(attempt.getId(), questions);
+    }
+
+    private Map<String, String> options(QuizQuestion question) {
+        Map<String, String> options = new LinkedHashMap<>();
+        options.put("A", question.getOptionA());
+        options.put("B", question.getOptionB());
+        options.put("C", question.getOptionC());
+        options.put("D", question.getOptionD());
+        return options;
     }
 
     private ResultView result(QuizAttempt attempt) {

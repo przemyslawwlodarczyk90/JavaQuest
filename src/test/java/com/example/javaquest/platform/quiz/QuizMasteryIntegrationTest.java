@@ -2,6 +2,11 @@ package com.example.javaquest.platform.quiz;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -14,6 +19,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import com.example.javaquest.platform.chapter.CourseTrack;
 import com.example.javaquest.platform.chapter.LessonRepository;
 import com.example.javaquest.platform.content.QuizQuestion;
 import com.example.javaquest.platform.content.QuizQuestionRepository;
@@ -106,6 +112,27 @@ class QuizMasteryIntegrationTest {
     private TransactionTemplate transactionTemplate;
 
     @Test
+    void guestCanBrowseLessonsAndPreviewQuestionsWithoutAccessToScoredAttempts() throws Exception {
+        String chapter = "/api/chapters/" + CHAPTER;
+        String lesson = chapter + "/lessons/" + LESSON;
+        mvc.perform(get("/api/chapters")).andExpect(status().isOk());
+        mvc.perform(get(chapter + "/lessons")).andExpect(status().isOk());
+        mvc.perform(get(lesson + "/theory")).andExpect(status().isOk());
+        mvc.perform(get(lesson + "/exercises")).andExpect(status().isOk());
+        mvc.perform(get(lesson + "/quiz/preview"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].options.A").isString())
+                .andExpect(jsonPath("$[0].correctOption").doesNotExist())
+                .andExpect(jsonPath("$[0].explanation").doesNotExist());
+        mvc.perform(get(lesson + "/quiz")).andExpect(status().isUnauthorized());
+        mvc.perform(post(lesson + "/quiz/attempts")).andExpect(status().isUnauthorized());
+        mvc.perform(post(lesson + "/quiz/attempts/1/answers")).andExpect(status().isUnauthorized());
+        mvc.perform(put(lesson + "/progress")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/mastery/summary")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void dashboardEndpointsProtectAccountsAndShowUpcomingExpiryWithConfiguredRules() throws Exception {
         String email = newUser();
         solve(email, 20);
@@ -186,7 +213,8 @@ class QuizMasteryIntegrationTest {
         assertThat(summary.points()).isEqualTo(1);
         assertThat(summary.completedLessons()).isEqualTo(1);
         assertThat(summary.totalLessons()).isGreaterThan(437);
-        assertThat(summary.courses()).hasSize(5);
+        assertThat(summary.courses()).extracting(course -> course.track())
+                .containsExactlyInAnyOrder(CourseTrack.values());
 
         clock.advance(Duration.ofHours(1));
         QuizService.AnswerResponse again = solve(email, 20);

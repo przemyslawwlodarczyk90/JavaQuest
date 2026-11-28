@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { getExercises, getQuizStatus, getTheory, getLessons } from '../api'
+import { getExercises, getQuizPreview, getQuizStatus, getTheory, getLessons } from '../api'
+import { useAuth } from '../useAuth'
+import { QuizPreview } from '../components/GuestPreview'
 import { useProgress } from '../useProgress'
 import TheoryView from '../components/TheoryView'
 import ExercisesView from '../components/ExercisesView'
@@ -15,12 +17,15 @@ const TABS = [
 ]
 
 export default function LessonDetailPage() {
+  const { user, status: authStatus } = useAuth()
+  const isMember = Boolean(user)
   const { chapterSlug, lessonSlug } = useParams()
   const { isCompleted, setLessonCompleted, masteryOf } = useProgress()
   const mastery = masteryOf(chapterSlug, lessonSlug)
   const [activeTab, setActiveTab] = useState('theory')
   const [status, setStatus] = useState('loading')
   const [data, setData] = useState([])
+  const [loadedAsMember, setLoadedAsMember] = useState(false)
   const [error, setError] = useState('')
   const [lessons, setLessons] = useState([])
   useEffect(() => {
@@ -42,23 +47,27 @@ export default function LessonDetailPage() {
     // Error Boundary w aplikacji = pusta biala strona, blad tylko w konsoli).
     let cancelled = false
     setStatus('loading')
+    if (authStatus === 'loading') return undefined
     const tab = TABS.find((t) => t.key === activeTab)
-    tab
-      .loader(chapterSlug, lessonSlug)
+    const loader = activeTab === 'quiz' && !isMember ? getQuizPreview : tab.loader
+    loader(chapterSlug, lessonSlug)
       .then((result) => {
         if (cancelled) return
+        setLoadedAsMember(isMember)
         setData(result)
         setStatus('ok')
       })
       .catch((err) => {
         if (cancelled) return
+        setLoadedAsMember(isMember)
         setError(err.message)
         setStatus('error')
       })
     return () => {
       cancelled = true
     }
-  }, [chapterSlug, lessonSlug, activeTab])
+  }, [chapterSlug, lessonSlug, activeTab, authStatus, isMember])
+  const visibleStatus = loadedAsMember === isMember ? status : 'loading'
 
   return (
     <div className="lesson-detail">
@@ -66,17 +75,17 @@ export default function LessonDetailPage() {
         &larr; Lista lekcji
       </Link>
       <h2 className="lesson-detail__title">
-        {currentLesson?.title ?? lessonSlug} <MasteryStars stars={mastery.stars} reviewSuggested={mastery.reviewSuggested} />
+        {currentLesson?.title ?? lessonSlug} {isMember && <MasteryStars stars={mastery.stars} reviewSuggested={mastery.reviewSuggested} />}
       </h2>
 
-      <label className="lesson-complete">
+      {isMember && <label className="lesson-complete">
         <input
           type="checkbox"
           checked={isCompleted(chapterSlug, lessonSlug)}
           onChange={(event) => setLessonCompleted(chapterSlug, lessonSlug, event.target.checked)}
         />
         Zrobiłem tę lekcję
-      </label>
+      </label>}
 
       <nav className="lesson-detail__tabs">
         {TABS.map((tab) => (
@@ -84,7 +93,9 @@ export default function LessonDetailPage() {
             key={tab.key}
             type="button"
             className={activeTab === tab.key ? 'active' : ''}
+            aria-pressed={activeTab === tab.key}
             onClick={() => {
+              if (activeTab === tab.key) return
               // setStatus('loading') TU (nie tylko wewnatrz useEffect ponizej) jest
               // KLUCZOWE: React commituje ten re-render OD RAZU po kliknieciu, ZANIM
               // efekt zdazy w ogole wystartowac (efekty odpalaja sie PO namalowaniu).
@@ -105,19 +116,20 @@ export default function LessonDetailPage() {
       </nav>
 
       <div className="lesson-detail__content">
-        {status === 'loading' && <p className="hint">Wczytywanie...</p>}
-        {status === 'error' && <p className="error">Błąd: {error}</p>}
-        {status === 'ok' && activeTab === 'theory' && <TheoryView blocks={data} />}
-        {status === 'ok' && activeTab === 'exercises' && <ExercisesView key={`${chapterSlug}/${lessonSlug}`} exercises={data} openQuestions={chapterSlug.startsWith('_ocp_')} />}
-        {status === 'ok' && activeTab === 'quiz' && (
-          <QuizView key={`${chapterSlug}/${lessonSlug}`} chapterSlug={chapterSlug} lessonSlug={lessonSlug} status={data} />
+        {visibleStatus === 'loading' && <p className="hint">Wczytywanie...</p>}
+        {visibleStatus === 'error' && <p className="error">Błąd: {error}</p>}
+        {visibleStatus === 'ok' && activeTab === 'theory' && <TheoryView blocks={data} />}
+        {visibleStatus === 'ok' && activeTab === 'exercises' && <ExercisesView key={`${chapterSlug}/${lessonSlug}`} exercises={data} openQuestions={chapterSlug.startsWith('_ocp_')} />}
+        {visibleStatus === 'ok' && activeTab === 'quiz' && (isMember
+          ? <QuizView key={`${chapterSlug}/${lessonSlug}`} chapterSlug={chapterSlug} lessonSlug={lessonSlug} status={data} />
+          : <QuizPreview questions={data} />
         )}
       </div>
       <nav className="lesson-navigation" aria-label="Nawigacja lekcji">
         {position > 0 ? <Link to={`/rozdzial/${chapterSlug}/${lessons[position - 1].slug}`}>← Poprzednia lekcja</Link> : <span />}
         {position >= 0 && position < lessons.length - 1 && <Link to={`/rozdzial/${chapterSlug}/${lessons[position + 1].slug}`}>Następna lekcja →</Link>}
       </nav>
-      <LessonMaterials key={`${chapterSlug}/${lessonSlug}`} chapter={chapterSlug} lesson={lessonSlug} />
+      {isMember && <LessonMaterials key={`${chapterSlug}/${lessonSlug}`} chapter={chapterSlug} lesson={lessonSlug} />}
     </div>
   )
 }

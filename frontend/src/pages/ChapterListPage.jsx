@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getChapters } from '../api'
+import { useAuth } from '../useAuth'
 import { useProgress } from '../useProgress'
 import LearningDashboard from '../components/LearningDashboard'
 
 export default function ChapterListPage({ track = 'JAVA' }) {
+  const { user } = useAuth()
   const { countInChapter, countMasteredInChapter, pointsInChapter } = useProgress()
   const [status, setStatus] = useState('loading')
   const [chapters, setChapters] = useState([])
@@ -37,17 +39,17 @@ export default function ChapterListPage({ track = 'JAVA' }) {
 
   return (
     <>
-    <LearningDashboard />
+    {user && <LearningDashboard />}
     <div className="section-heading"><h2>{({ JAVA: 'Java', JAVASCRIPT: 'JavaScript', REACT: 'React', LINUX: 'Linux', OCP: 'OCP Java 21', NETWORKING: 'Sieci i Cyberbezpieczeństwo' })[track] ?? track}</h2><span className="hint">{chapters.length} rozdziałów</span></div>
     <div className="chapter-grid">
       {chapters.map((chapter, index) => (
         <Link key={chapter.slug} to={`/rozdzial/${chapter.slug}`} className="chapter-card">
-          <span className="chapter-card__slug">Rozdział {String(index + 1).padStart(2, '0')} <span>★ {pointsInChapter(chapter.slug)} pkt</span></span>
+          <span className="chapter-card__slug">Rozdział {String(index + 1).padStart(2, '0')} {user && <span>★ {pointsInChapter(chapter.slug)} pkt</span>}</span>
           <h2>{chapter.title}</h2>
           <span className="chapter-card__count">
-            {countInChapter(chapter.slug)} / {chapter.lessonCount} lekcji zrobionych
+            {user ? `${countInChapter(chapter.slug)} / ${chapter.lessonCount} lekcji zrobionych` : `${chapter.lessonCount} lekcji`}
           </span>
-          <progress aria-label={`Postęp: ${chapter.title}`} value={countInChapter(chapter.slug)} max={chapter.lessonCount || 1} />
+          {user && <progress aria-label={`Postęp: ${chapter.title}`} value={countInChapter(chapter.slug)} max={chapter.lessonCount || 1} />}
           {countMasteredInChapter(chapter.slug) > 0 && (
             <span className="chapter-card__count">
               ★ {countMasteredInChapter(chapter.slug)} / {chapter.lessonCount} z gwiazdką

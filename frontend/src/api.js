@@ -3,8 +3,7 @@
 // jak i w buildzie produkcyjnym (ten sam origin, bo frontend jest serwowany przez ten
 // sam Spring Boot, ktory wystawia API).
 //
-// Caly /api/** (poza /api/auth/register|login|confirm|forgot-password|reset-password) wymaga
-// tokenu JWT - dolaczamy go automatycznie do kazdego zapytania.
+// Katalog, tresc i podglad quizu sa publiczne. Jesli jest token JWT, dolaczamy go do zapytan.
 
 const TOKEN_KEY = 'javaquest.token'
 
@@ -166,6 +165,8 @@ export function getMasteryReviews(track) {
 }
 
 // Quiz jest losowany i oceniany na serwerze: status -> start podejscia -> odpowiedzi pytanie po pytaniu.
+export const getQuizPreview = (chapter, lesson) => getJson(lessonPath(chapter, lesson, 'quiz/preview'))
+
 export function getQuizStatus(chapterSlug, lessonSlug) {
   return getJson(lessonPath(chapterSlug, lessonSlug, 'quiz'))
 }

@@ -3,6 +3,7 @@ package com.example.javaquest.platform.auth;
 import com.example.javaquest.platform.user.UserRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -14,7 +15,9 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * Cale REST API platformy ({@code /api/**}) wymaga zalogowania - wyjatek to publiczne endpointy
+ * Dane konta i operacje zapisu wymagaja zalogowania.
+ * Publiczny katalog, tresc lekcji i podglad quizu korzystaja z osobnej listy odczytow.
+ * Pozostale REST API platformy ({@code /api/**}) wymaga zalogowania - wyjatek to publiczne endpointy
  * {@code /api/auth/*} (rejestracja, potwierdzenie konta, logowanie, reset hasla). Reszta (statyczny frontend React,
  * fallback SPA) jest otwarta, bo to sam kod aplikacji - tresc lekcji leci wylacznie przez /api.
  * Bramke widoczna dla uzytkownika (ekran logowania) robi frontend, ale to TEN plik jest realnym
@@ -34,6 +37,9 @@ class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/confirm",
                                 "/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/chapters", "/api/chapters/*/lessons",
+                                "/api/chapters/*/lessons/*/theory", "/api/chapters/*/lessons/*/exercises",
+                                "/api/chapters/*/lessons/*/quiz/preview").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))

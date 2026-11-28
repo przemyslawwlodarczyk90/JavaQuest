@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getLessons, getChapters } from '../api'
+import { useAuth } from '../useAuth'
 import { useProgress } from '../useProgress'
 import MasteryStars from '../components/MasteryStars'
 
 export default function LessonListPage() {
+  const { user } = useAuth()
   const { chapterSlug } = useParams()
   const { isCompleted, countInChapter, setLessonCompleted, masteryOf, countMasteredInChapter } = useProgress()
   const [status, setStatus] = useState('loading')
@@ -44,7 +46,7 @@ export default function LessonListPage() {
 
   // Miekka progresja zamiast blokad: wszystkie lekcje sa otwarte, a podpowiadamy pierwsza (w kolejnosci
   // kursu), ktorej wiedza nie jest jeszcze potwierdzona quizem.
-  const recommendedSlug = lessons.find((lesson) => masteryOf(chapterSlug, lesson.slug).stars === 0)?.slug
+  const recommendedSlug = user && lessons.find((lesson) => masteryOf(chapterSlug, lesson.slug).stars === 0)?.slug
 
   const homePath = chapterSlug.startsWith('_js_') ? '/js' : chapterSlug.startsWith('_react_') ? '/react' : chapterSlug.startsWith('_lx_') ? '/linux' : chapterSlug.startsWith('_ocp_') ? '/ocp' : chapterSlug.startsWith('_ns_') ? '/sieci' : '/'
 
@@ -54,11 +56,11 @@ export default function LessonListPage() {
         &larr; Wszystkie rozdziały
       </Link>
       <h2>{chapterTitle}</h2>
-      <p className="hint">
+      {user && <p className="hint">
         Zrobione: {countInChapter(chapterSlug)} / {lessons.length} &middot; z gwiazdką:{' '}
         {countMasteredInChapter(chapterSlug)} / {lessons.length}
-      </p>
-      <ol className="lesson-list">
+      </p>}
+      <ol className={user ? "lesson-list" : "lesson-list lesson-list--guest"}>
         {lessons.map((lesson) => {
           const mastery = masteryOf(chapterSlug, lesson.slug)
           return (
@@ -71,6 +73,7 @@ export default function LessonListPage() {
               </Link>
               {lesson.slug === recommendedSlug && <span className="lesson-list__next">Proponowana następna</span>}
               </div>
+              {user && <>
               <MasteryStars stars={mastery.stars} reviewSuggested={mastery.reviewSuggested} />
               <input
                 type="checkbox"
@@ -80,6 +83,7 @@ export default function LessonListPage() {
                 aria-label={`Zrobiłem lekcję: ${lesson.title}`}
                 title="Zrobiłem tę lekcję"
               />
+              </>}
             </li>
           )
         })}

@@ -12,6 +12,7 @@ import ConfirmPage from './pages/ConfirmPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import ErrorBoundary from './components/ErrorBoundary'
+import { GuestBanner } from './components/GuestPreview'
 import { useAuth } from './useAuth'
 import { useProgress } from './useProgress'
 
@@ -45,8 +46,6 @@ function TrackSwitcher() {
   )
 }
 
-// Bramka: wszystko pod tym elementem wymaga zalogowania. To wygoda UI - realna ochrone danych
-// robi backend (caly /api/** zwraca 401 bez tokenu, patrz SecurityConfig.java).
 function RequireAuth() {
   const { user, status } = useAuth()
   const location = useLocation()
@@ -61,7 +60,9 @@ function RequireAuth() {
 }
 
 function App() {
-  const { user, logout } = useAuth()
+  const { user, logout, status } = useAuth()
+  const location = useLocation()
+  const isCourse = TRACKS.some(({ path }) => path === location.pathname) || location.pathname.startsWith('/rozdzial/')
   const { summary } = useProgress()
 
   return (
@@ -81,15 +82,17 @@ function App() {
         <Link to="/" className="app-header__link">
           <h1><img src="/favicon.svg" alt="" width="32" height="32" /> JavaQuest</h1>
         </Link>
+        {isCourse || user ? <TrackSwitcher /> : null}
         {user && (
           <>
-            <TrackSwitcher />
             <Link to="/krytyczne" className="app-header__critical-button">
               Krytyczne
             </Link>
           </>
         )}
       </header>
+
+      {status === 'ready' && !user && isCourse && <GuestBanner compact={location.pathname.startsWith('/rozdzial/')} />}
 
       <ErrorBoundary>
         <Routes>
@@ -98,19 +101,19 @@ function App() {
           <Route path="/potwierdz" element={<ConfirmPage />} />
           <Route path="/zapomniane-haslo" element={<ForgotPasswordPage />} />
           <Route path="/reset-hasla" element={<ResetPasswordPage />} />
+          <Route path="/" element={<ChapterListPage track="JAVA" />} />
+          <Route path="/js" element={<ChapterListPage track="JAVASCRIPT" />} />
+          <Route path="/react" element={<ChapterListPage track="REACT" />} />
+          <Route path="/linux" element={<ChapterListPage track="LINUX" />} />
+          <Route path="/ocp" element={<ChapterListPage track="OCP" />} />
+          <Route path="/sieci" element={<ChapterListPage track="NETWORKING" />} />
           <Route element={<RequireAuth />}>
-            <Route path="/" element={<ChapterListPage track="JAVA" />} />
-            <Route path="/js" element={<ChapterListPage track="JAVASCRIPT" />} />
-            <Route path="/react" element={<ChapterListPage track="REACT" />} />
-            <Route path="/linux" element={<ChapterListPage track="LINUX" />} />
-            <Route path="/ocp" element={<ChapterListPage track="OCP" />} />
-            <Route path="/sieci" element={<ChapterListPage track="NETWORKING" />} />
             <Route path="/krytyczne" element={<CriticalTopicsPage />} />
-            <Route path="/spis-tresci" element={<TableOfContentsPage />} />
             <Route path="/powtorki" element={<ExpiringLessonsPage />} />
-            <Route path="/rozdzial/:chapterSlug" element={<LessonListPage />} />
-            <Route path="/rozdzial/:chapterSlug/:lessonSlug" element={<LessonDetailPage />} />
           </Route>
+          <Route path="/spis-tresci" element={<TableOfContentsPage />} />
+          <Route path="/rozdzial/:chapterSlug" element={<LessonListPage />} />
+          <Route path="/rozdzial/:chapterSlug/:lessonSlug" element={<LessonDetailPage />} />
         </Routes>
       </ErrorBoundary>
     </main>

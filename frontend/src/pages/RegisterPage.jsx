@@ -76,6 +76,7 @@ function RegisterPage() {
       <p className="auth-switch">
         Masz już konto? <Link to="/logowanie">Zaloguj się</Link>
       </p>
+      <p className="auth-switch"><Link to="/">Wróć do kursów</Link></p>
     </section>
   )
 }
