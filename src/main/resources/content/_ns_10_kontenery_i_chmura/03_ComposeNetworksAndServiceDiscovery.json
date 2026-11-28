@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Compose to nie tylko „uruchom kilka kontenerów”",
+      "body": "Plik compose.yaml opisuje nie tylko usługi, ale też ich sieci: kto z kim może rozmawiać, pod jakimi nazwami i czy w ogóle ma wyjście na świat. Domyślnie Compose tworzy jedną sieć projektu i wpina do niej wszystko — wygodne, ale reverse proxy wystawione do Internetu widzi wtedy bazę danych, a przejęcie proxy daje bezpośredni dostęp do bazy. Kilka linijek konfiguracji sieci zamienia płaską sieć w segmentację z regułą najmniejszych uprawnień.\n\nW tej lekcji poznasz domyślną sieć projektu, nazwy usług i aliasy (oraz to, że aliasy są przypisane do sieci), wiele sieci i segmentację frontend/backend/db, internal: true, własne zakresy adresów (i konflikty z VPN) oraz IPv6 w Compose. Laboratorium uruchamia prawdziwy docker compose z czterema usługami i trzema sieciami i weryfikuje całą macierz łączności, DNS i wyjście na świat.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Sieć projektu, nazwy i aliasy",
+      "body": "Bez sekcji networks Compose tworzy sieć <projekt>_default (bridge z wbudowanym DNS 127.0.0.11) i podłącza każdą usługę z aliasem równym nazwie usługi — dlatego jdbc:postgresql://db:5432 działa „od ręki”. Każdy kontener ma też nazwę <projekt>-<usługa>-<n> i krótki identyfikator jako nazwy DNS. Przy kilku replikach (deploy.replicas lub --scale) nazwa usługi zwraca wiele adresów (prosty round-robin DNS).\n\nAliasy (networks.<sieć>.aliases) dodają nazwy — ale tylko w tej sieci, w której je zdefiniowano. W laboratorium baza ma alias postgres w sieci backend: api → postgres:5432 → OK postgres:N, ale backup (w sieci dbonly) → postgres:5432 → FAIL gaierror (nazwa nie istnieje w dbonly), choć backup → db:5432 → OK postgres:N. resolv.conf usług: „nameserver 127.0.0.11”.",
+      "code": null,
+      "image": "netsec/ns10-03-1.svg",
+      "imageAlt": "Nazwy w Compose. Sieć domyślna: <projekt>_default: DNS 127.0.0.11: alias = nazwa usługi. Aliasy: networks.<n>.aliases: tylko w tej sieci: postgres w backend. Repliki: wiele adresów: round-robin DNS: bez health checków. backup → postgres: brak nazwy w dbonly."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Strefy w budynku firmy",
+      "body": "Domyślna sieć Compose to open space: recepcja, księgowość i serwerownia w jednej sali — gość z recepcji może podejść do szafy serwerowej. Segmentacja to strefy z kartami dostępu: recepcja (proxy) wpuszcza do biura (API), biuro ma drzwi do archiwum (bazy), ale z recepcji do archiwum nie ma drzwi. internal: true to archiwum bez okien — nikt z zewnątrz nie zajrzy, ale też nic nie wyjdzie na ulicę. Alias to tabliczka na drzwiach widoczna tylko z jednego korytarza.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Macierz łączności z laboratorium",
+      "body": "Sieci: frontend (10.231.1.0/24, api + proxy), backend (10.231.2.0/24, internal, api + db), dbonly (10.231.3.0/24, internal, backup + db). Wyniki prób połączeń (HTTP do api:8080, sonda PostgreSQL do db/postgres:5432):\n\nproxy->api:8080 → OK HTTP/1.0 200\nproxy->db:5432 → FAIL gaierror\nproxy->postgres:5432 → FAIL gaierror\napi->db:5432 → OK postgres:N\napi->postgres:5432 → OK postgres:N\nbackup->api:8080 → FAIL gaierror\nbackup->db:5432 → OK postgres:N\nbackup->postgres:5432 → FAIL gaierror\n\nProxy nie tylko nie łączy się z bazą — w ogóle nie zna jej nazwy (getent hosts db z proxy: brak). api ma dwa interfejsy, po jednym w każdej sieci: eth0 10.231.2.2/24; eth1 10.231.1.3/24. To segmentacja przez członkostwo w sieciach, bez żadnych reguł zapory pisanych ręcznie.",
+      "code": null,
+      "image": "netsec/ns10-03-2.svg",
+      "imageAlt": "Segmentacja z laboratorium. frontend: proxy + api: proxy → api OK: z wyjściem. backend (internal): api + db: api → db OK: proxy → db: brak nazwy. dbonly (internal): db + backup: backup → db OK: backup → api: brak. Prawdziwy docker compose, 4 usługi."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "compose.yaml z laboratorium",
+      "body": "Cztery usługi, trzy sieci, aliasy, internal i własne podsieci.",
+      "code": "# Lab 10/03: trzy sieci — proxy widzi API, API widzi bazę, proxy nie widzi bazy; backend i dbonly bez wyjścia na świat (internal).\nname: ns1003\nservices:\n  proxy:\n    image: netsec-ns09:2\n    command: [\"sleep\", \"600\"]\n    networks: [frontend]\n  api:\n    image: netsec-ns09:2\n    command: [\"python3\", \"-m\", \"http.server\", \"8080\"]\n    networks:\n      frontend:\n        aliases: [api.internal]\n      backend: {}\n  db:\n    image: postgres:18-alpine\n    environment:\n      POSTGRES_PASSWORD: Lab#2026\n    networks:\n      backend:\n        aliases: [postgres]\n      dbonly: {}\n  backup:\n    image: netsec-ns09:2\n    command: [\"sleep\", \"600\"]\n    networks: [dbonly]\nnetworks:\n  frontend:\n    ipam:\n      config: [{ subnet: 10.231.1.0/24 }]\n  backend:\n    internal: true\n    ipam:\n      config: [{ subnet: 10.231.2.0/24 }]\n  dbonly:\n    internal: true\n    ipam:\n      config: [{ subnet: 10.231.3.0/24 }]"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: docker compose i macierz łączności",
+      "body": "Driver Pythona uruchamia projekt, czeka na bazę (pg_isready), z każdej usługi sprawdza połączenia i DNS, wyjście na świat (ping do bramy hosta Dockera) i odczytuje docker network inspect.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_03_compose_lab.py\n\nproxy->api:8080 → OK HTTP/1.0 200\nproxy->db:5432 → FAIL gaierror\nproxy->postgres:5432 → FAIL gaierror\napi->db:5432 → OK postgres:N\napi->postgres:5432 → OK postgres:N\nbackup->api:8080 → FAIL gaierror\nbackup->db:5432 → OK postgres:N\nbackup->postgres:5432 → FAIL gaierror\n\nDNS: proxy:api=10.231.1.3, proxy:api.internal=10.231.1.3, proxy:db=brak, api:db=10.231.2.3, api:postgres=10.231.2.3, backup:db=10.231.3.3, backup:api=brak\nwyjście na świat: proxy OK, api OK, backup FAIL\ntrasy db (internal): 10.231.2.0/24 dev eth0 scope link  src 10.231.2.3; 10.231.3.0/24 dev eth1 scope link  src 10.231.3.3\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Projekt segmentacji w Compose",
+      "body": "1. Narysuj przepływy: kto inicjuje połączenie do kogo (proxy → api:8080, api → db:5432, backup → db:5432, api → Internet dla API partnera).\n2. Utwórz sieć na każdą strefę zaufania: frontend (proxy + api), backend (api + db), dbonly/admin (db + narzędzia). Usługa dostaje tylko sieci potrzebne do jej przepływów.\n3. internal: true dla sieci, z których nikt nie musi wychodzić na świat (backend, dbonly) — brak bramy i NAT.\n4. Publikuj porty (ports) tylko usługi brzegowej (proxy); bazy nigdy w produkcji.\n5. Własne podsieci (ipam.config.subnet) spoza zakresów firmowych/VPN i spójne między środowiskami (łatwiejsza diagnoza, reguły pg_hba).\n6. Aliasy dla nazw, których oczekuje konfiguracja (postgres, api.internal) — pamiętając, że działają tylko w swojej sieci.\n7. Test izolacji jako część CI: skrypt z macierzą połączeń (jak w laboratorium) — nieoczekiwane OK to błąd.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "internal: true i wyjście na świat",
+      "body": "Sieć z internal: true nie ma bramy na hoście ani reguły MASQUERADE — kontenery widzą tylko siebie nawzajem. W laboratorium baza (tylko w sieciach internal) ma wyłącznie trasy do podsieci: 10.231.2.0/24 dev eth0 scope link  src 10.231.2.3; 10.231.3.0/24 dev eth1 scope link  src 10.231.3.3 — bez trasy domyślnej. Ping do bramy hosta Dockera: proxy OK, api OK (przez frontend), backup FAIL.\n\nKonsekwencje: usługa w sieci internal nie pobierze aktualizacji, nie wyśle maila, nie zawoła API partnera, nie zarejestruje się w zewnętrznym monitoringu — to zaleta dla bazy, wada dla API. Usługa, która musi wychodzić, potrzebuje dodatkowo sieci zwykłej (jak api we frontend). W ten sposób kontrolujesz egress: przejęty kontener bazy nie wyśle danych na zewnątrz (eksfiltracja), nie pobierze narzędzi atakującego. Porty opublikowane z usług w sieci internal nie działają.",
+      "code": null,
+      "image": "netsec/ns10-03-3.svg",
+      "imageAlt": "internal: true. Brak: bramy i NAT: trasy domyślnej: wyjścia na świat. Zaleta: kontrola egress: brak eksfiltracji: mniejsza powierzchnia. Wada: brak aktualizacji: brak API zewn.: sieć egress osobno. Laboratorium: backup FAIL, api OK przez frontend."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Zakresy adresów, konflikty z VPN i IPv6",
+      "body": "Bez ipam Compose bierze kolejną wolną podsieć z puli Dockera (172.17–31.x.x/16, potem 192.168.x.x/20) — często kolidującą z sieciami firmowymi i VPN (10/01). Jawne ipam.config.subnet (w laboratorium 10.231.1–3.0/24) albo default-address-pools demona rozwiązuje problem. Uwaga: dwa projekty z tą samą podsiecią nie wystartują jednocześnie (Pool overlaps).\n\nIPv6: networks.<n>.enable_ipv6: true i ipam z podsiecią IPv6 (np. fd00:231:1::/64 — ULA); kontenery dostają adresy IPv6, a reguły izolacji obejmują oba stosy. Pamiętaj o zaporze IPv6 dla opublikowanych portów i o tym, że aplikacje Java preferują IPv4 lub IPv6 zależnie od java.net.preferIPv6Addresses. Nazwy sieci w Docker to <projekt>_<sieć> (laboratorium: ns1003_frontend) — sieci external: true pozwalają współdzielić sieć między projektami (np. wspólne proxy dla kilku aplikacji).",
+      "code": null,
+      "image": "netsec/ns10-03-4.svg",
+      "imageAlt": "Adresy i współdzielenie. ipam: stałe podsieci: spoza VPN: pg_hba. Konflikty: Pool overlaps: default-address-pools: konwencja. Inne: enable_ipv6: external: true: test izolacji w CI. Publikuj tylko usługę brzegową."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki sieci w Compose",
+      "body": "Jedna domyślna sieć dla wszystkiego — proxy z Internetu widzi bazę, Redis, panel brokera. Aliasy definiowane „globalnie” w głowie, a w praktyce tylko w jednej sieci (laboratorium: postgres widoczny z api, niewidoczny z backup). Usługa w samej sieci internal, która jednak musi coś pobierać (np. certyfikaty, aktualizacje schematów z zewnętrznego źródła) — dziwne timeouty. Podsieci kolidujące z VPN, „losowe” podsieci przy każdym docker compose down/up utrudniające diagnozę i reguły pg_hba.\n\nInne: links i external_links (przestarzałe), network_mode: host w Compose dla „szybkości”, ports dla bazy w compose.yaml produkcyjnym, brak testu izolacji (pomyłka w jednej linii otwiera dostęp), mylenie depends_on z łącznością (depends_on nie tworzy sieci ani nie czeka na gotowość bez condition — 10/04), zapominanie, że kontenery z innych projektów nie widzą sieci projektu bez external.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Compose dla Java developera",
+      "body": "Spring Boot w kontenerze: SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/app (nazwa usługi lub alias w sieci wspólnej z bazą), SPRING_DATA_REDIS_HOST=redis, adresy API partnera przez sieć z wyjściem. Spring Boot Docker Compose support (spring-boot-docker-compose) uruchamia compose.yaml przy starcie aplikacji z IDE i tworzy ServiceConnection — aplikacja z hosta łączy się z opublikowanymi portami, nie z nazwami usług.\n\nTestcontainers ma moduł ComposeContainer (uruchamia cały compose.yaml w teście) i Network.newNetwork() do segmentacji w testach. Test izolacji w CI można napisać w JUnit: z kontenera „proxy” próba połączenia z bazą musi skończyć się UnknownHostException lub timeoutem. Dla mikroserwisów lokalnie: jedna sieć external dla wspólnego reverse proxy i osobne sieci backend per projekt.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Płaska sieć i otwarte porty",
+      "body": "Wszystko w sieci domyślnej, baza i Redis z publikacją, proxy widzi wszystko.",
+      "code": "services:\n  proxy:\n    image: nginx\n    ports: [\"80:80\", \"443:443\"]\n  api:\n    image: myapi\n  db:\n    image: postgres:18\n    ports: [\"5432:5432\"]          # baza na wszystkich interfejsach\n  redis:\n    image: redis:7\n    ports: [\"6379:6379\"]          # Redis bez hasła na świecie\n# brak sekcji networks: proxy → db i proxy → redis działają"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Segmentacja, internal i bez publikacji zaplecza",
+      "body": "Proxy tylko we frontend, api w obu, baza i Redis wyłącznie w backend (internal), publikacja tylko proxy.",
+      "code": "services:\n  proxy:\n    image: nginx\n    ports: [\"443:443\"]\n    networks: [frontend]\n  api:\n    image: myapi\n    environment:\n      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/app\n      SPRING_DATA_REDIS_HOST: cache\n    networks: [frontend, backend, egress]   # egress: wyjście do API partnera\n  db:\n    image: postgres:18\n    networks: [backend]\n  redis:\n    image: redis:7\n    command: [\"redis-server\", \"--requirepass\", \"${REDIS_PASSWORD}\"]\n    networks:\n      backend: { aliases: [cache] }\nnetworks:\n  frontend: { ipam: { config: [{ subnet: 10.231.1.0/24 }] } }\n  backend:  { internal: true, ipam: { config: [{ subnet: 10.231.2.0/24 }] } }\n  egress:   { ipam: { config: [{ subnet: 10.231.9.0/24 }] } }"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Domyślnie Compose tworzy sieć <projekt>_default z DNS (127.0.0.11) i aliasem = nazwa usługi. Kilka sieci = segmentacja: usługa widzi tylko usługi ze wspólnych sieci (inne nazwy w ogóle się nie rozwiązują). Aliasy działają tylko w swojej sieci. internal: true — brak bramy i NAT, kontrola egress. Jawne podsieci ipam przeciw konfliktom z VPN; enable_ipv6 dla IPv6; external: true do współdzielenia sieci między projektami. Publikuj tylko usługę brzegową; testuj macierz łączności w CI.\n\nŹródła:\nDocker Compose: Networking — https://docs.docker.com/compose/how-tos/networking/\nCompose file: networks (top-level) — https://docs.docker.com/reference/compose-file/networks/\nCompose file: services.networks (aliases) — https://docs.docker.com/reference/compose-file/services/#networks\nDocker: Bridge network driver (internal) — https://docs.docker.com/engine/network/drivers/bridge/\nDocker: IPv6 networking — https://docs.docker.com/engine/daemon/ipv6/\nSpring Boot: Docker Compose support — https://docs.spring.io/spring-boot/reference/features/dev-services.html\nTestcontainers: Docker Compose module — https://java.testcontainers.org/modules/docker_compose/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Proxy widzi bazę — przygotuj analizę i test poprawki.\nPentest: z przejętego kontenera nginx możliwe połączenie z PostgreSQL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: proxy → db FAIL po segmentacji.",
+      "solution": "Wniosek: Wszystkie usługi w sieci domyślnej.\nSprawdzenie: getent hosts db z proxy.\nOdbiór: Segmentacja frontend/backend.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alias nie działa — przygotuj analizę i test poprawki.\nUsługa backup nie rozwiązuje nazwy postgres, api tak.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: backup → postgres.",
+      "solution": "Wniosek: Alias zdefiniowany w innej sieci.\nSprawdzenie: docker network inspect (Aliases).\nOdbiór: Alias w każdej potrzebnej sieci.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Baza wysyła dane na zewnątrz — przygotuj analizę i test poprawki.\nAnaliza incydentu: z kontenera bazy wychodziły połączenia do Internetu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: egress.",
+      "solution": "Wniosek: Baza w sieci z wyjściem na świat.\nSprawdzenie: ip route w kontenerze.\nOdbiór: internal: true dla backend.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "API nie woła partnera — przygotuj analizę i test poprawki.\nPo przeniesieniu api do sieci internal timeouty do API partnera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontrolowany egress.",
+      "solution": "Wniosek: Brak sieci z wyjściem.\nSprawdzenie: ip route (brak default).\nOdbiór: Dodatkowa sieć egress.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pool overlaps — przygotuj analizę i test poprawki.\ndocker compose up: Pool overlaps with other one on this address space.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. ipam.",
+      "solution": "Wniosek: Ta sama podsieć w dwóch projektach/sieciach.\nSprawdzenie: docker network inspect.\nOdbiór: Unikalne podsieci per projekt.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konflikt z VPN — przygotuj analizę i test poprawki.\nPo uruchomieniu projektu brak dostępu do sieci firmowej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/01.",
+      "solution": "Wniosek: Podsieć z puli Dockera koliduje z VPN.\nSprawdzenie: ip route.\nOdbiór: Jawne podsieci lub default-address-pools.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port opublikowany z sieci internal — przygotuj analizę i test poprawki.\nports dla usługi w sieci internal nie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. internal.",
+      "solution": "Wniosek: Brak NAT i bramy.\nSprawdzenie: docker port, inspect.\nOdbiór: Usługa brzegowa w sieci zwykłej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usługi z dwóch projektów — przygotuj analizę i test poprawki.\nAplikacja z projektu B nie widzi wspólnego proxy z projektu A.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. external: true.",
+      "solution": "Wniosek: Sieci projektów są osobne.\nSprawdzenie: docker network ls.\nOdbiór: Sieć external współdzielona.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Losowe IP po down/up — przygotuj analizę i test poprawki.\nReguły pg_hba z adresem API przestają działać po restarcie projektu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. ipam.",
+      "solution": "Wniosek: Dynamiczne adresy i podsieci.\nSprawdzenie: docker network inspect.\nOdbiór: Stała podsieć i reguła dla podsieci.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Round-robin bez gotowości — przygotuj analizę i test poprawki.\nPrzy --scale api=3 część żądań trafia do repliki, która jeszcze startuje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DNS ≠ LB.",
+      "solution": "Wniosek: DNS zwraca wszystkie repliki.\nSprawdzenie: getent hosts api.\nOdbiór: Healthcheck i proxy z health checkami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "links w starym compose — przygotuj analizę i test poprawki.\nStary plik używa links: i external_links:.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Migracja.",
+      "solution": "Wniosek: Przestarzałe mechanizmy.\nSprawdzenie: Przegląd pliku.\nOdbiór: Sieci i nazwy usług.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "network_mode: host — przygotuj analizę i test poprawki.\nUsługa z network_mode: host nie widzi innych usług po nazwach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/01.",
+      "solution": "Wniosek: Host network nie używa DNS Dockera.\nSprawdzenie: resolv.conf.\nOdbiór: Sieć projektu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak testu izolacji — przygotuj analizę i test poprawki.\nZmiana w compose przypadkiem dołączyła proxy do backend.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Brak automatycznej weryfikacji.\nSprawdzenie: Macierz łączności.\nOdbiór: Test izolacji w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "IPv6 omija zaporę — przygotuj analizę i test poprawki.\nPo włączeniu IPv6 usługa dostępna z sieci mimo reguł IPv4.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. IPv6.",
+      "solution": "Wniosek: Publikacja na [::] i brak reguł ip6.\nSprawdzenie: docker port.\nOdbiór: Reguły IPv6 / publikacja na 127.0.0.1.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nazwa kontenera zamiast usługi — przygotuj analizę i test poprawki.\nKonfiguracja używa ns1003-db-1 i przestaje działać po zmianie nazwy projektu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stabilne nazwy.",
+      "solution": "Wniosek: Zależność od nazwy kontenera.\nSprawdzenie: Konfiguracja.\nOdbiór: Nazwa usługi lub alias.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Narzędzie administracyjne — przygotuj analizę i test poprawki.\npgAdmin w sieci frontend z publikacją widzi bazę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Strefa admin.",
+      "solution": "Wniosek: Narzędzie admin w złej strefie.\nSprawdzenie: Sieci usługi.\nOdbiór: Osobna sieć admin, dostęp przez VPN/tunel.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Redis z Internetu — przygotuj analizę i test poprawki.\nSkan znalazł Redis bez hasła z publikacją 6379.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 10/04.",
+      "solution": "Wniosek: ports dla Redis i brak hasła.\nSprawdzenie: compose.yaml.\nOdbiór: Bez ports, sieć backend, requirepass.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS cache po zmianie — przygotuj analizę i test poprawki.\nPo zmianie adresu bazy API dalej łączy się ze starym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 05/03.",
+      "solution": "Wniosek: Cache JVM.\nSprawdzenie: networkaddress.cache.ttl.\nOdbiór: Krótki TTL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Spring Boot z IDE — przygotuj analizę i test poprawki.\nAplikacja uruchamiana z IDE nie rozwiązuje nazwy db.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Perspektywa hosta.",
+      "solution": "Wniosek: Host nie zna DNS sieci Compose.\nSprawdzenie: getent hosts db na hoście.\nOdbiór: localhost i opublikowany port (lub Docker Compose support).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Metryki z sieci internal — przygotuj analizę i test poprawki.\nPrometheus w sieci monitoring nie zbiera metryk z bazy w backend.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przepływy.",
+      "solution": "Wniosek: Brak wspólnej sieci.\nSprawdzenie: Sieci usług.\nOdbiór: Exporter w obu sieciach lub sieć monitoringu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Macierz z laboratorium:\nproxy->api:8080 → OK HTTP/1.0 200\nproxy->db:5432 → FAIL gaierror\nproxy->postgres:5432 → FAIL gaierror\napi->db:5432 → OK postgres:N\napi->postgres:5432 → OK postgres:N\nbackup->api:8080 → FAIL gaierror\nbackup->db:5432 → OK postgres:N\nbackup->postgres:5432 → FAIL gaierror\nNarysuj (słownie) przepływy dozwolone i wyjaśnij, która sieć daje każdy z nich.",
+      "hint": "Wspólne sieci.",
+      "solution": "proxy → api:8080 (frontend), api → db/postgres:5432 (backend), backup → db:5432 (dbonly). Zablokowane: proxy → db (brak wspólnej sieci — nazwa się nie rozwiązuje), backup → api, backup → postgres (alias tylko w backend)."
+    },
+    {
+      "prompt": "backup → db:5432 → OK postgres:N, backup → postgres:5432 → FAIL gaierror. Dlaczego? Popraw compose, by backup znał nazwę postgres.",
+      "hint": "Alias w sieci.",
+      "solution": "Alias postgres zdefiniowano tylko w networks.backend bazy; backup jest w dbonly, gdzie baza ma tylko nazwę usługi db. Poprawka: networks: dbonly: { aliases: [postgres] } w usłudze db (albo backup łączy się po nazwie db)."
+    },
+    {
+      "prompt": "Trasy bazy w laboratorium: 10.231.2.0/24 dev eth0 scope link  src 10.231.2.3; 10.231.3.0/24 dev eth1 scope link  src 10.231.3.3. Wyjście na świat: proxy OK, api OK, backup FAIL. Co by się stało, gdyby atakujący przejął kontener bazy i próbował wysłać dane na swój serwer?",
+      "hint": "Brak trasy domyślnej.",
+      "solution": "Kontener bazy nie ma trasy domyślnej ani NAT (obie jego sieci są internal) — próba połączenia z adresem w Internecie kończy się „Network unreachable”. Eksfiltracja wymagałaby skoku przez inną usługę z wyjściem (np. api) — dlatego warto ograniczać też egress api."
+    },
+    {
+      "prompt": "api ma adresy: eth0 10.231.2.2/24; eth1 10.231.1.3/24. Wyjaśnij, skąd dwa interfejsy, i którym api wysyła ruch do bazy, a którym odbiera od proxy.",
+      "hint": "Jeden interfejs na sieć.",
+      "solution": "Każda sieć, do której należy usługa, daje osobną parę veth i interfejs w kontenerze. Do bazy (10.231.2.x) api wysyła przez interfejs w backend (trasa podsieci podłączonej), od proxy odbiera na interfejsie frontend (10.231.1.x). Trasa domyślna prowadzi przez sieć z bramą (frontend)."
+    },
+    {
+      "prompt": "Zaprojektuj sieci dla: nginx (Internet), api (Spring), worker (kolejka), RabbitMQ, PostgreSQL, Redis, pgAdmin (tylko dla administratorów przez VPN). Kto w jakich sieciach?",
+      "hint": "Strefy i przepływy.",
+      "solution": "edge: nginx, api. app (internal): api, worker, rabbitmq, redis. data (internal): api, worker, postgres. admin: pgadmin, postgres (publikacja pgAdmin tylko na 127.0.0.1 hosta + tunel/VPN). egress (zwykła): api i worker, jeśli wołają zewnętrzne API. nginx nie widzi niczego poza api."
+    },
+    {
+      "prompt": "Dwa projekty na jednym hoście deklarują frontend z podsiecią 10.231.1.0/24. Co się stanie przy drugim up i jak to rozwiązać na stałe?",
+      "hint": "Pool overlaps.",
+      "solution": "Drugi projekt nie wystartuje: „Pool overlaps with other one on this address space”. Rozwiązania: unikalne podsieci per projekt (konwencja, np. 10.231.<nr projektu>.0/24) albo brak jawnych podsieci i default-address-pools demona z zakresu, który nie koliduje z VPN."
+    },
+    {
+      "prompt": "Napisz test izolacji (pseudokod skryptu lub JUnit) na podstawie laboratorium: co sprawdzić i jaki wynik jest błędem.",
+      "hint": "Macierz oczekiwań.",
+      "solution": "Lista oczekiwań: proxy→api OK, proxy→db FAIL, api→db OK, backup→db OK, backup→api FAIL, backup→Internet FAIL, db→Internet FAIL. Dla każdej pary: docker compose exec -T src próba połączenia (TCP/sonda), porównanie z oczekiwaniem; nieoczekiwane OK (otwarty przepływ) i nieoczekiwane FAIL (zepsuta usługa) przerywają CI. W JUnit: ComposeContainer i execInContainer."
+    },
+    {
+      "prompt": "Aplikacja Spring uruchamiana z IDE (na hoście) ma w application.properties jdbc:postgresql://db:5432/app i rzuca UnknownHostException, choć w Compose wszystko działa. Wyjaśnij i podaj dwie poprawki.",
+      "hint": "Perspektywa hosta.",
+      "solution": "Host nie korzysta z DNS sieci Compose (127.0.0.11 działa tylko w kontenerach) — nazwa db jest nieznana. Poprawki: profil local z jdbc:postgresql://localhost:5432/app i publikacją bazy na 127.0.0.1:5432; albo spring-boot-docker-compose, który sam uruchamia compose i podstawia ServiceConnection z opublikowanym portem."
+    },
+    {
+      "prompt": "Usługa api skalowana do 3 replik (deploy.replicas: 3). Co zwróci getent hosts api z proxy i dlaczego to nie zastępuje load balancera?",
+      "hint": "Round-robin DNS.",
+      "solution": "Wbudowany DNS zwróci trzy adresy (kolejność się zmienia). Klient zwykle bierze pierwszy i trzyma połączenie (keep-alive, cache DNS w JVM) — rozkład jest nierówny, a DNS nie sprawdza zdrowia replik (zwraca też startującą lub wiszącą). Do równoważenia — reverse proxy z health checkami (nginx upstream, Traefik) lub mechanizm platformy."
+    },
+    {
+      "prompt": "Przenieś laboratoryjny compose.yaml na IPv6: jakie pola dodać i co sprawdzić w zaporze?",
+      "hint": "enable_ipv6, ULA.",
+      "solution": "W każdej sieci: enable_ipv6: true i ipam.config z drugą podsiecią, np. - subnet: fd00:231:1::/64 (frontend), fd00:231:2::/64 (backend). Sprawdzić: reguły ip6tables/nft inet dla opublikowanych portów (publikacja na [::]), preferencję stosu w Javie (java.net.preferIPv6Addresses), czy internal działa dla IPv6 (brak trasy domyślnej v6)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Proxy widzi bazę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak sieci z wyjściem",
+        "B": "Wszystkie usługi w sieci domyślnej",
+        "C": "Baza w sieci z wyjściem na świat",
+        "D": "Alias zdefiniowany w innej sieci"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: proxy → db FAIL po segmentacji.",
+      "code": "Pentest: z przejętego kontenera nginx możliwe połączenie z PostgreSQL."
+    },
+    {
+      "question": "Proxy widzi bazę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route w kontenerze",
+        "B": "docker network inspect (Aliases)",
+        "C": "getent hosts db z proxy",
+        "D": "ip route (brak default)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: proxy → db FAIL po segmentacji.",
+      "code": "Pentest: z przejętego kontenera nginx możliwe połączenie z PostgreSQL."
+    },
+    {
+      "question": "Proxy widzi bazę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "internal: true dla backend",
+        "B": "Dodatkowa sieć egress",
+        "C": "Alias w każdej potrzebnej sieci",
+        "D": "Segmentacja frontend/backend"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: proxy → db FAIL po segmentacji.",
+      "code": "Pentest: z przejętego kontenera nginx możliwe połączenie z PostgreSQL."
+    },
+    {
+      "question": "Alias nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Alias zdefiniowany w innej sieci",
+        "B": "Baza w sieci z wyjściem na świat",
+        "C": "Brak sieci z wyjściem",
+        "D": "Wszystkie usługi w sieci domyślnej"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: backup → postgres.",
+      "code": "Usługa backup nie rozwiązuje nazwy postgres, api tak."
+    },
+    {
+      "question": "Alias nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db z proxy",
+        "B": "docker network inspect (Aliases)",
+        "C": "ip route w kontenerze",
+        "D": "ip route (brak default)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: backup → postgres.",
+      "code": "Usługa backup nie rozwiązuje nazwy postgres, api tak."
+    },
+    {
+      "question": "Alias nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "internal: true dla backend",
+        "B": "Segmentacja frontend/backend",
+        "C": "Alias w każdej potrzebnej sieci",
+        "D": "Dodatkowa sieć egress"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: backup → postgres.",
+      "code": "Usługa backup nie rozwiązuje nazwy postgres, api tak."
+    },
+    {
+      "question": "Baza wysyła dane na zewnątrz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza w sieci z wyjściem na świat",
+        "B": "Wszystkie usługi w sieci domyślnej",
+        "C": "Alias zdefiniowany w innej sieci",
+        "D": "Brak sieci z wyjściem"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: egress.",
+      "code": "Analiza incydentu: z kontenera bazy wychodziły połączenia do Internetu."
+    },
+    {
+      "question": "Baza wysyła dane na zewnątrz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route (brak default)",
+        "B": "getent hosts db z proxy",
+        "C": "docker network inspect (Aliases)",
+        "D": "ip route w kontenerze"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: egress.",
+      "code": "Analiza incydentu: z kontenera bazy wychodziły połączenia do Internetu."
+    },
+    {
+      "question": "Baza wysyła dane na zewnątrz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "internal: true dla backend",
+        "B": "Dodatkowa sieć egress",
+        "C": "Alias w każdej potrzebnej sieci",
+        "D": "Segmentacja frontend/backend"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: egress.",
+      "code": "Analiza incydentu: z kontenera bazy wychodziły połączenia do Internetu."
+    },
+    {
+      "question": "API nie woła partnera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wszystkie usługi w sieci domyślnej",
+        "B": "Brak sieci z wyjściem",
+        "C": "Alias zdefiniowany w innej sieci",
+        "D": "Baza w sieci z wyjściem na świat"
+      },
+      "correct": "B",
+      "explanation": "Kontrolowany egress.",
+      "code": "Po przeniesieniu api do sieci internal timeouty do API partnera."
+    },
+    {
+      "question": "API nie woła partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect (Aliases)",
+        "B": "getent hosts db z proxy",
+        "C": "ip route (brak default)",
+        "D": "ip route w kontenerze"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontrolowany egress.",
+      "code": "Po przeniesieniu api do sieci internal timeouty do API partnera."
+    },
+    {
+      "question": "API nie woła partnera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alias w każdej potrzebnej sieci",
+        "B": "internal: true dla backend",
+        "C": "Segmentacja frontend/backend",
+        "D": "Dodatkowa sieć egress"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontrolowany egress.",
+      "code": "Po przeniesieniu api do sieci internal timeouty do API partnera."
+    },
+    {
+      "question": "Pool overlaps — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wszystkie usługi w sieci domyślnej",
+        "B": "Ta sama podsieć w dwóch projektach/sieciach",
+        "C": "Baza w sieci z wyjściem na świat",
+        "D": "Alias zdefiniowany w innej sieci"
+      },
+      "correct": "B",
+      "explanation": "ipam.",
+      "code": "docker compose up: Pool overlaps with other one on this address space."
+    },
+    {
+      "question": "Pool overlaps — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect (Aliases)",
+        "B": "getent hosts db z proxy",
+        "C": "ip route w kontenerze",
+        "D": "docker network inspect"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. ipam.",
+      "code": "docker compose up: Pool overlaps with other one on this address space."
+    },
+    {
+      "question": "Pool overlaps — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alias w każdej potrzebnej sieci",
+        "B": "internal: true dla backend",
+        "C": "Unikalne podsieci per projekt",
+        "D": "Segmentacja frontend/backend"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. ipam.",
+      "code": "docker compose up: Pool overlaps with other one on this address space."
+    },
+    {
+      "question": "Konflikt z VPN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podsieć z puli Dockera koliduje z VPN",
+        "B": "Alias zdefiniowany w innej sieci",
+        "C": "Baza w sieci z wyjściem na świat",
+        "D": "Wszystkie usługi w sieci domyślnej"
+      },
+      "correct": "A",
+      "explanation": "10/01.",
+      "code": "Po uruchomieniu projektu brak dostępu do sieci firmowej."
+    },
+    {
+      "question": "Konflikt z VPN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db z proxy",
+        "B": "docker network inspect (Aliases)",
+        "C": "ip route",
+        "D": "ip route w kontenerze"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/01.",
+      "code": "Po uruchomieniu projektu brak dostępu do sieci firmowej."
+    },
+    {
+      "question": "Konflikt z VPN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Segmentacja frontend/backend",
+        "B": "internal: true dla backend",
+        "C": "Alias w każdej potrzebnej sieci",
+        "D": "Jawne podsieci lub default-address-pools"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/01.",
+      "code": "Po uruchomieniu projektu brak dostępu do sieci firmowej."
+    },
+    {
+      "question": "Port opublikowany z sieci internal — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak NAT i bramy",
+        "B": "Baza w sieci z wyjściem na świat",
+        "C": "Wszystkie usługi w sieci domyślnej",
+        "D": "Alias zdefiniowany w innej sieci"
+      },
+      "correct": "A",
+      "explanation": "internal.",
+      "code": "ports dla usługi w sieci internal nie działa."
+    },
+    {
+      "question": "Port opublikowany z sieci internal — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db z proxy",
+        "B": "docker port, inspect",
+        "C": "docker network inspect (Aliases)",
+        "D": "ip route w kontenerze"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. internal.",
+      "code": "ports dla usługi w sieci internal nie działa."
+    },
+    {
+      "question": "Port opublikowany z sieci internal — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usługa brzegowa w sieci zwykłej",
+        "B": "Segmentacja frontend/backend",
+        "C": "internal: true dla backend",
+        "D": "Alias w każdej potrzebnej sieci"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. internal.",
+      "code": "ports dla usługi w sieci internal nie działa."
+    },
+    {
+      "question": "Usługi z dwóch projektów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza w sieci z wyjściem na świat",
+        "B": "Sieci projektów są osobne",
+        "C": "Alias zdefiniowany w innej sieci",
+        "D": "Wszystkie usługi w sieci domyślnej"
+      },
+      "correct": "B",
+      "explanation": "external: true.",
+      "code": "Aplikacja z projektu B nie widzi wspólnego proxy z projektu A."
+    },
+    {
+      "question": "Usługi z dwóch projektów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect (Aliases)",
+        "B": "ip route w kontenerze",
+        "C": "getent hosts db z proxy",
+        "D": "docker network ls"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. external: true.",
+      "code": "Aplikacja z projektu B nie widzi wspólnego proxy z projektu A."
+    },
+    {
+      "question": "Usługi z dwóch projektów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Segmentacja frontend/backend",
+        "B": "internal: true dla backend",
+        "C": "Sieć external współdzielona",
+        "D": "Alias w każdej potrzebnej sieci"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. external: true.",
+      "code": "Aplikacja z projektu B nie widzi wspólnego proxy z projektu A."
+    },
+    {
+      "question": "Losowe IP po down/up — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Alias zdefiniowany w innej sieci",
+        "B": "Dynamiczne adresy i podsieci",
+        "C": "Wszystkie usługi w sieci domyślnej",
+        "D": "Baza w sieci z wyjściem na świat"
+      },
+      "correct": "B",
+      "explanation": "ipam.",
+      "code": "Reguły pg_hba z adresem API przestają działać po restarcie projektu."
+    },
+    {
+      "question": "Losowe IP po down/up — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route w kontenerze",
+        "B": "getent hosts db z proxy",
+        "C": "docker network inspect",
+        "D": "docker network inspect (Aliases)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. ipam.",
+      "code": "Reguły pg_hba z adresem API przestają działać po restarcie projektu."
+    },
+    {
+      "question": "Losowe IP po down/up — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stała podsieć i reguła dla podsieci",
+        "B": "Segmentacja frontend/backend",
+        "C": "internal: true dla backend",
+        "D": "Alias w każdej potrzebnej sieci"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. ipam.",
+      "code": "Reguły pg_hba z adresem API przestają działać po restarcie projektu."
+    },
+    {
+      "question": "Round-robin bez gotowości — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wszystkie usługi w sieci domyślnej",
+        "B": "Baza w sieci z wyjściem na świat",
+        "C": "Alias zdefiniowany w innej sieci",
+        "D": "DNS zwraca wszystkie repliki"
+      },
+      "correct": "D",
+      "explanation": "DNS ≠ LB.",
+      "code": "Przy --scale api=3 część żądań trafia do repliki, która jeszcze startuje."
+    },
+    {
+      "question": "Round-robin bez gotowości — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route w kontenerze",
+        "B": "docker network inspect (Aliases)",
+        "C": "getent hosts api",
+        "D": "getent hosts db z proxy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DNS ≠ LB.",
+      "code": "Przy --scale api=3 część żądań trafia do repliki, która jeszcze startuje."
+    },
+    {
+      "question": "Round-robin bez gotowości — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alias w każdej potrzebnej sieci",
+        "B": "Segmentacja frontend/backend",
+        "C": "internal: true dla backend",
+        "D": "Healthcheck i proxy z health checkami"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DNS ≠ LB.",
+      "code": "Przy --scale api=3 część żądań trafia do repliki, która jeszcze startuje."
+    },
+    {
+      "question": "links w starym compose — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przestarzałe mechanizmy",
+        "B": "Alias zdefiniowany w innej sieci",
+        "C": "Baza w sieci z wyjściem na świat",
+        "D": "Wszystkie usługi w sieci domyślnej"
+      },
+      "correct": "A",
+      "explanation": "Migracja.",
+      "code": "Stary plik używa links: i external_links:."
+    },
+    {
+      "question": "links w starym compose — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route w kontenerze",
+        "B": "Przegląd pliku",
+        "C": "getent hosts db z proxy",
+        "D": "docker network inspect (Aliases)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Migracja.",
+      "code": "Stary plik używa links: i external_links:."
+    },
+    {
+      "question": "links w starym compose — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "internal: true dla backend",
+        "B": "Segmentacja frontend/backend",
+        "C": "Alias w każdej potrzebnej sieci",
+        "D": "Sieci i nazwy usług"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Migracja.",
+      "code": "Stary plik używa links: i external_links:."
+    },
+    {
+      "question": "network_mode: host — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Host network nie używa DNS Dockera",
+        "B": "Baza w sieci z wyjściem na świat",
+        "C": "Alias zdefiniowany w innej sieci",
+        "D": "Wszystkie usługi w sieci domyślnej"
+      },
+      "correct": "A",
+      "explanation": "10/01.",
+      "code": "Usługa z network_mode: host nie widzi innych usług po nazwach."
+    },
+    {
+      "question": "network_mode: host — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db z proxy",
+        "B": "resolv.conf",
+        "C": "docker network inspect (Aliases)",
+        "D": "ip route w kontenerze"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/01.",
+      "code": "Usługa z network_mode: host nie widzi innych usług po nazwach."
+    },
+    {
+      "question": "network_mode: host — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "internal: true dla backend",
+        "B": "Alias w każdej potrzebnej sieci",
+        "C": "Sieć projektu",
+        "D": "Segmentacja frontend/backend"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/01.",
+      "code": "Usługa z network_mode: host nie widzi innych usług po nazwach."
+    },
+    {
+      "question": "Brak testu izolacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak automatycznej weryfikacji",
+        "B": "Wszystkie usługi w sieci domyślnej",
+        "C": "Alias zdefiniowany w innej sieci",
+        "D": "Baza w sieci z wyjściem na świat"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Zmiana w compose przypadkiem dołączyła proxy do backend."
+    },
+    {
+      "question": "Brak testu izolacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db z proxy",
+        "B": "Macierz łączności",
+        "C": "docker network inspect (Aliases)",
+        "D": "ip route w kontenerze"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Zmiana w compose przypadkiem dołączyła proxy do backend."
+    },
+    {
+      "question": "Brak testu izolacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alias w każdej potrzebnej sieci",
+        "B": "Segmentacja frontend/backend",
+        "C": "internal: true dla backend",
+        "D": "Test izolacji w CI"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Zmiana w compose przypadkiem dołączyła proxy do backend."
+    },
+    {
+      "question": "IPv6 omija zaporę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza w sieci z wyjściem na świat",
+        "B": "Alias zdefiniowany w innej sieci",
+        "C": "Publikacja na [::] i brak reguł ip6",
+        "D": "Wszystkie usługi w sieci domyślnej"
+      },
+      "correct": "C",
+      "explanation": "IPv6.",
+      "code": "Po włączeniu IPv6 usługa dostępna z sieci mimo reguł IPv4."
+    },
+    {
+      "question": "IPv6 omija zaporę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect (Aliases)",
+        "B": "docker port",
+        "C": "ip route w kontenerze",
+        "D": "getent hosts db z proxy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. IPv6.",
+      "code": "Po włączeniu IPv6 usługa dostępna z sieci mimo reguł IPv4."
+    },
+    {
+      "question": "IPv6 omija zaporę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Segmentacja frontend/backend",
+        "B": "internal: true dla backend",
+        "C": "Alias w każdej potrzebnej sieci",
+        "D": "Reguły IPv6 / publikacja na 127.0.0.1"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. IPv6.",
+      "code": "Po włączeniu IPv6 usługa dostępna z sieci mimo reguł IPv4."
+    },
+    {
+      "question": "Nazwa kontenera zamiast usługi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wszystkie usługi w sieci domyślnej",
+        "B": "Alias zdefiniowany w innej sieci",
+        "C": "Zależność od nazwy kontenera",
+        "D": "Baza w sieci z wyjściem na świat"
+      },
+      "correct": "C",
+      "explanation": "Stabilne nazwy.",
+      "code": "Konfiguracja używa ns1003-db-1 i przestaje działać po zmianie nazwy projektu."
+    },
+    {
+      "question": "Nazwa kontenera zamiast usługi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja",
+        "B": "docker network inspect (Aliases)",
+        "C": "ip route w kontenerze",
+        "D": "getent hosts db z proxy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stabilne nazwy.",
+      "code": "Konfiguracja używa ns1003-db-1 i przestaje działać po zmianie nazwy projektu."
+    },
+    {
+      "question": "Nazwa kontenera zamiast usługi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwa usługi lub alias",
+        "B": "Alias w każdej potrzebnej sieci",
+        "C": "internal: true dla backend",
+        "D": "Segmentacja frontend/backend"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stabilne nazwy.",
+      "code": "Konfiguracja używa ns1003-db-1 i przestaje działać po zmianie nazwy projektu."
+    },
+    {
+      "question": "Narzędzie administracyjne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza w sieci z wyjściem na świat",
+        "B": "Wszystkie usługi w sieci domyślnej",
+        "C": "Narzędzie admin w złej strefie",
+        "D": "Alias zdefiniowany w innej sieci"
+      },
+      "correct": "C",
+      "explanation": "Strefa admin.",
+      "code": "pgAdmin w sieci frontend z publikacją widzi bazę."
+    },
+    {
+      "question": "Narzędzie administracyjne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db z proxy",
+        "B": "Sieci usługi",
+        "C": "ip route w kontenerze",
+        "D": "docker network inspect (Aliases)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Strefa admin.",
+      "code": "pgAdmin w sieci frontend z publikacją widzi bazę."
+    },
+    {
+      "question": "Narzędzie administracyjne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "internal: true dla backend",
+        "B": "Segmentacja frontend/backend",
+        "C": "Alias w każdej potrzebnej sieci",
+        "D": "Osobna sieć admin, dostęp przez VPN/tunel"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Strefa admin.",
+      "code": "pgAdmin w sieci frontend z publikacją widzi bazę."
+    },
+    {
+      "question": "Redis z Internetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ports dla Redis i brak hasła",
+        "B": "Baza w sieci z wyjściem na świat",
+        "C": "Wszystkie usługi w sieci domyślnej",
+        "D": "Alias zdefiniowany w innej sieci"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 10/04.",
+      "code": "Skan znalazł Redis bez hasła z publikacją 6379."
+    },
+    {
+      "question": "Redis z Internetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getent hosts db z proxy",
+        "B": "docker network inspect (Aliases)",
+        "C": "compose.yaml",
+        "D": "ip route w kontenerze"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 10/04.",
+      "code": "Skan znalazł Redis bez hasła z publikacją 6379."
+    },
+    {
+      "question": "Redis z Internetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alias w każdej potrzebnej sieci",
+        "B": "Bez ports, sieć backend, requirepass",
+        "C": "Segmentacja frontend/backend",
+        "D": "internal: true dla backend"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 10/04.",
+      "code": "Skan znalazł Redis bez hasła z publikacją 6379."
+    },
+    {
+      "question": "DNS cache po zmianie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Alias zdefiniowany w innej sieci",
+        "B": "Wszystkie usługi w sieci domyślnej",
+        "C": "Baza w sieci z wyjściem na świat",
+        "D": "Cache JVM"
+      },
+      "correct": "D",
+      "explanation": "05/03.",
+      "code": "Po zmianie adresu bazy API dalej łączy się ze starym."
+    },
+    {
+      "question": "DNS cache po zmianie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "networkaddress.cache.ttl",
+        "B": "ip route w kontenerze",
+        "C": "docker network inspect (Aliases)",
+        "D": "getent hosts db z proxy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 05/03.",
+      "code": "Po zmianie adresu bazy API dalej łączy się ze starym."
+    },
+    {
+      "question": "DNS cache po zmianie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Segmentacja frontend/backend",
+        "B": "Krótki TTL",
+        "C": "Alias w każdej potrzebnej sieci",
+        "D": "internal: true dla backend"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 05/03.",
+      "code": "Po zmianie adresu bazy API dalej łączy się ze starym."
+    },
+    {
+      "question": "Spring Boot z IDE — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza w sieci z wyjściem na świat",
+        "B": "Wszystkie usługi w sieci domyślnej",
+        "C": "Host nie zna DNS sieci Compose",
+        "D": "Alias zdefiniowany w innej sieci"
+      },
+      "correct": "C",
+      "explanation": "Perspektywa hosta.",
+      "code": "Aplikacja uruchamiana z IDE nie rozwiązuje nazwy db."
+    },
+    {
+      "question": "Spring Boot z IDE — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect (Aliases)",
+        "B": "getent hosts db z proxy",
+        "C": "ip route w kontenerze",
+        "D": "getent hosts db na hoście"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Perspektywa hosta.",
+      "code": "Aplikacja uruchamiana z IDE nie rozwiązuje nazwy db."
+    },
+    {
+      "question": "Spring Boot z IDE — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alias w każdej potrzebnej sieci",
+        "B": "internal: true dla backend",
+        "C": "Segmentacja frontend/backend",
+        "D": "localhost i opublikowany port (lub Docker Compose support)"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Perspektywa hosta.",
+      "code": "Aplikacja uruchamiana z IDE nie rozwiązuje nazwy db."
+    },
+    {
+      "question": "Metryki z sieci internal — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Baza w sieci z wyjściem na świat",
+        "B": "Brak wspólnej sieci",
+        "C": "Alias zdefiniowany w innej sieci",
+        "D": "Wszystkie usługi w sieci domyślnej"
+      },
+      "correct": "B",
+      "explanation": "Przepływy.",
+      "code": "Prometheus w sieci monitoring nie zbiera metryk z bazy w backend."
+    },
+    {
+      "question": "Metryki z sieci internal — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sieci usług",
+        "B": "getent hosts db z proxy",
+        "C": "docker network inspect (Aliases)",
+        "D": "ip route w kontenerze"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przepływy.",
+      "code": "Prometheus w sieci monitoring nie zbiera metryk z bazy w backend."
+    },
+    {
+      "question": "Metryki z sieci internal — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alias w każdej potrzebnej sieci",
+        "B": "internal: true dla backend",
+        "C": "Exporter w obu sieciach lub sieć monitoringu",
+        "D": "Segmentacja frontend/backend"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przepływy.",
+      "code": "Prometheus w sieci monitoring nie zbiera metryk z bazy w backend."
+    },
+    {
+      "question": "Jak nazywa się domyślna sieć projektu Compose?",
+      "options": {
+        "A": "bridge",
+        "B": "<projekt>_default",
+        "C": "docker0",
+        "D": "compose0"
+      },
+      "correct": "B",
+      "explanation": "Tworzona automatycznie."
+    },
+    {
+      "question": "Jaką nazwę DNS ma usługa w sieci Compose?",
+      "options": {
+        "A": "Tylko ID kontenera",
+        "B": "localhost",
+        "C": "Nazwę obrazu",
+        "D": "Nazwę usługi (alias)"
+      },
+      "correct": "D",
+      "explanation": "db, api."
+    },
+    {
+      "question": "Gdzie działa alias zdefiniowany w networks.backend.aliases?",
+      "options": {
+        "A": "Tylko w sieci backend",
+        "B": "We wszystkich sieciach",
+        "C": "W DNS firmowym",
+        "D": "Na hoście"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co robi internal: true?",
+      "options": {
+        "A": "Wyłącza DNS",
+        "B": "Blokuje ruch między kontenerami",
+        "C": "Odcina sieć od bramy i NAT — brak wyjścia na świat",
+        "D": "Szyfruje ruch"
+      },
+      "correct": "C",
+      "explanation": "Kontrola egress."
+    },
+    {
+      "question": "Czy usługa widzi nazwy usług z sieci, do których nie należy?",
+      "options": {
+        "A": "Tylko po IPv6",
+        "B": "Nie",
+        "C": "Tylko z aliasem",
+        "D": "Tak"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: proxy:db brak."
+    },
+    {
+      "question": "Jak przypisać stałą podsieć sieci Compose?",
+      "options": {
+        "A": "networks.subnet",
+        "B": "--bip",
+        "C": "ipam.config.subnet",
+        "D": "driver_opts.subnet"
+      },
+      "correct": "C",
+      "explanation": "ipam."
+    },
+    {
+      "question": "Jak współdzielić sieć między projektami?",
+      "options": {
+        "A": "external: true",
+        "B": "links",
+        "C": "internal: true",
+        "D": "attachable: false"
+      },
+      "correct": "A",
+      "explanation": "Sieć utworzona poza projektem."
+    },
+    {
+      "question": "Co zwraca DNS dla usługi z trzema replikami?",
+      "options": {
+        "A": "Błąd",
+        "B": "Jeden adres",
+        "C": "Adres hosta",
+        "D": "Adresy wszystkich replik"
+      },
+      "correct": "D",
+      "explanation": "Round-robin."
+    },
+    {
+      "question": "Czy depends_on tworzy sieć między usługami?",
+      "options": {
+        "A": "Tylko dla bazy",
+        "B": "Nie — sieć wynika z networks",
+        "C": "Tylko w Swarm",
+        "D": "Tak"
+      },
+      "correct": "B",
+      "explanation": "Kolejność startu."
+    },
+    {
+      "question": "Czy porty opublikowane z usługi wyłącznie w sieci internal działają?",
+      "options": {
+        "A": "Tylko IPv6",
+        "B": "Tylko UDP",
+        "C": "Nie",
+        "D": "Tak"
+      },
+      "correct": "C",
+      "explanation": "Brak NAT."
+    },
+    {
+      "question": "Jak włączyć IPv6 w sieci Compose?",
+      "options": {
+        "A": "ipv6: on",
+        "B": "Nie da się",
+        "C": "--ipv6 w docker run",
+        "D": "enable_ipv6: true i podsieć IPv6 w ipam"
+      },
+      "correct": "D",
+      "explanation": "Compose."
+    },
+    {
+      "question": "Ile interfejsów ma kontener podłączony do dwóch sieci?",
+      "options": {
+        "A": "Dwa (po jednym na sieć) plus lo",
+        "B": "Trzy zawsze",
+        "C": "Zero",
+        "D": "Jeden"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: api eth0, eth1."
+    },
+    {
+      "question": "Jaki serwer DNS widzą usługi Compose?",
+      "options": {
+        "A": "8.8.8.8",
+        "B": "Resolver hosta",
+        "C": "172.17.0.1",
+        "D": "127.0.0.11"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak nazywa się sieć frontend projektu ns1003 w Dockerze?",
+      "options": {
+        "A": "br-frontend",
+        "B": "ns1003_frontend",
+        "C": "frontend",
+        "D": "ns1003-frontend-1"
+      },
+      "correct": "B",
+      "explanation": "<projekt>_<sieć>."
+    },
+    {
+      "question": "Jaki wynik dało proxy → db:5432 w laboratorium?",
+      "options": {
+        "A": "OK postgres:N",
+        "B": "FAIL timeout",
+        "C": "FAIL gaierror",
+        "D": "OK HTTP/1.0 200"
+      },
+      "correct": "C",
+      "explanation": "Brak nazwy."
+    },
+    {
+      "question": "Jaki wynik dało backup → db:5432 w laboratorium?",
+      "options": {
+        "A": "OK postgres:N",
+        "B": "FAIL gaierror",
+        "C": "OK HTTP/1.0 200",
+        "D": "FAIL timeout"
+      },
+      "correct": "A",
+      "explanation": "Wspólna sieć dbonly."
+    },
+    {
+      "question": "Czy backup (tylko sieć internal) miał wyjście do bramy hosta?",
+      "options": {
+        "A": "Tylko IPv6",
+        "B": "Tylko DNS",
+        "C": "Nie (FAIL)",
+        "D": "Tak"
+      },
+      "correct": "C",
+      "explanation": "internal."
+    },
+    {
+      "question": "Czy api miało wyjście do bramy hosta?",
+      "options": {
+        "A": "Tylko przez dbonly",
+        "B": "Nie",
+        "C": "Tylko przez backend",
+        "D": "Tak — przez sieć frontend"
+      },
+      "correct": "D",
+      "explanation": "Sieć zwykła."
+    },
+    {
+      "question": "Ile tras miała baza w laboratorium?",
+      "options": {
+        "A": "5",
+        "B": "2 (tylko podsieci, bez domyślnej)",
+        "C": "1 domyślna",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "internal."
+    },
+    {
+      "question": "Jaki adres miał api w sieci frontend?",
+      "options": {
+        "A": "10.231.1.3/24",
+        "B": "127.0.0.1/8",
+        "C": "10.231.3.3/24",
+        "D": "10.231.2.3/24"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która sieć umożliwia api → db?",
+      "options": {
+        "A": "dbonly",
+        "B": "backend",
+        "C": "default",
+        "D": "frontend"
+      },
+      "correct": "B",
+      "explanation": "Wspólna.",
+      "code": "Macierz z laboratorium:\nproxy->api:8080 → OK HTTP/1.0 200\nproxy->db:5432 → FAIL gaierror\nproxy->postgres:5432 → FAIL gaierror\napi->db:5432 → OK postgres:N\napi->postgres:5432 → OK postgres:N\nbackup->api:8080 → FAIL gaierror\nbackup->db:5432 → OK postgres:N\nbackup->postgres:5432 → FAIL gaierror\nNarysuj (słownie) przepływy dozwolone i wyjaśnij, która sieć daje każdy z nich."
+    },
+    {
+      "question": "Dlaczego proxy → db kończy się gaierror?",
+      "options": {
+        "A": "Zły port",
+        "B": "Zapora",
+        "C": "Proxy nie należy do żadnej sieci z bazą",
+        "D": "Baza nie działa"
+      },
+      "correct": "C",
+      "explanation": "DNS sieci.",
+      "code": "Macierz z laboratorium:\nproxy->api:8080 → OK HTTP/1.0 200\nproxy->db:5432 → FAIL gaierror\nproxy->postgres:5432 → FAIL gaierror\napi->db:5432 → OK postgres:N\napi->postgres:5432 → OK postgres:N\nbackup->api:8080 → FAIL gaierror\nbackup->db:5432 → OK postgres:N\nbackup->postgres:5432 → FAIL gaierror\nNarysuj (słownie) przepływy dozwolone i wyjaśnij, która sieć daje każdy z nich."
+    },
+    {
+      "question": "Gdzie widoczny jest alias?",
+      "options": {
+        "A": "W DNS firmowym",
+        "B": "Na hoście",
+        "C": "Wszędzie",
+        "D": "Tylko w sieci, w której go zdefiniowano"
+      },
+      "correct": "D",
+      "explanation": "Per sieć.",
+      "code": "backup → db:5432 → OK postgres:N, backup → postgres:5432 → FAIL gaierror. Dlaczego? Popraw compose, by backup znał nazwę postgres."
+    },
+    {
+      "question": "Jak udostępnić alias w dbonly?",
+      "options": {
+        "A": "aliases w networks.dbonly usługi db",
+        "B": "extra_hosts",
+        "C": "dns",
+        "D": "links"
+      },
+      "correct": "A",
+      "explanation": "Compose.",
+      "code": "backup → db:5432 → OK postgres:N, backup → postgres:5432 → FAIL gaierror. Dlaczego? Popraw compose, by backup znał nazwę postgres."
+    },
+    {
+      "question": "Co zobaczy atakujący w kontenerze bazy przy połączeniu na zewnątrz?",
+      "options": {
+        "A": "RST",
+        "B": "Sukces",
+        "C": "Timeout po 2 min",
+        "D": "Network unreachable (brak trasy)"
+      },
+      "correct": "D",
+      "explanation": "internal.",
+      "code": "Trasy bazy w laboratorium: 10.231.2.0/24 dev eth0 scope link  src 10.231.2.3; 10.231.3.0/24 dev eth1 scope link  src 10.231.3.3. Wyjście na świat: proxy OK, api OK, backup FAIL. Co by się stało, gdyby atakujący przejął kontener bazy i próbował wysłać dane na swój serwer?"
+    },
+    {
+      "question": "Która usługa w laboratorium ma wyjście na świat?",
+      "options": {
+        "A": "db",
+        "B": "żadna",
+        "C": "api i proxy",
+        "D": "backup"
+      },
+      "correct": "C",
+      "explanation": "frontend.",
+      "code": "Trasy bazy w laboratorium: 10.231.2.0/24 dev eth0 scope link  src 10.231.2.3; 10.231.3.0/24 dev eth1 scope link  src 10.231.3.3. Wyjście na świat: proxy OK, api OK, backup FAIL. Co by się stało, gdyby atakujący przejął kontener bazy i próbował wysłać dane na swój serwer?"
+    },
+    {
+      "question": "Ile interfejsów sieciowych (bez lo) ma api?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "1",
+        "D": "4"
+      },
+      "correct": "B",
+      "explanation": "Dwie sieci.",
+      "code": "api ma adresy: eth0 10.231.2.2/24; eth1 10.231.1.3/24. Wyjaśnij, skąd dwa interfejsy, i którym api wysyła ruch do bazy, a którym odbiera od proxy."
+    },
+    {
+      "question": "Przez którą sieć api ma trasę domyślną?",
+      "options": {
+        "A": "frontend (nie internal)",
+        "B": "dbonly",
+        "C": "backend",
+        "D": "żadną"
+      },
+      "correct": "A",
+      "explanation": "internal nie ma bramy.",
+      "code": "api ma adresy: eth0 10.231.2.2/24; eth1 10.231.1.3/24. Wyjaśnij, skąd dwa interfejsy, i którym api wysyła ruch do bazy, a którym odbiera od proxy."
+    },
+    {
+      "question": "Czy nginx powinien być w sieci z PostgreSQL?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko po IPv6",
+        "C": "Tylko z aliasem",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Zaprojektuj sieci dla: nginx (Internet), api (Spring), worker (kolejka), RabbitMQ, PostgreSQL, Redis, pgAdmin (tylko dla administratorów przez VPN). Kto w jakich sieciach?"
+    },
+    {
+      "question": "Jak udostępnić pgAdmin?",
+      "options": {
+        "A": "Sieć edge",
+        "B": "ports 80:80",
+        "C": "Osobna sieć admin, publikacja na 127.0.0.1 + tunel/VPN",
+        "D": "network_mode: host"
+      },
+      "correct": "C",
+      "explanation": "Strefa admin.",
+      "code": "Zaprojektuj sieci dla: nginx (Internet), api (Spring), worker (kolejka), RabbitMQ, PostgreSQL, Redis, pgAdmin (tylko dla administratorów przez VPN). Kto w jakich sieciach?"
+    },
+    {
+      "question": "Jaki błąd zgłosi Docker?",
+      "options": {
+        "A": "Pool overlaps",
+        "B": "No such network",
+        "C": "Name conflict",
+        "D": "Port is already allocated"
+      },
+      "correct": "A",
+      "explanation": "IPAM.",
+      "code": "Dwa projekty na jednym hoście deklarują frontend z podsiecią 10.231.1.0/24. Co się stanie przy drugim up i jak to rozwiązać na stałe?"
+    },
+    {
+      "question": "Co zapobiega konfliktom bez jawnych podsieci?",
+      "options": {
+        "A": "links",
+        "B": "default-address-pools demona",
+        "C": "external",
+        "D": "internal"
+      },
+      "correct": "B",
+      "explanation": "Pula.",
+      "code": "Dwa projekty na jednym hoście deklarują frontend z podsiecią 10.231.1.0/24. Co się stanie przy drugim up i jak to rozwiązać na stałe?"
+    },
+    {
+      "question": "Który wynik oznacza lukę bezpieczeństwa?",
+      "options": {
+        "A": "Nieoczekiwane FAIL",
+        "B": "Oba",
+        "C": "Żaden",
+        "D": "Nieoczekiwane OK (np. proxy → db)"
+      },
+      "correct": "D",
+      "explanation": "Otwarty przepływ.",
+      "code": "Napisz test izolacji (pseudokod skryptu lub JUnit) na podstawie laboratorium: co sprawdzić i jaki wynik jest błędem."
+    },
+    {
+      "question": "Którym poleceniem wykonać próbę z kontenera usługi?",
+      "options": {
+        "A": "docker compose exec -T <usługa> …",
+        "B": "docker run --rm",
+        "C": "docker logs",
+        "D": "docker inspect"
+      },
+      "correct": "A",
+      "explanation": "W przestrzeni usługi.",
+      "code": "Napisz test izolacji (pseudokod skryptu lub JUnit) na podstawie laboratorium: co sprawdzić i jaki wynik jest błędem."
+    },
+    {
+      "question": "Dlaczego host nie zna nazwy db?",
+      "options": {
+        "A": "Zła podsieć",
+        "B": "IPv6",
+        "C": "DNS Compose działa tylko w sieciach kontenerów",
+        "D": "Baza nie działa"
+      },
+      "correct": "C",
+      "explanation": "127.0.0.11.",
+      "code": "Aplikacja Spring uruchamiana z IDE (na hoście) ma w application.properties jdbc:postgresql://db:5432/app i rzuca UnknownHostException, choć w Compose wszystko działa. Wyjaśnij i podaj dwie poprawki."
+    },
+    {
+      "question": "Co podstawia adres automatycznie?",
+      "options": {
+        "A": "extra_hosts",
+        "B": "spring-boot-docker-compose (ServiceConnection)",
+        "C": "hostname",
+        "D": "links"
+      },
+      "correct": "B",
+      "explanation": "Spring Boot.",
+      "code": "Aplikacja Spring uruchamiana z IDE (na hoście) ma w application.properties jdbc:postgresql://db:5432/app i rzuca UnknownHostException, choć w Compose wszystko działa. Wyjaśnij i podaj dwie poprawki."
+    },
+    {
+      "question": "Ile adresów zwróci DNS dla 3 replik?",
+      "options": {
+        "A": "6",
+        "B": "3",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Wszystkie.",
+      "code": "Usługa api skalowana do 3 replik (deploy.replicas: 3). Co zwróci getent hosts api z proxy i dlaczego to nie zastępuje load balancera?"
+    },
+    {
+      "question": "Czego DNS nie robi?",
+      "options": {
+        "A": "Nie sprawdza zdrowia replik",
+        "B": "Nie działa w Compose",
+        "C": "Nie obsługuje aliasów",
+        "D": "Nie zwraca adresów"
+      },
+      "correct": "A",
+      "explanation": "Brak health checków.",
+      "code": "Usługa api skalowana do 3 replik (deploy.replicas: 3). Co zwróci getent hosts api z proxy i dlaczego to nie zastępuje load balancera?"
+    },
+    {
+      "question": "Jakie pole włącza IPv6 w sieci Compose?",
+      "options": {
+        "A": "ipv6: yes",
+        "B": "driver: ipv6",
+        "C": "internal: true",
+        "D": "enable_ipv6: true"
+      },
+      "correct": "D",
+      "explanation": "Compose.",
+      "code": "Przenieś laboratoryjny compose.yaml na IPv6: jakie pola dodać i co sprawdzić w zaporze?"
+    },
+    {
+      "question": "Jaki zakres adresów IPv6 nadaje się dla sieci prywatnych?",
+      "options": {
+        "A": "fe80::/10",
+        "B": "::1/128",
+        "C": "ULA fd00::/8",
+        "D": "2001:db8::/32 w produkcji"
+      },
+      "correct": "C",
+      "explanation": "Unique Local.",
+      "code": "Przenieś laboratoryjny compose.yaml na IPv6: jakie pola dodać i co sprawdzić w zaporze?"
+    }
+  ]
 }
