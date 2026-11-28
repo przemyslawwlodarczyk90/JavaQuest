@@ -52,7 +52,7 @@ const facts=[
 ['Co oznacza burstCapacity?','Pojemność kubełka (maks. seria)','Tokeny na sekundę','Koszt żądania','Czas TTL','Laboratorium: 10.'],
 ['Co oznacza replenishRate?','Liczba tokenów dosypywanych na sekundę','Pojemność','Koszt','Timeout','Laboratorium: 5.'],
 ['Ile żądań z 20 przepuścił limiter w serii?',String(A['200']),'20','5','0','Laboratorium.'],
-['Ile żądań przeszło po 1 s przerwy?',String(R['200']),'10','0','20','Laboratorium.'],
+['Ile żądań przeszło po 1 s przerwy?',String(R['200']),'1','0','20','Laboratorium.'],
 ['Jaki kod dostało żądanie bez X-Api-Key?','403','429','401','200','deny-empty-key.'],
 ['Czy Spring Cloud Gateway dodaje Retry-After przy 429?','Nie (tylko X-RateLimit-*)','Tak','Tylko z Redis','Tylko w HTTP/2','Laboratorium: h429.'],
 ['Gdzie leży stan limitera RedisRateLimiter?','W Redis (klucze tokens i timestamp)','W pamięci bramy','W bazie SQL','W ciasteczku','Laboratorium.'],
