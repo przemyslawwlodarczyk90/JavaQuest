@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Sieć w chmurze to też sieć",
+      "body": "Aplikacja Spring na EC2 nie łączy się z RDS, kontener w ECS nie pobiera obrazów, a lambda w VPC nie widzi Internetu. W AWS nie ma kabli i przełączników, ale są dokładnie te same pojęcia co w poprzednich rozdziałach: adresy i podsieci (CIDR), tablice routingu, brama do Internetu, NAT i zapory (lekcja 10/09). Różnica jest taka, że wszystko konfiguruje się API, a błędy objawiają się ciszą — security group i NACL odrzucają po cichu, a pakiet bez trasy po prostu znika.\n\nW tej lekcji poznasz VPC i CIDR, podsieci publiczne i prywatne (różni je tylko trasa!), Internet Gateway z mapowaniem adresów publicznych, NAT Gateway i jego koszt, VPC endpoints (gateway i interface), peering i Transit Gateway w zarysie oraz pięć adresów zarezerwowanych w każdej podsieci. Laboratorium buduje lokalny symulator VPC na prawdziwym jądrze Linuksa (namespace’y, tablice tras per podsieć, IGW z 1:1 NAT, NAT Gateway, endpoint) i sprawdza, kto widzi kogo — bez konta AWS i bez kosztów.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "VPC, podsieci i tablice routingu",
+      "body": "VPC to prywatna sieć w regionie z blokiem CIDR (np. 10.0.0.0/16 — 65536 adresów; można dodać kolejne bloki). Podsieć to wycinek CIDR w jednej strefie dostępności (AZ). Każda podsieć jest skojarzona z jedną tablicą routingu; każda tablica ma trasę local dla całego CIDR VPC (ruch między podsieciami działa zawsze, bez routerów), a resztę tras dodajesz: 0.0.0.0/0 → igw-… (podsieć publiczna), 0.0.0.0/0 → nat-… (prywatna z wyjściem), pl-… (prefiks S3/DynamoDB) → vpce-… (gateway endpoint), inne VPC → pcx-…/tgw-….\n\nPodsieć jest „publiczna” wyłącznie dlatego, że jej tablica ma trasę do IGW — nie ma żadnej flagi „public”. W symulatorze router VPC wybiera tablicę po interfejsie wejściowym podsieci: 200: from all iif br-pub lookup 101; 201: from all iif br-priv lookup 102; rt-public: default via 10.255.0.2 dev vpc-igw; rt-private: default via 10.0.1.20 dev br-pub; 203.0.113.128/25 via 10.255.1.2 dev vpc-s3.",
+      "code": null,
+      "image": "netsec/ns10-08-1.svg",
+      "imageAlt": "VPC i tablice tras. VPC: CIDR w regionie: podsieć = AZ: trasa local zawsze. Publiczna: 0.0.0.0/0 → IGW: + publiczny IP: ALB, NAT. Prywatna: 0.0.0.0/0 → NAT: lub brak wyjścia: endpoint S3. Rola podsieci = jej tablica routingu."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Osiedle z bramą i portiernią",
+      "body": "VPC to grodzone osiedle z własną numeracją domów. Ulice między domami (trasa local) są zawsze otwarte. Brama na miasto (Internet Gateway) przepuszcza tylko mieszkańców z identyfikatorem publicznym (publiczny IP/EIP) — i to ona zamienia adres domu na adres widoczny z miasta. Mieszkańcy domów bez identyfikatora (podsieć prywatna) wysyłają listy przez portiernię (NAT Gateway), która nadaje je ze swoim adresem zwrotnym; listy przychodzące z miasta bez zamówienia portiernia odrzuca. Gateway endpoint to prywatna ścieżka do magazynu (S3) z pominięciem miasta.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Kto widzi kogo w symulatorze",
+      "body": "Wyniki połączeń TCP w symulatorze VPC:\n\npub-a (10.0.1.10, EIP 198.51.100.10) → Internet: „inet widzi 198.51.100.10”\npriv-a (10.0.11.10, bez publicznego IP) → Internet: „inet widzi 198.51.100.20” (adres EIP NAT Gateway)\nInternet → 198.51.100.10:8080 (pub-a): „pub-a widzi 203.0.113.50”\nInternet → 198.51.100.20:8080 (NAT GW): FAIL TimeoutError — NAT nie przyjmuje połączeń przychodzących\nInternet → 10.0.11.10 (adres prywatny): FAIL OSError — brak trasy do adresów prywatnych z Internetu\npriv-a → „S3” przez gateway endpoint: „s3 widzi 10.0.11.10” (adres prywatny, bez NAT)\npub-a → „S3” (brak endpointu w rt-public): FAIL OSError\npub-a → priv-a (trasa local): „priv-a widzi 10.0.1.10”\n\nDecyzja routera VPC dla priv-a: „203.0.113.50 from 10.0.11.10 via 10.0.1.20 dev br-pub table 102”, dla S3: „203.0.113.200 from 10.0.11.10 via 10.255.1.2 dev vpc-s3 table 102”.",
+      "code": null,
+      "image": "netsec/ns10-08-2.svg",
+      "imageAlt": "Symulator: kto widzi kogo. pub-a: → Internet jako EIP: ← Internet OK: IGW 1:1. priv-a: → Internet jako EIP NAT: ← Internet: brak: S3 przez endpoint. NAT GW: masquerade: brak ruchu przychodzącego: w podsieci publicznej. Prawdziwe jądro, namespace’y, nftables."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "VPC dla Spring + RDS w 2 AZ (Terraform, szkic)",
+      "body": "Dwie podsieci publiczne (ALB, NAT), dwie prywatne aplikacyjne, dwie prywatne dla bazy, NAT na AZ, endpoint S3.",
+      "code": "resource \"aws_vpc\" \"main\" { cidr_block = \"10.0.0.0/16\"  enable_dns_hostnames = true }\n\nresource \"aws_subnet\" \"public\"  { for_each = { a = \"10.0.1.0/24\",  b = \"10.0.2.0/24\"  } vpc_id = aws_vpc.main.id cidr_block = each.value availability_zone = \"eu-central-1${each.key}\" }\nresource \"aws_subnet\" \"app\"     { for_each = { a = \"10.0.11.0/24\", b = \"10.0.12.0/24\" } vpc_id = aws_vpc.main.id cidr_block = each.value availability_zone = \"eu-central-1${each.key}\" }\nresource \"aws_subnet\" \"db\"      { for_each = { a = \"10.0.21.0/24\", b = \"10.0.22.0/24\" } vpc_id = aws_vpc.main.id cidr_block = each.value availability_zone = \"eu-central-1${each.key}\" }\n\nresource \"aws_internet_gateway\" \"igw\" { vpc_id = aws_vpc.main.id }\nresource \"aws_eip\" \"nat\" { for_each = aws_subnet.public  domain = \"vpc\" }\nresource \"aws_nat_gateway\" \"nat\" { for_each = aws_subnet.public  subnet_id = each.value.id  allocation_id = aws_eip.nat[each.key].id }\n\nresource \"aws_route_table\" \"public\" { vpc_id = aws_vpc.main.id\n  route { cidr_block = \"0.0.0.0/0\"  gateway_id = aws_internet_gateway.igw.id } }\nresource \"aws_route_table\" \"app\" { for_each = aws_subnet.app  vpc_id = aws_vpc.main.id\n  route { cidr_block = \"0.0.0.0/0\"  nat_gateway_id = aws_nat_gateway.nat[each.key].id } }   # NAT w tej samej AZ\n# rt dla db: brak trasy 0.0.0.0/0 (tylko local)\nresource \"aws_vpc_endpoint\" \"s3\" { vpc_id = aws_vpc.main.id  service_name = \"com.amazonaws.eu-central-1.s3\"\n  route_table_ids = [for rt in aws_route_table.app : rt.id] }       # gateway endpoint = trasa z prefiksem"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: symulator VPC na namespace’ach",
+      "body": "Scenariusz w kontenerze: router VPC z mostami podsieci i regułami ip rule (asocjacja tablicy po podsieci), IGW z regułami nftables (DNAT/SNAT 1:1 dla EIP i odrzucanie ruchu bez publicznego IP), NAT Gateway z masquerade, „Internet” i usługa „S3” za endpointem; potem dwa celowe błędy w tablicy rt-private.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_08_vpc_lab.py\n\npub-a → Internet: inet widzi 198.51.100.10\npriv-a → Internet: inet widzi 198.51.100.20\nInternet → EIP pub-a: pub-a widzi 203.0.113.50; → EIP NAT: FAIL TimeoutError; → 10.0.11.10: FAIL OSError\npriv-a → S3 (endpoint): s3 widzi 10.0.11.10\n\nbłąd 1: rt-private 0.0.0.0/0 → IGW (bez publicznego IP): FAIL TimeoutError\n  IGW: oifname \"igw-net\" ip saddr 10.0.0.0/16 ip saddr != { 10.0.1.10, 10.0.1.20 } counter packets 2 bytes 120 drop comment \"brak publicznego IP\"\nbłąd 2: brak trasy domyślnej w rt-private: FAIL OSError\npo przywróceniu trasy do NAT: inet widzi 198.51.100.20\n\npodsieć 10.0.1.0/24: 251 adresów do użytku (10.0.1.4–10.0.1.254); 10.0.100.0/28: 11\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Projekt VPC dla aplikacji Spring z bazą RDS",
+      "body": "1. CIDR: blok wystarczający na lata (np. /16), niekolidujący z siecią firmową, VPN i innymi VPC (przyszły peering/Transit Gateway!).\n2. Co najmniej 2 AZ; w każdej: podsieć publiczna (ALB, NAT GW), prywatna aplikacyjna (EC2/ECS/EKS), prywatna bazodanowa (RDS — subnet group w 2 AZ).\n3. Tablice: public → IGW; app → NAT GW w tej samej AZ (inaczej awaria AZ i koszty transferu między AZ); db → bez trasy domyślnej.\n4. Endpoints: gateway dla S3/DynamoDB (bezpłatne, omijają NAT), interface (PrivateLink) dla ECR, Secrets Manager, CloudWatch Logs, STS — szczególnie, gdy podsieci nie mają NAT.\n5. Security groups (10/09): ALB ← 443 z Internetu; app ← tylko z SG ALB; db ← 5432 tylko z SG app.\n6. DNS: enableDnsSupport i enableDnsHostnames; prywatne strefy Route 53 dla nazw wewnętrznych (05/06).\n7. Obserwowalność: VPC Flow Logs, Reachability Analyzer przed wdrożeniem.\n8. Rozmiar podsieci: pamiętaj o 5 zarezerwowanych adresach i o tym, że EKS/ECS z awsvpc zużywa adres na pod/zadanie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "IGW, publiczny IP i NAT Gateway",
+      "body": "Internet Gateway sam niczego nie „udostępnia”: wykonuje translację 1:1 między prywatnym adresem instancji a jej publicznym IP/EIP i przepuszcza ruch tylko dla adresów, które mają publiczny odpowiednik. W symulatorze priv-a z trasą do IGW (błąd 1) nie wyszła na świat: FAIL TimeoutError, a licznik IGW pokazał odrzucone pakiety — ten sam objaw ma w AWS instancja w podsieci „publicznej” bez publicznego IP (map_public_ip_on_launch wyłączone): trasa jest, wyjścia nie ma.\n\nNAT Gateway działa w podsieci publicznej z EIP i wykonuje masquerade dla podsieci prywatnych — Internet widzi jego adres (inet widzi 198.51.100.20), a połączenia przychodzące są niemożliwe (FAIL TimeoutError). Jest zarządzany (skaluje się, wysoka dostępność w obrębie AZ), ale płatny godzinowo i za każdy GB przetworzonych danych — duże pobrania (obrazy kontenerów, S3, aktualizacje) przez NAT potrafią dominować rachunek; dlatego gateway endpoint S3 (laboratorium: s3 widzi 10.0.11.10, bez NAT) i interface endpoints dla ECR. Brak trasy domyślnej (błąd 2): FAIL OSError — tak wygląda podsieć „izolowana”.",
+      "code": null,
+      "image": "netsec/ns10-08-3.svg",
+      "imageAlt": "Dwa błędy tablicy. Trasa do IGW: bez publicznego IP: IGW odrzuca: licznik rośnie. Brak trasy: 0.0.0.0/0 usunięta: brak wyjścia: w AWS: timeout. Naprawa: → NAT GW: w tej samej AZ: weryfikacja Reachability. „Publiczna” podsieć bez EIP = brak wyjścia."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Adresy zarezerwowane i łączenie VPC",
+      "body": "W każdej podsieci AWS rezerwuje 5 adresów: pierwsze cztery i ostatni. Dla 10.0.1.0/24: 10.0.1.0 (sieć), 10.0.1.1 (router VPC), 10.0.1.2 (DNS (Route 53 Resolver)), 10.0.1.3 (zarezerwowany), 10.0.1.255 (rozgłoszeniowy) — zostaje 251 z 256. Dla najmniejszej dozwolonej podsieci 10.0.100.0/28: 11 z 16. Adres .2 bazowego CIDR VPC (np. 10.0.0.2) to także resolver DNS VPC (i 169.254.169.253).\n\nŁączenie sieci: VPC peering (1:1, bez przechodniości — A↔B i B↔C nie daje A↔C, CIDR nie mogą się nakładać, trasy w obu tablicach), Transit Gateway (hub dla wielu VPC i VPN/Direct Connect, tablice tras TGW, przechodniość według konfiguracji), PrivateLink/interface endpoint (udostępnienie jednej usługi za NLB bez łączenia całych sieci — kierunek jednostronny, CIDR mogą się nakładać). Dla aplikacji Java: dostęp do bazy partnera w innym koncie najczęściej przez PrivateLink, do wspólnych usług firmy — przez Transit Gateway.",
+      "code": null,
+      "image": "netsec/ns10-08-4.svg",
+      "imageAlt": "Adresy i łączenie. Zarezerwowane: .0 .1 .2 .3 i ostatni: /24 → 251: /28 → 11. Peering: 1:1: nieprzechodni: CIDR bez nakładania. TGW / PrivateLink: hub wielu VPC: usługa za NLB: endpoints dla AWS. Plan CIDR bez kolizji z firmą i VPN."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Najczęstsze błędy w VPC",
+      "body": "„Podsieć publiczna”, w której instancja nie ma publicznego IP (trasa do IGW, a wyjścia brak — błąd 1 w symulatorze). Instancja prywatna z trasą do IGW zamiast NAT (to samo). Jeden NAT Gateway dla wszystkich AZ (awaria AZ odcina pozostałe, opłaty za transfer między AZ). Brak endpointów przy podsieciach bez NAT (ECS/EKS nie pobierze obrazów z ECR, aplikacja nie odczyta Secrets Manager — timeouty przy starcie).\n\nInne: CIDR VPC kolidujący z siecią firmową (VPN/Direct Connect niemożliwe bez renumeracji), za małe podsieci dla EKS (pody zużywają adresy), oczekiwanie przechodniości peeringu, ruch do S3 przez NAT (koszty), RDS w podsieci publicznej z publicznym dostępem „na chwilę”, poleganie na nazwie „public/private” w tagach zamiast na tablicy routingu, brak Flow Logs w chwili incydentu.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Gdzie to boli Java developera",
+      "body": "Start aplikacji w podsieci prywatnej: pobranie obrazu (ECR), sekretów (Secrets Manager/SSM), konfiguracji (AppConfig), wysyłka logów i metryk (CloudWatch, OTLP) — każde z tych wywołań wymaga NAT albo endpointu, inaczej start kończy się timeoutem SDK (SdkClientException: Unable to execute HTTP request: Connect timed out). AWS SDK for Java 2.x: ustaw apiCallTimeout i apiCallAttemptTimeout, by błąd sieci nie wieszał startu na minuty.\n\nAllowlisty u partnerów: wychodzący ruch z podsieci prywatnej ma adres EIP NAT Gateway (symulator: 198.51.100.20) — to ten adres (po jednym na AZ) zgłaszasz partnerowi, nie adresy instancji. Ruch przychodzący z Internetu do aplikacji zawsze przez ALB/NLB w podsieci publicznej, nigdy bezpośrednio do instancji w podsieci prywatnej. Lokalny symulator z tej lekcji to tani sposób, by zrozumieć konfigurację, zanim zapłacisz za NAT Gateway na prawdziwym koncie.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "VPC z typowymi błędami",
+      "body": "Instancja aplikacyjna w podsieci z trasą do IGW bez publicznego IP, jeden NAT dla obu AZ, S3 przez NAT, baza publicznie dostępna.",
+      "code": "resource \"aws_subnet\" \"app_a\" { cidr_block = \"10.0.11.0/24\"  map_public_ip_on_launch = false }\nresource \"aws_route_table\" \"app\" {\n  route { cidr_block = \"0.0.0.0/0\"  gateway_id = aws_internet_gateway.igw.id }   # bez publicznego IP — brak wyjścia\n}\nresource \"aws_nat_gateway\" \"only\" { subnet_id = aws_subnet.public_a.id }        # jedna AZ dla wszystkich\n# brak aws_vpc_endpoint dla S3 i ECR — obrazy i pliki przez NAT (koszt za GB)\nresource \"aws_db_instance\" \"db\" { publicly_accessible = true  db_subnet_group_name = aws_db_subnet_group.public.name }"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Tablice tras zgodne z rolą podsieci",
+      "body": "Aplikacje przez NAT w swojej AZ, baza bez wyjścia, endpoints dla S3 i ECR, RDS prywatny.",
+      "code": "resource \"aws_route_table\" \"app\" {\n  for_each = aws_subnet.app\n  route { cidr_block = \"0.0.0.0/0\"  nat_gateway_id = aws_nat_gateway.nat[each.key].id }\n}\nresource \"aws_route_table\" \"db\" { vpc_id = aws_vpc.main.id }                      # tylko local\nresource \"aws_vpc_endpoint\" \"s3\" { service_name = \"com.amazonaws.eu-central-1.s3\"  vpc_endpoint_type = \"Gateway\"\n  route_table_ids = [for rt in aws_route_table.app : rt.id] }\nresource \"aws_vpc_endpoint\" \"ecr_api\" { service_name = \"com.amazonaws.eu-central-1.ecr.api\"  vpc_endpoint_type = \"Interface\"\n  subnet_ids = [for s in aws_subnet.app : s.id]  private_dns_enabled = true  security_group_ids = [aws_security_group.endpoints.id] }\nresource \"aws_db_instance\" \"db\" { publicly_accessible = false  db_subnet_group_name = aws_db_subnet_group.db.name  multi_az = true }\n\n# weryfikacja przed wdrożeniem\naws ec2 create-network-insights-path --source <eni-app> --destination <eni-db> --protocol tcp --destination-port 5432"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "VPC = CIDR w regionie, podsieć = wycinek w jednej AZ, każda podsieć ma jedną tablicę routingu z trasą local. Publiczna = trasa 0.0.0.0/0 → IGW (+ publiczny IP/EIP na instancji); prywatna = 0.0.0.0/0 → NAT GW (w tej samej AZ) lub brak wyjścia. IGW robi 1:1 NAT tylko dla adresów z publicznym IP; NAT GW = masquerade, brak ruchu przychodzącego, płatny za godzinę i GB. Gateway endpoint (S3, DynamoDB) = trasa prefiksu, interface endpoint = ENI z prywatnym DNS. 5 adresów zarezerwowanych w podsieci (/24 → 251, /28 → 11). Peering nieprzechodni, Transit Gateway jako hub, PrivateLink dla pojedynczych usług.\n\nŹródła:\nAWS: How Amazon VPC works — https://docs.aws.amazon.com/vpc/latest/userguide/how-it-works.html\nAWS: Subnet CIDR blocks (zarezerwowane adresy) — https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html\nAWS: Route tables — https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Route_Tables.html\nAWS: NAT gateways — https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html\nAWS: Gateway endpoints — https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html\nAWS: Transit Gateway — https://docs.aws.amazon.com/vpc/latest/tgw/what-is-transit-gateway.html\nAWS: Reachability Analyzer — https://docs.aws.amazon.com/vpc/latest/reachability/what-is-reachability-analyzer.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Instancja bez Internetu w „publicznej” podsieci — przygotuj analizę i test poprawki.\nEC2 w podsieci z trasą do IGW nie wychodzi do Internetu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Symulator: błąd 1.",
+      "solution": "Wniosek: Brak publicznego IP/EIP (IGW nie mapuje adresu).\nSprawdzenie: Opis instancji (Public IPv4), tablica tras.\nOdbiór: EIP lub przeniesienie za NAT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podsieć prywatna z trasą do IGW — przygotuj analizę i test poprawki.\nInstancje aplikacyjne bez publicznych IP nie pobierają aktualizacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Symulator: licznik IGW.",
+      "solution": "Wniosek: 0.0.0.0/0 → IGW zamiast NAT.\nSprawdzenie: Tablica podsieci.\nOdbiór: Trasa do NAT GW.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ECS nie pobiera obrazu — przygotuj analizę i test poprawki.\nZadania ECS w podsieci prywatnej: CannotPullContainerError (timeout).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Endpoints.",
+      "solution": "Wniosek: Brak NAT i endpointów ECR/S3.\nSprawdzenie: Tablica tras, lista endpointów.\nOdbiór: Interface endpoints ECR + gateway S3 lub NAT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wysoki rachunek za NAT — przygotuj analizę i test poprawki.\nNAT Gateway przetwarza terabajty miesięcznie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Symulator: S3 przez endpoint.",
+      "solution": "Wniosek: Pobieranie z S3/ECR przez NAT.\nSprawdzenie: Cost Explorer, Flow Logs.\nOdbiór: Gateway endpoint S3, interface endpoint ECR.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Awaria AZ odcina wszystkich — przygotuj analizę i test poprawki.\nPo awarii AZ-a instancje w AZ-b straciły Internet.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wysoka dostępność.",
+      "solution": "Wniosek: Jeden NAT Gateway w AZ-a.\nSprawdzenie: Tablice tras AZ-b.\nOdbiór: NAT w każdej AZ.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Peering bez przechodniości — przygotuj analizę i test poprawki.\nVPC A widzi B, B widzi C, ale A nie widzi C.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Peering.",
+      "solution": "Wniosek: Peering nie jest przechodni.\nSprawdzenie: Tablice tras i połączenia.\nOdbiór: Peering A–C lub Transit Gateway.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolizja CIDR z siecią firmową — przygotuj analizę i test poprawki.\nNie da się zestawić VPN do VPC 10.0.0.0/16.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Planowanie.",
+      "solution": "Wniosek: Firma używa 10.0.0.0/16.\nSprawdzenie: Plan adresacji.\nOdbiór: Nowy CIDR / dodatkowy blok / NAT na VPN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Za mało adresów w podsieci EKS — przygotuj analizę i test poprawki.\nNowe pody w EKS nie dostają adresów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 5 zarezerwowanych.",
+      "solution": "Wniosek: Podsieć /24 i VPC CNI zużywające IP.\nSprawdzenie: Liczba wolnych IP w podsieci.\nOdbiór: Większe podsieci, prefix delegation, dodatkowy CIDR.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RDS publicznie dostępny — przygotuj analizę i test poprawki.\nSkan znalazł bazę RDS dostępną z Internetu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/09.",
+      "solution": "Wniosek: publicly_accessible + podsieć publiczna + SG 0.0.0.0/0.\nSprawdzenie: Konfiguracja RDS.\nOdbiór: Prywatna subnet group, SG tylko z app.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Połączenie przychodzące do NAT — przygotuj analizę i test poprawki.\nPartner próbuje wysłać webhook na adres NAT Gateway.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Symulator: in_nat FAIL.",
+      "solution": "Wniosek: NAT nie przyjmuje połączeń przychodzących.\nSprawdzenie: Test z zewnątrz.\nOdbiór: ALB/API Gateway w podsieci publicznej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Allowlista partnera — przygotuj analizę i test poprawki.\nPartner odrzuca żądania — na liście jest adres instancji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Symulator: 198.51.100.20.",
+      "solution": "Wniosek: Ruch wychodzi przez NAT (adres EIP NAT).\nSprawdzenie: Sprawdzenie adresu źródłowego.\nOdbiór: Zgłoszenie EIP NAT (po jednym na AZ).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lambda w VPC bez Internetu — przygotuj analizę i test poprawki.\nFunkcja Lambda po podłączeniu do VPC przestała wywoływać API zewnętrzne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ten sam model.",
+      "solution": "Wniosek: Lambda w VPC nie ma publicznego IP.\nSprawdzenie: Podsieci funkcji.\nOdbiór: Podsieci prywatne z NAT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak DNS w VPC — przygotuj analizę i test poprawki.\nInstancje nie rozwiązują nazw prywatnej strefy Route 53.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 05/06.",
+      "solution": "Wniosek: enableDnsSupport/Hostnames wyłączone lub strefa niepowiązana.\nSprawdzenie: Atrybuty VPC.\nOdbiór: Włączenie i powiązanie strefy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podsieć bez trasy domyślnej — przygotuj analizę i test poprawki.\nAplikacja w podsieci db nie wysyła maili.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Symulator: błąd 2.",
+      "solution": "Wniosek: Celowo izolowana podsieć.\nSprawdzenie: Tablica tras.\nOdbiór: Usługa w podsieci app lub endpoint.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ruch między AZ — przygotuj analizę i test poprawki.\nDuże koszty transferu między AZ.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Koszty.",
+      "solution": "Wniosek: Instancje w AZ-a korzystają z NAT w AZ-b.\nSprawdzenie: Tablice tras per AZ.\nOdbiór: NAT i zasoby lokalne per AZ.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tagi „public” mylą — przygotuj analizę i test poprawki.\nPodsieć oznaczona „private” ma trasę do IGW.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rola = trasa.",
+      "solution": "Wniosek: Tag nie decyduje o roli — trasa tak.\nSprawdzenie: Tablica tras.\nOdbiór: Audyt tras zamiast tagów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout SDK przy starcie — przygotuj analizę i test poprawki.\nSpring Boot startuje 2 minuty i kończy się błędem pobierania sekretu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SDK.",
+      "solution": "Wniosek: Brak endpointu Secrets Manager / NAT, długie timeouty SDK.\nSprawdzenie: Logi SDK, endpoints.\nOdbiór: Endpoint interface, apiCallTimeout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Interface endpoint bez prywatnego DNS — przygotuj analizę i test poprawki.\nEndpoint istnieje, a aplikacja i tak idzie przez NAT.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PrivateLink.",
+      "solution": "Wniosek: private_dns_enabled = false.\nSprawdzenie: nslookup nazwy usługi z instancji.\nOdbiór: Włączenie prywatnego DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nakładające się CIDR przy peeringu — przygotuj analizę i test poprawki.\nNie można zestawić peeringu dwóch VPC 10.0.0.0/16.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PrivateLink toleruje nakładanie.",
+      "solution": "Wniosek: Identyczne CIDR.\nSprawdzenie: Plan adresacji.\nOdbiór: Renumeracja lub PrivateLink.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bastion w podsieci prywatnej — przygotuj analizę i test poprawki.\nBastion SSH bez publicznego IP jest nieosiągalny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 10/11.",
+      "solution": "Wniosek: Brak IGW/publicznego IP.\nSprawdzenie: Konfiguracja.\nOdbiór: SSM Session Manager zamiast bastionu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Policz adresy do użytku w podsieciach AWS: 10.0.1.0/24, 10.0.11.0/24, 10.0.100.0/28, 10.0.0.0/16. Wypisz zarezerwowane adresy dla 10.0.1.0/24.",
+      "hint": "Rozmiar − 5.",
+      "solution": "10.0.1.0/24: 256 − 5 = 251; 10.0.11.0/24: 256 − 5 = 251; 10.0.100.0/28: 16 − 5 = 11; 10.0.0.0/16: 65536 − 5 = 65531. Zarezerwowane w 10.0.1.0/24: 10.0.1.0 (sieć), 10.0.1.1 (router VPC), 10.0.1.2 (DNS (Route 53 Resolver)), 10.0.1.3 (zarezerwowany), 10.0.1.255 (rozgłoszeniowy)."
+    },
+    {
+      "prompt": "Symulator: pub-a → inet widzi 198.51.100.10; priv-a → inet widzi 198.51.100.20; Internet → 198.51.100.20 → FAIL TimeoutError. Wyjaśnij, który element dokonał translacji w każdym przypadku i dlaczego trzeci test zawiódł.",
+      "hint": "IGW 1:1, NAT masquerade.",
+      "solution": "pub-a: IGW zamienił 10.0.1.10 na EIP 198.51.100.10 (1:1). priv-a: router VPC wysłał ruch do NAT GW (rt-private), NAT zamaskował źródło na 10.0.1.20, a IGW zamienił je na EIP NAT 198.51.100.20. Trzeci: połączenie przychodzące na EIP NAT dociera do NAT GW, ale NAT nie przyjmuje połączeń (w AWS w ogóle nie ma tam usług) — timeout."
+    },
+    {
+      "prompt": "Instancja aplikacyjna (bez publicznego IP) w podsieci z trasą 0.0.0.0/0 → IGW nie pobiera pakietów z Internetu. Symulator: FAIL TimeoutError, licznik IGW: oifname \"igw-net\" ip saddr 10.0.0.0/16 ip saddr != { 10.0.1.10, 10.0.1.20 } counter packets 2 bytes 120 drop comment \"br… Postaw diagnozę i podaj dwie poprawki.",
+      "hint": "IGW nie mapuje.",
+      "solution": "Trasa jest, ale IGW nie ma publicznego odpowiednika dla adresu instancji, więc odrzuca ruch (symulator: licznik reguły „brak publicznego IP”). Poprawki: (a) podsieć prywatna z trasą do NAT Gateway (zalecane dla aplikacji), (b) EIP/publiczny IP dla instancji (tylko gdy musi być bezpośrednio osiągalna — zwykle nie)."
+    },
+    {
+      "prompt": "Decyzje routera VPC z symulatora: „203.0.113.50 from 10.0.11.10 via 10.0.1.20 dev br-pub table 102” oraz „203.0.113.200 from 10.0.11.10 via 10.255.1.2 dev vpc-s3 table 102”. Wyjaśnij, dlaczego ruch do S3 nie idzie przez NAT i jakie to ma skutki finansowe i bezpieczeństwa.",
+      "hint": "Najdłuższy prefiks.",
+      "solution": "Tablica rt-private ma trasę dla prefiksu S3 (203.0.113.128/25 w symulatorze, pl-xxxx w AWS) przez endpoint — dłuższy prefiks niż 0.0.0.0/0 wygrywa (09/01). Skutki: brak opłat NAT za GB, ruch nie wychodzi do Internetu, można ograniczyć dostęp polityką endpointu i warunkiem aws:SourceVpce w polityce bucketu."
+    },
+    {
+      "prompt": "Zaprojektuj CIDR i podsieci dla VPC aplikacji Spring + RDS w 2 AZ z miejscem na EKS (do 500 podów na AZ). Sieć firmowa: 10.0.0.0/12, VPN: 172.16.0.0/16.",
+      "hint": "Bez kolizji, zapas.",
+      "solution": "VPC 10.64.0.0/16 (poza 10.0.0.0/12 = 10.0.0.0–10.15.255.255 i 172.16.0.0/16). Publiczne /24: 10.64.0.0/24, 10.64.1.0/24 (ALB, NAT). Aplikacyjne/EKS /22: 10.64.4.0/22, 10.64.8.0/22 (1019 adresów do użytku w każdej — zapas na 500 podów i węzły). DB /24: 10.64.20.0/24, 10.64.21.0/24. Rezerwa na przyszłe podsieci."
+    },
+    {
+      "prompt": "Firma ma VPC A (aplikacje), B (wspólne usługi), C (analityka). A–B i B–C są połączone peeringiem. Analityka (C) potrzebuje danych z bazy w A. Co nie zadziała i jakie są dwie opcje?",
+      "hint": "Brak przechodniości.",
+      "solution": "Ruch C → A przez B nie przejdzie — peering nie jest przechodni (B nie przekazuje ruchu między peeringami). Opcje: peering A–C (z trasami w obu tablicach, bez nakładania CIDR) albo Transit Gateway jako hub z tablicami tras określającymi, kto z kim; dla dostępu do jednej usługi — PrivateLink (endpoint usługi za NLB w A, interface endpoint w C)."
+    },
+    {
+      "prompt": "Aplikacja w podsieci prywatnej bez NAT ma pobierać sekrety z Secrets Manager i wysyłać logi do CloudWatch. Wypisz potrzebne endpointy i zmiany w aplikacji Java.",
+      "hint": "Interface endpoints, timeouty SDK.",
+      "solution": "Interface endpoints (z private_dns_enabled): secretsmanager, logs (CloudWatch Logs), ewentualnie monitoring, sts (role IRSA/ECS), ecr.api + ecr.dkr + gateway s3 (obrazy). SG endpointów: 443 z SG aplikacji. Aplikacja: AWS SDK v2 z apiCallTimeout/apiCallAttemptTimeout (np. 10 s/3 s), by błąd sieci szybko kończył start z czytelnym komunikatem."
+    },
+    {
+      "prompt": "Partner wymaga stałych adresów źródłowych. Aplikacja działa w 2 AZ w podsieciach prywatnych. Jakie adresy podać i co się stanie przy awarii jednej AZ?",
+      "hint": "EIP NAT per AZ.",
+      "solution": "Adresy EIP obu NAT Gateway (po jednym na AZ, jak 198.51.100.20 w symulatorze). Przy awarii AZ ruch z pozostałej AZ wychodzi nadal przez jej NAT (jej EIP jest na liście). Gdyby był jeden NAT — awaria jego AZ odcina wszystko; gdyby podano adresy instancji — nic by nie działało."
+    },
+    {
+      "prompt": "W symulatorze błąd 2 (brak trasy domyślnej) dał: FAIL OSError. Co zobaczy aplikacja Java na EC2 w takiej podsieci przy wywołaniu API partnera i czym różni się to od blokady przez security group?",
+      "hint": "Brak trasy vs DROP.",
+      "solution": "W AWS brak trasy oznacza, że pakiet nie ma dokąd iść — instancja (system) zwykle nie dostanie ICMP, aplikacja zobaczy timeout połączenia (SocketTimeoutException: Connect timed out); w symulatorze router odpowiedział ICMP, stąd OSError od razu. Security group też daje timeout (DROP). Rozróżnienie: Reachability Analyzer / Flow Logs (brak wpisów przy braku trasy vs REJECT przy SG), sprawdzenie tablicy podsieci."
+    },
+    {
+      "prompt": "Porównaj koszty i ruch dla zadania, które codziennie pobiera 2 TB plików z S3 do instancji w podsieci prywatnej: (a) przez NAT Gateway, (b) przez gateway endpoint S3. Nie podawaj cen, tylko składniki kosztu.",
+      "hint": "Opłata za GB w NAT.",
+      "solution": "(a) NAT: opłata godzinowa NAT + opłata za każdy GB przetworzony przez NAT (2 TB dziennie) + ewentualnie transfer między AZ, jeśli NAT w innej AZ; ruch idzie przez IGW. (b) Gateway endpoint: brak opłaty za endpoint i za przetwarzanie, ruch w sieci AWS, dodatkowo kontrola polityką endpointu. Dla dużych wolumenów (b) jest standardem."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Instancja bez Internetu w „publicznej” podsieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pobieranie z S3/ECR przez NAT",
+        "B": "0.0.0.0/0 → IGW zamiast NAT",
+        "C": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "D": "Brak NAT i endpointów ECR/S3"
+      },
+      "correct": "C",
+      "explanation": "Symulator: błąd 1.",
+      "code": "EC2 w podsieci z trasą do IGW nie wychodzi do Internetu."
+    },
+    {
+      "question": "Instancja bez Internetu w „publicznej” podsieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis instancji (Public IPv4), tablica tras",
+        "B": "Cost Explorer, Flow Logs",
+        "C": "Tablica podsieci",
+        "D": "Tablica tras, lista endpointów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Symulator: błąd 1.",
+      "code": "EC2 w podsieci z trasą do IGW nie wychodzi do Internetu."
+    },
+    {
+      "question": "Instancja bez Internetu w „publicznej” podsieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Gateway endpoint S3, interface endpoint ECR",
+        "B": "Trasa do NAT GW",
+        "C": "Interface endpoints ECR + gateway S3 lub NAT",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Symulator: błąd 1.",
+      "code": "EC2 w podsieci z trasą do IGW nie wychodzi do Internetu."
+    },
+    {
+      "question": "Podsieć prywatna z trasą do IGW — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pobieranie z S3/ECR przez NAT",
+        "B": "0.0.0.0/0 → IGW zamiast NAT",
+        "C": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "D": "Brak NAT i endpointów ECR/S3"
+      },
+      "correct": "B",
+      "explanation": "Symulator: licznik IGW.",
+      "code": "Instancje aplikacyjne bez publicznych IP nie pobierają aktualizacji."
+    },
+    {
+      "question": "Podsieć prywatna z trasą do IGW — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis instancji (Public IPv4), tablica tras",
+        "B": "Tablica tras, lista endpointów",
+        "C": "Tablica podsieci",
+        "D": "Cost Explorer, Flow Logs"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Symulator: licznik IGW.",
+      "code": "Instancje aplikacyjne bez publicznych IP nie pobierają aktualizacji."
+    },
+    {
+      "question": "Podsieć prywatna z trasą do IGW — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do NAT GW",
+        "B": "Interface endpoints ECR + gateway S3 lub NAT",
+        "C": "EIP lub przeniesienie za NAT",
+        "D": "Gateway endpoint S3, interface endpoint ECR"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Symulator: licznik IGW.",
+      "code": "Instancje aplikacyjne bez publicznych IP nie pobierają aktualizacji."
+    },
+    {
+      "question": "ECS nie pobiera obrazu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pobieranie z S3/ECR przez NAT",
+        "B": "Brak NAT i endpointów ECR/S3",
+        "C": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "D": "0.0.0.0/0 → IGW zamiast NAT"
+      },
+      "correct": "B",
+      "explanation": "Endpoints.",
+      "code": "Zadania ECS w podsieci prywatnej: CannotPullContainerError (timeout)."
+    },
+    {
+      "question": "ECS nie pobiera obrazu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci",
+        "B": "Cost Explorer, Flow Logs",
+        "C": "Opis instancji (Public IPv4), tablica tras",
+        "D": "Tablica tras, lista endpointów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Endpoints.",
+      "code": "Zadania ECS w podsieci prywatnej: CannotPullContainerError (timeout)."
+    },
+    {
+      "question": "ECS nie pobiera obrazu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Gateway endpoint S3, interface endpoint ECR",
+        "B": "Trasa do NAT GW",
+        "C": "Interface endpoints ECR + gateway S3 lub NAT",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Endpoints.",
+      "code": "Zadania ECS w podsieci prywatnej: CannotPullContainerError (timeout)."
+    },
+    {
+      "question": "Wysoki rachunek za NAT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pobieranie z S3/ECR przez NAT",
+        "B": "0.0.0.0/0 → IGW zamiast NAT",
+        "C": "Brak NAT i endpointów ECR/S3",
+        "D": "Brak publicznego IP/EIP (IGW nie mapuje adresu)"
+      },
+      "correct": "A",
+      "explanation": "Symulator: S3 przez endpoint.",
+      "code": "NAT Gateway przetwarza terabajty miesięcznie."
+    },
+    {
+      "question": "Wysoki rachunek za NAT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis instancji (Public IPv4), tablica tras",
+        "B": "Cost Explorer, Flow Logs",
+        "C": "Tablica podsieci",
+        "D": "Tablica tras, lista endpointów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Symulator: S3 przez endpoint.",
+      "code": "NAT Gateway przetwarza terabajty miesięcznie."
+    },
+    {
+      "question": "Wysoki rachunek za NAT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do NAT GW",
+        "B": "EIP lub przeniesienie za NAT",
+        "C": "Interface endpoints ECR + gateway S3 lub NAT",
+        "D": "Gateway endpoint S3, interface endpoint ECR"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Symulator: S3 przez endpoint.",
+      "code": "NAT Gateway przetwarza terabajty miesięcznie."
+    },
+    {
+      "question": "Awaria AZ odcina wszystkich — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Jeden NAT Gateway w AZ-a",
+        "B": "Brak NAT i endpointów ECR/S3",
+        "C": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "D": "0.0.0.0/0 → IGW zamiast NAT"
+      },
+      "correct": "A",
+      "explanation": "Wysoka dostępność.",
+      "code": "Po awarii AZ-a instancje w AZ-b straciły Internet."
+    },
+    {
+      "question": "Awaria AZ odcina wszystkich — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis instancji (Public IPv4), tablica tras",
+        "B": "Tablica tras, lista endpointów",
+        "C": "Tablice tras AZ-b",
+        "D": "Tablica podsieci"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wysoka dostępność.",
+      "code": "Po awarii AZ-a instancje w AZ-b straciły Internet."
+    },
+    {
+      "question": "Awaria AZ odcina wszystkich — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do NAT GW",
+        "B": "NAT w każdej AZ",
+        "C": "Interface endpoints ECR + gateway S3 lub NAT",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wysoka dostępność.",
+      "code": "Po awarii AZ-a instancje w AZ-b straciły Internet."
+    },
+    {
+      "question": "Peering bez przechodniości — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "B": "Brak NAT i endpointów ECR/S3",
+        "C": "0.0.0.0/0 → IGW zamiast NAT",
+        "D": "Peering nie jest przechodni"
+      },
+      "correct": "D",
+      "explanation": "Peering.",
+      "code": "VPC A widzi B, B widzi C, ale A nie widzi C."
+    },
+    {
+      "question": "Peering bez przechodniości — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis instancji (Public IPv4), tablica tras",
+        "B": "Tablica podsieci",
+        "C": "Tablica tras, lista endpointów",
+        "D": "Tablice tras i połączenia"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Peering.",
+      "code": "VPC A widzi B, B widzi C, ale A nie widzi C."
+    },
+    {
+      "question": "Peering bez przechodniości — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do NAT GW",
+        "B": "Peering A–C lub Transit Gateway",
+        "C": "Interface endpoints ECR + gateway S3 lub NAT",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Peering.",
+      "code": "VPC A widzi B, B widzi C, ale A nie widzi C."
+    },
+    {
+      "question": "Kolizja CIDR z siecią firmową — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "0.0.0.0/0 → IGW zamiast NAT",
+        "B": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "C": "Firma używa 10.0.0.0/16",
+        "D": "Brak NAT i endpointów ECR/S3"
+      },
+      "correct": "C",
+      "explanation": "Planowanie.",
+      "code": "Nie da się zestawić VPN do VPC 10.0.0.0/16."
+    },
+    {
+      "question": "Kolizja CIDR z siecią firmową — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Plan adresacji",
+        "B": "Opis instancji (Public IPv4), tablica tras",
+        "C": "Tablica tras, lista endpointów",
+        "D": "Tablica podsieci"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Planowanie.",
+      "code": "Nie da się zestawić VPN do VPC 10.0.0.0/16."
+    },
+    {
+      "question": "Kolizja CIDR z siecią firmową — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Interface endpoints ECR + gateway S3 lub NAT",
+        "B": "Nowy CIDR / dodatkowy blok / NAT na VPN",
+        "C": "Trasa do NAT GW",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Planowanie.",
+      "code": "Nie da się zestawić VPN do VPC 10.0.0.0/16."
+    },
+    {
+      "question": "Za mało adresów w podsieci EKS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podsieć /24 i VPC CNI zużywające IP",
+        "B": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "C": "0.0.0.0/0 → IGW zamiast NAT",
+        "D": "Brak NAT i endpointów ECR/S3"
+      },
+      "correct": "A",
+      "explanation": "5 zarezerwowanych.",
+      "code": "Nowe pody w EKS nie dostają adresów."
+    },
+    {
+      "question": "Za mało adresów w podsieci EKS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis instancji (Public IPv4), tablica tras",
+        "B": "Tablica tras, lista endpointów",
+        "C": "Liczba wolnych IP w podsieci",
+        "D": "Tablica podsieci"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 5 zarezerwowanych.",
+      "code": "Nowe pody w EKS nie dostają adresów."
+    },
+    {
+      "question": "Za mało adresów w podsieci EKS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do NAT GW",
+        "B": "Interface endpoints ECR + gateway S3 lub NAT",
+        "C": "EIP lub przeniesienie za NAT",
+        "D": "Większe podsieci, prefix delegation, dodatkowy CIDR"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 5 zarezerwowanych.",
+      "code": "Nowe pody w EKS nie dostają adresów."
+    },
+    {
+      "question": "RDS publicznie dostępny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "B": "publicly_accessible + podsieć publiczna + SG 0.0.0.0/0",
+        "C": "Brak NAT i endpointów ECR/S3",
+        "D": "0.0.0.0/0 → IGW zamiast NAT"
+      },
+      "correct": "B",
+      "explanation": "10/09.",
+      "code": "Skan znalazł bazę RDS dostępną z Internetu."
+    },
+    {
+      "question": "RDS publicznie dostępny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica tras, lista endpointów",
+        "B": "Opis instancji (Public IPv4), tablica tras",
+        "C": "Tablica podsieci",
+        "D": "Konfiguracja RDS"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/09.",
+      "code": "Skan znalazł bazę RDS dostępną z Internetu."
+    },
+    {
+      "question": "RDS publicznie dostępny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do NAT GW",
+        "B": "Interface endpoints ECR + gateway S3 lub NAT",
+        "C": "Prywatna subnet group, SG tylko z app",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/09.",
+      "code": "Skan znalazł bazę RDS dostępną z Internetu."
+    },
+    {
+      "question": "Połączenie przychodzące do NAT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NAT nie przyjmuje połączeń przychodzących",
+        "B": "0.0.0.0/0 → IGW zamiast NAT",
+        "C": "Brak NAT i endpointów ECR/S3",
+        "D": "Brak publicznego IP/EIP (IGW nie mapuje adresu)"
+      },
+      "correct": "A",
+      "explanation": "Symulator: in_nat FAIL.",
+      "code": "Partner próbuje wysłać webhook na adres NAT Gateway."
+    },
+    {
+      "question": "Połączenie przychodzące do NAT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci",
+        "B": "Opis instancji (Public IPv4), tablica tras",
+        "C": "Tablica tras, lista endpointów",
+        "D": "Test z zewnątrz"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Symulator: in_nat FAIL.",
+      "code": "Partner próbuje wysłać webhook na adres NAT Gateway."
+    },
+    {
+      "question": "Połączenie przychodzące do NAT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trasa do NAT GW",
+        "B": "Interface endpoints ECR + gateway S3 lub NAT",
+        "C": "ALB/API Gateway w podsieci publicznej",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Symulator: in_nat FAIL.",
+      "code": "Partner próbuje wysłać webhook na adres NAT Gateway."
+    },
+    {
+      "question": "Allowlista partnera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ruch wychodzi przez NAT (adres EIP NAT)",
+        "B": "Brak NAT i endpointów ECR/S3",
+        "C": "0.0.0.0/0 → IGW zamiast NAT",
+        "D": "Brak publicznego IP/EIP (IGW nie mapuje adresu)"
+      },
+      "correct": "A",
+      "explanation": "Symulator: 198.51.100.20.",
+      "code": "Partner odrzuca żądania — na liście jest adres instancji."
+    },
+    {
+      "question": "Allowlista partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci",
+        "B": "Sprawdzenie adresu źródłowego",
+        "C": "Opis instancji (Public IPv4), tablica tras",
+        "D": "Tablica tras, lista endpointów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Symulator: 198.51.100.20.",
+      "code": "Partner odrzuca żądania — na liście jest adres instancji."
+    },
+    {
+      "question": "Allowlista partnera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Interface endpoints ECR + gateway S3 lub NAT",
+        "B": "Zgłoszenie EIP NAT (po jednym na AZ)",
+        "C": "Trasa do NAT GW",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Symulator: 198.51.100.20.",
+      "code": "Partner odrzuca żądania — na liście jest adres instancji."
+    },
+    {
+      "question": "Lambda w VPC bez Internetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "0.0.0.0/0 → IGW zamiast NAT",
+        "B": "Brak NAT i endpointów ECR/S3",
+        "C": "Lambda w VPC nie ma publicznego IP",
+        "D": "Brak publicznego IP/EIP (IGW nie mapuje adresu)"
+      },
+      "correct": "C",
+      "explanation": "Ten sam model.",
+      "code": "Funkcja Lambda po podłączeniu do VPC przestała wywoływać API zewnętrzne."
+    },
+    {
+      "question": "Lambda w VPC bez Internetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica tras, lista endpointów",
+        "B": "Tablica podsieci",
+        "C": "Opis instancji (Public IPv4), tablica tras",
+        "D": "Podsieci funkcji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ten sam model.",
+      "code": "Funkcja Lambda po podłączeniu do VPC przestała wywoływać API zewnętrzne."
+    },
+    {
+      "question": "Lambda w VPC bez Internetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Podsieci prywatne z NAT",
+        "B": "Interface endpoints ECR + gateway S3 lub NAT",
+        "C": "EIP lub przeniesienie za NAT",
+        "D": "Trasa do NAT GW"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ten sam model.",
+      "code": "Funkcja Lambda po podłączeniu do VPC przestała wywoływać API zewnętrzne."
+    },
+    {
+      "question": "Brak DNS w VPC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "B": "0.0.0.0/0 → IGW zamiast NAT",
+        "C": "Brak NAT i endpointów ECR/S3",
+        "D": "enableDnsSupport/Hostnames wyłączone lub strefa niepowiązana"
+      },
+      "correct": "D",
+      "explanation": "05/06.",
+      "code": "Instancje nie rozwiązują nazw prywatnej strefy Route 53."
+    },
+    {
+      "question": "Brak DNS w VPC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Atrybuty VPC",
+        "B": "Tablica podsieci",
+        "C": "Tablica tras, lista endpointów",
+        "D": "Opis instancji (Public IPv4), tablica tras"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 05/06.",
+      "code": "Instancje nie rozwiązują nazw prywatnej strefy Route 53."
+    },
+    {
+      "question": "Brak DNS w VPC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Interface endpoints ECR + gateway S3 lub NAT",
+        "B": "Włączenie i powiązanie strefy",
+        "C": "Trasa do NAT GW",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 05/06.",
+      "code": "Instancje nie rozwiązują nazw prywatnej strefy Route 53."
+    },
+    {
+      "question": "Podsieć bez trasy domyślnej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "B": "Brak NAT i endpointów ECR/S3",
+        "C": "Celowo izolowana podsieć",
+        "D": "0.0.0.0/0 → IGW zamiast NAT"
+      },
+      "correct": "C",
+      "explanation": "Symulator: błąd 2.",
+      "code": "Aplikacja w podsieci db nie wysyła maili."
+    },
+    {
+      "question": "Podsieć bez trasy domyślnej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica tras",
+        "B": "Tablica tras, lista endpointów",
+        "C": "Opis instancji (Public IPv4), tablica tras",
+        "D": "Tablica podsieci"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Symulator: błąd 2.",
+      "code": "Aplikacja w podsieci db nie wysyła maili."
+    },
+    {
+      "question": "Podsieć bez trasy domyślnej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub przeniesienie za NAT",
+        "B": "Trasa do NAT GW",
+        "C": "Usługa w podsieci app lub endpoint",
+        "D": "Interface endpoints ECR + gateway S3 lub NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Symulator: błąd 2.",
+      "code": "Aplikacja w podsieci db nie wysyła maili."
+    },
+    {
+      "question": "Ruch między AZ — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak NAT i endpointów ECR/S3",
+        "B": "0.0.0.0/0 → IGW zamiast NAT",
+        "C": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "D": "Instancje w AZ-a korzystają z NAT w AZ-b"
+      },
+      "correct": "D",
+      "explanation": "Koszty.",
+      "code": "Duże koszty transferu między AZ."
+    },
+    {
+      "question": "Ruch między AZ — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica tras, lista endpointów",
+        "B": "Tablice tras per AZ",
+        "C": "Tablica podsieci",
+        "D": "Opis instancji (Public IPv4), tablica tras"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Koszty.",
+      "code": "Duże koszty transferu między AZ."
+    },
+    {
+      "question": "Ruch między AZ — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub przeniesienie za NAT",
+        "B": "Interface endpoints ECR + gateway S3 lub NAT",
+        "C": "NAT i zasoby lokalne per AZ",
+        "D": "Trasa do NAT GW"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Koszty.",
+      "code": "Duże koszty transferu między AZ."
+    },
+    {
+      "question": "Tagi „public” mylą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "B": "Tag nie decyduje o roli — trasa tak",
+        "C": "0.0.0.0/0 → IGW zamiast NAT",
+        "D": "Brak NAT i endpointów ECR/S3"
+      },
+      "correct": "B",
+      "explanation": "Rola = trasa.",
+      "code": "Podsieć oznaczona „private” ma trasę do IGW."
+    },
+    {
+      "question": "Tagi „public” mylą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica tras",
+        "B": "Opis instancji (Public IPv4), tablica tras",
+        "C": "Tablica tras, lista endpointów",
+        "D": "Tablica podsieci"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rola = trasa.",
+      "code": "Podsieć oznaczona „private” ma trasę do IGW."
+    },
+    {
+      "question": "Tagi „public” mylą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub przeniesienie za NAT",
+        "B": "Trasa do NAT GW",
+        "C": "Interface endpoints ECR + gateway S3 lub NAT",
+        "D": "Audyt tras zamiast tagów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rola = trasa.",
+      "code": "Podsieć oznaczona „private” ma trasę do IGW."
+    },
+    {
+      "question": "Timeout SDK przy starcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak endpointu Secrets Manager / NAT, długie timeouty SDK",
+        "B": "Brak NAT i endpointów ECR/S3",
+        "C": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "D": "0.0.0.0/0 → IGW zamiast NAT"
+      },
+      "correct": "A",
+      "explanation": "SDK.",
+      "code": "Spring Boot startuje 2 minuty i kończy się błędem pobierania sekretu."
+    },
+    {
+      "question": "Timeout SDK przy starcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci",
+        "B": "Tablica tras, lista endpointów",
+        "C": "Opis instancji (Public IPv4), tablica tras",
+        "D": "Logi SDK, endpoints"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SDK.",
+      "code": "Spring Boot startuje 2 minuty i kończy się błędem pobierania sekretu."
+    },
+    {
+      "question": "Timeout SDK przy starcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Interface endpoints ECR + gateway S3 lub NAT",
+        "B": "Trasa do NAT GW",
+        "C": "Endpoint interface, apiCallTimeout",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SDK.",
+      "code": "Spring Boot startuje 2 minuty i kończy się błędem pobierania sekretu."
+    },
+    {
+      "question": "Interface endpoint bez prywatnego DNS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak NAT i endpointów ECR/S3",
+        "B": "private_dns_enabled = false",
+        "C": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "D": "0.0.0.0/0 → IGW zamiast NAT"
+      },
+      "correct": "B",
+      "explanation": "PrivateLink.",
+      "code": "Endpoint istnieje, a aplikacja i tak idzie przez NAT."
+    },
+    {
+      "question": "Interface endpoint bez prywatnego DNS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci",
+        "B": "nslookup nazwy usługi z instancji",
+        "C": "Opis instancji (Public IPv4), tablica tras",
+        "D": "Tablica tras, lista endpointów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PrivateLink.",
+      "code": "Endpoint istnieje, a aplikacja i tak idzie przez NAT."
+    },
+    {
+      "question": "Interface endpoint bez prywatnego DNS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub przeniesienie za NAT",
+        "B": "Trasa do NAT GW",
+        "C": "Włączenie prywatnego DNS",
+        "D": "Interface endpoints ECR + gateway S3 lub NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PrivateLink.",
+      "code": "Endpoint istnieje, a aplikacja i tak idzie przez NAT."
+    },
+    {
+      "question": "Nakładające się CIDR przy peeringu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Identyczne CIDR",
+        "B": "Brak NAT i endpointów ECR/S3",
+        "C": "0.0.0.0/0 → IGW zamiast NAT",
+        "D": "Brak publicznego IP/EIP (IGW nie mapuje adresu)"
+      },
+      "correct": "A",
+      "explanation": "PrivateLink toleruje nakładanie.",
+      "code": "Nie można zestawić peeringu dwóch VPC 10.0.0.0/16."
+    },
+    {
+      "question": "Nakładające się CIDR przy peeringu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis instancji (Public IPv4), tablica tras",
+        "B": "Tablica podsieci",
+        "C": "Tablica tras, lista endpointów",
+        "D": "Plan adresacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PrivateLink toleruje nakładanie.",
+      "code": "Nie można zestawić peeringu dwóch VPC 10.0.0.0/16."
+    },
+    {
+      "question": "Nakładające się CIDR przy peeringu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "EIP lub przeniesienie za NAT",
+        "B": "Renumeracja lub PrivateLink",
+        "C": "Trasa do NAT GW",
+        "D": "Interface endpoints ECR + gateway S3 lub NAT"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PrivateLink toleruje nakładanie.",
+      "code": "Nie można zestawić peeringu dwóch VPC 10.0.0.0/16."
+    },
+    {
+      "question": "Bastion w podsieci prywatnej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "0.0.0.0/0 → IGW zamiast NAT",
+        "B": "Brak publicznego IP/EIP (IGW nie mapuje adresu)",
+        "C": "Brak NAT i endpointów ECR/S3",
+        "D": "Brak IGW/publicznego IP"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 10/11.",
+      "code": "Bastion SSH bez publicznego IP jest nieosiągalny."
+    },
+    {
+      "question": "Bastion w podsieci prywatnej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja",
+        "B": "Tablica podsieci",
+        "C": "Opis instancji (Public IPv4), tablica tras",
+        "D": "Tablica tras, lista endpointów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 10/11.",
+      "code": "Bastion SSH bez publicznego IP jest nieosiągalny."
+    },
+    {
+      "question": "Bastion w podsieci prywatnej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Interface endpoints ECR + gateway S3 lub NAT",
+        "B": "Trasa do NAT GW",
+        "C": "SSM Session Manager zamiast bastionu",
+        "D": "EIP lub przeniesienie za NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 10/11.",
+      "code": "Bastion SSH bez publicznego IP jest nieosiągalny."
+    },
+    {
+      "question": "Co czyni podsieć „publiczną” w AWS?",
+      "options": {
+        "A": "Flaga public",
+        "B": "Security group",
+        "C": "Tag Name",
+        "D": "Trasa 0.0.0.0/0 do Internet Gateway w jej tablicy routingu"
+      },
+      "correct": "D",
+      "explanation": "Tylko trasa."
+    },
+    {
+      "question": "Co jeszcze potrzebuje instancja w podsieci publicznej, by wyjść do Internetu?",
+      "options": {
+        "A": "NAT Gateway",
+        "B": "Publicznego IP lub EIP",
+        "C": "Peeringu",
+        "D": "Endpointu"
+      },
+      "correct": "B",
+      "explanation": "IGW mapuje 1:1."
+    },
+    {
+      "question": "Co robi Internet Gateway?",
+      "options": {
+        "A": "DNS",
+        "B": "Filtrowanie portów",
+        "C": "Translację 1:1 między adresem prywatnym a publicznym IP i przekazywanie ruchu",
+        "D": "Masquerade dla całej podsieci"
+      },
+      "correct": "C",
+      "explanation": "Symulator."
+    },
+    {
+      "question": "Gdzie umieszcza się NAT Gateway?",
+      "options": {
+        "A": "W podsieci publicznej z EIP",
+        "B": "Poza VPC",
+        "C": "W bazie",
+        "D": "W podsieci prywatnej"
+      },
+      "correct": "A",
+      "explanation": "Wyjście przez IGW."
+    },
+    {
+      "question": "Czy NAT Gateway przyjmuje połączenia przychodzące z Internetu?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie",
+        "C": "Tylko na 443",
+        "D": "Tylko UDP"
+      },
+      "correct": "B",
+      "explanation": "Symulator."
+    },
+    {
+      "question": "Jaka trasa istnieje zawsze w każdej tablicy routingu VPC?",
+      "options": {
+        "A": "0.0.0.0/0 do IGW",
+        "B": "Do S3",
+        "C": "Do NAT",
+        "D": "local dla CIDR VPC"
+      },
+      "correct": "D",
+      "explanation": "Ruch wewnętrzny."
+    },
+    {
+      "question": "Ile adresów rezerwuje AWS w każdej podsieci?",
+      "options": {
+        "A": "2",
+        "B": "1",
+        "C": "5",
+        "D": "10"
+      },
+      "correct": "C",
+      "explanation": "Pierwsze 4 i ostatni."
+    },
+    {
+      "question": "Ile adresów do użytku ma podsieć /24 w AWS?",
+      "options": {
+        "A": "251",
+        "B": "250",
+        "C": "254",
+        "D": "256"
+      },
+      "correct": "A",
+      "explanation": "256 − 5."
+    },
+    {
+      "question": "Ile adresów do użytku ma podsieć /28 w AWS?",
+      "options": {
+        "A": "8",
+        "B": "14",
+        "C": "11",
+        "D": "16"
+      },
+      "correct": "C",
+      "explanation": "16 − 5."
+    },
+    {
+      "question": "Jaki adres w podsieci 10.0.1.0/24 to router VPC?",
+      "options": {
+        "A": "10.0.1.254",
+        "B": "10.0.1.1",
+        "C": "10.0.1.2",
+        "D": "10.0.1.0"
+      },
+      "correct": "B",
+      "explanation": ".1."
+    },
+    {
+      "question": "Czym jest gateway endpoint?",
+      "options": {
+        "A": "Interfejsem ENI",
+        "B": "Load balancerem",
+        "C": "Bramą NAT",
+        "D": "Trasą do prefiksu usługi (S3, DynamoDB) w tablicy routingu"
+      },
+      "correct": "D",
+      "explanation": "Bezpłatny."
+    },
+    {
+      "question": "Czym jest interface endpoint?",
+      "options": {
+        "A": "ENI z prywatnym adresem i DNS dla usługi (PrivateLink)",
+        "B": "Bramą Internetu",
+        "C": "Peeringiem",
+        "D": "Trasą w tablicy"
+      },
+      "correct": "A",
+      "explanation": "Płatny."
+    },
+    {
+      "question": "Czy peering VPC jest przechodni?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko z TGW",
+        "C": "Nie",
+        "D": "Tylko w jednym regionie"
+      },
+      "correct": "C",
+      "explanation": "A–B i B–C ≠ A–C."
+    },
+    {
+      "question": "Do czego służy Transit Gateway?",
+      "options": {
+        "A": "Centralne łączenie wielu VPC i sieci on-premise",
+        "B": "Szyfrowanie",
+        "C": "Zapora",
+        "D": "DNS"
+      },
+      "correct": "A",
+      "explanation": "Hub."
+    },
+    {
+      "question": "W ilu strefach dostępności może być jedna podsieć?",
+      "options": {
+        "A": "W dwóch",
+        "B": "W żadnej",
+        "C": "We wszystkich",
+        "D": "W jednej"
+      },
+      "correct": "D",
+      "explanation": "Podsieć = AZ."
+    },
+    {
+      "question": "Za co płaci się przy NAT Gateway?",
+      "options": {
+        "A": "Tylko za EIP",
+        "B": "Za godziny działania i przetworzone GB",
+        "C": "Tylko za godziny",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Koszty."
+    },
+    {
+      "question": "Jaki adres widział „Internet” dla priv-a w symulatorze?",
+      "options": {
+        "A": "10.0.11.10",
+        "B": "198.51.100.20 (EIP NAT Gateway)",
+        "C": "198.51.100.10",
+        "D": "203.0.113.50"
+      },
+      "correct": "B",
+      "explanation": "Masquerade."
+    },
+    {
+      "question": "Jaki adres widziała usługa „S3” za endpointem dla priv-a?",
+      "options": {
+        "A": "10.0.11.10 (prywatny)",
+        "B": "10.0.1.20",
+        "C": "198.51.100.10",
+        "D": "198.51.100.20"
+      },
+      "correct": "A",
+      "explanation": "Bez NAT."
+    },
+    {
+      "question": "Co się stało z ruchem priv-a po trasie 0.0.0.0/0 → IGW w symulatorze?",
+      "options": {
+        "A": "Trafił do S3",
+        "B": "Wyszedł do Internetu",
+        "C": "Poszedł przez NAT",
+        "D": "IGW go odrzucił (brak publicznego IP)"
+      },
+      "correct": "D",
+      "explanation": "Licznik IGW."
+    },
+    {
+      "question": "Którym narzędziem AWS zweryfikować ścieżkę bez wysyłania ruchu?",
+      "options": {
+        "A": "CloudTrail",
+        "B": "IAM Access Analyzer",
+        "C": "Reachability Analyzer",
+        "D": "Trusted Advisor"
+      },
+      "correct": "C",
+      "explanation": "Analiza konfiguracji."
+    },
+    {
+      "question": "Ile adresów do użytku ma /24?",
+      "options": {
+        "A": "251",
+        "B": "254",
+        "C": "256",
+        "D": "253"
+      },
+      "correct": "A",
+      "explanation": "−5.",
+      "code": "Policz adresy do użytku w podsieciach AWS: 10.0.1.0/24, 10.0.11.0/24, 10.0.100.0/28, 10.0.0.0/16. Wypisz zarezerwowane adresy dla 10.0.1.0/24."
+    },
+    {
+      "question": "Który adres to DNS (resolver)?",
+      "options": {
+        "A": "10.0.1.3",
+        "B": "10.0.1.2",
+        "C": "10.0.1.1",
+        "D": "10.0.1.255"
+      },
+      "correct": "B",
+      "explanation": ".2.",
+      "code": "Policz adresy do użytku w podsieciach AWS: 10.0.1.0/24, 10.0.11.0/24, 10.0.100.0/28, 10.0.0.0/16. Wypisz zarezerwowane adresy dla 10.0.1.0/24."
+    },
+    {
+      "question": "Kto zamienia prywatny adres pub-a na publiczny?",
+      "options": {
+        "A": "NAT Gateway",
+        "B": "Router VPC",
+        "C": "Internet Gateway",
+        "D": "Security group"
+      },
+      "correct": "C",
+      "explanation": "1:1.",
+      "code": "Symulator: pub-a → inet widzi 198.51.100.10; priv-a → inet widzi 198.51.100.20; Internet → 198.51.100.20 → FAIL TimeoutError. Wyjaśnij, który element dokonał translacji w każdym przypadku i dlaczego trzeci test zawiódł."
+    },
+    {
+      "question": "Ile translacji przechodzi ruch priv-a?",
+      "options": {
+        "A": "Trzy",
+        "B": "Zero",
+        "C": "Jedną",
+        "D": "Dwie (NAT, potem IGW)"
+      },
+      "correct": "D",
+      "explanation": "Symulator.",
+      "code": "Symulator: pub-a → inet widzi 198.51.100.10; priv-a → inet widzi 198.51.100.20; Internet → 198.51.100.20 → FAIL TimeoutError. Wyjaśnij, który element dokonał translacji w każdym przypadku i dlaczego trzeci test zawiódł."
+    },
+    {
+      "question": "Dlaczego trasa do IGW nie wystarcza?",
+      "options": {
+        "A": "Brak DNS",
+        "B": "SG blokuje",
+        "C": "IGW mapuje tylko adresy z publicznym IP",
+        "D": "IGW jest wyłączony"
+      },
+      "correct": "C",
+      "explanation": "1:1 NAT.",
+      "code": "Instancja aplikacyjna (bez publicznego IP) w podsieci z trasą 0.0.0.0/0 → IGW nie pobiera pakietów z Internetu. Symulator: FAIL TimeoutError, licznik IGW: oifname \"igw-net\" ip saddr 10.0.0.0/16 ip saddr != { 10.0.1.10, 10.0.1.20 } counter packets 2 bytes 120 drop comment \"br… Postaw diagnozę i podaj dwie poprawki."
+    },
+    {
+      "question": "Która poprawka jest zalecana dla aplikacji?",
+      "options": {
+        "A": "Peering",
+        "B": "Usunięcie IGW",
+        "C": "EIP dla każdej instancji",
+        "D": "Trasa przez NAT Gateway"
+      },
+      "correct": "D",
+      "explanation": "Prywatność.",
+      "code": "Instancja aplikacyjna (bez publicznego IP) w podsieci z trasą 0.0.0.0/0 → IGW nie pobiera pakietów z Internetu. Symulator: FAIL TimeoutError, licznik IGW: oifname \"igw-net\" ip saddr 10.0.0.0/16 ip saddr != { 10.0.1.10, 10.0.1.20 } counter packets 2 bytes 120 drop comment \"br… Postaw diagnozę i podaj dwie poprawki."
+    },
+    {
+      "question": "Dlaczego wybrana jest trasa endpointu?",
+      "options": {
+        "A": "Losowo",
+        "B": "Dłuższy prefiks niż trasa domyślna",
+        "C": "Niższa metryka",
+        "D": "Bo jest pierwsza"
+      },
+      "correct": "B",
+      "explanation": "Longest prefix.",
+      "code": "Decyzje routera VPC z symulatora: „203.0.113.50 from 10.0.11.10 via 10.0.1.20 dev br-pub table 102” oraz „203.0.113.200 from 10.0.11.10 via 10.255.1.2 dev vpc-s3 table 102”. Wyjaśnij, dlaczego ruch do S3 nie idzie przez NAT i jakie to ma skutki finansowe i bezpieczeństwa."
+    },
+    {
+      "question": "Który warunek polityki bucketu wymusza dostęp przez endpoint?",
+      "options": {
+        "A": "aws:SourceVpce",
+        "B": "aws:userid",
+        "C": "s3:prefix",
+        "D": "aws:SourceIp"
+      },
+      "correct": "A",
+      "explanation": "Endpoint.",
+      "code": "Decyzje routera VPC z symulatora: „203.0.113.50 from 10.0.11.10 via 10.0.1.20 dev br-pub table 102” oraz „203.0.113.200 from 10.0.11.10 via 10.255.1.2 dev vpc-s3 table 102”. Wyjaśnij, dlaczego ruch do S3 nie idzie przez NAT i jakie to ma skutki finansowe i bezpieczeństwa."
+    },
+    {
+      "question": "Ile adresów do użytku ma /22 w AWS?",
+      "options": {
+        "A": "1019",
+        "B": "1000",
+        "C": "1022",
+        "D": "1024"
+      },
+      "correct": "A",
+      "explanation": "1024 − 5.",
+      "code": "Zaprojektuj CIDR i podsieci dla VPC aplikacji Spring + RDS w 2 AZ z miejscem na EKS (do 500 podów na AZ). Sieć firmowa: 10.0.0.0/12, VPN: 172.16.0.0/16."
+    },
+    {
+      "question": "Dlaczego nie 10.0.0.0/16?",
+      "options": {
+        "A": "Jest za mały",
+        "B": "Nie ma IPv6",
+        "C": "Koliduje z siecią firmową 10.0.0.0/12",
+        "D": "AWS go blokuje"
+      },
+      "correct": "C",
+      "explanation": "Plan adresów.",
+      "code": "Zaprojektuj CIDR i podsieci dla VPC aplikacji Spring + RDS w 2 AZ z miejscem na EKS (do 500 podów na AZ). Sieć firmowa: 10.0.0.0/12, VPN: 172.16.0.0/16."
+    },
+    {
+      "question": "Czy C dotrze do A przez B?",
+      "options": {
+        "A": "Tylko TCP",
+        "B": "Nie",
+        "C": "Tak",
+        "D": "Tylko w jednym regionie"
+      },
+      "correct": "B",
+      "explanation": "Brak przechodniości.",
+      "code": "Firma ma VPC A (aplikacje), B (wspólne usługi), C (analityka). A–B i B–C są połączone peeringiem. Analityka (C) potrzebuje danych z bazy w A. Co nie zadziała i jakie są dwie opcje?"
+    },
+    {
+      "question": "Co udostępni jedną usługę bez łączenia sieci?",
+      "options": {
+        "A": "IGW",
+        "B": "NAT",
+        "C": "Peering",
+        "D": "PrivateLink"
+      },
+      "correct": "D",
+      "explanation": "Endpoint usługi.",
+      "code": "Firma ma VPC A (aplikacje), B (wspólne usługi), C (analityka). A–B i B–C są połączone peeringiem. Analityka (C) potrzebuje danych z bazy w A. Co nie zadziała i jakie są dwie opcje?"
+    },
+    {
+      "question": "Jaki typ endpointu dla Secrets Manager?",
+      "options": {
+        "A": "NAT",
+        "B": "Interface (PrivateLink)",
+        "C": "Peering",
+        "D": "Gateway"
+      },
+      "correct": "B",
+      "explanation": "Tylko S3/DynamoDB to gateway.",
+      "code": "Aplikacja w podsieci prywatnej bez NAT ma pobierać sekrety z Secrets Manager i wysyłać logi do CloudWatch. Wypisz potrzebne endpointy i zmiany w aplikacji Java."
+    },
+    {
+      "question": "Co ustawić w SDK, by start nie wisiał?",
+      "options": {
+        "A": "apiCallTimeout i apiCallAttemptTimeout",
+        "B": "Region",
+        "C": "Większy heap",
+        "D": "Endpoint FIPS"
+      },
+      "correct": "A",
+      "explanation": "Timeouty.",
+      "code": "Aplikacja w podsieci prywatnej bez NAT ma pobierać sekrety z Secrets Manager i wysyłać logi do CloudWatch. Wypisz potrzebne endpointy i zmiany w aplikacji Java."
+    },
+    {
+      "question": "Jakie adresy podać partnerowi?",
+      "options": {
+        "A": "Adres IGW",
+        "B": "Adresy prywatne instancji",
+        "C": "Adres ALB",
+        "D": "EIP NAT Gateway w każdej AZ"
+      },
+      "correct": "D",
+      "explanation": "Ruch wychodzący.",
+      "code": "Partner wymaga stałych adresów źródłowych. Aplikacja działa w 2 AZ w podsieciach prywatnych. Jakie adresy podać i co się stanie przy awarii jednej AZ?"
+    },
+    {
+      "question": "Dlaczego NAT w każdej AZ?",
+      "options": {
+        "A": "Wymóg partnera",
+        "B": "Szybszy DNS",
+        "C": "Odporność na awarię AZ i brak transferu między AZ",
+        "D": "Szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "HA.",
+      "code": "Partner wymaga stałych adresów źródłowych. Aplikacja działa w 2 AZ w podsieciach prywatnych. Jakie adresy podać i co się stanie przy awarii jednej AZ?"
+    },
+    {
+      "question": "Jaki objaw zwykle widzi aplikacja w AWS przy braku trasy?",
+      "options": {
+        "A": "Connection refused",
+        "B": "HTTP 403",
+        "C": "Timeout połączenia",
+        "D": "UnknownHostException"
+      },
+      "correct": "C",
+      "explanation": "Cisza.",
+      "code": "W symulatorze błąd 2 (brak trasy domyślnej) dał: FAIL OSError. Co zobaczy aplikacja Java na EC2 w takiej podsieci przy wywołaniu API partnera i czym różni się to od blokady przez security group?"
+    },
+    {
+      "question": "Co pokaże, że to brak trasy, a nie SG?",
+      "options": {
+        "A": "Reachability Analyzer / tablica tras",
+        "B": "ping bramy",
+        "C": "curl -k",
+        "D": "dig"
+      },
+      "correct": "A",
+      "explanation": "Analiza.",
+      "code": "W symulatorze błąd 2 (brak trasy domyślnej) dał: FAIL OSError. Co zobaczy aplikacja Java na EC2 w takiej podsieci przy wywołaniu API partnera i czym różni się to od blokady przez security group?"
+    },
+    {
+      "question": "Który wariant nie nalicza opłaty za przetworzone GB?",
+      "options": {
+        "A": "NAT Gateway",
+        "B": "Żaden",
+        "C": "Oba",
+        "D": "Gateway endpoint S3"
+      },
+      "correct": "D",
+      "explanation": "Bezpłatny endpoint.",
+      "code": "Porównaj koszty i ruch dla zadania, które codziennie pobiera 2 TB plików z S3 do instancji w podsieci prywatnej: (a) przez NAT Gateway, (b) przez gateway endpoint S3. Nie podawaj cen, tylko składniki kosztu."
+    },
+    {
+      "question": "Jaki dodatkowy koszt powstaje przy NAT w innej AZ?",
+      "options": {
+        "A": "Brak",
+        "B": "Transfer między AZ",
+        "C": "Opłata IGW",
+        "D": "Opłata DNS"
+      },
+      "correct": "B",
+      "explanation": "Lokalność.",
+      "code": "Porównaj koszty i ruch dla zadania, które codziennie pobiera 2 TB plików z S3 do instancji w podsieci prywatnej: (a) przez NAT Gateway, (b) przez gateway endpoint S3. Nie podawaj cen, tylko składniki kosztu."
+    }
+  ]
 }
