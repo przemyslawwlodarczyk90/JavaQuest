@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "„U mnie działa”, a na serwerze nie przyjmuje połączeń",
+      "body": "Nowy serwis nie startuje z błędem „Address already in use”. Inny startuje, loguje „Started on port 9090”, ale z innej maszyny dostajesz Connection refused. Trzeci przyjmuje połączenia, lecz klienci wiszą. W każdym z tych przypadków odpowiedź leży w tabeli gniazd jądra — i w kilka sekund pokazuje ją ss (z pakietu iproute2), lsof albo netstat.\n\nW tej lekcji poznasz ss: filtry stanów i portów, kolumny Recv-Q i Send-Q (inne znaczenie w LISTEN i w ESTABLISHED), szczegóły TCP z ss -i (cwnd, rtt, retransmisje, ograniczenie oknem odbiorcy), lsof -i, a także dwa klasyczne błędy: port zajęty i usługa nasłuchująca tylko na 127.0.0.1. Laboratorium na prawdziwym jądrze odtwarza każdy z tych stanów: zajęty port, loopback, pełną kolejkę accept, nieodczytywane dane i TIME_WAIT.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Gniazdo, stan i kolumny ss",
+      "body": "Gniazdo TCP identyfikuje czwórka: adres i port lokalny, adres i port zdalny. Gniazdo nasłuchujące (LISTEN) ma tylko stronę lokalną — 0.0.0.0:8080 (wszystkie adresy IPv4), [::]:8080 (wszystkie IPv6, często także IPv4), 127.0.0.1:9090 (tylko loopback). Stany połączeń: SYN-SENT, SYN-RECV, ESTAB, FIN-WAIT-1/2, CLOSE-WAIT, LAST-ACK, TIME-WAIT.\n\nKolumny Recv-Q i Send-Q zależą od stanu. W LISTEN: Recv-Q = liczba połączeń zakończonych handshake’iem, czekających na accept(), Send-Q = rozmiar kolejki (backlog). W ESTAB: Recv-Q = bajty odebrane przez jądro, ale nieodczytane przez aplikację, Send-Q = bajty wysłane, a niepotwierdzone przez drugą stronę (lub jeszcze niewysłane). W laboratorium: 0.0.0.0:7070 Recv-Q 3 Send-Q 2 (backlog 2, aplikacja nie woła accept), 0.0.0.0:8080 Recv-Q 0 Send-Q 128.",
+      "code": null,
+      "image": "netsec/ns09-02-1.svg",
+      "imageAlt": "Gniazdo i kolumny ss. LISTEN: Recv-Q = czekające na accept: Send-Q = backlog: 0.0.0.0 / 127.0.0.1. ESTAB: Recv-Q = nieodczytane: Send-Q = niepotwierdzone: ss -i: cwnd, rtt. Zamykanie: TIME-WAIT (zamyka 1.): CLOSE-WAIT (nie zamknąłeś): 60 s. Laboratorium: prawdziwe jądro, ss z iproute2."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Poczekalnia i skrzynka na listy",
+      "body": "Gniazdo LISTEN to recepcja z poczekalnią na Send-Q krzeseł. Recv-Q to liczba gości, którzy już weszli i czekają, aż urzędnik (accept) ich wezwie. Gdy krzesła się skończą, nowi goście stoją przed drzwiami (SYN-SENT) i w końcu odchodzą (timeout). W połączeniu ESTAB Recv-Q to listy w Twojej skrzynce, których jeszcze nie przeczytałeś; Send-Q to listy wysłane, na które nie przyszło potwierdzenie odbioru. Pełna skrzynka adresata (okno 0) blokuje nadawcę — jego Send-Q rośnie.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "ss -tlnp z laboratorium",
+      "body": "Serwery uruchomione w kontenerze:\n\nState  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                         \nLISTEN 0      128        127.0.0.1:9090      0.0.0.0:*    users:((\"python3\",pid=18,fd=3))\nLISTEN 0      16           0.0.0.0:6060      0.0.0.0:*    users:((\"python3\",pid=20,fd=3))\nLISTEN 3      2            0.0.0.0:7070      0.0.0.0:*    users:((\"python3\",pid=19,fd=3))\nLISTEN 0      128          0.0.0.0:8080      0.0.0.0:*    users:((\"python3\",pid=17,fd=3))\n\nKlient z innego namespace: 10.60.0.1:8080 → „ok”; 10.60.0.1:9090 → ConnectionRefusedError: [Errno 111] Connection refused (usługa słucha tylko na 127.0.0.1 — lokalnie działa: „ok”); 10.60.0.1:5555 → ConnectionRefusedError: [Errno 111] Connection refused (nic nie słucha). Drugi proces na porcie 8080: OSError: [Errno 98] Address in use.\n\nKolejka accept: 6 klientów do 7070 — po stronie klienta 3 połączenia ESTAB (backlog 2 + 1) i 3 w SYN-SENT; serwer ma Recv-Q 3. Nowe połączenia czekają na retransmisje SYN i kończą się timeoutem.",
+      "code": null,
+      "image": "netsec/ns09-02-2.svg",
+      "imageAlt": "Pięć objawów. Port zajęty: EADDRINUSE: lsof -iTCP:PORT: stara instancja. Tylko localhost: refused z zewnątrz: 127.0.0.1:9090: bind 0.0.0.0. Pełna kolejka: Recv-Q 3 / Send-Q 2: klienci SYN-SENT: timeouty. Refused = RST; timeout = pakiety giną."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ściąga ss, lsof, netstat",
+      "body": "Najczęstsze pytania i polecenia.",
+      "code": "ss -tlnp                         # kto słucha na TCP (z procesem; root dla cudzych procesów)\nss -ulnp                         # UDP\nss -tanp                         # wszystkie połączenia TCP z procesami\nss -tan state established '( dport = :5432 )'   # połączenia do PostgreSQL\nss -tan state time-wait | wc -l\nss -tni dst 10.0.0.5             # szczegóły TCP: cwnd, rtt, retrans, rwnd_limited\nss -s                            # podsumowanie\nss -tlnp 'sport = :8080'\n\nlsof -nP -iTCP:8080 -sTCP:LISTEN # proces na porcie\nlsof -nP -p <PID> -a -i          # gniazda procesu\nfuser 8080/tcp\n\n# Windows\nnetstat -ano | findstr :8080\nGet-NetTCPConnection -LocalPort 8080 | Select LocalAddress,State,OwningProcess\nGet-Process -Id (Get-NetTCPConnection -LocalPort 8080).OwningProcess"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: pięć stanów gniazd",
+      "body": "Scenariusz w kontenerze (prawdziwe jądro, ss z iproute2, lsof): cztery serwery w Pythonie, klient w osobnym namespace przez veth.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns09_02_sockets_lab.py\n\nbind 0.0.0.0:8080 drugi raz  → OSError: [Errno 98] Address in use\n10.60.0.1:9090 (słucha 127.0.0.1) → ConnectionRefusedError: [Errno 111] Connection refused\nLISTEN 7070 (backlog 2, bez accept) → Recv-Q 3, Send-Q 2; klient: ESTAB 3, SYN-SENT 3\nserwer 6060 bez czytania: Recv-Q 126392 B; klient: Send-Q 23128 B (wysłano 149520 B)\nss -i klienta: cwnd 81, rtt 10.138/17.604 ms, mss 1448, backoff 3, rwnd_limited 98.5%\nlsof: python3 17 root 3u IPv4 15361 0t0 TCP *:8080 (LISTEN)\nTIME-WAIT po 5 krótkich połączeniach: serwer (zamyka pierwszy) 7, klient 0\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Usługa nie przyjmuje połączeń — 6 kroków",
+      "body": "1. Czy proces działa i nasłuchuje? ss -tlnp | grep :PORT — brak wpisu = aplikacja nie wystartowała lub słucha na innym porcie.\n2. Na jakim adresie? 127.0.0.1 lub ::1 = tylko lokalnie (domyślne ustawienie wielu baz i narzędzi deweloperskich); 0.0.0.0/[::] = wszystkie interfejsy; konkretny adres = tylko ten interfejs.\n3. Port zajęty przy starcie? ss -tlnp lub lsof -iTCP:PORT -sTCP:LISTEN wskaże PID (stara instancja, inny serwis, kontener z opublikowanym portem).\n4. Czy kolejka accept nie jest pełna? LISTEN z Recv-Q ≈ Send-Q = aplikacja nie nadąża z accept (zablokowane wątki, pełna pula) — klienci dostają timeouty, a nie odmowę.\n5. Jaki objaw ma klient? Connection refused = RST (nic nie słucha lub REJECT na zaporze); timeout = pakiety giną (DROP, routing, pełna kolejka SYN).\n6. Dopiero potem zapora (09/07), routing (09/01), DNS (05) i tcpdump (09/03).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Recv-Q i Send-Q w połączeniu: kto nie nadąża?",
+      "body": "W laboratorium serwer 6060 przyjął połączenie, ale nie czyta: jego Recv-Q urosło do 126392 B (bufor odbiorczy pełny), więc jądro ogłosiło okno 0. Klient wysłał 149520 B, z czego 23128 B wisi w jego Send-Q; ss -i pokazuje backoff 3 (sondy okna zerowego) i rwnd_limited 98.5% — nadawca był ograniczony oknem odbiorcy, a nie siecią.\n\nReguła: duże Recv-Q po stronie X → aplikacja X nie czyta (zablokowany wątek, GC, deadlock, wolne przetwarzanie). Duże Send-Q po stronie X przy małym Recv-Q u drugiej strony → sieć (straty, małe cwnd, wąskie gardło); przy dużym Recv-Q u drugiej strony → wolny odbiorca. ss -i pomaga to rozstrzygnąć: rwnd_limited (odbiorca), retrans i rto rosnące (straty), cwnd małe (kontrola przeciążenia).",
+      "code": null,
+      "image": "netsec/ns09-02-3.svg",
+      "imageAlt": "Kto nie nadąża?. Odbiorca: Recv-Q ~126 KB: okno 0: rwnd_limited 98%. Nadawca: Send-Q rośnie: sondy okna (backoff): czeka. Sieć: retrans, rto: cwnd małe: mtr, tcpdump. Duże Recv-Q = aplikacja nie czyta."
+    },
+    {
+      "type": "USAGE",
+      "heading": "TIME_WAIT, CLOSE_WAIT i porty efemeryczne",
+      "body": "TIME_WAIT zostaje po stronie, która zamyka pierwsza (aktywne zamknięcie) przez 2×MSL (w Linuksie 60 s) — chroni przed pomyleniem starych segmentów z nowym połączeniem. W laboratorium serwer 8080 zamykał pierwszy: 7 gniazd TIME-WAIT po stronie serwera, 0 u klienta. Tysiące TIME_WAIT po stronie klienta (np. aplikacja Java otwierająca nowe połączenie HTTP na każde żądanie) wyczerpują porty efemeryczne (net.ipv4.ip_local_port_range, ok. 28 000) — objaw: „Cannot assign requested address”. Lekarstwo: pule połączeń i keep-alive, nie tcp_tw_recycle (usunięte z jądra).\n\nCLOSE_WAIT oznacza, że druga strona zamknęła, a Twoja aplikacja jeszcze nie wywołała close() — rosnąca liczba CLOSE_WAIT to niemal zawsze wyciek połączeń w kodzie (nieodzyskany strumień, brak try-with-resources, nieoddane połączenie do puli). ss -tanp state close-wait pokaże proces i zdalną stronę.",
+      "code": null,
+      "image": "netsec/ns09-02-4.svg",
+      "imageAlt": "TIME_WAIT i CLOSE_WAIT. TIME_WAIT: strona zamykająca 1.: porty efemeryczne: ~470 poł./s do celu. CLOSE_WAIT: druga strona zamknęła: Ty nie: wyciek → too many files. Java: pula + keep-alive: try-with-resources: accept-count. Laboratorium: serwer zamykał pierwszy — TIME-WAIT po jego stronie."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Najczęstsze pomyłki",
+      "body": "Aplikacja w kontenerze słuchająca na 127.0.0.1 (domyślnie w wielu frameworkach dev) — port opublikowany przez Dockera nie działa, bo ruch przychodzi na eth0 kontenera (lekcja 10/02). Spring Boot: server.address ustawiony na localhost. „Address already in use” po restarcie — stara instancja nadal działa albo inny proces zajął port; SO_REUSEADDR pozwala na bind mimo gniazd TIME_WAIT, ale nie mimo innego LISTEN.\n\nInne: interpretowanie Recv-Q w LISTEN jako „bajty” (to liczba połączeń), zbyt mały backlog (Tomcat acceptCount, net.core.somaxconn) przy skokach ruchu, brak -p bez roota (ss nie pokaże procesów innych użytkowników), netstat z net-tools niezainstalowany w nowych systemach, mylenie Connection refused (coś odpowiedziało RST) z timeoutem (nic nie odpowiedziało), ignorowanie CLOSE_WAIT do czasu wyczerpania deskryptorów („Too many open files”).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Gniazda z perspektywy Javy",
+      "body": "ServerSocket(port, backlog) i Tomcat/Undertow/Netty: backlog to drugi parametr listen() — w Tomcat server.tomcat.accept-count (domyślnie 100), jądro przycina go do net.core.somaxconn. Pełna kolejka + zablokowane wątki = klienci w SYN-SENT i timeouty. BindException: Address already in use to EADDRINUSE z laboratorium.\n\nPo stronie klienta: java.net.ConnectException: Connection refused (RST), SocketTimeoutException: Connect timed out (brak odpowiedzi), NoRouteToHostException (brak trasy / ICMP), „Cannot assign requested address” (brak portów efemerycznych). Pule (HikariCP, Apache HttpClient, OkHttp, Reactor Netty) ograniczają liczbę gniazd i TIME_WAIT. Do diagnozy: jcmd PID VM.native_memory nie pokaże gniazd — użyj ss -tanp | grep pid=PID i lsof -p PID; jstack wskaże wątki zablokowane na read() (rosnące Recv-Q po drugiej stronie).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja i kod produkujące problemy z gniazdami",
+      "body": "Nasłuch tylko na localhost w kontenerze, nowy klient HTTP na każde żądanie, brak zamykania strumieni.",
+      "code": "# application.properties w obrazie Dockera\nserver.address=127.0.0.1              # port opublikowany nie zadziała\nserver.tomcat.accept-count=5          # pełna kolejka przy skoku ruchu\n\nString call(String url) throws Exception {\n  var c = (HttpURLConnection) new URL(url).openConnection();\n  c.setRequestProperty(\"Connection\", \"close\");   // nowe połączenie i TIME_WAIT za każdym razem\n  return new String(c.getInputStream().readAllBytes());  // strumień błędów nie zamykany przy 5xx\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Nasłuch na wszystkich interfejsach, pula i zamykanie zasobów",
+      "body": "0.0.0.0 w kontenerze, rozsądny backlog, jeden współdzielony klient z pulą i keep-alive, try-with-resources.",
+      "code": "# kontener\nserver.address=0.0.0.0\nserver.tomcat.accept-count=200        # i net.core.somaxconn >= 200\n\nprivate static final HttpClient HTTP = HttpClient.newBuilder()\n    .connectTimeout(Duration.ofSeconds(2)).build();  // pula połączeń, keep-alive\n\nString call(URI uri) throws Exception {\n  var req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).build();\n  return HTTP.send(req, HttpResponse.BodyHandlers.ofString()).body();\n}\n\n# diagnoza\nss -tanp state close-wait | grep java  # wycieki połączeń\nss -tan state time-wait | wc -l"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "ss -tlnp: kto słucha i na jakim adresie (127.0.0.1 = tylko lokalnie). LISTEN: Recv-Q = połączenia czekające na accept, Send-Q = backlog; pełna kolejka → SYN-SENT i timeouty. ESTAB: Recv-Q = nieodczytane przez aplikację, Send-Q = niepotwierdzone; ss -i: cwnd, rtt, retrans, rwnd_limited. Connection refused = RST (nic nie słucha), timeout = pakiety giną. EADDRINUSE = port zajęty (lsof -iTCP:PORT). TIME_WAIT po stronie zamykającej pierwsza (60 s), CLOSE_WAIT = aplikacja nie zamknęła — wyciek. Windows: netstat -ano, Get-NetTCPConnection.\n\nŹródła:\nss(8) — https://man7.org/linux/man-pages/man8/ss.8.html\nlisten(2) (backlog, somaxconn) — https://man7.org/linux/man-pages/man2/listen.2.html\ntcp(7) — https://man7.org/linux/man-pages/man7/tcp.7.html\nlsof(8) — https://man7.org/linux/man-pages/man8/lsof.8.html\nRFC 9293 TCP (stany, TIME-WAIT) — https://www.rfc-editor.org/rfc/rfc9293.html\nApache Tomcat: HTTP Connector (acceptCount) — https://tomcat.apache.org/tomcat-10.1-doc/config/http.html\nMicrosoft: Get-NetTCPConnection — https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-nettcpconnection",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Address already in use — przygotuj analizę i test poprawki.\nNowa wersja serwisu nie startuje: BindException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: EADDRINUSE.",
+      "solution": "Wniosek: Port zajęty przez starą instancję lub inny proces.\nSprawdzenie: ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN.\nOdbiór: Zatrzymanie starej instancji lub zmiana portu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Connection refused z zewnątrz — przygotuj analizę i test poprawki.\nUsługa działa lokalnie, z innej maszyny Connection refused.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 9090.",
+      "solution": "Wniosek: Nasłuch na 127.0.0.1.\nSprawdzenie: ss -tlnp (adres lokalny).\nOdbiór: Bind na 0.0.0.0 lub konkretny interfejs.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port opublikowany w Dockerze nie działa — przygotuj analizę i test poprawki.\ndocker run -p 8080:8080, curl localhost:8080 → reset.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 10/02.",
+      "solution": "Wniosek: Aplikacja w kontenerze słucha na 127.0.0.1.\nSprawdzenie: docker exec ss -tlnp.\nOdbiór: server.address=0.0.0.0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klienci w SYN-SENT — przygotuj analizę i test poprawki.\nW szczycie część klientów ma timeouty połączenia, serwer „działa”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 7070.",
+      "solution": "Wniosek: Pełna kolejka accept (Recv-Q = backlog).\nSprawdzenie: ss -tln (Recv-Q/Send-Q w LISTEN).\nOdbiór: Więcej wątków/accept, większy backlog i somaxconn.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rosnące Recv-Q na serwerze — przygotuj analizę i test poprawki.\nPołączenia ESTAB serwera mają setki KB w Recv-Q.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 6060.",
+      "solution": "Wniosek: Aplikacja nie czyta (zablokowane wątki).\nSprawdzenie: ss -tan, jstack.\nOdbiór: Usunięcie blokady, timeouty, więcej wątków.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rosnące Send-Q klienta — przygotuj analizę i test poprawki.\nKlient ma rosnące Send-Q, serwer ma pełne Recv-Q.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: rwnd_limited.",
+      "solution": "Wniosek: Wolny odbiorca — okno 0.\nSprawdzenie: ss -tni (rwnd_limited).\nOdbiór: Naprawa odbiorcy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Send-Q rośnie, Recv-Q drugiej strony puste — przygotuj analizę i test poprawki.\nUpload wolny, po obu stronach CPU wolne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sieć, nie aplikacja.",
+      "solution": "Wniosek: Straty lub wąskie gardło w sieci.\nSprawdzenie: ss -tni (retrans, rto, cwnd).\nOdbiór: Diagnoza ścieżki (mtr, tcpdump).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cannot assign requested address — przygotuj analizę i test poprawki.\nKlient HTTP w Javie zaczyna rzucać ten błąd pod obciążeniem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Porty efemeryczne.",
+      "solution": "Wniosek: Wyczerpane porty efemeryczne (TIME_WAIT).\nSprawdzenie: ss -tan state time-wait | wc -l.\nOdbiór: Pula i keep-alive.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tysiące CLOSE_WAIT — przygotuj analizę i test poprawki.\nPo kilku dniach serwis rzuca Too many open files.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CLOSE_WAIT = Twoja strona.",
+      "solution": "Wniosek: Wyciek połączeń — brak close().\nSprawdzenie: ss -tanp state close-wait.\nOdbiór: try-with-resources, oddawanie do puli.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ss bez procesów — przygotuj analizę i test poprawki.\nss -tlnp nie pokazuje nazwy procesu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. -p wymaga uprawnień.",
+      "solution": "Wniosek: Brak uprawnień do cudzych procesów.\nSprawdzenie: Uruchomić z sudo.\nOdbiór: sudo ss -tlnp.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usługa na IPv6 tylko — przygotuj analizę i test poprawki.\ncurl 127.0.0.1:8080 refused, curl [::1]:8080 działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dual stack.",
+      "solution": "Wniosek: Nasłuch na ::1 lub [::] z IPV6_V6ONLY.\nSprawdzenie: ss -tlnp (adres [::1]).\nOdbiór: Nasłuch na obu stosach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa procesy na tym samym porcie — przygotuj analizę i test poprawki.\nss pokazuje dwa LISTEN na :8080.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. reuseport.",
+      "solution": "Wniosek: SO_REUSEPORT (świadome rozłożenie) lub różne adresy.\nSprawdzenie: ss -tlnp.\nOdbiór: Świadoma konfiguracja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port zajęty po restarcie mimo braku procesu — przygotuj analizę i test poprawki.\nBind się nie udaje przez minutę po zabiciu procesu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. TIME_WAIT 60 s.",
+      "solution": "Wniosek: Gniazda TIME_WAIT bez SO_REUSEADDR.\nSprawdzenie: ss -tan state time-wait sport = :PORT.\nOdbiór: SO_REUSEADDR (domyślne w serwerach Java).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nieznany proces nasłuchuje — przygotuj analizę i test poprawki.\nAudyt: na serwerze słucha coś na 0.0.0.0:4444.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Inwentaryzacja.",
+      "solution": "Wniosek: Nieznana usługa — możliwy backdoor.\nSprawdzenie: ss -tlnp, lsof -p, ścieżka binarki.\nOdbiór: Analiza i usunięcie, incydent.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Windows: port zajęty — przygotuj analizę i test poprawki.\nNa laptopie dewelopera port 8080 zajęty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Get-NetTCPConnection.",
+      "solution": "Wniosek: Inny proces (często System/IIS/Docker).\nSprawdzenie: netstat -ano | findstr :8080, Get-Process -Id.\nOdbiór: Zatrzymanie procesu lub zmiana portu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pula bazy wyczerpana — przygotuj analizę i test poprawki.\nHikariCP: Connection is not available, request timed out.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pula ≠ sieć.",
+      "solution": "Wniosek: Połączenia przetrzymywane przez zapytania lub wyciek.\nSprawdzenie: ss -tan dport = :5432 (liczba ESTAB), metryki puli.\nOdbiór: Naprawa wycieku, timeouty zapytań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dużo SYN-RECV — przygotuj analizę i test poprawki.\nSerwer ma tysiące gniazd SYN-RECV.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kolejka SYN.",
+      "solution": "Wniosek: Zalew SYN (DoS) lub klienci nie kończą handshake’u.\nSprawdzenie: ss -tan state syn-recv.\nOdbiór: SYN cookies, ochrona DDoS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retransmisje na jednym połączeniu — przygotuj analizę i test poprawki.\nss -i pokazuje retrans rosnące i rto wysokie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: ss -i.",
+      "solution": "Wniosek: Straty pakietów na ścieżce.\nSprawdzenie: ss -tni, mtr.\nOdbiór: Naprawa ścieżki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usługa słucha na złym interfejsie — przygotuj analizę i test poprawki.\nSerwis słucha na adresie sieci zarządzania zamiast produkcyjnej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Adres lokalny.",
+      "solution": "Wniosek: Bind do konkretnego adresu z konfiguracji.\nSprawdzenie: ss -tlnp.\nOdbiór: Właściwy adres w konfiguracji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "UDP bez odbiorcy — przygotuj analizę i test poprawki.\nKlient UDP nie dostaje odpowiedzi, serwer „działa”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. ICMP port unreachable.",
+      "solution": "Wniosek: Brak gniazda UDP na porcie lub na adresie.\nSprawdzenie: ss -ulnp.\nOdbiór: Poprawny bind UDP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ss -tlnp z laboratorium:\nState  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                         \nLISTEN 0      128        127.0.0.1:9090      0.0.0.0:*    users:((\"python3\",pid=18,fd=3))\nLISTEN 0      16           0.0.0.0:6060      0.0.0.0:*    users:((\"python3\",pid=20,fd=3))\nLISTEN 3      2            0.0.0.0:7070      0.0.0.0:*    users:((\"python3\",pid=19,fd=3))\nLISTEN 0      128          0.0.0.0:8080      0.0.0.0:*    users:((\"python3\",pid=17,fd=3))\nKtóre usługi są osiągalne z innej maszyny, a która tylko lokalnie? Która ma problem z kolejką?",
+      "hint": "Adres lokalny i Recv-Q/Send-Q.",
+      "solution": "Osiągalne: 7070, 8080, 6060 (0.0.0.0). Tylko lokalnie: 9090 (127.0.0.1) — z zewnątrz ConnectionRefusedError: [Errno 111] Connection refused. Problem z kolejką: 7070 (Recv-Q 3 przy backlogu 2 — aplikacja nie wywołuje accept)."
+    },
+    {
+      "prompt": "Sześciu klientów połączyło się z 7070 (backlog 2, bez accept). Po stronie klienta: ESTAB 3, SYN-SENT 3. Wyjaśnij, dlaczego ESTAB jest więcej niż backlog, i co zobaczą klienci w SYN-SENT.",
+      "hint": "Linux akceptuje backlog + 1.",
+      "solution": "Linux przyjmuje do kolejki accept backlog + 1 połączeń (tu 3) — klient widzi ESTAB, choć aplikacja nie zrobiła accept. Pozostali: serwer ignoruje SYN przy pełnej kolejce, klient retransmituje SYN (1, 2, 4… s) i kończy timeoutem (Java: SocketTimeoutException: Connect timed out), a nie Connection refused."
+    },
+    {
+      "prompt": "Połączenie 6060: serwer Recv-Q 126392, klient Send-Q 23128, ss -i klienta: backoff 3, rwnd_limited 98.5%. Która strona jest wąskim gardłem i co zrobić?",
+      "hint": "Recv-Q u odbiorcy.",
+      "solution": "Odbiorca (serwer 6060): jądro trzyma 126392 B nieodczytanych, bufor pełny → okno 0 → nadawca wysyła sondy (backoff) i jest ograniczony oknem w 98.5% czasu. Naprawa po stronie aplikacji serwera: zrzut wątków (jstack), sprawdzenie blokad, wolnego przetwarzania lub braku wątków czytających — sieć jest w porządku."
+    },
+    {
+      "prompt": "Klient 10.60.0.2:53728 ma Send-Q 23128 B, a odbiorca ma pusty Recv-Q, ss -i pokazuje rosnące retrans i rto 1600 ms. Czym różni się ta sytuacja od laboratorium?",
+      "hint": "Gdzie są dane?",
+      "solution": "Dane nie docierają lub nie są potwierdzane — straty w sieci (retransmisje, rosnący RTO, małe cwnd). W laboratorium dane dotarły do odbiorcy (pełny Recv-Q), a ograniczeniem było okno. Diagnoza ścieżki: mtr, tcpdump po obu stronach, MTU."
+    },
+    {
+      "prompt": "Po 5 krótkich połączeniach do 8080 (serwer zamyka pierwszy): TIME-WAIT serwer 7, klient 0. Co zmieniłoby się, gdyby to klient zamykał pierwszy, i kiedy to jest problem?",
+      "hint": "Porty efemeryczne.",
+      "solution": "TIME_WAIT przeniósłby się na klienta. Problem, gdy klient otwiera tysiące krótkich połączeń do tego samego celu (bez keep-alive): każde blokuje port efemeryczny na 60 s → przy ~28 000 portach limit ok. 470 nowych połączeń/s → „Cannot assign requested address”. Rozwiązanie: pula i keep-alive."
+    },
+    {
+      "prompt": "Policz: zakres portów efemerycznych 32768–60999, TIME_WAIT 60 s. Ile nowych połączeń na sekundę do jednego celu (adres:port) może otwierać klient bez wyczerpania portów?",
+      "hint": "Liczba portów / 60.",
+      "solution": "60999 − 32768 + 1 = 28232 portów; 28232 / 60 ≈ 470 połączeń/s. Powyżej — EADDRNOTAVAIL. Keep-alive i pula zmniejszają liczbę nowych połączeń o rzędy wielkości."
+    },
+    {
+      "prompt": "Serwis Spring Boot w kontenerze: docker run -p 8080:8080, curl localhost:8080 z hosta kończy się „Connection reset by peer”. Jak udowodnić przyczynę jednym poleceniem i naprawić?",
+      "hint": "Adres nasłuchu w kontenerze.",
+      "solution": "docker exec <kontener> ss -tlnp → LISTEN 127.0.0.1:8080: ruch z mapowania portów przychodzi na eth0 kontenera, więc nic tam nie słucha (RST). Naprawa: server.address=0.0.0.0 (lub usunąć ustawienie). Laboratorium: 9090 na 127.0.0.1 — z innego namespace „ConnectionRefusedError: [Errno 111] Connection refused”."
+    },
+    {
+      "prompt": "Po tygodniu serwis rzuca „Too many open files”. ss -tanp pokazuje 9 800 gniazd CLOSE-WAIT do partner-api:443. Postaw diagnozę i wskaż miejsce w kodzie do sprawdzenia.",
+      "hint": "Kto nie zamknął?",
+      "solution": "CLOSE_WAIT = partner zamknął połączenie, a aplikacja nie wywołała close() — wyciek gniazd w kliencie HTTP (nie zamykany strumień odpowiedzi/InputStream przy błędach, brak EntityUtils.consume, Response bez close w OkHttp, połączenia nie wracają do puli). Sprawdzić obsługę odpowiedzi błędów i try-with-resources; doraźnie restart, docelowo poprawka i metryki puli."
+    },
+    {
+      "prompt": "Napisz filtry ss dla: (1) wszystkich ESTAB do PostgreSQL, (2) TIME-WAIT z lokalnego portu 8080, (3) szczegółów TCP do 10.0.0.5, (4) gniazd w SYN-RECV.",
+      "hint": "state, dport, sport, dst, -i.",
+      "solution": "(1) ss -tan state established '( dport = :5432 )'; (2) ss -tan state time-wait '( sport = :8080 )'; (3) ss -tni dst 10.0.0.5; (4) ss -tan state syn-recv."
+    },
+    {
+      "prompt": "Na Windows serwis nie startuje: port 8080 zajęty. Podaj dwa sposoby znalezienia procesu i zakończ go bezpiecznie.",
+      "hint": "netstat -ano i Get-NetTCPConnection.",
+      "solution": "netstat -ano | findstr :8080 → PID w ostatniej kolumnie; tasklist /FI \"PID eq <PID>\". Albo: Get-NetTCPConnection -LocalPort 8080 -State Listen | Select OwningProcess; Get-Process -Id <PID>. Zakończenie: sprawdzić, czym jest proces (np. stara instancja z IDE), zamknąć normalnie, ostatecznie Stop-Process -Id <PID>."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Address already in use — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "B": "Pełna kolejka accept (Recv-Q = backlog)",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Port zajęty przez starą instancję lub inny proces"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: EADDRINUSE.",
+      "code": "Nowa wersja serwisu nie startuje: BindException."
+    },
+    {
+      "question": "Address already in use — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln (Recv-Q/Send-Q w LISTEN)",
+        "B": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "C": "ss -tlnp (adres lokalny)",
+        "D": "docker exec ss -tlnp"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: EADDRINUSE.",
+      "code": "Nowa wersja serwisu nie startuje: BindException."
+    },
+    {
+      "question": "Address already in use — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Więcej wątków/accept, większy backlog i somaxconn",
+        "C": "Zatrzymanie starej instancji lub zmiana portu",
+        "D": "Bind na 0.0.0.0 lub konkretny interfejs"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: EADDRINUSE.",
+      "code": "Nowa wersja serwisu nie startuje: BindException."
+    },
+    {
+      "question": "Connection refused z zewnątrz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Port zajęty przez starą instancję lub inny proces",
+        "C": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "D": "Pełna kolejka accept (Recv-Q = backlog)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 9090.",
+      "code": "Usługa działa lokalnie, z innej maszyny Connection refused."
+    },
+    {
+      "question": "Connection refused z zewnątrz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker exec ss -tlnp",
+        "B": "ss -tlnp (adres lokalny)",
+        "C": "ss -tln (Recv-Q/Send-Q w LISTEN)",
+        "D": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 9090.",
+      "code": "Usługa działa lokalnie, z innej maszyny Connection refused."
+    },
+    {
+      "question": "Connection refused z zewnątrz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Zatrzymanie starej instancji lub zmiana portu",
+        "C": "Więcej wątków/accept, większy backlog i somaxconn",
+        "D": "Bind na 0.0.0.0 lub konkretny interfejs"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 9090.",
+      "code": "Usługa działa lokalnie, z innej maszyny Connection refused."
+    },
+    {
+      "question": "Port opublikowany w Dockerze nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pełna kolejka accept (Recv-Q = backlog)",
+        "B": "Port zajęty przez starą instancję lub inny proces",
+        "C": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "D": "Nasłuch na 127.0.0.1"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 10/02.",
+      "code": "docker run -p 8080:8080, curl localhost:8080 → reset."
+    },
+    {
+      "question": "Port opublikowany w Dockerze nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker exec ss -tlnp",
+        "B": "ss -tlnp (adres lokalny)",
+        "C": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "D": "ss -tln (Recv-Q/Send-Q w LISTEN)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 10/02.",
+      "code": "docker run -p 8080:8080, curl localhost:8080 → reset."
+    },
+    {
+      "question": "Port opublikowany w Dockerze nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "B": "server.address=0.0.0.0",
+        "C": "Zatrzymanie starej instancji lub zmiana portu",
+        "D": "Więcej wątków/accept, większy backlog i somaxconn"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 10/02.",
+      "code": "docker run -p 8080:8080, curl localhost:8080 → reset."
+    },
+    {
+      "question": "Klienci w SYN-SENT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Port zajęty przez starą instancję lub inny proces",
+        "B": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Pełna kolejka accept (Recv-Q = backlog)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 7070.",
+      "code": "W szczycie część klientów ma timeouty połączenia, serwer „działa”."
+    },
+    {
+      "question": "Klienci w SYN-SENT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tln (Recv-Q/Send-Q w LISTEN)",
+        "B": "docker exec ss -tlnp",
+        "C": "ss -tlnp (adres lokalny)",
+        "D": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 7070.",
+      "code": "W szczycie część klientów ma timeouty połączenia, serwer „działa”."
+    },
+    {
+      "question": "Klienci w SYN-SENT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Zatrzymanie starej instancji lub zmiana portu",
+        "C": "Więcej wątków/accept, większy backlog i somaxconn",
+        "D": "Bind na 0.0.0.0 lub konkretny interfejs"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 7070.",
+      "code": "W szczycie część klientów ma timeouty połączenia, serwer „działa”."
+    },
+    {
+      "question": "Rosnące Recv-Q na serwerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "B": "Aplikacja nie czyta (zablokowane wątki)",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Port zajęty przez starą instancję lub inny proces"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 6060.",
+      "code": "Połączenia ESTAB serwera mają setki KB w Recv-Q."
+    },
+    {
+      "question": "Rosnące Recv-Q na serwerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp (adres lokalny)",
+        "B": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "C": "ss -tan, jstack",
+        "D": "docker exec ss -tlnp"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 6060.",
+      "code": "Połączenia ESTAB serwera mają setki KB w Recv-Q."
+    },
+    {
+      "question": "Rosnące Recv-Q na serwerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie blokady, timeouty, więcej wątków",
+        "B": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "C": "Zatrzymanie starej instancji lub zmiana portu",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 6060.",
+      "code": "Połączenia ESTAB serwera mają setki KB w Recv-Q."
+    },
+    {
+      "question": "Rosnące Send-Q klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "B": "Port zajęty przez starą instancję lub inny proces",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Wolny odbiorca — okno 0"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: rwnd_limited.",
+      "code": "Klient ma rosnące Send-Q, serwer ma pełne Recv-Q."
+    },
+    {
+      "question": "Rosnące Send-Q klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker exec ss -tlnp",
+        "B": "ss -tlnp (adres lokalny)",
+        "C": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "D": "ss -tni (rwnd_limited)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: rwnd_limited.",
+      "code": "Klient ma rosnące Send-Q, serwer ma pełne Recv-Q."
+    },
+    {
+      "question": "Rosnące Send-Q klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "B": "Naprawa odbiorcy",
+        "C": "Zatrzymanie starej instancji lub zmiana portu",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: rwnd_limited.",
+      "code": "Klient ma rosnące Send-Q, serwer ma pełne Recv-Q."
+    },
+    {
+      "question": "Send-Q rośnie, Recv-Q drugiej strony puste — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "C": "Straty lub wąskie gardło w sieci",
+        "D": "Port zajęty przez starą instancję lub inny proces"
+      },
+      "correct": "C",
+      "explanation": "Sieć, nie aplikacja.",
+      "code": "Upload wolny, po obu stronach CPU wolne."
+    },
+    {
+      "question": "Send-Q rośnie, Recv-Q drugiej strony puste — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tni (retrans, rto, cwnd)",
+        "B": "ss -tlnp (adres lokalny)",
+        "C": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "D": "docker exec ss -tlnp"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sieć, nie aplikacja.",
+      "code": "Upload wolny, po obu stronach CPU wolne."
+    },
+    {
+      "question": "Send-Q rośnie, Recv-Q drugiej strony puste — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Diagnoza ścieżki (mtr, tcpdump)",
+        "B": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "C": "Zatrzymanie starej instancji lub zmiana portu",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sieć, nie aplikacja.",
+      "code": "Upload wolny, po obu stronach CPU wolne."
+    },
+    {
+      "question": "Cannot assign requested address — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "B": "Nasłuch na 127.0.0.1",
+        "C": "Port zajęty przez starą instancję lub inny proces",
+        "D": "Wyczerpane porty efemeryczne (TIME_WAIT)"
+      },
+      "correct": "D",
+      "explanation": "Porty efemeryczne.",
+      "code": "Klient HTTP w Javie zaczyna rzucać ten błąd pod obciążeniem."
+    },
+    {
+      "question": "Cannot assign requested address — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "B": "ss -tan state time-wait | wc -l",
+        "C": "docker exec ss -tlnp",
+        "D": "ss -tlnp (adres lokalny)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Porty efemeryczne.",
+      "code": "Klient HTTP w Javie zaczyna rzucać ten błąd pod obciążeniem."
+    },
+    {
+      "question": "Cannot assign requested address — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "B": "server.address=0.0.0.0",
+        "C": "Pula i keep-alive",
+        "D": "Zatrzymanie starej instancji lub zmiana portu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Porty efemeryczne.",
+      "code": "Klient HTTP w Javie zaczyna rzucać ten błąd pod obciążeniem."
+    },
+    {
+      "question": "Tysiące CLOSE_WAIT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyciek połączeń — brak close()",
+        "B": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Port zajęty przez starą instancję lub inny proces"
+      },
+      "correct": "A",
+      "explanation": "CLOSE_WAIT = Twoja strona.",
+      "code": "Po kilku dniach serwis rzuca Too many open files."
+    },
+    {
+      "question": "Tysiące CLOSE_WAIT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp (adres lokalny)",
+        "B": "docker exec ss -tlnp",
+        "C": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "D": "ss -tanp state close-wait"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CLOSE_WAIT = Twoja strona.",
+      "code": "Po kilku dniach serwis rzuca Too many open files."
+    },
+    {
+      "question": "Tysiące CLOSE_WAIT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zatrzymanie starej instancji lub zmiana portu",
+        "B": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "C": "try-with-resources, oddawanie do puli",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CLOSE_WAIT = Twoja strona.",
+      "code": "Po kilku dniach serwis rzuca Too many open files."
+    },
+    {
+      "question": "ss bez procesów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Brak uprawnień do cudzych procesów",
+        "C": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "D": "Port zajęty przez starą instancję lub inny proces"
+      },
+      "correct": "B",
+      "explanation": "-p wymaga uprawnień.",
+      "code": "ss -tlnp nie pokazuje nazwy procesu."
+    },
+    {
+      "question": "ss bez procesów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uruchomić z sudo",
+        "B": "ss -tlnp (adres lokalny)",
+        "C": "docker exec ss -tlnp",
+        "D": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. -p wymaga uprawnień.",
+      "code": "ss -tlnp nie pokazuje nazwy procesu."
+    },
+    {
+      "question": "ss bez procesów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "sudo ss -tlnp",
+        "C": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "D": "Zatrzymanie starej instancji lub zmiana portu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. -p wymaga uprawnień.",
+      "code": "ss -tlnp nie pokazuje nazwy procesu."
+    },
+    {
+      "question": "Usługa na IPv6 tylko — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "C": "Nasłuch na ::1 lub [::] z IPV6_V6ONLY",
+        "D": "Port zajęty przez starą instancję lub inny proces"
+      },
+      "correct": "C",
+      "explanation": "Dual stack.",
+      "code": "curl 127.0.0.1:8080 refused, curl [::1]:8080 działa."
+    },
+    {
+      "question": "Usługa na IPv6 tylko — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp (adres lokalny)",
+        "B": "docker exec ss -tlnp",
+        "C": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "D": "ss -tlnp (adres [::1])"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dual stack.",
+      "code": "curl 127.0.0.1:8080 refused, curl [::1]:8080 działa."
+    },
+    {
+      "question": "Usługa na IPv6 tylko — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nasłuch na obu stosach",
+        "B": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "C": "server.address=0.0.0.0",
+        "D": "Zatrzymanie starej instancji lub zmiana portu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dual stack.",
+      "code": "curl 127.0.0.1:8080 refused, curl [::1]:8080 działa."
+    },
+    {
+      "question": "Dwa procesy na tym samym porcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Port zajęty przez starą instancję lub inny proces",
+        "B": "SO_REUSEPORT (świadome rozłożenie) lub różne adresy",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Aplikacja w kontenerze słucha na 127.0.0.1"
+      },
+      "correct": "B",
+      "explanation": "reuseport.",
+      "code": "ss pokazuje dwa LISTEN na :8080."
+    },
+    {
+      "question": "Dwa procesy na tym samym porcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp (adres lokalny)",
+        "B": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "C": "docker exec ss -tlnp",
+        "D": "ss -tlnp"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. reuseport.",
+      "code": "ss pokazuje dwa LISTEN na :8080."
+    },
+    {
+      "question": "Dwa procesy na tym samym porcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Zatrzymanie starej instancji lub zmiana portu",
+        "C": "Świadoma konfiguracja",
+        "D": "Bind na 0.0.0.0 lub konkretny interfejs"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. reuseport.",
+      "code": "ss pokazuje dwa LISTEN na :8080."
+    },
+    {
+      "question": "Port zajęty po restarcie mimo braku procesu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Gniazda TIME_WAIT bez SO_REUSEADDR",
+        "C": "Port zajęty przez starą instancję lub inny proces",
+        "D": "Aplikacja w kontenerze słucha na 127.0.0.1"
+      },
+      "correct": "B",
+      "explanation": "TIME_WAIT 60 s.",
+      "code": "Bind się nie udaje przez minutę po zabiciu procesu."
+    },
+    {
+      "question": "Port zajęty po restarcie mimo braku procesu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker exec ss -tlnp",
+        "B": "ss -tlnp (adres lokalny)",
+        "C": "ss -tan state time-wait sport = :PORT",
+        "D": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. TIME_WAIT 60 s.",
+      "code": "Bind się nie udaje przez minutę po zabiciu procesu."
+    },
+    {
+      "question": "Port zajęty po restarcie mimo braku procesu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SO_REUSEADDR (domyślne w serwerach Java)",
+        "B": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "C": "Zatrzymanie starej instancji lub zmiana portu",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. TIME_WAIT 60 s.",
+      "code": "Bind się nie udaje przez minutę po zabiciu procesu."
+    },
+    {
+      "question": "Nieznany proces nasłuchuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Port zajęty przez starą instancję lub inny proces",
+        "B": "Nasłuch na 127.0.0.1",
+        "C": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "D": "Nieznana usługa — możliwy backdoor"
+      },
+      "correct": "D",
+      "explanation": "Inwentaryzacja.",
+      "code": "Audyt: na serwerze słucha coś na 0.0.0.0:4444."
+    },
+    {
+      "question": "Nieznany proces nasłuchuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp (adres lokalny)",
+        "B": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "C": "ss -tlnp, lsof -p, ścieżka binarki",
+        "D": "docker exec ss -tlnp"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Inwentaryzacja.",
+      "code": "Audyt: na serwerze słucha coś na 0.0.0.0:4444."
+    },
+    {
+      "question": "Nieznany proces nasłuchuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "B": "Zatrzymanie starej instancji lub zmiana portu",
+        "C": "server.address=0.0.0.0",
+        "D": "Analiza i usunięcie, incydent"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Inwentaryzacja.",
+      "code": "Audyt: na serwerze słucha coś na 0.0.0.0:4444."
+    },
+    {
+      "question": "Windows: port zajęty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Inny proces (często System/IIS/Docker)",
+        "C": "Port zajęty przez starą instancję lub inny proces",
+        "D": "Aplikacja w kontenerze słucha na 127.0.0.1"
+      },
+      "correct": "B",
+      "explanation": "Get-NetTCPConnection.",
+      "code": "Na laptopie dewelopera port 8080 zajęty."
+    },
+    {
+      "question": "Windows: port zajęty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "netstat -ano | findstr :8080, Get-Process -Id",
+        "B": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "C": "ss -tlnp (adres lokalny)",
+        "D": "docker exec ss -tlnp"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Get-NetTCPConnection.",
+      "code": "Na laptopie dewelopera port 8080 zajęty."
+    },
+    {
+      "question": "Windows: port zajęty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Zatrzymanie starej instancji lub zmiana portu",
+        "C": "Zatrzymanie procesu lub zmiana portu",
+        "D": "Bind na 0.0.0.0 lub konkretny interfejs"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Get-NetTCPConnection.",
+      "code": "Na laptopie dewelopera port 8080 zajęty."
+    },
+    {
+      "question": "Pula bazy wyczerpana — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "B": "Port zajęty przez starą instancję lub inny proces",
+        "C": "Nasłuch na 127.0.0.1",
+        "D": "Połączenia przetrzymywane przez zapytania lub wyciek"
+      },
+      "correct": "D",
+      "explanation": "Pula ≠ sieć.",
+      "code": "HikariCP: Connection is not available, request timed out."
+    },
+    {
+      "question": "Pula bazy wyczerpana — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tan dport = :5432 (liczba ESTAB), metryki puli",
+        "B": "docker exec ss -tlnp",
+        "C": "ss -tlnp (adres lokalny)",
+        "D": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pula ≠ sieć.",
+      "code": "HikariCP: Connection is not available, request timed out."
+    },
+    {
+      "question": "Pula bazy wyczerpana — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "server.address=0.0.0.0",
+        "B": "Naprawa wycieku, timeouty zapytań",
+        "C": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "D": "Zatrzymanie starej instancji lub zmiana portu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pula ≠ sieć.",
+      "code": "HikariCP: Connection is not available, request timed out."
+    },
+    {
+      "question": "Dużo SYN-RECV — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Zalew SYN (DoS) lub klienci nie kończą handshake’u",
+        "C": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "D": "Port zajęty przez starą instancję lub inny proces"
+      },
+      "correct": "B",
+      "explanation": "Kolejka SYN.",
+      "code": "Serwer ma tysiące gniazd SYN-RECV."
+    },
+    {
+      "question": "Dużo SYN-RECV — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tan state syn-recv",
+        "B": "ss -tlnp (adres lokalny)",
+        "C": "docker exec ss -tlnp",
+        "D": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kolejka SYN.",
+      "code": "Serwer ma tysiące gniazd SYN-RECV."
+    },
+    {
+      "question": "Dużo SYN-RECV — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zatrzymanie starej instancji lub zmiana portu",
+        "B": "server.address=0.0.0.0",
+        "C": "SYN cookies, ochrona DDoS",
+        "D": "Bind na 0.0.0.0 lub konkretny interfejs"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kolejka SYN.",
+      "code": "Serwer ma tysiące gniazd SYN-RECV."
+    },
+    {
+      "question": "Retransmisje na jednym połączeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "C": "Port zajęty przez starą instancję lub inny proces",
+        "D": "Straty pakietów na ścieżce"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: ss -i.",
+      "code": "ss -i pokazuje retrans rosnące i rto wysokie."
+    },
+    {
+      "question": "Retransmisje na jednym połączeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker exec ss -tlnp",
+        "B": "ss -tlnp (adres lokalny)",
+        "C": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "D": "ss -tni, mtr"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: ss -i.",
+      "code": "ss -i pokazuje retrans rosnące i rto wysokie."
+    },
+    {
+      "question": "Retransmisje na jednym połączeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zatrzymanie starej instancji lub zmiana portu",
+        "B": "Naprawa ścieżki",
+        "C": "server.address=0.0.0.0",
+        "D": "Bind na 0.0.0.0 lub konkretny interfejs"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: ss -i.",
+      "code": "ss -i pokazuje retrans rosnące i rto wysokie."
+    },
+    {
+      "question": "Usługa słucha na złym interfejsie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nasłuch na 127.0.0.1",
+        "B": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "C": "Bind do konkretnego adresu z konfiguracji",
+        "D": "Port zajęty przez starą instancję lub inny proces"
+      },
+      "correct": "C",
+      "explanation": "Adres lokalny.",
+      "code": "Serwis słucha na adresie sieci zarządzania zamiast produkcyjnej."
+    },
+    {
+      "question": "Usługa słucha na złym interfejsie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp",
+        "B": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "C": "docker exec ss -tlnp",
+        "D": "ss -tlnp (adres lokalny)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Adres lokalny.",
+      "code": "Serwis słucha na adresie sieci zarządzania zamiast produkcyjnej."
+    },
+    {
+      "question": "Usługa słucha na złym interfejsie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Właściwy adres w konfiguracji",
+        "B": "Zatrzymanie starej instancji lub zmiana portu",
+        "C": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Adres lokalny.",
+      "code": "Serwis słucha na adresie sieci zarządzania zamiast produkcyjnej."
+    },
+    {
+      "question": "UDP bez odbiorcy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Port zajęty przez starą instancję lub inny proces",
+        "B": "Nasłuch na 127.0.0.1",
+        "C": "Aplikacja w kontenerze słucha na 127.0.0.1",
+        "D": "Brak gniazda UDP na porcie lub na adresie"
+      },
+      "correct": "D",
+      "explanation": "ICMP port unreachable.",
+      "code": "Klient UDP nie dostaje odpowiedzi, serwer „działa”."
+    },
+    {
+      "question": "UDP bez odbiorcy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ss -tlnp (adres lokalny)",
+        "B": "ss -tlnp / lsof -iTCP:PORT -sTCP:LISTEN",
+        "C": "ss -ulnp",
+        "D": "docker exec ss -tlnp"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. ICMP port unreachable.",
+      "code": "Klient UDP nie dostaje odpowiedzi, serwer „działa”."
+    },
+    {
+      "question": "UDP bez odbiorcy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Bind na 0.0.0.0 lub konkretny interfejs",
+        "B": "Poprawny bind UDP",
+        "C": "server.address=0.0.0.0",
+        "D": "Zatrzymanie starej instancji lub zmiana portu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. ICMP port unreachable.",
+      "code": "Klient UDP nie dostaje odpowiedzi, serwer „działa”."
+    },
+    {
+      "question": "Co pokazuje ss -tlnp?",
+      "options": {
+        "A": "Gniazda TCP w stanie LISTEN z numerami i procesami",
+        "B": "Reguły zapory",
+        "C": "Wszystkie połączenia UDP",
+        "D": "Tablicę routingu"
+      },
+      "correct": "A",
+      "explanation": "t=TCP, l=listen, n=numerycznie, p=proces."
+    },
+    {
+      "question": "Co oznacza Recv-Q w stanie LISTEN?",
+      "options": {
+        "A": "Liczbę bajtów nieodczytanych",
+        "B": "Liczbę połączeń czekających na accept()",
+        "C": "Rozmiar backlogu",
+        "D": "Liczbę retransmisji"
+      },
+      "correct": "B",
+      "explanation": "Kolejka accept."
+    },
+    {
+      "question": "Co oznacza Send-Q w stanie LISTEN?",
+      "options": {
+        "A": "Liczbę klientów",
+        "B": "Port",
+        "C": "Rozmiar kolejki (backlog)",
+        "D": "Bajty niepotwierdzone"
+      },
+      "correct": "C",
+      "explanation": "listen(fd, backlog)."
+    },
+    {
+      "question": "Co oznacza Recv-Q w stanie ESTAB?",
+      "options": {
+        "A": "Retransmisje",
+        "B": "Okno nadawcy",
+        "C": "Połączenia w kolejce",
+        "D": "Bajty odebrane przez jądro, nieodczytane przez aplikację"
+      },
+      "correct": "D",
+      "explanation": "Aplikacja nie czyta."
+    },
+    {
+      "question": "Co oznacza Send-Q w stanie ESTAB?",
+      "options": {
+        "A": "Liczbę gniazd",
+        "B": "Backlog",
+        "C": "Bajty nieodczytane",
+        "D": "Bajty wysłane, ale niepotwierdzone (lub jeszcze niewysłane)"
+      },
+      "correct": "D",
+      "explanation": "Czekają na ACK."
+    },
+    {
+      "question": "Co znaczy nasłuch na 127.0.0.1?",
+      "options": {
+        "A": "Usługa dostępna tylko lokalnie",
+        "B": "Na wszystkich interfejsach",
+        "C": "Tylko UDP",
+        "D": "Tylko IPv6"
+      },
+      "correct": "A",
+      "explanation": "Loopback."
+    },
+    {
+      "question": "Jaki objaw daje połączenie z portem, na którym nic nie słucha?",
+      "options": {
+        "A": "Unknown host",
+        "B": "Timeout",
+        "C": "Connection refused (RST)",
+        "D": "No route to host"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 5555."
+    },
+    {
+      "question": "Która strona połączenia trafia do TIME_WAIT?",
+      "options": {
+        "A": "Zawsze klient",
+        "B": "Ta, która zamyka pierwsza",
+        "C": "Zawsze serwer",
+        "D": "Żadna"
+      },
+      "correct": "B",
+      "explanation": "Aktywne zamknięcie."
+    },
+    {
+      "question": "Jak długo trwa TIME_WAIT w Linuksie?",
+      "options": {
+        "A": "60 s",
+        "B": "2 s",
+        "C": "2 h",
+        "D": "5 min"
+      },
+      "correct": "A",
+      "explanation": "2×MSL."
+    },
+    {
+      "question": "Co zwykle oznacza rosnąca liczba CLOSE_WAIT?",
+      "options": {
+        "A": "Atak SYN",
+        "B": "Dobry stan",
+        "C": "Problem sieci",
+        "D": "Aplikacja nie zamyka połączeń (wyciek)"
+      },
+      "correct": "D",
+      "explanation": "close() nie wywołane."
+    },
+    {
+      "question": "Jaki błąd zgłasza klient przy wyczerpaniu portów efemerycznych?",
+      "options": {
+        "A": "Connection refused",
+        "B": "Cannot assign requested address",
+        "C": "Broken pipe",
+        "D": "Address already in use"
+      },
+      "correct": "B",
+      "explanation": "EADDRNOTAVAIL."
+    },
+    {
+      "question": "Który parametr jądra ogranicza backlog listen()?",
+      "options": {
+        "A": "vm.swappiness",
+        "B": "net.ipv4.ip_forward",
+        "C": "net.core.somaxconn",
+        "D": "net.ipv4.tcp_syncookies"
+      },
+      "correct": "C",
+      "explanation": "Przycina backlog."
+    },
+    {
+      "question": "Który parametr Tomcata ustala backlog?",
+      "options": {
+        "A": "server.tomcat.accept-count",
+        "B": "server.address",
+        "C": "server.tomcat.max-threads",
+        "D": "server.port"
+      },
+      "correct": "A",
+      "explanation": "Domyślnie 100."
+    },
+    {
+      "question": "Co pokazuje rwnd_limited w ss -i?",
+      "options": {
+        "A": "Liczbę retransmisji",
+        "B": "MSS",
+        "C": "RTT",
+        "D": "Ułamek czasu, gdy nadawcę ograniczało okno odbiorcy"
+      },
+      "correct": "D",
+      "explanation": "Wolny odbiorca."
+    },
+    {
+      "question": "Jak znaleźć proces na porcie 8080 przez lsof?",
+      "options": {
+        "A": "lsof /8080",
+        "B": "lsof -p 8080",
+        "C": "lsof -nP -iTCP:8080 -sTCP:LISTEN",
+        "D": "lsof -U"
+      },
+      "correct": "C",
+      "explanation": "-i z filtrem."
+    },
+    {
+      "question": "Jaki odpowiednik ss -tanp jest w Windows PowerShell?",
+      "options": {
+        "A": "Test-Path",
+        "B": "Get-NetTCPConnection",
+        "C": "Get-NetAdapter",
+        "D": "Get-NetRoute"
+      },
+      "correct": "B",
+      "explanation": "OwningProcess."
+    },
+    {
+      "question": "Jaki błąd dało bind drugiego procesu na 8080 w laboratorium?",
+      "options": {
+        "A": "Connection refused",
+        "B": "Network unreachable",
+        "C": "Permission denied",
+        "D": "OSError: [Errno 98] Address in use"
+      },
+      "correct": "D",
+      "explanation": "EADDRINUSE."
+    },
+    {
+      "question": "Jakie Recv-Q miał LISTEN 7070 w laboratorium?",
+      "options": {
+        "A": "3",
+        "B": "0",
+        "C": "6",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "backlog + 1."
+    },
+    {
+      "question": "Ilu klientów do 7070 zostało w SYN-SENT w laboratorium?",
+      "options": {
+        "A": "6",
+        "B": "3",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "Pełna kolejka."
+    },
+    {
+      "question": "Ile gniazd TIME-WAIT miał serwer zamykający pierwszy w laboratorium?",
+      "options": {
+        "A": "60",
+        "B": "0",
+        "C": "7",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Aktywne zamknięcie."
+    },
+    {
+      "question": "Która usługa jest dostępna tylko lokalnie?",
+      "options": {
+        "A": "8080",
+        "B": "9090",
+        "C": "6060",
+        "D": "7070"
+      },
+      "correct": "B",
+      "explanation": "127.0.0.1.",
+      "code": "ss -tlnp z laboratorium:\nState  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                         \nLISTEN 0      128        127.0.0.1:9090      0.0.0.0:*    users:((\"python3\",pid=18,fd=3))\nLISTEN 0      16           0.0.0.0:6060      0.0.0.0:*    users:((\"python3\",pid=20,fd=3))\nLISTEN 3      2            0.0.0.0:7070      0.0.0.0:*    users:((\"python3\",pid=19,fd=3))\nLISTEN 0      128          0.0.0.0:8080      0.0.0.0:*    users:((\"python3\",pid=17,fd=3))\nKtóre usługi są osiągalne z innej maszyny, a która tylko lokalnie? Która ma problem z kolejką?"
+    },
+    {
+      "question": "Która usługa ma pełną kolejkę accept?",
+      "options": {
+        "A": "7070",
+        "B": "9090",
+        "C": "8080",
+        "D": "6060"
+      },
+      "correct": "A",
+      "explanation": "Recv-Q > Send-Q.",
+      "code": "ss -tlnp z laboratorium:\nState  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                         \nLISTEN 0      128        127.0.0.1:9090      0.0.0.0:*    users:((\"python3\",pid=18,fd=3))\nLISTEN 0      16           0.0.0.0:6060      0.0.0.0:*    users:((\"python3\",pid=20,fd=3))\nLISTEN 3      2            0.0.0.0:7070      0.0.0.0:*    users:((\"python3\",pid=19,fd=3))\nLISTEN 0      128          0.0.0.0:8080      0.0.0.0:*    users:((\"python3\",pid=17,fd=3))\nKtóre usługi są osiągalne z innej maszyny, a która tylko lokalnie? Która ma problem z kolejką?"
+    },
+    {
+      "question": "Ile połączeń mieści kolejka accept przy backlogu 2 w Linuksie?",
+      "options": {
+        "A": "6",
+        "B": "2",
+        "C": "3",
+        "D": "128"
+      },
+      "correct": "C",
+      "explanation": "backlog + 1.",
+      "code": "Sześciu klientów połączyło się z 7070 (backlog 2, bez accept). Po stronie klienta: ESTAB 3, SYN-SENT 3. Wyjaśnij, dlaczego ESTAB jest więcej niż backlog, i co zobaczą klienci w SYN-SENT."
+    },
+    {
+      "question": "Jaki objaw mają klienci ponad kolejkę?",
+      "options": {
+        "A": "Unknown host",
+        "B": "Natychmiastowy sukces",
+        "C": "Connection refused",
+        "D": "Timeout połączenia"
+      },
+      "correct": "D",
+      "explanation": "SYN ignorowany.",
+      "code": "Sześciu klientów połączyło się z 7070 (backlog 2, bez accept). Po stronie klienta: ESTAB 3, SYN-SENT 3. Wyjaśnij, dlaczego ESTAB jest więcej niż backlog, i co zobaczą klienci w SYN-SENT."
+    },
+    {
+      "question": "Która strona jest wąskim gardłem?",
+      "options": {
+        "A": "DNS",
+        "B": "Klient",
+        "C": "Sieć",
+        "D": "Serwer (nie czyta danych)"
+      },
+      "correct": "D",
+      "explanation": "Recv-Q.",
+      "code": "Połączenie 6060: serwer Recv-Q 126392, klient Send-Q 23128, ss -i klienta: backoff 3, rwnd_limited 98.5%. Która strona jest wąskim gardłem i co zrobić?"
+    },
+    {
+      "question": "Co oznacza wysoki rwnd_limited?",
+      "options": {
+        "A": "Nadawca czekał na okno odbiorcy",
+        "B": "Zły routing",
+        "C": "Mały MSS",
+        "D": "Straty pakietów"
+      },
+      "correct": "A",
+      "explanation": "Wolny odbiorca.",
+      "code": "Połączenie 6060: serwer Recv-Q 126392, klient Send-Q 23128, ss -i klienta: backoff 3, rwnd_limited 98.5%. Która strona jest wąskim gardłem i co zrobić?"
+    },
+    {
+      "question": "Na co wskazują rosnące retrans i rto przy pustym Recv-Q odbiorcy?",
+      "options": {
+        "A": "Zły DNS",
+        "B": "Port zamknięty",
+        "C": "Straty w sieci",
+        "D": "Wolną aplikację odbiorcy"
+      },
+      "correct": "C",
+      "explanation": "Ścieżka.",
+      "code": "Klient 10.60.0.2:53728 ma Send-Q 23128 B, a odbiorca ma pusty Recv-Q, ss -i pokazuje rosnące retrans i rto 1600 ms. Czym różni się ta sytuacja od laboratorium?"
+    },
+    {
+      "question": "Które narzędzie użyć dalej?",
+      "options": {
+        "A": "dig",
+        "B": "mtr i tcpdump po obu stronach",
+        "C": "ip neigh",
+        "D": "lsof"
+      },
+      "correct": "B",
+      "explanation": "Ścieżka i pakiety.",
+      "code": "Klient 10.60.0.2:53728 ma Send-Q 23128 B, a odbiorca ma pusty Recv-Q, ss -i pokazuje rosnące retrans i rto 1600 ms. Czym różni się ta sytuacja od laboratorium?"
+    },
+    {
+      "question": "Gdzie trafia TIME_WAIT?",
+      "options": {
+        "A": "Zawsze do serwera",
+        "B": "Do obu",
+        "C": "Do strony zamykającej pierwsza",
+        "D": "Zawsze do klienta"
+      },
+      "correct": "C",
+      "explanation": "Aktywne zamknięcie.",
+      "code": "Po 5 krótkich połączeniach do 8080 (serwer zamyka pierwszy): TIME-WAIT serwer 7, klient 0. Co zmieniłoby się, gdyby to klient zamykał pierwszy, i kiedy to jest problem?"
+    },
+    {
+      "question": "Jaki błąd zgłosi klient bez wolnych portów?",
+      "options": {
+        "A": "Connection reset",
+        "B": "No route to host",
+        "C": "Address already in use",
+        "D": "Cannot assign requested address"
+      },
+      "correct": "D",
+      "explanation": "EADDRNOTAVAIL.",
+      "code": "Po 5 krótkich połączeniach do 8080 (serwer zamyka pierwszy): TIME-WAIT serwer 7, klient 0. Co zmieniłoby się, gdyby to klient zamykał pierwszy, i kiedy to jest problem?"
+    },
+    {
+      "question": "Ile portów ma zakres 32768–60999?",
+      "options": {
+        "A": "28232",
+        "B": "65535",
+        "C": "32768",
+        "D": "28231"
+      },
+      "correct": "A",
+      "explanation": "Włącznie.",
+      "code": "Policz: zakres portów efemerycznych 32768–60999, TIME_WAIT 60 s. Ile nowych połączeń na sekundę do jednego celu (adres:port) może otwierać klient bez wyczerpania portów?"
+    },
+    {
+      "question": "Ile połączeń/s przy TIME_WAIT 60 s?",
+      "options": {
+        "A": "ok. 28 000",
+        "B": "ok. 470",
+        "C": "ok. 60",
+        "D": "ok. 4 700"
+      },
+      "correct": "B",
+      "explanation": "28232 / 60.",
+      "code": "Policz: zakres portów efemerycznych 32768–60999, TIME_WAIT 60 s. Ile nowych połączeń na sekundę do jednego celu (adres:port) może otwierać klient bez wyczerpania portów?"
+    },
+    {
+      "question": "Jakie polecenie dowodzi przyczyny?",
+      "options": {
+        "A": "ping",
+        "B": "docker exec … ss -tlnp",
+        "C": "curl -v",
+        "D": "docker ps"
+      },
+      "correct": "B",
+      "explanation": "Adres lokalny.",
+      "code": "Serwis Spring Boot w kontenerze: docker run -p 8080:8080, curl localhost:8080 z hosta kończy się „Connection reset by peer”. Jak udowodnić przyczynę jednym poleceniem i naprawić?"
+    },
+    {
+      "question": "Jaka poprawka?",
+      "options": {
+        "A": "Inny port",
+        "B": "Restart Dockera",
+        "C": "-p 127.0.0.1:8080:8080",
+        "D": "server.address=0.0.0.0"
+      },
+      "correct": "D",
+      "explanation": "Wszystkie interfejsy.",
+      "code": "Serwis Spring Boot w kontenerze: docker run -p 8080:8080, curl localhost:8080 z hosta kończy się „Connection reset by peer”. Jak udowodnić przyczynę jednym poleceniem i naprawić?"
+    },
+    {
+      "question": "Która strona ma błąd przy CLOSE_WAIT?",
+      "options": {
+        "A": "Partner",
+        "B": "Sieć",
+        "C": "Lokalna aplikacja (nie zamknęła)",
+        "D": "Zapora"
+      },
+      "correct": "C",
+      "explanation": "close() nie wywołane.",
+      "code": "Po tygodniu serwis rzuca „Too many open files”. ss -tanp pokazuje 9 800 gniazd CLOSE-WAIT do partner-api:443. Postaw diagnozę i wskaż miejsce w kodzie do sprawdzenia."
+    },
+    {
+      "question": "Jak zapobiegać w Javie?",
+      "options": {
+        "A": "try-with-resources i zamykanie odpowiedzi",
+        "B": "tcp_tw_recycle",
+        "C": "Port 80",
+        "D": "Większy ulimit"
+      },
+      "correct": "A",
+      "explanation": "Zasoby.",
+      "code": "Po tygodniu serwis rzuca „Too many open files”. ss -tanp pokazuje 9 800 gniazd CLOSE-WAIT do partner-api:443. Postaw diagnozę i wskaż miejsce w kodzie do sprawdzenia."
+    },
+    {
+      "question": "Który filtr wybiera port zdalny?",
+      "options": {
+        "A": "dst",
+        "B": "src",
+        "C": "dport",
+        "D": "sport"
+      },
+      "correct": "C",
+      "explanation": "Destination port.",
+      "code": "Napisz filtry ss dla: (1) wszystkich ESTAB do PostgreSQL, (2) TIME-WAIT z lokalnego portu 8080, (3) szczegółów TCP do 10.0.0.5, (4) gniazd w SYN-RECV."
+    },
+    {
+      "question": "Która opcja pokazuje cwnd i rtt?",
+      "options": {
+        "A": "-e",
+        "B": "-i",
+        "C": "-p",
+        "D": "-s"
+      },
+      "correct": "B",
+      "explanation": "Internal TCP info.",
+      "code": "Napisz filtry ss dla: (1) wszystkich ESTAB do PostgreSQL, (2) TIME-WAIT z lokalnego portu 8080, (3) szczegółów TCP do 10.0.0.5, (4) gniazd w SYN-RECV."
+    },
+    {
+      "question": "Która kolumna netstat -ano zawiera PID?",
+      "options": {
+        "A": "Ostatnia",
+        "B": "Pierwsza",
+        "C": "Brak PID",
+        "D": "Druga"
+      },
+      "correct": "A",
+      "explanation": "-o.",
+      "code": "Na Windows serwis nie startuje: port 8080 zajęty. Podaj dwa sposoby znalezienia procesu i zakończ go bezpiecznie."
+    },
+    {
+      "question": "Które polecenie PowerShell zwraca OwningProcess?",
+      "options": {
+        "A": "Get-Service",
+        "B": "Get-NetRoute",
+        "C": "Get-NetIPAddress",
+        "D": "Get-NetTCPConnection"
+      },
+      "correct": "D",
+      "explanation": "Windows.",
+      "code": "Na Windows serwis nie startuje: port 8080 zajęty. Podaj dwa sposoby znalezienia procesu i zakończ go bezpiecznie."
+    }
+  ]
 }
