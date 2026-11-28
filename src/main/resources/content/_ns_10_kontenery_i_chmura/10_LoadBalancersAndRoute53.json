@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "„Po wdrożeniu ALB zwraca 502”",
+      "body": "To jedno z najczęstszych zgłoszeń w AWS: wdrożenie przeszło, kontenery działają, a użytkownicy dostają 502 Bad Gateway, 503 Service Unavailable albo 504 Gateway Timeout. Każdy z tych kodów generuje load balancer, nie aplikacja — i każdy ma inną przyczynę: brak zdrowych celów, zerwane połączenie z celem, przekroczony czas odpowiedzi. Access logi ALB i konfiguracja health checków zawierają odpowiedź, jeśli wiesz, gdzie patrzeć.\n\nW tej lekcji poznasz ALB (L7) i NLB (L4), target groups i health checki, deregistration delay, idle timeout i keep-alive, X-Forwarded-For i Proxy Protocol, a także Route 53: rekordy alias, polityki routingu (simple, weighted, failover, latency) i health checki. Laboratorium to symulowany ALB na prawdziwych gniazdach TCP: grupa docelowa, health checki i keep-alive do celów, logi w formacie access logów ALB — oraz pięć scenariuszy po wdrożeniu, nagłówek PROXY protocol v2 i symulacja polityk Route 53.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "ALB, NLB i target groups",
+      "body": "Application Load Balancer działa w warstwie 7: terminuje TLS, czyta HTTP, routuje po hoście, ścieżce, nagłówkach i metodzie do target groups (instancje, adresy IP, Lambda), dodaje X-Forwarded-For/Proto/Port, obsługuje HTTP/2 i WebSocket, integruje WAF i uwierzytelnianie (OIDC/Cognito). Network Load Balancer działa w warstwie 4: przekazuje połączenia TCP/UDP/TLS, ma statyczne adresy (EIP per AZ), bardzo małe opóźnienia, może zachować adres źródłowy klienta lub przekazać go przez Proxy Protocol v2.\n\nTarget group to zbiór celów z portem, protokołem i health checkiem (ścieżka, port, matcher kodów, interval, timeout, healthy/unhealthy threshold). LB wysyła ruch tylko do celów healthy; gdy żaden nie jest zdrowy, ALB zwraca 503 (a przy konfiguracji „fail open” — ruch do wszystkich). Deregistration delay (domyślnie 300 s) to czas, przez który wyrejestrowywany cel dokańcza otwarte połączenia, zanim LB je zamknie.",
+      "code": null,
+      "image": "netsec/ns10-10-1.svg",
+      "imageAlt": "ALB i NLB. ALB (L7): TLS, host, ścieżka: X-Forwarded-*: WAF, OIDC. NLB (L4): TCP/UDP/TLS: statyczne IP: adres klienta / PROXY v2. Target group: health check: deregistration delay: slow start. Ruch tylko do celów healthy."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Recepcjonista hotelu",
+      "body": "ALB to recepcjonista, który przyjmuje gości (TLS, HTTP), czyta ich prośbę i kieruje do właściwego działu (target group) — ale tylko do pracowników, którzy przy porannym obchodzie (health check) odpowiedzieli „jestem gotowy”. Jeśli nikt nie zgłosił gotowości — „przepraszamy, nieczynne” (503). Jeśli pracownik w połowie rozmowy rozłączył telefon — „błąd połączenia” (502). Jeśli myśli zbyt długo — „przekroczono czas” (504). NLB to centrala telefoniczna, która tylko łączy rozmowy, nie słuchając, o czym są.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Pięć scenariuszy po wdrożeniu",
+      "body": "Symulowany ALB z laboratorium:\n\n1. Nowa wersja słucha na innym porcie niż port target group: health check → unhealthy (TimeoutError); żądanie → 503 (brak zdrowych celów).\n2. Health check na ścieżkę wymagającą logowania (302 na /login) przy matcherze 200: unhealthy (HTTP 302); żądanie → 503.\n3. Cel zamyka bezczynne połączenia keep-alive po 1,5 s, a LB trzyma je do 60 s: kolejne żądania co 2 s → 200, 502, 200, 502 — co drugie trafia na połączenie zamknięte przez cel.\n4. Cel odpowiada po 3 s przy timeoutcie 2 s: 504 po 2028 ms.\n5. Naprawa: keep-alive celu 75 s > idle timeout LB 60 s, dwa zdrowe cele: 200 (v5), 200 (v1), 200 (v5), 200 (v1).\n\nFragmenty access logów (pola: client:port target:port request_processing_time target_processing_time response_processing_time elb_status_code target_status_code …):\n503: 203.0.113.77:51514 - 0.000 -1 0.000 503 - 34 … GET https://shop.example:443/orders HTTP/1.1\n502: 203.0.113.77:51514 127.0.0.1:52821 0.000 -1 0.000 502 - 34 … GET https://shop.example:443/b HTTP/1.1\n504: 203.0.113.77:51514 127.0.0.1:52827 0.000 -1 0.000 504 - 34 … GET https://shop.example:443/report HTTP/1.1",
+      "code": null,
+      "image": "netsec/ns10-10-2.svg",
+      "imageAlt": "Pięć scenariuszy. 503: zły port: health 302: brak zdrowych celów. 502: keep-alive celu 1,5 s: 200, 502, 200, 502: zerwane połączenie. 504 / 200: cel 3 s > 2 s → 504: keep-alive 75 s: 2 cele → 200. Symulowany ALB na gniazdach TCP."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Target group, health check i Spring Boot",
+      "body": "Konfiguracja health checku i atrybutów target group dla aplikacji Spring oraz ustawienia serwera zgodne z ALB.",
+      "code": "resource \"aws_lb_target_group\" \"api\" {\n  port = 8080  protocol = \"HTTP\"  target_type = \"ip\"  vpc_id = aws_vpc.main.id\n  deregistration_delay = 30                      # dopasuj do czasu najdłuższych żądań\n  health_check {\n    path = \"/actuator/health/readiness\"  matcher = \"200\"\n    interval = 10  timeout = 5  healthy_threshold = 2  unhealthy_threshold = 3\n  }\n}\nresource \"aws_lb\" \"shop\" { load_balancer_type = \"application\"  idle_timeout = 60\n  access_logs { bucket = aws_s3_bucket.alb_logs.id  enabled = true } }\n\n# application.properties — serwer trzyma keep-alive DŁUŻEJ niż idle timeout ALB\nserver.tomcat.keep-alive-timeout=75s\nserver.tomcat.connection-timeout=75s\nserver.shutdown=graceful\nspring.lifecycle.timeout-per-shutdown-phase=25s\nserver.forward-headers-strategy=native\nmanagement.endpoint.health.probes.enabled=true"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: mini-ALB na gniazdach TCP",
+      "body": "Skrypt Pythona uruchamia cele HTTP/1.1 z konfigurowalnym keep-alive, opóźnieniem i odpowiedzią health checku oraz load balancer z pulą połączeń keep-alive, health checkami z progami, timeoutem celu i logami w formacie ALB.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_10_lb_lab.py\n\n1 zły port:            health unhealthy (TimeoutError) → 503\n2 health check 302:    health unhealthy (HTTP 302) → 503\n3 keep-alive celu 1,5 s: 200, 502, 200, 502\n4 cel 3 s, timeout 2 s: 504 po 2028 ms\n5 keep-alive 75 s, 2 cele: 200/v5, 200/v1, 200/v5, 200/v1\n  nagłówki w celu: X-Forwarded-For=203.0.113.77, X-Forwarded-Proto=https\nPROXY v2: 0d0a0d0a000d0a515549540a2111000ccb00714d0a000b0ac93a20fb → PROXY TCP/IPv4 203.0.113.77:51514 → 10.0.11.10:8443 (28 B)\nRoute 53 weighted 90/10 (10 000 zapytań): blue 9010, green 990\nRoute 53 failover: primary zdrowy → 203.0.113.10 (PRIMARY); primary niezdrowy → 198.51.100.10 (SECONDARY)\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "502/503/504 po wdrożeniu — procedura",
+      "body": "1. Kod i pola access logu: elb_status_code vs target_status_code. Kod od ALB z target_status_code „-” = problem połączenia z celem (502/504) lub brak celów (503); kod od celu (np. 500) = aplikacja.\n2. 503: konsola/CLI target health (aws elbv2 describe-target-health) — unhealthy z jakim powodem (Target.Timeout, Target.ResponseCodeMismatch, Target.FailedHealthChecks)? Port, ścieżka, matcher, SG celu wpuszcza ruch od SG ALB?\n3. 502: zerwane połączenie z celem — keep-alive celu krótszy niż idle timeout ALB (scenariusz 3), aplikacja zamykana bez graceful shutdown, odpowiedź niezgodna z HTTP, cel odrzuca TLS.\n4. 504: target_processing_time ≈ idle timeout lub timeout — wolne żądania, zawieszona aplikacja, brak odpowiedzi na health check i ruch.\n5. Wdrożenie: deregistration delay i graceful shutdown (żądania w toku kończą się przed zabiciem kontenera), slow start dla nowych celów.\n6. Weryfikacja: kody w CloudWatch (HTTPCode_ELB_5XX_Count vs HTTPCode_Target_5XX_Count), TargetResponseTime, UnHealthyHostCount.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Idle timeout, keep-alive i 502",
+      "body": "ALB utrzymuje połączenia keep-alive do celów i ponownie ich używa. Jeśli cel zamknie bezczynne połączenie wcześniej, niż ALB uzna je za bezczynne (idle timeout, domyślnie 60 s), może się zdarzyć, że ALB wyśle nowe żądanie na połączenie, które cel właśnie zamyka — odpowiedzią jest RST lub FIN bez odpowiedzi, a klient dostaje 502. W laboratorium cel z keep-alive 1,5 s przy żądaniach co 2 s dał sekwencję 200, 502, 200, 502; w produkcji objaw jest sporadyczny i rośnie przy niskim ruchu (więcej bezczynnych połączeń). Zasada AWS: keep-alive celu większy niż idle timeout LB.\n\nTomcat (Spring Boot) domyślnie zamyka bezczynne połączenia po connectionTimeout/keepAliveTimeout (domyślnie 60 s lub mniej w zależności od wersji i konektora), Node.js po 5 s, Gunicorn po 2 s — każdy z nich bez zmiany konfiguracji produkuje sporadyczne 502 za ALB. 504 (scenariusz 4: 2028 ms) to z kolei przekroczenie czasu odpowiedzi celu — rozwiązaniem jest szybsza aplikacja lub przetwarzanie asynchroniczne, a nie wydłużanie timeoutów w nieskończoność.",
+      "code": null,
+      "image": "netsec/ns10-10-3.svg",
+      "imageAlt": "Łańcuch czasów. Bezczynność: klient 50 s: < ALB 60 s: < cel 75 s. Wyłączanie: graceful 20 s: < stopTimeout 30 s: ≤ deregistration 35 s. Długie żądania: > idle timeout: → 504: 202 + zadanie w tle. Zamyka zawsze strona wcześniejsza."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Adres klienta i Route 53",
+      "body": "ALB przekazuje adres klienta w X-Forwarded-For (laboratorium: cel otrzymał 203.0.113.77 i X-Forwarded-Proto https), bo połączenie TCP do celu pochodzi z adresu ALB. NLB może zachować adres źródłowy (client IP preservation — cel widzi adres klienta, więc SG celu musi wpuszczać ruch z Internetu!) albo wysłać na początku połączenia nagłówek PROXY protocol v2: 12-bajtowa sygnatura, wersja/komenda, rodzina, długość i adresy — w laboratorium 28 B z adresem 203.0.113.77:51514. Backend musi go obsługiwać (Tomcat przez RemoteIpValve nie, ale nginx/HAProxy/Envoy tak); wysłany do nieprzygotowanej aplikacji psuje protokół.\n\nRoute 53: rekord alias wskazuje zasób AWS (ALB, CloudFront, S3) bez opłat za zapytania i działa także na wierzchołku strefy (example.com). Polityki: simple, weighted (laboratorium 90/10: blue 9010, green 990 na 10 000 zapytań — rozkład dotyczy odpowiedzi DNS, a nie żądań, bo resolwery cache’ują na TTL), failover (PRIMARY/SECONDARY z health checkiem: 203.0.113.10 (PRIMARY) / 198.51.100.10 (SECONDARY)), latency, geolocation, multivalue. Zmiany DNS propagują się z opóźnieniem TTL i cache JVM (05/03) — do natychmiastowego przełączania ruchu lepsze są wagi target groups w ALB.",
+      "code": null,
+      "image": "netsec/ns10-10-4.svg",
+      "imageAlt": "Adres klienta i DNS. ALB: X-Forwarded-For: zaufane proxy: forward-headers. NLB: client IP preservation: PROXY v2 (28 B): SG celu!. Route 53: alias, weighted 90/10: failover + health check: TTL i cache. Canary: wagi target groups zamiast DNS."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki load balancerów",
+      "body": "Health check na / zwracające 302 (logowanie) lub na endpoint zależny od bazy (awaria bazy wyłącza wszystkie cele — 503 zamiast degradacji), port health checku inny niż port aplikacji, SG celu bez reguły od SG ALB, zbyt agresywne progi (cel wypada przy jednym GC). Keep-alive aplikacji krótszy niż idle timeout ALB (sporadyczne 502), brak graceful shutdown i za krótki deregistration delay (502 przy każdym wdrożeniu), deregistration delay 300 s przy szybkich żądaniach (wolne wdrożenia).\n\nInne: ufanie X-Forwarded-For bez sprawdzenia, że żądanie przyszło od ALB (bezpośredni dostęp do celów), NLB z zachowaniem adresu i SG celu zezwalającą tylko na adres NLB (timeouty), Proxy Protocol włączony bez obsługi w aplikacji, długie zapytania raportowe przez ALB (504 po idle timeout), Route 53 weighted używane do szybkiego wycofania wdrożenia (cache DNS), failover bez health checku (nie przełączy), TTL 1 dzień przed migracją.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Spring Boot za ALB w praktyce",
+      "body": "Readiness jako health check target group (/actuator/health/readiness), liveness dla orkiestratora; server.shutdown=graceful z timeout-per-shutdown-phase mniejszym niż deregistration delay i stopTimeout zadania ECS/terminationGracePeriod poda. Keep-alive: server.tomcat.keep-alive-timeout=75s (lub więcej niż idle timeout ALB). Nagłówki: server.forward-headers-strategy=native (Tomcat RemoteIpValve) z internal-proxies obejmującymi podsieci ALB, by request.getRemoteAddr() i isSecure() były poprawne.\n\nDługie operacje (raporty, eksporty): zwracaj 202 i identyfikator zadania, a wynik udostępniaj osobno — inaczej 504 po idle timeout. WebSocket/SSE: idle timeout ALB dotyczy też tych połączeń — wysyłaj ping częściej niż idle timeout. Klienci HTTP w Javie łączący się z serwisami przez ALB: pula z maxIdleTime krótszym niż idle timeout ALB (60 s), żeby to klient zamykał bezczynne połączenia, a nie ALB w trakcie wysyłania żądania.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja produkująca 502, 503 i 504",
+      "body": "Health check na /, keep-alive krótszy niż idle timeout, brak graceful shutdown, raport synchronicznie przez ALB.",
+      "code": "health_check { path = \"/\"  matcher = \"200\" }       # / → 302 /login → wszystkie cele unhealthy → 503\nderegistration_delay = 0                              # wdrożenie zrywa żądania w toku → 502\n\n# application.properties\nserver.tomcat.keep-alive-timeout=5s                   # < idle timeout ALB 60 s → sporadyczne 502\n# brak server.shutdown=graceful\n\n@GetMapping(\"/report\")\nbyte[] report() { return reports.generate(); }        // 90 s → 504 po 60 s\n\n// klient w innym serwisie\nHttpClient.newHttpClient();                            // pula bez limitu bezczynności → wyścigi z idle timeout ALB"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Health check gotowości, keep-alive i asynchroniczne raporty",
+      "body": "Spójne czasy: keep-alive celu > idle timeout ALB > maxIdle klienta; graceful shutdown < deregistration delay; długie zadania asynchronicznie.",
+      "code": "health_check { path = \"/actuator/health/readiness\"  matcher = \"200\"  interval = 10  unhealthy_threshold = 3 }\nderegistration_delay = 30\nslow_start = 30\n\nserver.tomcat.keep-alive-timeout=75s\nserver.shutdown=graceful\nspring.lifecycle.timeout-per-shutdown-phase=20s\n\n@PostMapping(\"/reports\")\nResponseEntity<Void> start(@RequestBody ReportRequest r) {\n  var id = reports.submit(r);                                  // przetwarzanie w tle\n  return ResponseEntity.accepted().location(URI.create(\"/reports/\" + id)).build();   // 202\n}\n\n// klient: zamyka bezczynne połączenia przed ALB\nConnectionProvider p = ConnectionProvider.builder(\"partner\").maxIdleTime(Duration.ofSeconds(50)).build();"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "ALB (L7): TLS, routing po hoście/ścieżce, X-Forwarded-*, health checki per target group; NLB (L4): TCP/UDP/TLS, statyczne IP, zachowanie adresu lub Proxy Protocol v2. Kody ALB: 503 = brak zdrowych celów (port, ścieżka, matcher, SG), 502 = zerwane/niepoprawne połączenie z celem (keep-alive celu < idle timeout, wdrożenie bez graceful shutdown), 504 = cel za wolny. W access logu target_status_code „-” = problem LB↔cel. Keep-alive celu > idle timeout ALB (60 s), graceful shutdown < deregistration delay. Route 53: alias, weighted/failover/latency z health checkami, opóźnienie TTL i cache klientów.\n\nŹródła:\nAWS: Application Load Balancer — https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html\nAWS: Troubleshoot your Application Load Balancers (502/503/504) — https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-troubleshooting.html\nAWS: ALB access log entries — https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-access-logs.html\nAWS: Health checks for target groups — https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html\nAWS: NLB proxy protocol — https://docs.aws.amazon.com/elasticloadbalancing/latest/network/edit-target-group-attributes.html\nHAProxy: PROXY protocol specification — https://www.haproxy.org/download/2.9/doc/proxy-protocol.txt\nAWS: Route 53 routing policies — https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-policy.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "503 po wdrożeniu — przygotuj analizę i test poprawki.\nWszystkie żądania dostają 503, kontenery działają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: scenariusz 1–2.",
+      "solution": "Wniosek: Brak zdrowych celów: zły port lub ścieżka health checku.\nSprawdzenie: describe-target-health (powód).\nOdbiór: Poprawny port/ścieżka/matcher.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Health check 302 — przygotuj analizę i test poprawki.\nCele unhealthy z Target.ResponseCodeMismatch.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: scenariusz 2.",
+      "solution": "Wniosek: Health check na stronę z przekierowaniem do logowania.\nSprawdzenie: Ścieżka i matcher.\nOdbiór: /actuator/health/readiness, matcher 200.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sporadyczne 502 — przygotuj analizę i test poprawki.\nKilka 502 na tysiąc żądań, częściej w nocy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: scenariusz 3.",
+      "solution": "Wniosek: Keep-alive celu krótszy niż idle timeout ALB.\nSprawdzenie: Access logi: 502 z target_status_code -.\nOdbiór: keep-alive celu > 60 s.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "502 przy każdym wdrożeniu — przygotuj analizę i test poprawki.\nFala 502 przez kilkadziesiąt sekund przy rollout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wdrożenia.",
+      "solution": "Wniosek: Kontenery zabijane bez graceful shutdown / zbyt krótki deregistration delay.\nSprawdzenie: Czasy w logach i zdarzenia ECS.\nOdbiór: graceful shutdown, deregistration delay, stopTimeout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "504 na raportach — przygotuj analizę i test poprawki.\nRaporty powyżej 60 s kończą się 504.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: scenariusz 4.",
+      "solution": "Wniosek: Idle timeout ALB.\nSprawdzenie: target_processing_time w logach.\nOdbiór: Przetwarzanie asynchroniczne (202).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SG celu bez ALB — przygotuj analizę i test poprawki.\nCele unhealthy z Target.Timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/09.",
+      "solution": "Wniosek: SG celu nie wpuszcza ruchu od SG ALB.\nSprawdzenie: Reguły SG.\nOdbiór: Reguła inbound od SG ALB na port celu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Health check zależny od bazy — przygotuj analizę i test poprawki.\nAwaria bazy wyłączyła wszystkie cele i całą stronę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kaskada.",
+      "solution": "Wniosek: Health check sprawdza bazę.\nSprawdzenie: Konfiguracja endpointu.\nOdbiór: Readiness bez krytycznej zależności lub z degradacją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolne wdrożenia — przygotuj analizę i test poprawki.\nKażde wdrożenie trwa 6 minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Domyślnie 300 s.",
+      "solution": "Wniosek: Deregistration delay 300 s.\nSprawdzenie: Atrybuty target group.\nOdbiór: Delay dopasowany do najdłuższych żądań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Adres klienta w logach aplikacji — przygotuj analizę i test poprawki.\nWszystkie żądania z adresu 10.0.1.x.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: xff.",
+      "solution": "Wniosek: Brak obsługi X-Forwarded-For.\nSprawdzenie: Nagłówki żądania.\nOdbiór: forward-headers-strategy + zaufane proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NLB i SG celu — przygotuj analizę i test poprawki.\nPo zmianie na NLB z zachowaniem adresu połączenia timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NLB.",
+      "solution": "Wniosek: SG celu zezwala tylko na adres NLB, a widzi adresy klientów.\nSprawdzenie: Konfiguracja client IP preservation.\nOdbiór: Reguły SG dla adresów klientów lub wyłączenie preservation.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Proxy Protocol bez obsługi — przygotuj analizę i test poprawki.\nPo włączeniu Proxy Protocol aplikacja zwraca 400.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: PROXY v2.",
+      "solution": "Wniosek: Nagłówek PROXY przed HTTP.\nSprawdzenie: Przechwycenie pierwszych bajtów.\nOdbiór: Obsługa w proxy (nginx) lub wyłączenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WebSocket rozłącza się co minutę — przygotuj analizę i test poprawki.\nPołączenia WebSocket zrywane po 60 s ciszy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Długie połączenia.",
+      "solution": "Wniosek: Idle timeout ALB.\nSprawdzenie: Czas zerwania.\nOdbiór: Ping częściej niż idle timeout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Weighted do wycofania — przygotuj analizę i test poprawki.\nZmiana wag Route 53 na 0/100 nie przełącza ruchu przez wiele minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: Route 53.",
+      "solution": "Wniosek: Cache DNS (TTL, JVM).\nSprawdzenie: TTL rekordu.\nOdbiór: Wagi target groups ALB do szybkiego przełączania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Failover nie przełącza — przygotuj analizę i test poprawki.\nPrimary nie działa, a ruch dalej idzie na primary.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: failover.",
+      "solution": "Wniosek: Brak health checku na rekordzie failover.\nSprawdzenie: Konfiguracja rekordu.\nOdbiór: Health check Route 53.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alias vs CNAME na apex — przygotuj analizę i test poprawki.\nNie da się ustawić CNAME dla example.com na ALB.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Route 53.",
+      "solution": "Wniosek: CNAME niedozwolony na wierzchołku strefy.\nSprawdzenie: Typ rekordu.\nOdbiór: Rekord alias A/AAAA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HTTP 500 vs 502 — przygotuj analizę i test poprawki.\nZespół myli 500 z 502.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pola logu.",
+      "solution": "Wniosek: 500 generuje aplikacja (target_status_code 500), 502 — ALB.\nSprawdzenie: Access logi.\nOdbiór: Diagnoza po właściwej stronie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cel wypada po GC — przygotuj analizę i test poprawki.\nPojedyncze pauzy GC powodują wypadanie celów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Progi.",
+      "solution": "Wniosek: Agresywne progi i timeout health checku.\nSprawdzenie: Historia health.\nOdbiór: unhealthy_threshold ≥ 3, timeout 5 s.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient HTTP i 502 między serwisami — przygotuj analizę i test poprawki.\nSerwis A dostaje 502 z ALB serwisu B przy niskim ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Strona klienta.",
+      "solution": "Wniosek: Pula klienta trzyma połączenia dłużej niż idle timeout ALB.\nSprawdzenie: Czas bezczynności połączeń.\nOdbiór: maxIdleTime klienta < 60 s.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystkie cele unhealthy, ruch jednak idzie — przygotuj analizę i test poprawki.\nPrzy awarii wszystkich celów ALB wysyła ruch do wszystkich.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Fail open.",
+      "solution": "Wniosek: Fail open (wszystkie cele unhealthy).\nSprawdzenie: Dokumentacja zachowania.\nOdbiór: Monitoring UnHealthyHostCount.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak access logów — przygotuj analizę i test poprawki.\nNie da się ustalić przyczyny 502 sprzed tygodnia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obserwowalność.",
+      "solution": "Wniosek: Access logi wyłączone.\nSprawdzenie: Atrybuty LB.\nOdbiór: Logi do S3 + Athena.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Access log ALB: „203.0.113.77:51514 127.0.0.1:52821 0.000 -1 0.000 502 - 34 … GET https://shop.example:443/b HTTP/1.1”. Rozpisz pola i wskaż, kto wygenerował 502 i dlaczego target_processing_time = -1.",
+      "hint": "elb_status_code, target_status_code.",
+      "solution": "client:port 203.0.113.77:51514, target:port (cel), request_processing_time 0.000, target_processing_time -1 (brak odpowiedzi od celu — połączenie zamknięte/zerwane), response_processing_time 0.000, elb_status_code 502, target_status_code „-”. 502 wygenerował ALB, bo cel nie dał poprawnej odpowiedzi — w laboratorium cel zamknął połączenie keep-alive tuż przed żądaniem."
+    },
+    {
+      "prompt": "Scenariusz 3: keep-alive celu 1,5 s, żądania co 2 s, idle timeout LB 60 s → 200, 502, 200, 502. Wyjaśnij mechanizm i podaj ustawienia dla Tomcata za ALB.",
+      "hint": "Kto zamyka bezczynne połączenie.",
+      "solution": "LB trzyma połączenie w puli jako „żywe” do 60 s, cel zamyka je po 1,5 s — kolejne żądanie po 2 s trafia na zamknięte połączenie → 502; LB usuwa połączenie z puli, następne żądanie otwiera nowe → 200 (stąd przemienność). Tomcat: server.tomcat.keep-alive-timeout=75s (i connection-timeout), by to ALB (60 s) zamykał bezczynne połączenia pierwszy."
+    },
+    {
+      "prompt": "Po wdrożeniu describe-target-health zwraca dla wszystkich celów Target.ResponseCodeMismatch (health checks failed with these codes: [302]). Aplikacja Spring z Spring Security. Co zmienić?",
+      "hint": "Laboratorium: scenariusz 2.",
+      "solution": "Health check trafia w ścieżkę wymagającą logowania (302 do /login). Ustawić path=/actuator/health/readiness, matcher 200, w Spring Security permitAll dla /actuator/health/** (tylko health, bez szczegółów), management.endpoint.health.probes.enabled=true. Laboratorium: unhealthy (HTTP 302) → 503."
+    },
+    {
+      "prompt": "Wdrożenie ECS: deregistration delay 300 s, stopTimeout 30 s, Spring bez graceful shutdown. Przy każdym wdrożeniu fala 502. Ułóż poprawną kolejność i wartości czasów.",
+      "hint": "Ruch przestaje płynąć → aplikacja kończy żądania → kontener ginie.",
+      "solution": "Po wyrejestrowaniu celu ALB przestaje wysyłać nowe żądania i czeka deregistration delay; ECS wysyła SIGTERM. Ustaw: server.shutdown=graceful, timeout-per-shutdown-phase=20s, stopTimeout ECS 30 s (> 20 s), deregistration delay 30–35 s (≥ czas graceful + margines, ale nie 300 s, jeśli żądania są krótkie). Bez graceful shutdown SIGTERM zrywa żądania w toku → 502."
+    },
+    {
+      "prompt": "Zdekoduj nagłówek PROXY v2 z laboratorium: 0d0a0d0a000d0a515549540a2111000ccb00714d0a000b0ac93a20fb.",
+      "hint": "Sygnatura 12 B, 0x21, 0x11, długość 2 B, adresy.",
+      "solution": "0d0a0d0a000d0a515549540a — sygnatura; 21 — wersja 2, komenda PROXY; 11 — TCP przez IPv4; 000c — 12 B adresów; cb00714d — 203.0.113.77 (źródło); 0a000b0a — 10.0.11.10 (cel); c93a — port 51514; 20fb — port 8443. Łącznie 28 B przed pierwszym bajtem właściwego protokołu."
+    },
+    {
+      "prompt": "Route 53 weighted 90/10 dla blue/green: symulacja 9010/990 na 10 000 zapytań. Dlaczego realny udział żądań w green może być daleki od 10% i czym lepiej robić canary?",
+      "hint": "Cache DNS.",
+      "solution": "Wagi dotyczą odpowiedzi DNS, nie żądań: resolwery i klienci cache’ują odpowiedź na TTL (a JVM według networkaddress.cache.ttl), duzi klienci (NAT korporacyjny, jeden resolver) przenoszą masę ruchu na jedną odpowiedź. Canary lepiej robić wagami target groups w regule ALB (forward z weighted target groups) lub w Gateway API/mesh — przełączanie natychmiastowe i per żądanie."
+    },
+    {
+      "prompt": "Scenariusz 4: raport trwa 3 s przy timeoutcie 2 s → 504 po 2028 ms. W produkcji raport trwa 90 s, idle timeout ALB 60 s. Porównaj dwa rozwiązania: zwiększenie idle timeout do 120 s i przetwarzanie asynchroniczne.",
+      "hint": "Zasoby, odporność.",
+      "solution": "Zwiększenie idle timeout: szybkie, ale wątki i połączenia trzymane przez 90 s (wyczerpanie puli przy wielu raportach), problem wraca przy 130 s, klient też musi czekać (timeouty przeglądarki/proxy), dłużej trzymane bezczynne połączenia wszędzie. Asynchronicznie: POST zwraca 202 + Location, praca w kolejce/workerze, status i wynik przez GET (lub powiadomienie) — odporne na restarty, skalowalne, bez zależności od timeoutów LB."
+    },
+    {
+      "prompt": "Ułóż tabelę: objaw → pierwsza metryka CloudWatch → pierwsze polecenie, dla 503, 502, 504 i 500 (z aplikacji).",
+      "hint": "ELB vs Target metrics.",
+      "solution": "503: UnHealthyHostCount / HealthyHostCount → aws elbv2 describe-target-health. 502: HTTPCode_ELB_5XX_Count (i brak Target_5XX) → access logi z target_status_code „-”, konfiguracja keep-alive i wdrożeń. 504: TargetResponseTime, HTTPCode_ELB_5XX → access logi z target_processing_time ≈ timeout. 500: HTTPCode_Target_5XX_Count → logi aplikacji."
+    },
+    {
+      "prompt": "NLB z zachowaniem adresu klienta przed usługą TCP na EC2. Po migracji z ALB połączenia kończą się timeoutem, a SG instancji pozwala tylko na SG ALB. Wyjaśnij i popraw.",
+      "hint": "Kogo widzi cel.",
+      "solution": "Przy client IP preservation pakiety przychodzą do celu z adresami klientów (a nie NLB) — SG instancji zezwalająca na SG starego ALB odrzuca je (timeout). Poprawka: reguła inbound dla adresów klientów (lub 0.0.0.0/0 na porcie usługi, jeśli publiczna) i dla health checków NLB (podsieci NLB), albo wyłączenie preservation i użycie Proxy Protocol v2 z obsługą w usłudze."
+    },
+    {
+      "prompt": "Zaplanuj konfigurację „bez 502”: wpisz wartości dla idle timeout ALB, keep-alive Tomcata, maxIdleTime klientów HTTP w innych serwisach, graceful shutdown, stopTimeout ECS, deregistration delay — i uzasadnij kolejność.",
+      "hint": "Łańcuch czasów.",
+      "solution": "maxIdleTime klientów 50 s < idle timeout ALB 60 s < keep-alive Tomcata 75 s — za każdym razem zamyka strona „wcześniejsza” w łańcuchu (klient przed ALB, ALB przed celem), więc nikt nie wysyła żądania na połączenie zamykane przez drugą stronę. Wyłączanie: graceful 20 s < stopTimeout 30 s ≤ deregistration delay 35 s — ALB przestaje kierować ruch, żądania w toku się kończą, kontener ginie ostatni."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "503 po wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "B": "Health check na stronę z przekierowaniem do logowania",
+        "C": "Keep-alive celu krótszy niż idle timeout ALB",
+        "D": "Kontenery zabijane bez graceful shutdown / zbyt krótki deregistration delay"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: scenariusz 1–2.",
+      "code": "Wszystkie żądania dostają 503, kontenery działają."
+    },
+    {
+      "question": "503 po wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czasy w logach i zdarzenia ECS",
+        "B": "Access logi: 502 z target_status_code -",
+        "C": "Ścieżka i matcher",
+        "D": "describe-target-health (powód)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: scenariusz 1–2.",
+      "code": "Wszystkie żądania dostają 503, kontenery działają."
+    },
+    {
+      "question": "503 po wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "/actuator/health/readiness, matcher 200",
+        "B": "Poprawny port/ścieżka/matcher",
+        "C": "graceful shutdown, deregistration delay, stopTimeout",
+        "D": "keep-alive celu > 60 s"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: scenariusz 1–2.",
+      "code": "Wszystkie żądania dostają 503, kontenery działają."
+    },
+    {
+      "question": "Health check 302 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive celu krótszy niż idle timeout ALB",
+        "B": "Kontenery zabijane bez graceful shutdown / zbyt krótki deregistration delay",
+        "C": "Health check na stronę z przekierowaniem do logowania",
+        "D": "Brak zdrowych celów: zły port lub ścieżka health checku"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: scenariusz 2.",
+      "code": "Cele unhealthy z Target.ResponseCodeMismatch."
+    },
+    {
+      "question": "Health check 302 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czasy w logach i zdarzenia ECS",
+        "B": "Access logi: 502 z target_status_code -",
+        "C": "describe-target-health (powód)",
+        "D": "Ścieżka i matcher"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: scenariusz 2.",
+      "code": "Cele unhealthy z Target.ResponseCodeMismatch."
+    },
+    {
+      "question": "Health check 302 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "graceful shutdown, deregistration delay, stopTimeout",
+        "B": "keep-alive celu > 60 s",
+        "C": "/actuator/health/readiness, matcher 200",
+        "D": "Poprawny port/ścieżka/matcher"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: scenariusz 2.",
+      "code": "Cele unhealthy z Target.ResponseCodeMismatch."
+    },
+    {
+      "question": "Sporadyczne 502 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive celu krótszy niż idle timeout ALB",
+        "B": "Health check na stronę z przekierowaniem do logowania",
+        "C": "Kontenery zabijane bez graceful shutdown / zbyt krótki deregistration delay",
+        "D": "Brak zdrowych celów: zły port lub ścieżka health checku"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: scenariusz 3.",
+      "code": "Kilka 502 na tysiąc żądań, częściej w nocy."
+    },
+    {
+      "question": "Sporadyczne 502 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe-target-health (powód)",
+        "B": "Access logi: 502 z target_status_code -",
+        "C": "Ścieżka i matcher",
+        "D": "Czasy w logach i zdarzenia ECS"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: scenariusz 3.",
+      "code": "Kilka 502 na tysiąc żądań, częściej w nocy."
+    },
+    {
+      "question": "Sporadyczne 502 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny port/ścieżka/matcher",
+        "B": "graceful shutdown, deregistration delay, stopTimeout",
+        "C": "keep-alive celu > 60 s",
+        "D": "/actuator/health/readiness, matcher 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: scenariusz 3.",
+      "code": "Kilka 502 na tysiąc żądań, częściej w nocy."
+    },
+    {
+      "question": "502 przy każdym wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kontenery zabijane bez graceful shutdown / zbyt krótki deregistration delay",
+        "B": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "C": "Health check na stronę z przekierowaniem do logowania",
+        "D": "Keep-alive celu krótszy niż idle timeout ALB"
+      },
+      "correct": "A",
+      "explanation": "Wdrożenia.",
+      "code": "Fala 502 przez kilkadziesiąt sekund przy rollout."
+    },
+    {
+      "question": "502 przy każdym wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Access logi: 502 z target_status_code -",
+        "B": "Ścieżka i matcher",
+        "C": "describe-target-health (powód)",
+        "D": "Czasy w logach i zdarzenia ECS"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wdrożenia.",
+      "code": "Fala 502 przez kilkadziesiąt sekund przy rollout."
+    },
+    {
+      "question": "502 przy każdym wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny port/ścieżka/matcher",
+        "B": "graceful shutdown, deregistration delay, stopTimeout",
+        "C": "/actuator/health/readiness, matcher 200",
+        "D": "keep-alive celu > 60 s"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wdrożenia.",
+      "code": "Fala 502 przez kilkadziesiąt sekund przy rollout."
+    },
+    {
+      "question": "504 na raportach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "B": "Idle timeout ALB",
+        "C": "Health check na stronę z przekierowaniem do logowania",
+        "D": "Keep-alive celu krótszy niż idle timeout ALB"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: scenariusz 4.",
+      "code": "Raporty powyżej 60 s kończą się 504."
+    },
+    {
+      "question": "504 na raportach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe-target-health (powód)",
+        "B": "Ścieżka i matcher",
+        "C": "target_processing_time w logach",
+        "D": "Access logi: 502 z target_status_code -"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: scenariusz 4.",
+      "code": "Raporty powyżej 60 s kończą się 504."
+    },
+    {
+      "question": "504 na raportach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "/actuator/health/readiness, matcher 200",
+        "B": "Poprawny port/ścieżka/matcher",
+        "C": "keep-alive celu > 60 s",
+        "D": "Przetwarzanie asynchroniczne (202)"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: scenariusz 4.",
+      "code": "Raporty powyżej 60 s kończą się 504."
+    },
+    {
+      "question": "SG celu bez ALB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SG celu nie wpuszcza ruchu od SG ALB",
+        "B": "Keep-alive celu krótszy niż idle timeout ALB",
+        "C": "Health check na stronę z przekierowaniem do logowania",
+        "D": "Brak zdrowych celów: zły port lub ścieżka health checku"
+      },
+      "correct": "A",
+      "explanation": "10/09.",
+      "code": "Cele unhealthy z Target.Timeout."
+    },
+    {
+      "question": "SG celu bez ALB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe-target-health (powód)",
+        "B": "Reguły SG",
+        "C": "Access logi: 502 z target_status_code -",
+        "D": "Ścieżka i matcher"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/09.",
+      "code": "Cele unhealthy z Target.Timeout."
+    },
+    {
+      "question": "SG celu bez ALB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "keep-alive celu > 60 s",
+        "B": "Poprawny port/ścieżka/matcher",
+        "C": "Reguła inbound od SG ALB na port celu",
+        "D": "/actuator/health/readiness, matcher 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/09.",
+      "code": "Cele unhealthy z Target.Timeout."
+    },
+    {
+      "question": "Health check zależny od bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "B": "Keep-alive celu krótszy niż idle timeout ALB",
+        "C": "Health check na stronę z przekierowaniem do logowania",
+        "D": "Health check sprawdza bazę"
+      },
+      "correct": "D",
+      "explanation": "Kaskada.",
+      "code": "Awaria bazy wyłączyła wszystkie cele i całą stronę."
+    },
+    {
+      "question": "Health check zależny od bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja endpointu",
+        "B": "Access logi: 502 z target_status_code -",
+        "C": "Ścieżka i matcher",
+        "D": "describe-target-health (powód)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kaskada.",
+      "code": "Awaria bazy wyłączyła wszystkie cele i całą stronę."
+    },
+    {
+      "question": "Health check zależny od bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "/actuator/health/readiness, matcher 200",
+        "B": "Readiness bez krytycznej zależności lub z degradacją",
+        "C": "Poprawny port/ścieżka/matcher",
+        "D": "keep-alive celu > 60 s"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kaskada.",
+      "code": "Awaria bazy wyłączyła wszystkie cele i całą stronę."
+    },
+    {
+      "question": "Wolne wdrożenia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive celu krótszy niż idle timeout ALB",
+        "B": "Health check na stronę z przekierowaniem do logowania",
+        "C": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "D": "Deregistration delay 300 s"
+      },
+      "correct": "D",
+      "explanation": "Domyślnie 300 s.",
+      "code": "Każde wdrożenie trwa 6 minut."
+    },
+    {
+      "question": "Wolne wdrożenia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ścieżka i matcher",
+        "B": "Access logi: 502 z target_status_code -",
+        "C": "Atrybuty target group",
+        "D": "describe-target-health (powód)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Domyślnie 300 s.",
+      "code": "Każde wdrożenie trwa 6 minut."
+    },
+    {
+      "question": "Wolne wdrożenia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Delay dopasowany do najdłuższych żądań",
+        "B": "Poprawny port/ścieżka/matcher",
+        "C": "keep-alive celu > 60 s",
+        "D": "/actuator/health/readiness, matcher 200"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Domyślnie 300 s.",
+      "code": "Każde wdrożenie trwa 6 minut."
+    },
+    {
+      "question": "Adres klienta w logach aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "B": "Health check na stronę z przekierowaniem do logowania",
+        "C": "Brak obsługi X-Forwarded-For",
+        "D": "Keep-alive celu krótszy niż idle timeout ALB"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: xff.",
+      "code": "Wszystkie żądania z adresu 10.0.1.x."
+    },
+    {
+      "question": "Adres klienta w logach aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Access logi: 502 z target_status_code -",
+        "B": "Nagłówki żądania",
+        "C": "describe-target-health (powód)",
+        "D": "Ścieżka i matcher"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: xff.",
+      "code": "Wszystkie żądania z adresu 10.0.1.x."
+    },
+    {
+      "question": "Adres klienta w logach aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "forward-headers-strategy + zaufane proxy",
+        "B": "/actuator/health/readiness, matcher 200",
+        "C": "keep-alive celu > 60 s",
+        "D": "Poprawny port/ścieżka/matcher"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: xff.",
+      "code": "Wszystkie żądania z adresu 10.0.1.x."
+    },
+    {
+      "question": "NLB i SG celu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Health check na stronę z przekierowaniem do logowania",
+        "B": "Keep-alive celu krótszy niż idle timeout ALB",
+        "C": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "D": "SG celu zezwala tylko na adres NLB, a widzi adresy klientów"
+      },
+      "correct": "D",
+      "explanation": "NLB.",
+      "code": "Po zmianie na NLB z zachowaniem adresu połączenia timeout."
+    },
+    {
+      "question": "NLB i SG celu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja client IP preservation",
+        "B": "describe-target-health (powód)",
+        "C": "Ścieżka i matcher",
+        "D": "Access logi: 502 z target_status_code -"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NLB.",
+      "code": "Po zmianie na NLB z zachowaniem adresu połączenia timeout."
+    },
+    {
+      "question": "NLB i SG celu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny port/ścieżka/matcher",
+        "B": "keep-alive celu > 60 s",
+        "C": "Reguły SG dla adresów klientów lub wyłączenie preservation",
+        "D": "/actuator/health/readiness, matcher 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NLB.",
+      "code": "Po zmianie na NLB z zachowaniem adresu połączenia timeout."
+    },
+    {
+      "question": "Proxy Protocol bez obsługi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive celu krótszy niż idle timeout ALB",
+        "B": "Nagłówek PROXY przed HTTP",
+        "C": "Health check na stronę z przekierowaniem do logowania",
+        "D": "Brak zdrowych celów: zły port lub ścieżka health checku"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: PROXY v2.",
+      "code": "Po włączeniu Proxy Protocol aplikacja zwraca 400."
+    },
+    {
+      "question": "Proxy Protocol bez obsługi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ścieżka i matcher",
+        "B": "Access logi: 502 z target_status_code -",
+        "C": "describe-target-health (powód)",
+        "D": "Przechwycenie pierwszych bajtów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: PROXY v2.",
+      "code": "Po włączeniu Proxy Protocol aplikacja zwraca 400."
+    },
+    {
+      "question": "Proxy Protocol bez obsługi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "/actuator/health/readiness, matcher 200",
+        "B": "keep-alive celu > 60 s",
+        "C": "Obsługa w proxy (nginx) lub wyłączenie",
+        "D": "Poprawny port/ścieżka/matcher"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: PROXY v2.",
+      "code": "Po włączeniu Proxy Protocol aplikacja zwraca 400."
+    },
+    {
+      "question": "WebSocket rozłącza się co minutę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive celu krótszy niż idle timeout ALB",
+        "B": "Health check na stronę z przekierowaniem do logowania",
+        "C": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "D": "Idle timeout ALB"
+      },
+      "correct": "D",
+      "explanation": "Długie połączenia.",
+      "code": "Połączenia WebSocket zrywane po 60 s ciszy."
+    },
+    {
+      "question": "WebSocket rozłącza się co minutę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ścieżka i matcher",
+        "B": "Czas zerwania",
+        "C": "describe-target-health (powód)",
+        "D": "Access logi: 502 z target_status_code -"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Długie połączenia.",
+      "code": "Połączenia WebSocket zrywane po 60 s ciszy."
+    },
+    {
+      "question": "WebSocket rozłącza się co minutę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ping częściej niż idle timeout",
+        "B": "/actuator/health/readiness, matcher 200",
+        "C": "keep-alive celu > 60 s",
+        "D": "Poprawny port/ścieżka/matcher"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Długie połączenia.",
+      "code": "Połączenia WebSocket zrywane po 60 s ciszy."
+    },
+    {
+      "question": "Weighted do wycofania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "B": "Cache DNS (TTL, JVM)",
+        "C": "Keep-alive celu krótszy niż idle timeout ALB",
+        "D": "Health check na stronę z przekierowaniem do logowania"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: Route 53.",
+      "code": "Zmiana wag Route 53 na 0/100 nie przełącza ruchu przez wiele minut."
+    },
+    {
+      "question": "Weighted do wycofania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ścieżka i matcher",
+        "B": "Access logi: 502 z target_status_code -",
+        "C": "TTL rekordu",
+        "D": "describe-target-health (powód)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: Route 53.",
+      "code": "Zmiana wag Route 53 na 0/100 nie przełącza ruchu przez wiele minut."
+    },
+    {
+      "question": "Weighted do wycofania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "keep-alive celu > 60 s",
+        "B": "/actuator/health/readiness, matcher 200",
+        "C": "Poprawny port/ścieżka/matcher",
+        "D": "Wagi target groups ALB do szybkiego przełączania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: Route 53.",
+      "code": "Zmiana wag Route 53 na 0/100 nie przełącza ruchu przez wiele minut."
+    },
+    {
+      "question": "Failover nie przełącza — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak health checku na rekordzie failover",
+        "B": "Health check na stronę z przekierowaniem do logowania",
+        "C": "Keep-alive celu krótszy niż idle timeout ALB",
+        "D": "Brak zdrowych celów: zły port lub ścieżka health checku"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: failover.",
+      "code": "Primary nie działa, a ruch dalej idzie na primary."
+    },
+    {
+      "question": "Failover nie przełącza — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ścieżka i matcher",
+        "B": "describe-target-health (powód)",
+        "C": "Access logi: 502 z target_status_code -",
+        "D": "Konfiguracja rekordu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: failover.",
+      "code": "Primary nie działa, a ruch dalej idzie na primary."
+    },
+    {
+      "question": "Failover nie przełącza — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "/actuator/health/readiness, matcher 200",
+        "B": "Poprawny port/ścieżka/matcher",
+        "C": "Health check Route 53",
+        "D": "keep-alive celu > 60 s"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: failover.",
+      "code": "Primary nie działa, a ruch dalej idzie na primary."
+    },
+    {
+      "question": "Alias vs CNAME na apex — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CNAME niedozwolony na wierzchołku strefy",
+        "B": "Health check na stronę z przekierowaniem do logowania",
+        "C": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "D": "Keep-alive celu krótszy niż idle timeout ALB"
+      },
+      "correct": "A",
+      "explanation": "Route 53.",
+      "code": "Nie da się ustawić CNAME dla example.com na ALB."
+    },
+    {
+      "question": "Alias vs CNAME na apex — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Access logi: 502 z target_status_code -",
+        "B": "Typ rekordu",
+        "C": "Ścieżka i matcher",
+        "D": "describe-target-health (powód)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Route 53.",
+      "code": "Nie da się ustawić CNAME dla example.com na ALB."
+    },
+    {
+      "question": "Alias vs CNAME na apex — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "/actuator/health/readiness, matcher 200",
+        "B": "Rekord alias A/AAAA",
+        "C": "keep-alive celu > 60 s",
+        "D": "Poprawny port/ścieżka/matcher"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Route 53.",
+      "code": "Nie da się ustawić CNAME dla example.com na ALB."
+    },
+    {
+      "question": "HTTP 500 vs 502 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Health check na stronę z przekierowaniem do logowania",
+        "B": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "C": "500 generuje aplikacja (target_status_code 500), 502 — ALB",
+        "D": "Keep-alive celu krótszy niż idle timeout ALB"
+      },
+      "correct": "C",
+      "explanation": "Pola logu.",
+      "code": "Zespół myli 500 z 502."
+    },
+    {
+      "question": "HTTP 500 vs 502 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Access logi: 502 z target_status_code -",
+        "B": "describe-target-health (powód)",
+        "C": "Ścieżka i matcher",
+        "D": "Access logi"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pola logu.",
+      "code": "Zespół myli 500 z 502."
+    },
+    {
+      "question": "HTTP 500 vs 502 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Diagnoza po właściwej stronie",
+        "B": "/actuator/health/readiness, matcher 200",
+        "C": "keep-alive celu > 60 s",
+        "D": "Poprawny port/ścieżka/matcher"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pola logu.",
+      "code": "Zespół myli 500 z 502."
+    },
+    {
+      "question": "Cel wypada po GC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Agresywne progi i timeout health checku",
+        "B": "Health check na stronę z przekierowaniem do logowania",
+        "C": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "D": "Keep-alive celu krótszy niż idle timeout ALB"
+      },
+      "correct": "A",
+      "explanation": "Progi.",
+      "code": "Pojedyncze pauzy GC powodują wypadanie celów."
+    },
+    {
+      "question": "Cel wypada po GC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Access logi: 502 z target_status_code -",
+        "B": "describe-target-health (powód)",
+        "C": "Ścieżka i matcher",
+        "D": "Historia health"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Progi.",
+      "code": "Pojedyncze pauzy GC powodują wypadanie celów."
+    },
+    {
+      "question": "Cel wypada po GC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "keep-alive celu > 60 s",
+        "B": "Poprawny port/ścieżka/matcher",
+        "C": "unhealthy_threshold ≥ 3, timeout 5 s",
+        "D": "/actuator/health/readiness, matcher 200"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Progi.",
+      "code": "Pojedyncze pauzy GC powodują wypadanie celów."
+    },
+    {
+      "question": "Klient HTTP i 502 między serwisami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Keep-alive celu krótszy niż idle timeout ALB",
+        "B": "Pula klienta trzyma połączenia dłużej niż idle timeout ALB",
+        "C": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "D": "Health check na stronę z przekierowaniem do logowania"
+      },
+      "correct": "B",
+      "explanation": "Strona klienta.",
+      "code": "Serwis A dostaje 502 z ALB serwisu B przy niskim ruchu."
+    },
+    {
+      "question": "Klient HTTP i 502 między serwisami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czas bezczynności połączeń",
+        "B": "describe-target-health (powód)",
+        "C": "Ścieżka i matcher",
+        "D": "Access logi: 502 z target_status_code -"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Strona klienta.",
+      "code": "Serwis A dostaje 502 z ALB serwisu B przy niskim ruchu."
+    },
+    {
+      "question": "Klient HTTP i 502 między serwisami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "keep-alive celu > 60 s",
+        "B": "/actuator/health/readiness, matcher 200",
+        "C": "maxIdleTime klienta < 60 s",
+        "D": "Poprawny port/ścieżka/matcher"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Strona klienta.",
+      "code": "Serwis A dostaje 502 z ALB serwisu B przy niskim ruchu."
+    },
+    {
+      "question": "Wszystkie cele unhealthy, ruch jednak idzie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak zdrowych celów: zły port lub ścieżka health checku",
+        "B": "Keep-alive celu krótszy niż idle timeout ALB",
+        "C": "Health check na stronę z przekierowaniem do logowania",
+        "D": "Fail open (wszystkie cele unhealthy)"
+      },
+      "correct": "D",
+      "explanation": "Fail open.",
+      "code": "Przy awarii wszystkich celów ALB wysyła ruch do wszystkich."
+    },
+    {
+      "question": "Wszystkie cele unhealthy, ruch jednak idzie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ścieżka i matcher",
+        "B": "Dokumentacja zachowania",
+        "C": "describe-target-health (powód)",
+        "D": "Access logi: 502 z target_status_code -"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Fail open.",
+      "code": "Przy awarii wszystkich celów ALB wysyła ruch do wszystkich."
+    },
+    {
+      "question": "Wszystkie cele unhealthy, ruch jednak idzie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny port/ścieżka/matcher",
+        "B": "keep-alive celu > 60 s",
+        "C": "/actuator/health/readiness, matcher 200",
+        "D": "Monitoring UnHealthyHostCount"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Fail open.",
+      "code": "Przy awarii wszystkich celów ALB wysyła ruch do wszystkich."
+    },
+    {
+      "question": "Brak access logów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Access logi wyłączone",
+        "B": "Keep-alive celu krótszy niż idle timeout ALB",
+        "C": "Health check na stronę z przekierowaniem do logowania",
+        "D": "Brak zdrowych celów: zły port lub ścieżka health checku"
+      },
+      "correct": "A",
+      "explanation": "Obserwowalność.",
+      "code": "Nie da się ustalić przyczyny 502 sprzed tygodnia."
+    },
+    {
+      "question": "Brak access logów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Access logi: 502 z target_status_code -",
+        "B": "Atrybuty LB",
+        "C": "describe-target-health (powód)",
+        "D": "Ścieżka i matcher"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obserwowalność.",
+      "code": "Nie da się ustalić przyczyny 502 sprzed tygodnia."
+    },
+    {
+      "question": "Brak access logów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "/actuator/health/readiness, matcher 200",
+        "B": "keep-alive celu > 60 s",
+        "C": "Logi do S3 + Athena",
+        "D": "Poprawny port/ścieżka/matcher"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obserwowalność.",
+      "code": "Nie da się ustalić przyczyny 502 sprzed tygodnia."
+    },
+    {
+      "question": "W której warstwie działa ALB?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "4",
+        "D": "7 (HTTP)"
+      },
+      "correct": "D",
+      "explanation": "L7."
+    },
+    {
+      "question": "W której warstwie działa NLB?",
+      "options": {
+        "A": "2",
+        "B": "7",
+        "C": "4 (TCP/UDP/TLS)",
+        "D": "3"
+      },
+      "correct": "C",
+      "explanation": "L4."
+    },
+    {
+      "question": "Co oznacza 503 z ALB?",
+      "options": {
+        "A": "Brak zdrowych celów (lub przeciążenie)",
+        "B": "Timeout celu",
+        "C": "Zerwane połączenie",
+        "D": "Błąd aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co oznacza 502 z ALB?",
+      "options": {
+        "A": "Brak celów",
+        "B": "Niepoprawna lub zerwana odpowiedź/połączenie z celem",
+        "C": "Timeout",
+        "D": "Błąd klienta"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co oznacza 504 z ALB?",
+      "options": {
+        "A": "Cel nie odpowiedział w czasie",
+        "B": "Zły certyfikat",
+        "C": "Błąd DNS",
+        "D": "Brak celów"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co oznacza target_status_code „-” w access logu?",
+      "options": {
+        "A": "Cache",
+        "B": "Sukces",
+        "C": "Błąd klienta",
+        "D": "Brak odpowiedzi od celu (problem LB↔cel)"
+      },
+      "correct": "D",
+      "explanation": "Pole logu."
+    },
+    {
+      "question": "Jaki jest domyślny idle timeout ALB?",
+      "options": {
+        "A": "300 s",
+        "B": "60 s",
+        "C": "5 s",
+        "D": "30 min"
+      },
+      "correct": "B",
+      "explanation": "Konfigurowalny."
+    },
+    {
+      "question": "Jaka jest zasada keep-alive za ALB?",
+      "options": {
+        "A": "Równy 5 s",
+        "B": "Wyłączony",
+        "C": "Keep-alive celu dłuższy niż idle timeout ALB",
+        "D": "Krótszy"
+      },
+      "correct": "C",
+      "explanation": "Inaczej 502."
+    },
+    {
+      "question": "Co robi deregistration delay?",
+      "options": {
+        "A": "Zmienia idle timeout",
+        "B": "Wydłuża health check",
+        "C": "Daje wyrejestrowywanemu celowi czas na dokończenie połączeń",
+        "D": "Opóźnia start"
+      },
+      "correct": "C",
+      "explanation": "Domyślnie 300 s."
+    },
+    {
+      "question": "Co sprawdza matcher health checku?",
+      "options": {
+        "A": "Nagłówki",
+        "B": "Treść",
+        "C": "Czas",
+        "D": "Akceptowane kody odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "Np. 200."
+    },
+    {
+      "question": "Który nagłówek ALB niesie adres klienta?",
+      "options": {
+        "A": "X-Forwarded-For",
+        "B": "Via",
+        "C": "Forwarded-By",
+        "D": "X-Real-IP zawsze"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak NLB może przekazać adres klienta przez proxy?",
+      "options": {
+        "A": "SNI",
+        "B": "Proxy Protocol v2",
+        "C": "DNS",
+        "D": "X-Forwarded-For"
+      },
+      "correct": "B",
+      "explanation": "Nagłówek binarny."
+    },
+    {
+      "question": "Jak zaczyna się nagłówek PROXY protocol v2?",
+      "options": {
+        "A": "GET",
+        "B": "12-bajtową sygnaturą \\r\\n\\r\\n\\0\\r\\nQUIT\\n",
+        "C": "PROXY TCP4",
+        "D": "0x16 0x03"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile bajtów ma nagłówek PROXY v2 dla TCP/IPv4?",
+      "options": {
+        "A": "16",
+        "B": "12",
+        "C": "28",
+        "D": "108"
+      },
+      "correct": "C",
+      "explanation": "16 + 12."
+    },
+    {
+      "question": "Czym jest rekord alias w Route 53?",
+      "options": {
+        "A": "Rekordem wskazującym zasób AWS, dozwolonym także na wierzchołku strefy",
+        "B": "Rekordem TXT",
+        "C": "CNAME",
+        "D": "Rekordem MX"
+      },
+      "correct": "A",
+      "explanation": "Bez opłat za zapytania."
+    },
+    {
+      "question": "Co robi polityka weighted?",
+      "options": {
+        "A": "Przełącza przy awarii",
+        "B": "Zwraca wszystkie adresy",
+        "C": "Wybiera najbliższy region",
+        "D": "Rozdziela odpowiedzi DNS według wag"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co jest potrzebne do działania failover w Route 53?",
+      "options": {
+        "A": "Health check dla rekordu primary",
+        "B": "Weighted",
+        "C": "TTL 0",
+        "D": "Alias"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Dlaczego zmiana wag DNS nie działa natychmiast?",
+      "options": {
+        "A": "Route 53 opóźnia",
+        "B": "ALB blokuje",
+        "C": "Brak alias",
+        "D": "Cache resolwerów i klientów (TTL, JVM)"
+      },
+      "correct": "D",
+      "explanation": "05/03."
+    },
+    {
+      "question": "Jaki wynik dał scenariusz z keep-alive celu 1,5 s w laboratorium?",
+      "options": {
+        "A": "504, 504, 504, 504",
+        "B": "503, 503, 503, 503",
+        "C": "200, 502, 200, 502",
+        "D": "200, 200, 200, 200"
+      },
+      "correct": "C",
+      "explanation": "Co drugie 502."
+    },
+    {
+      "question": "Ile odpowiedzi blue przypadło na 10 000 w symulacji weighted 90/10?",
+      "options": {
+        "A": "990",
+        "B": "9010",
+        "C": "5000",
+        "D": "10000"
+      },
+      "correct": "B",
+      "explanation": "≈ 90%."
+    },
+    {
+      "question": "Kto wygenerował 502?",
+      "options": {
+        "A": "Route 53",
+        "B": "Aplikacja",
+        "C": "ALB",
+        "D": "Klient"
+      },
+      "correct": "C",
+      "explanation": "target_status_code „-”.",
+      "code": "Access log ALB: „203.0.113.77:51514 127.0.0.1:52821 0.000 -1 0.000 502 - 34 … GET https://shop.example:443/b HTTP/1.1”. Rozpisz pola i wskaż, kto wygenerował 502 i dlaczego target_processing_time = -1."
+    },
+    {
+      "question": "Co oznacza target_processing_time -1?",
+      "options": {
+        "A": "Cel nie odpowiedział (zerwane połączenie lub timeout)",
+        "B": "Cache",
+        "C": "Brak klienta",
+        "D": "Odpowiedź natychmiastowa"
+      },
+      "correct": "A",
+      "explanation": "Pole logu.",
+      "code": "Access log ALB: „203.0.113.77:51514 127.0.0.1:52821 0.000 -1 0.000 502 - 34 … GET https://shop.example:443/b HTTP/1.1”. Rozpisz pola i wskaż, kto wygenerował 502 i dlaczego target_processing_time = -1."
+    },
+    {
+      "question": "Kto powinien zamykać bezczynne połączenia pierwszy?",
+      "options": {
+        "A": "Klient końcowy",
+        "B": "ALB (krótszy idle timeout)",
+        "C": "Route 53",
+        "D": "Cel"
+      },
+      "correct": "B",
+      "explanation": "Keep-alive celu dłuższy.",
+      "code": "Scenariusz 3: keep-alive celu 1,5 s, żądania co 2 s, idle timeout LB 60 s → 200, 502, 200, 502. Wyjaśnij mechanizm i podaj ustawienia dla Tomcata za ALB."
+    },
+    {
+      "question": "Jaka wartość keep-alive celu przy idle timeout 60 s?",
+      "options": {
+        "A": "5 s",
+        "B": "60 s dokładnie",
+        "C": "30 s",
+        "D": "Więcej niż 60 s (np. 75 s)"
+      },
+      "correct": "D",
+      "explanation": "Margines.",
+      "code": "Scenariusz 3: keep-alive celu 1,5 s, żądania co 2 s, idle timeout LB 60 s → 200, 502, 200, 502. Wyjaśnij mechanizm i podaj ustawienia dla Tomcata za ALB."
+    },
+    {
+      "question": "Dlaczego cele są unhealthy?",
+      "options": {
+        "A": "Health check dostaje 302 zamiast 200",
+        "B": "SG blokuje",
+        "C": "Zły certyfikat",
+        "D": "Brak DNS"
+      },
+      "correct": "A",
+      "explanation": "Matcher.",
+      "code": "Po wdrożeniu describe-target-health zwraca dla wszystkich celów Target.ResponseCodeMismatch (health checks failed with these codes: [302]). Aplikacja Spring z Spring Security. Co zmienić?"
+    },
+    {
+      "question": "Którą ścieżkę ustawić?",
+      "options": {
+        "A": "/admin",
+        "B": "/login",
+        "C": "/",
+        "D": "/actuator/health/readiness"
+      },
+      "correct": "D",
+      "explanation": "Spring Boot probes.",
+      "code": "Po wdrożeniu describe-target-health zwraca dla wszystkich celów Target.ResponseCodeMismatch (health checks failed with these codes: [302]). Aplikacja Spring z Spring Security. Co zmienić?"
+    },
+    {
+      "question": "Co powinno być najdłuższe?",
+      "options": {
+        "A": "graceful > stopTimeout",
+        "B": "deregistration delay ≥ stopTimeout > graceful timeout",
+        "C": "Wszystko równe",
+        "D": "stopTimeout = 0"
+      },
+      "correct": "B",
+      "explanation": "Kolejność.",
+      "code": "Wdrożenie ECS: deregistration delay 300 s, stopTimeout 30 s, Spring bez graceful shutdown. Przy każdym wdrożeniu fala 502. Ułóż poprawną kolejność i wartości czasów."
+    },
+    {
+      "question": "Co powoduje 502 przy wdrożeniu bez graceful shutdown?",
+      "options": {
+        "A": "Za długi TTL",
+        "B": "Zły DNS",
+        "C": "Zerwane żądania w toku",
+        "D": "Brak SG"
+      },
+      "correct": "C",
+      "explanation": "SIGTERM.",
+      "code": "Wdrożenie ECS: deregistration delay 300 s, stopTimeout 30 s, Spring bez graceful shutdown. Przy każdym wdrożeniu fala 502. Ułóż poprawną kolejność i wartości czasów."
+    },
+    {
+      "question": "Co oznacza bajt 0x11?",
+      "options": {
+        "A": "TCP przez IPv4",
+        "B": "UDP przez IPv6",
+        "C": "Wersję 1",
+        "D": "Komendę LOCAL"
+      },
+      "correct": "A",
+      "explanation": "Rodzina/protokół.",
+      "code": "Zdekoduj nagłówek PROXY v2 z laboratorium: 0d0a0d0a000d0a515549540a2111000ccb00714d0a000b0ac93a20fb."
+    },
+    {
+      "question": "Jaki port źródłowy niesie nagłówek?",
+      "options": {
+        "A": "80",
+        "B": "51514",
+        "C": "8443",
+        "D": "443"
+      },
+      "correct": "B",
+      "explanation": "c93a.",
+      "code": "Zdekoduj nagłówek PROXY v2 z laboratorium: 0d0a0d0a000d0a515549540a2111000ccb00714d0a000b0ac93a20fb."
+    },
+    {
+      "question": "Czego dotyczą wagi Route 53?",
+      "options": {
+        "A": "Pakietów",
+        "B": "Połączeń TCP",
+        "C": "Żądań HTTP",
+        "D": "Odpowiedzi DNS"
+      },
+      "correct": "D",
+      "explanation": "Cache.",
+      "code": "Route 53 weighted 90/10 dla blue/green: symulacja 9010/990 na 10 000 zapytań. Dlaczego realny udział żądań w green może być daleki od 10% i czym lepiej robić canary?"
+    },
+    {
+      "question": "Czym zrobić precyzyjny canary?",
+      "options": {
+        "A": "TTL 1 dzień",
+        "B": "Failover",
+        "C": "Wagami target groups w ALB",
+        "D": "Rekordem MX"
+      },
+      "correct": "C",
+      "explanation": "Per żądanie.",
+      "code": "Route 53 weighted 90/10 dla blue/green: symulacja 9010/990 na 10 000 zapytań. Dlaczego realny udział żądań w green może być daleki od 10% i czym lepiej robić canary?"
+    },
+    {
+      "question": "Które rozwiązanie jest odporne na dłuższe raporty?",
+      "options": {
+        "A": "Idle timeout 120 s",
+        "B": "HTTP/1.0",
+        "C": "Przetwarzanie asynchroniczne (202)",
+        "D": "Idle timeout 4000 s"
+      },
+      "correct": "C",
+      "explanation": "Bez limitu czasu żądania.",
+      "code": "Scenariusz 4: raport trwa 3 s przy timeoutcie 2 s → 504 po 2028 ms. W produkcji raport trwa 90 s, idle timeout ALB 60 s. Porównaj dwa rozwiązania: zwiększenie idle timeout do 120 s i przetwarzanie asynchroniczne."
+    },
+    {
+      "question": "Jaki kod zwrócić przy przyjęciu zadania?",
+      "options": {
+        "A": "201 zawsze",
+        "B": "202 Accepted",
+        "C": "200 OK",
+        "D": "504"
+      },
+      "correct": "B",
+      "explanation": "Asynchronicznie.",
+      "code": "Scenariusz 4: raport trwa 3 s przy timeoutcie 2 s → 504 po 2028 ms. W produkcji raport trwa 90 s, idle timeout ALB 60 s. Porównaj dwa rozwiązania: zwiększenie idle timeout do 120 s i przetwarzanie asynchroniczne."
+    },
+    {
+      "question": "Która metryka rozróżnia 5xx z aplikacji?",
+      "options": {
+        "A": "RequestCount",
+        "B": "ActiveConnectionCount",
+        "C": "HTTPCode_ELB_5XX_Count",
+        "D": "HTTPCode_Target_5XX_Count"
+      },
+      "correct": "D",
+      "explanation": "Target.",
+      "code": "Ułóż tabelę: objaw → pierwsza metryka CloudWatch → pierwsze polecenie, dla 503, 502, 504 i 500 (z aplikacji)."
+    },
+    {
+      "question": "Pierwsze polecenie przy 503?",
+      "options": {
+        "A": "aws elbv2 describe-target-health",
+        "B": "dig",
+        "C": "aws s3 ls",
+        "D": "kubectl logs"
+      },
+      "correct": "A",
+      "explanation": "Zdrowie celów.",
+      "code": "Ułóż tabelę: objaw → pierwsza metryka CloudWatch → pierwsze polecenie, dla 503, 502, 504 i 500 (z aplikacji)."
+    },
+    {
+      "question": "Jaki adres źródłowy widzi cel przy zachowaniu adresu?",
+      "options": {
+        "A": "Adres klienta",
+        "B": "Adres ALB",
+        "C": "Adres NLB",
+        "D": "127.0.0.1"
+      },
+      "correct": "A",
+      "explanation": "Preservation.",
+      "code": "NLB z zachowaniem adresu klienta przed usługą TCP na EC2. Po migracji z ALB połączenia kończą się timeoutem, a SG instancji pozwala tylko na SG ALB. Wyjaśnij i popraw."
+    },
+    {
+      "question": "Jaki objaw daje zła SG?",
+      "options": {
+        "A": "403",
+        "B": "Timeout",
+        "C": "502",
+        "D": "Connection refused"
+      },
+      "correct": "B",
+      "explanation": "SG porzuca.",
+      "code": "NLB z zachowaniem adresu klienta przed usługą TCP na EC2. Po migracji z ALB połączenia kończą się timeoutem, a SG instancji pozwala tylko na SG ALB. Wyjaśnij i popraw."
+    },
+    {
+      "question": "Która wartość powinna być największa w łańcuchu bezczynności?",
+      "options": {
+        "A": "Wszystkie równe",
+        "B": "maxIdleTime klienta",
+        "C": "Idle timeout ALB",
+        "D": "Keep-alive celu (75 s)"
+      },
+      "correct": "D",
+      "explanation": "Zamyka ostatni.",
+      "code": "Zaplanuj konfigurację „bez 502”: wpisz wartości dla idle timeout ALB, keep-alive Tomcata, maxIdleTime klientów HTTP w innych serwisach, graceful shutdown, stopTimeout ECS, deregistration delay — i uzasadnij kolejność."
+    },
+    {
+      "question": "Co jest krótsze: graceful shutdown czy stopTimeout?",
+      "options": {
+        "A": "stopTimeout",
+        "B": "Bez znaczenia",
+        "C": "Graceful shutdown",
+        "D": "Równe"
+      },
+      "correct": "C",
+      "explanation": "Kontener ginie po zakończeniu żądań.",
+      "code": "Zaplanuj konfigurację „bez 502”: wpisz wartości dla idle timeout ALB, keep-alive Tomcata, maxIdleTime klientów HTTP w innych serwisach, graceful shutdown, stopTimeout ECS, deregistration delay — i uzasadnij kolejność."
+    }
+  ]
 }
