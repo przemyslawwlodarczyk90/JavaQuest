@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Ten sam REST, cztery klienty",
+      "body": "Spring daje kilka sposobów wołania HTTP: RestTemplate (od lat, dziś w trybie utrzymania), RestClient (Spring 6.1, płynne API synchroniczne), WebClient (reaktywny, Reactor Netty) i deklaratywne interfejsy @HttpExchange, które działają na każdym z nich. Pod spodem pracuje wymienna fabryka ClientHttpRequestFactory: JDK HttpClient, Apache HttpClient 5, Jetty, Reactor Netty albo prosty HttpURLConnection. To fabryka decyduje o puli połączeń, timeoutach i zachowaniu przy przeciążeniu — a domyślne ustawienia rzadko pasują do produkcji.\n\nW tej lekcji poznasz RestClient i @HttpExchange, WebClient i Reactor Netty, RestTemplate jako legacy, wybór ClientHttpRequestFactory, konfigurację pul i timeoutów oraz obserwowalność przez Micrometer. Laboratorium uruchamia aplikację Spring Boot 3.4 z RestClient na Apache HttpClient 5 i na JDK HttpClient przeciw WireMock, mierzy zachowanie puli 5 połączeń na host, timeouty, obsługę 503 i metryki http.client.requests.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "RestClient, @HttpExchange i fabryki",
+      "body": "RestClient: rc.get().uri(\"/orders/{id}\", id).retrieve().body(Order.class) — retrieve() domyślnie zamienia 4xx/5xx na wyjątki (HttpClientErrorException, HttpServerErrorException z podklasami jak ServiceUnavailable), onStatus pozwala je zmapować, exchange() daje pełną kontrolę. RestClient.Builder z autokonfiguracji Spring Boot ma już ObservationRegistry (metryki i tracing) — buduj klientów z niego, nie przez RestClient.create().\n\n@HttpExchange: interfejs z metodami @GetExchange(\"/{id}\") i HttpServiceProxyFactory.builderFor(RestClientAdapter.create(rc)) generuje implementację — w laboratorium wywołanie zwróciło „Item[id=7, name=kawa]”. Fabryka (requestFactory): HttpComponentsClientHttpRequestFactory (Apache HC5 — bogata pula), JdkClientHttpRequestFactory (bez zależności, brak limitu per host), JettyClientHttpRequestFactory, ReactorClientHttpRequestFactory, SimpleClientHttpRequestFactory (HttpURLConnection — bez puli konfigurowalnej, domyślnie bez timeoutów). Boot 3.4 wybiera fabrykę według classpath i pozwala ustawić spring.http.client.factory, connect-timeout, read-timeout.",
+      "code": null,
+      "image": "netsec/ns12-06-1.svg",
+      "imageAlt": "Klienci i fabryki. API: RestClient, @HttpExchange: WebClient: RestTemplate (legacy). Fabryka: Apache HC5: JDK HttpClient: Reactor Netty, Jetty. Boot 3.4: RestClient.Builder: spring.http.client.*: Observation. Fabryka decyduje o puli i timeoutach."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Stanowiska kasowe dla jednego dostawcy",
+      "body": "Pula połączeń per host to liczba okienek otwartych dla jednego dostawcy. Pięć okienek (maxPerRoute=5) i dwudziestu kurierów z paczkami: pięciu obsługiwanych naraz, piętnastu czeka w kolejce. Jak długo kurier zgodzi się czekać, zanim odjedzie z niczym, to connectionRequestTimeout: przy 2 s wszyscy w końcu oddadzą paczki, przy 200 ms piętnastu odjedzie z błędem. Klient JDK nie ma limitu okienek — otwiera tyle, ilu przyjdzie kurierów, co jest wygodne dla Ciebie i groźne dla dostawcy.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Pula 5 połączeń pod 20 równoległymi wywołaniami",
+      "body": "20 wywołań /item (odpowiedź po 300 ms) na wątkach wirtualnych:\n\nHC5, maxPerRoute 5, connectionRequestTimeout 2 s: 1566 ms, ok 20, błędów 0; stan puli w trakcie: leased=5 pending=15, leased=5 pending=15, leased=5 pending=10, leased=5 pending=5 — cztery tury po 300 ms.\nHC5, maxPerRoute 5, connectionRequestTimeout 200 ms: 308 ms, ok 5, błędów 15; błąd: „ResourceAccessException: ConnectionRequestTimeoutException: Timeout deadline: 200 MILLISECONDS”, opakowany przez Springa w ResourceAccessException.\nJDK HttpClient (brak limitu per host): 390 ms, ok 20, błędów 0 — wszystkie naraz, partner dostaje 20 równoległych połączeń.\n\nŻaden z wyników nie jest „dobry” sam w sobie: pula chroni partnera i Twoje zasoby, ale musi być dopasowana do ruchu, a czas oczekiwania na pulę — do budżetu czasu żądania. Kolejka na pulę (pending) to wczesny sygnał przeciążenia — warto mieć ją w metrykach.",
+      "code": null,
+      "image": "netsec/ns12-06-2.svg",
+      "imageAlt": "Pula 5 i 20 wywołań. Czekanie 2 s: 4 tury po 300 ms: pending 15 → 5: 0 błędów. Czekanie 200 ms: 5 udanych: 15 błędów: ConnectionRequestTimeout. JDK bez limitu: 20 naraz: ~0,4 s: partner dźwiga wszystko. Laboratorium: Spring Boot 3.4, WireMock 3.13."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "RestClient na Apache HttpClient 5",
+      "body": "Konfiguracja z laboratorium: pula, timeouty faz, metryki puli, bez automatycznych ponowień.",
+      "code": "@Bean RestClient partnerClient(RestClient.Builder builder, MeterRegistry registry) {\n  var cm = PoolingHttpClientConnectionManagerBuilder.create()\n      .setMaxConnTotal(50).setMaxConnPerRoute(5)\n      .setDefaultConnectionConfig(ConnectionConfig.custom()\n          .setConnectTimeout(Timeout.ofSeconds(1))           // TCP connect\n          .setSocketTimeout(Timeout.ofSeconds(1))            // między pakietami\n          .setTimeToLive(TimeValue.ofMinutes(5)).build())    // rotacja połączeń\n      .build();\n  new PoolingHttpClientConnectionManagerMetricsBinder(cm, \"partner\").bindTo(registry);\n  var http = HttpClients.custom().setConnectionManager(cm)\n      .setDefaultRequestConfig(RequestConfig.custom()\n          .setConnectionRequestTimeout(Timeout.ofMillis(500))   // czekanie na wolne połączenie z puli\n          .setResponseTimeout(Timeout.ofSeconds(1)).build())    // na odpowiedź\n      .disableAutomaticRetries()                               // ponowienia świadomie (12/08)\n      .evictIdleConnections(TimeValue.ofSeconds(30))\n      .build();\n  return builder.baseUrl(\"https://partner.example\")\n      .requestFactory(new HttpComponentsClientHttpRequestFactory(http)).build();\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Spring Boot 3.4 przeciw WireMock",
+      "body": "Aplikacja ns12_clients (CommandLineRunner, web-application-type=none) w kontenerze eclipse-temurin:21-jre, WireMock 3.13 ze stubami /item (300 ms), /slow (3 s), /unavailable (503 + Retry-After) i /orders/{id}.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_06_clients_lab.py\n\nHC5 pula 5, czekanie 2 s:   1566 ms, ok 20, błędów 0  [leased=5 pending=15, leased=5 pending=15, leased=5 pending=10, leased=5 pending=5]\nHC5 pula 5, czekanie 200 ms: 308 ms, ok 5, błędów 15\n  ResourceAccessException: ConnectionRequestTimeoutException: Timeout deadline: 200 MILLISECONDS\nJDK bez limitu:               390 ms, ok 20, błędów 0\nmetryka httpcomponents.httpclient.pool.total.max = 50\n/slow z responseTimeout 1 s: ResourceAccessException ← SocketTimeoutException: Read timed out po 1004 ms\n503 domyślnie: HttpServerErrorException$ServiceUnavailable: 503 Service Unavailable: '{'error':'maintenance'}'\n503 z onStatus: IllegalStateException: partner niedostępny, Retry-After=2\n@HttpExchange: Item[id=7, name=kawa]\nhttp.client.requests:\n  GET /item status=200 count=45\n  GET /item status=CLIENT_ERROR count=15\n  GET /orders/{id} status=200 count=3\n  GET /slow status=CLIENT_ERROR count=1\n  GET /unavailable status=503 count=1\n  GET /unavailable status=503 count=1\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Konfiguracja klienta partnera w Springu",
+      "body": "1. Jeden bean klienta na partnera (RestClient z RestClient.Builder z autokonfiguracji — metryki i tracing).\n2. Fabryka z pulą: HC5 (maxTotal, maxPerRoute) lub JDK + semafor; rozmiar puli = oczekiwana współbieżność × zapas, nie więcej niż limit partnera.\n3. Timeouty: connect (1–2 s), czekanie na pulę (krótko — to sygnał przeciążenia), odpowiedź (z budżetu czasu, 12/07), TTL połączeń (rotacja za LB/DNS) i eviction bezczynnych (krócej niż keep-alive serwera).\n4. Obsługa statusów: onStatus mapujące na wyjątki domenowe (PartnerUnavailable z Retry-After), 404 → Optional.empty.\n5. Ponowienia i circuit breaker poza klientem HTTP (Resilience4j, 12/08–12/09), automatyczne ponowienia HC5 wyłączone.\n6. Deklaratywny interfejs @HttpExchange dla czytelności i testów.\n7. Metryki: http.client.requests (uri jako szablon!), metryki puli (leased, pending, available), alerty na pending > 0 i błędy.\n8. Testy na WireMock: opóźnienia, 5xx, wyczerpanie puli.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Timeouty Apache HttpClient 5",
+      "body": "HC5 rozróżnia: connectTimeout (ConnectionConfig — nawiązanie TCP/TLS), socketTimeout (ConnectionConfig — maksymalna przerwa między pakietami przy odczycie), connectionRequestTimeout (RequestConfig — ile czekać na wolne połączenie z puli), responseTimeout (RequestConfig — na odpowiedź, nadpisuje socket timeout dla żądania), timeToLive (maksymalny wiek połączenia w puli) i validateAfterInactivity (sprawdzenie połączenia po bezczynności). W laboratorium responseTimeout 1 s dla odpowiedzi po 3 s: „ResourceAccessException ← SocketTimeoutException: Read timed out po 1004 ms”.\n\nTak jak w JDK (12/05), żaden z nich nie jest limitem całej operacji: serwer wysyłający bajt co 900 ms nigdy nie przekroczy socket/response timeout. Całkowity limit daje TimeLimiter Resilience4j (z wątkiem wirtualnym) lub limit na poziomie strumienia. Spring opakowuje wyjątki I/O w ResourceAccessException — przyczynę (SocketTimeoutException, ConnectionRequestTimeoutException, ConnectException) odczytasz z getCause().",
+      "code": null,
+      "image": "netsec/ns12-06-3.svg",
+      "imageAlt": "Timeouty HC5. connect: TCP/TLS: socket: przerwa między pakietami. connectionRequest: czekanie na pulę: krótko!: sygnał przeciążenia. response, TTL: Read timed out: rotacja połączeń: eviction bezczynnych. Żaden nie limituje całej operacji."
+    },
+    {
+      "type": "USAGE",
+      "heading": "WebClient, RestTemplate i obserwowalność",
+      "body": "WebClient (spring-webflux) działa na Reactor Netty (lub Jetty/HC5 reactive): ConnectionProvider z maxConnections i pendingAcquireTimeout to odpowiednik puli HC5, responseTimeout i CONNECT_TIMEOUT_MILLIS to timeouty (12/04). W aplikacji MVC WebClient ma sens dla strumieniowania i wielu równoległych wywołań, ale RestClient na wątkach wirtualnych daje podobną współbieżność prościej. RestTemplate: w trybie utrzymania, domyślnie SimpleClientHttpRequestFactory bez timeoutów — w istniejącym kodzie ustaw fabrykę z timeoutami, w nowym używaj RestClient (RestClient.create(restTemplate) ułatwia migrację).\n\nMetryka http.client.requests (Observation) ma tagi method, uri, status, outcome, client.name. Ważne: uri to szablon tylko wtedy, gdy używasz uri(\"/orders/{id}\", id) lub @HttpExchange — w laboratorium: „GET /orders/{id} status=200 count=3”; sklejanie URL-a z wartością tworzy osobny szereg czasowy na każdy identyfikator (eksplozja kardynalności). Wyjątki bez odpowiedzi (timeout, brak połączenia z puli) dostają status CLIENT_ERROR: „GET /item status=CLIENT_ERROR count=15” — warto rozróżniać je w alertach po tagu exception.",
+      "code": null,
+      "image": "netsec/ns12-06-4.svg",
+      "imageAlt": "Statusy i metryki. retrieve(): 503 → ServiceUnavailable: onStatus → domenowy: 404 → Optional. http.client.requests: uri = szablon: /orders/{id}: CLIENT_ERROR = wyjątek. Pula: leased, pending: alert pending > 0: PoolingMetricsBinder. Wyłącz automatyczne ponowienia HC5."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki klientów HTTP w Springu",
+      "body": "RestTemplate/SimpleClientHttpRequestFactory bez timeoutów. RestClient.create() zamiast wstrzykniętego buildera (brak metryk i tracingu). Nowy klient lub nowa pula na każde żądanie. Domyślna pula HC5 (5 na host w starszych wersjach, 2 w HC4) — wąskie gardło niewidoczne bez metryk pending. Za długi connectionRequestTimeout — żądania czekają w kolejce na pulę dłużej niż budżet i zamieniają się w 504 wyżej (11/04). Automatyczne ponowienia HC5 włączone domyślnie (dla idempotentnych metod po IOException) — mnożą ruch razem z Twoim Retry (12/08).\n\nInne: URI sklejany ręcznie (kardynalność metryk, brak kodowania parametrów), ignorowanie ciała odpowiedzi błędu (połączenie nie wraca do puli przy exchange bez odczytu), brak evictIdleConnections (połączenia zamknięte po stronie serwera → NoHttpResponseException), brak TTL przy zmianie adresów za DNS/LB, mieszanie WebClient.block() w kodzie reaktywnym.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Który klient i która fabryka",
+      "body": "Nowa aplikacja MVC (Boot 3.4, JDK 21+): RestClient + @HttpExchange, fabryka HC5 dla partnerów z limitami lub JDK dla prostych przypadków, wątki wirtualne (spring.threads.virtual.enabled=true) dla współbieżności. Aplikacja WebFlux/Gateway: WebClient na Reactor Netty. Istniejący RestTemplate: najpierw fabryka z pulą i timeoutami, potem stopniowa migracja.\n\nSpring Boot 3.4 ujednolica konfigurację: ClientHttpRequestFactorySettings / HttpClientSettings i właściwości spring.http.client.* (factory=http-components|jdk|jetty|reactor|simple, connect-timeout, read-timeout, redirects), a Boot 3.5 dodaje ssl bundle dla klientów. Własne beany ClientHttpRequestFactoryBuilder pozwalają dostroić pulę bez porzucania autokonfiguracji.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Klient, który ukrywa problemy",
+      "body": "RestTemplate bez timeoutów, RestClient.create(), URL sklejany ręcznie, długie czekanie na pulę, automatyczne ponowienia.",
+      "code": "RestTemplate rt = new RestTemplate();                             // SimpleClientHttpRequestFactory, brak timeoutów\nOrder o = rt.getForObject(BASE + \"/orders/\" + id, Order.class);   // uri w metrykach = /orders/123, /orders/124, ...\n\nRestClient rc = RestClient.create(BASE);                            // bez ObservationRegistry z Boota\n\nRequestConfig.custom().setConnectionRequestTimeout(Timeout.ofMinutes(3))   // domyślne 3 min czekania na pulę\nHttpClients.custom().build();                                       // automatyczne ponowienia + własny @Retry = mnożenie\n\nrc.get().uri(\"/report\").exchange((req, res) -> res.getStatusCode()); // ciało nieodczytane — połączenie nie wraca"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Klient z pulą, metrykami i deklaratywnym API",
+      "body": "Builder z Boota, HC5 z pulą i timeoutami, szablon URI, onStatus, @HttpExchange.",
+      "code": "@HttpExchange(url = \"/orders\")\ninterface PartnerApi { @GetExchange(\"/{id}\") Order order(@PathVariable String id); }\n\n@Bean PartnerApi partnerApi(RestClient.Builder builder, MeterRegistry registry) {\n  RestClient rc = builder.baseUrl(\"https://partner.example\")\n      .requestFactory(hc5Factory(registry))                         // pula 5/host, czekanie 300 ms, response 2 s\n      .defaultStatusHandler(HttpStatusCode::is5xxServerError, (req, res) -> {\n        throw new PartnerUnavailable(res.getStatusCode().value(), res.getHeaders().getFirst(\"Retry-After\"));\n      })\n      .build();\n  return HttpServiceProxyFactory.builderFor(RestClientAdapter.create(rc)).build().createClient(PartnerApi.class);\n}\n// metryki: http.client.requests{uri=/orders/{id}}, httpcomponents.httpclient.pool.total.pending\n// alert: pending > 0 przez 1 min; CLIENT_ERROR (timeouty) > 1%\n// application.yml (Boot 3.4): spring.http.client.factory=http-components, connect-timeout=1s, read-timeout=2s"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "RestClient (nowy, synchroniczny), @HttpExchange (deklaratywny), WebClient (reaktywny), RestTemplate (legacy). Fabryka decyduje o puli i timeoutach: HC5 z maxPerRoute 5 przy 20 wywołaniach po 300 ms — 1566 ms (kolejka pending do 15), z czekaniem na pulę 200 ms — 15 błędów ConnectionRequestTimeoutException, JDK bez limitu — 390 ms. HC5: connect, socket, connectionRequest, response timeout, TTL; żaden nie jest limitem całości. retrieve() zamienia 5xx na wyjątki (ServiceUnavailable), onStatus mapuje je na domenowe. Buduj klientów z RestClient.Builder Boota, używaj szablonów URI (metryki), wyłącz automatyczne ponowienia HC5.\n\nŹródła:\nSpring Framework: REST Clients — https://docs.spring.io/spring-framework/reference/integration/rest-clients.html\nSpring Framework: HTTP Interface (@HttpExchange) — https://docs.spring.io/spring-framework/reference/integration/rest-clients.html#rest-http-interface\nSpring Boot: Calling REST Services — https://docs.spring.io/spring-boot/reference/io/rest-client.html\nApache HttpClient 5: Connection management — https://hc.apache.org/httpcomponents-client-5.4.x/\nMicrometer: HttpComponents metrics — https://docs.micrometer.io/micrometer/reference/reference/httpcomponents.html\nReactor Netty: Connection Pool — https://projectreactor.io/docs/netty/release/reference/http-client.html#connection-pool\nSpring Boot: Observability (http.client.requests) — https://docs.spring.io/spring-boot/reference/actuator/metrics.html#actuator.metrics.supported.http-clients",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Wątki wiszą na RestTemplate — przygotuj analizę i test poprawki.\nThread dump: setki wątków w SocketInputStream.read przez RestTemplate.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Legacy.",
+      "solution": "Wniosek: SimpleClientHttpRequestFactory bez timeoutów.\nSprawdzenie: Thread dump, konfiguracja.\nOdbiór: Fabryka z timeoutami / RestClient.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak metryk klienta — przygotuj analizę i test poprawki.\nhttp.client.requests nie pokazuje wywołań partnera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Observation.",
+      "solution": "Wniosek: RestClient.create() zamiast buildera Boota.\nSprawdzenie: /actuator/metrics.\nOdbiór: Wstrzykiwany RestClient.Builder.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Eksplozja metryk — przygotuj analizę i test poprawki.\nPrometheus ma miliony szeregów http_client_requests.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /orders/{id}.",
+      "solution": "Wniosek: URI sklejany z identyfikatorem.\nSprawdzenie: Tag uri.\nOdbiór: Szablony URI / @HttpExchange.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolejka na pulę — przygotuj analizę i test poprawki.\nLatencja rośnie, partner szybki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: pending=15.",
+      "solution": "Wniosek: maxPerRoute za mały.\nSprawdzenie: pool.total.pending > 0.\nOdbiór: Większa pula lub mniej współbieżności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ConnectionRequestTimeoutException — przygotuj analizę i test poprawki.\nCzęść wywołań pada natychmiast w szczycie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 200 ms.",
+      "solution": "Wniosek: Pula pełna, krótkie czekanie.\nSprawdzenie: Wyjątek przyczyny.\nOdbiór: Dobór puli i czekania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Czekanie 3 minuty na pulę — przygotuj analizę i test poprawki.\nŻądania użytkowników kończą się 504 na proxy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Budżet.",
+      "solution": "Wniosek: Domyślny connectionRequestTimeout HC5.\nSprawdzenie: Czas w kolejce.\nOdbiór: Krótki czas czekania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ponowienia razy dwa — przygotuj analizę i test poprawki.\nPartner widzi 2× więcej żądań przy błędach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/08.",
+      "solution": "Wniosek: Automatyczne ponowienia HC5 + @Retry.\nSprawdzenie: Logi partnera.\nOdbiór: disableAutomaticRetries.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NoHttpResponseException — przygotuj analizę i test poprawki.\nSporadyczne błędy po ciszy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Keep-alive.",
+      "solution": "Wniosek: Połączenia zamknięte przez serwer w puli.\nSprawdzenie: Czas bezczynności.\nOdbiór: evictIdleConnections, validateAfterInactivity.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stare adresy po failoverze — przygotuj analizę i test poprawki.\nPo zmianie DNS partnera wywołania idą do starych instancji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rotacja.",
+      "solution": "Wniosek: Długowieczne połączenia w puli.\nSprawdzenie: Adresy połączeń.\nOdbiór: timeToLive.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "503 parsowane jako JSON — przygotuj analizę i test poprawki.\nWyjątek deserializacji przy awarii partnera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 503.",
+      "solution": "Wniosek: exchange bez sprawdzania statusu.\nSprawdzenie: Logi.\nOdbiór: retrieve()/onStatus.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyciek połączeń przy exchange — przygotuj analizę i test poprawki.\nPula pełna leased mimo braku ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pula.",
+      "solution": "Wniosek: Nieodczytane ciało w exchange.\nSprawdzenie: leased stale = max.\nOdbiór: Odczyt/zamknięcie ciała.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "JDK bez limitu — przygotuj analizę i test poprawki.\nPartner blokuje nas za zbyt wiele połączeń.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 20 naraz.",
+      "solution": "Wniosek: JdkClientHttpRequestFactory bez semafora.\nSprawdzenie: Liczba połączeń do partnera.\nOdbiór: Semafor lub HC5 maxPerRoute.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WebClient.block w MVC — przygotuj analizę i test poprawki.\nKod MVC z WebClient.block w pętli.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Prostota.",
+      "solution": "Wniosek: Niepotrzebna reaktywność.\nSprawdzenie: Przegląd.\nOdbiór: RestClient.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "block w WebFlux — przygotuj analizę i test poprawki.\nIllegalStateException: block() not supported in thread reactor-http-nio.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/04.",
+      "solution": "Wniosek: Blokowanie w event loop.\nSprawdzenie: Stos wyjątku.\nOdbiór: Łańcuch reaktywny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout nie ucina wolnego ciała — przygotuj analizę i test poprawki.\nresponseTimeout ustawiony, a wywołania trwają minutę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/05.",
+      "solution": "Wniosek: Timeout między pakietami, nie całkowity.\nSprawdzenie: Pomiar.\nOdbiór: TimeLimiter / limit.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ResourceAccessException bez szczegółów — przygotuj analizę i test poprawki.\nLogi pokazują tylko ResourceAccessException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Przyczyna w getCause.\nSprawdzenie: Pełny stos.\nOdbiór: Logowanie przyczyny, mapowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Różne timeouty w każdym kliencie — przygotuj analizę i test poprawki.\nKażdy zespół konfiguruje inaczej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Boot 3.4.",
+      "solution": "Wniosek: Brak wspólnej konfiguracji.\nSprawdzenie: Przegląd.\nOdbiór: spring.http.client.* / wspólny builder.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TLS do partnera z własnym CA — przygotuj analizę i test poprawki.\nSSLHandshakeException w kliencie HC5.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/12.",
+      "solution": "Wniosek: Brak CA w truststore fabryki.\nSprawdzenie: Komunikat.\nOdbiór: SSL bundle / SSLContext.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CLIENT_ERROR w metrykach — przygotuj analizę i test poprawki.\nDashboard pokazuje CLIENT_ERROR bez kodu HTTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Wyjątek przed odpowiedzią (timeout, pula).\nSprawdzenie: Tag exception.\nOdbiór: Alert na wyjątki osobno.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy zielone, produkcja nie — przygotuj analizę i test poprawki.\nKlient przetestowany na mocku Mockito.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Brak testu sieci (pula, timeouty).\nSprawdzenie: Testy.\nOdbiór: WireMock z opóźnieniami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Partner pozwala na 10 równoległych połączeń, średni czas odpowiedzi 200 ms, Twój ruch to 40 wywołań/s w szczycie, budżet czasu na wywołanie 800 ms. Dobierz maxPerRoute, connectionRequestTimeout i responseTimeout.",
+      "hint": "Prawo Little’a.",
+      "solution": "Średnia współbieżność = 40 × 0,2 = 8 → maxPerRoute 10 (limit partnera, zapas na serie). connectionRequestTimeout ≈ 200 ms (krótko — kolejka na pulę oznacza przeciążenie; lepiej szybki błąd i fallback), responseTimeout ≈ 500 ms (200 ms + zapas, razem z czekaniem na pulę mieści się w 800 ms), connect 300 ms. Metryka pending i alert. Przy wzroście ruchu > 50/s — negocjacja limitu lub cache."
+    },
+    {
+      "prompt": "Stan puli w laboratorium: „leased=5 pending=15, leased=5 pending=15, leased=5 pending=10, leased=5 pending=5”. Zinterpretuj kolejne próbki i powiedz, jakie alerty ustawisz na tych metrykach.",
+      "hint": "leased = max, pending maleje.",
+      "solution": "leased=5 przez cały czas — pula w pełni wykorzystana; pending spada 15 → 10 → 5 co ok. 300 ms, czyli co turę odpowiedzi zwalnia się 5 połączeń i bierze je 5 czekających. Alerty: pending > 0 przez dłużej niż minutę (pula za mała lub partner zwolnił), leased/max > 0,8 (ostrzeżenie), wzrost ConnectionRequestTimeoutException; korelacja z czasem odpowiedzi partnera."
+    },
+    {
+      "prompt": "Zmigruj kod: RestTemplate rt = new RestTemplate(); rt.getForObject(BASE + \"/orders/\" + id, Order.class) na RestClient z @HttpExchange, z timeoutami i obsługą 404/5xx.",
+      "hint": "CODE_RIGHT.",
+      "solution": "1) Interfejs @HttpExchange(\"/orders\") z @GetExchange(\"/{id}\") Order order(@PathVariable String id). 2) Bean RestClient z RestClient.Builder, baseUrl, requestFactory z timeoutami (HC5/JDK lub spring.http.client.*), defaultStatusHandler dla 5xx → PartnerUnavailable, 404 → obsługa (onStatus 404 → wyjątek NotFound lub metoda zwracająca ResponseEntity/Optional). 3) HttpServiceProxyFactory + RestClientAdapter. 4) Test WireMock. Przejściowo: RestClient.create(restTemplate) zachowuje konfigurację starego klienta."
+    },
+    {
+      "prompt": "Metryki: GET /item status=200 count=45; GET /item status=CLIENT_ERROR count=15; GET /orders/{id} status=200 count=3; GET /slow status=CLIENT_ERROR count=1; GET /unavailable status=503 count=1; GET /unavailable status=503 count=1. Wyjaśnij każdą pozycję (zwłaszcza CLIENT_ERROR i dwa wpisy /unavailable) i zaprojektuj panel dashboardu.",
+      "hint": "Tagi status, exception.",
+      "solution": "GET /item 200 — udane wywołania z eksperymentów puli i JDK; GET /item CLIENT_ERROR — wywołania zakończone ConnectionRequestTimeoutException (brak odpowiedzi HTTP → status CLIENT_ERROR, tag exception); /orders/{id} — szablon z @HttpExchange; /slow CLIENT_ERROR — SocketTimeoutException; dwa wpisy /unavailable 503 — różnią się tagiem exception (domyślny handler vs onStatus). Panel: rate i p99 per uri i client.name, odsetek CLIENT_ERROR i 5xx, pending puli, czas odpowiedzi partnera."
+    },
+    {
+      "prompt": "Partner zmienił adresy IP (failover DNS), ale Twój klient HC5 przez 30 minut łączy się ze starymi instancjami. Wyjaśnij i napraw.",
+      "hint": "TTL połączeń, DNS JVM.",
+      "solution": "Pula trzyma długowieczne połączenia keep-alive do starych adresów (nowe połączenia powstają rzadko), a JVM cache’uje DNS (networkaddress.cache.ttl — 30 s domyślnie bez SecurityManagera, ale bywa ustawione na stałe). Naprawa: ConnectionConfig.setTimeToLive (np. 2–5 min) — połączenia rotują i nowe rozwiązują DNS; evictIdleConnections; sprawdzić networkaddress.cache.ttl; partner powinien zamykać połączenia przy wyłączaniu instancji (Connection: close/GOAWAY)."
+    },
+    {
+      "prompt": "Porównaj dla serwisu MVC wołającego 5 partnerów równolegle w każdym żądaniu: RestClient na wątkach wirtualnych vs WebClient z Mono.zip. Kryteria: kod, wątki, obsługa błędów, testy.",
+      "hint": "Wątki wirtualne.",
+      "solution": "RestClient + wątki wirtualne: StructuredTaskScope/CompletableFuture na executorze wirtualnym, kod blokujący i czytelny, wyjątki naturalne, testy proste; każdy partner ma swój klient z pulą. WebClient + Mono.zip: jeden wątek event loop, deklaratywne łączenie, timeout() i onErrorResume per partner, ale w MVC trzeba block() na końcu i dodać zależność webflux; trudniejsze debugowanie stosu. Dla MVC na JDK 21+ zwykle RestClient + wątki wirtualne."
+    },
+    {
+      "prompt": "Sporadyczne NoHttpResponseException w kliencie HC5 po okresach ciszy (serwer partnera: keep-alive 15 s). Zaproponuj konfigurację.",
+      "hint": "Eviction i walidacja.",
+      "solution": "evictIdleConnections(TimeValue.ofSeconds(10)) — zamykaj bezczynne krócej niż 15 s; ConnectionConfig.setValidateAfterInactivity(TimeValue.ofSeconds(2)) — sprawdzaj połączenie po bezczynności przed użyciem; dla idempotentnych żądań świadome jedno ponowienie przy NoHttpResponseException (Resilience4j); timeToLive dla rotacji."
+    },
+    {
+      "prompt": "Ustaw konfigurację klientów w Spring Boot 3.4 przez właściwości dla całej aplikacji i nadpisz ją dla jednego partnera kodem. Pokaż oba fragmenty.",
+      "hint": "spring.http.client.* i ClientHttpRequestFactoryBuilder.",
+      "solution": "application.yml: spring.http.client.factory: http-components; spring.http.client.connect-timeout: 1s; spring.http.client.read-timeout: 2s; spring.http.client.redirects: dont-follow. Nadpisanie: RestClient slow = builder.requestFactory(ClientHttpRequestFactoryBuilder.httpComponents().withCustomizers(...).build(ClientHttpRequestFactorySettings.defaults().withReadTimeout(Duration.ofSeconds(10)))).baseUrl(...).build(); — reszta aplikacji korzysta z globalnych ustawień przez wstrzyknięty RestClient.Builder."
+    },
+    {
+      "prompt": "Napisz test (JUnit 5 + WireMock) sprawdzający, że przy 20 równoległych wywołaniach i puli 5 klient nie przekracza 5 jednoczesnych połączeń do partnera i że przy czekaniu 200 ms dostajesz wyjątek domenowy PartnerBusy.",
+      "hint": "Wątki wirtualne, licznik po stronie stuba.",
+      "solution": "Stub /item z withFixedDelay(300). Test 1: 20 zadań na Executors.newVirtualThreadPerTaskExecutor(); w trakcie próbkuj cm.getTotalStats().getLeased() ≤ 5 i pending > 0; po zakończeniu verify(20, getRequestedFor(urlEqualTo(\"/item\"))), czas ≈ 4 × 300 ms. Test 2: klient z connectionRequestTimeout 200 ms, mapowanie ResourceAccessException z przyczyną ConnectionRequestTimeoutException na PartnerBusy; assertThat(liczba PartnerBusy) == 15."
+    },
+    {
+      "prompt": "Ułóż checklistę przeglądu klienta HTTP w aplikacji Spring (8 punktów) na podstawie laboratorium.",
+      "hint": "Pula, timeouty, metryki.",
+      "solution": "1) RestClient z buildera Boota (metryki, tracing). 2) Fabryka z pulą: maxPerRoute dopasowany do partnera. 3) Timeouty: connect, czekanie na pulę (krótko), response, TTL i eviction. 4) Automatyczne ponowienia HC5 wyłączone, retry świadomy. 5) Obsługa statusów (onStatus/defaultStatusHandler) i przyczyn ResourceAccessException. 6) Szablony URI / @HttpExchange. 7) Metryki puli (pending) i alerty. 8) Testy WireMock: opóźnienia, 5xx, wyczerpanie puli."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Wątki wiszą na RestTemplate — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "URI sklejany z identyfikatorem",
+        "B": "SimpleClientHttpRequestFactory bez timeoutów",
+        "C": "RestClient.create() zamiast buildera Boota",
+        "D": "maxPerRoute za mały"
+      },
+      "correct": "B",
+      "explanation": "Legacy.",
+      "code": "Thread dump: setki wątków w SocketInputStream.read przez RestTemplate."
+    },
+    {
+      "question": "Wątki wiszą na RestTemplate — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "/actuator/metrics",
+        "B": "pool.total.pending > 0",
+        "C": "Thread dump, konfiguracja",
+        "D": "Tag uri"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Legacy.",
+      "code": "Thread dump: setki wątków w SocketInputStream.read przez RestTemplate."
+    },
+    {
+      "question": "Wątki wiszą na RestTemplate — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szablony URI / @HttpExchange",
+        "B": "Wstrzykiwany RestClient.Builder",
+        "C": "Większa pula lub mniej współbieżności",
+        "D": "Fabryka z timeoutami / RestClient"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Legacy.",
+      "code": "Thread dump: setki wątków w SocketInputStream.read przez RestTemplate."
+    },
+    {
+      "question": "Brak metryk klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RestClient.create() zamiast buildera Boota",
+        "B": "maxPerRoute za mały",
+        "C": "SimpleClientHttpRequestFactory bez timeoutów",
+        "D": "URI sklejany z identyfikatorem"
+      },
+      "correct": "A",
+      "explanation": "Observation.",
+      "code": "http.client.requests nie pokazuje wywołań partnera."
+    },
+    {
+      "question": "Brak metryk klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, konfiguracja",
+        "B": "Tag uri",
+        "C": "/actuator/metrics",
+        "D": "pool.total.pending > 0"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Observation.",
+      "code": "http.client.requests nie pokazuje wywołań partnera."
+    },
+    {
+      "question": "Brak metryk klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Fabryka z timeoutami / RestClient",
+        "B": "Wstrzykiwany RestClient.Builder",
+        "C": "Większa pula lub mniej współbieżności",
+        "D": "Szablony URI / @HttpExchange"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Observation.",
+      "code": "http.client.requests nie pokazuje wywołań partnera."
+    },
+    {
+      "question": "Eksplozja metryk — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "maxPerRoute za mały",
+        "B": "SimpleClientHttpRequestFactory bez timeoutów",
+        "C": "RestClient.create() zamiast buildera Boota",
+        "D": "URI sklejany z identyfikatorem"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: /orders/{id}.",
+      "code": "Prometheus ma miliony szeregów http_client_requests."
+    },
+    {
+      "question": "Eksplozja metryk — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tag uri",
+        "B": "pool.total.pending > 0",
+        "C": "/actuator/metrics",
+        "D": "Thread dump, konfiguracja"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /orders/{id}.",
+      "code": "Prometheus ma miliony szeregów http_client_requests."
+    },
+    {
+      "question": "Eksplozja metryk — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wstrzykiwany RestClient.Builder",
+        "B": "Fabryka z timeoutami / RestClient",
+        "C": "Większa pula lub mniej współbieżności",
+        "D": "Szablony URI / @HttpExchange"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /orders/{id}.",
+      "code": "Prometheus ma miliony szeregów http_client_requests."
+    },
+    {
+      "question": "Kolejka na pulę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SimpleClientHttpRequestFactory bez timeoutów",
+        "B": "maxPerRoute za mały",
+        "C": "RestClient.create() zamiast buildera Boota",
+        "D": "URI sklejany z identyfikatorem"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: pending=15.",
+      "code": "Latencja rośnie, partner szybki."
+    },
+    {
+      "question": "Kolejka na pulę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "/actuator/metrics",
+        "B": "Tag uri",
+        "C": "pool.total.pending > 0",
+        "D": "Thread dump, konfiguracja"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: pending=15.",
+      "code": "Latencja rośnie, partner szybki."
+    },
+    {
+      "question": "Kolejka na pulę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większa pula lub mniej współbieżności",
+        "B": "Szablony URI / @HttpExchange",
+        "C": "Wstrzykiwany RestClient.Builder",
+        "D": "Fabryka z timeoutami / RestClient"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: pending=15.",
+      "code": "Latencja rośnie, partner szybki."
+    },
+    {
+      "question": "ConnectionRequestTimeoutException — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RestClient.create() zamiast buildera Boota",
+        "B": "URI sklejany z identyfikatorem",
+        "C": "SimpleClientHttpRequestFactory bez timeoutów",
+        "D": "Pula pełna, krótkie czekanie"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 200 ms.",
+      "code": "Część wywołań pada natychmiast w szczycie."
+    },
+    {
+      "question": "ConnectionRequestTimeoutException — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tag uri",
+        "B": "Wyjątek przyczyny",
+        "C": "Thread dump, konfiguracja",
+        "D": "/actuator/metrics"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 200 ms.",
+      "code": "Część wywołań pada natychmiast w szczycie."
+    },
+    {
+      "question": "ConnectionRequestTimeoutException — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dobór puli i czekania",
+        "B": "Fabryka z timeoutami / RestClient",
+        "C": "Szablony URI / @HttpExchange",
+        "D": "Wstrzykiwany RestClient.Builder"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 200 ms.",
+      "code": "Część wywołań pada natychmiast w szczycie."
+    },
+    {
+      "question": "Czekanie 3 minuty na pulę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SimpleClientHttpRequestFactory bez timeoutów",
+        "B": "RestClient.create() zamiast buildera Boota",
+        "C": "Domyślny connectionRequestTimeout HC5",
+        "D": "URI sklejany z identyfikatorem"
+      },
+      "correct": "C",
+      "explanation": "Budżet.",
+      "code": "Żądania użytkowników kończą się 504 na proxy."
+    },
+    {
+      "question": "Czekanie 3 minuty na pulę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czas w kolejce",
+        "B": "Tag uri",
+        "C": "/actuator/metrics",
+        "D": "Thread dump, konfiguracja"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Budżet.",
+      "code": "Żądania użytkowników kończą się 504 na proxy."
+    },
+    {
+      "question": "Czekanie 3 minuty na pulę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Fabryka z timeoutami / RestClient",
+        "B": "Szablony URI / @HttpExchange",
+        "C": "Wstrzykiwany RestClient.Builder",
+        "D": "Krótki czas czekania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Budżet.",
+      "code": "Żądania użytkowników kończą się 504 na proxy."
+    },
+    {
+      "question": "Ponowienia razy dwa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SimpleClientHttpRequestFactory bez timeoutów",
+        "B": "RestClient.create() zamiast buildera Boota",
+        "C": "Automatyczne ponowienia HC5 + @Retry",
+        "D": "URI sklejany z identyfikatorem"
+      },
+      "correct": "C",
+      "explanation": "12/08.",
+      "code": "Partner widzi 2× więcej żądań przy błędach."
+    },
+    {
+      "question": "Ponowienia razy dwa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, konfiguracja",
+        "B": "Logi partnera",
+        "C": "/actuator/metrics",
+        "D": "Tag uri"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/08.",
+      "code": "Partner widzi 2× więcej żądań przy błędach."
+    },
+    {
+      "question": "Ponowienia razy dwa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "disableAutomaticRetries",
+        "B": "Wstrzykiwany RestClient.Builder",
+        "C": "Szablony URI / @HttpExchange",
+        "D": "Fabryka z timeoutami / RestClient"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/08.",
+      "code": "Partner widzi 2× więcej żądań przy błędach."
+    },
+    {
+      "question": "NoHttpResponseException — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RestClient.create() zamiast buildera Boota",
+        "B": "SimpleClientHttpRequestFactory bez timeoutów",
+        "C": "Połączenia zamknięte przez serwer w puli",
+        "D": "URI sklejany z identyfikatorem"
+      },
+      "correct": "C",
+      "explanation": "Keep-alive.",
+      "code": "Sporadyczne błędy po ciszy."
+    },
+    {
+      "question": "NoHttpResponseException — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tag uri",
+        "B": "/actuator/metrics",
+        "C": "Thread dump, konfiguracja",
+        "D": "Czas bezczynności"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Keep-alive.",
+      "code": "Sporadyczne błędy po ciszy."
+    },
+    {
+      "question": "NoHttpResponseException — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Fabryka z timeoutami / RestClient",
+        "B": "evictIdleConnections, validateAfterInactivity",
+        "C": "Wstrzykiwany RestClient.Builder",
+        "D": "Szablony URI / @HttpExchange"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Keep-alive.",
+      "code": "Sporadyczne błędy po ciszy."
+    },
+    {
+      "question": "Stare adresy po failoverze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "URI sklejany z identyfikatorem",
+        "B": "RestClient.create() zamiast buildera Boota",
+        "C": "Długowieczne połączenia w puli",
+        "D": "SimpleClientHttpRequestFactory bez timeoutów"
+      },
+      "correct": "C",
+      "explanation": "Rotacja.",
+      "code": "Po zmianie DNS partnera wywołania idą do starych instancji."
+    },
+    {
+      "question": "Stare adresy po failoverze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "/actuator/metrics",
+        "B": "Thread dump, konfiguracja",
+        "C": "Tag uri",
+        "D": "Adresy połączeń"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rotacja.",
+      "code": "Po zmianie DNS partnera wywołania idą do starych instancji."
+    },
+    {
+      "question": "Stare adresy po failoverze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szablony URI / @HttpExchange",
+        "B": "timeToLive",
+        "C": "Fabryka z timeoutami / RestClient",
+        "D": "Wstrzykiwany RestClient.Builder"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rotacja.",
+      "code": "Po zmianie DNS partnera wywołania idą do starych instancji."
+    },
+    {
+      "question": "503 parsowane jako JSON — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "exchange bez sprawdzania statusu",
+        "B": "RestClient.create() zamiast buildera Boota",
+        "C": "SimpleClientHttpRequestFactory bez timeoutów",
+        "D": "URI sklejany z identyfikatorem"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 503.",
+      "code": "Wyjątek deserializacji przy awarii partnera."
+    },
+    {
+      "question": "503 parsowane jako JSON — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi",
+        "B": "Thread dump, konfiguracja",
+        "C": "Tag uri",
+        "D": "/actuator/metrics"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 503.",
+      "code": "Wyjątek deserializacji przy awarii partnera."
+    },
+    {
+      "question": "503 parsowane jako JSON — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Fabryka z timeoutami / RestClient",
+        "B": "retrieve()/onStatus",
+        "C": "Szablony URI / @HttpExchange",
+        "D": "Wstrzykiwany RestClient.Builder"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 503.",
+      "code": "Wyjątek deserializacji przy awarii partnera."
+    },
+    {
+      "question": "Wyciek połączeń przy exchange — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SimpleClientHttpRequestFactory bez timeoutów",
+        "B": "URI sklejany z identyfikatorem",
+        "C": "RestClient.create() zamiast buildera Boota",
+        "D": "Nieodczytane ciało w exchange"
+      },
+      "correct": "D",
+      "explanation": "Pula.",
+      "code": "Pula pełna leased mimo braku ruchu."
+    },
+    {
+      "question": "Wyciek połączeń przy exchange — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, konfiguracja",
+        "B": "/actuator/metrics",
+        "C": "leased stale = max",
+        "D": "Tag uri"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pula.",
+      "code": "Pula pełna leased mimo braku ruchu."
+    },
+    {
+      "question": "Wyciek połączeń przy exchange — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szablony URI / @HttpExchange",
+        "B": "Odczyt/zamknięcie ciała",
+        "C": "Fabryka z timeoutami / RestClient",
+        "D": "Wstrzykiwany RestClient.Builder"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pula.",
+      "code": "Pula pełna leased mimo braku ruchu."
+    },
+    {
+      "question": "JDK bez limitu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "JdkClientHttpRequestFactory bez semafora",
+        "B": "RestClient.create() zamiast buildera Boota",
+        "C": "SimpleClientHttpRequestFactory bez timeoutów",
+        "D": "URI sklejany z identyfikatorem"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 20 naraz.",
+      "code": "Partner blokuje nas za zbyt wiele połączeń."
+    },
+    {
+      "question": "JDK bez limitu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "/actuator/metrics",
+        "B": "Thread dump, konfiguracja",
+        "C": "Tag uri",
+        "D": "Liczba połączeń do partnera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 20 naraz.",
+      "code": "Partner blokuje nas za zbyt wiele połączeń."
+    },
+    {
+      "question": "JDK bez limitu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Fabryka z timeoutami / RestClient",
+        "B": "Wstrzykiwany RestClient.Builder",
+        "C": "Semafor lub HC5 maxPerRoute",
+        "D": "Szablony URI / @HttpExchange"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 20 naraz.",
+      "code": "Partner blokuje nas za zbyt wiele połączeń."
+    },
+    {
+      "question": "WebClient.block w MVC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RestClient.create() zamiast buildera Boota",
+        "B": "SimpleClientHttpRequestFactory bez timeoutów",
+        "C": "URI sklejany z identyfikatorem",
+        "D": "Niepotrzebna reaktywność"
+      },
+      "correct": "D",
+      "explanation": "Prostota.",
+      "code": "Kod MVC z WebClient.block w pętli."
+    },
+    {
+      "question": "WebClient.block w MVC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, konfiguracja",
+        "B": "Przegląd",
+        "C": "Tag uri",
+        "D": "/actuator/metrics"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Prostota.",
+      "code": "Kod MVC z WebClient.block w pętli."
+    },
+    {
+      "question": "WebClient.block w MVC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "RestClient",
+        "B": "Wstrzykiwany RestClient.Builder",
+        "C": "Szablony URI / @HttpExchange",
+        "D": "Fabryka z timeoutami / RestClient"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Prostota.",
+      "code": "Kod MVC z WebClient.block w pętli."
+    },
+    {
+      "question": "block w WebFlux — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "URI sklejany z identyfikatorem",
+        "B": "RestClient.create() zamiast buildera Boota",
+        "C": "Blokowanie w event loop",
+        "D": "SimpleClientHttpRequestFactory bez timeoutów"
+      },
+      "correct": "C",
+      "explanation": "12/04.",
+      "code": "IllegalStateException: block() not supported in thread reactor-http-nio."
+    },
+    {
+      "question": "block w WebFlux — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stos wyjątku",
+        "B": "Thread dump, konfiguracja",
+        "C": "Tag uri",
+        "D": "/actuator/metrics"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/04.",
+      "code": "IllegalStateException: block() not supported in thread reactor-http-nio."
+    },
+    {
+      "question": "block w WebFlux — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Fabryka z timeoutami / RestClient",
+        "B": "Łańcuch reaktywny",
+        "C": "Szablony URI / @HttpExchange",
+        "D": "Wstrzykiwany RestClient.Builder"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/04.",
+      "code": "IllegalStateException: block() not supported in thread reactor-http-nio."
+    },
+    {
+      "question": "Timeout nie ucina wolnego ciała — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RestClient.create() zamiast buildera Boota",
+        "B": "URI sklejany z identyfikatorem",
+        "C": "Timeout między pakietami, nie całkowity",
+        "D": "SimpleClientHttpRequestFactory bez timeoutów"
+      },
+      "correct": "C",
+      "explanation": "12/05.",
+      "code": "responseTimeout ustawiony, a wywołania trwają minutę."
+    },
+    {
+      "question": "Timeout nie ucina wolnego ciała — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, konfiguracja",
+        "B": "/actuator/metrics",
+        "C": "Tag uri",
+        "D": "Pomiar"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/05.",
+      "code": "responseTimeout ustawiony, a wywołania trwają minutę."
+    },
+    {
+      "question": "Timeout nie ucina wolnego ciała — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wstrzykiwany RestClient.Builder",
+        "B": "Szablony URI / @HttpExchange",
+        "C": "TimeLimiter / limit",
+        "D": "Fabryka z timeoutami / RestClient"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/05.",
+      "code": "responseTimeout ustawiony, a wywołania trwają minutę."
+    },
+    {
+      "question": "ResourceAccessException bez szczegółów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RestClient.create() zamiast buildera Boota",
+        "B": "SimpleClientHttpRequestFactory bez timeoutów",
+        "C": "URI sklejany z identyfikatorem",
+        "D": "Przyczyna w getCause"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Logi pokazują tylko ResourceAccessException."
+    },
+    {
+      "question": "ResourceAccessException bez szczegółów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump, konfiguracja",
+        "B": "Pełny stos",
+        "C": "/actuator/metrics",
+        "D": "Tag uri"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Logi pokazują tylko ResourceAccessException."
+    },
+    {
+      "question": "ResourceAccessException bez szczegółów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Logowanie przyczyny, mapowanie",
+        "B": "Szablony URI / @HttpExchange",
+        "C": "Fabryka z timeoutami / RestClient",
+        "D": "Wstrzykiwany RestClient.Builder"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Logi pokazują tylko ResourceAccessException."
+    },
+    {
+      "question": "Różne timeouty w każdym kliencie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "URI sklejany z identyfikatorem",
+        "B": "RestClient.create() zamiast buildera Boota",
+        "C": "Brak wspólnej konfiguracji",
+        "D": "SimpleClientHttpRequestFactory bez timeoutów"
+      },
+      "correct": "C",
+      "explanation": "Boot 3.4.",
+      "code": "Każdy zespół konfiguruje inaczej."
+    },
+    {
+      "question": "Różne timeouty w każdym kliencie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd",
+        "B": "Thread dump, konfiguracja",
+        "C": "/actuator/metrics",
+        "D": "Tag uri"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Boot 3.4.",
+      "code": "Każdy zespół konfiguruje inaczej."
+    },
+    {
+      "question": "Różne timeouty w każdym kliencie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szablony URI / @HttpExchange",
+        "B": "Wstrzykiwany RestClient.Builder",
+        "C": "Fabryka z timeoutami / RestClient",
+        "D": "spring.http.client.* / wspólny builder"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Boot 3.4.",
+      "code": "Każdy zespół konfiguruje inaczej."
+    },
+    {
+      "question": "TLS do partnera z własnym CA — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SimpleClientHttpRequestFactory bez timeoutów",
+        "B": "Brak CA w truststore fabryki",
+        "C": "RestClient.create() zamiast buildera Boota",
+        "D": "URI sklejany z identyfikatorem"
+      },
+      "correct": "B",
+      "explanation": "12/12.",
+      "code": "SSLHandshakeException w kliencie HC5."
+    },
+    {
+      "question": "TLS do partnera z własnym CA — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tag uri",
+        "B": "Thread dump, konfiguracja",
+        "C": "Komunikat",
+        "D": "/actuator/metrics"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/12.",
+      "code": "SSLHandshakeException w kliencie HC5."
+    },
+    {
+      "question": "TLS do partnera z własnym CA — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wstrzykiwany RestClient.Builder",
+        "B": "SSL bundle / SSLContext",
+        "C": "Szablony URI / @HttpExchange",
+        "D": "Fabryka z timeoutami / RestClient"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/12.",
+      "code": "SSLHandshakeException w kliencie HC5."
+    },
+    {
+      "question": "CLIENT_ERROR w metrykach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyjątek przed odpowiedzią (timeout, pula)",
+        "B": "URI sklejany z identyfikatorem",
+        "C": "RestClient.create() zamiast buildera Boota",
+        "D": "SimpleClientHttpRequestFactory bez timeoutów"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Dashboard pokazuje CLIENT_ERROR bez kodu HTTP."
+    },
+    {
+      "question": "CLIENT_ERROR w metrykach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "/actuator/metrics",
+        "B": "Thread dump, konfiguracja",
+        "C": "Tag uri",
+        "D": "Tag exception"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Dashboard pokazuje CLIENT_ERROR bez kodu HTTP."
+    },
+    {
+      "question": "CLIENT_ERROR w metrykach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Fabryka z timeoutami / RestClient",
+        "B": "Alert na wyjątki osobno",
+        "C": "Szablony URI / @HttpExchange",
+        "D": "Wstrzykiwany RestClient.Builder"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Dashboard pokazuje CLIENT_ERROR bez kodu HTTP."
+    },
+    {
+      "question": "Testy zielone, produkcja nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SimpleClientHttpRequestFactory bez timeoutów",
+        "B": "URI sklejany z identyfikatorem",
+        "C": "RestClient.create() zamiast buildera Boota",
+        "D": "Brak testu sieci (pula, timeouty)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Klient przetestowany na mocku Mockito."
+    },
+    {
+      "question": "Testy zielone, produkcja nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Testy",
+        "B": "/actuator/metrics",
+        "C": "Thread dump, konfiguracja",
+        "D": "Tag uri"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Klient przetestowany na mocku Mockito."
+    },
+    {
+      "question": "Testy zielone, produkcja nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wstrzykiwany RestClient.Builder",
+        "B": "Szablony URI / @HttpExchange",
+        "C": "WireMock z opóźnieniami",
+        "D": "Fabryka z timeoutami / RestClient"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Klient przetestowany na mocku Mockito."
+    },
+    {
+      "question": "Który klient HTTP Springa jest w trybie utrzymania?",
+      "options": {
+        "A": "RestTemplate",
+        "B": "@HttpExchange",
+        "C": "WebClient",
+        "D": "RestClient"
+      },
+      "correct": "A",
+      "explanation": "Legacy."
+    },
+    {
+      "question": "Na czym domyślnie działa WebClient?",
+      "options": {
+        "A": "Tomcat",
+        "B": "HttpURLConnection",
+        "C": "Reactor Netty",
+        "D": "Apache HC4"
+      },
+      "correct": "C",
+      "explanation": "Reaktywny."
+    },
+    {
+      "question": "Co tworzy implementację interfejsu @HttpExchange?",
+      "options": {
+        "A": "FeignClient",
+        "B": "RestTemplateBuilder",
+        "C": "ObjectMapper",
+        "D": "HttpServiceProxyFactory"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zwrócił interfejs @HttpExchange w laboratorium?",
+      "options": {
+        "A": "null",
+        "B": "Item[id=7, name=kawa]",
+        "C": "404",
+        "D": "Item[id=1, name=null]"
+      },
+      "correct": "B",
+      "explanation": "WireMock."
+    },
+    {
+      "question": "Dlaczego budować RestClient z wstrzykniętego buildera?",
+      "options": {
+        "A": "Jest szybszy",
+        "B": "Ma ObservationRegistry (metryki, tracing) i konfigurację Boota",
+        "C": "Wymaga mniej pamięci",
+        "D": "Ma wbudowany retry"
+      },
+      "correct": "B",
+      "explanation": "Boot."
+    },
+    {
+      "question": "Który parametr HC5 ogranicza połączenia do jednego hosta?",
+      "options": {
+        "A": "maxConnPerRoute",
+        "B": "socketTimeout",
+        "C": "maxConnTotal",
+        "D": "timeToLive"
+      },
+      "correct": "A",
+      "explanation": "Pula."
+    },
+    {
+      "question": "Ile trwało 20 wywołań przy puli 5 i czekaniu 2 s?",
+      "options": {
+        "A": "300 ms",
+        "B": "6000 ms",
+        "C": "390 ms",
+        "D": "1566 ms"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile błędów przy czekaniu na pulę 200 ms?",
+      "options": {
+        "A": "20",
+        "B": "5",
+        "C": "15",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki wyjątek HC5 oznacza brak wolnego połączenia w czasie?",
+      "options": {
+        "A": "NoHttpResponseException",
+        "B": "ConnectionRequestTimeoutException",
+        "C": "SocketTimeoutException",
+        "D": "ConnectException"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "W co Spring opakowuje wyjątki I/O klienta?",
+      "options": {
+        "A": "RestClientResponseException",
+        "B": "HttpServerErrorException",
+        "C": "IllegalStateException",
+        "D": "ResourceAccessException"
+      },
+      "correct": "D",
+      "explanation": "Przyczyna w getCause."
+    },
+    {
+      "question": "Co oznacza responseTimeout w HC5?",
+      "options": {
+        "A": "Czas całej operacji",
+        "B": "Czas na pulę",
+        "C": "Czas oczekiwania na odpowiedź (między pakietami)",
+        "D": "Czas TLS"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: Read timed out."
+    },
+    {
+      "question": "Jaki wyjątek dał retrieve() dla 503?",
+      "options": {
+        "A": "HttpServerErrorException.ServiceUnavailable",
+        "B": "IOException",
+        "C": "HttpClientErrorException",
+        "D": "Brak wyjątku"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Do czego służy onStatus?",
+      "options": {
+        "A": "Ustawiania timeoutów",
+        "B": "Retry",
+        "C": "Logowania",
+        "D": "Mapowania statusów na własne wyjątki"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Dlaczego uri w metrykach powinien być szablonem?",
+      "options": {
+        "A": "Szybsze zapytania",
+        "B": "Unikanie eksplozji kardynalności",
+        "C": "Wymaganie Prometheusa",
+        "D": "Bezpieczeństwo TLS"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: /orders/{id}."
+    },
+    {
+      "question": "Jaki status mają w metrykach wywołania zakończone wyjątkiem bez odpowiedzi?",
+      "options": {
+        "A": "CLIENT_ERROR",
+        "B": "UNKNOWN zawsze",
+        "C": "500",
+        "D": "504"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która metryka pokazuje kolejkę na pulę HC5?",
+      "options": {
+        "A": "http.client.requests",
+        "B": "jvm.threads.live",
+        "C": "httpcomponents.httpclient.pool.total.pending",
+        "D": "tomcat.threads.busy"
+      },
+      "correct": "C",
+      "explanation": "Micrometer."
+    },
+    {
+      "question": "Co ustawia timeToLive w puli HC5?",
+      "options": {
+        "A": "Liczbę ponowień",
+        "B": "Timeout odpowiedzi",
+        "C": "Czas oczekiwania na pulę",
+        "D": "Maksymalny wiek połączenia"
+      },
+      "correct": "D",
+      "explanation": "Rotacja."
+    },
+    {
+      "question": "Po co disableAutomaticRetries?",
+      "options": {
+        "A": "HTTP/2",
+        "B": "Szybszy connect",
+        "C": "By ponowienia były tylko świadome (bez mnożenia)",
+        "D": "Mniej pamięci"
+      },
+      "correct": "C",
+      "explanation": "12/08."
+    },
+    {
+      "question": "Która właściwość Boot 3.4 wybiera fabrykę klienta?",
+      "options": {
+        "A": "spring.http.client.factory",
+        "B": "spring.rest.factory",
+        "C": "server.client.type",
+        "D": "spring.web.client"
+      },
+      "correct": "A",
+      "explanation": "Konfiguracja."
+    },
+    {
+      "question": "Jaka fabryka nie ma limitu połączeń per host?",
+      "options": {
+        "A": "ReactorClientHttpRequestFactory z ConnectionProvider",
+        "B": "JdkClientHttpRequestFactory",
+        "C": "HttpComponentsClientHttpRequestFactory",
+        "D": "JettyClientHttpRequestFactory z limitem"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Średnia liczba połączeń w użyciu?",
+      "options": {
+        "A": "8",
+        "B": "200",
+        "C": "40",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "40 × 0,2.",
+      "code": "Partner pozwala na 10 równoległych połączeń, średni czas odpowiedzi 200 ms, Twój ruch to 40 wywołań/s w szczycie, budżet czasu na wywołanie 800 ms. Dobierz maxPerRoute, connectionRequestTimeout i responseTimeout."
+    },
+    {
+      "question": "Dlaczego krótki connectionRequestTimeout?",
+      "options": {
+        "A": "Bo HC5 nie pozwala na dłuższy",
+        "B": "Bo partner tak wymaga",
+        "C": "Bo pula jest szybka",
+        "D": "Kolejka na pulę to przeciążenie — lepiej szybki błąd"
+      },
+      "correct": "D",
+      "explanation": "Budżet.",
+      "code": "Partner pozwala na 10 równoległych połączeń, średni czas odpowiedzi 200 ms, Twój ruch to 40 wywołań/s w szczycie, budżet czasu na wywołanie 800 ms. Dobierz maxPerRoute, connectionRequestTimeout i responseTimeout."
+    },
+    {
+      "question": "Co oznacza leased=5 przy max 5?",
+      "options": {
+        "A": "Błąd",
+        "B": "Wszystkie połączenia w użyciu",
+        "C": "Połączenia zamknięte",
+        "D": "Pula pusta"
+      },
+      "correct": "B",
+      "explanation": "Pełna pula.",
+      "code": "Stan puli w laboratorium: „leased=5 pending=15, leased=5 pending=15, leased=5 pending=10, leased=5 pending=5”. Zinterpretuj kolejne próbki i powiedz, jakie alerty ustawisz na tych metrykach."
+    },
+    {
+      "question": "Co oznacza pending?",
+      "options": {
+        "A": "Błędy TLS",
+        "B": "Zamknięte połączenia",
+        "C": "Żądania czekające na wolne połączenie",
+        "D": "Odpowiedzi w buforze"
+      },
+      "correct": "C",
+      "explanation": "Kolejka.",
+      "code": "Stan puli w laboratorium: „leased=5 pending=15, leased=5 pending=15, leased=5 pending=10, leased=5 pending=5”. Zinterpretuj kolejne próbki i powiedz, jakie alerty ustawisz na tych metrykach."
+    },
+    {
+      "question": "Jak przejściowo użyć istniejącej konfiguracji RestTemplate?",
+      "options": {
+        "A": "WebClient.create()",
+        "B": "new RestClient()",
+        "C": "RestClient.create(restTemplate)",
+        "D": "Nie da się"
+      },
+      "correct": "C",
+      "explanation": "Migracja.",
+      "code": "Zmigruj kod: RestTemplate rt = new RestTemplate(); rt.getForObject(BASE + \"/orders/\" + id, Order.class) na RestClient z @HttpExchange, z timeoutami i obsługą 404/5xx."
+    },
+    {
+      "question": "Gdzie umieścić obsługę 5xx dla wszystkich metod?",
+      "options": {
+        "A": "defaultStatusHandler w builderze",
+        "B": "W filtrze serwera",
+        "C": "W pom.xml",
+        "D": "W każdym kontrolerze"
+      },
+      "correct": "A",
+      "explanation": "Builder.",
+      "code": "Zmigruj kod: RestTemplate rt = new RestTemplate(); rt.getForObject(BASE + \"/orders/\" + id, Order.class) na RestClient z @HttpExchange, z timeoutami i obsługą 404/5xx."
+    },
+    {
+      "question": "Dlaczego status CLIENT_ERROR?",
+      "options": {
+        "A": "Partner zwrócił 4xx",
+        "B": "Brak metryk",
+        "C": "Błąd serwera",
+        "D": "Wyjątek przed otrzymaniem odpowiedzi HTTP"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Metryki: GET /item status=200 count=45; GET /item status=CLIENT_ERROR count=15; GET /orders/{id} status=200 count=3; GET /slow status=CLIENT_ERROR count=1; GET /unavailable status=503 count=1; GET /unavailable status=503 count=1. Wyjaśnij każdą pozycję (zwłaszcza CLIENT_ERROR i dwa wpisy /unavailable) i zaprojektuj panel dashboardu."
+    },
+    {
+      "question": "Czym różnią się dwa wpisy /unavailable?",
+      "options": {
+        "A": "Metodą",
+        "B": "Tagiem exception",
+        "C": "Hostem",
+        "D": "Tagiem uri"
+      },
+      "correct": "B",
+      "explanation": "Różne wyjątki.",
+      "code": "Metryki: GET /item status=200 count=45; GET /item status=CLIENT_ERROR count=15; GET /orders/{id} status=200 count=3; GET /slow status=CLIENT_ERROR count=1; GET /unavailable status=503 count=1; GET /unavailable status=503 count=1. Wyjaśnij każdą pozycję (zwłaszcza CLIENT_ERROR i dwa wpisy /unavailable) i zaprojektuj panel dashboardu."
+    },
+    {
+      "question": "Co wymusza rotację połączeń w puli?",
+      "options": {
+        "A": "timeToLive",
+        "B": "responseTimeout",
+        "C": "maxPerRoute",
+        "D": "connectionRequestTimeout"
+      },
+      "correct": "A",
+      "explanation": "Wiek połączenia.",
+      "code": "Partner zmienił adresy IP (failover DNS), ale Twój klient HC5 przez 30 minut łączy się ze starymi instancjami. Wyjaśnij i napraw."
+    },
+    {
+      "question": "Która właściwość JVM steruje cache DNS?",
+      "options": {
+        "A": "http.maxConnections",
+        "B": "networkaddress.cache.ttl",
+        "C": "jdk.httpclient.keepalive.timeout",
+        "D": "sun.net.inetaddr.ttl tylko w IPv6"
+      },
+      "correct": "B",
+      "explanation": "05/10.",
+      "code": "Partner zmienił adresy IP (failover DNS), ale Twój klient HC5 przez 30 minut łączy się ze starymi instancjami. Wyjaśnij i napraw."
+    },
+    {
+      "question": "Co jest prostsze w MVC na JDK 21+?",
+      "options": {
+        "A": "WebClient z block()",
+        "B": "Surowe NIO",
+        "C": "RestTemplate bez timeoutów",
+        "D": "RestClient na wątkach wirtualnych"
+      },
+      "correct": "D",
+      "explanation": "Czytelność.",
+      "code": "Porównaj dla serwisu MVC wołającego 5 partnerów równolegle w każdym żądaniu: RestClient na wątkach wirtualnych vs WebClient z Mono.zip. Kryteria: kod, wątki, obsługa błędów, testy."
+    },
+    {
+      "question": "Gdzie WebClient jest naturalny?",
+      "options": {
+        "A": "W Spring MVC zawsze",
+        "B": "W batchu JDBC",
+        "C": "W aplikacji WebFlux/Gateway",
+        "D": "W testach jednostkowych"
+      },
+      "correct": "C",
+      "explanation": "Reaktywność.",
+      "code": "Porównaj dla serwisu MVC wołającego 5 partnerów równolegle w każdym żądaniu: RestClient na wątkach wirtualnych vs WebClient z Mono.zip. Kryteria: kod, wątki, obsługa błędów, testy."
+    },
+    {
+      "question": "Ile ustawić eviction bezczynnych połączeń?",
+      "options": {
+        "A": "Dłużej (60 s)",
+        "B": "Nie ustawiać",
+        "C": "0",
+        "D": "Krócej niż keep-alive serwera (np. 10 s)"
+      },
+      "correct": "D",
+      "explanation": "Wyścig.",
+      "code": "Sporadyczne NoHttpResponseException w kliencie HC5 po okresach ciszy (serwer partnera: keep-alive 15 s). Zaproponuj konfigurację."
+    },
+    {
+      "question": "Co robi validateAfterInactivity?",
+      "options": {
+        "A": "Sprawdza połączenie po bezczynności przed użyciem",
+        "B": "Wyłącza TLS",
+        "C": "Zamyka wszystkie",
+        "D": "Zwiększa pulę"
+      },
+      "correct": "A",
+      "explanation": "Walidacja.",
+      "code": "Sporadyczne NoHttpResponseException w kliencie HC5 po okresach ciszy (serwer partnera: keep-alive 15 s). Zaproponuj konfigurację."
+    },
+    {
+      "question": "Która właściwość ustala domyślny read timeout?",
+      "options": {
+        "A": "spring.http.read",
+        "B": "spring.mvc.async.request-timeout",
+        "C": "spring.http.client.read-timeout",
+        "D": "server.tomcat.connection-timeout"
+      },
+      "correct": "C",
+      "explanation": "Boot 3.4.",
+      "code": "Ustaw konfigurację klientów w Spring Boot 3.4 przez właściwości dla całej aplikacji i nadpisz ją dla jednego partnera kodem. Pokaż oba fragmenty."
+    },
+    {
+      "question": "Jak nadpisać ustawienia dla jednego klienta?",
+      "options": {
+        "A": "Restart aplikacji",
+        "B": "requestFactory z własnymi ustawieniami w builderze",
+        "C": "Zmienić globalne",
+        "D": "Nie da się"
+      },
+      "correct": "B",
+      "explanation": "Builder.",
+      "code": "Ustaw konfigurację klientów w Spring Boot 3.4 przez właściwości dla całej aplikacji i nadpisz ją dla jednego partnera kodem. Pokaż oba fragmenty."
+    },
+    {
+      "question": "Jak sprawdzić liczbę jednoczesnych połączeń?",
+      "options": {
+        "A": "cm.getTotalStats().getLeased()",
+        "B": "Thread dump",
+        "C": "verify w WireMock",
+        "D": "Logi"
+      },
+      "correct": "A",
+      "explanation": "Pula.",
+      "code": "Napisz test (JUnit 5 + WireMock) sprawdzający, że przy 20 równoległych wywołaniach i puli 5 klient nie przekracza 5 jednoczesnych połączeń do partnera i że przy czekaniu 200 ms dostajesz wyjątek domenowy PartnerBusy."
+    },
+    {
+      "question": "Ile wyjątków PartnerBusy oczekujesz?",
+      "options": {
+        "A": "0",
+        "B": "20",
+        "C": "15",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Napisz test (JUnit 5 + WireMock) sprawdzający, że przy 20 równoległych wywołaniach i puli 5 klient nie przekracza 5 jednoczesnych połączeń do partnera i że przy czekaniu 200 ms dostajesz wyjątek domenowy PartnerBusy."
+    },
+    {
+      "question": "Który punkt zapobiega eksplozji metryk?",
+      "options": {
+        "A": "Timeouty",
+        "B": "Szablony URI / @HttpExchange",
+        "C": "Pula",
+        "D": "Retry"
+      },
+      "correct": "B",
+      "explanation": "Kardynalność.",
+      "code": "Ułóż checklistę przeglądu klienta HTTP w aplikacji Spring (8 punktów) na podstawie laboratorium."
+    },
+    {
+      "question": "Który sygnał wcześnie wskazuje przeciążenie?",
+      "options": {
+        "A": "CPU",
+        "B": "Rozmiar JAR",
+        "C": "Liczba beanów",
+        "D": "pending puli > 0"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Ułóż checklistę przeglądu klienta HTTP w aplikacji Spring (8 punktów) na podstawie laboratorium."
+    }
+  ]
 }
