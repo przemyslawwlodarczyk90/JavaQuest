@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Między klientem a aplikacją zawsze ktoś stoi",
+      "body": "Aplikacja Spring w produkcji prawie nigdy nie rozmawia bezpośrednio z przeglądarką: przed nią stoi reverse proxy (nginx, Caddy, Envoy, ALB, Ingress), które terminuje TLS i otwiera nowe połączenie do aplikacji. Z kolei wywołania aplikacji do partnerów często idą przez forward proxy korporacyjne. Skutki widać od pierwszego dnia: aplikacja generuje linki http:// zamiast https://, przekierowania OAuth2 wskazują wewnętrzny host, logi i limity widzą tylko adres proxy, a atakujący może podać własny X-Forwarded-For.\n\nW tej lekcji poznasz rolę proxy (terminacja i ponowne zestawienie połączeń), nagłówki X-Forwarded-For/Proto/Host/Port i standardowy Forwarded (RFC 7239), strategie Spring Boot (server.forward-headers-strategy: none, framework, native), zaufane proxy i podrabianie X-Forwarded-For, a także forward proxy i właściwości -Dhttps.proxyHost w Javie. Laboratorium uruchamia prawdziwą aplikację Spring Boot 3.4 za nginx z TLS w czterech konfiguracjach i klienta Java łączącego się przez proxy CONNECT.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Forward proxy, reverse proxy i dwa połączenia",
+      "body": "Forward proxy działa w imieniu klienta: klient wie o nim i wysyła mu żądania (HTTP: pełny URL, HTTPS: CONNECT host:port i tunel TLS). Typowe zastosowania: proxy korporacyjne z filtrowaniem i logowaniem ruchu wychodzącego, egress z sieci serwerowej. Reverse proxy działa w imieniu serwera: klient myśli, że rozmawia z aplikacją, a proxy kieruje żądania do backendów (TLS, routing, cache, równoważenie, limity).\n\nW obu przypadkach są dwa osobne połączenia TCP: klient → proxy i proxy → backend. Backend widzi adres proxy jako źródło połączenia i protokół drugiego połączenia (np. zwykłe HTTP), a nie to, co widział klient. W laboratorium aplikacja bez obsługi nagłówków (strategy none) zobaczyła: scheme=http, secure=false, remoteAddr=10.111.0.100, link=http://shop.lab.test/orders/1 — adres nginx i schemat http, choć klient łączył się przez HTTPS z adresu 10.111.0.50.",
+      "code": null,
+      "image": "netsec/ns11-01-1.svg",
+      "imageAlt": "Dwa rodzaje proxy. Forward: w imieniu klienta: CONNECT host:port: egress, korporacyjne. Reverse: w imieniu serwera: TLS, routing: nginx, ALB, Ingress. Zawsze: dwa połączenia: backend widzi proxy: nagłówki X-Forwarded-*. Laboratorium: Spring Boot 3.4 za nginx 1.27."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Sekretarka przekazująca telefony",
+      "body": "Reverse proxy to sekretarka w recepcji: odbiera telefon od klienta i dzwoni wewnętrzną linią do specjalisty. Specjalista widzi na wyświetlaczu numer recepcji, nie klienta — chyba że sekretarka powie: „dzwoni pan X z numeru Y, z linii szyfrowanej”. To są nagłówki X-Forwarded-*. Kłopot w tym, że klient może sam wcześniej powiedzieć „jestem prezesem z numeru 6.6.6.6”, a jeśli specjalista wierzy pierwszemu zdaniu zamiast sekretarce, da się go oszukać.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Cztery konfiguracje Springa za nginx",
+      "body": "Klient 10.111.0.50 → nginx (TLS, 10.111.0.100) → Spring /whoami:\n\nnone: scheme=http, secure=false, remoteAddr=10.111.0.100, link=http://shop.lab.test/orders/1\nframework (ForwardedHeaderFilter): scheme=https, secure=true, remoteAddr=10.111.0.50, link=https://shop.lab.test/orders/1\nnative (Tomcat RemoteIpValve, internal-proxies = adres nginx): scheme=https, secure=true, remoteAddr=10.111.0.50, link=https://shop.lab.test/orders/1\nnative (internal-proxies = cała podsieć 10.111.0.x): scheme=https, secure=true, remoteAddr=10.111.0.50, link=https://shop.lab.test/orders/1\n\nPrzekierowanie /login-redirect (Location): none → http://shop.lab.test/login, framework → https://shop.lab.test/login, native → https://shop.lab.test/login. Bez obsługi nagłówków przeglądarka zostałaby odesłana na http://, a w OAuth2 redirect_uri nie zgadzałoby się z zarejestrowanym.\n\nPodrabianie — klient wysyła „X-Forwarded-For: 6.6.6.6”, nginx dopisuje swój wpis ($proxy_add_x_forwarded_for), aplikacja dostaje „6.6.6.6, 10.111.0.50”: framework → remoteAddr 6.6.6.6, native z zaufanym tylko nginx → 10.111.0.50, native z zaufaną całą podsiecią → 6.6.6.6, framework za nginx nadpisującym nagłówek ($remote_addr) → 10.111.0.50.",
+      "code": null,
+      "image": "netsec/ns11-01-2.svg",
+      "imageAlt": "Strategie Springa. none: http, adres nginx: link http://: Location http://. framework / native: https, adres klienta: link https://: isSecure true. Podrobiony XFF: framework: 6.6.6.6: native(nginx): klient: native(podsieć): 6.6.6.6. Brzeg nadpisuje XFF → podrabianie niemożliwe."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "nginx i Spring Boot: poprawna para",
+      "body": "Proxy ustawia nagłówki, aplikacja ufa im tylko od proxy.",
+      "code": "# nginx\nlocation / {\n  proxy_pass http://app:8080;\n  proxy_set_header Host              $host;\n  proxy_set_header X-Forwarded-For   $remote_addr;        # brzeg: NADPISZ (nie dopisuj) — klient nie przemyci wpisów\n  proxy_set_header X-Forwarded-Proto $scheme;\n  proxy_set_header X-Forwarded-Host  $host;\n  proxy_set_header X-Forwarded-Port  $server_port;\n}\n# kolejne proxy w łańcuchu: $proxy_add_x_forwarded_for (dopisz)\n\n# application.properties\nserver.forward-headers-strategy=native                      # Tomcat RemoteIpValve\nserver.tomcat.remoteip.internal-proxies=10\\\\.111\\\\.0\\\\.100   # TYLKO adresy proxy (regex)\nserver.tomcat.remoteip.remote-ip-header=X-Forwarded-For\nserver.tomcat.remoteip.protocol-header=X-Forwarded-Proto\n# lub: server.forward-headers-strategy=framework — gdy aplikacja jest osiągalna wyłącznie przez proxy"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Spring Boot 3.4 za nginx i proxy CONNECT",
+      "body": "Driver Pythona buduje aplikację (Maven offline), uruchamia cztery instancje w kontenerach eclipse-temurin:21-jre z różnymi właściwościami, nginx 1.27 z TLS przed każdą po kolei, klienta curl z adresu 10.111.0.50, a na końcu proxy CONNECT w Pythonie i klienta Java (HttpClient) z -Dhttps.proxyHost.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns11_01_proxy_lab.py\n\nnone:      scheme=http, secure=false, remoteAddr=10.111.0.100, link=http://shop.lab.test/orders/1\nframework: scheme=https, secure=true, remoteAddr=10.111.0.50, link=https://shop.lab.test/orders/1\nnative:    scheme=https, secure=true, remoteAddr=10.111.0.50, link=https://shop.lab.test/orders/1\nLocation:  none http://shop.lab.test/login | framework https://shop.lab.test/login\nX-Forwarded-For: 6.6.6.6 od klienta → framework 6.6.6.6, native(nginx) 10.111.0.50, native(podsieć) 6.6.6.6, nginx $remote_addr 10.111.0.50\nlog nginx: 10.111.0.50 - - [28/Nov/2026:09:02:23 +0000] \"GET /whoami HTTP/1.1\" 200 200 \"-\" \"curl/8.14.1\"\n\nJava przez proxy:\nOK https://partner.lab.test/ 200 partner-ok\nOK http://ns1101-fw:8080/whoami 200 {\"instance\":\"framework\",\"scheme\":\"http\",\"secure\":false,\"serverName\":\"ns1101-fw\",\"ser\nlog proxy: CONNECT partner.lab.test:443 HTTP/1.1\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Aplikacja za proxy — lista kontrolna",
+      "body": "1. Ustal łańcuch: klient → CDN? → LB/Ingress → proxy → aplikacja. Kto terminuje TLS? Kto ustawia które nagłówki?\n2. Brzegowe proxy (pierwsze zaufane) nadpisuje X-Forwarded-For adresem klienta ($remote_addr) i ustawia Proto/Host/Port; kolejne dopisują.\n3. Aplikacja: server.forward-headers-strategy=native (Tomcat/Jetty/Undertow) z internal-proxies obejmującymi wyłącznie adresy proxy, albo framework, gdy aplikacja jest nieosiągalna z pominięciem proxy (sieć/SG/NetworkPolicy).\n4. Sprawdź endpointem diagnostycznym (jak /whoami w laboratorium): scheme, isSecure, serverName, port, remoteAddr, przykładowy link.\n5. Spring Security: przekierowania logowania, OAuth2 redirect_uri, wymuszanie HTTPS (requiresSecure) — wszystkie zależą od isSecure/scheme.\n6. Logi i limity: adres klienta z poprawnie przetworzonego nagłówka, nie surowy nagłówek.\n7. Test podrabiania: żądanie z własnym X-Forwarded-For nie może zmienić adresu widzianego przez aplikację.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Zaufane proxy i podrabianie X-Forwarded-For",
+      "body": "X-Forwarded-For to lista adresów „klient, proxy1, proxy2”, do której każde proxy dopisuje adres, z którego przyszło połączenie. Klient może wysłać nagłówek z dowolną zawartością na początku listy. Wiarygodne są tylko wpisy dodane przez proxy, którym ufasz — dlatego przetwarza się listę od prawej: odrzucasz adresy znanych proxy, pierwszy niezaufany od prawej to klient. Tak działa RemoteIpValve w strategii native: z listą zaufanych = tylko nginx wynik to 10.111.0.50 mimo podrobionego nagłówka.\n\nForwardedHeaderFilter (strategy framework) bierze pierwszy wpis z lewej — zakłada, że nagłówek pochodzi z zaufanego źródła, więc podrobione 6.6.6.6 przeszło (6.6.6.6). Zbyt szeroka lista zaufanych proxy w native (cała podsieć, w której są też klienci) daje ten sam efekt (6.6.6.6). Najprostsza obrona to brzegowe proxy nadpisujące nagłówek ($remote_addr): wtedy nawet strategia framework widziała 10.111.0.50. Standard RFC 7239 Forwarded (for=…;proto=…;host=…) ma te same zasady zaufania.",
+      "code": null,
+      "image": "netsec/ns11-01-3.svg",
+      "imageAlt": "Zaufane proxy. Lista XFF: klient, proxy1, proxy2: od prawej: pomijaj zaufane. internal-proxies: tylko adresy proxy: nie podsieć klientów: wszystkie ogniwa. Brzeg: $remote_addr: dalej: dopisz: Host: server_name. Logi i limity po przetworzonym adresie."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Forward proxy w Javie",
+      "body": "JDK obsługuje proxy właściwościami systemowymi: http.proxyHost/http.proxyPort, https.proxyHost/https.proxyPort, http.nonProxyHosts (lista wzorców rozdzielonych |, dotyczy też HTTPS), socksProxyHost; java.net.useSystemProxies=true korzysta z ustawień systemu. HttpClient JDK używa ProxySelector (domyślny czyta te właściwości), Apache HttpClient 5 — systemowych tylko z useSystemProperties(), Spring RestClient/WebClient — zależnie od klienta pod spodem (Reactor Netty ma własne ustawienia proxy).\n\nDla HTTPS klient wysyła CONNECT i dalej rozmawia TLS bezpośrednio z celem: w laboratorium proxy zalogowało tylko „CONNECT partner.lab.test:443 HTTP/1.1”, a klient Java zweryfikował certyfikat partnera i dostał odpowiedź; żądanie do wewnętrznej usługi ns1101-fw ominęło proxy dzięki http.nonProxyHosts. Proxy z inspekcją TLS (korporacyjny MITM) podstawia własny certyfikat — wtedy Java potrzebuje CA proxy w truststore, inaczej PKIX path building failed. Uwierzytelnianie do proxy (407) w HttpClient JDK: Authenticator; Basic dla tunelu HTTPS wymaga jdk.http.auth.tunneling.disabledSchemes=\"\".",
+      "code": null,
+      "image": "netsec/ns11-01-4.svg",
+      "imageAlt": "Forward proxy w Javie. Właściwości: https.proxyHost/Port: http.nonProxyHosts: useSystemProxies. HTTPS: CONNECT: proxy widzi host:port: TLS end-to-end. Pułapki: HTTPS_PROXY ignorowane: inspekcja TLS → PKIX: 407 i Authenticator. Laboratorium: klient Java przez proxy CONNECT."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Najczęstsze błędy z proxy",
+      "body": "Brak obsługi nagłówków: linki http://, przekierowania na http lub na wewnętrzny host (localhost:8080), pętle przekierowań przy wymuszaniu HTTPS, błędne redirect_uri OAuth2, ciasteczka bez Secure. Strategia framework na aplikacji osiągalnej bezpośrednio (z pominięciem proxy) — każdy ustawi sobie dowolny adres i schemat. Zbyt szerokie internal-proxies. Proxy dopisujące ($proxy_add_x_forwarded_for) na brzegu zamiast nadpisywać. Logowanie i rate limiting po surowym nagłówku.\n\nForward proxy: brak http.nonProxyHosts (ruch do usług wewnętrznych idzie przez proxy i ginie), proxy ustawione zmienną środowiskową HTTPS_PROXY dla curl, ale nie dla JVM (Java jej nie czyta), klient HTTP ignorujący właściwości systemowe, proxy z inspekcją TLS i brak jego CA w truststore, sekrety w URL-ach logowanych przez proxy (tokeny w query string trafiają do logów proxy HTTP — w CONNECT nie, bo proxy widzi tylko host:port).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Nagłówki a bezpieczeństwo aplikacji",
+      "body": "Spring Security z poprawną strategią: requiresChannel().anyRequest().requiresSecure() działa za proxy TLS (isSecure z X-Forwarded-Proto), HSTS wysyłany tylko na HTTPS, ciasteczka sesji Secure. Bez tego wymuszanie HTTPS kończy się pętlą przekierowań (aplikacja widzi http i przekierowuje na https, proxy znowu łączy się po http). Host z X-Forwarded-Host trafia do generowanych linków — jeśli proxy przepuszcza dowolny Host, atakujący może zatruć linki resetu hasła (host header injection); ustal dozwolone hosty na proxy (server_name) lub w aplikacji.\n\nW Kubernetes i chmurze łańcuch jest dłuższy: CloudFront/ALB → Ingress → pod. Każde ogniwo dopisuje adres; internal-proxies muszą obejmować wszystkie zaufane ogniwa (np. zakresy podów Ingress i podsieci ALB), a nie wszystko. AWS ALB nadpisuje lub dopisuje X-Forwarded-For zależnie od atrybutu routing.http.xff_header_processing.mode (append/preserve/remove) — sprawdź, co faktycznie przychodzi.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja, która kłamie o kliencie",
+      "body": "Proxy dopisujące nagłówek od klienta, aplikacja ufająca każdemu, brak nonProxyHosts.",
+      "code": "# nginx na brzegu\nproxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;   # dopisuje do nagłówka OD KLIENTA\n# brak X-Forwarded-Proto\n\n# application.properties\nserver.forward-headers-strategy=framework       # aplikacja dostępna też bezpośrednio na :8080\n# albo: native z internal-proxies=.*              # wszyscy są zaufani\n\n// rate limiting po surowym nagłówku\nString ip = request.getHeader(\"X-Forwarded-For\");\n\n# JVM\n-Dhttps.proxyHost=proxy.corp -Dhttps.proxyPort=3128   # bez nonProxyHosts — ruch do usług wewnętrznych przez proxy"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Brzeg nadpisuje, aplikacja ufa tylko proxy",
+      "body": "Nadpisanie nagłówka na brzegu, native z wąską listą zaufanych, adres klienta z przetworzonego żądania, nonProxyHosts.",
+      "code": "# nginx na brzegu\nproxy_set_header X-Forwarded-For   $remote_addr;\nproxy_set_header X-Forwarded-Proto $scheme;\nproxy_set_header X-Forwarded-Host  $host;\n\n# application.properties\nserver.forward-headers-strategy=native\nserver.tomcat.remoteip.internal-proxies=10\\\\.111\\\\.0\\\\.100|10\\\\.42\\\\.\\\\d{1,3}\\\\.\\\\d{1,3}   # nginx i pody Ingress\n\n// adres klienta\nString ip = request.getRemoteAddr();             // już po RemoteIpValve\n\n# JVM za proxy korporacyjnym\n-Dhttps.proxyHost=proxy.corp -Dhttps.proxyPort=3128 \\\n-Dhttp.nonProxyHosts='*.svc.cluster.local|*.internal.corp|localhost|10.*'\n-Djavax.net.ssl.trustStore=/etc/pki/java/cacerts-with-proxy-ca.p12   # gdy proxy robi inspekcję TLS"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Proxy = dwa połączenia; backend widzi adres i protokół proxy. Nagłówki X-Forwarded-For/Proto/Host/Port (i RFC 7239 Forwarded) niosą dane klienta — wiarygodne tylko od zaufanych proxy. Spring Boot: strategy none (laboratorium: http, adres nginx), framework (ForwardedHeaderFilter — pierwszy wpis, ufa wszystkim), native (RemoteIpValve — od prawej, z internal-proxies). Brzeg nadpisuje XFF ($remote_addr), dalsze proxy dopisują; internal-proxies tylko adresy proxy. Forward proxy w Javie: https.proxyHost/Port, http.nonProxyHosts, CONNECT dla HTTPS (proxy widzi tylko host:port), CA proxy z inspekcją TLS w truststore.\n\nŹródła:\nRFC 7239 Forwarded HTTP Extension — https://www.rfc-editor.org/rfc/rfc7239.html\nSpring Boot: Running Behind a Front-end Proxy Server — https://docs.spring.io/spring-boot/how-to/webserver.html#howto.webserver.use-behind-a-proxy-server\nSpring Framework: Forwarded Headers — https://docs.spring.io/spring-framework/reference/web/webmvc/filters.html#filters-forwarded-headers\nApache Tomcat: RemoteIpValve — https://tomcat.apache.org/tomcat-10.1-doc/config/valve.html#Remote_IP_Valve\nnginx: ngx_http_proxy_module — https://nginx.org/en/docs/http/ngx_http_proxy_module.html\nJava Networking Properties (proxy) — https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/doc-files/net-properties.html\nOWASP: Host header injection — https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/17-Testing_for_Host_Header_Injection",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Linki http:// za HTTPS — przygotuj analizę i test poprawki.\nE-maile z aplikacji zawierają linki http://.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: none.",
+      "solution": "Wniosek: Aplikacja nie przetwarza X-Forwarded-Proto.\nSprawdzenie: Endpoint diagnostyczny scheme/link.\nOdbiór: forward-headers-strategy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pętla przekierowań — przygotuj analizę i test poprawki.\nPo włączeniu requiresSecure strona przekierowuje w kółko.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring Security.",
+      "solution": "Wniosek: Aplikacja widzi http mimo TLS na proxy.\nSprawdzenie: curl -v łańcucha przekierowań.\nOdbiór: Obsługa X-Forwarded-Proto.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "OAuth2 redirect_uri mismatch — przygotuj analizę i test poprawki.\nLogowanie przez IdP kończy się błędem redirect_uri.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Przekierowania.",
+      "solution": "Wniosek: Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu.\nSprawdzenie: Parametr redirect_uri w żądaniu do IdP.\nOdbiór: Nagłówki Host/Proto i strategia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszyscy z jednego adresu — przygotuj analizę i test poprawki.\nLogi i rate limiting widzą tylko adres proxy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: none.",
+      "solution": "Wniosek: remoteAddr = proxy.\nSprawdzenie: Logi aplikacji.\nOdbiór: RemoteIpValve / strategia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ominięcie rate limitu — przygotuj analizę i test poprawki.\nAtakujący zmienia X-Forwarded-For i omija limit per IP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: fw_spoof.",
+      "solution": "Wniosek: Aplikacja ufa pierwszemu wpisowi.\nSprawdzenie: Test z własnym nagłówkiem.\nOdbiór: Nadpisanie na brzegu, native z zaufanymi proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zbyt szerokie internal-proxies — przygotuj analizę i test poprawki.\nMimo strategii native adres da się podrobić.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: wide_spoof.",
+      "solution": "Wniosek: Regex zaufanych obejmuje adresy klientów.\nSprawdzenie: Konfiguracja internal-proxies.\nOdbiór: Tylko adresy proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja dostępna z pominięciem proxy — przygotuj analizę i test poprawki.\nPort 8080 aplikacji osiągalny z sieci biurowej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Framework wymaga izolacji.",
+      "solution": "Wniosek: Brak izolacji backendu.\nSprawdzenie: Skan portów.\nOdbiór: SG/NetworkPolicy tylko od proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Host header injection — przygotuj analizę i test poprawki.\nLink resetu hasła wskazuje domenę atakującego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. OWASP.",
+      "solution": "Wniosek: Proxy przepuszcza dowolny Host.\nSprawdzenie: Test z obcym Host.\nOdbiór: server_name/allowlista hostów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usługi wewnętrzne przez proxy — przygotuj analizę i test poprawki.\nPo ustawieniu https.proxyHost serwis nie łączy się z innymi serwisami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: Java.",
+      "solution": "Wniosek: Brak http.nonProxyHosts.\nSprawdzenie: Log proxy (CONNECT do usług wewnętrznych).\nOdbiór: nonProxyHosts dla domen wewnętrznych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HTTPS_PROXY ignorowane — przygotuj analizę i test poprawki.\ncurl działa przez proxy, aplikacja Java nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JDK.",
+      "solution": "Wniosek: JVM nie czyta zmiennych środowiskowych proxy.\nSprawdzenie: Właściwości JVM.\nOdbiór: -Dhttps.proxyHost lub useSystemProxies.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PKIX za proxy korporacyjnym — przygotuj analizę i test poprawki.\nNa laptopie w firmie aplikacja rzuca PKIX do każdego HTTPS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. MITM korporacyjny.",
+      "solution": "Wniosek: Proxy z inspekcją TLS podstawia certyfikat.\nSprawdzenie: s_client przez proxy (issuer).\nOdbiór: CA proxy w truststore.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "407 Proxy Authentication Required — przygotuj analizę i test poprawki.\nKlient Java dostaje 407.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Basic dla CONNECT.",
+      "solution": "Wniosek: Proxy wymaga uwierzytelnienia.\nSprawdzenie: Odpowiedź proxy.\nOdbiór: Authenticator; tunneling.disabledSchemes.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token w logach proxy — przygotuj analizę i test poprawki.\nLogi proxy HTTP zawierają tokeny z query string.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: proxy widzi tylko host:port.",
+      "solution": "Wniosek: Wywołania HTTP przez proxy z sekretem w URL.\nSprawdzenie: Logi proxy.\nOdbiór: Sekrety w nagłówkach, HTTPS (CONNECT).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ciasteczko bez Secure — przygotuj analizę i test poprawki.\nSkan wskazuje ciasteczko sesji bez flagi Secure.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring.",
+      "solution": "Wniosek: Aplikacja widzi http (brak Proto).\nSprawdzenie: Nagłówki Set-Cookie.\nOdbiór: Strategia nagłówków lub server.servlet.session.cookie.secure.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ALB i preserve — przygotuj analizę i test poprawki.\nZa ALB aplikacja widzi w XFF adres podany przez klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AWS.",
+      "solution": "Wniosek: xff_header_processing.mode=preserve.\nSprawdzenie: Atrybuty ALB.\nOdbiór: append i zaufane proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa proxy w łańcuchu — przygotuj analizę i test poprawki.\nAdres klienta to adres pierwszego proxy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Łańcuch.",
+      "solution": "Wniosek: internal-proxies obejmuje tylko drugie proxy.\nSprawdzenie: Zawartość XFF.\nOdbiór: Wszystkie zaufane ogniwa w internal-proxies.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Forwarded RFC 7239 — przygotuj analizę i test poprawki.\nProxy wysyła tylko nagłówek Forwarded.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Standard.",
+      "solution": "Wniosek: Aplikacja oczekuje X-Forwarded-*.\nSprawdzenie: Nagłówki żądania.\nOdbiór: Strategia framework (obsługuje Forwarded) lub konfiguracja proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port w linkach — przygotuj analizę i test poprawki.\nLinki zawierają :8080.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: serverPort 443.",
+      "solution": "Wniosek: Brak X-Forwarded-Port / Host bez portu.\nSprawdzenie: Endpoint diagnostyczny.\nOdbiór: X-Forwarded-Port 443.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Proxy egress blokuje partnera — przygotuj analizę i test poprawki.\nWywołania do nowego partnera kończą się 403 z proxy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Proxy korporacyjne.",
+      "solution": "Wniosek: Domena partnera spoza allowlisty proxy.\nSprawdzenie: Log proxy.\nOdbiór: Wpis w allowliście egress.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WebClient ignoruje właściwości — przygotuj analizę i test poprawki.\nRestTemplate używa proxy, WebClient nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Klienci.",
+      "solution": "Wniosek: Reactor Netty nie czyta właściwości systemowych domyślnie.\nSprawdzenie: Konfiguracja HttpClient Netty.\nOdbiór: Jawna konfiguracja proxy w HttpClient.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki /whoami: none → scheme=http, secure=false, remoteAddr=10.111.0.100, link=http://shop.lab.test/orders/1; native → scheme=https, secure=true, remoteAddr=10.111.0.50, link=https://shop.lab.test/orders/1. Wyjaśnij każdą różnicę i jej skutek dla aplikacji.",
+      "hint": "Dwa połączenia.",
+      "solution": "none: aplikacja widzi połączenie od nginx (10.111.0.100) po HTTP — scheme http, isSecure false, link http://, logi i limity z adresem proxy, Spring Security przekierowuje na http lub zapętla wymuszanie HTTPS. native: RemoteIpValve przetwarza X-Forwarded-For/Proto od zaufanego nginx — scheme https, secure true, klient 10.111.0.50, linki https://."
+    },
+    {
+      "prompt": "Klient wysyła X-Forwarded-For: 6.6.6.6. Wyniki: framework → 6.6.6.6, native(tylko nginx zaufany) → 10.111.0.50, native(podsieć) → 6.6.6.6, framework + nginx $remote_addr → 10.111.0.50. Wyjaśnij algorytm w każdym wariancie.",
+      "hint": "Lista „6.6.6.6, 10.111.0.50”.",
+      "solution": "Aplikacja dostaje „6.6.6.6, 10.111.0.50” (nginx dopisał adres połączenia). framework bierze pierwszy wpis → 6.6.6.6. native idzie od prawej: 10.111.0.50 nie jest zaufanym proxy → to klient. native z zaufaną podsiecią traktuje 10.111.0.50 jako proxy i idzie dalej → 6.6.6.6. nginx z $remote_addr wysyła tylko „10.111.0.50” — nie ma czego podrobić."
+    },
+    {
+      "prompt": "Przekierowanie /login-redirect: none → http://shop.lab.test/login, framework → https://shop.lab.test/login. Co się stanie w przeglądarce w wariancie none, jeśli serwer ma HSTS, a co bez HSTS?",
+      "hint": "http:// w Location.",
+      "solution": "Bez HSTS przeglądarka przejdzie na http://shop.lab.test/login — przez HTTP (dane logowania niezaszyfrowane lub kolejne przekierowanie z proxy na https). Z HSTS przeglądarka sama zamieni http na https przed wysłaniem — maskuje problem, ale API klienci (bez HSTS) dalej dostaną zły Location, a OAuth2 redirect_uri nadal się nie zgadza."
+    },
+    {
+      "prompt": "Łańcuch: CloudFront → ALB (10.0.1.0/24) → Ingress (pody 10.42.x.x) → aplikacja. Zaprojektuj konfigurację nagłówków i internal-proxies.",
+      "hint": "Wszystkie zaufane ogniwa.",
+      "solution": "ALB w trybie append (dopisuje adres CloudFront/klienta), Ingress dopisuje adres ALB; aplikacja: native z internal-proxies obejmującymi podsieci ALB (10\\.0\\.1\\.\\d+) i pody Ingress (10\\.42\\..*), a adresy CloudFront traktuje się jak zaufane tylko, jeśli origin akceptuje ruch wyłącznie z CloudFront (lista prefiksów w SG) — wtedy klient = pierwszy niezaufany od prawej. Alternatywnie nagłówek CloudFront-Viewer-Address."
+    },
+    {
+      "prompt": "Klient Java za proxy korporacyjnym: -Dhttps.proxyHost=proxy -Dhttps.proxyPort=3128. Laboratorium: OK https://partner.lab.test/ 200; OK http://ns1101-fw:8080/whoami 200, log proxy: CONNECT partner.lab.test:443 HTTP/1.1. Dlaczego drugie żądanie nie pojawiło się w logu proxy?",
+      "hint": "nonProxyHosts.",
+      "solution": "Drugie żądanie (http://ns1101-fw:8080) pasowało do -Dhttp.nonProxyHosts='ns1101-*|localhost' — JVM połączył się bezpośrednio. Pierwsze (HTTPS do partnera) poszło przez proxy jako CONNECT partner.lab.test:443 — proxy nie widziało ścieżki ani treści, TLS był end-to-end (Java zweryfikowała certyfikat partnera)."
+    },
+    {
+      "prompt": "Aplikacja za proxy z inspekcją TLS zgłasza „PKIX path building failed” do każdego partnera, a curl na tym samym laptopie działa. Wyjaśnij i napraw.",
+      "hint": "Truststore JVM vs system.",
+      "solution": "Proxy z inspekcją podstawia certyfikaty podpisane własnym CA, które jest zainstalowane w magazynie systemu (curl/przeglądarka mu ufają), ale nie w truststore JVM (cacerts). Naprawa: import CA proxy do truststore aplikacji (keytool -importcert) lub -Djavax.net.ssl.trustStoreType=Windows-ROOT na Windows; nigdy trust-all. Sprawdzenie: openssl s_client przez proxy pokaże wystawcę = CA proxy."
+    },
+    {
+      "prompt": "Napisz endpoint diagnostyczny w Springu (jak /whoami z laboratorium) i wyjaśnij, które pola sprawdzisz po zmianie konfiguracji proxy oraz jak go zabezpieczyć.",
+      "hint": "scheme, secure, serverName, port, remoteAddr, link.",
+      "solution": "@GetMapping(\"/internal/whoami\") zwraca request.getScheme(), isSecure(), getServerName(), getServerPort(), getRemoteAddr(), nagłówek X-Forwarded-For i ServletUriComponentsBuilder.fromCurrentContextPath() — oczekiwane: https, true, publiczny host, 443, adres klienta, link https://. Zabezpieczenie: tylko z sieci administracyjnej lub za uwierzytelnieniem (ujawnia topologię), wyłączony w produkcji poza testami."
+    },
+    {
+      "prompt": "Atakujący wysyła żądanie resetu hasła z nagłówkiem Host: evil.example. Aplikacja generuje link z ServletUriComponentsBuilder. Co się stanie i jak to zablokować na proxy i w aplikacji?",
+      "hint": "Host header injection.",
+      "solution": "Jeśli proxy przekazuje dowolny Host (proxy_set_header Host $host bez ograniczeń) i aplikacja buduje linki z nagłówka, mail z resetem zawiera link do evil.example (z tokenem). Blokada: nginx z jawnym server_name i domyślnym server odrzucającym nieznane hosty (return 444), w aplikacji stała baza URL dla maili (app.public-url) zamiast z żądania, opcjonalnie allowlista hostów."
+    },
+    {
+      "prompt": "Porównaj strategie none, framework i native w tabeli: kto przetwarza nagłówki, które nagłówki, jak wybiera klienta, kiedy bezpieczna.",
+      "hint": "Laboratorium.",
+      "solution": "none: nikt — aplikacja widzi proxy; bezpieczna, ale błędne linki/adresy. framework: ForwardedHeaderFilter Springa; Forwarded i X-Forwarded-*; pierwszy wpis; bezpieczna tylko, gdy aplikacja jest osiągalna wyłącznie przez proxy nadpisujące nagłówki. native: serwer (RemoteIpValve w Tomcat); X-Forwarded-For/Proto (konfigurowalne); od prawej z listą zaufanych; bezpieczna przy wąskiej liście internal-proxies."
+    },
+    {
+      "prompt": "Log nginx z laboratorium: 10.111.0.50 - - [28/Nov/2026:09:02:23 +0000] \"GET /whoami HTTP/1.1\" 200 200 \"-\" \"curl/8.14.1\". Rozbuduj format logu o czas upstreamu, adres upstreamu i oryginalny X-Forwarded-For (przygotowanie do 11/02).",
+      "hint": "log_format.",
+      "solution": "log_format main '$remote_addr - [$time_iso8601] \"$request\" $status $body_bytes_sent rt=$request_time urt=$upstream_response_time uct=$upstream_connect_time ua=\"$upstream_addr\" us=$upstream_status xff=\"$http_x_forwarded_for\" host=$host'; access_log /var/log/nginx/access.log main; — $http_x_forwarded_for pokazuje nagłówek od klienta (wykrywanie prób podrabiania), $upstream_* czasy i adres backendu."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Linki http:// za HTTPS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "B": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "C": "remoteAddr = proxy",
+        "D": "Aplikacja widzi http mimo TLS na proxy"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: none.",
+      "code": "E-maile z aplikacji zawierają linki http://."
+    },
+    {
+      "question": "Linki http:// za HTTPS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v łańcucha przekierowań",
+        "B": "Endpoint diagnostyczny scheme/link",
+        "C": "Parametr redirect_uri w żądaniu do IdP",
+        "D": "Logi aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: none.",
+      "code": "E-maile z aplikacji zawierają linki http://."
+    },
+    {
+      "question": "Linki http:// za HTTPS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "RemoteIpValve / strategia",
+        "B": "Obsługa X-Forwarded-Proto",
+        "C": "forward-headers-strategy",
+        "D": "Nagłówki Host/Proto i strategia"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: none.",
+      "code": "E-maile z aplikacji zawierają linki http://."
+    },
+    {
+      "question": "Pętla przekierowań — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "remoteAddr = proxy",
+        "B": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "C": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "D": "Aplikacja widzi http mimo TLS na proxy"
+      },
+      "correct": "D",
+      "explanation": "Spring Security.",
+      "code": "Po włączeniu requiresSecure strona przekierowuje w kółko."
+    },
+    {
+      "question": "Pętla przekierowań — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v łańcucha przekierowań",
+        "B": "Parametr redirect_uri w żądaniu do IdP",
+        "C": "Logi aplikacji",
+        "D": "Endpoint diagnostyczny scheme/link"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring Security.",
+      "code": "Po włączeniu requiresSecure strona przekierowuje w kółko."
+    },
+    {
+      "question": "Pętla przekierowań — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nagłówki Host/Proto i strategia",
+        "B": "Obsługa X-Forwarded-Proto",
+        "C": "forward-headers-strategy",
+        "D": "RemoteIpValve / strategia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring Security.",
+      "code": "Po włączeniu requiresSecure strona przekierowuje w kółko."
+    },
+    {
+      "question": "OAuth2 redirect_uri mismatch — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja widzi http mimo TLS na proxy",
+        "B": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "C": "remoteAddr = proxy",
+        "D": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu"
+      },
+      "correct": "D",
+      "explanation": "Przekierowania.",
+      "code": "Logowanie przez IdP kończy się błędem redirect_uri."
+    },
+    {
+      "question": "OAuth2 redirect_uri mismatch — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji",
+        "B": "Endpoint diagnostyczny scheme/link",
+        "C": "Parametr redirect_uri w żądaniu do IdP",
+        "D": "curl -v łańcucha przekierowań"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Przekierowania.",
+      "code": "Logowanie przez IdP kończy się błędem redirect_uri."
+    },
+    {
+      "question": "OAuth2 redirect_uri mismatch — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "forward-headers-strategy",
+        "B": "Obsługa X-Forwarded-Proto",
+        "C": "RemoteIpValve / strategia",
+        "D": "Nagłówki Host/Proto i strategia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Przekierowania.",
+      "code": "Logowanie przez IdP kończy się błędem redirect_uri."
+    },
+    {
+      "question": "Wszyscy z jednego adresu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja widzi http mimo TLS na proxy",
+        "B": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "C": "remoteAddr = proxy",
+        "D": "Aplikacja nie przetwarza X-Forwarded-Proto"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: none.",
+      "code": "Logi i rate limiting widzą tylko adres proxy."
+    },
+    {
+      "question": "Wszyscy z jednego adresu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v łańcucha przekierowań",
+        "B": "Logi aplikacji",
+        "C": "Parametr redirect_uri w żądaniu do IdP",
+        "D": "Endpoint diagnostyczny scheme/link"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: none.",
+      "code": "Logi i rate limiting widzą tylko adres proxy."
+    },
+    {
+      "question": "Wszyscy z jednego adresu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "RemoteIpValve / strategia",
+        "B": "forward-headers-strategy",
+        "C": "Nagłówki Host/Proto i strategia",
+        "D": "Obsługa X-Forwarded-Proto"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: none.",
+      "code": "Logi i rate limiting widzą tylko adres proxy."
+    },
+    {
+      "question": "Ominięcie rate limitu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja widzi http mimo TLS na proxy",
+        "B": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "C": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "D": "Aplikacja ufa pierwszemu wpisowi"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: fw_spoof.",
+      "code": "Atakujący zmienia X-Forwarded-For i omija limit per IP."
+    },
+    {
+      "question": "Ominięcie rate limitu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test z własnym nagłówkiem",
+        "B": "curl -v łańcucha przekierowań",
+        "C": "Endpoint diagnostyczny scheme/link",
+        "D": "Parametr redirect_uri w żądaniu do IdP"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: fw_spoof.",
+      "code": "Atakujący zmienia X-Forwarded-For i omija limit per IP."
+    },
+    {
+      "question": "Ominięcie rate limitu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Obsługa X-Forwarded-Proto",
+        "B": "Nadpisanie na brzegu, native z zaufanymi proxy",
+        "C": "Nagłówki Host/Proto i strategia",
+        "D": "forward-headers-strategy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: fw_spoof.",
+      "code": "Atakujący zmienia X-Forwarded-For i omija limit per IP."
+    },
+    {
+      "question": "Zbyt szerokie internal-proxies — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja widzi http mimo TLS na proxy",
+        "B": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "C": "Regex zaufanych obejmuje adresy klientów",
+        "D": "Aplikacja nie przetwarza X-Forwarded-Proto"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: wide_spoof.",
+      "code": "Mimo strategii native adres da się podrobić."
+    },
+    {
+      "question": "Zbyt szerokie internal-proxies — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v łańcucha przekierowań",
+        "B": "Konfiguracja internal-proxies",
+        "C": "Endpoint diagnostyczny scheme/link",
+        "D": "Parametr redirect_uri w żądaniu do IdP"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: wide_spoof.",
+      "code": "Mimo strategii native adres da się podrobić."
+    },
+    {
+      "question": "Zbyt szerokie internal-proxies — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "forward-headers-strategy",
+        "B": "Nagłówki Host/Proto i strategia",
+        "C": "Obsługa X-Forwarded-Proto",
+        "D": "Tylko adresy proxy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: wide_spoof.",
+      "code": "Mimo strategii native adres da się podrobić."
+    },
+    {
+      "question": "Aplikacja dostępna z pominięciem proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak izolacji backendu",
+        "B": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "C": "Aplikacja widzi http mimo TLS na proxy",
+        "D": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu"
+      },
+      "correct": "A",
+      "explanation": "Framework wymaga izolacji.",
+      "code": "Port 8080 aplikacji osiągalny z sieci biurowej."
+    },
+    {
+      "question": "Aplikacja dostępna z pominięciem proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Endpoint diagnostyczny scheme/link",
+        "B": "Parametr redirect_uri w żądaniu do IdP",
+        "C": "Skan portów",
+        "D": "curl -v łańcucha przekierowań"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Framework wymaga izolacji.",
+      "code": "Port 8080 aplikacji osiągalny z sieci biurowej."
+    },
+    {
+      "question": "Aplikacja dostępna z pominięciem proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SG/NetworkPolicy tylko od proxy",
+        "B": "Nagłówki Host/Proto i strategia",
+        "C": "forward-headers-strategy",
+        "D": "Obsługa X-Forwarded-Proto"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Framework wymaga izolacji.",
+      "code": "Port 8080 aplikacji osiągalny z sieci biurowej."
+    },
+    {
+      "question": "Host header injection — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja widzi http mimo TLS na proxy",
+        "B": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "C": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "D": "Proxy przepuszcza dowolny Host"
+      },
+      "correct": "D",
+      "explanation": "OWASP.",
+      "code": "Link resetu hasła wskazuje domenę atakującego."
+    },
+    {
+      "question": "Host header injection — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Endpoint diagnostyczny scheme/link",
+        "B": "Parametr redirect_uri w żądaniu do IdP",
+        "C": "Test z obcym Host",
+        "D": "curl -v łańcucha przekierowań"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. OWASP.",
+      "code": "Link resetu hasła wskazuje domenę atakującego."
+    },
+    {
+      "question": "Host header injection — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nagłówki Host/Proto i strategia",
+        "B": "server_name/allowlista hostów",
+        "C": "Obsługa X-Forwarded-Proto",
+        "D": "forward-headers-strategy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. OWASP.",
+      "code": "Link resetu hasła wskazuje domenę atakującego."
+    },
+    {
+      "question": "Usługi wewnętrzne przez proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "B": "Aplikacja widzi http mimo TLS na proxy",
+        "C": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "D": "Brak http.nonProxyHosts"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: Java.",
+      "code": "Po ustawieniu https.proxyHost serwis nie łączy się z innymi serwisami."
+    },
+    {
+      "question": "Usługi wewnętrzne przez proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Parametr redirect_uri w żądaniu do IdP",
+        "B": "Log proxy (CONNECT do usług wewnętrznych)",
+        "C": "Endpoint diagnostyczny scheme/link",
+        "D": "curl -v łańcucha przekierowań"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: Java.",
+      "code": "Po ustawieniu https.proxyHost serwis nie łączy się z innymi serwisami."
+    },
+    {
+      "question": "Usługi wewnętrzne przez proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "nonProxyHosts dla domen wewnętrznych",
+        "B": "Nagłówki Host/Proto i strategia",
+        "C": "forward-headers-strategy",
+        "D": "Obsługa X-Forwarded-Proto"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: Java.",
+      "code": "Po ustawieniu https.proxyHost serwis nie łączy się z innymi serwisami."
+    },
+    {
+      "question": "HTTPS_PROXY ignorowane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "B": "Aplikacja widzi http mimo TLS na proxy",
+        "C": "JVM nie czyta zmiennych środowiskowych proxy",
+        "D": "Aplikacja nie przetwarza X-Forwarded-Proto"
+      },
+      "correct": "C",
+      "explanation": "JDK.",
+      "code": "curl działa przez proxy, aplikacja Java nie."
+    },
+    {
+      "question": "HTTPS_PROXY ignorowane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Endpoint diagnostyczny scheme/link",
+        "B": "Parametr redirect_uri w żądaniu do IdP",
+        "C": "Właściwości JVM",
+        "D": "curl -v łańcucha przekierowań"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JDK.",
+      "code": "curl działa przez proxy, aplikacja Java nie."
+    },
+    {
+      "question": "HTTPS_PROXY ignorowane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Obsługa X-Forwarded-Proto",
+        "B": "-Dhttps.proxyHost lub useSystemProxies",
+        "C": "forward-headers-strategy",
+        "D": "Nagłówki Host/Proto i strategia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JDK.",
+      "code": "curl działa przez proxy, aplikacja Java nie."
+    },
+    {
+      "question": "PKIX za proxy korporacyjnym — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja widzi http mimo TLS na proxy",
+        "B": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "C": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "D": "Proxy z inspekcją TLS podstawia certyfikat"
+      },
+      "correct": "D",
+      "explanation": "MITM korporacyjny.",
+      "code": "Na laptopie w firmie aplikacja rzuca PKIX do każdego HTTPS."
+    },
+    {
+      "question": "PKIX za proxy korporacyjnym — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "s_client przez proxy (issuer)",
+        "B": "Parametr redirect_uri w żądaniu do IdP",
+        "C": "curl -v łańcucha przekierowań",
+        "D": "Endpoint diagnostyczny scheme/link"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. MITM korporacyjny.",
+      "code": "Na laptopie w firmie aplikacja rzuca PKIX do każdego HTTPS."
+    },
+    {
+      "question": "PKIX za proxy korporacyjnym — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "CA proxy w truststore",
+        "B": "forward-headers-strategy",
+        "C": "Nagłówki Host/Proto i strategia",
+        "D": "Obsługa X-Forwarded-Proto"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. MITM korporacyjny.",
+      "code": "Na laptopie w firmie aplikacja rzuca PKIX do każdego HTTPS."
+    },
+    {
+      "question": "407 Proxy Authentication Required — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja widzi http mimo TLS na proxy",
+        "B": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "C": "Proxy wymaga uwierzytelnienia",
+        "D": "Aplikacja nie przetwarza X-Forwarded-Proto"
+      },
+      "correct": "C",
+      "explanation": "Basic dla CONNECT.",
+      "code": "Klient Java dostaje 407."
+    },
+    {
+      "question": "407 Proxy Authentication Required — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Endpoint diagnostyczny scheme/link",
+        "B": "Odpowiedź proxy",
+        "C": "curl -v łańcucha przekierowań",
+        "D": "Parametr redirect_uri w żądaniu do IdP"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Basic dla CONNECT.",
+      "code": "Klient Java dostaje 407."
+    },
+    {
+      "question": "407 Proxy Authentication Required — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nagłówki Host/Proto i strategia",
+        "B": "Obsługa X-Forwarded-Proto",
+        "C": "forward-headers-strategy",
+        "D": "Authenticator; tunneling.disabledSchemes"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Basic dla CONNECT.",
+      "code": "Klient Java dostaje 407."
+    },
+    {
+      "question": "Token w logach proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "B": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "C": "Aplikacja widzi http mimo TLS na proxy",
+        "D": "Wywołania HTTP przez proxy z sekretem w URL"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: proxy widzi tylko host:port.",
+      "code": "Logi proxy HTTP zawierają tokeny z query string."
+    },
+    {
+      "question": "Token w logach proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Parametr redirect_uri w żądaniu do IdP",
+        "B": "Endpoint diagnostyczny scheme/link",
+        "C": "Logi proxy",
+        "D": "curl -v łańcucha przekierowań"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: proxy widzi tylko host:port.",
+      "code": "Logi proxy HTTP zawierają tokeny z query string."
+    },
+    {
+      "question": "Token w logach proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Obsługa X-Forwarded-Proto",
+        "B": "Sekrety w nagłówkach, HTTPS (CONNECT)",
+        "C": "forward-headers-strategy",
+        "D": "Nagłówki Host/Proto i strategia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: proxy widzi tylko host:port.",
+      "code": "Logi proxy HTTP zawierają tokeny z query string."
+    },
+    {
+      "question": "Ciasteczko bez Secure — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja widzi http (brak Proto)",
+        "B": "Aplikacja widzi http mimo TLS na proxy",
+        "C": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "D": "Aplikacja nie przetwarza X-Forwarded-Proto"
+      },
+      "correct": "A",
+      "explanation": "Spring.",
+      "code": "Skan wskazuje ciasteczko sesji bez flagi Secure."
+    },
+    {
+      "question": "Ciasteczko bez Secure — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Parametr redirect_uri w żądaniu do IdP",
+        "B": "Endpoint diagnostyczny scheme/link",
+        "C": "curl -v łańcucha przekierowań",
+        "D": "Nagłówki Set-Cookie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring.",
+      "code": "Skan wskazuje ciasteczko sesji bez flagi Secure."
+    },
+    {
+      "question": "Ciasteczko bez Secure — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nagłówki Host/Proto i strategia",
+        "B": "forward-headers-strategy",
+        "C": "Strategia nagłówków lub server.servlet.session.cookie.secure",
+        "D": "Obsługa X-Forwarded-Proto"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring.",
+      "code": "Skan wskazuje ciasteczko sesji bez flagi Secure."
+    },
+    {
+      "question": "ALB i preserve — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "xff_header_processing.mode=preserve",
+        "B": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "C": "Aplikacja widzi http mimo TLS na proxy",
+        "D": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu"
+      },
+      "correct": "A",
+      "explanation": "AWS.",
+      "code": "Za ALB aplikacja widzi w XFF adres podany przez klienta."
+    },
+    {
+      "question": "ALB i preserve — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Endpoint diagnostyczny scheme/link",
+        "B": "Atrybuty ALB",
+        "C": "Parametr redirect_uri w żądaniu do IdP",
+        "D": "curl -v łańcucha przekierowań"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AWS.",
+      "code": "Za ALB aplikacja widzi w XFF adres podany przez klienta."
+    },
+    {
+      "question": "ALB i preserve — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Obsługa X-Forwarded-Proto",
+        "B": "Nagłówki Host/Proto i strategia",
+        "C": "append i zaufane proxy",
+        "D": "forward-headers-strategy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AWS.",
+      "code": "Za ALB aplikacja widzi w XFF adres podany przez klienta."
+    },
+    {
+      "question": "Dwa proxy w łańcuchu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "B": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "C": "Aplikacja widzi http mimo TLS na proxy",
+        "D": "internal-proxies obejmuje tylko drugie proxy"
+      },
+      "correct": "D",
+      "explanation": "Łańcuch.",
+      "code": "Adres klienta to adres pierwszego proxy."
+    },
+    {
+      "question": "Dwa proxy w łańcuchu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zawartość XFF",
+        "B": "curl -v łańcucha przekierowań",
+        "C": "Parametr redirect_uri w żądaniu do IdP",
+        "D": "Endpoint diagnostyczny scheme/link"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Łańcuch.",
+      "code": "Adres klienta to adres pierwszego proxy."
+    },
+    {
+      "question": "Dwa proxy w łańcuchu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "forward-headers-strategy",
+        "B": "Wszystkie zaufane ogniwa w internal-proxies",
+        "C": "Nagłówki Host/Proto i strategia",
+        "D": "Obsługa X-Forwarded-Proto"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Łańcuch.",
+      "code": "Adres klienta to adres pierwszego proxy."
+    },
+    {
+      "question": "Forwarded RFC 7239 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja oczekuje X-Forwarded-*",
+        "B": "Aplikacja nie przetwarza X-Forwarded-Proto",
+        "C": "Aplikacja widzi http mimo TLS na proxy",
+        "D": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu"
+      },
+      "correct": "A",
+      "explanation": "Standard.",
+      "code": "Proxy wysyła tylko nagłówek Forwarded."
+    },
+    {
+      "question": "Forwarded RFC 7239 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Parametr redirect_uri w żądaniu do IdP",
+        "B": "Endpoint diagnostyczny scheme/link",
+        "C": "curl -v łańcucha przekierowań",
+        "D": "Nagłówki żądania"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Standard.",
+      "code": "Proxy wysyła tylko nagłówek Forwarded."
+    },
+    {
+      "question": "Forwarded RFC 7239 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Obsługa X-Forwarded-Proto",
+        "B": "Strategia framework (obsługuje Forwarded) lub konfiguracja proxy",
+        "C": "forward-headers-strategy",
+        "D": "Nagłówki Host/Proto i strategia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Standard.",
+      "code": "Proxy wysyła tylko nagłówek Forwarded."
+    },
+    {
+      "question": "Port w linkach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "B": "Aplikacja widzi http mimo TLS na proxy",
+        "C": "Brak X-Forwarded-Port / Host bez portu",
+        "D": "Aplikacja nie przetwarza X-Forwarded-Proto"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: serverPort 443.",
+      "code": "Linki zawierają :8080."
+    },
+    {
+      "question": "Port w linkach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl -v łańcucha przekierowań",
+        "B": "Endpoint diagnostyczny scheme/link",
+        "C": "Endpoint diagnostyczny",
+        "D": "Parametr redirect_uri w żądaniu do IdP"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: serverPort 443.",
+      "code": "Linki zawierają :8080."
+    },
+    {
+      "question": "Port w linkach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Obsługa X-Forwarded-Proto",
+        "B": "forward-headers-strategy",
+        "C": "Nagłówki Host/Proto i strategia",
+        "D": "X-Forwarded-Port 443"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: serverPort 443.",
+      "code": "Linki zawierają :8080."
+    },
+    {
+      "question": "Proxy egress blokuje partnera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja widzi http mimo TLS na proxy",
+        "B": "Domena partnera spoza allowlisty proxy",
+        "C": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "D": "Aplikacja nie przetwarza X-Forwarded-Proto"
+      },
+      "correct": "B",
+      "explanation": "Proxy korporacyjne.",
+      "code": "Wywołania do nowego partnera kończą się 403 z proxy."
+    },
+    {
+      "question": "Proxy egress blokuje partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log proxy",
+        "B": "Endpoint diagnostyczny scheme/link",
+        "C": "Parametr redirect_uri w żądaniu do IdP",
+        "D": "curl -v łańcucha przekierowań"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Proxy korporacyjne.",
+      "code": "Wywołania do nowego partnera kończą się 403 z proxy."
+    },
+    {
+      "question": "Proxy egress blokuje partnera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Obsługa X-Forwarded-Proto",
+        "B": "forward-headers-strategy",
+        "C": "Wpis w allowliście egress",
+        "D": "Nagłówki Host/Proto i strategia"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Proxy korporacyjne.",
+      "code": "Wywołania do nowego partnera kończą się 403 z proxy."
+    },
+    {
+      "question": "WebClient ignoruje właściwości — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja buduje redirect_uri z wewnętrznego hosta/schematu",
+        "B": "Reactor Netty nie czyta właściwości systemowych domyślnie",
+        "C": "Aplikacja widzi http mimo TLS na proxy",
+        "D": "Aplikacja nie przetwarza X-Forwarded-Proto"
+      },
+      "correct": "B",
+      "explanation": "Klienci.",
+      "code": "RestTemplate używa proxy, WebClient nie."
+    },
+    {
+      "question": "WebClient ignoruje właściwości — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja HttpClient Netty",
+        "B": "Endpoint diagnostyczny scheme/link",
+        "C": "Parametr redirect_uri w żądaniu do IdP",
+        "D": "curl -v łańcucha przekierowań"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Klienci.",
+      "code": "RestTemplate używa proxy, WebClient nie."
+    },
+    {
+      "question": "WebClient ignoruje właściwości — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "forward-headers-strategy",
+        "B": "Nagłówki Host/Proto i strategia",
+        "C": "Obsługa X-Forwarded-Proto",
+        "D": "Jawna konfiguracja proxy w HttpClient"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Klienci.",
+      "code": "RestTemplate używa proxy, WebClient nie."
+    },
+    {
+      "question": "Ile połączeń TCP jest przy reverse proxy?",
+      "options": {
+        "A": "Zero",
+        "B": "Jedno",
+        "C": "Dwa: klient → proxy i proxy → backend",
+        "D": "Trzy"
+      },
+      "correct": "C",
+      "explanation": "Terminacja."
+    },
+    {
+      "question": "Jaki adres widzi backend bez obsługi nagłówków?",
+      "options": {
+        "A": "Adres proxy",
+        "B": "Adres klienta",
+        "C": "127.0.0.1",
+        "D": "Adres DNS"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: none."
+    },
+    {
+      "question": "Który nagłówek niesie schemat użyty przez klienta?",
+      "options": {
+        "A": "Via",
+        "B": "X-Forwarded-Proto",
+        "C": "X-Forwarded-For",
+        "D": "Host"
+      },
+      "correct": "B",
+      "explanation": "https."
+    },
+    {
+      "question": "Jaki standard opisuje nagłówek Forwarded?",
+      "options": {
+        "A": "RFC 7230",
+        "B": "RFC 6265",
+        "C": "RFC 9110",
+        "D": "RFC 7239"
+      },
+      "correct": "D",
+      "explanation": "for=, proto=, host=."
+    },
+    {
+      "question": "Co robi server.forward-headers-strategy=framework?",
+      "options": {
+        "A": "Włącza ForwardedHeaderFilter Springa",
+        "B": "Ustawia proxy wychodzące",
+        "C": "Wyłącza nagłówki",
+        "D": "Włącza RemoteIpValve"
+      },
+      "correct": "A",
+      "explanation": "Pierwszy wpis XFF."
+    },
+    {
+      "question": "Co robi server.forward-headers-strategy=native?",
+      "options": {
+        "A": "Używa filtra Springa",
+        "B": "Włącza HTTPS",
+        "C": "Używa mechanizmu serwera (np. Tomcat RemoteIpValve)",
+        "D": "Ignoruje nagłówki"
+      },
+      "correct": "C",
+      "explanation": "internal-proxies."
+    },
+    {
+      "question": "Jak RemoteIpValve wybiera adres klienta?",
+      "options": {
+        "A": "Ostatni",
+        "B": "Pierwszy z lewej",
+        "C": "Losowo",
+        "D": "Od prawej, pomijając zaufane proxy"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: native."
+    },
+    {
+      "question": "Który adres przyjęła strategia framework przy podrobionym XFF?",
+      "options": {
+        "A": "10.111.0.100",
+        "B": "6.6.6.6",
+        "C": "Brak",
+        "D": "10.111.0.50"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co powinno zrobić brzegowe proxy z XFF od klienta?",
+      "options": {
+        "A": "Usunąć Proto",
+        "B": "Nadpisać adresem połączenia ($remote_addr)",
+        "C": "Dopisać",
+        "D": "Przekazać bez zmian"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: overwrite."
+    },
+    {
+      "question": "Kiedy bezpieczna jest strategia framework?",
+      "options": {
+        "A": "Gdy aplikacja jest osiągalna wyłącznie przez zaufane proxy",
+        "B": "Tylko dla HTTP/2",
+        "C": "Nigdy",
+        "D": "Zawsze"
+      },
+      "correct": "A",
+      "explanation": "Izolacja."
+    },
+    {
+      "question": "Co wysyła klient HTTPS do forward proxy?",
+      "options": {
+        "A": "POST",
+        "B": "GET z pełnym URL",
+        "C": "OPTIONS",
+        "D": "CONNECT host:port"
+      },
+      "correct": "D",
+      "explanation": "Tunel."
+    },
+    {
+      "question": "Co widzi forward proxy przy HTTPS (bez inspekcji)?",
+      "options": {
+        "A": "Pełne URL-e",
+        "B": "Treść",
+        "C": "Tylko host i port celu",
+        "D": "Certyfikat klienta"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która właściwość JVM ustawia proxy dla HTTPS?",
+      "options": {
+        "A": "http.proxyHost dla HTTPS",
+        "B": "https.proxyHost",
+        "C": "javax.net.ssl.proxy",
+        "D": "proxy.https"
+      },
+      "correct": "B",
+      "explanation": "Plus https.proxyPort."
+    },
+    {
+      "question": "Która właściwość wyklucza hosty z proxy?",
+      "options": {
+        "A": "http.nonProxyHosts",
+        "B": "proxy.bypass",
+        "C": "no_proxy",
+        "D": "https.excludeHosts"
+      },
+      "correct": "A",
+      "explanation": "Dotyczy też HTTPS."
+    },
+    {
+      "question": "Czy JVM czyta zmienną HTTPS_PROXY?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko JDK 25",
+        "C": "Nie (bez dodatkowej konfiguracji)",
+        "D": "Tylko na Linuksie"
+      },
+      "correct": "C",
+      "explanation": "Właściwości systemowe."
+    },
+    {
+      "question": "Jaki kod zwraca proxy wymagające uwierzytelnienia?",
+      "options": {
+        "A": "401",
+        "B": "403",
+        "C": "502",
+        "D": "407"
+      },
+      "correct": "D",
+      "explanation": "Proxy-Authenticate."
+    },
+    {
+      "question": "Co jest potrzebne za proxy z inspekcją TLS?",
+      "options": {
+        "A": "Nic",
+        "B": "Wyłączenie TLS",
+        "C": "http.nonProxyHosts=*",
+        "D": "CA proxy w truststore"
+      },
+      "correct": "D",
+      "explanation": "Inaczej PKIX."
+    },
+    {
+      "question": "Jaki link wygenerowała aplikacja bez obsługi nagłówków w laboratorium?",
+      "options": {
+        "A": "http://shop.lab.test/orders/1X",
+        "B": "http://shop.lab.test/orders/1",
+        "C": "https://shop.lab.test/orders/1",
+        "D": "http://localhost:8080/orders/1"
+      },
+      "correct": "B",
+      "explanation": "Schemat http."
+    },
+    {
+      "question": "Co zalogowało proxy CONNECT w laboratorium?",
+      "options": {
+        "A": "CONNECT partner.lab.test:443 HTTP/1.1",
+        "B": "GET https://partner.lab.test/",
+        "C": "Nic",
+        "D": "POST partner.lab.test"
+      },
+      "correct": "A",
+      "explanation": "Tylko tunel."
+    },
+    {
+      "question": "Jaki adres widziała strategia native z internal-proxies = cała podsieć przy podrobionym XFF?",
+      "options": {
+        "A": "10.111.0.50",
+        "B": "10.111.0.100",
+        "C": "6.6.6.6",
+        "D": "127.0.0.1"
+      },
+      "correct": "C",
+      "explanation": "Zbyt szeroko."
+    },
+    {
+      "question": "Skąd bierze się remoteAddr=10.111.0.100 w none?",
+      "options": {
+        "A": "Adres klienta",
+        "B": "Błąd",
+        "C": "DNS",
+        "D": "To adres nginx — źródło drugiego połączenia"
+      },
+      "correct": "D",
+      "explanation": "Dwa połączenia.",
+      "code": "Wyniki /whoami: none → scheme=http, secure=false, remoteAddr=10.111.0.100, link=http://shop.lab.test/orders/1; native → scheme=https, secure=true, remoteAddr=10.111.0.50, link=https://shop.lab.test/orders/1. Wyjaśnij każdą różnicę i jej skutek dla aplikacji."
+    },
+    {
+      "question": "Co pokazuje isSecure w none?",
+      "options": {
+        "A": "false",
+        "B": "null",
+        "C": "błąd",
+        "D": "true"
+      },
+      "correct": "A",
+      "explanation": "HTTP do aplikacji.",
+      "code": "Wyniki /whoami: none → scheme=http, secure=false, remoteAddr=10.111.0.100, link=http://shop.lab.test/orders/1; native → scheme=https, secure=true, remoteAddr=10.111.0.50, link=https://shop.lab.test/orders/1. Wyjaśnij każdą różnicę i jej skutek dla aplikacji."
+    },
+    {
+      "question": "Który wpis bierze ForwardedHeaderFilter?",
+      "options": {
+        "A": "Losowy",
+        "B": "Pierwszy z lewej",
+        "C": "Ostatni",
+        "D": "Środkowy"
+      },
+      "correct": "B",
+      "explanation": "Ufa całemu nagłówkowi.",
+      "code": "Klient wysyła X-Forwarded-For: 6.6.6.6. Wyniki: framework → 6.6.6.6, native(tylko nginx zaufany) → 10.111.0.50, native(podsieć) → 6.6.6.6, framework + nginx $remote_addr → 10.111.0.50. Wyjaśnij algorytm w każdym wariancie."
+    },
+    {
+      "question": "Co najprościej blokuje podrabianie?",
+      "options": {
+        "A": "HTTP/2",
+        "B": "Strategia none",
+        "C": "Nadpisanie XFF na brzegowym proxy",
+        "D": "Więcej proxy"
+      },
+      "correct": "C",
+      "explanation": "$remote_addr.",
+      "code": "Klient wysyła X-Forwarded-For: 6.6.6.6. Wyniki: framework → 6.6.6.6, native(tylko nginx zaufany) → 10.111.0.50, native(podsieć) → 6.6.6.6, framework + nginx $remote_addr → 10.111.0.50. Wyjaśnij algorytm w każdym wariancie."
+    },
+    {
+      "question": "Co maskuje problem w przeglądarce?",
+      "options": {
+        "A": "ETag",
+        "B": "CSP",
+        "C": "CORS",
+        "D": "HSTS"
+      },
+      "correct": "D",
+      "explanation": "Zamiana na https.",
+      "code": "Przekierowanie /login-redirect: none → http://shop.lab.test/login, framework → https://shop.lab.test/login. Co się stanie w przeglądarce w wariancie none, jeśli serwer ma HSTS, a co bez HSTS?"
+    },
+    {
+      "question": "Kogo HSTS nie chroni?",
+      "options": {
+        "A": "CDN",
+        "B": "Przeglądarek",
+        "C": "Klientów API bez obsługi HSTS",
+        "D": "Proxy"
+      },
+      "correct": "C",
+      "explanation": "Tylko przeglądarki.",
+      "code": "Przekierowanie /login-redirect: none → http://shop.lab.test/login, framework → https://shop.lab.test/login. Co się stanie w przeglądarce w wariancie none, jeśli serwer ma HSTS, a co bez HSTS?"
+    },
+    {
+      "question": "Co musi obejmować internal-proxies?",
+      "options": {
+        "A": "Wszystkie zaufane ogniwa łańcucha (ALB, Ingress)",
+        "B": "Wszystkie adresy",
+        "C": "Tylko Ingress",
+        "D": "Tylko klientów"
+      },
+      "correct": "A",
+      "explanation": "Od prawej.",
+      "code": "Łańcuch: CloudFront → ALB (10.0.1.0/24) → Ingress (pody 10.42.x.x) → aplikacja. Zaprojektuj konfigurację nagłówków i internal-proxies."
+    },
+    {
+      "question": "Co zapewnia, że ruch przyszedł przez CloudFront?",
+      "options": {
+        "A": "User-Agent",
+        "B": "SG originu tylko z listy prefiksów CloudFront",
+        "C": "XFF",
+        "D": "Host"
+      },
+      "correct": "B",
+      "explanation": "Ochrona originu (11/05).",
+      "code": "Łańcuch: CloudFront → ALB (10.0.1.0/24) → Ingress (pody 10.42.x.x) → aplikacja. Zaprojektuj konfigurację nagłówków i internal-proxies."
+    },
+    {
+      "question": "Która właściwość wykluczyła usługę wewnętrzną?",
+      "options": {
+        "A": "https.proxyHost",
+        "B": "http.nonProxyHosts",
+        "C": "http.agent",
+        "D": "javax.net.ssl.trustStore"
+      },
+      "correct": "B",
+      "explanation": "Wzorce z |.",
+      "code": "Klient Java za proxy korporacyjnym: -Dhttps.proxyHost=proxy -Dhttps.proxyPort=3128. Laboratorium: OK https://partner.lab.test/ 200; OK http://ns1101-fw:8080/whoami 200, log proxy: CONNECT partner.lab.test:443 HTTP/1.1. Dlaczego drugie żądanie nie pojawiło się w logu proxy?"
+    },
+    {
+      "question": "Co zobaczyło proxy dla HTTPS?",
+      "options": {
+        "A": "Tylko CONNECT host:port",
+        "B": "Token",
+        "C": "Treść",
+        "D": "Pełny URL"
+      },
+      "correct": "A",
+      "explanation": "Tunel.",
+      "code": "Klient Java za proxy korporacyjnym: -Dhttps.proxyHost=proxy -Dhttps.proxyPort=3128. Laboratorium: OK https://partner.lab.test/ 200; OK http://ns1101-fw:8080/whoami 200, log proxy: CONNECT partner.lab.test:443 HTTP/1.1. Dlaczego drugie żądanie nie pojawiło się w logu proxy?"
+    },
+    {
+      "question": "Dlaczego curl działa?",
+      "options": {
+        "A": "Nie weryfikuje certyfikatów",
+        "B": "Używa HTTP",
+        "C": "Omija proxy",
+        "D": "Ufa magazynowi systemowemu z CA proxy"
+      },
+      "correct": "D",
+      "explanation": "Różne magazyny.",
+      "code": "Aplikacja za proxy z inspekcją TLS zgłasza „PKIX path building failed” do każdego partnera, a curl na tym samym laptopie działa. Wyjaśnij i napraw."
+    },
+    {
+      "question": "Czego nie robić?",
+      "options": {
+        "A": "Sprawdzać wystawcy",
+        "B": "Używać Windows-ROOT",
+        "C": "Wyłączać weryfikacji (trust-all)",
+        "D": "Importować CA"
+      },
+      "correct": "C",
+      "explanation": "MITM.",
+      "code": "Aplikacja za proxy z inspekcją TLS zgłasza „PKIX path building failed” do każdego partnera, a curl na tym samym laptopie działa. Wyjaśnij i napraw."
+    },
+    {
+      "question": "Które pole pokazuje, czy działa X-Forwarded-Proto?",
+      "options": {
+        "A": "scheme / isSecure",
+        "B": "User-Agent",
+        "C": "remoteAddr",
+        "D": "serverPort tylko"
+      },
+      "correct": "A",
+      "explanation": "Schemat.",
+      "code": "Napisz endpoint diagnostyczny w Springu (jak /whoami z laboratorium) i wyjaśnij, które pola sprawdzisz po zmianie konfiguracji proxy oraz jak go zabezpieczyć."
+    },
+    {
+      "question": "Dlaczego chronić endpoint?",
+      "options": {
+        "A": "Wymaga TLS",
+        "B": "Ujawnia topologię i adresy",
+        "C": "Jest wolny",
+        "D": "Psuje cache"
+      },
+      "correct": "B",
+      "explanation": "Informacje.",
+      "code": "Napisz endpoint diagnostyczny w Springu (jak /whoami z laboratorium) i wyjaśnij, które pola sprawdzisz po zmianie konfiguracji proxy oraz jak go zabezpieczyć."
+    },
+    {
+      "question": "Jak nazywa się ten atak?",
+      "options": {
+        "A": "CSRF",
+        "B": "SSRF",
+        "C": "XSS",
+        "D": "Host header injection"
+      },
+      "correct": "D",
+      "explanation": "OWASP.",
+      "code": "Atakujący wysyła żądanie resetu hasła z nagłówkiem Host: evil.example. Aplikacja generuje link z ServletUriComponentsBuilder. Co się stanie i jak to zablokować na proxy i w aplikacji?"
+    },
+    {
+      "question": "Jak generować linki w mailach?",
+      "options": {
+        "A": "Z nagłówka Host",
+        "B": "Z Referer",
+        "C": "Ze stałej konfiguracji publicznego URL",
+        "D": "Z X-Forwarded-For"
+      },
+      "correct": "C",
+      "explanation": "Bez danych od klienta.",
+      "code": "Atakujący wysyła żądanie resetu hasła z nagłówkiem Host: evil.example. Aplikacja generuje link z ServletUriComponentsBuilder. Co się stanie i jak to zablokować na proxy i w aplikacji?"
+    },
+    {
+      "question": "Która strategia przetwarza RFC 7239 Forwarded domyślnie?",
+      "options": {
+        "A": "none",
+        "B": "Żadna",
+        "C": "native",
+        "D": "framework"
+      },
+      "correct": "D",
+      "explanation": "ForwardedHeaderFilter.",
+      "code": "Porównaj strategie none, framework i native w tabeli: kto przetwarza nagłówki, które nagłówki, jak wybiera klienta, kiedy bezpieczna."
+    },
+    {
+      "question": "Która ma listę zaufanych proxy?",
+      "options": {
+        "A": "none",
+        "B": "native (internal-proxies)",
+        "C": "Obie bez listy",
+        "D": "framework"
+      },
+      "correct": "B",
+      "explanation": "RemoteIpValve.",
+      "code": "Porównaj strategie none, framework i native w tabeli: kto przetwarza nagłówki, które nagłówki, jak wybiera klienta, kiedy bezpieczna."
+    },
+    {
+      "question": "Która zmienna pokazuje czas odpowiedzi backendu?",
+      "options": {
+        "A": "$remote_addr",
+        "B": "$request_time",
+        "C": "$upstream_response_time",
+        "D": "$status"
+      },
+      "correct": "C",
+      "explanation": "nginx.",
+      "code": "Log nginx z laboratorium: 10.111.0.50 - - [28/Nov/2026:09:02:23 +0000] \"GET /whoami HTTP/1.1\" 200 200 \"-\" \"curl/8.14.1\". Rozbuduj format logu o czas upstreamu, adres upstreamu i oryginalny X-Forwarded-For (przygotowanie do 11/02)."
+    },
+    {
+      "question": "Która zmienna pokazuje XFF otrzymany od klienta?",
+      "options": {
+        "A": "$http_x_forwarded_for",
+        "B": "$proxy_add_x_forwarded_for",
+        "C": "$remote_addr",
+        "D": "$host"
+      },
+      "correct": "A",
+      "explanation": "Nagłówek wejściowy.",
+      "code": "Log nginx z laboratorium: 10.111.0.50 - - [28/Nov/2026:09:02:23 +0000] \"GET /whoami HTTP/1.1\" 200 200 \"-\" \"curl/8.14.1\". Rozbuduj format logu o czas upstreamu, adres upstreamu i oryginalny X-Forwarded-For (przygotowanie do 11/02)."
+    }
+  ]
 }
