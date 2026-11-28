@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Aplikacja w kontenerze i jej baza",
+      "body": "Spring Boot w kontenerze łączy się z PostgreSQL i Redisem w sąsiednich kontenerach — i na tym połączeniu zbiera się większość problemów lokalnych środowisk i pierwszych wdrożeń: aplikacja startuje szybciej niż baza i pada, baza odrzuca klienta przez pg_hba.conf, TLS „działa”, ale bez weryfikacji, Redis bez hasła wisi w sieci. Każdy z tych problemów ma jednoznaczny objaw w wyjątku Javy i prostą, trwałą poprawkę.\n\nW tej lekcji poznasz JDBC URL w kontenerze, healthcheck i depends_on: condition, wyścigi przy starcie i zachowanie HikariCP (initializationFailTimeout, connectionTimeout), pg_hba.conf i listen_addresses, TLS do PostgreSQL (sslmode, sslrootcert) oraz Redis (protected-mode, bind, requirepass). Laboratorium uruchamia prawdziwy kod Java z HikariCP 6.3.0 i sterownikiem pgjdbc 42.7.8 w kontenerze JDK 25 przeciwko PostgreSQL 18 i Redis 7.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "JDBC URL i pula w kontenerze",
+      "body": "jdbc:postgresql://<host>:<port>/<baza>?<parametry> — w kontenerze host to nazwa usługi lub alias w sieci wspólnej z bazą (10/02, 10/03), port to port kontenera (5432), nie port opublikowany. Parametry, które warto znać: sslmode (disable, allow, prefer, require, verify-ca, verify-full), sslrootcert, connectTimeout, socketTimeout, tcpKeepAlive, ApplicationName (widoczny w pg_stat_activity), targetServerType (przy wielu hostach).\n\nHikariCP tworzy pulę przy starcie aplikacji: initializationFailTimeout decyduje, co się dzieje, gdy pierwszego połączenia nie da się nawiązać — 1 (domyślnie) oznacza jedną próbę i wyjątek PoolInitializationException (aplikacja nie startuje), wartość > 1 to czas w ms, przez który Hikari ponawia próby, -1 — start bez połączenia. connectionTimeout to czas, przez który wątek czeka na połączenie z puli (domyślnie 30 s). W laboratorium sonda DbProbe.java tworzyła pulę z connectionTimeout 2 s i wykonywała zapytanie zwracające wersję serwera, adres i stan TLS z pg_stat_ssl.",
+      "code": null,
+      "image": "netsec/ns10-04-1.svg",
+      "imageAlt": "JDBC i pula. URL: db:5432 (usługa): sslmode, sslrootcert: socketTimeout. Hikari start: initializationFailTimeout: 1 = jedna próba: 30000 = ponawiaj 30 s. Hikari praca: connectionTimeout: maxLifetime: keepaliveTime. Prawdziwy HikariCP 6.3 + pgjdbc 42.7 w JDK 25."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Restauracja, która otwiera się przed dostawą",
+      "body": "Aplikacja startująca przed bazą to restauracja otwierająca drzwi, zanim przyjechała dostawa: pierwszy gość zamawia, kuchnia nie ma składników i właściciel od razu zamyka lokal (initializationFailTimeout=1). Rozsądny kierownik albo czeka z otwarciem na potwierdzenie dostawy (healthcheck + depends_on: service_healthy), albo otwiera i przez pół minuty dzwoni do dostawcy, zanim się podda (initializationFailTimeout=30000). pg_hba.conf to bramkarz z listą: wpuszcza tylko gości z określonych dzielnic (podsieci) i z określonym rodzajem dowodu (metodą uwierzytelnienia, TLS).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Wyścig przy starcie: dwa zachowania Hikari",
+      "body": "Laboratorium uruchamiało kontener aplikacji, a bazę dopiero 4 s później (tak wygląda Compose bez healthchecka przy wolnej inicjalizacji bazy).\n\ninitializationFailTimeout=1: FAIL PoolInitializationException | UnknownHostException: db1 ms=4711 — aplikacja zginęła, zanim baza w ogóle istniała; przyczyna główna to UnknownHostException (nazwa db1 pojawia się w DNS dopiero, gdy kontener istnieje), przy już utworzonym, ale inicjalizującym się kontenerze byłoby to Connection refused.\ninitializationFailTimeout=30000: OK version=180006 server=172.27.0.3/32 ssl=false ms=13951 — Hikari ponawiał próby i połączył się po ok. 14 s (baza była gotowa 1,4 s po utworzeniu kontenera).\n\nWzorzec Compose: healthcheck pg_isready co 1 s — kontener był healthy po 2,2 s; aplikacja uruchomiona po healthy: OK version=180006 server=172.27.0.2/32 ssl=false ms=335.",
+      "code": null,
+      "image": "netsec/ns10-04-2.svg",
+      "imageAlt": "Wyścig przy starcie. Bez ochrony: aplikacja pierwsza: UnknownHost / refused: PoolInitializationException. Hikari 30000: ponawianie: połączenie po ~13 s: start się udaje. Compose: healthcheck pg_isready: service_healthy: aplikacja po gotowości. Baza healthy po ok. 2 s."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Compose z healthcheckiem i Spring Boot",
+      "body": "Baza z healthcheckiem, aplikacja startująca dopiero po gotowości bazy i z pulą odporną na krótkie przerwy.",
+      "code": "services:\n  db:\n    image: postgres:18\n    environment:\n      POSTGRES_PASSWORD_FILE: /run/secrets/db_pw\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U postgres -h 127.0.0.1\"]\n      interval: 2s\n      timeout: 2s\n      retries: 30\n      start_period: 5s\n  app:\n    image: myapp\n    depends_on:\n      db: { condition: service_healthy }\n    environment:\n      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/app?sslmode=verify-full&sslrootcert=/run/secrets/db_ca.pem\n      SPRING_DATASOURCE_HIKARI_INITIALIZATION_FAIL_TIMEOUT: \"30000\"   # i tak czekaj 30 s\n      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: \"3000\"\n      SPRING_DATASOURCE_HIKARI_MAX_LIFETIME: \"1500000\"\n    restart: on-failure"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Java + HikariCP w kontenerze",
+      "body": "Driver Pythona weryfikuje sumy SHA-256 bibliotek (HikariCP, pgjdbc, slf4j-api), montuje je do kontenera eclipse-temurin:25-jdk-alpine i uruchamia DbProbe.java (single-file source) w kolejnych scenariuszach z PostgreSQL 18 i Redis 7.4.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_04_db_lab.py\n\nwyścig, initializationFailTimeout=1:     FAIL PoolInitializationException | UnknownHostException: db1 ms=4711\nwyścig, initializationFailTimeout=30000: OK version=180006 server=172.27.0.3/32 ssl=false ms=13951\npo healthy (pg_isready):                 OK version=180006 server=172.27.0.2/32 ssl=false ms=335\npg_hba bez podsieci aplikacji:           PSQLException: FATAL: no pg_hba.conf entry for host \"172.27.0.4\", user \"postgres\", database \"postgres\", no encryption\nsslmode=disable:                         OK version=180006 server=172.27.0.4/32 ssl=false ms=359\nsslmode=require:                         OK version=180006 server=172.27.0.4/32 ssl=true ms=566\nsslmode=verify-full bez CA:              FileNotFoundException: /root/.postgresql/root.crt (No such file or directory)\nsslmode=verify-full + sslrootcert:       OK version=180006 server=172.27.0.4/32 ssl=true ms=515\nRedis domyślny: PING → PONG (protected-mode no)\nRedis z requirepass: bez hasła → NOAUTH Authentication required.; z hasłem → PONG\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Aplikacja nie łączy się z bazą — od wyjątku do przyczyny",
+      "body": "1. Przeczytaj przyczynę główną (najgłębsze Caused by) — Hikari owija ją w PoolInitializationException lub SQLTransientConnectionException.\n2. UnknownHostException: zła nazwa hosta lub kontener bazy jeszcze nie istnieje / jest w innej sieci (10/03).\n3. Connection refused: baza jeszcze startuje (wyścig), słucha tylko na localhost (listen_addresses), zły port (port hosta zamiast kontenera).\n4. Timeout połączenia: zapora, sieć internal bez wspólnego segmentu, security group w chmurze.\n5. FATAL: no pg_hba.conf entry … — sieć działa, baza odrzuca adres/użytkownika/brak TLS; FATAL: password authentication failed — złe hasło lub metoda (md5 vs scram-sha-256).\n6. Błędy SSL: brak root.crt przy verify-full, „The hostname … could not be verified” (nazwa w certyfikacie ≠ host w URL), „The server does not support SSL” (ssl=off).\n7. Napraw przyczynę, nie objaw: healthcheck i depends_on, initializationFailTimeout, poprawny pg_hba, certyfikat z właściwym SAN.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "pg_hba.conf i listen_addresses",
+      "body": "listen_addresses w postgresql.conf decyduje, na jakich interfejsach baza przyjmuje połączenia (obraz Dockera ustawia '*'); pg_hba.conf — kogo wpuścić: wiersze typ (local, host, hostssl, hostnossl), baza, użytkownik, adres (podsieć), metoda (scram-sha-256, md5, cert, trust, reject), sprawdzane od góry do pierwszego dopasowania. Brak pasującego wiersza = odmowa. W laboratorium pg_hba dopuszczał tylko 127.0.0.1 i 10.99.0.0/16, a aplikacja miała adres z sieci Dockera — wynik: „PSQLException: FATAL: no pg_hba.conf entry for host \"172.27.0.4\", user \"postgres\", database \"postgres\", no encryption”.\n\nTo dobra wiadomość diagnostyczna: odpowiedział serwer bazy, więc DNS, TCP i routing działają. Poprawka: wiersz dla podsieci sieci aplikacji (stała podsieć ipam ułatwia życie — 10/03), najlepiej hostssl z scram-sha-256, żeby wymusić TLS już po stronie serwera; nigdy trust dla sieci w produkcji (obraz Dockera ustawia trust tylko lokalnie lub przy POSTGRES_HOST_AUTH_METHOD=trust — nie używaj go poza laptopem).",
+      "code": null,
+      "image": "netsec/ns10-04-3.svg",
+      "imageAlt": "pg_hba.conf. Wiersze: typ, baza, user: adres, metoda: od góry. Odmowa: no pg_hba.conf entry: sieć działa: odpowiedział serwer. Dobrze: hostssl + scram: stała podsieć: reject na końcu. trust tylko na laptopie."
+    },
+    {
+      "type": "USAGE",
+      "heading": "TLS do PostgreSQL i Redis",
+      "body": "sslmode decyduje, co klient sprawdza: disable — bez TLS (laboratorium: ssl=false w pg_stat_ssl); require — szyfrowanie bez weryfikacji certyfikatu (ssl=true, ale MITM możliwy); verify-ca — certyfikat z zaufanego CA; verify-full — CA i nazwa hosta z URL w certyfikacie. pgjdbc szuka CA w ~/.postgresql/root.crt, jeśli nie podasz sslrootcert — w laboratorium verify-full bez CA: „FileNotFoundException: /root/.postgresql/root.crt (No such file or directory)”, z sslrootcert: OK version=180006 server=172.27.0.4/32 ssl=true ms=515. Uwaga: domyślny sslmode pgjdbc to prefer (szyfruje, jeśli serwer umie, bez weryfikacji) — w produkcji ustaw verify-full jawnie.\n\nRedis: oficjalny obraz bez pliku konfiguracji uruchamia się z „protected-mode no” i bez hasła — każdy w sieci może wykonać dowolne polecenie (laboratorium: PING → PONG). requirepass (lub ACL w Redis 6+) wymusza uwierzytelnienie (bez hasła: „NOAUTH Authentication required.”); TLS w Redis to osobna konfiguracja (tls-port, certyfikaty) i rediss:// po stronie klienta (Lettuce: ssl=true, verifyPeer). Redis nie powinien być nigdy publikowany na hoście poza 127.0.0.1.",
+      "code": null,
+      "image": "netsec/ns10-04-4.svg",
+      "imageAlt": "TLS i Redis. sslmode: disable: ssl=false: require: bez weryfikacji: verify-full + CA. Redis domyślnie: protected-mode no: bez hasła: PING → PONG. Redis dobrze: requirepass / ACL: sieć backend: bez publikacji. Domyślny pgjdbc: prefer."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Najczęstsze błędy połączeń z bazą w kontenerach",
+      "body": "depends_on bez condition (czeka tylko na start kontenera, nie na gotowość bazy), healthcheck sprawdzający tylko, czy proces działa, sleep 10 w entrypoincie zamiast healthchecka, initializationFailTimeout=-1 bez świadomości (aplikacja „wstaje”, ale pierwsze żądania kończą się błędem). Restartujące się w kółko kontenery aplikacji (restart: always) maskujące błąd konfiguracji.\n\nInne: localhost w JDBC URL w kontenerze, port opublikowany zamiast portu kontenera, POSTGRES_HOST_AUTH_METHOD=trust poza laptopem, pg_hba z 0.0.0.0/0 trust, sslmode=require uznany za „bezpieczny” (brak weryfikacji), certyfikat bazy bez nazwy usługi w SAN (verify-full nie przejdzie), Redis bez hasła i z publikacją portu, maxLifetime puli dłuższy niż timeout bezczynności zapory/NAT (zrywane połączenia — 09/03), brak socketTimeout (zawieszone zapytania przy problemach sieci — 09/08).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Spring Boot, Testcontainers i produkcja",
+      "body": "Spring Boot: spring.datasource.url/username/password (lub SPRING_DATASOURCE_* w środowisku), spring.datasource.hikari.* (initialization-fail-timeout, connection-timeout, max-lifetime, keepalive-time), spring.data.redis.* (host, port, password, ssl.enabled). Actuator health pokazuje stan bazy i Redisa (management.endpoint.health.show-components) — dobry kandydat na readiness w Kubernetes (10/05), ale nie na liveness (restart aplikacji nie naprawi bazy).\n\nTestcontainers: PostgreSQLContainer i GenericContainer(\"redis:7\") z @ServiceConnection eliminują ręczne adresy; wait strategy kontenera to odpowiednik healthchecka. W produkcji (RDS, Cloud SQL, Azure Database) dochodzą: wymuszony TLS z CA dostawcy (sslrootcert z pakietem CA), IAM authentication (tokeny zamiast haseł), proxy połączeń (RDS Proxy, PgBouncer) — i te same zasady: weryfikuj certyfikat, rozróżniaj błędy sieci od błędów uwierzytelnienia, ustaw timeouty.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Połączenie z bazą, które psuje się przy pierwszym restarcie",
+      "body": "Brak healthchecka, localhost, trust, sslmode=require, Redis bez hasła z publikacją.",
+      "code": "services:\n  db:\n    image: postgres:18\n    environment: { POSTGRES_HOST_AUTH_METHOD: trust }   # każdy bez hasła\n  cache:\n    image: redis:7\n    ports: [\"6379:6379\"]                                 # Redis bez hasła na świecie\n  app:\n    image: myapp\n    depends_on: [db]                                      # nie czeka na gotowość\n    environment:\n      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/app?sslmode=require   # localhost i brak weryfikacji\n    entrypoint: [\"sh\", \"-c\", \"sleep 10 && java -jar app.jar\"]                    # zgadywanie czasu\n    restart: always"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Gotowość, weryfikacja TLS i hasła",
+      "body": "Healthcheck i condition, nazwa usługi, verify-full z CA, hostssl w pg_hba, Redis z hasłem bez publikacji, pula odporna na start.",
+      "code": "services:\n  db:\n    image: postgres:18\n    command: [\"postgres\", \"-c\", \"ssl=on\", \"-c\", \"ssl_cert_file=/certs/server.crt\", \"-c\", \"ssl_key_file=/certs/server.key\",\n              \"-c\", \"hba_file=/etc/pg/pg_hba.conf\"]\n    healthcheck: { test: [\"CMD-SHELL\", \"pg_isready -U postgres -h 127.0.0.1\"], interval: 2s, retries: 30 }\n    networks: [backend]\n  cache:\n    image: redis:7\n    command: [\"redis-server\", \"--requirepass\", \"${REDIS_PASSWORD}\"]\n    networks: [backend]\n  app:\n    image: myapp\n    depends_on: { db: { condition: service_healthy } }\n    environment:\n      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/app?sslmode=verify-full&sslrootcert=/run/secrets/db_ca.pem\n      SPRING_DATASOURCE_HIKARI_INITIALIZATION_FAIL_TIMEOUT: \"30000\"\n      SPRING_DATA_REDIS_HOST: cache\n      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}\n    networks: [backend, frontend]\n\n# pg_hba.conf\n# hostssl  app  app  10.231.2.0/24  scram-sha-256\n# host     all  all  0.0.0.0/0      reject"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "JDBC URL w kontenerze: nazwa usługi i port kontenera. Wyścig przy starcie: healthcheck (pg_isready) + depends_on: condition: service_healthy i/lub Hikari initializationFailTimeout > 1 (czas ponawiania); 1 = natychmiastowy błąd startu. Przyczyny w wyjątkach: UnknownHost (nazwa/sieć), refused (start/listen/port), timeout (zapora), FATAL no pg_hba.conf entry (sieć działa, odmowa bazy), błędy SSL. sslmode: require szyfruje bez weryfikacji, verify-full weryfikuje CA i nazwę (sslrootcert). Redis z oficjalnego obrazu: protected-mode no, bez hasła — requirepass/ACL, bez publikacji, sieć backend.\n\nŹródła:\nPostgreSQL: Client Authentication (pg_hba.conf) — https://www.postgresql.org/docs/current/auth-pg-hba-conf.html\nPostgreSQL: SSL Support (sslmode) — https://www.postgresql.org/docs/current/libpq-ssl.html\npgJDBC: Connecting to the Database (parametry) — https://jdbc.postgresql.org/documentation/use/\nHikariCP: Configuration (initializationFailTimeout) — https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby\nDocker Compose: depends_on condition — https://docs.docker.com/compose/how-tos/startup-order/\nRedis: Security — https://redis.io/docs/latest/operate/oss_and_stack/management/security/\nDocker Official Image: redis — https://hub.docker.com/_/redis",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Aplikacja pada przy docker compose up — przygotuj analizę i test poprawki.\nKontener aplikacji kończy się PoolInitializationException po 1 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: race_fast_fail.",
+      "solution": "Wniosek: Wyścig: baza nie gotowa, initializationFailTimeout=1.\nSprawdzenie: docker compose logs app/db z czasami.\nOdbiór: healthcheck + condition: service_healthy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "UnknownHostException przy starcie — przygotuj analizę i test poprawki.\nPrzyczyna: UnknownHostException: db.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Kontener bazy jeszcze nie istnieje lub inna sieć.\nSprawdzenie: docker network inspect.\nOdbiór: Kolejność startu i wspólna sieć.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Restart w kółko — przygotuj analizę i test poprawki.\nKontener aplikacji restartuje się co kilka sekund.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pętla restartów.",
+      "solution": "Wniosek: restart: always maskuje błąd konfiguracji.\nSprawdzenie: docker compose ps, logi pierwszego startu.\nOdbiór: Naprawa przyczyny (URL, hasło, pg_hba).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "sleep zamiast healthchecka — przygotuj analizę i test poprawki.\nNa wolnym CI testy losowo padają, lokalnie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wyścig.",
+      "solution": "Wniosek: Stały sleep krótszy niż start bazy na CI.\nSprawdzenie: Czasy startu w logach.\nOdbiór: Healthcheck i wait strategy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "no pg_hba.conf entry — przygotuj analizę i test poprawki.\nFATAL: no pg_hba.conf entry for host \"172.27.0.4\".",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: hba_reject.",
+      "solution": "Wniosek: pg_hba bez podsieci aplikacji.\nSprawdzenie: Komunikat z serwera.\nOdbiór: Wiersz hostssl dla podsieci.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "password authentication failed — przygotuj analizę i test poprawki.\nFATAL: password authentication failed for user \"app\".",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Uwierzytelnienie.",
+      "solution": "Wniosek: Złe hasło lub metoda.\nSprawdzenie: Logi bazy, pg_hba metoda.\nOdbiór: Poprawne hasło z sekretów, scram-sha-256.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "sslmode=require i MITM — przygotuj analizę i test poprawki.\nAudyt: połączenia szyfrowane, ale bez weryfikacji certyfikatu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: require ssl=true.",
+      "solution": "Wniosek: require nie weryfikuje.\nSprawdzenie: URL JDBC.\nOdbiór: verify-full + sslrootcert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "root.crt not found — przygotuj analizę i test poprawki.\nPo zmianie na verify-full: FileNotFoundException /root/.postgresql/root.crt.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Brak wskazania CA.\nSprawdzenie: URL JDBC.\nOdbiór: sslrootcert=<ścieżka do CA>.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hostname could not be verified — przygotuj analizę i test poprawki.\nverify-full: The hostname db could not be verified.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. verify-full.",
+      "solution": "Wniosek: Certyfikat bazy bez nazwy usługi w SAN.\nSprawdzenie: openssl s_client -starttls postgres.\nOdbiór: Certyfikat z SAN = nazwa w URL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Server does not support SSL — przygotuj analizę i test poprawki.\nAplikacja z sslmode=verify-full nie startuje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Konfiguracja serwera.",
+      "solution": "Wniosek: ssl=off na serwerze.\nSprawdzenie: SHOW ssl.\nOdbiór: Włączenie TLS w PostgreSQL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Redis dostępny dla każdego — przygotuj analizę i test poprawki.\nPentest wykonał FLUSHALL na Redisie w sieci testowej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: PONG.",
+      "solution": "Wniosek: Redis bez hasła, protected-mode no.\nSprawdzenie: redis-cli -h host PING.\nOdbiór: requirepass/ACL, sieć backend.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NOAUTH w aplikacji — przygotuj analizę i test poprawki.\nAplikacja: NOAUTH Authentication required.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Redis z hasłem, aplikacja bez.\nSprawdzenie: Konfiguracja spring.data.redis.password.\nOdbiór: Hasło z sekretów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "trust w produkcji — przygotuj analizę i test poprawki.\nKopia compose z laptopa trafiła na serwer z POSTGRES_HOST_AUTH_METHOD=trust.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Środowiska.",
+      "solution": "Wniosek: Baza bez hasła dla wszystkich.\nSprawdzenie: Zmienne środowiskowe bazy.\nOdbiór: scram-sha-256 i sekrety.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pierwsze żądania błędne — przygotuj analizę i test poprawki.\nAplikacja z initializationFailTimeout=-1 wstaje, pierwsze żądania 500.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kompromis.",
+      "solution": "Wniosek: Start bez połączenia.\nSprawdzenie: Logi pierwszych żądań.\nOdbiór: Readiness zależna od bazy lub wartość > 1.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zrywane połączenia po nocy — przygotuj analizę i test poprawki.\nRano pierwsze zapytania: connection reset.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pula.",
+      "solution": "Wniosek: maxLifetime dłuższy niż timeout pośrednika.\nSprawdzenie: 09/03.\nOdbiór: maxLifetime < timeout, keepalive-time.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port hosta w URL — przygotuj analizę i test poprawki.\njdbc:postgresql://db:15432 → refused.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/02.",
+      "solution": "Wniosek: Port opublikowany zamiast kontenera.\nSprawdzenie: compose ports.\nOdbiór: db:5432.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Readiness = baza — przygotuj analizę i test poprawki.\nPody restartują się przy chwilowej awarii bazy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/05.",
+      "solution": "Wniosek: Health bazy w liveness.\nSprawdzenie: Konfiguracja sond.\nOdbiór: Baza tylko w readiness.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolny start bazy z dużym wolumenem — przygotuj analizę i test poprawki.\nPo przywróceniu kopii baza startuje 3 minuty, healthcheck się poddaje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Healthcheck.",
+      "solution": "Wniosek: Za mało retries / start_period.\nSprawdzenie: docker inspect Health.\nOdbiór: start_period i retries.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "listen_addresses=localhost — przygotuj analizę i test poprawki.\nKontener bazy z własnym postgresql.conf odrzuca połączenia z sieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/02.",
+      "solution": "Wniosek: Baza słucha tylko lokalnie.\nSprawdzenie: ss -tln w kontenerze.\nOdbiór: listen_addresses='*'.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testcontainers bez wait strategy — przygotuj analizę i test poprawki.\nWłasny GenericContainer z bazą: testy łączą się za wcześnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Testy.",
+      "solution": "Wniosek: Brak strategii oczekiwania.\nSprawdzenie: Logi testu.\nOdbiór: Wait.forLogMessage / forHealthcheck.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa przebiegi wyścigu z laboratorium: (1) FAIL PoolInitializationException | UnknownHostException: db1 ms=4711; (2) OK version=180006 server=172.27.0.3/32 ssl=false ms=13951. Wyjaśnij różnicę i wskaż, który mechanizm jest lepszy w Compose, a który w Kubernetes.",
+      "hint": "initializationFailTimeout vs gotowość.",
+      "solution": "(1) Jedna próba przy starcie — nazwa db1 jeszcze nie istniała → aplikacja nie wystartowała. (2) Hikari ponawiał przez do 30 s i połączył się po ok. 14 s. Compose: healthcheck + depends_on: service_healthy (deterministyczna kolejność) i dodatkowo initializationFailTimeout > 1. Kubernetes nie ma depends_on — aplikacja musi tolerować brak bazy (ponawianie, readiness zależna od bazy), a initContainer może czekać na port."
+    },
+    {
+      "prompt": "Błąd: PSQLException: FATAL: no pg_hba.conf entry for host \"172.27.0.4\", user \"postgres\", database \"postgres\", no encryption. Napisz wiersz pg_hba.conf, który wpuści aplikację z podsieci 10.231.2.0/24 tylko przez TLS z hasłem SCRAM, i wiersz odrzucający resztę.",
+      "hint": "hostssl, scram-sha-256, reject.",
+      "solution": "hostssl  app  app  10.231.2.0/24  scram-sha-256  oraz na końcu  host  all  all  0.0.0.0/0  reject (i odpowiednik ::/0 dla IPv6). Kolejność: wiersze bardziej szczegółowe nad ogólnymi; przeładowanie: SELECT pg_reload_conf()."
+    },
+    {
+      "prompt": "Porównaj wyniki: disable → OK version=180006 server=172.27.0.4/32 ssl=false ms=359; require → OK version=180006 server=172.27.0.4/32 ssl=true ms=566; verify-full bez CA → FileNotFoundException: /root/.postgresql/root.crt (No such file or directory); verify-full z CA → OK version=180006 server=172.27.0.4/32 ssl=true ms=515. Który wariant chroni przed MITM i dlaczego require nie wystarcza?",
+      "hint": "Weryfikacja certyfikatu.",
+      "solution": "Tylko verify-full (CA + nazwa). require szyfruje, ale akceptuje dowolny certyfikat — atakujący w sieci podstawi własny serwer/proxy z samopodpisanym certyfikatem i przechwyci hasło oraz dane. verify-ca weryfikuje CA bez nazwy (lepsze, ale pozwala na podstawienie innego serwera z certyfikatem tego CA)."
+    },
+    {
+      "prompt": "Aplikacja przechodzi na verify-full i dostaje „The hostname db could not be verified by hostnameverifier PgjdbcHostnameVerifier”. Certyfikat bazy ma CN=postgres.atlas.internal. Co zrobić?",
+      "hint": "SAN = nazwa z URL.",
+      "solution": "Nazwa w URL (db) musi być w SAN certyfikatu. Opcje: wystawić certyfikat z SAN zawierającym db (i ewentualnie postgres.atlas.internal), albo łączyć się nazwą z certyfikatu (alias sieci postgres.atlas.internal w Compose/DNS). Nie wyłączać weryfikacji (sslhostnameverifier na „akceptuj wszystko”)."
+    },
+    {
+      "prompt": "Redis: protected-mode no, PING z innego kontenera → PONG. Oceń ryzyko w sieci, w której są też inne zespoły, i zaproponuj konfigurację.",
+      "hint": "Hasło, ACL, sieć, publikacja.",
+      "solution": "Każdy kontener z dostępem sieciowym może czytać/kasować dane, wykonać CONFIG SET (np. zapis plików), FLUSHALL. Konfiguracja: requirepass lub ACL (użytkownik aplikacji z ograniczonymi poleceniami, bez CONFIG/FLUSHALL), sieć backend tylko z aplikacją, brak ports (lub 127.0.0.1), ewentualnie TLS (tls-port, rediss://). Laboratorium: z hasłem bez AUTH → NOAUTH Authentication required.."
+    },
+    {
+      "prompt": "Healthcheck z laboratorium: interval 1 s, retries 60, baza healthy po 2,2 s. Zaprojektuj healthcheck dla produkcyjnej bazy z dużym wolumenem, która po awarii odtwarza WAL nawet 2 minuty.",
+      "hint": "start_period, interval, retries.",
+      "solution": "test: pg_isready -U postgres -h 127.0.0.1 -d app; interval: 5s; timeout: 3s; retries: 6; start_period: 180s — w start_period nieudane próby nie liczą się do retries, więc długie odtwarzanie nie oznacza bazy jako unhealthy, a po starcie 30 s braku odpowiedzi tak."
+    },
+    {
+      "prompt": "Uporządkuj wyjątki według warstwy i podaj pierwszą czynność: UnknownHostException: db; Connection refused; SocketTimeoutException: connect timed out; FATAL: no pg_hba.conf entry; FATAL: password authentication failed; SSL: root.crt not found.",
+      "hint": "09/09.",
+      "solution": "DNS: UnknownHost → sieć/nazwa (docker network inspect). TCP: refused → baza startuje/listen/port (pg_isready, ss); timeout → zapora/segment (nc). Baza (sieć OK): pg_hba → wiersz dla podsieci; password → hasło/metoda. TLS: root.crt → sslrootcert."
+    },
+    {
+      "prompt": "Napisz konfigurację Spring Boot (application.properties) dla: PostgreSQL z verify-full, pulą odporną na start i zrywanie, Redis z hasłem i TLS.",
+      "hint": "hikari.*, data.redis.*.",
+      "solution": "spring.datasource.url=jdbc:postgresql://db:5432/app?sslmode=verify-full&sslrootcert=/run/secrets/db_ca.pem&connectTimeout=3&socketTimeout=30; spring.datasource.hikari.initialization-fail-timeout=30000; spring.datasource.hikari.connection-timeout=3000; spring.datasource.hikari.max-lifetime=1500000; spring.datasource.hikari.keepalive-time=300000; spring.data.redis.host=cache; spring.data.redis.password=${REDIS_PASSWORD}; spring.data.redis.ssl.enabled=true."
+    },
+    {
+      "prompt": "Testy integracyjne z ręcznym GenericContainer(\"postgres:18\") losowo padają z Connection refused. Jak to naprawić w Testcontainers?",
+      "hint": "Wait strategy / moduł.",
+      "solution": "Użyć PostgreSQLContainer (ma wbudowaną strategię oczekiwania na komunikat gotowości) lub ustawić waitingFor(Wait.forLogMessage(\".*database system is ready to accept connections.*\\\\s\", 2)) / Wait.forHealthcheck() i @ServiceConnection; test zaczyna się dopiero po gotowości."
+    },
+    {
+      "prompt": "Aplikacja w Kubernetes ma readiness i liveness na /actuator/health (z komponentem db). Przy 30-sekundowej awarii bazy wszystkie pody są restartowane. Co jest źle i jak to poprawić?",
+      "hint": "Liveness vs readiness.",
+      "solution": "Liveness zależna od bazy restartuje aplikację, choć restart nie naprawi bazy — powstaje kaskada (wszystkie pody restartują się naraz, zimne pule, burza połączeń po powrocie bazy). Poprawka: liveness /actuator/health/liveness (bez zależności), readiness /actuator/health/readiness z db — pody przestają przyjmować ruch, ale żyją; pula Hikari sama odbuduje połączenia."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Aplikacja pada przy docker compose up — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "B": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "C": "Stały sleep krótszy niż start bazy na CI",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: race_fast_fail.",
+      "code": "Kontener aplikacji kończy się PoolInitializationException po 1 s."
+    },
+    {
+      "question": "Aplikacja pada przy docker compose up — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose ps, logi pierwszego startu",
+        "B": "docker network inspect",
+        "C": "docker compose logs app/db z czasami",
+        "D": "Czasy startu w logach"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: race_fast_fail.",
+      "code": "Kontener aplikacji kończy się PoolInitializationException po 1 s."
+    },
+    {
+      "question": "Aplikacja pada przy docker compose up — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "B": "Kolejność startu i wspólna sieć",
+        "C": "Healthcheck i wait strategy",
+        "D": "healthcheck + condition: service_healthy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: race_fast_fail.",
+      "code": "Kontener aplikacji kończy się PoolInitializationException po 1 s."
+    },
+    {
+      "question": "UnknownHostException przy starcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "B": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "C": "restart: always maskuje błąd konfiguracji",
+        "D": "Stały sleep krótszy niż start bazy na CI"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Przyczyna: UnknownHostException: db."
+    },
+    {
+      "question": "UnknownHostException przy starcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose logs app/db z czasami",
+        "B": "Czasy startu w logach",
+        "C": "docker network inspect",
+        "D": "docker compose ps, logi pierwszego startu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Przyczyna: UnknownHostException: db."
+    },
+    {
+      "question": "UnknownHostException przy starcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "B": "healthcheck + condition: service_healthy",
+        "C": "Healthcheck i wait strategy",
+        "D": "Kolejność startu i wspólna sieć"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Przyczyna: UnknownHostException: db."
+    },
+    {
+      "question": "Restart w kółko — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "B": "restart: always maskuje błąd konfiguracji",
+        "C": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "D": "Stały sleep krótszy niż start bazy na CI"
+      },
+      "correct": "B",
+      "explanation": "Pętla restartów.",
+      "code": "Kontener aplikacji restartuje się co kilka sekund."
+    },
+    {
+      "question": "Restart w kółko — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose ps, logi pierwszego startu",
+        "B": "Czasy startu w logach",
+        "C": "docker network inspect",
+        "D": "docker compose logs app/db z czasami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pętla restartów.",
+      "code": "Kontener aplikacji restartuje się co kilka sekund."
+    },
+    {
+      "question": "Restart w kółko — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Healthcheck i wait strategy",
+        "B": "Kolejność startu i wspólna sieć",
+        "C": "healthcheck + condition: service_healthy",
+        "D": "Naprawa przyczyny (URL, hasło, pg_hba)"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pętla restartów.",
+      "code": "Kontener aplikacji restartuje się co kilka sekund."
+    },
+    {
+      "question": "sleep zamiast healthchecka — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Stały sleep krótszy niż start bazy na CI",
+        "B": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "C": "restart: always maskuje błąd konfiguracji",
+        "D": "Wyścig: baza nie gotowa, initializationFailTimeout=1"
+      },
+      "correct": "A",
+      "explanation": "Wyścig.",
+      "code": "Na wolnym CI testy losowo padają, lokalnie działa."
+    },
+    {
+      "question": "sleep zamiast healthchecka — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose ps, logi pierwszego startu",
+        "B": "docker compose logs app/db z czasami",
+        "C": "Czasy startu w logach",
+        "D": "docker network inspect"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wyścig.",
+      "code": "Na wolnym CI testy losowo padają, lokalnie działa."
+    },
+    {
+      "question": "sleep zamiast healthchecka — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "healthcheck + condition: service_healthy",
+        "B": "Healthcheck i wait strategy",
+        "C": "Kolejność startu i wspólna sieć",
+        "D": "Naprawa przyczyny (URL, hasło, pg_hba)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wyścig.",
+      "code": "Na wolnym CI testy losowo padają, lokalnie działa."
+    },
+    {
+      "question": "no pg_hba.conf entry — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "pg_hba bez podsieci aplikacji",
+        "B": "restart: always maskuje błąd konfiguracji",
+        "C": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "D": "Wyścig: baza nie gotowa, initializationFailTimeout=1"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: hba_reject.",
+      "code": "FATAL: no pg_hba.conf entry for host \"172.27.0.4\"."
+    },
+    {
+      "question": "no pg_hba.conf entry — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose ps, logi pierwszego startu",
+        "B": "docker compose logs app/db z czasami",
+        "C": "docker network inspect",
+        "D": "Komunikat z serwera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: hba_reject.",
+      "code": "FATAL: no pg_hba.conf entry for host \"172.27.0.4\"."
+    },
+    {
+      "question": "no pg_hba.conf entry — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "healthcheck + condition: service_healthy",
+        "B": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "C": "Wiersz hostssl dla podsieci",
+        "D": "Kolejność startu i wspólna sieć"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: hba_reject.",
+      "code": "FATAL: no pg_hba.conf entry for host \"172.27.0.4\"."
+    },
+    {
+      "question": "password authentication failed — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "B": "Złe hasło lub metoda",
+        "C": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "B",
+      "explanation": "Uwierzytelnienie.",
+      "code": "FATAL: password authentication failed for user \"app\"."
+    },
+    {
+      "question": "password authentication failed — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi bazy, pg_hba metoda",
+        "B": "docker compose logs app/db z czasami",
+        "C": "docker network inspect",
+        "D": "docker compose ps, logi pierwszego startu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Uwierzytelnienie.",
+      "code": "FATAL: password authentication failed for user \"app\"."
+    },
+    {
+      "question": "password authentication failed — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejność startu i wspólna sieć",
+        "B": "Poprawne hasło z sekretów, scram-sha-256",
+        "C": "healthcheck + condition: service_healthy",
+        "D": "Naprawa przyczyny (URL, hasło, pg_hba)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Uwierzytelnienie.",
+      "code": "FATAL: password authentication failed for user \"app\"."
+    },
+    {
+      "question": "sslmode=require i MITM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "restart: always maskuje błąd konfiguracji",
+        "B": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "C": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "D": "require nie weryfikuje"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: require ssl=true.",
+      "code": "Audyt: połączenia szyfrowane, ale bez weryfikacji certyfikatu."
+    },
+    {
+      "question": "sslmode=require i MITM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose logs app/db z czasami",
+        "B": "docker compose ps, logi pierwszego startu",
+        "C": "URL JDBC",
+        "D": "docker network inspect"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: require ssl=true.",
+      "code": "Audyt: połączenia szyfrowane, ale bez weryfikacji certyfikatu."
+    },
+    {
+      "question": "sslmode=require i MITM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejność startu i wspólna sieć",
+        "B": "healthcheck + condition: service_healthy",
+        "C": "verify-full + sslrootcert",
+        "D": "Naprawa przyczyny (URL, hasło, pg_hba)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: require ssl=true.",
+      "code": "Audyt: połączenia szyfrowane, ale bez weryfikacji certyfikatu."
+    },
+    {
+      "question": "root.crt not found — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "B": "restart: always maskuje błąd konfiguracji",
+        "C": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "D": "Brak wskazania CA"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Po zmianie na verify-full: FileNotFoundException /root/.postgresql/root.crt."
+    },
+    {
+      "question": "root.crt not found — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose logs app/db z czasami",
+        "B": "URL JDBC",
+        "C": "docker network inspect",
+        "D": "docker compose ps, logi pierwszego startu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Po zmianie na verify-full: FileNotFoundException /root/.postgresql/root.crt."
+    },
+    {
+      "question": "root.crt not found — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "sslrootcert=<ścieżka do CA>",
+        "B": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "C": "Kolejność startu i wspólna sieć",
+        "D": "healthcheck + condition: service_healthy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Po zmianie na verify-full: FileNotFoundException /root/.postgresql/root.crt."
+    },
+    {
+      "question": "Hostname could not be verified — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "B": "restart: always maskuje błąd konfiguracji",
+        "C": "Certyfikat bazy bez nazwy usługi w SAN",
+        "D": "Kontener bazy jeszcze nie istnieje lub inna sieć"
+      },
+      "correct": "C",
+      "explanation": "verify-full.",
+      "code": "verify-full: The hostname db could not be verified."
+    },
+    {
+      "question": "Hostname could not be verified — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose ps, logi pierwszego startu",
+        "B": "openssl s_client -starttls postgres",
+        "C": "docker network inspect",
+        "D": "docker compose logs app/db z czasami"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. verify-full.",
+      "code": "verify-full: The hostname db could not be verified."
+    },
+    {
+      "question": "Hostname could not be verified — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "B": "Kolejność startu i wspólna sieć",
+        "C": "healthcheck + condition: service_healthy",
+        "D": "Certyfikat z SAN = nazwa w URL"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. verify-full.",
+      "code": "verify-full: The hostname db could not be verified."
+    },
+    {
+      "question": "Server does not support SSL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ssl=off na serwerze",
+        "B": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "C": "restart: always maskuje błąd konfiguracji",
+        "D": "Kontener bazy jeszcze nie istnieje lub inna sieć"
+      },
+      "correct": "A",
+      "explanation": "Konfiguracja serwera.",
+      "code": "Aplikacja z sslmode=verify-full nie startuje."
+    },
+    {
+      "question": "Server does not support SSL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose logs app/db z czasami",
+        "B": "SHOW ssl",
+        "C": "docker compose ps, logi pierwszego startu",
+        "D": "docker network inspect"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Konfiguracja serwera.",
+      "code": "Aplikacja z sslmode=verify-full nie startuje."
+    },
+    {
+      "question": "Server does not support SSL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "healthcheck + condition: service_healthy",
+        "B": "Kolejność startu i wspólna sieć",
+        "C": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "D": "Włączenie TLS w PostgreSQL"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Konfiguracja serwera.",
+      "code": "Aplikacja z sslmode=verify-full nie startuje."
+    },
+    {
+      "question": "Redis dostępny dla każdego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Redis bez hasła, protected-mode no",
+        "B": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "C": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: PONG.",
+      "code": "Pentest wykonał FLUSHALL na Redisie w sieci testowej."
+    },
+    {
+      "question": "Redis dostępny dla każdego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose ps, logi pierwszego startu",
+        "B": "docker network inspect",
+        "C": "redis-cli -h host PING",
+        "D": "docker compose logs app/db z czasami"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: PONG.",
+      "code": "Pentest wykonał FLUSHALL na Redisie w sieci testowej."
+    },
+    {
+      "question": "Redis dostępny dla każdego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejność startu i wspólna sieć",
+        "B": "healthcheck + condition: service_healthy",
+        "C": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "D": "requirepass/ACL, sieć backend"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: PONG.",
+      "code": "Pentest wykonał FLUSHALL na Redisie w sieci testowej."
+    },
+    {
+      "question": "NOAUTH w aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "B": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "C": "Redis z hasłem, aplikacja bez",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Aplikacja: NOAUTH Authentication required."
+    },
+    {
+      "question": "NOAUTH w aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja spring.data.redis.password",
+        "B": "docker network inspect",
+        "C": "docker compose ps, logi pierwszego startu",
+        "D": "docker compose logs app/db z czasami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Aplikacja: NOAUTH Authentication required."
+    },
+    {
+      "question": "NOAUTH w aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejność startu i wspólna sieć",
+        "B": "Hasło z sekretów",
+        "C": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "D": "healthcheck + condition: service_healthy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Aplikacja: NOAUTH Authentication required."
+    },
+    {
+      "question": "trust w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "B": "Baza bez hasła dla wszystkich",
+        "C": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "B",
+      "explanation": "Środowiska.",
+      "code": "Kopia compose z laptopa trafiła na serwer z POSTGRES_HOST_AUTH_METHOD=trust."
+    },
+    {
+      "question": "trust w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose logs app/db z czasami",
+        "B": "docker network inspect",
+        "C": "Zmienne środowiskowe bazy",
+        "D": "docker compose ps, logi pierwszego startu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Środowiska.",
+      "code": "Kopia compose z laptopa trafiła na serwer z POSTGRES_HOST_AUTH_METHOD=trust."
+    },
+    {
+      "question": "trust w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "scram-sha-256 i sekrety",
+        "B": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "C": "Kolejność startu i wspólna sieć",
+        "D": "healthcheck + condition: service_healthy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Środowiska.",
+      "code": "Kopia compose z laptopa trafiła na serwer z POSTGRES_HOST_AUTH_METHOD=trust."
+    },
+    {
+      "question": "Pierwsze żądania błędne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "B": "restart: always maskuje błąd konfiguracji",
+        "C": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "D": "Start bez połączenia"
+      },
+      "correct": "D",
+      "explanation": "Kompromis.",
+      "code": "Aplikacja z initializationFailTimeout=-1 wstaje, pierwsze żądania 500."
+    },
+    {
+      "question": "Pierwsze żądania błędne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose ps, logi pierwszego startu",
+        "B": "Logi pierwszych żądań",
+        "C": "docker compose logs app/db z czasami",
+        "D": "docker network inspect"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kompromis.",
+      "code": "Aplikacja z initializationFailTimeout=-1 wstaje, pierwsze żądania 500."
+    },
+    {
+      "question": "Pierwsze żądania błędne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "healthcheck + condition: service_healthy",
+        "B": "Kolejność startu i wspólna sieć",
+        "C": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "D": "Readiness zależna od bazy lub wartość > 1"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kompromis.",
+      "code": "Aplikacja z initializationFailTimeout=-1 wstaje, pierwsze żądania 500."
+    },
+    {
+      "question": "Zrywane połączenia po nocy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "B": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "C": "maxLifetime dłuższy niż timeout pośrednika",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "C",
+      "explanation": "Pula.",
+      "code": "Rano pierwsze zapytania: connection reset."
+    },
+    {
+      "question": "Zrywane połączenia po nocy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "09/03",
+        "B": "docker compose ps, logi pierwszego startu",
+        "C": "docker compose logs app/db z czasami",
+        "D": "docker network inspect"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pula.",
+      "code": "Rano pierwsze zapytania: connection reset."
+    },
+    {
+      "question": "Zrywane połączenia po nocy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "healthcheck + condition: service_healthy",
+        "B": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "C": "Kolejność startu i wspólna sieć",
+        "D": "maxLifetime < timeout, keepalive-time"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pula.",
+      "code": "Rano pierwsze zapytania: connection reset."
+    },
+    {
+      "question": "Port hosta w URL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "B": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "C": "Port opublikowany zamiast kontenera",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "C",
+      "explanation": "10/02.",
+      "code": "jdbc:postgresql://db:15432 → refused."
+    },
+    {
+      "question": "Port hosta w URL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "compose ports",
+        "B": "docker network inspect",
+        "C": "docker compose logs app/db z czasami",
+        "D": "docker compose ps, logi pierwszego startu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/02.",
+      "code": "jdbc:postgresql://db:15432 → refused."
+    },
+    {
+      "question": "Port hosta w URL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejność startu i wspólna sieć",
+        "B": "db:5432",
+        "C": "healthcheck + condition: service_healthy",
+        "D": "Naprawa przyczyny (URL, hasło, pg_hba)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/02.",
+      "code": "jdbc:postgresql://db:15432 → refused."
+    },
+    {
+      "question": "Readiness = baza — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "B": "Health bazy w liveness",
+        "C": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "B",
+      "explanation": "10/05.",
+      "code": "Pody restartują się przy chwilowej awarii bazy."
+    },
+    {
+      "question": "Readiness = baza — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja sond",
+        "B": "docker compose logs app/db z czasami",
+        "C": "docker network inspect",
+        "D": "docker compose ps, logi pierwszego startu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/05.",
+      "code": "Pody restartują się przy chwilowej awarii bazy."
+    },
+    {
+      "question": "Readiness = baza — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "healthcheck + condition: service_healthy",
+        "B": "Kolejność startu i wspólna sieć",
+        "C": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "D": "Baza tylko w readiness"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/05.",
+      "code": "Pody restartują się przy chwilowej awarii bazy."
+    },
+    {
+      "question": "Wolny start bazy z dużym wolumenem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "restart: always maskuje błąd konfiguracji",
+        "B": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "C": "Za mało retries / start_period",
+        "D": "Kontener bazy jeszcze nie istnieje lub inna sieć"
+      },
+      "correct": "C",
+      "explanation": "Healthcheck.",
+      "code": "Po przywróceniu kopii baza startuje 3 minuty, healthcheck się poddaje."
+    },
+    {
+      "question": "Wolny start bazy z dużym wolumenem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker inspect Health",
+        "B": "docker compose logs app/db z czasami",
+        "C": "docker compose ps, logi pierwszego startu",
+        "D": "docker network inspect"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Healthcheck.",
+      "code": "Po przywróceniu kopii baza startuje 3 minuty, healthcheck się poddaje."
+    },
+    {
+      "question": "Wolny start bazy z dużym wolumenem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "B": "healthcheck + condition: service_healthy",
+        "C": "Kolejność startu i wspólna sieć",
+        "D": "start_period i retries"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Healthcheck.",
+      "code": "Po przywróceniu kopii baza startuje 3 minuty, healthcheck się poddaje."
+    },
+    {
+      "question": "listen_addresses=localhost — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "B": "Baza słucha tylko lokalnie",
+        "C": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "B",
+      "explanation": "10/02.",
+      "code": "Kontener bazy z własnym postgresql.conf odrzuca połączenia z sieci."
+    },
+    {
+      "question": "listen_addresses=localhost — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker compose ps, logi pierwszego startu",
+        "B": "docker network inspect",
+        "C": "ss -tln w kontenerze",
+        "D": "docker compose logs app/db z czasami"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/02.",
+      "code": "Kontener bazy z własnym postgresql.conf odrzuca połączenia z sieci."
+    },
+    {
+      "question": "listen_addresses=localhost — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "B": "healthcheck + condition: service_healthy",
+        "C": "Kolejność startu i wspólna sieć",
+        "D": "listen_addresses='*'"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/02.",
+      "code": "Kontener bazy z własnym postgresql.conf odrzuca połączenia z sieci."
+    },
+    {
+      "question": "Testcontainers bez wait strategy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kontener bazy jeszcze nie istnieje lub inna sieć",
+        "B": "Brak strategii oczekiwania",
+        "C": "Wyścig: baza nie gotowa, initializationFailTimeout=1",
+        "D": "restart: always maskuje błąd konfiguracji"
+      },
+      "correct": "B",
+      "explanation": "Testy.",
+      "code": "Własny GenericContainer z bazą: testy łączą się za wcześnie."
+    },
+    {
+      "question": "Testcontainers bez wait strategy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi testu",
+        "B": "docker compose ps, logi pierwszego startu",
+        "C": "docker network inspect",
+        "D": "docker compose logs app/db z czasami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Testy.",
+      "code": "Własny GenericContainer z bazą: testy łączą się za wcześnie."
+    },
+    {
+      "question": "Testcontainers bez wait strategy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa przyczyny (URL, hasło, pg_hba)",
+        "B": "Kolejność startu i wspólna sieć",
+        "C": "Wait.forLogMessage / forHealthcheck",
+        "D": "healthcheck + condition: service_healthy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Testy.",
+      "code": "Własny GenericContainer z bazą: testy łączą się za wcześnie."
+    },
+    {
+      "question": "Co robi initializationFailTimeout=1 w HikariCP?",
+      "options": {
+        "A": "Jedna próba połączenia przy starcie; błąd zatrzymuje start puli",
+        "B": "Start bez połączenia",
+        "C": "Wyłącza walidację",
+        "D": "Czeka 1 s"
+      },
+      "correct": "A",
+      "explanation": "Domyślnie."
+    },
+    {
+      "question": "Co robi initializationFailTimeout=30000?",
+      "options": {
+        "A": "Ustawia timeout zapytań",
+        "B": "Czeka 30 s bezczynnie",
+        "C": "Ponawia próby przez 30 s przed błędem",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: race_wait."
+    },
+    {
+      "question": "Co robi initializationFailTimeout=-1?",
+      "options": {
+        "A": "Wyłącza pulę",
+        "B": "Ponawia w nieskończoność",
+        "C": "Blokuje start",
+        "D": "Startuje pulę bez weryfikacji połączenia"
+      },
+      "correct": "D",
+      "explanation": "Ryzyko błędów pierwszych żądań."
+    },
+    {
+      "question": "Co oznacza connectionTimeout w HikariCP?",
+      "options": {
+        "A": "Timeout zapytania",
+        "B": "Czas oczekiwania wątku na połączenie z puli",
+        "C": "Czas startu bazy",
+        "D": "Czas życia połączenia"
+      },
+      "correct": "B",
+      "explanation": "Domyślnie 30 s."
+    },
+    {
+      "question": "Na co czeka depends_on bez condition?",
+      "options": {
+        "A": "Na nic",
+        "B": "Tylko na utworzenie/start kontenera",
+        "C": "Na gotowość bazy",
+        "D": "Na healthcheck"
+      },
+      "correct": "B",
+      "explanation": "Kolejność."
+    },
+    {
+      "question": "Co robi condition: service_healthy?",
+      "options": {
+        "A": "Tworzy sieć",
+        "B": "Restartuje bazę",
+        "C": "Uruchamia zależną usługę dopiero, gdy healthcheck jest zdrowy",
+        "D": "Publikuje port"
+      },
+      "correct": "C",
+      "explanation": "Compose."
+    },
+    {
+      "question": "Którym poleceniem sprawdzić gotowość PostgreSQL?",
+      "options": {
+        "A": "pg_isready",
+        "B": "pg_ctl status zawsze",
+        "C": "pg_dump",
+        "D": "psql -l"
+      },
+      "correct": "A",
+      "explanation": "Healthcheck."
+    },
+    {
+      "question": "Co oznacza „FATAL: no pg_hba.conf entry”?",
+      "options": {
+        "A": "Port zamknięty",
+        "B": "Zły DNS",
+        "C": "Brak TLS po stronie klienta zawsze",
+        "D": "Brak reguły dopuszczającej klienta — sieć działa"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak sprawdzane są wiersze pg_hba.conf?",
+      "options": {
+        "A": "Od dołu",
+        "B": "Od góry do pierwszego dopasowania",
+        "C": "Losowo",
+        "D": "Wszystkie naraz"
+      },
+      "correct": "B",
+      "explanation": "Kolejność."
+    },
+    {
+      "question": "Który typ wiersza pg_hba wymusza TLS?",
+      "options": {
+        "A": "host",
+        "B": "local",
+        "C": "hostnossl",
+        "D": "hostssl"
+      },
+      "correct": "D",
+      "explanation": "Szyfrowanie."
+    },
+    {
+      "question": "Co sprawdza sslmode=require?",
+      "options": {
+        "A": "Tylko CA",
+        "B": "Nic",
+        "C": "Tylko szyfrowanie, bez weryfikacji certyfikatu",
+        "D": "CA i nazwę"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: ssl=true."
+    },
+    {
+      "question": "Co sprawdza sslmode=verify-full?",
+      "options": {
+        "A": "CA i zgodność nazwy hosta z certyfikatem",
+        "B": "Wersję TLS",
+        "C": "Tylko hasło",
+        "D": "Tylko szyfrowanie"
+      },
+      "correct": "A",
+      "explanation": "Zalecane."
+    },
+    {
+      "question": "Gdzie pgjdbc domyślnie szuka certyfikatu CA?",
+      "options": {
+        "A": "~/.postgresql/root.crt",
+        "B": "/etc/ssl/certs",
+        "C": "cacerts JVM",
+        "D": "Nigdzie"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: FileNotFound."
+    },
+    {
+      "question": "Jaki jest domyślny sslmode w pgjdbc?",
+      "options": {
+        "A": "require",
+        "B": "disable",
+        "C": "prefer",
+        "D": "verify-full"
+      },
+      "correct": "C",
+      "explanation": "Szyfruje bez weryfikacji, jeśli może."
+    },
+    {
+      "question": "Jaką wartość protected-mode miał Redis z oficjalnego obrazu bez konfiguracji w laboratorium?",
+      "options": {
+        "A": "brak",
+        "B": "yes",
+        "C": "strict",
+        "D": "no"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co zwraca Redis z requirepass na PING bez hasła?",
+      "options": {
+        "A": "PONG",
+        "B": "NOAUTH Authentication required.",
+        "C": "ERR",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki wyjątek był przyczyną główną przy starcie aplikacji przed utworzeniem kontenera bazy?",
+      "options": {
+        "A": "SSLHandshakeException",
+        "B": "PSQLException",
+        "C": "UnknownHostException",
+        "D": "ConnectException"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Po ilu sekundach (w przybliżeniu) Hikari z initializationFailTimeout=30000 połączył się w laboratorium?",
+      "options": {
+        "A": "ok. 14",
+        "B": "1",
+        "C": "30",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Ponawianie."
+    },
+    {
+      "question": "Po ilu sekundach kontener bazy był healthy w laboratorium?",
+      "options": {
+        "A": "30",
+        "B": "60",
+        "C": "0,1",
+        "D": "2,2"
+      },
+      "correct": "D",
+      "explanation": "pg_isready co 1 s."
+    },
+    {
+      "question": "Co pokazywał pg_stat_ssl.ssl przy sslmode=disable w laboratorium?",
+      "options": {
+        "A": "n/a",
+        "B": "false",
+        "C": "true",
+        "D": "error"
+      },
+      "correct": "B",
+      "explanation": "Bez TLS."
+    },
+    {
+      "question": "Która konfiguracja przetrwała wyścig?",
+      "options": {
+        "A": "initializationFailTimeout=30000",
+        "B": "maxLifetime=0",
+        "C": "initializationFailTimeout=1",
+        "D": "connectionTimeout=1"
+      },
+      "correct": "A",
+      "explanation": "Ponawianie.",
+      "code": "Dwa przebiegi wyścigu z laboratorium: (1) FAIL PoolInitializationException | UnknownHostException: db1 ms=4711; (2) OK version=180006 server=172.27.0.3/32 ssl=false ms=13951. Wyjaśnij różnicę i wskaż, który mechanizm jest lepszy w Compose, a który w Kubernetes."
+    },
+    {
+      "question": "Czego Kubernetes nie ma?",
+      "options": {
+        "A": "initContainers",
+        "B": "Service",
+        "C": "depends_on",
+        "D": "readiness probe"
+      },
+      "correct": "C",
+      "explanation": "Aplikacja musi tolerować.",
+      "code": "Dwa przebiegi wyścigu z laboratorium: (1) FAIL PoolInitializationException | UnknownHostException: db1 ms=4711; (2) OK version=180006 server=172.27.0.3/32 ssl=false ms=13951. Wyjaśnij różnicę i wskaż, który mechanizm jest lepszy w Compose, a który w Kubernetes."
+    },
+    {
+      "question": "Który typ wiersza wymusza TLS?",
+      "options": {
+        "A": "hostnossl",
+        "B": "hostssl",
+        "C": "host",
+        "D": "local"
+      },
+      "correct": "B",
+      "explanation": "pg_hba.",
+      "code": "Błąd: PSQLException: FATAL: no pg_hba.conf entry for host \"172.27.0.4\", user \"postgres\", database \"postgres\", no encryption. Napisz wiersz pg_hba.conf, który wpuści aplikację z podsieci 10.231.2.0/24 tylko przez TLS z hasłem SCRAM, i wiersz odrzucający resztę."
+    },
+    {
+      "question": "Jak przeładować pg_hba bez restartu?",
+      "options": {
+        "A": "VACUUM",
+        "B": "docker restart",
+        "C": "ALTER SYSTEM",
+        "D": "SELECT pg_reload_conf()"
+      },
+      "correct": "D",
+      "explanation": "Reload.",
+      "code": "Błąd: PSQLException: FATAL: no pg_hba.conf entry for host \"172.27.0.4\", user \"postgres\", database \"postgres\", no encryption. Napisz wiersz pg_hba.conf, który wpuści aplikację z podsieci 10.231.2.0/24 tylko przez TLS z hasłem SCRAM, i wiersz odrzucający resztę."
+    },
+    {
+      "question": "Który sslmode chroni przed MITM?",
+      "options": {
+        "A": "disable",
+        "B": "require",
+        "C": "verify-full",
+        "D": "prefer"
+      },
+      "correct": "C",
+      "explanation": "CA + nazwa.",
+      "code": "Porównaj wyniki: disable → OK version=180006 server=172.27.0.4/32 ssl=false ms=359; require → OK version=180006 server=172.27.0.4/32 ssl=true ms=566; verify-full bez CA → FileNotFoundException: /root/.postgresql/root.crt (No such file or directory); verify-full z CA → OK version=180006 server=172.27.0.4/32 ssl=true ms=515. Który wariant chroni przed MITM i dlaczego require nie wystarcza?"
+    },
+    {
+      "question": "Co pokazał pg_stat_ssl przy require?",
+      "options": {
+        "A": "ssl=true",
+        "B": "błąd",
+        "C": "n/a",
+        "D": "ssl=false"
+      },
+      "correct": "A",
+      "explanation": "Szyfrowanie bez weryfikacji.",
+      "code": "Porównaj wyniki: disable → OK version=180006 server=172.27.0.4/32 ssl=false ms=359; require → OK version=180006 server=172.27.0.4/32 ssl=true ms=566; verify-full bez CA → FileNotFoundException: /root/.postgresql/root.crt (No such file or directory); verify-full z CA → OK version=180006 server=172.27.0.4/32 ssl=true ms=515. Który wariant chroni przed MITM i dlaczego require nie wystarcza?"
+    },
+    {
+      "question": "Co musi zawierać certyfikat?",
+      "options": {
+        "A": "Adres IP zawsze",
+        "B": "Nic",
+        "C": "Tylko CN",
+        "D": "Nazwę z URL w SAN"
+      },
+      "correct": "D",
+      "explanation": "verify-full.",
+      "code": "Aplikacja przechodzi na verify-full i dostaje „The hostname db could not be verified by hostnameverifier PgjdbcHostnameVerifier”. Certyfikat bazy ma CN=postgres.atlas.internal. Co zrobić?"
+    },
+    {
+      "question": "Czego nie robić?",
+      "options": {
+        "A": "Ustawiać alias",
+        "B": "Wyłączać weryfikacji nazwy",
+        "C": "Używać CA",
+        "D": "Dodawać SAN"
+      },
+      "correct": "B",
+      "explanation": "MITM.",
+      "code": "Aplikacja przechodzi na verify-full i dostaje „The hostname db could not be verified by hostnameverifier PgjdbcHostnameVerifier”. Certyfikat bazy ma CN=postgres.atlas.internal. Co zrobić?"
+    },
+    {
+      "question": "Co zwrócił Redis bez hasła?",
+      "options": {
+        "A": "PONG",
+        "B": "timeout",
+        "C": "NOAUTH",
+        "D": "ERR"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Redis: protected-mode no, PING z innego kontenera → PONG. Oceń ryzyko w sieci, w której są też inne zespoły, i zaproponuj konfigurację."
+    },
+    {
+      "question": "Co ogranicza polecenia dostępne dla aplikacji?",
+      "options": {
+        "A": "bind",
+        "B": "requirepass sam",
+        "C": "ACL Redis",
+        "D": "protected-mode"
+      },
+      "correct": "C",
+      "explanation": "Redis 6+.",
+      "code": "Redis: protected-mode no, PING z innego kontenera → PONG. Oceń ryzyko w sieci, w której są też inne zespoły, i zaproponuj konfigurację."
+    },
+    {
+      "question": "Które pole daje czas na długi start?",
+      "options": {
+        "A": "interval",
+        "B": "start_period",
+        "C": "retries",
+        "D": "timeout"
+      },
+      "correct": "B",
+      "explanation": "Okres rozruchu.",
+      "code": "Healthcheck z laboratorium: interval 1 s, retries 60, baza healthy po 2,2 s. Zaprojektuj healthcheck dla produkcyjnej bazy z dużym wolumenem, która po awarii odtwarza WAL nawet 2 minuty."
+    },
+    {
+      "question": "Co sprawdza pg_isready?",
+      "options": {
+        "A": "Integralność danych",
+        "B": "Wolne miejsce",
+        "C": "Replikację",
+        "D": "Czy serwer przyjmuje połączenia"
+      },
+      "correct": "D",
+      "explanation": "Gotowość.",
+      "code": "Healthcheck z laboratorium: interval 1 s, retries 60, baza healthy po 2,2 s. Zaprojektuj healthcheck dla produkcyjnej bazy z dużym wolumenem, która po awarii odtwarza WAL nawet 2 minuty."
+    },
+    {
+      "question": "Które błędy oznaczają, że sieć działa?",
+      "options": {
+        "A": "timeout",
+        "B": "UnknownHost",
+        "C": "refused",
+        "D": "pg_hba i password authentication failed"
+      },
+      "correct": "D",
+      "explanation": "Odpowiedział serwer.",
+      "code": "Uporządkuj wyjątki według warstwy i podaj pierwszą czynność: UnknownHostException: db; Connection refused; SocketTimeoutException: connect timed out; FATAL: no pg_hba.conf entry; FATAL: password authentication failed; SSL: root.crt not found."
+    },
+    {
+      "question": "Pierwsza czynność przy root.crt not found?",
+      "options": {
+        "A": "Restart bazy",
+        "B": "Dodać sslrootcert do URL",
+        "C": "Zmienić hasło",
+        "D": "Otworzyć port"
+      },
+      "correct": "B",
+      "explanation": "TLS.",
+      "code": "Uporządkuj wyjątki według warstwy i podaj pierwszą czynność: UnknownHostException: db; Connection refused; SocketTimeoutException: connect timed out; FATAL: no pg_hba.conf entry; FATAL: password authentication failed; SSL: root.crt not found."
+    },
+    {
+      "question": "Który parametr ogranicza wiszące zapytania przy problemach sieci?",
+      "options": {
+        "A": "socketTimeout",
+        "B": "sslmode",
+        "C": "currentSchema",
+        "D": "ApplicationName"
+      },
+      "correct": "A",
+      "explanation": "09/08.",
+      "code": "Napisz konfigurację Spring Boot (application.properties) dla: PostgreSQL z verify-full, pulą odporną na start i zrywanie, Redis z hasłem i TLS."
+    },
+    {
+      "question": "Która właściwość włącza TLS dla Redis w Spring Boot?",
+      "options": {
+        "A": "spring.ssl.redis",
+        "B": "spring.data.redis.secure",
+        "C": "spring.data.redis.ssl.enabled",
+        "D": "spring.redis.tls"
+      },
+      "correct": "C",
+      "explanation": "Spring Boot 3.",
+      "code": "Napisz konfigurację Spring Boot (application.properties) dla: PostgreSQL z verify-full, pulą odporną na start i zrywanie, Redis z hasłem i TLS."
+    },
+    {
+      "question": "Co zastępuje healthcheck w Testcontainers?",
+      "options": {
+        "A": "sleep",
+        "B": "depends_on",
+        "C": "Wait strategy",
+        "D": "restart"
+      },
+      "correct": "C",
+      "explanation": "Testcontainers.",
+      "code": "Testy integracyjne z ręcznym GenericContainer(\"postgres:18\") losowo padają z Connection refused. Jak to naprawić w Testcontainers?"
+    },
+    {
+      "question": "Dlaczego komunikat „ready” pojawia się dwa razy w obrazie postgres?",
+      "options": {
+        "A": "Błąd",
+        "B": "Dwa serwery",
+        "C": "Replikacja",
+        "D": "Pierwszy start inicjalizacyjny, potem właściwy"
+      },
+      "correct": "D",
+      "explanation": "Init scripts.",
+      "code": "Testy integracyjne z ręcznym GenericContainer(\"postgres:18\") losowo padają z Connection refused. Jak to naprawić w Testcontainers?"
+    },
+    {
+      "question": "Która sonda może zależeć od bazy?",
+      "options": {
+        "A": "startup zawsze",
+        "B": "readiness",
+        "C": "żadna",
+        "D": "liveness"
+      },
+      "correct": "B",
+      "explanation": "Wyłącza z ruchu.",
+      "code": "Aplikacja w Kubernetes ma readiness i liveness na /actuator/health (z komponentem db). Przy 30-sekundowej awarii bazy wszystkie pody są restartowane. Co jest źle i jak to poprawić?"
+    },
+    {
+      "question": "Co powoduje liveness zależna od bazy?",
+      "options": {
+        "A": "Kaskadowe restarty przy awarii bazy",
+        "B": "Szybszy powrót",
+        "C": "Nic",
+        "D": "Lepszą wydajność"
+      },
+      "correct": "A",
+      "explanation": "Antywzorzec.",
+      "code": "Aplikacja w Kubernetes ma readiness i liveness na /actuator/health (z komponentem db). Przy 30-sekundowej awarii bazy wszystkie pody są restartowane. Co jest źle i jak to poprawić?"
+    }
+  ]
 }
