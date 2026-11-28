@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Zepsuj sieć, zanim zrobi to produkcja",
+      "body": "Aplikacja działa świetnie na laptopie, gdzie sieć ma zerowe opóźnienie i zero strat. Na produkcji partner odpowiada po 3 sekundach, łącze do oddziału gubi 2% pakietów, a baza czasem „zawiesza się” na pół minuty. Czy klient HTTP ma timeout? Czy pula połączeń się odbuduje? Czy ponowienie nie zdubluje płatności? Na te pytania nie odpowiedzą testy jednostkowe — trzeba kontrolowanie zepsuć sieć i zobaczyć, jak zachowa się kod.\n\nW tej lekcji poznasz tc i qdisc netem (delay, jitter, loss, duplicate, reorder, rate) na poziomie jądra Linuksa oraz Toxiproxy — proxy TCP z „toksynami” (latency, timeout, reset_peer, bandwidth, wyłączenie) sterowanymi przez API, idealne do testów integracyjnych z Testcontainers. Laboratorium mierzy wpływ netem na ping i pobieranie 500 KB, a potem przepuszcza prawdziwy klient Java HttpClient przez Toxiproxy i pokazuje, który timeout zadziałał, a który nie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "qdisc i netem",
+      "body": "Każdy interfejs w Linuksie ma kolejkę wyjściową — qdisc (queueing discipline): domyślnie fq_codel lub pfifo_fast, ale można podpiąć inną, np. tbf (ograniczanie przepustowości), htb (klasy) albo netem (emulator sieci). netem działa na ruchu wychodzącym z interfejsu: tc qdisc add dev eth0 root netem delay 100ms (opóźnienie), delay 100ms 30ms (± jitter, rozkład normalny/Pareto z distribution), loss 10% (losowe straty, także modele Gilberta-Elliotta), duplicate 20%, reorder 25% 50%, corrupt 1%, rate 1mbit, limit (rozmiar kolejki). Zmiana: tc qdisc change, usunięcie: tc qdisc del dev eth0 root, statystyki: tc -s qdisc.\n\nW laboratorium netem na interfejsie serwera (kierunek do klienta): delay 100 ms → RTT pingu 100,3 ms (bez netem 0,066 ms); ± 30 ms → RTT od 71,93 do 130,08 ms (mdev 19,92), a odpowiedzi przychodziły w zmienionej kolejności (9 zamian w 30 pingach). Aby opóźnić ruch w obie strony, ustaw netem na obu końcach lub użyj ifb dla ruchu przychodzącego.",
+      "code": null,
+      "image": "netsec/ns09-08-1.svg",
+      "imageAlt": "tc i netem. qdisc: kolejka wyjściowa: fq_codel, tbf, htb: netem = emulator. Zakłócenia: delay ± jitter: loss, duplicate: reorder, rate. Obsługa: add / change / del: tc -s qdisc: tylko wychodzący. Laboratorium: RTT 0,06 → 100 ms."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Symulator jazdy w deszczu",
+      "body": "netem to symulator, który na prostej drodze (laboratorium bez opóźnień) dokłada mgłę (opóźnienie), dziury (straty), zatory (ograniczenie przepustowości) i kierowców wyprzedzających się nawzajem (zmiana kolejności). Toxiproxy to instruktor siedzący obok, który w dowolnym momencie naciska hamulec, zasłania lusterka albo każe zawrócić — ale tylko na wybranej trasie (jednym połączeniu TCP), a nie na całej drodze. Kierowca (Twoja aplikacja) musi poradzić sobie w każdej z tych sytuacji, zanim wyjedzie na prawdziwą autostradę.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Ile kosztuje opóźnienie, strata i limit pasma",
+      "body": "Pobranie 500 KB przez HTTP w laboratorium:\n\nbez zakłóceń: 0,0019 s\ndelay 100 ms: 0,705 s — TCP slow start potrzebuje kilku RTT, by rozpędzić okno\ndelay 20 ms: 0,143 s; delay 20 ms + loss 5%: 3,008 s (x21), retransmisji: 33\nrate 1 Mbit: 4,19 s (500 000 B × 8 / 1 000 000 b/s = 4 s + narzut)\ndelay 50 ms + loss 2% + rate 10 Mbit: 1,286 s\n\nPing przy loss 10%: 40 wysłanych, 36 odebranych (10%); duplicate 20%: 4 duplikatów (DUP!) w 20 pingach. tc -s qdisc po teście z rate: Sent 2110356 bytes 1576 pkt (dropped 25, overlimits 0 requeues 0). Wniosek: niewielka strata przy niezerowym RTT potrafi kilkukrotnie wydłużyć transfer, bo TCP każdą stratę traktuje jako sygnał przeciążenia (lekcja 04/06).",
+      "code": null,
+      "image": "netsec/ns09-08-2.svg",
+      "imageAlt": "Koszt złej sieci (500 KB). Opóźnienie: 0,002 s → 0,7 s: delay 100 ms: slow start. Straty: 0,14 s → ~1 s: +5% przy 20 ms: retransmisje. Pasmo: 1 Mbit: ≈ 4,2 s: 4 s teoretycznie. Mała strata × realny RTT = duży koszt."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ściąga tc/netem",
+      "body": "Typowe profile „złej sieci” do testów ręcznych (root, Linux, interfejs testowy lub kontener z CAP_NET_ADMIN).",
+      "code": "tc qdisc add dev eth0 root netem delay 100ms                 # stałe opóźnienie\ntc qdisc change dev eth0 root netem delay 100ms 30ms distribution normal\ntc qdisc change dev eth0 root netem loss 2%                  # straty\ntc qdisc change dev eth0 root netem loss 5% 25%              # straty z korelacją (seriami)\ntc qdisc change dev eth0 root netem delay 10ms reorder 25% 50%\ntc qdisc change dev eth0 root netem duplicate 1% corrupt 0.1%\ntc qdisc change dev eth0 root netem rate 1mbit               # wąskie łącze\ntc qdisc change dev eth0 root netem delay 50ms loss 2% rate 10mbit   # „sieć komórkowa”\ntc -s qdisc show dev eth0                                    # statystyki (sent, dropped)\ntc qdisc del dev eth0 root                                   # przywrócenie\n\n# tylko ruch do jednego hosta: prio + filtr u32\ntc qdisc add dev eth0 root handle 1: prio\ntc qdisc add dev eth0 parent 1:3 handle 30: netem delay 200ms\ntc filter add dev eth0 parent 1: protocol ip u32 match ip dst 10.0.0.5/32 flowid 1:3"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: netem i Toxiproxy z klientem Java",
+      "body": "Część A: scenariusz w kontenerze netsec-ns09:2 (namespace klienta, netem na interfejsie serwera, ping i curl). Część B: sieć Dockera z serwerem HTTP, Toxiproxy (API na 8474, proxy 8666 → serwer) i klientem Java HttpClient (connectTimeout 1 s, timeout żądania 2 s), toksyny włączane przez API między wywołaniami.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns09_08_netem_lab.py\n\nnetem: RTT 0,066 → 100,3 ms (delay 100), mdev 19,92 ms (± 30), strata pingu 10%\n500 KB: 0,143 s → 3,008 s przy +5% strat; rate 1 Mbit: 4,19 s\n\nToxiproxy (proxy [::]:8666 → ns0908-up:8080):\nbez toksyn:            OK 200/3B po 59 ms\nlatency 500 ms:        OK 200/3B po 558 ms\nlatency 3000 ms:       HttpTimeoutException („request timed out”) po 2012 ms\ntimeout (upstream):    HttpTimeoutException („request timed out”) po 2011 ms\nreset_peer:            IOException („HTTP/1.1 header parser received no bytes”) po 49 ms\nbandwidth 100 KB/s:    OK 200/400000B po 4087 ms  ← mimo timeoutu 2 s!\nproxy wyłączone:       ConnectException („null”) po 36 ms\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Test odporności klienta krok po kroku",
+      "body": "1. Spisz zależności sieciowe usługi (baza, broker, API partnerów, DNS) i oczekiwane zachowanie przy ich awarii: błąd po X s, ponowienie, circuit breaker, wartość domyślna.\n2. Ustal timeouty w kodzie: połączenia, odczytu/żądania, całkowity (deadline), puli (oczekiwanie na połączenie).\n3. Test integracyjny: Testcontainers uruchamia zależność i Toxiproxy przed nią; aplikacja łączy się przez proxy.\n4. Scenariusze: latency większa niż timeout (oczekiwany wyjątek w czasie ≈ timeout), timeout toksyny (brak danych — czy wątek się nie zawiesza), reset_peer (czy pula odrzuca zepsute połączenie i ponawia), bandwidth (czy duża odpowiedź mieści się w limicie czasu całej operacji), proxy wyłączone (ConnectException, circuit breaker otwiera się), powrót do normy (czy klient się odbudowuje).\n5. Asercje na czas (np. wyjątek w 1,9–2,6 s) i na typ wyjątku, nie tylko na „coś się wywaliło”.\n6. Netem dla scenariuszy całego hosta (sieć komórkowa, łącze satelitarne) — w środowisku testowym, nigdy na interfejsie produkcyjnym.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Toxiproxy: toksyny na poziomie TCP",
+      "body": "Toxiproxy (Shopify) to proxy TCP sterowane przez REST API (port 8474): tworzysz proxy (listen → upstream) i dodajesz toksyny działające na strumieniu upstream (klient → serwer) lub downstream (serwer → klient), z prawdopodobieństwem toxicity. Typy: latency (opóźnienie + jitter), bandwidth (KB/s), slow_close, timeout (zatrzymuje dane; po timeout ms zamyka, 0 — nigdy), reset_peer (RST), slicer (dzieli dane na małe kawałki), limit_data (zamyka po N bajtach); proxy można też wyłączyć (enabled=false — nowe połączenia odrzucane).\n\nW przeciwieństwie do netem Toxiproxy nie wymaga uprawnień root i działa na jednym połączeniu — dlatego jest standardem w testach integracyjnych (moduł Testcontainers ToxiproxyContainer). Ograniczenie: działa na poziomie TCP, więc nie zasymuluje strat pakietów, retransmisji ani problemów MTU — od tego jest netem.",
+      "code": null,
+      "image": "netsec/ns09-08-3.svg",
+      "imageAlt": "Toxiproxy. Proxy: API 8474: listen → upstream: upstream / downstream. Toksyny: latency, bandwidth: timeout, reset_peer: slicer, limit_data. Testy: Testcontainers: ToxiproxyContainer: bez uprawnień root. Poziom TCP — strat pakietów nie zasymuluje."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Który timeout naprawdę działa w Javie",
+      "body": "Wyniki laboratorium pokazują trzy różne mechanizmy. connectTimeout (1 s) chroni przed brakiem odpowiedzi na SYN — tu proxy odrzucało połączenia natychmiast (ConnectException). HttpRequest.timeout (2 s) to czas do otrzymania nagłówków odpowiedzi: latency 3000 ms i toksyna timeout dały HttpTimeoutException po ok. 2 s. Ale przy bandwidth 100 KB/s odpowiedź 400 KB przyszła z nagłówkami szybko i była czytana 4087 ms — dłużej niż „timeout 2 s” — bez żadnego błędu.\n\nWniosek: do ograniczenia całej operacji potrzebny jest deadline na wyższym poziomie (CompletableFuture.orTimeout na sendAsync, Resilience4j TimeLimiter, limit czasu w kontrolerze), a w innych klientach — osobny read/socket timeout (OkHttp readTimeout i callTimeout, Apache HttpClient responseTimeout, JDBC socketTimeout, Netty ReadTimeoutHandler). reset_peer dał IOException („HTTP/1.1 header parser received no bytes”) po 49 ms — klient powinien je obsłużyć jak błąd przejściowy i ponowić tylko operacje idempotentne.",
+      "code": null,
+      "image": "netsec/ns09-08-4.svg",
+      "imageAlt": "Który timeout działa (Java). connectTimeout: nawiązanie połączenia: DROP → timeout: 1 s. timeout żądania: do nagłówków: latency 3 s → 2 s: HttpTimeoutException. deadline: cała operacja: orTimeout, TimeLimiter: bandwidth: 4 s bez błędu!. Testuj typ wyjątku, czas i powrót do normy."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Psucie sieci bez głowy",
+      "body": "netem na złym interfejsie (eth0 serwera przez SSH zamiast interfejsu testowego) potrafi odciąć Ci sesję — przy dużym delay/loss sesja staje się nieużywalna; ustaw zabezpieczenie (at now + 5 min tc qdisc del) albo działaj w kontenerze/namespace. netem domyślnie działa tylko na ruchu wychodzącym — „dodałem 100 ms, a ping pokazuje 100, nie 200” jest poprawne. Zapomniana reguła netem na maszynie testowej przez tygodnie psuje wszystkim wyniki testów wydajności.\n\nPo stronie testów: asercje „rzuca jakiś wyjątek” zamiast typu i czasu, testowanie tylko latency (a nie braku danych, RST, wolnego transferu), brak scenariusza powrotu do normy (pula zostaje z martwymi połączeniami), Toxiproxy w produkcyjnym kodzie lub konfiguracji, testy chaosu bez obserwowalności (nie wiadomo, co się stało), mylenie timeoutu żądania z limitem całej operacji (laboratorium: 4 s przy „timeout 2 s”).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Testcontainers + Toxiproxy w praktyce",
+      "body": "W JUnit 5: wspólna sieć Testcontainers, kontener zależności (np. PostgreSQLContainer, GenericContainer z API) i ToxiproxyContainer w tej samej sieci; klient Toxiproxy (eu.rekawek.toxiproxy:toxiproxy-java) tworzy proxy i toksyny, a aplikacja dostaje adres proxy (toxiproxy.getHost() i zmapowany port proxy). W każdym teście dodajesz toksynę, wykonujesz operację, sprawdzasz typ wyjątku i czas (assertTimeoutPreemptively lub pomiar), usuwasz toksynę (lub tworzysz proxy od nowa w @BeforeEach).\n\nDla baz danych testuj: HikariCP connectionTimeout przy wyłączonym proxy, socketTimeout sterownika przy toksynie timeout (zapytanie „wisi”), odbudowę puli po reset_peer, zachowanie transakcji przy zerwaniu w trakcie. Dla brokerów — ponowne połączenie konsumenta i brak utraty wiadomości. Chaos engineering na środowisku współdzielonym (Chaos Mesh, Litmus, AWS FIS) to kolejny krok — z planem, hipotezą i możliwością natychmiastowego wycofania.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Klient bez limitów i test, który niczego nie dowodzi",
+      "body": "HttpClient bez timeoutów, założenie, że timeout żądania ogranicza całą operację, test sprawdzający tylko szczęśliwą ścieżkę.",
+      "code": "HttpClient http = HttpClient.newHttpClient();              // brak connectTimeout\nHttpRequest req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(2)).build();\nbyte[] body = http.send(req, BodyHandlers.ofByteArray()).body();   // wolny transfer: 4 s i więcej\n\n@Test\nvoid fetchesOrders() {\n  assertNotNull(client.fetchOrders());                      // tylko szczęśliwa ścieżka\n}\n\n# na serwerze testowym przez SSH, bez zabezpieczenia\ntc qdisc add dev eth0 root netem loss 50%"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Timeouty na każdym poziomie i test z Toxiproxy",
+      "body": "connectTimeout, timeout żądania i deadline całej operacji; test integracyjny z ToxiproxyContainer sprawdzający typ wyjątku i czas.",
+      "code": "HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();\nCompletableFuture<byte[]> f = http.sendAsync(\n    HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(2)).build(), BodyHandlers.ofByteArray())\n  .thenApply(HttpResponse::body)\n  .orTimeout(3, TimeUnit.SECONDS);                          // deadline całej operacji\n\n@Testcontainers\nclass PartnerClientIT {\n  static Network net = Network.newNetwork();\n  @Container static GenericContainer<?> api = new GenericContainer<>(\"partner-stub:1\").withNetwork(net).withNetworkAliases(\"api\");\n  @Container static ToxiproxyContainer tox = new ToxiproxyContainer(\"ghcr.io/shopify/toxiproxy:2.12.0\").withNetwork(net);\n  static Proxy proxy;\n  @BeforeAll static void setUp() throws IOException {\n    proxy = new ToxiproxyClient(tox.getHost(), tox.getControlPort()).createProxy(\"api\", \"0.0.0.0:8666\", \"api:8080\");\n  }\n  @Test void timesOutWhenPartnerIsSlow() throws IOException {\n    proxy.toxics().latency(\"slow\", ToxicDirection.DOWNSTREAM, 5000);\n    long t0 = System.nanoTime();\n    assertThrows(HttpTimeoutException.class, () -> client(tox.getMappedPort(8666)).fetchOrders());\n    assertTrue(Duration.ofNanos(System.nanoTime() - t0).toMillis() < 2600);\n    proxy.toxics().get(\"slow\").remove();\n  }\n}"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "tc qdisc netem: delay (± jitter, zmiana kolejności), loss (± korelacja), duplicate, reorder, corrupt, rate; działa na ruchu wychodzącym; change/del/-s; tylko w środowisku testowym i z zabezpieczeniem. Mała strata przy realnym RTT kilkukrotnie wydłuża transfer TCP. Toxiproxy: proxy TCP z API (8474), toksyny latency, timeout, reset_peer, bandwidth, slicer, limit_data, wyłączenie proxy; Testcontainers ToxiproxyContainer. W Javie: connectTimeout ≠ timeout żądania (do nagłówków) ≠ deadline całej operacji (orTimeout, TimeLimiter). Testuj typ wyjątku i czas, a także powrót do normy.\n\nŹródła:\ntc-netem(8) — https://man7.org/linux/man-pages/man8/tc-netem.8.html\ntc(8) — https://man7.org/linux/man-pages/man8/tc.8.html\nToxiproxy — https://github.com/Shopify/toxiproxy\nTestcontainers: Toxiproxy Module — https://java.testcontainers.org/modules/toxiproxy/\nJava HttpClient / HttpRequest.Builder.timeout — https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpRequest.Builder.html\nResilience4j TimeLimiter — https://resilience4j.readme.io/docs/timeout\nPrinciples of Chaos Engineering — https://principlesofchaos.org/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Wątki zawieszone na partnerze — przygotuj analizę i test poprawki.\nPrzy awarii partnera serwis przestaje odpowiadać — wszystkie wątki czekają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: toksyna timeout.",
+      "solution": "Wniosek: Brak timeoutów w kliencie HTTP.\nSprawdzenie: Zrzut wątków, test z Toxiproxy timeout.\nOdbiór: connectTimeout + timeout żądania + deadline.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout żądania nie działa — przygotuj analizę i test poprawki.\nMimo timeout(2 s) wywołanie trwa 4 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: bandwidth.",
+      "solution": "Wniosek: HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści.\nSprawdzenie: Toxiproxy bandwidth.\nOdbiór: orTimeout/TimeLimiter na całą operację.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pula z martwymi połączeniami — przygotuj analizę i test poprawki.\nPo krótkiej awarii sieci pierwsze żądania po powrocie kończą się błędem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Powrót do normy.",
+      "solution": "Wniosek: Pula trzyma zerwane połączenia.\nSprawdzenie: Toxiproxy reset_peer, potem usunięcie toksyny.\nOdbiór: Walidacja połączeń, ponowienia idempotentnych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolny transfer w oddziale — przygotuj analizę i test poprawki.\nRaport generuje się 10× wolniej w oddziale z 2% strat.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: x8 przy 5%.",
+      "solution": "Wniosek: Straty przy RTT kilkudziesięciu ms.\nSprawdzenie: netem delay + loss w teście.\nOdbiór: Kompresja, mniejsze odpowiedzi, CDN/cache.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test wydajności nagle wolny — przygotuj analizę i test poprawki.\nWszystkie wyniki testów wydajnościowych na jednym serwerze pogorszyły się o 100 ms.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zapomniany netem.",
+      "solution": "Wniosek: Zapomniana reguła netem.\nSprawdzenie: tc qdisc show.\nOdbiór: tc qdisc del, procedura sprzątania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odcięty przez SSH — przygotuj analizę i test poprawki.\nPo dodaniu netem loss 50% na eth0 sesja SSH przestała działać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ostrożnie.",
+      "solution": "Wniosek: netem na interfejsie zarządzania.\nSprawdzenie: Konsola awaryjna.\nOdbiór: Zabezpieczenie at now + 5 min, interfejs testowy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Opóźnienie tylko w jedną stronę — przygotuj analizę i test poprawki.\nDodano delay 100 ms, a RTT wzrósł o 100, nie 200 ms.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: RTT ≈ 100.",
+      "solution": "Wniosek: netem działa na ruchu wychodzącym.\nSprawdzenie: Gdzie ustawiono qdisc.\nOdbiór: netem po obu stronach lub ifb.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana kolejności psuje protokół — przygotuj analizę i test poprawki.\nWłasny protokół UDP błędnie składa komunikaty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: reorder.",
+      "solution": "Wniosek: Brak obsługi zmiany kolejności.\nSprawdzenie: netem reorder / jitter.\nOdbiór: Numery sekwencji, bufor.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duplikaty wiadomości UDP — przygotuj analizę i test poprawki.\nOdbiorca metryk liczy zdarzenia podwójnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: DUP.",
+      "solution": "Wniosek: Duplikacja pakietów w sieci.\nSprawdzenie: netem duplicate.\nOdbiór: Idempotencja / deduplikacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Circuit breaker się nie otwiera — przygotuj analizę i test poprawki.\nPrzy niedostępnym partnerze serwis wciąż próbuje i zwiększa opóźnienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: proxy wyłączone.",
+      "solution": "Wniosek: Brak lub zła konfiguracja circuit breakera.\nSprawdzenie: Toxiproxy enabled=false w teście.\nOdbiór: Resilience4j CircuitBreaker z progami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapytanie SQL wisi bez końca — przygotuj analizę i test poprawki.\nPrzy problemie sieci zapytanie trwa godzinę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JDBC.",
+      "solution": "Wniosek: Brak socketTimeout w sterowniku JDBC.\nSprawdzenie: Toxiproxy timeout przed bazą.\nOdbiór: socketTimeout, statement timeout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ponowienie dubluje płatności — przygotuj analizę i test poprawki.\nPo zerwaniu połączenia klient ponowił POST i obciążył dwa razy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ponowienia.",
+      "solution": "Wniosek: Ponawianie nieidempotentnych operacji.\nSprawdzenie: reset_peer w teście płatności.\nOdbiór: Klucz idempotencji, ponawianie tylko bezpiecznych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test chaosu na produkcji bez planu — przygotuj analizę i test poprawki.\nEksperyment z opóźnieniem położył zależny serwis.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Chaos engineering.",
+      "solution": "Wniosek: Brak hipotezy, zakresu i wycofania.\nSprawdzenie: Przegląd eksperymentu.\nOdbiór: Plan, mały zasięg, automatyczne przerwanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rate limit vs bandwidth — przygotuj analizę i test poprawki.\nPrzy ograniczonym paśmie aplikacja mobilna wyświetla błędy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: rate 1 Mbit.",
+      "solution": "Wniosek: Zbyt krótki deadline dla dużych odpowiedzi.\nSprawdzenie: netem rate / Toxiproxy bandwidth.\nOdbiór: Paginacja, kompresja, dłuższy deadline dla dużych pobrań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Toxiproxy w obrazie produkcyjnym — przygotuj analizę i test poprawki.\nSkaner wykrywa Toxiproxy w obrazie aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Higiena.",
+      "solution": "Wniosek: Narzędzie testowe w produkcji.\nSprawdzenie: Przegląd zależności.\nOdbiór: Tylko w zakresie test.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Asercja „jakiś wyjątek” — przygotuj analizę i test poprawki.\nTest chaosu przechodzi, choć klient czeka 60 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 1,9–2,6 s.",
+      "solution": "Wniosek: Brak asercji na czas.\nSprawdzenie: Przegląd testu.\nOdbiór: Asercja na typ i czas.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Martwy DNS w teście — przygotuj analizę i test poprawki.\nTesty z Toxiproxy przed DNS nic nie wykrywają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ograniczenie Toxiproxy.",
+      "solution": "Wniosek: Toxiproxy działa na TCP, a DNS jest na UDP.\nSprawdzenie: Rodzaj zależności.\nOdbiór: netem lub atrapa DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Straty nie odtwarzalne w Toxiproxy — przygotuj analizę i test poprawki.\nZespół chce przetestować retransmisje i MTU.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. netem vs Toxiproxy.",
+      "solution": "Wniosek: Toxiproxy nie działa na poziomie pakietów.\nSprawdzenie: Wymagania testu.\nOdbiór: netem w kontenerze z CAP_NET_ADMIN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konsument brokera nie wraca — przygotuj analizę i test poprawki.\nPo awarii sieci konsument Kafki/RabbitMQ nie wznawia odbioru.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Brokery.",
+      "solution": "Wniosek: Brak poprawnej obsługi ponownego połączenia.\nSprawdzenie: Toxiproxy przed brokerem, wyłączenie i włączenie.\nOdbiór: Konfiguracja reconnect, testy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout puli vs timeout zapytania — przygotuj analizę i test poprawki.\nUżytkownicy widzą błędy po 30 s, choć zapytanie ma limit 5 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Budżet czasu.",
+      "solution": "Wniosek: Oczekiwanie na połączenie z puli (connectionTimeout 30 s).\nSprawdzenie: Metryki puli.\nOdbiór: Spójne limity: pula < zapytanie < deadline żądania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Laboratorium: 500 KB przy delay 20 ms — 0,143 s; przy delay 20 ms + loss 5% — 3,008 s, retransmisji 33. Ile razy wolniej i dlaczego tak dużo przy tak małej stracie?",
+      "hint": "Reakcja TCP na stratę.",
+      "solution": "x21. Każda strata: retransmisja (często po RTO lub po 3 duplikatach ACK) i redukcja okna przeciążenia (CUBIC zmniejsza cwnd), więc przez wiele RTT nadawca wysyła mniej. Przepustowość TCP przy stratach maleje mniej więcej jak MSS / (RTT × √p) (Mathis) — im większy RTT, tym gorzej."
+    },
+    {
+      "prompt": "netem rate 1mbit: 500 000 B pobrane w 4,19 s. Policz czas teoretyczny i wyjaśnij różnicę; ile zajęłoby 5 MB?",
+      "hint": "Bajty × 8 / b/s.",
+      "solution": "500 000 × 8 / 1 000 000 = 4,0 s; różnica (ok. 0,19 s) to nagłówki TCP/IP i Ethernet (ok. 3–4% dla MSS 1448), handshake i slow start. 5 MB: ok. 40 s + narzut — każdy limit czasu operacji poniżej tego zakończy się błędem."
+    },
+    {
+      "prompt": "Ping przy delay 100 ms ± 30 ms: min 71,93, avg 102,37, max 130,08, mdev 19,92 ms; kolejność odpowiedzi: 1 2 4 5 3 6 7 10 9 8 12 14 11 13 16 … Co to oznacza dla TCP i dla aplikacji z UDP (np. VoIP)?",
+      "hint": "Duplikaty ACK, bufor jitter.",
+      "solution": "TCP: zmiana kolejności powoduje duplikaty ACK i czasem fałszywe szybkie retransmisje oraz zmniejszenie okna, mimo że nic nie zginęło. UDP/VoIP: bez numerów sekwencji pakiety są odtwarzane w złej kolejności; bufor jitter (lekcja 08/07) musi być większy niż zmienność (tu ±30 ms) — kosztem opóźnienia."
+    },
+    {
+      "prompt": "Toxiproxy w laboratorium: none → OK 59 ms; latency500 → OK 558 ms; latency3000 → HttpTimeoutException 2012 ms; timeout → HttpTimeoutException 2011 ms; reset → IOException 49 ms; bandwidth → OK 4087 ms; disabled → ConnectException 36 ms. Który timeout zadziałał w każdym przypadku?",
+      "hint": "connectTimeout, timeout żądania, brak.",
+      "solution": "latency500: żaden (mieści się w 2 s). latency3000 i timeout: timeout żądania (2 s, brak nagłówków). reset: żaden — natychmiastowy błąd I/O. bandwidth: żaden — nagłówki przyszły szybko, treść czytana 4087 ms. disabled: proxy odrzuca połączenia — ConnectException od razu (connectTimeout nie był potrzebny, zadziałałby przy DROP)."
+    },
+    {
+      "prompt": "Zaprojektuj budżet czasu dla endpointu, który wywołuje partnera (SLA 2 s) i bazę: użytkownik ma dostać odpowiedź lub błąd w 3 s. Podaj wartości timeoutów.",
+      "hint": "Suma mniejsza niż deadline.",
+      "solution": "Przykład: deadline żądania HTTP do aplikacji 3 s; pula bazy connectionTimeout 250 ms, zapytanie (statement/socket) 500 ms; partner: connectTimeout 300 ms, timeout żądania 1,5 s, orTimeout całej operacji 1,8 s, bez ponowień albo jedno szybkie ponowienie tylko przy błędzie połączenia; reszta na przetwarzanie. Test: Toxiproxy latency 5 s → błąd w ok. 1,8 s, odpowiedź do użytkownika przed 3 s."
+    },
+    {
+      "prompt": "Napisz polecenia tc, które dodadzą 200 ms opóźnienia tylko dla ruchu do 10.0.0.5, bez wpływu na resztę.",
+      "hint": "prio + netem w klasie + filtr u32.",
+      "solution": "tc qdisc add dev eth0 root handle 1: prio; tc qdisc add dev eth0 parent 1:3 handle 30: netem delay 200ms; tc filter add dev eth0 parent 1: protocol ip u32 match ip dst 10.0.0.5/32 flowid 1:3. Sprawdzenie: ping 10.0.0.5 (≈ +200 ms) i ping innego hosta (bez zmian); sprzątanie: tc qdisc del dev eth0 root."
+    },
+    {
+      "prompt": "reset_peer dał IOException („HTTP/1.1 header parser received no bytes”) po 49 ms. Jak klient powinien zareagować przy GET /orders, a jak przy POST /payments?",
+      "hint": "Idempotencja.",
+      "solution": "GET /orders: operacja idempotentna — ponowić (z backoffem, limitem prób, w ramach deadline). POST /payments: nie ponawiać w ciemno — serwer mógł przetworzyć żądanie przed zerwaniem; ponawiać tylko z kluczem idempotencji (Idempotency-Key) obsługiwanym przez serwer, inaczej sprawdzić status operacji."
+    },
+    {
+      "prompt": "Porównaj netem i Toxiproxy: zakres działania, uprawnienia, co symulują, gdzie użyć.",
+      "hint": "Pakiety vs połączenia.",
+      "solution": "netem: qdisc jądra na interfejsie — cały ruch (lub filtrowany), poziom pakietów (straty, retransmisje, zmiana kolejności, MTU, przepustowość), wymaga CAP_NET_ADMIN/root, ręczne testy i scenariusze całego hosta. Toxiproxy: proxy TCP w przestrzeni użytkownika, jedno połączenie/usługa, sterowane API (latency, timeout, reset, bandwidth, wyłączenie), bez uprawnień — testy integracyjne w CI z Testcontainers."
+    },
+    {
+      "prompt": "Napisz test JUnit (pseudokod) z ToxiproxyContainer, który udowadnia, że repozytorium JDBC zgłasza błąd w ciągu 2 s, gdy baza przestaje odpowiadać w trakcie zapytania.",
+      "hint": "Toksyna timeout, socketTimeout.",
+      "solution": "Proxy postgres → tox; DataSource z URL na tox (socketTimeout=1, connectTimeout=1, HikariCP connectionTimeout=500); w teście: proxy.toxics().timeout(\"hang\", DOWNSTREAM, 0); long t0; assertThrows(DataAccessException.class, () -> repo.findOrders()); assert czas < 2000 ms; usunięcie toksyny; drugi assert: po usunięciu repo.findOrders() działa (pula odbudowana)."
+    },
+    {
+      "prompt": "Na współdzielonym serwerze testowym ktoś zostawił netem. Napisz skrypt kontrolny, który wykrywa netem na wszystkich interfejsach i go usuwa, oraz zasadę, która temu zapobiega.",
+      "hint": "tc qdisc show.",
+      "solution": "for d in $(ls /sys/class/net); do tc qdisc show dev $d | grep -q netem && { echo \"netem na $d\"; tc qdisc del dev $d root; }; done. Zapobieganie: netem tylko w kontenerach/namespace’ach testowych, zawsze z zaplanowanym usunięciem (at now + 30 min tc qdisc del …) i wpisem w kanale zespołu; monitoring wykrywający netem."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Wątki zawieszone na partnerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Straty przy RTT kilkudziesięciu ms",
+        "B": "Pula trzyma zerwane połączenia",
+        "C": "Brak timeoutów w kliencie HTTP",
+        "D": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: toksyna timeout.",
+      "code": "Przy awarii partnera serwis przestaje odpowiadać — wszystkie wątki czekają."
+    },
+    {
+      "question": "Wątki zawieszone na partnerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "netem delay + loss w teście",
+        "B": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "C": "Toxiproxy bandwidth",
+        "D": "Zrzut wątków, test z Toxiproxy timeout"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: toksyna timeout.",
+      "code": "Przy awarii partnera serwis przestaje odpowiadać — wszystkie wątki czekają."
+    },
+    {
+      "question": "Wątki zawieszone na partnerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kompresja, mniejsze odpowiedzi, CDN/cache",
+        "B": "connectTimeout + timeout żądania + deadline",
+        "C": "orTimeout/TimeLimiter na całą operację",
+        "D": "Walidacja połączeń, ponowienia idempotentnych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: toksyna timeout.",
+      "code": "Przy awarii partnera serwis przestaje odpowiadać — wszystkie wątki czekają."
+    },
+    {
+      "question": "Timeout żądania nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "B": "Pula trzyma zerwane połączenia",
+        "C": "Straty przy RTT kilkudziesięciu ms",
+        "D": "Brak timeoutów w kliencie HTTP"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: bandwidth.",
+      "code": "Mimo timeout(2 s) wywołanie trwa 4 s."
+    },
+    {
+      "question": "Timeout żądania nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "netem delay + loss w teście",
+        "B": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "C": "Toxiproxy bandwidth",
+        "D": "Zrzut wątków, test z Toxiproxy timeout"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: bandwidth.",
+      "code": "Mimo timeout(2 s) wywołanie trwa 4 s."
+    },
+    {
+      "question": "Timeout żądania nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja połączeń, ponowienia idempotentnych",
+        "B": "orTimeout/TimeLimiter na całą operację",
+        "C": "connectTimeout + timeout żądania + deadline",
+        "D": "Kompresja, mniejsze odpowiedzi, CDN/cache"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: bandwidth.",
+      "code": "Mimo timeout(2 s) wywołanie trwa 4 s."
+    },
+    {
+      "question": "Pula z martwymi połączeniami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pula trzyma zerwane połączenia",
+        "B": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "C": "Brak timeoutów w kliencie HTTP",
+        "D": "Straty przy RTT kilkudziesięciu ms"
+      },
+      "correct": "A",
+      "explanation": "Powrót do normy.",
+      "code": "Po krótkiej awarii sieci pierwsze żądania po powrocie kończą się błędem."
+    },
+    {
+      "question": "Pula z martwymi połączeniami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "netem delay + loss w teście",
+        "B": "Zrzut wątków, test z Toxiproxy timeout",
+        "C": "Toxiproxy bandwidth",
+        "D": "Toxiproxy reset_peer, potem usunięcie toksyny"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Powrót do normy.",
+      "code": "Po krótkiej awarii sieci pierwsze żądania po powrocie kończą się błędem."
+    },
+    {
+      "question": "Pula z martwymi połączeniami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connectTimeout + timeout żądania + deadline",
+        "B": "orTimeout/TimeLimiter na całą operację",
+        "C": "Walidacja połączeń, ponowienia idempotentnych",
+        "D": "Kompresja, mniejsze odpowiedzi, CDN/cache"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Powrót do normy.",
+      "code": "Po krótkiej awarii sieci pierwsze żądania po powrocie kończą się błędem."
+    },
+    {
+      "question": "Wolny transfer w oddziale — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutów w kliencie HTTP",
+        "B": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "C": "Pula trzyma zerwane połączenia",
+        "D": "Straty przy RTT kilkudziesięciu ms"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: x8 przy 5%.",
+      "code": "Raport generuje się 10× wolniej w oddziale z 2% strat."
+    },
+    {
+      "question": "Wolny transfer w oddziale — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "netem delay + loss w teście",
+        "B": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "C": "Toxiproxy bandwidth",
+        "D": "Zrzut wątków, test z Toxiproxy timeout"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: x8 przy 5%.",
+      "code": "Raport generuje się 10× wolniej w oddziale z 2% strat."
+    },
+    {
+      "question": "Wolny transfer w oddziale — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connectTimeout + timeout żądania + deadline",
+        "B": "Kompresja, mniejsze odpowiedzi, CDN/cache",
+        "C": "orTimeout/TimeLimiter na całą operację",
+        "D": "Walidacja połączeń, ponowienia idempotentnych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: x8 przy 5%.",
+      "code": "Raport generuje się 10× wolniej w oddziale z 2% strat."
+    },
+    {
+      "question": "Test wydajności nagle wolny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pula trzyma zerwane połączenia",
+        "B": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "C": "Brak timeoutów w kliencie HTTP",
+        "D": "Zapomniana reguła netem"
+      },
+      "correct": "D",
+      "explanation": "Zapomniany netem.",
+      "code": "Wszystkie wyniki testów wydajnościowych na jednym serwerze pogorszyły się o 100 ms."
+    },
+    {
+      "question": "Test wydajności nagle wolny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "B": "Toxiproxy bandwidth",
+        "C": "tc qdisc show",
+        "D": "Zrzut wątków, test z Toxiproxy timeout"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zapomniany netem.",
+      "code": "Wszystkie wyniki testów wydajnościowych na jednym serwerze pogorszyły się o 100 ms."
+    },
+    {
+      "question": "Test wydajności nagle wolny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "tc qdisc del, procedura sprzątania",
+        "B": "Walidacja połączeń, ponowienia idempotentnych",
+        "C": "connectTimeout + timeout żądania + deadline",
+        "D": "orTimeout/TimeLimiter na całą operację"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zapomniany netem.",
+      "code": "Wszystkie wyniki testów wydajnościowych na jednym serwerze pogorszyły się o 100 ms."
+    },
+    {
+      "question": "Odcięty przez SSH — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutów w kliencie HTTP",
+        "B": "netem na interfejsie zarządzania",
+        "C": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "D": "Pula trzyma zerwane połączenia"
+      },
+      "correct": "B",
+      "explanation": "Ostrożnie.",
+      "code": "Po dodaniu netem loss 50% na eth0 sesja SSH przestała działać."
+    },
+    {
+      "question": "Odcięty przez SSH — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zrzut wątków, test z Toxiproxy timeout",
+        "B": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "C": "Toxiproxy bandwidth",
+        "D": "Konsola awaryjna"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ostrożnie.",
+      "code": "Po dodaniu netem loss 50% na eth0 sesja SSH przestała działać."
+    },
+    {
+      "question": "Odcięty przez SSH — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "orTimeout/TimeLimiter na całą operację",
+        "B": "connectTimeout + timeout żądania + deadline",
+        "C": "Zabezpieczenie at now + 5 min, interfejs testowy",
+        "D": "Walidacja połączeń, ponowienia idempotentnych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ostrożnie.",
+      "code": "Po dodaniu netem loss 50% na eth0 sesja SSH przestała działać."
+    },
+    {
+      "question": "Opóźnienie tylko w jedną stronę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "netem działa na ruchu wychodzącym",
+        "B": "Pula trzyma zerwane połączenia",
+        "C": "Brak timeoutów w kliencie HTTP",
+        "D": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: RTT ≈ 100.",
+      "code": "Dodano delay 100 ms, a RTT wzrósł o 100, nie 200 ms."
+    },
+    {
+      "question": "Opóźnienie tylko w jedną stronę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zrzut wątków, test z Toxiproxy timeout",
+        "B": "Gdzie ustawiono qdisc",
+        "C": "Toxiproxy bandwidth",
+        "D": "Toxiproxy reset_peer, potem usunięcie toksyny"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: RTT ≈ 100.",
+      "code": "Dodano delay 100 ms, a RTT wzrósł o 100, nie 200 ms."
+    },
+    {
+      "question": "Opóźnienie tylko w jedną stronę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja połączeń, ponowienia idempotentnych",
+        "B": "netem po obu stronach lub ifb",
+        "C": "orTimeout/TimeLimiter na całą operację",
+        "D": "connectTimeout + timeout żądania + deadline"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: RTT ≈ 100.",
+      "code": "Dodano delay 100 ms, a RTT wzrósł o 100, nie 200 ms."
+    },
+    {
+      "question": "Zmiana kolejności psuje protokół — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak obsługi zmiany kolejności",
+        "B": "Brak timeoutów w kliencie HTTP",
+        "C": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "D": "Pula trzyma zerwane połączenia"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: reorder.",
+      "code": "Własny protokół UDP błędnie składa komunikaty."
+    },
+    {
+      "question": "Zmiana kolejności psuje protokół — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zrzut wątków, test z Toxiproxy timeout",
+        "B": "Toxiproxy bandwidth",
+        "C": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "D": "netem reorder / jitter"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: reorder.",
+      "code": "Własny protokół UDP błędnie składa komunikaty."
+    },
+    {
+      "question": "Zmiana kolejności psuje protokół — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja połączeń, ponowienia idempotentnych",
+        "B": "orTimeout/TimeLimiter na całą operację",
+        "C": "Numery sekwencji, bufor",
+        "D": "connectTimeout + timeout żądania + deadline"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: reorder.",
+      "code": "Własny protokół UDP błędnie składa komunikaty."
+    },
+    {
+      "question": "Duplikaty wiadomości UDP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutów w kliencie HTTP",
+        "B": "Pula trzyma zerwane połączenia",
+        "C": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "D": "Duplikacja pakietów w sieci"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: DUP.",
+      "code": "Odbiorca metryk liczy zdarzenia podwójnie."
+    },
+    {
+      "question": "Duplikaty wiadomości UDP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "B": "netem duplicate",
+        "C": "Zrzut wątków, test z Toxiproxy timeout",
+        "D": "Toxiproxy bandwidth"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: DUP.",
+      "code": "Odbiorca metryk liczy zdarzenia podwójnie."
+    },
+    {
+      "question": "Duplikaty wiadomości UDP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "orTimeout/TimeLimiter na całą operację",
+        "B": "connectTimeout + timeout żądania + deadline",
+        "C": "Idempotencja / deduplikacja",
+        "D": "Walidacja połączeń, ponowienia idempotentnych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: DUP.",
+      "code": "Odbiorca metryk liczy zdarzenia podwójnie."
+    },
+    {
+      "question": "Circuit breaker się nie otwiera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak lub zła konfiguracja circuit breakera",
+        "B": "Brak timeoutów w kliencie HTTP",
+        "C": "Pula trzyma zerwane połączenia",
+        "D": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: proxy wyłączone.",
+      "code": "Przy niedostępnym partnerze serwis wciąż próbuje i zwiększa opóźnienia."
+    },
+    {
+      "question": "Circuit breaker się nie otwiera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "B": "Toxiproxy bandwidth",
+        "C": "Toxiproxy enabled=false w teście",
+        "D": "Zrzut wątków, test z Toxiproxy timeout"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: proxy wyłączone.",
+      "code": "Przy niedostępnym partnerze serwis wciąż próbuje i zwiększa opóźnienia."
+    },
+    {
+      "question": "Circuit breaker się nie otwiera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "orTimeout/TimeLimiter na całą operację",
+        "B": "connectTimeout + timeout żądania + deadline",
+        "C": "Walidacja połączeń, ponowienia idempotentnych",
+        "D": "Resilience4j CircuitBreaker z progami"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: proxy wyłączone.",
+      "code": "Przy niedostępnym partnerze serwis wciąż próbuje i zwiększa opóźnienia."
+    },
+    {
+      "question": "Zapytanie SQL wisi bez końca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutów w kliencie HTTP",
+        "B": "Brak socketTimeout w sterowniku JDBC",
+        "C": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "D": "Pula trzyma zerwane połączenia"
+      },
+      "correct": "B",
+      "explanation": "JDBC.",
+      "code": "Przy problemie sieci zapytanie trwa godzinę."
+    },
+    {
+      "question": "Zapytanie SQL wisi bez końca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Toxiproxy timeout przed bazą",
+        "B": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "C": "Toxiproxy bandwidth",
+        "D": "Zrzut wątków, test z Toxiproxy timeout"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JDBC.",
+      "code": "Przy problemie sieci zapytanie trwa godzinę."
+    },
+    {
+      "question": "Zapytanie SQL wisi bez końca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connectTimeout + timeout żądania + deadline",
+        "B": "Walidacja połączeń, ponowienia idempotentnych",
+        "C": "orTimeout/TimeLimiter na całą operację",
+        "D": "socketTimeout, statement timeout"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JDBC.",
+      "code": "Przy problemie sieci zapytanie trwa godzinę."
+    },
+    {
+      "question": "Ponowienie dubluje płatności — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponawianie nieidempotentnych operacji",
+        "B": "Brak timeoutów w kliencie HTTP",
+        "C": "Pula trzyma zerwane połączenia",
+        "D": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści"
+      },
+      "correct": "A",
+      "explanation": "Ponowienia.",
+      "code": "Po zerwaniu połączenia klient ponowił POST i obciążył dwa razy."
+    },
+    {
+      "question": "Ponowienie dubluje płatności — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zrzut wątków, test z Toxiproxy timeout",
+        "B": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "C": "reset_peer w teście płatności",
+        "D": "Toxiproxy bandwidth"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ponowienia.",
+      "code": "Po zerwaniu połączenia klient ponowił POST i obciążył dwa razy."
+    },
+    {
+      "question": "Ponowienie dubluje płatności — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja połączeń, ponowienia idempotentnych",
+        "B": "Klucz idempotencji, ponawianie tylko bezpiecznych",
+        "C": "connectTimeout + timeout żądania + deadline",
+        "D": "orTimeout/TimeLimiter na całą operację"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ponowienia.",
+      "code": "Po zerwaniu połączenia klient ponowił POST i obciążył dwa razy."
+    },
+    {
+      "question": "Test chaosu na produkcji bez planu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "B": "Brak timeoutów w kliencie HTTP",
+        "C": "Brak hipotezy, zakresu i wycofania",
+        "D": "Pula trzyma zerwane połączenia"
+      },
+      "correct": "C",
+      "explanation": "Chaos engineering.",
+      "code": "Eksperyment z opóźnieniem położył zależny serwis."
+    },
+    {
+      "question": "Test chaosu na produkcji bez planu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zrzut wątków, test z Toxiproxy timeout",
+        "B": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "C": "Toxiproxy bandwidth",
+        "D": "Przegląd eksperymentu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Chaos engineering.",
+      "code": "Eksperyment z opóźnieniem położył zależny serwis."
+    },
+    {
+      "question": "Test chaosu na produkcji bez planu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Plan, mały zasięg, automatyczne przerwanie",
+        "B": "orTimeout/TimeLimiter na całą operację",
+        "C": "connectTimeout + timeout żądania + deadline",
+        "D": "Walidacja połączeń, ponowienia idempotentnych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Chaos engineering.",
+      "code": "Eksperyment z opóźnieniem położył zależny serwis."
+    },
+    {
+      "question": "Rate limit vs bandwidth — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "B": "Zbyt krótki deadline dla dużych odpowiedzi",
+        "C": "Brak timeoutów w kliencie HTTP",
+        "D": "Pula trzyma zerwane połączenia"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: rate 1 Mbit.",
+      "code": "Przy ograniczonym paśmie aplikacja mobilna wyświetla błędy."
+    },
+    {
+      "question": "Rate limit vs bandwidth — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Toxiproxy bandwidth",
+        "B": "netem rate / Toxiproxy bandwidth",
+        "C": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "D": "Zrzut wątków, test z Toxiproxy timeout"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: rate 1 Mbit.",
+      "code": "Przy ograniczonym paśmie aplikacja mobilna wyświetla błędy."
+    },
+    {
+      "question": "Rate limit vs bandwidth — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Paginacja, kompresja, dłuższy deadline dla dużych pobrań",
+        "B": "orTimeout/TimeLimiter na całą operację",
+        "C": "connectTimeout + timeout żądania + deadline",
+        "D": "Walidacja połączeń, ponowienia idempotentnych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: rate 1 Mbit.",
+      "code": "Przy ograniczonym paśmie aplikacja mobilna wyświetla błędy."
+    },
+    {
+      "question": "Toxiproxy w obrazie produkcyjnym — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "B": "Pula trzyma zerwane połączenia",
+        "C": "Brak timeoutów w kliencie HTTP",
+        "D": "Narzędzie testowe w produkcji"
+      },
+      "correct": "D",
+      "explanation": "Higiena.",
+      "code": "Skaner wykrywa Toxiproxy w obrazie aplikacji."
+    },
+    {
+      "question": "Toxiproxy w obrazie produkcyjnym — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Toxiproxy bandwidth",
+        "B": "Zrzut wątków, test z Toxiproxy timeout",
+        "C": "Przegląd zależności",
+        "D": "Toxiproxy reset_peer, potem usunięcie toksyny"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Higiena.",
+      "code": "Skaner wykrywa Toxiproxy w obrazie aplikacji."
+    },
+    {
+      "question": "Toxiproxy w obrazie produkcyjnym — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connectTimeout + timeout żądania + deadline",
+        "B": "Tylko w zakresie test",
+        "C": "orTimeout/TimeLimiter na całą operację",
+        "D": "Walidacja połączeń, ponowienia idempotentnych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Higiena.",
+      "code": "Skaner wykrywa Toxiproxy w obrazie aplikacji."
+    },
+    {
+      "question": "Asercja „jakiś wyjątek” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pula trzyma zerwane połączenia",
+        "B": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "C": "Brak timeoutów w kliencie HTTP",
+        "D": "Brak asercji na czas"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 1,9–2,6 s.",
+      "code": "Test chaosu przechodzi, choć klient czeka 60 s."
+    },
+    {
+      "question": "Asercja „jakiś wyjątek” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd testu",
+        "B": "Zrzut wątków, test z Toxiproxy timeout",
+        "C": "Toxiproxy bandwidth",
+        "D": "Toxiproxy reset_peer, potem usunięcie toksyny"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 1,9–2,6 s.",
+      "code": "Test chaosu przechodzi, choć klient czeka 60 s."
+    },
+    {
+      "question": "Asercja „jakiś wyjątek” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "connectTimeout + timeout żądania + deadline",
+        "B": "orTimeout/TimeLimiter na całą operację",
+        "C": "Asercja na typ i czas",
+        "D": "Walidacja połączeń, ponowienia idempotentnych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 1,9–2,6 s.",
+      "code": "Test chaosu przechodzi, choć klient czeka 60 s."
+    },
+    {
+      "question": "Martwy DNS w teście — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pula trzyma zerwane połączenia",
+        "B": "Brak timeoutów w kliencie HTTP",
+        "C": "Toxiproxy działa na TCP, a DNS jest na UDP",
+        "D": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści"
+      },
+      "correct": "C",
+      "explanation": "Ograniczenie Toxiproxy.",
+      "code": "Testy z Toxiproxy przed DNS nic nie wykrywają."
+    },
+    {
+      "question": "Martwy DNS w teście — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zrzut wątków, test z Toxiproxy timeout",
+        "B": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "C": "Toxiproxy bandwidth",
+        "D": "Rodzaj zależności"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ograniczenie Toxiproxy.",
+      "code": "Testy z Toxiproxy przed DNS nic nie wykrywają."
+    },
+    {
+      "question": "Martwy DNS w teście — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja połączeń, ponowienia idempotentnych",
+        "B": "netem lub atrapa DNS",
+        "C": "connectTimeout + timeout żądania + deadline",
+        "D": "orTimeout/TimeLimiter na całą operację"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ograniczenie Toxiproxy.",
+      "code": "Testy z Toxiproxy przed DNS nic nie wykrywają."
+    },
+    {
+      "question": "Straty nie odtwarzalne w Toxiproxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Toxiproxy nie działa na poziomie pakietów",
+        "B": "Brak timeoutów w kliencie HTTP",
+        "C": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "D": "Pula trzyma zerwane połączenia"
+      },
+      "correct": "A",
+      "explanation": "netem vs Toxiproxy.",
+      "code": "Zespół chce przetestować retransmisje i MTU."
+    },
+    {
+      "question": "Straty nie odtwarzalne w Toxiproxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Toxiproxy bandwidth",
+        "B": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "C": "Wymagania testu",
+        "D": "Zrzut wątków, test z Toxiproxy timeout"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. netem vs Toxiproxy.",
+      "code": "Zespół chce przetestować retransmisje i MTU."
+    },
+    {
+      "question": "Straty nie odtwarzalne w Toxiproxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja połączeń, ponowienia idempotentnych",
+        "B": "orTimeout/TimeLimiter na całą operację",
+        "C": "connectTimeout + timeout żądania + deadline",
+        "D": "netem w kontenerze z CAP_NET_ADMIN"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. netem vs Toxiproxy.",
+      "code": "Zespół chce przetestować retransmisje i MTU."
+    },
+    {
+      "question": "Konsument brokera nie wraca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak poprawnej obsługi ponownego połączenia",
+        "B": "Pula trzyma zerwane połączenia",
+        "C": "Brak timeoutów w kliencie HTTP",
+        "D": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści"
+      },
+      "correct": "A",
+      "explanation": "Brokery.",
+      "code": "Po awarii sieci konsument Kafki/RabbitMQ nie wznawia odbioru."
+    },
+    {
+      "question": "Konsument brokera nie wraca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zrzut wątków, test z Toxiproxy timeout",
+        "B": "Toxiproxy przed brokerem, wyłączenie i włączenie",
+        "C": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "D": "Toxiproxy bandwidth"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Brokery.",
+      "code": "Po awarii sieci konsument Kafki/RabbitMQ nie wznawia odbioru."
+    },
+    {
+      "question": "Konsument brokera nie wraca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konfiguracja reconnect, testy",
+        "B": "Walidacja połączeń, ponowienia idempotentnych",
+        "C": "connectTimeout + timeout żądania + deadline",
+        "D": "orTimeout/TimeLimiter na całą operację"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Brokery.",
+      "code": "Po awarii sieci konsument Kafki/RabbitMQ nie wznawia odbioru."
+    },
+    {
+      "question": "Timeout puli vs timeout zapytania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak timeoutów w kliencie HTTP",
+        "B": "Oczekiwanie na połączenie z puli (connectionTimeout 30 s)",
+        "C": "HttpRequest.timeout obejmuje czas do nagłówków, nie odczyt treści",
+        "D": "Pula trzyma zerwane połączenia"
+      },
+      "correct": "B",
+      "explanation": "Budżet czasu.",
+      "code": "Użytkownicy widzą błędy po 30 s, choć zapytanie ma limit 5 s."
+    },
+    {
+      "question": "Timeout puli vs timeout zapytania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Toxiproxy reset_peer, potem usunięcie toksyny",
+        "B": "Toxiproxy bandwidth",
+        "C": "Metryki puli",
+        "D": "Zrzut wątków, test z Toxiproxy timeout"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Budżet czasu.",
+      "code": "Użytkownicy widzą błędy po 30 s, choć zapytanie ma limit 5 s."
+    },
+    {
+      "question": "Timeout puli vs timeout zapytania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "orTimeout/TimeLimiter na całą operację",
+        "B": "connectTimeout + timeout żądania + deadline",
+        "C": "Walidacja połączeń, ponowienia idempotentnych",
+        "D": "Spójne limity: pula < zapytanie < deadline żądania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Budżet czasu.",
+      "code": "Użytkownicy widzą błędy po 30 s, choć zapytanie ma limit 5 s."
+    },
+    {
+      "question": "Na jakim ruchu działa netem przypięty jako root qdisc?",
+      "options": {
+        "A": "Wychodzącym z interfejsu",
+        "B": "Tylko UDP",
+        "C": "Przychodzącym",
+        "D": "Obu kierunkach zawsze"
+      },
+      "correct": "A",
+      "explanation": "ifb dla przychodzącego."
+    },
+    {
+      "question": "Jak dodać 100 ms opóźnienia na eth0?",
+      "options": {
+        "A": "ip link set eth0 delay 100",
+        "B": "netem eth0 100ms",
+        "C": "tc add delay 100",
+        "D": "tc qdisc add dev eth0 root netem delay 100ms"
+      },
+      "correct": "D",
+      "explanation": "tc qdisc."
+    },
+    {
+      "question": "Jak dodać jitter ±30 ms do opóźnienia 100 ms?",
+      "options": {
+        "A": "netem jitter 30ms",
+        "B": "netem delay 130ms",
+        "C": "netem delay 100ms 30ms",
+        "D": "netem delay 100ms loss 30ms"
+      },
+      "correct": "C",
+      "explanation": "Drugi parametr."
+    },
+    {
+      "question": "Jak usunąć netem z interfejsu?",
+      "options": {
+        "A": "netem off",
+        "B": "tc qdisc del dev eth0 root",
+        "C": "ip link reset",
+        "D": "tc flush"
+      },
+      "correct": "B",
+      "explanation": "del."
+    },
+    {
+      "question": "Co pokazuje tc -s qdisc?",
+      "options": {
+        "A": "Reguły zapory",
+        "B": "Trasy",
+        "C": "Statystyki kolejki: wysłane bajty, pakiety, odrzucone",
+        "D": "Gniazda"
+      },
+      "correct": "C",
+      "explanation": "-s = statistics."
+    },
+    {
+      "question": "Jaki efekt ma duży jitter w netem?",
+      "options": {
+        "A": "Utrata pakietów",
+        "B": "Zmienne opóźnienie i zmiana kolejności pakietów",
+        "C": "Duplikaty",
+        "D": "Ograniczenie pasma"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: reorder."
+    },
+    {
+      "question": "Ile w przybliżeniu trwa przesłanie 500 000 B przez łącze 1 Mbit/s?",
+      "options": {
+        "A": "Ok. 0,5 s",
+        "B": "Ok. 40 s",
+        "C": "Ok. 1 s",
+        "D": "Ok. 4 s"
+      },
+      "correct": "D",
+      "explanation": "4 000 000 b / 1 000 000."
+    },
+    {
+      "question": "Na jakim porcie działa API Toxiproxy?",
+      "options": {
+        "A": "8474",
+        "B": "8666",
+        "C": "2375",
+        "D": "8080"
+      },
+      "correct": "A",
+      "explanation": "REST."
+    },
+    {
+      "question": "Co robi toksyna latency w Toxiproxy?",
+      "options": {
+        "A": "Dodaje opóźnienie (i jitter) do danych",
+        "B": "Ogranicza pasmo",
+        "C": "Wysyła RST",
+        "D": "Zamyka połączenie"
+      },
+      "correct": "A",
+      "explanation": "Opóźnienie."
+    },
+    {
+      "question": "Co robi toksyna timeout z timeout=0?",
+      "options": {
+        "A": "Wysyła RST",
+        "B": "Ogranicza pasmo",
+        "C": "Zatrzymuje dane i nie zamyka połączenia",
+        "D": "Zamyka natychmiast"
+      },
+      "correct": "C",
+      "explanation": "Wiszące połączenie."
+    },
+    {
+      "question": "Co robi toksyna reset_peer?",
+      "options": {
+        "A": "Dzieli dane",
+        "B": "Ogranicza pasmo",
+        "C": "Opóźnia",
+        "D": "Zrywa połączenie RST"
+      },
+      "correct": "D",
+      "explanation": "Connection reset."
+    },
+    {
+      "question": "Co oznacza stream downstream w Toxiproxy?",
+      "options": {
+        "A": "Oba",
+        "B": "Kierunek serwer → klient",
+        "C": "DNS",
+        "D": "Klient → serwer"
+      },
+      "correct": "B",
+      "explanation": "upstream = do serwera."
+    },
+    {
+      "question": "Co ogranicza HttpRequest.timeout w Java HttpClient?",
+      "options": {
+        "A": "Czas do otrzymania nagłówków odpowiedzi",
+        "B": "Czas DNS",
+        "C": "Cały odczyt treści",
+        "D": "Tylko nawiązanie TCP"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: bandwidth."
+    },
+    {
+      "question": "Co ogranicza connectTimeout w HttpClient?",
+      "options": {
+        "A": "Czas odczytu treści",
+        "B": "Czas nawiązania połączenia",
+        "C": "Czas DNS tylko",
+        "D": "Czas całej operacji"
+      },
+      "correct": "B",
+      "explanation": "Połączenie."
+    },
+    {
+      "question": "Jak ograniczyć czas całej operacji z sendAsync?",
+      "options": {
+        "A": "HttpRequest.timeout",
+        "B": "connectTimeout",
+        "C": "Thread.sleep",
+        "D": "CompletableFuture.orTimeout"
+      },
+      "correct": "D",
+      "explanation": "Deadline."
+    },
+    {
+      "question": "Który moduł Testcontainers uruchamia Toxiproxy?",
+      "options": {
+        "A": "NetemContainer",
+        "B": "ProxyContainer",
+        "C": "ToxiproxyContainer",
+        "D": "ChaosContainer"
+      },
+      "correct": "C",
+      "explanation": "Moduł toxiproxy."
+    },
+    {
+      "question": "Czego Toxiproxy nie zasymuluje?",
+      "options": {
+        "A": "Wolnego transferu",
+        "B": "Zerwania połączenia",
+        "C": "Opóźnienia",
+        "D": "Strat pakietów i retransmisji TCP (poziom pakietów)"
+      },
+      "correct": "D",
+      "explanation": "To robi netem."
+    },
+    {
+      "question": "Jaki średni RTT dał ping przy netem delay 100 ms w laboratorium?",
+      "options": {
+        "A": "0,066 ms",
+        "B": "200 ms",
+        "C": "100,3 ms",
+        "D": "50 ms"
+      },
+      "correct": "C",
+      "explanation": "Jeden kierunek."
+    },
+    {
+      "question": "Jaki wynik dał klient Java przy latency 3000 ms w laboratorium?",
+      "options": {
+        "A": "HttpTimeoutException po ok. 2 s",
+        "B": "ConnectException",
+        "C": "Sukces po 3 s",
+        "D": "IOException reset"
+      },
+      "correct": "A",
+      "explanation": "Timeout żądania."
+    },
+    {
+      "question": "Jaki wynik dał klient Java przy bandwidth 100 KB/s i odpowiedzi 400 KB?",
+      "options": {
+        "A": "ConnectException",
+        "B": "Sukces po ok. 4 s",
+        "C": "HttpTimeoutException po 2 s",
+        "D": "IOException"
+      },
+      "correct": "B",
+      "explanation": "Timeout nie obejmuje treści."
+    },
+    {
+      "question": "Ile razy wolniejszy był transfer przy 5% strat?",
+      "options": {
+        "A": "bez zmian",
+        "B": "ok. 100",
+        "C": "ok. 1,05",
+        "D": "ok. 21"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Laboratorium: 500 KB przy delay 20 ms — 0,143 s; przy delay 20 ms + loss 5% — 3,008 s, retransmisji 33. Ile razy wolniej i dlaczego tak dużo przy tak małej stracie?"
+    },
+    {
+      "question": "Co TCP robi po wykryciu straty?",
+      "options": {
+        "A": "Zwiększa okno",
+        "B": "Retransmituje i zmniejsza okno przeciążenia",
+        "C": "Ignoruje",
+        "D": "Zrywa połączenie"
+      },
+      "correct": "B",
+      "explanation": "Kontrola przeciążenia.",
+      "code": "Laboratorium: 500 KB przy delay 20 ms — 0,143 s; przy delay 20 ms + loss 5% — 3,008 s, retransmisji 33. Ile razy wolniej i dlaczego tak dużo przy tak małej stracie?"
+    },
+    {
+      "question": "Ile wynosi czas teoretyczny dla 500 000 B przy 1 Mbit/s?",
+      "options": {
+        "A": "4 s",
+        "B": "8 s",
+        "C": "0,5 s",
+        "D": "40 s"
+      },
+      "correct": "A",
+      "explanation": "4 Mb / 1 Mb/s.",
+      "code": "netem rate 1mbit: 500 000 B pobrane w 4,19 s. Policz czas teoretyczny i wyjaśnij różnicę; ile zajęłoby 5 MB?"
+    },
+    {
+      "question": "Ile zajmie 5 MB?",
+      "options": {
+        "A": "ok. 4 s",
+        "B": "ok. 5 s",
+        "C": "ok. 40 s",
+        "D": "ok. 400 s"
+      },
+      "correct": "C",
+      "explanation": "10 × więcej.",
+      "code": "netem rate 1mbit: 500 000 B pobrane w 4,19 s. Policz czas teoretyczny i wyjaśnij różnicę; ile zajęłoby 5 MB?"
+    },
+    {
+      "question": "Ile zamian kolejności było w 30 pingach?",
+      "options": {
+        "A": "9",
+        "B": "1",
+        "C": "30",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Ping przy delay 100 ms ± 30 ms: min 71,93, avg 102,37, max 130,08, mdev 19,92 ms; kolejność odpowiedzi: 1 2 4 5 3 6 7 10 9 8 12 14 11 13 16 … Co to oznacza dla TCP i dla aplikacji z UDP (np. VoIP)?"
+    },
+    {
+      "question": "Co kompensuje jitter w VoIP?",
+      "options": {
+        "A": "DNS",
+        "B": "Większy MTU",
+        "C": "Bufor jitter po stronie odbiorcy",
+        "D": "TLS"
+      },
+      "correct": "C",
+      "explanation": "Kosztem opóźnienia.",
+      "code": "Ping przy delay 100 ms ± 30 ms: min 71,93, avg 102,37, max 130,08, mdev 19,92 ms; kolejność odpowiedzi: 1 2 4 5 3 6 7 10 9 8 12 14 11 13 16 … Co to oznacza dla TCP i dla aplikacji z UDP (np. VoIP)?"
+    },
+    {
+      "question": "Który przypadek ujawnił lukę w limitach czasu?",
+      "options": {
+        "A": "disabled",
+        "B": "reset",
+        "C": "latency3000",
+        "D": "bandwidth (sukces po >2 s)"
+      },
+      "correct": "D",
+      "explanation": "Treść poza timeoutem.",
+      "code": "Toxiproxy w laboratorium: none → OK 59 ms; latency500 → OK 558 ms; latency3000 → HttpTimeoutException 2012 ms; timeout → HttpTimeoutException 2011 ms; reset → IOException 49 ms; bandwidth → OK 4087 ms; disabled → ConnectException 36 ms. Który timeout zadziałał w każdym przypadku?"
+    },
+    {
+      "question": "Który timeout zadziałał przy latency 3000 ms?",
+      "options": {
+        "A": "orTimeout",
+        "B": "Timeout żądania (do nagłówków)",
+        "C": "Brak",
+        "D": "connectTimeout"
+      },
+      "correct": "B",
+      "explanation": "2 s.",
+      "code": "Toxiproxy w laboratorium: none → OK 59 ms; latency500 → OK 558 ms; latency3000 → HttpTimeoutException 2012 ms; timeout → HttpTimeoutException 2011 ms; reset → IOException 49 ms; bandwidth → OK 4087 ms; disabled → ConnectException 36 ms. Który timeout zadziałał w każdym przypadku?"
+    },
+    {
+      "question": "Co musi być prawdą o sumie limitów?",
+      "options": {
+        "A": "Równa SLA partnera",
+        "B": "Dowolna",
+        "C": "Większa",
+        "D": "Mniejsza niż deadline żądania użytkownika"
+      },
+      "correct": "D",
+      "explanation": "Budżet.",
+      "code": "Zaprojektuj budżet czasu dla endpointu, który wywołuje partnera (SLA 2 s) i bazę: użytkownik ma dostać odpowiedź lub błąd w 3 s. Podaj wartości timeoutów."
+    },
+    {
+      "question": "Jak ograniczyć całe wywołanie partnera?",
+      "options": {
+        "A": "Thread.sleep",
+        "B": "orTimeout / TimeLimiter",
+        "C": "tylko connectTimeout",
+        "D": "większa pula"
+      },
+      "correct": "B",
+      "explanation": "Deadline.",
+      "code": "Zaprojektuj budżet czasu dla endpointu, który wywołuje partnera (SLA 2 s) i bazę: użytkownik ma dostać odpowiedź lub błąd w 3 s. Podaj wartości timeoutów."
+    },
+    {
+      "question": "Który qdisc pozwala skierować część ruchu do netem?",
+      "options": {
+        "A": "prio (z filtrem)",
+        "B": "noqueue",
+        "C": "fq_codel",
+        "D": "pfifo"
+      },
+      "correct": "A",
+      "explanation": "Klasy.",
+      "code": "Napisz polecenia tc, które dodadzą 200 ms opóźnienia tylko dla ruchu do 10.0.0.5, bez wpływu na resztę."
+    },
+    {
+      "question": "Jak ruch trafia do klasy 1:3?",
+      "options": {
+        "A": "iptables -j DROP",
+        "B": "ip route",
+        "C": "Filtr u32 dopasowujący ip dst",
+        "D": "nft"
+      },
+      "correct": "C",
+      "explanation": "tc filter.",
+      "code": "Napisz polecenia tc, które dodadzą 200 ms opóźnienia tylko dla ruchu do 10.0.0.5, bez wpływu na resztę."
+    },
+    {
+      "question": "Które żądanie można bezpiecznie ponowić?",
+      "options": {
+        "A": "GET /orders",
+        "B": "POST /payments bez klucza",
+        "C": "Żadne",
+        "D": "Oba"
+      },
+      "correct": "A",
+      "explanation": "Idempotentne.",
+      "code": "reset_peer dał IOException („HTTP/1.1 header parser received no bytes”) po 49 ms. Jak klient powinien zareagować przy GET /orders, a jak przy POST /payments?"
+    },
+    {
+      "question": "Co umożliwia bezpieczne ponowienie POST?",
+      "options": {
+        "A": "Większy timeout",
+        "B": "Keep-alive",
+        "C": "HTTP/2",
+        "D": "Klucz idempotencji"
+      },
+      "correct": "D",
+      "explanation": "Idempotency-Key.",
+      "code": "reset_peer dał IOException („HTTP/1.1 header parser received no bytes”) po 49 ms. Jak klient powinien zareagować przy GET /orders, a jak przy POST /payments?"
+    },
+    {
+      "question": "Które narzędzie zasymuluje straty pakietów?",
+      "options": {
+        "A": "Oba",
+        "B": "netem",
+        "C": "Żadne",
+        "D": "Toxiproxy"
+      },
+      "correct": "B",
+      "explanation": "Poziom pakietów.",
+      "code": "Porównaj netem i Toxiproxy: zakres działania, uprawnienia, co symulują, gdzie użyć."
+    },
+    {
+      "question": "Które narzędzie nie wymaga uprawnień root?",
+      "options": {
+        "A": "tc",
+        "B": "oba wymagają",
+        "C": "Toxiproxy",
+        "D": "netem"
+      },
+      "correct": "C",
+      "explanation": "Proxy TCP.",
+      "code": "Porównaj netem i Toxiproxy: zakres działania, uprawnienia, co symulują, gdzie użyć."
+    },
+    {
+      "question": "Która toksyna symuluje „wiszące” zapytanie?",
+      "options": {
+        "A": "timeout (timeout = 0)",
+        "B": "enabled=true",
+        "C": "reset_peer",
+        "D": "latency 10 ms"
+      },
+      "correct": "A",
+      "explanation": "Brak danych.",
+      "code": "Napisz test JUnit (pseudokod) z ToxiproxyContainer, który udowadnia, że repozytorium JDBC zgłasza błąd w ciągu 2 s, gdy baza przestaje odpowiadać w trakcie zapytania."
+    },
+    {
+      "question": "Który parametr sterownika PostgreSQL ogranicza czekanie na dane?",
+      "options": {
+        "A": "ssl",
+        "B": "prepareThreshold",
+        "C": "socketTimeout",
+        "D": "currentSchema"
+      },
+      "correct": "C",
+      "explanation": "JDBC.",
+      "code": "Napisz test JUnit (pseudokod) z ToxiproxyContainer, który udowadnia, że repozytorium JDBC zgłasza błąd w ciągu 2 s, gdy baza przestaje odpowiadać w trakcie zapytania."
+    },
+    {
+      "question": "Którym poleceniem wykryć netem?",
+      "options": {
+        "A": "ss -s",
+        "B": "ip route",
+        "C": "nft list ruleset",
+        "D": "tc qdisc show dev <interfejs>"
+      },
+      "correct": "D",
+      "explanation": "qdisc.",
+      "code": "Na współdzielonym serwerze testowym ktoś zostawił netem. Napisz skrypt kontrolny, który wykrywa netem na wszystkich interfejsach i go usuwa, oraz zasadę, która temu zapobiega."
+    },
+    {
+      "question": "Jak zabezpieczyć się przed zapomnianym netem?",
+      "options": {
+        "A": "Nic",
+        "B": "Zaplanowane usunięcie (at) i praca w namespace/kontenerze",
+        "C": "Większy MTU",
+        "D": "Restart co tydzień"
+      },
+      "correct": "B",
+      "explanation": "Sprzątanie.",
+      "code": "Na współdzielonym serwerze testowym ktoś zostawił netem. Napisz skrypt kontrolny, który wykrywa netem na wszystkich interfejsach i go usuwa, oraz zasadę, która temu zapobiega."
+    }
+  ]
 }
