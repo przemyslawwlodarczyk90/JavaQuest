@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Domyślnie wszystko widzi wszystko",
+      "body": "W świeżym klastrze Kubernetes każdy pod może połączyć się z każdym innym podem w każdym namespace — także z bazą danych płatności, panelem administracyjnym i API wewnętrznym. Przejęcie jednego poda (podatna biblioteka, wyciek sekretu) daje atakującemu dostęp sieciowy do całego klastra. NetworkPolicy to zapora na poziomie podów: deklaratywnie opisujesz, kto może się łączyć z kim i na jakich portach, a CNI egzekwuje to na węzłach.\n\nW tej lekcji poznasz model NetworkPolicy (podSelector, policyTypes, ingress i egress, from/to z podSelector, namespaceSelector i ipBlock, porty), default deny, pułapkę DNS w egress, wymóg CNI wspierającego polityki i różnice implementacji. Laboratorium na prawdziwym klastrze k3s (z kontrolerem polityk kube-router) przechodzi przez trzy fazy: bez polityk, default deny, otwarcie wymaganych przepływów — i po każdej mierzy macierz połączeń z podów testowych.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jak działa NetworkPolicy",
+      "body": "Polityka wybiera pody (spec.podSelector; {} = wszystkie w namespace) i dla wybranych kierunków (policyTypes: Ingress, Egress) staje się „domyślnie zabroń poza tym, co dozwolone”. Reguły ingress.from / egress.to łączą selektory: podSelector (pody w tym samym namespace), namespaceSelector (wszystkie pody w pasujących namespace’ach), oba w jednym elemencie (pody o etykiecie w pasujących namespace’ach), ipBlock (CIDR, z except). ports zawęża port i protokół.\n\nPolityki są addytywne: jeśli pod wybiera kilka polityk, dozwolony jest ruch dopuszczony przez którąkolwiek — nie ma reguł „deny” (poza tym, że samo wybranie poda przez politykę zamyka kierunek). Pod niewybrany przez żadną politykę dla danego kierunku — ruch bez ograniczeń. Polityki są stanowe: odpowiedzi na dozwolone połączenia przechodzą automatycznie. Opis polityki api-ingress z laboratorium: PodSelector:     app=api; Allowing ingress traffic:; To Port: 8080/TCP; From:; PodSelector: app=frontend; From:; NamespaceSelector: kubernetes.io/metadata.name=monitoring; Not affecting egress traffic.",
+      "code": null,
+      "image": "netsec/ns10-07-1.svg",
+      "imageAlt": "Model NetworkPolicy. Wybór: podSelector: policyTypes: wybrany = zamknięty. Reguły: from / to: podSelector, namespaceSelector: ipBlock, ports. Zasady: addytywne (allow): stanowe: egzekwuje CNI. Bez polityk: każdy z każdym."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Lista gości na drzwiach każdego mieszkania",
+      "body": "Bez polityk klaster to blok bez zamków: każdy lokator może wejść do każdego mieszkania. Default deny to zamki we wszystkich drzwiach jednego bloku (namespace) i zakaz wychodzenia bez przepustki. Potem każde mieszkanie dostaje listę gości (ingress.from) i listę miejsc, do których jego lokatorzy mogą chodzić (egress.to). Zapomnisz o przepustce do recepcji z książką telefoniczną (DNS) — nikt nie znajdzie nawet adresu sąsiada.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Trzy fazy laboratorium",
+      "body": "Faza 0 — brak polityk:\nfrontend->api:8080 → OK api (5 ms)\nfrontend->db:5432 → OK db (5 ms)\napi->db:5432 → OK db (5 ms)\ndb->api:8080 → OK api (5 ms)\nintruz->api.shop:8080 → OK api (5 ms)\nprom->api.shop:8080 → OK api (5 ms)\nintruz->db.shop:5432 → OK db (5 ms)\n\nFaza 1 — default deny (ingress i egress) w namespace shop:\nfrontend->api:8080 → DNSFAIL 5008 (5008 ms)\nfrontend->db:5432 → DNSFAIL 5009 (5009 ms)\napi->db:5432 → DNSFAIL 5007 (5007 ms)\ndb->api:8080 → DNSFAIL 5007 (5007 ms)\nintruz->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nprom->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nintruz->db.shop:5432 → FAIL ConnectionRefusedError (5 ms)\n\nFaza 2 — allow-dns, frontend → api:8080, api → db:5432, monitoring → api:8080:\nfrontend->api:8080 → OK api (5 ms)\nfrontend->db:5432 → FAIL ConnectionRefusedError (4 ms)\napi->db:5432 → OK db (4 ms)\ndb->api:8080 → FAIL ConnectionRefusedError (4 ms)\nintruz->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nprom->api.shop:8080 → OK api (5 ms)\nintruz->db.shop:5432 → FAIL ConnectionRefusedError (5 ms)\n\nW fazie 1 pody w shop nie rozwiązywały nawet nazw (DNSFAIL po ok. 5 s — timeout resolvera), bo egress do CoreDNS też jest zabroniony. W fazie 2 działają dokładnie cztery przepływy z projektu, reszta jest odrzucana.",
+      "code": null,
+      "image": "netsec/ns10-07-2.svg",
+      "imageAlt": "Trzy fazy laboratorium. Faza 0: brak polityk: wszystko OK: intruz → api OK. Faza 1: default deny: DNSFAIL w shop: refused z innych ns. Faza 2: allow DNS + przepływy: 4 przepływy OK: reszta FAIL. k3s z kontrolerem kube-router."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Default deny i wyjątek dla DNS",
+      "body": "Dwie polityki, od których zaczyna się każdy namespace aplikacji.",
+      "code": "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: default-deny, namespace: shop }\nspec:\n  podSelector: {}                     # wszystkie pody w namespace\n  policyTypes: [Ingress, Egress]      # bez reguł = nic nie wolno\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: allow-dns, namespace: shop }\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to:\n    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }\n      podSelector: { matchLabels: { k8s-app: kube-dns } }    # TEN SAM element = AND\n    ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: kube-router w k3s",
+      "body": "Driver Pythona tworzy namespace’y shop, monitoring i other, pody frontend, api (serwer TCP 8080), db (5432), prom i intruz oraz Service api i db; polityki stosuje kubectl apply, a sonda w Pythonie mierzy DNS i połączenie TCP z każdego poda źródłowego.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_07_netpol_lab.py\n\nfaza 2:\nfrontend->api:8080 → OK api (5 ms)\nfrontend->db:5432 → FAIL ConnectionRefusedError (4 ms)\napi->db:5432 → OK db (4 ms)\ndb->api:8080 → FAIL ConnectionRefusedError (4 ms)\nintruz->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nprom->api.shop:8080 → OK api (5 ms)\nintruz->db.shop:5432 → FAIL ConnectionRefusedError (5 ms)\n\nkubectl -n shop get networkpolicy:\nNAME              POD-SELECTOR   AGE\nallow-dns         <none>         10s\napi-egress        app=api        10s\napi-ingress       app=api        10s\ndb-ingress        app=db         10s\ndefault-deny      <none>         40s\nfrontend-egress   app=frontend   10s\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wprowadzanie default deny bez awarii",
+      "body": "1. Inwentaryzacja przepływów: kto z kim (ingress i egress), na jakich portach — z kodu, konfiguracji (URL-e baz, brokerów, API) i obserwacji (Hubble, logi flow CNI, VPC Flow Logs, service mesh).\n2. Sprawdź, czy CNI egzekwuje polityki (Calico, Cilium, kube-router w k3s, Antrea; flannel sam — nie; kontrolery chmurowe: AWS VPC CNI z network policy agent, GKE Dataplane V2, AKS z Azure NPM/Cilium).\n3. Polityki allow najpierw: DNS, przepływy aplikacji, monitoring (scrape metryk), ingress controller → aplikacje, health checki, egress do baz i API zewnętrznych (ipBlock lub egress gateway).\n4. Dopiero potem default deny — namespace po namespace, najpierw w środowisku testowym.\n5. Weryfikacja macierzą połączeń z podów testowych (jak w laboratorium) — oczekiwane OK i oczekiwane FAIL.\n6. Polityki w repozytorium (GitOps) z testami; etykiety podów i namespace’ów jako kontrakt.\n7. Monitoring odrzuceń (Cilium/Calico flow logs) i procedura szybkiego dodania wyjątku.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Selektory: AND kontra OR",
+      "body": "Najczęstszy błąd w politykach to różnica między jednym a dwoma elementami listy from/to. Jeden element z namespaceSelector i podSelector oznacza AND: pody o danej etykiecie w danych namespace’ach (tak dopuszczono CoreDNS: k8s-app=kube-dns w kube-system). Dwa osobne elementy (dwa myślniki) oznaczają OR: wszystkie pody z tego namespace’u LUB pody o tej etykiecie w namespace polityki. W polityce api-ingress z laboratorium są dwa elementy: podSelector app=frontend (w shop) lub cały namespace monitoring — stąd prom → api.shop:8080 → OK, a intruz z other → FAIL.\n\nnamespaceSelector dopasowuje etykiety namespace’ów — od Kubernetes 1.22 każdy namespace ma automatycznie etykietę kubernetes.io/metadata.name=<nazwa>, której warto używać zamiast własnych (nikt nie dopisze jej sobie, by uzyskać dostęp). ipBlock dotyczy adresów spoza klastra (ruch do podów jest zwykle po translacji, więc ipBlock z adresami podów zachowuje się różnie w różnych CNI).",
+      "code": null,
+      "image": "netsec/ns10-07-3.svg",
+      "imageAlt": "AND kontra OR. Jeden element: ns + pod: AND: pody X w ns Y. Dwa elementy: ns | pod: OR: cały ns lub pody X. Etykiety: kubernetes.io/: metadata.name: nie własne. Najczęstszy błąd w politykach."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Objawy odrzucenia i różnice implementacji",
+      "body": "Specyfikacja nie mówi, czy odrzucony ruch ma być cicho porzucony (DROP), czy odrzucony z odpowiedzią. W laboratorium kontroler kube-router w k3s odrzucał połączenia z odpowiedzią — sonda zgłaszała ConnectionRefusedError po kilku ms (np. frontend → db: FAIL ConnectionRefusedError 4). Calico i Cilium domyślnie porzucają pakiety — klient Java zobaczy SocketTimeoutException po swoim timeoucie. Ta różnica zmienia diagnozę: „Connection refused” w klastrze z politykami nie musi znaczyć „nic nie słucha”.\n\nDNS przy default deny egress: brak odpowiedzi resolvera — w laboratorium DNSFAIL po ok. 5008 ms (timeout musl), w Javie UnknownHostException po kilku–kilkunastu sekundach, często mylona z awarią CoreDNS. Polityki działają na poziomie L3/L4 (adresy, porty); filtrowanie po ścieżkach HTTP czy nazwach domen wymaga rozszerzeń (CiliumNetworkPolicy z toFQDNs i regułami L7, AuthorizationPolicy w Istio).",
+      "code": null,
+      "image": "netsec/ns10-07-4.svg",
+      "imageAlt": "Objawy i rozszerzenia. Odrzucenie: kube-router: refused: Calico/Cilium: timeout: zależne od CNI. DNS: UDP i TCP 53: do kube-dns: inaczej UnknownHost. L7 / FQDN: CiliumNetworkPolicy: AuthorizationPolicy: egress gateway. Sprawdzaj egress źródła i ingress celu."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki NetworkPolicy",
+      "body": "Polityki bez CNI, które je egzekwuje (np. czysty flannel) — obiekty istnieją, nic nie blokują, a zespół myśli, że jest bezpiecznie. Default deny egress bez wyjątku dla DNS (wszystko „nagle” przestaje działać). Zapomniany ruch kontrolera Ingress → aplikacja (502 z Ingress), Prometheus → /metrics, health checki LB w trybie externalTrafficPolicy: Local, webhooki admission (API serwer → pod).\n\nInne: pomylenie AND z OR w selektorach (dopuszczenie całego namespace’u), poleganie na własnych etykietach namespace’ów, które każdy z uprawnieniami może zmienić, ipBlock z adresami podów, polityki tylko ingress (przejęty pod nadal może skanować i wysyłać dane na zewnątrz — potrzebny egress), brak polityk dla nowych namespace’ów (domyślnie otwarte), hostNetwork: true (pody w sieci węzła zwykle omijają polityki), polityki pisane ręcznie bez testów.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Polityki z perspektywy zespołu Java",
+      "body": "Aplikacja Spring w namespace z default deny potrzebuje jawnie: egress do DNS, do bazy (podSelector lub ipBlock dla RDS/zewnętrznego DB), brokera, Redis, API partnerów (ipBlock/egress gateway/FQDN w Cilium), serwera konfiguracji i sekretów (Vault), telemetrii (OTLP do collectora); ingress od kontrolera Ingress/Gateway, od Prometheusa (port management/actuator), od innych serwisów, które ją wołają. Lista tych przepływów to w praktyce dokument architektury — warto trzymać ją w repozytorium obok Helm charta i generować z niej polityki.\n\nPrzy diagnozie „nie łączy się” w klastrze z politykami: kubectl get networkpolicy -A, kubectl describe networkpolicy dla namespace’ów źródła i celu (obie strony: egress źródła i ingress celu), test z poda testowego z tymi samymi etykietami co aplikacja, logi flow CNI. W zero trust (część II kursu) NetworkPolicy jest pierwszą warstwą, a mTLS i autoryzacja na poziomie tożsamości — kolejnymi.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Polityki, które nie chronią lub psują wszystko",
+      "body": "Default deny bez DNS, OR zamiast AND (cały kube-system), tylko ingress, własna etykieta namespace’u jako przepustka.",
+      "code": "spec:\n  podSelector: {}\n  policyTypes: [Ingress, Egress]          # brak allow-dns → UnknownHostException wszędzie\n---\nspec:\n  podSelector: { matchLabels: { app: api } }\n  ingress:\n  - from:\n    - namespaceSelector: { matchLabels: { team: payments } }   # etykietę może dopisać każdy admin namespace’u\n    - podSelector: { matchLabels: { role: client } }            # OSOBNY element: OR, nie AND\n---\n# tylko Ingress — przejęty pod może wychodzić dokądkolwiek\nspec:\n  podSelector: { matchLabels: { app: db } }\n  policyTypes: [Ingress]"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Polityki z laboratorium",
+      "body": "Default deny, DNS z selektorem AND, przepływy aplikacji w obu kierunkach (egress źródła i ingress celu), monitoring po etykiecie kubernetes.io/metadata.name.",
+      "code": "# api: ingress od frontend lub z namespace monitoring, tylko 8080\nspec:\n  podSelector: { matchLabels: { app: api } }\n  policyTypes: [Ingress]\n  ingress:\n  - from:\n    - podSelector: { matchLabels: { app: frontend } }\n    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }\n    ports: [{ protocol: TCP, port: 8080 }]\n---\n# api: egress tylko do db:5432 (plus allow-dns)\nspec:\n  podSelector: { matchLabels: { app: api } }\n  policyTypes: [Egress]\n  egress:\n  - to: [{ podSelector: { matchLabels: { app: db } } }]\n    ports: [{ protocol: TCP, port: 5432 }]\n---\n# db: ingress tylko od api:5432\nspec:\n  podSelector: { matchLabels: { app: db } }\n  policyTypes: [Ingress]\n  ingress:\n  - from: [{ podSelector: { matchLabels: { app: api } } }]\n    ports: [{ protocol: TCP, port: 5432 }]"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Bez polityk każdy pod łączy się z każdym. NetworkPolicy wybiera pody (podSelector) i kierunki (policyTypes); wybranie = domyślnie zabroń poza dozwolonym; polityki addytywne i stanowe. from/to: podSelector, namespaceSelector (używaj kubernetes.io/metadata.name), ipBlock; jeden element = AND, osobne elementy = OR. Default deny Ingress+Egress + allow DNS (UDP/TCP 53 do kube-dns) + przepływy aplikacji po obu stronach. Egzekwuje CNI (Calico, Cilium, kube-router, …; nie sam flannel); objaw odrzucenia zależy od implementacji (laboratorium: refused; Calico/Cilium: timeout). L7 i FQDN — rozszerzenia CNI lub mesh.\n\nŹródła:\nKubernetes: Network Policies — https://kubernetes.io/docs/concepts/services-networking/network-policies/\nKubernetes: Declare Network Policy — https://kubernetes.io/docs/tasks/administer-cluster/declare-network-policy/\nk3s: Network Policy (kube-router) — https://docs.k3s.io/networking/basic-network-options\nCalico: Kubernetes network policy — https://docs.tigera.io/calico/latest/network-policy/get-started/kubernetes-policy/kubernetes-network-policy\nCilium: Network Policy — https://docs.cilium.io/en/stable/security/policy/\nNetworkPolicy Editor (Isovalent) — https://editor.networkpolicy.io/\nNSA/CISA Kubernetes Hardening Guide — https://media.defense.gov/2022/Aug/29/2003066362/-1/-1/0/CTR_KUBERNETES_HARDENING_GUIDANCE_1.2_20220829.PDF",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Wszystko widzi wszystko — przygotuj analizę i test poprawki.\nPentest: z poda frontendu połączenie z bazą płatności w innym namespace.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: faza 0.",
+      "solution": "Wniosek: Brak NetworkPolicy.\nSprawdzenie: Macierz połączeń z poda testowego.\nOdbiór: Default deny + allow wymaganych przepływów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "UnknownHostException po wdrożeniu polityk — przygotuj analizę i test poprawki.\nPo wprowadzeniu default deny aplikacje rzucają UnknownHostException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: DNSFAIL.",
+      "solution": "Wniosek: Egress do CoreDNS zabroniony.\nSprawdzenie: nslookup z poda, kubectl get netpol.\nOdbiór: Polityka allow-dns (UDP i TCP 53).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "502 z Ingress po default deny — przygotuj analizę i test poprawki.\nIngress zwraca 502, pody zdrowe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zapomniany przepływ.",
+      "solution": "Wniosek: Brak ingress od kontrolera Ingress do aplikacji.\nSprawdzenie: describe netpol, test z poda kontrolera.\nOdbiór: Allow z namespace kontrolera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Prometheus bez metryk — przygotuj analizę i test poprawki.\nPo politykach znikają metryki aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: prom → api.",
+      "solution": "Wniosek: Brak ingress z namespace monitoring na port metryk.\nSprawdzenie: Targets w Prometheus.\nOdbiór: namespaceSelector monitoring.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Polityki nic nie blokują — przygotuj analizę i test poprawki.\nDefault deny wdrożony, a ruch nadal przechodzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wymóg CNI.",
+      "solution": "Wniosek: CNI bez obsługi polityk.\nSprawdzenie: Dokumentacja CNI, test macierzy.\nOdbiór: CNI z politykami (Calico, Cilium).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cały namespace zamiast jednego poda — przygotuj analizę i test poprawki.\nAudyt: do bazy ma dostęp każdy pod z namespace payments.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AND vs OR.",
+      "solution": "Wniosek: Dwa elementy listy (OR) zamiast jednego (AND).\nSprawdzenie: kubectl describe networkpolicy.\nOdbiór: Jeden element z namespaceSelector i podSelector.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Etykieta namespace jako przepustka — przygotuj analizę i test poprawki.\nZespół dopisał swojemu namespace etykietę team=payments i uzyskał dostęp.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Etykiety.",
+      "solution": "Wniosek: Własne etykiety namespace’ów w selektorach.\nSprawdzenie: Historia zmian etykiet.\nOdbiór: kubernetes.io/metadata.name, kontrola uprawnień.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tylko ingress — przygotuj analizę i test poprawki.\nPrzejęty pod wysłał dane na zewnątrz mimo polityk.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Eksfiltracja.",
+      "solution": "Wniosek: Brak polityk egress.\nSprawdzenie: Logi flow.\nOdbiór: Default deny egress, egress gateway.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Refused zamiast timeout — przygotuj analizę i test poprawki.\nW klastrze k3s odrzucone połączenia dają Connection refused, w produkcji na Calico — timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: refused.",
+      "solution": "Wniosek: Różne implementacje odrzucenia.\nSprawdzenie: Porównanie objawów.\nOdbiór: Diagnoza z uwzględnieniem CNI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Webhook admission nie działa — przygotuj analizę i test poprawki.\nPo default deny w namespace webhooka API serwer nie może go wywołać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zapomniany przepływ.",
+      "solution": "Wniosek: Brak ingress od control plane.\nSprawdzenie: Zdarzenia API serwera.\nOdbiór: Allow od adresów control plane (ipBlock/selector).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "API zewnętrzne zablokowane — przygotuj analizę i test poprawki.\nAplikacja nie łączy się z API partnera po default deny egress.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Egress.",
+      "solution": "Wniosek: Brak egress do adresów partnera.\nSprawdzenie: Test z poda.\nOdbiór: ipBlock, egress gateway lub FQDN (Cilium).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "hostNetwork omija polityki — przygotuj analizę i test poprawki.\nPod z hostNetwork: true ma dostęp mimo polityk.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wyjątek.",
+      "solution": "Wniosek: Pody w sieci węzła poza polityką podów.\nSprawdzenie: Spec poda.\nOdbiór: Unikać hostNetwork, polityki hosta w CNI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy namespace otwarty — przygotuj analizę i test poprawki.\nNowy zespół dostał namespace bez polityk.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Automatyzacja.",
+      "solution": "Wniosek: Brak domyślnych polityk.\nSprawdzenie: kubectl get netpol -n.\nOdbiór: Szablon namespace z default deny (Kyverno/Gatekeeper).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedzi blokowane? — przygotuj analizę i test poprawki.\nZespół boi się, że default deny zablokuje odpowiedzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stanowość.",
+      "solution": "Wniosek: Polityki są stanowe.\nSprawdzenie: Test połączenia.\nOdbiór: Brak potrzeby reguł dla odpowiedzi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Health check LB — przygotuj analizę i test poprawki.\nPo politykach LB oznacza węzły jako niezdrowe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Chmura.",
+      "solution": "Wniosek: Brak ingress od health checków (externalTrafficPolicy: Local).\nSprawdzenie: Logi LB.\nOdbiór: Allow z zakresów health checków.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Polityka na złych etykietach — przygotuj analizę i test poprawki.\nPolityka nie działa — pody mają app.kubernetes.io/name, polityka app.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontrakt etykiet.",
+      "solution": "Wniosek: Niezgodne etykiety.\nSprawdzenie: kubectl get pods --show-labels.\nOdbiór: Wspólny standard etykiet.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Filtrowanie po ścieżce HTTP — przygotuj analizę i test poprawki.\nZespół chce pozwolić tylko na GET /api/orders.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. L7.",
+      "solution": "Wniosek: NetworkPolicy działa na L3/L4.\nSprawdzenie: Wymagania.\nOdbiór: CiliumNetworkPolicy L7 lub AuthorizationPolicy mesh.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS tylko UDP — przygotuj analizę i test poprawki.\nDuże odpowiedzi DNS (DNSSEC) nie działają po politykach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: oba.",
+      "solution": "Wniosek: Brak TCP 53 w allow-dns.\nSprawdzenie: dig +tcp.\nOdbiór: UDP i TCP 53.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana po incydencie bez testu — przygotuj analizę i test poprawki.\nSzybka poprawka polityki otworzyła dostęp do bazy dla całego klastra.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Brak testów polityk.\nSprawdzenie: Diff i macierz.\nOdbiór: Testy macierzy w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Diagnoza tylko po jednej stronie — przygotuj analizę i test poprawki.\nZespół sprawdził ingress celu, a blokuje egress źródła.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obie strony.",
+      "solution": "Wniosek: Polityki po obu stronach połączenia.\nSprawdzenie: describe netpol w obu namespace’ach.\nOdbiór: Allow w egress źródła i ingress celu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Faza 1 (default deny) w laboratorium:\nfrontend->api:8080 → DNSFAIL 5008 (5008 ms)\nfrontend->db:5432 → DNSFAIL 5009 (5009 ms)\napi->db:5432 → DNSFAIL 5007 (5007 ms)\ndb->api:8080 → DNSFAIL 5007 (5007 ms)\nintruz->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nprom->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nintruz->db.shop:5432 → FAIL ConnectionRefusedError (5 ms)\nDlaczego pody w shop zgłaszają DNSFAIL, a intruz i prom — ConnectionRefusedError?",
+      "hint": "Kto ma egress zablokowany.",
+      "solution": "Default deny w shop blokuje egress podów shop — także do CoreDNS, więc nawet nazwy się nie rozwiązują (timeout resolvera ~5 s). intruz i prom są w innych namespace’ach bez polityk: ich egress i DNS działają, ale ingress do podów w shop jest zablokowany — kube-router odrzuca połączenie (refused)."
+    },
+    {
+      "prompt": "Polityka api-ingress z laboratorium ma dwa elementy from: podSelector app=frontend oraz namespaceSelector monitoring. Co by się zmieniło, gdyby zapisać je w jednym elemencie?",
+      "hint": "AND.",
+      "solution": "Jeden element = AND: pody z etykietą app=frontend w namespace monitoring. W monitoring nie ma takich podów, a frontend z shop nie pasowałby do namespaceSelector monitoring → zarówno frontend, jak i prom straciłyby dostęp do api."
+    },
+    {
+      "prompt": "Faza 2: frontend->db:5432 → FAIL ConnectionRefusedError (4 ms); db->api:8080 → FAIL ConnectionRefusedError (4 ms). Które polityki odrzucają każdy z tych przepływów (wskaż egress źródła i ingress celu)?",
+      "hint": "Obie strony.",
+      "solution": "frontend → db:5432: egress frontendu pozwala tylko na api:8080 (frontend-egress), a ingress db tylko od api (db-ingress) — blokują obie strony. db → api:8080: egress db zabroniony przez default-deny (brak polityki allow dla db egress poza DNS), ingress api nie dopuszcza db."
+    },
+    {
+      "prompt": "Napisz politykę pozwalającą kontrolerowi Ingress (namespace ingress-nginx, pody app.kubernetes.io/name=ingress-nginx) łączyć się z api:8080 w shop i wyjaśnij, czy potrzebna jest zmiana po stronie egress kontrolera.",
+      "hint": "AND w jednym elemencie.",
+      "solution": "ingress api: - from: - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}} podSelector: {matchLabels: {app.kubernetes.io/name: ingress-nginx}} ports: [{port: 8080, protocol: TCP}]. Egress kontrolera: tylko jeśli namespace ingress-nginx ma polityki egress (default deny) — wtedy trzeba dopuścić egress do shop:8080."
+    },
+    {
+      "prompt": "W klastrze produkcyjnym (Calico) po wdrożeniu polityk aplikacja zgłasza SocketTimeoutException: Connect timed out, a w k3s z laboratorium ten sam błąd konfiguracji dawał Connection refused (FAIL ConnectionRefusedError 4). Wyjaśnij i powiedz, jak to wpływa na diagnozę.",
+      "hint": "DROP vs REJECT.",
+      "solution": "Specyfikacja nie określa sposobu odrzucenia: kube-router (k3s) odpowiada odrzuceniem (refused), Calico/Cilium domyślnie porzucają pakiety (timeout). W klastrze z politykami „refused” nie musi znaczyć „nic nie słucha”, a „timeout” nie musi znaczyć „zapora sieciowa poza klastrem” — sprawdź polityki (kubectl get netpol w namespace źródła i celu, logi flow CNI)."
+    },
+    {
+      "prompt": "Zaplanuj wdrożenie default deny dla namespace z aplikacją Spring (Ingress, Prometheus, PostgreSQL w namespace data, Kafka w namespace kafka, API partnera 203.0.113.0/24:443, OTLP collector w observability:4317). Wypisz polityki allow.",
+      "hint": "Ingress i egress.",
+      "solution": "Ingress api: od ingress-nginx (AND) na 8080, od monitoring na port actuatora. Egress api: DNS (kube-dns UDP/TCP 53), data/postgres:5432, kafka/brokers:9093, observability/otel-collector:4317, ipBlock 203.0.113.0/24:443. Potem default-deny Ingress+Egress. Test macierzą i flow logami przed produkcją."
+    },
+    {
+      "prompt": "Ktoś chce zabezpieczyć bazę wyłącznie polityką Ingress (tylko api może się łączyć z db). Podaj dwa ryzyka, których to nie pokrywa.",
+      "hint": "Egress.",
+      "solution": "1) Przejęty pod db (lub api) może łączyć się dokądkolwiek: skanować klaster, wysyłać dane na zewnątrz, pobierać narzędzia — brak egress. 2) Inne przejęte pody mogą komunikować się między sobą i z Internetem — ingress bazy chroni tylko bazę. Pełna ochrona: default deny w obu kierunkach + egress gateway/FQDN dla ruchu zewnętrznego."
+    },
+    {
+      "prompt": "Polityka allow-dns z laboratorium dopuszcza UDP i TCP 53 do kube-dns. Co się stanie, jeśli dopuścisz tylko UDP 53, a aplikacja korzysta z rekordów TXT/SRV z dużymi odpowiedziami lub DNSSEC?",
+      "hint": "Truncation.",
+      "solution": "Odpowiedzi większe niż limit UDP (512 B bez EDNS, często ~1232 B) są obcinane (flaga TC), resolver ponawia po TCP 53 — zablokowane → błąd rozwiązywania lub długie timeouty tylko dla niektórych nazw (trudne do zdiagnozowania). Dlatego zawsze UDP i TCP 53."
+    },
+    {
+      "prompt": "Napisz test macierzy (jak w laboratorium) jako zadanie CI: lista oczekiwań i polecenie dla jednego wiersza.",
+      "hint": "kubectl exec + sonda.",
+      "solution": "Oczekiwania: frontend→api:8080 OK; frontend→db:5432 FAIL; api→db:5432 OK; db→api:8080 FAIL; other/intruz→api.shop:8080 FAIL; monitoring/prom→api.shop:8080 OK. Wiersz: kubectl -n shop exec frontend -- python3 -c \"<sonda>\" api 8080 → pierwsze słowo porównane z oczekiwaniem; każde odchylenie przerywa pipeline."
+    },
+    {
+      "prompt": "Porównaj NetworkPolicy, CiliumNetworkPolicy i AuthorizationPolicy (Istio) dla wymogu: „serwis billing może wywołać tylko GET /api/orders w serwisie orders, a wychodzić tylko do api.stripe.com”.",
+      "hint": "L3/L4 vs L7, FQDN.",
+      "solution": "NetworkPolicy: tylko billing → orders:8080 (L4) i egress po ipBlock (adresy Stripe się zmieniają — słabe). CiliumNetworkPolicy: L7 HTTP (method GET, path /api/orders) i egress toFQDNs api.stripe.com. AuthorizationPolicy Istio: autoryzacja po tożsamości SPIFFE billing, metodzie i ścieżce (L7, wymaga mesh); egress przez egress gateway z ServiceEntry dla api.stripe.com."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Wszystko widzi wszystko — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ingress od kontrolera Ingress do aplikacji",
+        "B": "Brak ingress z namespace monitoring na port metryk",
+        "C": "Brak NetworkPolicy",
+        "D": "Egress do CoreDNS zabroniony"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: faza 0.",
+      "code": "Pentest: z poda frontendu połączenie z bazą płatności w innym namespace."
+    },
+    {
+      "question": "Wszystko widzi wszystko — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Targets w Prometheus",
+        "B": "describe netpol, test z poda kontrolera",
+        "C": "nslookup z poda, kubectl get netpol",
+        "D": "Macierz połączeń z poda testowego"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: faza 0.",
+      "code": "Pentest: z poda frontendu połączenie z bazą płatności w innym namespace."
+    },
+    {
+      "question": "Wszystko widzi wszystko — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Default deny + allow wymaganych przepływów",
+        "B": "Allow z namespace kontrolera",
+        "C": "Polityka allow-dns (UDP i TCP 53)",
+        "D": "namespaceSelector monitoring"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: faza 0.",
+      "code": "Pentest: z poda frontendu połączenie z bazą płatności w innym namespace."
+    },
+    {
+      "question": "UnknownHostException po wdrożeniu polityk — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ingress z namespace monitoring na port metryk",
+        "B": "Egress do CoreDNS zabroniony",
+        "C": "Brak NetworkPolicy",
+        "D": "Brak ingress od kontrolera Ingress do aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: DNSFAIL.",
+      "code": "Po wprowadzeniu default deny aplikacje rzucają UnknownHostException."
+    },
+    {
+      "question": "UnknownHostException po wdrożeniu polityk — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nslookup z poda, kubectl get netpol",
+        "B": "describe netpol, test z poda kontrolera",
+        "C": "Macierz połączeń z poda testowego",
+        "D": "Targets w Prometheus"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: DNSFAIL.",
+      "code": "Po wprowadzeniu default deny aplikacje rzucają UnknownHostException."
+    },
+    {
+      "question": "UnknownHostException po wdrożeniu polityk — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Default deny + allow wymaganych przepływów",
+        "B": "Allow z namespace kontrolera",
+        "C": "Polityka allow-dns (UDP i TCP 53)",
+        "D": "namespaceSelector monitoring"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: DNSFAIL.",
+      "code": "Po wprowadzeniu default deny aplikacje rzucają UnknownHostException."
+    },
+    {
+      "question": "502 z Ingress po default deny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ingress z namespace monitoring na port metryk",
+        "B": "Brak ingress od kontrolera Ingress do aplikacji",
+        "C": "Brak NetworkPolicy",
+        "D": "Egress do CoreDNS zabroniony"
+      },
+      "correct": "B",
+      "explanation": "Zapomniany przepływ.",
+      "code": "Ingress zwraca 502, pody zdrowe."
+    },
+    {
+      "question": "502 z Ingress po default deny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nslookup z poda, kubectl get netpol",
+        "B": "Targets w Prometheus",
+        "C": "Macierz połączeń z poda testowego",
+        "D": "describe netpol, test z poda kontrolera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zapomniany przepływ.",
+      "code": "Ingress zwraca 502, pody zdrowe."
+    },
+    {
+      "question": "502 z Ingress po default deny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Default deny + allow wymaganych przepływów",
+        "B": "Allow z namespace kontrolera",
+        "C": "namespaceSelector monitoring",
+        "D": "Polityka allow-dns (UDP i TCP 53)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zapomniany przepływ.",
+      "code": "Ingress zwraca 502, pody zdrowe."
+    },
+    {
+      "question": "Prometheus bez metryk — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ingress z namespace monitoring na port metryk",
+        "B": "Brak ingress od kontrolera Ingress do aplikacji",
+        "C": "Brak NetworkPolicy",
+        "D": "Egress do CoreDNS zabroniony"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: prom → api.",
+      "code": "Po politykach znikają metryki aplikacji."
+    },
+    {
+      "question": "Prometheus bez metryk — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Macierz połączeń z poda testowego",
+        "B": "nslookup z poda, kubectl get netpol",
+        "C": "Targets w Prometheus",
+        "D": "describe netpol, test z poda kontrolera"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: prom → api.",
+      "code": "Po politykach znikają metryki aplikacji."
+    },
+    {
+      "question": "Prometheus bez metryk — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Polityka allow-dns (UDP i TCP 53)",
+        "B": "Default deny + allow wymaganych przepływów",
+        "C": "Allow z namespace kontrolera",
+        "D": "namespaceSelector monitoring"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: prom → api.",
+      "code": "Po politykach znikają metryki aplikacji."
+    },
+    {
+      "question": "Polityki nic nie blokują — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ingress od kontrolera Ingress do aplikacji",
+        "B": "Egress do CoreDNS zabroniony",
+        "C": "Brak NetworkPolicy",
+        "D": "CNI bez obsługi polityk"
+      },
+      "correct": "D",
+      "explanation": "Wymóg CNI.",
+      "code": "Default deny wdrożony, a ruch nadal przechodzi."
+    },
+    {
+      "question": "Polityki nic nie blokują — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe netpol, test z poda kontrolera",
+        "B": "nslookup z poda, kubectl get netpol",
+        "C": "Dokumentacja CNI, test macierzy",
+        "D": "Macierz połączeń z poda testowego"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wymóg CNI.",
+      "code": "Default deny wdrożony, a ruch nadal przechodzi."
+    },
+    {
+      "question": "Polityki nic nie blokują — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "CNI z politykami (Calico, Cilium)",
+        "B": "Allow z namespace kontrolera",
+        "C": "Default deny + allow wymaganych przepływów",
+        "D": "Polityka allow-dns (UDP i TCP 53)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wymóg CNI.",
+      "code": "Default deny wdrożony, a ruch nadal przechodzi."
+    },
+    {
+      "question": "Cały namespace zamiast jednego poda — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Egress do CoreDNS zabroniony",
+        "B": "Dwa elementy listy (OR) zamiast jednego (AND)",
+        "C": "Brak NetworkPolicy",
+        "D": "Brak ingress od kontrolera Ingress do aplikacji"
+      },
+      "correct": "B",
+      "explanation": "AND vs OR.",
+      "code": "Audyt: do bazy ma dostęp każdy pod z namespace payments."
+    },
+    {
+      "question": "Cały namespace zamiast jednego poda — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe netpol, test z poda kontrolera",
+        "B": "nslookup z poda, kubectl get netpol",
+        "C": "kubectl describe networkpolicy",
+        "D": "Macierz połączeń z poda testowego"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AND vs OR.",
+      "code": "Audyt: do bazy ma dostęp każdy pod z namespace payments."
+    },
+    {
+      "question": "Cały namespace zamiast jednego poda — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Polityka allow-dns (UDP i TCP 53)",
+        "B": "Allow z namespace kontrolera",
+        "C": "Default deny + allow wymaganych przepływów",
+        "D": "Jeden element z namespaceSelector i podSelector"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AND vs OR.",
+      "code": "Audyt: do bazy ma dostęp każdy pod z namespace payments."
+    },
+    {
+      "question": "Etykieta namespace jako przepustka — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Własne etykiety namespace’ów w selektorach",
+        "B": "Brak NetworkPolicy",
+        "C": "Brak ingress od kontrolera Ingress do aplikacji",
+        "D": "Egress do CoreDNS zabroniony"
+      },
+      "correct": "A",
+      "explanation": "Etykiety.",
+      "code": "Zespół dopisał swojemu namespace etykietę team=payments i uzyskał dostęp."
+    },
+    {
+      "question": "Etykieta namespace jako przepustka — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nslookup z poda, kubectl get netpol",
+        "B": "Historia zmian etykiet",
+        "C": "Macierz połączeń z poda testowego",
+        "D": "describe netpol, test z poda kontrolera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Etykiety.",
+      "code": "Zespół dopisał swojemu namespace etykietę team=payments i uzyskał dostęp."
+    },
+    {
+      "question": "Etykieta namespace jako przepustka — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Default deny + allow wymaganych przepływów",
+        "B": "Allow z namespace kontrolera",
+        "C": "kubernetes.io/metadata.name, kontrola uprawnień",
+        "D": "Polityka allow-dns (UDP i TCP 53)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Etykiety.",
+      "code": "Zespół dopisał swojemu namespace etykietę team=payments i uzyskał dostęp."
+    },
+    {
+      "question": "Tylko ingress — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak NetworkPolicy",
+        "B": "Brak ingress od kontrolera Ingress do aplikacji",
+        "C": "Egress do CoreDNS zabroniony",
+        "D": "Brak polityk egress"
+      },
+      "correct": "D",
+      "explanation": "Eksfiltracja.",
+      "code": "Przejęty pod wysłał dane na zewnątrz mimo polityk."
+    },
+    {
+      "question": "Tylko ingress — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi flow",
+        "B": "nslookup z poda, kubectl get netpol",
+        "C": "Macierz połączeń z poda testowego",
+        "D": "describe netpol, test z poda kontrolera"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Eksfiltracja.",
+      "code": "Przejęty pod wysłał dane na zewnątrz mimo polityk."
+    },
+    {
+      "question": "Tylko ingress — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Polityka allow-dns (UDP i TCP 53)",
+        "B": "Default deny egress, egress gateway",
+        "C": "Default deny + allow wymaganych przepływów",
+        "D": "Allow z namespace kontrolera"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Eksfiltracja.",
+      "code": "Przejęty pod wysłał dane na zewnątrz mimo polityk."
+    },
+    {
+      "question": "Refused zamiast timeout — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ingress od kontrolera Ingress do aplikacji",
+        "B": "Brak NetworkPolicy",
+        "C": "Różne implementacje odrzucenia",
+        "D": "Egress do CoreDNS zabroniony"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: refused.",
+      "code": "W klastrze k3s odrzucone połączenia dają Connection refused, w produkcji na Calico — timeout."
+    },
+    {
+      "question": "Refused zamiast timeout — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie objawów",
+        "B": "describe netpol, test z poda kontrolera",
+        "C": "nslookup z poda, kubectl get netpol",
+        "D": "Macierz połączeń z poda testowego"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: refused.",
+      "code": "W klastrze k3s odrzucone połączenia dają Connection refused, w produkcji na Calico — timeout."
+    },
+    {
+      "question": "Refused zamiast timeout — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Allow z namespace kontrolera",
+        "B": "Diagnoza z uwzględnieniem CNI",
+        "C": "Default deny + allow wymaganych przepływów",
+        "D": "Polityka allow-dns (UDP i TCP 53)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: refused.",
+      "code": "W klastrze k3s odrzucone połączenia dają Connection refused, w produkcji na Calico — timeout."
+    },
+    {
+      "question": "Webhook admission nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ingress od kontrolera Ingress do aplikacji",
+        "B": "Brak NetworkPolicy",
+        "C": "Egress do CoreDNS zabroniony",
+        "D": "Brak ingress od control plane"
+      },
+      "correct": "D",
+      "explanation": "Zapomniany przepływ.",
+      "code": "Po default deny w namespace webhooka API serwer nie może go wywołać."
+    },
+    {
+      "question": "Webhook admission nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe netpol, test z poda kontrolera",
+        "B": "Macierz połączeń z poda testowego",
+        "C": "Zdarzenia API serwera",
+        "D": "nslookup z poda, kubectl get netpol"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zapomniany przepływ.",
+      "code": "Po default deny w namespace webhooka API serwer nie może go wywołać."
+    },
+    {
+      "question": "Webhook admission nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Default deny + allow wymaganych przepływów",
+        "B": "Allow od adresów control plane (ipBlock/selector)",
+        "C": "Allow z namespace kontrolera",
+        "D": "Polityka allow-dns (UDP i TCP 53)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zapomniany przepływ.",
+      "code": "Po default deny w namespace webhooka API serwer nie może go wywołać."
+    },
+    {
+      "question": "API zewnętrzne zablokowane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak egress do adresów partnera",
+        "B": "Egress do CoreDNS zabroniony",
+        "C": "Brak NetworkPolicy",
+        "D": "Brak ingress od kontrolera Ingress do aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Egress.",
+      "code": "Aplikacja nie łączy się z API partnera po default deny egress."
+    },
+    {
+      "question": "API zewnętrzne zablokowane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nslookup z poda, kubectl get netpol",
+        "B": "Macierz połączeń z poda testowego",
+        "C": "describe netpol, test z poda kontrolera",
+        "D": "Test z poda"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Egress.",
+      "code": "Aplikacja nie łączy się z API partnera po default deny egress."
+    },
+    {
+      "question": "API zewnętrzne zablokowane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Default deny + allow wymaganych przepływów",
+        "B": "Allow z namespace kontrolera",
+        "C": "ipBlock, egress gateway lub FQDN (Cilium)",
+        "D": "Polityka allow-dns (UDP i TCP 53)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Egress.",
+      "code": "Aplikacja nie łączy się z API partnera po default deny egress."
+    },
+    {
+      "question": "hostNetwork omija polityki — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Egress do CoreDNS zabroniony",
+        "B": "Pody w sieci węzła poza polityką podów",
+        "C": "Brak NetworkPolicy",
+        "D": "Brak ingress od kontrolera Ingress do aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Wyjątek.",
+      "code": "Pod z hostNetwork: true ma dostęp mimo polityk."
+    },
+    {
+      "question": "hostNetwork omija polityki — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe netpol, test z poda kontrolera",
+        "B": "nslookup z poda, kubectl get netpol",
+        "C": "Macierz połączeń z poda testowego",
+        "D": "Spec poda"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wyjątek.",
+      "code": "Pod z hostNetwork: true ma dostęp mimo polityk."
+    },
+    {
+      "question": "hostNetwork omija polityki — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Unikać hostNetwork, polityki hosta w CNI",
+        "B": "Default deny + allow wymaganych przepływów",
+        "C": "Polityka allow-dns (UDP i TCP 53)",
+        "D": "Allow z namespace kontrolera"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wyjątek.",
+      "code": "Pod z hostNetwork: true ma dostęp mimo polityk."
+    },
+    {
+      "question": "Nowy namespace otwarty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak domyślnych polityk",
+        "B": "Brak ingress od kontrolera Ingress do aplikacji",
+        "C": "Brak NetworkPolicy",
+        "D": "Egress do CoreDNS zabroniony"
+      },
+      "correct": "A",
+      "explanation": "Automatyzacja.",
+      "code": "Nowy zespół dostał namespace bez polityk."
+    },
+    {
+      "question": "Nowy namespace otwarty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe netpol, test z poda kontrolera",
+        "B": "Macierz połączeń z poda testowego",
+        "C": "kubectl get netpol -n",
+        "D": "nslookup z poda, kubectl get netpol"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Automatyzacja.",
+      "code": "Nowy zespół dostał namespace bez polityk."
+    },
+    {
+      "question": "Nowy namespace otwarty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Allow z namespace kontrolera",
+        "B": "Default deny + allow wymaganych przepływów",
+        "C": "Polityka allow-dns (UDP i TCP 53)",
+        "D": "Szablon namespace z default deny (Kyverno/Gatekeeper)"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Automatyzacja.",
+      "code": "Nowy zespół dostał namespace bez polityk."
+    },
+    {
+      "question": "Odpowiedzi blokowane? — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ingress od kontrolera Ingress do aplikacji",
+        "B": "Polityki są stanowe",
+        "C": "Egress do CoreDNS zabroniony",
+        "D": "Brak NetworkPolicy"
+      },
+      "correct": "B",
+      "explanation": "Stanowość.",
+      "code": "Zespół boi się, że default deny zablokuje odpowiedzi."
+    },
+    {
+      "question": "Odpowiedzi blokowane? — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Macierz połączeń z poda testowego",
+        "B": "describe netpol, test z poda kontrolera",
+        "C": "Test połączenia",
+        "D": "nslookup z poda, kubectl get netpol"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stanowość.",
+      "code": "Zespół boi się, że default deny zablokuje odpowiedzi."
+    },
+    {
+      "question": "Odpowiedzi blokowane? — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Polityka allow-dns (UDP i TCP 53)",
+        "B": "Brak potrzeby reguł dla odpowiedzi",
+        "C": "Default deny + allow wymaganych przepływów",
+        "D": "Allow z namespace kontrolera"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stanowość.",
+      "code": "Zespół boi się, że default deny zablokuje odpowiedzi."
+    },
+    {
+      "question": "Health check LB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ingress od health checków (externalTrafficPolicy: Local)",
+        "B": "Brak NetworkPolicy",
+        "C": "Brak ingress od kontrolera Ingress do aplikacji",
+        "D": "Egress do CoreDNS zabroniony"
+      },
+      "correct": "A",
+      "explanation": "Chmura.",
+      "code": "Po politykach LB oznacza węzły jako niezdrowe."
+    },
+    {
+      "question": "Health check LB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nslookup z poda, kubectl get netpol",
+        "B": "describe netpol, test z poda kontrolera",
+        "C": "Macierz połączeń z poda testowego",
+        "D": "Logi LB"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Chmura.",
+      "code": "Po politykach LB oznacza węzły jako niezdrowe."
+    },
+    {
+      "question": "Health check LB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Default deny + allow wymaganych przepływów",
+        "B": "Polityka allow-dns (UDP i TCP 53)",
+        "C": "Allow z zakresów health checków",
+        "D": "Allow z namespace kontrolera"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Chmura.",
+      "code": "Po politykach LB oznacza węzły jako niezdrowe."
+    },
+    {
+      "question": "Polityka na złych etykietach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niezgodne etykiety",
+        "B": "Brak ingress od kontrolera Ingress do aplikacji",
+        "C": "Brak NetworkPolicy",
+        "D": "Egress do CoreDNS zabroniony"
+      },
+      "correct": "A",
+      "explanation": "Kontrakt etykiet.",
+      "code": "Polityka nie działa — pody mają app.kubernetes.io/name, polityka app."
+    },
+    {
+      "question": "Polityka na złych etykietach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe netpol, test z poda kontrolera",
+        "B": "kubectl get pods --show-labels",
+        "C": "Macierz połączeń z poda testowego",
+        "D": "nslookup z poda, kubectl get netpol"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontrakt etykiet.",
+      "code": "Polityka nie działa — pody mają app.kubernetes.io/name, polityka app."
+    },
+    {
+      "question": "Polityka na złych etykietach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Polityka allow-dns (UDP i TCP 53)",
+        "B": "Default deny + allow wymaganych przepływów",
+        "C": "Allow z namespace kontrolera",
+        "D": "Wspólny standard etykiet"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontrakt etykiet.",
+      "code": "Polityka nie działa — pody mają app.kubernetes.io/name, polityka app."
+    },
+    {
+      "question": "Filtrowanie po ścieżce HTTP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NetworkPolicy działa na L3/L4",
+        "B": "Brak ingress od kontrolera Ingress do aplikacji",
+        "C": "Egress do CoreDNS zabroniony",
+        "D": "Brak NetworkPolicy"
+      },
+      "correct": "A",
+      "explanation": "L7.",
+      "code": "Zespół chce pozwolić tylko na GET /api/orders."
+    },
+    {
+      "question": "Filtrowanie po ścieżce HTTP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "describe netpol, test z poda kontrolera",
+        "B": "Wymagania",
+        "C": "nslookup z poda, kubectl get netpol",
+        "D": "Macierz połączeń z poda testowego"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. L7.",
+      "code": "Zespół chce pozwolić tylko na GET /api/orders."
+    },
+    {
+      "question": "Filtrowanie po ścieżce HTTP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Allow z namespace kontrolera",
+        "B": "Default deny + allow wymaganych przepływów",
+        "C": "Polityka allow-dns (UDP i TCP 53)",
+        "D": "CiliumNetworkPolicy L7 lub AuthorizationPolicy mesh"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. L7.",
+      "code": "Zespół chce pozwolić tylko na GET /api/orders."
+    },
+    {
+      "question": "DNS tylko UDP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Egress do CoreDNS zabroniony",
+        "B": "Brak ingress od kontrolera Ingress do aplikacji",
+        "C": "Brak TCP 53 w allow-dns",
+        "D": "Brak NetworkPolicy"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: oba.",
+      "code": "Duże odpowiedzi DNS (DNSSEC) nie działają po politykach."
+    },
+    {
+      "question": "DNS tylko UDP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nslookup z poda, kubectl get netpol",
+        "B": "dig +tcp",
+        "C": "Macierz połączeń z poda testowego",
+        "D": "describe netpol, test z poda kontrolera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: oba.",
+      "code": "Duże odpowiedzi DNS (DNSSEC) nie działają po politykach."
+    },
+    {
+      "question": "DNS tylko UDP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Allow z namespace kontrolera",
+        "B": "Default deny + allow wymaganych przepływów",
+        "C": "UDP i TCP 53",
+        "D": "Polityka allow-dns (UDP i TCP 53)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: oba.",
+      "code": "Duże odpowiedzi DNS (DNSSEC) nie działają po politykach."
+    },
+    {
+      "question": "Zmiana po incydencie bez testu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak testów polityk",
+        "B": "Brak ingress od kontrolera Ingress do aplikacji",
+        "C": "Brak NetworkPolicy",
+        "D": "Egress do CoreDNS zabroniony"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Szybka poprawka polityki otworzyła dostęp do bazy dla całego klastra."
+    },
+    {
+      "question": "Zmiana po incydencie bez testu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nslookup z poda, kubectl get netpol",
+        "B": "Macierz połączeń z poda testowego",
+        "C": "describe netpol, test z poda kontrolera",
+        "D": "Diff i macierz"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Szybka poprawka polityki otworzyła dostęp do bazy dla całego klastra."
+    },
+    {
+      "question": "Zmiana po incydencie bez testu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Default deny + allow wymaganych przepływów",
+        "B": "Testy macierzy w CI",
+        "C": "Polityka allow-dns (UDP i TCP 53)",
+        "D": "Allow z namespace kontrolera"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Szybka poprawka polityki otworzyła dostęp do bazy dla całego klastra."
+    },
+    {
+      "question": "Diagnoza tylko po jednej stronie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Polityki po obu stronach połączenia",
+        "B": "Brak ingress od kontrolera Ingress do aplikacji",
+        "C": "Egress do CoreDNS zabroniony",
+        "D": "Brak NetworkPolicy"
+      },
+      "correct": "A",
+      "explanation": "Obie strony.",
+      "code": "Zespół sprawdził ingress celu, a blokuje egress źródła."
+    },
+    {
+      "question": "Diagnoza tylko po jednej stronie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Macierz połączeń z poda testowego",
+        "B": "describe netpol, test z poda kontrolera",
+        "C": "nslookup z poda, kubectl get netpol",
+        "D": "describe netpol w obu namespace’ach"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obie strony.",
+      "code": "Zespół sprawdził ingress celu, a blokuje egress źródła."
+    },
+    {
+      "question": "Diagnoza tylko po jednej stronie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Polityka allow-dns (UDP i TCP 53)",
+        "B": "Default deny + allow wymaganych przepływów",
+        "C": "Allow w egress źródła i ingress celu",
+        "D": "Allow z namespace kontrolera"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obie strony.",
+      "code": "Zespół sprawdził ingress celu, a blokuje egress źródła."
+    },
+    {
+      "question": "Co dzieje się z ruchem w klastrze bez NetworkPolicy?",
+      "options": {
+        "A": "Tylko w obrębie namespace",
+        "B": "Każdy pod może łączyć się z każdym",
+        "C": "Tylko przez Service",
+        "D": "Wszystko jest blokowane"
+      },
+      "correct": "B",
+      "explanation": "Domyślnie otwarte."
+    },
+    {
+      "question": "Co oznacza podSelector: {} w polityce?",
+      "options": {
+        "A": "Tylko pody bez etykiet",
+        "B": "Wszystkie pody w klastrze",
+        "C": "Żaden pod",
+        "D": "Wszystkie pody w namespace polityki"
+      },
+      "correct": "D",
+      "explanation": "Wybór."
+    },
+    {
+      "question": "Co robi polityka z policyTypes: [Ingress, Egress] i bez reguł?",
+      "options": {
+        "A": "Blokuje cały ruch wybranych podów w obu kierunkach",
+        "B": "Blokuje tylko DNS",
+        "C": "Otwiera ruch",
+        "D": "Nic"
+      },
+      "correct": "A",
+      "explanation": "Default deny."
+    },
+    {
+      "question": "Czy NetworkPolicy ma reguły deny?",
+      "options": {
+        "A": "Tylko w Calico",
+        "B": "Tylko dla egress",
+        "C": "Nie — polityki są addytywne (allow)",
+        "D": "Tak"
+      },
+      "correct": "C",
+      "explanation": "Standard K8s."
+    },
+    {
+      "question": "Czy trzeba dopuszczać ruch odpowiedzi?",
+      "options": {
+        "A": "Tak, zawsze",
+        "B": "Tylko dla egress",
+        "C": "Nie — polityki są stanowe",
+        "D": "Tylko dla UDP"
+      },
+      "correct": "C",
+      "explanation": "Stanowość."
+    },
+    {
+      "question": "Co oznacza jeden element from z namespaceSelector i podSelector?",
+      "options": {
+        "A": "OR",
+        "B": "AND: pody o etykiecie w pasujących namespace’ach",
+        "C": "Tylko namespace",
+        "D": "Tylko pod"
+      },
+      "correct": "B",
+      "explanation": "Najczęstszy błąd."
+    },
+    {
+      "question": "Co oznaczają dwa osobne elementy from?",
+      "options": {
+        "A": "Deny",
+        "B": "Błąd składni",
+        "C": "AND",
+        "D": "OR: dowolny z nich"
+      },
+      "correct": "D",
+      "explanation": "Dwa myślniki."
+    },
+    {
+      "question": "Jaką etykietę ma automatycznie każdy namespace (K8s 1.22+)?",
+      "options": {
+        "A": "kubernetes.io/metadata.name",
+        "B": "namespace",
+        "C": "k8s-app",
+        "D": "name"
+      },
+      "correct": "A",
+      "explanation": "Bezpieczna do selektorów."
+    },
+    {
+      "question": "Jakie porty trzeba dopuścić dla DNS w egress?",
+      "options": {
+        "A": "Tylko UDP 53",
+        "B": "TCP 443",
+        "C": "UDP 123",
+        "D": "UDP i TCP 53"
+      },
+      "correct": "D",
+      "explanation": "Duże odpowiedzi po TCP."
+    },
+    {
+      "question": "Kto egzekwuje NetworkPolicy?",
+      "options": {
+        "A": "CNI (lub kontroler polityk)",
+        "B": "CoreDNS",
+        "C": "kube-proxy",
+        "D": "API serwer"
+      },
+      "correct": "A",
+      "explanation": "Wymóg."
+    },
+    {
+      "question": "Czy sam flannel egzekwuje NetworkPolicy?",
+      "options": {
+        "A": "Tylko IPv6",
+        "B": "Nie",
+        "C": "Tak",
+        "D": "Tylko ingress"
+      },
+      "correct": "B",
+      "explanation": "k3s dodaje kube-router."
+    },
+    {
+      "question": "Do czego służy ipBlock?",
+      "options": {
+        "A": "Do podów",
+        "B": "Do portów",
+        "C": "Do adresów spoza klastra (CIDR z wyjątkami)",
+        "D": "Do namespace’ów"
+      },
+      "correct": "C",
+      "explanation": "Ruch zewnętrzny."
+    },
+    {
+      "question": "Czy NetworkPolicy filtruje ścieżki HTTP?",
+      "options": {
+        "A": "Nie — działa na L3/L4",
+        "B": "Tylko GET",
+        "C": "Tylko w kube-router",
+        "D": "Tak"
+      },
+      "correct": "A",
+      "explanation": "Rozszerzenia L7."
+    },
+    {
+      "question": "Jaki objaw odrzucenia dał kontroler kube-router w laboratorium?",
+      "options": {
+        "A": "Timeout 2 s",
+        "B": "Connection refused po kilku ms",
+        "C": "HTTP 403",
+        "D": "No route to host"
+      },
+      "correct": "B",
+      "explanation": "Implementacja."
+    },
+    {
+      "question": "Jaki objaw miały pody w fazie default deny przy próbie rozwiązania nazwy?",
+      "options": {
+        "A": "Sukces",
+        "B": "Connection refused",
+        "C": "Natychmiastowy NXDOMAIN",
+        "D": "DNSFAIL po ok. 5 s"
+      },
+      "correct": "D",
+      "explanation": "Timeout resolvera."
+    },
+    {
+      "question": "Czy intruz z namespace other połączył się z api w fazie 2?",
+      "options": {
+        "A": "Tylko po DNS",
+        "B": "Tak",
+        "C": "Nie",
+        "D": "Tylko UDP"
+      },
+      "correct": "C",
+      "explanation": "Brak reguły."
+    },
+    {
+      "question": "Czy prom z namespace monitoring połączył się z api w fazie 2?",
+      "options": {
+        "A": "Tylko przez Ingress",
+        "B": "Nie",
+        "C": "Tak",
+        "D": "Tylko po IP"
+      },
+      "correct": "C",
+      "explanation": "namespaceSelector."
+    },
+    {
+      "question": "Czy frontend połączył się z db w fazie 2?",
+      "options": {
+        "A": "Tylko przez api",
+        "B": "Tak",
+        "C": "Tylko po IP",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Brak egress i ingress."
+    },
+    {
+      "question": "Ile polityk było w namespace shop po fazie 2?",
+      "options": {
+        "A": "10",
+        "B": "6",
+        "C": "1",
+        "D": "2"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co trzeba sprawdzić przy diagnozie zablokowanego połączenia?",
+      "options": {
+        "A": "Egress źródła i ingress celu",
+        "B": "Tylko ingress celu",
+        "C": "Tylko DNS",
+        "D": "Tylko Service"
+      },
+      "correct": "A",
+      "explanation": "Obie strony."
+    },
+    {
+      "question": "Co zablokowało DNS w shop?",
+      "options": {
+        "A": "Awaria CoreDNS",
+        "B": "Zły Service",
+        "C": "Default deny egress (także do kube-dns)",
+        "D": "Ingress"
+      },
+      "correct": "C",
+      "explanation": "Egress.",
+      "code": "Faza 1 (default deny) w laboratorium:\nfrontend->api:8080 → DNSFAIL 5008 (5008 ms)\nfrontend->db:5432 → DNSFAIL 5009 (5009 ms)\napi->db:5432 → DNSFAIL 5007 (5007 ms)\ndb->api:8080 → DNSFAIL 5007 (5007 ms)\nintruz->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nprom->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nintruz->db.shop:5432 → FAIL ConnectionRefusedError (5 ms)\nDlaczego pody w shop zgłaszają DNSFAIL, a intruz i prom — ConnectionRefusedError?"
+    },
+    {
+      "question": "Dlaczego intruz rozwiązał nazwę?",
+      "options": {
+        "A": "Jego namespace nie ma polityk egress",
+        "B": "DNS jest w shop",
+        "C": "Ma uprawnienia admina",
+        "D": "Używa IP"
+      },
+      "correct": "A",
+      "explanation": "Polityka jest per namespace.",
+      "code": "Faza 1 (default deny) w laboratorium:\nfrontend->api:8080 → DNSFAIL 5008 (5008 ms)\nfrontend->db:5432 → DNSFAIL 5009 (5009 ms)\napi->db:5432 → DNSFAIL 5007 (5007 ms)\ndb->api:8080 → DNSFAIL 5007 (5007 ms)\nintruz->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nprom->api.shop:8080 → FAIL ConnectionRefusedError (5 ms)\nintruz->db.shop:5432 → FAIL ConnectionRefusedError (5 ms)\nDlaczego pody w shop zgłaszają DNSFAIL, a intruz i prom — ConnectionRefusedError?"
+    },
+    {
+      "question": "Co oznacza jeden element z oboma selektorami?",
+      "options": {
+        "A": "Deny",
+        "B": "AND",
+        "C": "Nic",
+        "D": "OR"
+      },
+      "correct": "B",
+      "explanation": "Ten sam element.",
+      "code": "Polityka api-ingress z laboratorium ma dwa elementy from: podSelector app=frontend oraz namespaceSelector monitoring. Co by się zmieniło, gdyby zapisać je w jednym elemencie?"
+    },
+    {
+      "question": "Kto miałby dostęp przy AND?",
+      "options": {
+        "A": "Wszyscy w monitoring",
+        "B": "intruz",
+        "C": "frontend z shop",
+        "D": "Pody app=frontend w namespace monitoring (tu: nikt)"
+      },
+      "correct": "D",
+      "explanation": "Przecięcie.",
+      "code": "Polityka api-ingress z laboratorium ma dwa elementy from: podSelector app=frontend oraz namespaceSelector monitoring. Co by się zmieniło, gdyby zapisać je w jednym elemencie?"
+    },
+    {
+      "question": "Która polityka blokuje egress frontendu do db?",
+      "options": {
+        "A": "api-ingress",
+        "B": "db-ingress tylko",
+        "C": "frontend-egress (tylko api:8080) + default-deny",
+        "D": "allow-dns"
+      },
+      "correct": "C",
+      "explanation": "Egress źródła.",
+      "code": "Faza 2: frontend->db:5432 → FAIL ConnectionRefusedError (4 ms); db->api:8080 → FAIL ConnectionRefusedError (4 ms). Które polityki odrzucają każdy z tych przepływów (wskaż egress źródła i ingress celu)?"
+    },
+    {
+      "question": "Czy db może inicjować połączenia do api?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak",
+        "C": "Tylko UDP",
+        "D": "Tylko po DNS"
+      },
+      "correct": "A",
+      "explanation": "Brak egress db.",
+      "code": "Faza 2: frontend->db:5432 → FAIL ConnectionRefusedError (4 ms); db->api:8080 → FAIL ConnectionRefusedError (4 ms). Które polityki odrzucają każdy z tych przepływów (wskaż egress źródła i ingress celu)?"
+    },
+    {
+      "question": "Ile elementów from użyć dla „pody X w namespace Y”?",
+      "options": {
+        "A": "Zero",
+        "B": "Trzy",
+        "C": "Dwa",
+        "D": "Jeden (AND)"
+      },
+      "correct": "D",
+      "explanation": "Przecięcie.",
+      "code": "Napisz politykę pozwalającą kontrolerowi Ingress (namespace ingress-nginx, pody app.kubernetes.io/name=ingress-nginx) łączyć się z api:8080 w shop i wyjaśnij, czy potrzebna jest zmiana po stronie egress kontrolera."
+    },
+    {
+      "question": "Kiedy trzeba zmienić egress kontrolera?",
+      "options": {
+        "A": "Nigdy",
+        "B": "Gdy jego namespace ma polityki egress",
+        "C": "Tylko w k3s",
+        "D": "Zawsze"
+      },
+      "correct": "B",
+      "explanation": "Obie strony.",
+      "code": "Napisz politykę pozwalającą kontrolerowi Ingress (namespace ingress-nginx, pody app.kubernetes.io/name=ingress-nginx) łączyć się z api:8080 w shop i wyjaśnij, czy potrzebna jest zmiana po stronie egress kontrolera."
+    },
+    {
+      "question": "Jaki objaw daje Calico domyślnie?",
+      "options": {
+        "A": "Refused",
+        "B": "HTTP 403",
+        "C": "Timeout (DROP)",
+        "D": "No route"
+      },
+      "correct": "C",
+      "explanation": "Implementacja.",
+      "code": "W klastrze produkcyjnym (Calico) po wdrożeniu polityk aplikacja zgłasza SocketTimeoutException: Connect timed out, a w k3s z laboratorium ten sam błąd konfiguracji dawał Connection refused (FAIL ConnectionRefusedError 4). Wyjaśnij i powiedz, jak to wpływa na diagnozę."
+    },
+    {
+      "question": "Co sprawdzić przy refused w klastrze z politykami?",
+      "options": {
+        "A": "Tylko certyfikat",
+        "B": "Tylko DNS",
+        "C": "Tylko ss w podzie",
+        "D": "NetworkPolicy obu stron"
+      },
+      "correct": "D",
+      "explanation": "Nie tylko „nic nie słucha”.",
+      "code": "W klastrze produkcyjnym (Calico) po wdrożeniu polityk aplikacja zgłasza SocketTimeoutException: Connect timed out, a w k3s z laboratorium ten sam błąd konfiguracji dawał Connection refused (FAIL ConnectionRefusedError 4). Wyjaśnij i powiedz, jak to wpływa na diagnozę."
+    },
+    {
+      "question": "Jak dopuścić API partnera?",
+      "options": {
+        "A": "ipBlock 203.0.113.0/24 port 443",
+        "B": "Nie da się",
+        "C": "namespaceSelector",
+        "D": "podSelector"
+      },
+      "correct": "A",
+      "explanation": "Ruch zewnętrzny.",
+      "code": "Zaplanuj wdrożenie default deny dla namespace z aplikacją Spring (Ingress, Prometheus, PostgreSQL w namespace data, Kafka w namespace kafka, API partnera 203.0.113.0/24:443, OTLP collector w observability:4317). Wypisz polityki allow."
+    },
+    {
+      "question": "Co wdrożyć na końcu?",
+      "options": {
+        "A": "Ingress",
+        "B": "default-deny",
+        "C": "allow-dns",
+        "D": "monitoring"
+      },
+      "correct": "B",
+      "explanation": "Najpierw allow.",
+      "code": "Zaplanuj wdrożenie default deny dla namespace z aplikacją Spring (Ingress, Prometheus, PostgreSQL w namespace data, Kafka w namespace kafka, API partnera 203.0.113.0/24:443, OTLP collector w observability:4317). Wypisz polityki allow."
+    },
+    {
+      "question": "Czego nie blokuje polityka tylko Ingress?",
+      "options": {
+        "A": "DNS",
+        "B": "Service",
+        "C": "Ruchu do bazy",
+        "D": "Ruchu wychodzącego z podów"
+      },
+      "correct": "D",
+      "explanation": "Egress.",
+      "code": "Ktoś chce zabezpieczyć bazę wyłącznie polityką Ingress (tylko api może się łączyć z db). Podaj dwa ryzyka, których to nie pokrywa."
+    },
+    {
+      "question": "Co ogranicza eksfiltrację?",
+      "options": {
+        "A": "Default deny egress",
+        "B": "Readiness",
+        "C": "Ingress only",
+        "D": "NodePort"
+      },
+      "correct": "A",
+      "explanation": "Kierunek.",
+      "code": "Ktoś chce zabezpieczyć bazę wyłącznie polityką Ingress (tylko api może się łączyć z db). Podaj dwa ryzyka, których to nie pokrywa."
+    },
+    {
+      "question": "Co robi resolver po odpowiedzi z flagą TC?",
+      "options": {
+        "A": "Ignoruje",
+        "B": "Używa cache",
+        "C": "Ponawia zapytanie po TCP",
+        "D": "Zwraca NXDOMAIN"
+      },
+      "correct": "C",
+      "explanation": "Truncation.",
+      "code": "Polityka allow-dns z laboratorium dopuszcza UDP i TCP 53 do kube-dns. Co się stanie, jeśli dopuścisz tylko UDP 53, a aplikacja korzysta z rekordów TXT/SRV z dużymi odpowiedziami lub DNSSEC?"
+    },
+    {
+      "question": "Jakie porty dopuścić?",
+      "options": {
+        "A": "TCP 853",
+        "B": "UDP i TCP 53",
+        "C": "UDP 5353",
+        "D": "Tylko UDP 53"
+      },
+      "correct": "B",
+      "explanation": "Oba.",
+      "code": "Polityka allow-dns z laboratorium dopuszcza UDP i TCP 53 do kube-dns. Co się stanie, jeśli dopuścisz tylko UDP 53, a aplikacja korzysta z rekordów TXT/SRV z dużymi odpowiedziami lub DNSSEC?"
+    },
+    {
+      "question": "Które wyniki są błędem testu?",
+      "options": {
+        "A": "Tylko FAIL",
+        "B": "Każde odchylenie od oczekiwania (OK zamiast FAIL i odwrotnie)",
+        "C": "Żadne",
+        "D": "Tylko OK"
+      },
+      "correct": "B",
+      "explanation": "Obie strony.",
+      "code": "Napisz test macierzy (jak w laboratorium) jako zadanie CI: lista oczekiwań i polecenie dla jednego wiersza."
+    },
+    {
+      "question": "Skąd uruchamiać próby?",
+      "options": {
+        "A": "Z API serwera",
+        "B": "Z laptopa",
+        "C": "Z podów z tymi samymi etykietami co aplikacje",
+        "D": "Z węzła"
+      },
+      "correct": "C",
+      "explanation": "Selektory.",
+      "code": "Napisz test macierzy (jak w laboratorium) jako zadanie CI: lista oczekiwań i polecenie dla jednego wiersza."
+    },
+    {
+      "question": "Które narzędzie standardowe nie filtruje po ścieżce HTTP?",
+      "options": {
+        "A": "Wszystkie filtrują",
+        "B": "AuthorizationPolicy",
+        "C": "CiliumNetworkPolicy",
+        "D": "NetworkPolicy"
+      },
+      "correct": "D",
+      "explanation": "L3/L4.",
+      "code": "Porównaj NetworkPolicy, CiliumNetworkPolicy i AuthorizationPolicy (Istio) dla wymogu: „serwis billing może wywołać tylko GET /api/orders w serwisie orders, a wychodzić tylko do api.stripe.com”."
+    },
+    {
+      "question": "Jak dopuścić egress po nazwie domeny w Cilium?",
+      "options": {
+        "A": "toFQDNs",
+        "B": "hostAliases",
+        "C": "namespaceSelector",
+        "D": "ipBlock"
+      },
+      "correct": "A",
+      "explanation": "FQDN.",
+      "code": "Porównaj NetworkPolicy, CiliumNetworkPolicy i AuthorizationPolicy (Istio) dla wymogu: „serwis billing może wywołać tylko GET /api/orders w serwisie orders, a wychodzić tylko do api.stripe.com”."
+    }
+  ]
 }
