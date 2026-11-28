@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss: wszystko pada naraz",
+      "body": "Zgłoszenie z poniedziałku: „Sklep nie działa dla nikogo”. Architektura: przeglądarka → Caddy 2 (TLS, reverse proxy) → aplikacja Spring Boot 3.4 z pulą Hikari → PostgreSQL 18 z TLS (sslmode=verify-full). W weekend „porządkowano konfigurację”: zmiana nazw usług, portów, certyfikatów, timeoutów i rozmiaru puli. Nikt nie wie dokładnie, co zmieniono.\n\nTo zadanie łączy całą część I kursu: DNS (05), porty i gniazda (04, 09/02), routing (03, 09/01), TLS i certyfikaty (06), timeouty proxy (11/02, 11/04) i pule połączeń (10/04, 11/04). Laboratorium odtwarza system na prawdziwych kontenerach w trzech sieciach (front, back, data) z sześcioma ukrytymi usterkami, które maskują się nawzajem. Driver działa jak dyżurny: objaw → dowód → jedna poprawka → ponowny test, aż test e2e przejdzie także pod obciążeniem. Kategorii usterek nie podajemy z góry — ustal je z dowodów.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Usterki maskujące się nawzajem",
+      "body": "W systemie warstwowym pierwsza usterka na ścieżce żądania ukrywa wszystkie kolejne: dopóki proxy nie rozwiąże nazwy backendu, nie dowiesz się, że backend słucha na złym porcie; dopóki proxy ucina żądania po 1 s, nie zobaczysz, że aplikacja nie może połączyć się z bazą. Dlatego nie wolno zakładać, że „naprawiliśmy przyczynę”, gdy kod błędu się zmienił — zmiana objawu to postęp, nie koniec.\n\nW laboratorium kolejne objawy dla /api/orders: 502 po 3,0 s → 502 po 0,0 s → 504 po 1,0 s → 500 po 4,4 s → 500 po 4,7 s → pod obciążeniem 500 po 1,0 s → 200. Sześć usterek, pięć różnych objawów, a dwa ostatnie problemy (trasa i certyfikat bazy) przez długi czas wyglądały jak zwykły timeout proxy.",
+      "code": null,
+      "image": "netsec/ns11-07-1.svg",
+      "imageAlt": "System i sieci. front: klient curl: Caddy TLS internal: shop.lab.test. back: Caddy → Spring: shop-app:8080: Hikari. data: Spring → PostgreSQL: db:5432 TLS: verify-full. Sześć ukrytych usterek, które się maskują."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Cebula i latarka",
+      "body": "Diagnoza takiego incydentu przypomina obieranie cebuli z latarką: każda warstwa (DNS, port, timeout, trasa, TLS, pula) zasłania następną, a latarka (log, polecenie diagnostyczne) świeci tylko na warstwę, którą właśnie odsłoniłeś. Nie zgadujesz, co jest pod spodem — zdejmujesz jedną warstwę z dowodem w ręku, zapisujesz, co zobaczyłeś, i świecisz dalej. Kto próbuje zerwać wszystko naraz („restartujmy wszystko i podnieśmy timeouty”), traci informację, która warstwa była którą.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Oś czasu incydentu",
+      "body": "Czasy w sekundach od startu laboratorium:\n\n17,3 s — start\n26,8 s — objaw (dns)\n26,8 s — dowód (dns)\n28,7 s — poprawka (dns)\n29,2 s — objaw (port)\n29,2 s — dowód (port)\n40 s — poprawka (port)\n42,3 s — objaw (timeout)\n42,3 s — dowód (timeout)\n44 s — poprawka (timeout)\n53,9 s — objaw (route)\n53,9 s — dowód (route)\n54,2 s — poprawka (route)\n60,7 s — objaw (cert)\n60,7 s — dowód (cert)\n63,9 s — poprawka (cert)\n67,4 s — objaw (pool)\n67,5 s — dowód (pool)\n77,7 s — poprawka (pool)\n82,1 s — test e2e\n\nKażda poprawka trwała kilka sekund, bo dowód wskazywał konkretną warstwę. Najdłuższe kroki to restart aplikacji (zmiana portu, rozmiaru puli) — JVM startuje kilka sekund, co w produkcji przy rolling update oznacza minuty.",
+      "code": null,
+      "image": "netsec/ns11-07-2.svg",
+      "imageAlt": "Kolejne objawy. DNS: 502 po ~3 s: NXDOMAIN: port: 502 w 5 ms. Timeout proxy: 504 równo 1 s: maskuje bazę: log aplikacji pusty. Baza: 500 NoRouteToHost: 500 hostname verify: pod obciążeniem: pula. Zmiana objawu = odsłonięta warstwa."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Usterki 1–2: DNS i port (502)",
+      "body": "Pierwszy objaw: 502 po 3,0 s. Caddy: „dial tcp: lookup shop-api: i/o timeout”; z kontenera Caddy: „Server: 127.0.0.11 Address: 127.0.0.11:53 ** server can't find shop-api: NXDOMAIN ** server can't find shop-ap”. Po poprawce nazwy: 502 po 0,0 s, „dial tcp 10.117.2.2:8080: connect: connection refused”, a w przestrzeni sieciowej aplikacji: „LISTEN 0 100 *:8081 *:*”.",
+      "code": "# 1. DNS — nazwa w konfiguracji proxy nie istnieje\ndocker exec caddy nslookup shop-api          # NXDOMAIN (DNS Dockera 127.0.0.11)\n# Caddyfile:  reverse_proxy shop-api:8080  →  reverse_proxy shop-app:8080\n# (502 po ~3 s — Caddy czekał na odpowiedź resolvera)\n\n# 2. Port — proxy łączy się z 8080, aplikacja słucha na 8081\ndocker run --rm --network container:app netsec-ns09:2 ss -tln     # *:8081\n# connection refused w 5 ms → RST, port zamknięty, host żywy\n# poprawka: SERVER_PORT=8080 (port jest kontraktem usługi, nie szczegółem wdrożenia)"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Boss Lab od zgłoszenia do testu e2e",
+      "body": "Driver Pythona tworzy trzy sieci, certyfikaty (CA bazy, certyfikat „db-legacy.lab” i poprawny „db”), PostgreSQL 18 z ssl=on, aplikację z JDBC verify-full i pulą Hikari, Caddy z tls internal i klienta curl ufającego lokalnemu CA Caddy.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns11_07_boss_lab.py\n\ndns      orders 502 po 3,0 s   report 502 po 3,0 s   | dial tcp: lookup shop-api: i/o timeout:  ; Server: 127.0.0.11 Address: 127.0.0.11:53 ** server can't find shop-api: NXDOMAI\nport     orders 502 po 0,0 s   report 502 po 0,0 s   | dial tcp 10.117.2.2:8080: connect: connection refused:  ; LISTEN 0 100 *:8081 *:*\ntimeout  orders 504 po 1,0 s   report 504 po 1,0 s   | net/http: timeout awaiting response headers: \nroute    orders 500 po 4,4 s   report 504 po 5,0 s   | java.net.NoRouteToHostException: No route to host (connect failed) ; 10.117.3.10 via 10.117.3.254 dev eth1 src 10.117.3.2 uid 0 \ncert     orders 500 po 4,7 s   report 500 po 1,1 s   | org.postgresql.util.PSQLException: The hostname db could not be verified by host ; subject=CN=db-legacy.lab | Verify return code: 62 (hostname mismatch)\npool     orders 500 po 1,0 s   report 200 po 2,0 s   | java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not avail\n\ne2e: orders 200, report 200; pod obciążeniem (4 raporty równolegle + lista): 6/6 × 200\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Metoda: jedna warstwa naraz",
+      "body": "1. Zapisz zgłoszenie i czas, zamroź zmiany (nikt nie „poprawia na ślepo”).\n2. Odtwórz objaw tą samą drogą co użytkownik (przez proxy, z TLS) i zanotuj kod oraz czas — czas mówi dużo: 3 s (resolver), 5 ms (RST), równo 1 s (timeout proxy), ~4 s (próby połączenia).\n3. Idź od klienta w głąb: log proxy (błąd z warstwą: lookup, dial, timeout), potem przestrzeń sieciowa aplikacji (ss, ip route get, nslookup), potem log aplikacji (root cause wyjątku), potem baza (openssl s_client -starttls postgres, pg_isready).\n4. Jedna poprawka na raz, z dowodem przed i po.\n5. Powtórz test — nowy objaw to nowa warstwa, nie porażka.\n6. Test e2e pojedynczy i pod obciążeniem (część usterek, jak pula, ujawnia się dopiero przy współbieżności).\n7. Artefakty: oś czasu, dowody, poprawki, test e2e, wnioski (dlaczego monitoring nie złapał każdej warstwy).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Usterka 3: timeout, który ukrywał bazę",
+      "body": "Po naprawie portu oba endpointy zwracały 504 po 1,0 s, a Caddy logował „net/http: timeout awaiting response headers”. Kusząca diagnoza: „baza jest wolna”. Ale lista zamówień to count(*) na 42 wierszach — nie ma prawa trwać sekundy. Równe 1,00 s przy różnych endpointach to podpis timeoutu proxy (response_header_timeout 1s), nie czasu pracy aplikacji. Raport legalnie trwa 1,5 s (pg_sleep), więc timeout proxy musi być dłuższy niż najdłuższa dozwolona operacja (budżety czasu, 11/04).\n\nPo podniesieniu timeoutu do 5 s objaw się zmienił: 500 po 4,4 s z treścią błędu Springa — teraz proxy czekało wystarczająco długo, by aplikacja sama zgłosiła błąd bazy. Log aplikacji w czasie poprzedniego kroku był pusty: żądania wciąż czekały na połączenie z bazą, gdy proxy je ucinało.",
+      "code": null,
+      "image": "netsec/ns11-07-3.svg",
+      "imageAlt": "Metoda. Odtwórz: drogą użytkownika: kod i czas: zapisz. Od klienta w głąb: log proxy: ss, ip route get: log aplikacji, s_client. Jedna poprawka: dowód przed i po: powtórz test: e2e + obciążenie. Oś czasu i artefakty."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Usterki 4–5: trasa i certyfikat bazy (500)",
+      "body": "Trasa: root cause w logu aplikacji „java.net.NoRouteToHostException: No route to host (connect failed)”, a ip route get w przestrzeni aplikacji: „10.117.3.10 via 10.117.3.254 dev eth1 src 10.117.3.2 uid 0” — trasa hosta /32 do bazy przez nieistniejącą bramę (ARP bez odpowiedzi → EHOSTUNREACH po kilku sekundach). Taka trasa zostaje po starym VPN, sidecarze lub ręcznym „teście”; wygrywa z trasą podsieci, bo jest dłuższym prefiksem (03/03). Poprawka: usunięcie trasy, w produkcji — w źródle (skrypt, CNI, konfiguracja hosta).\n\nCertyfikat: następny objaw 500 po 4,7 s, przyczyna „org.postgresql.util.PSQLException: The hostname db could not be verified by hostnameverifier PgjdbcHostnameVerifier.”, potwierdzona niezależnie: „subject=CN=db-legacy.lab | Verify return code: 62 (hostname mismatch)”. Certyfikat bazy wystawiono dla db-legacy.lab, aplikacja łączy się z db i słusznie (verify-full) odmawia. Poprawka to nowy certyfikat z SAN DNS:db — nie obniżenie sslmode do require, które wyłącza weryfikację tożsamości serwera (06/05).",
+      "code": null,
+      "image": "netsec/ns11-07-4.svg",
+      "imageAlt": "Poprawki u źródła. Proxy: shop-app:8080: timeout 5 s: > najdłuższy raport. Sieć i TLS: usuń trasę /32: certyfikat SAN DNS:db: verify-full zostaje. Pula: MAXIMUMPOOLSIZE=10: bulkhead raportów: alert pending > 0. Relaxed binding: bez podkreślników w nazwie właściwości."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Usterka 6: pula, której nie widać przy jednym żądaniu",
+      "body": "Po pięciu poprawkach pojedynczy test przechodził. Dopiero cztery raporty równolegle z listą zamówień pokazały 500 po 1,0 s i „java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 1000ms (total=2, active=2, idle=0, waiting=0)”: maximum-pool-size=2, każdy raport trzyma połączenie 1,5 s, a lista czeka 1 s (connection-timeout) i dostaje wyjątek. Pierwotna konfiguracja zawierała też pułapkę Spring Boot: zmienne SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE i SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT są przez relaxed binding czytane jako maximum.pool.size i connection.timeout — pierwsza jest ignorowana bez ostrzeżenia, a druga każe Springowi wiązać właściwość „connection”, co wywołuje getConnection() już przy starcie (aplikacja nie wstała przy niedostępnej bazie). Poprawne nazwy: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE, SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT.\n\nPoprawka: pula 10 (rozmiar z liczby równoczesnych zapytań, nie „im więcej, tym lepiej”), a dla raportów osobny limit współbieżności (bulkhead), żeby wolne operacje nie zabierały połączeń szybkim. Wynik pod obciążeniem: 6/6 odpowiedzi 200.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Dlaczego monitoring nie złapał tego wcześniej",
+      "body": "Liveness aplikacji była zielona przez cały incydent (proces działał), health check Caddy nie był skonfigurowany, a /actuator/health z bazą nie był podłączony do żadnego alertu. Każda warstwa potrzebuje sondy, która ją sprawdza: syntetyczny test przez proxy z TLS (jak e2e w laboratorium) wykryłby objaw w minutę; alert na błąd połączenia z bazą (hikaricp.connections.timeout, logi PSQLException) i na wygasające/niezgodne certyfikaty; test obciążeniowy w CI wykryłby pulę; walidacja konfiguracji (nazwy usług, porty, poprawne klucze właściwości) przed wdrożeniem wykryłaby trzy z sześciu usterek bez uruchamiania czegokolwiek.\n\nW post-mortem nie szukaj winnego „porządków”, tylko luk: brak przeglądu zmian infrastruktury, brak smoke testu po wdrożeniu, brak kontraktu portów i nazw, brak alertów na warstwy pod aplikacją.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Reakcje, które pogarszają incydent",
+      "body": "Zgadywanie, wiele zmian naraz, obniżanie bezpieczeństwa, by „zadziałało”.",
+      "code": "# „pewnie baza” — restart bazy w godzinach szczytu (objaw: 502 z DNS proxy)\n# podniesienie wszystkich timeoutów do 300 s naraz       → maskuje kolejne warstwy, wątki wiszą\n# sslmode=require zamiast nowego certyfikatu              → brak weryfikacji tożsamości bazy (MITM)\n# hikari maximum-pool-size=200                            → baza dostaje 200 × N instancji połączeń\n# jednoczesna zmiana DNS, portu i puli + jeden restart    → nie wiadomo, co pomogło\n# brak notatek → post-mortem z pamięci\nSPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=10           # ignorowane przez relaxed binding!"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Poprawki i test e2e",
+      "body": "Każda poprawka u źródła, potem test tą samą drogą co użytkownik, także pod obciążeniem.",
+      "code": "# 1 DNS:     reverse_proxy shop-app:8080            (nazwa z rejestru usług)\n# 2 Port:    SERVER_PORT=8080                       (kontrakt usługi)\n# 3 Timeout: response_header_timeout 5s            (> najdłuższy dozwolony raport 1,5 s)\n# 4 Trasa:   ip route del 10.117.3.10/32           (usunięte u źródła konfiguracji)\n# 5 TLS:     certyfikat bazy z SAN DNS:db, sslmode=verify-full zostaje\n# 6 Pula:    SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=10, CONNECTIONTIMEOUT=1000, bulkhead dla raportów\n\n# test e2e (przez proxy, z weryfikacją TLS)\ncurl --cacert root.crt --resolve shop.lab.test:443:10.117.1.10 https://shop.lab.test/api/orders   # 200\n# + 4 × /api/report równolegle + /api/orders                                                      # wszystkie 200\n# syntetyk co minutę z alertem, test obciążeniowy w CI, walidacja konfiguracji przed wdrożeniem"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Sześć usterek w łańcuchu Caddy → Spring → PostgreSQL dało kolejno: 502 po ~3 s (DNS, NXDOMAIN), 502 w 5 ms (port, connection refused), 504 równo po 1 s (timeout proxy maskujący bazę), 500 z NoRouteToHostException (trasa /32 przez nieistniejącą bramę), 500 z PgjdbcHostnameVerifier (certyfikat dla innej nazwy), 500 tylko pod obciążeniem (pula 2 i connection-timeout 1 s). Czas odpowiedzi to dowód; idź od klienta w głąb, jedna poprawka naraz; zmiana objawu to postęp. Nie obniżaj bezpieczeństwa (sslmode), nie podnoś wszystkich timeoutów. Relaxed binding: MAXIMUMPOOLSIZE, nie MAXIMUM_POOL_SIZE. Test e2e przez proxy, także pod obciążeniem.\n\nŹródła:\nCaddy: reverse_proxy transport (response_header_timeout) — https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#transports\nCaddy: tls internal i lokalne CA — https://caddyserver.com/docs/caddyfile/directives/tls\nPostgreSQL JDBC: SSL (sslmode=verify-full, sslrootcert) — https://jdbc.postgresql.org/documentation/ssl/\nPostgreSQL: Secure TCP/IP Connections with SSL — https://www.postgresql.org/docs/current/ssl-tcp.html\nHikariCP: konfiguracja i rozmiar puli — https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing\nSpring Boot: Relaxed Binding ze zmiennych środowiskowych — https://docs.spring.io/spring-boot/reference/features/external-config.html#features.external-config.typesafe-configuration-properties.relaxed-binding.environment-variables\nGoogle SRE Book: Effective Troubleshooting — https://sre.google/sre-book/effective-troubleshooting/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "502 po 3 s — przygotuj analizę i test poprawki.\nWszystkie żądania 502 po około 3 sekundach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: usterka 1.",
+      "solution": "Wniosek: Proxy nie rozwiązuje nazwy backendu.\nSprawdzenie: Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy.\nOdbiór: Poprawna nazwa usługi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "502 natychmiast — przygotuj analizę i test poprawki.\n502 w kilka milisekund.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: usterka 2.",
+      "solution": "Wniosek: Backend nie słucha na porcie (RST).\nSprawdzenie: Log: connection refused, ss -tln w przestrzeni aplikacji.\nOdbiór: Zgodny port.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "504 równo po 1 s — przygotuj analizę i test poprawki.\nRóżne endpointy kończą się 504 dokładnie po 1,00 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: usterka 3.",
+      "solution": "Wniosek: Timeout proxy krótszy niż operacje.\nSprawdzenie: Log: timeout awaiting response headers.\nOdbiór: Timeout > najdłuższa dozwolona operacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pusty log aplikacji przy 504 — przygotuj analizę i test poprawki.\nAplikacja nie loguje błędów, choć użytkownicy mają 504.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Maskowanie.",
+      "solution": "Wniosek: Żądania wciąż czekają, proxy je ucina.\nSprawdzenie: Porównanie czasów proxy i aplikacji.\nOdbiór: Najpierw timeout proxy, potem obserwacja aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NoRouteToHostException — przygotuj analizę i test poprawki.\nAplikacja: No route to host do bazy, baza działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: usterka 4.",
+      "solution": "Wniosek: Trasa hosta przez nieistniejącą bramę.\nSprawdzenie: ip route get <adres bazy> w przestrzeni aplikacji.\nOdbiór: Usunięcie trasy u źródła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hostname could not be verified — przygotuj analizę i test poprawki.\nPSQLException: hostname db could not be verified.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: usterka 5.",
+      "solution": "Wniosek: Certyfikat bazy dla innej nazwy.\nSprawdzenie: openssl s_client -starttls postgres -verify_hostname.\nOdbiór: Nowy certyfikat z SAN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pokusa sslmode=require — przygotuj analizę i test poprawki.\nZespół proponuje obniżyć sslmode, by działało.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 06/05.",
+      "solution": "Wniosek: Obejście weryfikacji tożsamości.\nSprawdzenie: Przegląd zmiany.\nOdbiór: Poprawny certyfikat, verify-full zostaje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błędy tylko w szczycie — przygotuj analizę i test poprawki.\nPojedyncze testy przechodzą, w szczycie 500.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: usterka 6.",
+      "solution": "Wniosek: Pula Hikari za mała dla wolnych operacji.\nSprawdzenie: Log: Connection is not available (total=2, active=2).\nOdbiór: Rozmiar puli i bulkhead.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ignorowany rozmiar puli — przygotuj analizę i test poprawki.\nZmienna MAXIMUM_POOL_SIZE nic nie zmienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring Boot.",
+      "solution": "Wniosek: Relaxed binding: maximum.pool.size.\nSprawdzenie: /actuator/configprops.\nOdbiór: MAXIMUMPOOLSIZE.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja nie startuje bez bazy — przygotuj analizę i test poprawki.\nKontener restartuje się w pętli przy awarii bazy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Wiązanie właściwości wywołuje getConnection (connection.timeout) lub inicjalizacja skryptów.\nSprawdzenie: Log: APPLICATION FAILED TO START.\nOdbiór: Poprawne nazwy zmiennych, spring.sql.init.mode.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Liveness zielona przez cały incydent — przygotuj analizę i test poprawki.\nOrkiestrator nie widzi problemu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Monitoring.",
+      "solution": "Wniosek: Liveness nie sprawdza zależności (słusznie).\nSprawdzenie: Konfiguracja sond.\nOdbiór: Syntetyk e2e i alerty warstwowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiele zmian naraz — przygotuj analizę i test poprawki.\nPo „naprawie” nie wiadomo, co pomogło, problem wraca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Metoda.",
+      "solution": "Wniosek: Brak metody.\nSprawdzenie: Oś czasu.\nOdbiór: Jedna zmiana, dowód przed i po.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeouty 300 s wszędzie — przygotuj analizę i test poprawki.\nPo podniesieniu timeoutów system zawiesza się zamiast zwracać błędy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/04.",
+      "solution": "Wniosek: Maskowanie i wiszące wątki.\nSprawdzenie: Metryki wątków.\nOdbiór: Budżety czasu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Restart bazy na ślepo — przygotuj analizę i test poprawki.\nRestart bazy nie zmienił objawu 502.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Metoda.",
+      "solution": "Wniosek: Problem przed aplikacją (DNS proxy).\nSprawdzenie: Log proxy.\nOdbiór: Diagnoza od klienta w głąb.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stara trasa VPN — przygotuj analizę i test poprawki.\nPo odłączeniu VPN serwer nie łączy się z jedną podsiecią.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 03/03.",
+      "solution": "Wniosek: Pozostała trasa hosta.\nSprawdzenie: ip route.\nOdbiór: Czyszczenie tras, zarządzanie konfiguracją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat po migracji nazwy — przygotuj analizę i test poprawki.\nPo zmianie nazwy hosta bazy połączenia TLS padają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Migracja.",
+      "solution": "Wniosek: SAN nie obejmuje nowej nazwy.\nSprawdzenie: s_client.\nOdbiór: Certyfikat z obiema nazwami w okresie przejściowym.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raporty zabierają pulę — przygotuj analizę i test poprawki.\nSzybkie endpointy cierpią przez raporty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Izolacja.",
+      "solution": "Wniosek: Wspólna pula.\nSprawdzenie: Metryki hikaricp.connections.active.\nOdbiór: Bulkhead, osobna pula/replika do raportów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Smoke test omija proxy — przygotuj analizę i test poprawki.\nTest po wdrożeniu zielony, użytkownicy mają 502.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. e2e.",
+      "solution": "Wniosek: Test bezpośrednio na porcie aplikacji.\nSprawdzenie: Konfiguracja testu.\nOdbiór: Test tą samą drogą co użytkownik.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak notatek — przygotuj analizę i test poprawki.\nPost-mortem bez osi czasu i dowodów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Artefakty.",
+      "solution": "Wniosek: Brak dokumentowania w trakcie.\nSprawdzenie: —.\nOdbiór: Kanał incydentu, oś czasu na bieżąco.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana bez przeglądu — przygotuj analizę i test poprawki.\n„Porządki” w weekend bez przeglądu i testów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Post-mortem.",
+      "solution": "Wniosek: Proces zmian.\nSprawdzenie: Historia zmian.\nOdbiór: Przegląd, walidacja konfiguracji, wdrożenie etapowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Objaw startowy: 502 po 3,0 s dla obu endpointów. Masz dostęp do logów Caddy i kontenerów. Jakie dwa polecenia uruchomisz najpierw i dlaczego czas 3 s jest wskazówką?",
+      "hint": "Resolver.",
+      "solution": "Log Caddy (błąd z warstwą: „dial tcp: lookup shop-api: i/o timeout”) i nslookup nazwy backendu z kontenera proxy („NXDOMAIN”). Około 3 s to typowy czas czekania na resolver (timeout/ponowienia), a nie na backend — refused byłby natychmiastowy, a timeout proxy byłby równy jego wartości. Poprawka: nazwa usługi z rejestru (shop-app)."
+    },
+    {
+      "prompt": "Po poprawce DNS: 502 po 0,0 s, log „dial tcp 10.117.2.2:8080: connect: connection refused”, ss w aplikacji: „LISTEN 0 100 *:8081 *:*”. Wyjaśnij różnicę objawu i zaproponuj, jak zapobiec takiej usterce w przyszłości.",
+      "hint": "RST w 5 ms.",
+      "solution": "Host żywy, port 8080 zamknięty → jądro odpowiada RST → connection refused natychmiast → 502 w ms. Aplikacja słucha na 8081 (SERVER_PORT zmieniony). Zapobieganie: port jako kontrakt (nazwany port w Service/compose, jedna zmienna dla proxy i aplikacji), smoke test przez proxy po wdrożeniu, readiness LB na porcie ruchu."
+    },
+    {
+      "prompt": "Po poprawce portu: lista i raport 504 po 1,0 s, Caddy „net/http: timeout awaiting response headers”, log aplikacji pusty. Kolega mówi: „baza jest przeciążona”. Oceń hipotezę i zaplanuj następny krok.",
+      "hint": "Równe 1,00 s.",
+      "solution": "Hipoteza słaba: count(*) na małej tabeli nie trwa sekundy, a oba endpointy kończą się równo po 1,00 s — to wartość timeoutu proxy, nie czas pracy. Pusty log aplikacji: żądania nie zakończyły się przed ucięciem. Następny krok: podnieść timeout proxy do wartości > najdłuższej dozwolonej operacji (5 s) i obserwować, co aplikacja zgłosi — w laboratorium pojawiło się 500 z NoRouteToHostException."
+    },
+    {
+      "prompt": "Objaw: 500 po 4,4 s, w logu „java.net.NoRouteToHostException: No route to host (connect failed)”. Baza odpowiada z innych hostów. Przeprowadź diagnozę w przestrzeni sieciowej aplikacji (polecenia i oczekiwane wyniki).",
+      "hint": "ip route get.",
+      "solution": "docker run --rm --network container:app netsec-ns09:2 ip route get <adres bazy> → „10.117.3.10 via 10.117.3.254 dev eth1 src 10.117.3.2 uid 0” — trasa przez bramę spoza istniejących hostów; ip neigh pokaże FAILED dla tej bramy (ARP bez odpowiedzi) → EHOSTUNREACH. ip route show pokaże trasę /32 obok trasy podsieci; wygrywa dłuższy prefiks. Poprawka: ip route del <adres>/32 i usunięcie jej źródła."
+    },
+    {
+      "prompt": "Objaw: 500 po 4,7 s, przyczyna „org.postgresql.util.PSQLException: The hostname db could not be verified by hostnameverifier PgjdbcHostnameVerifier.”, s_client: „subject=CN=db-legacy.lab | Verify return code: 62 (hostname mismatch)”. Zaproponuj poprawkę i oceń trzy alternatywy: sslmode=require, ssl=false, połączenie po adresie IP.",
+      "hint": "Tożsamość.",
+      "solution": "Poprawka: certyfikat bazy z SAN DNS:db (i nazwami przejściowymi), podpisany przez to samo CA, restart bazy/przeładowanie. sslmode=require — szyfruje, ale nie weryfikuje tożsamości (MITM możliwy); ssl=false — ruch jawny (hasło, dane); połączenie po IP — certyfikat nadal musi zawierać IP w SAN, a i tak przenosi problem. Wszystkie trzy obniżają bezpieczeństwo."
+    },
+    {
+      "prompt": "Pojedyncze testy przechodzą, pod obciążeniem: 500 po 1,0 s i „java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 1000ms (total=2, active=2, idle=0, waiting=0)”. Oblicz minimalny rozmiar puli dla 4 równoczesnych raportów (1,5 s) i 20 żądań list/s (10 ms) i zaproponuj architekturę.",
+      "hint": "Prawo Little’a.",
+      "solution": "Raporty: 4 połączenia zajęte stale. Listy: 20/s × 0,01 s = 0,2 połączenia średnio, z zapasem na serie 2–3. Minimum ok. 7–8, pula 10 daje zapas. Lepiej: bulkhead dla raportów (np. semafor/osobna pula 4 na replikę do odczytu), żeby raporty nie mogły zająć wszystkich połączeń; connection-timeout krótki, alert na hikaricp.connections.pending."
+    },
+    {
+      "prompt": "Zmienna SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=2 nie zmienia rozmiaru puli, a SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT=1000 sprawia, że aplikacja nie startuje przy niedostępnej bazie. Wyjaśnij mechanizm relaxed binding i jak sprawdzić efektywną konfigurację.",
+      "hint": "Podkreślnik = kropka.",
+      "solution": "Spring zamienia podkreślniki zmiennej na kropki i małe litery: MAXIMUM_POOL_SIZE → maximum.pool.size (nie istnieje w HikariDataSource → ignorowane), CONNECTION_TIMEOUT → connection.timeout → próba związania właściwości „connection” → getter getConnection() → połączenie z bazą przy tworzeniu beana. Poprawne: MAXIMUMPOOLSIZE, CONNECTIONTIMEOUT (bez podkreślników w nazwie właściwości). Sprawdzenie: /actuator/configprops, /actuator/env lub log HikariPool z konfiguracją (DEBUG com.zaxxer.hikari.HikariConfig)."
+    },
+    {
+      "prompt": "Na podstawie osi czasu napisz zwięzły raport incydentu (oś czasu, przyczyny, wpływ, poprawki, działania zapobiegawcze).",
+      "hint": "Artefakty.",
+      "solution": "Oś czasu: 28,7 s poprawka (dns); 40 s poprawka (port); 44 s poprawka (timeout); 54,2 s poprawka (route); 63,9 s poprawka (cert); 77,7 s poprawka (pool). Przyczyny: sześć zmian konfiguracji bez przeglądu (nazwa usługi, port, timeout proxy, trasa hosta, certyfikat bazy, pula). Wpływ: 100% błędów do czasu poprawek, potem błędy pod obciążeniem. Zapobieganie: walidacja konfiguracji (nazwy, porty, klucze właściwości), smoke test e2e przez proxy po wdrożeniu, syntetyk z alertem, monitoring certyfikatów i tras, test obciążeniowy w CI, przegląd zmian infrastruktury."
+    },
+    {
+      "prompt": "Zaprojektuj zestaw sond i alertów, który wykryłby każdą z sześciu usterek osobno w ciągu 5 minut.",
+      "hint": "Jedna sonda na warstwę.",
+      "solution": "DNS/port/proxy: syntetyk e2e przez proxy z TLS co minutę (kod i czas), health check Caddy na /actuator/health/readiness. Timeout: alert na 504 i na czas ≈ wartość timeoutu w logach proxy. Trasa/łączność z bazą: alert na wyjątki połączenia JDBC (NoRouteToHost, ConnectException) i hikaricp.connections.timeout. Certyfikat: alert na błędy weryfikacji TLS i sonda certyfikatów (ważność, SAN vs nazwa). Pula: hikaricp.connections.pending > 0 i active/max > 0,8; test obciążeniowy nocny."
+    },
+    {
+      "prompt": "Gdyby wszystkie sześć usterek wprowadzono w Kubernetes zamiast Dockera, jak wyglądałyby ich odpowiedniki i narzędzia diagnozy?",
+      "hint": "Service, Endpoints, NetworkPolicy, Secret.",
+      "solution": "DNS: Ingress wskazuje nieistniejący Service (kubectl get svc, nslookup z poda, 10/05). Port: targetPort ≠ containerPort (kubectl get endpoints, 10/05). Timeout: adnotacja proxy-read-timeout Ingress (10/06). Trasa: NetworkPolicy blokująca egress do bazy lub trasa w sidecarze (kubectl describe netpol, 10/07). Certyfikat: Secret z certyfikatem bazy dla złej nazwy (openssl z poda). Pula: ConfigMap ze złymi nazwami zmiennych (actuator/configprops). Narzędzia: kubectl exec/debug z obrazem narzędziowym, logi Ingress Controllera."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "502 po 3 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Żądania wciąż czekają, proxy je ucina",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Timeout proxy krótszy niż operacje",
+        "D": "Proxy nie rozwiązuje nazwy backendu"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: usterka 1.",
+      "code": "Wszystkie żądania 502 po około 3 sekundach."
+    },
+    {
+      "question": "502 po 3 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie czasów proxy i aplikacji",
+        "B": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "C": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "D": "Log: timeout awaiting response headers"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: usterka 1.",
+      "code": "Wszystkie żądania 502 po około 3 sekundach."
+    },
+    {
+      "question": "502 po 3 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najpierw timeout proxy, potem obserwacja aplikacji",
+        "B": "Timeout > najdłuższa dozwolona operacja",
+        "C": "Poprawna nazwa usługi",
+        "D": "Zgodny port"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: usterka 1.",
+      "code": "Wszystkie żądania 502 po około 3 sekundach."
+    },
+    {
+      "question": "502 natychmiast — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backend nie słucha na porcie (RST)",
+        "B": "Timeout proxy krótszy niż operacje",
+        "C": "Proxy nie rozwiązuje nazwy backendu",
+        "D": "Żądania wciąż czekają, proxy je ucina"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: usterka 2.",
+      "code": "502 w kilka milisekund."
+    },
+    {
+      "question": "502 natychmiast — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie czasów proxy i aplikacji",
+        "B": "Log: timeout awaiting response headers",
+        "C": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "D": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: usterka 2.",
+      "code": "502 w kilka milisekund."
+    },
+    {
+      "question": "502 natychmiast — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgodny port",
+        "B": "Poprawna nazwa usługi",
+        "C": "Najpierw timeout proxy, potem obserwacja aplikacji",
+        "D": "Timeout > najdłuższa dozwolona operacja"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: usterka 2.",
+      "code": "502 w kilka milisekund."
+    },
+    {
+      "question": "504 równo po 1 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy nie rozwiązuje nazwy backendu",
+        "B": "Timeout proxy krótszy niż operacje",
+        "C": "Żądania wciąż czekają, proxy je ucina",
+        "D": "Backend nie słucha na porcie (RST)"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: usterka 3.",
+      "code": "Różne endpointy kończą się 504 dokładnie po 1,00 s."
+    },
+    {
+      "question": "504 równo po 1 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "B": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "C": "Porównanie czasów proxy i aplikacji",
+        "D": "Log: timeout awaiting response headers"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: usterka 3.",
+      "code": "Różne endpointy kończą się 504 dokładnie po 1,00 s."
+    },
+    {
+      "question": "504 równo po 1 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna nazwa usługi",
+        "B": "Zgodny port",
+        "C": "Timeout > najdłuższa dozwolona operacja",
+        "D": "Najpierw timeout proxy, potem obserwacja aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: usterka 3.",
+      "code": "Różne endpointy kończą się 504 dokładnie po 1,00 s."
+    },
+    {
+      "question": "Pusty log aplikacji przy 504 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backend nie słucha na porcie (RST)",
+        "B": "Żądania wciąż czekają, proxy je ucina",
+        "C": "Proxy nie rozwiązuje nazwy backendu",
+        "D": "Timeout proxy krótszy niż operacje"
+      },
+      "correct": "B",
+      "explanation": "Maskowanie.",
+      "code": "Aplikacja nie loguje błędów, choć użytkownicy mają 504."
+    },
+    {
+      "question": "Pusty log aplikacji przy 504 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "B": "Log: timeout awaiting response headers",
+        "C": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "D": "Porównanie czasów proxy i aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Maskowanie.",
+      "code": "Aplikacja nie loguje błędów, choć użytkownicy mają 504."
+    },
+    {
+      "question": "Pusty log aplikacji przy 504 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najpierw timeout proxy, potem obserwacja aplikacji",
+        "B": "Poprawna nazwa usługi",
+        "C": "Zgodny port",
+        "D": "Timeout > najdłuższa dozwolona operacja"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Maskowanie.",
+      "code": "Aplikacja nie loguje błędów, choć użytkownicy mają 504."
+    },
+    {
+      "question": "NoRouteToHostException — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backend nie słucha na porcie (RST)",
+        "B": "Trasa hosta przez nieistniejącą bramę",
+        "C": "Proxy nie rozwiązuje nazwy backendu",
+        "D": "Timeout proxy krótszy niż operacje"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: usterka 4.",
+      "code": "Aplikacja: No route to host do bazy, baza działa."
+    },
+    {
+      "question": "NoRouteToHostException — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "B": "Log: timeout awaiting response headers",
+        "C": "ip route get <adres bazy> w przestrzeni aplikacji",
+        "D": "Log: connection refused, ss -tln w przestrzeni aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: usterka 4.",
+      "code": "Aplikacja: No route to host do bazy, baza działa."
+    },
+    {
+      "question": "NoRouteToHostException — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgodny port",
+        "B": "Poprawna nazwa usługi",
+        "C": "Timeout > najdłuższa dozwolona operacja",
+        "D": "Usunięcie trasy u źródła"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: usterka 4.",
+      "code": "Aplikacja: No route to host do bazy, baza działa."
+    },
+    {
+      "question": "Hostname could not be verified — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat bazy dla innej nazwy",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Timeout proxy krótszy niż operacje",
+        "D": "Proxy nie rozwiązuje nazwy backendu"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: usterka 5.",
+      "code": "PSQLException: hostname db could not be verified."
+    },
+    {
+      "question": "Hostname could not be verified — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: timeout awaiting response headers",
+        "B": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "C": "openssl s_client -starttls postgres -verify_hostname",
+        "D": "Log: connection refused, ss -tln w przestrzeni aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: usterka 5.",
+      "code": "PSQLException: hostname db could not be verified."
+    },
+    {
+      "question": "Hostname could not be verified — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Timeout > najdłuższa dozwolona operacja",
+        "B": "Nowy certyfikat z SAN",
+        "C": "Zgodny port",
+        "D": "Poprawna nazwa usługi"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: usterka 5.",
+      "code": "PSQLException: hostname db could not be verified."
+    },
+    {
+      "question": "Pokusa sslmode=require — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout proxy krótszy niż operacje",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Proxy nie rozwiązuje nazwy backendu",
+        "D": "Obejście weryfikacji tożsamości"
+      },
+      "correct": "D",
+      "explanation": "06/05.",
+      "code": "Zespół proponuje obniżyć sslmode, by działało."
+    },
+    {
+      "question": "Pokusa sslmode=require — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd zmiany",
+        "B": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "C": "Log: timeout awaiting response headers",
+        "D": "Log: connection refused, ss -tln w przestrzeni aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 06/05.",
+      "code": "Zespół proponuje obniżyć sslmode, by działało."
+    },
+    {
+      "question": "Pokusa sslmode=require — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny certyfikat, verify-full zostaje",
+        "B": "Poprawna nazwa usługi",
+        "C": "Timeout > najdłuższa dozwolona operacja",
+        "D": "Zgodny port"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 06/05.",
+      "code": "Zespół proponuje obniżyć sslmode, by działało."
+    },
+    {
+      "question": "Błędy tylko w szczycie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout proxy krótszy niż operacje",
+        "B": "Proxy nie rozwiązuje nazwy backendu",
+        "C": "Backend nie słucha na porcie (RST)",
+        "D": "Pula Hikari za mała dla wolnych operacji"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: usterka 6.",
+      "code": "Pojedyncze testy przechodzą, w szczycie 500."
+    },
+    {
+      "question": "Błędy tylko w szczycie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "B": "Log: Connection is not available (total=2, active=2)",
+        "C": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "D": "Log: timeout awaiting response headers"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: usterka 6.",
+      "code": "Pojedyncze testy przechodzą, w szczycie 500."
+    },
+    {
+      "question": "Błędy tylko w szczycie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna nazwa usługi",
+        "B": "Timeout > najdłuższa dozwolona operacja",
+        "C": "Rozmiar puli i bulkhead",
+        "D": "Zgodny port"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: usterka 6.",
+      "code": "Pojedyncze testy przechodzą, w szczycie 500."
+    },
+    {
+      "question": "Ignorowany rozmiar puli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout proxy krótszy niż operacje",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Relaxed binding: maximum.pool.size",
+        "D": "Proxy nie rozwiązuje nazwy backendu"
+      },
+      "correct": "C",
+      "explanation": "Spring Boot.",
+      "code": "Zmienna MAXIMUM_POOL_SIZE nic nie zmienia."
+    },
+    {
+      "question": "Ignorowany rozmiar puli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "/actuator/configprops",
+        "B": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "C": "Log: timeout awaiting response headers",
+        "D": "Log: connection refused, ss -tln w przestrzeni aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring Boot.",
+      "code": "Zmienna MAXIMUM_POOL_SIZE nic nie zmienia."
+    },
+    {
+      "question": "Ignorowany rozmiar puli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgodny port",
+        "B": "MAXIMUMPOOLSIZE",
+        "C": "Timeout > najdłuższa dozwolona operacja",
+        "D": "Poprawna nazwa usługi"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring Boot.",
+      "code": "Zmienna MAXIMUM_POOL_SIZE nic nie zmienia."
+    },
+    {
+      "question": "Aplikacja nie startuje bez bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backend nie słucha na porcie (RST)",
+        "B": "Timeout proxy krótszy niż operacje",
+        "C": "Proxy nie rozwiązuje nazwy backendu",
+        "D": "Wiązanie właściwości wywołuje getConnection (connection.timeout) lub inicjalizacja skryptów"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Kontener restartuje się w pętli przy awarii bazy."
+    },
+    {
+      "question": "Aplikacja nie startuje bez bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: APPLICATION FAILED TO START",
+        "B": "Log: timeout awaiting response headers",
+        "C": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "D": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Kontener restartuje się w pętli przy awarii bazy."
+    },
+    {
+      "question": "Aplikacja nie startuje bez bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna nazwa usługi",
+        "B": "Zgodny port",
+        "C": "Poprawne nazwy zmiennych, spring.sql.init.mode",
+        "D": "Timeout > najdłuższa dozwolona operacja"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Kontener restartuje się w pętli przy awarii bazy."
+    },
+    {
+      "question": "Liveness zielona przez cały incydent — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout proxy krótszy niż operacje",
+        "B": "Liveness nie sprawdza zależności (słusznie)",
+        "C": "Proxy nie rozwiązuje nazwy backendu",
+        "D": "Backend nie słucha na porcie (RST)"
+      },
+      "correct": "B",
+      "explanation": "Monitoring.",
+      "code": "Orkiestrator nie widzi problemu."
+    },
+    {
+      "question": "Liveness zielona przez cały incydent — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: timeout awaiting response headers",
+        "B": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "C": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "D": "Konfiguracja sond"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Monitoring.",
+      "code": "Orkiestrator nie widzi problemu."
+    },
+    {
+      "question": "Liveness zielona przez cały incydent — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna nazwa usługi",
+        "B": "Zgodny port",
+        "C": "Syntetyk e2e i alerty warstwowe",
+        "D": "Timeout > najdłuższa dozwolona operacja"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Monitoring.",
+      "code": "Orkiestrator nie widzi problemu."
+    },
+    {
+      "question": "Wiele zmian naraz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout proxy krótszy niż operacje",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Proxy nie rozwiązuje nazwy backendu",
+        "D": "Brak metody"
+      },
+      "correct": "D",
+      "explanation": "Metoda.",
+      "code": "Po „naprawie” nie wiadomo, co pomogło, problem wraca."
+    },
+    {
+      "question": "Wiele zmian naraz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Oś czasu",
+        "B": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "C": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "D": "Log: timeout awaiting response headers"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Metoda.",
+      "code": "Po „naprawie” nie wiadomo, co pomogło, problem wraca."
+    },
+    {
+      "question": "Wiele zmian naraz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna nazwa usługi",
+        "B": "Jedna zmiana, dowód przed i po",
+        "C": "Timeout > najdłuższa dozwolona operacja",
+        "D": "Zgodny port"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Metoda.",
+      "code": "Po „naprawie” nie wiadomo, co pomogło, problem wraca."
+    },
+    {
+      "question": "Timeouty 300 s wszędzie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Backend nie słucha na porcie (RST)",
+        "B": "Maskowanie i wiszące wątki",
+        "C": "Timeout proxy krótszy niż operacje",
+        "D": "Proxy nie rozwiązuje nazwy backendu"
+      },
+      "correct": "B",
+      "explanation": "11/04.",
+      "code": "Po podniesieniu timeoutów system zawiesza się zamiast zwracać błędy."
+    },
+    {
+      "question": "Timeouty 300 s wszędzie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "B": "Log: timeout awaiting response headers",
+        "C": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "D": "Metryki wątków"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/04.",
+      "code": "Po podniesieniu timeoutów system zawiesza się zamiast zwracać błędy."
+    },
+    {
+      "question": "Timeouty 300 s wszędzie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Budżety czasu",
+        "B": "Zgodny port",
+        "C": "Timeout > najdłuższa dozwolona operacja",
+        "D": "Poprawna nazwa usługi"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/04.",
+      "code": "Po podniesieniu timeoutów system zawiesza się zamiast zwracać błędy."
+    },
+    {
+      "question": "Restart bazy na ślepo — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy nie rozwiązuje nazwy backendu",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Problem przed aplikacją (DNS proxy)",
+        "D": "Timeout proxy krótszy niż operacje"
+      },
+      "correct": "C",
+      "explanation": "Metoda.",
+      "code": "Restart bazy nie zmienił objawu 502."
+    },
+    {
+      "question": "Restart bazy na ślepo — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log proxy",
+        "B": "Log: timeout awaiting response headers",
+        "C": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "D": "Log: connection refused, ss -tln w przestrzeni aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Metoda.",
+      "code": "Restart bazy nie zmienił objawu 502."
+    },
+    {
+      "question": "Restart bazy na ślepo — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna nazwa usługi",
+        "B": "Diagnoza od klienta w głąb",
+        "C": "Zgodny port",
+        "D": "Timeout > najdłuższa dozwolona operacja"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Metoda.",
+      "code": "Restart bazy nie zmienił objawu 502."
+    },
+    {
+      "question": "Stara trasa VPN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout proxy krótszy niż operacje",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Proxy nie rozwiązuje nazwy backendu",
+        "D": "Pozostała trasa hosta"
+      },
+      "correct": "D",
+      "explanation": "03/03.",
+      "code": "Po odłączeniu VPN serwer nie łączy się z jedną podsiecią."
+    },
+    {
+      "question": "Stara trasa VPN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: timeout awaiting response headers",
+        "B": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "C": "ip route",
+        "D": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 03/03.",
+      "code": "Po odłączeniu VPN serwer nie łączy się z jedną podsiecią."
+    },
+    {
+      "question": "Stara trasa VPN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Czyszczenie tras, zarządzanie konfiguracją",
+        "B": "Timeout > najdłuższa dozwolona operacja",
+        "C": "Poprawna nazwa usługi",
+        "D": "Zgodny port"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 03/03.",
+      "code": "Po odłączeniu VPN serwer nie łączy się z jedną podsiecią."
+    },
+    {
+      "question": "Certyfikat po migracji nazwy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout proxy krótszy niż operacje",
+        "B": "SAN nie obejmuje nowej nazwy",
+        "C": "Backend nie słucha na porcie (RST)",
+        "D": "Proxy nie rozwiązuje nazwy backendu"
+      },
+      "correct": "B",
+      "explanation": "Migracja.",
+      "code": "Po zmianie nazwy hosta bazy połączenia TLS padają."
+    },
+    {
+      "question": "Certyfikat po migracji nazwy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "B": "Log: timeout awaiting response headers",
+        "C": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "D": "s_client"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Migracja.",
+      "code": "Po zmianie nazwy hosta bazy połączenia TLS padają."
+    },
+    {
+      "question": "Certyfikat po migracji nazwy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgodny port",
+        "B": "Timeout > najdłuższa dozwolona operacja",
+        "C": "Certyfikat z obiema nazwami w okresie przejściowym",
+        "D": "Poprawna nazwa usługi"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Migracja.",
+      "code": "Po zmianie nazwy hosta bazy połączenia TLS padają."
+    },
+    {
+      "question": "Raporty zabierają pulę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy nie rozwiązuje nazwy backendu",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Wspólna pula",
+        "D": "Timeout proxy krótszy niż operacje"
+      },
+      "correct": "C",
+      "explanation": "Izolacja.",
+      "code": "Szybkie endpointy cierpią przez raporty."
+    },
+    {
+      "question": "Raporty zabierają pulę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "B": "Metryki hikaricp.connections.active",
+        "C": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "D": "Log: timeout awaiting response headers"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Izolacja.",
+      "code": "Szybkie endpointy cierpią przez raporty."
+    },
+    {
+      "question": "Raporty zabierają pulę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna nazwa usługi",
+        "B": "Zgodny port",
+        "C": "Timeout > najdłuższa dozwolona operacja",
+        "D": "Bulkhead, osobna pula/replika do raportów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Izolacja.",
+      "code": "Szybkie endpointy cierpią przez raporty."
+    },
+    {
+      "question": "Smoke test omija proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test bezpośrednio na porcie aplikacji",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Proxy nie rozwiązuje nazwy backendu",
+        "D": "Timeout proxy krótszy niż operacje"
+      },
+      "correct": "A",
+      "explanation": "e2e.",
+      "code": "Test po wdrożeniu zielony, użytkownicy mają 502."
+    },
+    {
+      "question": "Smoke test omija proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: timeout awaiting response headers",
+        "B": "Konfiguracja testu",
+        "C": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "D": "Log: connection refused, ss -tln w przestrzeni aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. e2e.",
+      "code": "Test po wdrożeniu zielony, użytkownicy mają 502."
+    },
+    {
+      "question": "Smoke test omija proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Test tą samą drogą co użytkownik",
+        "B": "Poprawna nazwa usługi",
+        "C": "Zgodny port",
+        "D": "Timeout > najdłuższa dozwolona operacja"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. e2e.",
+      "code": "Test po wdrożeniu zielony, użytkownicy mają 502."
+    },
+    {
+      "question": "Brak notatek — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Timeout proxy krótszy niż operacje",
+        "B": "Proxy nie rozwiązuje nazwy backendu",
+        "C": "Backend nie słucha na porcie (RST)",
+        "D": "Brak dokumentowania w trakcie"
+      },
+      "correct": "D",
+      "explanation": "Artefakty.",
+      "code": "Post-mortem bez osi czasu i dowodów."
+    },
+    {
+      "question": "Brak notatek — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "B": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy",
+        "C": "—",
+        "D": "Log: timeout awaiting response headers"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Artefakty.",
+      "code": "Post-mortem bez osi czasu i dowodów."
+    },
+    {
+      "question": "Brak notatek — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna nazwa usługi",
+        "B": "Timeout > najdłuższa dozwolona operacja",
+        "C": "Zgodny port",
+        "D": "Kanał incydentu, oś czasu na bieżąco"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Artefakty.",
+      "code": "Post-mortem bez osi czasu i dowodów."
+    },
+    {
+      "question": "Zmiana bez przeglądu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Proxy nie rozwiązuje nazwy backendu",
+        "B": "Backend nie słucha na porcie (RST)",
+        "C": "Proces zmian",
+        "D": "Timeout proxy krótszy niż operacje"
+      },
+      "correct": "C",
+      "explanation": "Post-mortem.",
+      "code": "„Porządki” w weekend bez przeglądu i testów."
+    },
+    {
+      "question": "Zmiana bez przeglądu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia zmian",
+        "B": "Log: connection refused, ss -tln w przestrzeni aplikacji",
+        "C": "Log: timeout awaiting response headers",
+        "D": "Log proxy: lookup … i/o timeout / NXDOMAIN, nslookup z kontenera proxy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Post-mortem.",
+      "code": "„Porządki” w weekend bez przeglądu i testów."
+    },
+    {
+      "question": "Zmiana bez przeglądu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna nazwa usługi",
+        "B": "Przegląd, walidacja konfiguracji, wdrożenie etapowe",
+        "C": "Timeout > najdłuższa dozwolona operacja",
+        "D": "Zgodny port"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Post-mortem.",
+      "code": "„Porządki” w weekend bez przeglądu i testów."
+    },
+    {
+      "question": "Ile usterek ukryto w Boss Lab?",
+      "options": {
+        "A": "6",
+        "B": "8",
+        "C": "3",
+        "D": "4"
+      },
+      "correct": "A",
+      "explanation": "DNS, port, timeout, trasa, certyfikat, pula."
+    },
+    {
+      "question": "Jaki objaw dała usterka DNS?",
+      "options": {
+        "A": "200",
+        "B": "502 po około 3 s",
+        "C": "500",
+        "D": "504 po 1 s"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co pokazał nslookup shop-api z kontenera Caddy?",
+      "options": {
+        "A": "Adres aplikacji",
+        "B": "SERVFAIL od bazy",
+        "C": "Timeout",
+        "D": "NXDOMAIN"
+      },
+      "correct": "D",
+      "explanation": "DNS Dockera."
+    },
+    {
+      "question": "Jaki objaw dała usterka portu?",
+      "options": {
+        "A": "Timeout 3 s",
+        "B": "500",
+        "C": "502 w kilka ms (connection refused)",
+        "D": "504"
+      },
+      "correct": "C",
+      "explanation": "RST."
+    },
+    {
+      "question": "Na jakim porcie słuchała aplikacja przed poprawką?",
+      "options": {
+        "A": "8080",
+        "B": "5432",
+        "C": "443",
+        "D": "8081"
+      },
+      "correct": "D",
+      "explanation": "ss -tln."
+    },
+    {
+      "question": "Co oznacza 504 równo po 1,00 s dla różnych endpointów?",
+      "options": {
+        "A": "Błąd DNS",
+        "B": "Brak certyfikatu",
+        "C": "Timeout proxy, nie czas pracy aplikacji",
+        "D": "Wolną bazę"
+      },
+      "correct": "C",
+      "explanation": "Podpis timeoutu."
+    },
+    {
+      "question": "Która dyrektywa Caddy ustala czas oczekiwania na nagłówki odpowiedzi?",
+      "options": {
+        "A": "response_header_timeout",
+        "B": "dial_timeout",
+        "C": "health_timeout",
+        "D": "read_timeout w tls"
+      },
+      "correct": "A",
+      "explanation": "transport http."
+    },
+    {
+      "question": "Jaki wyjątek zgłosiła aplikacja przy złej trasie?",
+      "options": {
+        "A": "SocketTimeoutException",
+        "B": "NoRouteToHostException",
+        "C": "SSLHandshakeException",
+        "D": "UnknownHostException"
+      },
+      "correct": "B",
+      "explanation": "EHOSTUNREACH."
+    },
+    {
+      "question": "Które polecenie pokazuje, którędy pójdzie pakiet do bazy?",
+      "options": {
+        "A": "ss -tln",
+        "B": "ip route get <adres>",
+        "C": "openssl s_client",
+        "D": "nslookup"
+      },
+      "correct": "B",
+      "explanation": "09/01."
+    },
+    {
+      "question": "Dlaczego trasa /32 wygrała z trasą podsieci?",
+      "options": {
+        "A": "Kolejność dodania",
+        "B": "Bo jest domyślna",
+        "C": "Najdłuższe dopasowanie prefiksu",
+        "D": "Niższa metryka zawsze"
+      },
+      "correct": "C",
+      "explanation": "03/03."
+    },
+    {
+      "question": "Jaki komunikat dał pgjdbc przy złym certyfikacie?",
+      "options": {
+        "A": "PKIX path building failed",
+        "B": "Password authentication failed",
+        "C": "Connection refused",
+        "D": "The hostname db could not be verified by hostnameverifier PgjdbcHostnameVerifier"
+      },
+      "correct": "D",
+      "explanation": "verify-full."
+    },
+    {
+      "question": "Jaki kod weryfikacji zwrócił openssl s_client?",
+      "options": {
+        "A": "62 (hostname mismatch)",
+        "B": "21",
+        "C": "0 (ok)",
+        "D": "10 (expired)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Czy obniżenie sslmode do require jest dobrą poprawką?",
+      "options": {
+        "A": "Nie — wyłącza weryfikację tożsamości serwera",
+        "B": "Tak",
+        "C": "Tak, jeśli jest VPN",
+        "D": "Tylko w produkcji"
+      },
+      "correct": "A",
+      "explanation": "MITM."
+    },
+    {
+      "question": "Kiedy ujawniła się usterka puli?",
+      "options": {
+        "A": "Przy starcie",
+        "B": "Przy pierwszym żądaniu",
+        "C": "Dopiero pod równoległym obciążeniem",
+        "D": "Nigdy"
+      },
+      "correct": "C",
+      "explanation": "Współbieżność."
+    },
+    {
+      "question": "Jaki komunikat Hikari wskazał pulę?",
+      "options": {
+        "A": "Too many connections",
+        "B": "Pool is closed",
+        "C": "No route to host",
+        "D": "Connection is not available, request timed out after 1000ms (total=2, active=2)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak poprawnie ustawić maximumPoolSize przez zmienną środowiskową?",
+      "options": {
+        "A": "SPRING_POOL_SIZE",
+        "B": "SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE",
+        "C": "HIKARI_POOL=10",
+        "D": "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE"
+      },
+      "correct": "B",
+      "explanation": "Relaxed binding."
+    },
+    {
+      "question": "Co spowodowała zmienna SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT?",
+      "options": {
+        "A": "Wiązanie właściwości „connection” i getConnection() przy starcie",
+        "B": "Wyłączenie puli",
+        "C": "Nic",
+        "D": "Ustawienie timeoutu poprawnie"
+      },
+      "correct": "A",
+      "explanation": "Pułapka."
+    },
+    {
+      "question": "Dlaczego liveness była zielona przez cały incydent?",
+      "options": {
+        "A": "Bo Caddy ją cache’ował",
+        "B": "Bo była wyłączona",
+        "C": "Bo baza działała",
+        "D": "Sprawdza tylko proces, nie zależności"
+      },
+      "correct": "D",
+      "explanation": "Słusznie."
+    },
+    {
+      "question": "Jaki test wykryłby objaw najszybciej?",
+      "options": {
+        "A": "Test jednostkowy",
+        "B": "Lint",
+        "C": "Syntetyczny e2e przez proxy z TLS",
+        "D": "Liveness"
+      },
+      "correct": "C",
+      "explanation": "Monitoring."
+    },
+    {
+      "question": "Ile odpowiedzi 200 dał końcowy test pod obciążeniem?",
+      "options": {
+        "A": "2/6",
+        "B": "6/6",
+        "C": "0/6",
+        "D": "1/6"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Na co wskazuje 502 po ~3 s?",
+      "options": {
+        "A": "Problem z rozwiązaniem nazwy (resolver)",
+        "B": "Zamknięty port",
+        "C": "Wolna baza",
+        "D": "Zły certyfikat bazy"
+      },
+      "correct": "A",
+      "explanation": "Czas.",
+      "code": "Objaw startowy: 502 po 3,0 s dla obu endpointów. Masz dostęp do logów Caddy i kontenerów. Jakie dwa polecenia uruchomisz najpierw i dlaczego czas 3 s jest wskazówką?"
+    },
+    {
+      "question": "Skąd uruchomić nslookup?",
+      "options": {
+        "A": "Z laptopa",
+        "B": "Z bazy",
+        "C": "Z kontenera proxy (jego resolver)",
+        "D": "Z CDN"
+      },
+      "correct": "C",
+      "explanation": "Perspektywa.",
+      "code": "Objaw startowy: 502 po 3,0 s dla obu endpointów. Masz dostęp do logów Caddy i kontenerów. Jakie dwa polecenia uruchomisz najpierw i dlaczego czas 3 s jest wskazówką?"
+    },
+    {
+      "question": "Co oznacza connection refused?",
+      "options": {
+        "A": "Błąd TLS",
+        "B": "Host odpowiedział RST — nikt nie słucha na porcie",
+        "C": "Timeout",
+        "D": "Brak trasy"
+      },
+      "correct": "B",
+      "explanation": "04.",
+      "code": "Po poprawce DNS: 502 po 0,0 s, log „dial tcp 10.117.2.2:8080: connect: connection refused”, ss w aplikacji: „LISTEN 0 100 *:8081 *:*”. Wyjaśnij różnicę objawu i zaproponuj, jak zapobiec takiej usterce w przyszłości."
+    },
+    {
+      "question": "Jak zapobiegać?",
+      "options": {
+        "A": "Wyłączyć logi",
+        "B": "Restart co godzinę",
+        "C": "Podnieść timeout",
+        "D": "Port jako kontrakt i smoke test przez proxy"
+      },
+      "correct": "D",
+      "explanation": "Proces.",
+      "code": "Po poprawce DNS: 502 po 0,0 s, log „dial tcp 10.117.2.2:8080: connect: connection refused”, ss w aplikacji: „LISTEN 0 100 *:8081 *:*”. Wyjaśnij różnicę objawu i zaproponuj, jak zapobiec takiej usterce w przyszłości."
+    },
+    {
+      "question": "Co oznacza identyczny czas 1,00 s?",
+      "options": {
+        "A": "GC",
+        "B": "Wolną bazę",
+        "C": "DNS",
+        "D": "Timeout proxy"
+      },
+      "correct": "D",
+      "explanation": "Podpis.",
+      "code": "Po poprawce portu: lista i raport 504 po 1,0 s, Caddy „net/http: timeout awaiting response headers”, log aplikacji pusty. Kolega mówi: „baza jest przeciążona”. Oceń hipotezę i zaplanuj następny krok."
+    },
+    {
+      "question": "Dlaczego log aplikacji był pusty?",
+      "options": {
+        "A": "Aplikacja nie działała",
+        "B": "Żądania wciąż czekały, gdy proxy je ucinało",
+        "C": "Błąd Caddy",
+        "D": "Logi wyłączone"
+      },
+      "correct": "B",
+      "explanation": "Maskowanie.",
+      "code": "Po poprawce portu: lista i raport 504 po 1,0 s, Caddy „net/http: timeout awaiting response headers”, log aplikacji pusty. Kolega mówi: „baza jest przeciążona”. Oceń hipotezę i zaplanuj następny krok."
+    },
+    {
+      "question": "Które polecenie pokazuje wybraną trasę?",
+      "options": {
+        "A": "ss -tln",
+        "B": "ping -c1 localhost",
+        "C": "ip route get <adres>",
+        "D": "nslookup db"
+      },
+      "correct": "C",
+      "explanation": "Routing.",
+      "code": "Objaw: 500 po 4,4 s, w logu „java.net.NoRouteToHostException: No route to host (connect failed)”. Baza odpowiada z innych hostów. Przeprowadź diagnozę w przestrzeni sieciowej aplikacji (polecenia i oczekiwane wyniki)."
+    },
+    {
+      "question": "Dlaczego No route to host, a nie timeout?",
+      "options": {
+        "A": "ARP do bramy bez odpowiedzi → EHOSTUNREACH",
+        "B": "DNS",
+        "C": "TLS",
+        "D": "Firewall REJECT"
+      },
+      "correct": "A",
+      "explanation": "Sąsiad.",
+      "code": "Objaw: 500 po 4,4 s, w logu „java.net.NoRouteToHostException: No route to host (connect failed)”. Baza odpowiada z innych hostów. Przeprowadź diagnozę w przestrzeni sieciowej aplikacji (polecenia i oczekiwane wyniki)."
+    },
+    {
+      "question": "Co jest poprawną naprawą?",
+      "options": {
+        "A": "sslmode=require",
+        "B": "Wyłączenie hostnameverifier",
+        "C": "ssl=false",
+        "D": "Certyfikat z SAN DNS:db"
+      },
+      "correct": "D",
+      "explanation": "Tożsamość.",
+      "code": "Objaw: 500 po 4,7 s, przyczyna „org.postgresql.util.PSQLException: The hostname db could not be verified by hostnameverifier PgjdbcHostnameVerifier.”, s_client: „subject=CN=db-legacy.lab | Verify return code: 62 (hostname mismatch)”. Zaproponuj poprawkę i oceń trzy alternatywy: sslmode=require, ssl=false, połączenie po adresie IP."
+    },
+    {
+      "question": "Co tracisz przy sslmode=require?",
+      "options": {
+        "A": "Wydajność",
+        "B": "Nic",
+        "C": "Weryfikację tożsamości serwera",
+        "D": "Szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "MITM.",
+      "code": "Objaw: 500 po 4,7 s, przyczyna „org.postgresql.util.PSQLException: The hostname db could not be verified by hostnameverifier PgjdbcHostnameVerifier.”, s_client: „subject=CN=db-legacy.lab | Verify return code: 62 (hostname mismatch)”. Zaproponuj poprawkę i oceń trzy alternatywy: sslmode=require, ssl=false, połączenie po adresie IP."
+    },
+    {
+      "question": "Ile połączeń średnio zajmują listy?",
+      "options": {
+        "A": "0,2 (20/s × 10 ms)",
+        "B": "20",
+        "C": "2",
+        "D": "10"
+      },
+      "correct": "A",
+      "explanation": "Little.",
+      "code": "Pojedyncze testy przechodzą, pod obciążeniem: 500 po 1,0 s i „java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 1000ms (total=2, active=2, idle=0, waiting=0)”. Oblicz minimalny rozmiar puli dla 4 równoczesnych raportów (1,5 s) i 20 żądań list/s (10 ms) i zaproponuj architekturę."
+    },
+    {
+      "question": "Co izoluje raporty?",
+      "options": {
+        "A": "DNS",
+        "B": "Bulkhead / osobna pula",
+        "C": "Więcej instancji Caddy",
+        "D": "Większy timeout proxy"
+      },
+      "correct": "B",
+      "explanation": "Izolacja.",
+      "code": "Pojedyncze testy przechodzą, pod obciążeniem: 500 po 1,0 s i „java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 1000ms (total=2, active=2, idle=0, waiting=0)”. Oblicz minimalny rozmiar puli dla 4 równoczesnych raportów (1,5 s) i 20 żądań list/s (10 ms) i zaproponuj architekturę."
+    },
+    {
+      "question": "Jak Spring czyta MAXIMUM_POOL_SIZE?",
+      "options": {
+        "A": "maximum.pool.size",
+        "B": "maximum-pool-size",
+        "C": "Ignoruje zmienną",
+        "D": "maximumPoolSize"
+      },
+      "correct": "A",
+      "explanation": "Kropki.",
+      "code": "Zmienna SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=2 nie zmienia rozmiaru puli, a SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT=1000 sprawia, że aplikacja nie startuje przy niedostępnej bazie. Wyjaśnij mechanizm relaxed binding i jak sprawdzić efektywną konfigurację."
+    },
+    {
+      "question": "Gdzie sprawdzić efektywną konfigurację?",
+      "options": {
+        "A": "ss",
+        "B": "/actuator/configprops",
+        "C": "nslookup",
+        "D": "/actuator/health/liveness"
+      },
+      "correct": "B",
+      "explanation": "Actuator.",
+      "code": "Zmienna SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=2 nie zmienia rozmiaru puli, a SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT=1000 sprawia, że aplikacja nie startuje przy niedostępnej bazie. Wyjaśnij mechanizm relaxed binding i jak sprawdzić efektywną konfigurację."
+    },
+    {
+      "question": "Co jest kluczowym artefaktem?",
+      "options": {
+        "A": "Lista winnych",
+        "B": "Zrzut ekranu dashboardu",
+        "C": "Oś czasu z dowodami",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Post-mortem.",
+      "code": "Na podstawie osi czasu napisz zwięzły raport incydentu (oś czasu, przyczyny, wpływ, poprawki, działania zapobiegawcze)."
+    },
+    {
+      "question": "Która praktyka wykryłaby większość usterek przed wdrożeniem?",
+      "options": {
+        "A": "Restart",
+        "B": "Więcej logów",
+        "C": "Dłuższe timeouty",
+        "D": "Walidacja konfiguracji i smoke test e2e"
+      },
+      "correct": "D",
+      "explanation": "Prewencja.",
+      "code": "Na podstawie osi czasu napisz zwięzły raport incydentu (oś czasu, przyczyny, wpływ, poprawki, działania zapobiegawcze)."
+    },
+    {
+      "question": "Która sonda złapie DNS, port i proxy jednocześnie?",
+      "options": {
+        "A": "Liveness",
+        "B": "Metryka CPU",
+        "C": "Syntetyk e2e przez proxy",
+        "D": "Log bazy"
+      },
+      "correct": "C",
+      "explanation": "Droga użytkownika.",
+      "code": "Zaprojektuj zestaw sond i alertów, który wykryłby każdą z sześciu usterek osobno w ciągu 5 minut."
+    },
+    {
+      "question": "Która metryka wskaże pulę?",
+      "options": {
+        "A": "jvm.threads",
+        "B": "hikaricp.connections.pending",
+        "C": "http.client.requests",
+        "D": "process.uptime"
+      },
+      "correct": "B",
+      "explanation": "Hikari.",
+      "code": "Zaprojektuj zestaw sond i alertów, który wykryłby każdą z sześciu usterek osobno w ciągu 5 minut."
+    },
+    {
+      "question": "Odpowiednik złego portu w Kubernetes?",
+      "options": {
+        "A": "targetPort Service niezgodny z portem kontenera",
+        "B": "Zły obraz",
+        "C": "Zła nazwa Namespace",
+        "D": "Brak PVC"
+      },
+      "correct": "A",
+      "explanation": "10/05.",
+      "code": "Gdyby wszystkie sześć usterek wprowadzono w Kubernetes zamiast Dockera, jak wyglądałyby ich odpowiedniki i narzędzia diagnozy?"
+    },
+    {
+      "question": "Czym debugować sieć poda bez narzędzi w obrazie?",
+      "options": {
+        "A": "helm rollback",
+        "B": "kubectl delete",
+        "C": "docker build",
+        "D": "kubectl debug z obrazem narzędziowym"
+      },
+      "correct": "D",
+      "explanation": "Ephemeral container.",
+      "code": "Gdyby wszystkie sześć usterek wprowadzono w Kubernetes zamiast Dockera, jak wyglądałyby ich odpowiedniki i narzędzia diagnozy?"
+    }
+  ]
 }
