@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Dwie zapory, dwie logiki",
+      "body": "Aplikacja na EC2 łączy się z bazą RDS: SYN dociera do bazy, baza odpowiada… i odpowiedź nigdy nie wraca. Security group bazy jest poprawna, security group aplikacji też. Winowajcą jest NACL podsieci bazy, który — w przeciwieństwie do security group — nie pamięta połączeń i odrzuca odpowiedź wysyłaną na port efemeryczny aplikacji. To klasyczny incydent w AWS i doskonały przykład, że trzeba rozumieć różnicę między zaporą stanową a bezstanową.\n\nW tej lekcji poznasz security groups (stanowe, na poziomie ENI, tylko reguły allow, odwołania SG→SG), network ACL (bezstanowe, na poziomie podsieci, numerowane reguły, pierwsza pasująca wygrywa, jawne deny, porty efemeryczne w regułach wychodzących) oraz VPC Flow Logs (ACCEPT/REJECT) jako narzędzie diagnozy. Laboratorium odtwarza SG i NACL regułami nftables na prawdziwym jądrze (SG z conntrack, NACL bez), a ewaluator reguł w stylu AWS generuje rekordy Flow Logs i jest sprawdzany względem wyników jądra.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Security Group — zapora stanowa na ENI",
+      "body": "Security group jest przypięta do interfejsu sieciowego (ENI) instancji, zadania ECS, poda EKS z SG for Pods, RDS, ALB, endpointu. Zawiera wyłącznie reguły allow (inbound i outbound); wszystko inne jest odrzucane po cichu. Jest stanowa: jeśli ruch przychodzący jest dozwolony, odpowiedź wychodzi automatycznie niezależnie od reguł outbound (i odwrotnie). Źródłem/celem reguły może być CIDR, lista prefiksów albo inna security group — „pozwól na 5432 z sg-app” oznacza: z każdego ENI, który ma sg-app, bez znajomości adresów.\n\nW laboratorium SG bazy miała tylko regułę inbound 5432 od aplikacji i zero reguł egress — a odpowiedzi i tak wychodziły, bo zapamiętał je conntrack: ip saddr 10.0.11.10 tcp dport 5432 counter packets 1 bytes 60 accept comment \"sg-db ingress 5432 from sg-app\" | ct state established,related counter packets 4 bytes 227 accept comment \"stanowe odpowiedzi mimo braku regul egress\". Wiele SG na jednym ENI łączy się sumą reguł (najbardziej liberalna wygrywa).",
+      "code": null,
+      "image": "netsec/ns10-09-1.svg",
+      "imageAlt": "SG kontra NACL. Security group: ENI: tylko allow: stanowa. NACL: podsieć: allow i deny, numery: bezstanowy. Oba: ciche porzucenie: timeout w Javie: Flow Logs REJECT. Odwołania SG→SG zamiast adresów."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Ochroniarz z pamięcią i bramka bez pamięci",
+      "body": "Security group to ochroniarz przy drzwiach mieszkania, który pamięta, kogo wypuścił — gdy ten ktoś wraca z odpowiedzią, wpuszcza go bez sprawdzania listy. NACL to bramka obrotowa na granicy osiedla, która nie pamięta niczego: każdy przechodzący w każdą stronę musi pasować do reguły na tablicy, czytanej od góry (najniższy numer) do pierwszego dopasowania. Kurier (odpowiedź bazy) wraca do mieszkańca na „numer klatki” zmieniający się przy każdej wizycie (port efemeryczny) — jeśli tablica pozwala tylko na wyjście przez bramę numer 5432, kurier utknie.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Pięć wariantów: jądro i model AWS",
+      "body": "Połączenie app (10.0.11.10) → db (10.0.21.10):5432, port źródłowy aplikacji z zakresu efemerycznego Linuksa 32768–60999:\n\nA NACL db wychodzący: allow tylko port 5432 → FAIL — TimeoutError po 3008 ms\n   model: NACL app out: ALLOW (100) → NACL db in: ALLOW (100) → SG db in: ALLOW (sg-db) → SG db out (odpowiedź): ALLOW (stanowe) → NACL db out (odpowiedź): DENY (*)\nB NACL db wychodzący: allow 1024–65535 → OK (5 ms)\nC reguła 90 deny podsieci app przed 100 allow → FAIL — TimeoutError po 3008 ms\n   model: NACL app out: ALLOW (100) → NACL db in: ALLOW (100) → SG db in: ALLOW (sg-db) → SG db out (odpowiedź): ALLOW (stanowe) → NACL db out (odpowiedź): DENY (90)\nD SG bazy z regułą dla innego źródła (np. zła SG) → FAIL — TimeoutError po 3008 ms\n   model: NACL app out: ALLOW (100) → NACL db in: ALLOW (100) → SG db in: DENY (sg-db)\nE wszystko poprawnie → OK (4 ms)\n\nLiczniki NACL w wariancie A: ip daddr 10.0.11.0/24 tcp sport 5432 tcp dport 5432 counter packets 0 bytes 0 accept comment \"db NACL out 100 allow tcp dport 5432\" | counter packets 4 bytes 240 drop comment \"db NACL out * deny\" — reguła allow nie złapała nic, odpowiedzi trafiły w domyślne deny. Ewaluator zgadza się z jądrem w każdym wariancie.",
+      "code": null,
+      "image": "netsec/ns10-09-2.svg",
+      "imageAlt": "Pięć wariantów. A: NACL out tylko 5432: odpowiedź → * DENY: timeout. B / E: NACL out 1024–65535: odpowiedź przechodzi: OK. C / D: 90 deny przed 100 allow: SG z innym źródłem: timeout. Ewaluator AWS = wynik jądra w każdym wariancie."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "SG i NACL dla aplikacji i bazy (Terraform)",
+      "body": "Security groups z odwołaniami SG→SG i NACL podsieci bazy z regułami dla portów efemerycznych.",
+      "code": "resource \"aws_security_group\" \"app\" { vpc_id = aws_vpc.main.id }\nresource \"aws_security_group\" \"db\"  { vpc_id = aws_vpc.main.id }\n\nresource \"aws_vpc_security_group_ingress_rule\" \"db_from_app\" {\n  security_group_id            = aws_security_group.db.id\n  referenced_security_group_id = aws_security_group.app.id     # SG→SG, bez adresów\n  ip_protocol = \"tcp\"  from_port = 5432  to_port = 5432\n}\nresource \"aws_vpc_security_group_egress_rule\" \"app_to_db\" {\n  security_group_id            = aws_security_group.app.id\n  referenced_security_group_id = aws_security_group.db.id\n  ip_protocol = \"tcp\"  from_port = 5432  to_port = 5432\n}\n# SG db: brak reguł egress — odpowiedzi i tak wychodzą (stanowość)\n\nresource \"aws_network_acl\" \"db\" {\n  vpc_id = aws_vpc.main.id  subnet_ids = [for s in aws_subnet.db : s.id]\n  ingress { rule_no = 100  action = \"allow\"  protocol = \"tcp\"  cidr_block = \"10.0.11.0/24\"  from_port = 5432  to_port = 5432 }\n  egress  { rule_no = 100  action = \"allow\"  protocol = \"tcp\"  cidr_block = \"10.0.11.0/24\"  from_port = 1024  to_port = 65535 }  # odpowiedzi!\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: SG i NACL na jądrze + ewaluator AWS",
+      "body": "Scenariusz w kontenerze: przestrzenie app, db i router VPC; SG jako nftables w przestrzeniach instancji z ct state established,related; NACL jako łańcuchy na routerze bez conntrack (osobno dla każdego kierunku); serwer TCP na 5432 w db. Driver Pythona uruchamia pięć wariantów, a ewaluator reguł (numery, pierwsza pasująca, domyślne deny, SG stanowe) przewiduje wynik i generuje rekordy Flow Logs v2.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_09_sgnacl_lab.py\n\nA: jądro FAIL — TimeoutError po 3008 ms | model FAIL\nB: jądro OK (5 ms) | model OK\nC: jądro FAIL — TimeoutError po 3008 ms | model FAIL\nD: jądro FAIL — TimeoutError po 3008 ms | model FAIL\nE: jądro OK (4 ms) | model OK\n\nFlow Logs (model, ENI bazy) dla wariantu A:\n2 123456789012 eni-db 10.0.11.10 10.0.21.10 50000 5432 6 3 180 1764324000 1764324060 ACCEPT OK\n2 123456789012 eni-db 10.0.21.10 10.0.11.10 5432 50000 6 3 180 1764324000 1764324060 REJECT OK\nFlow Logs dla wariantu D:\n2 123456789012 eni-db 10.0.11.10 10.0.21.10 50000 5432 6 3 180 1764324000 1764324060 REJECT OK\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "„Odpowiedź bazy nie wraca” — procedura",
+      "body": "1. Objaw w aplikacji: timeout połączenia (SG i NACL zawsze porzucają — nigdy refused).\n2. Flow Logs na ENI bazy (lub podsieci): jest rekord inbound app → db:5432 ACCEPT i outbound db → app:<efemeryczny> REJECT? → NACL wychodzący podsieci bazy (lub przychodzący podsieci app) nie przepuszcza portów efemerycznych. Inbound REJECT → SG bazy lub NACL wchodzący.\n3. SG bazy: czy inbound 5432 od SG aplikacji (lub jej CIDR)? Czy aplikacja ma właściwą SG (ENI poda/zadania ECS!)?\n4. NACL obu podsieci, oba kierunki: przy bezstanowości potrzebujesz czterech reguł dla jednego przepływu (app out 5432, db in 5432, db out 1024–65535, app in 1024–65535).\n5. Kolejność NACL: czy reguła deny o niższym numerze nie przesłania allow (wariant C)?\n6. Reachability Analyzer od ENI aplikacji do ENI bazy na 5432 — wskaże blokujący komponent.\n7. Popraw w IaC (Terraform/CloudFormation), nie ręcznie w konsoli.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "NACL — zapora bezstanowa na podsieci",
+      "body": "Network ACL jest przypięty do podsieci (jedna podsieć = jeden NACL), ma osobne listy reguł inbound i outbound, numerowane (1–32766), sprawdzane rosnąco do pierwszego dopasowania, z akcją allow lub deny, i kończące się niewidoczną regułą * DENY. Domyślny NACL VPC pozwala na wszystko; własny, nowo utworzony — odrzuca wszystko, dopóki nie dodasz reguł.\n\nBezstanowość oznacza, że każdy pakiet ocenia się niezależnie: odpowiedź bazy (sport 5432, dport = port efemeryczny klienta) musi pasować do reguły outbound podsieci bazy i inbound podsieci aplikacji. Porty efemeryczne klientów: Linux 32768–60999, Windows 49152–65535, NAT Gateway i ELB 1024–65535 — AWS zaleca 1024–65535. Wariant A pokazał błąd „zezwalam na port 5432 w obie strony”; wariant C — że deny z niższym numerem wygrywa z allow (liczniki: ip daddr 10.0.11.0/24 counter packets 5 bytes 300 drop comment \"db NACL out 90 deny 10.0.11.0/24\" | ip daddr 10.0.11.0/24 tcp dport 1024-65535 counter packets 0 bytes 0 accept comment \"db NACL out 100 allow tcp 1024-65535\").",
+      "code": null,
+      "image": "netsec/ns10-09-3.svg",
+      "imageAlt": "Bezstanowość NACL. Zapytanie: app out 5432: db in 5432: port usługi. Odpowiedź: db out 1024–65535: app in 1024–65535: porty efemeryczne. Zakresy: Linux 32768–60999: Windows 49152–65535: AWS: 1024–65535. Jeden przepływ = cztery reguły NACL."
+    },
+    {
+      "type": "USAGE",
+      "heading": "VPC Flow Logs w diagnozie",
+      "body": "Flow Logs zapisują metadane przepływów na poziomie ENI, podsieci lub VPC (do CloudWatch Logs, S3 lub Firehose). Format v2: version account-id interface-id srcaddr dstaddr srcport dstport protocol packets bytes start end action log-status. W wariancie A ewaluator wygenerował dla ENI bazy: „2 123456789012 eni-db 10.0.11.10 10.0.21.10 50000 5432 6 3 180 1764324000 1764324060 ACCEPT OK” (zapytanie przyjęte) i „2 123456789012 eni-db 10.0.21.10 10.0.11.10 5432 50000 6 3 180 1764324000 1764324060 REJECT OK” (odpowiedź odrzucona) — para ACCEPT inbound + REJECT outbound to podpis NACL bez portów efemerycznych (SG nigdy nie odrzuci odpowiedzi na przyjęte połączenie). W wariancie D jest jeden rekord REJECT dla zapytania — odrzuca SG lub NACL wchodzący.\n\nPraktyka: włącz Flow Logs zawsze dla podsieci produkcyjnych (format z dodatkowymi polami: vpc-id, subnet-id, tcp-flags, pkt-srcaddr, flow-direction, traffic-path), analizuj CloudWatch Logs Insights lub Athena (filter action = \"REJECT\" and dstport = 5432). Flow Logs nie zawierają treści, nie logują ruchu do 169.254.169.254, DNS do resolvera VPC ani DHCP; rekordy są agregowane w oknach (domyślnie 10 min, opcjonalnie 1 min) — nie nadają się do sekundowej korelacji.",
+      "code": null,
+      "image": "netsec/ns10-09-4.svg",
+      "imageAlt": "Flow Logs. Format v2: src dst sport dport: action: agregacja 1–10 min. ACCEPT in + REJECT out: na ENI serwera: = NACL odpowiedzi: SG nie odrzuci. REJECT in: zapytanie: SG lub NACL in: Reachability Analyzer. Metadane, bez treści."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Najczęstsze błędy SG i NACL",
+      "body": "NACL z regułą outbound tylko dla portu usługi (wariant A) albo bez reguły inbound dla odpowiedzi do podsieci aplikacji. Deny z niskim numerem dodany „na chwilę” (wariant C). Nowy własny NACL bez reguł (wszystko odrzucone). SG z 0.0.0.0/0 na porcie bazy lub SSH „do testów”. Aplikacja w EKS/ECS, której pod/zadanie ma inną SG niż zakładano (SG węzła vs SG for Pods, awsvpc w ECS).\n\nInne: duplikowanie logiki SG w NACL (podwójna konfiguracja, podwójne błędy — NACL zostaw do szerokich blokad podsieci), reguły SG oparte na adresach IP instancji, które się zmieniają, zamiast odwołań SG→SG, zapominanie o egress SG aplikacji (gdy egress nie jest otwarty), mylenie objawów (w AWS brak odpowiedzi to prawie zawsze SG/NACL/routing, nigdy „Connection refused” od zapory), brak Flow Logs w chwili incydentu, limity liczby reguł SG i NACL (20 reguł NACL domyślnie na kierunek).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Perspektywa aplikacji Java",
+      "body": "Każda blokada SG/NACL wygląda w Javie tak samo: SocketTimeoutException: Connect timed out (blokada SYN) albo — przy wariancie A — także timeout połączenia, bo SYN-ACK nie wraca (w laboratorium 3008 ms przy limicie 3 s). Dlatego zawsze krótki connectTimeout (HikariCP connectionTimeout, sterownik connectTimeout) i log z adresem i portem celu. Przy wariancie, w którym przepuszczone jest tylko nawiązanie, a blokowane późniejsze pakiety (np. reguła z flagami lub limitem), objawem jest SocketTimeoutException: Read timed out w trakcie zapytania.\n\nDla zespołu aplikacyjnego najważniejsze są SG: jedna SG na rolę (sg-api, sg-db, sg-alb), odwołania SG→SG, egress zawężony do potrzebnych celów, reguły w tym samym repozytorium co infrastruktura aplikacji. NACL zwykle zostaw domyślny (allow all) lub z szerokimi regułami (blokada podsieci/krajów) — złożone NACL to częste źródło incydentów takich jak w laboratorium.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Reguły, które wyglądają poprawnie",
+      "body": "NACL „lustrzany” dla portu 5432, deny dodany nad allow, SG bazy otwarta na świat.",
+      "code": "# NACL podsieci db\ningress 100 allow tcp 10.0.11.0/24 5432\negress  100 allow tcp 10.0.11.0/24 5432        # odpowiedź idzie na port 32768-60999 → * DENY\n\n# „tymczasowa” blokada\negress   90 deny  all 10.0.11.0/24              # przesłania regułę 100\negress  100 allow tcp 10.0.11.0/24 1024-65535\n\n# SG db\ninbound  tcp 5432 0.0.0.0/0                     # baza dla całego Internetu (i nadal timeout przez NACL)"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Cztery reguły NACL i SG oparte na tożsamości",
+      "body": "Pełny zestaw dla przepływu app → db w bezstanowym NACL i stanowe SG z odwołaniami.",
+      "code": "# NACL podsieci app\negress  100 allow tcp 10.0.21.0/24 5432          # zapytanie\ningress 100 allow tcp 10.0.21.0/24 1024-65535    # odpowiedź\n# NACL podsieci db\ningress 100 allow tcp 10.0.11.0/24 5432          # zapytanie\negress  100 allow tcp 10.0.11.0/24 1024-65535    # odpowiedź\n\n# SG\nsg-db  inbound tcp 5432 source sg-app\nsg-app outbound tcp 5432 destination sg-db\n\n# diagnoza\naws ec2 create-flow-logs --resource-type Subnet --resource-ids subnet-db … --traffic-type ALL --max-aggregation-interval 60\n# Logs Insights: fields @timestamp, srcAddr, dstAddr, srcPort, dstPort, action | filter action = \"REJECT\" and (dstPort = 5432 or srcPort = 5432)"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Security group: na ENI, tylko allow, stanowa (odpowiedzi automatycznie), wiele SG = suma, odwołania SG→SG. NACL: na podsieci, allow i deny, numerowane, pierwsza pasująca, na końcu * DENY, bezstanowy — jeden przepływ wymaga reguł dla zapytania i odpowiedzi w obu podsieciach, z portami efemerycznymi (AWS: 1024–65535). Obie zapory porzucają po cichu → w Javie timeout. Flow Logs: ACCEPT inbound + REJECT outbound na ENI serwera = bezstanowy NACL blokuje odpowiedź; REJECT inbound = SG lub NACL wchodzący. Reachability Analyzer wskazuje komponent.\n\nŹródła:\nAWS: Security groups — https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html\nAWS: Network ACLs — https://docs.aws.amazon.com/vpc/latest/userguide/vpc-network-acls.html\nAWS: Ephemeral ports (NACL) — https://docs.aws.amazon.com/vpc/latest/userguide/nacl-ephemeral-ports.html\nAWS: VPC Flow Logs — https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html\nAWS: Flow log records — https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html\nAWS: Reachability Analyzer — https://docs.aws.amazon.com/vpc/latest/reachability/what-is-reachability-analyzer.html\nLinux ip_local_port_range — https://docs.kernel.org/networking/ip-sysctl.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Odpowiedź bazy nie wraca — przygotuj analizę i test poprawki.\nFlow Logs ENI bazy: inbound 5432 ACCEPT, outbound REJECT.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: wariant A.",
+      "solution": "Wniosek: NACL podsieci bazy bez portów efemerycznych w egress.\nSprawdzenie: Flow Logs i reguły NACL.\nOdbiór: egress 1024–65535 do podsieci app.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Deny przesłania allow — przygotuj analizę i test poprawki.\nPo dodaniu reguły 90 połączenia z podsiecią app przestały działać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: wariant C.",
+      "solution": "Wniosek: NACL: pierwsza pasująca reguła wygrywa.\nSprawdzenie: Lista reguł z numerami.\nOdbiór: Usunięcie lub przenumerowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zła SG na ENI — przygotuj analizę i test poprawki.\nSG bazy pozwala na sg-app, a połączenie odrzucane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: wariant D.",
+      "solution": "Wniosek: Zadanie/pod aplikacji ma inną SG niż sg-app.\nSprawdzenie: Opis ENI zadania/poda.\nOdbiór: Właściwa SG dla ENI aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy NACL blokuje wszystko — przygotuj analizę i test poprawki.\nPo przypisaniu nowego NACL podsieć straciła łączność.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Domyślne deny.",
+      "solution": "Wniosek: Własny NACL domyślnie odrzuca wszystko.\nSprawdzenie: Reguły NACL.\nOdbiór: Dodanie reguł allow.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedzi do klientów Windows — przygotuj analizę i test poprawki.\nKlienci Windows łączą się, Linux nie (lub odwrotnie).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Różne zakresy.",
+      "solution": "Wniosek: NACL z zakresem efemerycznym jednej platformy.\nSprawdzenie: Porównanie portów źródłowych.\nOdbiór: 1024–65535.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ruch przez NAT Gateway blokowany — przygotuj analizę i test poprawki.\nInstancje prywatne nie dostają odpowiedzi z Internetu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NAT używa 1024–65535.",
+      "solution": "Wniosek: NACL podsieci prywatnej bez inbound 1024–65535 z 0.0.0.0/0.\nSprawdzenie: Flow Logs.\nOdbiór: Reguła inbound dla odpowiedzi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SG otwarta na świat — przygotuj analizę i test poprawki.\nAudyt: SG bazy z 0.0.0.0/0 na 5432.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najmniejsze uprawnienia.",
+      "solution": "Wniosek: Reguła „do testów”.\nSprawdzenie: Security Hub / Config.\nOdbiór: Odwołanie SG→SG.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SSH z Internetu — przygotuj analizę i test poprawki.\nSG instancji z 22 z 0.0.0.0/0, logi ataków.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/11.",
+      "solution": "Wniosek: Zarządzanie przez SSH z Internetu.\nSprawdzenie: Reguły SG.\nOdbiór: SSM Session Manager, usunięcie 22.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Egress SG zawężony — przygotuj analizę i test poprawki.\nAplikacja nie łączy się z API partnera po zaostrzeniu SG.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Egress.",
+      "solution": "Wniosek: Brak reguły outbound do celu.\nSprawdzenie: Reguły egress SG.\nOdbiór: Reguła do prefiksu/listy partnera lub przez proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguły po adresach IP — przygotuj analizę i test poprawki.\nPo wymianie instancji reguła SG z jej IP przestała działać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tożsamość.",
+      "solution": "Wniosek: Reguły oparte na adresach zamiast SG.\nSprawdzenie: Reguły SG.\nOdbiór: Odwołania SG→SG.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Limity reguł — przygotuj analizę i test poprawki.\nNie można dodać kolejnej reguły NACL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Limity.",
+      "solution": "Wniosek: Limit reguł na kierunek.\nSprawdzenie: Quotas.\nOdbiór: Konsolidacja zakresów, listy prefiksów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Flow Logs bez REJECT — przygotuj analizę i test poprawki.\nPołączenie nie działa, a Flow Logs nie mają REJECT.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/08.",
+      "solution": "Wniosek: Problem routingu (brak trasy) lub po stronie aplikacji.\nSprawdzenie: Tablice tras, Reachability Analyzer.\nOdbiór: Naprawa trasy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Opóźnione Flow Logs — przygotuj analizę i test poprawki.\nAnaliza incydentu sprzed minuty nie pokazuje rekordów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ograniczenia.",
+      "solution": "Wniosek: Agregacja 10 min.\nSprawdzenie: Ustawienia Flow Logs.\nOdbiór: Interwał 1 min.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Health check ALB pada — przygotuj analizę i test poprawki.\nALB oznacza cele jako niezdrowe po zmianie NACL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/10.",
+      "solution": "Wniosek: NACL blokuje health checki lub odpowiedzi.\nSprawdzenie: Flow Logs podsieci app.\nOdbiór: Reguły dla podsieci ALB.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podwójna konfiguracja — przygotuj analizę i test poprawki.\nZespół utrzymuje identyczne reguły w SG i NACL, rozjechały się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Uproszczenie.",
+      "solution": "Wniosek: Duplikowanie logiki.\nSprawdzenie: Porównanie reguł.\nOdbiór: SG dla aplikacji, NACL tylko szerokie blokady.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Connection refused w AWS — przygotuj analizę i test poprawki.\nAplikacja zgłasza refused do bazy w VPC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Objawy.",
+      "solution": "Wniosek: SG/NACL nie odsyłają RST — refused oznacza, że baza nie słucha/port zły.\nSprawdzenie: ss/pg_isready na celu.\nOdbiór: Poprawny port/usługa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RDS w innym koncie — przygotuj analizę i test poprawki.\nPołączenie z bazą partnera przez peering nie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Peering.",
+      "solution": "Wniosek: SG z odwołaniem do SG z innego konta lub brak reguły dla CIDR.\nSprawdzenie: Reguły SG obu stron.\nOdbiór: Odwołanie cross-account lub CIDR.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "EKS: SG for Pods — przygotuj analizę i test poprawki.\nPod ma SG z dostępem do bazy, a połączenie nie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. EKS.",
+      "solution": "Wniosek: Ruch idzie z ENI węzła (SG węzła), bo SG for Pods nieskonfigurowane.\nSprawdzenie: Konfiguracja VPC CNI.\nOdbiór: SecurityGroupPolicy i właściwa SG.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lambda do RDS — przygotuj analizę i test poprawki.\nFunkcja Lambda w VPC nie łączy się z bazą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ten sam model.",
+      "solution": "Wniosek: SG funkcji niewymieniona w regule SG bazy.\nSprawdzenie: Konfiguracja VPC funkcji.\nOdbiór: Reguła SG→SG.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana ręczna w konsoli — przygotuj analizę i test poprawki.\nPo wdrożeniu IaC reguła dodana w konsoli zniknęła.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Trwałość.",
+      "solution": "Wniosek: Drift konfiguracji.\nSprawdzenie: Plan Terraform.\nOdbiór: Reguły w IaC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wariant A: NACL db egress „100 allow tcp 10.0.11.0/24 5432”, liczniki: ip daddr 10.0.11.0/24 tcp sport 5432 tcp dport 5432 counter packets 0 bytes 0 accept comment \"db NACL out 100 allow tcp dport 5432\" | counter packets 4 bytes 240 drop comment \"db NACL out * deny\". Wyjaśnij, dlaczego reguła allow nie złapała żadnego pakietu, i napisz poprawną regułę.",
+      "hint": "Port docelowy odpowiedzi.",
+      "solution": "Odpowiedź bazy ma sport 5432 i dport = port efemeryczny klienta (32768–60999 w Linuksie), więc reguła „dport 5432” nie pasuje — pakiety trafiają do * DENY. Poprawka: egress 100 allow tcp 10.0.11.0/24 ports 1024–65535 (wariant B: OK (5 ms))."
+    },
+    {
+      "prompt": "Wariant C: reguły egress NACL db: 90 deny 10.0.11.0/24 all, 100 allow 10.0.11.0/24 1024–65535. Liczniki: ip daddr 10.0.11.0/24 counter packets 5 bytes 300 drop comment \"db NACL out 90 deny 10.0.11.0/24\" | ip daddr 10.0.11.0/24 tcp dport 1024-65535 counter packets 0 bytes 0 accept comment \"db NACL out 100 allow tcp 1024-65535\" | counter packets 0 bytes 0 drop comment \"db NACL out * deny\". Wyjaśnij wynik i zaproponuj, jak bezpiecznie wprowadzać „tymczasowe” blokady.",
+      "hint": "Pierwsza pasująca.",
+      "solution": "NACL ocenia rosnąco: reguła 90 (deny dla całej podsieci app) pasuje pierwsza, 100 nigdy nie jest sprawdzana — timeout (3008 ms). Blokady tymczasowe: jak najwęższe (konkretny adres/port), z numerem dobranym świadomie, w IaC z datą wygaśnięcia i testem przepływów krytycznych; lepiej blokować w SG lub WAF niż w NACL podsieci."
+    },
+    {
+      "prompt": "Flow Logs ENI bazy (wariant A, model):\n2 123456789012 eni-db 10.0.11.10 10.0.21.10 50000 5432 6 3 180 1764324000 1764324060 ACCEPT OK\n2 123456789012 eni-db 10.0.21.10 10.0.11.10 5432 50000 6 3 180 1764324000 1764324060 REJECT OK\nRozpisz pola i wskaż, która zapora odrzuca i dlaczego to nie może być security group.",
+      "hint": "Stanowość SG.",
+      "solution": "Pola: wersja 2, konto, ENI, src, dst, sport, dport, protokół 6 (TCP), pakiety, bajty, start, end, akcja, status. Rekord 1: app:efemeryczny → db:5432 ACCEPT; rekord 2: db:5432 → app:efemeryczny REJECT. SG bazy przyjęła zapytanie, więc stanowo przepuściłaby odpowiedź — REJECT odpowiedzi musi pochodzić z bezstanowego NACL (wychodzący podsieci db lub wchodzący podsieci app)."
+    },
+    {
+      "prompt": "Wariant D: model „NACL app out: ALLOW (100) → NACL db in: ALLOW (100) → SG db in: DENY (sg-db)”, Flow Log: 2 123456789012 eni-db 10.0.11.10 10.0.21.10 50000 5432 6 3 180 1764324000 1764324060 REJECT OK. Aplikacja działa w ECS (awsvpc). Jakie trzy rzeczy sprawdzić?",
+      "hint": "SG na ENI zadania.",
+      "solution": "1) Jaka SG jest na ENI zadania ECS (w awsvpc każde zadanie ma własne ENI i SG z definicji usługi, nie SG instancji). 2) Czy reguła inbound SG bazy wskazuje tę SG (odwołanie SG→SG) lub CIDR podsieci zadań. 3) NACL wchodzący podsieci bazy na 5432. Laboratorium: reguła SG bazy wskazywała inne źródło (10.0.99.10)."
+    },
+    {
+      "prompt": "Napisz pełny zestaw reguł NACL (obie podsieci, oba kierunki) dla: ALB w 10.0.1.0/24 → aplikacja w 10.0.11.0/24:8080 oraz aplikacja → baza 10.0.21.0/24:5432.",
+      "hint": "Zapytanie + odpowiedź dla każdego przepływu.",
+      "solution": "NACL public: egress allow tcp 10.0.11.0/24 8080; ingress allow tcp 10.0.11.0/24 1024–65535 (+ reguły dla klientów Internetu 443 i odpowiedzi). NACL app: ingress allow tcp 10.0.1.0/24 8080; egress allow tcp 10.0.1.0/24 1024–65535; egress allow tcp 10.0.21.0/24 5432; ingress allow tcp 10.0.21.0/24 1024–65535. NACL db: ingress allow tcp 10.0.11.0/24 5432; egress allow tcp 10.0.11.0/24 1024–65535."
+    },
+    {
+      "prompt": "Przetłumacz na SG (bez NACL) ten sam układ: ALB, aplikacja, baza. Ile reguł potrzeba i dlaczego mniej niż w NACL?",
+      "hint": "Stanowość, SG→SG.",
+      "solution": "sg-alb: inbound 443 z 0.0.0.0/0 (lub CloudFront prefix list), outbound 8080 do sg-app. sg-app: inbound 8080 z sg-alb, outbound 5432 do sg-db. sg-db: inbound 5432 z sg-app. Razem 5 reguł; mniej, bo odpowiedzi nie wymagają reguł (stanowość), a odwołania SG→SG zastępują zakresy adresów."
+    },
+    {
+      "prompt": "Zapytanie CloudWatch Logs Insights: znajdź odrzucone pakiety, w których jedną stroną jest port 5432, z ostatniej godziny, pogrupowane po kierunku.",
+      "hint": "filter action, stats.",
+      "solution": "fields @timestamp, srcAddr, dstAddr, srcPort, dstPort, action | filter action = \"REJECT\" and (dstPort = 5432 or srcPort = 5432) | stats count(*) by srcAddr, dstAddr, srcPort = 5432 as odpowiedz | sort count(*) desc. srcPort = 5432 (odpowiedź bazy) wskazuje NACL; dstPort = 5432 (zapytanie) — SG lub NACL wchodzący."
+    },
+    {
+      "prompt": "Aplikacja Java dostaje SocketTimeoutException: Connect timed out do RDS po 30 s, a zespół zgłasza „baza leży”. Na podstawie laboratorium (wariant A: 3008 ms przy limicie 3 s) zaproponuj zmiany w konfiguracji aplikacji i w procesie diagnozy.",
+      "hint": "Krótki timeout, adres w logu, Flow Logs.",
+      "solution": "Aplikacja: HikariCP connectionTimeout 3–5 s, connectTimeout sterownika, log z hostem/portem i czasem — szybciej widać, że to sieć. Diagnoza: baza leży → refused/błąd uwierzytelnienia lub metryki RDS; timeout → SG/NACL/routing: Flow Logs ENI RDS (ACCEPT/REJECT), Reachability Analyzer z ENI aplikacji do ENI RDS na 5432."
+    },
+    {
+      "prompt": "Firma chce zablokować cały ruch z jednego zakresu adresów (203.0.113.0/24) do wszystkich instancji w podsieci publicznej. SG czy NACL? Napisz regułę i powiedz, dlaczego SG tego nie zrobi.",
+      "hint": "SG nie ma deny.",
+      "solution": "NACL podsieci publicznej: ingress 50 deny all 203.0.113.0/24 (numer niższy niż reguły allow). SG ma tylko reguły allow — nie da się w niej „zabronić” jednego zakresu przy otwartym 0.0.0.0/0; można jedynie zawęzić allow. Alternatywa dla HTTP: AWS WAF na ALB z regułą IP set."
+    },
+    {
+      "prompt": "Porównaj objawy z laboratorium: wariant A (NACL blokuje odpowiedź) i D (SG blokuje zapytanie) — oba to timeout (3008 i 3008 ms). Jak odróżnić je bez dostępu do konsoli AWS, tylko z instancji aplikacji?",
+      "hint": "tcpdump.",
+      "solution": "tcpdump na instancji aplikacji: w obu przypadkach widać wychodzące SYN i brak SYN-ACK. Odróżnić można dopiero po stronie bazy (w RDS niemożliwe) — dlatego potrzebne są Flow Logs: A ma ACCEPT inbound i REJECT outbound na ENI bazy, D tylko REJECT inbound. Z instancji można sprawdzić inną usługę w podsieci bazy (np. instancja testowa) — jeśli też nie działa, podejrzany NACL podsieci."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Odpowiedź bazy nie wraca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "B": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "C": "NACL: pierwsza pasująca reguła wygrywa",
+        "D": "Własny NACL domyślnie odrzuca wszystko"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: wariant A.",
+      "code": "Flow Logs ENI bazy: inbound 5432 ACCEPT, outbound REJECT."
+    },
+    {
+      "question": "Odpowiedź bazy nie wraca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis ENI zadania/poda",
+        "B": "Flow Logs i reguły NACL",
+        "C": "Lista reguł z numerami",
+        "D": "Reguły NACL"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: wariant A.",
+      "code": "Flow Logs ENI bazy: inbound 5432 ACCEPT, outbound REJECT."
+    },
+    {
+      "question": "Odpowiedź bazy nie wraca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie lub przenumerowanie",
+        "B": "Właściwa SG dla ENI aplikacji",
+        "C": "Dodanie reguł allow",
+        "D": "egress 1024–65535 do podsieci app"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: wariant A.",
+      "code": "Flow Logs ENI bazy: inbound 5432 ACCEPT, outbound REJECT."
+    },
+    {
+      "question": "Deny przesłania allow — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "B": "Własny NACL domyślnie odrzuca wszystko",
+        "C": "NACL: pierwsza pasująca reguła wygrywa",
+        "D": "Zadanie/pod aplikacji ma inną SG niż sg-app"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: wariant C.",
+      "code": "Po dodaniu reguły 90 połączenia z podsiecią app przestały działać."
+    },
+    {
+      "question": "Deny przesłania allow — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły NACL",
+        "B": "Flow Logs i reguły NACL",
+        "C": "Lista reguł z numerami",
+        "D": "Opis ENI zadania/poda"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: wariant C.",
+      "code": "Po dodaniu reguły 90 połączenia z podsiecią app przestały działać."
+    },
+    {
+      "question": "Deny przesłania allow — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodanie reguł allow",
+        "B": "Usunięcie lub przenumerowanie",
+        "C": "egress 1024–65535 do podsieci app",
+        "D": "Właściwa SG dla ENI aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: wariant C.",
+      "code": "Po dodaniu reguły 90 połączenia z podsiecią app przestały działać."
+    },
+    {
+      "question": "Zła SG na ENI — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL: pierwsza pasująca reguła wygrywa",
+        "B": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "C": "Własny NACL domyślnie odrzuca wszystko",
+        "D": "Zadanie/pod aplikacji ma inną SG niż sg-app"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: wariant D.",
+      "code": "SG bazy pozwala na sg-app, a połączenie odrzucane."
+    },
+    {
+      "question": "Zła SG na ENI — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis ENI zadania/poda",
+        "B": "Reguły NACL",
+        "C": "Flow Logs i reguły NACL",
+        "D": "Lista reguł z numerami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: wariant D.",
+      "code": "SG bazy pozwala na sg-app, a połączenie odrzucane."
+    },
+    {
+      "question": "Zła SG na ENI — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Właściwa SG dla ENI aplikacji",
+        "B": "Usunięcie lub przenumerowanie",
+        "C": "Dodanie reguł allow",
+        "D": "egress 1024–65535 do podsieci app"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: wariant D.",
+      "code": "SG bazy pozwala na sg-app, a połączenie odrzucane."
+    },
+    {
+      "question": "Nowy NACL blokuje wszystko — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL: pierwsza pasująca reguła wygrywa",
+        "B": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "C": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "D": "Własny NACL domyślnie odrzuca wszystko"
+      },
+      "correct": "D",
+      "explanation": "Domyślne deny.",
+      "code": "Po przypisaniu nowego NACL podsieć straciła łączność."
+    },
+    {
+      "question": "Nowy NACL blokuje wszystko — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Flow Logs i reguły NACL",
+        "B": "Reguły NACL",
+        "C": "Lista reguł z numerami",
+        "D": "Opis ENI zadania/poda"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Domyślne deny.",
+      "code": "Po przypisaniu nowego NACL podsieć straciła łączność."
+    },
+    {
+      "question": "Nowy NACL blokuje wszystko — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie lub przenumerowanie",
+        "B": "Właściwa SG dla ENI aplikacji",
+        "C": "Dodanie reguł allow",
+        "D": "egress 1024–65535 do podsieci app"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Domyślne deny.",
+      "code": "Po przypisaniu nowego NACL podsieć straciła łączność."
+    },
+    {
+      "question": "Odpowiedzi do klientów Windows — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "B": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "C": "NACL: pierwsza pasująca reguła wygrywa",
+        "D": "NACL z zakresem efemerycznym jednej platformy"
+      },
+      "correct": "D",
+      "explanation": "Różne zakresy.",
+      "code": "Klienci Windows łączą się, Linux nie (lub odwrotnie)."
+    },
+    {
+      "question": "Odpowiedzi do klientów Windows — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Flow Logs i reguły NACL",
+        "B": "Lista reguł z numerami",
+        "C": "Porównanie portów źródłowych",
+        "D": "Opis ENI zadania/poda"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Różne zakresy.",
+      "code": "Klienci Windows łączą się, Linux nie (lub odwrotnie)."
+    },
+    {
+      "question": "Odpowiedzi do klientów Windows — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "egress 1024–65535 do podsieci app",
+        "B": "1024–65535",
+        "C": "Usunięcie lub przenumerowanie",
+        "D": "Właściwa SG dla ENI aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Różne zakresy.",
+      "code": "Klienci Windows łączą się, Linux nie (lub odwrotnie)."
+    },
+    {
+      "question": "Ruch przez NAT Gateway blokowany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL podsieci prywatnej bez inbound 1024–65535 z 0.0.0.0/0",
+        "B": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "C": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "D": "NACL: pierwsza pasująca reguła wygrywa"
+      },
+      "correct": "A",
+      "explanation": "NAT używa 1024–65535.",
+      "code": "Instancje prywatne nie dostają odpowiedzi z Internetu."
+    },
+    {
+      "question": "Ruch przez NAT Gateway blokowany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Flow Logs i reguły NACL",
+        "B": "Lista reguł z numerami",
+        "C": "Opis ENI zadania/poda",
+        "D": "Flow Logs"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NAT używa 1024–65535.",
+      "code": "Instancje prywatne nie dostają odpowiedzi z Internetu."
+    },
+    {
+      "question": "Ruch przez NAT Gateway blokowany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Właściwa SG dla ENI aplikacji",
+        "B": "Usunięcie lub przenumerowanie",
+        "C": "Reguła inbound dla odpowiedzi",
+        "D": "egress 1024–65535 do podsieci app"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NAT używa 1024–65535.",
+      "code": "Instancje prywatne nie dostają odpowiedzi z Internetu."
+    },
+    {
+      "question": "SG otwarta na świat — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła „do testów”",
+        "B": "NACL: pierwsza pasująca reguła wygrywa",
+        "C": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "D": "Zadanie/pod aplikacji ma inną SG niż sg-app"
+      },
+      "correct": "A",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Audyt: SG bazy z 0.0.0.0/0 na 5432."
+    },
+    {
+      "question": "SG otwarta na świat — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis ENI zadania/poda",
+        "B": "Security Hub / Config",
+        "C": "Flow Logs i reguły NACL",
+        "D": "Lista reguł z numerami"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najmniejsze uprawnienia.",
+      "code": "Audyt: SG bazy z 0.0.0.0/0 na 5432."
+    },
+    {
+      "question": "SG otwarta na świat — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "egress 1024–65535 do podsieci app",
+        "B": "Właściwa SG dla ENI aplikacji",
+        "C": "Usunięcie lub przenumerowanie",
+        "D": "Odwołanie SG→SG"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najmniejsze uprawnienia.",
+      "code": "Audyt: SG bazy z 0.0.0.0/0 na 5432."
+    },
+    {
+      "question": "SSH z Internetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "B": "Zarządzanie przez SSH z Internetu",
+        "C": "NACL: pierwsza pasująca reguła wygrywa",
+        "D": "NACL podsieci bazy bez portów efemerycznych w egress"
+      },
+      "correct": "B",
+      "explanation": "10/11.",
+      "code": "SG instancji z 22 z 0.0.0.0/0, logi ataków."
+    },
+    {
+      "question": "SSH z Internetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis ENI zadania/poda",
+        "B": "Lista reguł z numerami",
+        "C": "Reguły SG",
+        "D": "Flow Logs i reguły NACL"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/11.",
+      "code": "SG instancji z 22 z 0.0.0.0/0, logi ataków."
+    },
+    {
+      "question": "SSH z Internetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SSM Session Manager, usunięcie 22",
+        "B": "Właściwa SG dla ENI aplikacji",
+        "C": "egress 1024–65535 do podsieci app",
+        "D": "Usunięcie lub przenumerowanie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/11.",
+      "code": "SG instancji z 22 z 0.0.0.0/0, logi ataków."
+    },
+    {
+      "question": "Egress SG zawężony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "B": "NACL: pierwsza pasująca reguła wygrywa",
+        "C": "Brak reguły outbound do celu",
+        "D": "NACL podsieci bazy bez portów efemerycznych w egress"
+      },
+      "correct": "C",
+      "explanation": "Egress.",
+      "code": "Aplikacja nie łączy się z API partnera po zaostrzeniu SG."
+    },
+    {
+      "question": "Egress SG zawężony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły egress SG",
+        "B": "Opis ENI zadania/poda",
+        "C": "Flow Logs i reguły NACL",
+        "D": "Lista reguł z numerami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Egress.",
+      "code": "Aplikacja nie łączy się z API partnera po zaostrzeniu SG."
+    },
+    {
+      "question": "Egress SG zawężony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie lub przenumerowanie",
+        "B": "egress 1024–65535 do podsieci app",
+        "C": "Właściwa SG dla ENI aplikacji",
+        "D": "Reguła do prefiksu/listy partnera lub przez proxy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Egress.",
+      "code": "Aplikacja nie łączy się z API partnera po zaostrzeniu SG."
+    },
+    {
+      "question": "Reguły po adresach IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "B": "Reguły oparte na adresach zamiast SG",
+        "C": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "D": "NACL: pierwsza pasująca reguła wygrywa"
+      },
+      "correct": "B",
+      "explanation": "Tożsamość.",
+      "code": "Po wymianie instancji reguła SG z jej IP przestała działać."
+    },
+    {
+      "question": "Reguły po adresach IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG",
+        "B": "Lista reguł z numerami",
+        "C": "Opis ENI zadania/poda",
+        "D": "Flow Logs i reguły NACL"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tożsamość.",
+      "code": "Po wymianie instancji reguła SG z jej IP przestała działać."
+    },
+    {
+      "question": "Reguły po adresach IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "egress 1024–65535 do podsieci app",
+        "B": "Usunięcie lub przenumerowanie",
+        "C": "Odwołania SG→SG",
+        "D": "Właściwa SG dla ENI aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tożsamość.",
+      "code": "Po wymianie instancji reguła SG z jej IP przestała działać."
+    },
+    {
+      "question": "Limity reguł — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "B": "NACL: pierwsza pasująca reguła wygrywa",
+        "C": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "D": "Limit reguł na kierunek"
+      },
+      "correct": "D",
+      "explanation": "Limity.",
+      "code": "Nie można dodać kolejnej reguły NACL."
+    },
+    {
+      "question": "Limity reguł — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis ENI zadania/poda",
+        "B": "Quotas",
+        "C": "Flow Logs i reguły NACL",
+        "D": "Lista reguł z numerami"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Limity.",
+      "code": "Nie można dodać kolejnej reguły NACL."
+    },
+    {
+      "question": "Limity reguł — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Właściwa SG dla ENI aplikacji",
+        "B": "egress 1024–65535 do podsieci app",
+        "C": "Usunięcie lub przenumerowanie",
+        "D": "Konsolidacja zakresów, listy prefiksów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Limity.",
+      "code": "Nie można dodać kolejnej reguły NACL."
+    },
+    {
+      "question": "Flow Logs bez REJECT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "B": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "C": "Problem routingu (brak trasy) lub po stronie aplikacji",
+        "D": "NACL: pierwsza pasująca reguła wygrywa"
+      },
+      "correct": "C",
+      "explanation": "10/08.",
+      "code": "Połączenie nie działa, a Flow Logs nie mają REJECT."
+    },
+    {
+      "question": "Flow Logs bez REJECT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista reguł z numerami",
+        "B": "Tablice tras, Reachability Analyzer",
+        "C": "Opis ENI zadania/poda",
+        "D": "Flow Logs i reguły NACL"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/08.",
+      "code": "Połączenie nie działa, a Flow Logs nie mają REJECT."
+    },
+    {
+      "question": "Flow Logs bez REJECT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa trasy",
+        "B": "Usunięcie lub przenumerowanie",
+        "C": "Właściwa SG dla ENI aplikacji",
+        "D": "egress 1024–65535 do podsieci app"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/08.",
+      "code": "Połączenie nie działa, a Flow Logs nie mają REJECT."
+    },
+    {
+      "question": "Opóźnione Flow Logs — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "B": "Agregacja 10 min",
+        "C": "NACL: pierwsza pasująca reguła wygrywa",
+        "D": "NACL podsieci bazy bez portów efemerycznych w egress"
+      },
+      "correct": "B",
+      "explanation": "Ograniczenia.",
+      "code": "Analiza incydentu sprzed minuty nie pokazuje rekordów."
+    },
+    {
+      "question": "Opóźnione Flow Logs — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ustawienia Flow Logs",
+        "B": "Lista reguł z numerami",
+        "C": "Opis ENI zadania/poda",
+        "D": "Flow Logs i reguły NACL"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ograniczenia.",
+      "code": "Analiza incydentu sprzed minuty nie pokazuje rekordów."
+    },
+    {
+      "question": "Opóźnione Flow Logs — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie lub przenumerowanie",
+        "B": "egress 1024–65535 do podsieci app",
+        "C": "Właściwa SG dla ENI aplikacji",
+        "D": "Interwał 1 min"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ograniczenia.",
+      "code": "Analiza incydentu sprzed minuty nie pokazuje rekordów."
+    },
+    {
+      "question": "Health check ALB pada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "B": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "C": "NACL blokuje health checki lub odpowiedzi",
+        "D": "NACL: pierwsza pasująca reguła wygrywa"
+      },
+      "correct": "C",
+      "explanation": "10/10.",
+      "code": "ALB oznacza cele jako niezdrowe po zmianie NACL."
+    },
+    {
+      "question": "Health check ALB pada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Flow Logs podsieci app",
+        "B": "Opis ENI zadania/poda",
+        "C": "Flow Logs i reguły NACL",
+        "D": "Lista reguł z numerami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/10.",
+      "code": "ALB oznacza cele jako niezdrowe po zmianie NACL."
+    },
+    {
+      "question": "Health check ALB pada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "egress 1024–65535 do podsieci app",
+        "B": "Usunięcie lub przenumerowanie",
+        "C": "Właściwa SG dla ENI aplikacji",
+        "D": "Reguły dla podsieci ALB"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/10.",
+      "code": "ALB oznacza cele jako niezdrowe po zmianie NACL."
+    },
+    {
+      "question": "Podwójna konfiguracja — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "B": "NACL: pierwsza pasująca reguła wygrywa",
+        "C": "Duplikowanie logiki",
+        "D": "Zadanie/pod aplikacji ma inną SG niż sg-app"
+      },
+      "correct": "C",
+      "explanation": "Uproszczenie.",
+      "code": "Zespół utrzymuje identyczne reguły w SG i NACL, rozjechały się."
+    },
+    {
+      "question": "Podwójna konfiguracja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Flow Logs i reguły NACL",
+        "B": "Porównanie reguł",
+        "C": "Lista reguł z numerami",
+        "D": "Opis ENI zadania/poda"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Uproszczenie.",
+      "code": "Zespół utrzymuje identyczne reguły w SG i NACL, rozjechały się."
+    },
+    {
+      "question": "Podwójna konfiguracja — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie lub przenumerowanie",
+        "B": "egress 1024–65535 do podsieci app",
+        "C": "SG dla aplikacji, NACL tylko szerokie blokady",
+        "D": "Właściwa SG dla ENI aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Uproszczenie.",
+      "code": "Zespół utrzymuje identyczne reguły w SG i NACL, rozjechały się."
+    },
+    {
+      "question": "Connection refused w AWS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL: pierwsza pasująca reguła wygrywa",
+        "B": "SG/NACL nie odsyłają RST — refused oznacza, że baza nie słucha/port zły",
+        "C": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "D": "Zadanie/pod aplikacji ma inną SG niż sg-app"
+      },
+      "correct": "B",
+      "explanation": "Objawy.",
+      "code": "Aplikacja zgłasza refused do bazy w VPC."
+    },
+    {
+      "question": "Connection refused w AWS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Flow Logs i reguły NACL",
+        "B": "Opis ENI zadania/poda",
+        "C": "Lista reguł z numerami",
+        "D": "ss/pg_isready na celu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Objawy.",
+      "code": "Aplikacja zgłasza refused do bazy w VPC."
+    },
+    {
+      "question": "Connection refused w AWS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawny port/usługa",
+        "B": "egress 1024–65535 do podsieci app",
+        "C": "Usunięcie lub przenumerowanie",
+        "D": "Właściwa SG dla ENI aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Objawy.",
+      "code": "Aplikacja zgłasza refused do bazy w VPC."
+    },
+    {
+      "question": "RDS w innym koncie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL: pierwsza pasująca reguła wygrywa",
+        "B": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "C": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "D": "SG z odwołaniem do SG z innego konta lub brak reguły dla CIDR"
+      },
+      "correct": "D",
+      "explanation": "Peering.",
+      "code": "Połączenie z bazą partnera przez peering nie działa."
+    },
+    {
+      "question": "RDS w innym koncie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG obu stron",
+        "B": "Flow Logs i reguły NACL",
+        "C": "Opis ENI zadania/poda",
+        "D": "Lista reguł z numerami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Peering.",
+      "code": "Połączenie z bazą partnera przez peering nie działa."
+    },
+    {
+      "question": "RDS w innym koncie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Właściwa SG dla ENI aplikacji",
+        "B": "Odwołanie cross-account lub CIDR",
+        "C": "Usunięcie lub przenumerowanie",
+        "D": "egress 1024–65535 do podsieci app"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Peering.",
+      "code": "Połączenie z bazą partnera przez peering nie działa."
+    },
+    {
+      "question": "EKS: SG for Pods — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL: pierwsza pasująca reguła wygrywa",
+        "B": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "C": "Ruch idzie z ENI węzła (SG węzła), bo SG for Pods nieskonfigurowane",
+        "D": "Zadanie/pod aplikacji ma inną SG niż sg-app"
+      },
+      "correct": "C",
+      "explanation": "EKS.",
+      "code": "Pod ma SG z dostępem do bazy, a połączenie nie działa."
+    },
+    {
+      "question": "EKS: SG for Pods — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista reguł z numerami",
+        "B": "Flow Logs i reguły NACL",
+        "C": "Konfiguracja VPC CNI",
+        "D": "Opis ENI zadania/poda"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. EKS.",
+      "code": "Pod ma SG z dostępem do bazy, a połączenie nie działa."
+    },
+    {
+      "question": "EKS: SG for Pods — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "egress 1024–65535 do podsieci app",
+        "B": "Usunięcie lub przenumerowanie",
+        "C": "Właściwa SG dla ENI aplikacji",
+        "D": "SecurityGroupPolicy i właściwa SG"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. EKS.",
+      "code": "Pod ma SG z dostępem do bazy, a połączenie nie działa."
+    },
+    {
+      "question": "Lambda do RDS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SG funkcji niewymieniona w regule SG bazy",
+        "B": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "C": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "D": "NACL: pierwsza pasująca reguła wygrywa"
+      },
+      "correct": "A",
+      "explanation": "Ten sam model.",
+      "code": "Funkcja Lambda w VPC nie łączy się z bazą."
+    },
+    {
+      "question": "Lambda do RDS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Opis ENI zadania/poda",
+        "B": "Konfiguracja VPC funkcji",
+        "C": "Lista reguł z numerami",
+        "D": "Flow Logs i reguły NACL"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ten sam model.",
+      "code": "Funkcja Lambda w VPC nie łączy się z bazą."
+    },
+    {
+      "question": "Lambda do RDS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła SG→SG",
+        "B": "Właściwa SG dla ENI aplikacji",
+        "C": "Usunięcie lub przenumerowanie",
+        "D": "egress 1024–65535 do podsieci app"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ten sam model.",
+      "code": "Funkcja Lambda w VPC nie łączy się z bazą."
+    },
+    {
+      "question": "Zmiana ręczna w konsoli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL podsieci bazy bez portów efemerycznych w egress",
+        "B": "Drift konfiguracji",
+        "C": "Zadanie/pod aplikacji ma inną SG niż sg-app",
+        "D": "NACL: pierwsza pasująca reguła wygrywa"
+      },
+      "correct": "B",
+      "explanation": "Trwałość.",
+      "code": "Po wdrożeniu IaC reguła dodana w konsoli zniknęła."
+    },
+    {
+      "question": "Zmiana ręczna w konsoli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista reguł z numerami",
+        "B": "Opis ENI zadania/poda",
+        "C": "Plan Terraform",
+        "D": "Flow Logs i reguły NACL"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Trwałość.",
+      "code": "Po wdrożeniu IaC reguła dodana w konsoli zniknęła."
+    },
+    {
+      "question": "Zmiana ręczna w konsoli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "egress 1024–65535 do podsieci app",
+        "B": "Usunięcie lub przenumerowanie",
+        "C": "Właściwa SG dla ENI aplikacji",
+        "D": "Reguły w IaC"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Trwałość.",
+      "code": "Po wdrożeniu IaC reguła dodana w konsoli zniknęła."
+    },
+    {
+      "question": "Na jakim poziomie działa security group?",
+      "options": {
+        "A": "Regionu",
+        "B": "VPC",
+        "C": "Podsieci",
+        "D": "Interfejsu sieciowego (ENI)"
+      },
+      "correct": "D",
+      "explanation": "Instancja, RDS, ALB…"
+    },
+    {
+      "question": "Na jakim poziomie działa NACL?",
+      "options": {
+        "A": "Podsieci",
+        "B": "Konta",
+        "C": "Instancji",
+        "D": "ENI"
+      },
+      "correct": "A",
+      "explanation": "Granica podsieci."
+    },
+    {
+      "question": "Czy security group jest stanowa?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak",
+        "C": "Tylko dla UDP",
+        "D": "Tylko inbound"
+      },
+      "correct": "B",
+      "explanation": "Odpowiedzi automatycznie."
+    },
+    {
+      "question": "Czy NACL jest stanowy?",
+      "options": {
+        "A": "Tylko dla TCP",
+        "B": "Tylko outbound",
+        "C": "Nie",
+        "D": "Tak"
+      },
+      "correct": "C",
+      "explanation": "Każdy pakiet osobno."
+    },
+    {
+      "question": "Jakie reguły może mieć security group?",
+      "options": {
+        "A": "Numerowane",
+        "B": "Allow i deny",
+        "C": "Tylko deny",
+        "D": "Tylko allow"
+      },
+      "correct": "D",
+      "explanation": "Domyślnie odrzuca resztę."
+    },
+    {
+      "question": "Jak oceniane są reguły NACL?",
+      "options": {
+        "A": "Od najnowszej",
+        "B": "Rosnąco po numerze do pierwszego dopasowania",
+        "C": "Wszystkie naraz",
+        "D": "Losowo"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: wariant C."
+    },
+    {
+      "question": "Co jest na końcu każdej listy NACL?",
+      "options": {
+        "A": "Nic",
+        "B": "Log",
+        "C": "Reguła * DENY",
+        "D": "Allow all"
+      },
+      "correct": "C",
+      "explanation": "Niewidoczna."
+    },
+    {
+      "question": "Jaki zakres portów efemerycznych zaleca AWS w regułach NACL?",
+      "options": {
+        "A": "1024–65535",
+        "B": "49152–65535",
+        "C": "0–1023",
+        "D": "32768–60999"
+      },
+      "correct": "A",
+      "explanation": "Pokrywa wszystkich klientów."
+    },
+    {
+      "question": "Jaki zakres portów efemerycznych ma domyślnie Linux?",
+      "options": {
+        "A": "0–65535",
+        "B": "1024–5000",
+        "C": "49152–65535",
+        "D": "32768–60999"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co oznacza reguła SG ze źródłem sg-app?",
+      "options": {
+        "A": "Ruch z Internetu",
+        "B": "Ruch z każdego ENI, który ma sg-app",
+        "C": "Ruch z całego VPC",
+        "D": "Ruch z adresu sg-app"
+      },
+      "correct": "B",
+      "explanation": "Odwołanie SG→SG."
+    },
+    {
+      "question": "Ile reguł NACL potrzeba dla jednego przepływu TCP między dwiema podsieciami?",
+      "options": {
+        "A": "Cztery (zapytanie i odpowiedź w obu podsieciach)",
+        "B": "Osiem",
+        "C": "Jedną",
+        "D": "Dwie"
+      },
+      "correct": "A",
+      "explanation": "Bezstanowość."
+    },
+    {
+      "question": "Jaki objaw widzi aplikacja przy blokadzie przez SG lub NACL?",
+      "options": {
+        "A": "No route to host zawsze",
+        "B": "Connection refused",
+        "C": "Timeout (ciche porzucenie)",
+        "D": "HTTP 403"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Co oznacza w Flow Logs inbound ACCEPT i outbound REJECT na ENI serwera?",
+      "options": {
+        "A": "Brak trasy",
+        "B": "NACL (bezstanowy) blokuje odpowiedź",
+        "C": "SG blokuje zapytanie",
+        "D": "Wszystko działa"
+      },
+      "correct": "B",
+      "explanation": "Podpis wariantu A."
+    },
+    {
+      "question": "Jaki domyślny interwał agregacji mają Flow Logs?",
+      "options": {
+        "A": "1 godzina",
+        "B": "1 sekunda",
+        "C": "5 minut",
+        "D": "10 minut"
+      },
+      "correct": "D",
+      "explanation": "Opcjonalnie 1 min."
+    },
+    {
+      "question": "Czy Flow Logs zawierają treść pakietów?",
+      "options": {
+        "A": "Nie, tylko metadane",
+        "B": "Tylko nagłówki HTTP",
+        "C": "Tak",
+        "D": "Tylko dla TCP"
+      },
+      "correct": "A",
+      "explanation": "Metadane przepływów."
+    },
+    {
+      "question": "Jakie akcje zapisują Flow Logs?",
+      "options": {
+        "A": "PASS i BLOCK",
+        "B": "OK i FAIL",
+        "C": "ACCEPT i REJECT",
+        "D": "ALLOW i DROP"
+      },
+      "correct": "C",
+      "explanation": "Pole action."
+    },
+    {
+      "question": "Jak zachowuje się nowo utworzony własny NACL?",
+      "options": {
+        "A": "Odrzuca cały ruch, dopóki nie dodasz reguł",
+        "B": "Blokuje tylko inbound",
+        "C": "Przepuszcza wszystko",
+        "D": "Kopiuje domyślny"
+      },
+      "correct": "A",
+      "explanation": "Domyślny VPC — allow all."
+    },
+    {
+      "question": "Jaki wynik dał wariant A (NACL tylko port 5432) w laboratorium?",
+      "options": {
+        "A": "Reset",
+        "B": "Sukces",
+        "C": "Timeout",
+        "D": "Connection refused"
+      },
+      "correct": "C",
+      "explanation": "Odpowiedź odrzucona."
+    },
+    {
+      "question": "Ile pakietów złapała reguła * DENY w wariancie A?",
+      "options": {
+        "A": "0",
+        "B": "100",
+        "C": "1",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "Odpowiedzi bazy."
+    },
+    {
+      "question": "Czy SG bazy bez reguł egress przepuściła odpowiedzi w laboratorium?",
+      "options": {
+        "A": "Tylko po restarcie",
+        "B": "Tak — stanowość",
+        "C": "Nie",
+        "D": "Tylko pierwszą"
+      },
+      "correct": "B",
+      "explanation": "ct established."
+    },
+    {
+      "question": "Jaki port docelowy ma odpowiedź bazy?",
+      "options": {
+        "A": "5432",
+        "B": "Port efemeryczny klienta",
+        "C": "22",
+        "D": "80"
+      },
+      "correct": "B",
+      "explanation": "Kierunek odwrotny.",
+      "code": "Wariant A: NACL db egress „100 allow tcp 10.0.11.0/24 5432”, liczniki: ip daddr 10.0.11.0/24 tcp sport 5432 tcp dport 5432 counter packets 0 bytes 0 accept comment \"db NACL out 100 allow tcp dport 5432\" | counter packets 4 bytes 240 drop comment \"db NACL out * deny\". Wyjaśnij, dlaczego reguła allow nie złapała żadnego pakietu, i napisz poprawną regułę."
+    },
+    {
+      "question": "Jaki zakres wpisać w regule egress?",
+      "options": {
+        "A": "1024–65535",
+        "B": "0–1023",
+        "C": "32768–32768",
+        "D": "5432–5432"
+      },
+      "correct": "A",
+      "explanation": "Zalecenie AWS.",
+      "code": "Wariant A: NACL db egress „100 allow tcp 10.0.11.0/24 5432”, liczniki: ip daddr 10.0.11.0/24 tcp sport 5432 tcp dport 5432 counter packets 0 bytes 0 accept comment \"db NACL out 100 allow tcp dport 5432\" | counter packets 4 bytes 240 drop comment \"db NACL out * deny\". Wyjaśnij, dlaczego reguła allow nie złapała żadnego pakietu, i napisz poprawną regułę."
+    },
+    {
+      "question": "Która reguła zadziałała?",
+      "options": {
+        "A": "* DENY",
+        "B": "100 allow",
+        "C": "Żadna",
+        "D": "90 deny"
+      },
+      "correct": "D",
+      "explanation": "Najniższy numer.",
+      "code": "Wariant C: reguły egress NACL db: 90 deny 10.0.11.0/24 all, 100 allow 10.0.11.0/24 1024–65535. Liczniki: ip daddr 10.0.11.0/24 counter packets 5 bytes 300 drop comment \"db NACL out 90 deny 10.0.11.0/24\" | ip daddr 10.0.11.0/24 tcp dport 1024-65535 counter packets 0 bytes 0 accept comment \"db NACL out 100 allow tcp 1024-65535\" | counter packets 0 bytes 0 drop comment \"db NACL out * deny\". Wyjaśnij wynik i zaproponuj, jak bezpiecznie wprowadzać „tymczasowe” blokady."
+    },
+    {
+      "question": "Co zrobić z regułą 100?",
+      "options": {
+        "A": "Zmienić na 89 deny",
+        "B": "Dodać duplikat",
+        "C": "Nic — usunąć/zmienić 90 albo dać allow niższy numer",
+        "D": "Usunąć * DENY"
+      },
+      "correct": "C",
+      "explanation": "Kolejność.",
+      "code": "Wariant C: reguły egress NACL db: 90 deny 10.0.11.0/24 all, 100 allow 10.0.11.0/24 1024–65535. Liczniki: ip daddr 10.0.11.0/24 counter packets 5 bytes 300 drop comment \"db NACL out 90 deny 10.0.11.0/24\" | ip daddr 10.0.11.0/24 tcp dport 1024-65535 counter packets 0 bytes 0 accept comment \"db NACL out 100 allow tcp 1024-65535\" | counter packets 0 bytes 0 drop comment \"db NACL out * deny\". Wyjaśnij wynik i zaproponuj, jak bezpiecznie wprowadzać „tymczasowe” blokady."
+    },
+    {
+      "question": "Co oznacza protokół 6?",
+      "options": {
+        "A": "UDP",
+        "B": "TCP",
+        "C": "GRE",
+        "D": "ICMP"
+      },
+      "correct": "B",
+      "explanation": "IANA.",
+      "code": "Flow Logs ENI bazy (wariant A, model):\n2 123456789012 eni-db 10.0.11.10 10.0.21.10 50000 5432 6 3 180 1764324000 1764324060 ACCEPT OK\n2 123456789012 eni-db 10.0.21.10 10.0.11.10 5432 50000 6 3 180 1764324000 1764324060 REJECT OK\nRozpisz pola i wskaż, która zapora odrzuca i dlaczego to nie może być security group."
+    },
+    {
+      "question": "Dlaczego to nie SG?",
+      "options": {
+        "A": "SG jest stanowa — odpowiedź na przyjęte połączenie przechodzi",
+        "B": "SG nie loguje",
+        "C": "SG nie ma reguł",
+        "D": "SG działa tylko inbound"
+      },
+      "correct": "A",
+      "explanation": "Stanowość.",
+      "code": "Flow Logs ENI bazy (wariant A, model):\n2 123456789012 eni-db 10.0.11.10 10.0.21.10 50000 5432 6 3 180 1764324000 1764324060 ACCEPT OK\n2 123456789012 eni-db 10.0.21.10 10.0.11.10 5432 50000 6 3 180 1764324000 1764324060 REJECT OK\nRozpisz pola i wskaż, która zapora odrzuca i dlaczego to nie może być security group."
+    },
+    {
+      "question": "Gdzie jest SG zadania ECS w trybie awsvpc?",
+      "options": {
+        "A": "Na ALB",
+        "B": "Na instancji",
+        "C": "Na klastrze",
+        "D": "Na ENI zadania"
+      },
+      "correct": "D",
+      "explanation": "awsvpc.",
+      "code": "Wariant D: model „NACL app out: ALLOW (100) → NACL db in: ALLOW (100) → SG db in: DENY (sg-db)”, Flow Log: 2 123456789012 eni-db 10.0.11.10 10.0.21.10 50000 5432 6 3 180 1764324000 1764324060 REJECT OK. Aplikacja działa w ECS (awsvpc). Jakie trzy rzeczy sprawdzić?"
+    },
+    {
+      "question": "Co oznacza pojedynczy REJECT dla zapytania?",
+      "options": {
+        "A": "Sukces",
+        "B": "Blokada odpowiedzi",
+        "C": "Blokada SG bazy lub NACL wchodzącego",
+        "D": "Brak trasy"
+      },
+      "correct": "C",
+      "explanation": "Kierunek.",
+      "code": "Wariant D: model „NACL app out: ALLOW (100) → NACL db in: ALLOW (100) → SG db in: DENY (sg-db)”, Flow Log: 2 123456789012 eni-db 10.0.11.10 10.0.21.10 50000 5432 6 3 180 1764324000 1764324060 REJECT OK. Aplikacja działa w ECS (awsvpc). Jakie trzy rzeczy sprawdzić?"
+    },
+    {
+      "question": "Ile reguł potrzebuje NACL podsieci app dla obu przepływów?",
+      "options": {
+        "A": "8",
+        "B": "2",
+        "C": "4",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Po dwie na przepływ.",
+      "code": "Napisz pełny zestaw reguł NACL (obie podsieci, oba kierunki) dla: ALB w 10.0.1.0/24 → aplikacja w 10.0.11.0/24:8080 oraz aplikacja → baza 10.0.21.0/24:5432."
+    },
+    {
+      "question": "Którą regułę najczęściej się pomija?",
+      "options": {
+        "A": "Odpowiedzi na porty efemeryczne",
+        "B": "Port usługi",
+        "C": "DNS",
+        "D": "ICMP"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Napisz pełny zestaw reguł NACL (obie podsieci, oba kierunki) dla: ALB w 10.0.1.0/24 → aplikacja w 10.0.11.0/24:8080 oraz aplikacja → baza 10.0.21.0/24:5432."
+    },
+    {
+      "question": "Czy SG potrzebuje reguł dla odpowiedzi?",
+      "options": {
+        "A": "Tylko outbound",
+        "B": "Tak",
+        "C": "Tylko UDP",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Stanowa.",
+      "code": "Przetłumacz na SG (bez NACL) ten sam układ: ALB, aplikacja, baza. Ile reguł potrzeba i dlaczego mniej niż w NACL?"
+    },
+    {
+      "question": "Czym zastępuje się zakresy adresów w SG?",
+      "options": {
+        "A": "Numerami reguł",
+        "B": "Odwołaniami do innych SG",
+        "C": "Tagami",
+        "D": "Nazwami DNS"
+      },
+      "correct": "B",
+      "explanation": "SG→SG.",
+      "code": "Przetłumacz na SG (bez NACL) ten sam układ: ALB, aplikacja, baza. Ile reguł potrzeba i dlaczego mniej niż w NACL?"
+    },
+    {
+      "question": "Co wskazuje REJECT z srcPort = 5432?",
+      "options": {
+        "A": "Odrzuconą odpowiedź bazy (NACL)",
+        "B": "DNS",
+        "C": "Sukces",
+        "D": "Odrzucone zapytanie"
+      },
+      "correct": "A",
+      "explanation": "Kierunek.",
+      "code": "Zapytanie CloudWatch Logs Insights: znajdź odrzucone pakiety, w których jedną stroną jest port 5432, z ostatniej godziny, pogrupowane po kierunku."
+    },
+    {
+      "question": "Które pole filtruje odrzucenia?",
+      "options": {
+        "A": "log-status",
+        "B": "protocol",
+        "C": "packets",
+        "D": "action = \"REJECT\""
+      },
+      "correct": "D",
+      "explanation": "Flow Logs.",
+      "code": "Zapytanie CloudWatch Logs Insights: znajdź odrzucone pakiety, w których jedną stroną jest port 5432, z ostatniej godziny, pogrupowane po kierunku."
+    },
+    {
+      "question": "Na co wskazuje timeout połączenia w VPC?",
+      "options": {
+        "A": "Pełny dysk bazy",
+        "B": "SG, NACL lub routing",
+        "C": "Błąd SQL",
+        "D": "Złe hasło"
+      },
+      "correct": "B",
+      "explanation": "Ciche porzucenie.",
+      "code": "Aplikacja Java dostaje SocketTimeoutException: Connect timed out do RDS po 30 s, a zespół zgłasza „baza leży”. Na podstawie laboratorium (wariant A: 3008 ms przy limicie 3 s) zaproponuj zmiany w konfiguracji aplikacji i w procesie diagnozy."
+    },
+    {
+      "question": "Które narzędzie wskaże komponent blokujący bez ruchu?",
+      "options": {
+        "A": "CloudTrail",
+        "B": "X-Ray",
+        "C": "Reachability Analyzer",
+        "D": "Cost Explorer"
+      },
+      "correct": "C",
+      "explanation": "Analiza.",
+      "code": "Aplikacja Java dostaje SocketTimeoutException: Connect timed out do RDS po 30 s, a zespół zgłasza „baza leży”. Na podstawie laboratorium (wariant A: 3008 ms przy limicie 3 s) zaproponuj zmiany w konfiguracji aplikacji i w procesie diagnozy."
+    },
+    {
+      "question": "Gdzie można zapisać jawne deny?",
+      "options": {
+        "A": "W Route 53",
+        "B": "W NACL",
+        "C": "W tablicy tras",
+        "D": "W SG"
+      },
+      "correct": "B",
+      "explanation": "Allow i deny.",
+      "code": "Firma chce zablokować cały ruch z jednego zakresu adresów (203.0.113.0/24) do wszystkich instancji w podsieci publicznej. SG czy NACL? Napisz regułę i powiedz, dlaczego SG tego nie zrobi."
+    },
+    {
+      "question": "Dlaczego numer 50?",
+      "options": {
+        "A": "By zadziałał przed regułami allow",
+        "B": "Bo musi być parzysty",
+        "C": "Nie ma znaczenia",
+        "D": "Bo 100 jest zajęte"
+      },
+      "correct": "A",
+      "explanation": "Pierwsza pasująca.",
+      "code": "Firma chce zablokować cały ruch z jednego zakresu adresów (203.0.113.0/24) do wszystkich instancji w podsieci publicznej. SG czy NACL? Napisz regułę i powiedz, dlaczego SG tego nie zrobi."
+    },
+    {
+      "question": "Czy tcpdump na kliencie odróżni A od D?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko w D",
+        "C": "Tylko w A",
+        "D": "Nie — w obu brak SYN-ACK"
+      },
+      "correct": "D",
+      "explanation": "Ten sam objaw.",
+      "code": "Porównaj objawy z laboratorium: wariant A (NACL blokuje odpowiedź) i D (SG blokuje zapytanie) — oba to timeout (3008 i 3008 ms). Jak odróżnić je bez dostępu do konsoli AWS, tylko z instancji aplikacji?"
+    },
+    {
+      "question": "Co je odróżnia?",
+      "options": {
+        "A": "Logi aplikacji",
+        "B": "DNS",
+        "C": "Flow Logs po stronie bazy",
+        "D": "Wersja TLS"
+      },
+      "correct": "C",
+      "explanation": "ACCEPT + REJECT vs REJECT.",
+      "code": "Porównaj objawy z laboratorium: wariant A (NACL blokuje odpowiedź) i D (SG blokuje zapytanie) — oba to timeout (3008 i 3008 ms). Jak odróżnić je bez dostępu do konsoli AWS, tylko z instancji aplikacji?"
+    }
+  ]
 }
