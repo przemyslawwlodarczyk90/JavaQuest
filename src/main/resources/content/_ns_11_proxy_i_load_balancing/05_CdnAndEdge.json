@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Odpowiedź, która nie dotarła do originu",
+      "body": "CDN (CloudFront, Cloudflare, Akamai, Fastly) to sieć serwerów brzegowych (PoP) blisko użytkowników, które terminują TLS i cache’ują odpowiedzi. Dla aplikacji Spring oznacza to mniejsze obciążenie, krótsze czasy i odporność na awarie originu — ale tylko wtedy, gdy aplikacja wysyła poprawne nagłówki. Błędny Cache-Control potrafi sprawić, że dane jednego użytkownika zobaczy drugi, a nowa wersja frontendu nie dotrze do nikogo przez godzinę.\n\nW tej lekcji poznasz działanie CDN (anycast, PoP, origin shield), klucz cache i nagłówki Cache-Control (max-age, s-maxage, public, private, no-cache, no-store, immutable, stale-while-revalidate, stale-if-error), ETag i rewalidację, Vary, unieważnianie i wersjonowanie, TLS na brzegu, ochronę originu oraz ryzyko cache’owania danych prywatnych. Laboratorium stawia nginx 1.27 z proxy_cache jako PoP przed aplikacją Spring Boot 3.4 z sześcioma typami odpowiedzi i jednym celowym błędem.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jak działa CDN",
+      "body": "Użytkownik rozwiązuje nazwę (np. CNAME do CDN) i trafia do najbliższego PoP — przez anycast (ten sam adres IP ogłaszany w BGP z wielu miejsc, 03/10) lub DNS geolokalizacyjny. PoP terminuje TLS (certyfikat domeny na brzegu), sprawdza cache pod kluczem (zwykle schemat + host + ścieżka + query, opcjonalnie wybrane nagłówki/ciasteczka) i przy chybieniu pobiera odpowiedź z originu (często przez warstwę pośrednią — origin shield — która skupia chybienia z wielu PoP).\n\nO tym, czy i jak długo odpowiedź jest przechowywana, decydują nagłówki originu (RFC 9111) i reguły CDN. W laboratorium nginx z kluczem $scheme$host$request_uri: zasób /assets/app.3f9a1c.js z „max-age=31536000, public, immutable” dał MISS, HIT, HIT, a origin obsłużył 1 żądanie z 3.",
+      "code": null,
+      "image": "netsec/ns11-05-1.svg",
+      "imageAlt": "Droga przez CDN. Użytkownik: anycast / GeoDNS: najbliższy PoP: TLS na brzegu. PoP: klucz cache: HIT → odpowiedź: MISS → origin / shield. Origin: nagłówki decydują: Cache-Control, ETag: tylko ruch z CDN. Laboratorium: nginx proxy_cache jako PoP."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kiosk z gazetami",
+      "body": "PoP to kiosk na osiedlu, origin — drukarnia. Kiosk trzyma egzemplarze (cache) i sprzedaje je bez dzwonienia do drukarni. Tygodnik z datą na okładce (zasób z hashem w nazwie) może leżeć do końca tygodnia — nowe wydanie ma inny tytuł. Gazeta codzienna (katalog produktów) wymaga sprawdzenia rano, czy jest nowa (rewalidacja ETag). Wyciąg z konta (dane użytkownika) nigdy nie powinien trafić do kiosku — gdyby trafił z naklejką „dla wszystkich” (public), kioskarz sprzeda wyciąg Alicji Bobowi.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Sześć odpowiedzi przez PoP",
+      "body": "Każda linia: nagłówek Cache-Control originu → statusy cache kolejnych żądań i treść.\n\n1. Zasób z hashem („max-age=31536000, public, immutable”): MISS, HIT, HIT.\n2. Katalog („max-age=2, public, s-maxage=6, stale-if-error=600, stale-while-revalidate=30”, ETag \"products-v1\"): MISS, HIT; po zmianie danych w originie nadal HIT z v1 (CDN nie wie o zmianie); po s-maxage: STALE v1, HIT v2 — stale-while-revalidate oddał starą wersję i odświeżył w tle.\n3. Dane użytkownika („no-store, private”): MISS, MISS, treść alice, bob.\n3b. Błąd: ten sam endpoint z „public, max-age=60”: MISS, HIT, treść alice, alice — Bob dostał dane Alicji.\n4. Vary: Accept-Language: pl, en, pl → MISS, MISS, HIT, treść Dzień dobry, Hello, Dzień dobry.\n5. HTML („no-cache”): MISS, MISS — zawsze do originu.\n6. Wyszukiwanie: q=kawa, q=kawa, q=kawa&utm_source=newsletter, q=herbata → MISS, HIT, MISS, MISS — parametr marketingowy rozbił klucz cache.",
+      "code": null,
+      "image": "netsec/ns11-05-2.svg",
+      "imageAlt": "Sześć typów odpowiedzi. Zasób z hashem: immutable, rok: MISS, HIT, HIT: 1 żądanie do originu. HTML / katalog: no-cache + ETag: s-maxage + stale-*: STALE, potem nowa. Użytkownik / Vary / search: private, no-store: Vary: Accept-Language: utm_* → MISS. public dla danych użytkownika = wyciek."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Nagłówki cache w Spring",
+      "body": "CacheControl w ResponseEntity (fragmenty CacheLabController z laboratorium).",
+      "code": "// 1. zasób z hashem w nazwie — rok, immutable\nCacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable()\n// 2. publiczny katalog — krótko w przeglądarce, dłużej na CDN, z ETag i stale-*\nResponseEntity.ok().eTag(\"\\\"products-v\" + version + \"\\\"\")\n  .cacheControl(CacheControl.maxAge(Duration.ofSeconds(2)).sMaxAge(Duration.ofSeconds(6)).cachePublic()\n      .staleWhileRevalidate(Duration.ofSeconds(30)).staleIfError(Duration.ofMinutes(10)))\n// 3. dane użytkownika\nCacheControl.noStore().cachePrivate()\n// 4. treść zależna od nagłówka\n.cacheControl(CacheControl.maxAge(Duration.ofSeconds(60)).cachePublic()).varyBy(\"Accept-Language\")\n// 5. HTML aplikacji — zawsze rewalidacja\n.eTag(\"\\\"index-7\\\"\").cacheControl(CacheControl.noCache())     // + webRequest.checkNotModified(etag) → 304\n// 6. wyszukiwanie — krótko, klucz z query string\nCacheControl.maxAge(Duration.ofSeconds(30)).cachePublic()\n\n// Spring Security domyślnie dodaje „Cache-Control: no-cache, no-store, max-age=0, must-revalidate”\n// do odpowiedzi chronionych — świadomie wyłączaj (headers.cacheControl) tylko dla publicznych zasobów."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: nginx proxy_cache jako PoP",
+      "body": "Driver Pythona uruchamia aplikację w sieci origin, nginx (edge) w sieciach origin i public z proxy_cache, revalidate, background_update i use_stale, klienta curl w sieci public. Nagłówek X-Cache pokazuje $upstream_cache_status.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns11_05_cdn_lab.py\n\nasset:     MISS, HIT, HIT  (origin: 1 żądanie)\nproducts:  MISS, HIT → zmiana w originie → HIT v1 → po 6,5 s: STALE v1, HIT v2\nme:        MISS, MISS  alice, bob\nme-bad:    MISS, HIT  alice, alice   ← wyciek\nvary:      MISS, MISS, HIT  Dzień dobry, Hello, Dzień dobry\nindex:     MISS, MISS; If-None-Match przez cache → 200\nsearch:    MISS, HIT, MISS, MISS\norigin bezpośrednio z sieci public: 000 rc=28\norigin zatrzymany: products 200 STALE, asset 200 HIT, me 504\nlog: GET /api/products HTTP/1.1 200 cache=STALE us=- urt=- | GET /api/me HTTP/1.1 504 cache=MISS us=504 urt=1.001 | GET /assets/app.3f9a1c.js HTTP/1.1 200 cache=HIT us=- urt=-\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Projekt nagłówków cache dla API i frontendu",
+      "body": "1. Sklasyfikuj odpowiedzi: statyczne z hashem, statyczne bez hasha (HTML, manifest), publiczne dane wolnozmienne, publiczne dane szybkozmienne, dane użytkownika, odpowiedzi na zapisy (POST).\n2. Zasoby z hashem: public, max-age=31536000, immutable — wersja w nazwie pliku, nigdy nie unieważniasz.\n3. HTML i manifesty: no-cache + ETag — zawsze rewalidacja, żeby nowe wdrożenie było widoczne od razu.\n4. Publiczne API: krótki max-age dla przeglądarki, dłuższy s-maxage dla CDN, ETag, stale-while-revalidate i stale-if-error.\n5. Dane użytkownika: private, no-store (lub private, no-cache, gdy chcesz rewalidacji tylko w przeglądarce). Nigdy public.\n6. Treść zależna od nagłówków: Vary (Accept-Language, Accept-Encoding); unikaj Vary: Cookie/User-Agent — rozbija cache.\n7. Klucz cache na CDN: usuń parametry marketingowe (utm_*, fbclid), normalizuj kolejność, nie dodawaj ciasteczek, chyba że celowo.\n8. Test: curl -I przez CDN (X-Cache, Age), dwa różne tokeny do endpointu użytkownika — odpowiedzi muszą się różnić.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Dyrektywy Cache-Control",
+      "body": "max-age — świeżość w sekundach (przeglądarka i CDN); s-maxage — świeżość tylko dla cache współdzielonych (CDN, proxy), nadpisuje max-age; public — może być przechowane przez cache współdzielony nawet przy Authorization; private — tylko przeglądarka; no-cache — można przechowywać, ale przed użyciem trzeba rewalidować (ETag/If-None-Match → 304); no-store — nie przechowywać nigdzie; immutable — nie rewaliduj w trakcie świeżości (odświeżenie strony); stale-while-revalidate=N — przez N s po wygaśnięciu oddawaj starą odpowiedź i odświeżaj w tle; stale-if-error=N — przy błędzie originu oddawaj starą przez N s (RFC 5861).\n\nW laboratorium: s-maxage=6 sterowało cache edge, a po wygaśnięciu pierwsze żądanie dostało STALE (v1), następne HIT (v2). Po zatrzymaniu originu katalog dalej działał (200 STALE), zasób immutable — HIT, a /api/me (no-store) zwróciło 504. Uwaga na nginx: przy włączonym proxy_cache nagłówki warunkowe klienta nie trafiają do originu — If-None-Match do HTML no-cache dał 200 z pełną treścią zamiast 304.",
+      "code": null,
+      "image": "netsec/ns11-05-3.svg",
+      "imageAlt": "Dyrektywy. Świeżość: max-age: s-maxage (CDN): immutable. Przechowywanie: public / private: no-cache = rewaliduj: no-store = nigdzie. Odporność: stale-while-revalidate: stale-if-error: origin padł → 200 STALE. RFC 9111, RFC 5861, RFC 8246."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Unieważnianie, wersjonowanie i ochrona originu",
+      "body": "Unieważnienie (purge/invalidation w CloudFront, Cloudflare purge by URL/tag) jest asynchroniczne, kosztuje i nie dotyczy przeglądarek, które już zapisały odpowiedź. W laboratorium po zmianie danych w originie edge nadal oddawał v1 (HIT) aż do wygaśnięcia s-maxage. Dlatego: zasoby wersjonowane w nazwie (app.3f9a1c.js — nowe wdrożenie to nowy URL), krótkie TTL dla danych z rewalidacją ETag, purge jako wyjątek (np. tagi Surrogate-Key/Cache-Tag po zmianie produktu).\n\nOchrona originu: origin powinien przyjmować ruch tylko od CDN, inaczej atakujący ominie WAF, limity i cache (bezpośredni DDoS na origin). W laboratorium origin był w osobnej sieci — klient z sieci publicznej dostał „000 rc=28”. W chmurze: security group z listą prefiksów CDN (com.amazonaws.global.cloudfront.origin-facing), CloudFront Origin Access Control dla S3, sekretny nagłówek dodawany przez CDN i sprawdzany w originie, mTLS (Authenticated Origin Pulls w Cloudflare), prywatne połączenie (VPC origins).",
+      "code": null,
+      "image": "netsec/ns11-05-4.svg",
+      "imageAlt": "Unieważnianie i ochrona. Wersje w URL: app.3f9a1c.js: bez purge: HTML no-cache. Purge: asynchroniczny: tagi Cache-Tag: nie czyści przeglądarek. Origin: prefix list CDN: sekretny nagłówek: HTTPS z weryfikacją. Web cache deception i poisoning."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Wycieki i inne pułapki cache",
+      "body": "Dane użytkownika z public lub z cache włączonym regułą CDN „cache everything” — laboratorium: Bob dostał alice z HIT. Web cache deception: atakujący nakłania ofiarę do wejścia na /api/me/x.css, CDN cache’uje „po rozszerzeniu” prywatną odpowiedź, atakujący ją pobiera — aplikacja powinna zwracać 404 dla nieznanych ścieżek i no-store dla danych użytkownika niezależnie od URL. Web cache poisoning: nagłówek niebędący częścią klucza (X-Forwarded-Host) wpływa na treść, a zatruta odpowiedź trafia do wszystkich.\n\nInne: brak Vary przy treści zależnej od języka/kodowania (zły wariant dla wszystkich), Vary: User-Agent lub Cookie (cache bezużyteczny), parametry utm_* w kluczu (laboratorium: MISS dla tego samego wyszukiwania), Set-Cookie w odpowiedziach publicznych (CDN może zignorować cache lub, gorzej, rozesłać ciasteczko sesji), długi max-age dla HTML (nowa wersja aplikacji niewidoczna), brak stale-if-error (awaria originu = awaria całej strony).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "CDN a aplikacja Java",
+      "body": "Za CDN aplikacja widzi adresy PoP — prawdziwy klient w nagłówkach (X-Forwarded-For, CloudFront-Viewer-Address, CF-Connecting-IP) i zaufane proxy obejmują zakresy CDN (11/01). TLS: certyfikat na brzegu (ACM w us-east-1 dla CloudFront), połączenie CDN → origin też po HTTPS z weryfikacją (inaczej ruch w internecie między PoP a originem jest jawny). Kompresja: CDN może kompresować (Accept-Encoding w kluczu przez Vary), aplikacja nie musi.\n\nDynamiczne API przez CDN też ma sens: terminacja TLS blisko użytkownika i utrzymywane połączenia do originu skracają czas mimo braku cache, a WAF i ochrona DDoS działają na brzegu. Spring: ShallowEtagHeaderFilter liczy ETag z treści (oszczędza transfer, nie pracę), WebRequest.checkNotModified z wersją danych oszczędza też pracę; Spring Security dodaje no-store dla uwierzytelnionych odpowiedzi — to dobra domyślna ochrona przed wyciekiem.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Nagłówki, które szkodzą",
+      "body": "Public dla danych użytkownika, długi TTL dla HTML, Vary: User-Agent, origin otwarty dla świata.",
+      "code": "// dane użytkownika z public — CDN rozda je wszystkim (laboratorium: me-bad)\nreturn ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofSeconds(60)).cachePublic()).body(profile);\n\n// HTML z długim TTL — nowe wdrożenie niewidoczne przez godzinę\nCacheControl.maxAge(Duration.ofHours(1))                 // dla index.html\n\n// Vary rozbijający cache\nresponse.setHeader(\"Vary\", \"User-Agent, Cookie\");\n\n# reguła CDN: „Cache everything” dla /api/*\n# origin: security group 0.0.0.0/0 na 443 — można ominąć CDN i WAF\n# klucz cache z pełnym query string (utm_*, fbclid) — HIT ratio bliskie zeru"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Polityka cache dla sześciu typów odpowiedzi",
+      "body": "Tabela wdrożona w aplikacji i na CDN, z ochroną originu.",
+      "code": "# 1 /assets/app.<hash>.js     public, max-age=31536000, immutable\n# 2 /api/products             public, max-age=60, s-maxage=300, stale-while-revalidate=60, stale-if-error=86400 + ETag\n# 3 /api/me, /api/orders      private, no-store\n# 4 /api/greeting             public, max-age=600 + Vary: Accept-Language\n# 5 /index.html, manifest     no-cache + ETag (rewalidacja → 304)\n# 6 /api/search?q=            public, max-age=30; klucz CDN tylko z parametru q\n# POST/PUT/DELETE             brak cache (domyślnie)\n\n# CDN: cache policy respektuje nagłówki originu; klucz: host + ścieżka + dozwolone parametry\n# Origin: SG tylko z prefix list CDN + sekretny nagłówek X-Origin-Verify sprawdzany w filtrze Springa\n# Test w CI: dwa różne tokeny → różne odpowiedzi dla /api/me; Cache-Control dla każdego endpointu"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "CDN: PoP blisko użytkownika (anycast/DNS), TLS na brzegu, cache pod kluczem (schemat, host, ścieżka, query). Nagłówki originu decydują: immutable dla zasobów z hashem (laboratorium: MISS, HIT, HIT, 1 żądanie do originu), s-maxage dla CDN, no-cache + ETag dla HTML, private/no-store dla danych użytkownika (public = wyciek: Bob dostał dane Alicji), Vary dla wariantów, stale-while-revalidate i stale-if-error dla odporności (origin padł — katalog dalej działał). Unieważnianie przez wersje w URL, purge jako wyjątek. Origin tylko z CDN. Uważaj na web cache deception i poisoning.\n\nŹródła:\nRFC 9111 HTTP Caching — https://www.rfc-editor.org/rfc/rfc9111.html\nRFC 5861 stale-while-revalidate i stale-if-error — https://www.rfc-editor.org/rfc/rfc5861.html\nRFC 8246 immutable — https://www.rfc-editor.org/rfc/rfc8246.html\nnginx: proxy_cache, proxy_cache_use_stale — https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_cache\nAWS CloudFront: Cache key i Origin Access Control — https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/controlling-the-cache-key.html\nPortSwigger: Web cache deception — https://portswigger.net/web-security/web-cache-deception\nSpring Framework: HTTP Caching — https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-caching.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Bob widzi profil Alicji — przygotuj analizę i test poprawki.\nUżytkownicy zgłaszają cudze dane w profilu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: me-bad.",
+      "solution": "Wniosek: public max-age dla danych użytkownika.\nSprawdzenie: curl przez CDN z dwoma tokenami, X-Cache: HIT.\nOdbiór: private, no-store; purge.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy frontend niewidoczny — przygotuj analizę i test poprawki.\nPo wdrożeniu część użytkowników ma starą wersję przez godzinę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: index.",
+      "solution": "Wniosek: index.html z długim max-age.\nSprawdzenie: Nagłówki HTML, Age.\nOdbiór: no-cache + ETag dla HTML, hash w zasobach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stara cena po zmianie — przygotuj analizę i test poprawki.\nPo zmianie ceny CDN pokazuje starą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: products_after_bump.",
+      "solution": "Wniosek: s-maxage bez purge.\nSprawdzenie: X-Cache HIT, Age.\nOdbiór: Krótszy s-maxage, purge po tagu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Niski hit ratio — przygotuj analizę i test poprawki.\nCDN przepuszcza 90% żądań do originu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: search.",
+      "solution": "Wniosek: Parametry utm_* w kluczu.\nSprawdzenie: Logi CDN (klucze).\nOdbiór: Normalizacja klucza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zły język — przygotuj analizę i test poprawki.\nPolscy użytkownicy dostają angielską stronę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: vary.",
+      "solution": "Wniosek: Brak Vary: Accept-Language.\nSprawdzenie: Nagłówki odpowiedzi.\nOdbiór: Vary lub język w URL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cache bezużyteczny — przygotuj analizę i test poprawki.\nHit ratio zero mimo max-age.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Fragmentacja.",
+      "solution": "Wniosek: Vary: Cookie/User-Agent.\nSprawdzenie: Nagłówek Vary.\nOdbiór: Usuń zbędne Vary.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Strona padła z originem — przygotuj analizę i test poprawki.\nAwaria originu = biała strona.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: down_products.",
+      "solution": "Wniosek: Brak stale-if-error/use_stale.\nSprawdzenie: Logi CDN.\nOdbiór: stale-if-error, use_stale.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bezpośredni DDoS na origin — przygotuj analizę i test poprawki.\nOrigin przeciążony, CDN nie widzi ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: origin_direct.",
+      "solution": "Wniosek: Origin dostępny publicznie.\nSprawdzenie: Logi originu (adresy spoza CDN).\nOdbiór: SG z prefix list CDN, sekretny nagłówek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Web cache deception — przygotuj analizę i test poprawki.\nPrywatne dane dostępne pod /account/x.css.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PortSwigger.",
+      "solution": "Wniosek: CDN cache’uje po rozszerzeniu, aplikacja ignoruje sufiks.\nSprawdzenie: Test ścieżek z rozszerzeniem.\nOdbiór: 404 dla nieznanych ścieżek, no-store.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Web cache poisoning — przygotuj analizę i test poprawki.\nStrona ładuje skrypty z obcej domeny dla wszystkich.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zatrucie.",
+      "solution": "Wniosek: X-Forwarded-Host wpływa na treść, nie jest w kluczu.\nSprawdzenie: Test nagłówków niekluczowych.\nOdbiór: Ignorowanie nagłówka lub dodanie do klucza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ciasteczko sesji w cache — przygotuj analizę i test poprawki.\nUżytkownicy dostają cudze ciasteczko sesji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sesje.",
+      "solution": "Wniosek: Set-Cookie w odpowiedzi cache’owanej.\nSprawdzenie: Nagłówki odpowiedzi z cache.\nOdbiór: Brak Set-Cookie na publicznych, CDN usuwa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ETag bez korzyści — przygotuj analizę i test poprawki.\nETag wysyłany, ale origin dalej obciążony.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring.",
+      "solution": "Wniosek: ShallowEtagHeaderFilter liczy po wygenerowaniu.\nSprawdzenie: Profil CPU.\nOdbiór: checkNotModified z wersją danych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "304 nie wraca — przygotuj analizę i test poprawki.\nPrzeglądarka zawsze pobiera pełny HTML przez proxy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: index_304.",
+      "solution": "Wniosek: Proxy z cache nie przekazuje If-None-Match.\nSprawdzenie: Log originu.\nOdbiór: Rewalidacja na proxy / ETag na brzegu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Spring Security blokuje cache — przygotuj analizę i test poprawki.\nZasoby publiczne mają no-store.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring Security.",
+      "solution": "Wniosek: Domyślne nagłówki Security.\nSprawdzenie: Nagłówki odpowiedzi.\nOdbiór: Wyłączyć cacheControl tylko dla publicznych ścieżek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Mieszane HTTP origin — przygotuj analizę i test poprawki.\nRuch CDN → origin po HTTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. TLS.",
+      "solution": "Wniosek: Origin protocol policy HTTP only.\nSprawdzenie: Konfiguracja CDN.\nOdbiór: HTTPS only z weryfikacją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Adres PoP w logach — przygotuj analizę i test poprawki.\nAplikacja loguje adresy CDN zamiast klientów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/01.",
+      "solution": "Wniosek: Brak obsługi nagłówków CDN.\nSprawdzenie: Logi.\nOdbiór: Zaufane zakresy CDN, CF-Connecting-IP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Purge nie pomógł — przygotuj analizę i test poprawki.\nPo purge użytkownicy nadal widzą starą wersję.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dwie warstwy.",
+      "solution": "Wniosek: Cache przeglądarki (max-age).\nSprawdzenie: Age=0 na CDN, stara wersja lokalnie.\nOdbiór: Krótki max-age, dłuższy s-maxage.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Thundering herd — przygotuj analizę i test poprawki.\nPo wygaśnięciu popularnego zasobu skok do originu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: lock.",
+      "solution": "Wniosek: Wiele równoczesnych chybień.\nSprawdzenie: Logi originu.\nOdbiór: proxy_cache_lock, stale-while-revalidate, origin shield.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedzi błędów w cache — przygotuj analizę i test poprawki.\nCDN serwuje 500 przez 5 minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Error caching.",
+      "solution": "Wniosek: Cache’owanie błędów (domyślny TTL dla 5xx).\nSprawdzenie: Konfiguracja CDN.\nOdbiór: Krótki TTL błędów, no-store na 5xx.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Prywatne pliki w S3 przez CDN — przygotuj analizę i test poprawki.\nPliki dostępne bez uwierzytelnienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AWS.",
+      "solution": "Wniosek: Publiczny bucket zamiast OAC.\nSprawdzenie: Polityka bucketu.\nOdbiór: OAC + podpisane URL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zaprojektuj nagłówki cache dla 6 typów odpowiedzi: app.3f9a1c.js, index.html, /api/products, /api/me, /api/greeting (język), /api/search?q=. Uzasadnij każdy wybór wynikami laboratorium.",
+      "hint": "CODE_RIGHT.",
+      "solution": "app.js: public, max-age=31536000, immutable (laboratorium: MISS, HIT, HIT). index.html: no-cache + ETag (zawsze rewalidacja, nowa wersja od razu). products: public, max-age krótki, s-maxage dłuższy, stale-while-revalidate, stale-if-error + ETag (przetrwał awarię originu). me: private, no-store (public → wyciek alice, alice). greeting: public + Vary: Accept-Language (Dzień dobry, Hello, Dzień dobry). search: public, max-age=30, klucz tylko z q (utm_* → MISS)."
+    },
+    {
+      "prompt": "Incydent: Bob widzi dane Alicji. Laboratorium: me-bad → MISS, HIT, alice, alice. Przeprowadź reakcję: co zrobić w pierwszych 15 minutach, a co w poprawce trwałej?",
+      "hint": "Purge, nagłówki, testy.",
+      "solution": "Natychmiast: purge ścieżek /api/me* na CDN, reguła CDN „no cache” dla /api/*, ewentualnie wyłączenie funkcji; ustalenie okresu i zakresu wycieku (logi CDN z X-Cache HIT dla tej ścieżki → kogo dotyczy, obowiązek zgłoszenia RODO w 72 h). Trwale: private, no-store w aplikacji (a Spring Security domyślnie i tak to robi — sprawdzić, czemu wyłączono), polityka CDN respektująca nagłówki originu, test w CI z dwoma tokenami, przegląd reguł „cache everything”."
+    },
+    {
+      "prompt": "Katalog: przed zmianą MISS, HIT, po zmianie danych HIT v1, po wygaśnięciu s-maxage: STALE v1, HIT v2. Wyjaśnij każde przejście i zaproponuj sposób, by nowa cena była widoczna w ciągu sekund.",
+      "hint": "Świeżość, stale-while-revalidate, purge.",
+      "solution": "Odpowiedź świeża (s-maxage=6) — CDN nie pyta originu → HIT ze starą wersją mimo zmiany. Po wygaśnięciu z stale-while-revalidate pierwsze żądanie dostaje starą (STALE) i wyzwala odświeżenie w tle, kolejne — nową (HIT v2). Szybka widoczność: purge po zmianie (API CDN, tagi Surrogate-Key/Cache-Tag per produkt), krótszy s-maxage z ETag (rewalidacja jest tania, 304), albo zdarzenie zmiany → purge asynchroniczny."
+    },
+    {
+      "prompt": "Origin pada. Laboratorium: products 200 STALE, asset 200 HIT, me 504. Zaprojektuj tryb degradacji dla sklepu: co ma działać z cache, co ma zwracać przyjazny błąd.",
+      "hint": "stale-if-error, strona błędu.",
+      "solution": "Z cache: zasoby statyczne (immutable), HTML (no-cache — przy błędzie originu CDN może oddać ostatnią wersję dzięki stale-if-error/„serve stale”), katalog i wyszukiwanie (stale-if-error długi, np. 24 h). Błąd przyjazny: koszyk, logowanie, zamówienia (no-store) — strona błędu z CDN (custom error page dla 5xx, krótki TTL błędu) i komunikat „spróbuj za chwilę”; frontend obsługuje brak API (tryb tylko do odczytu)."
+    },
+    {
+      "prompt": "Origin w AWS za CloudFront ma security group 0.0.0.0/0:443. Laboratorium: z sieci publicznej origin był niedostępny (000 rc=28). Zaprojektuj ochronę originu warstwowo.",
+      "hint": "Sieć, nagłówek, TLS.",
+      "solution": "1) SG: tylko prefix list com.amazonaws.global.cloudfront.origin-facing na 443 (lub ALB z tą listą). 2) Sekretny nagłówek (X-Origin-Verify) dodawany przez CloudFront i sprawdzany w ALB (reguła) lub filtrze Springa, rotowany przez Secrets Manager. 3) HTTPS CloudFront → origin z weryfikacją certyfikatu. 4) Alternatywnie CloudFront VPC origins (origin w prywatnej podsieci). 5) WAF na CloudFront, monitorowanie ruchu do originu spoza CDN."
+    },
+    {
+      "prompt": "Wyszukiwanie: q=kawa, q=kawa, q=kawa&utm_source=newsletter, q=herbata → MISS, HIT, MISS, MISS. Kampania mailowa dodaje utm_* do linków — co stanie się z hit ratio i obciążeniem originu? Napraw na nginx i na CDN.",
+      "hint": "Klucz cache.",
+      "solution": "Każdy unikalny zestaw parametrów to osobny klucz — linki z kampanii (różne utm_campaign/utm_content) omijają cache, origin dostaje skok ruchu w momencie wysyłki. nginx: proxy_cache_key $scheme$host$uri$arg_q (tylko istotne parametry). CDN: cache policy z listą dozwolonych parametrów (CloudFront query string whitelist, Cloudflare Cache Rules), normalizacja kolejności; analityka utm po stronie przeglądarki, nie originu."
+    },
+    {
+      "prompt": "Atakujący wysyła ofierze link https://sklep.example/api/me/avatar.css. Aplikacja ignoruje sufiks i zwraca JSON profilu, CDN ma regułę „cache’uj *.css na 1 dzień”. Opisz atak i 3 zabezpieczenia.",
+      "hint": "Web cache deception.",
+      "solution": "Ofiara (zalogowana) otwiera link → aplikacja zwraca jej profil → CDN zapisuje pod kluczem /api/me/avatar.css (reguła po rozszerzeniu) → atakujący pobiera ten URL i dostaje dane ofiary. Zabezpieczenia: aplikacja zwraca 404 dla nieznanych ścieżek (ścisłe mapowanie, bez dopasowania sufiksów/ścieżek), no-store/private dla danych użytkownika i CDN respektujący nagłówki originu zamiast reguł po rozszerzeniu, sprawdzanie Content-Type vs rozszerzenia na CDN (Cloudflare Cache Deception Armor)."
+    },
+    {
+      "prompt": "Spring Security domyślnie dodaje „Cache-Control: no-cache, no-store, max-age=0, must-revalidate” do odpowiedzi. Jak skonfigurować cache dla /assets/** i /api/products bez wyłączania ochrony dla reszty?",
+      "hint": "Osobne łańcuchy lub warunkowe nagłówki.",
+      "solution": "Zasoby statyczne: spring.web.resources.cache.cachecontrol.max-age=365d + public + spring.web.resources.chain.strategy.content.enabled=true (hash w nazwie) i osobny SecurityFilterChain dla /assets/** z headers.cacheControl(disable) albo web.ignoring() tylko dla zasobów. /api/products: kontroler ustawia CacheControl jawnie — Spring Security nie nadpisuje nagłówka Cache-Control ustawionego przez aplikację (HeaderWriter dodaje, gdy brak). Reszta zostaje z domyślnym no-store."
+    },
+    {
+      "prompt": "HTML z no-cache przez nginx: MISS, MISS; żądanie z If-None-Match \"index-7\" zwróciło 200 z pełną treścią. Wyjaśnij i zaproponuj, jak uzyskać tanie rewalidacje przez proxy.",
+      "hint": "Proxy cache a nagłówki warunkowe.",
+      "solution": "nginx z włączonym proxy_cache nie przekazuje nagłówków warunkowych klienta do originu (sam zarządza rewalidacją swoich kopii), a odpowiedź no-cache nie była przechowywana — więc origin zawsze generował pełną odpowiedź, a proxy zwracało 200. Rozwiązania: wyłączyć proxy_cache dla HTML (proxy_cache off w location /index.html — wtedy If-None-Match dotrze do originu → 304), albo pozwolić proxy przechowywać HTML z krótką świeżością i proxy_cache_revalidate on (proxy rewaliduje u originu i samo odpowiada 304 klientom)."
+    },
+    {
+      "prompt": "Ułóż checklistę przeglądu cache przed włączeniem CDN dla aplikacji Spring (8 punktów).",
+      "hint": "Wszystko z laboratorium.",
+      "solution": "1) Każdy endpoint ma jawny Cache-Control (inwentaryzacja curl -I). 2) Dane użytkownika: private/no-store, test dwóch tokenów przez CDN. 3) Zasoby z hashem: immutable. 4) HTML: no-cache + ETag. 5) Vary tylko tam, gdzie treść zależy od nagłówka. 6) Klucz cache CDN: dozwolone parametry, bez ciasteczek. 7) stale-if-error / serve stale i strony błędów. 8) Ochrona originu (prefix list, sekretny nagłówek, HTTPS), zaufane zakresy CDN w aplikacji (11/01). Dodatkowo: test web cache deception (ścieżki z rozszerzeniem → 404)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Bob widzi profil Alicji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Parametry utm_* w kluczu",
+        "B": "index.html z długim max-age",
+        "C": "public max-age dla danych użytkownika",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: me-bad.",
+      "code": "Użytkownicy zgłaszają cudze dane w profilu."
+    },
+    {
+      "question": "Bob widzi profil Alicji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki HTML, Age",
+        "B": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "C": "X-Cache HIT, Age",
+        "D": "Logi CDN (klucze)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: me-bad.",
+      "code": "Użytkownicy zgłaszają cudze dane w profilu."
+    },
+    {
+      "question": "Bob widzi profil Alicji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Normalizacja klucza",
+        "B": "Krótszy s-maxage, purge po tagu",
+        "C": "no-cache + ETag dla HTML, hash w zasobach",
+        "D": "private, no-store; purge"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: me-bad.",
+      "code": "Użytkownicy zgłaszają cudze dane w profilu."
+    },
+    {
+      "question": "Nowy frontend niewidoczny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "index.html z długim max-age",
+        "B": "public max-age dla danych użytkownika",
+        "C": "Parametry utm_* w kluczu",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: index.",
+      "code": "Po wdrożeniu część użytkowników ma starą wersję przez godzinę."
+    },
+    {
+      "question": "Nowy frontend niewidoczny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki HTML, Age",
+        "B": "X-Cache HIT, Age",
+        "C": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "D": "Logi CDN (klucze)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: index.",
+      "code": "Po wdrożeniu część użytkowników ma starą wersję przez godzinę."
+    },
+    {
+      "question": "Nowy frontend niewidoczny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "private, no-store; purge",
+        "B": "no-cache + ETag dla HTML, hash w zasobach",
+        "C": "Normalizacja klucza",
+        "D": "Krótszy s-maxage, purge po tagu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: index.",
+      "code": "Po wdrożeniu część użytkowników ma starą wersję przez godzinę."
+    },
+    {
+      "question": "Stara cena po zmianie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "index.html z długim max-age",
+        "B": "public max-age dla danych użytkownika",
+        "C": "Parametry utm_* w kluczu",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: products_after_bump.",
+      "code": "Po zmianie ceny CDN pokazuje starą."
+    },
+    {
+      "question": "Stara cena po zmianie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "B": "Nagłówki HTML, Age",
+        "C": "X-Cache HIT, Age",
+        "D": "Logi CDN (klucze)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: products_after_bump.",
+      "code": "Po zmianie ceny CDN pokazuje starą."
+    },
+    {
+      "question": "Stara cena po zmianie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Normalizacja klucza",
+        "B": "no-cache + ETag dla HTML, hash w zasobach",
+        "C": "Krótszy s-maxage, purge po tagu",
+        "D": "private, no-store; purge"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: products_after_bump.",
+      "code": "Po zmianie ceny CDN pokazuje starą."
+    },
+    {
+      "question": "Niski hit ratio — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "index.html z długim max-age",
+        "B": "Parametry utm_* w kluczu",
+        "C": "public max-age dla danych użytkownika",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: search.",
+      "code": "CDN przepuszcza 90% żądań do originu."
+    },
+    {
+      "question": "Niski hit ratio — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki HTML, Age",
+        "B": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "C": "X-Cache HIT, Age",
+        "D": "Logi CDN (klucze)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: search.",
+      "code": "CDN przepuszcza 90% żądań do originu."
+    },
+    {
+      "question": "Niski hit ratio — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Normalizacja klucza",
+        "B": "Krótszy s-maxage, purge po tagu",
+        "C": "private, no-store; purge",
+        "D": "no-cache + ETag dla HTML, hash w zasobach"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: search.",
+      "code": "CDN przepuszcza 90% żądań do originu."
+    },
+    {
+      "question": "Zły język — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "public max-age dla danych użytkownika",
+        "B": "s-maxage bez purge",
+        "C": "Brak Vary: Accept-Language",
+        "D": "index.html z długim max-age"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: vary.",
+      "code": "Polscy użytkownicy dostają angielską stronę."
+    },
+    {
+      "question": "Zły język — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki odpowiedzi",
+        "B": "X-Cache HIT, Age",
+        "C": "Nagłówki HTML, Age",
+        "D": "curl przez CDN z dwoma tokenami, X-Cache: HIT"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: vary.",
+      "code": "Polscy użytkownicy dostają angielską stronę."
+    },
+    {
+      "question": "Zły język — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "private, no-store; purge",
+        "B": "Krótszy s-maxage, purge po tagu",
+        "C": "no-cache + ETag dla HTML, hash w zasobach",
+        "D": "Vary lub język w URL"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: vary.",
+      "code": "Polscy użytkownicy dostają angielską stronę."
+    },
+    {
+      "question": "Cache bezużyteczny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "index.html z długim max-age",
+        "B": "Vary: Cookie/User-Agent",
+        "C": "public max-age dla danych użytkownika",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "B",
+      "explanation": "Fragmentacja.",
+      "code": "Hit ratio zero mimo max-age."
+    },
+    {
+      "question": "Cache bezużyteczny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki HTML, Age",
+        "B": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "C": "X-Cache HIT, Age",
+        "D": "Nagłówek Vary"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Fragmentacja.",
+      "code": "Hit ratio zero mimo max-age."
+    },
+    {
+      "question": "Cache bezużyteczny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "no-cache + ETag dla HTML, hash w zasobach",
+        "B": "Usuń zbędne Vary",
+        "C": "private, no-store; purge",
+        "D": "Krótszy s-maxage, purge po tagu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Fragmentacja.",
+      "code": "Hit ratio zero mimo max-age."
+    },
+    {
+      "question": "Strona padła z originem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak stale-if-error/use_stale",
+        "B": "index.html z długim max-age",
+        "C": "public max-age dla danych użytkownika",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: down_products.",
+      "code": "Awaria originu = biała strona."
+    },
+    {
+      "question": "Strona padła z originem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "X-Cache HIT, Age",
+        "B": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "C": "Logi CDN",
+        "D": "Nagłówki HTML, Age"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: down_products.",
+      "code": "Awaria originu = biała strona."
+    },
+    {
+      "question": "Strona padła z originem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótszy s-maxage, purge po tagu",
+        "B": "stale-if-error, use_stale",
+        "C": "private, no-store; purge",
+        "D": "no-cache + ETag dla HTML, hash w zasobach"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: down_products.",
+      "code": "Awaria originu = biała strona."
+    },
+    {
+      "question": "Bezpośredni DDoS na origin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Origin dostępny publicznie",
+        "B": "s-maxage bez purge",
+        "C": "public max-age dla danych użytkownika",
+        "D": "index.html z długim max-age"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: origin_direct.",
+      "code": "Origin przeciążony, CDN nie widzi ruchu."
+    },
+    {
+      "question": "Bezpośredni DDoS na origin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "X-Cache HIT, Age",
+        "B": "Nagłówki HTML, Age",
+        "C": "Logi originu (adresy spoza CDN)",
+        "D": "curl przez CDN z dwoma tokenami, X-Cache: HIT"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: origin_direct.",
+      "code": "Origin przeciążony, CDN nie widzi ruchu."
+    },
+    {
+      "question": "Bezpośredni DDoS na origin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "private, no-store; purge",
+        "B": "Krótszy s-maxage, purge po tagu",
+        "C": "no-cache + ETag dla HTML, hash w zasobach",
+        "D": "SG z prefix list CDN, sekretny nagłówek"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: origin_direct.",
+      "code": "Origin przeciążony, CDN nie widzi ruchu."
+    },
+    {
+      "question": "Web cache deception — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "index.html z długim max-age",
+        "B": "public max-age dla danych użytkownika",
+        "C": "CDN cache’uje po rozszerzeniu, aplikacja ignoruje sufiks",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "C",
+      "explanation": "PortSwigger.",
+      "code": "Prywatne dane dostępne pod /account/x.css."
+    },
+    {
+      "question": "Web cache deception — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test ścieżek z rozszerzeniem",
+        "B": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "C": "Nagłówki HTML, Age",
+        "D": "X-Cache HIT, Age"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PortSwigger.",
+      "code": "Prywatne dane dostępne pod /account/x.css."
+    },
+    {
+      "question": "Web cache deception — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "no-cache + ETag dla HTML, hash w zasobach",
+        "B": "private, no-store; purge",
+        "C": "Krótszy s-maxage, purge po tagu",
+        "D": "404 dla nieznanych ścieżek, no-store"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PortSwigger.",
+      "code": "Prywatne dane dostępne pod /account/x.css."
+    },
+    {
+      "question": "Web cache poisoning — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "index.html z długim max-age",
+        "B": "X-Forwarded-Host wpływa na treść, nie jest w kluczu",
+        "C": "public max-age dla danych użytkownika",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "B",
+      "explanation": "Zatrucie.",
+      "code": "Strona ładuje skrypty z obcej domeny dla wszystkich."
+    },
+    {
+      "question": "Web cache poisoning — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "B": "X-Cache HIT, Age",
+        "C": "Test nagłówków niekluczowych",
+        "D": "Nagłówki HTML, Age"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zatrucie.",
+      "code": "Strona ładuje skrypty z obcej domeny dla wszystkich."
+    },
+    {
+      "question": "Web cache poisoning — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ignorowanie nagłówka lub dodanie do klucza",
+        "B": "no-cache + ETag dla HTML, hash w zasobach",
+        "C": "private, no-store; purge",
+        "D": "Krótszy s-maxage, purge po tagu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zatrucie.",
+      "code": "Strona ładuje skrypty z obcej domeny dla wszystkich."
+    },
+    {
+      "question": "Ciasteczko sesji w cache — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "index.html z długim max-age",
+        "B": "s-maxage bez purge",
+        "C": "public max-age dla danych użytkownika",
+        "D": "Set-Cookie w odpowiedzi cache’owanej"
+      },
+      "correct": "D",
+      "explanation": "Sesje.",
+      "code": "Użytkownicy dostają cudze ciasteczko sesji."
+    },
+    {
+      "question": "Ciasteczko sesji w cache — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki HTML, Age",
+        "B": "Nagłówki odpowiedzi z cache",
+        "C": "X-Cache HIT, Age",
+        "D": "curl przez CDN z dwoma tokenami, X-Cache: HIT"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sesje.",
+      "code": "Użytkownicy dostają cudze ciasteczko sesji."
+    },
+    {
+      "question": "Ciasteczko sesji w cache — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótszy s-maxage, purge po tagu",
+        "B": "Brak Set-Cookie na publicznych, CDN usuwa",
+        "C": "no-cache + ETag dla HTML, hash w zasobach",
+        "D": "private, no-store; purge"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sesje.",
+      "code": "Użytkownicy dostają cudze ciasteczko sesji."
+    },
+    {
+      "question": "ETag bez korzyści — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ShallowEtagHeaderFilter liczy po wygenerowaniu",
+        "B": "s-maxage bez purge",
+        "C": "public max-age dla danych użytkownika",
+        "D": "index.html z długim max-age"
+      },
+      "correct": "A",
+      "explanation": "Spring.",
+      "code": "ETag wysyłany, ale origin dalej obciążony."
+    },
+    {
+      "question": "ETag bez korzyści — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki HTML, Age",
+        "B": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "C": "X-Cache HIT, Age",
+        "D": "Profil CPU"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring.",
+      "code": "ETag wysyłany, ale origin dalej obciążony."
+    },
+    {
+      "question": "ETag bez korzyści — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "private, no-store; purge",
+        "B": "no-cache + ETag dla HTML, hash w zasobach",
+        "C": "checkNotModified z wersją danych",
+        "D": "Krótszy s-maxage, purge po tagu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring.",
+      "code": "ETag wysyłany, ale origin dalej obciążony."
+    },
+    {
+      "question": "304 nie wraca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "public max-age dla danych użytkownika",
+        "B": "Proxy z cache nie przekazuje If-None-Match",
+        "C": "index.html z długim max-age",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: index_304.",
+      "code": "Przeglądarka zawsze pobiera pełny HTML przez proxy."
+    },
+    {
+      "question": "304 nie wraca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "X-Cache HIT, Age",
+        "B": "Nagłówki HTML, Age",
+        "C": "Log originu",
+        "D": "curl przez CDN z dwoma tokenami, X-Cache: HIT"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: index_304.",
+      "code": "Przeglądarka zawsze pobiera pełny HTML przez proxy."
+    },
+    {
+      "question": "304 nie wraca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "private, no-store; purge",
+        "B": "Krótszy s-maxage, purge po tagu",
+        "C": "no-cache + ETag dla HTML, hash w zasobach",
+        "D": "Rewalidacja na proxy / ETag na brzegu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: index_304.",
+      "code": "Przeglądarka zawsze pobiera pełny HTML przez proxy."
+    },
+    {
+      "question": "Spring Security blokuje cache — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślne nagłówki Security",
+        "B": "index.html z długim max-age",
+        "C": "public max-age dla danych użytkownika",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "A",
+      "explanation": "Spring Security.",
+      "code": "Zasoby publiczne mają no-store."
+    },
+    {
+      "question": "Spring Security blokuje cache — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "X-Cache HIT, Age",
+        "B": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "C": "Nagłówki odpowiedzi",
+        "D": "Nagłówki HTML, Age"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring Security.",
+      "code": "Zasoby publiczne mają no-store."
+    },
+    {
+      "question": "Spring Security blokuje cache — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "no-cache + ETag dla HTML, hash w zasobach",
+        "B": "Krótszy s-maxage, purge po tagu",
+        "C": "private, no-store; purge",
+        "D": "Wyłączyć cacheControl tylko dla publicznych ścieżek"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring Security.",
+      "code": "Zasoby publiczne mają no-store."
+    },
+    {
+      "question": "Mieszane HTTP origin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Origin protocol policy HTTP only",
+        "B": "index.html z długim max-age",
+        "C": "public max-age dla danych użytkownika",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "A",
+      "explanation": "TLS.",
+      "code": "Ruch CDN → origin po HTTP."
+    },
+    {
+      "question": "Mieszane HTTP origin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "B": "Konfiguracja CDN",
+        "C": "Nagłówki HTML, Age",
+        "D": "X-Cache HIT, Age"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. TLS.",
+      "code": "Ruch CDN → origin po HTTP."
+    },
+    {
+      "question": "Mieszane HTTP origin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "HTTPS only z weryfikacją",
+        "B": "Krótszy s-maxage, purge po tagu",
+        "C": "no-cache + ETag dla HTML, hash w zasobach",
+        "D": "private, no-store; purge"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. TLS.",
+      "code": "Ruch CDN → origin po HTTP."
+    },
+    {
+      "question": "Adres PoP w logach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "index.html z długim max-age",
+        "B": "s-maxage bez purge",
+        "C": "public max-age dla danych użytkownika",
+        "D": "Brak obsługi nagłówków CDN"
+      },
+      "correct": "D",
+      "explanation": "11/01.",
+      "code": "Aplikacja loguje adresy CDN zamiast klientów."
+    },
+    {
+      "question": "Adres PoP w logach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "X-Cache HIT, Age",
+        "B": "Logi",
+        "C": "Nagłówki HTML, Age",
+        "D": "curl przez CDN z dwoma tokenami, X-Cache: HIT"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/01.",
+      "code": "Aplikacja loguje adresy CDN zamiast klientów."
+    },
+    {
+      "question": "Adres PoP w logach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótszy s-maxage, purge po tagu",
+        "B": "no-cache + ETag dla HTML, hash w zasobach",
+        "C": "Zaufane zakresy CDN, CF-Connecting-IP",
+        "D": "private, no-store; purge"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/01.",
+      "code": "Aplikacja loguje adresy CDN zamiast klientów."
+    },
+    {
+      "question": "Purge nie pomógł — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "public max-age dla danych użytkownika",
+        "B": "index.html z długim max-age",
+        "C": "s-maxage bez purge",
+        "D": "Cache przeglądarki (max-age)"
+      },
+      "correct": "D",
+      "explanation": "Dwie warstwy.",
+      "code": "Po purge użytkownicy nadal widzą starą wersję."
+    },
+    {
+      "question": "Purge nie pomógł — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "B": "Age=0 na CDN, stara wersja lokalnie",
+        "C": "Nagłówki HTML, Age",
+        "D": "X-Cache HIT, Age"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dwie warstwy.",
+      "code": "Po purge użytkownicy nadal widzą starą wersję."
+    },
+    {
+      "question": "Purge nie pomógł — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "no-cache + ETag dla HTML, hash w zasobach",
+        "B": "private, no-store; purge",
+        "C": "Krótki max-age, dłuższy s-maxage",
+        "D": "Krótszy s-maxage, purge po tagu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dwie warstwy.",
+      "code": "Po purge użytkownicy nadal widzą starą wersję."
+    },
+    {
+      "question": "Thundering herd — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wiele równoczesnych chybień",
+        "B": "s-maxage bez purge",
+        "C": "index.html z długim max-age",
+        "D": "public max-age dla danych użytkownika"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: lock.",
+      "code": "Po wygaśnięciu popularnego zasobu skok do originu."
+    },
+    {
+      "question": "Thundering herd — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "B": "X-Cache HIT, Age",
+        "C": "Nagłówki HTML, Age",
+        "D": "Logi originu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: lock.",
+      "code": "Po wygaśnięciu popularnego zasobu skok do originu."
+    },
+    {
+      "question": "Thundering herd — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótszy s-maxage, purge po tagu",
+        "B": "no-cache + ETag dla HTML, hash w zasobach",
+        "C": "proxy_cache_lock, stale-while-revalidate, origin shield",
+        "D": "private, no-store; purge"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: lock.",
+      "code": "Po wygaśnięciu popularnego zasobu skok do originu."
+    },
+    {
+      "question": "Odpowiedzi błędów w cache — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Cache’owanie błędów (domyślny TTL dla 5xx)",
+        "B": "index.html z długim max-age",
+        "C": "public max-age dla danych użytkownika",
+        "D": "s-maxage bez purge"
+      },
+      "correct": "A",
+      "explanation": "Error caching.",
+      "code": "CDN serwuje 500 przez 5 minut."
+    },
+    {
+      "question": "Odpowiedzi błędów w cache — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki HTML, Age",
+        "B": "Konfiguracja CDN",
+        "C": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "D": "X-Cache HIT, Age"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Error caching.",
+      "code": "CDN serwuje 500 przez 5 minut."
+    },
+    {
+      "question": "Odpowiedzi błędów w cache — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótki TTL błędów, no-store na 5xx",
+        "B": "private, no-store; purge",
+        "C": "no-cache + ETag dla HTML, hash w zasobach",
+        "D": "Krótszy s-maxage, purge po tagu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Error caching.",
+      "code": "CDN serwuje 500 przez 5 minut."
+    },
+    {
+      "question": "Prywatne pliki w S3 przez CDN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "public max-age dla danych użytkownika",
+        "B": "s-maxage bez purge",
+        "C": "Publiczny bucket zamiast OAC",
+        "D": "index.html z długim max-age"
+      },
+      "correct": "C",
+      "explanation": "AWS.",
+      "code": "Pliki dostępne bez uwierzytelnienia."
+    },
+    {
+      "question": "Prywatne pliki w S3 przez CDN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nagłówki HTML, Age",
+        "B": "curl przez CDN z dwoma tokenami, X-Cache: HIT",
+        "C": "X-Cache HIT, Age",
+        "D": "Polityka bucketu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AWS.",
+      "code": "Pliki dostępne bez uwierzytelnienia."
+    },
+    {
+      "question": "Prywatne pliki w S3 przez CDN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "private, no-store; purge",
+        "B": "OAC + podpisane URL",
+        "C": "no-cache + ETag dla HTML, hash w zasobach",
+        "D": "Krótszy s-maxage, purge po tagu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AWS.",
+      "code": "Pliki dostępne bez uwierzytelnienia."
+    },
+    {
+      "question": "Co to jest PoP?",
+      "options": {
+        "A": "Punkt obecności CDN — serwery brzegowe blisko użytkowników",
+        "B": "Rekord DNS",
+        "C": "Serwer originu",
+        "D": "Certyfikat"
+      },
+      "correct": "A",
+      "explanation": "Edge."
+    },
+    {
+      "question": "Jak użytkownik trafia do najbliższego PoP?",
+      "options": {
+        "A": "Losowo",
+        "B": "Przez VPN",
+        "C": "Przez NAT",
+        "D": "Anycast lub DNS geolokalizacyjny"
+      },
+      "correct": "D",
+      "explanation": "03/10."
+    },
+    {
+      "question": "Co oznacza s-maxage?",
+      "options": {
+        "A": "Świeżość w przeglądarce",
+        "B": "Świeżość tylko dla cache współdzielonych (CDN)",
+        "C": "Zakaz cache",
+        "D": "Rewalidację zawsze"
+      },
+      "correct": "B",
+      "explanation": "RFC 9111."
+    },
+    {
+      "question": "Co oznacza no-cache?",
+      "options": {
+        "A": "Tylko CDN",
+        "B": "Cache na rok",
+        "C": "Można przechować, ale trzeba rewalidować przed użyciem",
+        "D": "Nie wolno przechowywać"
+      },
+      "correct": "C",
+      "explanation": "Często mylone."
+    },
+    {
+      "question": "Co oznacza no-store?",
+      "options": {
+        "A": "Tylko przeglądarka",
+        "B": "Nie przechowywać nigdzie",
+        "C": "Rewaliduj",
+        "D": "Tylko CDN"
+      },
+      "correct": "B",
+      "explanation": "Dane wrażliwe."
+    },
+    {
+      "question": "Co oznacza private?",
+      "options": {
+        "A": "Tylko cache przeglądarki, nie współdzielone",
+        "B": "Zakaz cache",
+        "C": "Tylko CDN",
+        "D": "Szyfrowanie"
+      },
+      "correct": "A",
+      "explanation": "Dane użytkownika."
+    },
+    {
+      "question": "Co oznacza immutable?",
+      "options": {
+        "A": "Tylko HTTPS",
+        "B": "Zakaz CDN",
+        "C": "Nie wolno zmieniać pliku",
+        "D": "Nie rewaliduj w czasie świeżości, nawet przy odświeżeniu"
+      },
+      "correct": "D",
+      "explanation": "RFC 8246."
+    },
+    {
+      "question": "Co robi stale-while-revalidate?",
+      "options": {
+        "A": "Wymusza 304",
+        "B": "Blokuje do odświeżenia",
+        "C": "Oddaje starą odpowiedź i odświeża w tle",
+        "D": "Usuwa cache"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: STALE."
+    },
+    {
+      "question": "Co robi stale-if-error?",
+      "options": {
+        "A": "Ponawia żądanie",
+        "B": "Oddaje starą odpowiedź przy błędzie originu",
+        "C": "Cache’uje błędy",
+        "D": "Wyłącza cache"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: origin padł."
+    },
+    {
+      "question": "Jak unieważniać zasoby statyczne bez purge?",
+      "options": {
+        "A": "no-store",
+        "B": "Vary",
+        "C": "Wersja (hash) w nazwie pliku",
+        "D": "Krótszy max-age dla wszystkiego"
+      },
+      "correct": "C",
+      "explanation": "Nowy URL."
+    },
+    {
+      "question": "Co pokazał drugi użytkownik w me-bad?",
+      "options": {
+        "A": "alice (dane pierwszego użytkownika)",
+        "B": "Błąd 403",
+        "C": "bob",
+        "D": "anon"
+      },
+      "correct": "A",
+      "explanation": "Wyciek."
+    },
+    {
+      "question": "Jaki status cache dostało wyszukiwanie z utm_source?",
+      "options": {
+        "A": "BYPASS",
+        "B": "HIT",
+        "C": "STALE",
+        "D": "MISS"
+      },
+      "correct": "D",
+      "explanation": "Fragmentacja klucza."
+    },
+    {
+      "question": "Co zwrócił /api/me (no-store) przy zatrzymanym originie?",
+      "options": {
+        "A": "304",
+        "B": "504",
+        "C": "200",
+        "D": "429"
+      },
+      "correct": "B",
+      "explanation": "Brak kopii."
+    },
+    {
+      "question": "Co zwrócił katalog przy zatrzymanym originie?",
+      "options": {
+        "A": "200 STALE",
+        "B": "502",
+        "C": "200 MISS",
+        "D": "504 MISS"
+      },
+      "correct": "A",
+      "explanation": "stale-if-error."
+    },
+    {
+      "question": "Ile żądań do originu wygenerowały 3 pobrania zasobu immutable?",
+      "options": {
+        "A": "3",
+        "B": "2",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Do czego służy Vary?",
+      "options": {
+        "A": "Do kompresji",
+        "B": "Do rewalidacji",
+        "C": "Przechowywania osobnych wariantów zależnie od nagłówków żądania",
+        "D": "Do szyfrowania"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: Accept-Language."
+    },
+    {
+      "question": "Dlaczego unikać Vary: User-Agent?",
+      "options": {
+        "A": "Wyłącza TLS",
+        "B": "Rozbija cache na tysiące wariantów",
+        "C": "Jest niebezpieczny",
+        "D": "Jest niezgodny z HTTP"
+      },
+      "correct": "B",
+      "explanation": "Fragmentacja."
+    },
+    {
+      "question": "Czym jest web cache deception?",
+      "options": {
+        "A": "Nakłonienie cache do zapisania prywatnej odpowiedzi pod publicznie wyglądającym URL",
+        "B": "Podmiana certyfikatu",
+        "C": "Atak na TLS",
+        "D": "Zatrucie DNS"
+      },
+      "correct": "A",
+      "explanation": "PortSwigger."
+    },
+    {
+      "question": "Jak chronić origin przed ruchem z pominięciem CDN?",
+      "options": {
+        "A": "Długi TTL DNS",
+        "B": "Większy max-age",
+        "C": "Vary",
+        "D": "SG z prefix list CDN / sekretny nagłówek / mTLS"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: osobna sieć."
+    },
+    {
+      "question": "Jaki status cache miał HTML z no-cache przy drugim żądaniu?",
+      "options": {
+        "A": "EXPIRED",
+        "B": "STALE",
+        "C": "MISS",
+        "D": "HIT"
+      },
+      "correct": "C",
+      "explanation": "Zawsze do originu."
+    },
+    {
+      "question": "Nagłówek dla index.html?",
+      "options": {
+        "A": "no-cache + ETag",
+        "B": "public, s-maxage=3600",
+        "C": "no-store, private",
+        "D": "max-age=31536000"
+      },
+      "correct": "A",
+      "explanation": "Rewalidacja.",
+      "code": "Zaprojektuj nagłówki cache dla 6 typów odpowiedzi: app.3f9a1c.js, index.html, /api/products, /api/me, /api/greeting (język), /api/search?q=. Uzasadnij każdy wybór wynikami laboratorium."
+    },
+    {
+      "question": "Nagłówek dla /api/me?",
+      "options": {
+        "A": "s-maxage=300",
+        "B": "private, no-store",
+        "C": "public, max-age=60",
+        "D": "immutable"
+      },
+      "correct": "B",
+      "explanation": "Dane użytkownika.",
+      "code": "Zaprojektuj nagłówki cache dla 6 typów odpowiedzi: app.3f9a1c.js, index.html, /api/products, /api/me, /api/greeting (język), /api/search?q=. Uzasadnij każdy wybór wynikami laboratorium."
+    },
+    {
+      "question": "Pierwsze działanie techniczne?",
+      "options": {
+        "A": "Zmiana DNS",
+        "B": "Rotacja certyfikatu",
+        "C": "Restart aplikacji",
+        "D": "Purge i wyłączenie cache dla ścieżki"
+      },
+      "correct": "D",
+      "explanation": "Zatrzymać wyciek.",
+      "code": "Incydent: Bob widzi dane Alicji. Laboratorium: me-bad → MISS, HIT, alice, alice. Przeprowadź reakcję: co zrobić w pierwszych 15 minutach, a co w poprawce trwałej?"
+    },
+    {
+      "question": "Jaki test zapobiegnie regresji?",
+      "options": {
+        "A": "Test jednostkowy kontrolera",
+        "B": "Lint",
+        "C": "Dwa różne tokeny → różne odpowiedzi przez CDN",
+        "D": "Skan portów"
+      },
+      "correct": "C",
+      "explanation": "E2E.",
+      "code": "Incydent: Bob widzi dane Alicji. Laboratorium: me-bad → MISS, HIT, alice, alice. Przeprowadź reakcję: co zrobić w pierwszych 15 minutach, a co w poprawce trwałej?"
+    },
+    {
+      "question": "Dlaczego po zmianie był HIT ze starą wersją?",
+      "options": {
+        "A": "Błąd ETag",
+        "B": "Vary",
+        "C": "Odpowiedź była jeszcze świeża",
+        "D": "Origin nie działał"
+      },
+      "correct": "C",
+      "explanation": "s-maxage.",
+      "code": "Katalog: przed zmianą MISS, HIT, po zmianie danych HIT v1, po wygaśnięciu s-maxage: STALE v1, HIT v2. Wyjaśnij każde przejście i zaproponuj sposób, by nowa cena była widoczna w ciągu sekund."
+    },
+    {
+      "question": "Co dał stale-while-revalidate?",
+      "options": {
+        "A": "Szybką odpowiedź starą wersją i odświeżenie w tle",
+        "B": "Brak cache",
+        "C": "Natychmiastowy purge",
+        "D": "Błąd 504"
+      },
+      "correct": "A",
+      "explanation": "RFC 5861.",
+      "code": "Katalog: przed zmianą MISS, HIT, po zmianie danych HIT v1, po wygaśnięciu s-maxage: STALE v1, HIT v2. Wyjaśnij każde przejście i zaproponuj sposób, by nowa cena była widoczna w ciągu sekund."
+    },
+    {
+      "question": "Co może działać z cache przy awarii originu?",
+      "options": {
+        "A": "Płatności",
+        "B": "Logowanie",
+        "C": "Koszyk",
+        "D": "Zasoby statyczne i publiczne dane ze stale-if-error"
+      },
+      "correct": "D",
+      "explanation": "Publiczne.",
+      "code": "Origin pada. Laboratorium: products 200 STALE, asset 200 HIT, me 504. Zaprojektuj tryb degradacji dla sklepu: co ma działać z cache, co ma zwracać przyjazny błąd."
+    },
+    {
+      "question": "Co z endpointami no-store?",
+      "options": {
+        "A": "Wyłączyć TLS",
+        "B": "Przyjazny błąd / strona błędu",
+        "C": "Przekierować na origin",
+        "D": "Serwować z cache"
+      },
+      "correct": "B",
+      "explanation": "Brak kopii.",
+      "code": "Origin pada. Laboratorium: products 200 STALE, asset 200 HIT, me 504. Zaprojektuj tryb degradacji dla sklepu: co ma działać z cache, co ma zwracać przyjazny błąd."
+    },
+    {
+      "question": "Co ogranicza ruch do originu na poziomie sieci?",
+      "options": {
+        "A": "SG z prefix list CloudFront",
+        "B": "Cache-Control",
+        "C": "ETag",
+        "D": "Vary"
+      },
+      "correct": "A",
+      "explanation": "Prefix list.",
+      "code": "Origin w AWS za CloudFront ma security group 0.0.0.0/0:443. Laboratorium: z sieci publicznej origin był niedostępny (000 rc=28). Zaprojektuj ochronę originu warstwowo."
+    },
+    {
+      "question": "Po co sekretny nagłówek?",
+      "options": {
+        "A": "Szyfrowanie",
+        "B": "Odróżnić ruch z twojej dystrybucji od innych klientów CloudFront",
+        "C": "Kompresja",
+        "D": "Cache key"
+      },
+      "correct": "B",
+      "explanation": "Prefix list obejmuje wszystkie dystrybucje.",
+      "code": "Origin w AWS za CloudFront ma security group 0.0.0.0/0:443. Laboratorium: z sieci publicznej origin był niedostępny (000 rc=28). Zaprojektuj ochronę originu warstwowo."
+    },
+    {
+      "question": "Co rozbiło klucz cache?",
+      "options": {
+        "A": "ETag",
+        "B": "Nagłówek Vary",
+        "C": "Authorization",
+        "D": "Parametr utm_source"
+      },
+      "correct": "D",
+      "explanation": "Query string.",
+      "code": "Wyszukiwanie: q=kawa, q=kawa, q=kawa&utm_source=newsletter, q=herbata → MISS, HIT, MISS, MISS. Kampania mailowa dodaje utm_* do linków — co stanie się z hit ratio i obciążeniem originu? Napraw na nginx i na CDN."
+    },
+    {
+      "question": "Jak naprawić klucz w nginx?",
+      "options": {
+        "A": "Vary: *",
+        "B": "no-store",
+        "C": "proxy_cache_key z wybranymi parametrami ($arg_q)",
+        "D": "proxy_cache off"
+      },
+      "correct": "C",
+      "explanation": "Normalizacja.",
+      "code": "Wyszukiwanie: q=kawa, q=kawa, q=kawa&utm_source=newsletter, q=herbata → MISS, HIT, MISS, MISS. Kampania mailowa dodaje utm_* do linków — co stanie się z hit ratio i obciążeniem originu? Napraw na nginx i na CDN."
+    },
+    {
+      "question": "Co pozwala na atak po stronie aplikacji?",
+      "options": {
+        "A": "Obsługa ścieżki z dowolnym sufiksem",
+        "B": "Vary",
+        "C": "HTTP/2",
+        "D": "Brak ETag"
+      },
+      "correct": "A",
+      "explanation": "Luźne mapowanie.",
+      "code": "Atakujący wysyła ofierze link https://sklep.example/api/me/avatar.css. Aplikacja ignoruje sufiks i zwraca JSON profilu, CDN ma regułę „cache’uj *.css na 1 dzień”. Opisz atak i 3 zabezpieczenia."
+    },
+    {
+      "question": "Co po stronie CDN?",
+      "options": {
+        "A": "TLS 1.3",
+        "B": "Cache po rozszerzeniu, ignorujący nagłówki originu",
+        "C": "Kompresja",
+        "D": "Anycast"
+      },
+      "correct": "B",
+      "explanation": "Reguła.",
+      "code": "Atakujący wysyła ofierze link https://sklep.example/api/me/avatar.css. Aplikacja ignoruje sufiks i zwraca JSON profilu, CDN ma regułę „cache’uj *.css na 1 dzień”. Opisz atak i 3 zabezpieczenia."
+    },
+    {
+      "question": "Czy Spring Security nadpisuje Cache-Control ustawiony w kontrolerze?",
+      "options": {
+        "A": "Tylko dla GET",
+        "B": "Tylko w HTTPS",
+        "C": "Tak, zawsze",
+        "D": "Nie, dodaje domyślny tylko gdy brak"
+      },
+      "correct": "D",
+      "explanation": "HeaderWriter.",
+      "code": "Spring Security domyślnie dodaje „Cache-Control: no-cache, no-store, max-age=0, must-revalidate” do odpowiedzi. Jak skonfigurować cache dla /assets/** i /api/products bez wyłączania ochrony dla reszty?"
+    },
+    {
+      "question": "Jak dodać hash do nazw zasobów w Spring?",
+      "options": {
+        "A": "server.compression",
+        "B": "ShallowEtagHeaderFilter",
+        "C": "spring.web.resources.chain.strategy.content.enabled=true",
+        "D": "Vary"
+      },
+      "correct": "C",
+      "explanation": "VersionResourceResolver.",
+      "code": "Spring Security domyślnie dodaje „Cache-Control: no-cache, no-store, max-age=0, must-revalidate” do odpowiedzi. Jak skonfigurować cache dla /assets/** i /api/products bez wyłączania ochrony dla reszty?"
+    },
+    {
+      "question": "Dlaczego klient dostał 200 zamiast 304?",
+      "options": {
+        "A": "ETag był zły",
+        "B": "Proxy z cache nie przekazało If-None-Match do originu",
+        "C": "Origin nie obsługuje 304",
+        "D": "HTTP/2"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "HTML z no-cache przez nginx: MISS, MISS; żądanie z If-None-Match \"index-7\" zwróciło 200 z pełną treścią. Wyjaśnij i zaproponuj, jak uzyskać tanie rewalidacje przez proxy."
+    },
+    {
+      "question": "Jak uzyskać 304 od originu?",
+      "options": {
+        "A": "Dodać Vary",
+        "B": "Zwiększyć max-age",
+        "C": "no-store",
+        "D": "Wyłączyć proxy_cache dla tej ścieżki"
+      },
+      "correct": "D",
+      "explanation": "Przezroczystość.",
+      "code": "HTML z no-cache przez nginx: MISS, MISS; żądanie z If-None-Match \"index-7\" zwróciło 200 z pełną treścią. Wyjaśnij i zaproponuj, jak uzyskać tanie rewalidacje przez proxy."
+    },
+    {
+      "question": "Który test wykrywa wyciek przez cache?",
+      "options": {
+        "A": "Dwa różne tokeny przez CDN",
+        "B": "Test wydajności",
+        "C": "Lint YAML",
+        "D": "Skan portów"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Ułóż checklistę przeglądu cache przed włączeniem CDN dla aplikacji Spring (8 punktów)."
+    },
+    {
+      "question": "Co z nieznanymi ścieżkami z rozszerzeniem?",
+      "options": {
+        "A": "302",
+        "B": "200 z treścią",
+        "C": "404",
+        "D": "Cache na dzień"
+      },
+      "correct": "C",
+      "explanation": "Deception.",
+      "code": "Ułóż checklistę przeglądu cache przed włączeniem CDN dla aplikacji Spring (8 punktów)."
+    }
+  ]
 }
