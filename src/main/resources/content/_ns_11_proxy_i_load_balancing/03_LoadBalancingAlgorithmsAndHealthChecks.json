@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Kto dostanie następne żądanie?",
+      "body": "Load balancer rozkłada ruch na instancje — i od tego, jak to robi, zależy, czy jedna wolna instancja zepsuje czasy odpowiedzi wszystkim, czy dodanie serwera unieważni połowę cache, i czy wdrożenie nowej wersji zgubi żądania klientów. To codzienność programisty Java: wdrożenia rolling w Kubernetes, ALB przed ECS, nginx przed dwiema instancjami.\n\nW tej lekcji poznasz load balancing L4 i L7, algorytmy round robin, least connections, weighted i consistent hashing, sticky sessions i ich koszt, aktywne i pasywne health checki, readiness i liveness oraz draining z graceful shutdown w Spring Boot. Laboratorium mierzy wszystko na prawdziwym nginx 1.27 i czterech instancjach Spring Boot 3.4, a w Failure Lab wdraża instancję pod obciążeniem w trzech wariantach i liczy zgubione żądania.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "L4 i L7, algorytmy wyboru",
+      "body": "LB warstwy 4 (NLB, IPVS, kube-proxy, HAProxy w trybie tcp) wybiera backend dla połączenia TCP/UDP — nie widzi żądań HTTP, więc wszystkie żądania z jednego długiego połączenia (HTTP/2, gRPC, keep-alive) idą do tego samego backendu. LB warstwy 7 (nginx, Caddy, Envoy, ALB, Ingress) wybiera backend dla każdego żądania i może patrzeć na ścieżkę, nagłówki, ciasteczka.\n\nAlgorytmy: round robin — po kolei (laboratorium, 120 żądań: a=40, b=40, c=40); weighted — proporcjonalnie do wag (weight=3 i 1: a=60, b=20); least connections — do instancji z najmniejszą liczbą aktywnych połączeń; hash — po kluczu (adres, ciasteczko, parametr), ta sama wartość zawsze do tego samego backendu; random z dwoma wyborami (power of two choices — Envoy, nginx random two least_conn) — losuje dwa i bierze mniej obciążony.",
+      "code": null,
+      "image": "netsec/ns11-03-1.svg",
+      "imageAlt": "Algorytmy. Round robin: po kolei: 40 / 40 / 40: ignoruje obciążenie. Least conn: najmniej aktywnych: wolna c: mniej: P2C w Envoy. Weighted / hash: 3:1 → 60 / 20: hash: ten sam klucz: sticky po ciasteczku. L4 balansuje połączenia, L7 żądania."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kasy w supermarkecie",
+      "body": "Round robin to ochroniarz kierujący klientów do kas po kolei — nie patrzy, że w kasie 3 kasjer jest nowy i obsługuje dwa razy wolniej, więc tam rośnie kolejka. Least connections to klient, który patrzy na długość kolejek i staje w najkrótszej. Consistent hashing to stali klienci przypisani do kasjerów, którzy znają ich zamówienia — gdy otworzysz nową kasę, przechodzi do niej tylko część klientów, a nie wszyscy się przetasowują. Graceful shutdown to kasjer, który przy zamykaniu kasy stawia tabliczkę „kasa nieczynna” (drain), obsługuje kolejkę do końca i dopiero wtedy wychodzi.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Wolna instancja: round robin kontra least_conn",
+      "body": "Instancja c ma dodatkowe 400 ms na każde żądanie (EXTRA_MS), a i b odpowiadają w 100 ms; 120 żądań, 12 równoległych klientów:\n\nround robin: a=40, b=40, c=40, czas całości 3,3 s — c dostała tyle samo co szybkie instancje, a każde jej żądanie trwało 5 razy dłużej.\nleast_conn: a=54, b=54, c=12, czas 2,1 s — żądania na c trwają dłużej, więc c ma więcej aktywnych połączeń i dostaje mniej nowych.\n\nLeast connections samoczynnie omija wolne instancje (GC, „hałaśliwy sąsiad”, zimna JVM po starcie), round robin jest dobry, gdy żądania i instancje są jednorodne. Uwaga: least_conn w nginx liczy połączenia w obrębie jednego workera, a w wielu instancjach LB każda ma własny widok.",
+      "code": null,
+      "image": "netsec/ns11-03-2.svg",
+      "imageAlt": "Wolna instancja. c: +400 ms: round robin: 1/3 ruchu: dłuższy czas całości. least_conn: c ma więcej połączeń: dostaje mniej: krótszy czas. Przyczyny: GC, zimna JVM: hałaśliwy sąsiad: nierówne żądania. Laboratorium: nginx 1.27, 4 instancje Spring."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Algorytmy w nginx",
+      "body": "Każdy blok upstream wybiera inną metodę; wagi, backup i down to parametry serwerów.",
+      "code": "upstream rr  { server a:8080; server b:8080; server c:8080; }              # round robin (domyślnie)\nupstream lc  { least_conn; server a:8080; server b:8080; server c:8080; }\nupstream wt  { server a:8080 weight=3; server b:8080; }                     # 3:1\nupstream h   { hash $arg_k; server a:8080; server b:8080; server c:8080; }  # modulo\nupstream ch  { hash $arg_k consistent; server a:8080; server b:8080; server c:8080; }  # ketama\nupstream ses { hash $cookie_SESSION consistent; server a:8080; server b:8080; }  # sticky po ciasteczku\nupstream ip  { ip_hash; server a:8080; server b:8080; }                     # sticky po /24 klienta\nupstream dep {\n  server x:8080 down;        # wyłączona z puli (draining przed wdrożeniem)\n  server y:8080;\n  server z:8080 backup;      # tylko gdy pozostałe niedostępne\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: nginx i cztery instancje Spring Boot",
+      "body": "Driver Pythona uruchamia instancje a–d (eclipse-temurin:21-jre, c z EXTRA_MS=400), nginx z siedmioma upstreamami, klienty curl z xargs -P i generator obciążenia na czas wdrożenia.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns11_03_lb_lab.py\n\nround robin (c wolna): a=40, b=40, c=40  3,3 s\nleast_conn:            a=54, b=54, c=12  2,1 s\nweight 3:1:            a=60, b=20\nhash modulo 3→4 serwery: zmiana serwera dla 221/300 kluczy (model k%3≠k%4: 225)\nhash consistent 3→4:     71/300 (wszystkie do nowego d: 71), rozkład a=77, b=79, c=73, d=71\n\nwdrożenie x pod obciążeniem (proxy_next_upstream off):\n v1 shutdown=immediate: 200=68, 502=4\n v2 shutdown=graceful:  200=64, 502=1\n v3 drain + graceful:   200=64\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wdrożenie bez gubienia żądań",
+      "body": "1. Instancja wystawia readiness (/actuator/health/readiness) i liveness osobno; LB/Kubernetes kieruje ruch tylko do gotowych.\n2. Nowa instancja startuje, rozgrzewa się (połączenia do bazy, cache, JIT) i dopiero wtedy zgłasza gotowość — slow start (weight rosnący, ALB slow_start) łagodzi zimny start.\n3. Stara instancja: najpierw wyłączenie z puli (drain: deregistracja z ALB z deregistration_delay, usunięcie z Endpoints w Kubernetes, „down” w nginx).\n4. Odczekanie, aż LB przestanie wysyłać nowe żądania (propagacja: w Kubernetes kilka sekund — preStop sleep).\n5. SIGTERM → Spring Boot graceful shutdown: Tomcat przestaje przyjmować nowe połączenia, kończy żądania w toku (spring.lifecycle.timeout-per-shutdown-phase, domyślnie 30 s), zamyka pule i kończy proces.\n6. Limit czasu orkiestratora (terminationGracePeriodSeconds, docker stop -t) większy niż preStop + timeout shutdownu, inaczej SIGKILL.\n7. Pomiar: liczba 5xx podczas wdrożenia — cel zero (laboratorium v3: 0).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Graceful shutdown i draining",
+      "body": "server.shutdown=immediate: po SIGTERM serwer zamyka się od razu, połączenia w toku są zrywane. W laboratorium (v1) nginx zalogował „upstream prematurely closed connection while reading response header from upstre…” i klienci dostali 4 błędów 502. server.shutdown=graceful (domyślne od Spring Boot 3.4): Tomcat przestaje przyjmować nowe połączenia i czeka na żądania w toku — log: „Commencing graceful shutdown. Waiting for active requests to complete”. Błędów było 1: żądania w toku dokończone, ale nginx dalej wysyłał nowe żądania do x i dostawał „connection refused”.\n\nDraining usuwa ten ostatni problem: najpierw LB przestaje kierować ruch do instancji (v3: reload nginx z „server x down”), żądania w toku kończą się, a dopiero potem SIGTERM — wynik 0 błędów. Sam graceful shutdown nie wystarczy, jeśli LB nie wie, że instancja się wyłącza: w Kubernetes usunięcie poda z Endpoints i SIGTERM dzieją się równolegle, dlatego stosuje się preStop z krótkim sleep.",
+      "code": null,
+      "image": "netsec/ns11-03-3.svg",
+      "imageAlt": "Wdrożenie pod obciążeniem. immediate: żądania w toku zerwane: prematurely closed: 502. graceful: w toku dokończone: nowe: refused: pojedyncze 502. drain + graceful: najpierw down: potem SIGTERM: 0 błędów. Kubernetes: preStop sleep + grace period."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Consistent hashing i sticky sessions",
+      "body": "Hash modulo (serwer = hash(klucz) mod N) przy zmianie N przenosi prawie wszystkie klucze: w laboratorium przy 3 → 4 serwerach zmieniło się 221 z 300 kluczy (74%, model k mod 3 ≠ k mod 4 daje 225). Consistent hashing (pierścień z wirtualnymi węzłami, ketama w nginx) przenosi tylko ok. 1/N kluczy — tu 71 (24%), i wszystkie trafiły do nowego serwera d. To podstawa cache rozproszonego (memcached, lokalne cache per instancja), shardowania i partycjonowania (Kafka, Cassandra).\n\nSticky sessions (hash po ciasteczku, ip_hash, ALB stickiness) wiążą klienta z instancją — wymagane, gdy stan sesji leży w pamięci instancji. Koszt: nierówny rozkład (duzi klienci, NAT korporacyjny przy ip_hash), utrata sesji przy awarii lub wdrożeniu, trudniejsze skalowanie. Lepiej zewnętrzny stan (Spring Session z Redis, JWT) i bezstanowe instancje.",
+      "code": null,
+      "image": "netsec/ns11-03-4.svg",
+      "imageAlt": "Hashowanie. Modulo 3 → 4: ~3/4 kluczy zmienia serwer: burza chybień: model k mod N. Consistent: ~1/4 kluczy: tylko do nowego: wirtualne węzły. Sticky: sesja w pamięci: nierówny rozkład: lepiej Redis / JWT. Consistent hashing: cache, shardy, partycje."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki balansowania i wdrożeń",
+      "body": "Round robin przy niejednorodnych żądaniach lub instancjach (laboratorium: wolna c dostaje 1/3 ruchu). L4 LB przed gRPC/HTTP/2 — jedno połączenie, jeden backend, nowe pody nie dostają ruchu (rozwiązanie: L7/Envoy, maxConnectionAge po stronie serwera). Hash modulo przy autoskalowaniu — burza chybień w cache. ip_hash za NAT. Sticky sessions maskujące problem stanu w pamięci.\n\nWdrożenia: server.shutdown=immediate (domyślne przed Boot 3.4) albo SIGKILL po zbyt krótkim terminationGracePeriodSeconds, brak drainu (graceful nie wystarczy — laboratorium v2), aplikacja nie jest PID 1 albo uruchomiona przez sh -c bez exec (SIGTERM nie dociera do JVM), liveness sprawdzająca zależności (baza pada → restart wszystkich podów), readiness zbyt szybko zielona (przed rozgrzaniem), brak slow startu.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Health checki: aktywne, pasywne, readiness, liveness",
+      "body": "Aktywny health check (Caddy health_uri, ALB target group, HAProxy check, Kubernetes probes) odpytuje backend niezależnie od ruchu; pasywny (nginx max_fails, Envoy outlier detection) wnioskuje z błędów prawdziwych żądań — wykrywa problem dopiero po nieudanych żądaniach klientów (11/02). Najlepiej oba.\n\nSpring Boot Actuator: /actuator/health/liveness — czy proces działa i nie jest w stanie bez wyjścia (zakleszczenie); nie powinna zależeć od bazy ani usług zewnętrznych. /actuator/health/readiness — czy instancja może przyjmować ruch (rozgrzana, nie w trakcie zamykania); podczas graceful shutdown Spring publikuje ReadinessState.REFUSING_TRAFFIC. Do readiness można dołączyć wskaźniki krytycznych zależności (management.endpoint.health.group.readiness.include=readinessState,db), z rozwagą — awaria bazy wyłączy wszystkie instancje naraz i klienci dostaną 503 zamiast szybkiego błędu aplikacji.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Wdrożenie, które gubi żądania",
+      "body": "Natychmiastowe zamknięcie, brak drainu, za krótki grace period, liveness zależna od bazy, proces nie dostaje SIGTERM.",
+      "code": "# application.properties\nserver.shutdown=immediate\nmanagement.endpoint.health.group.liveness.include=livenessState,db   # baza pada → restart wszystkich\n\n# Dockerfile\nENTRYPOINT sh -c \"java -jar app.jar\"        # sh jest PID 1, SIGTERM nie trafia do JVM → SIGKILL po grace period\n\n# Kubernetes\nterminationGracePeriodSeconds: 5             # krócej niż najdłuższe żądanie\n# brak preStop → pod dostaje SIGTERM, zanim zniknie z Endpoints\n\n# nginx\nupstream api { server a:8080; server b:8080; server c:8080; }   # round robin, c bywa wolna"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Graceful shutdown z drainem",
+      "body": "Graceful w Springu, exec w kontenerze, preStop, grace period z zapasem, osobne liveness/readiness, least_conn.",
+      "code": "# application.properties\nserver.shutdown=graceful                                  # domyślne od Boot 3.4\nspring.lifecycle.timeout-per-shutdown-phase=20s\nmanagement.endpoint.health.probes.enabled=true\n\n# Dockerfile\nENTRYPOINT [\"java\", \"-jar\", \"/app/app.jar\"]               # JVM jako PID 1 dostaje SIGTERM\n\n# Kubernetes (Deployment)\nterminationGracePeriodSeconds: 40                         # > preStop + timeout-per-shutdown-phase\nlifecycle: { preStop: { exec: { command: [\"sleep\", \"10\"] } } }   # czas na zniknięcie z Endpoints/LB\nreadinessProbe: { httpGet: { path: /actuator/health/readiness, port: 8080 }, periodSeconds: 5 }\nlivenessProbe:  { httpGet: { path: /actuator/health/liveness,  port: 8080 }, periodSeconds: 10, failureThreshold: 3 }\n\n# nginx\nupstream api { least_conn; server a:8080; server b:8080; server c:8080; keepalive 32; }"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "L4 balansuje połączenia, L7 żądania. Round robin — równo niezależnie od obciążenia (laboratorium: wolna instancja dostała 1/3); least_conn — omija wolne instancje; weighted — proporcje (3:1 → a=60, b=20); hash modulo przy 3 → 4 serwerach przeniósł 74% kluczy, consistent 24%. Sticky sessions kosztują rozkład i odporność — lepiej stan zewnętrzny. Health checki aktywne i pasywne; liveness bez zależności, readiness = gotowość do ruchu. Wdrożenie pod obciążeniem: immediate 4 błędów, graceful 1, drain + graceful 0.\n\nŹródła:\nnginx: ngx_http_upstream_module (least_conn, hash consistent) — https://nginx.org/en/docs/http/ngx_http_upstream_module.html\nSpring Boot: Graceful Shutdown — https://docs.spring.io/spring-boot/reference/web/graceful-shutdown.html\nSpring Boot: Kubernetes Probes — https://docs.spring.io/spring-boot/reference/actuator/endpoints.html#actuator.endpoints.kubernetes-probes\nKubernetes: Pod termination — https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination\nAWS: Target group deregistration delay i slow start — https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-target-group-attributes.html\nKarger i in., Consistent Hashing and Random Trees (1997) — https://dl.acm.org/doi/10.1145/258533.258660\nMitzenmacher, The Power of Two Choices in Randomized Load Balancing — https://www.eecs.harvard.edu/~michaelm/postscripts/tpds2001.pdf",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Jedna instancja wolniejsza — przygotuj analizę i test poprawki.\np99 rośnie, jedna instancja ma długie czasy przy równym ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: rr vs lc.",
+      "solution": "Wniosek: Round robin nie uwzględnia obciążenia.\nSprawdzenie: Metryki per instancja.\nOdbiór: least_conn / P2C.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "502 przy każdym wdrożeniu — przygotuj analizę i test poprawki.\nPodczas rolling update klienci dostają kilka 502.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: v1.",
+      "solution": "Wniosek: server.shutdown=immediate, zerwane żądania w toku.\nSprawdzenie: Log nginx: upstream prematurely closed.\nOdbiór: Graceful shutdown.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Connection refused przy wdrożeniu — przygotuj analizę i test poprawki.\nMimo graceful shutdown pojedyncze 502.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: v2.",
+      "solution": "Wniosek: LB wysyła ruch do zamykającej się instancji.\nSprawdzenie: Log: connect() failed (111).\nOdbiór: Drain przed SIGTERM, preStop.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SIGKILL po 30 s — przygotuj analizę i test poprawki.\nPod zabijany, logi bez „Graceful shutdown complete”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kubernetes.",
+      "solution": "Wniosek: Grace period krótszy niż shutdown.\nSprawdzenie: Zdarzenia poda (exit 137).\nOdbiór: terminationGracePeriodSeconds z zapasem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "JVM nie dostaje SIGTERM — przygotuj analizę i test poprawki.\nZatrzymanie kontenera trwa zawsze 10 s i kończy się zabiciem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sygnały.",
+      "solution": "Wniosek: sh -c jako PID 1.\nSprawdzenie: ps w kontenerze.\nOdbiór: exec / ENTRYPOINT w formie tablicy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Burza chybień w cache — przygotuj analizę i test poprawki.\nPo dodaniu instancji hit ratio cache spada do zera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 74% vs 24%.",
+      "solution": "Wniosek: Hash modulo.\nSprawdzenie: Rozkład kluczy przed i po.\nOdbiór: Consistent hashing.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowe pody bez ruchu — przygotuj analizę i test poprawki.\nPo skalowaniu gRPC nowe pody stoją bezczynnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. gRPC.",
+      "solution": "Wniosek: L4 LB, długie połączenia HTTP/2.\nSprawdzenie: Liczba połączeń per pod.\nOdbiór: L7 LB lub maxConnectionAge.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ip_hash i NAT — przygotuj analizę i test poprawki.\nJedna instancja obsługuje połowę ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sticky.",
+      "solution": "Wniosek: Duża firma za jednym NAT.\nSprawdzenie: Rozkład po IP.\nOdbiór: Hash po ciasteczku/ID.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Utrata sesji przy wdrożeniu — przygotuj analizę i test poprawki.\nUżytkownicy wylogowani po każdym wdrożeniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stan zewnętrzny.",
+      "solution": "Wniosek: Sesja w pamięci + sticky.\nSprawdzenie: Gdzie leży sesja.\nOdbiór: Spring Session Redis / JWT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Restart wszystkich podów — przygotuj analizę i test poprawki.\nAwaria bazy powoduje restart całej aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Actuator.",
+      "solution": "Wniosek: Liveness zależna od bazy.\nSprawdzenie: Konfiguracja grup health.\nOdbiór: Liveness bez zależności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "503 przy awarii bazy — przygotuj analizę i test poprawki.\nPrzy chwilowej awarii bazy wszystkie instancje znikają z LB.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Projekt probes.",
+      "solution": "Wniosek: Readiness z db.\nSprawdzenie: Readiness w czasie awarii.\nOdbiór: Rozważ, czy db w readiness.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zimny start — przygotuj analizę i test poprawki.\nPo wdrożeniu pierwsze sekundy z wysokimi czasami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JIT, pule.",
+      "solution": "Wniosek: Ruch od razu na zimną JVM.\nSprawdzenie: Latencja po starcie.\nOdbiór: Slow start, rozgrzewka przed readiness.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wagi po migracji — przygotuj analizę i test poprawki.\nNowa, mocniejsza maszyna dostaje tyle samo ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 3:1.",
+      "solution": "Wniosek: Brak wag.\nSprawdzenie: Rozkład i CPU.\nOdbiór: weight.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pasywny health check — przygotuj analizę i test poprawki.\nAwaria instancji wykrywana dopiero po błędach klientów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/02.",
+      "solution": "Wniosek: Tylko max_fails.\nSprawdzenie: Logi 502.\nOdbiór: Aktywny health check.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Flapping — przygotuj analizę i test poprawki.\nInstancja co chwilę wypada z puli.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stabilność.",
+      "solution": "Wniosek: Zbyt agresywne progi health checku.\nSprawdzenie: Logi LB.\nOdbiór: Progi healthy/unhealthy, timeouty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Deregistration delay 300 s — przygotuj analizę i test poprawki.\nWdrożenie trwa bardzo długo.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AWS.",
+      "solution": "Wniosek: Domyślne opóźnienie deregistracji ALB.\nSprawdzenie: Atrybuty target group.\nOdbiór: Dopasuj do najdłuższego żądania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Długie połączenia blokują drain — przygotuj analizę i test poprawki.\nWebSocket trzyma instancję przez godzinę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. WebSocket.",
+      "solution": "Wniosek: Drain czeka na połączenia.\nSprawdzenie: Liczba aktywnych połączeń.\nOdbiór: Limit czasu i reconnect po stronie klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Backup nigdy nie używany — przygotuj analizę i test poprawki.\nSerwer backup nie przejął ruchu przy awarii.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. nginx backup.",
+      "solution": "Wniosek: Pozostałe serwery formalnie żywe (pasywne checki).\nSprawdzenie: Logi i konfiguracja.\nOdbiór: Aktywne checki, testy failover.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nierówny rozkład w wielu workerach — przygotuj analizę i test poprawki.\nleast_conn działa gorzej niż oczekiwano.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. nginx.",
+      "solution": "Wniosek: Każdy worker/instancja LB ma własny licznik.\nSprawdzenie: Konfiguracja.\nOdbiór: zone w upstream (współdzielony stan).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ponowienia ukrywają problem — przygotuj analizę i test poprawki.\nWdrożenia „bez błędów”, ale żądania wykonywane dwa razy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/02.",
+      "solution": "Wniosek: proxy_next_upstream ponawia zerwane żądania.\nSprawdzenie: Logi upstream_addr.\nOdbiór: Graceful + drain zamiast ponowień.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki: round robin a=40, b=40, c=40 w 3,3 s, least_conn a=54, b=54, c=12 w 2,1 s (c ma +400 ms). Wyjaśnij mechanizm i oszacuj średni czas żądania w obu wariantach.",
+      "hint": "Średnia ważona.",
+      "solution": "Round robin: 1/3 żądań po 500 ms, 2/3 po 100 ms → średnio ≈ 233 ms. least_conn: c ma dłużej otwarte połączenia, więc przy każdym wyborze ma ich więcej i dostaje mniej żądań (12/120) → średnio ≈ ((54+54)×100 + 12×500)/120 ms. Krótszy czas całości wynika z tego, że wolna instancja nie blokuje kolejnych klientów."
+    },
+    {
+      "prompt": "Hash modulo przeniósł 221/300 kluczy, consistent 71/300. Wyprowadź oczekiwane wartości dla N → N+1 i wyjaśnij, dlaczego consistent hashing przenosi klucze tylko na nowy serwer.",
+      "hint": "Pierścień.",
+      "solution": "Modulo: klucz zostaje, gdy h mod N = h mod (N+1) — tylko dla ok. 1/(N+1) kluczy (dla 3→4: 1/4 zostaje, 3/4 się przenosi ≈ 225/300, model 225). Consistent: serwery i klucze na pierścieniu, klucz należy do pierwszego serwera zgodnie z ruchem wskazówek; nowy serwer przejmuje tylko łuki przed swoimi punktami (wirtualne węzły) → ok. 1/(N+1) kluczy, wyłącznie do niego (≈ 75/300)."
+    },
+    {
+      "prompt": "Failure Lab: immediate → 200=68, 502=4, graceful → 200=64, 502=1, drain+graceful → 200=64. Logi nginx: v1 „upstream prematurely closed connection while reading response header f”, v2 „connect() failed (111: Connection refused) while connecting ”. Przypisz błędy do przyczyn.",
+      "hint": "W toku vs nowe.",
+      "solution": "v1: SIGTERM zamyka Tomcat od razu — żądania w toku na x tracą połączenie (upstream prematurely closed) → 502; do tego nowe żądania do zamkniętego portu. v2: żądania w toku dokończone (Commencing graceful shutdown… complete), ale x zamknął nasłuch, a nginx dalej wybierał x → connection refused → 502 (proxy_next_upstream off). v3: x wyłączony z puli przed SIGTERM, żadne nowe żądanie nie trafiło do x, w toku dokończone → 0."
+    },
+    {
+      "prompt": "Zaprojektuj konfigurację Deployment Kubernetes i Spring Boot, która daje wynik jak v3 w klastrze (pod usuwany z Endpoints równolegle z SIGTERM). Podaj liczby.",
+      "hint": "preStop, grace, timeout.",
+      "solution": "server.shutdown=graceful, spring.lifecycle.timeout-per-shutdown-phase=20s; preStop sleep 10 (czas na propagację usunięcia z Endpoints do kube-proxy/Ingress/ALB); terminationGracePeriodSeconds 40 (> 10 + 20 + zapas); readinessProbe na /actuator/health/readiness; ENTRYPOINT w formie tablicy; maxUnavailable 0 / maxSurge 1 w strategii rolling. Pomiar: generator obciążenia podczas kubectl rollout restart i zliczanie 5xx."
+    },
+    {
+      "prompt": "Aplikacja trzyma sesje w pamięci i używa ip_hash. Po każdym wdrożeniu użytkownicy są wylogowani, a jedna instancja ma 50% ruchu. Zaproponuj migrację.",
+      "hint": "Stan zewnętrzny.",
+      "solution": "Przyczyny: sesja w pamięci znika z instancją, ip_hash skupia ruch z dużego NAT. Migracja: Spring Session z Redis (spring-session-data-redis), potem usunięcie stickiness i przejście na least_conn/round robin; w okresie przejściowym hash po ciasteczku sesji consistent zamiast ip_hash. Alternatywa: tokeny bezstanowe (JWT) z krótkim czasem życia."
+    },
+    {
+      "prompt": "Liveness sprawdza bazę danych. Baza ma 2 minuty niedostępności. Opisz przebieg incydentu w Kubernetes i popraw konfigurację.",
+      "hint": "Restart wszystkich.",
+      "solution": "Liveness failuje na wszystkich podach → kubelet restartuje wszystkie (po failureThreshold) → zimne starty, utrata żądań w toku, po powrocie bazy burza połączeń z wszystkich podów naraz, CrashLoopBackOff wydłuża przerwę. Poprawka: liveness tylko livenessState (proces), baza ewentualnie w readiness (albo wcale — aplikacja zwraca szybki błąd/degradację), circuit breaker na wywołaniach."
+    },
+    {
+      "prompt": "Usługa gRPC za NLB (L4) — po skalowaniu z 3 do 6 podów nowe pody prawie nie dostają ruchu. Wyjaśnij i podaj dwa rozwiązania.",
+      "hint": "HTTP/2 multipleksuje.",
+      "solution": "Klient gRPC trzyma jedno długie połączenie HTTP/2 i multipleksuje na nim wszystkie wywołania; L4 LB wybiera backend raz na połączenie, więc istniejące połączenia zostają na starych podach. Rozwiązania: L7 LB rozumiejący HTTP/2 (Envoy, ALB z gRPC, Ingress z gRPC), balansowanie po stronie klienta (gRPC round_robin z DNS headless service), maxConnectionAge na serwerze (grpc.server.max-connection-age), aby klienci okresowo łączyli się ponownie."
+    },
+    {
+      "prompt": "Porównaj aktywne i pasywne health checki na przykładzie: instancja przestaje odpowiadać o 12:00:00, ruch 100 żądań/s, aktywny check co 5 s z progiem 2, pasywny max_fails=3 fail_timeout=10s. Ile żądań klientów zakończy się błędem w każdym wariancie (bez ponowień)?",
+      "hint": "Czas wykrycia × udział ruchu.",
+      "solution": "Instancja ma 1/N ruchu (np. N=3 → ok. 33 żądania/s). Aktywny: wykrycie po 2 nieudanych sprawdzeniach ≈ 5–10 s → ok. 165–330 błędów (zależnie od timeoutu checku). Pasywny: po 3 błędach w ciągu fail_timeout wyłączenie na 10 s — kilka błędów, ale potem nginx próbuje znowu co 10 s (po 1 żądaniu) → kilka błędów co 10 s. W praktyce łączy się oba i włącza ponowienia dla błędów połączenia (connect refused/timeout — bezpieczne przed wysłaniem żądania)."
+    },
+    {
+      "prompt": "Dockerfile: ENTRYPOINT sh -c \"java $JAVA_OPTS -jar app.jar\". docker stop trwa zawsze 10 s, a w logach nie ma „Commencing graceful shutdown”. Wyjaśnij i napraw.",
+      "hint": "PID 1 i sygnały.",
+      "solution": "PID 1 to sh, który nie przekazuje SIGTERM do dziecka (i jako PID 1 ignoruje sygnały bez handlera); po 10 s Docker wysyła SIGKILL — JVM ginie bez shutdown hooków. Naprawa: ENTRYPOINT [\"sh\",\"-c\",\"exec java $JAVA_OPTS -jar app.jar\"] (exec zastępuje powłokę) albo forma tablicowa z JAVA_TOOL_OPTIONS, albo init (tini, --init). Sprawdzenie: docker exec ps — java jako PID 1, log graceful po docker stop."
+    },
+    {
+      "prompt": "Ułóż test akceptacyjny „wdrożenie bez błędów” do CI/CD na wzór Failure Lab.",
+      "hint": "Generator, wdrożenie, licznik.",
+      "solution": "1) Środowisko testowe z LB i 2+ instancjami. 2) Generator obciążenia (k6/wrk/curl w pętli) z żądaniami o realistycznym czasie (np. 700 ms) przez cały czas wdrożenia. 3) Wdrożenie (rollout restart) w trakcie. 4) Zliczenie kodów: kryterium 0 odpowiedzi 5xx i 0 błędów połączenia; dodatkowo p99 w granicy. 5) Artefakty: logi LB (upstream errors), logi aplikacji (Graceful shutdown complete), zdarzenia orkiestratora. Laboratorium: v1 4, v2 1, v3 0 błędów."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Jedna instancja wolniejsza — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "server.shutdown=immediate, zerwane żądania w toku",
+        "B": "LB wysyła ruch do zamykającej się instancji",
+        "C": "Grace period krótszy niż shutdown",
+        "D": "Round robin nie uwzględnia obciążenia"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: rr vs lc.",
+      "code": "p99 rośnie, jedna instancja ma długie czasy przy równym ruchu."
+    },
+    {
+      "question": "Jedna instancja wolniejsza — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log nginx: upstream prematurely closed",
+        "B": "Metryki per instancja",
+        "C": "Log: connect() failed (111)",
+        "D": "Zdarzenia poda (exit 137)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: rr vs lc.",
+      "code": "p99 rośnie, jedna instancja ma długie czasy przy równym ruchu."
+    },
+    {
+      "question": "Jedna instancja wolniejsza — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "terminationGracePeriodSeconds z zapasem",
+        "B": "Graceful shutdown",
+        "C": "least_conn / P2C",
+        "D": "Drain przed SIGTERM, preStop"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: rr vs lc.",
+      "code": "p99 rośnie, jedna instancja ma długie czasy przy równym ruchu."
+    },
+    {
+      "question": "502 przy każdym wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "server.shutdown=immediate, zerwane żądania w toku",
+        "B": "LB wysyła ruch do zamykającej się instancji",
+        "C": "Round robin nie uwzględnia obciążenia",
+        "D": "Grace period krótszy niż shutdown"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: v1.",
+      "code": "Podczas rolling update klienci dostają kilka 502."
+    },
+    {
+      "question": "502 przy każdym wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: connect() failed (111)",
+        "B": "Log nginx: upstream prematurely closed",
+        "C": "Zdarzenia poda (exit 137)",
+        "D": "Metryki per instancja"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: v1.",
+      "code": "Podczas rolling update klienci dostają kilka 502."
+    },
+    {
+      "question": "502 przy każdym wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "terminationGracePeriodSeconds z zapasem",
+        "B": "Drain przed SIGTERM, preStop",
+        "C": "least_conn / P2C",
+        "D": "Graceful shutdown"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: v1.",
+      "code": "Podczas rolling update klienci dostają kilka 502."
+    },
+    {
+      "question": "Connection refused przy wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "server.shutdown=immediate, zerwane żądania w toku",
+        "B": "Grace period krótszy niż shutdown",
+        "C": "LB wysyła ruch do zamykającej się instancji",
+        "D": "Round robin nie uwzględnia obciążenia"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: v2.",
+      "code": "Mimo graceful shutdown pojedyncze 502."
+    },
+    {
+      "question": "Connection refused przy wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: connect() failed (111)",
+        "B": "Log nginx: upstream prematurely closed",
+        "C": "Zdarzenia poda (exit 137)",
+        "D": "Metryki per instancja"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: v2.",
+      "code": "Mimo graceful shutdown pojedyncze 502."
+    },
+    {
+      "question": "Connection refused przy wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drain przed SIGTERM, preStop",
+        "B": "least_conn / P2C",
+        "C": "terminationGracePeriodSeconds z zapasem",
+        "D": "Graceful shutdown"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: v2.",
+      "code": "Mimo graceful shutdown pojedyncze 502."
+    },
+    {
+      "question": "SIGKILL po 30 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Round robin nie uwzględnia obciążenia",
+        "B": "Grace period krótszy niż shutdown",
+        "C": "LB wysyła ruch do zamykającej się instancji",
+        "D": "server.shutdown=immediate, zerwane żądania w toku"
+      },
+      "correct": "B",
+      "explanation": "Kubernetes.",
+      "code": "Pod zabijany, logi bez „Graceful shutdown complete”."
+    },
+    {
+      "question": "SIGKILL po 30 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: connect() failed (111)",
+        "B": "Metryki per instancja",
+        "C": "Log nginx: upstream prematurely closed",
+        "D": "Zdarzenia poda (exit 137)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kubernetes.",
+      "code": "Pod zabijany, logi bez „Graceful shutdown complete”."
+    },
+    {
+      "question": "SIGKILL po 30 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Graceful shutdown",
+        "B": "least_conn / P2C",
+        "C": "terminationGracePeriodSeconds z zapasem",
+        "D": "Drain przed SIGTERM, preStop"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kubernetes.",
+      "code": "Pod zabijany, logi bez „Graceful shutdown complete”."
+    },
+    {
+      "question": "JVM nie dostaje SIGTERM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "LB wysyła ruch do zamykającej się instancji",
+        "B": "Round robin nie uwzględnia obciążenia",
+        "C": "sh -c jako PID 1",
+        "D": "server.shutdown=immediate, zerwane żądania w toku"
+      },
+      "correct": "C",
+      "explanation": "Sygnały.",
+      "code": "Zatrzymanie kontenera trwa zawsze 10 s i kończy się zabiciem."
+    },
+    {
+      "question": "JVM nie dostaje SIGTERM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ps w kontenerze",
+        "B": "Log nginx: upstream prematurely closed",
+        "C": "Metryki per instancja",
+        "D": "Log: connect() failed (111)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sygnały.",
+      "code": "Zatrzymanie kontenera trwa zawsze 10 s i kończy się zabiciem."
+    },
+    {
+      "question": "JVM nie dostaje SIGTERM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Graceful shutdown",
+        "B": "least_conn / P2C",
+        "C": "Drain przed SIGTERM, preStop",
+        "D": "exec / ENTRYPOINT w formie tablicy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sygnały.",
+      "code": "Zatrzymanie kontenera trwa zawsze 10 s i kończy się zabiciem."
+    },
+    {
+      "question": "Burza chybień w cache — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "LB wysyła ruch do zamykającej się instancji",
+        "B": "Hash modulo",
+        "C": "server.shutdown=immediate, zerwane żądania w toku",
+        "D": "Round robin nie uwzględnia obciążenia"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: 74% vs 24%.",
+      "code": "Po dodaniu instancji hit ratio cache spada do zera."
+    },
+    {
+      "question": "Burza chybień w cache — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozkład kluczy przed i po",
+        "B": "Metryki per instancja",
+        "C": "Log nginx: upstream prematurely closed",
+        "D": "Log: connect() failed (111)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 74% vs 24%.",
+      "code": "Po dodaniu instancji hit ratio cache spada do zera."
+    },
+    {
+      "question": "Burza chybień w cache — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drain przed SIGTERM, preStop",
+        "B": "Graceful shutdown",
+        "C": "least_conn / P2C",
+        "D": "Consistent hashing"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 74% vs 24%.",
+      "code": "Po dodaniu instancji hit ratio cache spada do zera."
+    },
+    {
+      "question": "Nowe pody bez ruchu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "LB wysyła ruch do zamykającej się instancji",
+        "B": "Round robin nie uwzględnia obciążenia",
+        "C": "L4 LB, długie połączenia HTTP/2",
+        "D": "server.shutdown=immediate, zerwane żądania w toku"
+      },
+      "correct": "C",
+      "explanation": "gRPC.",
+      "code": "Po skalowaniu gRPC nowe pody stoją bezczynnie."
+    },
+    {
+      "question": "Nowe pody bez ruchu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log nginx: upstream prematurely closed",
+        "B": "Liczba połączeń per pod",
+        "C": "Log: connect() failed (111)",
+        "D": "Metryki per instancja"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. gRPC.",
+      "code": "Po skalowaniu gRPC nowe pody stoją bezczynnie."
+    },
+    {
+      "question": "Nowe pody bez ruchu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drain przed SIGTERM, preStop",
+        "B": "L7 LB lub maxConnectionAge",
+        "C": "least_conn / P2C",
+        "D": "Graceful shutdown"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. gRPC.",
+      "code": "Po skalowaniu gRPC nowe pody stoją bezczynnie."
+    },
+    {
+      "question": "ip_hash i NAT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Duża firma za jednym NAT",
+        "B": "server.shutdown=immediate, zerwane żądania w toku",
+        "C": "Round robin nie uwzględnia obciążenia",
+        "D": "LB wysyła ruch do zamykającej się instancji"
+      },
+      "correct": "A",
+      "explanation": "Sticky.",
+      "code": "Jedna instancja obsługuje połowę ruchu."
+    },
+    {
+      "question": "ip_hash i NAT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per instancja",
+        "B": "Log nginx: upstream prematurely closed",
+        "C": "Rozkład po IP",
+        "D": "Log: connect() failed (111)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sticky.",
+      "code": "Jedna instancja obsługuje połowę ruchu."
+    },
+    {
+      "question": "ip_hash i NAT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Graceful shutdown",
+        "B": "least_conn / P2C",
+        "C": "Drain przed SIGTERM, preStop",
+        "D": "Hash po ciasteczku/ID"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sticky.",
+      "code": "Jedna instancja obsługuje połowę ruchu."
+    },
+    {
+      "question": "Utrata sesji przy wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "LB wysyła ruch do zamykającej się instancji",
+        "B": "Round robin nie uwzględnia obciążenia",
+        "C": "Sesja w pamięci + sticky",
+        "D": "server.shutdown=immediate, zerwane żądania w toku"
+      },
+      "correct": "C",
+      "explanation": "Stan zewnętrzny.",
+      "code": "Użytkownicy wylogowani po każdym wdrożeniu."
+    },
+    {
+      "question": "Utrata sesji przy wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Gdzie leży sesja",
+        "B": "Log nginx: upstream prematurely closed",
+        "C": "Log: connect() failed (111)",
+        "D": "Metryki per instancja"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stan zewnętrzny.",
+      "code": "Użytkownicy wylogowani po każdym wdrożeniu."
+    },
+    {
+      "question": "Utrata sesji przy wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drain przed SIGTERM, preStop",
+        "B": "Spring Session Redis / JWT",
+        "C": "least_conn / P2C",
+        "D": "Graceful shutdown"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stan zewnętrzny.",
+      "code": "Użytkownicy wylogowani po każdym wdrożeniu."
+    },
+    {
+      "question": "Restart wszystkich podów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "LB wysyła ruch do zamykającej się instancji",
+        "B": "Round robin nie uwzględnia obciążenia",
+        "C": "server.shutdown=immediate, zerwane żądania w toku",
+        "D": "Liveness zależna od bazy"
+      },
+      "correct": "D",
+      "explanation": "Actuator.",
+      "code": "Awaria bazy powoduje restart całej aplikacji."
+    },
+    {
+      "question": "Restart wszystkich podów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per instancja",
+        "B": "Konfiguracja grup health",
+        "C": "Log nginx: upstream prematurely closed",
+        "D": "Log: connect() failed (111)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Actuator.",
+      "code": "Awaria bazy powoduje restart całej aplikacji."
+    },
+    {
+      "question": "Restart wszystkich podów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drain przed SIGTERM, preStop",
+        "B": "Graceful shutdown",
+        "C": "Liveness bez zależności",
+        "D": "least_conn / P2C"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Actuator.",
+      "code": "Awaria bazy powoduje restart całej aplikacji."
+    },
+    {
+      "question": "503 przy awarii bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Readiness z db",
+        "B": "LB wysyła ruch do zamykającej się instancji",
+        "C": "server.shutdown=immediate, zerwane żądania w toku",
+        "D": "Round robin nie uwzględnia obciążenia"
+      },
+      "correct": "A",
+      "explanation": "Projekt probes.",
+      "code": "Przy chwilowej awarii bazy wszystkie instancje znikają z LB."
+    },
+    {
+      "question": "503 przy awarii bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log: connect() failed (111)",
+        "B": "Metryki per instancja",
+        "C": "Log nginx: upstream prematurely closed",
+        "D": "Readiness w czasie awarii"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Projekt probes.",
+      "code": "Przy chwilowej awarii bazy wszystkie instancje znikają z LB."
+    },
+    {
+      "question": "503 przy awarii bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "least_conn / P2C",
+        "B": "Graceful shutdown",
+        "C": "Drain przed SIGTERM, preStop",
+        "D": "Rozważ, czy db w readiness"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Projekt probes.",
+      "code": "Przy chwilowej awarii bazy wszystkie instancje znikają z LB."
+    },
+    {
+      "question": "Zimny start — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "server.shutdown=immediate, zerwane żądania w toku",
+        "B": "LB wysyła ruch do zamykającej się instancji",
+        "C": "Ruch od razu na zimną JVM",
+        "D": "Round robin nie uwzględnia obciążenia"
+      },
+      "correct": "C",
+      "explanation": "JIT, pule.",
+      "code": "Po wdrożeniu pierwsze sekundy z wysokimi czasami."
+    },
+    {
+      "question": "Zimny start — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log nginx: upstream prematurely closed",
+        "B": "Latencja po starcie",
+        "C": "Log: connect() failed (111)",
+        "D": "Metryki per instancja"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JIT, pule.",
+      "code": "Po wdrożeniu pierwsze sekundy z wysokimi czasami."
+    },
+    {
+      "question": "Zimny start — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Slow start, rozgrzewka przed readiness",
+        "B": "least_conn / P2C",
+        "C": "Graceful shutdown",
+        "D": "Drain przed SIGTERM, preStop"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JIT, pule.",
+      "code": "Po wdrożeniu pierwsze sekundy z wysokimi czasami."
+    },
+    {
+      "question": "Wagi po migracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak wag",
+        "B": "LB wysyła ruch do zamykającej się instancji",
+        "C": "server.shutdown=immediate, zerwane żądania w toku",
+        "D": "Round robin nie uwzględnia obciążenia"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 3:1.",
+      "code": "Nowa, mocniejsza maszyna dostaje tyle samo ruchu."
+    },
+    {
+      "question": "Wagi po migracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per instancja",
+        "B": "Log nginx: upstream prematurely closed",
+        "C": "Rozkład i CPU",
+        "D": "Log: connect() failed (111)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 3:1.",
+      "code": "Nowa, mocniejsza maszyna dostaje tyle samo ruchu."
+    },
+    {
+      "question": "Wagi po migracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Graceful shutdown",
+        "B": "weight",
+        "C": "least_conn / P2C",
+        "D": "Drain przed SIGTERM, preStop"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 3:1.",
+      "code": "Nowa, mocniejsza maszyna dostaje tyle samo ruchu."
+    },
+    {
+      "question": "Pasywny health check — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "LB wysyła ruch do zamykającej się instancji",
+        "B": "Round robin nie uwzględnia obciążenia",
+        "C": "server.shutdown=immediate, zerwane żądania w toku",
+        "D": "Tylko max_fails"
+      },
+      "correct": "D",
+      "explanation": "11/02.",
+      "code": "Awaria instancji wykrywana dopiero po błędach klientów."
+    },
+    {
+      "question": "Pasywny health check — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log nginx: upstream prematurely closed",
+        "B": "Logi 502",
+        "C": "Metryki per instancja",
+        "D": "Log: connect() failed (111)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/02.",
+      "code": "Awaria instancji wykrywana dopiero po błędach klientów."
+    },
+    {
+      "question": "Pasywny health check — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drain przed SIGTERM, preStop",
+        "B": "least_conn / P2C",
+        "C": "Aktywny health check",
+        "D": "Graceful shutdown"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/02.",
+      "code": "Awaria instancji wykrywana dopiero po błędach klientów."
+    },
+    {
+      "question": "Flapping — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zbyt agresywne progi health checku",
+        "B": "server.shutdown=immediate, zerwane żądania w toku",
+        "C": "Round robin nie uwzględnia obciążenia",
+        "D": "LB wysyła ruch do zamykającej się instancji"
+      },
+      "correct": "A",
+      "explanation": "Stabilność.",
+      "code": "Instancja co chwilę wypada z puli."
+    },
+    {
+      "question": "Flapping — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per instancja",
+        "B": "Log: connect() failed (111)",
+        "C": "Log nginx: upstream prematurely closed",
+        "D": "Logi LB"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stabilność.",
+      "code": "Instancja co chwilę wypada z puli."
+    },
+    {
+      "question": "Flapping — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Progi healthy/unhealthy, timeouty",
+        "B": "Drain przed SIGTERM, preStop",
+        "C": "least_conn / P2C",
+        "D": "Graceful shutdown"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stabilność.",
+      "code": "Instancja co chwilę wypada z puli."
+    },
+    {
+      "question": "Deregistration delay 300 s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "server.shutdown=immediate, zerwane żądania w toku",
+        "B": "Domyślne opóźnienie deregistracji ALB",
+        "C": "LB wysyła ruch do zamykającej się instancji",
+        "D": "Round robin nie uwzględnia obciążenia"
+      },
+      "correct": "B",
+      "explanation": "AWS.",
+      "code": "Wdrożenie trwa bardzo długo."
+    },
+    {
+      "question": "Deregistration delay 300 s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per instancja",
+        "B": "Log: connect() failed (111)",
+        "C": "Atrybuty target group",
+        "D": "Log nginx: upstream prematurely closed"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AWS.",
+      "code": "Wdrożenie trwa bardzo długo."
+    },
+    {
+      "question": "Deregistration delay 300 s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drain przed SIGTERM, preStop",
+        "B": "Graceful shutdown",
+        "C": "least_conn / P2C",
+        "D": "Dopasuj do najdłuższego żądania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AWS.",
+      "code": "Wdrożenie trwa bardzo długo."
+    },
+    {
+      "question": "Długie połączenia blokują drain — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Round robin nie uwzględnia obciążenia",
+        "B": "server.shutdown=immediate, zerwane żądania w toku",
+        "C": "LB wysyła ruch do zamykającej się instancji",
+        "D": "Drain czeka na połączenia"
+      },
+      "correct": "D",
+      "explanation": "WebSocket.",
+      "code": "WebSocket trzyma instancję przez godzinę."
+    },
+    {
+      "question": "Długie połączenia blokują drain — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per instancja",
+        "B": "Log: connect() failed (111)",
+        "C": "Liczba aktywnych połączeń",
+        "D": "Log nginx: upstream prematurely closed"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. WebSocket.",
+      "code": "WebSocket trzyma instancję przez godzinę."
+    },
+    {
+      "question": "Długie połączenia blokują drain — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drain przed SIGTERM, preStop",
+        "B": "Limit czasu i reconnect po stronie klienta",
+        "C": "Graceful shutdown",
+        "D": "least_conn / P2C"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. WebSocket.",
+      "code": "WebSocket trzyma instancję przez godzinę."
+    },
+    {
+      "question": "Backup nigdy nie używany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pozostałe serwery formalnie żywe (pasywne checki)",
+        "B": "Round robin nie uwzględnia obciążenia",
+        "C": "LB wysyła ruch do zamykającej się instancji",
+        "D": "server.shutdown=immediate, zerwane żądania w toku"
+      },
+      "correct": "A",
+      "explanation": "nginx backup.",
+      "code": "Serwer backup nie przejął ruchu przy awarii."
+    },
+    {
+      "question": "Backup nigdy nie używany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi i konfiguracja",
+        "B": "Log: connect() failed (111)",
+        "C": "Metryki per instancja",
+        "D": "Log nginx: upstream prematurely closed"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. nginx backup.",
+      "code": "Serwer backup nie przejął ruchu przy awarii."
+    },
+    {
+      "question": "Backup nigdy nie używany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drain przed SIGTERM, preStop",
+        "B": "Graceful shutdown",
+        "C": "Aktywne checki, testy failover",
+        "D": "least_conn / P2C"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. nginx backup.",
+      "code": "Serwer backup nie przejął ruchu przy awarii."
+    },
+    {
+      "question": "Nierówny rozkład w wielu workerach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "LB wysyła ruch do zamykającej się instancji",
+        "B": "server.shutdown=immediate, zerwane żądania w toku",
+        "C": "Round robin nie uwzględnia obciążenia",
+        "D": "Każdy worker/instancja LB ma własny licznik"
+      },
+      "correct": "D",
+      "explanation": "nginx.",
+      "code": "least_conn działa gorzej niż oczekiwano."
+    },
+    {
+      "question": "Nierówny rozkład w wielu workerach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki per instancja",
+        "B": "Konfiguracja",
+        "C": "Log: connect() failed (111)",
+        "D": "Log nginx: upstream prematurely closed"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. nginx.",
+      "code": "least_conn działa gorzej niż oczekiwano."
+    },
+    {
+      "question": "Nierówny rozkład w wielu workerach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Graceful shutdown",
+        "B": "Drain przed SIGTERM, preStop",
+        "C": "zone w upstream (współdzielony stan)",
+        "D": "least_conn / P2C"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. nginx.",
+      "code": "least_conn działa gorzej niż oczekiwano."
+    },
+    {
+      "question": "Ponowienia ukrywają problem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Round robin nie uwzględnia obciążenia",
+        "B": "LB wysyła ruch do zamykającej się instancji",
+        "C": "server.shutdown=immediate, zerwane żądania w toku",
+        "D": "proxy_next_upstream ponawia zerwane żądania"
+      },
+      "correct": "D",
+      "explanation": "11/02.",
+      "code": "Wdrożenia „bez błędów”, ale żądania wykonywane dwa razy."
+    },
+    {
+      "question": "Ponowienia ukrywają problem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi upstream_addr",
+        "B": "Log nginx: upstream prematurely closed",
+        "C": "Metryki per instancja",
+        "D": "Log: connect() failed (111)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/02.",
+      "code": "Wdrożenia „bez błędów”, ale żądania wykonywane dwa razy."
+    },
+    {
+      "question": "Ponowienia ukrywają problem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "least_conn / P2C",
+        "B": "Graceful + drain zamiast ponowień",
+        "C": "Drain przed SIGTERM, preStop",
+        "D": "Graceful shutdown"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/02.",
+      "code": "Wdrożenia „bez błędów”, ale żądania wykonywane dwa razy."
+    },
+    {
+      "question": "Co balansuje LB warstwy 4?",
+      "options": {
+        "A": "Pojedyncze żądania HTTP",
+        "B": "Połączenia TCP/UDP",
+        "C": "Ciasteczka",
+        "D": "Ścieżki URL"
+      },
+      "correct": "B",
+      "explanation": "L4."
+    },
+    {
+      "question": "Co balansuje LB warstwy 7?",
+      "options": {
+        "A": "Ramki Ethernet",
+        "B": "Pakiety IP",
+        "C": "Pojedyncze żądania HTTP",
+        "D": "Tylko połączenia"
+      },
+      "correct": "C",
+      "explanation": "L7."
+    },
+    {
+      "question": "Jak round robin rozłożył 120 żądań w laboratorium?",
+      "options": {
+        "A": "a=40, b=40, c=40",
+        "B": "a=120",
+        "C": "a=60, b=60, c=0",
+        "D": "a=54, b=54, c=12"
+      },
+      "correct": "A",
+      "explanation": "Po równo."
+    },
+    {
+      "question": "Ile żądań dostała wolna instancja przy least_conn?",
+      "options": {
+        "A": "120",
+        "B": "40",
+        "C": "0",
+        "D": "12"
+      },
+      "correct": "D",
+      "explanation": "Mniej."
+    },
+    {
+      "question": "Jak rozłożyło się 80 żądań przy weight=3 i 1?",
+      "options": {
+        "A": "a=60, b=20",
+        "B": "a=40, b=40",
+        "C": "a=20, b=60",
+        "D": "a=80, b=0"
+      },
+      "correct": "A",
+      "explanation": "Proporcja."
+    },
+    {
+      "question": "Jaki odsetek kluczy przeniósł hash modulo przy 3 → 4 serwerach?",
+      "options": {
+        "A": "24%",
+        "B": "0%",
+        "C": "100%",
+        "D": "74%"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki odsetek kluczy przeniósł consistent hashing?",
+      "options": {
+        "A": "100%",
+        "B": "24%",
+        "C": "74%",
+        "D": "50%"
+      },
+      "correct": "B",
+      "explanation": "Około 1/N."
+    },
+    {
+      "question": "Dokąd trafiły przeniesione klucze w consistent hashing?",
+      "options": {
+        "A": "Losowo",
+        "B": "Do a",
+        "C": "Wyłącznie do nowego serwera d",
+        "D": "Nigdzie"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaka jest domyślna wartość server.shutdown od Spring Boot 3.4?",
+      "options": {
+        "A": "immediate",
+        "B": "graceful",
+        "C": "delayed",
+        "D": "none"
+      },
+      "correct": "B",
+      "explanation": "Zmiana w 3.4."
+    },
+    {
+      "question": "Co robi graceful shutdown w Tomcat?",
+      "options": {
+        "A": "Przestaje przyjmować nowe połączenia i kończy żądania w toku",
+        "B": "Wyłącza health",
+        "C": "Restartuje JVM",
+        "D": "Zrywa połączenia"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która właściwość ogranicza czas graceful shutdown?",
+      "options": {
+        "A": "server.shutdown.timeout",
+        "B": "spring.mvc.async.request-timeout",
+        "C": "spring.lifecycle.timeout-per-shutdown-phase",
+        "D": "server.tomcat.connection-timeout"
+      },
+      "correct": "C",
+      "explanation": "Domyślnie 30 s."
+    },
+    {
+      "question": "Ile błędów dało wdrożenie z drainem i graceful?",
+      "options": {
+        "A": "64",
+        "B": "7",
+        "C": "10",
+        "D": "0"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Dlaczego graceful bez drainu dał błędy?",
+      "options": {
+        "A": "Błąd DNS",
+        "B": "Pula bazy",
+        "C": "LB wysyłał nowe żądania do zamykającej się instancji (connection refused)",
+        "D": "Żądania w toku zostały zerwane"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: v2."
+    },
+    {
+      "question": "Co powinna sprawdzać liveness?",
+      "options": {
+        "A": "Czy proces działa (bez zależności zewnętrznych)",
+        "B": "Bazę danych",
+        "C": "Usługi partnerów",
+        "D": "Dysk sieciowy"
+      },
+      "correct": "A",
+      "explanation": "Actuator."
+    },
+    {
+      "question": "Co oznacza readiness?",
+      "options": {
+        "A": "Że JVM ma pamięć",
+        "B": "Że certyfikat jest ważny",
+        "C": "Że proces istnieje",
+        "D": "Gotowość instancji do przyjmowania ruchu"
+      },
+      "correct": "D",
+      "explanation": "Kubernetes."
+    },
+    {
+      "question": "Jaki stan readiness publikuje Spring przy zamykaniu?",
+      "options": {
+        "A": "ACCEPTING_TRAFFIC",
+        "B": "REFUSING_TRAFFIC",
+        "C": "CORRECT",
+        "D": "BROKEN"
+      },
+      "correct": "B",
+      "explanation": "AvailabilityChangeEvent."
+    },
+    {
+      "question": "Po co preStop sleep w Kubernetes?",
+      "options": {
+        "A": "Zwiększa limity",
+        "B": "Przyspiesza start",
+        "C": "Daje czas na usunięcie poda z Endpoints/LB przed SIGTERM",
+        "D": "Wyłącza liveness"
+      },
+      "correct": "C",
+      "explanation": "Drain."
+    },
+    {
+      "question": "Co jest kosztem sticky sessions?",
+      "options": {
+        "A": "Nierówny rozkład i utrata sesji przy awarii",
+        "B": "Szybsze odpowiedzi",
+        "C": "Mniej pamięci",
+        "D": "Brak kosztów"
+      },
+      "correct": "A",
+      "explanation": "Stan."
+    },
+    {
+      "question": "Jaki typ health checku to max_fails w nginx?",
+      "options": {
+        "A": "Brak",
+        "B": "DNS",
+        "C": "Aktywny",
+        "D": "Pasywny"
+      },
+      "correct": "D",
+      "explanation": "11/02."
+    },
+    {
+      "question": "Co robi parametr down w upstream nginx?",
+      "options": {
+        "A": "Zmniejsza wagę",
+        "B": "Wyłącza serwer z puli (drain)",
+        "C": "Restartuje backend",
+        "D": "Ustawia backup"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: v3."
+    },
+    {
+      "question": "Dlaczego least_conn wysłał mniej do c?",
+      "options": {
+        "A": "c ma mniejszą wagę",
+        "B": "c jest nieosiągalna",
+        "C": "Losowo",
+        "D": "c dłużej trzyma połączenia, więc ma ich więcej aktywnych"
+      },
+      "correct": "D",
+      "explanation": "Mechanizm.",
+      "code": "Wyniki: round robin a=40, b=40, c=40 w 3,3 s, least_conn a=54, b=54, c=12 w 2,1 s (c ma +400 ms). Wyjaśnij mechanizm i oszacuj średni czas żądania w obu wariantach."
+    },
+    {
+      "question": "Średni czas przy round robin?",
+      "options": {
+        "A": "100 ms",
+        "B": "500 ms",
+        "C": "≈ 233 ms",
+        "D": "300 ms"
+      },
+      "correct": "C",
+      "explanation": "(2×100+500)/3.",
+      "code": "Wyniki: round robin a=40, b=40, c=40 w 3,3 s, least_conn a=54, b=54, c=12 w 2,1 s (c ma +400 ms). Wyjaśnij mechanizm i oszacuj średni czas żądania w obu wariantach."
+    },
+    {
+      "question": "Jaki ułamek kluczy przenosi consistent hashing przy 3→4?",
+      "options": {
+        "A": "Wszystkie",
+        "B": "Około 1/4",
+        "C": "3/4",
+        "D": "1/2"
+      },
+      "correct": "B",
+      "explanation": "1/(N+1).",
+      "code": "Hash modulo przeniósł 221/300 kluczy, consistent 71/300. Wyprowadź oczekiwane wartości dla N → N+1 i wyjaśnij, dlaczego consistent hashing przenosi klucze tylko na nowy serwer."
+    },
+    {
+      "question": "Po co wirtualne węzły?",
+      "options": {
+        "A": "Równiejszy rozkład na pierścieniu",
+        "B": "Szyfrowanie",
+        "C": "Szybszy DNS",
+        "D": "Mniejsze klucze"
+      },
+      "correct": "A",
+      "explanation": "Ketama.",
+      "code": "Hash modulo przeniósł 221/300 kluczy, consistent 71/300. Wyprowadź oczekiwane wartości dla N → N+1 i wyjaśnij, dlaczego consistent hashing przenosi klucze tylko na nowy serwer."
+    },
+    {
+      "question": "Która przyczyna jest w v1, a nie ma jej w v2?",
+      "options": {
+        "A": "Timeout",
+        "B": "Zerwanie żądań w toku",
+        "C": "DNS",
+        "D": "Connection refused"
+      },
+      "correct": "B",
+      "explanation": "Immediate.",
+      "code": "Failure Lab: immediate → 200=68, 502=4, graceful → 200=64, 502=1, drain+graceful → 200=64. Logi nginx: v1 „upstream prematurely closed connection while reading response header f”, v2 „connect() failed (111: Connection refused) while connecting ”. Przypisz błędy do przyczyn."
+    },
+    {
+      "question": "Co usuwa błędy w v3?",
+      "options": {
+        "A": "Więcej instancji",
+        "B": "Większy timeout",
+        "C": "Ponowienia",
+        "D": "Drain (wyłączenie z puli) przed SIGTERM"
+      },
+      "correct": "D",
+      "explanation": "Kolejność.",
+      "code": "Failure Lab: immediate → 200=68, 502=4, graceful → 200=64, 502=1, drain+graceful → 200=64. Logi nginx: v1 „upstream prematurely closed connection while reading response header f”, v2 „connect() failed (111: Connection refused) while connecting ”. Przypisz błędy do przyczyn."
+    },
+    {
+      "question": "Ile musi wynosić terminationGracePeriodSeconds?",
+      "options": {
+        "A": "0",
+        "B": "Mniej niż preStop",
+        "C": "Więcej niż preStop + timeout shutdownu",
+        "D": "Tyle co readiness period"
+      },
+      "correct": "C",
+      "explanation": "Inaczej SIGKILL.",
+      "code": "Zaprojektuj konfigurację Deployment Kubernetes i Spring Boot, która daje wynik jak v3 w klastrze (pod usuwany z Endpoints równolegle z SIGTERM). Podaj liczby."
+    },
+    {
+      "question": "Po co preStop sleep?",
+      "options": {
+        "A": "Na propagację usunięcia poda z Endpoints",
+        "B": "Na backup bazy",
+        "C": "Na rozgrzanie JIT",
+        "D": "Na pobranie obrazu"
+      },
+      "correct": "A",
+      "explanation": "Równoległość.",
+      "code": "Zaprojektuj konfigurację Deployment Kubernetes i Spring Boot, która daje wynik jak v3 w klastrze (pod usuwany z Endpoints równolegle z SIGTERM). Podaj liczby."
+    },
+    {
+      "question": "Co przenosi stan sesji poza instancję?",
+      "options": {
+        "A": "Spring Session z Redis",
+        "B": "least_conn",
+        "C": "graceful shutdown",
+        "D": "ip_hash"
+      },
+      "correct": "A",
+      "explanation": "Zewnętrzny stan.",
+      "code": "Aplikacja trzyma sesje w pamięci i używa ip_hash. Po każdym wdrożeniu użytkownicy są wylogowani, a jedna instancja ma 50% ruchu. Zaproponuj migrację."
+    },
+    {
+      "question": "Dlaczego ip_hash daje nierówny rozkład?",
+      "options": {
+        "A": "Przez TLS",
+        "B": "Wielu użytkowników za jednym NAT ma ten sam adres",
+        "C": "Bo jest losowy",
+        "D": "Przez HTTP/2"
+      },
+      "correct": "B",
+      "explanation": "NAT.",
+      "code": "Aplikacja trzyma sesje w pamięci i używa ip_hash. Po każdym wdrożeniu użytkownicy są wylogowani, a jedna instancja ma 50% ruchu. Zaproponuj migrację."
+    },
+    {
+      "question": "Co nie powinno być w liveness?",
+      "options": {
+        "A": "Stan procesu",
+        "B": "livenessState",
+        "C": "Zależności zewnętrzne (baza)",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Restarty.",
+      "code": "Liveness sprawdza bazę danych. Baza ma 2 minuty niedostępności. Opisz przebieg incydentu w Kubernetes i popraw konfigurację."
+    },
+    {
+      "question": "Co jest skutkiem db w liveness przy awarii bazy?",
+      "options": {
+        "A": "Więcej logów",
+        "B": "Nic",
+        "C": "Wolniejsze zapytania",
+        "D": "Restart wszystkich podów"
+      },
+      "correct": "D",
+      "explanation": "Kaskada.",
+      "code": "Liveness sprawdza bazę danych. Baza ma 2 minuty niedostępności. Opisz przebieg incydentu w Kubernetes i popraw konfigurację."
+    },
+    {
+      "question": "Dlaczego L4 nie rozkłada wywołań gRPC?",
+      "options": {
+        "A": "Wszystkie wywołania idą jednym połączeniem HTTP/2",
+        "B": "Przez TLS",
+        "C": "NLB nie obsługuje TCP",
+        "D": "gRPC używa UDP"
+      },
+      "correct": "A",
+      "explanation": "Multipleksacja.",
+      "code": "Usługa gRPC za NLB (L4) — po skalowaniu z 3 do 6 podów nowe pody prawie nie dostają ruchu. Wyjaśnij i podaj dwa rozwiązania."
+    },
+    {
+      "question": "Co wymusza okresowe ponowne połączenia?",
+      "options": {
+        "A": "Sticky sessions",
+        "B": "maxConnectionAge na serwerze",
+        "C": "keepalive_timeout klienta",
+        "D": "Większy backlog"
+      },
+      "correct": "B",
+      "explanation": "Rebalans.",
+      "code": "Usługa gRPC za NLB (L4) — po skalowaniu z 3 do 6 podów nowe pody prawie nie dostają ruchu. Wyjaśnij i podaj dwa rozwiązania."
+    },
+    {
+      "question": "Który mechanizm wykrywa awarię bez ruchu?",
+      "options": {
+        "A": "Oba wymagają ruchu",
+        "B": "Pasywny",
+        "C": "Aktywny",
+        "D": "Żaden"
+      },
+      "correct": "C",
+      "explanation": "Odpytywanie.",
+      "code": "Porównaj aktywne i pasywne health checki na przykładzie: instancja przestaje odpowiadać o 12:00:00, ruch 100 żądań/s, aktywny check co 5 s z progiem 2, pasywny max_fails=3 fail_timeout=10s. Ile żądań klientów zakończy się błędem w każdym wariancie (bez ponowień)?"
+    },
+    {
+      "question": "Które ponowienia są bezpieczne?",
+      "options": {
+        "A": "Po timeoucie odczytu POST",
+        "B": "Każde",
+        "C": "Żadne",
+        "D": "Po błędzie połączenia przed wysłaniem żądania"
+      },
+      "correct": "D",
+      "explanation": "11/02.",
+      "code": "Porównaj aktywne i pasywne health checki na przykładzie: instancja przestaje odpowiadać o 12:00:00, ruch 100 żądań/s, aktywny check co 5 s z progiem 2, pasywny max_fails=3 fail_timeout=10s. Ile żądań klientów zakończy się błędem w każdym wariancie (bez ponowień)?"
+    },
+    {
+      "question": "Dlaczego JVM nie dostaje SIGTERM?",
+      "options": {
+        "A": "PID 1 to powłoka, która nie przekazuje sygnału",
+        "B": "JVM ignoruje SIGTERM",
+        "C": "Spring wyłącza sygnały",
+        "D": "Docker wysyła SIGHUP"
+      },
+      "correct": "A",
+      "explanation": "PID 1.",
+      "code": "Dockerfile: ENTRYPOINT sh -c \"java $JAVA_OPTS -jar app.jar\". docker stop trwa zawsze 10 s, a w logach nie ma „Commencing graceful shutdown”. Wyjaśnij i napraw."
+    },
+    {
+      "question": "Co naprawia problem?",
+      "options": {
+        "A": "Dłuższy stop -t",
+        "B": "restart: always",
+        "C": "exec java … lub forma tablicowa ENTRYPOINT",
+        "D": "Większy heap"
+      },
+      "correct": "C",
+      "explanation": "Sygnały.",
+      "code": "Dockerfile: ENTRYPOINT sh -c \"java $JAVA_OPTS -jar app.jar\". docker stop trwa zawsze 10 s, a w logach nie ma „Commencing graceful shutdown”. Wyjaśnij i napraw."
+    },
+    {
+      "question": "Jakie kryterium akceptacji?",
+      "options": {
+        "A": "Średni czas < 1 s",
+        "B": "0 odpowiedzi 5xx podczas wdrożenia",
+        "C": "Sukces kompilacji",
+        "D": "Brak logów"
+      },
+      "correct": "B",
+      "explanation": "Zero błędów.",
+      "code": "Ułóż test akceptacyjny „wdrożenie bez błędów” do CI/CD na wzór Failure Lab."
+    },
+    {
+      "question": "Co musi trwać przez cały czas wdrożenia?",
+      "options": {
+        "A": "Restart LB",
+        "B": "Skan bezpieczeństwa",
+        "C": "Backup bazy",
+        "D": "Obciążenie generatora"
+      },
+      "correct": "D",
+      "explanation": "Pomiar.",
+      "code": "Ułóż test akceptacyjny „wdrożenie bez błędów” do CI/CD na wzór Failure Lab."
+    }
+  ]
 }

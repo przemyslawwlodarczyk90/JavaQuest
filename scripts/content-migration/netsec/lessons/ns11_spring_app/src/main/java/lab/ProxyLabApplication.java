@@ -20,7 +20,9 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @RestController
 public class ProxyLabApplication {
     private static final String INSTANCE = System.getenv().getOrDefault("INSTANCE", "app");
+    private static final long EXTRA_MS = Long.parseLong(System.getenv().getOrDefault("EXTRA_MS", "0"));
     private final AtomicLong served = new AtomicLong();
+    private final AtomicLong inFlight = new AtomicLong();
 
     public static void main(String[] args) {
         SpringApplication.run(ProxyLabApplication.class, args);
@@ -48,8 +50,13 @@ public class ProxyLabApplication {
 
     @GetMapping("/work")
     Map<String, Object> work(@RequestParam(defaultValue = "0") long ms) throws InterruptedException {
-        Thread.sleep(ms);
-        return Map.of("instance", INSTANCE, "ms", ms, "served", served.incrementAndGet());
+        long now = inFlight.incrementAndGet();
+        try {
+            Thread.sleep(ms + EXTRA_MS);
+            return Map.of("instance", INSTANCE, "ms", ms + EXTRA_MS, "served", served.incrementAndGet(), "inFlight", now);
+        } finally {
+            inFlight.decrementAndGet();
+        }
     }
 
     @PostMapping("/upload")
