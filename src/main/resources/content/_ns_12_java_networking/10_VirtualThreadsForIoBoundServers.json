@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Miliony wątków bez reaktywności",
+      "body": "Wątki wirtualne (JDK 21, JEP 444) to lekkie wątki zarządzane przez JVM, a nie przez system operacyjny. Gdy wątek wirtualny blokuje się na I/O, JVM zdejmuje go z wątku nośnego (carrier) i wykonuje na nim inny — dzięki temu zwykły, blokujący kod (RestClient, JDBC, Thread.sleep) skaluje się do dziesiątek tysięcy równoczesnych operacji, bez przepisywania na WebFlux. Spring Boot 3.2+ włącza je jedną właściwością: spring.threads.virtual.enabled=true.\n\nW tej lekcji poznasz model wątków wirtualnych i blokujące I/O, konfigurację w Spring Boot, pinning (synchronized — poprawione w JDK 24, JEP 491) i jego diagnozę (jdk.tracePinnedThreads, JFR), to, że wątki wirtualne nie przyspieszają pracy CPU, oraz to, że limity zasobów zewnętrznych (pula JDBC) dalej obowiązują. Laboratorium (Performance Lab) uruchamia ten sam serwis Spring Boot 3.4 na wątkach platformowych (Tomcat, 50 wątków) i wirtualnych pod obciążeniem I/O, bazą przez pulę Hikari i obliczeniami.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jak działają wątki wirtualne",
+      "body": "Wątek platformowy = wątek systemu operacyjnego (stos ~1 MB rezerwacji, przełączanie przez jądro, limit tysięcy). Wątek wirtualny = obiekt na stercie ze stosem przechowywanym jako fragmenty (rośnie i maleje), wykonywany na puli wątków nośnych (ForkJoinPool, domyślnie tylu, ile rdzeni — jdk.virtualThreadScheduler.parallelism). Gdy kod wirtualnego wątku wywołuje operację blokującą obsługiwaną przez JDK (gniazda, Thread.sleep, LockSupport.park, BlockingQueue, większość java.util.concurrent), wątek jest odmontowywany (unmount) — stos trafia na stertę, a nośnik bierze następne zadanie. Po nadejściu danych (poller epoll w JDK, 12/03) wątek wraca na dowolny nośnik.\n\nW laboratorium endpoint /thread pokazał: wariant platformowy — „Thread[#29,http-nio-8080-exec-2,5,main]”, wariant wirtualny — „VirtualThread[#42,tomcat-handler-1]/runnable@ForkJoinPool-1-worker-1” (wątek wirtualny Tomcata na nośniku ForkJoinPool). Wątki wirtualne są tanie w tworzeniu — nie łączy się ich w pule; tworzy się nowy na każde zadanie (Executors.newVirtualThreadPerTaskExecutor()).",
+      "code": null,
+      "image": "netsec/ns12-10-1.svg",
+      "imageAlt": "Model wątków. Platformowe: wątek systemu: ~1 MB stosu: limit tysięcy. Wirtualne: obiekt na stercie: nośniki = rdzenie: unmount przy I/O. Spring Boot: spring.threads.virtual: Tomcat, @Async: JDK 21+. Laboratorium: Spring Boot 3.4 na JDK 21."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kelnerzy i stoliki",
+      "body": "Wątki platformowe to kelnerzy, z których każdy obsługuje jeden stolik od zamówienia do rachunku — także wtedy, gdy goście czekają 20 minut na danie z kuchni. Pięćdziesięciu kelnerów = pięćdziesiąt stolików naraz. Wątki wirtualne to zamówienia zapisane na kartkach: kelner (nośnik) przyjmuje zamówienie, odkłada kartkę na tablicę „czeka na kuchnię” i bierze kolejną; gdy danie jest gotowe, dowolny wolny kelner zanosi je do stolika. Kilku kelnerów obsłuży setki stolików — o ile nie każesz im samym gotować (CPU) i o ile kuchnia ma dość palników (pula JDBC). Pinning to kelner, który trzymając kartkę, wszedł do zamkniętej spiżarni (synchronized) — nie może jej odłożyć i stoi bezczynnie.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Ten sam serwis, dwa modele wątków",
+      "body": "Obciążenie: generator na wątkach wirtualnych (JDK 25), serwis w kontenerze z 2 CPU, Tomcat max 50 wątków (wariant platformowy).\n\n/io — wywołanie partnera, odpowiedź po 1 s, 400 żądań naraz:\nplatformowe: 8,8 s, 45 żądań/s, p50 5,3 s, p99 8,7 s, błędów 0\nwirtualne:   2,6 s, 155 żądań/s, p50 1,8 s, p99 2,5 s, błędów 0\nZ 50 wątkami 400 żądań po 1 s wymaga co najmniej 8 tur — 8,8 s; na wątkach wirtualnych wszystkie czekają równolegle, pozostały czas to nawiązywanie 400 połączeń wychodzących (kolejne wąskie gardło).\n\n/db — pg_sleep(0,2) przez pulę Hikari 10, 200 żądań naraz:\nplatformowe: 4,3 s, 46 żądań/s, p50 2,3 s, p99 4,2 s, błędów 0\nwirtualne:   4,3 s, 46 żądań/s, p50 2,3 s, p99 4,3 s, błędów 0\nPula 10 połączeń × 0,2 s = maks. 50 zapytań/s w obu wariantach.\n\n/cpu — stała porcja obliczeń, 80 żądań: platformowe 3,3 s, 24 żądań/s, p50 2,4 s, p99 3,2 s, błędów 0; wirtualne 7,8 s, 10 żądań/s, p50 4,0 s, p99 7,8 s, błędów 0 — przepustowość ograniczają 2 rdzenie.",
+      "code": null,
+      "image": "netsec/ns12-10-2.svg",
+      "imageAlt": "Performance Lab. /io 400 × 1 s: platformowe ~8,8 s: wirtualne ~3 s: wątki przestały limitować. /db pula 10: ~4,3 s w obu: ~46 zapytań/s: limit zasobu. /cpu: 2 rdzenie: kilkanaście–30 żądań/s: bez przyspieszenia. Kolejne gardło: połączenia wychodzące."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Włączenie w Spring Boot i użycie w kodzie",
+      "body": "Jedna właściwość przełącza Tomcat, @Async, schedulery i inne komponenty Boota na wątki wirtualne.",
+      "code": "# application.properties (Spring Boot 3.2+, JDK 21+)\nspring.threads.virtual.enabled=true\n# limity zasobów zostają!\nspring.datasource.hikari.maximum-pool-size=10\nspring.datasource.hikari.connection-timeout=2000\n\n// własne zadania: nowy wątek na zadanie, bez puli\ntry (var executor = Executors.newVirtualThreadPerTaskExecutor()) {\n  List<Future<Price>> prices = skus.stream()\n      .map(sku -> executor.submit(() -> pricing.price(sku)))       // blokujący RestClient — OK\n      .toList();\n  ...\n}\n// ograniczenie współbieżności do partnera — semafor, nie rozmiar puli wątków\nstatic final Semaphore PARTNER = new Semaphore(20);\n\nThread.ofVirtual().name(\"import-\", 0).start(task);              // pojedynczy wątek wirtualny\nThread.currentThread().isVirtual();                              // laboratorium: /thread"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Performance Lab",
+      "body": "Driver uruchamia dwie instancje ns12_vthreads (SPRING_THREADS_VIRTUAL_ENABLED=false/true, --cpus 2), partnera (JDK HttpServer na wątkach wirtualnych, 1 s), PostgreSQL 18 i generator LoadGen.java; osobno Pinning.java na JDK 21 i JDK 25 (4 nośniki).",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_10_vthreads_lab.py\n\n/thread pt: Thread[#29,http-nio-8080-exec-2,5,main]\n/thread vt: VirtualThread[#42,tomcat-handler-1]/runnable@ForkJoinPool-1-worker-1\n/io  pt: 8,8 s, 45 żądań/s, p50 5,3 s, p99 8,7 s, błędów 0\n/io  vt: 2,6 s, 155 żądań/s, p50 1,8 s, p99 2,5 s, błędów 0\n/db  pt: 4,3 s, 46 żądań/s, p50 2,3 s, p99 4,2 s, błędów 0\n/db  vt: 4,3 s, 46 żądań/s, p50 2,3 s, p99 4,3 s, błędów 0\n/cpu pt: 3,3 s, 24 żądań/s, p50 2,4 s, p99 3,2 s, błędów 0\n/cpu vt: 7,8 s, 10 żądań/s, p50 4,0 s, p99 7,8 s, błędów 0\n\npinning (100 wątków × sleep 100 ms w sekcji krytycznej, 4 nośniki):\n  JDK 21.0.13.1+2-LTS: synchronized 2545 ms, ReentrantLock 133 ms\n    jdk.tracePinnedThreads: VirtualThread[#22]/runnable@ForkJoinPool-1-worker-1 reason:MONITOR\n  JDK 25.0.5.1+2-LTS: synchronized 150 ms, ReentrantLock 109 ms\nCPU 8 zadań, 4 rdzenie: JDK 21 wirtualne 962 ms / platformowe 1036 ms; JDK 25 861 / 1135 ms\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Migracja serwisu na wątki wirtualne",
+      "body": "1. JDK 21+ (najlepiej 24+ ze względu na JEP 491), Spring Boot 3.2+; spring.threads.virtual.enabled=true.\n2. Zidentyfikuj zasoby ograniczone, które wcześniej „chroniła” mała pula wątków: pula JDBC, połączenia do partnerów, limity API, pamięć na żądanie — i ogranicz je jawnie (semafory, bulkhead 12/09, rate limiter).\n3. Timeouty na wszystkim (12/07) — liczba czekających żądań nie jest już ograniczona przez wątki.\n4. Sprawdź pinning: na JDK 21–23 synchronized wokół I/O (stare sterowniki, biblioteki) — jdk.tracePinnedThreads lub JFR jdk.VirtualThreadPinned; zamień na ReentrantLock albo przejdź na JDK 24+.\n5. ThreadLocal: wątków jest dużo i żyją krótko — duże obiekty w ThreadLocal (bufory, cache) mnożą pamięć; preferuj ScopedValue (JDK 25) lub przekazywanie parametrów.\n6. Nie łącz wątków wirtualnych w pule (Executors.newFixedThreadPool z fabryką wirtualną nie ma sensu).\n7. Testy obciążeniowe I/O, DB i CPU (jak laboratorium) przed i po.\n8. Obserwowalność: liczba wątków przestaje być metryką przeciążenia — patrz na pule (hikaricp pending), kolejki i opóźnienia.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Pinning i JEP 491",
+      "body": "Pinning to sytuacja, w której wątek wirtualny nie może się odmontować podczas blokowania i blokuje swój nośnik. Do JDK 23 przyczyny to: blokowanie wewnątrz synchronized (monitor obiektu był związany z wątkiem nośnym) i w natywnych ramkach (JNI, część operacji systemu plików). W laboratorium 100 wątków wirtualnych, każdy śpi 100 ms w osobnym bloku synchronized, 4 nośniki: JDK 21 — 2545 ms (100 / 4 × 100 ms — wątki wykonywały się po 4 naraz), z ReentrantLock — 133 ms; jdk.tracePinnedThreads=short wypisał: „VirtualThread[#22]/runnable@ForkJoinPool-1-worker-1 reason:MONITOR”.\n\nJDK 24 (JEP 491: Synchronize Virtual Threads without Pinning) przebudował monitory tak, że wątek wirtualny zwalnia nośnik również w synchronized: JDK 25 — 150 ms dla synchronized i 109 ms dla ReentrantLock. Pinning nadal występuje w ramkach natywnych i w części operacji plikowych (JVM kompensuje to czasowym dodaniem nośnika). Diagnoza: JFR — zdarzenie jdk.VirtualThreadPinned (domyślnie dla blokad > 20 ms), na JDK 21–23 także -Djdk.tracePinnedThreads=full (usunięte w JDK 24).",
+      "code": null,
+      "image": "netsec/ns12-10-3.svg",
+      "imageAlt": "Pinning. JDK 21: synchronized + sleep: ~2,5 s (4 nośniki): reason:MONITOR. ReentrantLock: odmontowanie: ~0,1 s: JDK 21 i 25. JDK 24+ (JEP 491): synchronized bez pinningu: ~0,1 s: JFR VirtualThreadPinned. 100 wątków × 100 ms."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie wątki wirtualne pomagają, a gdzie nie",
+      "body": "Pomagają, gdy wątki głównie czekają: wywołania HTTP do partnerów, zapytania do bazy przez dużą pulę lub wiele baz, kolejki, długie połączenia (WebSocket, SSE, long polling), fan-out do wielu usług. W laboratorium /io: 8,8 s → 2,6 s dla 400 żądań po 1 s. Nie pomagają, gdy wąskim gardłem jest zasób: pula JDBC (/db: 4,3 s vs 4,3 s — 10 połączeń × 5 zapytań/s), CPU (/cpu: 24 vs 10 żądań/s przy 2 rdzeniach), limity partnera, pamięć.\n\nSkutek uboczny: z wątkami platformowymi nadmiar żądań czekał w kolejce Tomcata (łatwo zauważalnej), z wirtualnymi czeka w kolejce do puli JDBC lub klienta HTTP — przy zbyt długim connection-timeout zamienia się to w 504 wyżej w łańcuchu. Dla CPU nośników jest tyle, ile rdzeni, więc wątki wirtualne zachowują się jak dobrze dobrana pula; stąd lepszy wynik niż 50 wątków platformowych walczących o 2 rdzenie (narzut przełączania i limitów CPU w kontenerze), ale nigdy powyżej możliwości procesora.",
+      "code": null,
+      "image": "netsec/ns12-10-4.svg",
+      "imageAlt": "Limity zostają. Pule: Hikari, klient HTTP: krótki timeout: pending jako sygnał. Współbieżność: semafor, bulkhead: limity partnera: nie pula wątków. Pamięć i sieć: ThreadLocal × wątki: accept-count: deskryptory. Timeouty nadal obowiązkowe (12/07)."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki wątków wirtualnych",
+      "body": "Oczekiwanie przyspieszenia CPU-bound. Zniesienie naturalnego limitu bez dodania jawnego: 10 000 równoczesnych żądań do partnera albo do puli JDBC (kolejki, timeouty, 503 partnera). Pule wątków wirtualnych (bez sensu) albo — odwrotnie — ograniczanie współbieżności rozmiarem puli zamiast semaforem. Pinning na JDK 21–23 przez synchronized w starych bibliotekach (laboratorium: 25× wolniej). ThreadLocal z dużymi obiektami (pamięć × liczba wątków). Długie obliczenia bez punktów blokowania w wątku wirtualnym (zajmują nośnik — reszta czeka).\n\nInne: thread dump z milionem wątków (jcmd Thread.dump_to_file -format=json), Thread.getAllStackTraces nie pokazuje wątków wirtualnych, priorytety i setDaemon bez efektu (zawsze demony), biblioteki zakładające małą liczbę wątków (pule per wątek w ThreadLocal — np. stare pule połączeń), monitoring „liczby aktywnych wątków” jako sygnału przeciążenia (traci sens).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Wątki wirtualne a reszta tej części kursu",
+      "body": "Wątki wirtualne nie zmieniają sieci: każde połączenie to nadal gniazdo z buforami w jądrze i deskryptor (12/01, 12/03), backlog accept nadal ma znaczenie (w laboratorium przy 400 równoczesnych połączeniach trzeba było podnieść server.tomcat.accept-count), a klient HTTP otwierający setki połączeń naraz staje się kolejnym wąskim gardłem (czas /io na wątkach wirtualnych to 2,6 s, nie 1 s). Zmieniają za to ekonomię: kod blokujący staje się konkurencyjny z reaktywnym dla I/O, więc WebFlux zostaje uzasadniony głównie strumieniowaniem i backpressure.\n\nNa JDK 25 dochodzą ScopedValue (zamiast ThreadLocal dla kontekstu żądania) i structured concurrency (StructuredTaskScope, nadal preview) — fan-out do wielu usług z automatycznym anulowaniem przy błędzie i deadline’em dla całej grupy, co łączy się z budżetami czasu z 12/07.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Migracja, która przenosi problem",
+      "body": "Wątki wirtualne bez limitów zasobów, pinning na JDK 21, pula wątków wirtualnych, CPU na wątkach wirtualnych.",
+      "code": "spring.threads.virtual.enabled=true\nspring.datasource.hikari.connection-timeout=30000      # tysiące żądań czeka 30 s w kolejce do puli 10\n# brak timeoutów i semaforów do partnera — 10 000 równoległych wywołań\n\nsynchronized (lock) {                                    // JDK 21: pinning — nośnik zablokowany na czas I/O\n  return http.send(req, ofString());\n}\n\nExecutorService pool = Executors.newFixedThreadPool(200, Thread.ofVirtual().factory());   // pula wątków wirtualnych — zbędna\nstatic final ThreadLocal<byte[]> BUF = ThreadLocal.withInitial(() -> new byte[1 << 20]); // 1 MB × liczba wątków\nexecutor.submit(this::renderPdfReport);                 // CPU-bound — nie przyspieszy"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Wątki wirtualne z jawnymi limitami",
+      "body": "Włączone wątki wirtualne, limity na zasobach, ReentrantLock lub JDK 24+, CPU na osobnej puli.",
+      "code": "spring.threads.virtual.enabled=true\nserver.tomcat.accept-count=1000                           # kolejka połączeń dla dużej współbieżności\nspring.datasource.hikari.maximum-pool-size=20\nspring.datasource.hikari.connection-timeout=1000          # szybki błąd zamiast długiej kolejki\n\nstatic final Semaphore PARTNER = new Semaphore(50);      // limit współbieżności do partnera\nPrice price(String sku) throws InterruptedException {\n  if (!PARTNER.tryAcquire(100, TimeUnit.MILLISECONDS)) throw new PartnerBusy();\n  try { return rc.get().uri(\"/prices/{s}\", sku).retrieve().body(Price.class); } finally { PARTNER.release(); }\n}\nprivate final ReentrantLock lock = new ReentrantLock();  // na JDK 21–23 zamiast synchronized wokół I/O\nstatic final ExecutorService CPU = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());  // obliczenia\n// diagnoza: JFR jdk.VirtualThreadPinned; jcmd <pid> Thread.dump_to_file -format=json dump.json"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Wątki wirtualne odmontowują się przy blokującym I/O — kod blokujący skaluje się do tysięcy równoczesnych operacji: /io 400 × 1 s — 8,8 s na 50 wątkach platformowych, 2,6 s na wirtualnych. Nie omijają limitów zasobów: pula JDBC 10 dała ok. 46 zapytań/s w obu wariantach; nie przyspieszają CPU (/cpu ok. 10 żądań/s na 2 rdzeniach). Pinning: synchronized + sleep na JDK 21 — 2545 ms (trace „reason:MONITOR”), na JDK 25 — 150 ms (JEP 491). Spring Boot: spring.threads.virtual.enabled=true; limity przez semafory, bulkhead i pule, timeouty, uwaga na ThreadLocal.\n\nŹródła:\nJEP 444: Virtual Threads — https://openjdk.org/jeps/444\nJEP 491: Synchronize Virtual Threads without Pinning — https://openjdk.org/jeps/491\nJEP 506: Scoped Values — https://openjdk.org/jeps/506\nOracle: Virtual Threads (Java SE 25 Core Libraries) — https://docs.oracle.com/en/java/javase/25/core/virtual-threads.html\nSpring Boot: Virtual threads — https://docs.spring.io/spring-boot/reference/features/spring-application.html#features.spring-application.virtual-threads\nJFR event jdk.VirtualThreadPinned — https://docs.oracle.com/en/java/javase/25/core/virtual-threads.html#GUID-04C03FFC-066D-4857-85B9-E5A27A875AF9\nHikariCP: About Pool Sizing — https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Brak przyspieszenia po włączeniu — przygotuj analizę i test poprawki.\nPo spring.threads.virtual.enabled latencja bez zmian.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /db.",
+      "solution": "Wniosek: Wąskim gardłem jest pula JDBC.\nSprawdzenie: hikaricp.connections.pending.\nOdbiór: Rozmiar puli, optymalizacja zapytań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CPU nie przyspieszyło — przygotuj analizę i test poprawki.\nGenerowanie PDF tak samo wolne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /cpu.",
+      "solution": "Wniosek: Praca CPU-bound.\nSprawdzenie: Profil CPU.\nOdbiór: Osobna pula = liczba rdzeni, skalowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Partner zalany żądaniami — przygotuj analizę i test poprawki.\nPo migracji partner zwraca 429/503.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/09.",
+      "solution": "Wniosek: Brak limitu współbieżności (wcześniej pula 200).\nSprawdzenie: Liczba równoczesnych wywołań.\nOdbiór: Semafor / bulkhead.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeouty puli JDBC — przygotuj analizę i test poprawki.\nMasowe SQLTransientConnectionException po migracji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pule.",
+      "solution": "Wniosek: Tysiące wątków czeka na 10 połączeń.\nSprawdzenie: Metryki Hikari.\nOdbiór: Krótki connection-timeout, limit wejścia, większa pula w granicach bazy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pinning na JDK 21 — przygotuj analizę i test poprawki.\nWątki wirtualne nie skalują przy starym sterowniku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 2,5 s.",
+      "solution": "Wniosek: synchronized wokół I/O.\nSprawdzenie: jdk.tracePinnedThreads / JFR VirtualThreadPinned.\nOdbiór: ReentrantLock, JDK 24+.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pamięć po migracji — przygotuj analizę i test poprawki.\nSterta rośnie po włączeniu wątków wirtualnych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. ThreadLocal.",
+      "solution": "Wniosek: Duże obiekty w ThreadLocal × wiele wątków.\nSprawdzenie: Zrzut sterty.\nOdbiór: ScopedValue, parametry.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Thread dump nieczytelny — przygotuj analizę i test poprawki.\njstack nie pokazuje wątków wirtualnych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Diagnoza.",
+      "solution": "Wniosek: Wątki wirtualne poza klasycznym dumpem.\nSprawdzenie: jcmd Thread.dump_to_file.\nOdbiór: Format JSON i narzędzia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Metryka wątków bez sensu — przygotuj analizę i test poprawki.\nAlert „wątki > 180” przestał działać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obserwowalność.",
+      "solution": "Wniosek: Wątki nie są już ograniczonym zasobem.\nSprawdzenie: Dashboard.\nOdbiór: Alerty na pule i kolejki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SYN-y giną przy 400 połączeniach — przygotuj analizę i test poprawki.\nPrzy dużej współbieżności klienci mają timeouty connect.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: accept-count Tomcata (backlog) za mały.\nSprawdzenie: ss -tln, ListenOverflows.\nOdbiór: server.tomcat.accept-count.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolne wywołania wychodzące — przygotuj analizę i test poprawki.\nMimo wątków wirtualnych /io trwa 3 s zamiast 1 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: io_vt.",
+      "solution": "Wniosek: Nawiązywanie setek połączeń wychodzących.\nSprawdzenie: Profil klienta HTTP.\nOdbiór: Keep-alive, pula połączeń, HTTP/2.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pula wątków wirtualnych — przygotuj analizę i test poprawki.\nKod tworzy FixedThreadPool z fabryką wirtualną.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Model.",
+      "solution": "Wniosek: Nieporozumienie modelu.\nSprawdzenie: Przegląd.\nOdbiór: newVirtualThreadPerTaskExecutor + semafor.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Długie obliczenia blokują — przygotuj analizę i test poprawki.\nKilka zadań obliczeniowych spowalnia obsługę żądań.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nośniki.",
+      "solution": "Wniosek: CPU w wątkach wirtualnych zajmuje nośniki.\nSprawdzenie: Profil.\nOdbiór: Osobna pula CPU.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Biblioteka z pulą per wątek — przygotuj analizę i test poprawki.\nStara biblioteka tworzy połączenie na wątek.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kompatybilność.",
+      "solution": "Wniosek: Założenie o małej liczbie wątków.\nSprawdzenie: Liczba połączeń.\nOdbiór: Aktualizacja / konfiguracja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Natywne wywołania — przygotuj analizę i test poprawki.\nJNI w gorącej ścieżce zatrzymuje skalowanie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pinning.",
+      "solution": "Wniosek: Pinning w ramkach natywnych.\nSprawdzenie: JFR.\nOdbiór: Ograniczenie, osobna pula.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WebFlux czy wątki wirtualne — przygotuj analizę i test poprawki.\nZespół rozważa przepisanie na WebFlux dla skalowania I/O.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Decyzja.",
+      "solution": "Wniosek: Wątki wirtualne dają podobną skalowalność I/O prościej.\nSprawdzenie: Analiza.\nOdbiór: MVC + wątki wirtualne, WebFlux dla strumieni.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Structured concurrency — przygotuj analizę i test poprawki.\nFan-out do 5 usług bez anulowania przy błędzie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JDK 25.",
+      "solution": "Wniosek: Luźne CompletableFuture.\nSprawdzenie: Kod.\nOdbiór: StructuredTaskScope (preview) / ExecutorService try-with-resources.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontekst żądania — przygotuj analizę i test poprawki.\nMDC/trace gubi się w zadaniach na wątkach wirtualnych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontekst.",
+      "solution": "Wniosek: ThreadLocal nie przenosi się do nowych wątków.\nSprawdzenie: Logi.\nOdbiór: Propagacja kontekstu (Micrometer context-propagation, ScopedValue).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "@Async i wątki wirtualne — przygotuj analizę i test poprawki.\nZadania @Async nagle bez limitu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring.",
+      "solution": "Wniosek: Boot przełącza executor na wirtualny.\nSprawdzenie: Liczba równoległych zadań.\nOdbiór: Własny limit.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy obciążeniowe bez rozróżnienia — przygotuj analizę i test poprawki.\nTest pokazuje „szybciej”, produkcja nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Metodologia.",
+      "solution": "Wniosek: Test tylko I/O bez DB.\nSprawdzenie: Profil ruchu.\nOdbiór: Testy I/O, DB, CPU jak w laboratorium.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontenery z limitem CPU — przygotuj analizę i test poprawki.\nWątki platformowe gorzej znoszą limit CPU.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /cpu.",
+      "solution": "Wniosek: Wiele wątków walczy o 2 rdzenie (CFS).\nSprawdzenie: Throttling metryki.\nOdbiór: Rozmiar pul do CPU, wirtualne dla I/O.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki /io: platformowe 8,8 s, 45 żądań/s, p50 5,3 s, p99 8,7 s, błędów 0; wirtualne 2,6 s, 155 żądań/s, p50 1,8 s, p99 2,5 s, błędów 0. Wyprowadź teoretyczny czas dla obu wariantów i wyjaśnij różnicę między teorią a pomiarem dla wątków wirtualnych.",
+      "hint": "Tury po 50.",
+      "solution": "Platformowe: 400 / 50 wątków = 8 tur × 1 s ≈ 8 s (pomiar 8,8 s). Wirtualne: teoretycznie ~1 s (wszystkie czekają równolegle). Pomiar 2,6 s — reszta to koszt nawiązania 400 nowych połączeń przychodzących i wychodzących naraz (handshake TCP, jeden SelectorManager JDK HttpClient, backlog), 2 CPU kontenera i generator. Następne wąskie gardło po wątkach to sieć i klient HTTP — rozwiązania: keep-alive i pula połączeń, HTTP/2 do partnera."
+    },
+    {
+      "prompt": "/db: 4,3 s, 46 żądań/s, p50 2,3 s, p99 4,2 s, błędów 0 vs 4,3 s, 46 żądań/s, p50 2,3 s, p99 4,3 s, błędów 0. Policz maksymalną przepustowość z prawa Little’a i zaproponuj trzy sposoby jej zwiększenia (z ograniczeniami).",
+      "hint": "10 połączeń / 0,2 s.",
+      "solution": "Przepustowość ≤ pula / czas zapytania = 10 / 0,2 s = 50 zapytań/s — pomiar ok. 45–46. 200 żądań ≥ 4 s. Zwiększenie: (1) krótsze zapytania (indeksy, mniej danych) — najlepsze; (2) większa pula — w granicach bazy (max_connections, pamięć, CPU bazy; PgBouncer, 12/11); (3) cache/replika do odczytów. Wątki wirtualne nie zmieniają tego limitu, tylko przenoszą kolejkę z Tomcata do puli Hikari."
+    },
+    {
+      "prompt": "Pinning: JDK 21 synchronized 2545 ms, ReentrantLock 133 ms; JDK 25 150 / 109 ms; trace „VirtualThread[#22]/runnable@ForkJoinPool-1-worker-1 reason:MONITOR”. Wyjaśnij liczby i zaplanuj audyt aplikacji na JDK 21.",
+      "hint": "4 nośniki.",
+      "solution": "JDK 21: wątek śpiący w synchronized nie zwalnia nośnika → maks. 4 naraz → 100/4 × 100 ms = 2,5 s; ReentrantLock (LockSupport.park) pozwala odmontować → ~100 ms. JDK 25 (JEP 491): synchronized też odmontowuje → ~100 ms. Audyt na JDK 21: test obciążeniowy z -Djdk.tracePinnedThreads=full lub JFR (jdk.VirtualThreadPinned, próg 20 ms), lista stosów z pinningiem, zamiana synchronized wokół I/O na ReentrantLock w kodzie własnym, aktualizacja bibliotek (sterowniki JDBC, klienci), docelowo JDK 24+."
+    },
+    {
+      "prompt": "Serwis woła 3 partnerów sekwencyjnie (300 ms każdy) i bazę (20 ms przez pulę 20). Ruch 500 żądań/s. Policz potrzebne wątki platformowe, oceń, co da migracja na wątki wirtualne, i jakie limity dodasz.",
+      "hint": "Little: 500 × 0,92 s.",
+      "solution": "Czas żądania ≈ 0,92 s → średnio 460 równoczesnych żądań — Tomcat 200 wątków nie wystarczy (kolejka, opóźnienia). Wątki wirtualne: 460 równoczesnych bez problemu. Pula DB: 500 × 0,02 = 10 połączeń średnio — 20 wystarcza. Partnerzy: każdy dostaje 500 × 0,3 = 150 równoczesnych wywołań — semafor/bulkhead per partner zgodny z ich limitem, timeouty i circuit breaker; przy równoległym wywołaniu partnerów (fan-out) czas spada do ~0,32 s."
+    },
+    {
+      "prompt": "Po migracji na wątki wirtualne monitoring „aktywne wątki Tomcata” stał się bezużyteczny. Zaprojektuj nowy zestaw metryk i alertów przeciążenia.",
+      "hint": "Kolejki zasobów.",
+      "solution": "Metryki: hikaricp.connections.pending i usage, http.client.requests per partner (p99) i metryki pul klienta (pending), bulkhead available concurrent calls, rate limiter permissions, jvm.threads.virtual? (liczba wątków wirtualnych z JFR / jdk.management), opóźnienia http.server.requests p99, kolejka accept (ListenOverflows), pamięć sterty. Alerty: pending puli > 0 przez minutę, p99 > budżet, odrzucenia bulkheadu > X%, wzrost liczby wątków wirtualnych bez wzrostu ruchu (wiszące operacje bez timeoutów)."
+    },
+    {
+      "prompt": "Przepisz fan-out do trzech usług (ceny, stan magazynu, rekomendacje) na wątki wirtualne z deadline’em 500 ms dla całości i anulowaniem pozostałych przy błędzie krytycznej usługi.",
+      "hint": "ExecutorService + Future lub StructuredTaskScope.",
+      "solution": "try (var ex = Executors.newVirtualThreadPerTaskExecutor()) { var price = ex.submit(() -> pricing.get(sku)); var stock = ex.submit(() -> stock.get(sku)); var recs = ex.submit(() -> recs.get(sku)); long deadline = now + 500; Price p = price.get(remaining(deadline), MILLISECONDS); Stock s = stock.get(remaining(deadline), MILLISECONDS); List<Rec> r; try { r = recs.get(remaining(deadline), MILLISECONDS); } catch (TimeoutException e) { r = List.of(); recs.cancel(true); } } — przy wyjątku ceny/stanu: cancel(true) pozostałych (try-with-resources czeka na zakończenie). Na JDK 25 z preview: StructuredTaskScope.open(Joiner…) z timeoutem w konfiguracji i automatycznym anulowaniem."
+    },
+    {
+      "prompt": "Aplikacja na wątkach wirtualnych ma rosnące zużycie sterty. Zrzut pokazuje miliony byte[1048576] trzymanych przez ThreadLocalMap. Wyjaśnij i napraw.",
+      "hint": "ThreadLocal × liczba wątków.",
+      "solution": "Kod (lub biblioteka) trzyma bufor 1 MB w ThreadLocal, zakładając, że wątków jest ~200 i są reużywane. Każdy wątek wirtualny (jeden na żądanie) tworzy własny bufor — przy tysiącach równoczesnych żądań gigabajty, a przy krótkich wątkach ciągła alokacja. Naprawa: lokalny bufor w metodzie lub pula buforów (ograniczona), ScopedValue dla kontekstu, aktualizacja bibliotek (np. Jackson ma tryb bez ThreadLocal recycler), jdk.internal… wyłączenie cache per wątek, jeśli biblioteka to umożliwia."
+    },
+    {
+      "prompt": "Porównaj dla nowego serwisu agregującego dane z 5 API: Spring MVC na wątkach wirtualnych, WebFlux, MVC na wątkach platformowych z dużą pulą. Kryteria: kod, skalowanie I/O, debugowanie, ryzyka.",
+      "hint": "Laboratorium.",
+      "solution": "MVC + wątki wirtualne: kod blokujący i czytelny, skalowanie I/O jak w laboratorium (/io 8,8 → ~3 s), prosty debug i stos wywołań; ryzyka: pinning (JDK < 24), ThreadLocal, brak naturalnych limitów. WebFlux: świetne skalowanie i backpressure, operatory łączenia; kod trudniejszy, debugowanie stosów, ryzyko blokowania event loop (12/04). MVC z pulą 1000 wątków platformowych: działa do pewnej skali, pamięć i przełączanie kontekstu, limity pids. Dla nowego serwisu na JDK 21+/25: zwykle MVC + wątki wirtualne, WebFlux gdy potrzebne strumieniowanie/backpressure."
+    },
+    {
+      "prompt": "Zaprojektuj test obciążeniowy „przed i po migracji” na wzór Performance Lab: scenariusze, metryki, kryteria akceptacji.",
+      "hint": "I/O, DB, CPU, pinning.",
+      "solution": "Scenariusze: (1) endpoint I/O z wolnym partnerem (WireMock/serwer z opóźnieniem 1 s), współbieżność 2–10× liczba wątków Tomcata; (2) endpoint DB przez pulę; (3) endpoint CPU; (4) mieszany ruch produkcyjny. Metryki: przepustowość, p50/p99, błędy, pending pul, CPU, sterta, liczba wątków wirtualnych, zdarzenia JFR VirtualThreadPinned. Kryteria: I/O — przepustowość ≥ 2× bez wzrostu błędów; DB i CPU — bez regresji; brak zdarzeń pinningu > 20 ms w gorących ścieżkach; pamięć stabilna; partnerzy nie dostają więcej równoczesnych wywołań niż limit."
+    },
+    {
+      "prompt": "Wyjaśnij wynik CPU: platformowe 3,3 s, 24 żądań/s, p50 2,4 s, p99 3,2 s, błędów 0, wirtualne 7,8 s, 10 żądań/s, p50 4,0 s, p99 7,8 s, błędów 0 (kontener 2 CPU, Tomcat 50 wątków). Dlaczego wariant wirtualny nie był gorszy, a mimo to wątki wirtualne „nie przyspieszają CPU”?",
+      "hint": "Liczba nośników = rdzenie.",
+      "solution": "Praca CPU wymaga rdzeni: przepustowość ≤ 2 rdzenie / czas obliczeń jednego żądania — oba warianty są w tej granicy (kilkanaście–kilkadziesiąt żądań/s). Wątki wirtualne wykonują się na 2 nośnikach (= rdzenie), więc działają jak dobrze dobrana pula: mniej przełączania kontekstu i mniej throttlingu CFS niż 50 wątków platformowych walczących o 2 rdzenie w kontenerze z limitem. To nie jest przyspieszenie obliczeń, tylko mniejszy narzut — powyżej możliwości procesora nie wyjdziesz w żadnym modelu."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Brak przyspieszenia po włączeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wąskim gardłem jest pula JDBC",
+        "B": "Tysiące wątków czeka na 10 połączeń",
+        "C": "Brak limitu współbieżności (wcześniej pula 200)",
+        "D": "Praca CPU-bound"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: /db.",
+      "code": "Po spring.threads.virtual.enabled latencja bez zmian."
+    },
+    {
+      "question": "Brak przyspieszenia po włączeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil CPU",
+        "B": "Liczba równoczesnych wywołań",
+        "C": "Metryki Hikari",
+        "D": "hikaricp.connections.pending"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /db.",
+      "code": "Po spring.threads.virtual.enabled latencja bez zmian."
+    },
+    {
+      "question": "Brak przyspieszenia po włączeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótki connection-timeout, limit wejścia, większa pula w granicach bazy",
+        "B": "Semafor / bulkhead",
+        "C": "Rozmiar puli, optymalizacja zapytań",
+        "D": "Osobna pula = liczba rdzeni, skalowanie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /db.",
+      "code": "Po spring.threads.virtual.enabled latencja bez zmian."
+    },
+    {
+      "question": "CPU nie przyspieszyło — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tysiące wątków czeka na 10 połączeń",
+        "B": "Praca CPU-bound",
+        "C": "Brak limitu współbieżności (wcześniej pula 200)",
+        "D": "Wąskim gardłem jest pula JDBC"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: /cpu.",
+      "code": "Generowanie PDF tak samo wolne."
+    },
+    {
+      "question": "CPU nie przyspieszyło — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "hikaricp.connections.pending",
+        "B": "Liczba równoczesnych wywołań",
+        "C": "Metryki Hikari",
+        "D": "Profil CPU"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /cpu.",
+      "code": "Generowanie PDF tak samo wolne."
+    },
+    {
+      "question": "CPU nie przyspieszyło — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Semafor / bulkhead",
+        "B": "Osobna pula = liczba rdzeni, skalowanie",
+        "C": "Krótki connection-timeout, limit wejścia, większa pula w granicach bazy",
+        "D": "Rozmiar puli, optymalizacja zapytań"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /cpu.",
+      "code": "Generowanie PDF tak samo wolne."
+    },
+    {
+      "question": "Partner zalany żądaniami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Praca CPU-bound",
+        "B": "Tysiące wątków czeka na 10 połączeń",
+        "C": "Brak limitu współbieżności (wcześniej pula 200)",
+        "D": "Wąskim gardłem jest pula JDBC"
+      },
+      "correct": "C",
+      "explanation": "12/09.",
+      "code": "Po migracji partner zwraca 429/503."
+    },
+    {
+      "question": "Partner zalany żądaniami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba równoczesnych wywołań",
+        "B": "Metryki Hikari",
+        "C": "Profil CPU",
+        "D": "hikaricp.connections.pending"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/09.",
+      "code": "Po migracji partner zwraca 429/503."
+    },
+    {
+      "question": "Partner zalany żądaniami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótki connection-timeout, limit wejścia, większa pula w granicach bazy",
+        "B": "Osobna pula = liczba rdzeni, skalowanie",
+        "C": "Rozmiar puli, optymalizacja zapytań",
+        "D": "Semafor / bulkhead"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/09.",
+      "code": "Po migracji partner zwraca 429/503."
+    },
+    {
+      "question": "Timeouty puli JDBC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Praca CPU-bound",
+        "B": "Brak limitu współbieżności (wcześniej pula 200)",
+        "C": "Tysiące wątków czeka na 10 połączeń",
+        "D": "Wąskim gardłem jest pula JDBC"
+      },
+      "correct": "C",
+      "explanation": "Pule.",
+      "code": "Masowe SQLTransientConnectionException po migracji."
+    },
+    {
+      "question": "Timeouty puli JDBC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil CPU",
+        "B": "Metryki Hikari",
+        "C": "hikaricp.connections.pending",
+        "D": "Liczba równoczesnych wywołań"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pule.",
+      "code": "Masowe SQLTransientConnectionException po migracji."
+    },
+    {
+      "question": "Timeouty puli JDBC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Krótki connection-timeout, limit wejścia, większa pula w granicach bazy",
+        "B": "Semafor / bulkhead",
+        "C": "Osobna pula = liczba rdzeni, skalowanie",
+        "D": "Rozmiar puli, optymalizacja zapytań"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pule.",
+      "code": "Masowe SQLTransientConnectionException po migracji."
+    },
+    {
+      "question": "Pinning na JDK 21 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitu współbieżności (wcześniej pula 200)",
+        "B": "Praca CPU-bound",
+        "C": "Wąskim gardłem jest pula JDBC",
+        "D": "synchronized wokół I/O"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 2,5 s.",
+      "code": "Wątki wirtualne nie skalują przy starym sterowniku."
+    },
+    {
+      "question": "Pinning na JDK 21 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "hikaricp.connections.pending",
+        "B": "jdk.tracePinnedThreads / JFR VirtualThreadPinned",
+        "C": "Liczba równoczesnych wywołań",
+        "D": "Profil CPU"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 2,5 s.",
+      "code": "Wątki wirtualne nie skalują przy starym sterowniku."
+    },
+    {
+      "question": "Pinning na JDK 21 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ReentrantLock, JDK 24+",
+        "B": "Rozmiar puli, optymalizacja zapytań",
+        "C": "Semafor / bulkhead",
+        "D": "Osobna pula = liczba rdzeni, skalowanie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 2,5 s.",
+      "code": "Wątki wirtualne nie skalują przy starym sterowniku."
+    },
+    {
+      "question": "Pamięć po migracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitu współbieżności (wcześniej pula 200)",
+        "B": "Wąskim gardłem jest pula JDBC",
+        "C": "Duże obiekty w ThreadLocal × wiele wątków",
+        "D": "Praca CPU-bound"
+      },
+      "correct": "C",
+      "explanation": "ThreadLocal.",
+      "code": "Sterta rośnie po włączeniu wątków wirtualnych."
+    },
+    {
+      "question": "Pamięć po migracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil CPU",
+        "B": "Zrzut sterty",
+        "C": "Liczba równoczesnych wywołań",
+        "D": "hikaricp.connections.pending"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. ThreadLocal.",
+      "code": "Sterta rośnie po włączeniu wątków wirtualnych."
+    },
+    {
+      "question": "Pamięć po migracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ScopedValue, parametry",
+        "B": "Rozmiar puli, optymalizacja zapytań",
+        "C": "Osobna pula = liczba rdzeni, skalowanie",
+        "D": "Semafor / bulkhead"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. ThreadLocal.",
+      "code": "Sterta rośnie po włączeniu wątków wirtualnych."
+    },
+    {
+      "question": "Thread dump nieczytelny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wąskim gardłem jest pula JDBC",
+        "B": "Brak limitu współbieżności (wcześniej pula 200)",
+        "C": "Wątki wirtualne poza klasycznym dumpem",
+        "D": "Praca CPU-bound"
+      },
+      "correct": "C",
+      "explanation": "Diagnoza.",
+      "code": "jstack nie pokazuje wątków wirtualnych."
+    },
+    {
+      "question": "Thread dump nieczytelny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba równoczesnych wywołań",
+        "B": "Profil CPU",
+        "C": "hikaricp.connections.pending",
+        "D": "jcmd Thread.dump_to_file"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Diagnoza.",
+      "code": "jstack nie pokazuje wątków wirtualnych."
+    },
+    {
+      "question": "Thread dump nieczytelny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Semafor / bulkhead",
+        "B": "Rozmiar puli, optymalizacja zapytań",
+        "C": "Osobna pula = liczba rdzeni, skalowanie",
+        "D": "Format JSON i narzędzia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Diagnoza.",
+      "code": "jstack nie pokazuje wątków wirtualnych."
+    },
+    {
+      "question": "Metryka wątków bez sensu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitu współbieżności (wcześniej pula 200)",
+        "B": "Wąskim gardłem jest pula JDBC",
+        "C": "Wątki nie są już ograniczonym zasobem",
+        "D": "Praca CPU-bound"
+      },
+      "correct": "C",
+      "explanation": "Obserwowalność.",
+      "code": "Alert „wątki > 180” przestał działać."
+    },
+    {
+      "question": "Metryka wątków bez sensu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "hikaricp.connections.pending",
+        "B": "Dashboard",
+        "C": "Liczba równoczesnych wywołań",
+        "D": "Profil CPU"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obserwowalność.",
+      "code": "Alert „wątki > 180” przestał działać."
+    },
+    {
+      "question": "Metryka wątków bez sensu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alerty na pule i kolejki",
+        "B": "Semafor / bulkhead",
+        "C": "Osobna pula = liczba rdzeni, skalowanie",
+        "D": "Rozmiar puli, optymalizacja zapytań"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obserwowalność.",
+      "code": "Alert „wątki > 180” przestał działać."
+    },
+    {
+      "question": "SYN-y giną przy 400 połączeniach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Praca CPU-bound",
+        "B": "Wąskim gardłem jest pula JDBC",
+        "C": "accept-count Tomcata (backlog) za mały",
+        "D": "Brak limitu współbieżności (wcześniej pula 200)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Przy dużej współbieżności klienci mają timeouty connect."
+    },
+    {
+      "question": "SYN-y giną przy 400 połączeniach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "hikaricp.connections.pending",
+        "B": "ss -tln, ListenOverflows",
+        "C": "Profil CPU",
+        "D": "Liczba równoczesnych wywołań"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Przy dużej współbieżności klienci mają timeouty connect."
+    },
+    {
+      "question": "SYN-y giną przy 400 połączeniach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobna pula = liczba rdzeni, skalowanie",
+        "B": "Semafor / bulkhead",
+        "C": "Rozmiar puli, optymalizacja zapytań",
+        "D": "server.tomcat.accept-count"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Przy dużej współbieżności klienci mają timeouty connect."
+    },
+    {
+      "question": "Wolne wywołania wychodzące — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nawiązywanie setek połączeń wychodzących",
+        "B": "Praca CPU-bound",
+        "C": "Brak limitu współbieżności (wcześniej pula 200)",
+        "D": "Wąskim gardłem jest pula JDBC"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: io_vt.",
+      "code": "Mimo wątków wirtualnych /io trwa 3 s zamiast 1 s."
+    },
+    {
+      "question": "Wolne wywołania wychodzące — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba równoczesnych wywołań",
+        "B": "hikaricp.connections.pending",
+        "C": "Profil CPU",
+        "D": "Profil klienta HTTP"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: io_vt.",
+      "code": "Mimo wątków wirtualnych /io trwa 3 s zamiast 1 s."
+    },
+    {
+      "question": "Wolne wywołania wychodzące — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Keep-alive, pula połączeń, HTTP/2",
+        "B": "Osobna pula = liczba rdzeni, skalowanie",
+        "C": "Rozmiar puli, optymalizacja zapytań",
+        "D": "Semafor / bulkhead"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: io_vt.",
+      "code": "Mimo wątków wirtualnych /io trwa 3 s zamiast 1 s."
+    },
+    {
+      "question": "Pula wątków wirtualnych — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wąskim gardłem jest pula JDBC",
+        "B": "Nieporozumienie modelu",
+        "C": "Brak limitu współbieżności (wcześniej pula 200)",
+        "D": "Praca CPU-bound"
+      },
+      "correct": "B",
+      "explanation": "Model.",
+      "code": "Kod tworzy FixedThreadPool z fabryką wirtualną."
+    },
+    {
+      "question": "Pula wątków wirtualnych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba równoczesnych wywołań",
+        "B": "hikaricp.connections.pending",
+        "C": "Przegląd",
+        "D": "Profil CPU"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Model.",
+      "code": "Kod tworzy FixedThreadPool z fabryką wirtualną."
+    },
+    {
+      "question": "Pula wątków wirtualnych — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "newVirtualThreadPerTaskExecutor + semafor",
+        "B": "Osobna pula = liczba rdzeni, skalowanie",
+        "C": "Semafor / bulkhead",
+        "D": "Rozmiar puli, optymalizacja zapytań"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Model.",
+      "code": "Kod tworzy FixedThreadPool z fabryką wirtualną."
+    },
+    {
+      "question": "Długie obliczenia blokują — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wąskim gardłem jest pula JDBC",
+        "B": "Praca CPU-bound",
+        "C": "CPU w wątkach wirtualnych zajmuje nośniki",
+        "D": "Brak limitu współbieżności (wcześniej pula 200)"
+      },
+      "correct": "C",
+      "explanation": "Nośniki.",
+      "code": "Kilka zadań obliczeniowych spowalnia obsługę żądań."
+    },
+    {
+      "question": "Długie obliczenia blokują — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba równoczesnych wywołań",
+        "B": "Profil CPU",
+        "C": "hikaricp.connections.pending",
+        "D": "Profil"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nośniki.",
+      "code": "Kilka zadań obliczeniowych spowalnia obsługę żądań."
+    },
+    {
+      "question": "Długie obliczenia blokują — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobna pula = liczba rdzeni, skalowanie",
+        "B": "Osobna pula CPU",
+        "C": "Semafor / bulkhead",
+        "D": "Rozmiar puli, optymalizacja zapytań"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nośniki.",
+      "code": "Kilka zadań obliczeniowych spowalnia obsługę żądań."
+    },
+    {
+      "question": "Biblioteka z pulą per wątek — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wąskim gardłem jest pula JDBC",
+        "B": "Założenie o małej liczbie wątków",
+        "C": "Praca CPU-bound",
+        "D": "Brak limitu współbieżności (wcześniej pula 200)"
+      },
+      "correct": "B",
+      "explanation": "Kompatybilność.",
+      "code": "Stara biblioteka tworzy połączenie na wątek."
+    },
+    {
+      "question": "Biblioteka z pulą per wątek — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba równoczesnych wywołań",
+        "B": "Profil CPU",
+        "C": "Liczba połączeń",
+        "D": "hikaricp.connections.pending"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kompatybilność.",
+      "code": "Stara biblioteka tworzy połączenie na wątek."
+    },
+    {
+      "question": "Biblioteka z pulą per wątek — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aktualizacja / konfiguracja",
+        "B": "Semafor / bulkhead",
+        "C": "Osobna pula = liczba rdzeni, skalowanie",
+        "D": "Rozmiar puli, optymalizacja zapytań"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kompatybilność.",
+      "code": "Stara biblioteka tworzy połączenie na wątek."
+    },
+    {
+      "question": "Natywne wywołania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Praca CPU-bound",
+        "B": "Brak limitu współbieżności (wcześniej pula 200)",
+        "C": "Wąskim gardłem jest pula JDBC",
+        "D": "Pinning w ramkach natywnych"
+      },
+      "correct": "D",
+      "explanation": "Pinning.",
+      "code": "JNI w gorącej ścieżce zatrzymuje skalowanie."
+    },
+    {
+      "question": "Natywne wywołania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "JFR",
+        "B": "Liczba równoczesnych wywołań",
+        "C": "Profil CPU",
+        "D": "hikaricp.connections.pending"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pinning.",
+      "code": "JNI w gorącej ścieżce zatrzymuje skalowanie."
+    },
+    {
+      "question": "Natywne wywołania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobna pula = liczba rdzeni, skalowanie",
+        "B": "Ograniczenie, osobna pula",
+        "C": "Semafor / bulkhead",
+        "D": "Rozmiar puli, optymalizacja zapytań"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pinning.",
+      "code": "JNI w gorącej ścieżce zatrzymuje skalowanie."
+    },
+    {
+      "question": "WebFlux czy wątki wirtualne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wąskim gardłem jest pula JDBC",
+        "B": "Brak limitu współbieżności (wcześniej pula 200)",
+        "C": "Praca CPU-bound",
+        "D": "Wątki wirtualne dają podobną skalowalność I/O prościej"
+      },
+      "correct": "D",
+      "explanation": "Decyzja.",
+      "code": "Zespół rozważa przepisanie na WebFlux dla skalowania I/O."
+    },
+    {
+      "question": "WebFlux czy wątki wirtualne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil CPU",
+        "B": "Liczba równoczesnych wywołań",
+        "C": "Analiza",
+        "D": "hikaricp.connections.pending"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Decyzja.",
+      "code": "Zespół rozważa przepisanie na WebFlux dla skalowania I/O."
+    },
+    {
+      "question": "WebFlux czy wątki wirtualne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Semafor / bulkhead",
+        "B": "Rozmiar puli, optymalizacja zapytań",
+        "C": "MVC + wątki wirtualne, WebFlux dla strumieni",
+        "D": "Osobna pula = liczba rdzeni, skalowanie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Decyzja.",
+      "code": "Zespół rozważa przepisanie na WebFlux dla skalowania I/O."
+    },
+    {
+      "question": "Structured concurrency — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitu współbieżności (wcześniej pula 200)",
+        "B": "Luźne CompletableFuture",
+        "C": "Praca CPU-bound",
+        "D": "Wąskim gardłem jest pula JDBC"
+      },
+      "correct": "B",
+      "explanation": "JDK 25.",
+      "code": "Fan-out do 5 usług bez anulowania przy błędzie."
+    },
+    {
+      "question": "Structured concurrency — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod",
+        "B": "Liczba równoczesnych wywołań",
+        "C": "Profil CPU",
+        "D": "hikaricp.connections.pending"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JDK 25.",
+      "code": "Fan-out do 5 usług bez anulowania przy błędzie."
+    },
+    {
+      "question": "Structured concurrency — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Semafor / bulkhead",
+        "B": "Rozmiar puli, optymalizacja zapytań",
+        "C": "Osobna pula = liczba rdzeni, skalowanie",
+        "D": "StructuredTaskScope (preview) / ExecutorService try-with-resources"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JDK 25.",
+      "code": "Fan-out do 5 usług bez anulowania przy błędzie."
+    },
+    {
+      "question": "Kontekst żądania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Praca CPU-bound",
+        "B": "ThreadLocal nie przenosi się do nowych wątków",
+        "C": "Wąskim gardłem jest pula JDBC",
+        "D": "Brak limitu współbieżności (wcześniej pula 200)"
+      },
+      "correct": "B",
+      "explanation": "Kontekst.",
+      "code": "MDC/trace gubi się w zadaniach na wątkach wirtualnych."
+    },
+    {
+      "question": "Kontekst żądania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba równoczesnych wywołań",
+        "B": "hikaricp.connections.pending",
+        "C": "Logi",
+        "D": "Profil CPU"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontekst.",
+      "code": "MDC/trace gubi się w zadaniach na wątkach wirtualnych."
+    },
+    {
+      "question": "Kontekst żądania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rozmiar puli, optymalizacja zapytań",
+        "B": "Osobna pula = liczba rdzeni, skalowanie",
+        "C": "Semafor / bulkhead",
+        "D": "Propagacja kontekstu (Micrometer context-propagation, ScopedValue)"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontekst.",
+      "code": "MDC/trace gubi się w zadaniach na wątkach wirtualnych."
+    },
+    {
+      "question": "@Async i wątki wirtualne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Boot przełącza executor na wirtualny",
+        "B": "Brak limitu współbieżności (wcześniej pula 200)",
+        "C": "Praca CPU-bound",
+        "D": "Wąskim gardłem jest pula JDBC"
+      },
+      "correct": "A",
+      "explanation": "Spring.",
+      "code": "Zadania @Async nagle bez limitu."
+    },
+    {
+      "question": "@Async i wątki wirtualne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba równoczesnych wywołań",
+        "B": "hikaricp.connections.pending",
+        "C": "Liczba równoległych zadań",
+        "D": "Profil CPU"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring.",
+      "code": "Zadania @Async nagle bez limitu."
+    },
+    {
+      "question": "@Async i wątki wirtualne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rozmiar puli, optymalizacja zapytań",
+        "B": "Własny limit",
+        "C": "Osobna pula = liczba rdzeni, skalowanie",
+        "D": "Semafor / bulkhead"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring.",
+      "code": "Zadania @Async nagle bez limitu."
+    },
+    {
+      "question": "Testy obciążeniowe bez rozróżnienia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test tylko I/O bez DB",
+        "B": "Wąskim gardłem jest pula JDBC",
+        "C": "Praca CPU-bound",
+        "D": "Brak limitu współbieżności (wcześniej pula 200)"
+      },
+      "correct": "A",
+      "explanation": "Metodologia.",
+      "code": "Test pokazuje „szybciej”, produkcja nie."
+    },
+    {
+      "question": "Testy obciążeniowe bez rozróżnienia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil CPU",
+        "B": "Liczba równoczesnych wywołań",
+        "C": "hikaricp.connections.pending",
+        "D": "Profil ruchu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Metodologia.",
+      "code": "Test pokazuje „szybciej”, produkcja nie."
+    },
+    {
+      "question": "Testy obciążeniowe bez rozróżnienia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobna pula = liczba rdzeni, skalowanie",
+        "B": "Semafor / bulkhead",
+        "C": "Testy I/O, DB, CPU jak w laboratorium",
+        "D": "Rozmiar puli, optymalizacja zapytań"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Metodologia.",
+      "code": "Test pokazuje „szybciej”, produkcja nie."
+    },
+    {
+      "question": "Kontenery z limitem CPU — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wiele wątków walczy o 2 rdzenie (CFS)",
+        "B": "Wąskim gardłem jest pula JDBC",
+        "C": "Praca CPU-bound",
+        "D": "Brak limitu współbieżności (wcześniej pula 200)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: /cpu.",
+      "code": "Wątki platformowe gorzej znoszą limit CPU."
+    },
+    {
+      "question": "Kontenery z limitem CPU — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba równoczesnych wywołań",
+        "B": "Throttling metryki",
+        "C": "Profil CPU",
+        "D": "hikaricp.connections.pending"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /cpu.",
+      "code": "Wątki platformowe gorzej znoszą limit CPU."
+    },
+    {
+      "question": "Kontenery z limitem CPU — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Semafor / bulkhead",
+        "B": "Osobna pula = liczba rdzeni, skalowanie",
+        "C": "Rozmiar puli, optymalizacja zapytań",
+        "D": "Rozmiar pul do CPU, wirtualne dla I/O"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /cpu.",
+      "code": "Wątki platformowe gorzej znoszą limit CPU."
+    },
+    {
+      "question": "W którym JDK wątki wirtualne są finalne?",
+      "options": {
+        "A": "25",
+        "B": "11",
+        "C": "21 (JEP 444)",
+        "D": "17"
+      },
+      "correct": "C",
+      "explanation": "JEP 444."
+    },
+    {
+      "question": "Co dzieje się z wątkiem wirtualnym przy blokującym I/O?",
+      "options": {
+        "A": "Przechodzi do jądra",
+        "B": "Odmontowuje się z nośnika, który wykonuje inne zadania",
+        "C": "Blokuje nośnik zawsze",
+        "D": "Kończy się"
+      },
+      "correct": "B",
+      "explanation": "Model."
+    },
+    {
+      "question": "Ile jest domyślnie wątków nośnych?",
+      "options": {
+        "A": "Tyle, ile rdzeni (parallelism)",
+        "B": "Bez limitu",
+        "C": "Jeden",
+        "D": "200"
+      },
+      "correct": "A",
+      "explanation": "ForkJoinPool."
+    },
+    {
+      "question": "Którą właściwością włącza się wątki wirtualne w Spring Boot?",
+      "options": {
+        "A": "server.tomcat.virtual=true",
+        "B": "spring.virtual=on",
+        "C": "jdk.virtual=true",
+        "D": "spring.threads.virtual.enabled=true"
+      },
+      "correct": "D",
+      "explanation": "Boot 3.2+."
+    },
+    {
+      "question": "Ile trwało 400 żądań /io na 50 wątkach platformowych?",
+      "options": {
+        "A": "2,6 s",
+        "B": "40 s",
+        "C": "8,8 s",
+        "D": "1,0 s"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile trwało 400 żądań /io na wątkach wirtualnych?",
+      "options": {
+        "A": "2,6 s",
+        "B": "8,8 s",
+        "C": "0,1 s",
+        "D": "40 s"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Dlaczego /db nie przyspieszył?",
+      "options": {
+        "A": "Bo PostgreSQL nie obsługuje wątków wirtualnych",
+        "B": "Bo JDBC jest reaktywne",
+        "C": "Przypadek",
+        "D": "Pula Hikari 10 ogranicza do ok. 50 zapytań/s"
+      },
+      "correct": "D",
+      "explanation": "Zasób."
+    },
+    {
+      "question": "Czy wątki wirtualne przyspieszają pracę CPU?",
+      "options": {
+        "A": "Tak, 2×",
+        "B": "Nie",
+        "C": "Tak, 10×",
+        "D": "Tylko na JDK 25"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: /cpu."
+    },
+    {
+      "question": "Czym jest pinning?",
+      "options": {
+        "A": "Rodzaj blokady SQL",
+        "B": "Wątek wirtualny nie może się odmontować i blokuje nośnik",
+        "C": "Błąd GC",
+        "D": "Przypięcie wątku do rdzenia"
+      },
+      "correct": "B",
+      "explanation": "Definicja."
+    },
+    {
+      "question": "Ile trwało 100 × sleep 100 ms w synchronized na JDK 21 (4 nośniki)?",
+      "options": {
+        "A": "2545 ms",
+        "B": "100 ms",
+        "C": "10 s",
+        "D": "150 ms"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile trwało to samo na JDK 25?",
+      "options": {
+        "A": "10 s",
+        "B": "1 ms",
+        "C": "2545 ms",
+        "D": "150 ms"
+      },
+      "correct": "D",
+      "explanation": "JEP 491."
+    },
+    {
+      "question": "Który JEP usunął pinning przy synchronized?",
+      "options": {
+        "A": "JEP 444",
+        "B": "JEP 425",
+        "C": "JEP 491 (JDK 24)",
+        "D": "JEP 506"
+      },
+      "correct": "C",
+      "explanation": "JDK 24."
+    },
+    {
+      "question": "Co wypisał jdk.tracePinnedThreads na JDK 21?",
+      "options": {
+        "A": "Nic",
+        "B": "reason:MONITOR",
+        "C": "OutOfMemoryError",
+        "D": "reason:NATIVE"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Które zdarzenie JFR wskazuje pinning?",
+      "options": {
+        "A": "jdk.ThreadSleep",
+        "B": "jdk.GCPhasePause",
+        "C": "jdk.SocketRead",
+        "D": "jdk.VirtualThreadPinned"
+      },
+      "correct": "D",
+      "explanation": "JFR."
+    },
+    {
+      "question": "Czy łączyć wątki wirtualne w pule?",
+      "options": {
+        "A": "Nie — tworzy się nowy na każde zadanie",
+        "B": "Tak, zawsze",
+        "C": "Tylko w Springu",
+        "D": "Tak, po 200"
+      },
+      "correct": "A",
+      "explanation": "Tanie."
+    },
+    {
+      "question": "Czym ograniczać współbieżność przy wątkach wirtualnych?",
+      "options": {
+        "A": "Nie trzeba",
+        "B": "Rozmiarem puli wątków wirtualnych",
+        "C": "Semaforem / bulkheadem",
+        "D": "Priorytetami"
+      },
+      "correct": "C",
+      "explanation": "Limity."
+    },
+    {
+      "question": "Co zastępuje ThreadLocal dla kontekstu w JDK 25?",
+      "options": {
+        "A": "ScopedValue",
+        "B": "volatile",
+        "C": "InheritableThreadLocal zawsze",
+        "D": "static"
+      },
+      "correct": "A",
+      "explanation": "JEP 506."
+    },
+    {
+      "question": "Jak zrobić zrzut wątków wirtualnych?",
+      "options": {
+        "A": "kill -3 wystarczy zawsze",
+        "B": "jmap",
+        "C": "jcmd <pid> Thread.dump_to_file -format=json",
+        "D": "jstack -l"
+      },
+      "correct": "C",
+      "explanation": "Diagnoza."
+    },
+    {
+      "question": "Która właściwość Tomcata trzeba było podnieść przy 400 połączeniach?",
+      "options": {
+        "A": "server.tomcat.threads.max",
+        "B": "server.tomcat.accept-count",
+        "C": "server.shutdown",
+        "D": "server.port"
+      },
+      "correct": "B",
+      "explanation": "Backlog."
+    },
+    {
+      "question": "Czy wątki wirtualne są demonami?",
+      "options": {
+        "A": "Tylko na Linuksie",
+        "B": "Nie",
+        "C": "Konfigurowalne setDaemon",
+        "D": "Tak, zawsze"
+      },
+      "correct": "D",
+      "explanation": "API."
+    },
+    {
+      "question": "Teoretyczny czas na 50 wątkach?",
+      "options": {
+        "A": "≈ 8 s",
+        "B": "50 s",
+        "C": "0,4 s",
+        "D": "1 s"
+      },
+      "correct": "A",
+      "explanation": "400/50 × 1 s.",
+      "code": "Wyniki /io: platformowe 8,8 s, 45 żądań/s, p50 5,3 s, p99 8,7 s, błędów 0; wirtualne 2,6 s, 155 żądań/s, p50 1,8 s, p99 2,5 s, błędów 0. Wyprowadź teoretyczny czas dla obu wariantów i wyjaśnij różnicę między teorią a pomiarem dla wątków wirtualnych."
+    },
+    {
+      "question": "Co ogranicza wariant wirtualny?",
+      "options": {
+        "A": "Pula JDBC",
+        "B": "Nawiązywanie połączeń i klient HTTP",
+        "C": "GC",
+        "D": "Liczba wątków"
+      },
+      "correct": "B",
+      "explanation": "Kolejne gardło.",
+      "code": "Wyniki /io: platformowe 8,8 s, 45 żądań/s, p50 5,3 s, p99 8,7 s, błędów 0; wirtualne 2,6 s, 155 żądań/s, p50 1,8 s, p99 2,5 s, błędów 0. Wyprowadź teoretyczny czas dla obu wariantów i wyjaśnij różnicę między teorią a pomiarem dla wątków wirtualnych."
+    },
+    {
+      "question": "Maksymalna przepustowość?",
+      "options": {
+        "A": "10",
+        "B": "200",
+        "C": "500",
+        "D": "50 zapytań/s"
+      },
+      "correct": "D",
+      "explanation": "10/0,2.",
+      "code": "/db: 4,3 s, 46 żądań/s, p50 2,3 s, p99 4,2 s, błędów 0 vs 4,3 s, 46 żądań/s, p50 2,3 s, p99 4,3 s, błędów 0. Policz maksymalną przepustowość z prawa Little’a i zaproponuj trzy sposoby jej zwiększenia (z ograniczeniami)."
+    },
+    {
+      "question": "Gdzie czekają żądania przy wątkach wirtualnych?",
+      "options": {
+        "A": "W kolejce Tomcata",
+        "B": "W DNS",
+        "C": "W kolejce do puli Hikari",
+        "D": "Nigdzie"
+      },
+      "correct": "C",
+      "explanation": "Przeniesiona kolejka.",
+      "code": "/db: 4,3 s, 46 żądań/s, p50 2,3 s, p99 4,2 s, błędów 0 vs 4,3 s, 46 żądań/s, p50 2,3 s, p99 4,3 s, błędów 0. Policz maksymalną przepustowość z prawa Little’a i zaproponuj trzy sposoby jej zwiększenia (z ograniczeniami)."
+    },
+    {
+      "question": "Dlaczego 2,5 s na JDK 21?",
+      "options": {
+        "A": "GC",
+        "B": "Tylko 4 nośniki, każdy zablokowany 100 ms",
+        "C": "DNS",
+        "D": "Sleep trwa 2,5 s"
+      },
+      "correct": "B",
+      "explanation": "100/4 × 0,1.",
+      "code": "Pinning: JDK 21 synchronized 2545 ms, ReentrantLock 133 ms; JDK 25 150 / 109 ms; trace „VirtualThread[#22]/runnable@ForkJoinPool-1-worker-1 reason:MONITOR”. Wyjaśnij liczby i zaplanuj audyt aplikacji na JDK 21."
+    },
+    {
+      "question": "Co zmienił JEP 491?",
+      "options": {
+        "A": "Dodał nośniki",
+        "B": "Wyłączył JFR",
+        "C": "synchronized nie przypina wątku wirtualnego",
+        "D": "Usunął synchronized"
+      },
+      "correct": "C",
+      "explanation": "JDK 24.",
+      "code": "Pinning: JDK 21 synchronized 2545 ms, ReentrantLock 133 ms; JDK 25 150 / 109 ms; trace „VirtualThread[#22]/runnable@ForkJoinPool-1-worker-1 reason:MONITOR”. Wyjaśnij liczby i zaplanuj audyt aplikacji na JDK 21."
+    },
+    {
+      "question": "Ile równoczesnych żądań średnio?",
+      "options": {
+        "A": "Około 460",
+        "B": "500",
+        "C": "92",
+        "D": "200"
+      },
+      "correct": "A",
+      "explanation": "500 × 0,92.",
+      "code": "Serwis woła 3 partnerów sekwencyjnie (300 ms każdy) i bazę (20 ms przez pulę 20). Ruch 500 żądań/s. Policz potrzebne wątki platformowe, oceń, co da migracja na wątki wirtualne, i jakie limity dodasz."
+    },
+    {
+      "question": "Ile równoczesnych wywołań dostaje każdy partner?",
+      "options": {
+        "A": "500",
+        "B": "460",
+        "C": "30",
+        "D": "Około 150"
+      },
+      "correct": "D",
+      "explanation": "500 × 0,3.",
+      "code": "Serwis woła 3 partnerów sekwencyjnie (300 ms każdy) i bazę (20 ms przez pulę 20). Ruch 500 żądań/s. Policz potrzebne wątki platformowe, oceń, co da migracja na wątki wirtualne, i jakie limity dodasz."
+    },
+    {
+      "question": "Co jest nowym sygnałem przeciążenia?",
+      "options": {
+        "A": "Kolejki do zasobów (pending pul)",
+        "B": "Uptime",
+        "C": "Liczba wątków Tomcata",
+        "D": "Rozmiar JAR"
+      },
+      "correct": "A",
+      "explanation": "Zasoby.",
+      "code": "Po migracji na wątki wirtualne monitoring „aktywne wątki Tomcata” stał się bezużyteczny. Zaprojektuj nowy zestaw metryk i alertów przeciążenia."
+    },
+    {
+      "question": "Co może oznaczać rosnąca liczba wątków wirtualnych przy stałym ruchu?",
+      "options": {
+        "A": "Lepszą wydajność",
+        "B": "Nic",
+        "C": "Wiszące operacje bez timeoutów",
+        "D": "GC"
+      },
+      "correct": "C",
+      "explanation": "Timeouty.",
+      "code": "Po migracji na wątki wirtualne monitoring „aktywne wątki Tomcata” stał się bezużyteczny. Zaprojektuj nowy zestaw metryk i alertów przeciążenia."
+    },
+    {
+      "question": "Co zrobić z niekrytycznymi rekomendacjami po deadline?",
+      "options": {
+        "A": "Ponowić 3 razy",
+        "B": "Anulować i użyć pustej listy",
+        "C": "Czekać bez limitu",
+        "D": "Zwrócić 500"
+      },
+      "correct": "B",
+      "explanation": "Degradacja.",
+      "code": "Przepisz fan-out do trzech usług (ceny, stan magazynu, rekomendacje) na wątki wirtualne z deadline’em 500 ms dla całości i anulowaniem pozostałych przy błędzie krytycznej usługi."
+    },
+    {
+      "question": "Jak anulować pozostałe zadania?",
+      "options": {
+        "A": "Thread.stop",
+        "B": "Nie da się",
+        "C": "System.exit",
+        "D": "future.cancel(true) / zakończenie scope"
+      },
+      "correct": "D",
+      "explanation": "Anulowanie.",
+      "code": "Przepisz fan-out do trzech usług (ceny, stan magazynu, rekomendacje) na wątki wirtualne z deadline’em 500 ms dla całości i anulowaniem pozostałych przy błędzie krytycznej usługi."
+    },
+    {
+      "question": "Dlaczego ThreadLocal jest problemem?",
+      "options": {
+        "A": "Jest wolny",
+        "B": "Nie działa z wątkami wirtualnymi",
+        "C": "Każdy z wielu krótkich wątków tworzy własną kopię",
+        "D": "Wymaga synchronized"
+      },
+      "correct": "C",
+      "explanation": "Liczba wątków.",
+      "code": "Aplikacja na wątkach wirtualnych ma rosnące zużycie sterty. Zrzut pokazuje miliony byte[1048576] trzymanych przez ThreadLocalMap. Wyjaśnij i napraw."
+    },
+    {
+      "question": "Czym zastąpić kontekst żądania?",
+      "options": {
+        "A": "volatile",
+        "B": "ScopedValue",
+        "C": "System.setProperty",
+        "D": "static"
+      },
+      "correct": "B",
+      "explanation": "JDK 25.",
+      "code": "Aplikacja na wątkach wirtualnych ma rosnące zużycie sterty. Zrzut pokazuje miliony byte[1048576] trzymanych przez ThreadLocalMap. Wyjaśnij i napraw."
+    },
+    {
+      "question": "Który model dla agregatora REST na JDK 25?",
+      "options": {
+        "A": "MVC na wątkach wirtualnych",
+        "B": "MVC z pulą 1000 wątków",
+        "C": "UDP",
+        "D": "Surowe NIO"
+      },
+      "correct": "A",
+      "explanation": "Prostota + skalowanie.",
+      "code": "Porównaj dla nowego serwisu agregującego dane z 5 API: Spring MVC na wątkach wirtualnych, WebFlux, MVC na wątkach platformowych z dużą pulą. Kryteria: kod, skalowanie I/O, debugowanie, ryzyka."
+    },
+    {
+      "question": "Kiedy WebFlux?",
+      "options": {
+        "A": "Zawsze",
+        "B": "Dla JDBC",
+        "C": "Dla CPU",
+        "D": "Strumieniowanie i backpressure"
+      },
+      "correct": "D",
+      "explanation": "Uzasadnienie.",
+      "code": "Porównaj dla nowego serwisu agregującego dane z 5 API: Spring MVC na wątkach wirtualnych, WebFlux, MVC na wątkach platformowych z dużą pulą. Kryteria: kod, skalowanie I/O, debugowanie, ryzyka."
+    },
+    {
+      "question": "Który scenariusz pokaże zysk?",
+      "options": {
+        "A": "CPU",
+        "B": "I/O z wolnym partnerem",
+        "C": "DB przez małą pulę",
+        "D": "Brak ruchu"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Zaprojektuj test obciążeniowy „przed i po migracji” na wzór Performance Lab: scenariusze, metryki, kryteria akceptacji."
+    },
+    {
+      "question": "Jakie zdarzenie JFR monitorować?",
+      "options": {
+        "A": "jdk.VirtualThreadPinned",
+        "B": "jdk.ClassLoad",
+        "C": "jdk.CPULoad",
+        "D": "jdk.GarbageCollection tylko"
+      },
+      "correct": "A",
+      "explanation": "Pinning.",
+      "code": "Zaprojektuj test obciążeniowy „przed i po migracji” na wzór Performance Lab: scenariusze, metryki, kryteria akceptacji."
+    },
+    {
+      "question": "Co ogranicza /cpu?",
+      "options": {
+        "A": "Sieć",
+        "B": "Liczba wątków",
+        "C": "Liczba rdzeni (2)",
+        "D": "Pula JDBC"
+      },
+      "correct": "C",
+      "explanation": "CPU.",
+      "code": "Wyjaśnij wynik CPU: platformowe 3,3 s, 24 żądań/s, p50 2,4 s, p99 3,2 s, błędów 0, wirtualne 7,8 s, 10 żądań/s, p50 4,0 s, p99 7,8 s, błędów 0 (kontener 2 CPU, Tomcat 50 wątków). Dlaczego wariant wirtualny nie był gorszy, a mimo to wątki wirtualne „nie przyspieszają CPU”?"
+    },
+    {
+      "question": "Skąd mniejszy narzut wątków wirtualnych przy CPU?",
+      "options": {
+        "A": "Szybszy JIT",
+        "B": "HTTP/2",
+        "C": "Mniejszy GC",
+        "D": "Nośników tyle, ile rdzeni — mniej przełączania"
+      },
+      "correct": "D",
+      "explanation": "Pula ≈ rdzenie.",
+      "code": "Wyjaśnij wynik CPU: platformowe 3,3 s, 24 żądań/s, p50 2,4 s, p99 3,2 s, błędów 0, wirtualne 7,8 s, 10 żądań/s, p50 4,0 s, p99 7,8 s, błędów 0 (kontener 2 CPU, Tomcat 50 wątków). Dlaczego wariant wirtualny nie był gorszy, a mimo to wątki wirtualne „nie przyspieszają CPU”?"
+    }
+  ]
 }
