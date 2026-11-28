@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "„javax.net.ssl.SSLHandshakeException” — i co dalej",
+      "body": "To jeden z najczęstszych wyjątków w logach backendu Javy i jeden z najbardziej mylących, bo pod jedną nazwą kryje się kilkanaście przyczyn po obu stronach połączenia: brak zaufania, brak certyfikatu pośredniego, wygaśnięcie, zła nazwa, zły cel klucza, niezgodne wersje, brak wspólnych szyfrów, brak certyfikatu klienta przy mTLS. Każda wymaga naprawy gdzie indziej — i żadna nie powinna kończyć się wyłączeniem weryfikacji.\n\nW tej lekcji zbudujesz drzewo decyzji diagnostyki: od komunikatu wyjątku i kodu alertu, przez openssl s_client -showcerts -servername, po javax.net.debug. Laboratorium uruchamia dziesięć serwerów (osiem zepsutych na różne sposoby) i łączy się z nimi prawdziwym klientem JDK 25.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Dwie rodziny błędów: weryfikacja i negocjacja",
+      "body": "Błędy weryfikacji powstają po stronie, która sprawdza certyfikat (zwykle klient): PKIX path building failed (brak ścieżki do zaufanego CA), validity check failed (czas), No subject alternative DNS name matching (nazwa), Extended key usage does not permit (cel klucza). W komunikacie JSSE w nawiasie jest alert, który klient wysyła drugiej stronie: (certificate_unknown), (certificate_expired).\n\nBłędy negocjacji wynikają z niezgodnej konfiguracji: Received fatal alert: protocol_version (brak wspólnej wersji), handshake_failure (brak wspólnego zestawu szyfrów, grupy lub algorytmu podpisu), certificate_required/bad_certificate (serwer żąda certyfikatu klienta). „Received fatal alert” znaczy: to druga strona przerwała — przyczyny szukaj w jej logach i konfiguracji.",
+      "code": null,
+      "image": "netsec/ns07-08-1.svg",
+      "imageAlt": "Dwie rodziny błędów. Weryfikacja (JVM): PKIX, validity: nazwa, EKU: (certificate_unknown). Negocjacja: protocol_version: handshake_failure: Received fatal alert. mTLS: certificate_required: bad_certificate: unknown_ca. „Received fatal alert” = przerwała druga strona."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Lekarz i wynik badania",
+      "body": "„Ból brzucha” to objaw, nie diagnoza — może to być wyrostek, zatrucie albo stres. SSLHandshakeException to taki objaw. Lekarz najpierw ustala, gdzie boli (która strona przerwała: „Received fatal alert” — druga strona; brak tej frazy — Twoja strona odrzuciła), potem zleca badania (openssl s_client, javax.net.debug) i dopiero wtedy leczy. „Trust all” to podanie środka przeciwbólowego na zapalenie wyrostka: objaw znika, problem zostaje.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Dziesięć serwerów, jeden klient JDK",
+      "body": "Sonda TlsProbe.java (SSLSocket z weryfikacją nazwy, truststore z root CA laboratorium) łączy się z serwerami:\n\npoprawny serwer                             OK TLSv1.3 TLS_AES_256_GCM_SHA384 read=120\nsamopodpisany certyfikat                    FAIL SSLHandshakeException: (certificate_unknown) PKIX path building failed: unable to find valid certificatio\nbrak certyfikatu pośredniego                FAIL SSLHandshakeException: (certificate_unknown) PKIX path building failed: unable to find valid certificatio\ncertyfikat wygasły                          FAIL SSLHandshakeException: (certificate_expired) PKIX path validation failed: validity check failed\nnazwa spoza SAN                             FAIL SSLHandshakeException: (certificate_unknown) No subject alternative DNS name matching api.atlas.test foun\nEKU tylko clientAuth                        FAIL SSLHandshakeException: (certificate_unknown) Extended key usage does not permit use for TLS server authen\nserwer tylko TLS 1.2, klient tylko 1.3      FAIL SSLHandshakeException: (protocol_version) Received fatal alert: protocol_version\nbrak wspólnego zestawu szyfrów              FAIL SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure\nserwer wymaga mTLS, klient bez certyfikatu  FAIL SSLHandshakeException: (certificate_required) Received fatal alert: certificate_required\nmTLS z certyfikatem klienta                 OK TLSv1.3 TLS_AES_256_GCM_SHA384 read=120\n\nZwróć uwagę na nawiasy: (certificate_unknown) i (certificate_expired) to alerty wysłane przez klienta po odrzuceniu certyfikatu; (protocol_version), (handshake_failure) i (certificate_required) to alerty odebrane od serwera. Dwa pierwsze błędy mają identyczny komunikat (PKIX), choć przyczyny są różne — rozróżni je dopiero openssl s_client -showcerts.",
+      "code": null,
+      "image": "netsec/ns07-08-2.svg",
+      "imageAlt": "Dziesięć serwerów. OK: poprawny serwer: mTLS z certyfikatem: TLS 1.3. JVM odrzuca: PKIX ×2, validity: nazwa, EKU: certificate_unknown. Serwer odrzuca: protocol_version: handshake_failure: certificate_required. Prawdziwe komunikaty JDK 25 z laboratorium."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Narzędzia: openssl s_client i javax.net.debug",
+      "body": "openssl s_client pokazuje, co naprawdę wysyła serwer: łańcuch, daty, nazwy, wynegocjowaną wersję i szyfr. javax.net.debug pokazuje, co z tym zrobiła JVM.",
+      "code": "# 1. Co wysyła serwer? (łańcuch, SAN, daty) — zawsze z -servername (SNI)\nopenssl s_client -connect api.atlas.test:443 -servername api.atlas.test -showcerts </dev/null\n#   Certificate chain: 0 s:CN=api.atlas.test  i:CN=Atlas Issuing  (czy jest 1 s:CN=Atlas Issuing?)\n#   Verify return code: 20 (unable to get local issuer certificate)\nopenssl s_client ... | openssl x509 -noout -dates -ext subjectAltName,extendedKeyUsage\n\n# 2. Wersje i szyfry\nopenssl s_client -connect host:443 -tls1_3      # czy serwer mówi TLS 1.3?\nopenssl s_client -connect host:443 -tls1_2 -cipher ECDHE-RSA-AES128-GCM-SHA256\n\n# 3. mTLS: czy serwer prosi o certyfikat?\nopenssl s_client ... | grep -A3 'Acceptable client certificate CA names'\n\n# 4. Strona JVM\njava -Djavax.net.debug=ssl:handshake:verbose -jar app.jar 2>&1 | grep -E 'Produced|Consuming|alert|Exception'"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: osiem błędów, prawdziwe komunikaty",
+      "body": "Skrypt Pythona buduje openssl-em root i intermediate CA oraz certyfikaty (poprawny, wygasły, z inną nazwą, z EKU clientAuth, samopodpisany, certyfikat klienta), uruchamia serwery Pythona z jednym błędem każdy i dla każdego wywołuje sondę TlsProbe.java w JDK 25. Asercje sprawdzają, że każdy przypadek daje oczekiwany komunikat.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns07_08_debug_lab.py\n\npoprawny serwer                             OK TLSv1.3 TLS_AES_256_GCM_SHA384 read=120\nsamopodpisany certyfikat                    FAIL SSLHandshakeException: (certificate_unknown) PKIX path building failed: unable to find valid certificatio\nbrak certyfikatu pośredniego                FAIL SSLHandshakeException: (certificate_unknown) PKIX path building failed: unable to find valid certificatio\ncertyfikat wygasły                          FAIL SSLHandshakeException: (certificate_expired) PKIX path validation failed: validity check failed\nnazwa spoza SAN                             FAIL SSLHandshakeException: (certificate_unknown) No subject alternative DNS name matching api.atlas.test foun\nEKU tylko clientAuth                        FAIL SSLHandshakeException: (certificate_unknown) Extended key usage does not permit use for TLS server authen\nserwer tylko TLS 1.2, klient tylko 1.3      FAIL SSLHandshakeException: (protocol_version) Received fatal alert: protocol_version\nbrak wspólnego zestawu szyfrów              FAIL SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure\nserwer wymaga mTLS, klient bez certyfikatu  FAIL SSLHandshakeException: (certificate_required) Received fatal alert: certificate_required\nmTLS z certyfikatem klienta                 OK TLSv1.3 TLS_AES_256_GCM_SHA384 read=120\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Drzewo decyzji diagnostyki",
+      "body": "1. Czy w komunikacie jest „Received fatal alert”? Tak → przerwała druga strona; przejdź do 6. Nie → Twoja JVM odrzuciła certyfikat; przejdź do 2.\n2. PKIX path building failed → openssl s_client -showcerts: czy serwer wysyła intermediate? Nie → napraw serwer (fullchain). Tak → czy root jest w truststore aplikacji? Nie → dodaj CA do truststore (nie liść, nie trust all).\n3. validity check failed / CertificateExpiredException → daty certyfikatu i zegar (NTP) obu stron.\n4. No subject alternative … matching → SAN certyfikatu kontra nazwa, z którą się łączysz (adres IP? alias DNS? stara nazwa?).\n5. Extended key usage / basic constraints → certyfikat wystawiony do złego celu — nowy certyfikat.\n6. protocol_version → wersje po obu stronach (jdk.tls.disabledAlgorithms, setProtocols, konfiguracja serwera).\n7. handshake_failure → zestawy szyfrów, grupy, algorytmy podpisu, typ klucza (ECDSA vs RSA), SNI wymagane przez serwer.\n8. certificate_required / bad_certificate → mTLS: czy klient ma keystore z certyfikatem, którego CA zna serwer, i z EKU clientAuth.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "PKIX: dwie przyczyny, jeden komunikat",
+      "body": "„PKIX path building failed: unable to find valid certification path to requested target” oznacza, że JVM nie zbudowała ścieżki od certyfikatu serwera do żadnego certyfikatu w truststore. W laboratorium daje go zarówno serwer z certyfikatem samopodpisanym (CA nieznane klientowi), jak i serwer z poprawnym certyfikatem, który nie wysyła intermediate. Naprawa jest różna: w pierwszym przypadku albo serwer dostaje certyfikat z zaufanego CA, albo klient świadomie ufa temu CA; w drugim — wyłącznie serwer (fullchain).\n\nRozróżnienie: openssl s_client -showcerts -servername. Jeden certyfikat z issuer ≠ subject i bez kolejnego w łańcuchu → brak intermediate. Issuer = subject → samopodpisany. Łańcuch kompletny, a błąd nadal → truststore klienta nie zawiera właściwego roota (sprawdź javax.net.debug=ssl:trustmanager, którego pliku używa JVM).",
+      "code": null,
+      "image": "netsec/ns07-08-3.svg",
+      "imageAlt": "Drzewo decyzji. PKIX: s_client -showcerts: brak intermediate?: CA w truststore?. Czas / nazwa / cel: daty i NTP: SAN vs URL: EKU serverAuth. Alerty: wersje: szyfry, grupy, typ klucza: keystore klienta. Zawsze z hosta aplikacji i z tym samym SNI."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie naprawić — tabela odpowiedzialności",
+      "body": "Każdy błąd ma swoją stronę naprawy:\n• samopodpisany certyfikat → serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)\n• brak certyfikatu pośredniego → serwer (fullchain)\n• certyfikat wygasły → serwer (odnowienie, automatyzacja)\n• nazwa spoza SAN → serwer (certyfikat z właściwą nazwą) lub klient (właściwa nazwa)\n• EKU tylko clientAuth → serwer (certyfikat z EKU serverAuth)\n• serwer tylko TLS 1.2, klient tylko 1.3 → serwer (włączyć TLS 1.3) lub klient (dopuścić TLS 1.2)\n• brak wspólnego zestawu szyfrów → obie strony (wspólny zestaw ECDHE+AEAD, zgodny typ klucza)\n• serwer wymaga mTLS, klient bez certyfikatu → klient (keystore z certyfikatem klienta)\n\nPo stronie klienta Javy zmiany ograniczają się do: truststore (CA, nie liść), nazwy hosta, wersji i zestawów (tylko w kierunku bezpieczniejszym albo świadomy, udokumentowany wyjątek) i keystore przy mTLS. Wszystko inne — łańcuch, daty, SAN, EKU, wersje i szyfry serwera — naprawia właściciel serwera. Dobra notatka do zgłoszenia zawiera: pełny komunikat wyjątku, wynik openssl s_client -showcerts -servername, wersję JDK i fragment javax.net.debug.",
+      "code": null,
+      "image": "netsec/ns07-08-4.svg",
+      "imageAlt": "Gdzie naprawić. Serwer: fullchain, odnowienie: SAN, EKU: wersje, szyfry. Klient: truststore (CA): nazwa hosta: keystore przy mTLS. Nigdy: trust all: HostnameVerifier → true: odblokowanie TLS 1.0. Naprawa po właściwej stronie zamiast ukrywania objawu."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Naprawy, które ukrywają problem",
+      "body": "Trust all i HostnameVerifier zwracający true usuwają objaw każdego błędu weryfikacji — i otwierają drogę do ataku MITM. Usunięcie TLSv1 z jdk.tls.disabledAlgorithms „bo partner” osłabia całą JVM. Wydłużanie ważności certyfikatów wewnętrznych „żeby nie wygasały” zamiast automatyzacji. Wyłączanie weryfikacji nazwy dla adresów IP zamiast dodania IP do SAN lub łączenia po nazwie.\n\nDruga pułapka: diagnozowanie z innego miejsca niż aplikacja. Twój laptop ufa innemu zestawowi CA (system, przeglądarka), łączy się przez inny proxy i inny DNS. openssl s_client uruchamiaj z hosta lub poda aplikacji, z tym samym SNI; truststore sprawdzaj w tej samej JVM. Trzecia: błędy przejściowe — wygasający certyfikat na jednej z kilku instancji za load balancerem daje błędy co kilka żądań.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Alerty TLS jako język diagnostyki",
+      "body": "Alerty z RFC 8446 §6.2, które spotkasz najczęściej: handshake_failure (40) — brak wspólnych parametrów; bad_certificate (42) — certyfikat uszkodzony lub podpis niepoprawny; certificate_expired (45); certificate_unknown (46) — inny problem z certyfikatem (JSSE używa go dla PKIX i nazwy); unknown_ca (48); protocol_version (70); insufficient_security (71); internal_error (80); unrecognized_name (112) — serwer nie zna SNI; certificate_required (116) — TLS 1.3, brak certyfikatu klienta; no_application_protocol (120) — ALPN.\n\nW JDK alert jest widoczny w nawiasie komunikatu SSLHandshakeException, a w javax.net.debug jako „Received alert message” / „Fatal (…)”. Po stronie Pythona, nginx czy OpenSSL te same nazwy pojawiają się w logach — dzięki temu porównasz obie strony połączenia.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Typowe „poprawki” z historii zgłoszeń",
+      "body": "Każda z nich zamyka zgłoszenie i otwiera incydent.",
+      "code": "// PKIX? wyłączmy weryfikację\nHttpsURLConnection.setDefaultSSLSocketFactory(trustAllContext.getSocketFactory());\nHttpsURLConnection.setDefaultHostnameVerifier((h, s) -> true);\n\n# protocol_version? odblokujmy stare protokoły dla całej JVM\njdk.tls.disabledAlgorithms=SSLv3, RC4\n\n# certificate_expired? certyfikat wewnętrzny na 10 lat\nopenssl x509 -req -days 3650 ...\n\n# No subject alternative names matching IP address? łączmy się bez weryfikacji\ncurl -k https://10.1.30.5/api"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Diagnoza i naprawa po właściwej stronie",
+      "body": "Zgłoszenie z dowodami, naprawa na serwerze lub w truststore aplikacji i test w CI, który wykryje regresję.",
+      "code": "ZGŁOSZENIE TLS-482\nBłąd: SSLHandshakeException: (certificate_unknown) PKIX path building failed\nJDK: 25.0.5, host: reports-api-7d9f (pod), SNI: api.partner.test\nopenssl s_client -connect api.partner.test:443 -servername api.partner.test -showcerts\n  0 s:CN=api.partner.test  i:CN=Partner Issuing CA 2   ← brak certyfikatu 1 (intermediate)\n  Verify return code: 20 (unable to get local issuer certificate)\nWniosek: serwer partnera nie wysyła intermediate. Naprawa po stronie partnera: fullchain.\nTymczasowo: brak obejścia (trust all niedozwolone); ponawianie z alertem.\n\n# test w CI (po naprawie)\nopenssl s_client -connect api.partner.test:443 -servername api.partner.test -verify_return_error </dev/null"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "„Received fatal alert” — przerwała druga strona; brak tej frazy — Twoja JVM odrzuciła certyfikat. PKIX = brak ścieżki (brak intermediate albo nieznane CA — rozróżnia openssl s_client -showcerts), validity = czas, „No subject alternative” = nazwa, „Extended key usage” = cel klucza, protocol_version = wersje, handshake_failure = szyfry/grupy/podpisy, certificate_required = brak certyfikatu klienta przy mTLS. Diagnozuj z miejsca aplikacji, z tym samym SNI, i naprawiaj po właściwej stronie — nigdy przez wyłączenie weryfikacji.\n\nŹródła:\nRFC 8446 §6 Alert Protocol — https://www.rfc-editor.org/rfc/rfc8446.html#section-6\nJSSE Reference Guide: Debugging — https://docs.oracle.com/en/java/javase/25/security/java-secure-socket-extension-jsse-reference-guide.html\nOpenSSL s_client — https://docs.openssl.org/3.2/man1/openssl-s_client/\nOracle: Troubleshooting TLS — https://docs.oracle.com/en/java/javase/25/security/troubleshooting-security.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "PKIX tylko na produkcji — przygotuj analizę i test poprawki.\nNa stagingu działa, na produkcji PKIX path building failed do tego samego API.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Diagnozuj z miejsca aplikacji.",
+      "solution": "Wniosek: Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem.\nSprawdzenie: openssl s_client -showcerts -servername z hosta produkcyjnego.\nOdbiór: Ten sam łańcuch na wszystkich instancjach i proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak intermediate po odnowieniu — przygotuj analizę i test poprawki.\nPo odnowieniu certyfikatu klienci Java zgłaszają PKIX, przeglądarki działają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Nowy certyfikat wdrożony bez pliku fullchain.\nSprawdzenie: Policzyć certyfikaty w łańcuchu s_client.\nOdbiór: Wdrożenie fullchain i test -verify_return_error w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Samopodpisany certyfikat testowy — przygotuj analizę i test poprawki.\nIntegracja z nowym dostawcą zgłasza PKIX na środowisku testowym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie trust all.",
+      "solution": "Wniosek: Dostawca używa certyfikatu samopodpisanego.\nSprawdzenie: Sprawdzić issuer = subject w s_client.\nOdbiór: Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wygasł w nocy — przygotuj analizę i test poprawki.\nO 01:00 wszystkie wywołania do bramy płatności padają z certificate_expired.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: validity check failed.",
+      "solution": "Wniosek: Certyfikat serwera wygasł.\nSprawdzenie: openssl x509 -dates certyfikatu z s_client.\nOdbiór: Odnowienie i alert 14 dni przed wygaśnięciem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zegar klienta — przygotuj analizę i test poprawki.\nKlient zgłasza certificate not yet valid, choć certyfikat wystawiono wczoraj.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Czas to infrastruktura.",
+      "solution": "Wniosek: Zegar maszyny klienta jest cofnięty.\nSprawdzenie: Porównać date z NTP i notBefore.\nOdbiór: NTP na wszystkich hostach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stara nazwa w konfiguracji — przygotuj analizę i test poprawki.\nKlient łączy się z old-api.atlas.test, a nowy certyfikat ma tylko api.atlas.test.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: nazwa spoza SAN.",
+      "solution": "Wniosek: Nazwa w konfiguracji nie jest w SAN.\nSprawdzenie: Porównać nazwę z SAN.\nOdbiór: Konfiguracja z aktualną nazwą lub obie nazwy w SAN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Połączenie po IP — przygotuj analizę i test poprawki.\nKlient Java zgłasza No subject alternative names matching IP address.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie wyłączaj weryfikacji.",
+      "solution": "Wniosek: Połączenie po adresie IP bez IP w SAN.\nSprawdzenie: Sprawdzić URL w konfiguracji.\nOdbiór: Łączenie po nazwie DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat klienta na serwerze — przygotuj analizę i test poprawki.\nSerwer używa certyfikatu z EKU clientAuth i klienci go odrzucają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: EKU.",
+      "solution": "Wniosek: EKU nie obejmuje serverAuth.\nSprawdzenie: openssl x509 -ext extendedKeyUsage.\nOdbiór: Certyfikat serwera z serverAuth.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient tylko TLS 1.3 — przygotuj analizę i test poprawki.\nPo ustawieniu klienta na TLS 1.3 integracja ze starym serwerem dostaje protocol_version.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Serwer obsługuje maksymalnie TLS 1.2.\nSprawdzenie: openssl s_client -tls1_3 i -tls1_2.\nOdbiór: Aktualizacja serwera lub dopuszczenie TLS 1.2 dla tej integracji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak wspólnych szyfrów — przygotuj analizę i test poprawki.\nKlient z listą tylko ECDSA dostaje handshake_failure od serwera z kluczem RSA.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Zestawy klienta nie pasują do typu klucza serwera.\nSprawdzenie: Porównać zestawy klienta i typ klucza w certyfikacie.\nOdbiór: Wspólne zestawy ECDHE+AEAD dla RSA i ECDSA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "mTLS bez keystore — przygotuj analizę i test poprawki.\nPo włączeniu mTLS na bramie klient dostaje certificate_required.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Klient nie wysyła certyfikatu.\nSprawdzenie: Sprawdzić konfigurację keystore klienta i javax.net.debug (CertificateRequest).\nOdbiór: Keystore z certyfikatem klienta od CA znanego bramie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat klienta od innego CA — przygotuj analizę i test poprawki.\nKlient wysyła certyfikat, a serwer odpowiada unknown_ca lub bad_certificate.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 07/09.",
+      "solution": "Wniosek: Serwer nie ufa CA certyfikatu klienta.\nSprawdzenie: Sprawdzić „Acceptable client certificate CA names”.\nOdbiór: Certyfikat klienta z CA akceptowanego przez serwer.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Losowe błędy co kilka żądań — przygotuj analizę i test poprawki.\nCo trzecie żądanie kończy się certificate_expired.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Błędy przejściowe.",
+      "solution": "Wniosek: Jedna z instancji za load balancerem ma stary certyfikat.\nSprawdzenie: Sprawdzić certyfikat na każdej instancji osobno.\nOdbiór: Wszystkie instancje z odnowionym certyfikatem, monitoring per instancja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "unrecognized_name — przygotuj analizę i test poprawki.\nSerwer odpowiada alertem unrecognized_name.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Alert 112.",
+      "solution": "Wniosek: Serwer nie zna nazwy z SNI.\nSprawdzenie: Sprawdzić konfigurację server_name / SNI serwera.\nOdbiór: Serwer skonfigurowany dla tej nazwy lub klient używa właściwej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Trust all w hotfixie — przygotuj analizę i test poprawki.\nHotfix z produkcji zawiera TrustManager bez weryfikacji „tymczasowo”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: diagnoza zamiast obejścia.",
+      "solution": "Wniosek: Ukrycie objawu i otwarcie MITM.\nSprawdzenie: Wyszukać w kodzie implementacje X509TrustManager.\nOdbiór: Usunięcie, właściwa naprawa, reguła w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Inny truststore niż sądzisz — przygotuj analizę i test poprawki.\nDodanie CA do pliku nic nie zmienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 07/07.",
+      "solution": "Wniosek: JVM ładuje inny truststore (właściwość, JAVA_TOOL_OPTIONS).\nSprawdzenie: javax.net.debug=ssl:trustmanager.\nOdbiór: Jedna jawna konfiguracja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Proxy firmowy z inspekcją — przygotuj analizę i test poprawki.\nNa laptopach deweloperów wszystkie połączenia Java zgłaszają PKIX.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Issuer = proxy.",
+      "solution": "Wniosek: Proxy inspekcji TLS podstawia certyfikaty swojego CA.\nSprawdzenie: Sprawdzić issuer certyfikatu w s_client z laptopa.\nOdbiór: CA proxy w truststore narzędzi deweloperskich (nie na produkcji).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wygasły intermediate — przygotuj analizę i test poprawki.\nCertyfikat liścia jest ważny, a klienci zgłaszają validity check failed.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Każde ogniwo ma daty.",
+      "solution": "Wniosek: Wygasł certyfikat pośredni w łańcuchu serwera.\nSprawdzenie: openssl s_client -showcerts i daty każdego certyfikatu.\nOdbiór: Aktualny intermediate w fullchain.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błąd tylko w Javie 8 — przygotuj analizę i test poprawki.\nStary klient Java 8 zgłasza handshake_failure, nowy działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JDK 8u261+.",
+      "solution": "Wniosek: Stary JDK nie obsługuje TLS 1.3 ani nowych zestawów.\nSprawdzenie: Porównać wersje JDK i zestawy.\nOdbiór: Aktualizacja JDK.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zgłoszenie bez danych — przygotuj analizę i test poprawki.\nZgłoszenie zawiera tylko „SSL nie działa”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dowody, nie przypuszczenia.",
+      "solution": "Wniosek: Brak danych do diagnozy.\nSprawdzenie: Poprosić o pełny wyjątek, s_client i wersję JDK.\nOdbiór: Szablon zgłoszenia TLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „samopodpisany certyfikat”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?",
+      "hint": "„Received fatal alert” = przerwał serwer. Bez tej frazy = odrzuciła JVM klienta.",
+      "solution": "Komunikat: FAIL SSLHandshakeException: (certificate_unknown) PKIX path building failed: unable to find valid certification path to requested target\nPrzerwała: JVM klienta (odrzuciła certyfikat).\nNaprawa: serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)."
+    },
+    {
+      "prompt": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „brak certyfikatu pośredniego”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?",
+      "hint": "„Received fatal alert” = przerwał serwer. Bez tej frazy = odrzuciła JVM klienta.",
+      "solution": "Komunikat: FAIL SSLHandshakeException: (certificate_unknown) PKIX path building failed: unable to find valid certification path to requested target\nPrzerwała: JVM klienta (odrzuciła certyfikat).\nNaprawa: serwer (fullchain)."
+    },
+    {
+      "prompt": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „certyfikat wygasły”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?",
+      "hint": "„Received fatal alert” = przerwał serwer. Bez tej frazy = odrzuciła JVM klienta.",
+      "solution": "Komunikat: FAIL SSLHandshakeException: (certificate_expired) PKIX path validation failed: validity check failed\nPrzerwała: JVM klienta (odrzuciła certyfikat).\nNaprawa: serwer (odnowienie, automatyzacja)."
+    },
+    {
+      "prompt": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „nazwa spoza SAN”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?",
+      "hint": "„Received fatal alert” = przerwał serwer. Bez tej frazy = odrzuciła JVM klienta.",
+      "solution": "Komunikat: FAIL SSLHandshakeException: (certificate_unknown) No subject alternative DNS name matching api.atlas.test found.\nPrzerwała: JVM klienta (odrzuciła certyfikat).\nNaprawa: serwer (certyfikat z właściwą nazwą) lub klient (właściwa nazwa)."
+    },
+    {
+      "prompt": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „EKU tylko clientAuth”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?",
+      "hint": "„Received fatal alert” = przerwał serwer. Bez tej frazy = odrzuciła JVM klienta.",
+      "solution": "Komunikat: FAIL SSLHandshakeException: (certificate_unknown) Extended key usage does not permit use for TLS server authentication\nPrzerwała: JVM klienta (odrzuciła certyfikat).\nNaprawa: serwer (certyfikat z EKU serverAuth)."
+    },
+    {
+      "prompt": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „serwer tylko TLS 1.2, klient tylko 1.3”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?",
+      "hint": "„Received fatal alert” = przerwał serwer. Bez tej frazy = odrzuciła JVM klienta.",
+      "solution": "Komunikat: FAIL SSLHandshakeException: (protocol_version) Received fatal alert: protocol_version\nPrzerwała: druga strona (serwer).\nNaprawa: serwer (włączyć TLS 1.3) lub klient (dopuścić TLS 1.2)."
+    },
+    {
+      "prompt": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „brak wspólnego zestawu szyfrów”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?",
+      "hint": "„Received fatal alert” = przerwał serwer. Bez tej frazy = odrzuciła JVM klienta.",
+      "solution": "Komunikat: FAIL SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure\nPrzerwała: druga strona (serwer).\nNaprawa: obie strony (wspólny zestaw ECDHE+AEAD, zgodny typ klucza)."
+    },
+    {
+      "prompt": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „serwer wymaga mTLS, klient bez certyfikatu”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?",
+      "hint": "„Received fatal alert” = przerwał serwer. Bez tej frazy = odrzuciła JVM klienta.",
+      "solution": "Komunikat: FAIL SSLHandshakeException: (certificate_required) Received fatal alert: certificate_required\nPrzerwała: druga strona (serwer).\nNaprawa: klient (keystore z certyfikatem klienta)."
+    },
+    {
+      "prompt": "Dostajesz PKIX path building failed. Opisz kroki z openssl s_client, które rozstrzygną między brakiem intermediate, certyfikatem samopodpisanym i brakiem CA w truststore klienta.",
+      "hint": "Liczba certyfikatów w łańcuchu, issuer vs subject, verify return code.",
+      "solution": "1) s_client -showcerts -servername: jeden certyfikat z issuer ≠ subject → brak intermediate (serwer). 2) issuer = subject → samopodpisany (serwer lub świadome zaufanie). 3) Łańcuch kompletny, Verify return code: 0 z -CAfile root.pem, a JVM nadal PKIX → truststore JVM bez root (javax.net.debug=ssl:trustmanager)."
+    },
+    {
+      "prompt": "Ułóż szablon zgłoszenia błędu TLS do zespołu partnera, który pozwoli zdiagnozować problem bez dodatkowych pytań.",
+      "hint": "Komunikat, środowisko, dowód z openssl, czas.",
+      "solution": "1) Pełny komunikat wyjątku z alertem w nawiasie. 2) Wersja JDK i biblioteki klienta, host/pod źródłowy. 3) Nazwa (SNI), adres i port. 4) Wynik openssl s_client -showcerts -servername z tego hosta. 5) Czas wystąpienia (UTC) i częstotliwość (każde żądanie / co n-te). 6) Ostatnie zmiany (rotacja, aktualizacja JDK)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "PKIX tylko na produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "B": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "C": "Certyfikat serwera wygasł",
+        "D": "Dostawca używa certyfikatu samopodpisanego"
+      },
+      "correct": "B",
+      "explanation": "Diagnozuj z miejsca aplikacji.",
+      "code": "Na stagingu działa, na produkcji PKIX path building failed do tego samego API."
+    },
+    {
+      "question": "PKIX tylko na produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć certyfikaty w łańcuchu s_client",
+        "B": "openssl x509 -dates certyfikatu z s_client",
+        "C": "Sprawdzić issuer = subject w s_client",
+        "D": "openssl s_client -showcerts -servername z hosta produkcyjnego"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Diagnozuj z miejsca aplikacji.",
+      "code": "Na stagingu działa, na produkcji PKIX path building failed do tego samego API."
+    },
+    {
+      "question": "PKIX tylko na produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "B": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "C": "Odnowienie i alert 14 dni przed wygaśnięciem",
+        "D": "Wdrożenie fullchain i test -verify_return_error w CI"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Diagnozuj z miejsca aplikacji.",
+      "code": "Na stagingu działa, na produkcji PKIX path building failed do tego samego API."
+    },
+    {
+      "question": "Brak intermediate po odnowieniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat serwera wygasł",
+        "B": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "C": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "D": "Dostawca używa certyfikatu samopodpisanego"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Po odnowieniu certyfikatu klienci Java zgłaszają PKIX, przeglądarki działają."
+    },
+    {
+      "question": "Brak intermediate po odnowieniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć certyfikaty w łańcuchu s_client",
+        "B": "Sprawdzić issuer = subject w s_client",
+        "C": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "D": "openssl x509 -dates certyfikatu z s_client"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Po odnowieniu certyfikatu klienci Java zgłaszają PKIX, przeglądarki działają."
+    },
+    {
+      "question": "Brak intermediate po odnowieniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "B": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "C": "Odnowienie i alert 14 dni przed wygaśnięciem",
+        "D": "Wdrożenie fullchain i test -verify_return_error w CI"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Po odnowieniu certyfikatu klienci Java zgłaszają PKIX, przeglądarki działają."
+    },
+    {
+      "question": "Samopodpisany certyfikat testowy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "B": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "C": "Dostawca używa certyfikatu samopodpisanego",
+        "D": "Certyfikat serwera wygasł"
+      },
+      "correct": "C",
+      "explanation": "Nie trust all.",
+      "code": "Integracja z nowym dostawcą zgłasza PKIX na środowisku testowym."
+    },
+    {
+      "question": "Samopodpisany certyfikat testowy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "B": "Sprawdzić issuer = subject w s_client",
+        "C": "Policzyć certyfikaty w łańcuchu s_client",
+        "D": "openssl x509 -dates certyfikatu z s_client"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie trust all.",
+      "code": "Integracja z nowym dostawcą zgłasza PKIX na środowisku testowym."
+    },
+    {
+      "question": "Samopodpisany certyfikat testowy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "B": "Odnowienie i alert 14 dni przed wygaśnięciem",
+        "C": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "D": "Wdrożenie fullchain i test -verify_return_error w CI"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie trust all.",
+      "code": "Integracja z nowym dostawcą zgłasza PKIX na środowisku testowym."
+    },
+    {
+      "question": "Wygasł w nocy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat serwera wygasł",
+        "B": "Dostawca używa certyfikatu samopodpisanego",
+        "C": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "D": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: validity check failed.",
+      "code": "O 01:00 wszystkie wywołania do bramy płatności padają z certificate_expired."
+    },
+    {
+      "question": "Wygasł w nocy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć certyfikaty w łańcuchu s_client",
+        "B": "openssl x509 -dates certyfikatu z s_client",
+        "C": "Sprawdzić issuer = subject w s_client",
+        "D": "openssl s_client -showcerts -servername z hosta produkcyjnego"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: validity check failed.",
+      "code": "O 01:00 wszystkie wywołania do bramy płatności padają z certificate_expired."
+    },
+    {
+      "question": "Wygasł w nocy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "B": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "C": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "D": "Odnowienie i alert 14 dni przed wygaśnięciem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: validity check failed.",
+      "code": "O 01:00 wszystkie wywołania do bramy płatności padają z certificate_expired."
+    },
+    {
+      "question": "Zegar klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "B": "Zegar maszyny klienta jest cofnięty",
+        "C": "Dostawca używa certyfikatu samopodpisanego",
+        "D": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem"
+      },
+      "correct": "B",
+      "explanation": "Czas to infrastruktura.",
+      "code": "Klient zgłasza certificate not yet valid, choć certyfikat wystawiono wczoraj."
+    },
+    {
+      "question": "Zegar klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić issuer = subject w s_client",
+        "B": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "C": "Policzyć certyfikaty w łańcuchu s_client",
+        "D": "Porównać date z NTP i notBefore"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Czas to infrastruktura.",
+      "code": "Klient zgłasza certificate not yet valid, choć certyfikat wystawiono wczoraj."
+    },
+    {
+      "question": "Zegar klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NTP na wszystkich hostach",
+        "B": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "C": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "D": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Czas to infrastruktura.",
+      "code": "Klient zgłasza certificate not yet valid, choć certyfikat wystawiono wczoraj."
+    },
+    {
+      "question": "Stara nazwa w konfiguracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "B": "Dostawca używa certyfikatu samopodpisanego",
+        "C": "Nazwa w konfiguracji nie jest w SAN",
+        "D": "Nowy certyfikat wdrożony bez pliku fullchain"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: nazwa spoza SAN.",
+      "code": "Klient łączy się z old-api.atlas.test, a nowy certyfikat ma tylko api.atlas.test."
+    },
+    {
+      "question": "Stara nazwa w konfiguracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić issuer = subject w s_client",
+        "B": "Porównać nazwę z SAN",
+        "C": "Policzyć certyfikaty w łańcuchu s_client",
+        "D": "openssl s_client -showcerts -servername z hosta produkcyjnego"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: nazwa spoza SAN.",
+      "code": "Klient łączy się z old-api.atlas.test, a nowy certyfikat ma tylko api.atlas.test."
+    },
+    {
+      "question": "Stara nazwa w konfiguracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "B": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "C": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "D": "Konfiguracja z aktualną nazwą lub obie nazwy w SAN"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: nazwa spoza SAN.",
+      "code": "Klient łączy się z old-api.atlas.test, a nowy certyfikat ma tylko api.atlas.test."
+    },
+    {
+      "question": "Połączenie po IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Połączenie po adresie IP bez IP w SAN",
+        "B": "Dostawca używa certyfikatu samopodpisanego",
+        "C": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "D": "Nowy certyfikat wdrożony bez pliku fullchain"
+      },
+      "correct": "A",
+      "explanation": "Nie wyłączaj weryfikacji.",
+      "code": "Klient Java zgłasza No subject alternative names matching IP address."
+    },
+    {
+      "question": "Połączenie po IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "B": "Policzyć certyfikaty w łańcuchu s_client",
+        "C": "Sprawdzić URL w konfiguracji",
+        "D": "Sprawdzić issuer = subject w s_client"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie wyłączaj weryfikacji.",
+      "code": "Klient Java zgłasza No subject alternative names matching IP address."
+    },
+    {
+      "question": "Połączenie po IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "B": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "C": "Łączenie po nazwie DNS",
+        "D": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie wyłączaj weryfikacji.",
+      "code": "Klient Java zgłasza No subject alternative names matching IP address."
+    },
+    {
+      "question": "Certyfikat klienta na serwerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "B": "EKU nie obejmuje serverAuth",
+        "C": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "D": "Dostawca używa certyfikatu samopodpisanego"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: EKU.",
+      "code": "Serwer używa certyfikatu z EKU clientAuth i klienci go odrzucają."
+    },
+    {
+      "question": "Certyfikat klienta na serwerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić issuer = subject w s_client",
+        "B": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "C": "Policzyć certyfikaty w łańcuchu s_client",
+        "D": "openssl x509 -ext extendedKeyUsage"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: EKU.",
+      "code": "Serwer używa certyfikatu z EKU clientAuth i klienci go odrzucają."
+    },
+    {
+      "question": "Certyfikat klienta na serwerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Certyfikat serwera z serverAuth",
+        "B": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "C": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "D": "Ten sam łańcuch na wszystkich instancjach i proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: EKU.",
+      "code": "Serwer używa certyfikatu z EKU clientAuth i klienci go odrzucają."
+    },
+    {
+      "question": "Klient tylko TLS 1.3 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "B": "Dostawca używa certyfikatu samopodpisanego",
+        "C": "Serwer obsługuje maksymalnie TLS 1.2",
+        "D": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Po ustawieniu klienta na TLS 1.3 integracja ze starym serwerem dostaje protocol_version."
+    },
+    {
+      "question": "Klient tylko TLS 1.3 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "B": "openssl s_client -tls1_3 i -tls1_2",
+        "C": "Sprawdzić issuer = subject w s_client",
+        "D": "Policzyć certyfikaty w łańcuchu s_client"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Po ustawieniu klienta na TLS 1.3 integracja ze starym serwerem dostaje protocol_version."
+    },
+    {
+      "question": "Klient tylko TLS 1.3 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "B": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "C": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "D": "Aktualizacja serwera lub dopuszczenie TLS 1.2 dla tej integracji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Po ustawieniu klienta na TLS 1.3 integracja ze starym serwerem dostaje protocol_version."
+    },
+    {
+      "question": "Brak wspólnych szyfrów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zestawy klienta nie pasują do typu klucza serwera",
+        "B": "Dostawca używa certyfikatu samopodpisanego",
+        "C": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "D": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Klient z listą tylko ECDSA dostaje handshake_failure od serwera z kluczem RSA."
+    },
+    {
+      "question": "Brak wspólnych szyfrów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić issuer = subject w s_client",
+        "B": "Policzyć certyfikaty w łańcuchu s_client",
+        "C": "Porównać zestawy klienta i typ klucza w certyfikacie",
+        "D": "openssl s_client -showcerts -servername z hosta produkcyjnego"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Klient z listą tylko ECDSA dostaje handshake_failure od serwera z kluczem RSA."
+    },
+    {
+      "question": "Brak wspólnych szyfrów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "B": "Wspólne zestawy ECDHE+AEAD dla RSA i ECDSA",
+        "C": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "D": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Klient z listą tylko ECDSA dostaje handshake_failure od serwera z kluczem RSA."
+    },
+    {
+      "question": "mTLS bez keystore — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient nie wysyła certyfikatu",
+        "B": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "C": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "D": "Dostawca używa certyfikatu samopodpisanego"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Po włączeniu mTLS na bramie klient dostaje certificate_required."
+    },
+    {
+      "question": "mTLS bez keystore — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć certyfikaty w łańcuchu s_client",
+        "B": "Sprawdzić issuer = subject w s_client",
+        "C": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "D": "Sprawdzić konfigurację keystore klienta i javax.net.debug (CertificateRequest)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Po włączeniu mTLS na bramie klient dostaje certificate_required."
+    },
+    {
+      "question": "mTLS bez keystore — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "B": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "C": "Keystore z certyfikatem klienta od CA znanego bramie",
+        "D": "Ten sam łańcuch na wszystkich instancjach i proxy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Po włączeniu mTLS na bramie klient dostaje certificate_required."
+    },
+    {
+      "question": "Certyfikat klienta od innego CA — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer nie ufa CA certyfikatu klienta",
+        "B": "Dostawca używa certyfikatu samopodpisanego",
+        "C": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "D": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 07/09.",
+      "code": "Klient wysyła certyfikat, a serwer odpowiada unknown_ca lub bad_certificate."
+    },
+    {
+      "question": "Certyfikat klienta od innego CA — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć certyfikaty w łańcuchu s_client",
+        "B": "Sprawdzić issuer = subject w s_client",
+        "C": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "D": "Sprawdzić „Acceptable client certificate CA names”"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 07/09.",
+      "code": "Klient wysyła certyfikat, a serwer odpowiada unknown_ca lub bad_certificate."
+    },
+    {
+      "question": "Certyfikat klienta od innego CA — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "B": "Certyfikat klienta z CA akceptowanego przez serwer",
+        "C": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "D": "Ten sam łańcuch na wszystkich instancjach i proxy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 07/09.",
+      "code": "Klient wysyła certyfikat, a serwer odpowiada unknown_ca lub bad_certificate."
+    },
+    {
+      "question": "Losowe błędy co kilka żądań — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "B": "Dostawca używa certyfikatu samopodpisanego",
+        "C": "Jedna z instancji za load balancerem ma stary certyfikat",
+        "D": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem"
+      },
+      "correct": "C",
+      "explanation": "Błędy przejściowe.",
+      "code": "Co trzecie żądanie kończy się certificate_expired."
+    },
+    {
+      "question": "Losowe błędy co kilka żądań — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Policzyć certyfikaty w łańcuchu s_client",
+        "B": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "C": "Sprawdzić issuer = subject w s_client",
+        "D": "Sprawdzić certyfikat na każdej instancji osobno"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Błędy przejściowe.",
+      "code": "Co trzecie żądanie kończy się certificate_expired."
+    },
+    {
+      "question": "Losowe błędy co kilka żądań — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wszystkie instancje z odnowionym certyfikatem, monitoring per instancja",
+        "B": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "C": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "D": "Wdrożenie fullchain i test -verify_return_error w CI"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Błędy przejściowe.",
+      "code": "Co trzecie żądanie kończy się certificate_expired."
+    },
+    {
+      "question": "unrecognized_name — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dostawca używa certyfikatu samopodpisanego",
+        "B": "Serwer nie zna nazwy z SNI",
+        "C": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "D": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem"
+      },
+      "correct": "B",
+      "explanation": "Alert 112.",
+      "code": "Serwer odpowiada alertem unrecognized_name."
+    },
+    {
+      "question": "unrecognized_name — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sprawdzić issuer = subject w s_client",
+        "B": "Sprawdzić konfigurację server_name / SNI serwera",
+        "C": "Policzyć certyfikaty w łańcuchu s_client",
+        "D": "openssl s_client -showcerts -servername z hosta produkcyjnego"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Alert 112.",
+      "code": "Serwer odpowiada alertem unrecognized_name."
+    },
+    {
+      "question": "unrecognized_name — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Serwer skonfigurowany dla tej nazwy lub klient używa właściwej",
+        "B": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "C": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "D": "Wdrożenie fullchain i test -verify_return_error w CI"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Alert 112.",
+      "code": "Serwer odpowiada alertem unrecognized_name."
+    },
+    {
+      "question": "Trust all w hotfixie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "B": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "C": "Dostawca używa certyfikatu samopodpisanego",
+        "D": "Ukrycie objawu i otwarcie MITM"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: diagnoza zamiast obejścia.",
+      "code": "Hotfix z produkcji zawiera TrustManager bez weryfikacji „tymczasowo”."
+    },
+    {
+      "question": "Trust all w hotfixie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "B": "Sprawdzić issuer = subject w s_client",
+        "C": "Wyszukać w kodzie implementacje X509TrustManager",
+        "D": "Policzyć certyfikaty w łańcuchu s_client"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: diagnoza zamiast obejścia.",
+      "code": "Hotfix z produkcji zawiera TrustManager bez weryfikacji „tymczasowo”."
+    },
+    {
+      "question": "Trust all w hotfixie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "B": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "C": "Usunięcie, właściwa naprawa, reguła w CI",
+        "D": "Ten sam łańcuch na wszystkich instancjach i proxy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: diagnoza zamiast obejścia.",
+      "code": "Hotfix z produkcji zawiera TrustManager bez weryfikacji „tymczasowo”."
+    },
+    {
+      "question": "Inny truststore niż sądzisz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "JVM ładuje inny truststore (właściwość, JAVA_TOOL_OPTIONS)",
+        "B": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "C": "Dostawca używa certyfikatu samopodpisanego",
+        "D": "Nowy certyfikat wdrożony bez pliku fullchain"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 07/07.",
+      "code": "Dodanie CA do pliku nic nie zmienia."
+    },
+    {
+      "question": "Inny truststore niż sądzisz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "B": "javax.net.debug=ssl:trustmanager",
+        "C": "Sprawdzić issuer = subject w s_client",
+        "D": "Policzyć certyfikaty w łańcuchu s_client"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 07/07.",
+      "code": "Dodanie CA do pliku nic nie zmienia."
+    },
+    {
+      "question": "Inny truststore niż sądzisz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "B": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "C": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "D": "Jedna jawna konfiguracja"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 07/07.",
+      "code": "Dodanie CA do pliku nic nie zmienia."
+    },
+    {
+      "question": "Proxy firmowy z inspekcją — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "B": "Proxy inspekcji TLS podstawia certyfikaty swojego CA",
+        "C": "Dostawca używa certyfikatu samopodpisanego",
+        "D": "Nowy certyfikat wdrożony bez pliku fullchain"
+      },
+      "correct": "B",
+      "explanation": "Issuer = proxy.",
+      "code": "Na laptopach deweloperów wszystkie połączenia Java zgłaszają PKIX."
+    },
+    {
+      "question": "Proxy firmowy z inspekcją — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "B": "Policzyć certyfikaty w łańcuchu s_client",
+        "C": "Sprawdzić issuer = subject w s_client",
+        "D": "Sprawdzić issuer certyfikatu w s_client z laptopa"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Issuer = proxy.",
+      "code": "Na laptopach deweloperów wszystkie połączenia Java zgłaszają PKIX."
+    },
+    {
+      "question": "Proxy firmowy z inspekcją — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "B": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "C": "CA proxy w truststore narzędzi deweloperskich (nie na produkcji)",
+        "D": "Wdrożenie fullchain i test -verify_return_error w CI"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Issuer = proxy.",
+      "code": "Na laptopach deweloperów wszystkie połączenia Java zgłaszają PKIX."
+    },
+    {
+      "question": "Wygasły intermediate — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wygasł certyfikat pośredni w łańcuchu serwera",
+        "B": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "C": "Dostawca używa certyfikatu samopodpisanego",
+        "D": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem"
+      },
+      "correct": "A",
+      "explanation": "Każde ogniwo ma daty.",
+      "code": "Certyfikat liścia jest ważny, a klienci zgłaszają validity check failed."
+    },
+    {
+      "question": "Wygasły intermediate — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "B": "openssl s_client -showcerts i daty każdego certyfikatu",
+        "C": "Policzyć certyfikaty w łańcuchu s_client",
+        "D": "Sprawdzić issuer = subject w s_client"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Każde ogniwo ma daty.",
+      "code": "Certyfikat liścia jest ważny, a klienci zgłaszają validity check failed."
+    },
+    {
+      "question": "Wygasły intermediate — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "B": "Ten sam łańcuch na wszystkich instancjach i proxy",
+        "C": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "D": "Aktualny intermediate w fullchain"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Każde ogniwo ma daty.",
+      "code": "Certyfikat liścia jest ważny, a klienci zgłaszają validity check failed."
+    },
+    {
+      "question": "Błąd tylko w Javie 8 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "B": "Dostawca używa certyfikatu samopodpisanego",
+        "C": "Stary JDK nie obsługuje TLS 1.3 ani nowych zestawów",
+        "D": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem"
+      },
+      "correct": "C",
+      "explanation": "JDK 8u261+.",
+      "code": "Stary klient Java 8 zgłasza handshake_failure, nowy działa."
+    },
+    {
+      "question": "Błąd tylko w Javie 8 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównać wersje JDK i zestawy",
+        "B": "Policzyć certyfikaty w łańcuchu s_client",
+        "C": "Sprawdzić issuer = subject w s_client",
+        "D": "openssl s_client -showcerts -servername z hosta produkcyjnego"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JDK 8u261+.",
+      "code": "Stary klient Java 8 zgłasza handshake_failure, nowy działa."
+    },
+    {
+      "question": "Błąd tylko w Javie 8 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aktualizacja JDK",
+        "B": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "C": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "D": "Ten sam łańcuch na wszystkich instancjach i proxy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JDK 8u261+.",
+      "code": "Stary klient Java 8 zgłasza handshake_failure, nowy działa."
+    },
+    {
+      "question": "Zgłoszenie bez danych — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowy certyfikat wdrożony bez pliku fullchain",
+        "B": "Brak danych do diagnozy",
+        "C": "Produkcja łączy się z inną instancją lub przez proxy z innym certyfikatem",
+        "D": "Dostawca używa certyfikatu samopodpisanego"
+      },
+      "correct": "B",
+      "explanation": "Dowody, nie przypuszczenia.",
+      "code": "Zgłoszenie zawiera tylko „SSL nie działa”."
+    },
+    {
+      "question": "Zgłoszenie bez danych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "openssl s_client -showcerts -servername z hosta produkcyjnego",
+        "B": "Sprawdzić issuer = subject w s_client",
+        "C": "Policzyć certyfikaty w łańcuchu s_client",
+        "D": "Poprosić o pełny wyjątek, s_client i wersję JDK"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dowody, nie przypuszczenia.",
+      "code": "Zgłoszenie zawiera tylko „SSL nie działa”."
+    },
+    {
+      "question": "Zgłoszenie bez danych — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wdrożenie fullchain i test -verify_return_error w CI",
+        "B": "Dostawca wystawia z CA; klient ewentualnie ufa CA testowemu tylko w teście",
+        "C": "Szablon zgłoszenia TLS",
+        "D": "Ten sam łańcuch na wszystkich instancjach i proxy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dowody, nie przypuszczenia.",
+      "code": "Zgłoszenie zawiera tylko „SSL nie działa”."
+    },
+    {
+      "question": "Co oznacza fraza „Received fatal alert” w SSLHandshakeException?",
+      "options": {
+        "A": "Błąd DNS",
+        "B": "Brak sieci",
+        "C": "Połączenie przerwała druga strona",
+        "D": "Twoja JVM odrzuciła certyfikat"
+      },
+      "correct": "C",
+      "explanation": "Szukaj przyczyny po drugiej stronie."
+    },
+    {
+      "question": "Co oznacza PKIX path building failed?",
+      "options": {
+        "A": "Brak ścieżki od certyfikatu serwera do zaufanego CA",
+        "B": "Brak wspólnych szyfrów",
+        "C": "Wygasły certyfikat",
+        "D": "Zła nazwa"
+      },
+      "correct": "A",
+      "explanation": "Dwie typowe przyczyny."
+    },
+    {
+      "question": "Które polecenie pokaże łańcuch wysyłany przez serwer?",
+      "options": {
+        "A": "curl -I",
+        "B": "openssl s_client -connect host:443 -servername host -showcerts",
+        "C": "keytool -list",
+        "D": "openssl verify"
+      },
+      "correct": "B",
+      "explanation": "Z SNI."
+    },
+    {
+      "question": "Jaki alert TLS oznacza brak wspólnej wersji protokołu?",
+      "options": {
+        "A": "bad_certificate",
+        "B": "handshake_failure",
+        "C": "unknown_ca",
+        "D": "protocol_version"
+      },
+      "correct": "D",
+      "explanation": "Kod 70."
+    },
+    {
+      "question": "Jaki alert oznacza brak wspólnych parametrów handshake’u?",
+      "options": {
+        "A": "decode_error",
+        "B": "certificate_expired",
+        "C": "handshake_failure",
+        "D": "protocol_version"
+      },
+      "correct": "C",
+      "explanation": "Kod 40."
+    },
+    {
+      "question": "Jaki alert TLS 1.3 oznacza brak certyfikatu klienta?",
+      "options": {
+        "A": "unknown_ca",
+        "B": "certificate_required",
+        "C": "access_denied",
+        "D": "bad_certificate"
+      },
+      "correct": "B",
+      "explanation": "Kod 116."
+    },
+    {
+      "question": "Jaki alert wysyła JSSE po odrzuceniu certyfikatu z powodu PKIX lub nazwy?",
+      "options": {
+        "A": "certificate_unknown",
+        "B": "unknown_ca",
+        "C": "bad_record_mac",
+        "D": "internal_error"
+      },
+      "correct": "A",
+      "explanation": "Kod 46."
+    },
+    {
+      "question": "Jaki alert oznacza, że serwer nie zna nazwy z SNI?",
+      "options": {
+        "A": "unknown_ca",
+        "B": "no_application_protocol",
+        "C": "protocol_version",
+        "D": "unrecognized_name"
+      },
+      "correct": "D",
+      "explanation": "Kod 112."
+    },
+    {
+      "question": "Jaki komunikat JSSE oznacza wygasły certyfikat?",
+      "options": {
+        "A": "PKIX path building failed",
+        "B": "No subject alternative names",
+        "C": "validity check failed (CertificateExpiredException)",
+        "D": "handshake_failure"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki komunikat JSSE oznacza złą nazwę?",
+      "options": {
+        "A": "certificate_required",
+        "B": "validity check failed",
+        "C": "protocol_version",
+        "D": "No subject alternative DNS name matching … found"
+      },
+      "correct": "D",
+      "explanation": "SAN."
+    },
+    {
+      "question": "Jaki komunikat oznacza certyfikat do złego celu?",
+      "options": {
+        "A": "Extended key usage does not permit use for TLS server authentication",
+        "B": "PKIX path building failed",
+        "C": "handshake_failure",
+        "D": "unknown_ca"
+      },
+      "correct": "A",
+      "explanation": "EKU."
+    },
+    {
+      "question": "Jak odróżnić brak intermediate od nieznanego CA?",
+      "options": {
+        "A": "Z wersji JDK",
+        "B": "openssl s_client -showcerts: liczba certyfikatów i issuer/subject",
+        "C": "Z komunikatu wyjątku",
+        "D": "Z portu"
+      },
+      "correct": "B",
+      "explanation": "Ten sam komunikat PKIX."
+    },
+    {
+      "question": "Która opcja openssl s_client kończy się błędem przy nieudanej weryfikacji?",
+      "options": {
+        "A": "-showcerts",
+        "B": "-quiet",
+        "C": "-brief",
+        "D": "-verify_return_error"
+      },
+      "correct": "D",
+      "explanation": "Do testów w CI."
+    },
+    {
+      "question": "Co pokazuje javax.net.debug=ssl:handshake:verbose?",
+      "options": {
+        "A": "Logi GC",
+        "B": "Ruch HTTP",
+        "C": "Szczegóły wiadomości handshake’u po stronie JVM",
+        "D": "Listę procesów"
+      },
+      "correct": "C",
+      "explanation": "Tylko w teście."
+    },
+    {
+      "question": "Gdzie naprawić brak intermediate?",
+      "options": {
+        "A": "W truststore klienta",
+        "B": "Na serwerze (fullchain)",
+        "C": "W DNS",
+        "D": "W JDK"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Gdzie naprawić brak certyfikatu klienta przy mTLS?",
+      "options": {
+        "A": "Po stronie klienta (keystore)",
+        "B": "Na serwerze",
+        "C": "W CA",
+        "D": "W DNS"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile przypadków z dziesięciu zakończyło się sukcesem w laboratorium?",
+      "options": {
+        "A": "10",
+        "B": "2",
+        "C": "8",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "Poprawny serwer i mTLS z certyfikatem."
+    },
+    {
+      "question": "Jaki alert dostał klient tylko TLS 1.3 od serwera tylko TLS 1.2?",
+      "options": {
+        "A": "certificate_unknown",
+        "B": "handshake_failure",
+        "C": "protocol_version",
+        "D": "unknown_ca"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki szyfr wynegocjował klient z poprawnym serwerem w laboratorium?",
+      "options": {
+        "A": "TLS_AES_256_GCM_SHA384",
+        "B": "TLS_AES_128_GCM_SHA256",
+        "C": "TLS_CHACHA20_POLY1305_SHA256",
+        "D": "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+      },
+      "correct": "A",
+      "explanation": "TLS 1.3."
+    },
+    {
+      "question": "Dlaczego diagnozować z hosta aplikacji?",
+      "options": {
+        "A": "Nie ma znaczenia",
+        "B": "Bo laptop jest wolniejszy",
+        "C": "Bo openssl nie działa na laptopie",
+        "D": "Inny truststore, proxy i DNS na laptopie dają inny obraz"
+      },
+      "correct": "D",
+      "explanation": "Ten sam punkt widzenia."
+    },
+    {
+      "question": "„samopodpisany certyfikat” — kto przerwał handshake?",
+      "options": {
+        "A": "Resolver DNS",
+        "B": "Serwer (alert odebrany przez klienta)",
+        "C": "Klient (JVM odrzuciła certyfikat)",
+        "D": "Load balancer"
+      },
+      "correct": "C",
+      "explanation": "Fraza „Received fatal alert”.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „samopodpisany certyfikat”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„samopodpisany certyfikat” — gdzie naprawić?",
+      "options": {
+        "A": "serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)",
+        "B": "serwer (odnowienie, automatyzacja)",
+        "C": "serwer (certyfikat z właściwą nazwą) lub klient (właściwa nazwa)",
+        "D": "serwer (fullchain)"
+      },
+      "correct": "A",
+      "explanation": "Tabela odpowiedzialności.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „samopodpisany certyfikat”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„brak certyfikatu pośredniego” — kto przerwał handshake?",
+      "options": {
+        "A": "Resolver DNS",
+        "B": "Serwer (alert odebrany przez klienta)",
+        "C": "Load balancer",
+        "D": "Klient (JVM odrzuciła certyfikat)"
+      },
+      "correct": "D",
+      "explanation": "Fraza „Received fatal alert”.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „brak certyfikatu pośredniego”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„brak certyfikatu pośredniego” — gdzie naprawić?",
+      "options": {
+        "A": "serwer (odnowienie, automatyzacja)",
+        "B": "serwer (fullchain)",
+        "C": "serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)",
+        "D": "serwer (certyfikat z właściwą nazwą) lub klient (właściwa nazwa)"
+      },
+      "correct": "B",
+      "explanation": "Tabela odpowiedzialności.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „brak certyfikatu pośredniego”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„certyfikat wygasły” — kto przerwał handshake?",
+      "options": {
+        "A": "Serwer (alert odebrany przez klienta)",
+        "B": "Load balancer",
+        "C": "Resolver DNS",
+        "D": "Klient (JVM odrzuciła certyfikat)"
+      },
+      "correct": "D",
+      "explanation": "Fraza „Received fatal alert”.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „certyfikat wygasły”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„certyfikat wygasły” — gdzie naprawić?",
+      "options": {
+        "A": "serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)",
+        "B": "serwer (odnowienie, automatyzacja)",
+        "C": "serwer (fullchain)",
+        "D": "serwer (certyfikat z właściwą nazwą) lub klient (właściwa nazwa)"
+      },
+      "correct": "B",
+      "explanation": "Tabela odpowiedzialności.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „certyfikat wygasły”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„nazwa spoza SAN” — kto przerwał handshake?",
+      "options": {
+        "A": "Klient (JVM odrzuciła certyfikat)",
+        "B": "Load balancer",
+        "C": "Resolver DNS",
+        "D": "Serwer (alert odebrany przez klienta)"
+      },
+      "correct": "A",
+      "explanation": "Fraza „Received fatal alert”.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „nazwa spoza SAN”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„nazwa spoza SAN” — gdzie naprawić?",
+      "options": {
+        "A": "serwer (fullchain)",
+        "B": "serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)",
+        "C": "serwer (certyfikat z właściwą nazwą) lub klient (właściwa nazwa)",
+        "D": "serwer (odnowienie, automatyzacja)"
+      },
+      "correct": "C",
+      "explanation": "Tabela odpowiedzialności.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „nazwa spoza SAN”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„EKU tylko clientAuth” — kto przerwał handshake?",
+      "options": {
+        "A": "Load balancer",
+        "B": "Serwer (alert odebrany przez klienta)",
+        "C": "Klient (JVM odrzuciła certyfikat)",
+        "D": "Resolver DNS"
+      },
+      "correct": "C",
+      "explanation": "Fraza „Received fatal alert”.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „EKU tylko clientAuth”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„EKU tylko clientAuth” — gdzie naprawić?",
+      "options": {
+        "A": "serwer (odnowienie, automatyzacja)",
+        "B": "serwer (certyfikat z EKU serverAuth)",
+        "C": "serwer (fullchain)",
+        "D": "serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)"
+      },
+      "correct": "B",
+      "explanation": "Tabela odpowiedzialności.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „EKU tylko clientAuth”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„serwer tylko TLS 1.2, klient tylko 1.3” — kto przerwał handshake?",
+      "options": {
+        "A": "Serwer (alert odebrany przez klienta)",
+        "B": "Klient (JVM odrzuciła certyfikat)",
+        "C": "Resolver DNS",
+        "D": "Load balancer"
+      },
+      "correct": "A",
+      "explanation": "Fraza „Received fatal alert”.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „serwer tylko TLS 1.2, klient tylko 1.3”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„serwer tylko TLS 1.2, klient tylko 1.3” — gdzie naprawić?",
+      "options": {
+        "A": "serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)",
+        "B": "serwer (fullchain)",
+        "C": "serwer (odnowienie, automatyzacja)",
+        "D": "serwer (włączyć TLS 1.3) lub klient (dopuścić TLS 1.2)"
+      },
+      "correct": "D",
+      "explanation": "Tabela odpowiedzialności.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „serwer tylko TLS 1.2, klient tylko 1.3”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„brak wspólnego zestawu szyfrów” — kto przerwał handshake?",
+      "options": {
+        "A": "Klient (JVM odrzuciła certyfikat)",
+        "B": "Load balancer",
+        "C": "Serwer (alert odebrany przez klienta)",
+        "D": "Resolver DNS"
+      },
+      "correct": "C",
+      "explanation": "Fraza „Received fatal alert”.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „brak wspólnego zestawu szyfrów”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„brak wspólnego zestawu szyfrów” — gdzie naprawić?",
+      "options": {
+        "A": "serwer (odnowienie, automatyzacja)",
+        "B": "obie strony (wspólny zestaw ECDHE+AEAD, zgodny typ klucza)",
+        "C": "serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)",
+        "D": "serwer (fullchain)"
+      },
+      "correct": "B",
+      "explanation": "Tabela odpowiedzialności.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „brak wspólnego zestawu szyfrów”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„serwer wymaga mTLS, klient bez certyfikatu” — kto przerwał handshake?",
+      "options": {
+        "A": "Klient (JVM odrzuciła certyfikat)",
+        "B": "Resolver DNS",
+        "C": "Load balancer",
+        "D": "Serwer (alert odebrany przez klienta)"
+      },
+      "correct": "D",
+      "explanation": "Fraza „Received fatal alert”.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „serwer wymaga mTLS, klient bez certyfikatu”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "„serwer wymaga mTLS, klient bez certyfikatu” — gdzie naprawić?",
+      "options": {
+        "A": "klient (keystore z certyfikatem klienta)",
+        "B": "serwer (certyfikat z zaufanego CA) lub klient (świadome dodanie CA do truststore)",
+        "C": "serwer (fullchain)",
+        "D": "serwer (odnowienie, automatyzacja)"
+      },
+      "correct": "A",
+      "explanation": "Tabela odpowiedzialności.",
+      "code": "Klient Java (JDK 25, truststore z root CA firmy, weryfikacja nazwy) łączy się z serwerem: „serwer wymaga mTLS, klient bez certyfikatu”. Jaki komunikat zobaczysz, która strona przerwała połączenie i gdzie naprawić?"
+    },
+    {
+      "question": "Co oznacza łańcuch z jednym certyfikatem, w którym issuer ≠ subject?",
+      "options": {
+        "A": "Wygasły certyfikat",
+        "B": "Brak certyfikatu pośredniego",
+        "C": "Zła nazwa",
+        "D": "Certyfikat samopodpisany"
+      },
+      "correct": "B",
+      "explanation": "Serwer nie wysyła intermediate.",
+      "code": "Dostajesz PKIX path building failed. Opisz kroki z openssl s_client, które rozstrzygną między brakiem intermediate, certyfikatem samopodpisanym i brakiem CA w truststore klienta."
+    },
+    {
+      "question": "Co oznacza issuer = subject?",
+      "options": {
+        "A": "Wildcard",
+        "B": "Certyfikat klienta",
+        "C": "Certyfikat samopodpisany",
+        "D": "Brak intermediate"
+      },
+      "correct": "C",
+      "explanation": "Root lub self-signed.",
+      "code": "Dostajesz PKIX path building failed. Opisz kroki z openssl s_client, które rozstrzygną między brakiem intermediate, certyfikatem samopodpisanym i brakiem CA w truststore klienta."
+    },
+    {
+      "question": "Który dowód jest najważniejszy w zgłoszeniu do partnera?",
+      "options": {
+        "A": "Wynik openssl s_client -showcerts -servername z hosta aplikacji",
+        "B": "Zrzut ekranu przeglądarki",
+        "C": "Lista procesów",
+        "D": "Logi GC"
+      },
+      "correct": "A",
+      "explanation": "Pokazuje, co wysyła serwer.",
+      "code": "Ułóż szablon zgłoszenia błędu TLS do zespołu partnera, który pozwoli zdiagnozować problem bez dodatkowych pytań."
+    },
+    {
+      "question": "Dlaczego podać częstotliwość błędu?",
+      "options": {
+        "A": "Nie ma znaczenia",
+        "B": "Dla statystyki",
+        "C": "Bo wymaga tego RFC",
+        "D": "Błędy co n-te żądanie wskazują na jedną z instancji za load balancerem"
+      },
+      "correct": "D",
+      "explanation": "Błędy przejściowe.",
+      "code": "Ułóż szablon zgłoszenia błędu TLS do zespołu partnera, który pozwoli zdiagnozować problem bez dodatkowych pytań."
+    }
+  ]
 }
