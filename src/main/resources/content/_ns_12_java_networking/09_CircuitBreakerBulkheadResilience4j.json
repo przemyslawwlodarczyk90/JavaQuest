@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Bezpieczniki dla wywołań sieciowych",
+      "body": "Timeouty (12/07) ograniczają czas jednego wywołania, ponowienia (12/08) leczą błędy przejściowe. Gdy jednak zależność leży całkowicie albo odpowiada bardzo wolno, każde kolejne wywołanie i tak skończy się błędem — tylko po drodze zajmie wątek, połączenie i czas użytkownika, a samą zależność dobije ruchem. Circuit breaker przestaje wołać zależność, gdy błędów jest za dużo, bulkhead ogranicza, ile zasobów może zająć jedna zależność, a rate limiter — jak często wolno ją wołać.\n\nW tej lekcji poznasz stany circuit breakera i ich przejścia, okna przesuwne i progi (błędy i wolne wywołania), bulkhead semaforowy i wątkowy, time limiter, fallback i jego pułapki, metryki i wizualizację oraz konfigurację Resilience4j w Spring Boot. Laboratorium uruchamia aplikację Spring Boot 3.4 z resilience4j-spring-boot3 przed partnerem WireMock, którego stan zmieniamy w trakcie (zdrowy, 503, powrót, wolny), i próbkuje stan obwodu co 200 ms.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Stany circuit breakera",
+      "body": "CLOSED — wywołania przechodzą, wyniki trafiają do okna przesuwnego (COUNT_BASED: ostatnie N wywołań, TIME_BASED: ostatnie N sekund). Gdy po co najmniej minimumNumberOfCalls odsetek błędów ≥ failureRateThreshold lub odsetek wolnych wywołań ≥ slowCallRateThreshold, obwód przechodzi w OPEN. OPEN — wywołania są odrzucane natychmiast wyjątkiem CallNotPermittedException (lub trafiają do fallbacku), zależność nie dostaje ruchu. Po waitDurationInOpenState — HALF_OPEN: przepuszcza permittedNumberOfCallsInHalfOpenState próbnych wywołań; jeśli się udadzą — CLOSED, jeśli nie — znowu OPEN. Dodatkowo DISABLED, FORCED_OPEN (ręczne sterowanie) i METRICS_ONLY.\n\nOś czasu z laboratorium (próbkowanie /cb co 200 ms): 0.05 s: CLOSED → 3.99 s: OPEN → 7.07 s: HALF_OPEN → 9.53 s: OPEN → 12.46 s: HALF_OPEN → 14.3 s: CLOSED → 25.62 s: OPEN → 28.7 s: HALF_OPEN.",
+      "code": null,
+      "image": "netsec/ns12-09-1.svg",
+      "imageAlt": "Stany obwodu. CLOSED: wywołania przechodzą: okno przesuwne: próg błędów / wolnych. OPEN: odrzuca od razu: CallNotPermitted: partner bez ruchu. HALF_OPEN: po wait duration: kilka prób: → CLOSED lub OPEN. Laboratorium: Resilience4j 2.2 w Spring Boot 3.4."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Bezpiecznik w mieszkaniu",
+      "body": "Circuit breaker działa jak bezpiecznik: gdy w obwodzie dzieje się coś złego (zwarcie = seria błędów), bezpiecznik wybija i przestaje przepuszczać prąd, chroniąc resztę instalacji. Po chwili (wait duration) ostrożnie włączasz go z powrotem i sprawdzasz kilkoma urządzeniami (half-open) — jeśli znowu wybija, czekasz dalej. Bulkhead to grodzie w kadłubie statku: przeciek w jednym przedziale (wolny partner) zalewa tylko ten przedział, nie cały statek. Rate limiter to ogranicznik prędkości: niezależnie od tego, jak mocno wciśniesz gaz, samochód nie przekroczy ustalonego tempa.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Pięć faz awarii partnera",
+      "body": "Konfiguracja: okno 10 wywołań, min. 10, próg błędów 50%, próg wolnych 50% (wolne > 500 ms), OPEN 3 s, 3 próby w HALF_OPEN, fallback zwracający wartość zastępczą.\n\n1. Zdrowy partner: 15 × sukces, stan CLOSED.\n2. Partner 503: fallback(ServiceUnavailable) × 5, fallback(CallNotPermittedException) × 20; partner dostał tylko 5 wywołań (okno zawierało już 10 sukcesów, więc 5 błędów dało 50%), stan OPEN, odrzuconych bez wywołania: 20.\n3. Po 3 s: HALF_OPEN; partner nadal 503: fallback(ServiceUnavailable) × 3, fallback(CallNotPermittedException) × 3 → OPEN (failureRate 100% z 3 prób).\n4. Partner wrócił: quote:101 × 8 → CLOSED.\n5. Partner odpowiada po 2 s: quote:slow × 5, fallback(CallNotPermittedException) × 9 → OPEN (slowCallRate 50%) — obwód otworzył się, choć żadne wywołanie nie zakończyło się błędem; odrzucone wywołania kończyły się w 0, 0.01 s zamiast 2 s.",
+      "code": null,
+      "image": "netsec/ns12-09-2.svg",
+      "imageAlt": "Oś czasu awarii. Faza 1–2: zdrowy → 503: 5 błędów w oknie 10: OPEN po ~3 s. Faza 3–4: HALF_OPEN → OPEN: partner wrócił: HALF_OPEN → CLOSED. Faza 5: partner 2 s: slowCallRate 50%: OPEN bez ani jednego błędu. Próbkowanie /cb co 200 ms."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Resilience4j w Spring Boot",
+      "body": "Konfiguracja i adnotacje z laboratorium (resilience4j-spring-boot3 + spring-boot-starter-aop).",
+      "code": "resilience4j.circuitbreaker.instances.partner:\n  sliding-window-type: COUNT_BASED\n  sliding-window-size: 10\n  minimum-number-of-calls: 10\n  failure-rate-threshold: 50\n  slow-call-duration-threshold: 500ms\n  slow-call-rate-threshold: 50\n  wait-duration-in-open-state: 3s\n  permitted-number-of-calls-in-half-open-state: 3\n  automatic-transition-from-open-to-half-open-enabled: true\n  record-exceptions: [org.springframework.web.client.HttpServerErrorException,\n                      org.springframework.web.client.ResourceAccessException]\n  ignore-exceptions: [org.springframework.web.client.HttpClientErrorException]   # 4xx to nie awaria partnera\nresilience4j.bulkhead.instances.partner: { max-concurrent-calls: 5, max-wait-duration: 0 }\nresilience4j.ratelimiter.instances.partner: { limit-for-period: 20, limit-refresh-period: 1s, timeout-duration: 0 }\n\n@CircuitBreaker(name = \"partner\", fallbackMethod = \"cached\")\npublic String quote() { return rc.get().uri(\"/quote\").retrieve().body(String.class); }\nString cached(Throwable t) { return lastKnownQuote(); }          // fallback: ta sama sygnatura + Throwable"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: obwód, grodzie i ogranicznik",
+      "body": "Driver uruchamia aplikację ns12_resilience (eclipse-temurin:21-jre), WireMock 3.13 sterowany API administracyjnym i kontener narzędzi z próbnikiem stanu (Python, co 200 ms).",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_09_resilience_lab.py\n\noś czasu: 0.05 s: CLOSED → 3.99 s: OPEN → 7.07 s: HALF_OPEN → 9.53 s: OPEN → 12.46 s: HALF_OPEN → 14.3 s: CLOSED → 25.62 s: OPEN → 28.7 s: HALF_OPEN\n1 zdrowy:      stan CLOSED\n2 partner 503: fallback(ServiceUnavailable) × 5, fallback(CallNotPermittedException) × 20; do partnera: 5; stan OPEN\n3 half-open:   fallback(ServiceUnavailable) × 3, fallback(CallNotPermittedException) × 3 → OPEN\n4 powrót:      quote:101 × 8 → CLOSED\n5 wolny 2 s:   quote:slow × 5, fallback(CallNotPermittedException) × 9 → OPEN (slowRate 50%)\n6 bulkhead 5, 20 równoległych: 200 × 5, 500 × 15, odrzucone w ≤ 0.09 s, /ping 200 0.002576\n  io.github.resilience4j.bulkhead.BulkheadFullException: Bulkhead 'partner' is full and does not permit further calls\n7 rate limiter 20/s, 40 wywołań: 200 × 33, 500 × 7\n  io.github.resilience4j.ratelimiter.RequestNotPermitted: RateLimiter 'partner' does not permit further calls\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Dobór parametrów circuit breakera",
+      "body": "1. Jedna instancja obwodu na zależność (partnera/usługę), nie na metodę ani globalnie.\n2. record-exceptions: tylko błędy świadczące o awarii zależności (5xx, I/O, timeout); ignore-exceptions: 4xx i błędy biznesowe — inaczej źle sformułowane żądania klientów otworzą obwód.\n3. Okno: COUNT_BASED dla stałego ruchu (np. 20–100 wywołań), TIME_BASED dla zmiennego; minimumNumberOfCalls chroni przed otwarciem po 2 błędach w nocy.\n4. Progi: failureRateThreshold 50% jako start; slowCallDurationThreshold ≈ timeout lub p99 × 2, slowCallRateThreshold 50–80%.\n5. waitDurationInOpenState: tyle, ile zwykle trwa odzyskanie zależności (sekundy–minuta); można wykładniczo (waitIntervalFunctionInOpenState).\n6. HALF_OPEN: kilka próbnych wywołań, automatic transition.\n7. Fallback tylko tam, gdzie ma sensowny wynik (cache, wartość domyślna, kolejka) — inaczej szybki błąd.\n8. Metryki resilience4j.circuitbreaker.state, calls, not_permitted_calls; alert na przejście w OPEN i wykres stanów (Grafana).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Bulkhead i time limiter",
+      "body": "Bulkhead ogranicza liczbę równoczesnych wywołań zależności: semaforowy (SemaphoreBulkhead — wywołanie w wątku wołającym, maxConcurrentCalls, maxWaitDuration) albo wątkowy (ThreadPoolBulkhead — osobna pula i kolejka, dla wywołań asynchronicznych). W laboratorium semafor 5 bez czekania, 20 równoległych wywołań wolnego raportu (1,5 s): 200 × 5, 500 × 15 — 15 odrzuconych w ≤ 0.09 s z „BulkheadFullException: Bulkhead 'partner' is full and does not permit further calls”, a /ping w tym czasie: 200 0.002576. Bez bulkheadu wszystkie 20 wątków Tomcata czekałoby 1,5 s (12/07).\n\nTime limiter ogranicza czas wywołania asynchronicznego (CompletableFuture/Mono): po przekroczeniu zwraca TimeoutException i opcjonalnie anuluje przyszłość (cancelRunningFuture). Dla wywołań synchronicznych prawdziwym limitem są timeouty klienta HTTP/JDBC — time limiter nie przerwie blokującego I/O w tym samym wątku.",
+      "code": null,
+      "image": "netsec/ns12-09-3.svg",
+      "imageAlt": "Bulkhead. Semafor 5: 20 równoległych: 5 × 200, 15 × odrzucone: w ~0,1 s. Izolacja: /ping działa: wątki Tomcata wolne: grodzie. Typy: semaforowy: wątkowy (async): TimeLimiter dla async. BulkheadFullException."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Rate limiter i łączenie wzorców",
+      "body": "Resilience4j RateLimiter ogranicza tempo wywołań (limitForPeriod na limitRefreshPeriod) — dla limitów wychodzących do partnera (11/06), nie jako ochrona Twojego API (to robi brama). W laboratorium 20/s, 40 wywołań w ok. 1 s: 200 × 33, 500 × 7, odrzucone z „RequestNotPermitted: RateLimiter 'partner' does not permit further calls”; timeoutDuration > 0 sprawi, że wywołania poczekają na zezwolenie zamiast odrzucenia.\n\nKolejność dekoratorów w Resilience4j (adnotacje w Spring stosują ją automatycznie): Retry( CircuitBreaker( RateLimiter( TimeLimiter( Bulkhead( wywołanie ))))). Retry najbardziej na zewnątrz, więc nie ponawia odrzuceń obwodu (dodaj CallNotPermittedException do ignore w retry), circuit breaker liczy wynik po limiterze i bulkheadzie (odrzucenia bulkheadu też trafiają do okna — rozważ ignore dla BulkheadFullException). Wątki wirtualne nie zastępują bulkheadu — liczba równoczesnych wywołań partnera nadal musi być ograniczona.",
+      "code": null,
+      "image": "netsec/ns12-09-4.svg",
+      "imageAlt": "Łączenie wzorców. Kolejność: Retry(CB(RL(TL(BH())))): Retry nie ponawia OPEN: ignore CallNotPermitted. Rate limiter: 20/s: 40 wywołań → część odrzucona: limit wychodzący. Fallback: sensowny wynik: metryka i sygnał: nie ukrywaj awarii. Grafana: state timeline."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki circuit breakera i fallbacku",
+      "body": "Obwód liczący 4xx jako błędy (klient wysyła złe dane → obwód blokuje wszystkich). Za małe minimumNumberOfCalls (otwarcie po dwóch błędach przy małym ruchu). Jeden obwód dla wielu zależności lub całej aplikacji. Brak slowCall — wolna zależność nie otwiera obwodu, wątki dalej czekają. Za długi wait duration (obwód zostaje otwarty długo po odzyskaniu zależności) lub za krótki (ciągłe próby w HALF_OPEN).\n\nFallback: zwracanie „pustego sukcesu” (np. pustej listy zamówień) ukrywa awarię przed użytkownikiem i monitoringiem — w laboratorium 25 wywołań zwróciło fallback, a HTTP status był 200; fallback, który woła inną zawodną zależność (kaskada), fallback łapiący wszystkie wyjątki (także błędy programistyczne), brak metryk fallbacków. Inne: adnotacje na metodzie wywoływanej z tej samej klasy (proxy AOP nie działa — self-invocation), dostęp do pól beana przez proxy (laboratorium: NPE przy odczycie licznika z proxy — używaj metod), stan obwodu per instancja aplikacji (każda instancja otwiera się osobno).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Metryki, Grafana i operacje",
+      "body": "Resilience4j z Micrometer publikuje: resilience4j.circuitbreaker.state (gauge z tagiem state — 1 dla aktualnego), resilience4j.circuitbreaker.calls (kind: successful, failed, ignored, not_permitted), failure.rate, slow.call.rate, resilience4j.bulkhead.available.concurrent.calls, resilience4j.ratelimiter.available.permissions. W Grafanie: panel „State timeline” na resilience4j_circuitbreaker_state{state=…} == 1 daje dokładnie taką oś jak w laboratorium (0.05 s: CLOSED → 3.99 s: OPEN → 7.07 s: HALF_OPEN → 9.53 s: OPEN…), obok rate wywołań not_permitted i fallbacków.\n\nOperacyjnie: Actuator /actuator/circuitbreakers i /actuator/circuitbreakerevents (lista przejść), możliwość ręcznego FORCED_OPEN (wyłączenie partnera na czas jego prac serwisowych) i DISABLED, alert na przejście w OPEN z nazwą zależności, runbook „co robi aplikacja, gdy obwód X jest otwarty”. Circuit breaker w service mesh (Envoy outlier detection) działa na poziomie hostów i połączeń — uzupełnia, nie zastępuje obwodu w aplikacji, który zna semantykę błędów.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Obwód, który szkodzi",
+      "body": "Liczenie 4xx, globalny obwód, fallback ukrywający awarię, self-invocation, brak bulkheadu.",
+      "code": "resilience4j.circuitbreaker.configs.default:\n  minimum-number-of-calls: 2              # dwa błędy w nocy → obwód otwarty\n  # record-exceptions: brak → HttpClientErrorException (400) też liczone jako awaria\n\n@CircuitBreaker(name = \"everything\", fallbackMethod = \"empty\")   // jeden obwód na wszystkie zależności\npublic List<Order> orders() { return partner.orders(); }\nList<Order> empty(Throwable t) { return List.of(); }              // użytkownik widzi „brak zamówień”, monitoring nic\n\npublic Quote page() { return this.quote(); }                       // self-invocation — adnotacja na quote() nie działa\n// brak @Bulkhead: wolny partner zajmuje wszystkie wątki Tomcata"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Obwód per zależność z jawnym fallbackiem",
+      "body": "Osobna instancja, właściwe wyjątki, slow call, bulkhead, fallback z cache i sygnałem degradacji, metryki.",
+      "code": "resilience4j.circuitbreaker.instances.pricing:\n  sliding-window-size: 50\n  minimum-number-of-calls: 20\n  failure-rate-threshold: 50\n  slow-call-duration-threshold: 800ms       # ≈ 2 × p99\n  slow-call-rate-threshold: 60\n  wait-duration-in-open-state: 10s\n  record-exceptions: [org.springframework.web.client.HttpServerErrorException, org.springframework.web.client.ResourceAccessException]\n  ignore-exceptions: [org.springframework.web.client.HttpClientErrorException]\nresilience4j.bulkhead.instances.pricing: { max-concurrent-calls: 20, max-wait-duration: 50ms }\n\n@Service class PricingClient {                                         // osobny bean → proxy działa\n  @CircuitBreaker(name = \"pricing\", fallbackMethod = \"lastKnown\")\n  @Bulkhead(name = \"pricing\")\n  public Price price(String sku) { return rc.get().uri(\"/prices/{sku}\", sku).retrieve().body(Price.class); }\n\n  Price lastKnown(String sku, CallNotPermittedException e) { return cache.get(sku).markStale(); }  // tylko przy otwartym obwodzie\n}\n// UI pokazuje „cena z 12:03”; metryka fallbacków; alert na OPEN; Grafana: state timeline"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Circuit breaker: CLOSED → OPEN (próg błędów lub wolnych wywołań w oknie, po minimumNumberOfCalls) → HALF_OPEN po waitDuration (kilka prób) → CLOSED lub znowu OPEN. Laboratorium: 0.05 s: CLOSED → 3.99 s: OPEN → 7.07 s: HALF_OPEN → 9.53 s: OPEN → 12.46 s: HALF_OPEN → 14.3 s: CLOSED → 25.62 s: OPEN → 28.7 s: HALF_OPEN; w stanie OPEN partner nie dostał ani jednego wywołania, a wolny partner (2 s) otworzył obwód przez slowCallRate. Bulkhead (semafor 5): 200 × 5, 500 × 15, /ping działał. Rate limiter 20/s: 200 × 33, 500 × 7. record/ignore exceptions — 4xx nie otwierają obwodu. Fallback tylko z sensownym wynikiem i metryką. Kolejność: Retry(CircuitBreaker(RateLimiter(TimeLimiter(Bulkhead())))). Obwód per zależność, wykres stanów w Grafanie.\n\nŹródła:\nResilience4j: CircuitBreaker — https://resilience4j.readme.io/docs/circuitbreaker\nResilience4j: Bulkhead — https://resilience4j.readme.io/docs/bulkhead\nResilience4j: RateLimiter i TimeLimiter — https://resilience4j.readme.io/docs/ratelimiter\nResilience4j: Getting started with Spring Boot 3 — https://resilience4j.readme.io/docs/getting-started-3\nMartin Fowler: CircuitBreaker — https://martinfowler.com/bliki/CircuitBreaker.html\nMichael Nygard, Release It! (Stability Patterns) — https://pragprog.com/titles/mnee2/release-it-second-edition/\nMicrometer: Resilience4j metrics — https://resilience4j.readme.io/docs/micrometer",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Obwód otwarty przez złe żądania — przygotuj analizę i test poprawki.\nPartner działa, ale obwód jest OPEN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Klasyfikacja.",
+      "solution": "Wniosek: 4xx liczone jako błędy.\nSprawdzenie: Metryki calls{kind=failed} z 4xx.\nOdbiór: ignore-exceptions dla 4xx.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Otwarcie w nocy po 2 błędach — przygotuj analizę i test poprawki.\nAlert OPEN przy znikomym ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Okno.",
+      "solution": "Wniosek: Za małe minimumNumberOfCalls.\nSprawdzenie: Historia stanów.\nOdbiór: Większe minimum / TIME_BASED.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolny partner, obwód zamknięty — przygotuj analizę i test poprawki.\nWątki czekają, obwód CLOSED.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: faza 5.",
+      "solution": "Wniosek: Brak progu wolnych wywołań.\nSprawdzenie: slow.call.rate.\nOdbiór: slowCallDurationThreshold.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obwód nie wraca — przygotuj analizę i test poprawki.\nPartner działa od 10 min, obwód dalej OPEN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: HALF_OPEN.",
+      "solution": "Wniosek: Brak automatic transition / ruchu.\nSprawdzenie: Stan i zdarzenia.\nOdbiór: automatic-transition, krótszy wait.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Flapping — przygotuj analizę i test poprawki.\nObwód co kilka sekund zmienia stan.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stabilność.",
+      "solution": "Wniosek: Za krótki wait, mała liczba prób half-open.\nSprawdzenie: circuitbreakerevents.\nOdbiór: Dłuższy wait, wykładniczy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ukryta awaria — przygotuj analizę i test poprawki.\nUżytkownicy widzą puste listy, monitoring zielony.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Fallback zwracający pusty sukces.\nSprawdzenie: Metryka fallbacków.\nOdbiór: Fallback z sygnałem degradacji, alert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kaskada przez fallback — przygotuj analizę i test poprawki.\nFallback woła drugi zawodny serwis.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Fallback.",
+      "solution": "Wniosek: Fallback z zależnością.\nSprawdzenie: Thread dump.\nOdbiór: Fallback lokalny (cache).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Adnotacja nie działa — przygotuj analizę i test poprawki.\n@CircuitBreaker bez efektu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AOP.",
+      "solution": "Wniosek: Wywołanie z tej samej klasy (self-invocation).\nSprawdzenie: Brak metryk obwodu.\nOdbiór: Osobny bean.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NPE przy odczycie licznika — przygotuj analizę i test poprawki.\nPola beana są null.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Dostęp do pól przez proxy CGLIB.\nSprawdzenie: Stos wyjątku.\nOdbiór: Metody zamiast pól.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jeden obwód dla wszystkiego — przygotuj analizę i test poprawki.\nAwaria jednego partnera wyłącza wszystkie funkcje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Izolacja.",
+      "solution": "Wniosek: Wspólna instancja.\nSprawdzenie: Konfiguracja.\nOdbiór: Instancja per zależność.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wątki zajęte przez raporty — przygotuj analizę i test poprawki.\nRaporty blokują całe API.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: faza 6.",
+      "solution": "Wniosek: Brak bulkheadu.\nSprawdzenie: tomcat.threads.busy.\nOdbiór: @Bulkhead per zależność.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bulkhead odrzuca w szczycie — przygotuj analizę i test poprawki.\nSzczyt ruchu daje BulkheadFullException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Za mały maxConcurrentCalls.\nSprawdzenie: available.concurrent.calls.\nOdbiór: Dobór z prawa Little’a, krótkie czekanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Partner banuje za tempo — przygotuj analizę i test poprawki.\nPartner zwraca 429.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: faza 7.",
+      "solution": "Wniosek: Brak limitu wychodzącego.\nSprawdzenie: Liczba wywołań/s.\nOdbiór: @RateLimiter.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retry po OPEN — przygotuj analizę i test poprawki.\nLogi pełne ponowień CallNotPermittedException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/08.",
+      "solution": "Wniosek: Retry obejmuje odrzucenia obwodu.\nSprawdzenie: Konfiguracja retry.\nOdbiór: ignore CallNotPermittedException.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TimeLimiter nie przerywa — przygotuj analizę i test poprawki.\nTimeLimiter na metodzie synchronicznej bez efektu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Time limiter.",
+      "solution": "Wniosek: TimeLimiter wymaga wywołań asynchronicznych.\nSprawdzenie: Typ zwracany.\nOdbiór: Timeouty klienta HTTP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Różne stany na instancjach — przygotuj analizę i test poprawki.\nCzęść instancji ma OPEN, część CLOSED.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rozproszenie.",
+      "solution": "Wniosek: Stan per instancja (normalne).\nSprawdzenie: Metryki per pod.\nOdbiór: Akceptacja / agregacja w dashboardzie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Prace serwisowe partnera — przygotuj analizę i test poprawki.\nPartner zapowiada przerwę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Operacje.",
+      "solution": "Wniosek: —.\nSprawdzenie: Komunikat partnera.\nOdbiór: FORCED_OPEN na czas prac.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak wykresu stanów — przygotuj analizę i test poprawki.\nZespół nie wie, kiedy obwód był otwarty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: oś czasu.",
+      "solution": "Wniosek: Brak metryk w Grafanie.\nSprawdzenie: Prometheus.\nOdbiór: State timeline na resilience4j_circuitbreaker_state.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odrzucenia bulkheadu w oknie obwodu — przygotuj analizę i test poprawki.\nObwód otwiera się z powodu BulkheadFullException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kolejność.",
+      "solution": "Wniosek: Kolejność / liczenie odrzuceń.\nSprawdzenie: Metryki.\nOdbiór: ignore BulkheadFullException w CB.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Envoy vs aplikacja — przygotuj analizę i test poprawki.\nOutlier detection w mesh i obwód w aplikacji działają niespójnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Mesh.",
+      "solution": "Wniosek: Dwa mechanizmy o różnej semantyce.\nSprawdzenie: Konfiguracja.\nOdbiór: Jasny podział ról.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Oś czasu z laboratorium: 0.05 s: CLOSED → 3.99 s: OPEN → 7.07 s: HALF_OPEN → 9.53 s: OPEN → 12.46 s: HALF_OPEN → 14.3 s: CLOSED → 25.62 s: OPEN → 28.7 s: HALF_OPEN. Przypisz każde przejście do fazy eksperymentu i parametru konfiguracji, który je spowodował.",
+      "hint": "Fazy 1–5.",
+      "solution": "CLOSED — start, zdrowy partner. OPEN (~3 s) — faza 2: 5 błędów 503 w oknie 10 → failureRate 50% ≥ próg. HALF_OPEN (~+3 s) — wait-duration-in-open-state 3s + automatic transition. OPEN — faza 3: 3 próbne wywołania nieudane. HALF_OPEN — znowu po 3 s. CLOSED — faza 4: partner wrócił, 3 udane próby. OPEN — faza 5: wolne wywołania (2 s > 500 ms), slowCallRate 50%. HALF_OPEN — po 3 s."
+    },
+    {
+      "prompt": "Partner ma 2000 wywołań/min w dzień i 20/min w nocy. Zaprojektuj okno i progi obwodu, by nie otwierał się po pojedynczych błędach w nocy, a w dzień reagował w ciągu kilku sekund.",
+      "hint": "TIME_BASED i minimum.",
+      "solution": "TIME_BASED, sliding-window-size 30 s, minimum-number-of-calls 20: w dzień w 30 s jest ~1000 wywołań — reakcja po kilku sekundach przy masowych błędach; w nocy w 30 s jest ~10 wywołań < 20 — obwód nie ocenia (nie otworzy się po 2 błędach). failure-rate 50%, slow call wg p99. Alternatywa: COUNT_BASED 100 z minimum 50 (w nocy reakcja wolna, ale też mniej szkód)."
+    },
+    {
+      "prompt": "Bulkhead: 200 × 5, 500 × 15, odrzucone w ≤ 0.09 s, /ping 200 0.002576. Dobierz maxConcurrentCalls dla raportów (1,5 s, 4 raporty/s w szczycie) i maxWaitDuration, uzasadnij.",
+      "hint": "Little.",
+      "solution": "Średnia współbieżność = 4 × 1,5 = 6 → maxConcurrentCalls 8–10 (zapas na serie), ale nie więcej, niż zniesie partner i pula połączeń. maxWaitDuration krótkie (50–100 ms) albo 0 — czekanie w kolejce przy pełnym bulkheadzie przenosi problem na wątki Tomcata; lepiej szybkie 503/429 z Retry-After lub tryb asynchroniczny (202 + status). Wątki Tomcata wolne dla innych endpointów — jak /ping w laboratorium."
+    },
+    {
+      "prompt": "Oceń fallbacki dla trzech funkcji sklepu: cena produktu, rekomendacje, autoryzacja płatności. Który fallback jest bezpieczny, a który niebezpieczny?",
+      "hint": "Wartość zastępcza vs ukrycie błędu.",
+      "solution": "Cena: ostatnia znana z cache z oznaczeniem „może być nieaktualna” i krótkim TTL — zwykle akceptowalne (decyzja biznesowa). Rekomendacje: pusta lista lub popularne produkty — bezpieczne, funkcja niekrytyczna. Autoryzacja płatności: fallback „zaakceptowano” — niebezpieczny (straty); poprawnie: szybki błąd lub zapis do kolejki i status „w trakcie” z późniejszym potwierdzeniem. Każdy fallback z metryką i widocznym sygnałem degradacji."
+    },
+    {
+      "prompt": "Połącz Retry, CircuitBreaker i Bulkhead dla klienta partnera w Spring Boot i opisz, co stanie się z wywołaniem w trzech sytuacjach: chwilowy 503, długa awaria, przeciążenie (bulkhead pełny).",
+      "hint": "Kolejność dekoratorów.",
+      "solution": "@Retry(name=\"p\") @CircuitBreaker(name=\"p\", fallbackMethod) @Bulkhead(name=\"p\") — kolejność wykonania: Retry → CB → Bulkhead → wywołanie. Chwilowy 503: CB zapisuje błąd, Retry ponawia (z jitterem) — sukces. Długa awaria: po progu CB otwiera się, kolejne próby kończą się CallNotPermittedException — Retry ich nie ponawia (ignore), fallback zwraca wartość zastępczą natychmiast. Bulkhead pełny: BulkheadFullException — nie ponawiaj natychmiast (pogarsza przeciążenie), rozważ ignore w CB, zwróć 503/429."
+    },
+    {
+      "prompt": "Zaprojektuj dashboard Grafany dla obwodów i bulkheadów (panele i zapytania PromQL) na podstawie metryk Resilience4j.",
+      "hint": "State timeline.",
+      "solution": "1) State timeline: resilience4j_circuitbreaker_state{state=~\"open|half_open|closed\"} == 1 per name. 2) Wywołania: sum by (name, kind) (rate(resilience4j_circuitbreaker_calls_seconds_count[1m])). 3) Odrzucenia: rate(resilience4j_circuitbreaker_not_permitted_calls_total[1m]). 4) failure/slow rate: resilience4j_circuitbreaker_failure_rate, slow_call_rate. 5) Bulkhead: resilience4j_bulkhead_available_concurrent_calls / max_allowed_concurrent_calls. 6) Fallbacki (własna metryka). Alert: state open > 0 przez 1 min."
+    },
+    {
+      "prompt": "Po wdrożeniu adnotacji @CircuitBreaker metryki obwodu nie pojawiają się, a awaria partnera dalej zajmuje wątki. Kod: kontroler woła this.fetchQuote() w tej samej klasie, gdzie jest adnotacja. Wyjaśnij i napraw (dwa sposoby).",
+      "hint": "Proxy AOP.",
+      "solution": "Spring AOP opakowuje bean w proxy; wywołanie this.metoda() omija proxy, więc aspekt Resilience4j się nie wykonuje. Naprawa: przenieść metodę do osobnego beana (klient partnera) i wstrzyknąć go — najlepsze; albo użyć programistycznego API (CircuitBreakerRegistry.circuitBreaker(\"p\").executeSupplier(...)). Dodatkowo nie odczytywać pól beana przez proxy (laboratorium: NPE) — używać metod."
+    },
+    {
+      "prompt": "Partner ogłasza okno serwisowe 02:00–02:30. Jak użyć circuit breakera operacyjnie i co powinna robić aplikacja w tym czasie?",
+      "hint": "FORCED_OPEN.",
+      "solution": "Przed 02:00 przełącz obwód w FORCED_OPEN (Actuator/endpoint administracyjny lub feature flag wywołujący transitionToForcedOpenState) — wywołania od razu trafiają do fallbacku/szybkiego błędu, bez timeoutów i ruchu do partnera. Aplikacja: tryb degradacji (cache, kolejka do późniejszego przetworzenia, komunikat dla użytkownika). Po 02:30: transitionToClosedState lub HALF_OPEN, obserwacja metryk. Wszystko w runbooku."
+    },
+    {
+      "prompt": "Wolny partner (2 s) przy timeoucie klienta 3 s: bez slow call obwód zostałby zamknięty. Policz, ile wątków zajmie 50 wywołań/s, i pokaż, jak slowCall i bulkhead to zmieniają (laboratorium faza 5: quote:slow × 5, fallback(CallNotPermittedException) × 9).",
+      "hint": "Little.",
+      "solution": "Bez ochrony: 50/s × 2 s = 100 równocześnie czekających wątków — przy puli Tomcata 200 połowa zajęta przez jedną zależność, przy dalszym wzroście — kaskada (12/07). slowCall: po 10 wywołaniach z ≥50% wolnych obwód OPEN — kolejne wywołania kończą się w ms (laboratorium: 0, 0.01 s), wątki wolne. Bulkhead 20: nawet zanim obwód się otworzy, maksymalnie 20 wątków czeka na partnera, reszta dostaje szybki błąd."
+    },
+    {
+      "prompt": "Ułóż checklistę przeglądu odporności klienta zależności (8 punktów) łączącą lekcje 12/07–12/09.",
+      "hint": "Timeout, retry, CB, bulkhead, metryki.",
+      "solution": "1) Timeouty connect/response/pool i deadline. 2) Retry w jednym miejscu, tylko przejściowe, jitter, budżet, idempotencja. 3) Circuit breaker per zależność z właściwymi wyjątkami i slow call. 4) Bulkhead z limitem współbieżności. 5) Rate limiter zgodny z limitem partnera. 6) Fallback tylko z sensownym wynikiem, z metryką. 7) Metryki i dashboard (state timeline, not_permitted, fallbacki) + alerty. 8) Testy: wolny partner, 503, powrót — obwód przechodzi przez wszystkie stany (jak laboratorium), reszta API działa."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Obwód otwarty przez złe żądania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak progu wolnych wywołań",
+        "B": "Za małe minimumNumberOfCalls",
+        "C": "Brak automatic transition / ruchu",
+        "D": "4xx liczone jako błędy"
+      },
+      "correct": "D",
+      "explanation": "Klasyfikacja.",
+      "code": "Partner działa, ale obwód jest OPEN."
+    },
+    {
+      "question": "Obwód otwarty przez złe żądania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stan i zdarzenia",
+        "B": "slow.call.rate",
+        "C": "Metryki calls{kind=failed} z 4xx",
+        "D": "Historia stanów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Klasyfikacja.",
+      "code": "Partner działa, ale obwód jest OPEN."
+    },
+    {
+      "question": "Obwód otwarty przez złe żądania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "automatic-transition, krótszy wait",
+        "B": "ignore-exceptions dla 4xx",
+        "C": "slowCallDurationThreshold",
+        "D": "Większe minimum / TIME_BASED"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Klasyfikacja.",
+      "code": "Partner działa, ale obwód jest OPEN."
+    },
+    {
+      "question": "Otwarcie w nocy po 2 błędach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Za małe minimumNumberOfCalls",
+        "B": "Brak automatic transition / ruchu",
+        "C": "4xx liczone jako błędy",
+        "D": "Brak progu wolnych wywołań"
+      },
+      "correct": "A",
+      "explanation": "Okno.",
+      "code": "Alert OPEN przy znikomym ruchu."
+    },
+    {
+      "question": "Otwarcie w nocy po 2 błędach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stan i zdarzenia",
+        "B": "Metryki calls{kind=failed} z 4xx",
+        "C": "slow.call.rate",
+        "D": "Historia stanów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Okno.",
+      "code": "Alert OPEN przy znikomym ruchu."
+    },
+    {
+      "question": "Otwarcie w nocy po 2 błędach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "slowCallDurationThreshold",
+        "B": "Większe minimum / TIME_BASED",
+        "C": "ignore-exceptions dla 4xx",
+        "D": "automatic-transition, krótszy wait"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Okno.",
+      "code": "Alert OPEN przy znikomym ruchu."
+    },
+    {
+      "question": "Wolny partner, obwód zamknięty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "4xx liczone jako błędy",
+        "B": "Za małe minimumNumberOfCalls",
+        "C": "Brak progu wolnych wywołań",
+        "D": "Brak automatic transition / ruchu"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: faza 5.",
+      "code": "Wątki czekają, obwód CLOSED."
+    },
+    {
+      "question": "Wolny partner, obwód zamknięty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "slow.call.rate",
+        "B": "Stan i zdarzenia",
+        "C": "Historia stanów",
+        "D": "Metryki calls{kind=failed} z 4xx"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: faza 5.",
+      "code": "Wątki czekają, obwód CLOSED."
+    },
+    {
+      "question": "Wolny partner, obwód zamknięty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "automatic-transition, krótszy wait",
+        "B": "ignore-exceptions dla 4xx",
+        "C": "Większe minimum / TIME_BASED",
+        "D": "slowCallDurationThreshold"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: faza 5.",
+      "code": "Wątki czekają, obwód CLOSED."
+    },
+    {
+      "question": "Obwód nie wraca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Za małe minimumNumberOfCalls",
+        "B": "Brak progu wolnych wywołań",
+        "C": "Brak automatic transition / ruchu",
+        "D": "4xx liczone jako błędy"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: HALF_OPEN.",
+      "code": "Partner działa od 10 min, obwód dalej OPEN."
+    },
+    {
+      "question": "Obwód nie wraca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki calls{kind=failed} z 4xx",
+        "B": "Stan i zdarzenia",
+        "C": "Historia stanów",
+        "D": "slow.call.rate"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: HALF_OPEN.",
+      "code": "Partner działa od 10 min, obwód dalej OPEN."
+    },
+    {
+      "question": "Obwód nie wraca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "automatic-transition, krótszy wait",
+        "B": "ignore-exceptions dla 4xx",
+        "C": "Większe minimum / TIME_BASED",
+        "D": "slowCallDurationThreshold"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: HALF_OPEN.",
+      "code": "Partner działa od 10 min, obwód dalej OPEN."
+    },
+    {
+      "question": "Flapping — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Za małe minimumNumberOfCalls",
+        "B": "Za krótki wait, mała liczba prób half-open",
+        "C": "Brak progu wolnych wywołań",
+        "D": "4xx liczone jako błędy"
+      },
+      "correct": "B",
+      "explanation": "Stabilność.",
+      "code": "Obwód co kilka sekund zmienia stan."
+    },
+    {
+      "question": "Flapping — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "slow.call.rate",
+        "B": "Metryki calls{kind=failed} z 4xx",
+        "C": "circuitbreakerevents",
+        "D": "Historia stanów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stabilność.",
+      "code": "Obwód co kilka sekund zmienia stan."
+    },
+    {
+      "question": "Flapping — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dłuższy wait, wykładniczy",
+        "B": "Większe minimum / TIME_BASED",
+        "C": "ignore-exceptions dla 4xx",
+        "D": "slowCallDurationThreshold"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stabilność.",
+      "code": "Obwód co kilka sekund zmienia stan."
+    },
+    {
+      "question": "Ukryta awaria — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Za małe minimumNumberOfCalls",
+        "B": "4xx liczone jako błędy",
+        "C": "Brak progu wolnych wywołań",
+        "D": "Fallback zwracający pusty sukces"
+      },
+      "correct": "D",
+      "explanation": "Pułapka.",
+      "code": "Użytkownicy widzą puste listy, monitoring zielony."
+    },
+    {
+      "question": "Ukryta awaria — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "slow.call.rate",
+        "B": "Historia stanów",
+        "C": "Metryka fallbacków",
+        "D": "Metryki calls{kind=failed} z 4xx"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Użytkownicy widzą puste listy, monitoring zielony."
+    },
+    {
+      "question": "Ukryta awaria — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większe minimum / TIME_BASED",
+        "B": "Fallback z sygnałem degradacji, alert",
+        "C": "ignore-exceptions dla 4xx",
+        "D": "slowCallDurationThreshold"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Użytkownicy widzą puste listy, monitoring zielony."
+    },
+    {
+      "question": "Kaskada przez fallback — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "4xx liczone jako błędy",
+        "B": "Za małe minimumNumberOfCalls",
+        "C": "Brak progu wolnych wywołań",
+        "D": "Fallback z zależnością"
+      },
+      "correct": "D",
+      "explanation": "Fallback.",
+      "code": "Fallback woła drugi zawodny serwis."
+    },
+    {
+      "question": "Kaskada przez fallback — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Thread dump",
+        "B": "Historia stanów",
+        "C": "slow.call.rate",
+        "D": "Metryki calls{kind=failed} z 4xx"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Fallback.",
+      "code": "Fallback woła drugi zawodny serwis."
+    },
+    {
+      "question": "Kaskada przez fallback — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Fallback lokalny (cache)",
+        "B": "ignore-exceptions dla 4xx",
+        "C": "Większe minimum / TIME_BASED",
+        "D": "slowCallDurationThreshold"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Fallback.",
+      "code": "Fallback woła drugi zawodny serwis."
+    },
+    {
+      "question": "Adnotacja nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Za małe minimumNumberOfCalls",
+        "B": "Brak progu wolnych wywołań",
+        "C": "Wywołanie z tej samej klasy (self-invocation)",
+        "D": "4xx liczone jako błędy"
+      },
+      "correct": "C",
+      "explanation": "AOP.",
+      "code": "@CircuitBreaker bez efektu."
+    },
+    {
+      "question": "Adnotacja nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki calls{kind=failed} z 4xx",
+        "B": "Historia stanów",
+        "C": "slow.call.rate",
+        "D": "Brak metryk obwodu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AOP.",
+      "code": "@CircuitBreaker bez efektu."
+    },
+    {
+      "question": "Adnotacja nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większe minimum / TIME_BASED",
+        "B": "Osobny bean",
+        "C": "slowCallDurationThreshold",
+        "D": "ignore-exceptions dla 4xx"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AOP.",
+      "code": "@CircuitBreaker bez efektu."
+    },
+    {
+      "question": "NPE przy odczycie licznika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak progu wolnych wywołań",
+        "B": "4xx liczone jako błędy",
+        "C": "Dostęp do pól przez proxy CGLIB",
+        "D": "Za małe minimumNumberOfCalls"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Pola beana są null."
+    },
+    {
+      "question": "NPE przy odczycie licznika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia stanów",
+        "B": "Stos wyjątku",
+        "C": "slow.call.rate",
+        "D": "Metryki calls{kind=failed} z 4xx"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Pola beana są null."
+    },
+    {
+      "question": "NPE przy odczycie licznika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większe minimum / TIME_BASED",
+        "B": "ignore-exceptions dla 4xx",
+        "C": "slowCallDurationThreshold",
+        "D": "Metody zamiast pól"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Pola beana są null."
+    },
+    {
+      "question": "Jeden obwód dla wszystkiego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólna instancja",
+        "B": "Brak progu wolnych wywołań",
+        "C": "4xx liczone jako błędy",
+        "D": "Za małe minimumNumberOfCalls"
+      },
+      "correct": "A",
+      "explanation": "Izolacja.",
+      "code": "Awaria jednego partnera wyłącza wszystkie funkcje."
+    },
+    {
+      "question": "Jeden obwód dla wszystkiego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "slow.call.rate",
+        "B": "Historia stanów",
+        "C": "Konfiguracja",
+        "D": "Metryki calls{kind=failed} z 4xx"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Izolacja.",
+      "code": "Awaria jednego partnera wyłącza wszystkie funkcje."
+    },
+    {
+      "question": "Jeden obwód dla wszystkiego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "slowCallDurationThreshold",
+        "B": "ignore-exceptions dla 4xx",
+        "C": "Większe minimum / TIME_BASED",
+        "D": "Instancja per zależność"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Izolacja.",
+      "code": "Awaria jednego partnera wyłącza wszystkie funkcje."
+    },
+    {
+      "question": "Wątki zajęte przez raporty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak bulkheadu",
+        "B": "Brak progu wolnych wywołań",
+        "C": "Za małe minimumNumberOfCalls",
+        "D": "4xx liczone jako błędy"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: faza 6.",
+      "code": "Raporty blokują całe API."
+    },
+    {
+      "question": "Wątki zajęte przez raporty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki calls{kind=failed} z 4xx",
+        "B": "tomcat.threads.busy",
+        "C": "slow.call.rate",
+        "D": "Historia stanów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: faza 6.",
+      "code": "Raporty blokują całe API."
+    },
+    {
+      "question": "Wątki zajęte przez raporty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "slowCallDurationThreshold",
+        "B": "Większe minimum / TIME_BASED",
+        "C": "@Bulkhead per zależność",
+        "D": "ignore-exceptions dla 4xx"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: faza 6.",
+      "code": "Raporty blokują całe API."
+    },
+    {
+      "question": "Bulkhead odrzuca w szczycie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak progu wolnych wywołań",
+        "B": "Za mały maxConcurrentCalls",
+        "C": "4xx liczone jako błędy",
+        "D": "Za małe minimumNumberOfCalls"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Szczyt ruchu daje BulkheadFullException."
+    },
+    {
+      "question": "Bulkhead odrzuca w szczycie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "available.concurrent.calls",
+        "B": "slow.call.rate",
+        "C": "Metryki calls{kind=failed} z 4xx",
+        "D": "Historia stanów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Szczyt ruchu daje BulkheadFullException."
+    },
+    {
+      "question": "Bulkhead odrzuca w szczycie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "slowCallDurationThreshold",
+        "B": "Większe minimum / TIME_BASED",
+        "C": "ignore-exceptions dla 4xx",
+        "D": "Dobór z prawa Little’a, krótkie czekanie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Szczyt ruchu daje BulkheadFullException."
+    },
+    {
+      "question": "Partner banuje za tempo — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitu wychodzącego",
+        "B": "4xx liczone jako błędy",
+        "C": "Brak progu wolnych wywołań",
+        "D": "Za małe minimumNumberOfCalls"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: faza 7.",
+      "code": "Partner zwraca 429."
+    },
+    {
+      "question": "Partner banuje za tempo — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "slow.call.rate",
+        "B": "Historia stanów",
+        "C": "Metryki calls{kind=failed} z 4xx",
+        "D": "Liczba wywołań/s"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: faza 7.",
+      "code": "Partner zwraca 429."
+    },
+    {
+      "question": "Partner banuje za tempo — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ignore-exceptions dla 4xx",
+        "B": "Większe minimum / TIME_BASED",
+        "C": "@RateLimiter",
+        "D": "slowCallDurationThreshold"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: faza 7.",
+      "code": "Partner zwraca 429."
+    },
+    {
+      "question": "Retry po OPEN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak progu wolnych wywołań",
+        "B": "Retry obejmuje odrzucenia obwodu",
+        "C": "Za małe minimumNumberOfCalls",
+        "D": "4xx liczone jako błędy"
+      },
+      "correct": "B",
+      "explanation": "12/08.",
+      "code": "Logi pełne ponowień CallNotPermittedException."
+    },
+    {
+      "question": "Retry po OPEN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "slow.call.rate",
+        "B": "Metryki calls{kind=failed} z 4xx",
+        "C": "Historia stanów",
+        "D": "Konfiguracja retry"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/08.",
+      "code": "Logi pełne ponowień CallNotPermittedException."
+    },
+    {
+      "question": "Retry po OPEN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ignore-exceptions dla 4xx",
+        "B": "Większe minimum / TIME_BASED",
+        "C": "ignore CallNotPermittedException",
+        "D": "slowCallDurationThreshold"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/08.",
+      "code": "Logi pełne ponowień CallNotPermittedException."
+    },
+    {
+      "question": "TimeLimiter nie przerywa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "TimeLimiter wymaga wywołań asynchronicznych",
+        "B": "Za małe minimumNumberOfCalls",
+        "C": "4xx liczone jako błędy",
+        "D": "Brak progu wolnych wywołań"
+      },
+      "correct": "A",
+      "explanation": "Time limiter.",
+      "code": "TimeLimiter na metodzie synchronicznej bez efektu."
+    },
+    {
+      "question": "TimeLimiter nie przerywa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki calls{kind=failed} z 4xx",
+        "B": "Typ zwracany",
+        "C": "Historia stanów",
+        "D": "slow.call.rate"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Time limiter.",
+      "code": "TimeLimiter na metodzie synchronicznej bez efektu."
+    },
+    {
+      "question": "TimeLimiter nie przerywa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ignore-exceptions dla 4xx",
+        "B": "slowCallDurationThreshold",
+        "C": "Timeouty klienta HTTP",
+        "D": "Większe minimum / TIME_BASED"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Time limiter.",
+      "code": "TimeLimiter na metodzie synchronicznej bez efektu."
+    },
+    {
+      "question": "Różne stany na instancjach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Stan per instancja (normalne)",
+        "B": "4xx liczone jako błędy",
+        "C": "Brak progu wolnych wywołań",
+        "D": "Za małe minimumNumberOfCalls"
+      },
+      "correct": "A",
+      "explanation": "Rozproszenie.",
+      "code": "Część instancji ma OPEN, część CLOSED."
+    },
+    {
+      "question": "Różne stany na instancjach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia stanów",
+        "B": "Metryki per pod",
+        "C": "Metryki calls{kind=failed} z 4xx",
+        "D": "slow.call.rate"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rozproszenie.",
+      "code": "Część instancji ma OPEN, część CLOSED."
+    },
+    {
+      "question": "Różne stany na instancjach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większe minimum / TIME_BASED",
+        "B": "ignore-exceptions dla 4xx",
+        "C": "slowCallDurationThreshold",
+        "D": "Akceptacja / agregacja w dashboardzie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rozproszenie.",
+      "code": "Część instancji ma OPEN, część CLOSED."
+    },
+    {
+      "question": "Prace serwisowe partnera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Za małe minimumNumberOfCalls",
+        "B": "—",
+        "C": "Brak progu wolnych wywołań",
+        "D": "4xx liczone jako błędy"
+      },
+      "correct": "B",
+      "explanation": "Operacje.",
+      "code": "Partner zapowiada przerwę."
+    },
+    {
+      "question": "Prace serwisowe partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "slow.call.rate",
+        "B": "Metryki calls{kind=failed} z 4xx",
+        "C": "Historia stanów",
+        "D": "Komunikat partnera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Operacje.",
+      "code": "Partner zapowiada przerwę."
+    },
+    {
+      "question": "Prace serwisowe partnera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większe minimum / TIME_BASED",
+        "B": "ignore-exceptions dla 4xx",
+        "C": "FORCED_OPEN na czas prac",
+        "D": "slowCallDurationThreshold"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Operacje.",
+      "code": "Partner zapowiada przerwę."
+    },
+    {
+      "question": "Brak wykresu stanów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak metryk w Grafanie",
+        "B": "Brak progu wolnych wywołań",
+        "C": "4xx liczone jako błędy",
+        "D": "Za małe minimumNumberOfCalls"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: oś czasu.",
+      "code": "Zespół nie wie, kiedy obwód był otwarty."
+    },
+    {
+      "question": "Brak wykresu stanów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki calls{kind=failed} z 4xx",
+        "B": "slow.call.rate",
+        "C": "Historia stanów",
+        "D": "Prometheus"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: oś czasu.",
+      "code": "Zespół nie wie, kiedy obwód był otwarty."
+    },
+    {
+      "question": "Brak wykresu stanów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "State timeline na resilience4j_circuitbreaker_state",
+        "B": "Większe minimum / TIME_BASED",
+        "C": "slowCallDurationThreshold",
+        "D": "ignore-exceptions dla 4xx"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: oś czasu.",
+      "code": "Zespół nie wie, kiedy obwód był otwarty."
+    },
+    {
+      "question": "Odrzucenia bulkheadu w oknie obwodu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak progu wolnych wywołań",
+        "B": "Za małe minimumNumberOfCalls",
+        "C": "Kolejność / liczenie odrzuceń",
+        "D": "4xx liczone jako błędy"
+      },
+      "correct": "C",
+      "explanation": "Kolejność.",
+      "code": "Obwód otwiera się z powodu BulkheadFullException."
+    },
+    {
+      "question": "Odrzucenia bulkheadu w oknie obwodu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metryki calls{kind=failed} z 4xx",
+        "B": "Metryki",
+        "C": "Historia stanów",
+        "D": "slow.call.rate"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kolejność.",
+      "code": "Obwód otwiera się z powodu BulkheadFullException."
+    },
+    {
+      "question": "Odrzucenia bulkheadu w oknie obwodu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Większe minimum / TIME_BASED",
+        "B": "ignore-exceptions dla 4xx",
+        "C": "slowCallDurationThreshold",
+        "D": "ignore BulkheadFullException w CB"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kolejność.",
+      "code": "Obwód otwiera się z powodu BulkheadFullException."
+    },
+    {
+      "question": "Envoy vs aplikacja — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak progu wolnych wywołań",
+        "B": "Dwa mechanizmy o różnej semantyce",
+        "C": "4xx liczone jako błędy",
+        "D": "Za małe minimumNumberOfCalls"
+      },
+      "correct": "B",
+      "explanation": "Mesh.",
+      "code": "Outlier detection w mesh i obwód w aplikacji działają niespójnie."
+    },
+    {
+      "question": "Envoy vs aplikacja — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja",
+        "B": "slow.call.rate",
+        "C": "Metryki calls{kind=failed} z 4xx",
+        "D": "Historia stanów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Mesh.",
+      "code": "Outlier detection w mesh i obwód w aplikacji działają niespójnie."
+    },
+    {
+      "question": "Envoy vs aplikacja — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "slowCallDurationThreshold",
+        "B": "Większe minimum / TIME_BASED",
+        "C": "Jasny podział ról",
+        "D": "ignore-exceptions dla 4xx"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Mesh.",
+      "code": "Outlier detection w mesh i obwód w aplikacji działają niespójnie."
+    },
+    {
+      "question": "Co robi obwód w stanie OPEN?",
+      "options": {
+        "A": "Odrzuca wywołania od razu (CallNotPermittedException)",
+        "B": "Ponawia",
+        "C": "Spowalnia",
+        "D": "Przepuszcza wszystko"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Kiedy obwód przechodzi z OPEN do HALF_OPEN?",
+      "options": {
+        "A": "Po restarcie",
+        "B": "Nigdy automatycznie",
+        "C": "Po waitDurationInOpenState",
+        "D": "Po pierwszym sukcesie"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 3 s."
+    },
+    {
+      "question": "Co dzieje się w HALF_OPEN przy błędach prób?",
+      "options": {
+        "A": "DISABLED",
+        "B": "Restart",
+        "C": "Przejście do CLOSED",
+        "D": "Powrót do OPEN"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: faza 3."
+    },
+    {
+      "question": "Ile wywołań dostał partner w fazie 2 przed otwarciem obwodu?",
+      "options": {
+        "A": "0",
+        "B": "5",
+        "C": "25",
+        "D": "10"
+      },
+      "correct": "B",
+      "explanation": "Okno z 10 sukcesami."
+    },
+    {
+      "question": "Dlaczego wystarczyło 5 błędów?",
+      "options": {
+        "A": "Przypadek",
+        "B": "Bo minimum to 5",
+        "C": "Okno 10 zawierało wcześniejsze sukcesy — 5/10 = 50%",
+        "D": "Bo próg to 5"
+      },
+      "correct": "C",
+      "explanation": "Okno przesuwne."
+    },
+    {
+      "question": "Ile wywołań odrzucił obwód w fazie 2?",
+      "options": {
+        "A": "0",
+        "B": "20",
+        "C": "5",
+        "D": "25"
+      },
+      "correct": "B",
+      "explanation": "not_permitted."
+    },
+    {
+      "question": "Co otworzyło obwód w fazie 5?",
+      "options": {
+        "A": "Bulkhead",
+        "B": "Błędy 503",
+        "C": "Rate limiter",
+        "D": "Odsetek wolnych wywołań (slowCallRate)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki parametr definiuje „wolne” wywołanie?",
+      "options": {
+        "A": "slowCallDurationThreshold",
+        "B": "waitDurationInOpenState",
+        "C": "slidingWindowSize",
+        "D": "limitForPeriod"
+      },
+      "correct": "A",
+      "explanation": "500 ms."
+    },
+    {
+      "question": "Ile wywołań przepuścił bulkhead 5 przy 20 równoległych?",
+      "options": {
+        "A": "15",
+        "B": "0",
+        "C": "20",
+        "D": "5"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki wyjątek rzuca pełny bulkhead?",
+      "options": {
+        "A": "TimeoutException",
+        "B": "RequestNotPermitted",
+        "C": "BulkheadFullException",
+        "D": "CallNotPermittedException"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki wyjątek rzuca rate limiter bez zezwolenia?",
+      "options": {
+        "A": "RequestNotPermitted",
+        "B": "BulkheadFullException",
+        "C": "HttpTimeoutException",
+        "D": "CallNotPermittedException"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Czy /ping działał podczas zapełnienia bulkheadu?",
+      "options": {
+        "A": "Tylko raz",
+        "B": "Tak",
+        "C": "Nie",
+        "D": "Zwracał 503"
+      },
+      "correct": "B",
+      "explanation": "Izolacja."
+    },
+    {
+      "question": "Czym różni się bulkhead semaforowy od wątkowego?",
+      "options": {
+        "A": "Semaforowy wymaga Netty",
+        "B": "Wątkowy jest szybszy zawsze",
+        "C": "Semaforowy w wątku wołającym, wątkowy w osobnej puli",
+        "D": "Brak różnic"
+      },
+      "correct": "C",
+      "explanation": "Typy."
+    },
+    {
+      "question": "Czy TimeLimiter przerwie blokujące I/O w metodzie synchronicznej?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie — działa dla wywołań asynchronicznych",
+        "C": "Tylko w HTTP/2",
+        "D": "Tylko JDBC"
+      },
+      "correct": "B",
+      "explanation": "Timeouty klienta."
+    },
+    {
+      "question": "Jaka jest typowa kolejność dekoratorów Resilience4j?",
+      "options": {
+        "A": "CircuitBreaker(Retry(...)) zawsze",
+        "B": "Losowa",
+        "C": "Bulkhead(Retry(...))",
+        "D": "Retry(CircuitBreaker(RateLimiter(TimeLimiter(Bulkhead(...)))))"
+      },
+      "correct": "D",
+      "explanation": "Dokumentacja."
+    },
+    {
+      "question": "Dlaczego ignorować 4xx w obwodzie?",
+      "options": {
+        "A": "To błędy klienta, nie awaria zależności",
+        "B": "Bo nie mają treści",
+        "C": "Bo są szybkie",
+        "D": "Nie ignorować"
+      },
+      "correct": "A",
+      "explanation": "Klasyfikacja."
+    },
+    {
+      "question": "Jak nazywa się metryka stanu obwodu?",
+      "options": {
+        "A": "jvm.threads",
+        "B": "resilience4j.circuitbreaker.state",
+        "C": "http.client.requests",
+        "D": "hikaricp.connections"
+      },
+      "correct": "B",
+      "explanation": "Micrometer."
+    },
+    {
+      "question": "Kiedy adnotacja @CircuitBreaker nie zadziała?",
+      "options": {
+        "A": "Przy beanie @Service",
+        "B": "Przy Spring Boot 3",
+        "C": "Przy wywołaniu metody z tej samej klasy",
+        "D": "Przy metodzie publicznej"
+      },
+      "correct": "C",
+      "explanation": "Self-invocation."
+    },
+    {
+      "question": "Co robi FORCED_OPEN?",
+      "options": {
+        "A": "Ręcznie utrzymuje obwód otwarty",
+        "B": "Wyłącza metryki",
+        "C": "Restartuje aplikację",
+        "D": "Zamyka obwód"
+      },
+      "correct": "A",
+      "explanation": "Operacje."
+    },
+    {
+      "question": "Gdzie jest stan obwodu w klastrze 5 instancji?",
+      "options": {
+        "A": "W Redis",
+        "B": "W bramie",
+        "C": "W bazie",
+        "D": "W każdej instancji osobno"
+      },
+      "correct": "D",
+      "explanation": "Per instancja."
+    },
+    {
+      "question": "Co spowodowało pierwsze OPEN?",
+      "options": {
+        "A": "failureRate ≥ 50% w oknie",
+        "B": "Rate limiter",
+        "C": "slowCallRate",
+        "D": "Bulkhead"
+      },
+      "correct": "A",
+      "explanation": "Faza 2.",
+      "code": "Oś czasu z laboratorium: 0.05 s: CLOSED → 3.99 s: OPEN → 7.07 s: HALF_OPEN → 9.53 s: OPEN → 12.46 s: HALF_OPEN → 14.3 s: CLOSED → 25.62 s: OPEN → 28.7 s: HALF_OPEN. Przypisz każde przejście do fazy eksperymentu i parametru konfiguracji, który je spowodował."
+    },
+    {
+      "question": "Co spowodowało ostatnie OPEN?",
+      "options": {
+        "A": "Restart",
+        "B": "slowCallRate ≥ 50%",
+        "C": "Błędy 503",
+        "D": "4xx"
+      },
+      "correct": "B",
+      "explanation": "Faza 5.",
+      "code": "Oś czasu z laboratorium: 0.05 s: CLOSED → 3.99 s: OPEN → 7.07 s: HALF_OPEN → 9.53 s: OPEN → 12.46 s: HALF_OPEN → 14.3 s: CLOSED → 25.62 s: OPEN → 28.7 s: HALF_OPEN. Przypisz każde przejście do fazy eksperymentu i parametru konfiguracji, który je spowodował."
+    },
+    {
+      "question": "Co chroni przed otwarciem przy małym ruchu?",
+      "options": {
+        "A": "waitDuration",
+        "B": "failureRateThreshold",
+        "C": "minimumNumberOfCalls",
+        "D": "permittedCalls"
+      },
+      "correct": "C",
+      "explanation": "Minimum.",
+      "code": "Partner ma 2000 wywołań/min w dzień i 20/min w nocy. Zaprojektuj okno i progi obwodu, by nie otwierał się po pojedynczych błędach w nocy, a w dzień reagował w ciągu kilku sekund."
+    },
+    {
+      "question": "Jakie okno przy zmiennym ruchu?",
+      "options": {
+        "A": "Globalne",
+        "B": "Brak okna",
+        "C": "COUNT_BASED 2",
+        "D": "TIME_BASED"
+      },
+      "correct": "D",
+      "explanation": "Czas.",
+      "code": "Partner ma 2000 wywołań/min w dzień i 20/min w nocy. Zaprojektuj okno i progi obwodu, by nie otwierał się po pojedynczych błędach w nocy, a w dzień reagował w ciągu kilku sekund."
+    },
+    {
+      "question": "Średnia liczba równoczesnych raportów?",
+      "options": {
+        "A": "1,5",
+        "B": "6",
+        "C": "60",
+        "D": "4"
+      },
+      "correct": "B",
+      "explanation": "4 × 1,5.",
+      "code": "Bulkhead: 200 × 5, 500 × 15, odrzucone w ≤ 0.09 s, /ping 200 0.002576. Dobierz maxConcurrentCalls dla raportów (1,5 s, 4 raporty/s w szczycie) i maxWaitDuration, uzasadnij."
+    },
+    {
+      "question": "Dlaczego krótki maxWaitDuration?",
+      "options": {
+        "A": "Bo partner tak chce",
+        "B": "Bez znaczenia",
+        "C": "Długie czekanie zajmuje wątki wołające",
+        "D": "Dla metryk"
+      },
+      "correct": "C",
+      "explanation": "Izolacja.",
+      "code": "Bulkhead: 200 × 5, 500 × 15, odrzucone w ≤ 0.09 s, /ping 200 0.002576. Dobierz maxConcurrentCalls dla raportów (1,5 s, 4 raporty/s w szczycie) i maxWaitDuration, uzasadnij."
+    },
+    {
+      "question": "Który fallback jest niebezpieczny?",
+      "options": {
+        "A": "Komunikat o chwilowej niedostępności",
+        "B": "Popularne produkty zamiast rekomendacji",
+        "C": "Cena z cache z oznaczeniem",
+        "D": "Akceptacja płatności przy awarii"
+      },
+      "correct": "D",
+      "explanation": "Straty.",
+      "code": "Oceń fallbacki dla trzech funkcji sklepu: cena produktu, rekomendacje, autoryzacja płatności. Który fallback jest bezpieczny, a który niebezpieczny?"
+    },
+    {
+      "question": "Co musi mieć każdy fallback?",
+      "options": {
+        "A": "Metrykę i sygnał degradacji",
+        "B": "Logi DEBUG",
+        "C": "Większy timeout",
+        "D": "Retry"
+      },
+      "correct": "A",
+      "explanation": "Widoczność.",
+      "code": "Oceń fallbacki dla trzech funkcji sklepu: cena produktu, rekomendacje, autoryzacja płatności. Który fallback jest bezpieczny, a który niebezpieczny?"
+    },
+    {
+      "question": "Czy Retry powinien ponawiać CallNotPermittedException?",
+      "options": {
+        "A": "Tylko w nocy",
+        "B": "Tak, 3 razy",
+        "C": "Tak, bez opóźnienia",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Obwód otwarty.",
+      "code": "Połącz Retry, CircuitBreaker i Bulkhead dla klienta partnera w Spring Boot i opisz, co stanie się z wywołaniem w trzech sytuacjach: chwilowy 503, długa awaria, przeciążenie (bulkhead pełny)."
+    },
+    {
+      "question": "Co jest najbardziej zewnętrzne?",
+      "options": {
+        "A": "Retry",
+        "B": "TimeLimiter",
+        "C": "RateLimiter",
+        "D": "Bulkhead"
+      },
+      "correct": "A",
+      "explanation": "Kolejność.",
+      "code": "Połącz Retry, CircuitBreaker i Bulkhead dla klienta partnera w Spring Boot i opisz, co stanie się z wywołaniem w trzech sytuacjach: chwilowy 503, długa awaria, przeciążenie (bulkhead pełny)."
+    },
+    {
+      "question": "Który panel pokaże oś stanów jak w laboratorium?",
+      "options": {
+        "A": "Heatmap GC",
+        "B": "Logi",
+        "C": "State timeline na resilience4j_circuitbreaker_state",
+        "D": "Tabela beanów"
+      },
+      "correct": "C",
+      "explanation": "Grafana.",
+      "code": "Zaprojektuj dashboard Grafany dla obwodów i bulkheadów (panele i zapytania PromQL) na podstawie metryk Resilience4j."
+    },
+    {
+      "question": "Która metryka pokazuje odrzucenia obwodu?",
+      "options": {
+        "A": "jvm_memory",
+        "B": "not_permitted_calls",
+        "C": "http_server_requests",
+        "D": "hikaricp_pending"
+      },
+      "correct": "B",
+      "explanation": "Resilience4j.",
+      "code": "Zaprojektuj dashboard Grafany dla obwodów i bulkheadów (panele i zapytania PromQL) na podstawie metryk Resilience4j."
+    },
+    {
+      "question": "Dlaczego adnotacja nie działa?",
+      "options": {
+        "A": "Brak zależności",
+        "B": "Self-invocation omija proxy AOP",
+        "C": "Zła nazwa",
+        "D": "Java 21"
+      },
+      "correct": "B",
+      "explanation": "AOP.",
+      "code": "Po wdrożeniu adnotacji @CircuitBreaker metryki obwodu nie pojawiają się, a awaria partnera dalej zajmuje wątki. Kod: kontroler woła this.fetchQuote() w tej samej klasie, gdzie jest adnotacja. Wyjaśnij i napraw (dwa sposoby)."
+    },
+    {
+      "question": "Najlepsza naprawa?",
+      "options": {
+        "A": "Osobny bean klienta partnera",
+        "B": "synchronized",
+        "C": "static",
+        "D": "Metoda prywatna"
+      },
+      "correct": "A",
+      "explanation": "Proxy.",
+      "code": "Po wdrożeniu adnotacji @CircuitBreaker metryki obwodu nie pojawiają się, a awaria partnera dalej zajmuje wątki. Kod: kontroler woła this.fetchQuote() w tej samej klasie, gdzie jest adnotacja. Wyjaśnij i napraw (dwa sposoby)."
+    },
+    {
+      "question": "Który stan ustawić na czas prac?",
+      "options": {
+        "A": "METRICS_ONLY",
+        "B": "CLOSED",
+        "C": "DISABLED",
+        "D": "FORCED_OPEN"
+      },
+      "correct": "D",
+      "explanation": "Ręcznie.",
+      "code": "Partner ogłasza okno serwisowe 02:00–02:30. Jak użyć circuit breakera operacyjnie i co powinna robić aplikacja w tym czasie?"
+    },
+    {
+      "question": "Co aplikacja robi z żądaniami?",
+      "options": {
+        "A": "Czeka na timeout",
+        "B": "Restartuje się",
+        "C": "Fallback / kolejka / komunikat",
+        "D": "Ponawia"
+      },
+      "correct": "C",
+      "explanation": "Degradacja.",
+      "code": "Partner ogłasza okno serwisowe 02:00–02:30. Jak użyć circuit breakera operacyjnie i co powinna robić aplikacja w tym czasie?"
+    },
+    {
+      "question": "Ile wątków zajmie 50/s × 2 s?",
+      "options": {
+        "A": "2",
+        "B": "100",
+        "C": "25",
+        "D": "50"
+      },
+      "correct": "B",
+      "explanation": "Little.",
+      "code": "Wolny partner (2 s) przy timeoucie klienta 3 s: bez slow call obwód zostałby zamknięty. Policz, ile wątków zajmie 50 wywołań/s, i pokaż, jak slowCall i bulkhead to zmieniają (laboratorium faza 5: quote:slow × 5, fallback(CallNotPermittedException) × 9)."
+    },
+    {
+      "question": "Co ogranicza wątki, zanim obwód się otworzy?",
+      "options": {
+        "A": "Retry",
+        "B": "Rate limiter partnera",
+        "C": "Bulkhead",
+        "D": "DNS"
+      },
+      "correct": "C",
+      "explanation": "Grodzie.",
+      "code": "Wolny partner (2 s) przy timeoucie klienta 3 s: bez slow call obwód zostałby zamknięty. Policz, ile wątków zajmie 50 wywołań/s, i pokaż, jak slowCall i bulkhead to zmieniają (laboratorium faza 5: quote:slow × 5, fallback(CallNotPermittedException) × 9)."
+    },
+    {
+      "question": "Jaki test potwierdza działanie obwodu?",
+      "options": {
+        "A": "Kompilacja",
+        "B": "Test jednostkowy gettera",
+        "C": "Lint",
+        "D": "Scenariusz awarii i powrotu partnera z kontrolą stanów"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Ułóż checklistę przeglądu odporności klienta zależności (8 punktów) łączącą lekcje 12/07–12/09."
+    },
+    {
+      "question": "Co jest pierwszą linią obrony?",
+      "options": {
+        "A": "Timeouty",
+        "B": "Rate limiter",
+        "C": "Dashboard",
+        "D": "Fallback"
+      },
+      "correct": "A",
+      "explanation": "12/07.",
+      "code": "Ułóż checklistę przeglądu odporności klienta zależności (8 punktów) łączącą lekcje 12/07–12/09."
+    }
+  ]
 }
