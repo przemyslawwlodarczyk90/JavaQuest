@@ -1,4 +1,4 @@
-"""Lab 09/02: inspekcja gniazd (ss, lsof) na prawdziwym jądrze — kontener netsec-ns09:1, scenariusz ns09_02_sockets_lab.sh.
+"""Lab 09/02: inspekcja gniazd (ss, lsof) na prawdziwym jądrze — kontener netsec-ns09:2, scenariusz ns09_02_sockets_lab.sh.
 
 Serwery: 0.0.0.0:8080 (echo), 127.0.0.1:9090 (tylko loopback), 0.0.0.0:7070 (backlog 2, bez accept), 0.0.0.0:6060
 (accept, ale bez czytania). Klient w osobnym namespace przez veth. Wyniki: EADDRINUSE, Connection refused dla

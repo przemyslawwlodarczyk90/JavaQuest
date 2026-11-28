@@ -1,6 +1,6 @@
 """Lab 09/03: tcpdump na poważnie — prawdziwy PostgreSQL w kontenerze i tcpdump „z boku” (--net container:db).
 
-1. Sieć Dockera ns0903, kontener postgres:18-alpine (db) i kontener-sidecar netsec-ns09:1 współdzielący jego stos
+1. Sieć Dockera ns0903, kontener postgres:18-alpine (db) i kontener-sidecar netsec-ns09:2 współdzielący jego stos
    sieciowy: niczego nie instalujemy w obrazie bazy.
 2. Dwa przechwycenia jednocześnie: pełne (port 5432) i tylko SYN/RST filtrem BPF
    'tcp port 5432 and (tcp[tcpflags] & (tcp-syn|tcp-rst) != 0)'.
@@ -8,7 +8,7 @@
    poza filtrem portu), skan SYN na 5432.
 4. Odczyt pcap: tcpdump -r -nn, liczba pakietów w obu plikach, flagi; tcpdump -d (kod BPF); snaplen 96 → ucięte
    ładunki; -w z rotacją -C.
-Uruchom: python -I ns09_03_tcpdump_lab.py [--json]   (wymaga Dockera i obrazów postgres:18-alpine, netsec-ns09:1)
+Uruchom: python -I ns09_03_tcpdump_lab.py [--json]   (wymaga Dockera i obrazów postgres:18-alpine, netsec-ns09:2)
 """
 import json
 import os

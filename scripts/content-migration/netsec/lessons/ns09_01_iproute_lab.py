@@ -1,4 +1,4 @@
-"""Lab 09/01: iproute2 na prawdziwym jądrze Linuksa (kontener netsec-ns09:1, scenariusz ns09_01_iproute_lab.sh).
+"""Lab 09/01: iproute2 na prawdziwym jądrze Linuksa (kontener netsec-ns09:2, scenariusz ns09_01_iproute_lab.sh).
 
 Namespace "app" z parą veth (MTU 1450), adresami IPv4 i IPv6, dummy0, trasą domyślną, trasą statyczną przez
 nieistniejącą bramę, dwiema trasami do 203.0.113.0/24 z różną metryką, tablicą 100 i regułą routingu źródłowego.

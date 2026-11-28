@@ -1,4 +1,4 @@
-"""Wspólny driver laboratoriów rozdziału _ns_09: obraz netsec-ns09:1 (Alpine + iproute2, ss, tcpdump, nftables, tc,
+"""Wspólny driver laboratoriów rozdziału _ns_09: obraz netsec-ns09:2 (Alpine + iproute2, ss, tcpdump, nftables, tc,
 curl, openssl, python3) i uruchamianie scenariuszy powłoki w kontenerze --privileged (własne namespace'y sieciowe
 kontenera — host nie jest modyfikowany). Scenariusz wypisuje linie "KLUCZ<TAB>wartość".
 """
@@ -6,7 +6,7 @@ import os
 import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-IMAGE = "netsec-ns09:1"
+IMAGE = "netsec-ns09:2"
 
 
 def ensure_image():

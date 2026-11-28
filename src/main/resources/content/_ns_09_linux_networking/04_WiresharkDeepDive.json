@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Zajrzeć do środka szyfrowanego ruchu własnej aplikacji",
+      "body": "Aplikacja Java wysyła do API partnera żądanie, które partner odrzuca jako „nieprawidłowe”. Logi aplikacji pokazują obiekt przed serializacją, logi partnera — tylko kod 400. Co naprawdę poszło po kablu: jaki nagłówek, jakie kodowanie, jaka treść? Przechwycenie ruchu HTTPS pokazuje tylko zaszyfrowane rekordy — chyba że masz klucze sesji TLS. Wireshark i tshark potrafią odszyfrować ruch z pliku SSLKEYLOGFILE i pokazać żądania tak, jakby to był czysty HTTP.\n\nW tej lekcji poznasz dissektory i Decode As, Follow Stream (TCP, TLS, HTTP/2), odszyfrowanie TLS kluczami sesji (format NSS Key Log, jSSLKeyLog dla Javy), statystyki (Protocol Hierarchy, Conversations, Endpoints, I/O Graph, HTTP), tshark do automatyzacji i profile. Laboratorium przechwytuje ruch prawdziwego klienta Java HttpClient (JDK 25) do serwera HTTPS, który zapisuje klucze, i odszyfrowuje go tsharkiem.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Dissektory, Decode As i filtry wyświetlania",
+      "body": "Wireshark rozpoznaje protokoły dissektorami: Ethernet → IP → TCP → (po porcie lub heurystyce) TLS → HTTP → JSON. Port niestandardowy (TLS na 8443, HTTP na 8081, PostgreSQL na 6432) bywa nierozpoznany — wtedy Decode As (w tshark: -d tcp.port==8443,tls) każe traktować port jako dany protokół. W laboratorium Wireshark sam rozpoznał TLS na 8443 heurystyką; jawne -d dało tę samą liczbę ramek TLS (13).\n\nFiltry wyświetlania (display filters) mają własną składnię pól: ip.addr == 10.0.0.5, tcp.port == 5432, tcp.flags.reset == 1, tcp.analysis.retransmission, tls.handshake.type == 1, tls.handshake.extensions_server_name contains \"api\", http.request.method == \"POST\", http.response.code >= 500, frame.time_delta > 1. To inny język niż filtry przechwytywania BPF (09/03).",
+      "code": null,
+      "image": "netsec/ns09-04-1.svg",
+      "imageAlt": "Dissektory i filtry. Stos: eth → ip → tcp: tls → http → json: po porcie i heurystyce. Decode As: -d tcp.port==8443,tls: niestandardowe porty: profil. Display filter: pola: tcp.analysis.*: http.response.code: ≠ BPF. Laboratorium: TLS na 8443 rozpoznany heurystyką."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Zapieczętowane koperty i kopia klucza",
+      "body": "Przechwycony ruch TLS to stos zapieczętowanych kopert: widać nadawcę, adresata (SNI), grubość i godzinę, ale nie treść. Plik SSLKEYLOGFILE to kopia klucza, którym strony zapieczętowały koperty w tej konkretnej rozmowie — Wireshark otwiera nim koperty w pliku, nie łamiąc szyfru. Bez kopii klucza nic nie zobaczy; z kopią — wszystko, dlatego plik kluczy trzeba chronić jak hasło.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Ten sam plik bez kluczy i z kluczami",
+      "body": "Przechwycenie z laboratorium: 27 ramek. Bez kluczy: ClientHello z SNI „srv”, wersje 0x0304,0x0303, serwer wybrał szyfr 0x1302 (TLS_AES_256_GCM_SHA384), 11 rekordów zaszyfrowanych danych, filtr http — 0 pakietów.\n\nZ kluczami (-o tls.keylog_file:keys.log), Follow TLS Stream:\nGET /api/orders/A-1001 HTTP/1.1\nAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.ZGVtbw.sig-7f3a\nHTTP/1.1 200 OK\n{\"orderId\": \"A-1001\", \"status\": \"PAID\", \"amount\": \"48500.00\"}\nPOST /api/payments HTTP/1.1\n{\"orderId\":\"A-1001\",\"iban\":\"PL61109010140000071219812874\",\"amount\":\"48500.00\"}\nHTTP/1.1 201 Created\n{\"paymentId\": \"P-77\", \"status\": \"ACCEPTED\"}\n\nWidać metodę i ścieżkę, nagłówek Authorization z tokenem, numer rachunku w treści POST i odpowiedzi serwera. User-Agent klienta: Java-http-client/25.0.5. Dokładnie to, czego potrzebujesz do diagnozy — i dokładnie dlatego plik kluczy oraz odszyfrowane przechwycenie to dane wrażliwe.",
+      "code": null,
+      "image": "netsec/ns09-04-2.svg",
+      "imageAlt": "Bez kluczy i z kluczami. Bez kluczy: SNI srv, TLS 1.3: 11 rekordów App Data: http: 0. Z kluczami: GET /api/orders/A-1001: Authorization: Bearer …: POST z IBAN. Wniosek: pełna diagnoza: dane wrażliwe: chroń keys.log. Prawdziwy klient Java HttpClient (JDK 25)."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Klucze sesji TLS w praktyce",
+      "body": "Skąd wziąć plik kluczy i jak go użyć. Przeglądarki i curl/OpenSSL czytają zmienną SSLKEYLOGFILE; JDK jej nie obsługuje — potrzebny agent (jSSLKeyLog, extract-tls-secrets) albo klucze z drugiej strony (serwera, który kontrolujesz).",
+      "code": "# curl, Chrome, Firefox (NSS/OpenSSL/BoringSSL)\nexport SSLKEYLOGFILE=$HOME/tls-keys.log\ncurl https://api.atlas.test/health\n\n# Java: agent zapisujący klucze sesji (środowisko DEV/TEST)\njava -javaagent:jSSLKeyLog.jar=/tmp/tls-keys.log -jar app.jar\njava -javaagent:extract-tls-secrets-4.0.0.jar=/tmp/tls-keys.log -jar app.jar\n\n# Python (serwer lub klient testowy)\nctx.keylog_filename = '/tmp/keys.log'\n\n# odszyfrowanie\ntshark -r app.pcap -o tls.keylog_file:/tmp/tls-keys.log -Y http.request \\\n  -T fields -e http.request.method -e http.request.uri\n# Wireshark: Preferences → Protocols → TLS → (Pre)-Master-Secret log filename\n# lub osadzenie kluczy w pliku: editcap --inject-secrets tls,keys.log app.pcap app-dsb.pcapng"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Java HttpClient, serwer z keylog i tshark",
+      "body": "Driver Pythona uruchamia w sieci Dockera kontener serwera (Python ssl z keylog_filename, tcpdump) i kontener z JDK 25 (truststore z keytool, HttpClient wysyła GET i POST), a potem analizuje pcap tsharkiem.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns09_04_wireshark_lab.py\n\nJava: GET 200, POST 201\ntshark bez kluczy: SNI srv, szyfr 0x1302, rekordy Application Data: 11, http: 0\nkeys.log: CLIENT_HANDSHAKE_TRAFFIC_SECRET, CLIENT_TRAFFIC_SECRET_0, EXPORTER_SECRET, SERVER_HANDSHAKE_TRAFFIC_SECRET, SERVER_TRAFFIC_SECRET_0\ntshark z kluczami -Y http.request:\n  ramka 13: GET /api/orders/A-1001 Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.ZGVtbw.sig-7f3a\n  ramka 19: POST /api/payments\n  treść POST: {\"orderId\":\"A-1001\",\"iban\":\"PL61109010140000071219812874\",\"amount\":\"48500.00\"}\n-z io,phs:\n  eth                                      frames:27 bytes:6814\n  ip                                     frames:27 bytes:6814\n  tcp                                  frames:27 bytes:6814\n  tls                                frames:13 bytes:5886\n  http                             frames:4 bytes:881\n  json                           frames:3 bytes:629\n-z conv,tcp: 172.27.0.3:32958 <-> 172.27.0.2:8443 12 3669 bytes 15 3145 bytes 27 6814 bytes 0.000000000 0.6182\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Analiza nieznanego przechwycenia w Wiresharku",
+      "body": "1. Statistics → Capture File Properties: czas, liczba pakietów, dropped, snaplen.\n2. Statistics → Protocol Hierarchy: jakie protokoły i w jakich proporcjach (laboratorium: tls 13 z 27 ramek, po odszyfrowaniu http i json).\n3. Statistics → Conversations / Endpoints: kto z kim, ile danych, czas trwania; sortowanie po bajtach wskazuje „ciężkie” połączenia.\n4. Expert Information (Analyze): retransmisje, zero window, RST, błędy dekodowania — szybka lista problemów.\n5. Filtr na interesującą rozmowę (prawy klik → Conversation Filter) i Follow → TCP/TLS/HTTP Stream.\n6. Statistics → I/O Graph: przepustowość i zdarzenia w czasie (np. tcp.analysis.retransmission jako druga seria) — korelacja z czasem incydentu.\n7. Dla TLS: SNI, wersja, szyfr, alerty (tls.alert_message), certyfikat (TLS 1.2) — a jeśli potrzebna treść, plik kluczy.\n8. Wnioski z numerami ramek; eksport wycinka (File → Export Specified Packets) do zgłoszenia.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jak działa odszyfrowanie TLS 1.3 kluczami sesji",
+      "body": "W TLS 1.3 z ECDHE nie da się odszyfrować ruchu samym kluczem prywatnym serwera (forward secrecy) — potrzebne są sekrety tej konkretnej sesji. Format NSS Key Log zapisuje linie „ETYKIETA client_random sekret”; w laboratorium plik zawierał etykiety: CLIENT_HANDSHAKE_TRAFFIC_SECRET, CLIENT_TRAFFIC_SECRET_0, EXPORTER_SECRET, SERVER_HANDSHAKE_TRAFFIC_SECRET, SERVER_TRAFFIC_SECRET_0. CLIENT/SERVER_HANDSHAKE_TRAFFIC_SECRET odszyfrowują dalszą część handshake’u (np. certyfikat), CLIENT/SERVER_TRAFFIC_SECRET_0 — dane aplikacji. Wireshark dopasowuje sesję po client_random z ClientHello.\n\nKlucz prywatny RSA (opcja „RSA keys list”) działa tylko dla starego TLS z wymianą kluczy RSA (bez ECDHE) — dziś praktycznie nieużywanego. Dlatego realne opcje to: SSLKEYLOGFILE po stronie klienta (przeglądarka, curl, agent Java), keylog po stronie kontrolowanego serwera (jak w laboratorium), albo zakończenie TLS na proxy, które sam kontrolujesz (mitmproxy w środowisku testowym).",
+      "code": null,
+      "image": "netsec/ns09-04-3.svg",
+      "imageAlt": "Sekrety TLS 1.3. Handshake: CLIENT/SERVER_HANDSHAKE: _TRAFFIC_SECRET: certyfikat, Finished. Dane: CLIENT/SERVER: _TRAFFIC_SECRET_0: żądania i odpowiedzi. Źródło: SSLKEYLOGFILE: agent Java: keylog serwera. Klucz prywatny nie wystarcza (ECDHE)."
+    },
+    {
+      "type": "USAGE",
+      "heading": "tshark do automatyzacji",
+      "body": "tshark to Wireshark w terminalu: te same dissektory, filtry i statystyki, wynik jako tekst, pola (-T fields -e …), JSON (-T json/-T ek) lub statystyki (-q -z). Przykłady z laboratorium: -Y http.request -T fields -e http.request.method -e http.request.uri -e http.authorization (lista żądań z tokenami), -q -z io,phs (hierarchia), -q -z conv,tcp (konwersacje), -q -z http,tree (kody odpowiedzi: 201 Created × 1, 200 OK × 1), -q -z follow,tls,ascii,0 (strumień).\n\nZastosowania: testy regresji w CI (czy klient nie wysyła danych bez TLS, czy nagłówki mają właściwy format), szybkie zestawienia z dużych plików na serwerze bez GUI, eksport pól do CSV/JSON i analiza w Pythonie lub jq. Profile Wiresharka (Configuration Profiles) przechowują zestaw kolumn, filtrów i kolorów pod zadanie — osobny profil „TLS”, „TCP perf”, „HTTP API” przyspiesza codzienną pracę.",
+      "code": null,
+      "image": "netsec/ns09-04-4.svg",
+      "imageAlt": "tshark i statystyki. Pola: -T fields -e: http.request.uri: CSV / JSON. Statystyki: -z io,phs: -z conv,tcp: -z http,tree. Strumień: -z follow,tls,ascii,0: CI: brak jawnego HTTP: profile. Automatyzacja bez GUI."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki odszyfrowania i analizy",
+      "body": "Plik kluczy z produkcji to klucz do wszystkich zapisanych sesji: kto ma pcap i keys.log, ma tokeny, hasła i dane osobowe — w laboratorium token Bearer i numer rachunku. Nigdy nie włączaj agenta keylog na produkcji „na chwilę” bez zgody i planu usunięcia; nie zostawiaj SSLKEYLOGFILE ustawionego globalnie w profilu powłoki.\n\nInne: brak kluczy dla części sesji (aplikacja otworzyła połączenie przed włączeniem logowania — Wireshark pokaże tylko Application Data), HTTP/2 i gRPC wymagają poprawnego ALPN i pełnych strumieni (ucięte -s nie zdekodują się), QUIC/HTTP3 również odszyfrujesz z SSLKEYLOGFILE, ale tylko gdy klient go obsługuje; Decode As ustawione na stałe w profilu potrafi „zepsuć” dekodowanie innych przechwyceń; analiza na kopii z innej strony połączenia (NAT) myli adresy; filtr wyświetlania nie zmniejsza pliku — do udostępnienia eksportuj wycinek.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Wireshark dla Java developera",
+      "body": "Typowe sytuacje: niezgodność kontraktu z partnerem (co naprawdę poszło w JSON, nagłówki Content-Type, kodowanie znaków), błędy uwierzytelnienia (czy nagłówek Authorization w ogóle wychodzi, czy klient nie przekierowuje bez niego), problemy HTTP/2 (HttpClient JDK domyślnie próbuje h2 przez ALPN — w laboratorium wymuszono HTTP/1.1), wolne odpowiedzi (frame.time_delta_displayed między żądaniem a odpowiedzią vs czas sieciowy), keep-alive i reużycie połączeń.\n\nAlternatywy, gdy przechwycenie jest niemożliwe: -Djavax.net.debug=ssl:handshake (diagnoza handshake’u, bez treści), logowanie klienta HTTP na poziomie DEBUG (jdk.httpclient.HttpClient.log=headers,requests), mitmproxy/Charles/Burp jako proxy w środowisku testowym (z zaufanym CA w truststore testowym), WireMock do nagrywania ruchu. Wireshark daje jednak jedyny niezależny od aplikacji dowód „co było na drucie”.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Diagnoza, która zostawia ślady",
+      "body": "Agent keylog na produkcji bez kontroli, klucze i pcap w repozytorium, trust-all w kliencie „żeby proxy zadziałało”.",
+      "code": "# produkcja, „tylko na chwilę”\nJAVA_TOOL_OPTIONS=\"-javaagent:/opt/jSSLKeyLog.jar=/tmp/keys.log\"   # zapomniane na tygodnie\n\ngit add debug/app.pcap debug/keys.log                    # tokeny i dane osobowe w repozytorium\n\n// klient wyłącza weryfikację, by przechwycić ruch przez proxy\nSSLContext ctx = SSLContext.getInstance(\"TLS\");\nctx.init(null, new TrustManager[]{ new X509TrustManager() { /* puste — ufa wszystkim */ } }, null);"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Odszyfrowanie w kontrolowanym środowisku",
+      "body": "Keylog tylko w DEV/TEST, plik z ograniczonymi uprawnieniami i automatycznym usunięciem, zaufane CA proxy wyłącznie w truststore testowym, analiza tsharkiem.",
+      "code": "# test/staging: osobny profil uruchomienia\njava -javaagent:extract-tls-secrets.jar=/run/debug/keys.log -jar app.jar\nchmod 600 /run/debug/keys.log\n\ntshark -r app.pcap -o tls.keylog_file:/run/debug/keys.log \\\n  -Y 'http.request.uri contains \"/api/payments\"' -T fields -e http.request.method -e http.file_data\n\n# po analizie\nshred -u /run/debug/keys.log app.pcap\n\n# proxy testowe: CA mitmproxy tylko w truststore testów, nigdy trust-all w kodzie\njava -Djavax.net.ssl.trustStore=/run/debug/mitm-ca.p12 -Dhttps.proxyHost=localhost -Dhttps.proxyPort=8080 -jar app.jar"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Dissektory rozpoznają protokoły po porcie i heurystykach; Decode As (-d) wymusza dekoder. Filtry wyświetlania (tcp.analysis.retransmission, http.response.code >= 500, tls.handshake.type == 1) ≠ filtry BPF. Follow Stream, Protocol Hierarchy, Conversations, Endpoints, I/O Graph, Expert Info. TLS 1.3 odszyfrujesz tylko sekretami sesji (NSS Key Log: SSLKEYLOGFILE, agent Java, keylog serwera), nie kluczem prywatnym. tshark: -Y, -T fields -e, -q -z — automatyzacja i CI. Plik kluczy i odszyfrowany pcap to dane wrażliwe.\n\nŹródła:\nWireshark User’s Guide — https://www.wireshark.org/docs/wsug_html_chunked/\nWireshark: TLS decryption — https://wiki.wireshark.org/TLS\nNSS Key Log Format — https://firefox-source-docs.mozilla.org/security/nss/legacy/key_log_format/index.html\ntshark(1) — https://www.wireshark.org/docs/man-pages/tshark.html\nWireshark Display Filter Reference — https://www.wireshark.org/docs/dfref/\njSSLKeyLog — https://github.com/jsslkeylog/jsslkeylog\nextract-tls-secrets — https://github.com/neykov/extract-tls-secrets",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "400 od partnera — przygotuj analizę i test poprawki.\nPartner odrzuca żądanie jako nieprawidłowe, logi aplikacji wyglądają dobrze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: treść POST.",
+      "solution": "Wniosek: Rozbieżność między obiektem w logu a treścią na drucie.\nSprawdzenie: Przechwycenie + klucze w środowisku testowym, Follow TLS Stream.\nOdbiór: Poprawka serializacji/nagłówków.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak nagłówka Authorization — przygotuj analizę i test poprawki.\nPartner twierdzi, że żądania przychodzą bez tokenu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: nagłówek widoczny.",
+      "solution": "Wniosek: Klient gubi nagłówek (np. po przekierowaniu).\nSprawdzenie: tshark -Y http.request -e http.authorization.\nOdbiór: Poprawka klienta, brak automatycznych przekierowań między hostami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tylko Application Data — przygotuj analizę i test poprawki.\nPo wczytaniu kluczy część sesji nadal nieodszyfrowana.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NSS Key Log.",
+      "solution": "Wniosek: Brak kluczy dla sesji otwartych przed włączeniem logowania.\nSprawdzenie: Dopasowanie client_random.\nOdbiór: Restart klienta z logowaniem od początku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz prywatny nie wystarcza — przygotuj analizę i test poprawki.\nWireshark z kluczem RSA serwera nie odszyfrowuje ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 0x1302.",
+      "solution": "Wniosek: ECDHE/TLS 1.3 — forward secrecy.\nSprawdzenie: Wersja i szyfr w ServerHello.\nOdbiór: Sekrety sesji (keylog).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TLS na 8443 jako TCP — przygotuj analizę i test poprawki.\nWireshark pokazuje surowe TCP na porcie 8443.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Decode As.",
+      "solution": "Wniosek: Brak rozpoznania dissektora.\nSprawdzenie: Decode As.\nOdbiór: -d tcp.port==8443,tls.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HTTP/2 nieczytelny — przygotuj analizę i test poprawki.\nOdszyfrowany ruch HttpClient pokazuje ramki bez nagłówków.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. HTTP/2 stan.",
+      "solution": "Wniosek: Ucięte pakiety lub brak początku połączenia (HPACK).\nSprawdzenie: Snaplen, początek sesji.\nOdbiór: Pełne przechwycenie od nawiązania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "keys.log na produkcji — przygotuj analizę i test poprawki.\nAudyt znalazł agenta keylog w JAVA_TOOL_OPTIONS produkcji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dane wrażliwe.",
+      "solution": "Wniosek: Ciągłe zapisywanie sekretów sesji.\nSprawdzenie: Przegląd zmiennych środowiska.\nOdbiór: Usunięcie, rotacja tokenów, procedura.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pcap z tokenami w zgłoszeniu — przygotuj analizę i test poprawki.\nDo zgłoszenia u dostawcy dołączono odszyfrowany pcap z tokenami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Eksport wycinka.",
+      "solution": "Wniosek: Wyciek poświadczeń.\nSprawdzenie: Zawartość załącznika.\nOdbiór: Unieważnienie tokenów, wycinek bez danych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolne API — przygotuj analizę i test poprawki.\nUżytkownicy zgłaszają wolne odpowiedzi API partnera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. I/O Graph.",
+      "solution": "Wniosek: Czas serwera vs czas sieci.\nSprawdzenie: frame.time_delta między żądaniem a odpowiedzią, RTT z handshake’u.\nOdbiór: Dowód dla partnera (czas przetwarzania).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retransmisje w szczycie — przygotuj analizę i test poprawki.\nWolne transfery tylko w godzinach szczytu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Statystyki.",
+      "solution": "Wniosek: Straty na łączu.\nSprawdzenie: Expert Info, I/O Graph z tcp.analysis.retransmission.\nOdbiór: Zgłoszenie do sieci z dowodem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kto zjada pasmo — przygotuj analizę i test poprawki.\nŁącze nasycone, nie wiadomo przez kogo.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: conv,tcp.",
+      "solution": "Wniosek: Konwersacja z dużym wolumenem.\nSprawdzenie: Statistics → Conversations sortowane po bajtach.\nOdbiór: Ograniczenie lub QoS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alert TLS — przygotuj analizę i test poprawki.\nPołączenie kończy się alertem przy handshake’u.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 07/08.",
+      "solution": "Wniosek: Niezgodność wersji/szyfrów, zły certyfikat.\nSprawdzenie: tls.alert_message, javax.net.debug.\nOdbiór: Poprawka konfiguracji TLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontrakt JSON — przygotuj analizę i test poprawki.\nPartner twierdzi, że pole amount jest liczbą, a wysyłamy napis.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: \"48500.00\".",
+      "solution": "Wniosek: Rozbieżność schematu.\nSprawdzenie: Odszyfrowana treść i dissektor JSON.\nOdbiór: Uzgodnienie schematu, testy kontraktowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Keep-alive — przygotuj analizę i test poprawki.\nKażde żądanie zaczyna się od nowego handshake’u TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 09/02.",
+      "solution": "Wniosek: Brak reużycia połączeń.\nSprawdzenie: Liczba ClientHello na liczbę żądań.\nOdbiór: Wspólny klient z pulą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ALPN — przygotuj analizę i test poprawki.\nKlient Java nie używa HTTP/2 mimo wsparcia serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: HTTP/1.1.",
+      "solution": "Wniosek: Brak ALPN h2 w ClientHello lub wymuszone HTTP/1.1.\nSprawdzenie: tls.handshake.extensions_alpn_str.\nOdbiór: Konfiguracja wersji klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Automatyczna kontrola w CI — przygotuj analizę i test poprawki.\nTrzeba dowieść, że aplikacja nie wysyła nic jawnym HTTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. tshark.",
+      "solution": "Wniosek: Brak testu regresji.\nSprawdzenie: tshark w teście integracyjnym: -Y http bez kluczy.\nOdbiór: Test w CI na przechwyceniu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Profil z Decode As — przygotuj analizę i test poprawki.\nKolega widzi dziwne dekodowanie w nowym pliku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Profile.",
+      "solution": "Wniosek: Pozostawione Decode As w profilu.\nSprawdzenie: Analyze → Decode As.\nOdbiór: Osobne profile, czyszczenie reguł.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "mitmproxy w testach — przygotuj analizę i test poprawki.\nTrzeba przejrzeć ruch aplikacji mobilnej/Java w środowisku testowym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zamiast trust-all.",
+      "solution": "Wniosek: Brak dostępu do kluczy.\nSprawdzenie: Proxy z własnym CA.\nOdbiór: CA tylko w truststore testowym.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Adresy po NAT — przygotuj analizę i test poprawki.\nPrzechwycenie z dwóch stron pokazuje różne adresy tej samej sesji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Miejsce przechwycenia.",
+      "solution": "Wniosek: NAT/LB po drodze.\nSprawdzenie: Porównanie portów i czasów.\nOdbiór: Dopasowanie po czasie i treści.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "QUIC/HTTP3 — przygotuj analizę i test poprawki.\nRuch UDP 443 nieczytelny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 04/11.",
+      "solution": "Wniosek: QUIC szyfruje także nagłówki transportu.\nSprawdzenie: SSLKEYLOGFILE z przeglądarki.\nOdbiór: Odszyfrowanie kluczami lub wyłączenie QUIC w teście.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bez kluczy tshark pokazał: SNI srv, wersje 0x0304,0x0303, szyfr 0x1302, 11 rekordów Application Data, http: 0. Co możesz ustalić bez kluczy, a czego nie?",
+      "hint": "Metadane vs treść.",
+      "solution": "Możesz: z kim (adresy, SNI), kiedy, ile danych i w ilu rekordach, wersję TLS i szyfr, czas handshake’u i odpowiedzi, czy były alerty/RST. Nie możesz: ścieżki URL, metody, nagłówków (Authorization), treści żądań i odpowiedzi, kodów HTTP."
+    },
+    {
+      "prompt": "Z kluczami tshark -Y http.request pokazał: GET /api/orders/A-1001, POST /api/payments. Napisz polecenie, które wypisze tylko żądania POST z treścią, i drugie — kody odpowiedzi.",
+      "hint": "-Y, -T fields, -e.",
+      "solution": "tshark -r app.pcap -o tls.keylog_file:keys.log -Y 'http.request.method == \"POST\"' -T fields -e http.request.uri -e http.file_data; tshark -r app.pcap -o tls.keylog_file:keys.log -Y http.response -T fields -e http.response.code (laboratorium: 200, 201)."
+    },
+    {
+      "prompt": "Plik keys.log z laboratorium zawiera etykiety: CLIENT_HANDSHAKE_TRAFFIC_SECRET, CLIENT_TRAFFIC_SECRET_0, EXPORTER_SECRET, SERVER_HANDSHAKE_TRAFFIC_SECRET, SERVER_TRAFFIC_SECRET_0. Która do czego służy i dlaczego jedna sesja TLS 1.3 daje kilka linii?",
+      "hint": "Handshake vs dane aplikacji.",
+      "solution": "CLIENT/SERVER_HANDSHAKE_TRAFFIC_SECRET — szyfrowanie zaszyfrowanej części handshake’u (EncryptedExtensions, Certificate, Finished); CLIENT/SERVER_TRAFFIC_SECRET_0 — dane aplikacji w obu kierunkach; EXPORTER_SECRET — eksport kluczy dla protokołów wyższych. TLS 1.3 wyprowadza osobne sekrety dla etapów i kierunków (HKDF), więc jedna sesja = kilka linii z tym samym client_random."
+    },
+    {
+      "prompt": "Zespół ma pcap z produkcji i klucz prywatny RSA serwera, ale Wireshark nic nie odszyfrowuje. Wyjaśnij i zaproponuj sposób na następny raz.",
+      "hint": "Forward secrecy.",
+      "solution": "Sesje używają ECDHE (TLS 1.2 ECDHE-* lub TLS 1.3, laboratorium: 0x1302) — klucz sesji powstaje z efemerycznej wymiany i nie da się go odtworzyć z klucza prywatnego. Następnym razem: keylog po stronie kontrolowanego serwera lub klienta (agent Java w środowisku testowym), albo terminacja TLS na własnym proxy/LB z logowaniem żądań; w produkcji raczej logi aplikacji/proxy niż odszyfrowanie."
+    },
+    {
+      "prompt": "Partner zgłasza, że w POST /api/payments brakuje pola currency. Odszyfrowana treść z laboratorium: {\"orderId\":\"A-1001\",\"iban\":\"PL61109010140000071219812874\",\"amount\":\"48500.00\"}. Jak przygotować dowód dla partnera i co dalej po stronie kodu?",
+      "hint": "Wycinek bez danych wrażliwych.",
+      "solution": "Dowód: numer ramki i treść żądania (tshark -T fields -e http.file_data) — rzeczywiście brak currency; przed przekazaniem zamaskować IBAN i token, przekazać wycinek. Kod: test kontraktowy (schema/OpenAPI, Pact) z wymaganym polem, poprawka DTO i serializacji; przechwycenie potwierdza poprawkę."
+    },
+    {
+      "prompt": "Statystyki: 172.27.0.3:32958 <-> 172.27.0.2:8443 12 3669 bytes 15 3145 bytes 27 6814 bytes 0.000000000 0.6182. Odczytaj kolumny i wskaż, ile bajtów wysłał klient, a ile serwer.",
+      "hint": "A→B, B→A, razem, czas.",
+      "solution": "Para 172.27.0.3:port ↔ 172.27.0.2:8443; pierwsza para liczb — ramki i bajty w kierunku od strony prawej do lewej lub odwrotnie wg nagłówka tsharka (A ← B, A → B); łącznie 27 ramek; ostatnie dwie wartości to czas rozpoczęcia względny i czas trwania. Klient wysłał więcej bajtów (handshake + POST z treścią), serwer — certyfikat i odpowiedzi."
+    },
+    {
+      "prompt": "Zaprojektuj test w CI, który na przechwyceniu z testu integracyjnego dowodzi, że aplikacja nie wysyła nic jawnym HTTP i że każde połączenie do partnera używa TLS 1.3.",
+      "hint": "tshark w kontenerze.",
+      "solution": "Sidecar tcpdump w sieci testowej (09/03) zapisuje pcap; po testach: tshark -r t.pcap -Y 'http && !tls' | wc -l == 0 (brak jawnego HTTP) oraz tshark -r t.pcap -Y 'tls.handshake.type==2' -T fields -e tls.handshake.extensions.supported_version | sort -u == 0x0304; przy niepowodzeniu pcap jako artefakt."
+    },
+    {
+      "prompt": "HttpClient JDK domyślnie negocjuje HTTP/2 przez ALPN. W laboratorium wymuszono HTTP/1.1 i pole ALPN było puste. Jak w Wiresharku sprawdzić, czy klient zaproponował h2 i co wybrał serwer?",
+      "hint": "Rozszerzenie ALPN.",
+      "solution": "ClientHello: tls.handshake.extensions_alpn_str (lista, np. h2, http/1.1); serwer: ALPN w EncryptedExtensions — w TLS 1.3 zaszyfrowany, więc potrzebne klucze (tls.handshake.extensions_alpn_str w odszyfrowanym handshake’u). Potem filtr http2 pokaże ramki HEADERS/DATA."
+    },
+    {
+      "prompt": "Opisz zasady bezpiecznego użycia odszyfrowania TLS w zespole (5 punktów).",
+      "hint": "Gdzie, kto, jak długo, jak udostępniać.",
+      "solution": "1) Tylko DEV/TEST lub zatwierdzony incydent z właścicielem danych. 2) Klucze per sesja/czas, plik 600, poza repozytorium, usuwany po analizie. 3) Brak trust-all w kodzie; proxy testowe z CA tylko w truststore testowym. 4) Udostępnianie tylko wycinków z zamaskowanymi danymi, kanałem szyfrowanym. 5) Rotacja tokenów/sekretów, które znalazły się w odszyfrowanym ruchu."
+    },
+    {
+      "prompt": "Napisz zestaw filtrów wyświetlania do szybkiego przeglądu przechwycenia API: (1) błędy serwera, (2) RST, (3) wolne odpowiedzi > 1 s, (4) alerty TLS, (5) zero window.",
+      "hint": "Pola Wiresharka.",
+      "solution": "(1) http.response.code >= 500; (2) tcp.flags.reset == 1; (3) http.time > 1; (4) tls.alert_message; (5) tcp.analysis.zero_window."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "400 od partnera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ECDHE/TLS 1.3 — forward secrecy",
+        "B": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "C": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "D": "Rozbieżność między obiektem w logu a treścią na drucie"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: treść POST.",
+      "code": "Partner odrzuca żądanie jako nieprawidłowe, logi aplikacji wyglądają dobrze."
+    },
+    {
+      "question": "400 od partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tshark -Y http.request -e http.authorization",
+        "B": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "C": "Wersja i szyfr w ServerHello",
+        "D": "Dopasowanie client_random"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: treść POST.",
+      "code": "Partner odrzuca żądanie jako nieprawidłowe, logi aplikacji wyglądają dobrze."
+    },
+    {
+      "question": "400 od partnera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka serializacji/nagłówków",
+        "B": "Sekrety sesji (keylog)",
+        "C": "Restart klienta z logowaniem od początku",
+        "D": "Poprawka klienta, brak automatycznych przekierowań między hostami"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: treść POST.",
+      "code": "Partner odrzuca żądanie jako nieprawidłowe, logi aplikacji wyglądają dobrze."
+    },
+    {
+      "question": "Brak nagłówka Authorization — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "B": "ECDHE/TLS 1.3 — forward secrecy",
+        "C": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "D": "Rozbieżność między obiektem w logu a treścią na drucie"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: nagłówek widoczny.",
+      "code": "Partner twierdzi, że żądania przychodzą bez tokenu."
+    },
+    {
+      "question": "Brak nagłówka Authorization — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tshark -Y http.request -e http.authorization",
+        "B": "Wersja i szyfr w ServerHello",
+        "C": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "D": "Dopasowanie client_random"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: nagłówek widoczny.",
+      "code": "Partner twierdzi, że żądania przychodzą bez tokenu."
+    },
+    {
+      "question": "Brak nagłówka Authorization — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sekrety sesji (keylog)",
+        "B": "Poprawka serializacji/nagłówków",
+        "C": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "D": "Restart klienta z logowaniem od początku"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: nagłówek widoczny.",
+      "code": "Partner twierdzi, że żądania przychodzą bez tokenu."
+    },
+    {
+      "question": "Tylko Application Data — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ECDHE/TLS 1.3 — forward secrecy",
+        "B": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "C": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "D": "Brak kluczy dla sesji otwartych przed włączeniem logowania"
+      },
+      "correct": "D",
+      "explanation": "NSS Key Log.",
+      "code": "Po wczytaniu kluczy część sesji nadal nieodszyfrowana."
+    },
+    {
+      "question": "Tylko Application Data — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tshark -Y http.request -e http.authorization",
+        "B": "Dopasowanie client_random",
+        "C": "Wersja i szyfr w ServerHello",
+        "D": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NSS Key Log.",
+      "code": "Po wczytaniu kluczy część sesji nadal nieodszyfrowana."
+    },
+    {
+      "question": "Tylko Application Data — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart klienta z logowaniem od początku",
+        "B": "Poprawka serializacji/nagłówków",
+        "C": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "D": "Sekrety sesji (keylog)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NSS Key Log.",
+      "code": "Po wczytaniu kluczy część sesji nadal nieodszyfrowana."
+    },
+    {
+      "question": "Klucz prywatny nie wystarcza — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "B": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "ECDHE/TLS 1.3 — forward secrecy"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 0x1302.",
+      "code": "Wireshark z kluczem RSA serwera nie odszyfrowuje ruchu."
+    },
+    {
+      "question": "Klucz prywatny nie wystarcza — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tshark -Y http.request -e http.authorization",
+        "B": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "C": "Wersja i szyfr w ServerHello",
+        "D": "Dopasowanie client_random"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 0x1302.",
+      "code": "Wireshark z kluczem RSA serwera nie odszyfrowuje ruchu."
+    },
+    {
+      "question": "Klucz prywatny nie wystarcza — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka serializacji/nagłówków",
+        "B": "Sekrety sesji (keylog)",
+        "C": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "D": "Restart klienta z logowaniem od początku"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 0x1302.",
+      "code": "Wireshark z kluczem RSA serwera nie odszyfrowuje ruchu."
+    },
+    {
+      "question": "TLS na 8443 jako TCP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak rozpoznania dissektora",
+        "B": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "C": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "D": "Brak kluczy dla sesji otwartych przed włączeniem logowania"
+      },
+      "correct": "A",
+      "explanation": "Decode As.",
+      "code": "Wireshark pokazuje surowe TCP na porcie 8443."
+    },
+    {
+      "question": "TLS na 8443 jako TCP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "B": "Decode As",
+        "C": "Dopasowanie client_random",
+        "D": "tshark -Y http.request -e http.authorization"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Decode As.",
+      "code": "Wireshark pokazuje surowe TCP na porcie 8443."
+    },
+    {
+      "question": "TLS na 8443 jako TCP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart klienta z logowaniem od początku",
+        "B": "Poprawka serializacji/nagłówków",
+        "C": "-d tcp.port==8443,tls",
+        "D": "Poprawka klienta, brak automatycznych przekierowań między hostami"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Decode As.",
+      "code": "Wireshark pokazuje surowe TCP na porcie 8443."
+    },
+    {
+      "question": "HTTP/2 nieczytelny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "B": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "Ucięte pakiety lub brak początku połączenia (HPACK)"
+      },
+      "correct": "D",
+      "explanation": "HTTP/2 stan.",
+      "code": "Odszyfrowany ruch HttpClient pokazuje ramki bez nagłówków."
+    },
+    {
+      "question": "HTTP/2 nieczytelny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dopasowanie client_random",
+        "B": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "C": "Snaplen, początek sesji",
+        "D": "tshark -Y http.request -e http.authorization"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. HTTP/2 stan.",
+      "code": "Odszyfrowany ruch HttpClient pokazuje ramki bez nagłówków."
+    },
+    {
+      "question": "HTTP/2 nieczytelny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "B": "Restart klienta z logowaniem od początku",
+        "C": "Poprawka serializacji/nagłówków",
+        "D": "Pełne przechwycenie od nawiązania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. HTTP/2 stan.",
+      "code": "Odszyfrowany ruch HttpClient pokazuje ramki bez nagłówków."
+    },
+    {
+      "question": "keys.log na produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciągłe zapisywanie sekretów sesji",
+        "B": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "Rozbieżność między obiektem w logu a treścią na drucie"
+      },
+      "correct": "A",
+      "explanation": "Dane wrażliwe.",
+      "code": "Audyt znalazł agenta keylog w JAVA_TOOL_OPTIONS produkcji."
+    },
+    {
+      "question": "keys.log na produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tshark -Y http.request -e http.authorization",
+        "B": "Przegląd zmiennych środowiska",
+        "C": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "D": "Dopasowanie client_random"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dane wrażliwe.",
+      "code": "Audyt znalazł agenta keylog w JAVA_TOOL_OPTIONS produkcji."
+    },
+    {
+      "question": "keys.log na produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, rotacja tokenów, procedura",
+        "B": "Poprawka serializacji/nagłówków",
+        "C": "Restart klienta z logowaniem od początku",
+        "D": "Poprawka klienta, brak automatycznych przekierowań między hostami"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dane wrażliwe.",
+      "code": "Audyt znalazł agenta keylog w JAVA_TOOL_OPTIONS produkcji."
+    },
+    {
+      "question": "Pcap z tokenami w zgłoszeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "B": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "C": "Wyciek poświadczeń",
+        "D": "Brak kluczy dla sesji otwartych przed włączeniem logowania"
+      },
+      "correct": "C",
+      "explanation": "Eksport wycinka.",
+      "code": "Do zgłoszenia u dostawcy dołączono odszyfrowany pcap z tokenami."
+    },
+    {
+      "question": "Pcap z tokenami w zgłoszeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dopasowanie client_random",
+        "B": "Zawartość załącznika",
+        "C": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "D": "tshark -Y http.request -e http.authorization"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Eksport wycinka.",
+      "code": "Do zgłoszenia u dostawcy dołączono odszyfrowany pcap z tokenami."
+    },
+    {
+      "question": "Pcap z tokenami w zgłoszeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "B": "Poprawka serializacji/nagłówków",
+        "C": "Restart klienta z logowaniem od początku",
+        "D": "Unieważnienie tokenów, wycinek bez danych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Eksport wycinka.",
+      "code": "Do zgłoszenia u dostawcy dołączono odszyfrowany pcap z tokenami."
+    },
+    {
+      "question": "Wolne API — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "B": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "Czas serwera vs czas sieci"
+      },
+      "correct": "D",
+      "explanation": "I/O Graph.",
+      "code": "Użytkownicy zgłaszają wolne odpowiedzi API partnera."
+    },
+    {
+      "question": "Wolne API — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "frame.time_delta między żądaniem a odpowiedzią, RTT z handshake’u",
+        "B": "Dopasowanie client_random",
+        "C": "tshark -Y http.request -e http.authorization",
+        "D": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. I/O Graph.",
+      "code": "Użytkownicy zgłaszają wolne odpowiedzi API partnera."
+    },
+    {
+      "question": "Wolne API — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka serializacji/nagłówków",
+        "B": "Restart klienta z logowaniem od początku",
+        "C": "Dowód dla partnera (czas przetwarzania)",
+        "D": "Poprawka klienta, brak automatycznych przekierowań między hostami"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. I/O Graph.",
+      "code": "Użytkownicy zgłaszają wolne odpowiedzi API partnera."
+    },
+    {
+      "question": "Retransmisje w szczycie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "B": "Straty na łączu",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "Rozbieżność między obiektem w logu a treścią na drucie"
+      },
+      "correct": "B",
+      "explanation": "Statystyki.",
+      "code": "Wolne transfery tylko w godzinach szczytu."
+    },
+    {
+      "question": "Retransmisje w szczycie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dopasowanie client_random",
+        "B": "tshark -Y http.request -e http.authorization",
+        "C": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "D": "Expert Info, I/O Graph z tcp.analysis.retransmission"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Statystyki.",
+      "code": "Wolne transfery tylko w godzinach szczytu."
+    },
+    {
+      "question": "Retransmisje w szczycie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgłoszenie do sieci z dowodem",
+        "B": "Restart klienta z logowaniem od początku",
+        "C": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "D": "Poprawka serializacji/nagłówków"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Statystyki.",
+      "code": "Wolne transfery tylko w godzinach szczytu."
+    },
+    {
+      "question": "Kto zjada pasmo — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "B": "Konwersacja z dużym wolumenem",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "Rozbieżność między obiektem w logu a treścią na drucie"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: conv,tcp.",
+      "code": "Łącze nasycone, nie wiadomo przez kogo."
+    },
+    {
+      "question": "Kto zjada pasmo — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tshark -Y http.request -e http.authorization",
+        "B": "Dopasowanie client_random",
+        "C": "Statistics → Conversations sortowane po bajtach",
+        "D": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: conv,tcp.",
+      "code": "Łącze nasycone, nie wiadomo przez kogo."
+    },
+    {
+      "question": "Kto zjada pasmo — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart klienta z logowaniem od początku",
+        "B": "Poprawka serializacji/nagłówków",
+        "C": "Ograniczenie lub QoS",
+        "D": "Poprawka klienta, brak automatycznych przekierowań między hostami"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: conv,tcp.",
+      "code": "Łącze nasycone, nie wiadomo przez kogo."
+    },
+    {
+      "question": "Alert TLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "B": "Niezgodność wersji/szyfrów, zły certyfikat",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "Rozbieżność między obiektem w logu a treścią na drucie"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 07/08.",
+      "code": "Połączenie kończy się alertem przy handshake’u."
+    },
+    {
+      "question": "Alert TLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dopasowanie client_random",
+        "B": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "C": "tshark -Y http.request -e http.authorization",
+        "D": "tls.alert_message, javax.net.debug"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 07/08.",
+      "code": "Połączenie kończy się alertem przy handshake’u."
+    },
+    {
+      "question": "Alert TLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka konfiguracji TLS",
+        "B": "Poprawka serializacji/nagłówków",
+        "C": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "D": "Restart klienta z logowaniem od początku"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 07/08.",
+      "code": "Połączenie kończy się alertem przy handshake’u."
+    },
+    {
+      "question": "Kontrakt JSON — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "B": "Rozbieżność schematu",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "Rozbieżność między obiektem w logu a treścią na drucie"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: \"48500.00\".",
+      "code": "Partner twierdzi, że pole amount jest liczbą, a wysyłamy napis."
+    },
+    {
+      "question": "Kontrakt JSON — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tshark -Y http.request -e http.authorization",
+        "B": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "C": "Odszyfrowana treść i dissektor JSON",
+        "D": "Dopasowanie client_random"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: \"48500.00\".",
+      "code": "Partner twierdzi, że pole amount jest liczbą, a wysyłamy napis."
+    },
+    {
+      "question": "Kontrakt JSON — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka serializacji/nagłówków",
+        "B": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "C": "Restart klienta z logowaniem od początku",
+        "D": "Uzgodnienie schematu, testy kontraktowe"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: \"48500.00\".",
+      "code": "Partner twierdzi, że pole amount jest liczbą, a wysyłamy napis."
+    },
+    {
+      "question": "Keep-alive — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reużycia połączeń",
+        "B": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "C": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "D": "Klient gubi nagłówek (np. po przekierowaniu)"
+      },
+      "correct": "A",
+      "explanation": "09/02.",
+      "code": "Każde żądanie zaczyna się od nowego handshake’u TLS."
+    },
+    {
+      "question": "Keep-alive — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dopasowanie client_random",
+        "B": "tshark -Y http.request -e http.authorization",
+        "C": "Liczba ClientHello na liczbę żądań",
+        "D": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 09/02.",
+      "code": "Każde żądanie zaczyna się od nowego handshake’u TLS."
+    },
+    {
+      "question": "Keep-alive — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka serializacji/nagłówków",
+        "B": "Wspólny klient z pulą",
+        "C": "Restart klienta z logowaniem od początku",
+        "D": "Poprawka klienta, brak automatycznych przekierowań między hostami"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 09/02.",
+      "code": "Każde żądanie zaczyna się od nowego handshake’u TLS."
+    },
+    {
+      "question": "ALPN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "B": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "Brak ALPN h2 w ClientHello lub wymuszone HTTP/1.1"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: HTTP/1.1.",
+      "code": "Klient Java nie używa HTTP/2 mimo wsparcia serwera."
+    },
+    {
+      "question": "ALPN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tls.handshake.extensions_alpn_str",
+        "B": "tshark -Y http.request -e http.authorization",
+        "C": "Dopasowanie client_random",
+        "D": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: HTTP/1.1.",
+      "code": "Klient Java nie używa HTTP/2 mimo wsparcia serwera."
+    },
+    {
+      "question": "ALPN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "B": "Konfiguracja wersji klienta",
+        "C": "Poprawka serializacji/nagłówków",
+        "D": "Restart klienta z logowaniem od początku"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: HTTP/1.1.",
+      "code": "Klient Java nie używa HTTP/2 mimo wsparcia serwera."
+    },
+    {
+      "question": "Automatyczna kontrola w CI — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "B": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "C": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "D": "Brak testu regresji"
+      },
+      "correct": "D",
+      "explanation": "tshark.",
+      "code": "Trzeba dowieść, że aplikacja nie wysyła nic jawnym HTTP."
+    },
+    {
+      "question": "Automatyczna kontrola w CI — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tshark -Y http.request -e http.authorization",
+        "B": "Dopasowanie client_random",
+        "C": "tshark w teście integracyjnym: -Y http bez kluczy",
+        "D": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. tshark.",
+      "code": "Trzeba dowieść, że aplikacja nie wysyła nic jawnym HTTP."
+    },
+    {
+      "question": "Automatyczna kontrola w CI — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Test w CI na przechwyceniu",
+        "B": "Poprawka serializacji/nagłówków",
+        "C": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "D": "Restart klienta z logowaniem od początku"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. tshark.",
+      "code": "Trzeba dowieść, że aplikacja nie wysyła nic jawnym HTTP."
+    },
+    {
+      "question": "Profil z Decode As — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pozostawione Decode As w profilu",
+        "B": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "C": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "D": "Rozbieżność między obiektem w logu a treścią na drucie"
+      },
+      "correct": "A",
+      "explanation": "Profile.",
+      "code": "Kolega widzi dziwne dekodowanie w nowym pliku."
+    },
+    {
+      "question": "Profil z Decode As — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "B": "Analyze → Decode As",
+        "C": "Dopasowanie client_random",
+        "D": "tshark -Y http.request -e http.authorization"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Profile.",
+      "code": "Kolega widzi dziwne dekodowanie w nowym pliku."
+    },
+    {
+      "question": "Profil z Decode As — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "B": "Restart klienta z logowaniem od początku",
+        "C": "Poprawka serializacji/nagłówków",
+        "D": "Osobne profile, czyszczenie reguł"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Profile.",
+      "code": "Kolega widzi dziwne dekodowanie w nowym pliku."
+    },
+    {
+      "question": "mitmproxy w testach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "B": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "C": "Brak dostępu do kluczy",
+        "D": "Rozbieżność między obiektem w logu a treścią na drucie"
+      },
+      "correct": "C",
+      "explanation": "Zamiast trust-all.",
+      "code": "Trzeba przejrzeć ruch aplikacji mobilnej/Java w środowisku testowym."
+    },
+    {
+      "question": "mitmproxy w testach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tshark -Y http.request -e http.authorization",
+        "B": "Proxy z własnym CA",
+        "C": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "D": "Dopasowanie client_random"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zamiast trust-all.",
+      "code": "Trzeba przejrzeć ruch aplikacji mobilnej/Java w środowisku testowym."
+    },
+    {
+      "question": "mitmproxy w testach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "CA tylko w truststore testowym",
+        "B": "Restart klienta z logowaniem od początku",
+        "C": "Poprawka serializacji/nagłówków",
+        "D": "Poprawka klienta, brak automatycznych przekierowań między hostami"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zamiast trust-all.",
+      "code": "Trzeba przejrzeć ruch aplikacji mobilnej/Java w środowisku testowym."
+    },
+    {
+      "question": "Adresy po NAT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "B": "Brak kluczy dla sesji otwartych przed włączeniem logowania",
+        "C": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "D": "NAT/LB po drodze"
+      },
+      "correct": "D",
+      "explanation": "Miejsce przechwycenia.",
+      "code": "Przechwycenie z dwóch stron pokazuje różne adresy tej samej sesji."
+    },
+    {
+      "question": "Adresy po NAT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream",
+        "B": "Dopasowanie client_random",
+        "C": "Porównanie portów i czasów",
+        "D": "tshark -Y http.request -e http.authorization"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Miejsce przechwycenia.",
+      "code": "Przechwycenie z dwóch stron pokazuje różne adresy tej samej sesji."
+    },
+    {
+      "question": "Adresy po NAT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "B": "Restart klienta z logowaniem od początku",
+        "C": "Dopasowanie po czasie i treści",
+        "D": "Poprawka serializacji/nagłówków"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Miejsce przechwycenia.",
+      "code": "Przechwycenie z dwóch stron pokazuje różne adresy tej samej sesji."
+    },
+    {
+      "question": "QUIC/HTTP3 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "QUIC szyfruje także nagłówki transportu",
+        "B": "Klient gubi nagłówek (np. po przekierowaniu)",
+        "C": "Rozbieżność między obiektem w logu a treścią na drucie",
+        "D": "Brak kluczy dla sesji otwartych przed włączeniem logowania"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 04/11.",
+      "code": "Ruch UDP 443 nieczytelny."
+    },
+    {
+      "question": "QUIC/HTTP3 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dopasowanie client_random",
+        "B": "SSLKEYLOGFILE z przeglądarki",
+        "C": "tshark -Y http.request -e http.authorization",
+        "D": "Przechwycenie + klucze w środowisku testowym, Follow TLS Stream"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 04/11.",
+      "code": "Ruch UDP 443 nieczytelny."
+    },
+    {
+      "question": "QUIC/HTTP3 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawka klienta, brak automatycznych przekierowań między hostami",
+        "B": "Poprawka serializacji/nagłówków",
+        "C": "Restart klienta z logowaniem od początku",
+        "D": "Odszyfrowanie kluczami lub wyłączenie QUIC w teście"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 04/11.",
+      "code": "Ruch UDP 443 nieczytelny."
+    },
+    {
+      "question": "Co robi Decode As?",
+      "options": {
+        "A": "Odszyfrowuje TLS",
+        "B": "Zmienia port",
+        "C": "Każe traktować ruch na porcie jako wskazany protokół",
+        "D": "Usuwa pakiety"
+      },
+      "correct": "C",
+      "explanation": "tshark: -d."
+    },
+    {
+      "question": "Który filtr wyświetlania pokazuje retransmisje TCP?",
+      "options": {
+        "A": "tcp[tcpflags] & retrans",
+        "B": "tcp retrans",
+        "C": "retransmission == 1",
+        "D": "tcp.analysis.retransmission"
+      },
+      "correct": "D",
+      "explanation": "Wireshark."
+    },
+    {
+      "question": "Który filtr pokazuje ClientHello?",
+      "options": {
+        "A": "tls.handshake.type == 2",
+        "B": "tls.handshake.type == 1",
+        "C": "tls.record == hello",
+        "D": "ssl.client"
+      },
+      "correct": "B",
+      "explanation": "2 = ServerHello."
+    },
+    {
+      "question": "Co jest potrzebne do odszyfrowania TLS 1.3 w Wiresharku?",
+      "options": {
+        "A": "Sekrety sesji (plik NSS Key Log)",
+        "B": "Klucz prywatny serwera",
+        "C": "Certyfikat CA",
+        "D": "Hasło użytkownika"
+      },
+      "correct": "A",
+      "explanation": "Forward secrecy."
+    },
+    {
+      "question": "Którą zmienną środowiska czytają przeglądarki i curl, by zapisać klucze?",
+      "options": {
+        "A": "HTTPS_PROXY",
+        "B": "TLS_KEYS",
+        "C": "SSLKEYLOGFILE",
+        "D": "JAVA_TOOL_OPTIONS"
+      },
+      "correct": "C",
+      "explanation": "NSS Key Log."
+    },
+    {
+      "question": "Czy JDK natywnie obsługuje SSLKEYLOGFILE?",
+      "options": {
+        "A": "Nie — potrzebny agent (jSSLKeyLog, extract-tls-secrets)",
+        "B": "Tylko JDK 25",
+        "C": "Tak",
+        "D": "Tylko z -Djavax.net.debug"
+      },
+      "correct": "A",
+      "explanation": "Agent Java."
+    },
+    {
+      "question": "Która etykieta keylog służy do odszyfrowania danych aplikacji klienta w TLS 1.3?",
+      "options": {
+        "A": "EXPORTER_SECRET",
+        "B": "CLIENT_TRAFFIC_SECRET_0",
+        "C": "SERVER_HANDSHAKE_TRAFFIC_SECRET",
+        "D": "CLIENT_RANDOM"
+      },
+      "correct": "B",
+      "explanation": "Dane aplikacji."
+    },
+    {
+      "question": "Po czym Wireshark dopasowuje sekrety do sesji?",
+      "options": {
+        "A": "Po porcie",
+        "B": "Po adresie IP",
+        "C": "Po SNI",
+        "D": "Po client_random z ClientHello"
+      },
+      "correct": "D",
+      "explanation": "Pole w keylog."
+    },
+    {
+      "question": "Co pokazuje Statistics → Protocol Hierarchy?",
+      "options": {
+        "A": "Kody HTTP",
+        "B": "Udział protokołów w przechwyceniu",
+        "C": "Wykres czasu",
+        "D": "Listę hostów"
+      },
+      "correct": "B",
+      "explanation": "tshark -z io,phs."
+    },
+    {
+      "question": "Co pokazuje Statistics → Conversations?",
+      "options": {
+        "A": "Protokoły",
+        "B": "Błędy",
+        "C": "Pary rozmówców z liczbą pakietów, bajtów i czasem",
+        "D": "Klucze"
+      },
+      "correct": "C",
+      "explanation": "tshark -z conv,tcp."
+    },
+    {
+      "question": "Jakiej opcji tshark użyć, by wypisać wybrane pola?",
+      "options": {
+        "A": "-x",
+        "B": "-V",
+        "C": "-c",
+        "D": "-T fields -e pole"
+      },
+      "correct": "D",
+      "explanation": "Automatyzacja."
+    },
+    {
+      "question": "Co robi tshark -q -z follow,tls,ascii,0?",
+      "options": {
+        "A": "Wypisuje treść strumienia TLS nr 0",
+        "B": "Pokazuje certyfikat",
+        "C": "Zapisuje klucze",
+        "D": "Liczy pakiety"
+      },
+      "correct": "A",
+      "explanation": "Follow Stream."
+    },
+    {
+      "question": "Jak osadzić klucze w pliku przechwycenia?",
+      "options": {
+        "A": "mergecap",
+        "B": "capinfos",
+        "C": "editcap --inject-secrets tls,keys.log",
+        "D": "tcpdump -k"
+      },
+      "correct": "C",
+      "explanation": "pcapng DSB."
+    },
+    {
+      "question": "Czym różni się filtr wyświetlania od filtra przechwytywania?",
+      "options": {
+        "A": "Działa w jądrze",
+        "B": "Działa tylko w tshark",
+        "C": "Jest tym samym",
+        "D": "Działa po przechwyceniu, ma składnię pól Wiresharka"
+      },
+      "correct": "D",
+      "explanation": "BPF vs display filter."
+    },
+    {
+      "question": "Co pokazuje Expert Information?",
+      "options": {
+        "A": "Hierarchię",
+        "B": "Listę wykrytych anomalii (retransmisje, zero window, RST, błędy)",
+        "C": "Klucze TLS",
+        "D": "Endpoints"
+      },
+      "correct": "B",
+      "explanation": "Analyze."
+    },
+    {
+      "question": "Do czego służą profile Wiresharka?",
+      "options": {
+        "A": "Przechowują zestawy kolumn, filtrów, kolorów i preferencji",
+        "B": "Szyfrują pliki",
+        "C": "Łączą pliki",
+        "D": "Przechwytują ruch"
+      },
+      "correct": "A",
+      "explanation": "Configuration Profiles."
+    },
+    {
+      "question": "Jaki User-Agent wysłał klient w laboratorium?",
+      "options": {
+        "A": "Java-http-client/25.0.5",
+        "B": "curl/8.11",
+        "C": "Apache-HttpClient/5",
+        "D": "Mozilla/5.0"
+      },
+      "correct": "A",
+      "explanation": "JDK HttpClient."
+    },
+    {
+      "question": "Ile pakietów HTTP pokazał tshark bez kluczy w laboratorium?",
+      "options": {
+        "A": "4",
+        "B": "0",
+        "C": "27",
+        "D": "2"
+      },
+      "correct": "B",
+      "explanation": "Wszystko w TLS."
+    },
+    {
+      "question": "Jaki szyfr wybrał serwer w laboratorium?",
+      "options": {
+        "A": "0xc02f (ECDHE-RSA-AES128-GCM)",
+        "B": "0x1301 (TLS_AES_128_GCM_SHA256)",
+        "C": "0x1302 (TLS_AES_256_GCM_SHA384)",
+        "D": "0x1303 (TLS_CHACHA20_POLY1305_SHA256)"
+      },
+      "correct": "C",
+      "explanation": "ServerHello."
+    },
+    {
+      "question": "Ile ramek zawierało przechwycenie w laboratorium?",
+      "options": {
+        "A": "11",
+        "B": "37",
+        "C": "4",
+        "D": "27"
+      },
+      "correct": "D",
+      "explanation": "Dwie wymiany."
+    },
+    {
+      "question": "Czy bez kluczy widać ścieżkę URL?",
+      "options": {
+        "A": "Tylko dla GET",
+        "B": "Tylko w TLS 1.3",
+        "C": "Nie",
+        "D": "Tak"
+      },
+      "correct": "C",
+      "explanation": "Szyfrowana.",
+      "code": "Bez kluczy tshark pokazał: SNI srv, wersje 0x0304,0x0303, szyfr 0x1302, 11 rekordów Application Data, http: 0. Co możesz ustalić bez kluczy, a czego nie?"
+    },
+    {
+      "question": "Co widać bez kluczy w ClientHello?",
+      "options": {
+        "A": "SNI i obsługiwane wersje",
+        "B": "Kod odpowiedzi",
+        "C": "Token Bearer",
+        "D": "Treść JSON"
+      },
+      "correct": "A",
+      "explanation": "Metadane.",
+      "code": "Bez kluczy tshark pokazał: SNI srv, wersje 0x0304,0x0303, szyfr 0x1302, 11 rekordów Application Data, http: 0. Co możesz ustalić bez kluczy, a czego nie?"
+    },
+    {
+      "question": "Które pole zawiera treść HTTP?",
+      "options": {
+        "A": "http.request.uri",
+        "B": "http.file_data",
+        "C": "frame.len",
+        "D": "tcp.payload"
+      },
+      "correct": "B",
+      "explanation": "Treść.",
+      "code": "Z kluczami tshark -Y http.request pokazał: GET /api/orders/A-1001, POST /api/payments. Napisz polecenie, które wypisze tylko żądania POST z treścią, i drugie — kody odpowiedzi."
+    },
+    {
+      "question": "Która opcja wskazuje plik kluczy?",
+      "options": {
+        "A": "-d tls",
+        "B": "--keys keys.log",
+        "C": "-k keys.log",
+        "D": "-o tls.keylog_file:keys.log"
+      },
+      "correct": "D",
+      "explanation": "Preferencja TLS.",
+      "code": "Z kluczami tshark -Y http.request pokazał: GET /api/orders/A-1001, POST /api/payments. Napisz polecenie, które wypisze tylko żądania POST z treścią, i drugie — kody odpowiedzi."
+    },
+    {
+      "question": "Która etykieta odszyfrowuje odpowiedzi serwera z danymi?",
+      "options": {
+        "A": "SERVER_TRAFFIC_SECRET_0",
+        "B": "CLIENT_RANDOM",
+        "C": "EXPORTER_SECRET",
+        "D": "CLIENT_HANDSHAKE_TRAFFIC_SECRET"
+      },
+      "correct": "A",
+      "explanation": "Kierunek serwer → klient.",
+      "code": "Plik keys.log z laboratorium zawiera etykiety: CLIENT_HANDSHAKE_TRAFFIC_SECRET, CLIENT_TRAFFIC_SECRET_0, EXPORTER_SECRET, SERVER_HANDSHAKE_TRAFFIC_SECRET, SERVER_TRAFFIC_SECRET_0. Która do czego służy i dlaczego jedna sesja TLS 1.3 daje kilka linii?"
+    },
+    {
+      "question": "Co łączy linie jednej sesji?",
+      "options": {
+        "A": "Ten sam port",
+        "B": "Numer ramki",
+        "C": "Ten sam client_random",
+        "D": "Ten sam SNI"
+      },
+      "correct": "C",
+      "explanation": "Klucz dopasowania.",
+      "code": "Plik keys.log z laboratorium zawiera etykiety: CLIENT_HANDSHAKE_TRAFFIC_SECRET, CLIENT_TRAFFIC_SECRET_0, EXPORTER_SECRET, SERVER_HANDSHAKE_TRAFFIC_SECRET, SERVER_TRAFFIC_SECRET_0. Która do czego służy i dlaczego jedna sesja TLS 1.3 daje kilka linii?"
+    },
+    {
+      "question": "Dlaczego klucz prywatny nie wystarcza?",
+      "options": {
+        "A": "Plik jest uszkodzony",
+        "B": "ECDHE zapewnia forward secrecy",
+        "C": "Wireshark nie obsługuje RSA",
+        "D": "Klucz jest za krótki"
+      },
+      "correct": "B",
+      "explanation": "Efemeryczne klucze.",
+      "code": "Zespół ma pcap z produkcji i klucz prywatny RSA serwera, ale Wireshark nic nie odszyfrowuje. Wyjaśnij i zaproponuj sposób na następny raz."
+    },
+    {
+      "question": "Co zadziała zamiast klucza prywatnego?",
+      "options": {
+        "A": "Hasło roota",
+        "B": "Restart serwera",
+        "C": "Certyfikat CA",
+        "D": "Plik sekretów sesji (keylog)"
+      },
+      "correct": "D",
+      "explanation": "NSS Key Log.",
+      "code": "Zespół ma pcap z produkcji i klucz prywatny RSA serwera, ale Wireshark nic nie odszyfrowuje. Wyjaśnij i zaproponuj sposób na następny raz."
+    },
+    {
+      "question": "Czego nie przekazywać partnerowi bez maskowania?",
+      "options": {
+        "A": "Ścieżki",
+        "B": "Tokenów i numerów rachunków",
+        "C": "Metody HTTP",
+        "D": "Numeru ramki"
+      },
+      "correct": "B",
+      "explanation": "Dane wrażliwe.",
+      "code": "Partner zgłasza, że w POST /api/payments brakuje pola currency. Odszyfrowana treść z laboratorium: {\"orderId\":\"A-1001\",\"iban\":\"PL61109010140000071219812874\",\"amount\":\"48500.00\"}. Jak przygotować dowód dla partnera i co dalej po stronie kodu?"
+    },
+    {
+      "question": "Jak zapobiec regresji?",
+      "options": {
+        "A": "Inny port",
+        "B": "HTTP/1.0",
+        "C": "Większy timeout",
+        "D": "Test kontraktowy ze schematem"
+      },
+      "correct": "D",
+      "explanation": "Kontrakt.",
+      "code": "Partner zgłasza, że w POST /api/payments brakuje pola currency. Odszyfrowana treść z laboratorium: {\"orderId\":\"A-1001\",\"iban\":\"PL61109010140000071219812874\",\"amount\":\"48500.00\"}. Jak przygotować dowód dla partnera i co dalej po stronie kodu?"
+    },
+    {
+      "question": "Ile ramek miała rozmowa łącznie?",
+      "options": {
+        "A": "4",
+        "B": "54",
+        "C": "27",
+        "D": "11"
+      },
+      "correct": "C",
+      "explanation": "conv,tcp.",
+      "code": "Statystyki: 172.27.0.3:32958 <-> 172.27.0.2:8443 12 3669 bytes 15 3145 bytes 27 6814 bytes 0.000000000 0.6182. Odczytaj kolumny i wskaż, ile bajtów wysłał klient, a ile serwer."
+    },
+    {
+      "question": "Który port jest po stronie serwera?",
+      "options": {
+        "A": "8443",
+        "B": "35202",
+        "C": "443",
+        "D": "80"
+      },
+      "correct": "A",
+      "explanation": "Usługa.",
+      "code": "Statystyki: 172.27.0.3:32958 <-> 172.27.0.2:8443 12 3669 bytes 15 3145 bytes 27 6814 bytes 0.000000000 0.6182. Odczytaj kolumny i wskaż, ile bajtów wysłał klient, a ile serwer."
+    },
+    {
+      "question": "Jaki filtr wykryje jawny HTTP?",
+      "options": {
+        "A": "http2",
+        "B": "tcp.port==443",
+        "C": "http && !tls",
+        "D": "tls"
+      },
+      "correct": "C",
+      "explanation": "Bez TLS.",
+      "code": "Zaprojektuj test w CI, który na przechwyceniu z testu integracyjnego dowodzi, że aplikacja nie wysyła nic jawnym HTTP i że każde połączenie do partnera używa TLS 1.3."
+    },
+    {
+      "question": "Skąd wziąć wersję TLS wybraną przez serwer?",
+      "options": {
+        "A": "supported_versions w ServerHello",
+        "B": "SNI",
+        "C": "ALPN",
+        "D": "User-Agent"
+      },
+      "correct": "A",
+      "explanation": "TLS 1.3.",
+      "code": "Zaprojektuj test w CI, który na przechwyceniu z testu integracyjnego dowodzi, że aplikacja nie wysyła nic jawnym HTTP i że każde połączenie do partnera używa TLS 1.3."
+    },
+    {
+      "question": "Gdzie w TLS 1.3 serwer ogłasza wybrany ALPN?",
+      "options": {
+        "A": "W certyfikacie",
+        "B": "W ServerHello jawnie",
+        "C": "W SNI",
+        "D": "W zaszyfrowanym EncryptedExtensions"
+      },
+      "correct": "D",
+      "explanation": "Potrzebne klucze.",
+      "code": "HttpClient JDK domyślnie negocjuje HTTP/2 przez ALPN. W laboratorium wymuszono HTTP/1.1 i pole ALPN było puste. Jak w Wiresharku sprawdzić, czy klient zaproponował h2 i co wybrał serwer?"
+    },
+    {
+      "question": "Które pole zawiera propozycje ALPN klienta?",
+      "options": {
+        "A": "http.user_agent",
+        "B": "tls.handshake.extensions_alpn_str",
+        "C": "tcp.options",
+        "D": "tls.record.version"
+      },
+      "correct": "B",
+      "explanation": "ClientHello.",
+      "code": "HttpClient JDK domyślnie negocjuje HTTP/2 przez ALPN. W laboratorium wymuszono HTTP/1.1 i pole ALPN było puste. Jak w Wiresharku sprawdzić, czy klient zaproponował h2 i co wybrał serwer?"
+    },
+    {
+      "question": "Gdzie dopuszczalne jest keylogowanie?",
+      "options": {
+        "A": "DEV/TEST lub zatwierdzony incydent",
+        "B": "W repozytorium",
+        "C": "Na laptopie bez zgody",
+        "D": "Zawsze w produkcji"
+      },
+      "correct": "A",
+      "explanation": "Kontrola.",
+      "code": "Opisz zasady bezpiecznego użycia odszyfrowania TLS w zespole (5 punktów)."
+    },
+    {
+      "question": "Co zrobić z tokenami z odszyfrowanego ruchu?",
+      "options": {
+        "A": "Zapisać w wiki",
+        "B": "Zrotować",
+        "C": "Wysłać partnerowi",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Ujawnione.",
+      "code": "Opisz zasady bezpiecznego użycia odszyfrowania TLS w zespole (5 punktów)."
+    },
+    {
+      "question": "Który filtr pokazuje odpowiedzi wolniejsze niż 1 s?",
+      "options": {
+        "A": "http.response.code > 1",
+        "B": "tcp.time_delta < 1",
+        "C": "frame.len > 1",
+        "D": "http.time > 1"
+      },
+      "correct": "D",
+      "explanation": "Czas od żądania.",
+      "code": "Napisz zestaw filtrów wyświetlania do szybkiego przeglądu przechwycenia API: (1) błędy serwera, (2) RST, (3) wolne odpowiedzi > 1 s, (4) alerty TLS, (5) zero window."
+    },
+    {
+      "question": "Który filtr pokazuje okno zerowe?",
+      "options": {
+        "A": "tcp.zero",
+        "B": "tcp.window_size == 1",
+        "C": "tcp.analysis.zero_window",
+        "D": "tcp.flags.zero"
+      },
+      "correct": "C",
+      "explanation": "Expert.",
+      "code": "Napisz zestaw filtrów wyświetlania do szybkiego przeglądu przechwycenia API: (1) błędy serwera, (2) RST, (3) wolne odpowiedzi > 1 s, (4) alerty TLS, (5) zero window."
+    }
+  ]
 }
