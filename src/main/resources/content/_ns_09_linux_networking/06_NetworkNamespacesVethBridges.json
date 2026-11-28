@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Co naprawdę robi docker run",
+      "body": "docker run -p 8080:80 nginx w ułamku sekundy tworzy izolowany stos sieciowy, wirtualny kabel, podłącza go do mostu, nadaje adres, ustawia trasę, NAT do Internetu i przekierowanie portu. Gdy coś z tego nie działa — kontener nie wychodzi do Internetu, port nie odpowiada, dwa kontenery się nie widzą — diagnoza wymaga zrozumienia tych klocków. Wszystkie są zwykłymi funkcjami jądra Linuksa i da się je zbudować ręcznie kilkunastoma poleceniami.\n\nW tej lekcji poznasz network namespace (izolowany stos: interfejsy, trasy, gniazda, reguły), pary veth (wirtualny kabel między przestrzeniami), most Linux (przełącznik warstwy 2 z tablicą FDB), przekazywanie pakietów (ip_forward), NAT źródłowy (masquerade) i docelowy (DNAT — publikowanie portu) w nftables oraz conntrack. Laboratorium buduje „Dockera bez Dockera”: dwa „kontenery”, most, „Internet” i port forwarding — i sprawdza każdy krok.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Namespace, veth, bridge",
+      "body": "Network namespace to osobna instancja stosu sieciowego jądra: własne interfejsy (zawsze z własnym lo), adresy, tablice routingu, reguły netfilter, gniazda i porty. Proces w namespace widzi tylko jego zasoby — w laboratorium c1 ma tylko lo i eth0 (lo 127.0.0.1/8; eth0@if4 10.88.0.11/24), a jego gniazda (LISTEN 0 5 0.0.0.0:80 0.0.0.0:*) nie są widoczne w innych przestrzeniach. ip netns add/exec, nsenter -n i unshare -n tworzą i wchodzą do przestrzeni.\n\nPara veth to wirtualny kabel z dwoma końcami: co wejdzie jednym, wychodzi drugim; jeden koniec zostaje na hoście (w laboratorium veth-c1, typ veth, podłączony do bridge), drugi trafia do namespace jako eth0. Most (bridge) to programowy przełącznik: porty to końce veth, uczy się adresów MAC (FDB) i przełącza ramki między nimi; adres IP na moście (10.88.0.1) robi z hosta bramę dla „kontenerów”. Docker nazywa go docker0 (lub br-<id> dla sieci użytkownika), a końce veth — vethXXXX.",
+      "code": null,
+      "image": "netsec/ns09-06-1.svg",
+      "imageAlt": "Klocki sieci kontenerów. Namespace: własne interfejsy: trasy, gniazda: reguły netfilter. veth: para „kabel”: eth0 w środku: vethX na hoście. Bridge: przełącznik L2: FDB (MAC → port): adres = brama. Docker: docker0, vethXXXX, eth0."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Mieszkania, kable i domofon",
+      "body": "Namespace to mieszkanie w bloku: ma własne gniazdka i własny adres, sąsiedzi nie widzą, co w nim podłączono. Para veth to kabel przez ścianę — jeden koniec w mieszkaniu, drugi na klatce. Most to przełącznik na klatce, do którego wpięto kable ze wszystkich mieszkań. Host z ip_forward to portier, który przepuszcza ruch na zewnątrz; masquerade to portier wysyłający listy w imieniu mieszkańców ze swoim adresem zwrotnym; DNAT to domofon: „kto dzwoni pod 8080, łączę z mieszkaniem c1, drzwi 80”.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Krok po kroku: co działa, a co nie",
+      "body": "Wyniki z laboratorium:\n\n1. c1 → c2 przez most: 2 wysłane, 2 odebrane (0% strat) — warstwa 2, bez routingu.\n2. c1 → „Internet” bez ip_forward: 1 wysłane, 0 odebrane (100% strat).\n3. Z ip_forward, bez NAT: 1 wysłane, 0 odebrane (100% strat) — pakiet wychodzi, ale „Internet” nie zna trasy do 10.88.0.0/24 i odpowiedź nie wraca.\n4. Z masquerade: 2 wysłane, 2 odebrane (0% strat); serwer w „Internecie” mówi c1: „widze cie jako 198.51.100.2:39736”, c2: „widze cie jako 198.51.100.2:36192” — oba widziane jako adres uplinku hosta.\n5. DNAT 8080 → c1:80: z „Internetu” curl 198.51.100.2:8080 → „c1 widzi klienta 198.51.100.1”; z hosta bezpośrednio: „c1 widzi klienta 10.88.0.1”.\n\nTablica FDB mostu: 42:ed:e8:c0:93:aa veth-c1; e2:49:40:b9:f3:6e veth-c2. Porty mostu: veth-c1 (forwarding), veth-c2 (forwarding).",
+      "code": null,
+      "image": "netsec/ns09-06-2.svg",
+      "imageAlt": "Laboratorium krok po kroku. c1 ↔ c2: przez most: 0% strat: bez routingu. c1 → świat: bez forward: 100%: forward bez NAT: 100%: brak trasy powrotnej. Z NAT: 0% strat: świat widzi 198.51.100.2: DNAT 8080 → c1:80. Prawdziwe jądro w kontenerze --privileged."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "„Docker bez Dockera” w 20 poleceniach",
+      "body": "Te same kroki co w laboratorium — do powtórzenia na dowolnym Linuksie (jako root, w VM lub kontenerze --privileged).",
+      "code": "ip link add br0 type bridge && ip addr add 10.88.0.1/24 dev br0 && ip link set br0 up\nip netns add c1\nip link add veth-c1 type veth peer name eth0 netns c1\nip link set veth-c1 master br0 up\nip netns exec c1 ip addr add 10.88.0.11/24 dev eth0\nip netns exec c1 ip link set eth0 up; ip netns exec c1 ip link set lo up\nip netns exec c1 ip route add default via 10.88.0.1\n\nsysctl -w net.ipv4.ip_forward=1\nnft add table ip nat\nnft add chain ip nat postrouting '{ type nat hook postrouting priority srcnat; }'\nnft add chain ip nat prerouting  '{ type nat hook prerouting  priority dstnat; }'\nnft add rule ip nat postrouting ip saddr 10.88.0.0/24 oifname \"uplink\" masquerade\nnft add rule ip nat prerouting iifname \"uplink\" tcp dport 8080 dnat to 10.88.0.11:80\n\nip netns exec c1 python3 -m http.server 80 &\ncurl http://<adres-hosta>:8080/      # z zewnątrz\nbridge fdb show br br0; ip netns list; nft list ruleset"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: c1, c2, most, „Internet”, NAT",
+      "body": "Scenariusz w kontenerze --privileged (kontener jest „hostem”): przestrzenie c1, c2, world, most br0, uplink 198.51.100.0/24, nftables z masquerade i DNAT; serwery w Pythonie w c1 i world.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns09_06_netns_lab.py\n\nip netns list: c1, c2, world\ninterfejsy hosta: lo, eth0@if97, br0, veth-c1@if2, veth-c2@if2, uplink@if2\nc1: lo 127.0.0.1/8; eth0@if4 10.88.0.11/24; trasy: default via 10.88.0.1 dev eth0; 10.88.0.0/24 dev eth0\nc1 ↔ c2: 2 wysłane, 2 odebrane (0% strat)\nbez ip_forward: 1 wysłane, 0 odebrane (100% strat) | z forward bez NAT: 1 wysłane, 0 odebrane (100% strat) | z NAT: 2 wysłane, 2 odebrane (0% strat)\nnftables: ip saddr 10.88.0.0/24 oifname \"uplink\" masquerade | iifname \"uplink\" tcp dport 8080 dnat to 10.88.0.11:80\nworld widzi c1: widze cie jako 198.51.100.2:39736\nDNAT: c1 widzi klienta 198.51.100.1\nconntrack (fragment): ipv4 2 tcp 6 119 TIME_WAIT src=198.51.100.1 dst=198.51.100.2 sport=46684 dport=8080 src=10.88.0.11 dst=198.51.100.1 sport=80 dport=46684 [ASSURED] mark=0 zone=0 use=2\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Kontener nie wychodzi do Internetu — kolejność sprawdzania",
+      "body": "1. W kontenerze: ip addr i ip route — czy ma adres i trasę domyślną przez bramę mostu (docker exec / nsenter -n).\n2. Ping bramy (adres mostu) — jeśli nie działa, problem w warstwie 2: veth podłączony do mostu? (bridge link, ip link show master docker0), interfejsy UP.\n3. Na hoście: sysctl net.ipv4.ip_forward = 1? (Docker ustawia; inne narzędzia lub hardening potrafią wyłączyć).\n4. Reguły: nft list ruleset / iptables-save -t nat — czy jest MASQUERADE dla podsieci kontenerów na interfejs wyjściowy; czy łańcuch FORWARD nie odrzuca (polityka DROP, DOCKER-USER).\n5. tcpdump na moście i na interfejsie wyjściowym: czy pakiet wychodzi z adresem hosta (NAT działa), czy wraca odpowiedź.\n6. DNS w kontenerze (resolv.conf, wbudowany DNS 127.0.0.11 w sieciach użytkownika — lekcja 10/01) — „brak Internetu” to często brak rozwiązywania nazw.\n7. MTU: tunel/VPN na hoście z mniejszym MTU niż 1500 w kontenerze → duże odpowiedzi wiszą (lekcja 03).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "NAT i conntrack",
+      "body": "Masquerade (SNAT na adres interfejsu wyjściowego) podmienia adres źródłowy pakietów z sieci kontenerów na adres hosta — świat zewnętrzny widzi tylko hosta (w laboratorium oba kontenery jako 198.51.100.2 z różnymi portami). DNAT w prerouting podmienia adres docelowy: pakiet do hosta:8080 trafia do c1:80 — to robi docker run -p (u Dockera dodatkowo docker-proxy dla ruchu z localhost).\n\nTranslację pamięta conntrack — tablica połączeń w jądrze. Wpis z laboratorium: ipv4 2 tcp 6 119 TIME_WAIT src=198.51.100.1 dst=198.51.100.2 sport=46684 dport=8080 src=10.88.0.11 dst=198.51.100.1 sport=80 dport=46684 [ASSURED] mark=0 zone=0 use=2 — kierunek oryginalny (klient → host:8080) i odpowiedź (c1:80 → klient); jądro na tej podstawie odwraca translację dla odpowiedzi. Przepełniona tablica conntrack (nf_conntrack: table full, dropping packet w dmesg) to klasyczna awaria węzłów z dużą liczbą krótkich połączeń — i powód, dla którego Kubernetes z kube-proxy w trybie iptables ma limity.",
+      "code": null,
+      "image": "netsec/ns09-06-3.svg",
+      "imageAlt": "NAT i conntrack. Masquerade: postrouting: źródło → adres hosta: wyjście na świat. DNAT: prerouting: host:8080 → c1:80: publikacja portu. conntrack: oryginał + odpowiedź: odwrócenie NAT: table full. Partner widzi adres NAT, nie kontenera."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Jak to się przekłada na Dockera i Kubernetes",
+      "body": "Docker bridge: docker0 = br0 z laboratorium, vethXXXX@ifN na hoście = veth-c1, eth0 w kontenerze, 172.17.0.0/16 = 10.88.0.0/24, reguły MASQUERADE i DNAT w łańcuchach DOCKER (iptables-nft). Sieć użytkownika (docker network create) to osobny most br-<id> z wbudowanym DNS. --network host = brak osobnej przestrzeni (kontener używa stosu hosta, brak NAT, porty bezpośrednio). --network container:X = współdzielenie przestrzeni (sidecar z 09/03). --network none = tylko lo.\n\nKubernetes: każdy pod to namespace (współdzielony przez kontenery poda — dlatego localhost między nimi działa), CNI (bridge, Calico, Cilium, Flannel) tworzy veth i trasy; Service ClusterIP to DNAT (kube-proxy: iptables/IPVS/nftables) lub eBPF (Cilium). Diagnoza zawsze sprowadza się do tych samych pytań: w jakiej przestrzeni jestem, jakie mam interfejsy i trasy, przez jaki most/veth idzie ruch, jaka translacja jest po drodze.",
+      "code": null,
+      "image": "netsec/ns09-06-4.svg",
+      "imageAlt": "Docker i Kubernetes. Docker: bridge, sieć użytk.: host, container:, none: DOCKER-USER. Kubernetes: pod = namespace: CNI: veth + trasy: Service = DNAT / eBPF. Diagnoza: nsenter -n, lsns: ip -d link, bridge fdb: nft list ruleset. Opublikowany port omija INPUT (ufw)."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki sieci kontenerowej",
+      "body": "„Port opublikowany, a nie działa”: aplikacja w przestrzeni kontenera słucha na 127.0.0.1 (09/02) — DNAT kieruje na eth0. „Kontener widzi Internet, a nie widzi hosta”: zapora hosta (INPUT) blokuje ruch z mostu. „Po instalacji Dockera nie działa VPN firmy”: podsieć docker0 lub sieci użytkownika nakłada się na firmową (09/01). „Publikacja portu omija zaporę”: reguły DNAT Dockera działają przed łańcuchem INPUT, więc ufw/firewalld na hoście nie blokują opublikowanych portów — filtr trzeba dodać w DOCKER-USER (09/07).\n\nInne: --network host w produkcji „bo szybciej” (brak izolacji, konflikty portów), ręczne reguły nadpisywane przez restart Dockera, przepełniony conntrack przy tysiącach krótkich połączeń, MTU kontenerów większe niż tunelu overlay (VXLAN zjada 50 B), hairpin NAT (kontener łączy się do opublikowanego portu przez adres publiczny hosta) wymagający dodatkowej konfiguracji.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Narzędzia do zaglądania w przestrzenie",
+      "body": "ip netns list pokazuje tylko przestrzenie nazwane (z /run/netns); kontenery Dockera mają nienazwane — wchodzi się przez PID: nsenter -t $(docker inspect -f {{.State.Pid}} app) -n ip addr, albo przez lsns -t net (lista wszystkich przestrzeni z PID). ip -d link pokazuje typ interfejsu (veth, bridge, vxlan) i peera (link-netnsid, @ifN — indeks drugiego końca w innej przestrzeni: w laboratorium eth0@if4 w c1 to para z interfejsem nr 4 na hoście, czyli veth-c1).\n\nbridge link i bridge fdb pokazują porty mostu i nauczone MAC; nft list ruleset / iptables-save -t nat — translacje; conntrack -L (pakiet conntrack-tools) lub /proc/net/nf_conntrack — aktywne połączenia z translacją. Dla Java developera to zestaw do odpowiedzi na pytanie „skąd mój kontener widzi świat i jak świat widzi mój kontener” — np. dlaczego partner widzi adres hosta, a nie poda (masquerade), i dlaczego allowlista IP u partnera musi zawierać adres NAT-u, nie kontenera.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Skróty, które psują izolację lub działają przypadkiem",
+      "body": "--network host dla wygody, ręczne reguły bez trwałości, poleganie na ufw do ochrony opublikowanych portów.",
+      "code": "docker run --network host myapp            # brak izolacji, konflikt portów z hostem\n\n# ręczna poprawka, która zniknie po restarcie Dockera/hosta\niptables -t nat -A POSTROUTING -s 172.18.0.0/16 -j MASQUERADE\n\nufw deny 5432                               # „chroni” bazę… ale docker run -p 5432:5432\n                                            # publikuje port przez DNAT z pominięciem INPUT\n\n# /etc/docker/daemon.json — domyślne pule kolidujące z siecią firmy 172.16.0.0/12\n{}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Izolacja, publikacja tylko tego, co trzeba, i zgodne podsieci",
+      "body": "Sieć użytkownika, publikacja na konkretnym adresie, filtr w DOCKER-USER, pule adresów spoza sieci firmowej.",
+      "code": "docker network create --subnet 10.88.0.0/24 app-net\ndocker run -d --network app-net --name db postgres:18        # bez -p: dostępny tylko w app-net\ndocker run -d --network app-net -p 127.0.0.1:8080:8080 app   # publikacja tylko na localhost\n\n# filtr dla opublikowanych portów (przed DNAT-owanym ruchem)\niptables -I DOCKER-USER -i eth0 ! -s 10.20.0.0/16 -p tcp --dport 8080 -j DROP\n\n# /etc/docker/daemon.json\n{ \"default-address-pools\": [ { \"base\": \"10.200.0.0/16\", \"size\": 24 } ] }\n\n# diagnoza\nnsenter -t $(docker inspect -f '{{.State.Pid}}' app) -n ip route\nbridge fdb show br docker0"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Network namespace = izolowany stos (interfejsy, trasy, gniazda, reguły). veth = para połączonych interfejsów; jeden koniec na moście hosta, drugi jako eth0 w przestrzeni. Bridge = przełącznik L2 z FDB; adres na moście = brama. Wyjście na świat wymaga ip_forward i MASQUERADE (inaczej odpowiedzi nie wrócą); publikacja portu = DNAT; translacje pamięta conntrack. Docker: docker0/br-*, vethXXX, DOCKER/DOCKER-USER; --network host/container:/none. Diagnoza: nsenter -n, lsns, ip -d link, bridge fdb, nft list ruleset, conntrack.\n\nŹródła:\nnetwork_namespaces(7) — https://man7.org/linux/man-pages/man7/network_namespaces.7.html\nveth(4) — https://man7.org/linux/man-pages/man4/veth.4.html\nip-netns(8) — https://man7.org/linux/man-pages/man8/ip-netns.8.html\nbridge(8) — https://man7.org/linux/man-pages/man8/bridge.8.html\nnftables wiki: NAT — https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)\nDocker: Packet filtering and firewalls — https://docs.docker.com/engine/network/packet-filtering-firewalls/\nKubernetes: Cluster Networking — https://kubernetes.io/docs/concepts/cluster-administration/networking/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Kontener bez Internetu — przygotuj analizę i test poprawki.\nKontener nie łączy się z niczym poza hostem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: krok 2–3.",
+      "solution": "Wniosek: Wyłączony ip_forward lub brak MASQUERADE.\nSprawdzenie: sysctl net.ipv4.ip_forward, nft/iptables -t nat.\nOdbiór: Przywrócenie forwardingu/NAT (restart Dockera).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedzi nie wracają — przygotuj analizę i test poprawki.\ntcpdump na wyjściu pokazuje pakiety z adresem 172.17.x.x.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: forward bez NAT.",
+      "solution": "Wniosek: Brak SNAT — świat nie zna trasy do sieci kontenerów.\nSprawdzenie: tcpdump na interfejsie wyjściowym.\nOdbiór: MASQUERADE dla podsieci.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontenery się nie widzą — przygotuj analizę i test poprawki.\nDwa kontenery w różnych sieciach użytkownika nie łączą się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Mosty.",
+      "solution": "Wniosek: Różne mosty, izolacja między sieciami.\nSprawdzenie: docker network inspect, bridge link.\nOdbiór: Wspólna sieć lub docker network connect.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port opublikowany nie odpowiada — przygotuj analizę i test poprawki.\ndocker run -p 8080:80, połączenie resetowane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DNAT na eth0.",
+      "solution": "Wniosek: Aplikacja słucha na 127.0.0.1 w kontenerze.\nSprawdzenie: nsenter -n ss -tlnp.\nOdbiór: Bind 0.0.0.0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Opublikowany port mimo ufw — przygotuj analizę i test poprawki.\nBaza w kontenerze dostępna z Internetu mimo ufw deny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 09/07.",
+      "solution": "Wniosek: DNAT Dockera omija łańcuch INPUT.\nSprawdzenie: iptables -t nat -L DOCKER.\nOdbiór: DOCKER-USER lub publikacja na 127.0.0.1.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konflikt z VPN — przygotuj analizę i test poprawki.\nPo instalacji Dockera brak dostępu do 172.18.x.x w firmie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 09/01.",
+      "solution": "Wniosek: Sieć Dockera nakłada się na firmową.\nSprawdzenie: ip route.\nOdbiór: default-address-pools.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "nf_conntrack: table full — przygotuj analizę i test poprawki.\nWęzeł gubi pakiety pod obciążeniem, w dmesg „table full”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: conntrack.",
+      "solution": "Wniosek: Przepełniona tablica conntrack.\nSprawdzenie: dmesg, sysctl nf_conntrack_count/max.\nOdbiór: Zwiększenie limitu, mniej krótkich połączeń, pule.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Partner widzi adres hosta — przygotuj analizę i test poprawki.\nPartner blokuje żądania — na allowliście jest adres poda.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: world widzi 198.51.100.2.",
+      "solution": "Wniosek: Masquerade — partner widzi adres NAT.\nSprawdzenie: curl do usługi „jaki mam IP” z poda.\nOdbiór: Allowlista z adresem NAT/egress.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "--network host w produkcji — przygotuj analizę i test poprawki.\nDwa serwisy na jednym hoście kłócą się o port 8080.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Izolacja.",
+      "solution": "Wniosek: Brak izolacji przestrzeni.\nSprawdzenie: docker inspect (NetworkMode).\nOdbiór: Sieci bridge i publikacja portów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguły znikają po restarcie — przygotuj analizę i test poprawki.\nRęczna reguła NAT działała do restartu Dockera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Trwałość.",
+      "solution": "Wniosek: Docker odtwarza swoje łańcuchy.\nSprawdzenie: Porównać iptables-save przed i po.\nOdbiór: Konfiguracja daemon.json / DOCKER-USER / narzędzie zarządzające.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nie widać przestrzeni kontenera — przygotuj analizę i test poprawki.\nip netns list jest puste, choć działają kontenery.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Narzędzia.",
+      "solution": "Wniosek: Przestrzenie Dockera są nienazwane.\nSprawdzenie: lsns -t net.\nOdbiór: nsenter -t PID -n.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontener nie widzi hosta — przygotuj analizę i test poprawki.\nKontener nie może połączyć się z usługą na hoście (adres mostu).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. INPUT.",
+      "solution": "Wniosek: Zapora hosta blokuje INPUT z mostu.\nSprawdzenie: tcpdump na docker0, reguły INPUT.\nOdbiór: Reguła dla podsieci kontenerów lub host.docker.internal.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duże odpowiedzi wiszą — przygotuj analizę i test poprawki.\nW kontenerze małe żądania działają, duże pobrania wiszą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 03.",
+      "solution": "Wniosek: MTU kontenera większe niż ścieżki (VPN/overlay).\nSprawdzenie: ping -M do -s, ip link mtu.\nOdbiór: MTU w daemon.json/CNI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hairpin NAT — przygotuj analizę i test poprawki.\nKontener nie łączy się z własną usługą przez publiczny adres hosta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Hairpin.",
+      "solution": "Wniosek: Brak obsługi hairpin.\nSprawdzenie: Test przez adres wewnętrzny.\nOdbiór: Nazwa usługi w sieci Dockera zamiast adresu publicznego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Veth bez mostu — przygotuj analizę i test poprawki.\nNowy kontener (ręcznie) nie pinguje bramy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Koniec veth nie podłączony do mostu lub DOWN.\nSprawdzenie: bridge link, ip link.\nOdbiór: ip link set veth master br0 up.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa pody, localhost — przygotuj analizę i test poprawki.\nSidecar w podzie łączy się z aplikacją przez localhost — działa; z innego poda — nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kubernetes.",
+      "solution": "Wniosek: Kontenery poda współdzielą przestrzeń, pody — nie.\nSprawdzenie: Przestrzenie podów.\nOdbiór: Service lub adres poda.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ClusterIP nie odpowiada — przygotuj analizę i test poprawki.\nService ClusterIP nie przekazuje ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DNAT.",
+      "solution": "Wniosek: Brak endpointów lub reguł kube-proxy.\nSprawdzenie: kubectl get endpoints, iptables -t nat | grep KUBE.\nOdbiór: Poprawne selektory/readiness.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skan z kontenera — przygotuj analizę i test poprawki.\nPrzejęty kontener skanuje sieć wewnętrzną firmy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Segmentacja.",
+      "solution": "Wniosek: Brak filtrowania wyjścia z kontenerów.\nSprawdzenie: Logi conntrack/flow.\nOdbiór: Egress policy (NetworkPolicy, DOCKER-USER).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Most uczy się dziwnych MAC — przygotuj analizę i test poprawki.\nW FDB mostu pojawiają się setki adresów MAC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. FDB.",
+      "solution": "Wniosek: Zalew MAC (atak) lub pętla.\nSprawdzenie: bridge fdb show.\nOdbiór: Limity, port security, analiza źródła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak lo w przestrzeni — przygotuj analizę i test poprawki.\nAplikacja w ręcznie utworzonej przestrzeni nie łączy się z 127.0.0.1.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: lo up.",
+      "solution": "Wniosek: lo w nowej przestrzeni jest DOWN.\nSprawdzenie: ip netns exec … ip link.\nOdbiór: ip link set lo up.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Uszereguj wyniki laboratorium i wyjaśnij każdy: c1↔c2 0% strat; c1→świat bez forward 100%; z forward bez NAT 100%; z NAT 0%.",
+      "hint": "Warstwa 2, routing, trasa powrotna.",
+      "solution": "c1↔c2: ta sama podsieć na moście — przełączanie L2, bez routingu (0%). Bez ip_forward host nie przekazuje pakietów z br0 na uplink (100%). Z forwardingiem pakiet dociera do „świata” ze źródłem 10.88.0.11, ale świat nie ma trasy do 10.88.0.0/24 — odpowiedź ginie (100%). Masquerade podmienia źródło na 198.51.100.2 — odpowiedź wraca do hosta, conntrack odwraca translację (0%)."
+    },
+    {
+      "prompt": "Wpis conntrack z laboratorium: ipv4 2 tcp 6 119 TIME_WAIT src=198.51.100.1 dst=198.51.100.2 sport=46684 dport=8080 src=10.88.0.11 dst=198.51.100.1 sport=80 dport=46684 [ASSURED] mark=0 zone=0 use=2. Rozpisz obie krotki i wyjaśnij, jak jądro obsłuży odpowiedź.",
+      "hint": "Kierunek oryginalny i odpowiedź.",
+      "solution": "Oryginał: src=198.51.100.1 → dst=198.51.100.2:8080 (klient do hosta). Odpowiedź oczekiwana: src=10.88.0.11:80 → dst=198.51.100.1 (c1 do klienta). Jądro dopasowuje pakiet odpowiedzi c1 do wpisu i podmienia jego źródło z 10.88.0.11:80 na 198.51.100.2:8080 — klient widzi odpowiedź od adresu, z którym się łączył."
+    },
+    {
+      "prompt": "Na hoście z Dockerem: kontener app nie wychodzi do Internetu. Napisz kolejno polecenia diagnostyczne (minimum 6) z oczekiwanym wynikiem.",
+      "hint": "Od środka kontenera na zewnątrz.",
+      "solution": "1) nsenter -t $(docker inspect -f '{{.State.Pid}}' app) -n ip route → default via 172.17.0.1. 2) … ping -c1 172.17.0.1 → odpowiedź (L2 OK). 3) sysctl net.ipv4.ip_forward → 1. 4) iptables -t nat -S POSTROUTING | grep MASQUERADE → reguła dla 172.17.0.0/16. 5) iptables -S FORWARD / DOCKER-USER → brak DROP. 6) tcpdump -i eth0 host 1.1.1.1 → wychodzi z adresem hosta i wraca odpowiedź. 7) DNS w kontenerze (cat /etc/resolv.conf, nslookup)."
+    },
+    {
+      "prompt": "Interfejsy hosta w laboratorium: lo, eth0@if97, br0, veth-c1@if2, veth-c2@if2, uplink@if2. Interfejsy c1: lo, eth0@if4. Który interfejs hosta jest parą eth0 z c1 i jak to ustalić?",
+      "hint": "@ifN = indeks peera.",
+      "solution": "eth0@if4 w c1 oznacza, że peer ma indeks 4 w innej przestrzeni; na hoście ip -j link → interfejs o ifindex 4 to veth-c1 (w laboratorium ip -d link veth-c1: link_netnsid 1, typ veth). W Dockerze tak samo dopasowuje się vethXXXX do kontenera: cat /sys/class/net/eth0/iflink w kontenerze → indeks na hoście."
+    },
+    {
+      "prompt": "Baza w kontenerze opublikowana -p 5432:5432 jest dostępna z Internetu, choć ufw ma „deny 5432”. Wyjaśnij ścieżkę pakietu i podaj dwie poprawki.",
+      "hint": "prerouting DNAT → FORWARD.",
+      "solution": "Pakiet do hosta:5432 trafia w prerouting do DNAT Dockera (adres kontenera), więc dalej idzie łańcuchem FORWARD, a nie INPUT, gdzie działa ufw. Poprawki: publikacja tylko na localhost/adresie wewnętrznym (-p 127.0.0.1:5432:5432 lub brak -p, dostęp przez sieć Dockera) albo reguła w DOCKER-USER (DROP dla źródeł spoza zaufanej sieci)."
+    },
+    {
+      "prompt": "FDB mostu: 42:ed:e8:c0:93:aa veth-c1; e2:49:40:b9:f3:6e veth-c2. Co się stanie, gdy c1 wyśle ramkę do MAC c2, a co przy ramce do nieznanego MAC?",
+      "hint": "Uczenie i zalewanie.",
+      "solution": "Znany MAC: most przełącza ramkę tylko na port z FDB (veth-c2). Nieznany MAC (lub broadcast, np. ARP): most zalewa ramką wszystkie porty poza źródłowym (flooding), a po odpowiedzi uczy się nowego adresu (learning: true). Wpisy wygasają po czasie bezczynności (ageing, domyślnie 300 s)."
+    },
+    {
+      "prompt": "Partner wymaga allowlisty IP. Twoja aplikacja działa w 6 podach na 3 węzłach Kubernetes z masquerade na adres węzła. Jakie adresy podać i jak to uprościć?",
+      "hint": "Masquerade = adres węzła.",
+      "solution": "Partner widzi adresy węzłów (lub NAT Gateway chmury), nie podów — laboratorium: oba „kontenery” widziane jako 198.51.100.2. Podać adresy egress: najlepiej stały NAT Gateway / egress gateway (np. Cilium Egress Gateway, Istio egress) z 1–2 stałymi adresami, a nie adresy węzłów, które zmieniają się przy autoskalowaniu."
+    },
+    {
+      "prompt": "Węzeł obsługuje 40 000 nowych połączeń na sekundę, każde trwa 1 s, a wpisy w stanie TIME_WAIT żyją w conntrack 120 s. Ile wpisów conntrack potrzeba i co zrobić, gdy nf_conntrack_max = 262144?",
+      "hint": "Liczba × czas życia.",
+      "solution": "Ok. 40 000 × (1 + 120) ≈ 4,84 mln wpisów — wielokrotnie ponad limit 262 144 → „table full, dropping packet”. Działania: pule połączeń i keep-alive (mniej nowych połączeń), krótszy nf_conntrack_tcp_timeout_time_wait, większy nf_conntrack_max (pamięć), wyłączenie śledzenia dla ruchu, który go nie potrzebuje (notrack), eBPF zamiast iptables."
+    },
+    {
+      "prompt": "Zbuduj z poleceń trzecią przestrzeń c3 w tej samej sieci (10.88.0.13) i sprawdź, że ma dostęp do „Internetu” bez zmian w NAT.",
+      "hint": "Te same kroki co c1.",
+      "solution": "ip netns add c3; ip link add veth-c3 type veth peer name eth0 netns c3; ip link set veth-c3 master br0 up; ip netns exec c3 ip addr add 10.88.0.13/24 dev eth0; ip netns exec c3 ip link set eth0 up; ip netns exec c3 ip link set lo up; ip netns exec c3 ip route add default via 10.88.0.1; ip netns exec c3 ping -c1 198.51.100.1. Reguła masquerade obejmuje całą 10.88.0.0/24, więc nic więcej nie trzeba."
+    },
+    {
+      "prompt": "Porównaj tryby sieci Dockera: bridge (domyślny), sieć użytkownika, host, container:X, none — dla każdego: izolacja, DNS między kontenerami, NAT, typowe użycie.",
+      "hint": "Tabela.",
+      "solution": "bridge domyślny: izolacja, brak DNS po nazwach (tylko --link), NAT, legacy. Sieć użytkownika: izolacja, wbudowany DNS (127.0.0.11), NAT, standard dla aplikacji. host: brak izolacji, brak NAT, wydajność/narzędzia sieciowe. container:X: współdzielona przestrzeń X, localhost wspólny, sidecary (tcpdump). none: tylko lo, zadania bez sieci."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Kontener bez Internetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne mosty, izolacja między sieciami",
+        "B": "Wyłączony ip_forward lub brak MASQUERADE",
+        "C": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "D": "Aplikacja słucha na 127.0.0.1 w kontenerze"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: krok 2–3.",
+      "code": "Kontener nie łączy się z niczym poza hostem."
+    },
+    {
+      "question": "Kontener bez Internetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump na interfejsie wyjściowym",
+        "B": "nsenter -n ss -tlnp",
+        "C": "docker network inspect, bridge link",
+        "D": "sysctl net.ipv4.ip_forward, nft/iptables -t nat"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: krok 2–3.",
+      "code": "Kontener nie łączy się z niczym poza hostem."
+    },
+    {
+      "question": "Kontener bez Internetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "B": "Wspólna sieć lub docker network connect",
+        "C": "MASQUERADE dla podsieci",
+        "D": "Bind 0.0.0.0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: krok 2–3.",
+      "code": "Kontener nie łączy się z niczym poza hostem."
+    },
+    {
+      "question": "Odpowiedzi nie wracają — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne mosty, izolacja między sieciami",
+        "B": "Wyłączony ip_forward lub brak MASQUERADE",
+        "C": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "D": "Aplikacja słucha na 127.0.0.1 w kontenerze"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: forward bez NAT.",
+      "code": "tcpdump na wyjściu pokazuje pakiety z adresem 172.17.x.x."
+    },
+    {
+      "question": "Odpowiedzi nie wracają — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nsenter -n ss -tlnp",
+        "B": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "C": "tcpdump na interfejsie wyjściowym",
+        "D": "docker network inspect, bridge link"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: forward bez NAT.",
+      "code": "tcpdump na wyjściu pokazuje pakiety z adresem 172.17.x.x."
+    },
+    {
+      "question": "Odpowiedzi nie wracają — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wspólna sieć lub docker network connect",
+        "B": "MASQUERADE dla podsieci",
+        "C": "Bind 0.0.0.0",
+        "D": "Przywrócenie forwardingu/NAT (restart Dockera)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: forward bez NAT.",
+      "code": "tcpdump na wyjściu pokazuje pakiety z adresem 172.17.x.x."
+    },
+    {
+      "question": "Kontenery się nie widzą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne mosty, izolacja między sieciami",
+        "B": "Wyłączony ip_forward lub brak MASQUERADE",
+        "C": "Aplikacja słucha na 127.0.0.1 w kontenerze",
+        "D": "Brak SNAT — świat nie zna trasy do sieci kontenerów"
+      },
+      "correct": "A",
+      "explanation": "Mosty.",
+      "code": "Dwa kontenery w różnych sieciach użytkownika nie łączą się."
+    },
+    {
+      "question": "Kontenery się nie widzą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nsenter -n ss -tlnp",
+        "B": "tcpdump na interfejsie wyjściowym",
+        "C": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "D": "docker network inspect, bridge link"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Mosty.",
+      "code": "Dwa kontenery w różnych sieciach użytkownika nie łączą się."
+    },
+    {
+      "question": "Kontenery się nie widzą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "B": "Wspólna sieć lub docker network connect",
+        "C": "MASQUERADE dla podsieci",
+        "D": "Bind 0.0.0.0"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Mosty.",
+      "code": "Dwa kontenery w różnych sieciach użytkownika nie łączą się."
+    },
+    {
+      "question": "Port opublikowany nie odpowiada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja słucha na 127.0.0.1 w kontenerze",
+        "B": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "C": "Wyłączony ip_forward lub brak MASQUERADE",
+        "D": "Różne mosty, izolacja między sieciami"
+      },
+      "correct": "A",
+      "explanation": "DNAT na eth0.",
+      "code": "docker run -p 8080:80, połączenie resetowane."
+    },
+    {
+      "question": "Port opublikowany nie odpowiada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect, bridge link",
+        "B": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "C": "tcpdump na interfejsie wyjściowym",
+        "D": "nsenter -n ss -tlnp"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DNAT na eth0.",
+      "code": "docker run -p 8080:80, połączenie resetowane."
+    },
+    {
+      "question": "Port opublikowany nie odpowiada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wspólna sieć lub docker network connect",
+        "B": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "C": "Bind 0.0.0.0",
+        "D": "MASQUERADE dla podsieci"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DNAT na eth0.",
+      "code": "docker run -p 8080:80, połączenie resetowane."
+    },
+    {
+      "question": "Opublikowany port mimo ufw — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyłączony ip_forward lub brak MASQUERADE",
+        "B": "DNAT Dockera omija łańcuch INPUT",
+        "C": "Różne mosty, izolacja między sieciami",
+        "D": "Brak SNAT — świat nie zna trasy do sieci kontenerów"
+      },
+      "correct": "B",
+      "explanation": "Lekcja 09/07.",
+      "code": "Baza w kontenerze dostępna z Internetu mimo ufw deny."
+    },
+    {
+      "question": "Opublikowany port mimo ufw — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect, bridge link",
+        "B": "tcpdump na interfejsie wyjściowym",
+        "C": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "D": "iptables -t nat -L DOCKER"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 09/07.",
+      "code": "Baza w kontenerze dostępna z Internetu mimo ufw deny."
+    },
+    {
+      "question": "Opublikowany port mimo ufw — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DOCKER-USER lub publikacja na 127.0.0.1",
+        "B": "Wspólna sieć lub docker network connect",
+        "C": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "D": "MASQUERADE dla podsieci"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 09/07.",
+      "code": "Baza w kontenerze dostępna z Internetu mimo ufw deny."
+    },
+    {
+      "question": "Konflikt z VPN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "B": "Różne mosty, izolacja między sieciami",
+        "C": "Sieć Dockera nakłada się na firmową",
+        "D": "Wyłączony ip_forward lub brak MASQUERADE"
+      },
+      "correct": "C",
+      "explanation": "09/01.",
+      "code": "Po instalacji Dockera brak dostępu do 172.18.x.x w firmie."
+    },
+    {
+      "question": "Konflikt z VPN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump na interfejsie wyjściowym",
+        "B": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "C": "ip route",
+        "D": "docker network inspect, bridge link"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 09/01.",
+      "code": "Po instalacji Dockera brak dostępu do 172.18.x.x w firmie."
+    },
+    {
+      "question": "Konflikt z VPN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "default-address-pools",
+        "B": "MASQUERADE dla podsieci",
+        "C": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "D": "Wspólna sieć lub docker network connect"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 09/01.",
+      "code": "Po instalacji Dockera brak dostępu do 172.18.x.x w firmie."
+    },
+    {
+      "question": "nf_conntrack: table full — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyłączony ip_forward lub brak MASQUERADE",
+        "B": "Przepełniona tablica conntrack",
+        "C": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "D": "Różne mosty, izolacja między sieciami"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: conntrack.",
+      "code": "Węzeł gubi pakiety pod obciążeniem, w dmesg „table full”."
+    },
+    {
+      "question": "nf_conntrack: table full — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect, bridge link",
+        "B": "tcpdump na interfejsie wyjściowym",
+        "C": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "D": "dmesg, sysctl nf_conntrack_count/max"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: conntrack.",
+      "code": "Węzeł gubi pakiety pod obciążeniem, w dmesg „table full”."
+    },
+    {
+      "question": "nf_conntrack: table full — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "B": "MASQUERADE dla podsieci",
+        "C": "Wspólna sieć lub docker network connect",
+        "D": "Zwiększenie limitu, mniej krótkich połączeń, pule"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: conntrack.",
+      "code": "Węzeł gubi pakiety pod obciążeniem, w dmesg „table full”."
+    },
+    {
+      "question": "Partner widzi adres hosta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Masquerade — partner widzi adres NAT",
+        "B": "Różne mosty, izolacja między sieciami",
+        "C": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "D": "Wyłączony ip_forward lub brak MASQUERADE"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: world widzi 198.51.100.2.",
+      "code": "Partner blokuje żądania — na allowliście jest adres poda."
+    },
+    {
+      "question": "Partner widzi adres hosta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "B": "curl do usługi „jaki mam IP” z poda",
+        "C": "docker network inspect, bridge link",
+        "D": "tcpdump na interfejsie wyjściowym"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: world widzi 198.51.100.2.",
+      "code": "Partner blokuje żądania — na allowliście jest adres poda."
+    },
+    {
+      "question": "Partner widzi adres hosta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MASQUERADE dla podsieci",
+        "B": "Wspólna sieć lub docker network connect",
+        "C": "Allowlista z adresem NAT/egress",
+        "D": "Przywrócenie forwardingu/NAT (restart Dockera)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: world widzi 198.51.100.2.",
+      "code": "Partner blokuje żądania — na allowliście jest adres poda."
+    },
+    {
+      "question": "--network host w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyłączony ip_forward lub brak MASQUERADE",
+        "B": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "C": "Brak izolacji przestrzeni",
+        "D": "Różne mosty, izolacja między sieciami"
+      },
+      "correct": "C",
+      "explanation": "Izolacja.",
+      "code": "Dwa serwisy na jednym hoście kłócą się o port 8080."
+    },
+    {
+      "question": "--network host w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect, bridge link",
+        "B": "docker inspect (NetworkMode)",
+        "C": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "D": "tcpdump na interfejsie wyjściowym"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Izolacja.",
+      "code": "Dwa serwisy na jednym hoście kłócą się o port 8080."
+    },
+    {
+      "question": "--network host w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sieci bridge i publikacja portów",
+        "B": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "C": "MASQUERADE dla podsieci",
+        "D": "Wspólna sieć lub docker network connect"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Izolacja.",
+      "code": "Dwa serwisy na jednym hoście kłócą się o port 8080."
+    },
+    {
+      "question": "Reguły znikają po restarcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne mosty, izolacja między sieciami",
+        "B": "Wyłączony ip_forward lub brak MASQUERADE",
+        "C": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "D": "Docker odtwarza swoje łańcuchy"
+      },
+      "correct": "D",
+      "explanation": "Trwałość.",
+      "code": "Ręczna reguła NAT działała do restartu Dockera."
+    },
+    {
+      "question": "Reguły znikają po restarcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect, bridge link",
+        "B": "Porównać iptables-save przed i po",
+        "C": "tcpdump na interfejsie wyjściowym",
+        "D": "sysctl net.ipv4.ip_forward, nft/iptables -t nat"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Trwałość.",
+      "code": "Ręczna reguła NAT działała do restartu Dockera."
+    },
+    {
+      "question": "Reguły znikają po restarcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wspólna sieć lub docker network connect",
+        "B": "MASQUERADE dla podsieci",
+        "C": "Konfiguracja daemon.json / DOCKER-USER / narzędzie zarządzające",
+        "D": "Przywrócenie forwardingu/NAT (restart Dockera)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Trwałość.",
+      "code": "Ręczna reguła NAT działała do restartu Dockera."
+    },
+    {
+      "question": "Nie widać przestrzeni kontenera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne mosty, izolacja między sieciami",
+        "B": "Wyłączony ip_forward lub brak MASQUERADE",
+        "C": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "D": "Przestrzenie Dockera są nienazwane"
+      },
+      "correct": "D",
+      "explanation": "Narzędzia.",
+      "code": "ip netns list jest puste, choć działają kontenery."
+    },
+    {
+      "question": "Nie widać przestrzeni kontenera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "lsns -t net",
+        "B": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "C": "docker network inspect, bridge link",
+        "D": "tcpdump na interfejsie wyjściowym"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Narzędzia.",
+      "code": "ip netns list jest puste, choć działają kontenery."
+    },
+    {
+      "question": "Nie widać przestrzeni kontenera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MASQUERADE dla podsieci",
+        "B": "nsenter -t PID -n",
+        "C": "Wspólna sieć lub docker network connect",
+        "D": "Przywrócenie forwardingu/NAT (restart Dockera)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Narzędzia.",
+      "code": "ip netns list jest puste, choć działają kontenery."
+    },
+    {
+      "question": "Kontener nie widzi hosta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapora hosta blokuje INPUT z mostu",
+        "B": "Wyłączony ip_forward lub brak MASQUERADE",
+        "C": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "D": "Różne mosty, izolacja między sieciami"
+      },
+      "correct": "A",
+      "explanation": "INPUT.",
+      "code": "Kontener nie może połączyć się z usługą na hoście (adres mostu)."
+    },
+    {
+      "question": "Kontener nie widzi hosta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect, bridge link",
+        "B": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "C": "tcpdump na docker0, reguły INPUT",
+        "D": "tcpdump na interfejsie wyjściowym"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. INPUT.",
+      "code": "Kontener nie może połączyć się z usługą na hoście (adres mostu)."
+    },
+    {
+      "question": "Kontener nie widzi hosta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "B": "Wspólna sieć lub docker network connect",
+        "C": "MASQUERADE dla podsieci",
+        "D": "Reguła dla podsieci kontenerów lub host.docker.internal"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. INPUT.",
+      "code": "Kontener nie może połączyć się z usługą na hoście (adres mostu)."
+    },
+    {
+      "question": "Duże odpowiedzi wiszą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "B": "Różne mosty, izolacja między sieciami",
+        "C": "MTU kontenera większe niż ścieżki (VPN/overlay)",
+        "D": "Wyłączony ip_forward lub brak MASQUERADE"
+      },
+      "correct": "C",
+      "explanation": "Lekcja 03.",
+      "code": "W kontenerze małe żądania działają, duże pobrania wiszą."
+    },
+    {
+      "question": "Duże odpowiedzi wiszą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tcpdump na interfejsie wyjściowym",
+        "B": "ping -M do -s, ip link mtu",
+        "C": "docker network inspect, bridge link",
+        "D": "sysctl net.ipv4.ip_forward, nft/iptables -t nat"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 03.",
+      "code": "W kontenerze małe żądania działają, duże pobrania wiszą."
+    },
+    {
+      "question": "Duże odpowiedzi wiszą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wspólna sieć lub docker network connect",
+        "B": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "C": "MASQUERADE dla podsieci",
+        "D": "MTU w daemon.json/CNI"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 03.",
+      "code": "W kontenerze małe żądania działają, duże pobrania wiszą."
+    },
+    {
+      "question": "Hairpin NAT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak obsługi hairpin",
+        "B": "Różne mosty, izolacja między sieciami",
+        "C": "Wyłączony ip_forward lub brak MASQUERADE",
+        "D": "Brak SNAT — świat nie zna trasy do sieci kontenerów"
+      },
+      "correct": "A",
+      "explanation": "Hairpin.",
+      "code": "Kontener nie łączy się z własną usługą przez publiczny adres hosta."
+    },
+    {
+      "question": "Hairpin NAT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect, bridge link",
+        "B": "Test przez adres wewnętrzny",
+        "C": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "D": "tcpdump na interfejsie wyjściowym"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Hairpin.",
+      "code": "Kontener nie łączy się z własną usługą przez publiczny adres hosta."
+    },
+    {
+      "question": "Hairpin NAT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nazwa usługi w sieci Dockera zamiast adresu publicznego",
+        "B": "Wspólna sieć lub docker network connect",
+        "C": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "D": "MASQUERADE dla podsieci"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Hairpin.",
+      "code": "Kontener nie łączy się z własną usługą przez publiczny adres hosta."
+    },
+    {
+      "question": "Veth bez mostu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyłączony ip_forward lub brak MASQUERADE",
+        "B": "Różne mosty, izolacja między sieciami",
+        "C": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "D": "Koniec veth nie podłączony do mostu lub DOWN"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium.",
+      "code": "Nowy kontener (ręcznie) nie pinguje bramy."
+    },
+    {
+      "question": "Veth bez mostu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "B": "docker network inspect, bridge link",
+        "C": "bridge link, ip link",
+        "D": "tcpdump na interfejsie wyjściowym"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Nowy kontener (ręcznie) nie pinguje bramy."
+    },
+    {
+      "question": "Veth bez mostu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wspólna sieć lub docker network connect",
+        "B": "MASQUERADE dla podsieci",
+        "C": "ip link set veth master br0 up",
+        "D": "Przywrócenie forwardingu/NAT (restart Dockera)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Nowy kontener (ręcznie) nie pinguje bramy."
+    },
+    {
+      "question": "Dwa pody, localhost — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyłączony ip_forward lub brak MASQUERADE",
+        "B": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "C": "Różne mosty, izolacja między sieciami",
+        "D": "Kontenery poda współdzielą przestrzeń, pody — nie"
+      },
+      "correct": "D",
+      "explanation": "Kubernetes.",
+      "code": "Sidecar w podzie łączy się z aplikacją przez localhost — działa; z innego poda — nie."
+    },
+    {
+      "question": "Dwa pody, localhost — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przestrzenie podów",
+        "B": "tcpdump na interfejsie wyjściowym",
+        "C": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "D": "docker network inspect, bridge link"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kubernetes.",
+      "code": "Sidecar w podzie łączy się z aplikacją przez localhost — działa; z innego poda — nie."
+    },
+    {
+      "question": "Dwa pody, localhost — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MASQUERADE dla podsieci",
+        "B": "Service lub adres poda",
+        "C": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "D": "Wspólna sieć lub docker network connect"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kubernetes.",
+      "code": "Sidecar w podzie łączy się z aplikacją przez localhost — działa; z innego poda — nie."
+    },
+    {
+      "question": "ClusterIP nie odpowiada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "B": "Wyłączony ip_forward lub brak MASQUERADE",
+        "C": "Brak endpointów lub reguł kube-proxy",
+        "D": "Różne mosty, izolacja między sieciami"
+      },
+      "correct": "C",
+      "explanation": "DNAT.",
+      "code": "Service ClusterIP nie przekazuje ruchu."
+    },
+    {
+      "question": "ClusterIP nie odpowiada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "B": "tcpdump na interfejsie wyjściowym",
+        "C": "docker network inspect, bridge link",
+        "D": "kubectl get endpoints, iptables -t nat | grep KUBE"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DNAT.",
+      "code": "Service ClusterIP nie przekazuje ruchu."
+    },
+    {
+      "question": "ClusterIP nie odpowiada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawne selektory/readiness",
+        "B": "Wspólna sieć lub docker network connect",
+        "C": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "D": "MASQUERADE dla podsieci"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DNAT.",
+      "code": "Service ClusterIP nie przekazuje ruchu."
+    },
+    {
+      "question": "Skan z kontenera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "B": "Brak filtrowania wyjścia z kontenerów",
+        "C": "Wyłączony ip_forward lub brak MASQUERADE",
+        "D": "Różne mosty, izolacja między sieciami"
+      },
+      "correct": "B",
+      "explanation": "Segmentacja.",
+      "code": "Przejęty kontener skanuje sieć wewnętrzną firmy."
+    },
+    {
+      "question": "Skan z kontenera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "docker network inspect, bridge link",
+        "B": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "C": "Logi conntrack/flow",
+        "D": "tcpdump na interfejsie wyjściowym"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Segmentacja.",
+      "code": "Przejęty kontener skanuje sieć wewnętrzną firmy."
+    },
+    {
+      "question": "Skan z kontenera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wspólna sieć lub docker network connect",
+        "B": "MASQUERADE dla podsieci",
+        "C": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "D": "Egress policy (NetworkPolicy, DOCKER-USER)"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Segmentacja.",
+      "code": "Przejęty kontener skanuje sieć wewnętrzną firmy."
+    },
+    {
+      "question": "Most uczy się dziwnych MAC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyłączony ip_forward lub brak MASQUERADE",
+        "B": "Zalew MAC (atak) lub pętla",
+        "C": "Różne mosty, izolacja między sieciami",
+        "D": "Brak SNAT — świat nie zna trasy do sieci kontenerów"
+      },
+      "correct": "B",
+      "explanation": "FDB.",
+      "code": "W FDB mostu pojawiają się setki adresów MAC."
+    },
+    {
+      "question": "Most uczy się dziwnych MAC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "bridge fdb show",
+        "B": "docker network inspect, bridge link",
+        "C": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "D": "tcpdump na interfejsie wyjściowym"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. FDB.",
+      "code": "W FDB mostu pojawiają się setki adresów MAC."
+    },
+    {
+      "question": "Most uczy się dziwnych MAC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limity, port security, analiza źródła",
+        "B": "MASQUERADE dla podsieci",
+        "C": "Wspólna sieć lub docker network connect",
+        "D": "Przywrócenie forwardingu/NAT (restart Dockera)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. FDB.",
+      "code": "W FDB mostu pojawiają się setki adresów MAC."
+    },
+    {
+      "question": "Brak lo w przestrzeni — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne mosty, izolacja między sieciami",
+        "B": "Wyłączony ip_forward lub brak MASQUERADE",
+        "C": "Brak SNAT — świat nie zna trasy do sieci kontenerów",
+        "D": "lo w nowej przestrzeni jest DOWN"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: lo up.",
+      "code": "Aplikacja w ręcznie utworzonej przestrzeni nie łączy się z 127.0.0.1."
+    },
+    {
+      "question": "Brak lo w przestrzeni — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sysctl net.ipv4.ip_forward, nft/iptables -t nat",
+        "B": "tcpdump na interfejsie wyjściowym",
+        "C": "ip netns exec … ip link",
+        "D": "docker network inspect, bridge link"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: lo up.",
+      "code": "Aplikacja w ręcznie utworzonej przestrzeni nie łączy się z 127.0.0.1."
+    },
+    {
+      "question": "Brak lo w przestrzeni — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przywrócenie forwardingu/NAT (restart Dockera)",
+        "B": "ip link set lo up",
+        "C": "MASQUERADE dla podsieci",
+        "D": "Wspólna sieć lub docker network connect"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: lo up.",
+      "code": "Aplikacja w ręcznie utworzonej przestrzeni nie łączy się z 127.0.0.1."
+    },
+    {
+      "question": "Co izoluje network namespace?",
+      "options": {
+        "A": "Tylko DNS",
+        "B": "Tylko procesy",
+        "C": "Interfejsy, adresy, trasy, reguły netfilter i gniazda",
+        "D": "Tylko pliki"
+      },
+      "correct": "C",
+      "explanation": "Osobny stos sieciowy."
+    },
+    {
+      "question": "Czym jest para veth?",
+      "options": {
+        "A": "Most",
+        "B": "Dwa połączone wirtualne interfejsy — „kabel”",
+        "C": "Interfejs fizyczny",
+        "D": "Tunel szyfrowany"
+      },
+      "correct": "B",
+      "explanation": "Co wejdzie jednym, wyjdzie drugim."
+    },
+    {
+      "question": "Czym jest bridge w Linuksie?",
+      "options": {
+        "A": "Interfejsem loopback",
+        "B": "Routerem L3",
+        "C": "Zaporą",
+        "D": "Programowym przełącznikiem L2 z tablicą FDB"
+      },
+      "correct": "D",
+      "explanation": "docker0."
+    },
+    {
+      "question": "Jaką rolę pełni adres IP na moście?",
+      "options": {
+        "A": "Bramy dla przestrzeni podłączonych do mostu",
+        "B": "Nie ma roli",
+        "C": "Adresu DNS",
+        "D": "Adresu MAC"
+      },
+      "correct": "A",
+      "explanation": "10.88.0.1."
+    },
+    {
+      "question": "Co trzeba włączyć, by host przekazywał pakiety między interfejsami?",
+      "options": {
+        "A": "net.ipv4.tcp_syncookies",
+        "B": "net.ipv4.ip_forward=1",
+        "C": "rp_filter=0",
+        "D": "net.core.somaxconn"
+      },
+      "correct": "B",
+      "explanation": "Routing."
+    },
+    {
+      "question": "Co robi masquerade?",
+      "options": {
+        "A": "Podmienia adres źródłowy na adres interfejsu wyjściowego",
+        "B": "Blokuje ruch",
+        "C": "Podmienia adres docelowy",
+        "D": "Szyfruje ruch"
+      },
+      "correct": "A",
+      "explanation": "SNAT."
+    },
+    {
+      "question": "Co robi DNAT w prerouting?",
+      "options": {
+        "A": "Podmienia źródło",
+        "B": "Filtruje",
+        "C": "Podmienia adres/port docelowy (publikacja portu)",
+        "D": "Loguje"
+      },
+      "correct": "C",
+      "explanation": "docker run -p."
+    },
+    {
+      "question": "Co przechowuje conntrack?",
+      "options": {
+        "A": "Adresy MAC",
+        "B": "Certyfikaty",
+        "C": "Trasy",
+        "D": "Stan połączeń i translacje adresów"
+      },
+      "correct": "D",
+      "explanation": "Odwracanie NAT."
+    },
+    {
+      "question": "Jak wejść do przestrzeni sieciowej kontenera Dockera?",
+      "options": {
+        "A": "ip netns exec docker",
+        "B": "chroot",
+        "C": "docker attach",
+        "D": "nsenter -t PID -n"
+      },
+      "correct": "D",
+      "explanation": "Przestrzenie nienazwane."
+    },
+    {
+      "question": "Co pokazuje lsns -t net?",
+      "options": {
+        "A": "Tylko nazwane",
+        "B": "Wszystkie przestrzenie sieciowe z PID",
+        "C": "Reguły NAT",
+        "D": "Mosty"
+      },
+      "correct": "B",
+      "explanation": "Lista namespace’ów."
+    },
+    {
+      "question": "Co oznacza eth0@if4 w przestrzeni c1?",
+      "options": {
+        "A": "VLAN 4",
+        "B": "Czwarty adres IP",
+        "C": "Para veth z interfejsem o indeksie 4 w innej przestrzeni",
+        "D": "Port 4 mostu"
+      },
+      "correct": "C",
+      "explanation": "Peer."
+    },
+    {
+      "question": "Co pokazuje bridge fdb show?",
+      "options": {
+        "A": "Adresy MAC nauczone przez most i porty",
+        "B": "Gniazda",
+        "C": "Trasy",
+        "D": "Reguły"
+      },
+      "correct": "A",
+      "explanation": "Forwarding database."
+    },
+    {
+      "question": "Jak nazywa się domyślny most Dockera?",
+      "options": {
+        "A": "br0",
+        "B": "docker0",
+        "C": "virbr0",
+        "D": "cni0"
+      },
+      "correct": "B",
+      "explanation": "Sieci użytkownika: br-<id>."
+    },
+    {
+      "question": "Co robi --network host?",
+      "options": {
+        "A": "Wyłącza sieć",
+        "B": "Łączy z innym kontenerem",
+        "C": "Kontener używa stosu sieciowego hosta (bez izolacji i NAT)",
+        "D": "Tworzy nowy most"
+      },
+      "correct": "C",
+      "explanation": "Brak przestrzeni."
+    },
+    {
+      "question": "Co robi --network container:X?",
+      "options": {
+        "A": "Współdzieli przestrzeń sieciową kontenera X",
+        "B": "Publikuje porty X",
+        "C": "Tworzy most",
+        "D": "Kopiuje adres X"
+      },
+      "correct": "A",
+      "explanation": "Sidecar."
+    },
+    {
+      "question": "W którym łańcuchu Dockera dodaje się własne filtry dla opublikowanych portów?",
+      "options": {
+        "A": "INPUT",
+        "B": "DOCKER-ISOLATION",
+        "C": "OUTPUT",
+        "D": "DOCKER-USER"
+      },
+      "correct": "D",
+      "explanation": "Przed regułami Dockera."
+    },
+    {
+      "question": "Dlaczego ufw nie blokuje portów opublikowanych przez Dockera?",
+      "options": {
+        "A": "Bo porty są UDP",
+        "B": "DNAT kieruje ruch do FORWARD, z pominięciem INPUT",
+        "C": "Docker wyłącza ufw",
+        "D": "ufw nie działa z IPv4"
+      },
+      "correct": "B",
+      "explanation": "Kolejność łańcuchów."
+    },
+    {
+      "question": "Jaki adres źródłowy widział „Internet” dla c1 w laboratorium?",
+      "options": {
+        "A": "127.0.0.1",
+        "B": "10.88.0.1",
+        "C": "10.88.0.11",
+        "D": "198.51.100.2 (uplink hosta)"
+      },
+      "correct": "D",
+      "explanation": "Masquerade."
+    },
+    {
+      "question": "Ile pakietów wróciło z „Internetu” z forwardingiem, ale bez NAT, w laboratorium?",
+      "options": {
+        "A": "0",
+        "B": "1 (wszystkie)",
+        "C": "2",
+        "D": "połowa"
+      },
+      "correct": "A",
+      "explanation": "Brak trasy powrotnej."
+    },
+    {
+      "question": "Jaki wynik dał curl do 198.51.100.2:8080 z „Internetu” w laboratorium?",
+      "options": {
+        "A": "Connection refused",
+        "B": "c1 widzi klienta 10.88.0.1",
+        "C": "c1 widzi klienta 198.51.100.1",
+        "D": "Timeout"
+      },
+      "correct": "C",
+      "explanation": "DNAT do c1."
+    },
+    {
+      "question": "Dlaczego z samym forwardingiem odpowiedzi nie wracają?",
+      "options": {
+        "A": "Świat nie zna trasy do sieci kontenerów",
+        "B": "DNS nie działa",
+        "C": "Most blokuje ruch",
+        "D": "Brak veth"
+      },
+      "correct": "A",
+      "explanation": "Trasa powrotna.",
+      "code": "Uszereguj wyniki laboratorium i wyjaśnij każdy: c1↔c2 0% strat; c1→świat bez forward 100%; z forward bez NAT 100%; z NAT 0%."
+    },
+    {
+      "question": "Co naprawia problem?",
+      "options": {
+        "A": "DNAT",
+        "B": "Wyłączenie forwardingu",
+        "C": "Drugi most",
+        "D": "MASQUERADE dla podsieci kontenerów"
+      },
+      "correct": "D",
+      "explanation": "SNAT.",
+      "code": "Uszereguj wyniki laboratorium i wyjaśnij każdy: c1↔c2 0% strat; c1→świat bez forward 100%; z forward bez NAT 100%; z NAT 0%."
+    },
+    {
+      "question": "Na jaki adres i port łączył się klient?",
+      "options": {
+        "A": "198.51.100.1:8080",
+        "B": "198.51.100.2:8080",
+        "C": "10.88.0.1:80",
+        "D": "10.88.0.11:80"
+      },
+      "correct": "B",
+      "explanation": "Oryginał.",
+      "code": "Wpis conntrack z laboratorium: ipv4 2 tcp 6 119 TIME_WAIT src=198.51.100.1 dst=198.51.100.2 sport=46684 dport=8080 src=10.88.0.11 dst=198.51.100.1 sport=80 dport=46684 [ASSURED] mark=0 zone=0 use=2. Rozpisz obie krotki i wyjaśnij, jak jądro obsłuży odpowiedź."
+    },
+    {
+      "question": "Kto naprawdę odpowiada?",
+      "options": {
+        "A": "world",
+        "B": "c2",
+        "C": "c1 (10.88.0.11:80)",
+        "D": "host"
+      },
+      "correct": "C",
+      "explanation": "DNAT.",
+      "code": "Wpis conntrack z laboratorium: ipv4 2 tcp 6 119 TIME_WAIT src=198.51.100.1 dst=198.51.100.2 sport=46684 dport=8080 src=10.88.0.11 dst=198.51.100.1 sport=80 dport=46684 [ASSURED] mark=0 zone=0 use=2. Rozpisz obie krotki i wyjaśnij, jak jądro obsłuży odpowiedź."
+    },
+    {
+      "question": "Co sprawdzić zaraz po trasie w kontenerze?",
+      "options": {
+        "A": "Certyfikaty",
+        "B": "Wersję Dockera",
+        "C": "Logi aplikacji",
+        "D": "Czy brama mostu odpowiada (ping)"
+      },
+      "correct": "D",
+      "explanation": "Warstwa 2.",
+      "code": "Na hoście z Dockerem: kontener app nie wychodzi do Internetu. Napisz kolejno polecenia diagnostyczne (minimum 6) z oczekiwanym wynikiem."
+    },
+    {
+      "question": "Czego szukać w tablicy nat?",
+      "options": {
+        "A": "LOG",
+        "B": "MASQUERADE dla podsieci kontenerów",
+        "C": "DNAT 8080",
+        "D": "REJECT"
+      },
+      "correct": "B",
+      "explanation": "SNAT.",
+      "code": "Na hoście z Dockerem: kontener app nie wychodzi do Internetu. Napisz kolejno polecenia diagnostyczne (minimum 6) z oczekiwanym wynikiem."
+    },
+    {
+      "question": "Co oznacza @if4?",
+      "options": {
+        "A": "Peer veth ma indeks 4 w innej przestrzeni",
+        "B": "IPv4",
+        "C": "VLAN 4",
+        "D": "Port 4"
+      },
+      "correct": "A",
+      "explanation": "iflink.",
+      "code": "Interfejsy hosta w laboratorium: lo, eth0@if97, br0, veth-c1@if2, veth-c2@if2, uplink@if2. Interfejsy c1: lo, eth0@if4. Który interfejs hosta jest parą eth0 z c1 i jak to ustalić?"
+    },
+    {
+      "question": "Który plik w kontenerze podaje indeks peera?",
+      "options": {
+        "A": "/etc/hosts",
+        "B": "/proc/net/route",
+        "C": "/sys/class/net/eth0/iflink",
+        "D": "/etc/resolv.conf"
+      },
+      "correct": "C",
+      "explanation": "Dopasowanie veth.",
+      "code": "Interfejsy hosta w laboratorium: lo, eth0@if97, br0, veth-c1@if2, veth-c2@if2, uplink@if2. Interfejsy c1: lo, eth0@if4. Który interfejs hosta jest parą eth0 z c1 i jak to ustalić?"
+    },
+    {
+      "question": "Którym łańcuchem idzie pakiet po DNAT do kontenera?",
+      "options": {
+        "A": "INPUT",
+        "B": "POSTROUTING tylko",
+        "C": "OUTPUT",
+        "D": "FORWARD"
+      },
+      "correct": "D",
+      "explanation": "Przekazywanie.",
+      "code": "Baza w kontenerze opublikowana -p 5432:5432 jest dostępna z Internetu, choć ufw ma „deny 5432”. Wyjaśnij ścieżkę pakietu i podaj dwie poprawki."
+    },
+    {
+      "question": "Gdzie dodać filtr dla opublikowanych portów?",
+      "options": {
+        "A": "ufw",
+        "B": "/etc/hosts",
+        "C": "DOCKER-USER",
+        "D": "INPUT"
+      },
+      "correct": "C",
+      "explanation": "Przed regułami Dockera.",
+      "code": "Baza w kontenerze opublikowana -p 5432:5432 jest dostępna z Internetu, choć ufw ma „deny 5432”. Wyjaśnij ścieżkę pakietu i podaj dwie poprawki."
+    },
+    {
+      "question": "Co robi most z ramką do nieznanego MAC?",
+      "options": {
+        "A": "Odrzuca",
+        "B": "Zalewa wszystkie porty poza źródłowym",
+        "C": "Szyfruje",
+        "D": "Wysyła do bramy"
+      },
+      "correct": "B",
+      "explanation": "Flooding.",
+      "code": "FDB mostu: 42:ed:e8:c0:93:aa veth-c1; e2:49:40:b9:f3:6e veth-c2. Co się stanie, gdy c1 wyśle ramkę do MAC c2, a co przy ramce do nieznanego MAC?"
+    },
+    {
+      "question": "Jak most uczy się adresów?",
+      "options": {
+        "A": "Z adresów źródłowych ramek na portach",
+        "B": "Z DHCP",
+        "C": "Z DNS",
+        "D": "Z ARP serwera"
+      },
+      "correct": "A",
+      "explanation": "Learning.",
+      "code": "FDB mostu: 42:ed:e8:c0:93:aa veth-c1; e2:49:40:b9:f3:6e veth-c2. Co się stanie, gdy c1 wyśle ramkę do MAC c2, a co przy ramce do nieznanego MAC?"
+    },
+    {
+      "question": "Jaki adres widzi partner?",
+      "options": {
+        "A": "Adres Service",
+        "B": "127.0.0.1",
+        "C": "Adres NAT (węzła lub bramy egress)",
+        "D": "Adres poda"
+      },
+      "correct": "C",
+      "explanation": "Masquerade.",
+      "code": "Partner wymaga allowlisty IP. Twoja aplikacja działa w 6 podach na 3 węzłach Kubernetes z masquerade na adres węzła. Jakie adresy podać i jak to uprościć?"
+    },
+    {
+      "question": "Co daje stały adres egress?",
+      "options": {
+        "A": "Szybsze DNS",
+        "B": "Stabilną allowlistę mimo zmian węzłów",
+        "C": "Szyfrowanie",
+        "D": "Brak NAT"
+      },
+      "correct": "B",
+      "explanation": "NAT Gateway.",
+      "code": "Partner wymaga allowlisty IP. Twoja aplikacja działa w 6 podach na 3 węzłach Kubernetes z masquerade na adres węzła. Jakie adresy podać i jak to uprościć?"
+    },
+    {
+      "question": "Ile wpisów conntrack (rząd wielkości)?",
+      "options": {
+        "A": "ok. 4,8 mln",
+        "B": "ok. 40 tys.",
+        "C": "ok. 262 tys.",
+        "D": "ok. 120"
+      },
+      "correct": "A",
+      "explanation": "40 000 × 121.",
+      "code": "Węzeł obsługuje 40 000 nowych połączeń na sekundę, każde trwa 1 s, a wpisy w stanie TIME_WAIT żyją w conntrack 120 s. Ile wpisów conntrack potrzeba i co zrobić, gdy nf_conntrack_max = 262144?"
+    },
+    {
+      "question": "Co najbardziej zmniejsza zapotrzebowanie?",
+      "options": {
+        "A": "Więcej mostów",
+        "B": "Większy MTU",
+        "C": "Wyłączenie DNS",
+        "D": "Reużycie połączeń (pule, keep-alive)"
+      },
+      "correct": "D",
+      "explanation": "Mniej nowych połączeń.",
+      "code": "Węzeł obsługuje 40 000 nowych połączeń na sekundę, każde trwa 1 s, a wpisy w stanie TIME_WAIT żyją w conntrack 120 s. Ile wpisów conntrack potrzeba i co zrobić, gdy nf_conntrack_max = 262144?"
+    },
+    {
+      "question": "Dlaczego NAT nie wymaga zmian?",
+      "options": {
+        "A": "Reguła obejmuje całą podsieć 10.88.0.0/24",
+        "B": "NAT jest wyłączony",
+        "C": "c3 ma adres publiczny",
+        "D": "Docker doda regułę"
+      },
+      "correct": "A",
+      "explanation": "saddr 10.88.0.0/24.",
+      "code": "Zbuduj z poleceń trzecią przestrzeń c3 w tej samej sieci (10.88.0.13) i sprawdź, że ma dostęp do „Internetu” bez zmian w NAT."
+    },
+    {
+      "question": "Do czego podłączyć veth-c3?",
+      "options": {
+        "A": "Do c1",
+        "B": "Do mostu br0",
+        "C": "Do lo",
+        "D": "Do uplink"
+      },
+      "correct": "B",
+      "explanation": "master br0.",
+      "code": "Zbuduj z poleceń trzecią przestrzeń c3 w tej samej sieci (10.88.0.13) i sprawdź, że ma dostęp do „Internetu” bez zmian w NAT."
+    },
+    {
+      "question": "Który tryb daje wbudowany DNS po nazwach kontenerów?",
+      "options": {
+        "A": "Domyślny bridge",
+        "B": "host",
+        "C": "Sieć użytkownika",
+        "D": "none"
+      },
+      "correct": "C",
+      "explanation": "127.0.0.11.",
+      "code": "Porównaj tryby sieci Dockera: bridge (domyślny), sieć użytkownika, host, container:X, none — dla każdego: izolacja, DNS między kontenerami, NAT, typowe użycie."
+    },
+    {
+      "question": "Który tryb nie ma izolacji sieciowej?",
+      "options": {
+        "A": "bridge",
+        "B": "sieć użytkownika",
+        "C": "none",
+        "D": "host"
+      },
+      "correct": "D",
+      "explanation": "Stos hosta.",
+      "code": "Porównaj tryby sieci Dockera: bridge (domyślny), sieć użytkownika, host, container:X, none — dla każdego: izolacja, DNS między kontenerami, NAT, typowe użycie."
+    }
+  ]
 }
