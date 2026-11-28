@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Pierwsze pytanie każdej diagnozy: jak ta maszyna widzi sieć?",
+      "body": "Aplikacja w kontenerze nie łączy się z bazą, serwer odpowiada tylko z jednej podsieci, po wdrożeniu VPN „zniknął Internet”. Zanim sięgniesz po tcpdump, odpowiedz na cztery pytania: jakie interfejsy ma maszyna i czy są włączone, jakie ma adresy, którędy pójdzie pakiet do celu i czy zna adres MAC następnego skoku. Odpowiadają na nie cztery polecenia iproute2: ip link, ip addr, ip route (z ip route get i ip rule) oraz ip neigh.\n\nW tej lekcji poznasz iproute2 i jego wyjście JSON (ip -j) do automatyzacji, stare odpowiedniki (ifconfig, route, arp, netstat), polecenia Windows (ipconfig /all, Get-NetIPAddress, Get-NetRoute, Get-NetNeighbor, Test-NetConnection) i sieć WSL2. Laboratorium działa na prawdziwym jądrze Linuksa w kontenerze: buduje namespace z parą veth, adresami IPv4/IPv6, trasami z metrykami, tablicą routingu źródłowego i sprawdza, co kernel wybierze dla kilku celów.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Cztery obiekty: link, addr, route, neigh",
+      "body": "ip link — interfejsy warstwy 2: nazwa, indeks, flagi (UP — włączony administracyjnie, LOWER_UP — jest sygnał/nośnik), MTU, adres MAC, stan (operstate UP/DOWN/UNKNOWN), liczniki (ip -s link: pakiety, bajty, błędy, odrzucenia). ip addr — adresy warstwy 3 przypisane do interfejsów, z prefiksem i zakresem (scope global/link/host). ip route — tablica routingu: cel, brama (via), interfejs (dev), adres źródłowy (src), metryka, pochodzenie (proto kernel — trasa sieci podłączonej, dhcp, static).\n\nip neigh — tablica sąsiadów (ARP dla IPv4, NDP dla IPv6): adres IP → MAC ze stanem (REACHABLE, STALE, DELAY, INCOMPLETE — pytamy i brak odpowiedzi, FAILED). W laboratorium: veth-a ma adresy 10.50.0.10/24, 2001:db8:50::10/64, fe80::460:a6ff:fe11:ceb1/64, MTU 1450, flagi BROADCAST,MULTICAST,UP,LOWER_UP; sąsiedzi: 10.50.0.254 INCOMPLETE, 10.50.0.1 REACHABLE.",
+      "code": null,
+      "image": "netsec/ns09-01-1.svg",
+      "imageAlt": "Cztery obiekty iproute2. ip link: UP / LOWER_UP: MTU, MAC: liczniki -s. ip addr: IPv4, IPv6: scope global/link: prefiks. ip route / neigh: brama, dev, src: metryka, tablice: REACHABLE / INCOMPLETE. -j = JSON do automatyzacji."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Dom, adres, mapa i książka adresowa",
+      "body": "Interfejs (link) to drzwi domu — mogą być zamknięte (DOWN) albo otwarte bez drogi dojazdowej (UP bez LOWER_UP). Adres (addr) to numer domu na drzwiach. Tablica routingu to mapa: „do centrum — przez rondo przy bramie 10.50.0.1”. Tablica sąsiadów to książka z numerami telefonów sąsiadów: żeby wysłać list przez bramę, musisz znać jej MAC. Gdy w książce stoi „INCOMPLETE”, dzwonisz, ale nikt nie odbiera — brama nie istnieje albo jest za kablem, którego nie ma.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Tablica routingu z laboratorium",
+      "body": "ip route w namespace „app”:\n\ndefault via 10.50.0.1 dev veth-a\n10.50.0.0/24 dev veth-a proto kernel scope link\n172.16.0.0/16 via 10.50.0.254 dev veth-a\n192.168.77.0/24 dev dummy0 proto kernel scope link\n203.0.113.0/24 via 10.50.0.1 dev veth-a metric 50\n203.0.113.0/24 via 10.50.0.254 dev veth-a metric 200\n\nTablica 100: default via 10.50.0.1 dev veth-a src 192.168.77.1\nReguły (ip rule): 0: from all lookup local; 1000: from 192.168.77.0/24 lookup 100; 32766: from all lookup main; 32767: from all lookup default\n\nTrasy z „proto kernel scope link” dodaje jądro automatycznie dla każdej podłączonej sieci. Do 203.0.113.0/24 są dwie trasy — wybierana jest ta z niższą metryką (50). Trasa do 172.16.0.0/16 wskazuje bramę 10.50.0.254, która nie odpowiada — w tablicy sąsiadów ma stan INCOMPLETE.",
+      "code": null,
+      "image": "netsec/ns09-01-2.svg",
+      "imageAlt": "Tablica z laboratorium. default: via 10.50.0.1: dev veth-a: Internet. 172.16.0.0/16: via 10.50.0.254: brama INCOMPLETE: czarna dziura. 203.0.113.0/24: metryka 50 i 200: wygrywa 50: via 10.50.0.1. Sieci podłączone: proto kernel scope link."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Ściąga iproute2",
+      "body": "Najczęstsze polecenia; każde ma wariant -j (JSON) i -br (zwięzły).",
+      "code": "ip -br link                   # interfejsy w jednej linii: nazwa, stan, MAC\nip -br addr                   # adresy\nip -s link show eth0          # liczniki: rx/tx, errors, dropped\nip route                      # tablica main\nip route get 8.8.8.8          # KTÓRĘDY pójdzie pakiet (brama, interfejs, adres źródłowy)\nip route get 10.0.0.5 from 192.168.77.1   # z uwzględnieniem routingu źródłowego\nip rule                       # reguły wyboru tablicy\nip route show table all       # wszystkie tablice\nip neigh                      # ARP/NDP\nip -6 route; ip -6 neigh      # IPv6\nip -j route | jq '.[] | select(.dst==\"default\")'\n\n# stare narzędzia (net-tools) → iproute2\nifconfig → ip addr / ip link ; route -n → ip route ; arp -n → ip neigh ; netstat -tlnp → ss -tlnp"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: namespace z prawdziwym jądrem",
+      "body": "Driver Pythona uruchamia scenariusz powłoki w kontenerze --privileged (obraz Alpine z iproute2): tworzy namespace, parę veth, dummy0, adresy, trasy, tablicę 100 i regułę, pinguje bramę i zbiera wyniki ip -j.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns09_01_iproute_lab.py\n\nip route get 8.8.8.8          → 8.8.8.8 via 10.50.0.1 dev veth-a src 10.50.0.10\nip route get 172.16.5.5       → 172.16.5.5 via 10.50.0.254 dev veth-a src 10.50.0.10\nip route get 192.168.77.9     → 192.168.77.9 dev dummy0 src 192.168.77.1\nip route get 203.0.113.7      → 203.0.113.7 via 10.50.0.1 dev veth-a src 10.50.0.10   (metryka 50 wygrywa z 200)\nip route get 1.1.1.1 from 192.168.77.1 → 1.1.1.1 from 192.168.77.1 via 10.50.0.1 dev veth-a table 100\nip -6 route get 2001:db8:50::1 → 2001:db8:50::1 from :: dev veth-a src 2001:db8:50::10\nip neigh: 10.50.0.254 INCOMPLETE, 10.50.0.1 REACHABLE\nip -s link veth-a: rx 10 pakietów, tx 12\npo ip link set veth-a down: flagi BROADCAST,MULTICAST, operstate DOWN; ip route get 8.8.8.8 → „RTNETLINK answers: Network unreachable”\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Opis konfiguracji sieci maszyny w 5 krokach",
+      "body": "1. ip -br link: które interfejsy istnieją, które są UP i mają LOWER_UP; wirtualne (veth, docker0, br-*, tun/wg) zdradzają kontenery i VPN.\n2. ip -br addr: adresy IPv4 i IPv6 (global — routowalne, fe80:: — link-local), czy nie ma dwóch interfejsów w tej samej podsieci.\n3. ip route i ip rule: trasa domyślna (jedna? kilka z metrykami?), trasy szczegółowe (VPN często dodaje 0.0.0.0/1 i 128.0.0.0/1), dodatkowe tablice.\n4. ip route get <cel> dla celów, które Cię interesują (baza, API partnera, DNS) — to rozstrzyga, którędy naprawdę pójdzie ruch i z jakim adresem źródłowym.\n5. ip neigh: czy brama jest REACHABLE; INCOMPLETE/FAILED → problem warstwy 2 (zły VLAN, brama nie istnieje, kabel). Na Windows: ipconfig /all, Get-NetIPConfiguration, Get-NetRoute, Find-NetRoute -RemoteIPAddress, Get-NetNeighbor.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jak jądro wybiera trasę",
+      "body": "Dla adresu docelowego jądro: (1) przegląda reguły ip rule w kolejności priorytetów (0 local, … 32766 main, 32767 default), (2) w wybranej tablicy szuka trasy o najdłuższym pasującym prefiksie (/24 wygrywa z /16, a /16 z default /0), (3) przy równych prefiksach — najniższa metryka, (4) adres źródłowy to src trasy lub adres podstawowy interfejsu wyjściowego.\n\nW laboratorium 192.168.77.9 pasuje do sieci podłączonej dummy0 (bez bramy), 172.16.5.5 do trasy /16 przez 10.50.0.254, 8.8.8.8 tylko do default. Pakiet z adresem źródłowym 192.168.77.1 trafia przez regułę 1000 do tablicy 100 (1.1.1.1 from 192.168.77.1 via 10.50.0.1 dev veth-a table 100) — tak działa routing źródłowy przy dwóch łączach lub VPN dzielonym (split tunnel). Po wyłączeniu veth-a znika trasa domyślna i jądro odpowiada „RTNETLINK answers: Network unreachable” — aplikacja Java zobaczy java.net.NoRouteToHostException lub ConnectException: Network is unreachable.",
+      "code": null,
+      "image": "netsec/ns09-01-3.svg",
+      "imageAlt": "Wybór trasy. ip rule: priorytety 0…32767: from 192.168.77.0/24: → tablica 100. Tablica: najdłuższy prefiks: potem metryka: src trasy. Brak trasy: Network unreachable: NoRouteToHost: po link down. Zawsze ip route get <cel>."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Windows i WSL2",
+      "body": "Windows: ipconfig /all (adresy, brama, DNS, DHCP, MAC), Get-NetIPAddress / Get-NetIPConfiguration, Get-NetRoute i route print (tablica, InterfaceMetric + RouteMetric), Find-NetRoute -RemoteIPAddress 8.8.8.8 (odpowiednik ip route get), Get-NetNeighbor i arp -a, Test-NetConnection host -Port 5432 (TCP test + trasa), tracert, pathping. Metryka interfejsu w Windows jest zwykle automatyczna (szybszy interfejs = niższa), co tłumaczy, dlaczego po podłączeniu Ethernetu ruch nagle idzie innym łączem.\n\nWSL2: domyślnie tryb NAT — dystrybucja ma własny interfejs eth0 w prywatnej podsieci (np. 172.x), a Windows przekierowuje localhost do WSL; usługi w WSL nie są widoczne z sieci LAN bez portproxy. Tryb mirrored (networkingMode=mirrored w .wslconfig) odwzorowuje interfejsy Windows w Linuksie — wspólny localhost, lepsza zgodność z VPN, IPv6. Docker Desktop działa w osobnej maszynie WSL2 — „localhost” w kontenerze to nie localhost Windows (lekcja 10/02).",
+      "code": null,
+      "image": "netsec/ns09-01-4.svg",
+      "imageAlt": "Windows i WSL2. Windows: ipconfig /all: Get-NetRoute, Find-NetRoute: Test-NetConnection. WSL2 NAT: własny eth0 172.x: localhost przekazywany: niewidoczny z LAN. WSL2 mirrored: interfejsy Windows: wspólny localhost: lepszy VPN/IPv6. Docker Desktop: osobna VM — localhost to nie localhost."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Częste błędy interpretacji",
+      "body": "„Interfejs jest UP, więc działa” — UP to tylko stan administracyjny; bez LOWER_UP nie ma nośnika (w laboratorium po down znikają oba). „Mam trasę, więc dojdę” — trasa do bramy, która nie odpowiada na ARP (INCOMPLETE), to czarna dziura z timeoutami. „Pakiet pójdzie trasą domyślną” — trasa szczegółowa (VPN, Docker, Kubernetes) może przejąć cel; zawsze ip route get.\n\nInne pułapki: dwa adresy w tej samej podsieci na różnych interfejsach (asymetryczny ruch, rp_filter odrzuca odpowiedzi), ifconfig pokazujący tylko część adresów (brak drugorzędnych i IPv6), zmiany ip addr/route nietrwałe (po restarcie znikają — trwała konfiguracja w netplan, NetworkManager, systemd-networkd), sieci Dockera nakładające się na firmowe (172.17.0.0/16 kontra VPN firmy) i przejmujące ruch, MTU 1500 w tunelu, który potrzebuje mniejszego (lekcja 03 — PMTUD).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "iproute2 z perspektywy aplikacji Java",
+      "body": "Java nie wybiera trasy — robi to jądro. Socket bez bind łączy się z adresu źródłowego wybranego przez ip route get; jeśli serwer bazy przyjmuje tylko z podsieci 192.168.77.0/24, a trasa wybiera src 10.50.0.10 — połączenie zostanie odrzucone. Rozwiązania: poprawna trasa/reguła albo jawny bind adresu lokalnego (np. w sterowniku JDBC localSocketAddress, w HttpClient — przez lokalny adres w Socket). NetworkInterface.getNetworkInterfaces() w Javie pokazuje to samo co ip addr.\n\nW kontenerach i Kubernetes te same polecenia uruchamiasz w przestrzeni nazw poda: kubectl debug -it pod --image=nicolaka/netshoot, nsenter -t PID -n ip route, docker run --net container:app nicolaka/netshoot ip route. Wyjście -j nadaje się do testów infrastruktury i skryptów diagnostycznych (jq, Python).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Diagnoza na skróty",
+      "body": "Wnioski z ifconfig i ping bramy bez sprawdzenia trasy do właściwego celu, zmiany „na szybko” bez trwałej konfiguracji.",
+      "code": "ifconfig eth0                       # brak IPv6, brak adresów dodatkowych\nping -c1 10.50.0.1                  # brama działa → „sieć działa”\n# … a aplikacja łączy się z 172.16.5.5 przez nieodpowiadającą bramę 10.50.0.254\n\nroute add default gw 10.50.0.254    # zmiana nietrwała, bez sprawdzenia ARP\necho 'nameserver 8.8.8.8' > /etc/resolv.conf   # nadpisze to DHCP / systemd-resolved"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Diagnoza od celu i trwała konfiguracja",
+      "body": "Sprawdzenie trasy i sąsiada dla konkretnego celu, a poprawka w narzędziu zarządzającym siecią.",
+      "code": "ip route get 172.16.5.5             # 172.16.5.5 via 10.50.0.254 dev veth-a src 10.50.0.10\nip neigh show 10.50.0.254           # INCOMPLETE → brama nie odpowiada na ARP\nping -c1 -I 10.50.0.10 172.16.5.5\n\n# trwała poprawka (netplan / systemd-networkd / NetworkManager)\n# /etc/netplan/50-app.yaml\nnetwork:\n  version: 2\n  ethernets:\n    eth0:\n      addresses: [10.50.0.10/24]\n      routes:\n        - to: default\n          via: 10.50.0.1\n        - to: 172.16.0.0/16\n          via: 10.50.0.253        # poprawna brama\nnetplan try"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "ip link (stan UP/LOWER_UP, MTU, MAC, liczniki), ip addr (adresy, scope), ip route (najdłuższy prefiks, potem metryka; proto kernel dla sieci podłączonych), ip rule (wybór tablicy, routing źródłowy), ip neigh (REACHABLE/STALE/INCOMPLETE/FAILED). ip route get <cel> rozstrzyga, którędy pójdzie pakiet i z jakim src. -j daje JSON. Windows: ipconfig /all, Get-NetRoute, Find-NetRoute, Get-NetNeighbor, Test-NetConnection. WSL2: NAT lub mirrored. Zmiany ip są nietrwałe — konfiguruj przez netplan/NetworkManager/systemd-networkd.\n\nŹródła:\nip(8), ip-route(8), ip-rule(8), ip-neighbour(8) — https://man7.org/linux/man-pages/man8/ip.8.html\niproute2 — https://wiki.linuxfoundation.org/networking/iproute2\nLinux Advanced Routing & Traffic Control HOWTO — https://lartc.org/howto/\nMicrosoft: NetTCPIP PowerShell module — https://learn.microsoft.com/en-us/powershell/module/nettcpip/\nMicrosoft: WSL networking (NAT, mirrored) — https://learn.microsoft.com/en-us/windows/wsl/networking\nnetplan reference — https://netplan.readthedocs.io/en/stable/reference/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Brama INCOMPLETE — przygotuj analizę i test poprawki.\nAplikacja nie łączy się z 172.16.5.5, ping bramy domyślnej działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: INCOMPLETE.",
+      "solution": "Wniosek: Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP.\nSprawdzenie: ip route get 172.16.5.5 i ip neigh.\nOdbiór: Poprawna brama w trwałej konfiguracji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Interfejs UP bez nośnika — przygotuj analizę i test poprawki.\nip link pokazuje eth1 UP, ale NO-CARRIER.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. UP ≠ działa.",
+      "solution": "Wniosek: Brak fizycznego połączenia lub port przełącznika wyłączony.\nSprawdzenie: ip link (brak LOWER_UP).\nOdbiór: Kabel/port/VLAN, sprawdzenie po stronie przełącznika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "VPN przejął ruch — przygotuj analizę i test poprawki.\nPo połączeniu VPN nie działa dostęp do drukarki w sieci domowej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 0.0.0.0/1 + 128.0.0.0/1.",
+      "solution": "Wniosek: VPN dodał trasy szczegółowe obejmujące sieć lokalną.\nSprawdzenie: ip route i ip route get adres drukarki.\nOdbiór: Split tunnel lub wykluczenie sieci lokalnej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Docker koliduje z VPN — przygotuj analizę i test poprawki.\nOd instalacji Dockera nie działa dostęp do 172.17.x.x w firmie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nakładanie podsieci.",
+      "solution": "Wniosek: Sieć docker0 172.17.0.0/16 nakłada się na sieć firmową.\nSprawdzenie: ip route: 172.17.0.0/16 dev docker0.\nOdbiór: Zmiana default-address-pools w daemon.json.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zły adres źródłowy — przygotuj analizę i test poprawki.\nSerwer bazy odrzuca połączenia, choć host ma adres z dozwolonej podsieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: src.",
+      "solution": "Wniosek: Jądro wybiera inny src (interfejs trasy).\nSprawdzenie: ip route get adres bazy (pole src).\nOdbiór: Reguła routingu źródłowego lub bind adresu lokalnego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwie trasy domyślne — przygotuj analizę i test poprawki.\nRuch losowo idzie przez dwa łącza i część połączeń się zrywa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Metryka.",
+      "solution": "Wniosek: Dwie trasy default z tą samą metryką.\nSprawdzenie: ip route.\nOdbiór: Jedna default lub różne metryki, routing źródłowy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Network is unreachable — przygotuj analizę i test poprawki.\nAplikacja rzuca NoRouteToHostException od rana.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: po down.",
+      "solution": "Wniosek: Brak trasy (interfejs down, DHCP nie przydzielił adresu).\nSprawdzenie: ip route get cel.\nOdbiór: Przywrócenie interfejsu/adresu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiany znikają po restarcie — przygotuj analizę i test poprawki.\nPo restarcie serwera trasa statyczna zniknęła.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nietrwałość.",
+      "solution": "Wniosek: ip route add jest nietrwałe.\nSprawdzenie: Sprawdzić konfigurację netplan/NM.\nOdbiór: Trwała konfiguracja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błędy na interfejsie — przygotuj analizę i test poprawki.\nWolne transfery, ip -s link pokazuje rosnące errors.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Liczniki.",
+      "solution": "Wniosek: Problem warstwy 1 (kabel, duplex, karta).\nSprawdzenie: ip -s link, ethtool.\nOdbiór: Wymiana kabla/portu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odrzucone pakiety (dropped) — przygotuj analizę i test poprawki.\nLicznik dropped rośnie w szczycie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RX drops.",
+      "solution": "Wniosek: Przepełnione bufory/kolejki odbiorcze.\nSprawdzenie: ip -s link, ethtool -S.\nOdbiór: Strojenie buforów, rozkład obciążenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedzi odrzucane przez rp_filter — przygotuj analizę i test poprawki.\nRuch przychodzi przez eth1, odpowiedzi nie wracają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Asymetria.",
+      "solution": "Wniosek: Asymetryczny routing i rp_filter.\nSprawdzenie: sysctl rp_filter, ip route get adres klienta.\nOdbiór: Routing źródłowy lub rp_filter=2.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "IPv6 działa, IPv4 nie — przygotuj analizę i test poprawki.\ncurl -4 nie działa, curl -6 tak.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dwa stosy.",
+      "solution": "Wniosek: Brak trasy domyślnej IPv4 lub adresu.\nSprawdzenie: ip -4 route, ip -6 route.\nOdbiór: Konfiguracja IPv4.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duplikat adresu — przygotuj analizę i test poprawki.\nPołączenia z hostem urywają się co kilka minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STALE z innym MAC.",
+      "solution": "Wniosek: Konflikt IP — dwa urządzenia z tym samym adresem.\nSprawdzenie: arping -D, ip neigh (zmieniający się MAC).\nOdbiór: Usunięcie duplikatu, rezerwacja DHCP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WSL2 niewidoczny z LAN — przygotuj analizę i test poprawki.\nKolega nie może połączyć się z usługą uruchomioną w WSL2.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. WSL networking.",
+      "solution": "Wniosek: Tryb NAT WSL2.\nSprawdzenie: Adres eth0 w WSL i ipconfig w Windows.\nOdbiór: Tryb mirrored lub netsh portproxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ethernet zmienia trasę w Windows — przygotuj analizę i test poprawki.\nPo podłączeniu kabla VPN przestaje działać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Windows.",
+      "solution": "Wniosek: Automatyczna metryka interfejsu.\nSprawdzenie: Get-NetIPInterface (InterfaceMetric), route print.\nOdbiór: Ustawienie metryk.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "MTU w tunelu — przygotuj analizę i test poprawki.\nMałe żądania działają, duże wiszą przez VPN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 03.",
+      "solution": "Wniosek: MTU 1500 na interfejsie tunelu wymagającym mniej.\nSprawdzenie: ip link (mtu), ping -M do -s.\nOdbiór: Właściwe MTU lub MSS clamping.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak trasy w kontenerze — przygotuj analizę i test poprawki.\nPod nie łączy się z bazą on-premise.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lekcja 10.",
+      "solution": "Wniosek: Brak trasy w sieci klastra / VPC do sieci firmowej.\nSprawdzenie: kubectl debug + ip route get.\nOdbiór: Trasa w VPC/Transit Gateway.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skrypt parsuje ifconfig — przygotuj analizę i test poprawki.\nSkrypt monitoringu przestał działać po aktualizacji systemu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JSON.",
+      "solution": "Wniosek: Parsowanie tekstu starego narzędzia.\nSprawdzenie: Przegląd skryptu.\nOdbiór: ip -j + jq.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Routing źródłowy po dodaniu łącza — przygotuj analizę i test poprawki.\nPo dodaniu drugiego łącza ISP odpowiedzi na ruch przychodzący idą pierwszym łączem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: tablica 100.",
+      "solution": "Wniosek: Brak reguł from … lookup.\nSprawdzenie: ip rule.\nOdbiór: Tablica na łącze i reguły from.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Adres link-local zamiast globalnego — przygotuj analizę i test poprawki.\nUsługa słucha na fe80::… i nikt z zewnątrz nie może się połączyć.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Scope.",
+      "solution": "Wniosek: Adres link-local (scope link).\nSprawdzenie: ip -6 addr (scope).\nOdbiór: Adres globalny lub IPv4.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tablica routingu z laboratorium: default via 10.50.0.1 dev veth-a; 10.50.0.0/24 dev veth-a proto kernel scope link; 172.16.0.0/16 via 10.50.0.254 dev veth-a; 192.168.77.0/24 dev dummy0 proto kernel scope link; 203.0.113.0/24 via 10.50.0.1 dev veth-a metric 50; 203.0.113.0/24 via 10.50.0.254 dev veth-a metric 200. Wskaż bramę i interfejs dla: 8.8.8.8, 172.16.5.5, 192.168.77.9, 203.0.113.7.",
+      "hint": "Najdłuższy prefiks, potem metryka.",
+      "solution": "8.8.8.8 → 8.8.8.8 via 10.50.0.1 dev veth-a src 10.50.0.10; 172.16.5.5 → 172.16.5.5 via 10.50.0.254 dev veth-a src 10.50.0.10; 192.168.77.9 → 192.168.77.9 dev dummy0 src 192.168.77.1 (sieć podłączona, bez bramy); 203.0.113.7 → 203.0.113.7 via 10.50.0.1 dev veth-a src 10.50.0.10 (metryka 50)."
+    },
+    {
+      "prompt": "ip neigh: 10.50.0.254 INCOMPLETE, 10.50.0.1 REACHABLE. Co zobaczy aplikacja łącząca się z 172.16.5.5:5432 i jak to udowodnić?",
+      "hint": "Brama INCOMPLETE.",
+      "solution": "Pakiety SYN nie wyjdą — brak MAC bramy 10.50.0.254; po kilku sekundach jądro zgłosi EHOSTUNREACH (Java: NoRouteToHostException: No route to host) lub timeout. Dowód: ip route get 172.16.5.5 (via 10.50.0.254) + ip neigh show 10.50.0.254 INCOMPLETE/FAILED + tcpdump arp (zapytania „who-has” bez odpowiedzi)."
+    },
+    {
+      "prompt": "Reguły: 0: from all lookup local; 1000: from 192.168.77.0/24 lookup 100; 32766: from all lookup main; 32767: from all lookup default. Którą tablicę i bramę wybierze jądro dla ruchu do 1.1.1.1 z adresu 192.168.77.1, a którą z 10.50.0.10?",
+      "hint": "Priorytety reguł.",
+      "solution": "Z 192.168.77.1: reguła 1000 → tablica 100 → 1.1.1.1 from 192.168.77.1 via 10.50.0.1 dev veth-a table 100. Z 10.50.0.10: reguła 1000 nie pasuje → main (32766) → default via 10.50.0.1."
+    },
+    {
+      "prompt": "Interfejs: flagi przed wyłączeniem BROADCAST,MULTICAST,UP,LOWER_UP, po ip link set down: BROADCAST,MULTICAST (operstate DOWN). Wyjaśnij UP i LOWER_UP oraz skutek dla tras.",
+      "hint": "Stan administracyjny vs nośnik.",
+      "solution": "UP — interfejs włączony administracyjnie; LOWER_UP — warstwa niższa ma nośnik. Po down znikają oba, jądro usuwa trasy przez ten interfejs (także default) — ip route get 8.8.8.8 → „RTNETLINK answers: Network unreachable”."
+    },
+    {
+      "prompt": "Liczniki veth-a: rx 10 pakietów (932 B), tx 12 (1016 B) po 3 pingach i jednym nieudanym. Jakie liczniki z ip -s link obserwować przy problemach wydajności i co oznaczają?",
+      "hint": "errors, dropped, overrun.",
+      "solution": "errors (błędy ramek — warstwa 1, kabel, duplex), dropped (odrzucone przez jądro/kartę — przepełnione kolejki, brak pamięci, nieznany protokół), overrun/missed (karta nie nadąża), carrier (utraty nośnika), collisions (half-duplex). Rosnące errors → fizyka; rosnące dropped w szczycie → bufory/CPU."
+    },
+    {
+      "prompt": "Dla 2001:db8:50::1 ip -6 route get zwraca: 2001:db8:50::1 from :: dev veth-a src 2001:db8:50::10. Adresy veth-a: 10.50.0.10/24, 2001:db8:50::10/64, fe80::460:a6ff:fe11:ceb1/64. Który adres jest link-local i dlaczego usługa nasłuchująca tylko na nim nie będzie osiągalna spoza segmentu?",
+      "hint": "fe80::/10.",
+      "solution": "fe80::… (scope link) — ważny tylko w obrębie jednego łącza, nie jest routowany; adres 2001:db8:50::10 (scope global) jest routowalny. Usługa na link-local wymaga też podania strefy (%veth-a) i działa tylko dla sąsiadów."
+    },
+    {
+      "prompt": "Po podłączeniu VPN tablica zawiera 0.0.0.0/1 i 128.0.0.0/1 przez tun0 oraz default przez eth0. Którędy pójdzie 8.8.8.8 i dlaczego VPN nie usuwa trasy domyślnej?",
+      "hint": "Najdłuższy prefiks.",
+      "solution": "8.8.8.8 pasuje do 0.0.0.0/1 (prefiks /1 dłuższy niż /0) → tun0. VPN dodaje dwie „połówki” zamiast zmieniać default — po rozłączeniu wystarczy je usunąć, a oryginalna default zostaje; trasa do serwera VPN (/32 przez eth0) zapobiega pętli."
+    },
+    {
+      "prompt": "Opisz pełną konfigurację sieci namespace z laboratorium: interfejsy, adresy, trasy, reguły, sąsiedzi.",
+      "hint": "5 kroków.",
+      "solution": "Interfejsy: lo, veth-a (MTU 1450, MAC 06:60:a6:11:ce:b1), dummy0. Adresy: lo 127.0.0.1/8, ::1/128; dummy0 192.168.77.1/24, fe80::4413:dff:fe64:1802/64; veth-a 10.50.0.10/24, 2001:db8:50::10/64, fe80::460:a6ff:fe11:ceb1/64. Trasy: default via 10.50.0.1 dev veth-a; 10.50.0.0/24 dev veth-a proto kernel scope link; 172.16.0.0/16 via 10.50.0.254 dev veth-a; 192.168.77.0/24 dev dummy0 proto kernel scope link; 203.0.113.0/24 via 10.50.0.1 dev veth-a metric 50; 203.0.113.0/24 via 10.50.0.254 dev veth-a metric 200; tablica 100: default via 10.50.0.1 src 192.168.77.1. Reguły: 0 all→local, 1000 192.168.77.0/24→100, 32766 all→main, 32767 all→default. Sąsiedzi: 10.50.0.254 INCOMPLETE, 10.50.0.1 REACHABLE."
+    },
+    {
+      "prompt": "Na Windows aplikacja nie łączy się z db.atlas.test:5432. Napisz 4 polecenia PowerShell odpowiadające krokom diagnozy z lekcji.",
+      "hint": "Adres, trasa, sąsiad, test TCP.",
+      "solution": "Get-NetIPConfiguration (adres, brama, DNS); Find-NetRoute -RemoteIPAddress <IP bazy> (trasa i adres źródłowy); Get-NetNeighbor -IPAddress <brama> (stan ARP); Test-NetConnection db.atlas.test -Port 5432 (DNS + TCP)."
+    },
+    {
+      "prompt": "Napisz jednolinijkowiec z ip -j i jq, który wypisze bramę trasy domyślnej, i drugi, który wypisze sąsiadów nie w stanie REACHABLE.",
+      "hint": "select.",
+      "solution": "ip -j route | jq -r '.[] | select(.dst==\"default\") | .gateway' ; ip -j neigh | jq -r '.[] | select(.state[0]!=\"REACHABLE\") | \"\\(.dst) \\(.state[0])\"' — w laboratorium drugi wypisze 10.50.0.254 INCOMPLETE."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Brama INCOMPLETE — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "B": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "C": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "D": "Sieć docker0 172.17.0.0/16 nakłada się na sieć firmową"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: INCOMPLETE.",
+      "code": "Aplikacja nie łączy się z 172.16.5.5, ping bramy domyślnej działa."
+    },
+    {
+      "question": "Brama INCOMPLETE — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route: 172.17.0.0/16 dev docker0",
+        "B": "ip route i ip route get adres drukarki",
+        "C": "ip route get 172.16.5.5 i ip neigh",
+        "D": "ip link (brak LOWER_UP)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: INCOMPLETE.",
+      "code": "Aplikacja nie łączy się z 172.16.5.5, ping bramy domyślnej działa."
+    },
+    {
+      "question": "Brama INCOMPLETE — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna brama w trwałej konfiguracji",
+        "B": "Zmiana default-address-pools w daemon.json",
+        "C": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "D": "Split tunnel lub wykluczenie sieci lokalnej"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: INCOMPLETE.",
+      "code": "Aplikacja nie łączy się z 172.16.5.5, ping bramy domyślnej działa."
+    },
+    {
+      "question": "Interfejs UP bez nośnika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "B": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "C": "Sieć docker0 172.17.0.0/16 nakłada się na sieć firmową",
+        "D": "Brak fizycznego połączenia lub port przełącznika wyłączony"
+      },
+      "correct": "D",
+      "explanation": "UP ≠ działa.",
+      "code": "ip link pokazuje eth1 UP, ale NO-CARRIER."
+    },
+    {
+      "question": "Interfejs UP bez nośnika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route i ip route get adres drukarki",
+        "B": "ip route: 172.17.0.0/16 dev docker0",
+        "C": "ip route get 172.16.5.5 i ip neigh",
+        "D": "ip link (brak LOWER_UP)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. UP ≠ działa.",
+      "code": "ip link pokazuje eth1 UP, ale NO-CARRIER."
+    },
+    {
+      "question": "Interfejs UP bez nośnika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Split tunnel lub wykluczenie sieci lokalnej",
+        "B": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "C": "Zmiana default-address-pools w daemon.json",
+        "D": "Poprawna brama w trwałej konfiguracji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. UP ≠ działa.",
+      "code": "ip link pokazuje eth1 UP, ale NO-CARRIER."
+    },
+    {
+      "question": "VPN przejął ruch — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "B": "Sieć docker0 172.17.0.0/16 nakłada się na sieć firmową",
+        "C": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "D": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP"
+      },
+      "correct": "C",
+      "explanation": "0.0.0.0/1 + 128.0.0.0/1.",
+      "code": "Po połączeniu VPN nie działa dostęp do drukarki w sieci domowej."
+    },
+    {
+      "question": "VPN przejął ruch — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route i ip route get adres drukarki",
+        "B": "ip link (brak LOWER_UP)",
+        "C": "ip route: 172.17.0.0/16 dev docker0",
+        "D": "ip route get 172.16.5.5 i ip neigh"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 0.0.0.0/1 + 128.0.0.0/1.",
+      "code": "Po połączeniu VPN nie działa dostęp do drukarki w sieci domowej."
+    },
+    {
+      "question": "VPN przejął ruch — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zmiana default-address-pools w daemon.json",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "D": "Split tunnel lub wykluczenie sieci lokalnej"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 0.0.0.0/1 + 128.0.0.0/1.",
+      "code": "Po połączeniu VPN nie działa dostęp do drukarki w sieci domowej."
+    },
+    {
+      "question": "Docker koliduje z VPN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "B": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "C": "Sieć docker0 172.17.0.0/16 nakłada się na sieć firmową",
+        "D": "VPN dodał trasy szczegółowe obejmujące sieć lokalną"
+      },
+      "correct": "C",
+      "explanation": "Nakładanie podsieci.",
+      "code": "Od instalacji Dockera nie działa dostęp do 172.17.x.x w firmie."
+    },
+    {
+      "question": "Docker koliduje z VPN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route get 172.16.5.5 i ip neigh",
+        "B": "ip route: 172.17.0.0/16 dev docker0",
+        "C": "ip route i ip route get adres drukarki",
+        "D": "ip link (brak LOWER_UP)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nakładanie podsieci.",
+      "code": "Od instalacji Dockera nie działa dostęp do 172.17.x.x w firmie."
+    },
+    {
+      "question": "Docker koliduje z VPN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zmiana default-address-pools w daemon.json",
+        "B": "Split tunnel lub wykluczenie sieci lokalnej",
+        "C": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "D": "Poprawna brama w trwałej konfiguracji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nakładanie podsieci.",
+      "code": "Od instalacji Dockera nie działa dostęp do 172.17.x.x w firmie."
+    },
+    {
+      "question": "Zły adres źródłowy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Jądro wybiera inny src (interfejs trasy)",
+        "B": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "C": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "D": "VPN dodał trasy szczegółowe obejmujące sieć lokalną"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: src.",
+      "code": "Serwer bazy odrzuca połączenia, choć host ma adres z dozwolonej podsieci."
+    },
+    {
+      "question": "Zły adres źródłowy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route i ip route get adres drukarki",
+        "B": "ip route get adres bazy (pole src)",
+        "C": "ip route get 172.16.5.5 i ip neigh",
+        "D": "ip link (brak LOWER_UP)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: src.",
+      "code": "Serwer bazy odrzuca połączenia, choć host ma adres z dozwolonej podsieci."
+    },
+    {
+      "question": "Zły adres źródłowy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna brama w trwałej konfiguracji",
+        "B": "Split tunnel lub wykluczenie sieci lokalnej",
+        "C": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "D": "Reguła routingu źródłowego lub bind adresu lokalnego"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: src.",
+      "code": "Serwer bazy odrzuca połączenia, choć host ma adres z dozwolonej podsieci."
+    },
+    {
+      "question": "Dwie trasy domyślne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "B": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "C": "Dwie trasy default z tą samą metryką",
+        "D": "VPN dodał trasy szczegółowe obejmujące sieć lokalną"
+      },
+      "correct": "C",
+      "explanation": "Metryka.",
+      "code": "Ruch losowo idzie przez dwa łącza i część połączeń się zrywa."
+    },
+    {
+      "question": "Dwie trasy domyślne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route",
+        "B": "ip link (brak LOWER_UP)",
+        "C": "ip route i ip route get adres drukarki",
+        "D": "ip route get 172.16.5.5 i ip neigh"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Metryka.",
+      "code": "Ruch losowo idzie przez dwa łącza i część połączeń się zrywa."
+    },
+    {
+      "question": "Dwie trasy domyślne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Split tunnel lub wykluczenie sieci lokalnej",
+        "B": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "C": "Poprawna brama w trwałej konfiguracji",
+        "D": "Jedna default lub różne metryki, routing źródłowy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Metryka.",
+      "code": "Ruch losowo idzie przez dwa łącza i część połączeń się zrywa."
+    },
+    {
+      "question": "Network is unreachable — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "B": "Brak trasy (interfejs down, DHCP nie przydzielił adresu)",
+        "C": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "D": "Brak fizycznego połączenia lub port przełącznika wyłączony"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: po down.",
+      "code": "Aplikacja rzuca NoRouteToHostException od rana."
+    },
+    {
+      "question": "Network is unreachable — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route get 172.16.5.5 i ip neigh",
+        "B": "ip link (brak LOWER_UP)",
+        "C": "ip route get cel",
+        "D": "ip route i ip route get adres drukarki"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: po down.",
+      "code": "Aplikacja rzuca NoRouteToHostException od rana."
+    },
+    {
+      "question": "Network is unreachable — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Split tunnel lub wykluczenie sieci lokalnej",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Przywrócenie interfejsu/adresu",
+        "D": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: po down.",
+      "code": "Aplikacja rzuca NoRouteToHostException od rana."
+    },
+    {
+      "question": "Zmiany znikają po restarcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "B": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "C": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "D": "ip route add jest nietrwałe"
+      },
+      "correct": "D",
+      "explanation": "Nietrwałość.",
+      "code": "Po restarcie serwera trasa statyczna zniknęła."
+    },
+    {
+      "question": "Zmiany znikają po restarcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip link (brak LOWER_UP)",
+        "B": "Sprawdzić konfigurację netplan/NM",
+        "C": "ip route get 172.16.5.5 i ip neigh",
+        "D": "ip route i ip route get adres drukarki"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nietrwałość.",
+      "code": "Po restarcie serwera trasa statyczna zniknęła."
+    },
+    {
+      "question": "Zmiany znikają po restarcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Trwała konfiguracja",
+        "B": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "C": "Split tunnel lub wykluczenie sieci lokalnej",
+        "D": "Poprawna brama w trwałej konfiguracji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nietrwałość.",
+      "code": "Po restarcie serwera trasa statyczna zniknęła."
+    },
+    {
+      "question": "Błędy na interfejsie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "B": "Problem warstwy 1 (kabel, duplex, karta)",
+        "C": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "D": "Brak fizycznego połączenia lub port przełącznika wyłączony"
+      },
+      "correct": "B",
+      "explanation": "Liczniki.",
+      "code": "Wolne transfery, ip -s link pokazuje rosnące errors."
+    },
+    {
+      "question": "Błędy na interfejsie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip link (brak LOWER_UP)",
+        "B": "ip route i ip route get adres drukarki",
+        "C": "ip -s link, ethtool",
+        "D": "ip route get 172.16.5.5 i ip neigh"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Liczniki.",
+      "code": "Wolne transfery, ip -s link pokazuje rosnące errors."
+    },
+    {
+      "question": "Błędy na interfejsie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wymiana kabla/portu",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Split tunnel lub wykluczenie sieci lokalnej",
+        "D": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Liczniki.",
+      "code": "Wolne transfery, ip -s link pokazuje rosnące errors."
+    },
+    {
+      "question": "Odrzucone pakiety (dropped) — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "B": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "C": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "D": "Przepełnione bufory/kolejki odbiorcze"
+      },
+      "correct": "D",
+      "explanation": "RX drops.",
+      "code": "Licznik dropped rośnie w szczycie."
+    },
+    {
+      "question": "Odrzucone pakiety (dropped) — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route get 172.16.5.5 i ip neigh",
+        "B": "ip -s link, ethtool -S",
+        "C": "ip link (brak LOWER_UP)",
+        "D": "ip route i ip route get adres drukarki"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RX drops.",
+      "code": "Licznik dropped rośnie w szczycie."
+    },
+    {
+      "question": "Odrzucone pakiety (dropped) — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Split tunnel lub wykluczenie sieci lokalnej",
+        "D": "Strojenie buforów, rozkład obciążenia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RX drops.",
+      "code": "Licznik dropped rośnie w szczycie."
+    },
+    {
+      "question": "Odpowiedzi odrzucane przez rp_filter — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Asymetryczny routing i rp_filter",
+        "B": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "C": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "D": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP"
+      },
+      "correct": "A",
+      "explanation": "Asymetria.",
+      "code": "Ruch przychodzi przez eth1, odpowiedzi nie wracają."
+    },
+    {
+      "question": "Odpowiedzi odrzucane przez rp_filter — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip link (brak LOWER_UP)",
+        "B": "ip route get 172.16.5.5 i ip neigh",
+        "C": "sysctl rp_filter, ip route get adres klienta",
+        "D": "ip route i ip route get adres drukarki"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Asymetria.",
+      "code": "Ruch przychodzi przez eth1, odpowiedzi nie wracają."
+    },
+    {
+      "question": "Odpowiedzi odrzucane przez rp_filter — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Routing źródłowy lub rp_filter=2",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Split tunnel lub wykluczenie sieci lokalnej",
+        "D": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Asymetria.",
+      "code": "Ruch przychodzi przez eth1, odpowiedzi nie wracają."
+    },
+    {
+      "question": "IPv6 działa, IPv4 nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "B": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "C": "Brak trasy domyślnej IPv4 lub adresu",
+        "D": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP"
+      },
+      "correct": "C",
+      "explanation": "Dwa stosy.",
+      "code": "curl -4 nie działa, curl -6 tak."
+    },
+    {
+      "question": "IPv6 działa, IPv4 nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route get 172.16.5.5 i ip neigh",
+        "B": "ip -4 route, ip -6 route",
+        "C": "ip route i ip route get adres drukarki",
+        "D": "ip link (brak LOWER_UP)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dwa stosy.",
+      "code": "curl -4 nie działa, curl -6 tak."
+    },
+    {
+      "question": "IPv6 działa, IPv4 nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "B": "Split tunnel lub wykluczenie sieci lokalnej",
+        "C": "Poprawna brama w trwałej konfiguracji",
+        "D": "Konfiguracja IPv4"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dwa stosy.",
+      "code": "curl -4 nie działa, curl -6 tak."
+    },
+    {
+      "question": "Duplikat adresu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Konflikt IP — dwa urządzenia z tym samym adresem",
+        "B": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "C": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "D": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP"
+      },
+      "correct": "A",
+      "explanation": "STALE z innym MAC.",
+      "code": "Połączenia z hostem urywają się co kilka minut."
+    },
+    {
+      "question": "Duplikat adresu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip link (brak LOWER_UP)",
+        "B": "ip route i ip route get adres drukarki",
+        "C": "arping -D, ip neigh (zmieniający się MAC)",
+        "D": "ip route get 172.16.5.5 i ip neigh"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STALE z innym MAC.",
+      "code": "Połączenia z hostem urywają się co kilka minut."
+    },
+    {
+      "question": "Duplikat adresu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Split tunnel lub wykluczenie sieci lokalnej",
+        "D": "Usunięcie duplikatu, rezerwacja DHCP"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STALE z innym MAC.",
+      "code": "Połączenia z hostem urywają się co kilka minut."
+    },
+    {
+      "question": "WSL2 niewidoczny z LAN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "B": "Tryb NAT WSL2",
+        "C": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "D": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP"
+      },
+      "correct": "B",
+      "explanation": "WSL networking.",
+      "code": "Kolega nie może połączyć się z usługą uruchomioną w WSL2."
+    },
+    {
+      "question": "WSL2 niewidoczny z LAN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route i ip route get adres drukarki",
+        "B": "Adres eth0 w WSL i ipconfig w Windows",
+        "C": "ip link (brak LOWER_UP)",
+        "D": "ip route get 172.16.5.5 i ip neigh"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. WSL networking.",
+      "code": "Kolega nie może połączyć się z usługą uruchomioną w WSL2."
+    },
+    {
+      "question": "WSL2 niewidoczny z LAN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Split tunnel lub wykluczenie sieci lokalnej",
+        "D": "Tryb mirrored lub netsh portproxy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. WSL networking.",
+      "code": "Kolega nie może połączyć się z usługą uruchomioną w WSL2."
+    },
+    {
+      "question": "Ethernet zmienia trasę w Windows — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "B": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "C": "Automatyczna metryka interfejsu",
+        "D": "VPN dodał trasy szczegółowe obejmujące sieć lokalną"
+      },
+      "correct": "C",
+      "explanation": "Windows.",
+      "code": "Po podłączeniu kabla VPN przestaje działać."
+    },
+    {
+      "question": "Ethernet zmienia trasę w Windows — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Get-NetIPInterface (InterfaceMetric), route print",
+        "B": "ip route i ip route get adres drukarki",
+        "C": "ip link (brak LOWER_UP)",
+        "D": "ip route get 172.16.5.5 i ip neigh"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Windows.",
+      "code": "Po podłączeniu kabla VPN przestaje działać."
+    },
+    {
+      "question": "Ethernet zmienia trasę w Windows — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawna brama w trwałej konfiguracji",
+        "B": "Split tunnel lub wykluczenie sieci lokalnej",
+        "C": "Ustawienie metryk",
+        "D": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Windows.",
+      "code": "Po podłączeniu kabla VPN przestaje działać."
+    },
+    {
+      "question": "MTU w tunelu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "MTU 1500 na interfejsie tunelu wymagającym mniej",
+        "B": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "C": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "D": "Brak fizycznego połączenia lub port przełącznika wyłączony"
+      },
+      "correct": "A",
+      "explanation": "Lekcja 03.",
+      "code": "Małe żądania działają, duże wiszą przez VPN."
+    },
+    {
+      "question": "MTU w tunelu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip link (brak LOWER_UP)",
+        "B": "ip link (mtu), ping -M do -s",
+        "C": "ip route get 172.16.5.5 i ip neigh",
+        "D": "ip route i ip route get adres drukarki"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 03.",
+      "code": "Małe żądania działają, duże wiszą przez VPN."
+    },
+    {
+      "question": "MTU w tunelu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Split tunnel lub wykluczenie sieci lokalnej",
+        "D": "Właściwe MTU lub MSS clamping"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 03.",
+      "code": "Małe żądania działają, duże wiszą przez VPN."
+    },
+    {
+      "question": "Brak trasy w kontenerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "B": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "C": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "D": "Brak trasy w sieci klastra / VPC do sieci firmowej"
+      },
+      "correct": "D",
+      "explanation": "Lekcja 10.",
+      "code": "Pod nie łączy się z bazą on-premise."
+    },
+    {
+      "question": "Brak trasy w kontenerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl debug + ip route get",
+        "B": "ip route get 172.16.5.5 i ip neigh",
+        "C": "ip link (brak LOWER_UP)",
+        "D": "ip route i ip route get adres drukarki"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lekcja 10.",
+      "code": "Pod nie łączy się z bazą on-premise."
+    },
+    {
+      "question": "Brak trasy w kontenerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Trasa w VPC/Transit Gateway",
+        "D": "Split tunnel lub wykluczenie sieci lokalnej"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lekcja 10.",
+      "code": "Pod nie łączy się z bazą on-premise."
+    },
+    {
+      "question": "Skrypt parsuje ifconfig — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "B": "Parsowanie tekstu starego narzędzia",
+        "C": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "D": "VPN dodał trasy szczegółowe obejmujące sieć lokalną"
+      },
+      "correct": "B",
+      "explanation": "JSON.",
+      "code": "Skrypt monitoringu przestał działać po aktualizacji systemu."
+    },
+    {
+      "question": "Skrypt parsuje ifconfig — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route i ip route get adres drukarki",
+        "B": "Przegląd skryptu",
+        "C": "ip route get 172.16.5.5 i ip neigh",
+        "D": "ip link (brak LOWER_UP)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JSON.",
+      "code": "Skrypt monitoringu przestał działać po aktualizacji systemu."
+    },
+    {
+      "question": "Skrypt parsuje ifconfig — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Split tunnel lub wykluczenie sieci lokalnej",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "ip -j + jq",
+        "D": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JSON.",
+      "code": "Skrypt monitoringu przestał działać po aktualizacji systemu."
+    },
+    {
+      "question": "Routing źródłowy po dodaniu łącza — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguł from … lookup",
+        "B": "Brak fizycznego połączenia lub port przełącznika wyłączony",
+        "C": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "D": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: tablica 100.",
+      "code": "Po dodaniu drugiego łącza ISP odpowiedzi na ruch przychodzący idą pierwszym łączem."
+    },
+    {
+      "question": "Routing źródłowy po dodaniu łącza — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip link (brak LOWER_UP)",
+        "B": "ip route get 172.16.5.5 i ip neigh",
+        "C": "ip route i ip route get adres drukarki",
+        "D": "ip rule"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: tablica 100.",
+      "code": "Po dodaniu drugiego łącza ISP odpowiedzi na ruch przychodzący idą pierwszym łączem."
+    },
+    {
+      "question": "Routing źródłowy po dodaniu łącza — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tablica na łącze i reguły from",
+        "B": "Poprawna brama w trwałej konfiguracji",
+        "C": "Split tunnel lub wykluczenie sieci lokalnej",
+        "D": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: tablica 100.",
+      "code": "Po dodaniu drugiego łącza ISP odpowiedzi na ruch przychodzący idą pierwszym łączem."
+    },
+    {
+      "question": "Adres link-local zamiast globalnego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "VPN dodał trasy szczegółowe obejmujące sieć lokalną",
+        "B": "Adres link-local (scope link)",
+        "C": "Trasa do 172.16.0.0/16 przez bramę, która nie odpowiada na ARP",
+        "D": "Brak fizycznego połączenia lub port przełącznika wyłączony"
+      },
+      "correct": "B",
+      "explanation": "Scope.",
+      "code": "Usługa słucha na fe80::… i nikt z zewnątrz nie może się połączyć."
+    },
+    {
+      "question": "Adres link-local zamiast globalnego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip route get 172.16.5.5 i ip neigh",
+        "B": "ip route i ip route get adres drukarki",
+        "C": "ip -6 addr (scope)",
+        "D": "ip link (brak LOWER_UP)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Scope.",
+      "code": "Usługa słucha na fe80::… i nikt z zewnątrz nie może się połączyć."
+    },
+    {
+      "question": "Adres link-local zamiast globalnego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kabel/port/VLAN, sprawdzenie po stronie przełącznika",
+        "B": "Split tunnel lub wykluczenie sieci lokalnej",
+        "C": "Poprawna brama w trwałej konfiguracji",
+        "D": "Adres globalny lub IPv4"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Scope.",
+      "code": "Usługa słucha na fe80::… i nikt z zewnątrz nie może się połączyć."
+    },
+    {
+      "question": "Które polecenie pokazuje, którędy pójdzie pakiet do celu?",
+      "options": {
+        "A": "ip route get <cel>",
+        "B": "ip neigh",
+        "C": "ip addr",
+        "D": "ip link"
+      },
+      "correct": "A",
+      "explanation": "Brama, dev, src."
+    },
+    {
+      "question": "Co oznacza flaga LOWER_UP?",
+      "options": {
+        "A": "Interfejs włączony administracyjnie",
+        "B": "Tryb promiscuous",
+        "C": "Adres IPv6",
+        "D": "Interfejs ma nośnik (warstwa fizyczna działa)"
+      },
+      "correct": "D",
+      "explanation": "UP = administracyjnie."
+    },
+    {
+      "question": "Co pokazuje ip neigh?",
+      "options": {
+        "A": "Trasy",
+        "B": "Tablicę sąsiadów (ARP/NDP) z MAC i stanem",
+        "C": "Reguły zapory",
+        "D": "Gniazda"
+      },
+      "correct": "B",
+      "explanation": "IP → MAC."
+    },
+    {
+      "question": "Co oznacza stan INCOMPLETE w ip neigh?",
+      "options": {
+        "A": "Wpis przeterminowany",
+        "B": "Sąsiad osiągalny",
+        "C": "Wysłano zapytanie ARP/NDP, brak odpowiedzi",
+        "D": "Wpis statyczny"
+      },
+      "correct": "C",
+      "explanation": "Brama nie odpowiada."
+    },
+    {
+      "question": "Która trasa wygrywa: 172.16.0.0/16 czy default dla 172.16.5.5?",
+      "options": {
+        "A": "Ta dodana później",
+        "B": "172.16.0.0/16 (dłuższy prefiks)",
+        "C": "Losowa",
+        "D": "default"
+      },
+      "correct": "B",
+      "explanation": "Longest prefix match."
+    },
+    {
+      "question": "Która trasa wygrywa przy dwóch równych prefiksach?",
+      "options": {
+        "A": "Obie naraz",
+        "B": "Ta o wyższej metryce",
+        "C": "Starsza",
+        "D": "Ta o niższej metryce"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 50 < 200."
+    },
+    {
+      "question": "Co robi ip rule?",
+      "options": {
+        "A": "Wybiera tablicę routingu na podstawie reguł (np. adresu źródłowego)",
+        "B": "Dodaje regułę zapory",
+        "C": "Ustawia MTU",
+        "D": "Pokazuje ARP"
+      },
+      "correct": "A",
+      "explanation": "Policy routing."
+    },
+    {
+      "question": "Jaki priorytet ma reguła tablicy main?",
+      "options": {
+        "A": "0",
+        "B": "100",
+        "C": "32766",
+        "D": "32767"
+      },
+      "correct": "C",
+      "explanation": "0 = local."
+    },
+    {
+      "question": "Co oznacza „proto kernel scope link” w trasie?",
+      "options": {
+        "A": "Trasa statyczna",
+        "B": "Trasa z DHCP",
+        "C": "Trasa sieci podłączonej dodana automatycznie przez jądro",
+        "D": "Trasa IPv6"
+      },
+      "correct": "C",
+      "explanation": "Adres na interfejsie."
+    },
+    {
+      "question": "Jak uzyskać wyjście iproute2 w JSON?",
+      "options": {
+        "A": "ip -t",
+        "B": "ip --xml",
+        "C": "ip -v",
+        "D": "ip -j …"
+      },
+      "correct": "D",
+      "explanation": "Dla automatyzacji."
+    },
+    {
+      "question": "Jaki jest odpowiednik route -n w iproute2?",
+      "options": {
+        "A": "ip neigh",
+        "B": "ip route",
+        "C": "ss -r",
+        "D": "ip link"
+      },
+      "correct": "B",
+      "explanation": "net-tools → iproute2."
+    },
+    {
+      "question": "Jaki jest odpowiednik arp -n w iproute2?",
+      "options": {
+        "A": "ip neigh",
+        "B": "ip addr",
+        "C": "ip rule",
+        "D": "ip route"
+      },
+      "correct": "A",
+      "explanation": "Sąsiedzi."
+    },
+    {
+      "question": "Które polecenie PowerShell odpowiada ip route get?",
+      "options": {
+        "A": "Find-NetRoute -RemoteIPAddress",
+        "B": "Get-DnsClient",
+        "C": "Get-NetAdapter",
+        "D": "Test-Path"
+      },
+      "correct": "A",
+      "explanation": "Windows."
+    },
+    {
+      "question": "Które polecenie Windows pokazuje pełną konfigurację IP z DNS i DHCP?",
+      "options": {
+        "A": "arp -a",
+        "B": "netstat -r",
+        "C": "tracert",
+        "D": "ipconfig /all"
+      },
+      "correct": "D",
+      "explanation": "Klasyka."
+    },
+    {
+      "question": "Jaki tryb sieci WSL2 współdzieli interfejsy z Windows?",
+      "options": {
+        "A": "NAT",
+        "B": "bridged legacy",
+        "C": "mirrored",
+        "D": "host-only"
+      },
+      "correct": "C",
+      "explanation": ".wslconfig."
+    },
+    {
+      "question": "Czy ip route add przetrwa restart?",
+      "options": {
+        "A": "Tylko z -j",
+        "B": "Nie — trzeba konfiguracji trwałej",
+        "C": "Tak",
+        "D": "Tylko IPv6"
+      },
+      "correct": "B",
+      "explanation": "netplan/NM."
+    },
+    {
+      "question": "Jaki komunikat dało ip route get po wyłączeniu jedynego interfejsu w laboratorium?",
+      "options": {
+        "A": "Permission denied",
+        "B": "Host is down",
+        "C": "Network unreachable",
+        "D": "No such device"
+      },
+      "correct": "C",
+      "explanation": "Brak trasy."
+    },
+    {
+      "question": "Jaki adres źródłowy wybrało jądro dla 8.8.8.8 w laboratorium?",
+      "options": {
+        "A": "10.50.0.10",
+        "B": "192.168.77.1",
+        "C": "127.0.0.1",
+        "D": "10.50.0.1"
+      },
+      "correct": "A",
+      "explanation": "src trasy."
+    },
+    {
+      "question": "Którą tablicę wybrało jądro dla ruchu z 192.168.77.1 w laboratorium?",
+      "options": {
+        "A": "default",
+        "B": "100",
+        "C": "local",
+        "D": "main"
+      },
+      "correct": "B",
+      "explanation": "Reguła 1000."
+    },
+    {
+      "question": "Jakie MTU ustawiono na veth-a w laboratorium?",
+      "options": {
+        "A": "1500",
+        "B": "9000",
+        "C": "1280",
+        "D": "1450"
+      },
+      "correct": "D",
+      "explanation": "ip link set mtu."
+    },
+    {
+      "question": "Którą bramą pójdzie 172.16.5.5?",
+      "options": {
+        "A": "10.50.0.1",
+        "B": "10.50.0.254",
+        "C": "192.168.77.1",
+        "D": "brak bramy"
+      },
+      "correct": "B",
+      "explanation": "Trasa /16.",
+      "code": "Tablica routingu z laboratorium: default via 10.50.0.1 dev veth-a; 10.50.0.0/24 dev veth-a proto kernel scope link; 172.16.0.0/16 via 10.50.0.254 dev veth-a; 192.168.77.0/24 dev dummy0 proto kernel scope link; 203.0.113.0/24 via 10.50.0.1 dev veth-a metric 50; 203.0.113.0/24 via 10.50.0.254 dev veth-a metric 200. Wskaż bramę i interfejs dla: 8.8.8.8, 172.16.5.5, 192.168.77.9, 203.0.113.7."
+    },
+    {
+      "question": "Którą bramą pójdzie 203.0.113.7?",
+      "options": {
+        "A": "brak trasy",
+        "B": "obie naprzemiennie",
+        "C": "10.50.0.254 (metryka 200)",
+        "D": "10.50.0.1 (metryka 50)"
+      },
+      "correct": "D",
+      "explanation": "Niższa metryka.",
+      "code": "Tablica routingu z laboratorium: default via 10.50.0.1 dev veth-a; 10.50.0.0/24 dev veth-a proto kernel scope link; 172.16.0.0/16 via 10.50.0.254 dev veth-a; 192.168.77.0/24 dev dummy0 proto kernel scope link; 203.0.113.0/24 via 10.50.0.1 dev veth-a metric 50; 203.0.113.0/24 via 10.50.0.254 dev veth-a metric 200. Wskaż bramę i interfejs dla: 8.8.8.8, 172.16.5.5, 192.168.77.9, 203.0.113.7."
+    },
+    {
+      "question": "Co oznacza INCOMPLETE dla 10.50.0.254?",
+      "options": {
+        "A": "Brak odpowiedzi ARP — brama nieosiągalna w L2",
+        "B": "Wpis statyczny",
+        "C": "Brama zablokowała port 5432",
+        "D": "Brama działa"
+      },
+      "correct": "A",
+      "explanation": "ARP.",
+      "code": "ip neigh: 10.50.0.254 INCOMPLETE, 10.50.0.1 REACHABLE. Co zobaczy aplikacja łącząca się z 172.16.5.5:5432 i jak to udowodnić?"
+    },
+    {
+      "question": "Jakim narzędziem zobaczysz zapytania bez odpowiedzi?",
+      "options": {
+        "A": "dig",
+        "B": "curl",
+        "C": "tcpdump arp",
+        "D": "ss -t"
+      },
+      "correct": "C",
+      "explanation": "Warstwa 2.",
+      "code": "ip neigh: 10.50.0.254 INCOMPLETE, 10.50.0.1 REACHABLE. Co zobaczy aplikacja łącząca się z 172.16.5.5:5432 i jak to udowodnić?"
+    },
+    {
+      "question": "Która reguła obsłuży ruch z 192.168.77.1?",
+      "options": {
+        "A": "32767 (default)",
+        "B": "0 (local)",
+        "C": "32766 (main)",
+        "D": "1000 (lookup 100)"
+      },
+      "correct": "D",
+      "explanation": "Routing źródłowy.",
+      "code": "Reguły: 0: from all lookup local; 1000: from 192.168.77.0/24 lookup 100; 32766: from all lookup main; 32767: from all lookup default. Którą tablicę i bramę wybierze jądro dla ruchu do 1.1.1.1 z adresu 192.168.77.1, a którą z 10.50.0.10?"
+    },
+    {
+      "question": "Która tablica obsłuży ruch z 10.50.0.10 do Internetu?",
+      "options": {
+        "A": "100",
+        "B": "main",
+        "C": "local",
+        "D": "default"
+      },
+      "correct": "B",
+      "explanation": "Reguła 1000 nie pasuje.",
+      "code": "Reguły: 0: from all lookup local; 1000: from 192.168.77.0/24 lookup 100; 32766: from all lookup main; 32767: from all lookup default. Którą tablicę i bramę wybierze jądro dla ruchu do 1.1.1.1 z adresu 192.168.77.1, a którą z 10.50.0.10?"
+    },
+    {
+      "question": "Co oznacza samo UP bez LOWER_UP?",
+      "options": {
+        "A": "Włączony, ale bez nośnika (NO-CARRIER)",
+        "B": "Tylko IPv6",
+        "C": "Pełna łączność",
+        "D": "Tryb mostu"
+      },
+      "correct": "A",
+      "explanation": "Kabel/port.",
+      "code": "Interfejs: flagi przed wyłączeniem BROADCAST,MULTICAST,UP,LOWER_UP, po ip link set down: BROADCAST,MULTICAST (operstate DOWN). Wyjaśnij UP i LOWER_UP oraz skutek dla tras."
+    },
+    {
+      "question": "Co stało się z trasą domyślną po down?",
+      "options": {
+        "A": "Bez zmian",
+        "B": "Zmieniła metrykę",
+        "C": "Zniknęła — Network unreachable",
+        "D": "Przeszła na dummy0"
+      },
+      "correct": "C",
+      "explanation": "Trasy przez interfejs.",
+      "code": "Interfejs: flagi przed wyłączeniem BROADCAST,MULTICAST,UP,LOWER_UP, po ip link set down: BROADCAST,MULTICAST (operstate DOWN). Wyjaśnij UP i LOWER_UP oraz skutek dla tras."
+    },
+    {
+      "question": "Na co wskazują rosnące errors?",
+      "options": {
+        "A": "Port zamknięty",
+        "B": "Problem fizyczny (kabel, duplex, karta)",
+        "C": "Brak trasy",
+        "D": "Zły DNS"
+      },
+      "correct": "B",
+      "explanation": "Warstwa 1.",
+      "code": "Liczniki veth-a: rx 10 pakietów (932 B), tx 12 (1016 B) po 3 pingach i jednym nieudanym. Jakie liczniki z ip -s link obserwować przy problemach wydajności i co oznaczają?"
+    },
+    {
+      "question": "Na co wskazują rosnące dropped w szczycie?",
+      "options": {
+        "A": "Przepełnione kolejki lub bufory",
+        "B": "Zła brama",
+        "C": "Zły kabel",
+        "D": "Brak IPv6"
+      },
+      "correct": "A",
+      "explanation": "Obciążenie.",
+      "code": "Liczniki veth-a: rx 10 pakietów (932 B), tx 12 (1016 B) po 3 pingach i jednym nieudanym. Jakie liczniki z ip -s link obserwować przy problemach wydajności i co oznaczają?"
+    },
+    {
+      "question": "Który prefiks oznacza adres link-local IPv6?",
+      "options": {
+        "A": "fc00::/7",
+        "B": "::1/128",
+        "C": "2001:db8::/32",
+        "D": "fe80::/10"
+      },
+      "correct": "D",
+      "explanation": "Scope link.",
+      "code": "Dla 2001:db8:50::1 ip -6 route get zwraca: 2001:db8:50::1 from :: dev veth-a src 2001:db8:50::10. Adresy veth-a: 10.50.0.10/24, 2001:db8:50::10/64, fe80::460:a6ff:fe11:ceb1/64. Który adres jest link-local i dlaczego usługa nasłuchująca tylko na nim nie będzie osiągalna spoza segmentu?"
+    },
+    {
+      "question": "Jaki src wybrało jądro dla celu IPv6?",
+      "options": {
+        "A": "fe80::…",
+        "B": "::1",
+        "C": "2001:db8:50::10",
+        "D": "2001:db8:50::1"
+      },
+      "correct": "C",
+      "explanation": "Adres globalny.",
+      "code": "Dla 2001:db8:50::1 ip -6 route get zwraca: 2001:db8:50::1 from :: dev veth-a src 2001:db8:50::10. Adresy veth-a: 10.50.0.10/24, 2001:db8:50::10/64, fe80::460:a6ff:fe11:ceb1/64. Który adres jest link-local i dlaczego usługa nasłuchująca tylko na nim nie będzie osiągalna spoza segmentu?"
+    },
+    {
+      "question": "Którędy pójdzie 8.8.8.8?",
+      "options": {
+        "A": "128.0.0.0/1",
+        "B": "eth0 (default)",
+        "C": "tun0 (0.0.0.0/1)",
+        "D": "lo"
+      },
+      "correct": "C",
+      "explanation": "/1 > /0.",
+      "code": "Po podłączeniu VPN tablica zawiera 0.0.0.0/1 i 128.0.0.0/1 przez tun0 oraz default przez eth0. Którędy pójdzie 8.8.8.8 i dlaczego VPN nie usuwa trasy domyślnej?"
+    },
+    {
+      "question": "Po co trasa /32 do serwera VPN przez eth0?",
+      "options": {
+        "A": "Dla IPv6",
+        "B": "Nie jest potrzebna",
+        "C": "Dla DNS",
+        "D": "By zaszyfrowany ruch tunelu nie wpadł do tunelu"
+      },
+      "correct": "D",
+      "explanation": "Pętla.",
+      "code": "Po podłączeniu VPN tablica zawiera 0.0.0.0/1 i 128.0.0.0/1 przez tun0 oraz default przez eth0. Którędy pójdzie 8.8.8.8 i dlaczego VPN nie usuwa trasy domyślnej?"
+    },
+    {
+      "question": "Ile tras do 203.0.113.0/24 jest w tablicy main?",
+      "options": {
+        "A": "0",
+        "B": "2 (metryki 50 i 200)",
+        "C": "3",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Opisz pełną konfigurację sieci namespace z laboratorium: interfejsy, adresy, trasy, reguły, sąsiedzi."
+    },
+    {
+      "question": "Który interfejs nie ma bramy w żadnej trasie?",
+      "options": {
+        "A": "dummy0 (sieć podłączona)",
+        "B": "lo",
+        "C": "veth-a",
+        "D": "tun0"
+      },
+      "correct": "A",
+      "explanation": "192.168.77.0/24.",
+      "code": "Opisz pełną konfigurację sieci namespace z laboratorium: interfejsy, adresy, trasy, reguły, sąsiedzi."
+    },
+    {
+      "question": "Które polecenie testuje połączenie TCP z portem?",
+      "options": {
+        "A": "ipconfig",
+        "B": "arp -a",
+        "C": "Test-NetConnection -Port",
+        "D": "Get-NetRoute"
+      },
+      "correct": "C",
+      "explanation": "Windows.",
+      "code": "Na Windows aplikacja nie łączy się z db.atlas.test:5432. Napisz 4 polecenia PowerShell odpowiadające krokom diagnozy z lekcji."
+    },
+    {
+      "question": "Które polecenie pokazuje trasę do konkretnego adresu?",
+      "options": {
+        "A": "Get-NetAdapter",
+        "B": "tracert -d",
+        "C": "Get-DnsClientCache",
+        "D": "Find-NetRoute -RemoteIPAddress"
+      },
+      "correct": "D",
+      "explanation": "Odpowiednik ip route get.",
+      "code": "Na Windows aplikacja nie łączy się z db.atlas.test:5432. Napisz 4 polecenia PowerShell odpowiadające krokom diagnozy z lekcji."
+    },
+    {
+      "question": "Który przełącznik daje JSON?",
+      "options": {
+        "A": "-d",
+        "B": "-j",
+        "C": "-s",
+        "D": "-br"
+      },
+      "correct": "B",
+      "explanation": "iproute2.",
+      "code": "Napisz jednolinijkowiec z ip -j i jq, który wypisze bramę trasy domyślnej, i drugi, który wypisze sąsiadów nie w stanie REACHABLE."
+    },
+    {
+      "question": "Którego sąsiada wypisze drugi filtr w laboratorium?",
+      "options": {
+        "A": "10.50.0.254",
+        "B": "10.50.0.1",
+        "C": "127.0.0.1",
+        "D": "192.168.77.1"
+      },
+      "correct": "A",
+      "explanation": "INCOMPLETE.",
+      "code": "Napisz jednolinijkowiec z ip -j i jq, który wypisze bramę trasy domyślnej, i drugi, który wypisze sąsiadów nie w stanie REACHABLE."
+    }
+  ]
 }
