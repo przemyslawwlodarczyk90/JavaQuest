@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss: incydent w VPC",
+      "body": "Zgłoszenie: „Strona działa, ale każda akcja kończy się błędem po 30 sekundach. Aplikacja nie łączy się z bazą i nie wysyła maili przez zewnętrzne API”. Architektura klasyczna: ALB w podsieci publicznej, EC2 z aplikacją Spring w podsieci prywatnej, RDS w podsieci bazodanowej, NAT Gateway do wyjścia na świat. Ruch ALB → EC2 działa, EC2 → RDS i EC2 → Internet — nie. Ostatnia zmiana: migracja infrastruktury do nowego modułu Terraform.\n\nTo zadanie łączy cały rozdział: tablice tras i role podsieci (10/08), IGW i NAT Gateway (10/08), security groups i NACL z portami efemerycznymi (10/09), checklistę diagnozy (10/11) i weryfikację ścieżek jak w Reachability Analyzer. Laboratorium odtwarza VPC na prawdziwym jądrze z czterema nałożonymi błędami; po każdej naprawie mierzy macierz łączności, a analizator ścieżek ocenia model konfiguracji i musi zgodzić się z wynikiem jądra.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Stan zastany i pierwsza hipoteza",
+      "body": "Macierz w stanie zastanym: ALB OK, DB FAIL, Internet FAIL. ALB działa, więc IGW, podsieć publiczna, SG ALB → SG EC2 i aplikacja są w porządku — problem leży na ścieżkach wychodzących z EC2. Dwie niezależne ścieżki zawodzą jednocześnie, co sugeruje więcej niż jedną przyczynę (albo wspólną: tablicę tras podsieci app).\n\nAnalizator dla stanu zastanego: Internet — „IGW: instancja 10.0.11.10 nie ma publicznego IP/EIP”; baza — „SG bazy: 5432 tylko z 10.0.99.0/24”. Dowód z symulatora dla Internetu: 203.0.113.50 from 10.0.11.10 via 10.255.0.2 dev vpc-igw table 102 ; oifname \"igw-net\" ip saddr 10.0.0.0/16 ip saddr != @eips counter packets 2 bytes 120 drop comment \"brak publicznego IP\" — router wysłał ruch EC2 prosto do IGW, a IGW odrzucił pakiety bez publicznego IP.",
+      "code": null,
+      "image": "netsec/ns10-12-1.svg",
+      "imageAlt": "Architektura i objaw. Public: ALB (EIP): NAT (docelowo): rt → IGW. App: EC2 Spring: rt → ? (IGW!): bez publicznych IP. DB: RDS: SG + NACL: bez wyjścia. ALB → EC2 OK; EC2 → DB i Internet FAIL."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Remont po przeprowadzce",
+      "body": "Firma przeprowadziła się do nowego biurowca (nowy moduł Terraform). Recepcja działa (ALB), ale pracownicy biura nie mogą dodzwonić się do archiwum (baza) ani wyjść na miasto (Internet). Okazuje się, że: drzwi biura prowadzą prosto na ulicę, gdzie ochrona nie wypuszcza ludzi bez identyfikatorów (trasa do IGW); portiernię postawiono w środku biura zamiast przy wyjściu (NAT w podsieci prywatnej); archiwum wpuszcza tylko pracowników starego biura (SG); a archiwista może odpowiadać tylko przez okienko numer 5432, choć pracownicy czekają przy różnych okienkach (NACL bez portów efemerycznych). Każdy problem trzeba znaleźć i naprawić osobno.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Pięć etapów naprawy",
+      "body": "Etapy z laboratorium (jądro | model):\n\n0 stan zastany: ALB OK, DB FAIL, Internet FAIL\n   Internet: FAIL — IGW: instancja 10.0.11.10 nie ma publicznego IP/EIP\n   baza: FAIL — SG bazy: 5432 tylko z 10.0.99.0/24\n1 trasa app → NAT (NAT w podsieci app): ALB OK, DB FAIL, Internet FAIL\n   Internet: FAIL — NAT w podsieci app: jej tablica nie ma trasy do IGW (pętla przez NAT)\n   baza: FAIL — SG bazy: 5432 tylko z 10.0.99.0/24\n2 NAT w podsieci publicznej z EIP: ALB OK, DB FAIL, Internet OK\n   Internet: OK — IGW: EIP NAT\n   baza: FAIL — SG bazy: 5432 tylko z 10.0.99.0/24\n3 SG bazy: 5432 z sg-app: ALB OK, DB FAIL, Internet OK\n   Internet: OK — IGW: EIP NAT\n   baza: FAIL — NACL db out: odpowiedź na port efemeryczny 40000 poza 5432–5432\n4 NACL bazy: egress 1024–65535: ALB OK, DB OK, Internet OK\n   Internet: OK — IGW: EIP NAT\n   baza: OK — odpowiedź przepuszczona\n\nZwróć uwagę na etap 1: poprawka trasy na NAT nie naprawiła Internetu, bo NAT stał w podsieci app, której tablica kieruje ruch domyślny… do NAT (dowód: „203.0.113.50 from 10.0.11.20 via 10.0.11.20 dev br-app table 102” — NAT wysyłałby ruch do samego siebie). Dopiero NAT w podsieci publicznej z EIP dał wyjście: OK internet widzi 198.51.100.20.",
+      "code": null,
+      "image": "netsec/ns10-12-2.svg",
+      "imageAlt": "Ścieżka do Internetu. Etap 0: rt-app → IGW: IGW: brak EIP: drop. Etap 1: rt-app → NAT: NAT w podsieci app: pętla. Etap 2: NAT w public + EIP: rt-app → NAT: Internet OK. NAT „available” ≠ działa."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Dowody w prawdziwym AWS",
+      "body": "Odpowiedniki poleceń symulatora w AWS CLI — każde rozstrzyga jedną hipotezę.",
+      "code": "# tablica podsieci app i NAT\naws ec2 describe-route-tables --filters Name=association.subnet-id,Values=subnet-app-a \\\n  --query 'RouteTables[].Routes[?DestinationCidrBlock==`0.0.0.0/0`]'\naws ec2 describe-nat-gateways --nat-gateway-ids nat-… --query 'NatGateways[].{subnet:SubnetId,state:State,eip:NatGatewayAddresses[0].PublicIp}'\n# czy podsieć NAT jest publiczna (trasa do IGW)?\naws ec2 describe-route-tables --filters Name=association.subnet-id,Values=<subnet NAT>\n# SG bazy\naws ec2 describe-security-groups --group-ids sg-db --query 'SecurityGroups[].IpPermissions'\n# NACL podsieci db\naws ec2 describe-network-acls --filters Name=association.subnet-id,Values=subnet-db-a\n# analiza ścieżek\naws ec2 create-network-insights-path --source i-app --destination <eni-rds> --protocol tcp --destination-port 5432\naws ec2 create-network-insights-path --source i-app --destination igw-… --protocol tcp\n# Flow Logs ENI RDS: ACCEPT/REJECT\naws logs start-query --log-group-name vpc-flow --query-string 'filter dstPort=5432 or srcPort=5432 | stats count(*) by action, srcAddr, dstAddr'"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: VPC Incident na jądrze",
+      "body": "Scenariusz w kontenerze: router VPC z trzema mostami-podsieciami i tablicami tras per podsieć (ip rule iif), IGW z mapowaniem EIP (zbiór @eips w nftables), NAT z masquerade, NACL podsieci db (łańcuchy bez conntrack), SG bazy w przestrzeni rds (conntrack), ALB jako proxy TCP do EC2. Driver Pythona porównuje każdy etap z analizatorem ścieżek.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns10_12_boss_lab.py\n\netap 0: ALB OK, DB FAIL, Internet FAIL\netap 1: ALB OK, DB FAIL, Internet FAIL\netap 2: ALB OK, DB FAIL, Internet OK\netap 3: ALB OK, DB FAIL, Internet OK\netap 4: ALB OK, DB OK, Internet OK\n\ndowody:\n e1 (Internet): 203.0.113.50 from 10.0.11.10 via 10.255.0.2 dev vpc-igw table 102 ; oifname \"igw-net\" ip saddr 10.0.0.0/16 ip saddr != @eips counter packets 2 bytes 120 drop comment \"brak publicznego IP\"\n e2 (NAT): 203.0.113.50 from 10.0.11.20 via 10.0.11.20 dev br-app table 102\n e3 (SG bazy): ip saddr 10.0.99.0/24 tcp dport 5432 counter packets 0 bytes 0 accept comment \"sg-db 5432 z sg-old-app\" | counter packets 6 bytes 360 comment \"sg-db odrzucone\"\n e4 (NACL bazy): ip daddr 10.0.11.0/24 tcp sport 5432 tcp dport 5432 counter packets 0 bytes 0 accept comment \"db out 100 allow 5432\" | counter packets 3 bytes 180 drop comment \"db out * deny\"\nbaza bez wyjścia na świat (podsieć db bez trasy domyślnej): FAIL OSError\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Metoda rozwiązania incydentu",
+      "body": "1. Zbierz macierz: które ścieżki działają (ALB → EC2), które nie (EC2 → RDS, EC2 → Internet) — działające ścieżki wykluczają wspólne elementy (IGW, podsieć publiczna, aplikacja).\n2. Dla każdej niedziałającej ścieżki osobno: Reachability Analyzer lub ręczny przegląd hop po hopie (trasa → SG źródła egress → NACL źródła out → NACL celu in → SG celu in → odpowiedź: NACL celu out → NACL źródła in).\n3. Internet z podsieci prywatnej: trasa 0.0.0.0/0 musi prowadzić do NAT; NAT musi być w podsieci publicznej (trasa do IGW) i mieć EIP; instancje bez publicznych IP nie mogą mieć trasy do IGW.\n4. Baza: SG bazy od SG aplikacji (nie od starego zakresu/SG), NACL obu podsieci z portami efemerycznymi dla odpowiedzi.\n5. Naprawiaj po jednym, weryfikuj tym samym testem (macierz po każdym etapie).\n6. Popraw w kodzie Terraform (przyczyna: moduł), dodaj test (Reachability Analyzer w pipeline, terraform test, Config rules).\n7. Post-mortem: oś czasu, przyczyny (cztery!), dlaczego testy wdrożenia ich nie wykryły.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Dlaczego NAT w podsieci prywatnej nie działa",
+      "body": "NAT Gateway nie jest „bramą do Internetu” — jest instancją z adresem w podsieci, która sama musi mieć wyjście przez IGW. Jeśli postawisz go w podsieci prywatnej, jego ruch podlega tablicy tej podsieci: w laboratorium tablica app ma 0.0.0.0/0 → NAT, więc ruch NAT-u wraca… do NAT-u (pętla), a w AWS NAT w podsieci bez trasy do IGW po prostu nie ma wyjścia. AWS nie zablokuje takiej konfiguracji przy tworzeniu — NAT „działa” (stan available), ale nic nie przechodzi.\n\nPoprawnie: NAT w podsieci publicznej (rt-public: 0.0.0.0/0 → IGW) z EIP, podsieci prywatne z 0.0.0.0/0 → NAT w tej samej AZ. Po naprawie w laboratorium Internet widział EC2 jako adres EIP NAT-u: OK internet widzi 198.51.100.20. To ten adres trzeba podać partnerom do allowlist.",
+      "code": null,
+      "image": "netsec/ns10-12-3.svg",
+      "imageAlt": "Ścieżka do bazy. Etap 2: SG db od 10.0.99.0/24: zapytanie odrzucone: REJECT in. Etap 3: SG od sg-app: NACL out tylko 5432: REJECT out. Etap 4: NACL 1024–65535: odpowiedź przechodzi: DB OK. Dwie warstwy, dwa błędy, ten sam objaw."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Baza: dwie zapory, dwie przyczyny",
+      "body": "Po naprawie Internetu baza dalej nie działała. Dowód 1 (SG bazy): ip saddr 10.0.99.0/24 tcp dport 5432 counter packets 0 bytes 0 accept comment \"sg-db 5432 z sg-old-app\" | counter packets 6 bytes 360 comment \"sg-db odrzucone\" — reguła wpuszczała ruch z zakresu starej aplikacji, a pakiety EC2 trafiały w domyślne odrzucenie. Po poprawce SG baza nadal milczała (FAIL TimeoutError). Dowód 2 (NACL podsieci db): ip daddr 10.0.11.0/24 tcp sport 5432 tcp dport 5432 counter packets 0 bytes 0 accept comment \"db out 100 allow 5432\" | counter packets 3 bytes 180 drop comment \"db out * deny\" — zapytanie przechodziło, ale odpowiedź na port efemeryczny wpadała w * deny.\n\nTo typowe dla incydentów chmurowych: dwie warstwy kontroli, obie z błędem, ten sam objaw (timeout). Bez dowodu po każdej poprawce zespół mógłby uznać, że „poprawka SG nie pomogła” i ją wycofać. Flow Logs ENI bazy rozróżniłyby etapy: przed poprawką SG — REJECT inbound, po niej — ACCEPT inbound i REJECT outbound (10/09). Na końcu analizator i jądro zgodnie: ALB OK, DB OK, Internet OK; podsieć db nadal bez wyjścia na świat (FAIL OSError) — zgodnie z projektem.",
+      "code": null,
+      "image": "netsec/ns10-12-4.svg",
+      "imageAlt": "Metoda i prewencja. Metoda: macierz ścieżek: hop po hopie: dowód po każdej zmianie. Analizator: model konfiguracji: = wynik jądra: Reachability w AWS. Prewencja: IaC + testy ścieżek: Flow Logs, Config: timeouty w aplikacji. Cztery przyczyny w jednym incydencie."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Jak nie rozwiązywać takiego incydentu",
+      "body": "Otwieranie wszystkiego naraz (SG 0.0.0.0/0, NACL allow all, trasa db do NAT) — „działa”, ale bez wiedzy, co było przyczyną, i z dziurami na produkcji. Wycofanie całej migracji bez diagnozy (błędy wrócą przy następnej próbie). Zmiany w konsoli zamiast w Terraform (drift — kolejne terraform apply przywróci błąd). Sprawdzanie tylko jednej ścieżki („naprawiliśmy Internet, baza też pewnie działa”).\n\nInne: uznanie stanu NAT „available” za dowód, że działa; patrzenie tylko na SG (NACL to cichy zabójca odpowiedzi); restart aplikacji i instancji (niczego nie zmienia w sieci, a usuwa dowody z logów); brak Flow Logs w nowym VPC (moduł ich nie tworzy); testy wdrożenia sprawdzające tylko ALB → aplikacja (dokładnie ta ścieżka, która działała).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Jak zapobiec powtórce",
+      "body": "Testy infrastruktury: po terraform apply automatyczna analiza Reachability Analyzer dla krytycznych ścieżek (app → db:5432, app → NAT → Internet, ALB → app) i health check aplikacji, który sprawdza zależności (bazę, kluczowe API) — readiness z bazą wykryłby problem od razu (ALB oznaczyłby cele jako niezdrowe zamiast cicho przepuszczać ruch do aplikacji bez bazy). AWS Config rules: podsieci z NAT tylko publiczne, SG bez 0.0.0.0/0 na portach baz, NACL z regułami efemerycznymi.\n\nPo stronie aplikacji Java: krótkie connectTimeout (HikariCP connectionTimeout, timeouty klienta HTTP) — 30-sekundowe zawieszenie każdej akcji z opisu incydentu to domyślny connectionTimeout puli; z 3 s użytkownik dostaje szybki błąd, a logi — czytelny wyjątek z adresem i portem. Log startowy z testem połączenia do bazy i do kluczowego API skraca diagnozę z godzin do minut.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "„Naprawa”, która ukrywa przyczyny",
+      "body": "Wszystko otwarte, trasa bazy przez NAT, zmiany ręczne.",
+      "code": "# „żeby działało”\naws ec2 authorize-security-group-ingress --group-id sg-db --protocol -1 --cidr 0.0.0.0/0\naws ec2 replace-network-acl-entry --network-acl-id acl-db --rule-number 100 --egress --protocol -1 --rule-action allow --cidr-block 0.0.0.0/0\naws ec2 create-route --route-table-id rtb-db --destination-cidr-block 0.0.0.0/0 --nat-gateway-id nat-…\naws ec2 associate-address --instance-id i-app --allocation-id eipalloc-…      # publiczny IP dla aplikacji\n# brak zmian w Terraform → następny apply przywraca błędy"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Poprawki w Terraform i test ścieżek",
+      "body": "Cztery celowane poprawki w module i test Reachability Analyzer w pipeline.",
+      "code": "# 1–2: NAT w podsieci publicznej, app → NAT\nresource \"aws_nat_gateway\" \"nat\" { for_each = aws_subnet.public  subnet_id = each.value.id  allocation_id = aws_eip.nat[each.key].id }\nresource \"aws_route\" \"app_default\" { for_each = aws_route_table.app\n  route_table_id = each.value.id  destination_cidr_block = \"0.0.0.0/0\"  nat_gateway_id = aws_nat_gateway.nat[each.key].id }\n# 3: SG bazy od SG aplikacji\nresource \"aws_vpc_security_group_ingress_rule\" \"db_from_app\" {\n  security_group_id = aws_security_group.db.id  referenced_security_group_id = aws_security_group.app.id\n  ip_protocol = \"tcp\"  from_port = 5432  to_port = 5432 }\n# 4: NACL db — odpowiedzi na porty efemeryczne\nresource \"aws_network_acl_rule\" \"db_out_ephemeral\" { network_acl_id = aws_network_acl.db.id  rule_number = 100  egress = true\n  protocol = \"tcp\"  rule_action = \"allow\"  cidr_block = \"10.0.11.0/24\"  from_port = 1024  to_port = 65535 }\n\n# pipeline po apply\naws ec2 start-network-insights-analysis --network-insights-path-id $APP_TO_DB --query 'NetworkInsightsAnalysis.NetworkPathFound'"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Działająca ścieżka (ALB → EC2) wyklucza wspólne elementy; niedziałające analizuj osobno, hop po hopie. Internet z podsieci prywatnej: 0.0.0.0/0 → NAT (nie IGW), NAT w podsieci publicznej z EIP — NAT w podsieci prywatnej jest „available”, ale bez wyjścia. Baza: SG od SG aplikacji + NACL z portami efemerycznymi dla odpowiedzi; dwie warstwy, dwa błędy, ten sam objaw. Naprawiaj po jednym, weryfikuj macierzą, poprawiaj w IaC, testuj ścieżki automatycznie (Reachability Analyzer), krótkie timeouty w aplikacji skracają diagnozę.\n\nŹródła:\nAWS: NAT gateways (umieszczenie w podsieci publicznej) — https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html\nAWS: Troubleshoot NAT gateways — https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-troubleshooting.html\nAWS: Network ACLs — https://docs.aws.amazon.com/vpc/latest/userguide/vpc-network-acls.html\nAWS: Security group rules — https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html\nAWS: Reachability Analyzer — https://docs.aws.amazon.com/vpc/latest/reachability/what-is-reachability-analyzer.html\nAWS: VPC Flow Logs — https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html\nTerraform AWS provider: aws_network_acl_rule — https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/network_acl_rule",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Trasa app do IGW — przygotuj analizę i test poprawki.\nInstancje aplikacji bez publicznych IP nie wychodzą do Internetu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 0.",
+      "solution": "Wniosek: rt-app 0.0.0.0/0 → IGW.\nSprawdzenie: Tablica podsieci, licznik/Flow Logs IGW.\nOdbiór: 0.0.0.0/0 → NAT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NAT w podsieci prywatnej — przygotuj analizę i test poprawki.\nPo zmianie trasy na NAT Internet dalej nie działa, NAT „available”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 1.",
+      "solution": "Wniosek: NAT bez trasy do IGW (podsieć prywatna).\nSprawdzenie: Podsieć NAT i jej tablica.\nOdbiór: NAT w podsieci publicznej z EIP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SG bazy ze starym źródłem — przygotuj analizę i test poprawki.\nPo migracji aplikacja nie łączy się z RDS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 2.",
+      "solution": "Wniosek: Reguła SG bazy od starego zakresu/SG.\nSprawdzenie: Reguły SG, Flow Logs REJECT inbound.\nOdbiór: Odwołanie do SG aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NACL bazy bez efemerycznych — przygotuj analizę i test poprawki.\nPo poprawce SG baza nadal milczy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: etap 3.",
+      "solution": "Wniosek: NACL odrzuca odpowiedzi.\nSprawdzenie: Flow Logs ACCEPT in + REJECT out.\nOdbiór: egress 1024–65535.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "30 s na każdą akcję — przygotuj analizę i test poprawki.\nKażda akcja kończy się błędem po 30 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Aplikacja.",
+      "solution": "Wniosek: Domyślny connectionTimeout HikariCP i blokada sieci.\nSprawdzenie: Logi wyjątków.\nOdbiór: connectionTimeout 3 s + naprawa sieci.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wycofanie poprawki SG — przygotuj analizę i test poprawki.\nZespół wycofał poprawkę SG, bo „nie pomogła”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wiele przyczyn.",
+      "solution": "Wniosek: Druga przyczyna (NACL) maskowała efekt.\nSprawdzenie: Dowody po każdym etapie.\nOdbiór: Naprawa obu, weryfikacja macierzą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Drift po apply — przygotuj analizę i test poprawki.\nPo kolejnym terraform apply błędy wróciły.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. IaC.",
+      "solution": "Wniosek: Poprawki tylko w konsoli.\nSprawdzenie: terraform plan.\nOdbiór: Poprawki w kodzie modułu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystko otwarte — przygotuj analizę i test poprawki.\nIncydent „rozwiązano” przez 0.0.0.0/0 i allow all.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Antywzorzec.",
+      "solution": "Wniosek: Brak diagnozy przyczyn.\nSprawdzenie: Audyt Security Hub/Config.\nOdbiór: Precyzyjne reguły i cofnięcie otwarć.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Baza z trasą do NAT — przygotuj analizę i test poprawki.\nPodsieć db dostała 0.0.0.0/0 → NAT „na wszelki wypadek”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: db_isolated.",
+      "solution": "Wniosek: Niepotrzebne wyjście bazy na świat.\nSprawdzenie: Tablica podsieci db.\nOdbiór: Brak trasy domyślnej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Publiczny IP dla aplikacji — przygotuj analizę i test poprawki.\nZamiast naprawić NAT, przypisano EIP instancjom aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ekspozycja.",
+      "solution": "Wniosek: Obejście zamiast naprawy.\nSprawdzenie: Konfiguracja instancji.\nOdbiór: NAT i instancje prywatne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Flow Logs nieskonfigurowane — przygotuj analizę i test poprawki.\nNowy moduł VPC nie tworzy Flow Logs — brak dowodów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obserwowalność.",
+      "solution": "Wniosek: Brak obserwowalności.\nSprawdzenie: Konfiguracja VPC.\nOdbiór: Flow Logs w module.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy wdrożenia tylko ALB — przygotuj analizę i test poprawki.\nPipeline sprawdza tylko /health przez ALB.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: ALB OK.",
+      "solution": "Wniosek: Brak testów ścieżek zależności.\nSprawdzenie: Definicja testów.\nOdbiór: Readiness z bazą + Reachability Analyzer.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Readiness bez bazy — przygotuj analizę i test poprawki.\nALB uznaje cele za zdrowe mimo braku bazy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 10/10.",
+      "solution": "Wniosek: Health check niesprawdzający zależności.\nSprawdzenie: Endpoint health.\nOdbiór: Readiness z bazą (z rozwagą).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Allowlista partnera — przygotuj analizę i test poprawki.\nPo naprawie NAT partner odrzuca żądania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 198.51.100.20.",
+      "solution": "Wniosek: Nowy EIP NAT nie jest na liście partnera.\nSprawdzenie: Adres wyjściowy.\nOdbiór: Zgłoszenie EIP NAT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NAT jeden dla dwóch AZ — przygotuj analizę i test poprawki.\nPo naprawie działa w AZ-a, w AZ-b nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. HA.",
+      "solution": "Wniosek: Trasa AZ-b do NAT w AZ-a usunięta/zła.\nSprawdzenie: Tablice obu AZ.\nOdbiór: NAT i trasa per AZ.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reachability wskazuje NACL — przygotuj analizę i test poprawki.\nAnaliza ścieżki app → db pokazuje blokadę w NACL egress.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Narzędzie.",
+      "solution": "Wniosek: Brak reguły odpowiedzi.\nSprawdzenie: Wynik analizy.\nOdbiór: Reguła 1024–65535.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS do RDS działa, połączenie nie — przygotuj analizę i test poprawki.\ngetent hosts rds… zwraca adres, nc timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Warstwy.",
+      "solution": "Wniosek: Sieć (SG/NACL), nie DNS.\nSprawdzenie: nc, Flow Logs.\nOdbiór: Poprawa reguł.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zły kierunek analizy — przygotuj analizę i test poprawki.\nZespół analizuje SG aplikacji (egress otwarty) zamiast bazy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obie strony.",
+      "solution": "Wniosek: Pominięcie strony celu.\nSprawdzenie: Przegląd obu stron.\nOdbiór: Analiza hop po hopie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Restart instancji — przygotuj analizę i test poprawki.\nPo restarcie instancji nic się nie zmieniło, logi zniknęły.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dowody.",
+      "solution": "Wniosek: Restart nie dotyka sieci VPC.\nSprawdzenie: Historia działań.\nOdbiór: Diagnoza przed restartem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Post-mortem z jedną przyczyną — przygotuj analizę i test poprawki.\nRaport wskazuje tylko „błąd SG”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium.",
+      "solution": "Wniosek: Cztery przyczyny, raport niekompletny.\nSprawdzenie: Oś czasu etapów.\nOdbiór: Pełna lista przyczyn i luk w testach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Macierz stanu zastanego: ALB OK, DB FAIL, Internet FAIL. Jakie elementy architektury możesz od razu wykluczyć i jakie dwie ścieżki zbadasz osobno?",
+      "hint": "Działająca ścieżka.",
+      "solution": "ALB → EC2 działa → wykluczone: IGW, podsieć publiczna i jej trasa, SG ALB i SG EC2 (inbound 8080), aplikacja na EC2. Osobno: EC2 → Internet (trasa podsieci app, NAT, IGW) i EC2 → RDS (SG bazy, NACL obu podsieci)."
+    },
+    {
+      "prompt": "Dowód e1: 203.0.113.50 from 10.0.11.10 via 10.255.0.2 dev vpc-igw table 102 ; oifname \"igw-net\" ip saddr 10.0.0.0/16 ip saddr != @eips counter packets 2 bytes 120 drop comment \"brak publicznego IP\". Wyjaśnij i zaproponuj poprawkę; dlaczego przypisanie EIP instancjom nie jest dobrą poprawką?",
+      "hint": "Rola podsieci.",
+      "solution": "Tablica app kieruje 0.0.0.0/0 do IGW, a IGW odrzuca pakiety z adresów bez publicznego odpowiednika (licznik reguły). Poprawka: 0.0.0.0/0 → NAT (w podsieci publicznej). EIP dla instancji wystawiłoby aplikację bezpośrednio do Internetu (ominięcie ALB, większa powierzchnia ataku) i zmieniło adresy wyjściowe przy skalowaniu."
+    },
+    {
+      "prompt": "Etap 1: trasa app → NAT (10.0.11.20), Internet dalej FAIL. Dowód e2: „203.0.113.50 from 10.0.11.20 via 10.0.11.20 dev br-app table 102”. Co się dzieje z ruchem i jak to wygląda w prawdziwym AWS?",
+      "hint": "Tablica podsieci NAT.",
+      "solution": "NAT stoi w podsieci app; jego ruch do Internetu trafia do routera z interfejsu br-app → tablica app → 0.0.0.0/0 → NAT, czyli z powrotem do NAT (pętla). W AWS NAT w podsieci, której tablica nie ma trasy do IGW, nie ma wyjścia (ruch ginie; brak błędu przy tworzeniu NAT). Poprawka: NAT w podsieci publicznej z EIP."
+    },
+    {
+      "prompt": "Dowód e3: ip saddr 10.0.99.0/24 tcp dport 5432 counter packets 0 bytes 0 accept comment \"sg-db 5432 z sg-old-app\" | counter packets 6 bytes 360 comment \"sg-db odrzucone\". Odczytaj liczniki i napisz poprawną regułę SG (Terraform) dla bazy.",
+      "hint": "packets 0 vs odrzucone.",
+      "solution": "Reguła dla 10.0.99.0/24 nie złapała żadnego pakietu (packets 0), a licznik odrzuceń rósł — pakiety EC2 (10.0.11.10) nie pasowały do żadnej reguły. Terraform: aws_vpc_security_group_ingress_rule z security_group_id = sg-db, referenced_security_group_id = sg-app, tcp 5432."
+    },
+    {
+      "prompt": "Dowód e4: ip daddr 10.0.11.0/24 tcp sport 5432 tcp dport 5432 counter packets 0 bytes 0 accept comment \"db out 100 allow 5432\" | counter packets 3 bytes 180 drop comment \"db out * deny\". Dlaczego baza nie odpowiadała mimo poprawnej SG i jak potwierdziłbyś to w Flow Logs?",
+      "hint": "Odpowiedź na port efemeryczny.",
+      "solution": "Reguła egress NACL db wpuszczała tylko pakiety z dport 5432, a odpowiedź bazy idzie na port efemeryczny EC2 → * deny (licznik). Flow Logs ENI RDS: rekord app:efemeryczny → db:5432 ACCEPT oraz db:5432 → app:efemeryczny REJECT. Poprawka: egress tcp 1024–65535 do podsieci app."
+    },
+    {
+      "prompt": "Ułóż raport post-mortem incydentu (oś: objaw, wpływ, cztery przyczyny, dowody, naprawy, działania zapobiegawcze).",
+      "hint": "Wszystkie etapy laboratorium.",
+      "solution": "Objaw: akcje kończą się błędem po 30 s; wpływ: brak zapisu danych i wysyłki maili. Przyczyny (z migracji modułu Terraform): 1) rt-app → IGW, 2) NAT w podsieci prywatnej, 3) SG bazy od starego źródła, 4) NACL db bez efemerycznych. Dowody: e1–e4 i macierze po etapach. Naprawy w module. Zapobieganie: Reachability Analyzer w pipeline, readiness z bazą, Flow Logs w module, Config rules, connectionTimeout 3 s."
+    },
+    {
+      "prompt": "Napisz zestaw testów infrastruktury do uruchomienia po terraform apply (5 testów z oczekiwanym wynikiem).",
+      "hint": "Ścieżki i izolacja.",
+      "solution": "1) Reachability: ALB → app:8080 — znaleziona. 2) app → RDS:5432 — znaleziona. 3) app → IGW przez NAT (ścieżka do Internetu) — znaleziona. 4) RDS → Internet — NIE znaleziona (izolacja). 5) Internet → app:8080 bezpośrednio (z pominięciem ALB) — NIE znaleziona. Plus test aplikacji: readiness zwraca UP (baza osiągalna)."
+    },
+    {
+      "prompt": "Gdyby po etapie 2 zespół zamiast SG naprawił najpierw NACL, jaka byłaby macierz i co by to pokazało?",
+      "hint": "Kolejność przyczyn.",
+      "solution": "Macierz bez zmian dla bazy (FAIL) — SG nadal odrzuca zapytanie. Flow Logs: REJECT inbound (SG). Wniosek: przy wielu przyczynach poprawka „niewłaściwej kolejności” daje zero zmiany objawu — nie należy jej wycofywać, tylko szukać kolejnej przyczyny (każda poprawka musi być uzasadniona dowodem, nie objawem)."
+    },
+    {
+      "prompt": "Aplikacja Spring w tym incydencie zawieszała akcje na 30 s. Zaproponuj zmiany w aplikacji, które skróciłyby diagnozę i zmniejszyły wpływ.",
+      "hint": "Timeouty, health, logi.",
+      "solution": "HikariCP connectionTimeout 3 s, connectTimeout/socketTimeout sterownika; klient HTTP z connectTimeout 2 s i deadline; readiness z bazą (ALB wyłącza cele zamiast przyjmować ruch, którego nie obsłużą) — z rozwagą, by nie kaskadować; log startowy z testem połączenia do bazy i kluczowych API (adres, port, czas, wyjątek); metryki puli (hikaricp_connections_pending) z alertem."
+    },
+    {
+      "prompt": "Porównaj diagnozę tego incydentu w lokalnym symulatorze i w prawdziwym AWS: jakie narzędzia odpowiadają liczniki nftables, ip route get i tcpdump?",
+      "hint": "Mapowanie narzędzi.",
+      "solution": "Liczniki reguł nftables (SG/NACL/IGW) ↔ VPC Flow Logs (ACCEPT/REJECT na ENI) i metryki NAT (ErrorPortAllocation, PacketsDropCount). ip route get z iif ↔ describe-route-tables + Reachability Analyzer (ścieżka hop po hopie). tcpdump ↔ VPC Traffic Mirroring (rzadko) lub tcpdump na instancji EC2 (tylko po jej stronie). Symulator pokazuje mechanizm, AWS — te same zjawiska przez API i logi."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Trasa app do IGW — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NAT bez trasy do IGW (podsieć prywatna)",
+        "B": "NACL odrzuca odpowiedzi",
+        "C": "rt-app 0.0.0.0/0 → IGW",
+        "D": "Reguła SG bazy od starego zakresu/SG"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: etap 0.",
+      "code": "Instancje aplikacji bez publicznych IP nie wychodzą do Internetu."
+    },
+    {
+      "question": "Trasa app do IGW — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Podsieć NAT i jej tablica",
+        "B": "Flow Logs ACCEPT in + REJECT out",
+        "C": "Reguły SG, Flow Logs REJECT inbound",
+        "D": "Tablica podsieci, licznik/Flow Logs IGW"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 0.",
+      "code": "Instancje aplikacji bez publicznych IP nie wychodzą do Internetu."
+    },
+    {
+      "question": "Trasa app do IGW — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "egress 1024–65535",
+        "B": "0.0.0.0/0 → NAT",
+        "C": "Odwołanie do SG aplikacji",
+        "D": "NAT w podsieci publicznej z EIP"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 0.",
+      "code": "Instancje aplikacji bez publicznych IP nie wychodzą do Internetu."
+    },
+    {
+      "question": "NAT w podsieci prywatnej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NAT bez trasy do IGW (podsieć prywatna)",
+        "B": "rt-app 0.0.0.0/0 → IGW",
+        "C": "Reguła SG bazy od starego zakresu/SG",
+        "D": "NACL odrzuca odpowiedzi"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: etap 1.",
+      "code": "Po zmianie trasy na NAT Internet dalej nie działa, NAT „available”."
+    },
+    {
+      "question": "NAT w podsieci prywatnej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Flow Logs ACCEPT in + REJECT out",
+        "B": "Podsieć NAT i jej tablica",
+        "C": "Tablica podsieci, licznik/Flow Logs IGW",
+        "D": "Reguły SG, Flow Logs REJECT inbound"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 1.",
+      "code": "Po zmianie trasy na NAT Internet dalej nie działa, NAT „available”."
+    },
+    {
+      "question": "NAT w podsieci prywatnej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "egress 1024–65535",
+        "B": "Odwołanie do SG aplikacji",
+        "C": "NAT w podsieci publicznej z EIP",
+        "D": "0.0.0.0/0 → NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 1.",
+      "code": "Po zmianie trasy na NAT Internet dalej nie działa, NAT „available”."
+    },
+    {
+      "question": "SG bazy ze starym źródłem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL odrzuca odpowiedzi",
+        "B": "NAT bez trasy do IGW (podsieć prywatna)",
+        "C": "rt-app 0.0.0.0/0 → IGW",
+        "D": "Reguła SG bazy od starego zakresu/SG"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: etap 2.",
+      "code": "Po migracji aplikacja nie łączy się z RDS."
+    },
+    {
+      "question": "SG bazy ze starym źródłem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG, Flow Logs REJECT inbound",
+        "B": "Flow Logs ACCEPT in + REJECT out",
+        "C": "Tablica podsieci, licznik/Flow Logs IGW",
+        "D": "Podsieć NAT i jej tablica"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 2.",
+      "code": "Po migracji aplikacja nie łączy się z RDS."
+    },
+    {
+      "question": "SG bazy ze starym źródłem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NAT w podsieci publicznej z EIP",
+        "B": "0.0.0.0/0 → NAT",
+        "C": "Odwołanie do SG aplikacji",
+        "D": "egress 1024–65535"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 2.",
+      "code": "Po migracji aplikacja nie łączy się z RDS."
+    },
+    {
+      "question": "NACL bazy bez efemerycznych — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACL odrzuca odpowiedzi",
+        "B": "Reguła SG bazy od starego zakresu/SG",
+        "C": "rt-app 0.0.0.0/0 → IGW",
+        "D": "NAT bez trasy do IGW (podsieć prywatna)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: etap 3.",
+      "code": "Po poprawce SG baza nadal milczy."
+    },
+    {
+      "question": "NACL bazy bez efemerycznych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci, licznik/Flow Logs IGW",
+        "B": "Flow Logs ACCEPT in + REJECT out",
+        "C": "Podsieć NAT i jej tablica",
+        "D": "Reguły SG, Flow Logs REJECT inbound"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: etap 3.",
+      "code": "Po poprawce SG baza nadal milczy."
+    },
+    {
+      "question": "NACL bazy bez efemerycznych — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NAT w podsieci publicznej z EIP",
+        "B": "0.0.0.0/0 → NAT",
+        "C": "Odwołanie do SG aplikacji",
+        "D": "egress 1024–65535"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: etap 3.",
+      "code": "Po poprawce SG baza nadal milczy."
+    },
+    {
+      "question": "30 s na każdą akcję — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślny connectionTimeout HikariCP i blokada sieci",
+        "B": "rt-app 0.0.0.0/0 → IGW",
+        "C": "NAT bez trasy do IGW (podsieć prywatna)",
+        "D": "Reguła SG bazy od starego zakresu/SG"
+      },
+      "correct": "A",
+      "explanation": "Aplikacja.",
+      "code": "Każda akcja kończy się błędem po 30 s."
+    },
+    {
+      "question": "30 s na każdą akcję — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG, Flow Logs REJECT inbound",
+        "B": "Podsieć NAT i jej tablica",
+        "C": "Tablica podsieci, licznik/Flow Logs IGW",
+        "D": "Logi wyjątków"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Aplikacja.",
+      "code": "Każda akcja kończy się błędem po 30 s."
+    },
+    {
+      "question": "30 s na każdą akcję — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odwołanie do SG aplikacji",
+        "B": "NAT w podsieci publicznej z EIP",
+        "C": "connectionTimeout 3 s + naprawa sieci",
+        "D": "0.0.0.0/0 → NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Aplikacja.",
+      "code": "Każda akcja kończy się błędem po 30 s."
+    },
+    {
+      "question": "Wycofanie poprawki SG — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła SG bazy od starego zakresu/SG",
+        "B": "Druga przyczyna (NACL) maskowała efekt",
+        "C": "rt-app 0.0.0.0/0 → IGW",
+        "D": "NAT bez trasy do IGW (podsieć prywatna)"
+      },
+      "correct": "B",
+      "explanation": "Wiele przyczyn.",
+      "code": "Zespół wycofał poprawkę SG, bo „nie pomogła”."
+    },
+    {
+      "question": "Wycofanie poprawki SG — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Podsieć NAT i jej tablica",
+        "B": "Reguły SG, Flow Logs REJECT inbound",
+        "C": "Tablica podsieci, licznik/Flow Logs IGW",
+        "D": "Dowody po każdym etapie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wiele przyczyn.",
+      "code": "Zespół wycofał poprawkę SG, bo „nie pomogła”."
+    },
+    {
+      "question": "Wycofanie poprawki SG — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NAT w podsieci publicznej z EIP",
+        "B": "Odwołanie do SG aplikacji",
+        "C": "Naprawa obu, weryfikacja macierzą",
+        "D": "0.0.0.0/0 → NAT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wiele przyczyn.",
+      "code": "Zespół wycofał poprawkę SG, bo „nie pomogła”."
+    },
+    {
+      "question": "Drift po apply — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Poprawki tylko w konsoli",
+        "B": "rt-app 0.0.0.0/0 → IGW",
+        "C": "Reguła SG bazy od starego zakresu/SG",
+        "D": "NAT bez trasy do IGW (podsieć prywatna)"
+      },
+      "correct": "A",
+      "explanation": "IaC.",
+      "code": "Po kolejnym terraform apply błędy wróciły."
+    },
+    {
+      "question": "Drift po apply — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci, licznik/Flow Logs IGW",
+        "B": "terraform plan",
+        "C": "Reguły SG, Flow Logs REJECT inbound",
+        "D": "Podsieć NAT i jej tablica"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. IaC.",
+      "code": "Po kolejnym terraform apply błędy wróciły."
+    },
+    {
+      "question": "Drift po apply — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odwołanie do SG aplikacji",
+        "B": "0.0.0.0/0 → NAT",
+        "C": "NAT w podsieci publicznej z EIP",
+        "D": "Poprawki w kodzie modułu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. IaC.",
+      "code": "Po kolejnym terraform apply błędy wróciły."
+    },
+    {
+      "question": "Wszystko otwarte — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NAT bez trasy do IGW (podsieć prywatna)",
+        "B": "Reguła SG bazy od starego zakresu/SG",
+        "C": "Brak diagnozy przyczyn",
+        "D": "rt-app 0.0.0.0/0 → IGW"
+      },
+      "correct": "C",
+      "explanation": "Antywzorzec.",
+      "code": "Incydent „rozwiązano” przez 0.0.0.0/0 i allow all."
+    },
+    {
+      "question": "Wszystko otwarte — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Audyt Security Hub/Config",
+        "B": "Tablica podsieci, licznik/Flow Logs IGW",
+        "C": "Reguły SG, Flow Logs REJECT inbound",
+        "D": "Podsieć NAT i jej tablica"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Antywzorzec.",
+      "code": "Incydent „rozwiązano” przez 0.0.0.0/0 i allow all."
+    },
+    {
+      "question": "Wszystko otwarte — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NAT w podsieci publicznej z EIP",
+        "B": "Precyzyjne reguły i cofnięcie otwarć",
+        "C": "Odwołanie do SG aplikacji",
+        "D": "0.0.0.0/0 → NAT"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Antywzorzec.",
+      "code": "Incydent „rozwiązano” przez 0.0.0.0/0 i allow all."
+    },
+    {
+      "question": "Baza z trasą do NAT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "rt-app 0.0.0.0/0 → IGW",
+        "B": "NAT bez trasy do IGW (podsieć prywatna)",
+        "C": "Niepotrzebne wyjście bazy na świat",
+        "D": "Reguła SG bazy od starego zakresu/SG"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: db_isolated.",
+      "code": "Podsieć db dostała 0.0.0.0/0 → NAT „na wszelki wypadek”."
+    },
+    {
+      "question": "Baza z trasą do NAT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Podsieć NAT i jej tablica",
+        "B": "Reguły SG, Flow Logs REJECT inbound",
+        "C": "Tablica podsieci, licznik/Flow Logs IGW",
+        "D": "Tablica podsieci db"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: db_isolated.",
+      "code": "Podsieć db dostała 0.0.0.0/0 → NAT „na wszelki wypadek”."
+    },
+    {
+      "question": "Baza z trasą do NAT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak trasy domyślnej",
+        "B": "0.0.0.0/0 → NAT",
+        "C": "NAT w podsieci publicznej z EIP",
+        "D": "Odwołanie do SG aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: db_isolated.",
+      "code": "Podsieć db dostała 0.0.0.0/0 → NAT „na wszelki wypadek”."
+    },
+    {
+      "question": "Publiczny IP dla aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "rt-app 0.0.0.0/0 → IGW",
+        "B": "Obejście zamiast naprawy",
+        "C": "NAT bez trasy do IGW (podsieć prywatna)",
+        "D": "Reguła SG bazy od starego zakresu/SG"
+      },
+      "correct": "B",
+      "explanation": "Ekspozycja.",
+      "code": "Zamiast naprawić NAT, przypisano EIP instancjom aplikacji."
+    },
+    {
+      "question": "Publiczny IP dla aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG, Flow Logs REJECT inbound",
+        "B": "Podsieć NAT i jej tablica",
+        "C": "Tablica podsieci, licznik/Flow Logs IGW",
+        "D": "Konfiguracja instancji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ekspozycja.",
+      "code": "Zamiast naprawić NAT, przypisano EIP instancjom aplikacji."
+    },
+    {
+      "question": "Publiczny IP dla aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odwołanie do SG aplikacji",
+        "B": "NAT i instancje prywatne",
+        "C": "NAT w podsieci publicznej z EIP",
+        "D": "0.0.0.0/0 → NAT"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ekspozycja.",
+      "code": "Zamiast naprawić NAT, przypisano EIP instancjom aplikacji."
+    },
+    {
+      "question": "Flow Logs nieskonfigurowane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak obserwowalności",
+        "B": "rt-app 0.0.0.0/0 → IGW",
+        "C": "NAT bez trasy do IGW (podsieć prywatna)",
+        "D": "Reguła SG bazy od starego zakresu/SG"
+      },
+      "correct": "A",
+      "explanation": "Obserwowalność.",
+      "code": "Nowy moduł VPC nie tworzy Flow Logs — brak dowodów."
+    },
+    {
+      "question": "Flow Logs nieskonfigurowane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG, Flow Logs REJECT inbound",
+        "B": "Tablica podsieci, licznik/Flow Logs IGW",
+        "C": "Konfiguracja VPC",
+        "D": "Podsieć NAT i jej tablica"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obserwowalność.",
+      "code": "Nowy moduł VPC nie tworzy Flow Logs — brak dowodów."
+    },
+    {
+      "question": "Flow Logs nieskonfigurowane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odwołanie do SG aplikacji",
+        "B": "0.0.0.0/0 → NAT",
+        "C": "NAT w podsieci publicznej z EIP",
+        "D": "Flow Logs w module"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obserwowalność.",
+      "code": "Nowy moduł VPC nie tworzy Flow Logs — brak dowodów."
+    },
+    {
+      "question": "Testy wdrożenia tylko ALB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak testów ścieżek zależności",
+        "B": "rt-app 0.0.0.0/0 → IGW",
+        "C": "Reguła SG bazy od starego zakresu/SG",
+        "D": "NAT bez trasy do IGW (podsieć prywatna)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: ALB OK.",
+      "code": "Pipeline sprawdza tylko /health przez ALB."
+    },
+    {
+      "question": "Testy wdrożenia tylko ALB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Podsieć NAT i jej tablica",
+        "B": "Definicja testów",
+        "C": "Tablica podsieci, licznik/Flow Logs IGW",
+        "D": "Reguły SG, Flow Logs REJECT inbound"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: ALB OK.",
+      "code": "Pipeline sprawdza tylko /health przez ALB."
+    },
+    {
+      "question": "Testy wdrożenia tylko ALB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NAT w podsieci publicznej z EIP",
+        "B": "0.0.0.0/0 → NAT",
+        "C": "Readiness z bazą + Reachability Analyzer",
+        "D": "Odwołanie do SG aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: ALB OK.",
+      "code": "Pipeline sprawdza tylko /health przez ALB."
+    },
+    {
+      "question": "Readiness bez bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła SG bazy od starego zakresu/SG",
+        "B": "NAT bez trasy do IGW (podsieć prywatna)",
+        "C": "Health check niesprawdzający zależności",
+        "D": "rt-app 0.0.0.0/0 → IGW"
+      },
+      "correct": "C",
+      "explanation": "10/10.",
+      "code": "ALB uznaje cele za zdrowe mimo braku bazy."
+    },
+    {
+      "question": "Readiness bez bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci, licznik/Flow Logs IGW",
+        "B": "Endpoint health",
+        "C": "Podsieć NAT i jej tablica",
+        "D": "Reguły SG, Flow Logs REJECT inbound"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 10/10.",
+      "code": "ALB uznaje cele za zdrowe mimo braku bazy."
+    },
+    {
+      "question": "Readiness bez bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Readiness z bazą (z rozwagą)",
+        "B": "Odwołanie do SG aplikacji",
+        "C": "NAT w podsieci publicznej z EIP",
+        "D": "0.0.0.0/0 → NAT"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 10/10.",
+      "code": "ALB uznaje cele za zdrowe mimo braku bazy."
+    },
+    {
+      "question": "Allowlista partnera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła SG bazy od starego zakresu/SG",
+        "B": "NAT bez trasy do IGW (podsieć prywatna)",
+        "C": "rt-app 0.0.0.0/0 → IGW",
+        "D": "Nowy EIP NAT nie jest na liście partnera"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: 198.51.100.20.",
+      "code": "Po naprawie NAT partner odrzuca żądania."
+    },
+    {
+      "question": "Allowlista partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci, licznik/Flow Logs IGW",
+        "B": "Podsieć NAT i jej tablica",
+        "C": "Reguły SG, Flow Logs REJECT inbound",
+        "D": "Adres wyjściowy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 198.51.100.20.",
+      "code": "Po naprawie NAT partner odrzuca żądania."
+    },
+    {
+      "question": "Allowlista partnera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgłoszenie EIP NAT",
+        "B": "NAT w podsieci publicznej z EIP",
+        "C": "0.0.0.0/0 → NAT",
+        "D": "Odwołanie do SG aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 198.51.100.20.",
+      "code": "Po naprawie NAT partner odrzuca żądania."
+    },
+    {
+      "question": "NAT jeden dla dwóch AZ — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NAT bez trasy do IGW (podsieć prywatna)",
+        "B": "Trasa AZ-b do NAT w AZ-a usunięta/zła",
+        "C": "Reguła SG bazy od starego zakresu/SG",
+        "D": "rt-app 0.0.0.0/0 → IGW"
+      },
+      "correct": "B",
+      "explanation": "HA.",
+      "code": "Po naprawie działa w AZ-a, w AZ-b nie."
+    },
+    {
+      "question": "NAT jeden dla dwóch AZ — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły SG, Flow Logs REJECT inbound",
+        "B": "Podsieć NAT i jej tablica",
+        "C": "Tablice obu AZ",
+        "D": "Tablica podsieci, licznik/Flow Logs IGW"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. HA.",
+      "code": "Po naprawie działa w AZ-a, w AZ-b nie."
+    },
+    {
+      "question": "NAT jeden dla dwóch AZ — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odwołanie do SG aplikacji",
+        "B": "NAT w podsieci publicznej z EIP",
+        "C": "0.0.0.0/0 → NAT",
+        "D": "NAT i trasa per AZ"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. HA.",
+      "code": "Po naprawie działa w AZ-a, w AZ-b nie."
+    },
+    {
+      "question": "Reachability wskazuje NACL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "rt-app 0.0.0.0/0 → IGW",
+        "B": "Brak reguły odpowiedzi",
+        "C": "NAT bez trasy do IGW (podsieć prywatna)",
+        "D": "Reguła SG bazy od starego zakresu/SG"
+      },
+      "correct": "B",
+      "explanation": "Narzędzie.",
+      "code": "Analiza ścieżki app → db pokazuje blokadę w NACL egress."
+    },
+    {
+      "question": "Reachability wskazuje NACL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Podsieć NAT i jej tablica",
+        "B": "Tablica podsieci, licznik/Flow Logs IGW",
+        "C": "Wynik analizy",
+        "D": "Reguły SG, Flow Logs REJECT inbound"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Narzędzie.",
+      "code": "Analiza ścieżki app → db pokazuje blokadę w NACL egress."
+    },
+    {
+      "question": "Reachability wskazuje NACL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła 1024–65535",
+        "B": "Odwołanie do SG aplikacji",
+        "C": "NAT w podsieci publicznej z EIP",
+        "D": "0.0.0.0/0 → NAT"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Narzędzie.",
+      "code": "Analiza ścieżki app → db pokazuje blokadę w NACL egress."
+    },
+    {
+      "question": "DNS do RDS działa, połączenie nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NAT bez trasy do IGW (podsieć prywatna)",
+        "B": "rt-app 0.0.0.0/0 → IGW",
+        "C": "Reguła SG bazy od starego zakresu/SG",
+        "D": "Sieć (SG/NACL), nie DNS"
+      },
+      "correct": "D",
+      "explanation": "Warstwy.",
+      "code": "getent hosts rds… zwraca adres, nc timeout."
+    },
+    {
+      "question": "DNS do RDS działa, połączenie nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "nc, Flow Logs",
+        "B": "Tablica podsieci, licznik/Flow Logs IGW",
+        "C": "Reguły SG, Flow Logs REJECT inbound",
+        "D": "Podsieć NAT i jej tablica"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Warstwy.",
+      "code": "getent hosts rds… zwraca adres, nc timeout."
+    },
+    {
+      "question": "DNS do RDS działa, połączenie nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NAT w podsieci publicznej z EIP",
+        "B": "Poprawa reguł",
+        "C": "Odwołanie do SG aplikacji",
+        "D": "0.0.0.0/0 → NAT"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Warstwy.",
+      "code": "getent hosts rds… zwraca adres, nc timeout."
+    },
+    {
+      "question": "Zły kierunek analizy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NAT bez trasy do IGW (podsieć prywatna)",
+        "B": "Reguła SG bazy od starego zakresu/SG",
+        "C": "Pominięcie strony celu",
+        "D": "rt-app 0.0.0.0/0 → IGW"
+      },
+      "correct": "C",
+      "explanation": "Obie strony.",
+      "code": "Zespół analizuje SG aplikacji (egress otwarty) zamiast bazy."
+    },
+    {
+      "question": "Zły kierunek analizy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci, licznik/Flow Logs IGW",
+        "B": "Przegląd obu stron",
+        "C": "Podsieć NAT i jej tablica",
+        "D": "Reguły SG, Flow Logs REJECT inbound"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obie strony.",
+      "code": "Zespół analizuje SG aplikacji (egress otwarty) zamiast bazy."
+    },
+    {
+      "question": "Zły kierunek analizy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Analiza hop po hopie",
+        "B": "0.0.0.0/0 → NAT",
+        "C": "NAT w podsieci publicznej z EIP",
+        "D": "Odwołanie do SG aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obie strony.",
+      "code": "Zespół analizuje SG aplikacji (egress otwarty) zamiast bazy."
+    },
+    {
+      "question": "Restart instancji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NAT bez trasy do IGW (podsieć prywatna)",
+        "B": "Reguła SG bazy od starego zakresu/SG",
+        "C": "Restart nie dotyka sieci VPC",
+        "D": "rt-app 0.0.0.0/0 → IGW"
+      },
+      "correct": "C",
+      "explanation": "Dowody.",
+      "code": "Po restarcie instancji nic się nie zmieniło, logi zniknęły."
+    },
+    {
+      "question": "Restart instancji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci, licznik/Flow Logs IGW",
+        "B": "Reguły SG, Flow Logs REJECT inbound",
+        "C": "Podsieć NAT i jej tablica",
+        "D": "Historia działań"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dowody.",
+      "code": "Po restarcie instancji nic się nie zmieniło, logi zniknęły."
+    },
+    {
+      "question": "Restart instancji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Diagnoza przed restartem",
+        "B": "Odwołanie do SG aplikacji",
+        "C": "NAT w podsieci publicznej z EIP",
+        "D": "0.0.0.0/0 → NAT"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dowody.",
+      "code": "Po restarcie instancji nic się nie zmieniło, logi zniknęły."
+    },
+    {
+      "question": "Post-mortem z jedną przyczyną — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "rt-app 0.0.0.0/0 → IGW",
+        "B": "NAT bez trasy do IGW (podsieć prywatna)",
+        "C": "Cztery przyczyny, raport niekompletny",
+        "D": "Reguła SG bazy od starego zakresu/SG"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Raport wskazuje tylko „błąd SG”."
+    },
+    {
+      "question": "Post-mortem z jedną przyczyną — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tablica podsieci, licznik/Flow Logs IGW",
+        "B": "Oś czasu etapów",
+        "C": "Reguły SG, Flow Logs REJECT inbound",
+        "D": "Podsieć NAT i jej tablica"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium.",
+      "code": "Raport wskazuje tylko „błąd SG”."
+    },
+    {
+      "question": "Post-mortem z jedną przyczyną — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NAT w podsieci publicznej z EIP",
+        "B": "Odwołanie do SG aplikacji",
+        "C": "0.0.0.0/0 → NAT",
+        "D": "Pełna lista przyczyn i luk w testach"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium.",
+      "code": "Raport wskazuje tylko „błąd SG”."
+    },
+    {
+      "question": "Co wyklucza fakt, że ALB → EC2 działa?",
+      "options": {
+        "A": "Problemy z bazą",
+        "B": "Nic",
+        "C": "Problemy z IGW, podsiecią publiczną, SG ALB→EC2 i aplikacją",
+        "D": "Problemy z NAT"
+      },
+      "correct": "C",
+      "explanation": "Wspólne elementy."
+    },
+    {
+      "question": "Dlaczego trasa app → IGW nie daje Internetu?",
+      "options": {
+        "A": "SG blokuje",
+        "B": "Instancje nie mają publicznych IP, IGW nie mapuje ich adresów",
+        "C": "Brak DNS",
+        "D": "IGW jest wyłączony"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: etap 0."
+    },
+    {
+      "question": "Gdzie musi stać NAT Gateway?",
+      "options": {
+        "A": "Poza VPC",
+        "B": "W podsieci bazy",
+        "C": "W podsieci prywatnej",
+        "D": "W podsieci publicznej (z trasą do IGW) z EIP"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: etap 1–2."
+    },
+    {
+      "question": "Czy stan NAT „available” dowodzi, że ruch przechodzi?",
+      "options": {
+        "A": "Nie",
+        "B": "Tylko w jednej AZ",
+        "C": "Tylko dla UDP",
+        "D": "Tak"
+      },
+      "correct": "A",
+      "explanation": "Konfiguracja podsieci."
+    },
+    {
+      "question": "Co oznaczało w laboratorium „via 10.0.11.20” dla ruchu z NAT 10.0.11.20?",
+      "options": {
+        "A": "Trasę do bazy",
+        "B": "Trasę do IGW",
+        "C": "Poprawne wyjście",
+        "D": "Pętlę — NAT kierował ruch do samego siebie"
+      },
+      "correct": "D",
+      "explanation": "Dowód e2."
+    },
+    {
+      "question": "Jaki adres widzi Internet po naprawie?",
+      "options": {
+        "A": "Adres RDS",
+        "B": "EIP NAT Gateway",
+        "C": "Adres prywatny EC2",
+        "D": "EIP ALB"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaka była pierwsza przyczyna braku połączenia z bazą?",
+      "options": {
+        "A": "NACL",
+        "B": "DNS",
+        "C": "SG bazy z regułą od złego źródła",
+        "D": "Hasło"
+      },
+      "correct": "C",
+      "explanation": "Etap 2."
+    },
+    {
+      "question": "Jaka była druga przyczyna braku połączenia z bazą?",
+      "options": {
+        "A": "NACL db bez portów efemerycznych w egress",
+        "B": "NAT",
+        "C": "SG aplikacji",
+        "D": "Trasa"
+      },
+      "correct": "A",
+      "explanation": "Etap 3."
+    },
+    {
+      "question": "Jak wyglądałyby Flow Logs ENI RDS po poprawce SG, przed poprawką NACL?",
+      "options": {
+        "A": "ACCEPT inbound i REJECT outbound",
+        "B": "Tylko REJECT inbound",
+        "C": "Brak rekordów",
+        "D": "Tylko ACCEPT"
+      },
+      "correct": "A",
+      "explanation": "10/09."
+    },
+    {
+      "question": "Czy podsieć db potrzebuje trasy domyślnej?",
+      "options": {
+        "A": "Tak, do IGW",
+        "B": "Nie (izolacja)",
+        "C": "Tak, do ALB",
+        "D": "Tak, do NAT"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: db_isolated FAIL."
+    },
+    {
+      "question": "Ile przyczyn usunięto w laboratorium?",
+      "options": {
+        "A": "2",
+        "B": "6",
+        "C": "4",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Trasa, NAT, SG, NACL."
+    },
+    {
+      "question": "Co weryfikuje każdy etap naprawy w laboratorium?",
+      "options": {
+        "A": "Tylko logi",
+        "B": "Tylko ALB",
+        "C": "Tylko DNS",
+        "D": "Macierz łączności (ALB, DB, Internet)"
+      },
+      "correct": "D",
+      "explanation": "Ten sam test."
+    },
+    {
+      "question": "Które narzędzie AWS automatyzuje test ścieżek po wdrożeniu?",
+      "options": {
+        "A": "X-Ray",
+        "B": "Inspector",
+        "C": "CloudTrail",
+        "D": "Reachability Analyzer"
+      },
+      "correct": "D",
+      "explanation": "Network insights."
+    },
+    {
+      "question": "Dlaczego poprawki trzeba robić w Terraform?",
+      "options": {
+        "A": "Nie trzeba",
+        "B": "Bo konsola jest płatna",
+        "C": "By kolejny apply nie przywrócił błędów (drift)",
+        "D": "Bo AWS wymaga"
+      },
+      "correct": "C",
+      "explanation": "IaC."
+    },
+    {
+      "question": "Dlaczego każda akcja trwała 30 s w opisie incydentu?",
+      "options": {
+        "A": "Idle timeout ALB",
+        "B": "Domyślny connectionTimeout HikariCP (30 s)",
+        "C": "Timeout NAT",
+        "D": "TTL DNS"
+      },
+      "correct": "B",
+      "explanation": "Pula."
+    },
+    {
+      "question": "Jaka reguła SG bazy jest poprawna?",
+      "options": {
+        "A": "5432 od SG aplikacji",
+        "B": "5432 od 0.0.0.0/0",
+        "C": "Wszystkie porty od VPC",
+        "D": "5432 od SG ALB"
+      },
+      "correct": "A",
+      "explanation": "Najmniejsze uprawnienia."
+    },
+    {
+      "question": "Jaka reguła NACL db egress jest poprawna?",
+      "options": {
+        "A": "all do 0.0.0.0/0",
+        "B": "Brak reguł",
+        "C": "tcp 1024–65535 do podsieci app",
+        "D": "tcp 5432 do podsieci app"
+      },
+      "correct": "C",
+      "explanation": "Odpowiedzi."
+    },
+    {
+      "question": "Co pokazał analizator dla stanu zastanego dla Internetu?",
+      "options": {
+        "A": "OK",
+        "B": "NAT w podsieci app: jej tablica nie ma trasy do IGW (pętla przez NAT)",
+        "C": "Brak trasy domyślnej",
+        "D": "IGW: instancja 10.0.11.10 nie ma publicznego IP/EIP"
+      },
+      "correct": "D",
+      "explanation": "Model."
+    },
+    {
+      "question": "Co pokazał analizator po etapie 3 dla bazy?",
+      "options": {
+        "A": "NACL db out: odpowiedź na port efemeryczny 40000 poza 5432–5432",
+        "B": "odpowiedź przepuszczona",
+        "C": "DNS",
+        "D": "SG bazy: 5432 tylko z 10.0.99.0/24"
+      },
+      "correct": "A",
+      "explanation": "Model."
+    },
+    {
+      "question": "Czy analizator zgadzał się z jądrem na wszystkich etapach?",
+      "options": {
+        "A": "Tylko dla bazy",
+        "B": "Tak",
+        "C": "Nie",
+        "D": "Tylko dla Internetu"
+      },
+      "correct": "B",
+      "explanation": "Asercje laboratorium."
+    },
+    {
+      "question": "Czy aplikacja na EC2 działa?",
+      "options": {
+        "A": "Nie wiadomo",
+        "B": "Tak — odpowiada przez ALB",
+        "C": "Tylko lokalnie",
+        "D": "Nie"
+      },
+      "correct": "B",
+      "explanation": "Macierz.",
+      "code": "Macierz stanu zastanego: ALB OK, DB FAIL, Internet FAIL. Jakie elementy architektury możesz od razu wykluczyć i jakie dwie ścieżki zbadasz osobno?"
+    },
+    {
+      "question": "Ile niezależnych ścieżek zbadać?",
+      "options": {
+        "A": "Dwie",
+        "B": "Zero",
+        "C": "Jedną",
+        "D": "Trzy"
+      },
+      "correct": "A",
+      "explanation": "DB i Internet.",
+      "code": "Macierz stanu zastanego: ALB OK, DB FAIL, Internet FAIL. Jakie elementy architektury możesz od razu wykluczyć i jakie dwie ścieżki zbadasz osobno?"
+    },
+    {
+      "question": "Kto odrzucił ruch?",
+      "options": {
+        "A": "NAT",
+        "B": "SG",
+        "C": "NACL",
+        "D": "IGW (brak publicznego IP)"
+      },
+      "correct": "D",
+      "explanation": "Licznik.",
+      "code": "Dowód e1: 203.0.113.50 from 10.0.11.10 via 10.255.0.2 dev vpc-igw table 102 ; oifname \"igw-net\" ip saddr 10.0.0.0/16 ip saddr != @eips counter packets 2 bytes 120 drop comment \"brak publicznego IP\". Wyjaśnij i zaproponuj poprawkę; dlaczego przypisanie EIP instancjom nie jest dobrą poprawką?"
+    },
+    {
+      "question": "Dlaczego nie EIP dla instancji?",
+      "options": {
+        "A": "AWS zabrania",
+        "B": "Nie działa",
+        "C": "Ekspozycja i ominięcie ALB",
+        "D": "Jest za drogi"
+      },
+      "correct": "C",
+      "explanation": "Architektura.",
+      "code": "Dowód e1: 203.0.113.50 from 10.0.11.10 via 10.255.0.2 dev vpc-igw table 102 ; oifname \"igw-net\" ip saddr 10.0.0.0/16 ip saddr != @eips counter packets 2 bytes 120 drop comment \"brak publicznego IP\". Wyjaśnij i zaproponuj poprawkę; dlaczego przypisanie EIP instancjom nie jest dobrą poprawką?"
+    },
+    {
+      "question": "Dokąd tablica app kierowała ruch NAT-u?",
+      "options": {
+        "A": "Do bazy",
+        "B": "Do samego NAT-u",
+        "C": "Do IGW",
+        "D": "Do ALB"
+      },
+      "correct": "B",
+      "explanation": "Pętla.",
+      "code": "Etap 1: trasa app → NAT (10.0.11.20), Internet dalej FAIL. Dowód e2: „203.0.113.50 from 10.0.11.20 via 10.0.11.20 dev br-app table 102”. Co się dzieje z ruchem i jak to wygląda w prawdziwym AWS?"
+    },
+    {
+      "question": "Czy AWS zablokuje utworzenie NAT w podsieci prywatnej?",
+      "options": {
+        "A": "Nie",
+        "B": "Tylko bez EIP",
+        "C": "Tak",
+        "D": "Tylko w jednej AZ"
+      },
+      "correct": "A",
+      "explanation": "Pułapka.",
+      "code": "Etap 1: trasa app → NAT (10.0.11.20), Internet dalej FAIL. Dowód e2: „203.0.113.50 from 10.0.11.20 via 10.0.11.20 dev br-app table 102”. Co się dzieje z ruchem i jak to wygląda w prawdziwym AWS?"
+    },
+    {
+      "question": "Ile pakietów złapała stara reguła?",
+      "options": {
+        "A": "3",
+        "B": "1",
+        "C": "0",
+        "D": "6"
+      },
+      "correct": "C",
+      "explanation": "Złe źródło.",
+      "code": "Dowód e3: ip saddr 10.0.99.0/24 tcp dport 5432 counter packets 0 bytes 0 accept comment \"sg-db 5432 z sg-old-app\" | counter packets 6 bytes 360 comment \"sg-db odrzucone\". Odczytaj liczniki i napisz poprawną regułę SG (Terraform) dla bazy."
+    },
+    {
+      "question": "Czym zastąpić CIDR w regule?",
+      "options": {
+        "A": "10.0.0.0/8",
+        "B": "Tagiem",
+        "C": "0.0.0.0/0",
+        "D": "Odwołaniem do SG aplikacji"
+      },
+      "correct": "D",
+      "explanation": "SG→SG.",
+      "code": "Dowód e3: ip saddr 10.0.99.0/24 tcp dport 5432 counter packets 0 bytes 0 accept comment \"sg-db 5432 z sg-old-app\" | counter packets 6 bytes 360 comment \"sg-db odrzucone\". Odczytaj liczniki i napisz poprawną regułę SG (Terraform) dla bazy."
+    },
+    {
+      "question": "Która reguła odrzuciła odpowiedzi?",
+      "options": {
+        "A": "db out 100 allow 5432",
+        "B": "SG bazy",
+        "C": "IGW",
+        "D": "db out * deny"
+      },
+      "correct": "D",
+      "explanation": "Licznik.",
+      "code": "Dowód e4: ip daddr 10.0.11.0/24 tcp sport 5432 tcp dport 5432 counter packets 0 bytes 0 accept comment \"db out 100 allow 5432\" | counter packets 3 bytes 180 drop comment \"db out * deny\". Dlaczego baza nie odpowiadała mimo poprawnej SG i jak potwierdziłbyś to w Flow Logs?"
+    },
+    {
+      "question": "Jak wyglądają Flow Logs?",
+      "options": {
+        "A": "ACCEPT inbound + REJECT outbound",
+        "B": "Brak rekordów",
+        "C": "Tylko ACCEPT",
+        "D": "REJECT inbound"
+      },
+      "correct": "A",
+      "explanation": "10/09.",
+      "code": "Dowód e4: ip daddr 10.0.11.0/24 tcp sport 5432 tcp dport 5432 counter packets 0 bytes 0 accept comment \"db out 100 allow 5432\" | counter packets 3 bytes 180 drop comment \"db out * deny\". Dlaczego baza nie odpowiadała mimo poprawnej SG i jak potwierdziłbyś to w Flow Logs?"
+    },
+    {
+      "question": "Ile przyczyn powinno być w raporcie?",
+      "options": {
+        "A": "3",
+        "B": "4",
+        "C": "1",
+        "D": "2"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Ułóż raport post-mortem incydentu (oś: objaw, wpływ, cztery przyczyny, dowody, naprawy, działania zapobiegawcze)."
+    },
+    {
+      "question": "Które działanie wykryłoby błędy przed użytkownikami?",
+      "options": {
+        "A": "Większy NAT",
+        "B": "Restart instancji",
+        "C": "Automatyczny test ścieżek po wdrożeniu",
+        "D": "Więcej logów aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Prewencja.",
+      "code": "Ułóż raport post-mortem incydentu (oś: objaw, wpływ, cztery przyczyny, dowody, naprawy, działania zapobiegawcze)."
+    },
+    {
+      "question": "Który test sprawdza izolację bazy?",
+      "options": {
+        "A": "app → NAT",
+        "B": "app → RDS",
+        "C": "ALB → app",
+        "D": "RDS → Internet: ścieżka nieznaleziona"
+      },
+      "correct": "D",
+      "explanation": "Oczekiwany FAIL.",
+      "code": "Napisz zestaw testów infrastruktury do uruchomienia po terraform apply (5 testów z oczekiwanym wynikiem)."
+    },
+    {
+      "question": "Czy test „Internet → app z pominięciem ALB” powinien przejść?",
+      "options": {
+        "A": "Tylko w nocy",
+        "B": "Nie",
+        "C": "Tak",
+        "D": "Tylko po HTTPS"
+      },
+      "correct": "B",
+      "explanation": "Prywatna podsieć.",
+      "code": "Napisz zestaw testów infrastruktury do uruchomienia po terraform apply (5 testów z oczekiwanym wynikiem)."
+    },
+    {
+      "question": "Czy po naprawie samego NACL baza by działała?",
+      "options": {
+        "A": "Tylko odczyt",
+        "B": "Częściowo",
+        "C": "Nie — SG nadal odrzuca",
+        "D": "Tak"
+      },
+      "correct": "C",
+      "explanation": "Dwie przyczyny.",
+      "code": "Gdyby po etapie 2 zespół zamiast SG naprawił najpierw NACL, jaka byłaby macierz i co by to pokazało?"
+    },
+    {
+      "question": "Co zrobić z poprawką, która „nie pomogła”, ale miała dowód?",
+      "options": {
+        "A": "Zostawić i szukać kolejnej przyczyny",
+        "B": "Zignorować dowód",
+        "C": "Powtórzyć",
+        "D": "Wycofać"
+      },
+      "correct": "A",
+      "explanation": "Metoda.",
+      "code": "Gdyby po etapie 2 zespół zamiast SG naprawił najpierw NACL, jaka byłaby macierz i co by to pokazało?"
+    },
+    {
+      "question": "Która zmiana skraca czas oczekiwania użytkownika?",
+      "options": {
+        "A": "connectionTimeout 3 s",
+        "B": "Dłuższy TTL",
+        "C": "Większa pula",
+        "D": "Więcej replik"
+      },
+      "correct": "A",
+      "explanation": "Szybki błąd.",
+      "code": "Aplikacja Spring w tym incydencie zawieszała akcje na 30 s. Zaproponuj zmiany w aplikacji, które skróciłyby diagnozę i zmniejszyły wpływ."
+    },
+    {
+      "question": "Co pomogłoby wykryć problem zaraz po wdrożeniu?",
+      "options": {
+        "A": "Większy NAT",
+        "B": "Restart nocny",
+        "C": "Test połączeń przy starcie i readiness z bazą",
+        "D": "Wyłączenie logów"
+      },
+      "correct": "C",
+      "explanation": "Wczesna detekcja.",
+      "code": "Aplikacja Spring w tym incydencie zawieszała akcje na 30 s. Zaproponuj zmiany w aplikacji, które skróciłyby diagnozę i zmniejszyły wpływ."
+    },
+    {
+      "question": "Co w AWS odpowiada licznikom reguł?",
+      "options": {
+        "A": "IAM",
+        "B": "VPC Flow Logs",
+        "C": "Cost Explorer",
+        "D": "CloudTrail"
+      },
+      "correct": "B",
+      "explanation": "ACCEPT/REJECT.",
+      "code": "Porównaj diagnozę tego incydentu w lokalnym symulatorze i w prawdziwym AWS: jakie narzędzia odpowiadają liczniki nftables, ip route get i tcpdump?"
+    },
+    {
+      "question": "Co odpowiada ip route get?",
+      "options": {
+        "A": "Route 53",
+        "B": "KMS",
+        "C": "S3 logs",
+        "D": "Reachability Analyzer / tablice tras"
+      },
+      "correct": "D",
+      "explanation": "Ścieżka.",
+      "code": "Porównaj diagnozę tego incydentu w lokalnym symulatorze i w prawdziwym AWS: jakie narzędzia odpowiadają liczniki nftables, ip route get i tcpdump?"
+    }
+  ]
 }
