@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss: łańcuch, który pada od jednego wolnego ogniwa",
+      "body": "Zgłoszenie: „Co jakiś czas cały system przestaje odpowiadać na kilkanaście sekund, nawet strona zdrowia usługi A”. Architektura: klient → A → B → C, trzy usługi Spring Boot 3.4 (Tomcat, 20 wątków w A i B), A i B wywołują następnika przez RestClient na JDK HttpClient. C czasem zwalnia (GC, wolne zapytanie, partner zewnętrzny) — i wtedy pada wszystko.\n\nTen Boss zamyka rozdział 12: łączy timeouty i budżety (12/07), retry z backoffem i budżetem (12/08), circuit breaker i bulkhead (12/09), pule wątków (12/10) i obserwowalność. Laboratorium uruchamia łańcuch w kontenerach Dockera i podaje mu stałe obciążenie 40 żądań/s przez 30 s w otwartej pętli (klient wysyła w tym samym tempie niezależnie od odpowiedzi i rezygnuje po 5 s). W 8. sekundzie C zwalnia z 50 ms do 3 s, w 20. sekundzie wraca. Ten sam scenariusz idzie dwa razy: w trybie naiwnym (tak, jak „zwykle się pisze”) i w trybie odpornym. Porównujesz liczby, nie opinie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Mechanizm kaskady: od wolnego C do martwego A",
+      "body": "Kaskada to awaria, która rozlewa się w górę łańcucha przez zasoby współdzielone przez wszystkie żądania — tu wątki Tomcata. W trybie naiwnym każda warstwa ma timeout 2 s i 3 próby bez przerwy. Gdy C odpowiada po 3 s: B czeka 3 × 2 s = 6 s, zanim zwróci błąd; A czeka na B również 3 × 2 s = 6 s. Prawo Little’a: potrzebna współbieżność = tempo × czas = 40 × 6 s = 240 wątków, a A ma 20. Po pół sekundy wszystkie wątki A są zajęte czekaniem, nowe żądania stoją w kolejce akceptacji gniazda, a w tej samej kolejce stoi /ping — dlatego „nie działa nawet strona zdrowia”.\n\nW laboratorium: wątki zajęte w A osiągnęły 20/20 i trzymały się na maksimum w 13 próbkach, /ping A rósł do 2000 ms (limit sondy), a klient w oknie awarii dostał 0/320 udanych odpowiedzi i 320 timeoutów. Retry dokłada ruchu dokładnie wtedy, gdy C jest najsłabsze: szczyt na C wyniósł 216 wywołań/s przy 40 żądaniach/s klienta (5,4×).",
+      "code": null,
+      "image": "netsec/ns12-13-1.svg",
+      "imageAlt": "Kaskada w trybie naiwnym. C zwalnia: 50 ms → 3 s: B czeka 3 × 2 s: wątki B zajęte czekaniem. Retry mnoży: A: 3 próby, B: 3 próby: do 9 wywołań C: szczyt C: 216/s. A martwe: wątki A: 20/20: /ping: ≥ 2000 ms (limit): ok: 0/320. Little: 40 żądań/s × 6 s = 240 > 20 wątków. Laboratorium: Docker, Spring Boot 3.4."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Jedno okienko w urzędzie",
+      "body": "Urzędnik w okienku C nagle obsługuje petenta 3 minuty zamiast 5 sekund. Kolejka w holu B rośnie, a każdy pracownik B, który przyszedł z dokumentem, stoi w niej i nie wraca do swojego biurka. Po dwóch minutach pracownik B rezygnuje, wraca… i od razu staje w kolejce drugi raz, bo „może tym razem się uda” — i trzeci. Biuro A robi to samo z pracownikami B. Po chwili w budynku nikt nie pracuje, wszyscy stoją, a portier (ping) nie może przejść przez zatłoczony hol. Rozwiązanie nie polega na szybszym okienku C, tylko na zasadach: „masz 1 minutę na całą sprawę” (budżet), „jeśli okienko C od 10 osób nie obsłużyło nikogo w terminie — nie wysyłaj tam ludzi przez 2 minuty” (circuit breaker), „najwyżej 10 osób z biura czeka przy C naraz” (bulkhead), „ponawia tylko kierownik, i rzadko” (retry na brzegu z budżetem).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Sekunda po sekundzie: naiwnie i odpornie",
+      "body": "Wybrane sekundy obciążenia (s = sekunda wysłania żądania; C zwalnia w s8, wraca w s20).\n\nTryb naiwny:\ns 7: ok 40/40, timeout  0, inne  0, p99    76 ms, /ping    3 ms\ns 9: ok  0/40, timeout 40, inne  0, p99    -1 ms, /ping 2000 ms\ns12: ok  0/40, timeout 40, inne  0, p99    -1 ms, /ping 2000 ms\ns16: ok  0/40, timeout 40, inne  0, p99    -1 ms, /ping 2000 ms\ns20: ok 40/40, timeout  0, inne  0, p99  3070 ms, /ping 2000 ms\ns22: ok 40/40, timeout  0, inne  0, p99  1503 ms, /ping 1383 ms\ns24: ok 40/40, timeout  0, inne  0, p99    67 ms, /ping    3 ms\n\nTryb odporny:\ns 7: ok 40/40, timeout  0, inne  0, p99    76 ms, /ping    3 ms\ns 9: ok  0/40, timeout  0, inne 40, p99    -1 ms, /ping    5 ms\ns12: ok  0/40, timeout  0, inne 40, p99    -1 ms, /ping    4 ms\ns16: ok  0/40, timeout  0, inne 40, p99    -1 ms, /ping    2 ms\ns20: ok 24/40, timeout  0, inne 16, p99    81 ms, /ping    3 ms\ns22: ok 40/40, timeout  0, inne  0, p99    72 ms, /ping    7 ms\ns24: ok 40/40, timeout  0, inne  0, p99    70 ms, /ping    3 ms\n\nW trybie naiwnym klient dostaje timeouty, a /ping A przestaje odpowiadać. Po naprawie C system potrzebuje jeszcze 4 s, by p99 i /ping spadły poniżej 500 ms — kolejki muszą się opróżnić (żądania z s18–s19 kończą się z p99 4628 i 3860 ms, bo czekały w kolejce, aż C wróci). W trybie odpornym w czasie awarii klient dostaje szybkie 503 (degradacja), /ping zostaje w milisekundach, a powrót następuje w 0 s od naprawy.",
+      "code": null,
+      "image": "netsec/ns12-13-2.svg",
+      "imageAlt": "Ten sam test, dwa tryby. Przed awarią: naiwny: 240/240: odporny: 240/240: p99 < 200 ms. Awaria C (3 s): naiwny: timeouty, /ping 2000 ms: odporny: szybkie 503: /ping 5 ms. Po naprawie: naiwny: ogon 4 s: odporny: 0 s: ok: 280/280. Odporność nie przyspiesza C — ogranicza szkody i skraca powrót."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Kod naiwny, który wygląda rozsądnie",
+      "body": "Ta sama metoda działa w A i w B. Każda decyzja osobno wydaje się rozsądna: „2 s to dużo”, „3 próby pomagają na chwilowe błędy”. Razem dają mnożenie czasu i ruchu przez liczbę warstw.",
+      "code": "ResponseEntity<String> callNext(...) {\n    Exception last = null;\n    for (int attempt = 1; attempt <= 3; attempt++) {           // 3 próby na KAŻDEJ warstwie\n        try {\n            var r = once(trace, span, 2_000, null);             // ten sam timeout 2 s w A i w B\n            if (r.getStatusCode().is2xxSuccessful()) return r;\n            last = new IllegalStateException(\"status \" + r.getStatusCode().value());\n        } catch (Exception e) { last = e; }                    // bez backoffu, bez budżetu\n    }\n    throw last;\n}\n// czas A w najgorszym przypadku: 3 × 2 s = 6 s > timeout klienta 5 s\n// wywołań C na jedno żądanie klienta: do 3 × 3 = 9"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Laboratorium: Distributed Failure Lab",
+      "body": "Driver Pythona buduje jar (Spring Boot 3.4.4 + Resilience4j 2.2), uruchamia A, B, C i kontener pomocniczy w sieci Dockera (jeden obraz eclipse-temurin:25-jdk-alpine), generator obciążenia OpenLoad.java (wątki wirtualne, stałe tempo) i próbnik metryki tomcat.threads.busy z Actuatora A. Po każdym trybie zbiera /stats i logi spanów; na końcu usuwa kontenery, sieć i pobrany obraz.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns12_13_boss_lab.py\n\n                     naiwny        odporny\nprzed awarią ok      240/240       240/240\nawaria: ok           0/320         0/320\nawaria: timeouty     320           0\nawaria: szybkie 5xx  0             320\n/ping A max          2000 ms       5 ms\nwątki A max          20/20         10/20\nszczyt C [1/s]       216           42\nC / żądania klienta  1,13          0,61\nC zmarnowane (200 po rezygnacji) 120 vs 0\npowrót po naprawie   4 s           0 s\npo awarii ok         280/280       280/280\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Diagnoza kaskady krok po kroku",
+      "body": "1. Ustal, czy problem jest lokalny, czy rozlany: czy pada też /ping lub /actuator/health? Jeśli tak, wyczerpany jest zasób wspólny (wątki, pula połączeń, kolejka akceptacji), a nie logika jednego endpointu.\n2. Metryki nasycenia w każdej usłudze: tomcat.threads.busy względem max, kolejka (accept-count), hikaricp.connections.pending, czasy p99 klienta wychodzącego (http.client.requests).\n3. Idź w dół po śladzie rozproszonym (traceparent): który span trwa najdłużej i czy ma dzieci? Długi span bez dzieci lub z dziećmi trwającymi tyle samo to „liść”, który zwolnił — tu C.\n4. Policz współbieżność prawem Little’a (tempo × czas) i porównaj z limitami puli. Jeśli potrzeba jest większa niż pula — kaskada jest kwestią sekund.\n5. Policz ruch na zależności: wywołania C na żądanie klienta (retry × warstwy). Rosnący stosunek w czasie awarii = burza ponowień.\n6. Dopiero potem zmiany: budżet i deadline, retry tylko w jednym miejscu z budżetem, circuit breaker, bulkhead, fallback. Test obciążeniowy z wstrzykniętą awarią przed i po — jak w laboratorium.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Budżet czasu i propagacja deadline’u",
+      "body": "Budżet czasu to maksymalny czas, jaki całe żądanie może spędzić w systemie; deadline to ten budżet zamieniony na chwilę w czasie (lub resztę w milisekundach) i przekazany dalej. W trybie odpornym A ma 1000 ms; każda warstwa odejmuje czas, który już zużyła, i margines 20 ms, a następnikowi wysyła resztę w nagłówku X-Deadline-Ms i ustawia read timeout równy tej reszcie. Gdy reszta < 50 ms, warstwa w ogóle nie wywołuje następnika (wczesna rezygnacja). C również zna deadline: zamiast pracować 3 s, kończy po czasie budżetu z 504, więc nie wykonuje pracy, na którą nikt nie czeka.\n\nŚlad jednego żądania z awarii (tryb odporny): A 981 ms → B 968 ms → C 960 ms (status C: 504). Czasy zagnieżdżone maleją o koszt każdej warstwy, a całość mieści się w budżecie. W trybie naiwnym C skończyło 120 wywołań statusem 200 już po tym, jak B zrezygnowało — zmarnowana praca, która dodatkowo obciążała C, gdy było najsłabsze. To samo robią deadline’y w gRPC (grpc-timeout) i Context z deadline w Go; w Javie musisz to zbudować sam (nagłówek + filtr) albo użyć biblioteki.",
+      "code": null,
+      "image": "netsec/ns12-13-3.svg",
+      "imageAlt": "Budżet i deadline. A: 1000 ms: reszta − 20 ms: X-Deadline-Ms: timeout = reszta. B: ~975 ms: reszta − 20 ms: reszta < 50 ms: → rezygnacja. C: ~960 ms: praca > deadline: → 504 po deadline: zmarnowane: 0. Naiwnie 120 wywołań C kończyło 200 po rezygnacji B."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Circuit breaker, bulkhead i retry tylko na brzegu",
+      "body": "Circuit breaker (Resilience4j, okno 20 wywołań, minimum 10, próg 50% błędów lub wolnych wywołań > 400 ms, 2 s otwarcia, 3 próby półotwarte) po kilkunastu wolnych wywołaniach przestaje wysyłać ruch do B: A odpowiada od razu 503 „degraded”. W laboratorium A zwróciło 467 szybkich odmów (CallNotPermitted lub BulkheadFull) i 28 razy zrezygnowało z powodu budżetu. Bulkhead (10 równoczesnych wywołań, bez czekania) zapewnia, że nawet przy zamkniętym obwodzie zależność nie zabierze więcej niż połowy wątków. Retry robi tylko A (2 próby, pełny jitter 1–100 ms, budżet ponowień 10% — żeton 0,1 za każde żądanie, maks. 5); B i C nie ponawiają. Wynik: 0 ponowień, szczyt na C 42 wywołań/s, wątki A maks. 10/20, /ping maks. 5 ms.\n\nUczciwie: w trybie odpornym w czasie awarii klient także nie dostał ani jednej udanej odpowiedzi (0/320), bo C potrzebuje 3 s, a budżet to 1 s. Odporność nie czyni wolnej zależności szybką — ogranicza szkody (reszta systemu żyje, błąd jest natychmiastowy i jawny), pozwala na fallback (cache, wartość domyślna, odpowiedź częściowa) i natychmiastowy powrót.",
+      "code": null,
+      "image": "netsec/ns12-13-4.svg",
+      "imageAlt": "Warstwy odporności w A. Retry na brzegu: 2 próby, jitter: budżet 10%: B i C nie ponawiają. Circuit breaker: okno 20, min. 10: 50% błędów/wolnych: open 2 s, half-open 3. Bulkhead: 10 równocześnie: bez czekania: szczyt C: 42/s. Kolejność: budżet → bulkhead → circuit breaker → wywołanie z deadline."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Span serwera nie widzi kolejki — i zmarnowana praca",
+      "body": "Ślad z awarii w trybie naiwnym:\n\nA span 8e60feb4  status 503  6009 ms\n  B span fad52f34  status 503  6028 ms\n    C span e906e097  status 200  3000 ms\n    C span 27ce9655  status 200  3000 ms\n    C span 2dd0d2b4  status 200  3000 ms\n  B span 0cb034a3  status 503  6006 ms\n    C span d16e737d  status 200  3000 ms\n    C span af770afa  status 200  3000 ms\n    C span 719d0c77  status 200  3000 ms\n  B span 4145a59f  status 200  56 ms\n    C span f53107b1  status 200  50 ms\n\nA trwało 6009 ms (3 próby po 2 s). Pierwsze dwa spany B trwały po ~6 s (3 × 2 s czekania na C) i skończyły się 503, a C pod nimi pracowało po 3000 ms i zwróciło 200 — po rezygnacji B. Trzecia próba A pokazuje pułapkę: span B ma 56 ms i status 200, a A i tak zgłosiło timeout. Span serwera zaczyna się, gdy wątek Tomcata podejmie żądanie; czas w kolejce akceptacji (wszystkie 20 wątków zajęte) jest niewidoczny po stronie B. Różnica między czasem klienta (span wychodzący A) a czasem serwera (span B) to czas w sieci i w kolejce — w nasyceniu prawie cały. Dlatego mierz oba końce: http.client.requests po stronie wywołującego i http.server.requests po stronie wywoływanego, a w tracingu porównuj span klienta i serwera.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Tracing: traceparent i drzewo żądania",
+      "body": "Laboratorium propaguje nagłówek W3C Trace Context: traceparent: 00-<trace-id 32 hex>-<parent-id 16 hex>-01. Każda usługa loguje span: trace, własny span, rodzica, status i czas; driver składa z logów trzech kontenerów drzewo jednego żądania (identyfikator zwraca A w nagłówku X-Trace-Id). W produkcji robi to Micrometer Tracing z eksporterem OpenTelemetry (spring-boot-starter-actuator + micrometer-tracing-bridge-otel + opentelemetry-exporter-otlp), a RestClient i WebClient zbudowane z builderów Springa propagują kontekst automatycznie — RestClient.builder() utworzony ręcznie, jak w laboratorium, nie.\n\nCo daje drzewo: liczba spanów C pod jednym żądaniem to amplifikacja ponowień (7 w śladzie naiwnym przy teoretycznym maksimum 9, 1 w odpornym), kolejność spanów pokazuje, która warstwa ponawia, a statusy rodzic/dziecko — zmarnowaną pracę. Pamiętaj o próbkowaniu (np. 10% ruchu + wszystkie błędy z tail-based sampling w kolektorze) i o tym, że traceparent to dane wejściowe od klienta: waliduj format, nie ufaj mu przy autoryzacji.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Reakcje, które pogłębiają kaskadę",
+      "body": "Najczęstsze „naprawy” zwiększają współbieżność albo ruch zamiast je ograniczać.",
+      "code": "server.tomcat.threads.max=2000          # więcej wątków czeka dłużej; pamięć, GC, ta sama kolejka do C\nreadTimeout = 30 s                       # dłuższe czekanie = więcej zajętych wątków (Little)\n@Retry(maxAttempts = 5) w A, B i C       # 5 × 5 × 5 = 125 wywołań liścia na jedno żądanie\nretry bez jittera i bez budżetu          # synchroniczne fale ponowień\n/actuator/health sprawdza B i C          # restart A przez orkiestrator w czasie awarii C → jeszcze gorzej\nautoskalowanie A po CPU                  # A nie zużywa CPU, tylko czeka; nowe repliki = więcej ruchu na C\nignorowanie X-Deadline w C               # praca po rezygnacji klienta"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Kod odporny: budżet, deadline, bulkhead, circuit breaker, retry z budżetem",
+      "body": "Fragment z laboratorium (ChainApp.java). W produkcji te same elementy dają adnotacje Resilience4j Spring Boot (@CircuitBreaker, @Bulkhead) i Micrometer Tracing, ale kolejność i parametry są te same.",
+      "code": "int attempts = \"A\".equals(SVC) ? 2 : 1;                       // retry tylko na brzegu\nfor (int attempt = 1; attempt <= attempts; attempt++) {\n    long remaining = budget - elapsedMs(t0) - 20;              // reszta budżetu minus margines\n    if (remaining < 50) return status(504).body(\"budżet wyczerpany\");  // wczesna rezygnacja\n    if (attempt > 1) {\n        if (!retryBudget.tryTake()) break;                     // budżet ponowień 10%\n        Thread.sleep(ThreadLocalRandom.current().nextLong(1, 100));  // pełny jitter\n    }\n    try {\n        return Bulkhead.decorateCheckedSupplier(bulkhead,      // maks. 10 równocześnie, bez czekania\n               CircuitBreaker.decorateCheckedSupplier(cb,      // błędy i wolne wywołania > 400 ms\n               () -> once(trace, span, remaining, remaining))).get();  // timeout = deadline dalej\n    } catch (CallNotPermittedException | BulkheadFullException e) {\n        return status(503).body(\"degraded\");                   // szybka odmowa / fallback\n    }\n}\n// C: if (work > deadline) { sleep(deadline); return 504; }    // nie pracuj po rezygnacji"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Kaskada: wolny liść C → wątki B czekają → retry mnoży ruch → wątki A czekają → pada wszystko, także /ping. Little: współbieżność = tempo × czas (40 × 6 s = 240 > 20 wątków). Naiwnie (timeout 2 s, 3 próby na każdej warstwie): 0/320 udanych w awarii, /ping 2000 ms, szczyt C 216/s (5,4× ruchu klienta), 120 zmarnowanych wywołań C, 4 s ogona po naprawie. Odpornie (budżet 1 s z propagacją deadline’u, retry tylko w A z budżetem 10% i jitterem, circuit breaker, bulkhead 10, C kończy po deadline): szybkie 503, /ping 5 ms, szczyt C 42/s, 0 zmarnowanych, powrót w 0 s. Odporność nie przyspiesza zależności — ogranicza szkody. Span serwera nie obejmuje kolejki; porównuj czas klienta i serwera. Test obciążeniowy w otwartej pętli z wstrzykniętą awarią to dowód stabilności.\n\nŹródła:\nGoogle SRE Book: Addressing Cascading Failures — https://sre.google/sre-book/addressing-cascading-failures/\nAWS Builders’ Library: Timeouts, retries, and backoff with jitter — https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/\ngRPC: Deadlines — https://grpc.io/docs/guides/deadlines/\nResilience4j: CircuitBreaker — https://resilience4j.readme.io/docs/circuitbreaker\nResilience4j: Bulkhead — https://resilience4j.readme.io/docs/bulkhead\nW3C Trace Context — https://www.w3.org/TR/trace-context/\nSpring Boot: Tracing — https://docs.spring.io/spring-boot/reference/actuator/tracing.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Pada nawet /ping — przygotuj analizę i test poprawki.\nW czasie awarii zależności /actuator/health i /ping nie odpowiadają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: /ping A 2000 ms naiwnie.",
+      "solution": "Wniosek: Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji).\nSprawdzenie: tomcat.threads.busy względem max i czas /ping.\nOdbiór: Przy awarii zależności /ping < 100 ms.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Szczyt ruchu na liściu — przygotuj analizę i test poprawki.\nRuch na C rośnie kilkukrotnie dokładnie wtedy, gdy C zwalnia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Szczyt 216/s przy 40/s.",
+      "solution": "Wniosek: Ponowienia na wielu warstwach mnożą wywołania.\nSprawdzenie: Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie.\nOdbiór: Stosunek C/klient ≤ 1 + budżet ponowień.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Timeout klienta krótszy niż łańcuch — przygotuj analizę i test poprawki.\nKlient rezygnuje po 5 s, A potrafi czekać 6 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 3 × 2 s = 6 s.",
+      "solution": "Wniosek: Suma timeoutów i prób przekracza budżet wywołującego.\nSprawdzenie: Najgorszy czas A: próby × timeout.\nOdbiór: Najgorszy czas każdej warstwy < budżet wywołującego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmarnowana praca — przygotuj analizę i test poprawki.\nC kończy 200 po 3 s, ale nikt nie czeka na wynik.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: 120 vs 0.",
+      "solution": "Wniosek: Brak propagacji deadline’u do liścia.\nSprawdzenie: Spany C ze statusem 200 pod rodzicem z błędem.\nOdbiór: C kończy po deadline (504) i nie zużywa zasobów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Span B szybki, A timeout — przygotuj analizę i test poprawki.\nSpan B ma 56 ms i 200, A zgłasza timeout.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka tracingu.",
+      "solution": "Wniosek: Czas w kolejce przed podjęciem przez wątek serwera.\nSprawdzenie: Porównanie spanu klienta A i serwera B, accept-count.\nOdbiór: Metryki klienta i serwera dla każdego połączenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ogon po naprawie — przygotuj analizę i test poprawki.\nC już szybkie, ale przez kilka sekund p99 > 1 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Naiwnie 4 s.",
+      "solution": "Wniosek: Kolejki muszą się opróżnić (backlog).\nSprawdzenie: p99 i /ping sekunda po sekundzie po naprawie.\nOdbiór: Powrót ≤ 1 s od naprawy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Więcej wątków nie pomaga — przygotuj analizę i test poprawki.\nPodniesiono threads.max do 2000, kaskada przychodzi później i trwa dłużej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/10.",
+      "solution": "Wniosek: Więcej czekających wątków przy tym samym limicie zależności.\nSprawdzenie: Little: tempo × czas oczekiwania.\nOdbiór: Krótki timeout i bulkhead zamiast puli.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Autoskalowanie po CPU — przygotuj analizę i test poprawki.\nW awarii C dodano repliki A, ruch na C wzrósł.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pętla sprzężenia.",
+      "solution": "Wniosek: A czeka, nie liczy; repliki mnożą ruch na zależność.\nSprawdzenie: CPU vs busy threads vs ruch na C.\nOdbiór: Skalowanie po metrykach nasycenia, circuit breaker.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Health sprawdza zależności — przygotuj analizę i test poprawki.\nOrkiestrator restartuje A, gdy C zwalnia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 11/03.",
+      "solution": "Wniosek: Liveness zależna od zależności.\nSprawdzenie: Konfiguracja sond.\nOdbiór: Liveness tylko proces; readiness/syntetyk osobno.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retry na każdej warstwie — przygotuj analizę i test poprawki.\nKażda usługa ma @Retry(3).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/08.",
+      "solution": "Wniosek: Mnożenie prób: 3^warstwy.\nSprawdzenie: Liczba spanów liścia w śladzie.\nOdbiór: Retry tylko na jednym poziomie z budżetem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Retry bez jittera — przygotuj analizę i test poprawki.\nPonowienia przychodzą falami co równy odstęp.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/08.",
+      "solution": "Wniosek: Synchronizacja klientów.\nSprawdzenie: Histogram czasu nadejścia na C.\nOdbiór: Pełny jitter.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obwód nigdy się nie otwiera — przygotuj analizę i test poprawki.\nC odpowiada po 1,9 s przy timeoucie 2 s, breaker liczy tylko błędy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Resilience4j.",
+      "solution": "Wniosek: Brak progu wolnych wywołań.\nSprawdzenie: Konfiguracja slowCallDurationThreshold.\nOdbiór: Próg wolnych wywołań poniżej timeoutu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obwód otwiera się na zawsze — przygotuj analizę i test poprawki.\nPo naprawie C A nadal zwraca 503.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 12/09.",
+      "solution": "Wniosek: Brak przejścia do half-open lub złe próby półotwarte.\nSprawdzenie: Stan breakera w metrykach.\nOdbiór: automaticTransition, kilka prób half-open.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bulkhead z czekaniem — przygotuj analizę i test poprawki.\nBulkhead ma maxWaitDuration 5 s, wątki nadal się kończą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Izolacja.",
+      "solution": "Wniosek: Czekanie na bulkhead to też zajęty wątek.\nSprawdzenie: tomcat.threads.busy przy pełnym bulkheadzie.\nOdbiór: maxWait 0 lub bardzo krótki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Deadline ignorowany przez liść — przygotuj analizę i test poprawki.\nA ustawia budżet, C pracuje 3 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Propagacja.",
+      "solution": "Wniosek: Brak odczytu deadline’u w usłudze.\nSprawdzenie: Logi C: czas pracy vs nagłówek.\nOdbiór: C kończy po deadline.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Budżet w nagłówku jako czas bezwzględny — przygotuj analizę i test poprawki.\nUsługi na różnych hostach rezygnują przedwcześnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 08/09 NTP.",
+      "solution": "Wniosek: Rozjazd zegarów przy deadline jako znaczniku czasu.\nSprawdzenie: Porównanie zegarów, NTP.\nOdbiór: Przekazuj resztę w ms (jak grpc-timeout).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test obciążeniowy w zamkniętej pętli — przygotuj analizę i test poprawki.\nTest z 20 wirtualnymi użytkownikami nie pokazuje kaskady.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: OpenLoad.",
+      "solution": "Wniosek: Zamknięta pętla zwalnia razem z systemem (coordinated omission).\nSprawdzenie: Model generatora obciążenia.\nOdbiór: Otwarta pętla, stałe tempo.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak propagacji traceparent — przygotuj analizę i test poprawki.\nŚlady kończą się na A, B i C mają osobne ślady.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tracing.",
+      "solution": "Wniosek: RestClient zbudowany ręcznie bez instrumentacji.\nSprawdzenie: Nagłówki żądania wychodzącego.\nOdbiór: Builder z kontekstu Springa / Micrometer Tracing.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fallback zależny od C — przygotuj analizę i test poprawki.\nFallback też woła C, tylko innym endpointem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Degradacja.",
+      "solution": "Wniosek: Fallback dzieli awarię z zależnością.\nSprawdzenie: Diagram zależności fallbacku.\nOdbiór: Fallback lokalny (cache, wartość domyślna).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Udane 200 po rezygnacji klienta — przygotuj analizę i test poprawki.\nKlient dostał timeout, a logi A pokazują 200.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Budżety.",
+      "solution": "Wniosek: Odpowiedź po czasie klienta.\nSprawdzenie: Porównanie czasu klienta i serwera.\nOdbiór: Budżet A < timeout klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tryb naiwny: 40 żądań/s, w awarii każde żądanie zajmuje wątek A przez 6 s (3 × 2 s). A ma 20 wątków. Oblicz potrzebną współbieżność i po jakim czasie od awarii pula A się wyczerpie.",
+      "hint": "Little: L = λ × W.",
+      "solution": "L = 40 × 6 = 240 równoczesnych żądań, a pula ma 20. Pula zapełnia się po 20 / 40 = 0,5 s od momentu, gdy żądania zaczynają czekać. Laboratorium: wątki A 20/20 od kilku sekund po awarii aż do opróżnienia kolejek po naprawie."
+    },
+    {
+      "prompt": "Tryb naiwny ma 3 próby w A i 3 w B. Oblicz teoretyczną amplifikację na C i porównaj ze szczytem z laboratorium (216/s przy 40/s). Dlaczego zmierzony szczyt jest niższy od teorii?",
+      "hint": "Nasycenie ogranicza ruch.",
+      "solution": "Teoria: 3 × 3 = 9 wywołań C na żądanie, czyli do 360/s. Zmierzono 216/s (5,4×). Mniej, bo wyczerpane wątki A i B same ograniczają liczbę wywołań (żądania stoją w kolejce zamiast wywoływać C) — „naturalny bulkhead”, tyle że kosztem całkowitej niedostępności. Po naprawie kolejki rozładowują się falą, stąd szczyt."
+    },
+    {
+      "prompt": "Ślad z trybu odpornego: A 981 ms, B 968 ms, C 960 ms (C status 504). Budżet A = 1000 ms, margines 20 ms na warstwę. Wyjaśnij, skąd biorą się te czasy, i oblicz, ile budżetu dostało C.",
+      "hint": "Odejmij zużyty czas i margines.",
+      "solution": "A dostaje 1000 ms, po kilku ms własnej pracy wysyła B resztę minus 20 ms (~975 ms); B wysyła C swoją resztę minus 20 ms (~950–960 ms). C pracuje do deadline’u i zwraca 504 — stąd C ≈ 960 ms, B nieco dłużej (968), A (981) mieści się w 1000 ms. Różnice między spanami to koszt sieci i obsługi w każdej warstwie."
+    },
+    {
+      "prompt": "Budżet ponowień w A: każde żądanie dodaje 0,1 żetonu (maks. 5), ponowienie zużywa 1. Przy 40 żądaniach/s oblicz maksymalną liczbę ponowień na sekundę w stanie ustalonym i maksymalną amplifikację na brzegu.",
+      "hint": "10% ruchu.",
+      "solution": "Napływ żetonów: 40 × 0,1 = 4/s, więc w stanie ustalonym najwyżej 4 ponowień/s (plus jednorazowo zapas 5). Amplifikacja: (40 + 4) / 40 = 1,1×. W laboratorium circuit breaker zatrzymywał wywołania wcześniej, więc ponowień było 0."
+    },
+    {
+      "prompt": "Circuit breaker: okno 20 wywołań, minimum 10, próg wolnych wywołań 50% (> 400 ms). C zaczyna odpowiadać po 3 s. Ile wolnych wywołań minimum potrzeba do otwarcia i co dzieje się z żądaniem, gdy obwód jest otwarty?",
+      "hint": "minimumNumberOfCalls.",
+      "solution": "Breaker ocenia dopiero po 10 wywołaniach; jeśli wszystkie są wolne (100% ≥ 50%), otwiera się po 10. Wywołanie jest „wolne” po zakończeniu, więc pierwszych 10 i tak zajmie wątki do deadline’u (~1 s). W stanie otwartym A odrzuca od razu CallNotPermittedException → 503 „degraded” w milisekundach; po 2 s przechodzi w half-open i wpuszcza 3 próby."
+    },
+    {
+      "prompt": "Bulkhead A → B: 10 równoczesnych wywołań, bez czekania. W awarii każde wywołanie trwa ~960 ms (deadline). Oblicz maksymalną przepustowość przez bulkhead i ile żądań/s zostanie natychmiast odrzuconych przy 40/s (gdyby obwód był zamknięty).",
+      "hint": "Przepustowość = limit / czas.",
+      "solution": "10 / 0,96 s ≈ 10,4 wywołań/s. Pozostałe ≈ 29,6/s dostaje BulkheadFullException natychmiast. Wątki A zajęte przez zależność: maks. 10 z 20 — druga połowa obsługuje /ping i inne endpointy."
+    },
+    {
+      "prompt": "Tryb naiwny: 120 wywołań C zakończyło się 200 po rezygnacji B, każde po 3 s. Oblicz zmarnowany czas pracy C i zaproponuj mechanizm, który go eliminuje.",
+      "hint": "Wątkosekundy.",
+      "solution": "120 × 3 s = 360 wątkosekund pracy C, której wynik został wyrzucony — w czasie, gdy C było przeciążone. Eliminuje to propagacja deadline’u (X-Deadline-Ms / grpc-timeout) i sprawdzanie go w C przed i w trakcie pracy (anulowanie zapytania, Statement.setQueryTimeout, przerwanie wątku). W trybie odpornym zmarnowanych: 0, a C kończyło 28 razy z 504 na deadline."
+    },
+    {
+      "prompt": "Po naprawie C (s20) tryb naiwny ma: s20 p99 3070 ms, s22 p99 1503 ms, s24 p99 67 ms. Wyjaśnij ogon i zaproponuj, jak go skrócić.",
+      "hint": "Backlog.",
+      "solution": "W kolejce akceptacji i na wątkach czekają żądania sprzed naprawy oraz ich ponowienia; każde nowe żądanie musi odczekać, aż backlog zostanie przetworzony, więc p99 maleje stopniowo (powrót po 4 s). Skraca go: krótka kolejka (accept-count), odrzucanie żądań, których deadline minął (nie przetwarzaj żądań, na które klient już nie czeka), circuit breaker (mniej żądań w kolejce), brak retry na wielu warstwach. Tryb odporny: powrót w 0 s."
+    },
+    {
+      "prompt": "W śladzie naiwnym trzecia próba A ma span B 56 ms ze statusem 200, a A zgłosiło timeout po 2 s. Wyjaśnij rozbieżność i wskaż metryki, które ją wykryją.",
+      "hint": "Kiedy zaczyna się span serwera?",
+      "solution": "Span serwera B zaczyna się, gdy wątek Tomcata podejmie żądanie. Żądanie czekało w kolejce akceptacji (20/20 wątków zajętych) prawie 2 s, potem B obsłużyło je szybko (C już wróciło) — ale A już zrezygnowało. Wykryją to: span klienta (http.client.requests w A) vs span serwera (http.server.requests w B), tomcat.threads.busy = max, długość kolejki/czas oczekiwania (np. znacznik czasu wejścia w proxy lub X-Request-Start)."
+    },
+    {
+      "prompt": "Projekt: klient ma timeout 5 s, SLO p99 = 1 s, łańcuch A → B → C. Zaproponuj budżety i parametry odporności tak, by żadna warstwa nie pracowała dłużej niż jej wywołujący czeka. Sprawdź tryb naiwny pod tym kątem.",
+      "hint": "Najgorszy przypadek każdej warstwy.",
+      "solution": "Naiwnie: najgorszy czas A = 3 × 2 s = 6 s > 5 s klienta, a B = 6 s > 2 s, które czeka A — każda warstwa pracuje dłużej, niż czeka wywołujący. Odpornie: A budżet 1 s (< 5 s klienta, = SLO), deadline propagowany i pomniejszany o zużyty czas i margines, timeout każdego wywołania = reszta budżetu, retry tylko w A (2 próby, jitter, budżet 10%), circuit breaker ze slow-call 400 ms, bulkhead ≤ połowa wątków, C kończy po deadline, fallback dla degradacji. Dowód: test obciążeniowy w otwartej pętli z wstrzykniętym spowolnieniem."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Pada nawet /ping — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "B": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "Brak propagacji deadline’u do liścia"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: /ping A 2000 ms naiwnie.",
+      "code": "W czasie awarii zależności /actuator/health i /ping nie odpowiadają."
+    },
+    {
+      "question": "Pada nawet /ping — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Spany C ze statusem 200 pod rodzicem z błędem",
+        "B": "tomcat.threads.busy względem max i czas /ping",
+        "C": "Najgorszy czas A: próby × timeout",
+        "D": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: /ping A 2000 ms naiwnie.",
+      "code": "W czasie awarii zależności /actuator/health i /ping nie odpowiadają."
+    },
+    {
+      "question": "Pada nawet /ping — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "C kończy po deadline (504) i nie zużywa zasobów",
+        "B": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "C": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "D": "Przy awarii zależności /ping < 100 ms"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: /ping A 2000 ms naiwnie.",
+      "code": "W czasie awarii zależności /actuator/health i /ping nie odpowiadają."
+    },
+    {
+      "question": "Szczyt ruchu na liściu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak propagacji deadline’u do liścia",
+        "B": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "Suma timeoutów i prób przekracza budżet wywołującego"
+      },
+      "correct": "C",
+      "explanation": "Szczyt 216/s przy 40/s.",
+      "code": "Ruch na C rośnie kilkukrotnie dokładnie wtedy, gdy C zwalnia."
+    },
+    {
+      "question": "Szczyt ruchu na liściu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "B": "Spany C ze statusem 200 pod rodzicem z błędem",
+        "C": "tomcat.threads.busy względem max i czas /ping",
+        "D": "Najgorszy czas A: próby × timeout"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Szczyt 216/s przy 40/s.",
+      "code": "Ruch na C rośnie kilkukrotnie dokładnie wtedy, gdy C zwalnia."
+    },
+    {
+      "question": "Szczyt ruchu na liściu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przy awarii zależności /ping < 100 ms",
+        "B": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "C": "C kończy po deadline (504) i nie zużywa zasobów",
+        "D": "Najgorszy czas każdej warstwy < budżet wywołującego"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Szczyt 216/s przy 40/s.",
+      "code": "Ruch na C rośnie kilkukrotnie dokładnie wtedy, gdy C zwalnia."
+    },
+    {
+      "question": "Timeout klienta krótszy niż łańcuch — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowienia na wielu warstwach mnożą wywołania",
+        "B": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "C": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "D": "Brak propagacji deadline’u do liścia"
+      },
+      "correct": "C",
+      "explanation": "3 × 2 s = 6 s.",
+      "code": "Klient rezygnuje po 5 s, A potrafi czekać 6 s."
+    },
+    {
+      "question": "Timeout klienta krótszy niż łańcuch — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "B": "tomcat.threads.busy względem max i czas /ping",
+        "C": "Spany C ze statusem 200 pod rodzicem z błędem",
+        "D": "Najgorszy czas A: próby × timeout"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 3 × 2 s = 6 s.",
+      "code": "Klient rezygnuje po 5 s, A potrafi czekać 6 s."
+    },
+    {
+      "question": "Timeout klienta krótszy niż łańcuch — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "B": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "C": "C kończy po deadline (504) i nie zużywa zasobów",
+        "D": "Przy awarii zależności /ping < 100 ms"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 3 × 2 s = 6 s.",
+      "code": "Klient rezygnuje po 5 s, A potrafi czekać 6 s."
+    },
+    {
+      "question": "Zmarnowana praca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "B": "Ponowienia na wielu warstwach mnożą wywołania",
+        "C": "Brak propagacji deadline’u do liścia",
+        "D": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: 120 vs 0.",
+      "code": "C kończy 200 po 3 s, ale nikt nie czeka na wynik."
+    },
+    {
+      "question": "Zmarnowana praca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Spany C ze statusem 200 pod rodzicem z błędem",
+        "B": "tomcat.threads.busy względem max i czas /ping",
+        "C": "Najgorszy czas A: próby × timeout",
+        "D": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: 120 vs 0.",
+      "code": "C kończy 200 po 3 s, ale nikt nie czeka na wynik."
+    },
+    {
+      "question": "Zmarnowana praca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "B": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "C": "Przy awarii zależności /ping < 100 ms",
+        "D": "C kończy po deadline (504) i nie zużywa zasobów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: 120 vs 0.",
+      "code": "C kończy 200 po 3 s, ale nikt nie czeka na wynik."
+    },
+    {
+      "question": "Span B szybki, A timeout — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Czas w kolejce przed podjęciem przez wątek serwera",
+        "B": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "C": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "D": "Ponowienia na wielu warstwach mnożą wywołania"
+      },
+      "correct": "A",
+      "explanation": "Pułapka tracingu.",
+      "code": "Span B ma 56 ms i 200, A zgłasza timeout."
+    },
+    {
+      "question": "Span B szybki, A timeout — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Najgorszy czas A: próby × timeout",
+        "B": "tomcat.threads.busy względem max i czas /ping",
+        "C": "Porównanie spanu klienta A i serwera B, accept-count",
+        "D": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka tracingu.",
+      "code": "Span B ma 56 ms i 200, A zgłasza timeout."
+    },
+    {
+      "question": "Span B szybki, A timeout — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przy awarii zależności /ping < 100 ms",
+        "B": "Metryki klienta i serwera dla każdego połączenia",
+        "C": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "D": "Stosunek C/klient ≤ 1 + budżet ponowień"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka tracingu.",
+      "code": "Span B ma 56 ms i 200, A zgłasza timeout."
+    },
+    {
+      "question": "Ogon po naprawie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "B": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "Kolejki muszą się opróżnić (backlog)"
+      },
+      "correct": "D",
+      "explanation": "Naiwnie 4 s.",
+      "code": "C już szybkie, ale przez kilka sekund p99 > 1 s."
+    },
+    {
+      "question": "Ogon po naprawie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "B": "tomcat.threads.busy względem max i czas /ping",
+        "C": "p99 i /ping sekunda po sekundzie po naprawie",
+        "D": "Najgorszy czas A: próby × timeout"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Naiwnie 4 s.",
+      "code": "C już szybkie, ale przez kilka sekund p99 > 1 s."
+    },
+    {
+      "question": "Ogon po naprawie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przy awarii zależności /ping < 100 ms",
+        "B": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "C": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "D": "Powrót ≤ 1 s od naprawy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Naiwnie 4 s.",
+      "code": "C już szybkie, ale przez kilka sekund p99 > 1 s."
+    },
+    {
+      "question": "Więcej wątków nie pomaga — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Więcej czekających wątków przy tym samym limicie zależności",
+        "B": "Ponowienia na wielu warstwach mnożą wywołania",
+        "C": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "D": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)"
+      },
+      "correct": "A",
+      "explanation": "12/10.",
+      "code": "Podniesiono threads.max do 2000, kaskada przychodzi później i trwa dłużej."
+    },
+    {
+      "question": "Więcej wątków nie pomaga — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Najgorszy czas A: próby × timeout",
+        "B": "Little: tempo × czas oczekiwania",
+        "C": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "D": "tomcat.threads.busy względem max i czas /ping"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/10.",
+      "code": "Podniesiono threads.max do 2000, kaskada przychodzi później i trwa dłużej."
+    },
+    {
+      "question": "Więcej wątków nie pomaga — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "B": "Przy awarii zależności /ping < 100 ms",
+        "C": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "D": "Krótki timeout i bulkhead zamiast puli"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/10.",
+      "code": "Podniesiono threads.max do 2000, kaskada przychodzi później i trwa dłużej."
+    },
+    {
+      "question": "Autoskalowanie po CPU — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "A czeka, nie liczy; repliki mnożą ruch na zależność",
+        "B": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "Suma timeoutów i prób przekracza budżet wywołującego"
+      },
+      "correct": "A",
+      "explanation": "Pętla sprzężenia.",
+      "code": "W awarii C dodano repliki A, ruch na C wzrósł."
+    },
+    {
+      "question": "Autoskalowanie po CPU — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "B": "CPU vs busy threads vs ruch na C",
+        "C": "Najgorszy czas A: próby × timeout",
+        "D": "tomcat.threads.busy względem max i czas /ping"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pętla sprzężenia.",
+      "code": "W awarii C dodano repliki A, ruch na C wzrósł."
+    },
+    {
+      "question": "Autoskalowanie po CPU — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "B": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "C": "Skalowanie po metrykach nasycenia, circuit breaker",
+        "D": "Przy awarii zależności /ping < 100 ms"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pętla sprzężenia.",
+      "code": "W awarii C dodano repliki A, ruch na C wzrósł."
+    },
+    {
+      "question": "Health sprawdza zależności — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Liveness zależna od zależności",
+        "B": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "Suma timeoutów i prób przekracza budżet wywołującego"
+      },
+      "correct": "A",
+      "explanation": "11/03.",
+      "code": "Orkiestrator restartuje A, gdy C zwalnia."
+    },
+    {
+      "question": "Health sprawdza zależności — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy względem max i czas /ping",
+        "B": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "C": "Najgorszy czas A: próby × timeout",
+        "D": "Konfiguracja sond"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 11/03.",
+      "code": "Orkiestrator restartuje A, gdy C zwalnia."
+    },
+    {
+      "question": "Health sprawdza zależności — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "B": "Liveness tylko proces; readiness/syntetyk osobno",
+        "C": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "D": "Przy awarii zależności /ping < 100 ms"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 11/03.",
+      "code": "Orkiestrator restartuje A, gdy C zwalnia."
+    },
+    {
+      "question": "Retry na każdej warstwie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "B": "Ponowienia na wielu warstwach mnożą wywołania",
+        "C": "Mnożenie prób: 3^warstwy",
+        "D": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)"
+      },
+      "correct": "C",
+      "explanation": "12/08.",
+      "code": "Każda usługa ma @Retry(3)."
+    },
+    {
+      "question": "Retry na każdej warstwie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Najgorszy czas A: próby × timeout",
+        "B": "tomcat.threads.busy względem max i czas /ping",
+        "C": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "D": "Liczba spanów liścia w śladzie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/08.",
+      "code": "Każda usługa ma @Retry(3)."
+    },
+    {
+      "question": "Retry na każdej warstwie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Retry tylko na jednym poziomie z budżetem",
+        "B": "Przy awarii zależności /ping < 100 ms",
+        "C": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "D": "Stosunek C/klient ≤ 1 + budżet ponowień"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/08.",
+      "code": "Każda usługa ma @Retry(3)."
+    },
+    {
+      "question": "Retry bez jittera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "B": "Synchronizacja klientów",
+        "C": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "D": "Ponowienia na wielu warstwach mnożą wywołania"
+      },
+      "correct": "B",
+      "explanation": "12/08.",
+      "code": "Ponowienia przychodzą falami co równy odstęp."
+    },
+    {
+      "question": "Retry bez jittera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Najgorszy czas A: próby × timeout",
+        "B": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "C": "Histogram czasu nadejścia na C",
+        "D": "tomcat.threads.busy względem max i czas /ping"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/08.",
+      "code": "Ponowienia przychodzą falami co równy odstęp."
+    },
+    {
+      "question": "Retry bez jittera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełny jitter",
+        "B": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "C": "Przy awarii zależności /ping < 100 ms",
+        "D": "Najgorszy czas każdej warstwy < budżet wywołującego"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/08.",
+      "code": "Ponowienia przychodzą falami co równy odstęp."
+    },
+    {
+      "question": "Obwód nigdy się nie otwiera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "B": "Ponowienia na wielu warstwach mnożą wywołania",
+        "C": "Brak progu wolnych wywołań",
+        "D": "Suma timeoutów i prób przekracza budżet wywołującego"
+      },
+      "correct": "C",
+      "explanation": "Resilience4j.",
+      "code": "C odpowiada po 1,9 s przy timeoucie 2 s, breaker liczy tylko błędy."
+    },
+    {
+      "question": "Obwód nigdy się nie otwiera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Najgorszy czas A: próby × timeout",
+        "B": "Konfiguracja slowCallDurationThreshold",
+        "C": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "D": "tomcat.threads.busy względem max i czas /ping"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Resilience4j.",
+      "code": "C odpowiada po 1,9 s przy timeoucie 2 s, breaker liczy tylko błędy."
+    },
+    {
+      "question": "Obwód nigdy się nie otwiera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przy awarii zależności /ping < 100 ms",
+        "B": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "C": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "D": "Próg wolnych wywołań poniżej timeoutu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Resilience4j.",
+      "code": "C odpowiada po 1,9 s przy timeoucie 2 s, breaker liczy tylko błędy."
+    },
+    {
+      "question": "Obwód otwiera się na zawsze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowienia na wielu warstwach mnożą wywołania",
+        "B": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "C": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "D": "Brak przejścia do half-open lub złe próby półotwarte"
+      },
+      "correct": "D",
+      "explanation": "12/09.",
+      "code": "Po naprawie C A nadal zwraca 503."
+    },
+    {
+      "question": "Obwód otwiera się na zawsze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy względem max i czas /ping",
+        "B": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "C": "Stan breakera w metrykach",
+        "D": "Najgorszy czas A: próby × timeout"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 12/09.",
+      "code": "Po naprawie C A nadal zwraca 503."
+    },
+    {
+      "question": "Obwód otwiera się na zawsze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "automaticTransition, kilka prób half-open",
+        "B": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "C": "Przy awarii zależności /ping < 100 ms",
+        "D": "Najgorszy czas każdej warstwy < budżet wywołującego"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 12/09.",
+      "code": "Po naprawie C A nadal zwraca 503."
+    },
+    {
+      "question": "Bulkhead z czekaniem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "B": "Czekanie na bulkhead to też zajęty wątek",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "Suma timeoutów i prób przekracza budżet wywołującego"
+      },
+      "correct": "B",
+      "explanation": "Izolacja.",
+      "code": "Bulkhead ma maxWaitDuration 5 s, wątki nadal się kończą."
+    },
+    {
+      "question": "Bulkhead z czekaniem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy przy pełnym bulkheadzie",
+        "B": "tomcat.threads.busy względem max i czas /ping",
+        "C": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "D": "Najgorszy czas A: próby × timeout"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Izolacja.",
+      "code": "Bulkhead ma maxWaitDuration 5 s, wątki nadal się kończą."
+    },
+    {
+      "question": "Bulkhead z czekaniem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "B": "Przy awarii zależności /ping < 100 ms",
+        "C": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "D": "maxWait 0 lub bardzo krótki"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Izolacja.",
+      "code": "Bulkhead ma maxWaitDuration 5 s, wątki nadal się kończą."
+    },
+    {
+      "question": "Deadline ignorowany przez liść — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "B": "Brak odczytu deadline’u w usłudze",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)"
+      },
+      "correct": "B",
+      "explanation": "Propagacja.",
+      "code": "A ustawia budżet, C pracuje 3 s."
+    },
+    {
+      "question": "Deadline ignorowany przez liść — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "B": "tomcat.threads.busy względem max i czas /ping",
+        "C": "Logi C: czas pracy vs nagłówek",
+        "D": "Najgorszy czas A: próby × timeout"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Propagacja.",
+      "code": "A ustawia budżet, C pracuje 3 s."
+    },
+    {
+      "question": "Deadline ignorowany przez liść — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "B": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "C": "C kończy po deadline",
+        "D": "Przy awarii zależności /ping < 100 ms"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Propagacja.",
+      "code": "A ustawia budżet, C pracuje 3 s."
+    },
+    {
+      "question": "Budżet w nagłówku jako czas bezwzględny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rozjazd zegarów przy deadline jako znaczniku czasu",
+        "B": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "C": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "D": "Ponowienia na wielu warstwach mnożą wywołania"
+      },
+      "correct": "A",
+      "explanation": "08/09 NTP.",
+      "code": "Usługi na różnych hostach rezygnują przedwcześnie."
+    },
+    {
+      "question": "Budżet w nagłówku jako czas bezwzględny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Najgorszy czas A: próby × timeout",
+        "B": "Porównanie zegarów, NTP",
+        "C": "tomcat.threads.busy względem max i czas /ping",
+        "D": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 08/09 NTP.",
+      "code": "Usługi na różnych hostach rezygnują przedwcześnie."
+    },
+    {
+      "question": "Budżet w nagłówku jako czas bezwzględny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "B": "Przy awarii zależności /ping < 100 ms",
+        "C": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "D": "Przekazuj resztę w ms (jak grpc-timeout)"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 08/09 NTP.",
+      "code": "Usługi na różnych hostach rezygnują przedwcześnie."
+    },
+    {
+      "question": "Test obciążeniowy w zamkniętej pętli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zamknięta pętla zwalnia razem z systemem (coordinated omission)",
+        "B": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: OpenLoad.",
+      "code": "Test z 20 wirtualnymi użytkownikami nie pokazuje kaskady."
+    },
+    {
+      "question": "Test obciążeniowy w zamkniętej pętli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "B": "Model generatora obciążenia",
+        "C": "tomcat.threads.busy względem max i czas /ping",
+        "D": "Najgorszy czas A: próby × timeout"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: OpenLoad.",
+      "code": "Test z 20 wirtualnymi użytkownikami nie pokazuje kaskady."
+    },
+    {
+      "question": "Test obciążeniowy w zamkniętej pętli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "B": "Przy awarii zależności /ping < 100 ms",
+        "C": "Otwarta pętla, stałe tempo",
+        "D": "Najgorszy czas każdej warstwy < budżet wywołującego"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: OpenLoad.",
+      "code": "Test z 20 wirtualnymi użytkownikami nie pokazuje kaskady."
+    },
+    {
+      "question": "Brak propagacji traceparent — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "B": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "RestClient zbudowany ręcznie bez instrumentacji"
+      },
+      "correct": "D",
+      "explanation": "Tracing.",
+      "code": "Ślady kończą się na A, B i C mają osobne ślady."
+    },
+    {
+      "question": "Brak propagacji traceparent — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy względem max i czas /ping",
+        "B": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "C": "Najgorszy czas A: próby × timeout",
+        "D": "Nagłówki żądania wychodzącego"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tracing.",
+      "code": "Ślady kończą się na A, B i C mają osobne ślady."
+    },
+    {
+      "question": "Brak propagacji traceparent — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "B": "Builder z kontekstu Springa / Micrometer Tracing",
+        "C": "Stosunek C/klient ≤ 1 + budżet ponowień",
+        "D": "Przy awarii zależności /ping < 100 ms"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tracing.",
+      "code": "Ślady kończą się na A, B i C mają osobne ślady."
+    },
+    {
+      "question": "Fallback zależny od C — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowienia na wielu warstwach mnożą wywołania",
+        "B": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)",
+        "C": "Fallback dzieli awarię z zależnością",
+        "D": "Suma timeoutów i prób przekracza budżet wywołującego"
+      },
+      "correct": "C",
+      "explanation": "Degradacja.",
+      "code": "Fallback też woła C, tylko innym endpointem."
+    },
+    {
+      "question": "Fallback zależny od C — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Diagram zależności fallbacku",
+        "B": "tomcat.threads.busy względem max i czas /ping",
+        "C": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "D": "Najgorszy czas A: próby × timeout"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Degradacja.",
+      "code": "Fallback też woła C, tylko innym endpointem."
+    },
+    {
+      "question": "Fallback zależny od C — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "B": "Przy awarii zależności /ping < 100 ms",
+        "C": "Fallback lokalny (cache, wartość domyślna)",
+        "D": "Stosunek C/klient ≤ 1 + budżet ponowień"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Degradacja.",
+      "code": "Fallback też woła C, tylko innym endpointem."
+    },
+    {
+      "question": "Udane 200 po rezygnacji klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odpowiedź po czasie klienta",
+        "B": "Suma timeoutów i prób przekracza budżet wywołującego",
+        "C": "Ponowienia na wielu warstwach mnożą wywołania",
+        "D": "Wyczerpany zasób wspólny (wątki serwera, kolejka akceptacji)"
+      },
+      "correct": "A",
+      "explanation": "Budżety.",
+      "code": "Klient dostał timeout, a logi A pokazują 200."
+    },
+    {
+      "question": "Udane 200 po rezygnacji klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "tomcat.threads.busy względem max i czas /ping",
+        "B": "Najgorszy czas A: próby × timeout",
+        "C": "Wywołania C na żądanie klienta w czasie, liczba spanów C w śladzie",
+        "D": "Porównanie czasu klienta i serwera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Budżety.",
+      "code": "Klient dostał timeout, a logi A pokazują 200."
+    },
+    {
+      "question": "Udane 200 po rezygnacji klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przy awarii zależności /ping < 100 ms",
+        "B": "Budżet A < timeout klienta",
+        "C": "Najgorszy czas każdej warstwy < budżet wywołującego",
+        "D": "Stosunek C/klient ≤ 1 + budżet ponowień"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Budżety.",
+      "code": "Klient dostał timeout, a logi A pokazują 200."
+    },
+    {
+      "question": "Ile żądań/s wysyła generator w laboratorium?",
+      "options": {
+        "A": "40",
+        "B": "20",
+        "C": "5",
+        "D": "100"
+      },
+      "correct": "A",
+      "explanation": "Otwarta pętla."
+    },
+    {
+      "question": "W której sekundzie C zwalnia do 3 s?",
+      "options": {
+        "A": "20",
+        "B": "8",
+        "C": "0",
+        "D": "25"
+      },
+      "correct": "B",
+      "explanation": "Scenariusz."
+    },
+    {
+      "question": "Ile wątków Tomcata mają A i B?",
+      "options": {
+        "A": "200",
+        "B": "2000",
+        "C": "10",
+        "D": "20"
+      },
+      "correct": "D",
+      "explanation": "SERVER_TOMCAT_THREADS_MAX."
+    },
+    {
+      "question": "Ile maksymalnie trwa żądanie A w trybie naiwnym?",
+      "options": {
+        "A": "2 s",
+        "B": "9 s",
+        "C": "6 s (3 × 2 s)",
+        "D": "5 s"
+      },
+      "correct": "C",
+      "explanation": "Próby × timeout."
+    },
+    {
+      "question": "Ile wywołań C maksymalnie na jedno żądanie klienta w trybie naiwnym?",
+      "options": {
+        "A": "9 (3 × 3)",
+        "B": "6",
+        "C": "27",
+        "D": "3"
+      },
+      "correct": "A",
+      "explanation": "Dwie warstwy z retry."
+    },
+    {
+      "question": "Ile udanych odpowiedzi w oknie awarii dał tryb naiwny?",
+      "options": {
+        "A": "40/40",
+        "B": "0/320",
+        "C": "240/240",
+        "D": "320/320"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki był szczyt wywołań C na sekundę w trybie naiwnym?",
+      "options": {
+        "A": "42",
+        "B": "40",
+        "C": "216",
+        "D": "9"
+      },
+      "correct": "C",
+      "explanation": "Burza ponowień."
+    },
+    {
+      "question": "Jaki był szczyt wywołań C na sekundę w trybie odpornym?",
+      "options": {
+        "A": "360",
+        "B": "216",
+        "C": "0",
+        "D": "42"
+      },
+      "correct": "D",
+      "explanation": "Circuit breaker."
+    },
+    {
+      "question": "Ile wywołań C zakończyło się 200 po rezygnacji wywołującego w trybie naiwnym?",
+      "options": {
+        "A": "9",
+        "B": "0",
+        "C": "1381",
+        "D": "120"
+      },
+      "correct": "D",
+      "explanation": "Zmarnowana praca."
+    },
+    {
+      "question": "Jaki budżet czasu ma A w trybie odpornym?",
+      "options": {
+        "A": "5000 ms",
+        "B": "1000 ms",
+        "C": "2000 ms",
+        "D": "400 ms"
+      },
+      "correct": "B",
+      "explanation": "X-Deadline-Ms."
+    },
+    {
+      "question": "Którym nagłówkiem laboratorium propaguje deadline?",
+      "options": {
+        "A": "X-Deadline-Ms",
+        "B": "traceparent",
+        "C": "Keep-Alive",
+        "D": "Retry-After"
+      },
+      "correct": "A",
+      "explanation": "Własny nagłówek."
+    },
+    {
+      "question": "Co robi C w trybie odpornym, gdy praca przekracza deadline?",
+      "options": {
+        "A": "Pracuje do końca",
+        "B": "Zwraca 200",
+        "C": "Kończy po deadline z 504",
+        "D": "Restartuje się"
+      },
+      "correct": "C",
+      "explanation": "Nie pracuje po rezygnacji."
+    },
+    {
+      "question": "Która warstwa ponawia w trybie odpornym?",
+      "options": {
+        "A": "Tylko C",
+        "B": "Tylko A",
+        "C": "A, B i C",
+        "D": "Żadna"
+      },
+      "correct": "B",
+      "explanation": "Retry na brzegu."
+    },
+    {
+      "question": "Jaki jest budżet ponowień w trybie odpornym?",
+      "options": {
+        "A": "100%",
+        "B": "Brak",
+        "C": "3 próby na warstwę",
+        "D": "10% (żeton 0,1 na żądanie, maks. 5)"
+      },
+      "correct": "D",
+      "explanation": "12/08."
+    },
+    {
+      "question": "Jaki limit ma bulkhead w trybie odpornym?",
+      "options": {
+        "A": "Brak",
+        "B": "1",
+        "C": "10 równoczesnych wywołań bez czekania",
+        "D": "20 z czekaniem 5 s"
+      },
+      "correct": "C",
+      "explanation": "Izolacja."
+    },
+    {
+      "question": "Po ilu ms wywołanie jest „wolne” dla circuit breakera w laboratorium?",
+      "options": {
+        "A": "400",
+        "B": "50",
+        "C": "2000",
+        "D": "1000"
+      },
+      "correct": "A",
+      "explanation": "slowCallDurationThreshold."
+    },
+    {
+      "question": "Jaki format ma nagłówek traceparent?",
+      "options": {
+        "A": "trace=<id>;span=<id>",
+        "B": "00-<trace-id 32 hex>-<parent-id 16 hex>-<flagi>",
+        "C": "uuid4",
+        "D": "X-B3-TraceId"
+      },
+      "correct": "B",
+      "explanation": "W3C Trace Context."
+    },
+    {
+      "question": "Dlaczego span B może mieć 56 ms, gdy A czekało 2 s?",
+      "options": {
+        "A": "Bo B kłamie",
+        "B": "Bo HTTP/2",
+        "C": "Span serwera nie obejmuje czasu w kolejce przed wątkiem",
+        "D": "Bo zegary się rozjechały"
+      },
+      "correct": "C",
+      "explanation": "Kolejka akceptacji."
+    },
+    {
+      "question": "Ile sekund po naprawie C tryb naiwny wracał do p99 < 500 ms?",
+      "options": {
+        "A": "4",
+        "B": "12",
+        "C": "30",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Ogon kolejek."
+    },
+    {
+      "question": "Jakiego modelu generatora obciążenia używa laboratorium?",
+      "options": {
+        "A": "Losowe przerwy zależne od odpowiedzi",
+        "B": "Jedno żądanie",
+        "C": "Zamknięta pętla z 20 użytkownikami",
+        "D": "Otwarta pętla — stałe tempo niezależnie od odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "Coordinated omission."
+    },
+    {
+      "question": "Ile równoczesnych żądań wymaga A w awarii?",
+      "options": {
+        "A": "240",
+        "B": "6",
+        "C": "20",
+        "D": "40"
+      },
+      "correct": "A",
+      "explanation": "Little.",
+      "code": "Tryb naiwny: 40 żądań/s, w awarii każde żądanie zajmuje wątek A przez 6 s (3 × 2 s). A ma 20 wątków. Oblicz potrzebną współbieżność i po jakim czasie od awarii pula A się wyczerpie."
+    },
+    {
+      "question": "Po jakim czasie wyczerpie się pula 20 wątków?",
+      "options": {
+        "A": "2 s",
+        "B": "6 s",
+        "C": "20 s",
+        "D": "0,5 s"
+      },
+      "correct": "D",
+      "explanation": "20/40.",
+      "code": "Tryb naiwny: 40 żądań/s, w awarii każde żądanie zajmuje wątek A przez 6 s (3 × 2 s). A ma 20 wątków. Oblicz potrzebną współbieżność i po jakim czasie od awarii pula A się wyczerpie."
+    },
+    {
+      "question": "Teoretyczna amplifikacja przy 3 próbach w dwóch warstwach?",
+      "options": {
+        "A": "27×",
+        "B": "9×",
+        "C": "6×",
+        "D": "3×"
+      },
+      "correct": "B",
+      "explanation": "3 × 3.",
+      "code": "Tryb naiwny ma 3 próby w A i 3 w B. Oblicz teoretyczną amplifikację na C i porównaj ze szczytem z laboratorium (216/s przy 40/s). Dlaczego zmierzony szczyt jest niższy od teorii?"
+    },
+    {
+      "question": "Co ogranicza zmierzony szczyt?",
+      "options": {
+        "A": "DNS",
+        "B": "Circuit breaker",
+        "C": "Nasycenie wątków A i B",
+        "D": "Jitter"
+      },
+      "correct": "C",
+      "explanation": "Pule.",
+      "code": "Tryb naiwny ma 3 próby w A i 3 w B. Oblicz teoretyczną amplifikację na C i porównaj ze szczytem z laboratorium (216/s przy 40/s). Dlaczego zmierzony szczyt jest niższy od teorii?"
+    },
+    {
+      "question": "Dlaczego czas C jest nieco krótszy niż B?",
+      "options": {
+        "A": "Zegary",
+        "B": "C jest szybsze",
+        "C": "Retry",
+        "D": "B przekazało resztę budżetu minus zużyty czas i margines"
+      },
+      "correct": "D",
+      "explanation": "Deadline.",
+      "code": "Ślad z trybu odpornego: A 981 ms, B 968 ms, C 960 ms (C status 504). Budżet A = 1000 ms, margines 20 ms na warstwę. Wyjaśnij, skąd biorą się te czasy, i oblicz, ile budżetu dostało C."
+    },
+    {
+      "question": "Czy całe żądanie zmieściło się w budżecie 1000 ms?",
+      "options": {
+        "A": "Nie da się ustalić",
+        "B": "Tak",
+        "C": "Tylko w C",
+        "D": "Nie"
+      },
+      "correct": "B",
+      "explanation": "Span A.",
+      "code": "Ślad z trybu odpornego: A 981 ms, B 968 ms, C 960 ms (C status 504). Budżet A = 1000 ms, margines 20 ms na warstwę. Wyjaśnij, skąd biorą się te czasy, i oblicz, ile budżetu dostało C."
+    },
+    {
+      "question": "Ile ponowień/s dopuszcza budżet 10% przy 40 żądaniach/s?",
+      "options": {
+        "A": "10",
+        "B": "40",
+        "C": "4",
+        "D": "0,4"
+      },
+      "correct": "C",
+      "explanation": "Żetony.",
+      "code": "Budżet ponowień w A: każde żądanie dodaje 0,1 żetonu (maks. 5), ponowienie zużywa 1. Przy 40 żądaniach/s oblicz maksymalną liczbę ponowień na sekundę w stanie ustalonym i maksymalną amplifikację na brzegu."
+    },
+    {
+      "question": "Jaka maksymalna amplifikacja na brzegu?",
+      "options": {
+        "A": "1,1×",
+        "B": "9×",
+        "C": "1,0×",
+        "D": "2×"
+      },
+      "correct": "A",
+      "explanation": "10%.",
+      "code": "Budżet ponowień w A: każde żądanie dodaje 0,1 żetonu (maks. 5), ponowienie zużywa 1. Przy 40 żądaniach/s oblicz maksymalną liczbę ponowień na sekundę w stanie ustalonym i maksymalną amplifikację na brzegu."
+    },
+    {
+      "question": "Po ilu wolnych wywołaniach minimum obwód może się otworzyć?",
+      "options": {
+        "A": "20",
+        "B": "1",
+        "C": "10",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "minimumNumberOfCalls.",
+      "code": "Circuit breaker: okno 20 wywołań, minimum 10, próg wolnych wywołań 50% (> 400 ms). C zaczyna odpowiadać po 3 s. Ile wolnych wywołań minimum potrzeba do otwarcia i co dzieje się z żądaniem, gdy obwód jest otwarty?"
+    },
+    {
+      "question": "Co zwraca A przy otwartym obwodzie?",
+      "options": {
+        "A": "Natychmiastowe 503 (degradacja)",
+        "B": "200 z cache zawsze",
+        "C": "Czeka 2 s",
+        "D": "Timeout"
+      },
+      "correct": "A",
+      "explanation": "Fast fail.",
+      "code": "Circuit breaker: okno 20 wywołań, minimum 10, próg wolnych wywołań 50% (> 400 ms). C zaczyna odpowiadać po 3 s. Ile wolnych wywołań minimum potrzeba do otwarcia i co dzieje się z żądaniem, gdy obwód jest otwarty?"
+    },
+    {
+      "question": "Maksymalna przepustowość bulkheadu 10 przy ~1 s na wywołanie?",
+      "options": {
+        "A": "100/s",
+        "B": "1/s",
+        "C": "40/s",
+        "D": "ok. 10/s"
+      },
+      "correct": "D",
+      "explanation": "Little.",
+      "code": "Bulkhead A → B: 10 równoczesnych wywołań, bez czekania. W awarii każde wywołanie trwa ~960 ms (deadline). Oblicz maksymalną przepustowość przez bulkhead i ile żądań/s zostanie natychmiast odrzuconych przy 40/s (gdyby obwód był zamknięty)."
+    },
+    {
+      "question": "Ile wątków A może zająć zależność B?",
+      "options": {
+        "A": "20 z 20",
+        "B": "10 z 20",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Izolacja.",
+      "code": "Bulkhead A → B: 10 równoczesnych wywołań, bez czekania. W awarii każde wywołanie trwa ~960 ms (deadline). Oblicz maksymalną przepustowość przez bulkhead i ile żądań/s zostanie natychmiast odrzuconych przy 40/s (gdyby obwód był zamknięty)."
+    },
+    {
+      "question": "Ile wątkosekund zmarnowało C?",
+      "options": {
+        "A": "120",
+        "B": "360",
+        "C": "0",
+        "D": "1080"
+      },
+      "correct": "B",
+      "explanation": "Mnożenie.",
+      "code": "Tryb naiwny: 120 wywołań C zakończyło się 200 po rezygnacji B, każde po 3 s. Oblicz zmarnowany czas pracy C i zaproponuj mechanizm, który go eliminuje."
+    },
+    {
+      "question": "Co eliminuje zmarnowaną pracę?",
+      "options": {
+        "A": "Więcej wątków w C",
+        "B": "Większy timeout",
+        "C": "Retry w B",
+        "D": "Propagacja deadline’u i jego sprawdzanie w C"
+      },
+      "correct": "D",
+      "explanation": "Deadline.",
+      "code": "Tryb naiwny: 120 wywołań C zakończyło się 200 po rezygnacji B, każde po 3 s. Oblicz zmarnowany czas pracy C i zaproponuj mechanizm, który go eliminuje."
+    },
+    {
+      "question": "Skąd ogon po naprawie?",
+      "options": {
+        "A": "Rozgrzewanie JIT",
+        "B": "Cache DNS",
+        "C": "Backlog żądań i ponowień w kolejkach",
+        "D": "TLS"
+      },
+      "correct": "C",
+      "explanation": "Kolejki.",
+      "code": "Po naprawie C (s20) tryb naiwny ma: s20 p99 3070 ms, s22 p99 1503 ms, s24 p99 67 ms. Wyjaśnij ogon i zaproponuj, jak go skrócić."
+    },
+    {
+      "question": "Co skraca ogon?",
+      "options": {
+        "A": "Odrzucanie żądań po deadline i krótkie kolejki",
+        "B": "Więcej prób",
+        "C": "Większe accept-count",
+        "D": "Dłuższe timeouty"
+      },
+      "correct": "A",
+      "explanation": "Load shedding.",
+      "code": "Po naprawie C (s20) tryb naiwny ma: s20 p99 3070 ms, s22 p99 1503 ms, s24 p99 67 ms. Wyjaśnij ogon i zaproponuj, jak go skrócić."
+    },
+    {
+      "question": "Co nie jest wliczone w span serwera B?",
+      "options": {
+        "A": "Czas logowania",
+        "B": "Czas serializacji",
+        "C": "Czas wywołania C",
+        "D": "Czas w kolejce przed podjęciem przez wątek"
+      },
+      "correct": "D",
+      "explanation": "Kolejka.",
+      "code": "W śladzie naiwnym trzecia próba A ma span B 56 ms ze statusem 200, a A zgłosiło timeout po 2 s. Wyjaśnij rozbieżność i wskaż metryki, które ją wykryją."
+    },
+    {
+      "question": "Jak to wykryć?",
+      "options": {
+        "A": "Tylko logi B",
+        "B": "Tylko ping",
+        "C": "Porównać czas klienta (A) i serwera (B)",
+        "D": "DNS"
+      },
+      "correct": "C",
+      "explanation": "Oba końce.",
+      "code": "W śladzie naiwnym trzecia próba A ma span B 56 ms ze statusem 200, a A zgłosiło timeout po 2 s. Wyjaśnij rozbieżność i wskaż metryki, które ją wykryją."
+    },
+    {
+      "question": "Najgorszy czas A w trybie naiwnym vs timeout klienta?",
+      "options": {
+        "A": "6 s > 5 s",
+        "B": "2 s < 5 s",
+        "C": "5 s = 5 s",
+        "D": "9 s > 5 s"
+      },
+      "correct": "A",
+      "explanation": "Budżet.",
+      "code": "Projekt: klient ma timeout 5 s, SLO p99 = 1 s, łańcuch A → B → C. Zaproponuj budżety i parametry odporności tak, by żadna warstwa nie pracowała dłużej niż jej wywołujący czeka. Sprawdź tryb naiwny pod tym kątem."
+    },
+    {
+      "question": "Jaki timeout ma wywołanie w trybie odpornym?",
+      "options": {
+        "A": "Stałe 2 s",
+        "B": "Reszta budżetu (deadline)",
+        "C": "Brak",
+        "D": "30 s"
+      },
+      "correct": "B",
+      "explanation": "Propagacja.",
+      "code": "Projekt: klient ma timeout 5 s, SLO p99 = 1 s, łańcuch A → B → C. Zaproponuj budżety i parametry odporności tak, by żadna warstwa nie pracowała dłużej niż jej wywołujący czeka. Sprawdź tryb naiwny pod tym kątem."
+    }
+  ]
 }
