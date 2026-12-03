@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Błędy kryptograficzne w kodzie: przegląd, ataki i automaty",
+      "body": "OWASP Top 10 od lat ma kategorię „Cryptographic Failures” (A02:2021, w edycji 2025 A04) — nie dlatego, że AES jest słaby, tylko dlatego, że programiści używają go źle: ECB, stały IV, CBC bez uwierzytelnienia, klucz w kodzie, MD5 do haseł, java.util.Random do tokenów, wyłączona weryfikacja certyfikatów „na chwilę”. API JCA jest niskopoziomowe i pełne pułapek (Cipher.getInstance(\"AES\") oznacza ECB), a błąd kryptograficzny zwykle nie powoduje żadnego widocznego objawu — testy funkcjonalne przechodzą, dane się szyfrują i odszyfrowują. Dlatego potrzebne są trzy rzeczy: wiedza przeglądającego, czego szukać, zrozumienie, jak te błędy się wykorzystuje (żeby ocenić wagę), i automaty (SAST) w potoku CI.\n\nLekcja: katalog 14 typowych błędów kryptograficznych w Javie (CWE), wykorzystanie czterech z nich (ECB, stały IV, bit-flipping CBC, padding oracle), poprawki (AES-GCM, SecureRandom, MessageDigest.isEqual, Ed25519, RSA-OAEP, Argon2id, poprawny TLS), SAST: Semgrep (własne reguły zespołu vs rejestr), SpotBugs/Find Security Bugs, CodeQL, i proces przeglądu kodu z listą kontrolną. Lab: CryptoBugs.java z 14 celowymi błędami [B1]–[B14], AttackLab.java w JDK 25.0.5 (program wieloplikowy), Semgrep 1.142.0 w Dockerze. Mapowanie: Security+ SY0-801 domena 2 i 4 (podatności aplikacji, analiza statyczna), CySA+ (analiza kodu), OWASP ASVS V11 (kryptografia), CWE-327/329/321/338/295.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Katalog błędów: czego szukać w przeglądzie",
+      "body": "[B1] klucz w kodzie (CWE-321) — klucz trafia do repozytorium, artefaktów i każdego, kto ma JAR; [B2] stały/przewidywalny IV (CWE-329) — równe dane dają równe szyfrogramy, w GCM/CTR powtórzony nonce to katastrofa (17/01); [B3] ECB (CWE-327) — także ukryty w Cipher.getInstance(\"AES\"); [B4] CBC/CTR bez MAC (CWE-649) — modyfikowalne szyfrogramy, wyrocznia dopełnienia; [B5] MD5/SHA-1/SHA-256 bez soli i kosztu dla haseł (CWE-916, 17/04); [B6] java.util.Random/Math.random dla tokenów i kluczy (CWE-338, 17/03); [B7] porównanie MAC/tokenów zależne od czasu (CWE-208); [B8] krótkie klucze RSA/DH (CWE-326); [B9] podpisy z MD5/SHA-1 (CWE-327); [B10] PBKDF2 z małą liczbą iteracji; [B11] TrustManager akceptujący wszystko (CWE-295); [B12] wyłączona weryfikacja nazwy hosta (CWE-297); [B13] RSA PKCS#1 v1.5 lub bez dopełnienia do szyfrowania (CWE-780); [B14] DES/3DES/RC4/Blowfish.\n\nPoza katalogiem, trudne dla automatów: własne protokoły i „sprytne” konstrukcje (szyfrowanie bez uwierzytelnienia nadawcy, MAC-then-encrypt), błędne zarządzanie kluczami (ten sam klucz do różnych celów, brak rotacji), logowanie sekretów, różne komunikaty błędów (wyrocznie), deserializacja zaszyfrowanych obiektów, JWT bez sprawdzenia algorytmu, porównania podpisów z kluczem z wiadomości (17/09).",
+      "code": null,
+      "image": "netsec/ns17-10-1.svg",
+      "imageAlt": "Katalog błędów kryptograficznych. Szyfrowanie: B1 klucz w kodzie, B2 stały IV: B3 ECB, B4 CBC bez MAC: B13 RSA v1.5, B14 DES. Sekrety i losowość: B5 MD5 hasła, B10 PBKDF2: B6 java.util.Random: B7 porównanie czasowe. Klucze, podpisy, TLS: B8 RSA 1024, B9 SHA-1: B11 trust-all: B12 hostname → true. OWASP A02:2021 / A04:2025 — błędy użycia, nie słabość AES."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Zamek z dobrą stalą i kluczem pod wycieraczką",
+      "body": "Algorytm AES to stal pancerna drzwi. Błędy z katalogu to zamontowanie ich tak, że nie spełniają roli: klucz pod wycieraczką (klucz w kodzie), ten sam wzór na każdym egzemplarzu drzwi (ECB, stały IV), zamek, który nie zauważa, że ktoś przepiłował i skleił bolec (CBC bez MAC), domofon odpowiadający innym dźwiękiem, gdy pierwsza cyfra kodu jest dobra (wyrocznia dopełnienia, porównanie zależne od czasu), i odźwierny wpuszczający każdego z identyfikatorem dowolnej firmy (TrustManager „ufaj wszystkim”). Przegląd kodu to inspektor, który zna te sztuczki, a SAST to automat sprawdzający każde nowe drzwi według listy — szybki, ale ślepy na to, czego nie ma na liście.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: cztery błędy wykorzystane w praktyce",
+      "body": "AttackLab.java woła metody CryptoBugs tak, jak robiłaby to aplikacja:\n• ECB [B3]: ten sam PESEL dwa razy → identyczne szyfrogramy (true), tekst z trzema powtórzonymi blokami → trzy identyczne bloki szyfrogramu: 2b9f41f93aaaf8d0… ×3. Atakujący z dostępem do bazy widzi, które rekordy mają ten sam PESEL, i może podmieniać całe bloki.\n• Stały IV [B2]: dwa szyfrowania tego samego raportu dają te same bajty (true).\n• Bit-flipping [B4]: ciasteczko „role=user;uid=jkowalski;exp=1767225600” zaszyfrowane AES-CBC z losowym IV, bez MAC. XOR na 4 bajtach IV zmienia odszyfrowany tekst na „role=root;uid=jkowalski;exp=1767225600” — bez znajomości klucza. Ta sama sztuczka w dalszym bloku (modyfikacja bloku szyfrogramu) psuje blok poprzedni (śmieci: true), ale docelowy bajt zmienia się dokładnie (zgodny: true) — wiele formatów i parserów ignoruje śmieci.\n• Padding oracle [B4]: serwer odpowiada inaczej przy złym dopełnieniu (BadPaddingException → 500) niż przy innym błędzie (403). Atak Vaudenaya odszyfrował całe ciasteczko (4 bloki) bez klucza: „user=anowak;role=ksiegowosc;konto=PL61109010140000071219812874” — 8 911 zapytań (średnio 139 na bajt), 143 ms lokalnie; przez HTTP to minuty.\nTe same manipulacje na CryptoFixed (AES-GCM): odrzucone: AEADBadTagException.",
+      "code": null,
+      "image": "netsec/ns17-10-2.svg",
+      "imageAlt": "Lab: wykorzystanie błędów. ECB i stały IV: równe PESEL → równe bajty: 3 bloki identyczne: raport ×2 identyczny. Bit-flipping CBC: XOR na IV: role=user → role=root: bez klucza. Padding oracle: 8 911 zapytań: całe ciasteczko jawne: GCM: AEADBadTagException. Testy funkcjonalne przechodzą we wszystkich podatnych wariantach."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Przed i po: trzy najczęstsze poprawki",
+      "body": "Z lewej kod z labu (CryptoBugs), z prawej poprawka (CryptoFixed). Klucze w obu przypadkach z KMS/sejfu, nie z kodu.",
+      "code": "// [B3]/[B2]/[B4] → AEAD z losowym nonce i AAD\nCipher.getInstance(\"AES/ECB/PKCS5Padding\")              // ŹLE\nCipher.getInstance(\"AES/CBC/PKCS5Padding\") + IV = zera  // ŹLE\nbyte[] nonce = new byte[12]; RNG.nextBytes(nonce);       // DOBRZE\nCipher c = Cipher.getInstance(\"AES/GCM/NoPadding\");\nc.init(ENCRYPT_MODE, dataKey, new GCMParameterSpec(128, nonce));\nc.updateAAD(aad);                                         // kontekst: id rekordu, typ\n\n// wyszukiwanie po PESEL bez ECB: indeks ślepy HMAC (osobny klucz)\nMac m = Mac.getInstance(\"HmacSHA256\"); m.init(blindIndexKey); m.doFinal(pesel)\n\n// [B6] token: new Random().nextLong()  →  32 bajty z SecureRandom, Base64url\n// [B7] Arrays.equals(mac1, mac2)       →  MessageDigest.isEqual(mac1, mac2)\n// [B9] SHA1withRSA                      →  Ed25519 / SHA256withECDSA / RSASSA-PSS\n// [B13] RSA/ECB/PKCS1Padding            →  RSA/ECB/OAEPPadding + OAEPParameterSpec(SHA-256)"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: atak i skan",
+      "body": "Driver uruchamia AttackLab.java (JDK 22+ kompiluje program wieloplikowy z CryptoBugs i CryptoFixed), potem Semgrep w kontenerze z własnymi regułami i z rejestrem p/java. Obraz Semgrep jest usuwany.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns17_10_review_lab.py\n\nECB: równe PESEL → równe szyfrogramy: true\nstały IV: true\nbit-flipping: role=user;uid=jkowalski;exp=1767225600 → role=root;uid=jkowalski;exp=1767225600\npadding oracle: user=anowak;role=ksiegowosc;konto=PL61109010140000071219812874\n  zapytania: 8911, czas: 143 ms\nCryptoFixed: odrzucone: AEADBadTagException\n\nsemgrep scan --metrics=off --config java-crypto.yml CryptoBugs.java CryptoFixed.java AttackLab.java\n  reguł: 14, trafień: 20, wykryte błędy: 14/14, w CryptoFixed: 0\nsemgrep scan --metrics=off --config p/java CryptoBugs.java CryptoFixed.java\n  reguł: 60, trafień: 11, trafione metody z błędami: 8/14, fałszywe w CryptoFixed: 1\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Atak padding oracle krok po kroku",
+      "body": "Deszyfrowanie CBC: P_i = D_k(C_i) ⊕ C_(i−1). Dopełnienie PKCS#7: ostatnie bajty mają wartość równą ich liczbie (01, 02 02, …). Atakujący ma ciasteczko IV‖C₁‖…‖Cₙ i wyrocznię, która mówi „dopełnienie poprawne/niepoprawne” (różne kody HTTP, komunikaty, czas odpowiedzi).\n1. Dla bloku Cᵢ buduje fałszywy blok poprzedni X i wysyła X‖Cᵢ.\n2. Zmienia ostatni bajt X przez 0–255; gdy wyrocznia mówi „poprawne”, to najpewniej D_k(Cᵢ)[15] ⊕ X[15] = 0x01, więc D_k(Cᵢ)[15] = X[15] ⊕ 0x01 (wyklucza fałszywe trafienie 02 02 zmianą bajtu przedostatniego).\n3. Ustawia ostatni bajt tak, by dał 0x02, i zgaduje przedostatni — itd. do 16 bajtów: maksymalnie 256 prób na bajt (średnio ok. 128; w labie 139).\n4. Tekst jawny: P_i = D_k(C_i) ⊕ C_(i−1) (oryginalny poprzedni blok).\n5. Odwrotnie — ta sama wiedza pozwala zaszyfrować dowolny tekst (CBC-R), czyli sfałszować ciasteczko.\n\nHistoria: ASP.NET (2010, MS10-070 — odczyt web.config), Java Server Faces ViewState, Lucky13 i POODLE w TLS (dlatego TLS 1.3 usunął CBC). Obrona: AEAD (GCM, ChaCha20-Poly1305) albo Encrypt-then-MAC z weryfikacją MAC przed odszyfrowaniem; jednolita odpowiedź na wszystkie błędy deszyfrowania; ograniczanie tempa i wykrywanie serii błędów (w logach: setki 500 z jednego IP na jednym endpointcie).",
+      "code": null,
+      "image": "netsec/ns17-10-3.svg",
+      "imageAlt": "Padding oracle (Vaudenay). Wyrocznia: złe dopełnienie → 500: inny błąd → 403: różnica = informacja. Atak: fałszywy blok poprzedni: ≤ 256 prób na bajt: P = D(C) ⊕ poprzedni. Obrona: AEAD / Encrypt-then-MAC: jednolity błąd: alert na serie błędów. ASP.NET 2010, Lucky13, POODLE — TLS 1.3 usunął CBC."
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "SAST dla kryptografii: Semgrep, Find Security Bugs, CodeQL",
+      "body": "Semgrep: reguły w YAML przypominające kod (pattern, pattern-inside, metavariable-regex/comparison), szybkie, łatwe do pisania przez zespół; rejestr reguł społeczności (p/java, p/owasp-top-ten) i reguły Pro z analizą międzyplikową. SpotBugs + Find Security Bugs: analiza bajtkodu, ok. 140 detektorów bezpieczeństwa, m.in. ECB_MODE, STATIC_IV, CIPHER_INTEGRITY, PREDICTABLE_RANDOM, WEAK_TRUST_MANAGER, WEAK_HOSTNAME_VERIFIER, HARD_CODE_KEY; plugin Maven/Gradle. CodeQL: zapytania na grafie przepływu danych — śledzi, skąd pochodzi IV/klucz (np. stała → IvParameterSpec przez kilka metod), czego proste wzorce nie zobaczą; GitHub code scanning. Sonar: reguły „Cryptography should be robust”, hotspoty. Do tego skanery sekretów (gitleaks, trufflehog — klucze i hasła w repozytorium) i CBOM (inwentarz algorytmów, 17/11).\n\nWynik labu — własne reguły zespołu (14 reguł) vs rejestr p/java (60 reguł):\nB1 klucz w kodzie                   własne: crypto-hardcoded-key                        p/java: —\nB2 stały IV                         własne: crypto-cbc-without-mac, crypto-static-iv    p/java: cbc-padding-oracle\nB3 AES/ECB                          własne: crypto-ecb-mode                             p/java: ecb-cipher, use-of-aes-ecb\nB4 CBC bez MAC                      własne: crypto-cbc-without-mac                      p/java: cbc-padding-oracle\nB5 MD5 dla haseł                    własne: crypto-weak-hash                            p/java: use-of-md5\nB6 java.util.Random                 własne: crypto-insecure-random                      p/java: —\nB7 Arrays.equals dla MAC            własne: crypto-non-constant-time-compare            p/java: —\nB8 RSA 1024                         własne: crypto-small-rsa-key                        p/java: use-of-weak-rsa-key\nB9 SHA1withRSA                      własne: crypto-weak-signature                       p/java: —\nB10 PBKDF2 1000 iteracji            własne: crypto-weak-pbkdf2                          p/java: —\nB11 TrustManager „ufaj wszystkim”   własne: tls-trust-all                               p/java: weak-ssl-context\nB12 HostnameVerifier → true         własne: tls-hostname-verifier-disabled              p/java: —\nB13 RSA PKCS#1 v1.5                 własne: crypto-rsa-pkcs1-encryption                 p/java: ecb-cipher\nB14 DES                             własne: crypto-ecb-mode, crypto-weak-cipher         p/java: des-is-deprecated\n\nRejestr trafił właściwie w ECB, CBC, MD5, RSA 1024 i DES. Z mylącego powodu: w metodzie ze stałym IV zgłosił tylko CBC (cbc-padding-oracle), RSA PKCS#1 v1.5 oznaczył jako „ECB”, w metodzie trust-all zgłosił SSLContext.getInstance(\"TLS\") (weak-ssl-context), nie pusty TrustManager. Pominął całkowicie: B1 klucz w kodzie, B6 java.util.Random, B7 Arrays.equals dla MAC, B9 SHA1withRSA, B10 PBKDF2 1000 iteracji, B12 HostnameVerifier → true. Fałszywy alarm w poprawionym kodzie: CryptoFixed.java:88 ecb-cipher — RSA/ECB/OAEPPadding to bezpieczny OAEP (w JCA „ECB” w nazwie RSA nic nie znaczy).",
+      "code": null,
+      "image": "netsec/ns17-10-4.svg",
+      "imageAlt": "SAST: własne reguły vs rejestr. Własne (Semgrep): 14 reguł: 14/14 błędów: 0 w kodzie poprawionym. Rejestr p/java: 60 reguł: pominął 6 błędów: FP: RSA/ECB/OAEPPadding. Całość: + Find Security Bugs/CodeQL: + skaner sekretów: + lista kontrolna i testy. Każdy błąd z przeglądu → nowa reguła z testem."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Proces: przegląd kodu z kryptografią",
+      "body": "1. Zasada: aplikacja nie implementuje kryptografii — używa wysokopoziomowych bibliotek i wzorców (Spring Security Crypto Encryptors, Tink, AWS Encryption SDK, Vault Transit) i jednego modułu „crypto” w organizacji, przeglądanego przez osobę z kompetencjami.\n2. SAST w CI na każdym pull requeście: rejestr + własne reguły zespołu (lab: 14 reguł, 14/14 błędów, 0 fałszywych alarmów w kodzie poprawionym) + Find Security Bugs lub CodeQL dla przepływu danych; skaner sekretów; nowe wyniki blokują scalenie (baseline dla starego kodu).\n3. Lista kontrolna przeglądu: skąd jest klucz i kto ma do niego dostęp; tryb i nonce (losowy, unikalny); czy jest uwierzytelnienie (AEAD/MAC) i AAD; co dzieje się przy błędzie deszyfrowania (jednolity błąd, brak szczegółów); jak przechowywane są hasła; skąd losowość; czy TLS weryfikuje łańcuch i nazwę hosta; czy porównania tajnych wartości są w czasie stałym; czy podpis weryfikuje się zaufanym kluczem i czy wynik jest sprawdzany; czy algorytm jest konfigurowalny (kryptoelastyczność).\n4. Testy negatywne: zmodyfikowany szyfrogram/token/podpis musi być odrzucony (jak w labie: AEADBadTagException), dwa szyfrowania tego samego tekstu muszą się różnić, tokeny muszą mieć odpowiednią długość.\n5. Reguły jako kod: każdy błąd znaleziony w przeglądzie lub pentestach → nowa reguła Semgrep z testem (semgrep --test), żeby nie wrócił.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki SAST i przeglądu",
+      "body": "Ślepe zaufanie rejestrowi reguł: w labie pominął całkowicie 6 z 14 błędów (m.in. klucz w kodzie, Random, wyłączoną weryfikację hosta), nie rozpoznał stałego IV ani pustego TrustManagera (trafienia w tych metodach dotyczyły czegoś innego), a zgłosił fałszywy alarm w poprawnym kodzie. Zbyt ogólne reguły (np. każde Arrays.equals) → szum, ignorowanie alertów, masowe „nosemgrep”. Wyłączanie reguł komentarzem bez uzasadnienia i przeglądu. Brak analizy przepływu: IV z pola statycznego w innej klasie, klucz z Base64 stałej w konfiguracji — prosty wzorzec tego nie zobaczy. Testy jednostkowe, które „naprawiają” błąd certyfikatu trust-all — i kod testowy przeniesiony do produkcji (reguły muszą obejmować src/test, z wyjątkami). Przeglądanie tylko diffu: błąd w nowej linii korzysta ze starej, złej metody szyfrującej. Uznanie „używamy AES-256” za odpowiedź na pytanie o bezpieczeństwo. Komunikaty błędów zdradzające szczegóły (BadPaddingException w odpowiedzi HTTP, stack trace). Poprawka ECB przez CBC ze stałym IV — zmienia regułę, która alarmuje, ale nie problem.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Wykrywanie wykorzystania w logach (blue team)",
+      "body": "Ataki kryptograficzne zostawiają ślady: padding oracle — setki/tysiące żądań z jednego źródła do jednego endpointu z ciasteczkami/parametrami różniącymi się kilkoma bajtami i przewagą błędów 500/400 (lab: 8 911 zapytań na jedno ciasteczko 4-blokowe); bit-flipping — sesje z nietypowymi rolami lub nagłe podniesienie uprawnień bez zdarzenia logowania; zgadywanie tokenów z Random — seria resetów hasła i prób użycia tokenów; trust-all — brak śladów po stronie aplikacji, wykrywa się MITM na poziomie sieci (nieznane certyfikaty, JA3/JA4) lub w przeglądzie. Reguła SIEM: liczba błędów deszyfrowania/walidacji tokenów na IP/sesję w oknie 5 min > próg → alert i blokada; metryka aplikacji crypto_decrypt_failures_total z etykietą endpointu. Po wykryciu: rotacja klucza (17/07), unieważnienie sesji, poprawka (AEAD), przegląd logów wstecz.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "14 błędów w jednym pliku (CryptoBugs.java, fragmenty)",
+      "body": "Każda linia odpowiada wynikom Semgrep z labu.",
+      "code": "static final byte[] KEY = \"Lab17-SekretKey!\".getBytes(UTF_8);   // [B1]\nstatic final byte[] IV = new byte[16];                           // [B2]\nCipher.getInstance(\"AES/ECB/PKCS5Padding\");                      // [B3]\nCipher.getInstance(\"AES/CBC/PKCS5Padding\");  // bez MAC          // [B4]\nMessageDigest.getInstance(\"MD5\").digest(password...)            // [B5]\nLong.toHexString(new Random().nextLong());                       // [B6]\nreturn Arrays.equals(expected, received);                        // [B7]\ng.initialize(1024);                                              // [B8]\nSignature.getInstance(\"SHA1withRSA\");                            // [B9]\nnew PBEKeySpec(password, salt, 1000, 128);                       // [B10]\npublic void checkServerTrusted(X509Certificate[] c, String a) { } // [B11]\nconn.setHostnameVerifier((host, session) -> true);               // [B12]\nCipher.getInstance(\"RSA/ECB/PKCS1Padding\");                      // [B13]\nCipher.getInstance(\"DES\");                                       // [B14]"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Własna reguła Semgrep i integracja z CI",
+      "body": "Reguła z labu (fragment java-crypto.yml) i krok CI blokujący nowe błędy.",
+      "code": "rules:\n  - id: crypto-static-iv\n    languages: [java]\n    severity: ERROR\n    message: \"Stały IV/nonce. Generuj losowy IV (SecureRandom) dla każdego szyfrowania.\"\n    pattern-either:\n      - pattern: new javax.crypto.spec.IvParameterSpec(new byte[$N])\n      - pattern: new javax.crypto.spec.GCMParameterSpec($L, new byte[$N])\n      - patterns:\n          - pattern: new javax.crypto.spec.IvParameterSpec($IV)\n          - pattern-inside: |\n              class $C { ... static final byte[] $IV = ...; ... }\n  - id: crypto-weak-pbkdf2\n    patterns:\n      - pattern: new javax.crypto.spec.PBEKeySpec($P, $S, $I, ...)\n      - metavariable-comparison: { metavariable: $I, comparison: $I < 600000 }\n\n# CI (GitHub Actions / GitLab):\n# semgrep scan --metrics=off --config p/java --config .semgrep/java-crypto.yml --error --baseline-commit origin/main\n# mvn com.github.spotbugs:spotbugs-maven-plugin:check   (+ findsecbugs-plugin)\n# gitleaks detect --redact"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Błędy kryptograficzne to OWASP A02:2021/A04:2025 — zły sposób użycia, nie słabe algorytmy. Katalog 14 błędów: klucz w kodzie, stały IV, ECB (też \"AES\" bez trybu), CBC bez MAC, MD5 do haseł, java.util.Random, porównanie zależne od czasu, RSA 1024, SHA-1 w podpisach, słabe PBKDF2, trust-all, wyłączona weryfikacja hosta, RSA PKCS#1 v1.5, DES. Lab: ECB i stały IV ujawniają równość danych; bit-flipping zmienia „role=user” na „role=root” bez klucza; padding oracle odszyfrował ciasteczko w 8 911 zapytaniach; AES-GCM odrzuca każdą modyfikację. SAST: własne reguły Semgrep wykryły 14/14 bez fałszywych alarmów, rejestr p/java — trafienia w 8 metodach (w 3 z mylącego powodu), 6 błędów pominiętych całkowicie i 1 fałszywy alarm (OAEP). Łącz rejestr, własne reguły, Find Security Bugs/CodeQL, skaner sekretów, listę kontrolną przeglądu i testy negatywne; wykrywaj ataki w logach (seria błędów deszyfrowania).\n\nŹródła:\nOWASP Top 10 2021 A02 i 2025 — https://owasp.org/Top10/\nOWASP ASVS 5.0 V11 Cryptography — https://owasp.org/www-project-application-security-verification-standard/\nOWASP Cryptographic Storage Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html\nVaudenay, „Security Flaws Induced by CBC Padding” (Eurocrypt 2002)\nSemgrep — https://semgrep.dev/docs/ ; Find Security Bugs — https://find-sec-bugs.github.io/\nCodeQL Java queries (java/weak-cryptographic-algorithm, java/insecure-trustmanager) — https://codeql.github.com/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Równe szyfrogramy w bazie — przygotuj analizę i test poprawki.\nAnalityk zauważa, że kolumna z zaszyfrowanym PESEL ma powtarzające się wartości.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: ECB.",
+      "solution": "Wniosek: ECB lub stały IV.\nSprawdzenie: Kod szyfrowania, porównanie szyfrogramów.\nOdbiór: AES-GCM z losowym nonce, indeks ślepy HMAC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Eskalacja uprawnień przez ciasteczko — przygotuj analizę i test poprawki.\nUżytkownik uzyskał rolę root bez logowania jako administrator.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: role=root.",
+      "solution": "Wniosek: CBC bez MAC — bit-flipping.\nSprawdzenie: Logi sesji, format ciasteczka.\nOdbiór: AEAD, unieważnienie sesji, rotacja klucza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Seria błędów 500 z jednego IP — przygotuj analizę i test poprawki.\nTysiące żądań z modyfikowanym ciasteczkiem, przewaga błędów 500.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: oracle.",
+      "solution": "Wniosek: Atak padding oracle.\nSprawdzenie: Logi WAF/aplikacji.\nOdbiór: Jednolita odpowiedź, AEAD, blokada IP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz w repozytorium — przygotuj analizę i test poprawki.\nSkaner sekretów znalazł klucz AES w klasie Java.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B1.",
+      "solution": "Wniosek: Klucz w kodzie.\nSprawdzenie: Historia Git.\nOdbiór: Rotacja, klucz z KMS, gitleaks w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przewidywalne tokeny resetu — przygotuj analizę i test poprawki.\nTester przewidział kolejny token resetu hasła.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B6.",
+      "solution": "Wniosek: java.util.Random.\nSprawdzenie: Kod generatora.\nOdbiór: SecureRandom 256 bitów, unieważnienie tokenów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "MITM w kliencie API — przygotuj analizę i test poprawki.\nRuch do partnera przechwycony przez proxy z obcym certyfikatem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B11.",
+      "solution": "Wniosek: TrustManager „ufaj wszystkim”.\nSprawdzenie: Przegląd kodu klienta HTTP.\nOdbiór: Domyślny TrustManager, CA w truststore.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasła złamane po wycieku — przygotuj analizę i test poprawki.\nPo wycieku bazy 70% haseł złamano w dobę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B5/17-04.",
+      "solution": "Wniosek: MD5 bez soli.\nSprawdzenie: Format hashy.\nOdbiór: Argon2id z migracją przy logowaniu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fałszywy alarm blokuje PR — przygotuj analizę i test poprawki.\nSAST blokuje PR z RSA/ECB/OAEPPadding.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: FP.",
+      "solution": "Wniosek: Reguła rejestru myli nazwę JCA z trybem ECB.\nSprawdzenie: Treść reguły.\nOdbiór: Wyjątek z uzasadnieniem lub poprawa reguły.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SAST nie wykrył błędu — przygotuj analizę i test poprawki.\nPentest znalazł stały IV, którego SAST nie zgłosił.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: rejestr pominął.",
+      "solution": "Wniosek: Brak reguły w zestawie.\nSprawdzenie: Lista reguł.\nOdbiór: Nowa reguła zespołu z testem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nosemgrep bez kontroli — przygotuj analizę i test poprawki.\nPołowa alertów kryptograficznych wyciszona komentarzami.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Proces.",
+      "solution": "Wniosek: Brak procesu wyjątków.\nSprawdzenie: Wyszukiwanie nosemgrep.\nOdbiór: Przegląd wyjątków, wymagane uzasadnienie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Weryfikacja hosta wyłączona w testach — przygotuj analizę i test poprawki.\nKod testowy z wyłączoną weryfikacją trafił do produkcji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B12.",
+      "solution": "Wniosek: Kod testowy w produkcji.\nSprawdzenie: Skan całego repozytorium.\nOdbiór: Reguły dla src/test, osobny profil testowy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DES w starym module — przygotuj analizę i test poprawki.\nIntegracja z systemem bankowym używa DES.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B14.",
+      "solution": "Wniosek: Przestarzały szyfr.\nSprawdzenie: Inwentarz algorytmów (CBOM).\nOdbiór: Migracja do AES-GCM, kryptoelastyczność.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RSA 1024 w podpisie tokenów — przygotuj analizę i test poprawki.\nKlucz podpisu tokenów ma 1024 bity.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B8.",
+      "solution": "Wniosek: Za krótki klucz.\nSprawdzenie: Parametry klucza.\nOdbiór: Ed25519 / RSA 3072, rotacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Porównanie HMAC webhooka — przygotuj analizę i test poprawki.\nWeryfikacja HMAC używa equals na stringach hex.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B7.",
+      "solution": "Wniosek: Porównanie zależne od czasu.\nSprawdzenie: Kod weryfikacji.\nOdbiór: MessageDigest.isEqual na bajtach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PBKDF2 z 1000 iteracji — przygotuj analizę i test poprawki.\nKlucz do szyfrowania plików wyprowadzany z hasła słabym PBKDF2.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B10.",
+      "solution": "Wniosek: Za mały koszt.\nSprawdzenie: Parametry PBEKeySpec.\nOdbiór: ≥ 600 000 iteracji lub Argon2id.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Szczegóły błędu w odpowiedzi — przygotuj analizę i test poprawki.\nAPI zwraca „javax.crypto.BadPaddingException” w treści błędu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Oracle.",
+      "solution": "Wniosek: Wyciek informacji tworzący wyrocznię.\nSprawdzenie: Obsługa wyjątków.\nOdbiór: Jednolity błąd, logowanie po stronie serwera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Poprawka ECB przez stały IV — przygotuj analizę i test poprawki.\nZespół zamienił ECB na CBC z IV zerowym, alert zniknął.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Pozorna poprawka.\nSprawdzenie: Przegląd poprawki.\nOdbiór: AEAD z losowym nonce.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podpis SHA-1 w integracji — przygotuj analizę i test poprawki.\nPartner wymaga SHA1withRSA w podpisach komunikatów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B9.",
+      "solution": "Wniosek: Słaby algorytm podpisu.\nSprawdzenie: Specyfikacja integracji.\nOdbiór: Migracja do SHA-256/PSS z okresem przejściowym.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak testów negatywnych — przygotuj analizę i test poprawki.\nTesty sprawdzają tylko poprawne szyfrowanie i odszyfrowanie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Proces.",
+      "solution": "Wniosek: Brak testów modyfikacji.\nSprawdzenie: Zestaw testów.\nOdbiór: Testy: zmodyfikowany szyfrogram odrzucony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Szyfrowanie RSA PKCS#1 v1.5 — przygotuj analizę i test poprawki.\nModuł opakowuje klucze RSA/ECB/PKCS1Padding.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. B13.",
+      "solution": "Wniosek: Podatność Bleichenbachera.\nSprawdzenie: Kod opakowywania.\nOdbiór: RSA-OAEP SHA-256 lub ECIES/KMS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki skanów z labu:\nB1 klucz w kodzie                   własne: crypto-hardcoded-key                        p/java: —\nB2 stały IV                         własne: crypto-cbc-without-mac, crypto-static-iv    p/java: cbc-padding-oracle\nB3 AES/ECB                          własne: crypto-ecb-mode                             p/java: ecb-cipher, use-of-aes-ecb\nB4 CBC bez MAC                      własne: crypto-cbc-without-mac                      p/java: cbc-padding-oracle\nB5 MD5 dla haseł                    własne: crypto-weak-hash                            p/java: use-of-md5\nB6 java.util.Random                 własne: crypto-insecure-random                      p/java: —\nB7 Arrays.equals dla MAC            własne: crypto-non-constant-time-compare            p/java: —\nB8 RSA 1024                         własne: crypto-small-rsa-key                        p/java: use-of-weak-rsa-key\nB9 SHA1withRSA                      własne: crypto-weak-signature                       p/java: —\nB10 PBKDF2 1000 iteracji            własne: crypto-weak-pbkdf2                          p/java: —\nB11 TrustManager „ufaj wszystkim”   własne: tls-trust-all                               p/java: weak-ssl-context\nB12 HostnameVerifier → true         własne: tls-hostname-verifier-disabled              p/java: —\nB13 RSA PKCS#1 v1.5                 własne: crypto-rsa-pkcs1-encryption                 p/java: ecb-cipher\nB14 DES                             własne: crypto-ecb-mode, crypto-weak-cipher         p/java: des-is-deprecated\nOceń, czy zespół może polegać tylko na rejestrze p/java, i zaproponuj strategię SAST.",
+      "hint": "Pokrycie, fałszywe alarmy, reguły zespołu.",
+      "solution": "Nie: rejestr pominął 6 błędów (klucz w kodzie, java.util.Random, Arrays.equals dla MAC, SHA1withRSA, PBKDF2 1000 iteracji, HostnameVerifier → true), w trzech miejscach trafił z mylącego powodu i zgłosił fałszywy alarm na OAEP. Strategia: rejestr jako baza + własne reguły dla wzorców organizacji (lab: 14/14 bez fałszywych alarmów) + narzędzie z analizą przepływu (Find Security Bugs/CodeQL) + skaner sekretów; reguły z testami (semgrep --test), przegląd wyjątków, metryki (pokrycie katalogu błędów)."
+    },
+    {
+      "prompt": "Ciasteczko „role=user;uid=jkowalski;exp=1767225600” w AES-CBC z losowym IV, bez MAC. Lab zmienił je na „role=root;uid=jkowalski;exp=1767225600”. Wyjaśnij mechanizm i dlaczego losowy IV nie pomaga.",
+      "hint": "P₀ = D(C₁) ⊕ IV.",
+      "solution": "Pierwszy blok tekstu jawnego to D_k(C₁) ⊕ IV. Atakujący zna (lub zgaduje) tekst jawny w pozycji „user” i XOR-uje IV z (user ⊕ root) — po odszyfrowaniu w tym miejscu wychodzi „root”, reszta bez zmian. Losowy IV chroni poufność (różne szyfrogramy), ale nie integralność: nic nie sprawdza, czy szyfrogram jest oryginalny. Dla dalszych bloków modyfikuje się poprzedni blok szyfrogramu (psując go — w labie śmieci w bloku 0). Naprawa: AEAD (GCM) — lab: AEADBadTagException."
+    },
+    {
+      "prompt": "Padding oracle z labu: 8 911 zapytań na 4 bloki (143 ms lokalnie). Serwer odpowiada w 40 ms. Ile potrwa atak przez HTTP i jak go wykryć?",
+      "hint": "Zapytania × czas.",
+      "solution": "Sekwencyjnie: 8 911 × 40 ms ≈ 356 s (ok. 6 min); równolegle (zgadywanie bajtu w wątkach) — kilkanaście sekund. Wykrycie: liczba błędów deszyfrowania (500/400) z jednego IP/sesji w oknie czasu, ciasteczka różniące się pojedynczymi bajtami, nienaturalnie wysokie tempo na jednym endpoincie; alert i blokada, rotacja klucza, przegląd czy nie odszyfrowano/nie sfałszowano ciasteczek."
+    },
+    {
+      "prompt": "Przejrzyj kod:\n```\nString token = Long.toHexString(new Random().nextLong());\nString hash = DigestUtils.md5Hex(password);\nif (Arrays.equals(hmac(body), sigHeader)) accept();\nCipher.getInstance(\"AES\");\n```\nWskaż błędy, wagę i poprawki.",
+      "hint": "B6, B5, B7, B3.",
+      "solution": "Random → przewidywalny token (krytyczny: przejęcie konta przez reset) → SecureRandom 256 bitów. MD5 hasła → złamanie po wycieku (wysoki) → Argon2id z migracją. Arrays.equals → teoretycznie wyciek czasowy (średni, zależnie od sieci) → MessageDigest.isEqual. \"AES\" = ECB → wzorce danych, brak integralności (wysoki) → AES/GCM/NoPadding z losowym nonce i AAD. Plus testy negatywne i reguły SAST."
+    },
+    {
+      "prompt": "Napisz regułę Semgrep wykrywającą „Cipher.getInstance z ECB”, która NIE zgłasza RSA/ECB/OAEPPadding (fałszywy alarm rejestru z labu).",
+      "hint": "metavariable-regex.",
+      "solution": "patterns: - pattern: javax.crypto.Cipher.getInstance(\"$T\") ; - metavariable-regex: {metavariable: $T, regex: ^(AES|DES|DESede|Blowfish)$|^(AES|DES|DESede|Blowfish)/ECB}. Reguła dotyczy tylko szyfrów blokowych; RSA ma osobną regułę crypto-rsa-pkcs1-encryption dla PKCS1Padding/NoPadding. Test: plik z przykładami // ruleid: i // ok: (semgrep --test), w tym RSA/ECB/OAEPPadding jako ok."
+    },
+    {
+      "prompt": "Zespół „naprawił” alert ECB, zmieniając tryb na AES/CBC/PKCS5Padding z IV = new byte[16]. Lab: stały IV → true. Oceń poprawkę.",
+      "hint": "Pozorna poprawka.",
+      "solution": "Poprawka pozorna: stały IV w CBC nadal ujawnia równość wiadomości (i wspólne prefiksy), brak MAC pozostawia bit-flipping i wyrocznię dopełnienia. Alert ECB zniknął, ale pojawiłyby się reguły static-iv i cbc-without-mac (w labie obie). Właściwa poprawka: AES-GCM z losowym 96-bitowym nonce, AAD z kontekstem, klucz z KMS; migracja danych (odszyfrowanie starym, zaszyfrowanie nowym) z wersją formatu."
+    },
+    {
+      "prompt": "Klient HTTP w mikroserwisie ma TrustManager „ufaj wszystkim”, bo partner używa certyfikatu z prywatnego CA. Zaproponuj poprawną konfigurację w Spring Boot.",
+      "hint": "SSL bundle z truststore.",
+      "solution": "Usunąć trust-all. Dodać CA partnera do truststore klienta: spring.ssl.bundle.pem.partner.truststore.certificate=file:/etc/ssl/partner-ca.pem i RestClient/WebClient z tym bundlem (SslBundles), weryfikacja nazwy hosta domyślna. Przy mTLS — keystore z certyfikatem klienta w tym samym bundlu. Reload-on-update przy rotacji (17/08). Test: połączenie z serwerem z innym certyfikatem musi się nie udać. Reguła SAST tls-trust-all blokuje regresję."
+    },
+    {
+      "prompt": "Zbuduj listę kontrolną (8–10 pytań) dla przeglądu PR, który dotyka kodu kryptograficznego.",
+      "hint": "Klucz, tryb, nonce, MAC, błędy, losowość, TLS, porównania, podpisy, testy.",
+      "solution": "1) Skąd klucz i kto ma dostęp (KMS/sejf, nie kod/konfiguracja)? 2) Algorytm i tryb (AEAD), czy biblioteka wysokiego poziomu? 3) Nonce/IV losowy i unikalny, limity użyć? 4) Uwierzytelnienie i AAD z kontekstem? 5) Obsługa błędów deszyfrowania jednolita, bez szczegółów? 6) Hasła: Argon2id/bcrypt? 7) Losowość: SecureRandom? 8) TLS: domyślna weryfikacja łańcucha i hosta? 9) Porównania tajnych wartości w czasie stałym? 10) Podpisy: zaufany klucz, sprawdzony wynik, algorytm z listy dozwolonych? + testy negatywne i wpis w CBOM."
+    },
+    {
+      "prompt": "Aplikacja szyfruje PESEL deterministycznie (AES/ECB), bo „musimy wyszukiwać po PESEL”. Zaproponuj rozwiązanie zachowujące wyszukiwanie.",
+      "hint": "Indeks ślepy.",
+      "solution": "Kolumna pesel_enc: AES-GCM z losowym nonce, AAD = id rekordu (poufność i integralność); kolumna pesel_idx: HMAC-SHA256(PESEL) osobnym kluczem (CryptoFixed.peselIndex — lab: równe wartości dla równych PESEL: true), indeks w bazie na pesel_idx; wyszukiwanie: WHERE pesel_idx = HMAC(szukany). Ryzyko: indeks ujawnia równość (jak ECB), ale nie wzorce bloków i nie pozwala odwrócić bez klucza; klucz indeksu w KMS, rotacja wymaga przeliczenia. Alternatywa: tokenizacja (17/06)."
+    },
+    {
+      "prompt": "W raporcie pentestu: „Endpoint /api/session zwraca 500 przy uszkodzonym ciasteczku i 403 przy wygasłym”. Oceń ryzyko i zaplanuj naprawę.",
+      "hint": "Wyrocznia.",
+      "solution": "Różne odpowiedzi to potencjalna wyrocznia dopełnienia (jeśli CBC bez MAC) — ryzyko odszyfrowania i sfałszowania ciasteczek (lab: pełne odszyfrowanie w 8 911 zapytaniach). Naprawa: natychmiast — jednolita odpowiedź 401 dla wszystkich błędów ciasteczka, limit tempa, alert; docelowo — AEAD (GCM) lub podpisane/zaszyfrowane tokeny z biblioteki (Spring Session, JWE), rotacja klucza i unieważnienie sesji; przegląd logów pod kątem wcześniejszych prób."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Równe szyfrogramy w bazie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak padding oracle",
+        "B": "Klucz w kodzie",
+        "C": "CBC bez MAC — bit-flipping",
+        "D": "ECB lub stały IV"
+      },
+      "correct": "D",
+      "explanation": "Lab: ECB.",
+      "code": "Analityk zauważa, że kolumna z zaszyfrowanym PESEL ma powtarzające się wartości."
+    },
+    {
+      "question": "Równe szyfrogramy w bazie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod szyfrowania, porównanie szyfrogramów",
+        "B": "Logi sesji, format ciasteczka",
+        "C": "Historia Git",
+        "D": "Logi WAF/aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: ECB.",
+      "code": "Analityk zauważa, że kolumna z zaszyfrowanym PESEL ma powtarzające się wartości."
+    },
+    {
+      "question": "Równe szyfrogramy w bazie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AEAD, unieważnienie sesji, rotacja klucza",
+        "B": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "C": "Rotacja, klucz z KMS, gitleaks w CI",
+        "D": "Jednolita odpowiedź, AEAD, blokada IP"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: ECB.",
+      "code": "Analityk zauważa, że kolumna z zaszyfrowanym PESEL ma powtarzające się wartości."
+    },
+    {
+      "question": "Eskalacja uprawnień przez ciasteczko — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ECB lub stały IV",
+        "B": "Atak padding oracle",
+        "C": "CBC bez MAC — bit-flipping",
+        "D": "Klucz w kodzie"
+      },
+      "correct": "C",
+      "explanation": "Lab: role=root.",
+      "code": "Użytkownik uzyskał rolę root bez logowania jako administrator."
+    },
+    {
+      "question": "Eskalacja uprawnień przez ciasteczko — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia Git",
+        "B": "Kod szyfrowania, porównanie szyfrogramów",
+        "C": "Logi sesji, format ciasteczka",
+        "D": "Logi WAF/aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: role=root.",
+      "code": "Użytkownik uzyskał rolę root bez logowania jako administrator."
+    },
+    {
+      "question": "Eskalacja uprawnień przez ciasteczko — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rotacja, klucz z KMS, gitleaks w CI",
+        "B": "AEAD, unieważnienie sesji, rotacja klucza",
+        "C": "Jednolita odpowiedź, AEAD, blokada IP",
+        "D": "AES-GCM z losowym nonce, indeks ślepy HMAC"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: role=root.",
+      "code": "Użytkownik uzyskał rolę root bez logowania jako administrator."
+    },
+    {
+      "question": "Seria błędów 500 z jednego IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak padding oracle",
+        "B": "Klucz w kodzie",
+        "C": "CBC bez MAC — bit-flipping",
+        "D": "ECB lub stały IV"
+      },
+      "correct": "A",
+      "explanation": "Lab: oracle.",
+      "code": "Tysiące żądań z modyfikowanym ciasteczkiem, przewaga błędów 500."
+    },
+    {
+      "question": "Seria błędów 500 z jednego IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia Git",
+        "B": "Kod szyfrowania, porównanie szyfrogramów",
+        "C": "Logi sesji, format ciasteczka",
+        "D": "Logi WAF/aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: oracle.",
+      "code": "Tysiące żądań z modyfikowanym ciasteczkiem, przewaga błędów 500."
+    },
+    {
+      "question": "Seria błędów 500 z jednego IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Jednolita odpowiedź, AEAD, blokada IP",
+        "B": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "C": "Rotacja, klucz z KMS, gitleaks w CI",
+        "D": "AEAD, unieważnienie sesji, rotacja klucza"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: oracle.",
+      "code": "Tysiące żądań z modyfikowanym ciasteczkiem, przewaga błędów 500."
+    },
+    {
+      "question": "Klucz w repozytorium — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CBC bez MAC — bit-flipping",
+        "B": "Klucz w kodzie",
+        "C": "ECB lub stały IV",
+        "D": "Atak padding oracle"
+      },
+      "correct": "B",
+      "explanation": "B1.",
+      "code": "Skaner sekretów znalazł klucz AES w klasie Java."
+    },
+    {
+      "question": "Klucz w repozytorium — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi WAF/aplikacji",
+        "B": "Logi sesji, format ciasteczka",
+        "C": "Kod szyfrowania, porównanie szyfrogramów",
+        "D": "Historia Git"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B1.",
+      "code": "Skaner sekretów znalazł klucz AES w klasie Java."
+    },
+    {
+      "question": "Klucz w repozytorium — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AEAD, unieważnienie sesji, rotacja klucza",
+        "B": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "C": "Rotacja, klucz z KMS, gitleaks w CI",
+        "D": "Jednolita odpowiedź, AEAD, blokada IP"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B1.",
+      "code": "Skaner sekretów znalazł klucz AES w klasie Java."
+    },
+    {
+      "question": "Przewidywalne tokeny resetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ECB lub stały IV",
+        "B": "java.util.Random",
+        "C": "CBC bez MAC — bit-flipping",
+        "D": "Atak padding oracle"
+      },
+      "correct": "B",
+      "explanation": "B6.",
+      "code": "Tester przewidział kolejny token resetu hasła."
+    },
+    {
+      "question": "Przewidywalne tokeny resetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod szyfrowania, porównanie szyfrogramów",
+        "B": "Logi WAF/aplikacji",
+        "C": "Kod generatora",
+        "D": "Logi sesji, format ciasteczka"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B6.",
+      "code": "Tester przewidział kolejny token resetu hasła."
+    },
+    {
+      "question": "Przewidywalne tokeny resetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SecureRandom 256 bitów, unieważnienie tokenów",
+        "B": "AEAD, unieważnienie sesji, rotacja klucza",
+        "C": "Jednolita odpowiedź, AEAD, blokada IP",
+        "D": "AES-GCM z losowym nonce, indeks ślepy HMAC"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B6.",
+      "code": "Tester przewidział kolejny token resetu hasła."
+    },
+    {
+      "question": "MITM w kliencie API — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ECB lub stały IV",
+        "B": "Atak padding oracle",
+        "C": "CBC bez MAC — bit-flipping",
+        "D": "TrustManager „ufaj wszystkim”"
+      },
+      "correct": "D",
+      "explanation": "B11.",
+      "code": "Ruch do partnera przechwycony przez proxy z obcym certyfikatem."
+    },
+    {
+      "question": "MITM w kliencie API — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd kodu klienta HTTP",
+        "B": "Logi sesji, format ciasteczka",
+        "C": "Logi WAF/aplikacji",
+        "D": "Kod szyfrowania, porównanie szyfrogramów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B11.",
+      "code": "Ruch do partnera przechwycony przez proxy z obcym certyfikatem."
+    },
+    {
+      "question": "MITM w kliencie API — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Jednolita odpowiedź, AEAD, blokada IP",
+        "B": "AEAD, unieważnienie sesji, rotacja klucza",
+        "C": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "D": "Domyślny TrustManager, CA w truststore"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B11.",
+      "code": "Ruch do partnera przechwycony przez proxy z obcym certyfikatem."
+    },
+    {
+      "question": "Hasła złamane po wycieku — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "ECB lub stały IV",
+        "B": "MD5 bez soli",
+        "C": "CBC bez MAC — bit-flipping",
+        "D": "Atak padding oracle"
+      },
+      "correct": "B",
+      "explanation": "B5/17-04.",
+      "code": "Po wycieku bazy 70% haseł złamano w dobę."
+    },
+    {
+      "question": "Hasła złamane po wycieku — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod szyfrowania, porównanie szyfrogramów",
+        "B": "Logi sesji, format ciasteczka",
+        "C": "Format hashy",
+        "D": "Logi WAF/aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B5/17-04.",
+      "code": "Po wycieku bazy 70% haseł złamano w dobę."
+    },
+    {
+      "question": "Hasła złamane po wycieku — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "B": "Jednolita odpowiedź, AEAD, blokada IP",
+        "C": "Argon2id z migracją przy logowaniu",
+        "D": "AEAD, unieważnienie sesji, rotacja klucza"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B5/17-04.",
+      "code": "Po wycieku bazy 70% haseł złamano w dobę."
+    },
+    {
+      "question": "Fałszywy alarm blokuje PR — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CBC bez MAC — bit-flipping",
+        "B": "Reguła rejestru myli nazwę JCA z trybem ECB",
+        "C": "ECB lub stały IV",
+        "D": "Atak padding oracle"
+      },
+      "correct": "B",
+      "explanation": "Lab: FP.",
+      "code": "SAST blokuje PR z RSA/ECB/OAEPPadding."
+    },
+    {
+      "question": "Fałszywy alarm blokuje PR — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść reguły",
+        "B": "Kod szyfrowania, porównanie szyfrogramów",
+        "C": "Logi sesji, format ciasteczka",
+        "D": "Logi WAF/aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: FP.",
+      "code": "SAST blokuje PR z RSA/ECB/OAEPPadding."
+    },
+    {
+      "question": "Fałszywy alarm blokuje PR — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AEAD, unieważnienie sesji, rotacja klucza",
+        "B": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "C": "Jednolita odpowiedź, AEAD, blokada IP",
+        "D": "Wyjątek z uzasadnieniem lub poprawa reguły"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: FP.",
+      "code": "SAST blokuje PR z RSA/ECB/OAEPPadding."
+    },
+    {
+      "question": "SAST nie wykrył błędu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CBC bez MAC — bit-flipping",
+        "B": "ECB lub stały IV",
+        "C": "Brak reguły w zestawie",
+        "D": "Atak padding oracle"
+      },
+      "correct": "C",
+      "explanation": "Lab: rejestr pominął.",
+      "code": "Pentest znalazł stały IV, którego SAST nie zgłosił."
+    },
+    {
+      "question": "SAST nie wykrył błędu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod szyfrowania, porównanie szyfrogramów",
+        "B": "Lista reguł",
+        "C": "Logi WAF/aplikacji",
+        "D": "Logi sesji, format ciasteczka"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: rejestr pominął.",
+      "code": "Pentest znalazł stały IV, którego SAST nie zgłosił."
+    },
+    {
+      "question": "SAST nie wykrył błędu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AEAD, unieważnienie sesji, rotacja klucza",
+        "B": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "C": "Jednolita odpowiedź, AEAD, blokada IP",
+        "D": "Nowa reguła zespołu z testem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: rejestr pominął.",
+      "code": "Pentest znalazł stały IV, którego SAST nie zgłosił."
+    },
+    {
+      "question": "Nosemgrep bez kontroli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak procesu wyjątków",
+        "B": "CBC bez MAC — bit-flipping",
+        "C": "Atak padding oracle",
+        "D": "ECB lub stały IV"
+      },
+      "correct": "A",
+      "explanation": "Proces.",
+      "code": "Połowa alertów kryptograficznych wyciszona komentarzami."
+    },
+    {
+      "question": "Nosemgrep bez kontroli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi sesji, format ciasteczka",
+        "B": "Kod szyfrowania, porównanie szyfrogramów",
+        "C": "Wyszukiwanie nosemgrep",
+        "D": "Logi WAF/aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Proces.",
+      "code": "Połowa alertów kryptograficznych wyciszona komentarzami."
+    },
+    {
+      "question": "Nosemgrep bez kontroli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przegląd wyjątków, wymagane uzasadnienie",
+        "B": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "C": "AEAD, unieważnienie sesji, rotacja klucza",
+        "D": "Jednolita odpowiedź, AEAD, blokada IP"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Proces.",
+      "code": "Połowa alertów kryptograficznych wyciszona komentarzami."
+    },
+    {
+      "question": "Weryfikacja hosta wyłączona w testach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CBC bez MAC — bit-flipping",
+        "B": "Kod testowy w produkcji",
+        "C": "Atak padding oracle",
+        "D": "ECB lub stały IV"
+      },
+      "correct": "B",
+      "explanation": "B12.",
+      "code": "Kod testowy z wyłączoną weryfikacją trafił do produkcji."
+    },
+    {
+      "question": "Weryfikacja hosta wyłączona w testach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi sesji, format ciasteczka",
+        "B": "Logi WAF/aplikacji",
+        "C": "Kod szyfrowania, porównanie szyfrogramów",
+        "D": "Skan całego repozytorium"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B12.",
+      "code": "Kod testowy z wyłączoną weryfikacją trafił do produkcji."
+    },
+    {
+      "question": "Weryfikacja hosta wyłączona w testach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguły dla src/test, osobny profil testowy",
+        "B": "Jednolita odpowiedź, AEAD, blokada IP",
+        "C": "AEAD, unieważnienie sesji, rotacja klucza",
+        "D": "AES-GCM z losowym nonce, indeks ślepy HMAC"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B12.",
+      "code": "Kod testowy z wyłączoną weryfikacją trafił do produkcji."
+    },
+    {
+      "question": "DES w starym module — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak padding oracle",
+        "B": "CBC bez MAC — bit-flipping",
+        "C": "Przestarzały szyfr",
+        "D": "ECB lub stały IV"
+      },
+      "correct": "C",
+      "explanation": "B14.",
+      "code": "Integracja z systemem bankowym używa DES."
+    },
+    {
+      "question": "DES w starym module — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi WAF/aplikacji",
+        "B": "Inwentarz algorytmów (CBOM)",
+        "C": "Logi sesji, format ciasteczka",
+        "D": "Kod szyfrowania, porównanie szyfrogramów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B14.",
+      "code": "Integracja z systemem bankowym używa DES."
+    },
+    {
+      "question": "DES w starym module — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Jednolita odpowiedź, AEAD, blokada IP",
+        "B": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "C": "AEAD, unieważnienie sesji, rotacja klucza",
+        "D": "Migracja do AES-GCM, kryptoelastyczność"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B14.",
+      "code": "Integracja z systemem bankowym używa DES."
+    },
+    {
+      "question": "RSA 1024 w podpisie tokenów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak padding oracle",
+        "B": "ECB lub stały IV",
+        "C": "Za krótki klucz",
+        "D": "CBC bez MAC — bit-flipping"
+      },
+      "correct": "C",
+      "explanation": "B8.",
+      "code": "Klucz podpisu tokenów ma 1024 bity."
+    },
+    {
+      "question": "RSA 1024 w podpisie tokenów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod szyfrowania, porównanie szyfrogramów",
+        "B": "Logi WAF/aplikacji",
+        "C": "Logi sesji, format ciasteczka",
+        "D": "Parametry klucza"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B8.",
+      "code": "Klucz podpisu tokenów ma 1024 bity."
+    },
+    {
+      "question": "RSA 1024 w podpisie tokenów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AEAD, unieważnienie sesji, rotacja klucza",
+        "B": "Ed25519 / RSA 3072, rotacja",
+        "C": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "D": "Jednolita odpowiedź, AEAD, blokada IP"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B8.",
+      "code": "Klucz podpisu tokenów ma 1024 bity."
+    },
+    {
+      "question": "Porównanie HMAC webhooka — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Porównanie zależne od czasu",
+        "B": "ECB lub stały IV",
+        "C": "Atak padding oracle",
+        "D": "CBC bez MAC — bit-flipping"
+      },
+      "correct": "A",
+      "explanation": "B7.",
+      "code": "Weryfikacja HMAC używa equals na stringach hex."
+    },
+    {
+      "question": "Porównanie HMAC webhooka — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod szyfrowania, porównanie szyfrogramów",
+        "B": "Kod weryfikacji",
+        "C": "Logi WAF/aplikacji",
+        "D": "Logi sesji, format ciasteczka"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B7.",
+      "code": "Weryfikacja HMAC używa equals na stringach hex."
+    },
+    {
+      "question": "Porównanie HMAC webhooka — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "B": "Jednolita odpowiedź, AEAD, blokada IP",
+        "C": "MessageDigest.isEqual na bajtach",
+        "D": "AEAD, unieważnienie sesji, rotacja klucza"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B7.",
+      "code": "Weryfikacja HMAC używa equals na stringach hex."
+    },
+    {
+      "question": "PBKDF2 z 1000 iteracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak padding oracle",
+        "B": "CBC bez MAC — bit-flipping",
+        "C": "ECB lub stały IV",
+        "D": "Za mały koszt"
+      },
+      "correct": "D",
+      "explanation": "B10.",
+      "code": "Klucz do szyfrowania plików wyprowadzany z hasła słabym PBKDF2."
+    },
+    {
+      "question": "PBKDF2 z 1000 iteracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Parametry PBEKeySpec",
+        "B": "Logi sesji, format ciasteczka",
+        "C": "Kod szyfrowania, porównanie szyfrogramów",
+        "D": "Logi WAF/aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B10.",
+      "code": "Klucz do szyfrowania plików wyprowadzany z hasła słabym PBKDF2."
+    },
+    {
+      "question": "PBKDF2 z 1000 iteracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "B": "Jednolita odpowiedź, AEAD, blokada IP",
+        "C": "AEAD, unieważnienie sesji, rotacja klucza",
+        "D": "≥ 600 000 iteracji lub Argon2id"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B10.",
+      "code": "Klucz do szyfrowania plików wyprowadzany z hasła słabym PBKDF2."
+    },
+    {
+      "question": "Szczegóły błędu w odpowiedzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CBC bez MAC — bit-flipping",
+        "B": "Atak padding oracle",
+        "C": "Wyciek informacji tworzący wyrocznię",
+        "D": "ECB lub stały IV"
+      },
+      "correct": "C",
+      "explanation": "Oracle.",
+      "code": "API zwraca „javax.crypto.BadPaddingException” w treści błędu."
+    },
+    {
+      "question": "Szczegóły błędu w odpowiedzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Obsługa wyjątków",
+        "B": "Logi sesji, format ciasteczka",
+        "C": "Logi WAF/aplikacji",
+        "D": "Kod szyfrowania, porównanie szyfrogramów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Oracle.",
+      "code": "API zwraca „javax.crypto.BadPaddingException” w treści błędu."
+    },
+    {
+      "question": "Szczegóły błędu w odpowiedzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AEAD, unieważnienie sesji, rotacja klucza",
+        "B": "Jednolity błąd, logowanie po stronie serwera",
+        "C": "Jednolita odpowiedź, AEAD, blokada IP",
+        "D": "AES-GCM z losowym nonce, indeks ślepy HMAC"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Oracle.",
+      "code": "API zwraca „javax.crypto.BadPaddingException” w treści błędu."
+    },
+    {
+      "question": "Poprawka ECB przez stały IV — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CBC bez MAC — bit-flipping",
+        "B": "Pozorna poprawka",
+        "C": "Atak padding oracle",
+        "D": "ECB lub stały IV"
+      },
+      "correct": "B",
+      "explanation": "Pułapka.",
+      "code": "Zespół zamienił ECB na CBC z IV zerowym, alert zniknął."
+    },
+    {
+      "question": "Poprawka ECB przez stały IV — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd poprawki",
+        "B": "Logi WAF/aplikacji",
+        "C": "Kod szyfrowania, porównanie szyfrogramów",
+        "D": "Logi sesji, format ciasteczka"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Zespół zamienił ECB na CBC z IV zerowym, alert zniknął."
+    },
+    {
+      "question": "Poprawka ECB przez stały IV — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Jednolita odpowiedź, AEAD, blokada IP",
+        "B": "AEAD, unieważnienie sesji, rotacja klucza",
+        "C": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "D": "AEAD z losowym nonce"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Zespół zamienił ECB na CBC z IV zerowym, alert zniknął."
+    },
+    {
+      "question": "Podpis SHA-1 w integracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CBC bez MAC — bit-flipping",
+        "B": "ECB lub stały IV",
+        "C": "Słaby algorytm podpisu",
+        "D": "Atak padding oracle"
+      },
+      "correct": "C",
+      "explanation": "B9.",
+      "code": "Partner wymaga SHA1withRSA w podpisach komunikatów."
+    },
+    {
+      "question": "Podpis SHA-1 w integracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi sesji, format ciasteczka",
+        "B": "Logi WAF/aplikacji",
+        "C": "Specyfikacja integracji",
+        "D": "Kod szyfrowania, porównanie szyfrogramów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B9.",
+      "code": "Partner wymaga SHA1withRSA w podpisach komunikatów."
+    },
+    {
+      "question": "Podpis SHA-1 w integracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "B": "AEAD, unieważnienie sesji, rotacja klucza",
+        "C": "Jednolita odpowiedź, AEAD, blokada IP",
+        "D": "Migracja do SHA-256/PSS z okresem przejściowym"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B9.",
+      "code": "Partner wymaga SHA1withRSA w podpisach komunikatów."
+    },
+    {
+      "question": "Brak testów negatywnych — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak testów modyfikacji",
+        "B": "CBC bez MAC — bit-flipping",
+        "C": "ECB lub stały IV",
+        "D": "Atak padding oracle"
+      },
+      "correct": "A",
+      "explanation": "Proces.",
+      "code": "Testy sprawdzają tylko poprawne szyfrowanie i odszyfrowanie."
+    },
+    {
+      "question": "Brak testów negatywnych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod szyfrowania, porównanie szyfrogramów",
+        "B": "Zestaw testów",
+        "C": "Logi WAF/aplikacji",
+        "D": "Logi sesji, format ciasteczka"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Proces.",
+      "code": "Testy sprawdzają tylko poprawne szyfrowanie i odszyfrowanie."
+    },
+    {
+      "question": "Brak testów negatywnych — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Jednolita odpowiedź, AEAD, blokada IP",
+        "B": "AEAD, unieważnienie sesji, rotacja klucza",
+        "C": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "D": "Testy: zmodyfikowany szyfrogram odrzucony"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Proces.",
+      "code": "Testy sprawdzają tylko poprawne szyfrowanie i odszyfrowanie."
+    },
+    {
+      "question": "Szyfrowanie RSA PKCS#1 v1.5 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak padding oracle",
+        "B": "CBC bez MAC — bit-flipping",
+        "C": "Podatność Bleichenbachera",
+        "D": "ECB lub stały IV"
+      },
+      "correct": "C",
+      "explanation": "B13.",
+      "code": "Moduł opakowuje klucze RSA/ECB/PKCS1Padding."
+    },
+    {
+      "question": "Szyfrowanie RSA PKCS#1 v1.5 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod opakowywania",
+        "B": "Kod szyfrowania, porównanie szyfrogramów",
+        "C": "Logi WAF/aplikacji",
+        "D": "Logi sesji, format ciasteczka"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. B13.",
+      "code": "Moduł opakowuje klucze RSA/ECB/PKCS1Padding."
+    },
+    {
+      "question": "Szyfrowanie RSA PKCS#1 v1.5 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AEAD, unieważnienie sesji, rotacja klucza",
+        "B": "RSA-OAEP SHA-256 lub ECIES/KMS",
+        "C": "AES-GCM z losowym nonce, indeks ślepy HMAC",
+        "D": "Jednolita odpowiedź, AEAD, blokada IP"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. B13.",
+      "code": "Moduł opakowuje klucze RSA/ECB/PKCS1Padding."
+    },
+    {
+      "question": "Co oznacza Cipher.getInstance(\"AES\") w JCA?",
+      "options": {
+        "A": "AES/GCM",
+        "B": "AES/ECB/PKCS5Padding",
+        "C": "AES/CBC z losowym IV",
+        "D": "Błąd"
+      },
+      "correct": "B",
+      "explanation": "JCA."
+    },
+    {
+      "question": "Co pokazało ECB w labie?",
+      "options": {
+        "A": "Równe PESEL-e → równe szyfrogramy",
+        "B": "Losowe szyfrogramy",
+        "C": "Krótszy szyfrogram",
+        "D": "Błąd szyfrowania"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zrobił bit-flipping w labie?",
+      "options": {
+        "A": "Zablokował konto",
+        "B": "Odszyfrował klucz",
+        "C": "Zmienił role=user na role=root bez klucza",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile zapytań potrzebował padding oracle w labie?",
+      "options": {
+        "A": "1 000 000",
+        "B": "256",
+        "C": "16",
+        "D": "8 911"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co odpowiedział AES-GCM na modyfikację?",
+      "options": {
+        "A": "Nic",
+        "B": "AEADBadTagException",
+        "C": "BadPaddingException",
+        "D": "Zmieniony tekst"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która informacja tworzy wyrocznię dopełnienia?",
+      "options": {
+        "A": "Długość klucza",
+        "B": "Nazwa algorytmu",
+        "C": "Kod 200",
+        "D": "Różna odpowiedź przy złym dopełnieniu"
+      },
+      "correct": "D",
+      "explanation": "Oracle."
+    },
+    {
+      "question": "Ile błędów wykryły własne reguły Semgrep w labie?",
+      "options": {
+        "A": "8 z 14",
+        "B": "0",
+        "C": "14 z 14",
+        "D": "7"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki fałszywy alarm zgłosił rejestr p/java?",
+      "options": {
+        "A": "RSA/ECB/OAEPPadding jako ECB",
+        "B": "Ed25519",
+        "C": "SecureRandom",
+        "D": "AES/GCM"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czym zastąpić Arrays.equals dla MAC?",
+      "options": {
+        "A": "String.equals",
+        "B": "==",
+        "C": "MessageDigest.isEqual",
+        "D": "hashCode"
+      },
+      "correct": "C",
+      "explanation": "B7."
+    },
+    {
+      "question": "Czym zastąpić java.util.Random dla tokenów?",
+      "options": {
+        "A": "SecureRandom",
+        "B": "Math.random",
+        "C": "System.nanoTime",
+        "D": "UUID z czasu"
+      },
+      "correct": "A",
+      "explanation": "B6."
+    },
+    {
+      "question": "Ile iteracji PBKDF2-HMAC-SHA256 zaleca OWASP?",
+      "options": {
+        "A": "100",
+        "B": "≥ 600 000",
+        "C": "10",
+        "D": "1 000"
+      },
+      "correct": "B",
+      "explanation": "B10."
+    },
+    {
+      "question": "Który CWE dotyczy złej weryfikacji certyfikatu?",
+      "options": {
+        "A": "CWE-89",
+        "B": "CWE-79",
+        "C": "CWE-22",
+        "D": "CWE-295"
+      },
+      "correct": "D",
+      "explanation": "B11."
+    },
+    {
+      "question": "Która kategoria OWASP Top 10 2021 dotyczy kryptografii?",
+      "options": {
+        "A": "A10 SSRF",
+        "B": "A03 Injection",
+        "C": "A01 Broken Access Control",
+        "D": "A02 Cryptographic Failures"
+      },
+      "correct": "D",
+      "explanation": "OWASP."
+    },
+    {
+      "question": "Jakie narzędzie analizuje bajtkod pod kątem błędów krypto?",
+      "options": {
+        "A": "SpotBugs + Find Security Bugs",
+        "B": "gitleaks",
+        "C": "curl",
+        "D": "nmap"
+      },
+      "correct": "A",
+      "explanation": "SAST."
+    },
+    {
+      "question": "Co daje CodeQL ponad proste wzorce?",
+      "options": {
+        "A": "Formatowanie kodu",
+        "B": "Szybsze kompilowanie",
+        "C": "Analizę przepływu danych",
+        "D": "Szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "SAST."
+    },
+    {
+      "question": "Dlaczego TLS 1.3 usunął CBC?",
+      "options": {
+        "A": "Bez powodu",
+        "B": "Ataki na dopełnienie (Lucky13, POODLE)",
+        "C": "Bo brak sprzętu",
+        "D": "Bo jest za szybki"
+      },
+      "correct": "B",
+      "explanation": "Historia."
+    },
+    {
+      "question": "Co zamiast szyfrowania PESEL ECB dla wyszukiwania?",
+      "options": {
+        "A": "Indeks ślepy HMAC + AES-GCM",
+        "B": "Base64",
+        "C": "MD5",
+        "D": "ECB z solą"
+      },
+      "correct": "A",
+      "explanation": "Lab: CryptoFixed."
+    },
+    {
+      "question": "Jak wykryć padding oracle w logach?",
+      "options": {
+        "A": "Wzrost CPU bazy",
+        "B": "Pojedyncze 200",
+        "C": "Seria błędów deszyfrowania z jednego źródła",
+        "D": "Brak ruchu"
+      },
+      "correct": "C",
+      "explanation": "Blue team."
+    },
+    {
+      "question": "Czego nie wykrył rejestr p/java w labie?",
+      "options": {
+        "A": "MD5",
+        "B": "DES",
+        "C": "ECB",
+        "D": "Klucza w kodzie, Random i wyłączonej weryfikacji hosta"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zrobić z błędem znalezionym w przeglądzie?",
+      "options": {
+        "A": "Usunąć testy",
+        "B": "Dodać regułę SAST z testem",
+        "C": "Nic",
+        "D": "Wyłączyć SAST"
+      },
+      "correct": "B",
+      "explanation": "Proces."
+    },
+    {
+      "question": "Ile błędów pominął rejestr?",
+      "options": {
+        "A": "14",
+        "B": "1",
+        "C": "0",
+        "D": "6"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Wyniki skanów z labu:\nB1 klucz w kodzie                   własne: crypto-hardcoded-key                        p/java: —\nB2 stały IV                         własne: crypto-cbc-without-mac, crypto-static-iv    p/java: cbc-padding-oracle\nB3 AES/ECB                          własne: crypto-ecb-mode                             p/java: ecb-cipher, use-of-aes-ecb\nB4 CBC bez MAC                      własne: crypto-cbc-without-mac                      p/java: cbc-padding-oracle\nB5 MD5 dla haseł                    własne: crypto-weak-hash                            p/java: use-of-md5\nB6 java.util.Random                 własne: crypto-insecure-random                      p/java: —\nB7 Arrays.equals dla MAC            własne: crypto-non-constant-time-compare            p/java: —\nB8 RSA 1024                         własne: crypto-small-rsa-key                        p/java: use-of-weak-rsa-key\nB9 SHA1withRSA                      własne: crypto-weak-signature                       p/java: —\nB10 PBKDF2 1000 iteracji            własne: crypto-weak-pbkdf2                          p/java: —\nB11 TrustManager „ufaj wszystkim”   własne: tls-trust-all                               p/java: weak-ssl-context\nB12 HostnameVerifier → true         własne: tls-hostname-verifier-disabled              p/java: —\nB13 RSA PKCS#1 v1.5                 własne: crypto-rsa-pkcs1-encryption                 p/java: ecb-cipher\nB14 DES                             własne: crypto-ecb-mode, crypto-weak-cipher         p/java: des-is-deprecated\nOceń, czy zespół może polegać tylko na rejestrze p/java, i zaproponuj strategię SAST."
+    },
+    {
+      "question": "Co uzupełnia rejestr?",
+      "options": {
+        "A": "Własne reguły zespołu i analiza przepływu",
+        "B": "Tylko przegląd ręczny",
+        "C": "Więcej nosemgrep",
+        "D": "Wyłączenie SAST"
+      },
+      "correct": "A",
+      "explanation": "Strategia.",
+      "code": "Wyniki skanów z labu:\nB1 klucz w kodzie                   własne: crypto-hardcoded-key                        p/java: —\nB2 stały IV                         własne: crypto-cbc-without-mac, crypto-static-iv    p/java: cbc-padding-oracle\nB3 AES/ECB                          własne: crypto-ecb-mode                             p/java: ecb-cipher, use-of-aes-ecb\nB4 CBC bez MAC                      własne: crypto-cbc-without-mac                      p/java: cbc-padding-oracle\nB5 MD5 dla haseł                    własne: crypto-weak-hash                            p/java: use-of-md5\nB6 java.util.Random                 własne: crypto-insecure-random                      p/java: —\nB7 Arrays.equals dla MAC            własne: crypto-non-constant-time-compare            p/java: —\nB8 RSA 1024                         własne: crypto-small-rsa-key                        p/java: use-of-weak-rsa-key\nB9 SHA1withRSA                      własne: crypto-weak-signature                       p/java: —\nB10 PBKDF2 1000 iteracji            własne: crypto-weak-pbkdf2                          p/java: —\nB11 TrustManager „ufaj wszystkim”   własne: tls-trust-all                               p/java: weak-ssl-context\nB12 HostnameVerifier → true         własne: tls-hostname-verifier-disabled              p/java: —\nB13 RSA PKCS#1 v1.5                 własne: crypto-rsa-pkcs1-encryption                 p/java: ecb-cipher\nB14 DES                             własne: crypto-ecb-mode, crypto-weak-cipher         p/java: des-is-deprecated\nOceń, czy zespół może polegać tylko na rejestrze p/java, i zaproponuj strategię SAST."
+    },
+    {
+      "question": "Co steruje pierwszym blokiem tekstu w CBC?",
+      "options": {
+        "A": "Tag GCM",
+        "B": "IV",
+        "C": "Klucz publiczny",
+        "D": "Ostatni blok"
+      },
+      "correct": "B",
+      "explanation": "CBC.",
+      "code": "Ciasteczko „role=user;uid=jkowalski;exp=1767225600” w AES-CBC z losowym IV, bez MAC. Lab zmienił je na „role=root;uid=jkowalski;exp=1767225600”. Wyjaśnij mechanizm i dlaczego losowy IV nie pomaga."
+    },
+    {
+      "question": "Czego brakuje w tym ciasteczku?",
+      "options": {
+        "A": "Kompresji",
+        "B": "Dłuższego klucza",
+        "C": "Uwierzytelnienia (MAC/AEAD)",
+        "D": "Base64"
+      },
+      "correct": "C",
+      "explanation": "B4.",
+      "code": "Ciasteczko „role=user;uid=jkowalski;exp=1767225600” w AES-CBC z losowym IV, bez MAC. Lab zmienił je na „role=root;uid=jkowalski;exp=1767225600”. Wyjaśnij mechanizm i dlaczego losowy IV nie pomaga."
+    },
+    {
+      "question": "Ile trwa atak sekwencyjny przy 40 ms/zapytanie?",
+      "options": {
+        "A": "ok. rok",
+        "B": "ok. 3 dni",
+        "C": "ok. 1 s",
+        "D": "ok. 6 min"
+      },
+      "correct": "D",
+      "explanation": "Obliczenie.",
+      "code": "Padding oracle z labu: 8 911 zapytań na 4 bloki (143 ms lokalnie). Serwer odpowiada w 40 ms. Ile potrwa atak przez HTTP i jak go wykryć?"
+    },
+    {
+      "question": "Najlepszy wskaźnik w logach?",
+      "options": {
+        "A": "Pojedyncze 404",
+        "B": "Seria błędów deszyfrowania z jednego źródła",
+        "C": "Ruch z CDN",
+        "D": "Ping"
+      },
+      "correct": "B",
+      "explanation": "Blue team.",
+      "code": "Padding oracle z labu: 8 911 zapytań na 4 bloki (143 ms lokalnie). Serwer odpowiada w 40 ms. Ile potrwa atak przez HTTP i jak go wykryć?"
+    },
+    {
+      "question": "Który błąd najgroźniejszy dla kont?",
+      "options": {
+        "A": "Nazwa zmiennej",
+        "B": "Long.toHexString",
+        "C": "Przewidywalny token resetu (Random)",
+        "D": "Arrays.equals"
+      },
+      "correct": "C",
+      "explanation": "Priorytety.",
+      "code": "Przejrzyj kod:\n```\nString token = Long.toHexString(new Random().nextLong());\nString hash = DigestUtils.md5Hex(password);\nif (Arrays.equals(hmac(body), sigHeader)) accept();\nCipher.getInstance(\"AES\");\n```\nWskaż błędy, wagę i poprawki."
+    },
+    {
+      "question": "Co oznacza \"AES\" bez trybu?",
+      "options": {
+        "A": "ECB",
+        "B": "CBC z losowym IV",
+        "C": "CTR",
+        "D": "GCM"
+      },
+      "correct": "A",
+      "explanation": "JCA.",
+      "code": "Przejrzyj kod:\n```\nString token = Long.toHexString(new Random().nextLong());\nString hash = DigestUtils.md5Hex(password);\nif (Arrays.equals(hmac(body), sigHeader)) accept();\nCipher.getInstance(\"AES\");\n```\nWskaż błędy, wagę i poprawki."
+    },
+    {
+      "question": "Dlaczego RSA/ECB/OAEPPadding nie jest ECB?",
+      "options": {
+        "A": "Bo RSA to szyfr blokowy",
+        "B": "Bo jest szybszy",
+        "C": "Bo jest w GCM",
+        "D": "W JCA „ECB” przy RSA nic nie znaczy — to OAEP"
+      },
+      "correct": "D",
+      "explanation": "FP.",
+      "code": "Napisz regułę Semgrep wykrywającą „Cipher.getInstance z ECB”, która NIE zgłasza RSA/ECB/OAEPPadding (fałszywy alarm rejestru z labu)."
+    },
+    {
+      "question": "Jak testować reguły Semgrep?",
+      "options": {
+        "A": "semgrep --test z adnotacjami ruleid/ok",
+        "B": "Ręcznie raz",
+        "C": "Wyłączyć",
+        "D": "Nie testować"
+      },
+      "correct": "A",
+      "explanation": "Reguły.",
+      "code": "Napisz regułę Semgrep wykrywającą „Cipher.getInstance z ECB”, która NIE zgłasza RSA/ECB/OAEPPadding (fałszywy alarm rejestru z labu)."
+    },
+    {
+      "question": "Czy CBC ze stałym IV rozwiązuje problem ECB?",
+      "options": {
+        "A": "Tak, jeśli klucz 256",
+        "B": "Nie — równe wiadomości dalej równe, brak integralności",
+        "C": "Tak",
+        "D": "Tylko dla PESEL"
+      },
+      "correct": "B",
+      "explanation": "Pułapka.",
+      "code": "Zespół „naprawił” alert ECB, zmieniając tryb na AES/CBC/PKCS5Padding z IV = new byte[16]. Lab: stały IV → true. Oceń poprawkę."
+    },
+    {
+      "question": "Właściwa poprawka?",
+      "options": {
+        "A": "DES",
+        "B": "ECB z solą",
+        "C": "AES-GCM z losowym nonce i AAD",
+        "D": "Base64"
+      },
+      "correct": "C",
+      "explanation": "Poprawka.",
+      "code": "Zespół „naprawił” alert ECB, zmieniając tryb na AES/CBC/PKCS5Padding z IV = new byte[16]. Lab: stały IV → true. Oceń poprawkę."
+    },
+    {
+      "question": "Jak zaufać prywatnemu CA?",
+      "options": {
+        "A": "Trust-all",
+        "B": "Ignorować wyjątki",
+        "C": "Dodać jego certyfikat do truststore (SSL bundle)",
+        "D": "Wyłączyć TLS"
+      },
+      "correct": "C",
+      "explanation": "TLS.",
+      "code": "Klient HTTP w mikroserwisie ma TrustManager „ufaj wszystkim”, bo partner używa certyfikatu z prywatnego CA. Zaproponuj poprawną konfigurację w Spring Boot."
+    },
+    {
+      "question": "Jak sprawdzić poprawkę?",
+      "options": {
+        "A": "Test z obcym certyfikatem musi się nie udać",
+        "B": "Sprawdzić czas odpowiedzi",
+        "C": "Ping",
+        "D": "Brak testu"
+      },
+      "correct": "A",
+      "explanation": "Testy.",
+      "code": "Klient HTTP w mikroserwisie ma TrustManager „ufaj wszystkim”, bo partner używa certyfikatu z prywatnego CA. Zaproponuj poprawną konfigurację w Spring Boot."
+    },
+    {
+      "question": "Pierwsze pytanie przeglądu?",
+      "options": {
+        "A": "Jak nazywa się klasa",
+        "B": "Skąd pochodzi klucz i kto ma do niego dostęp",
+        "C": "Ile linii ma PR",
+        "D": "Kto jest autorem"
+      },
+      "correct": "B",
+      "explanation": "Lista.",
+      "code": "Zbuduj listę kontrolną (8–10 pytań) dla przeglądu PR, który dotyka kodu kryptograficznego."
+    },
+    {
+      "question": "Jaki test jest obowiązkowy?",
+      "options": {
+        "A": "Tylko szczęśliwa ścieżka",
+        "B": "Test wydajności",
+        "C": "Brak",
+        "D": "Negatywny: zmodyfikowany szyfrogram odrzucony"
+      },
+      "correct": "D",
+      "explanation": "Testy.",
+      "code": "Zbuduj listę kontrolną (8–10 pytań) dla przeglądu PR, który dotyka kodu kryptograficznego."
+    },
+    {
+      "question": "Czym jest indeks ślepy?",
+      "options": {
+        "A": "Base64",
+        "B": "HMAC wartości osobnym kluczem do wyszukiwania",
+        "C": "MD5",
+        "D": "ECB"
+      },
+      "correct": "B",
+      "explanation": "17/06.",
+      "code": "Aplikacja szyfruje PESEL deterministycznie (AES/ECB), bo „musimy wyszukiwać po PESEL”. Zaproponuj rozwiązanie zachowujące wyszukiwanie."
+    },
+    {
+      "question": "Co nadal ujawnia indeks ślepy?",
+      "options": {
+        "A": "Nic",
+        "B": "Wartość PESEL",
+        "C": "Klucz AES",
+        "D": "Równość wartości"
+      },
+      "correct": "D",
+      "explanation": "Ryzyko.",
+      "code": "Aplikacja szyfruje PESEL deterministycznie (AES/ECB), bo „musimy wyszukiwać po PESEL”. Zaproponuj rozwiązanie zachowujące wyszukiwanie."
+    },
+    {
+      "question": "Co tworzy wyrocznię?",
+      "options": {
+        "A": "Różne kody odpowiedzi zależnie od błędu deszyfrowania",
+        "B": "Kod 200",
+        "C": "HTTPS",
+        "D": "Długość ciasteczka"
+      },
+      "correct": "A",
+      "explanation": "Oracle.",
+      "code": "W raporcie pentestu: „Endpoint /api/session zwraca 500 przy uszkodzonym ciasteczku i 403 przy wygasłym”. Oceń ryzyko i zaplanuj naprawę."
+    },
+    {
+      "question": "Naprawa docelowa?",
+      "options": {
+        "A": "Dłuższy klucz CBC",
+        "B": "Inny kod błędu",
+        "C": "AEAD i jednolita obsługa błędów",
+        "D": "Wyłączenie logów"
+      },
+      "correct": "C",
+      "explanation": "Poprawka.",
+      "code": "W raporcie pentestu: „Endpoint /api/session zwraca 500 przy uszkodzonym ciasteczku i 403 przy wygasłym”. Oceń ryzyko i zaplanuj naprawę."
+    }
+  ]
 }
