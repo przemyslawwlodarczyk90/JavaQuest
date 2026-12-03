@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Monitoring: wiedzieć pierwszym, a nie od użytkownika",
+      "body": "Najgorszy system monitoringu to telefon od użytkownika: „nic nie działa”. Dobry monitoring wykrywa problem, zanim zauważą go ludzie, mówi, gdzie szukać, i nie budzi dyżurnego bez powodu. W sieci mierzymy dwie rzeczy: dostępność (czy usługa odpowiada — z perspektywy klienta) i wydajność (jak szybko, z jakimi stratami, jak bardzo obciążone są łącza i urządzenia). Dane z 14/01 (SNMP, syslog, przepływy) zamieniamy w metryki, progi, alerty i cele poziomu usług.\n\nLekcja: metryki interfejsów (wykorzystanie, błędy, odrzucenia, CRC), sondy czarnej skrzynki (ICMP, TCP, HTTP), Prometheus z snmp_exporter i blackbox_exporter, reguły alertów z „for”, Alertmanager (grupowanie, inhibicja, powiadomienie o rozwiązaniu), SLA, SLO, SLI i budżet błędów, alerty na tempo spalania budżetu. Build Lab: prometheus, version 2.42.0+ds, blackbox_exporter, version 0.23.0, snmp_exporter, version 0.21.0 w kontenerze; monitoring oddziału przez łącze 25 Mb/s; pięć faz: baseline, transfer 100 MB, 25% strat z netem, awaria procesu HTTP i powrót — z pomiarem czasu wykrycia każdego alertu. Mapowanie: Network+ N10-009 3.2 (metryki, baseline, alerty), 3.3 (dostępność, SLA), CCNA 200-301 4.x (monitoring), Security+ SY0-801 (monitorowanie i alertowanie), związek z rozdziałem o Prometheusie i Grafanie w torze Java.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Metryki interfejsu: wykorzystanie, błędy, odrzucenia",
+      "body": "Z IF-MIB (14/01) odczytujemy liczniki i zamieniamy je na tempo zmian:\n• wykorzystanie = rate(ifHCInOctets/ifHCOutOctets) × 8 / przepustowość umowna — trend i planowanie przepustowości, próg typowo 70–80% przez kilka minut,\n• ifInErrors — odebrane ramki z błędem (CRC, za krótkie, za długie): fizyka — kabel, wkładka SFP, zakłócenia, niezgodny duplex (13/01); każdy przyrost zasługuje na uwagę,\n• ifInDiscards/ifOutDiscards — poprawne pakiety odrzucone, zwykle przez pełną kolejkę (przeciążenie, 13/09) lub brak buforów; na wyjściu łącza WAN to objaw nasycenia,\n• ifOperStatus (1 up, 2 down) i ifLastChange — stan i „flapowanie” łącza,\n• ifInUnknownProtos, ramki broadcast/multicast — burze rozgłoszeniowe, pętle (02/07).\n\nScrape snmp_exporter (SNMPv3 authPriv) w laboratorium:\nifHCOutOctets{ifDescr=\"lo\",ifIndex=\"1\"} 0\nifHCOutOctets{ifDescr=\"rm\",ifIndex=\"3\"} 90\nifHCOutOctets{ifDescr=\"rw\",ifIndex=\"5\"} 90\nifOperStatus{ifDescr=\"lo\",ifIndex=\"1\"} 1\nifOperStatus{ifDescr=\"rm\",ifIndex=\"3\"} 1\nifOperStatus{ifDescr=\"rw\",ifIndex=\"5\"} 1\n\nNa urządzeniu metryki sprzętowe: CPU (zwłaszcza płaszczyzna sterowania), pamięć, temperatura, zasilacze, wentylatory, stan baterii UPS (13/02). Dla usług: sondy z zewnątrz (blackbox) — liczniki routera nie powiedzą, czy aplikacja odpowiada.",
+      "code": null,
+      "image": "netsec/ns14-02-1.svg",
+      "imageAlt": "Metryki interfejsu i co oznaczają. Wykorzystanie: rate(ifHC*Octets) × 8: ÷ przepustowość umowna: próg 70–80%, minuty. Błędy: ifInErrors: CRC, runts: fizyka: kabel, SFP: duplex (13/01). Odrzucenia: ifOutDiscards: pełna kolejka: przeciążenie (13/09). Plus ifOperStatus, CPU, temperatura, zasilanie — a dla usług sondy z zewnątrz."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Termometr, telefon kontrolny i umowa z klientem",
+      "body": "Metryki interfejsów to termometr i ciśnieniomierz pacjenta — mierzone od środka. Sonda blackbox to telefon kontrolny: dzwonisz do recepcji co dwie sekundy i sprawdzasz, czy ktoś odbiera — nie wiesz, co dzieje się w środku, ale wiesz dokładnie to, co poczuje klient. Reguła z „for: 6s” to zasada „alarm dopiero, gdy nikt nie odbiera trzy razy z rzędu” — jeden nieodebrany telefon to jeszcze nie awaria. SLO to obietnica w umowie („odbieramy w 99,9% przypadków”), a budżet błędów to zapas, ile razy w miesiącu wolno nie odebrać, zanim złamiemy obietnicę.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Laboratorium: pięć faz z perspektywy sond",
+      "body": "Sondy blackbox z serwera monitoringu (10.0.9.10) przez router do usługi 10.0.2.10:8080 (ICMP co 1 s, HTTP i TCP co 2 s). Średnia probe_success i probe_duration_seconds w każdej fazie:\n\nA baseline           ICMP 100,0%    0,6 ms   HTTP 100,0%    2,8 ms   TCP 100,0%\nB transfer 100 MB    ICMP 100,0%   40,6 ms   HTTP 100,0%   78,5 ms   TCP 100,0%\nC straty 25% +40 ms  ICMP  77,8%  120,1 ms   HTTP  86,4%  546,5 ms   TCP  72,7%\nD awaria HTTP        ICMP 100,0%    0,8 ms   HTTP   7,7%    1,1 ms   TCP   0,0%\nE powrót             ICMP 100,0%    0,7 ms   HTTP 100,0%    3,2 ms   TCP 100,0%\n\nCo mówią liczby: w fazie B nikt nie traci pakietów, ale łącze 25 Mb/s jest pełne (rate30s maks. 25,74 Mb/s), więc ICMP rośnie z 0,6 do 40,6 ms — kolejka na wyjściu routera. W fazie C 25% strat w jednym kierunku: ICMP traci ok. ćwierć sond, HTTP i TCP także, a udane próby HTTP trwają średnio 546,5 ms (retransmisje). W fazie D proces HTTP nie działa, a ICMP 100,0% — „ping działa” nie znaczy „usługa działa”. Dostępność HTTP w całym teście: 82,8% (87 sond), ICMP: 94,3%.",
+      "code": null,
+      "image": "netsec/ns14-02-2.svg",
+      "imageAlt": "Laboratorium: sondy w pięciu fazach. B: łącze pełne: ICMP 40,6 ms (A: 0,6): sukces 100%: kolejka, nie straty. C: 25% strat: ICMP 77,8%: HTTP 86,4%: HTTP 546,5 ms. D: proces HTTP: ICMP 100,0%: TCP 0,0%: ping ≠ usługa. Dostępność HTTP w całym teście: 82,8%, ICMP: 94,3%."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Aplikacja Java jako cel monitoringu",
+      "body": "Spring Boot Actuator wystawia zdrowie i metryki, które sondy i Prometheus mogą zbierać bez dodatkowego kodu.",
+      "code": "# application.properties\nmanagement.endpoints.web.exposure.include=health,prometheus\nmanagement.endpoint.health.probes.enabled=true       # /actuator/health/liveness i /readiness\nmanagement.endpoint.health.group.readiness.include=db,redis\nmanagement.metrics.distribution.percentiles-histogram.http.server.requests=true\n\n// Własna metryka (Micrometer): czas wywołania partnera przez WAN\nTimer wan = Timer.builder(\"partner.call\").tag(\"site\", \"lodz\")\n    .publishPercentileHistogram().register(registry);\nwan.record(() -> client.fetchOrders());\n\n# blackbox: sonda z zewnątrz na readiness (nie na /actuator/prometheus!)\n#   module http_2xx, target https://orders.lab/actuator/health/readiness\n# PromQL — SLI dostępności z metryk aplikacji (RED: Rate, Errors, Duration):\n#   sum(rate(http_server_requests_seconds_count{status!~\"5..\"}[5m]))\n#     / sum(rate(http_server_requests_seconds_count[5m]))"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Build Lab: Prometheus, blackbox, snmp_exporter i Alertmanager",
+      "body": "Kontener debian:12 z pakietami Debiana, przestrzenie mon → rtr → web, łącze rtr→mon ograniczone tbf do 25 Mb/s. Prometheus zbiera sondy blackbox (relabel: target → __param_target), metryki SNMPv3 z routera przez snmp_exporter, ocenia reguły co 2 s i wysyła alerty do Alertmanagera, który woła webhook (odbiornik w Pythonie zapisuje firing/resolved). Lab sam usuwa obraz.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns14_02_mon_lab.py\n\n# rules.yml (fragment)\n- record: job:icmp_loss:ratio30s\n  expr: 1 - avg_over_time(probe_success{job=\"icmp\"}[30s])\n- alert: PacketLossHigh\n  expr: job:icmp_loss:ratio30s > 0.1\n  for: 10s\n- alert: ServiceDown\n  expr: probe_success{job=\"http\"} == 0\n  for: 6s\n- alert: LinkSaturated\n  expr: rate(ifHCOutOctets{ifDescr=\"rm\"}[30s]) * 8 / 25e6 > 0.8\n  for: 6s\n\n# zdarzenia (s od startu): transfer 30–63,5, straty 79–124, awaria 130–155\nLinkSaturated   firing:  64–70 s\nPacketLossHigh  firing:  104–130 s\nServiceDown     firing:  140–156 s\nLinkSaturated   pending: 58–62 s\nPacketLossHigh  pending: 94–102 s\nServiceDown     pending: 94 s, 118 s, 122 s, 134–138 s\n\n# webhook Alertmanagera\nt=65,3 s   firing    LinkSaturated   warning   Łącze rm > 80% (25 Mb/s)\nt=73,3 s   resolved  LinkSaturated   warning   Łącze rm > 80% (25 Mb/s)\nt=105,3 s  firing    PacketLossHigh  warning   Straty ICMP do 10.0.2.10: 23.33%\nt=133,3 s  resolved  PacketLossHigh  warning   Straty ICMP do 10.0.2.10: 13.33%\nt=141,3 s  firing    ServiceDown     critical  HTTP http://10.0.2.10:8080/health nie odpowiada\nt=159,3 s  resolved  ServiceDown     critical  HTTP http://10.0.2.10:8080/health nie odpowiada\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Od metryki do alertu, który ma sens",
+      "body": "1. Zacznij od użytkownika: jakie usługi oddziału są krytyczne (ERP, VoIP, VPN, internet) i co znaczy „działa” — to SLI (np. odsetek udanych sond HTTP, opóźnienie p95).\n2. Sondy czarnej skrzynki z miejsca, gdzie są użytkownicy (sonda w oddziale, nie tylko w centrali), na każdą warstwę: ICMP (osiągalność), TCP (port), HTTP/DNS/TLS (aplikacja, ważność certyfikatu).\n3. Metryki białej skrzynki: interfejsy (wykorzystanie, błędy, odrzucenia), urządzenia, aplikacja (RED).\n4. Baseline (14/01) i progi: wartości bezwzględne tam, gdzie fizyka (błędy CRC > 0), względne i odchylenia tam, gdzie ruch.\n5. Reguły z „for” dłuższym niż szum, ale krótszym niż tolerancja biznesu; okna dopasowane do interwału zbierania (co najmniej 4 próbki).\n6. Routing alertów: ważność → kanał (critical = telefon dyżurnego, warning = zgłoszenie), grupowanie, inhibicja zależnych alertów, powiadomienie o rozwiązaniu, runbook w adnotacji.\n7. SLO i budżet błędów, alert na tempo spalania budżetu zamiast na każdy błąd.\n8. Test alertów (jak w laboratorium: wywołaj każdą awarię) i przegląd po każdym incydencie: który alert przyszedł, po ilu sekundach, który był zbędny.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "SLA, SLO, SLI i budżet błędów",
+      "body": "SLI (Service Level Indicator) — mierzona wielkość, np. odsetek udanych żądań lub sond, odsetek żądań szybszych niż 300 ms. SLO (Service Level Objective) — cel wewnętrzny dla SLI w oknie, np. 99,9% udanych sond HTTP w 30 dniach. SLA (Service Level Agreement) — umowa z klientem lub operatorem z konsekwencjami (kary, rabaty), zwykle luźniejsza niż SLO, żeby był zapas.\n\nBudżet błędów = 1 − SLO. Dla 30 dni:\n99%    → 432 min niedostępności\n99,9%  → 43,2 min\n99,95% → 21,6 min\n99,99% → 4,32 min\n\nTempo spalania (burn rate) = obserwowany odsetek błędów / (1 − SLO). Burn rate 1 zużywa budżet dokładnie w 30 dni; 14,4 przez godzinę zużywa 2% budżetu miesięcznego (alert krytyczny w podejściu Google SRE), 6 przez 6 godzin — 5%. W laboratorium dostępność HTTP 82,8% w ok. 3 minutach to burn rate ok. 172 dla SLO 99,9% — przy takim tempie miesięczny budżet znika w kilka minut. Łańcuch zależności obniża dostępność: usługa zależna szeregowo od łącza 99,9%, routera 99,95% i serwera 99,9% ma najwyżej 99,9% × 99,95% × 99,9% ≈ 99,75%.",
+      "code": null,
+      "image": "netsec/ns14-02-3.svg",
+      "imageAlt": "SLI → SLO → budżet błędów. SLI: odsetek udanych sond: p95 latencji: z perspektywy klienta. SLO 99,9% / 30 dni: budżet 43,2 min: 99,99%: 4,32 min: SLA luźniejsze. Burn rate: błędy ÷ (1 − SLO): 14,4 × 1 h = 2% budżetu: alert na tempo. Łańcuch szeregowy: dostępność = iloczyn dostępności elementów."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Prometheus w sieci: exportery, relabeling i PromQL",
+      "body": "Prometheus sam pobiera (scrape) metryki z punktów końcowych HTTP. Urządzenia sieciowe nie mówią formatem Prometheusa, więc pośredniczą exportery: snmp_exporter tłumaczy SNMP (moduł = lista OID i uwierzytelnianie, generowany z MIB narzędziem generator), blackbox_exporter wykonuje sondy ICMP/TCP/HTTP/DNS/gRPC na zlecenie Prometheusa. W obu przypadkach cel jest parametrem: relabel_configs przenosi adres celu do __param_target, zachowuje go jako etykietę instance i podmienia __address__ na adres exportera.\n\nPrzydatne zapytania:\n• rate(ifHCOutOctets[5m]) * 8 — bity/s,\n• increase(ifInErrors[10m]) > 0 — nowe błędy,\n• 1 - avg_over_time(probe_success[5m]) — odsetek nieudanych sond,\n• histogram_quantile(0.95, sum by (le) (rate(probe_..._bucket[5m]))) — percentyle (gdy metryka ma histogram),\n• probe_ssl_earliest_cert_expiry - time() < 14*86400 — certyfikat wygasa za mniej niż 14 dni (07/05).\n\nReguły nagrywające (record) liczą drogie wyrażenia raz i dają nazwę (konwencja poziom:metryka:operacja, np. job:icmp_loss:ratio30s). Grafana rysuje te same zapytania na dashboardzie; Alertmanager zajmuje się tylko powiadomieniami.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Okna, „for” i czas wykrycia",
+      "body": "Każdy alert ma opóźnienie: interwał zbierania + okno funkcji + „for” + interwał oceny reguł + group_wait Alertmanagera. W laboratorium ServiceDown (scrape 2 s, for 6 s, ocena 2 s, group_wait 1 s) dotarł do webhooka 11,3 s po zatrzymaniu procesu, a „resolved” 4,3 s po jego wznowieniu. PacketLossHigh (okno 30 s, for 10 s) — 26 s od włączenia strat. LinkSaturated z oknem rate 30 s zadziałał w 64. sekundzie, choć transfer trwał od 30 do ok. 63,5 s — długie okno wygładza szum, ale spóźnia alert tak bardzo, że krótki szczyt kończy się przed powiadomieniem.\n\nDruga strona: „for” chroni przed fałszywymi alarmami. W fazie strat ServiceDown 3 razy przechodził w stan pending (pojedyncza nieudana sonda HTTP), ale nigdy nie odpalił. Bez „for” dyżurny dostałby 3 powiadomienia o awarii, której nie było. Okno rate musi obejmować co najmniej kilka próbek (rate[10s] przy scrape 2 s dał w laboratorium chwilowo 27,11 Mb/s na łączu 25 Mb/s — artefakt buforowania liczników przez agenta). Sonda z jednego miejsca to jeden punkt widzenia: awaria monitoringu lub jego łącza wygląda jak awaria wszystkiego — dlatego sondy z dwóch lokalizacji i alert „brak danych” (absent()).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Alertmanager: grupowanie, inhibicja i zmęczenie alertami",
+      "body": "Alertmanager przyjmuje alerty z Prometheusa i decyduje, komu, kiedy i jak je wysłać. Grupowanie (group_by) łączy alerty o tych samych etykietach w jedno powiadomienie — awaria przełącznika z 48 portami to jedna wiadomość, nie 48. group_wait czeka na kolejne alerty z grupy, group_interval ogranicza częstość aktualizacji, repeat_interval przypomina o nierozwiązanym. Inhibicja wycisza alerty zależne: gdy ServiceDown (critical) trwa, ostrzeżenia z tej samej usługi są zbędne; gdy padł router oddziału, alerty „host niedostępny” za nim także. Wyciszenia (silences) na czas planowanych prac — z datą końca i powiązanym zgłoszeniem zmiany (14/03).\n\nZmęczenie alertami (alert fatigue) to realne ryzyko bezpieczeństwa: zespół, który dostaje setki ostrzeżeń dziennie, przestaje je czytać i przegapia ten ważny. Zasady: alert musi wymagać działania człowieka, mieć właściciela i runbook; alerty na objawy (użytkownik nie może pracować) budzą dyżurnego, alerty na przyczyny (CPU 90%) idą do zgłoszeń. Te same zasady obowiązują w SOC (rozdział o SIEM i detection engineering).",
+      "code": null,
+      "image": "netsec/ns14-02-4.svg",
+      "imageAlt": "Od reguły do powiadomienia. Prometheus: scrape → reguła: pending → firing: for: 11,3 s do webhooka. Alertmanager: group_by, group_wait: inhibicja zależnych: send_resolved. Człowiek: objaw → dyżurny: przyczyna → zgłoszenie: runbook, właściciel. „for” odfiltrował 3 fałszywe stany ServiceDown w fazie strat."
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Typowe błędy monitoringu i alertowania",
+      "body": "Każdy z nich albo przegapia awarię, albo zalewa zespół szumem.",
+      "code": "alert: ServiceDown  expr: probe_success == 0          # bez for → alarm przy każdej zgubionej sondzie\nalert: HighCpu      expr: cpu > 90  severity: critical  # przyczyna, nie objaw — budzi bez potrzeby\nmonitoring tylko ICMP                                   # ping działa, aplikacja leży (faza D)\nrate(ifHCOutOctets[10s]) przy scrape 15 s               # mniej niż 2 próbki w oknie → brak lub szum\nprog 80% liczony do ifSpeed 1 Gb/s na łączu 100 Mb/s    # alert nigdy nie odpali\nsonda tylko z centrali                                  # nie widać problemów łącza oddziału\nbrak send_resolved                                      # nikt nie wie, że problem minął\nbrak alertu absent(up{job=\"snmp\"})                      # padnięty exporter = cisza = „wszystko OK”\nSLA 99,99% obiecane klientowi przy łączu 99,9%          # łańcuch zależności nie pozwala\nwyciszenie bez daty końca                               # alert wyłączony na zawsze"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Wzorcowe reguły i routing dla oddziału",
+      "body": "Reguły z objawami, SLO z alertem na tempo spalania, inhibicja zależności i alert na brak danych.",
+      "code": "groups:\n- name: oddzial-lodz\n  rules:\n  - record: sli:probe_success:ratio_rate5m\n    expr: avg_over_time(probe_success{job=\"http\",site=\"lodz\"}[5m])\n  - record: sli:probe_success:ratio_rate1h\n    expr: avg_over_time(probe_success{job=\"http\",site=\"lodz\"}[1h])\n  - alert: ErrorBudgetBurnFast            # SLO 99,9%: burn rate 14,4 w 1 h i 5 min\n    expr: (1 - sli:probe_success:ratio_rate1h) > 14.4 * 0.001\n      and (1 - sli:probe_success:ratio_rate5m) > 14.4 * 0.001\n    labels: {severity: critical}\n    annotations: {runbook: \"https://wiki.lab/runbooks/oddzial-http\"}\n  - alert: WanLinkSaturated\n    expr: rate(ifHCOutOctets{ifAlias=~\"WAN.*\"}[5m]) * 8 / on(instance, ifIndex) wan_contract_bps > 0.8\n    for: 15m\n    labels: {severity: warning}\n  - alert: InterfaceErrors\n    expr: increase(ifInErrors[15m]) > 10\n    labels: {severity: warning}\n  - alert: SnmpExporterDown\n    expr: up{job=\"snmp\"} == 0 or absent(up{job=\"snmp\"})\n    for: 5m\n# alertmanager.yml\nroute: {receiver: tickets, group_by: [site, alertname],\n  routes: [{matchers: [severity=\"critical\"], receiver: oncall}]}\ninhibit_rules:\n- source_matchers: [alertname=\"SiteRouterDown\"]\n  target_matchers: [severity=~\"warning|critical\"]\n  equal: [site]"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Metryki interfejsów: wykorzystanie = rate(ifHC*Octets) × 8 / przepustowość umowna; ifInErrors (fizyka, CRC), ifOutDiscards (kolejki, przeciążenie), ifOperStatus. Sondy czarnej skrzynki mierzą to, co widzi klient — laboratorium: przy awarii procesu HTTP ICMP miał 100,0%, HTTP 7,7%. Pełne łącze bez strat podnosi opóźnienie (0,6 → 40,6 ms). Prometheus: exportery snmp i blackbox z relabelingiem __param_target, reguły nagrywające i alertowe z „for”; Alertmanager: grupowanie, inhibicja, send_resolved. Czas wykrycia = scrape + okno + for + ocena + group_wait (ServiceDown: 11,3 s). „for” odfiltrował 3 fałszywe stany pending. SLI → SLO → SLA; budżet 99,9% = 43,2 min/30 dni; burn rate 14,4 przez 1 h = 2% budżetu. Alert musi wymagać działania i mieć runbook.\n\nŹródła:\nPrometheus — alerting rules, recording rules — https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/\nAlertmanager — https://prometheus.io/docs/alerting/latest/alertmanager/\nblackbox_exporter — https://github.com/prometheus/blackbox_exporter\nsnmp_exporter — https://github.com/prometheus/snmp_exporter\nGoogle SRE Workbook: Alerting on SLOs — https://sre.google/workbook/alerting-on-slos/\nRFC 2863 (IF-MIB) — https://www.rfc-editor.org/rfc/rfc2863\nSpring Boot Actuator — https://docs.spring.io/spring-boot/reference/actuator/\nCompTIA Network+ N10-009 — https://www.comptia.org/certifications/network",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Ping działa, aplikacja nie — przygotuj analizę i test poprawki.\nMonitoring ICMP zielony, użytkownicy zgłaszają, że portal nie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: faza D.",
+      "solution": "Wniosek: Monitorowana jest tylko osiągalność hosta, nie usługa.\nSprawdzenie: Sonda HTTP na endpoint zdrowia z perspektywy klienta.\nOdbiór: Alert HTTP przy zatrzymanym procesie, ICMP bez zmian.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alarm co kilka minut — przygotuj analizę i test poprawki.\nDyżurny dostaje powiadomienia ServiceDown, które same znikają po sekundach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: pending bez firing.",
+      "solution": "Wniosek: Reguła bez „for” reaguje na pojedyncze nieudane sondy.\nSprawdzenie: Historia stanów pending i probe_success.\nOdbiór: „for” dłuższe niż szum, alert tylko przy trwałej awarii.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alert po fakcie — przygotuj analizę i test poprawki.\nAlert o nasyceniu łącza przychodzi, gdy transfer już się skończył.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: LinkSaturated.",
+      "solution": "Wniosek: Zbyt długie okno rate i for względem zdarzenia.\nSprawdzenie: Porównanie czasu zdarzenia i czasu firing.\nOdbiór: Okno i for dobrane do czasu trwania problemów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Łącze pełne, brak strat — przygotuj analizę i test poprawki.\nWideokonferencje się tną, a monitoring nie pokazuje strat pakietów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: faza B.",
+      "solution": "Wniosek: Kolejka na nasyconym łączu podnosi opóźnienie.\nSprawdzenie: Opóźnienie sond i wykorzystanie łącza w tym samym czasie.\nOdbiór: Alert na opóźnienie/jitter i wykorzystanie, QoS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rosną ifInErrors — przygotuj analizę i test poprawki.\nNa porcie przełącznika co godzinę przybywa kilkaset błędów wejściowych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 13/01.",
+      "solution": "Wniosek: Problem warstwy fizycznej (kabel, SFP, duplex).\nSprawdzenie: Rodzaj błędów (CRC, runts) i test okablowania.\nOdbiór: Wymiana elementu, liczniki bez przyrostu przez dobę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rosną ifOutDiscards — przygotuj analizę i test poprawki.\nNa wyjściu łącza WAN przybywa odrzuconych pakietów w godzinach szczytu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 13/09.",
+      "solution": "Wniosek: Przeciążenie kolejki wyjściowej.\nSprawdzenie: Wykorzystanie i liczniki kolejek QoS.\nOdbiór: Polityka QoS lub większa przepustowość.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Monitoring milczy, bo nie działa — przygotuj analizę i test poprawki.\nExporter SNMP padł tydzień temu; dashboard pokazuje „brak danych”, żadnego alertu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Absent.",
+      "solution": "Wniosek: Brak alertu na brak danych.\nSprawdzenie: up{job} i absent().\nOdbiór: Alert na niedostępny exporter i brak serii.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Burza powiadomień — przygotuj analizę i test poprawki.\nAwaria przełącznika dostępowego wygenerowała 48 osobnych powiadomień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Alertmanager.",
+      "solution": "Wniosek: Brak grupowania i inhibicji.\nSprawdzenie: Konfiguracja group_by i inhibit_rules.\nOdbiór: Jedno powiadomienie z listą portów, zależne wyciszone.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nikt nie wie, że już działa — przygotuj analizę i test poprawki.\nPo awarii zespół dalej szuka przyczyny, choć usługa wróciła 20 minut temu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: webhook.",
+      "solution": "Wniosek: Brak powiadomień o rozwiązaniu.\nSprawdzenie: send_resolved w odbiorniku.\nOdbiór: Powiadomienie resolved z czasem trwania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SLA nie do dotrzymania — przygotuj analizę i test poprawki.\nKlientowi obiecano 99,99%, a usługa zależy od jednego łącza 99,9%.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Szeregowo.",
+      "solution": "Wniosek: Łańcuch zależności ogranicza dostępność.\nSprawdzenie: Iloczyn dostępności komponentów.\nOdbiór: SLA niższe od SLO, redundancja łącza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Budżet zjedzony w tydzień — przygotuj analizę i test poprawki.\nPo tygodniu miesiąca usługa wyczerpała 100% budżetu błędów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SRE.",
+      "solution": "Wniosek: Alerty na pojedyncze błędy zamiast tempa spalania.\nSprawdzenie: Burn rate w oknach 1 h i 6 h.\nOdbiór: Alert burn rate i zamrożenie ryzykownych zmian.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wykorzystanie zawsze niskie — przygotuj analizę i test poprawki.\nWykres łącza 100 Mb/s nigdy nie przekracza 10%, a użytkownicy narzekają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 14/01.",
+      "solution": "Wniosek: Mianownik to ifSpeed portu 1 Gb/s.\nSprawdzenie: Przepustowość umowna w etykiecie lub metryce.\nOdbiór: Wykorzystanie względem kontraktu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sonda z centrali nie widzi problemu — przygotuj analizę i test poprawki.\nOddział zgłasza awarie, monitoring w centrali pokazuje 100% dostępności.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Perspektywa.",
+      "solution": "Wniosek: Sonda mierzy inną ścieżkę niż użytkownicy.\nSprawdzenie: Sonda uruchomiona w oddziale.\nOdbiór: Sondy z każdej lokalizacji użytkowników.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fałszywa awaria wszystkiego — przygotuj analizę i test poprawki.\nWszystkie usługi naraz „padły”, a użytkownicy nie zauważyli problemu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Meta-monitoring.",
+      "solution": "Wniosek: Awaria łącza lub hosta monitoringu.\nSprawdzenie: Sonda z drugiej lokalizacji, up exporterów.\nOdbiór: Dwie lokalizacje sond, inhibicja przy awarii monitoringu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat wygasł w nocy — przygotuj analizę i test poprawki.\nUsługa HTTPS przestała działać po wygaśnięciu certyfikatu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 07/05.",
+      "solution": "Wniosek: Brak monitoringu daty ważności.\nSprawdzenie: probe_ssl_earliest_cert_expiry.\nOdbiór: Alert 14 dni przed wygaśnięciem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skoki wykorzystania ponad przepustowość — przygotuj analizę i test poprawki.\nWykres pokazuje 27 Mb/s na łączu 25 Mb/s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: faza B.",
+      "solution": "Wniosek: Zbyt krótkie okno rate względem aktualizacji liczników agenta.\nSprawdzenie: Porównanie rate[10s] i rate[30s].\nOdbiór: Okno obejmujące wiele próbek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alert bez runbooka — przygotuj analizę i test poprawki.\nDyżurny o 3:00 dostaje „PacketLossHigh” i nie wie, co zrobić.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zmęczenie alertami.",
+      "solution": "Wniosek: Alert bez właściciela i instrukcji.\nSprawdzenie: Adnotacje reguły.\nOdbiór: Runbook i właściciel w każdej regule.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyciszenie na zawsze — przygotuj analizę i test poprawki.\nAlert o łączu zapasowym wyciszono pół roku temu i nikt go nie przywrócił.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 14/03.",
+      "solution": "Wniosek: Wyciszenie bez daty końca.\nSprawdzenie: Lista aktywnych wyciszeń.\nOdbiór: Wyciszenia z datą końca i zgłoszeniem zmiany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja zielona, klienci z błędami — przygotuj analizę i test poprawki.\nActuator /health zwraca UP, a 5% żądań kończy się 503.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Micrometer.",
+      "solution": "Wniosek: Health check nie odzwierciedla SLI.\nSprawdzenie: Metryki RED z http.server.requests.\nOdbiór: SLI z odsetka udanych żądań, readiness z zależnościami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Straty widoczne tylko w ICMP — przygotuj analizę i test poprawki.\nICMP pokazuje 20% strat, a aplikacja działa, choć wolniej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: faza C.",
+      "solution": "Wniosek: TCP maskuje straty retransmisjami kosztem opóźnienia.\nSprawdzenie: Czas trwania sond HTTP i retransmisje.\nOdbiór: Alert na straty i opóźnienie, diagnoza ścieżki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki sond z laboratorium:\nA baseline           ICMP 100,0%    0,6 ms   HTTP 100,0%    2,8 ms   TCP 100,0%\nB transfer 100 MB    ICMP 100,0%   40,6 ms   HTTP 100,0%   78,5 ms   TCP 100,0%\nC straty 25% +40 ms  ICMP  77,8%  120,1 ms   HTTP  86,4%  546,5 ms   TCP  72,7%\nD awaria HTTP        ICMP 100,0%    0,8 ms   HTTP   7,7%    1,1 ms   TCP   0,0%\nE powrót             ICMP 100,0%    0,7 ms   HTTP 100,0%    3,2 ms   TCP 100,0%\nDla każdej fazy postaw diagnozę: co się stało i jakie metryki to rozróżniają?",
+      "hint": "Porównaj ICMP z HTTP i czas trwania z odsetkiem sukcesów.",
+      "solution": "A: normalnie. B: brak strat, ale wzrost opóźnienia ICMP do 40,6 ms przy wykorzystaniu łącza 25,74 Mb/s → nasycenie i kolejka. C: wszystkie sondy tracą część prób, udane HTTP wolne (546,5 ms) → straty na ścieżce. D: ICMP 100,0%, TCP 0,0% → host żyje, port zamknięty, proces nie działa. E: powrót."
+    },
+    {
+      "prompt": "Oblicz budżet błędów w minutach na 30 dni dla SLO 99%, 99,9%, 99,95% i 99,99%. Ile sond HTTP co 30 s może się nie udać w miesiącu przy SLO 99,9%?",
+      "hint": "(1 − SLO) × 43 200 min.",
+      "solution": "99%: 432 min; 99,9%: 43,2 min; 99,95%: 21,6 min; 99,99%: 4,32 min. Sondy co 30 s: 86 400 w 30 dni; 0,1% to 86 nieudanych sond."
+    },
+    {
+      "prompt": "SLO 99,9% (30 dni). W ostatniej godzinie odsetek błędów wyniósł 1,44%. Oblicz burn rate i jaką część miesięcznego budżetu zużyła ta godzina. Laboratorium: dostępność HTTP 82,8% w ok. 3 min — jaki to burn rate?",
+      "hint": "burn = błędy / (1 − SLO).",
+      "solution": "1,44% / 0,1% = 14,4. Godzina to 1/720 miesiąca, więc zużyła 14,4 / 720 = 2% budżetu — próg szybkiego alertu krytycznego w Google SRE Workbook. Laboratorium: 17,24% / 0,1% ≈ 172 — budżet miesięczny znika w ok. 251 min."
+    },
+    {
+      "prompt": "Reguła ServiceDown: scrape_interval 2 s, for 6 s, evaluation_interval 2 s, group_wait 1 s. Oszacuj najgorszy czas od awarii do powiadomienia i porównaj z laboratorium (11,3 s). Jak skrócić czas bez zwiększania liczby fałszywych alarmów?",
+      "hint": "Zsumuj opóźnienia.",
+      "solution": "Najgorzej: do 2 s do pierwszej nieudanej sondy + do 2 s do oceny reguły + 6 s for + do 2 s ocena po upływie for + 1 s group_wait ≈ 13 s; laboratorium 11,3 s. Skrócenie: częstsze sondy z krótszym for przy tej samej liczbie próbek (np. 1 s i 3 s), sondy z dwóch lokalizacji i warunek „obie widzą awarię”, alert od razu dla jednoznacznych sygnałów (connection refused z obu miejsc)."
+    },
+    {
+      "prompt": "W fazie strat ServiceDown 3 razy był w stanie pending, ale nie odpalił:\nLinkSaturated   pending: 58–62 s\nPacketLossHigh  pending: 94–102 s\nServiceDown     pending: 94 s, 118 s, 122 s, 134–138 s\nLinkSaturated   firing:  64–70 s\nPacketLossHigh  firing:  104–130 s\nServiceDown     firing:  140–156 s\nIle powiadomień dostałby dyżurny bez „for”? Dlaczego HTTP w ogóle zawodził, skoro proces działał?",
+      "hint": "Retransmisja SYN i timeout sondy 1,5 s.",
+      "solution": "Bez for: 3 dodatkowe fałszywe powiadomienia „critical”. Sonda HTTP ma timeout 1,5 s; zgubiony SYN lub segment w netem 25% wymaga retransmisji (początkowe RTO 1 s), więc część sond przekroczyła limit — usługa działała, ale wolniej. for: 6 s wymaga 3 kolejnych porażek; prawdopodobieństwo trzech porażek z rzędu przy 13,6% porażek to ok. 0,25%."
+    },
+    {
+      "prompt": "Transfer trwał od 30 do ok. 63,5 s. LinkSaturated (rate 30 s, for 6 s) odpalił w 64. sekundzie, a rate[10s] chwilowo pokazał 27,11 Mb/s na łączu 25 Mb/s. Wyjaśnij oba zjawiska i zaproponuj parametry dla łącza WAN oddziału.",
+      "hint": "Okno, for i aktualizacja liczników agenta.",
+      "solution": "rate[30s] potrzebował niemal pełnego okna wypełnionego transferem, by przekroczyć 80% (pending od 58 s), potem for 6 s — alert przyszedł tuż po końcu transferu. rate[10s] przy scrape co 2 s opiera się na kilku próbkach, a agent aktualizuje liczniki skokowo (pamięć podręczna), więc chwilowo „przekracza” przepustowość. Dla WAN: scrape 30–60 s, rate[5m], for 10–15 min — alarm o trwałym nasyceniu (planowanie, QoS); krótkie szczyty oglądamy na wykresie, nie alertem."
+    },
+    {
+      "prompt": "Port przełącznika: w 5 minut ifInErrors wzrósł o 1200, ifHCInUcastPkts o 9 000 000. Jaki to odsetek błędnych ramek? Jaki alert zaproponujesz i jaki jest pierwszy krok diagnozy?",
+      "hint": "Błędy / pakiety.",
+      "solution": "1200 / 9 000 000 = 0,0133%. Dla łącza miedzianego/światłowodowego każdy stały przyrost błędów to problem fizyczny (13/01): alert increase(ifInErrors[15m]) > 10 (warning), sprawdzenie typu błędów (CRC, runts, giants), statusu duplex/speed po obu stronach, poziomów optycznych DOM w SFP, test kabla; po naprawie liczniki bez przyrostu przez dobę."
+    },
+    {
+      "prompt": "Usługa ERP w oddziale zależy szeregowo od: łącza WAN 99,9%, routera 99,95%, zapory 99,95% i serwera w centrali 99,9%. Jaka jest maksymalna dostępność? Co da drugie łącze WAN 99,5% od innego operatora (niezależne awarie)?",
+      "hint": "Szeregowo iloczyn, równolegle 1 − iloczyn niedostępności.",
+      "solution": "0,999 × 0,9995 × 0,9995 × 0,999 = 99,70%. Dwa łącza równolegle: 1 − 0,001 × 0,005 = 99,9995%, więc łańcuch ≈ 99,80% — teraz ograniczają router, zapora i serwer (pojedyncze punkty awarii). Wniosek: redundancja jednego elementu nie pomoże bez redundancji pozostałych (13/06, 14/04)."
+    },
+    {
+      "prompt": "Zaprojektuj routing Alertmanagera dla 10 oddziałów: awaria routera oddziału generuje alerty dla routera, 20 hostów i 3 usług. Co ma dostać dyżurny?",
+      "hint": "group_by site, inhibicja.",
+      "solution": "Reguła SiteRouterDown (critical) z etykietą site. inhibit_rules: źródło SiteRouterDown, cele severity warning|critical, equal: [site] — alerty hostów i usług tego oddziału są wyciszone. group_by: [site, alertname], group_wait 30 s (zebranie objawów), repeat_interval 4 h. Critical → telefon dyżurnego (jedno powiadomienie „Oddział X: router niedostępny”), warning → zgłoszenia. Runbook: sprawdź łącze operatora, LTE zapasowe, kontakt z oddziałem."
+    },
+    {
+      "prompt": "Zaprojektuj monitoring dla usługi Spring Boot w oddziale: SLI, SLO, sondy, metryki aplikacji i sieci, alerty i dashboard. Uwzględnij wyniki laboratorium.",
+      "hint": "Objawy z zewnątrz + RED + interfejsy.",
+      "solution": "SLI: odsetek udanych sond HTTPS na /actuator/health/readiness z oddziału i centrali (co 15 s) oraz odsetek żądań bez 5xx z http.server.requests; latencja p95 < 300 ms. SLO 99,9%/30 dni, alert burn rate 14,4 (1 h + 5 min) critical i 6 (6 h + 30 min) warning. Sieć: wykorzystanie WAN względem kontraktu (for 15 min), ifInErrors, ifOutDiscards, straty i opóźnienie ICMP do bramy i serwera, probe_ssl_earliest_cert_expiry. Meta: absent(up). Dashboard Grafany: SLI i budżet, sondy per lokalizacja, łącze WAN, RED aplikacji. Test: zatrzymanie procesu, netem, nasycenie łącza — jak w laboratorium, z pomiarem czasu wykrycia."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Ping działa, aplikacja nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka na nasyconym łączu podnosi opóźnienie",
+        "B": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "C": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "D": "Zbyt długie okno rate i for względem zdarzenia"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: faza D.",
+      "code": "Monitoring ICMP zielony, użytkownicy zgłaszają, że portal nie działa."
+    },
+    {
+      "question": "Ping działa, aplikacja nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "B": "Porównanie czasu zdarzenia i czasu firing",
+        "C": "Opóźnienie sond i wykorzystanie łącza w tym samym czasie",
+        "D": "Historia stanów pending i probe_success"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: faza D.",
+      "code": "Monitoring ICMP zielony, użytkownicy zgłaszają, że portal nie działa."
+    },
+    {
+      "question": "Ping działa, aplikacja nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Okno i for dobrane do czasu trwania problemów",
+        "B": "Alert na opóźnienie/jitter i wykorzystanie, QoS",
+        "C": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "D": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: faza D.",
+      "code": "Monitoring ICMP zielony, użytkownicy zgłaszają, że portal nie działa."
+    },
+    {
+      "question": "Alarm co kilka minut — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka na nasyconym łączu podnosi opóźnienie",
+        "B": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "C": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "D": "Zbyt długie okno rate i for względem zdarzenia"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: pending bez firing.",
+      "code": "Dyżurny dostaje powiadomienia ServiceDown, które same znikają po sekundach."
+    },
+    {
+      "question": "Alarm co kilka minut — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia stanów pending i probe_success",
+        "B": "Opóźnienie sond i wykorzystanie łącza w tym samym czasie",
+        "C": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "D": "Porównanie czasu zdarzenia i czasu firing"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: pending bez firing.",
+      "code": "Dyżurny dostaje powiadomienia ServiceDown, które same znikają po sekundach."
+    },
+    {
+      "question": "Alarm co kilka minut — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert na opóźnienie/jitter i wykorzystanie, QoS",
+        "B": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "C": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "D": "Okno i for dobrane do czasu trwania problemów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: pending bez firing.",
+      "code": "Dyżurny dostaje powiadomienia ServiceDown, które same znikają po sekundach."
+    },
+    {
+      "question": "Alert po fakcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "B": "Zbyt długie okno rate i for względem zdarzenia",
+        "C": "Kolejka na nasyconym łączu podnosi opóźnienie",
+        "D": "Monitorowana jest tylko osiągalność hosta, nie usługa"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: LinkSaturated.",
+      "code": "Alert o nasyceniu łącza przychodzi, gdy transfer już się skończył."
+    },
+    {
+      "question": "Alert po fakcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia stanów pending i probe_success",
+        "B": "Opóźnienie sond i wykorzystanie łącza w tym samym czasie",
+        "C": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "D": "Porównanie czasu zdarzenia i czasu firing"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: LinkSaturated.",
+      "code": "Alert o nasyceniu łącza przychodzi, gdy transfer już się skończył."
+    },
+    {
+      "question": "Alert po fakcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "B": "Okno i for dobrane do czasu trwania problemów",
+        "C": "Alert na opóźnienie/jitter i wykorzystanie, QoS",
+        "D": "„for” dłuższe niż szum, alert tylko przy trwałej awarii"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: LinkSaturated.",
+      "code": "Alert o nasyceniu łącza przychodzi, gdy transfer już się skończył."
+    },
+    {
+      "question": "Łącze pełne, brak strat — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka na nasyconym łączu podnosi opóźnienie",
+        "B": "Zbyt długie okno rate i for względem zdarzenia",
+        "C": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "D": "Monitorowana jest tylko osiągalność hosta, nie usługa"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: faza B.",
+      "code": "Wideokonferencje się tną, a monitoring nie pokazuje strat pakietów."
+    },
+    {
+      "question": "Łącze pełne, brak strat — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia stanów pending i probe_success",
+        "B": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "C": "Porównanie czasu zdarzenia i czasu firing",
+        "D": "Opóźnienie sond i wykorzystanie łącza w tym samym czasie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: faza B.",
+      "code": "Wideokonferencje się tną, a monitoring nie pokazuje strat pakietów."
+    },
+    {
+      "question": "Łącze pełne, brak strat — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "B": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "C": "Alert na opóźnienie/jitter i wykorzystanie, QoS",
+        "D": "Okno i for dobrane do czasu trwania problemów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: faza B.",
+      "code": "Wideokonferencje się tną, a monitoring nie pokazuje strat pakietów."
+    },
+    {
+      "question": "Rosną ifInErrors — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zbyt długie okno rate i for względem zdarzenia",
+        "B": "Problem warstwy fizycznej (kabel, SFP, duplex)",
+        "C": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "D": "Monitorowana jest tylko osiągalność hosta, nie usługa"
+      },
+      "correct": "B",
+      "explanation": "13/01.",
+      "code": "Na porcie przełącznika co godzinę przybywa kilkaset błędów wejściowych."
+    },
+    {
+      "question": "Rosną ifInErrors — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rodzaj błędów (CRC, runts) i test okablowania",
+        "B": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "C": "Porównanie czasu zdarzenia i czasu firing",
+        "D": "Historia stanów pending i probe_success"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 13/01.",
+      "code": "Na porcie przełącznika co godzinę przybywa kilkaset błędów wejściowych."
+    },
+    {
+      "question": "Rosną ifInErrors — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "B": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "C": "Wymiana elementu, liczniki bez przyrostu przez dobę",
+        "D": "Okno i for dobrane do czasu trwania problemów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 13/01.",
+      "code": "Na porcie przełącznika co godzinę przybywa kilkaset błędów wejściowych."
+    },
+    {
+      "question": "Rosną ifOutDiscards — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "B": "Zbyt długie okno rate i for względem zdarzenia",
+        "C": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "D": "Przeciążenie kolejki wyjściowej"
+      },
+      "correct": "D",
+      "explanation": "13/09.",
+      "code": "Na wyjściu łącza WAN przybywa odrzuconych pakietów w godzinach szczytu."
+    },
+    {
+      "question": "Rosną ifOutDiscards — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "B": "Porównanie czasu zdarzenia i czasu firing",
+        "C": "Historia stanów pending i probe_success",
+        "D": "Wykorzystanie i liczniki kolejek QoS"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 13/09.",
+      "code": "Na wyjściu łącza WAN przybywa odrzuconych pakietów w godzinach szczytu."
+    },
+    {
+      "question": "Rosną ifOutDiscards — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Polityka QoS lub większa przepustowość",
+        "B": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "C": "Okno i for dobrane do czasu trwania problemów",
+        "D": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 13/09.",
+      "code": "Na wyjściu łącza WAN przybywa odrzuconych pakietów w godzinach szczytu."
+    },
+    {
+      "question": "Monitoring milczy, bo nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "B": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "C": "Brak alertu na brak danych",
+        "D": "Zbyt długie okno rate i for względem zdarzenia"
+      },
+      "correct": "C",
+      "explanation": "Absent.",
+      "code": "Exporter SNMP padł tydzień temu; dashboard pokazuje „brak danych”, żadnego alertu."
+    },
+    {
+      "question": "Monitoring milczy, bo nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie czasu zdarzenia i czasu firing",
+        "B": "up{job} i absent()",
+        "C": "Historia stanów pending i probe_success",
+        "D": "Sonda HTTP na endpoint zdrowia z perspektywy klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Absent.",
+      "code": "Exporter SNMP padł tydzień temu; dashboard pokazuje „brak danych”, żadnego alertu."
+    },
+    {
+      "question": "Monitoring milczy, bo nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "B": "Okno i for dobrane do czasu trwania problemów",
+        "C": "Alert na niedostępny exporter i brak serii",
+        "D": "„for” dłuższe niż szum, alert tylko przy trwałej awarii"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Absent.",
+      "code": "Exporter SNMP padł tydzień temu; dashboard pokazuje „brak danych”, żadnego alertu."
+    },
+    {
+      "question": "Burza powiadomień — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "B": "Brak grupowania i inhibicji",
+        "C": "Zbyt długie okno rate i for względem zdarzenia",
+        "D": "Monitorowana jest tylko osiągalność hosta, nie usługa"
+      },
+      "correct": "B",
+      "explanation": "Alertmanager.",
+      "code": "Awaria przełącznika dostępowego wygenerowała 48 osobnych powiadomień."
+    },
+    {
+      "question": "Burza powiadomień — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja group_by i inhibit_rules",
+        "B": "Porównanie czasu zdarzenia i czasu firing",
+        "C": "Historia stanów pending i probe_success",
+        "D": "Sonda HTTP na endpoint zdrowia z perspektywy klienta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Alertmanager.",
+      "code": "Awaria przełącznika dostępowego wygenerowała 48 osobnych powiadomień."
+    },
+    {
+      "question": "Burza powiadomień — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "B": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "C": "Okno i for dobrane do czasu trwania problemów",
+        "D": "Jedno powiadomienie z listą portów, zależne wyciszone"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Alertmanager.",
+      "code": "Awaria przełącznika dostępowego wygenerowała 48 osobnych powiadomień."
+    },
+    {
+      "question": "Nikt nie wie, że już działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "B": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "C": "Zbyt długie okno rate i for względem zdarzenia",
+        "D": "Brak powiadomień o rozwiązaniu"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: webhook.",
+      "code": "Po awarii zespół dalej szuka przyczyny, choć usługa wróciła 20 minut temu."
+    },
+    {
+      "question": "Nikt nie wie, że już działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie czasu zdarzenia i czasu firing",
+        "B": "Historia stanów pending i probe_success",
+        "C": "send_resolved w odbiorniku",
+        "D": "Sonda HTTP na endpoint zdrowia z perspektywy klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: webhook.",
+      "code": "Po awarii zespół dalej szuka przyczyny, choć usługa wróciła 20 minut temu."
+    },
+    {
+      "question": "Nikt nie wie, że już działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Okno i for dobrane do czasu trwania problemów",
+        "B": "Powiadomienie resolved z czasem trwania",
+        "C": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "D": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: webhook.",
+      "code": "Po awarii zespół dalej szuka przyczyny, choć usługa wróciła 20 minut temu."
+    },
+    {
+      "question": "SLA nie do dotrzymania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Łańcuch zależności ogranicza dostępność",
+        "B": "Zbyt długie okno rate i for względem zdarzenia",
+        "C": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "D": "Reguła bez „for” reaguje na pojedyncze nieudane sondy"
+      },
+      "correct": "A",
+      "explanation": "Szeregowo.",
+      "code": "Klientowi obiecano 99,99%, a usługa zależy od jednego łącza 99,9%."
+    },
+    {
+      "question": "SLA nie do dotrzymania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie czasu zdarzenia i czasu firing",
+        "B": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "C": "Iloczyn dostępności komponentów",
+        "D": "Historia stanów pending i probe_success"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Szeregowo.",
+      "code": "Klientowi obiecano 99,99%, a usługa zależy od jednego łącza 99,9%."
+    },
+    {
+      "question": "SLA nie do dotrzymania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "B": "Okno i for dobrane do czasu trwania problemów",
+        "C": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "D": "SLA niższe od SLO, redundancja łącza"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Szeregowo.",
+      "code": "Klientowi obiecano 99,99%, a usługa zależy od jednego łącza 99,9%."
+    },
+    {
+      "question": "Budżet zjedzony w tydzień — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "B": "Alerty na pojedyncze błędy zamiast tempa spalania",
+        "C": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "D": "Zbyt długie okno rate i for względem zdarzenia"
+      },
+      "correct": "B",
+      "explanation": "SRE.",
+      "code": "Po tygodniu miesiąca usługa wyczerpała 100% budżetu błędów."
+    },
+    {
+      "question": "Budżet zjedzony w tydzień — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Burn rate w oknach 1 h i 6 h",
+        "B": "Porównanie czasu zdarzenia i czasu firing",
+        "C": "Historia stanów pending i probe_success",
+        "D": "Sonda HTTP na endpoint zdrowia z perspektywy klienta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SRE.",
+      "code": "Po tygodniu miesiąca usługa wyczerpała 100% budżetu błędów."
+    },
+    {
+      "question": "Budżet zjedzony w tydzień — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Okno i for dobrane do czasu trwania problemów",
+        "B": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "C": "Alert burn rate i zamrożenie ryzykownych zmian",
+        "D": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SRE.",
+      "code": "Po tygodniu miesiąca usługa wyczerpała 100% budżetu błędów."
+    },
+    {
+      "question": "Wykorzystanie zawsze niskie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Mianownik to ifSpeed portu 1 Gb/s",
+        "B": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "C": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "D": "Zbyt długie okno rate i for względem zdarzenia"
+      },
+      "correct": "A",
+      "explanation": "14/01.",
+      "code": "Wykres łącza 100 Mb/s nigdy nie przekracza 10%, a użytkownicy narzekają."
+    },
+    {
+      "question": "Wykorzystanie zawsze niskie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie czasu zdarzenia i czasu firing",
+        "B": "Przepustowość umowna w etykiecie lub metryce",
+        "C": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "D": "Historia stanów pending i probe_success"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 14/01.",
+      "code": "Wykres łącza 100 Mb/s nigdy nie przekracza 10%, a użytkownicy narzekają."
+    },
+    {
+      "question": "Wykorzystanie zawsze niskie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "B": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "C": "Okno i for dobrane do czasu trwania problemów",
+        "D": "Wykorzystanie względem kontraktu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 14/01.",
+      "code": "Wykres łącza 100 Mb/s nigdy nie przekracza 10%, a użytkownicy narzekają."
+    },
+    {
+      "question": "Sonda z centrali nie widzi problemu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "B": "Sonda mierzy inną ścieżkę niż użytkownicy",
+        "C": "Zbyt długie okno rate i for względem zdarzenia",
+        "D": "Reguła bez „for” reaguje na pojedyncze nieudane sondy"
+      },
+      "correct": "B",
+      "explanation": "Perspektywa.",
+      "code": "Oddział zgłasza awarie, monitoring w centrali pokazuje 100% dostępności."
+    },
+    {
+      "question": "Sonda z centrali nie widzi problemu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "B": "Historia stanów pending i probe_success",
+        "C": "Porównanie czasu zdarzenia i czasu firing",
+        "D": "Sonda uruchomiona w oddziale"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Perspektywa.",
+      "code": "Oddział zgłasza awarie, monitoring w centrali pokazuje 100% dostępności."
+    },
+    {
+      "question": "Sonda z centrali nie widzi problemu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Sondy z każdej lokalizacji użytkowników",
+        "B": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "C": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "D": "Okno i for dobrane do czasu trwania problemów"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Perspektywa.",
+      "code": "Oddział zgłasza awarie, monitoring w centrali pokazuje 100% dostępności."
+    },
+    {
+      "question": "Fałszywa awaria wszystkiego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "B": "Zbyt długie okno rate i for względem zdarzenia",
+        "C": "Awaria łącza lub hosta monitoringu",
+        "D": "Monitorowana jest tylko osiągalność hosta, nie usługa"
+      },
+      "correct": "C",
+      "explanation": "Meta-monitoring.",
+      "code": "Wszystkie usługi naraz „padły”, a użytkownicy nie zauważyli problemu."
+    },
+    {
+      "question": "Fałszywa awaria wszystkiego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "B": "Historia stanów pending i probe_success",
+        "C": "Porównanie czasu zdarzenia i czasu firing",
+        "D": "Sonda z drugiej lokalizacji, up exporterów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Meta-monitoring.",
+      "code": "Wszystkie usługi naraz „padły”, a użytkownicy nie zauważyli problemu."
+    },
+    {
+      "question": "Fałszywa awaria wszystkiego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Okno i for dobrane do czasu trwania problemów",
+        "B": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "C": "Dwie lokalizacje sond, inhibicja przy awarii monitoringu",
+        "D": "„for” dłuższe niż szum, alert tylko przy trwałej awarii"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Meta-monitoring.",
+      "code": "Wszystkie usługi naraz „padły”, a użytkownicy nie zauważyli problemu."
+    },
+    {
+      "question": "Certyfikat wygasł w nocy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak monitoringu daty ważności",
+        "B": "Zbyt długie okno rate i for względem zdarzenia",
+        "C": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "D": "Reguła bez „for” reaguje na pojedyncze nieudane sondy"
+      },
+      "correct": "A",
+      "explanation": "07/05.",
+      "code": "Usługa HTTPS przestała działać po wygaśnięciu certyfikatu."
+    },
+    {
+      "question": "Certyfikat wygasł w nocy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "B": "probe_ssl_earliest_cert_expiry",
+        "C": "Historia stanów pending i probe_success",
+        "D": "Porównanie czasu zdarzenia i czasu firing"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 07/05.",
+      "code": "Usługa HTTPS przestała działać po wygaśnięciu certyfikatu."
+    },
+    {
+      "question": "Certyfikat wygasł w nocy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "B": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "C": "Alert 14 dni przed wygaśnięciem",
+        "D": "Okno i for dobrane do czasu trwania problemów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 07/05.",
+      "code": "Usługa HTTPS przestała działać po wygaśnięciu certyfikatu."
+    },
+    {
+      "question": "Skoki wykorzystania ponad przepustowość — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "B": "Zbyt krótkie okno rate względem aktualizacji liczników agenta",
+        "C": "Zbyt długie okno rate i for względem zdarzenia",
+        "D": "Reguła bez „for” reaguje na pojedyncze nieudane sondy"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: faza B.",
+      "code": "Wykres pokazuje 27 Mb/s na łączu 25 Mb/s."
+    },
+    {
+      "question": "Skoki wykorzystania ponad przepustowość — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie rate[10s] i rate[30s]",
+        "B": "Porównanie czasu zdarzenia i czasu firing",
+        "C": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "D": "Historia stanów pending i probe_success"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: faza B.",
+      "code": "Wykres pokazuje 27 Mb/s na łączu 25 Mb/s."
+    },
+    {
+      "question": "Skoki wykorzystania ponad przepustowość — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "B": "Okno i for dobrane do czasu trwania problemów",
+        "C": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "D": "Okno obejmujące wiele próbek"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: faza B.",
+      "code": "Wykres pokazuje 27 Mb/s na łączu 25 Mb/s."
+    },
+    {
+      "question": "Alert bez runbooka — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Alert bez właściciela i instrukcji",
+        "B": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "C": "Zbyt długie okno rate i for względem zdarzenia",
+        "D": "Monitorowana jest tylko osiągalność hosta, nie usługa"
+      },
+      "correct": "A",
+      "explanation": "Zmęczenie alertami.",
+      "code": "Dyżurny o 3:00 dostaje „PacketLossHigh” i nie wie, co zrobić."
+    },
+    {
+      "question": "Alert bez runbooka — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie czasu zdarzenia i czasu firing",
+        "B": "Adnotacje reguły",
+        "C": "Historia stanów pending i probe_success",
+        "D": "Sonda HTTP na endpoint zdrowia z perspektywy klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zmęczenie alertami.",
+      "code": "Dyżurny o 3:00 dostaje „PacketLossHigh” i nie wie, co zrobić."
+    },
+    {
+      "question": "Alert bez runbooka — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Okno i for dobrane do czasu trwania problemów",
+        "B": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "C": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "D": "Runbook i właściciel w każdej regule"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zmęczenie alertami.",
+      "code": "Dyżurny o 3:00 dostaje „PacketLossHigh” i nie wie, co zrobić."
+    },
+    {
+      "question": "Wyciszenie na zawsze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zbyt długie okno rate i for względem zdarzenia",
+        "B": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "C": "Wyciszenie bez daty końca",
+        "D": "Reguła bez „for” reaguje na pojedyncze nieudane sondy"
+      },
+      "correct": "C",
+      "explanation": "14/03.",
+      "code": "Alert o łączu zapasowym wyciszono pół roku temu i nikt go nie przywrócił."
+    },
+    {
+      "question": "Wyciszenie na zawsze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "B": "Porównanie czasu zdarzenia i czasu firing",
+        "C": "Lista aktywnych wyciszeń",
+        "D": "Historia stanów pending i probe_success"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 14/03.",
+      "code": "Alert o łączu zapasowym wyciszono pół roku temu i nikt go nie przywrócił."
+    },
+    {
+      "question": "Wyciszenie na zawsze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyciszenia z datą końca i zgłoszeniem zmiany",
+        "B": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "C": "Okno i for dobrane do czasu trwania problemów",
+        "D": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 14/03.",
+      "code": "Alert o łączu zapasowym wyciszono pół roku temu i nikt go nie przywrócił."
+    },
+    {
+      "question": "Aplikacja zielona, klienci z błędami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "B": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "C": "Zbyt długie okno rate i for względem zdarzenia",
+        "D": "Health check nie odzwierciedla SLI"
+      },
+      "correct": "D",
+      "explanation": "Micrometer.",
+      "code": "Actuator /health zwraca UP, a 5% żądań kończy się 503."
+    },
+    {
+      "question": "Aplikacja zielona, klienci z błędami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Sonda HTTP na endpoint zdrowia z perspektywy klienta",
+        "B": "Metryki RED z http.server.requests",
+        "C": "Historia stanów pending i probe_success",
+        "D": "Porównanie czasu zdarzenia i czasu firing"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Micrometer.",
+      "code": "Actuator /health zwraca UP, a 5% żądań kończy się 503."
+    },
+    {
+      "question": "Aplikacja zielona, klienci z błędami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "„for” dłuższe niż szum, alert tylko przy trwałej awarii",
+        "B": "Okno i for dobrane do czasu trwania problemów",
+        "C": "SLI z odsetka udanych żądań, readiness z zależnościami",
+        "D": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Micrometer.",
+      "code": "Actuator /health zwraca UP, a 5% żądań kończy się 503."
+    },
+    {
+      "question": "Straty widoczne tylko w ICMP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguła bez „for” reaguje na pojedyncze nieudane sondy",
+        "B": "Monitorowana jest tylko osiągalność hosta, nie usługa",
+        "C": "Zbyt długie okno rate i for względem zdarzenia",
+        "D": "TCP maskuje straty retransmisjami kosztem opóźnienia"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: faza C.",
+      "code": "ICMP pokazuje 20% strat, a aplikacja działa, choć wolniej."
+    },
+    {
+      "question": "Straty widoczne tylko w ICMP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czas trwania sond HTTP i retransmisje",
+        "B": "Porównanie czasu zdarzenia i czasu firing",
+        "C": "Historia stanów pending i probe_success",
+        "D": "Sonda HTTP na endpoint zdrowia z perspektywy klienta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: faza C.",
+      "code": "ICMP pokazuje 20% strat, a aplikacja działa, choć wolniej."
+    },
+    {
+      "question": "Straty widoczne tylko w ICMP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Okno i for dobrane do czasu trwania problemów",
+        "B": "Alert na straty i opóźnienie, diagnoza ścieżki",
+        "C": "Alert HTTP przy zatrzymanym procesie, ICMP bez zmian",
+        "D": "„for” dłuższe niż szum, alert tylko przy trwałej awarii"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: faza C.",
+      "code": "ICMP pokazuje 20% strat, a aplikacja działa, choć wolniej."
+    },
+    {
+      "question": "Co mierzy sonda blackbox?",
+      "options": {
+        "A": "Logi syslog",
+        "B": "Temperaturę urządzenia",
+        "C": "Liczniki interfejsów",
+        "D": "Usługę z perspektywy klienta"
+      },
+      "correct": "D",
+      "explanation": "Czarna skrzynka."
+    },
+    {
+      "question": "Co zwykle oznacza przyrost ifInErrors?",
+      "options": {
+        "A": "Błąd DNS",
+        "B": "Problem fizyczny: kabel, SFP, duplex",
+        "C": "Przeciążenie kolejki",
+        "D": "Brak routingu"
+      },
+      "correct": "B",
+      "explanation": "CRC."
+    },
+    {
+      "question": "Co zwykle oznacza przyrost ifOutDiscards?",
+      "options": {
+        "A": "Odrzucenia z pełnej kolejki wyjściowej",
+        "B": "Awarię zasilacza",
+        "C": "Błędy CRC",
+        "D": "Błąd SNMP"
+      },
+      "correct": "A",
+      "explanation": "Przeciążenie."
+    },
+    {
+      "question": "Do czego służy „for” w regule alertu?",
+      "options": {
+        "A": "Do szyfrowania",
+        "B": "Do grupowania alertów",
+        "C": "Alert odpala dopiero, gdy warunek trwa określony czas",
+        "D": "Do wyboru odbiorcy"
+      },
+      "correct": "C",
+      "explanation": "Pending → firing."
+    },
+    {
+      "question": "Co robi inhibicja w Alertmanagerze?",
+      "options": {
+        "A": "Wycisza alerty zależne, gdy trwa alert nadrzędny",
+        "B": "Grupuje alerty",
+        "C": "Usuwa metryki",
+        "D": "Wysyła SMS"
+      },
+      "correct": "A",
+      "explanation": "inhibit_rules."
+    },
+    {
+      "question": "Ile minut niedostępności daje budżet SLO 99,9% w 30 dni?",
+      "options": {
+        "A": "8,76",
+        "B": "43,2",
+        "C": "432",
+        "D": "4,32"
+      },
+      "correct": "B",
+      "explanation": "(1 − SLO) × 43 200."
+    },
+    {
+      "question": "Czym różni się SLO od SLA?",
+      "options": {
+        "A": "Niczym",
+        "B": "SLA jest zawsze ostrzejsze",
+        "C": "SLO dotyczy tylko sieci",
+        "D": "SLO to cel wewnętrzny, SLA to umowa z konsekwencjami"
+      },
+      "correct": "D",
+      "explanation": "Zapas."
+    },
+    {
+      "question": "Co to jest SLI?",
+      "options": {
+        "A": "Umowa z klientem",
+        "B": "Rodzaj alertu",
+        "C": "Mierzony wskaźnik poziomu usługi",
+        "D": "Protokół monitoringu"
+      },
+      "correct": "C",
+      "explanation": "Indicator."
+    },
+    {
+      "question": "Jaki burn rate zużywa budżet dokładnie w okresie SLO?",
+      "options": {
+        "A": "0",
+        "B": "1",
+        "C": "100",
+        "D": "14,4"
+      },
+      "correct": "B",
+      "explanation": "Definicja."
+    },
+    {
+      "question": "Jak ustawia się cel sondy w blackbox_exporter?",
+      "options": {
+        "A": "W pliku MIB",
+        "B": "Przez SNMP SET",
+        "C": "W nagłówku Host",
+        "D": "Przez parametr target (relabel do __param_target)"
+      },
+      "correct": "D",
+      "explanation": "Relabeling."
+    },
+    {
+      "question": "Jaką dostępność ICMP zmierzono w fazie awarii HTTP?",
+      "options": {
+        "A": "100,0%",
+        "B": "0%",
+        "C": "50%",
+        "D": "7,7%"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Po ilu sekundach od zatrzymania procesu webhook dostał ServiceDown?",
+      "options": {
+        "A": "0 s",
+        "B": "60 s",
+        "C": "11,3 s",
+        "D": "2 s"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jak zmieniło się opóźnienie ICMP przy pełnym łączu (faza B)?",
+      "options": {
+        "A": "0,6 → 40,6 ms",
+        "B": "Spadło do zera",
+        "C": "Wzrosło do 2 s",
+        "D": "Nie zmieniło się"
+      },
+      "correct": "A",
+      "explanation": "Kolejka."
+    },
+    {
+      "question": "Jaką dostępność HTTP zmierzono w całym laboratorium?",
+      "options": {
+        "A": "100%",
+        "B": "94,3%",
+        "C": "82,8%",
+        "D": "99,9%"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaką funkcją wykryć brak serii metryk?",
+      "options": {
+        "A": "histogram_quantile()",
+        "B": "absent()",
+        "C": "increase()",
+        "D": "rate()"
+      },
+      "correct": "B",
+      "explanation": "Meta-monitoring."
+    },
+    {
+      "question": "Jaką maksymalną dostępność ma łańcuch 99,9% × 99,95% × 99,9%?",
+      "options": {
+        "A": "99,9%",
+        "B": "99,99%",
+        "C": "99,95%",
+        "D": "ok. 99,75%"
+      },
+      "correct": "D",
+      "explanation": "Szeregowo."
+    },
+    {
+      "question": "Co oznacza send_resolved w Alertmanagerze?",
+      "options": {
+        "A": "Wysłanie powiadomienia, gdy alert się rozwiąże",
+        "B": "Ponowne wysłanie co godzinę",
+        "C": "Grupowanie",
+        "D": "Wyciszenie"
+      },
+      "correct": "A",
+      "explanation": "Resolved."
+    },
+    {
+      "question": "Który endpoint Actuatora nadaje się na sondę gotowości?",
+      "options": {
+        "A": "/actuator/prometheus",
+        "B": "/actuator/env",
+        "C": "/actuator/beans",
+        "D": "/actuator/health/readiness"
+      },
+      "correct": "D",
+      "explanation": "Probes."
+    },
+    {
+      "question": "Co zwiększa czas wykrycia alertu?",
+      "options": {
+        "A": "Szyfrowanie SNMPv3",
+        "B": "Tylko liczba exporterów",
+        "C": "Interwał zbierania, okno, for, ocena i group_wait",
+        "D": "Rozmiar dashboardu"
+      },
+      "correct": "C",
+      "explanation": "Łańcuch opóźnień."
+    },
+    {
+      "question": "Na co powinny budzić dyżurnego alerty?",
+      "options": {
+        "A": "Na restart exportera",
+        "B": "Na objawy wpływające na użytkowników",
+        "C": "Na każdy wpis syslog",
+        "D": "Na każdą metrykę ponad 50%"
+      },
+      "correct": "B",
+      "explanation": "Alert fatigue."
+    },
+    {
+      "question": "Co oznacza faza D?",
+      "options": {
+        "A": "Nasycenie łącza",
+        "B": "Straty pakietów",
+        "C": "Awaria łącza",
+        "D": "Host osiągalny, proces usługi nie działa"
+      },
+      "correct": "D",
+      "explanation": "ICMP vs TCP.",
+      "code": "Wyniki sond z laboratorium:\nA baseline           ICMP 100,0%    0,6 ms   HTTP 100,0%    2,8 ms   TCP 100,0%\nB transfer 100 MB    ICMP 100,0%   40,6 ms   HTTP 100,0%   78,5 ms   TCP 100,0%\nC straty 25% +40 ms  ICMP  77,8%  120,1 ms   HTTP  86,4%  546,5 ms   TCP  72,7%\nD awaria HTTP        ICMP 100,0%    0,8 ms   HTTP   7,7%    1,1 ms   TCP   0,0%\nE powrót             ICMP 100,0%    0,7 ms   HTTP 100,0%    3,2 ms   TCP 100,0%\nDla każdej fazy postaw diagnozę: co się stało i jakie metryki to rozróżniają?"
+    },
+    {
+      "question": "Co rozpoznaje fazę B?",
+      "options": {
+        "A": "Brak danych",
+        "B": "Wzrost opóźnienia przy wysokim wykorzystaniu bez strat",
+        "C": "Błędy CRC",
+        "D": "Spadek probe_success"
+      },
+      "correct": "B",
+      "explanation": "Kolejka.",
+      "code": "Wyniki sond z laboratorium:\nA baseline           ICMP 100,0%    0,6 ms   HTTP 100,0%    2,8 ms   TCP 100,0%\nB transfer 100 MB    ICMP 100,0%   40,6 ms   HTTP 100,0%   78,5 ms   TCP 100,0%\nC straty 25% +40 ms  ICMP  77,8%  120,1 ms   HTTP  86,4%  546,5 ms   TCP  72,7%\nD awaria HTTP        ICMP 100,0%    0,8 ms   HTTP   7,7%    1,1 ms   TCP   0,0%\nE powrót             ICMP 100,0%    0,7 ms   HTTP 100,0%    3,2 ms   TCP 100,0%\nDla każdej fazy postaw diagnozę: co się stało i jakie metryki to rozróżniają?"
+    },
+    {
+      "question": "Budżet dla 99,95%?",
+      "options": {
+        "A": "43,2 min",
+        "B": "4,32 h",
+        "C": "21,6 min",
+        "D": "4,32 min"
+      },
+      "correct": "C",
+      "explanation": "Obliczenie.",
+      "code": "Oblicz budżet błędów w minutach na 30 dni dla SLO 99%, 99,9%, 99,95% i 99,99%. Ile sond HTTP co 30 s może się nie udać w miesiącu przy SLO 99,9%?"
+    },
+    {
+      "question": "Ile nieudanych sond co 30 s mieści 99,9%?",
+      "options": {
+        "A": "86",
+        "B": "864",
+        "C": "8",
+        "D": "43"
+      },
+      "correct": "A",
+      "explanation": "86 400 × 0,001.",
+      "code": "Oblicz budżet błędów w minutach na 30 dni dla SLO 99%, 99,9%, 99,95% i 99,99%. Ile sond HTTP co 30 s może się nie udać w miesiącu przy SLO 99,9%?"
+    },
+    {
+      "question": "Burn rate przy 1,44% błędów i SLO 99,9%?",
+      "options": {
+        "A": "0,144",
+        "B": "144",
+        "C": "14,4",
+        "D": "1,44"
+      },
+      "correct": "C",
+      "explanation": "Dzielenie.",
+      "code": "SLO 99,9% (30 dni). W ostatniej godzinie odsetek błędów wyniósł 1,44%. Oblicz burn rate i jaką część miesięcznego budżetu zużyła ta godzina. Laboratorium: dostępność HTTP 82,8% w ok. 3 min — jaki to burn rate?"
+    },
+    {
+      "question": "Jaką część budżetu zużywa 1 h przy burn rate 14,4?",
+      "options": {
+        "A": "0,1%",
+        "B": "14,4%",
+        "C": "50%",
+        "D": "2%"
+      },
+      "correct": "D",
+      "explanation": "14,4 / 720.",
+      "code": "SLO 99,9% (30 dni). W ostatniej godzinie odsetek błędów wyniósł 1,44%. Oblicz burn rate i jaką część miesięcznego budżetu zużyła ta godzina. Laboratorium: dostępność HTTP 82,8% w ok. 3 min — jaki to burn rate?"
+    },
+    {
+      "question": "Najgorszy szacowany czas?",
+      "options": {
+        "A": "ok. 13 s",
+        "B": "6 s",
+        "C": "2 s",
+        "D": "60 s"
+      },
+      "correct": "A",
+      "explanation": "Suma.",
+      "code": "Reguła ServiceDown: scrape_interval 2 s, for 6 s, evaluation_interval 2 s, group_wait 1 s. Oszacuj najgorszy czas od awarii do powiadomienia i porównaj z laboratorium (11,3 s). Jak skrócić czas bez zwiększania liczby fałszywych alarmów?"
+    },
+    {
+      "question": "Co skraca czas bez fałszywych alarmów?",
+      "options": {
+        "A": "Usunięcie for",
+        "B": "Częstsze sondy z wielu lokalizacji i krótsze for przy tej samej liczbie próbek",
+        "C": "Większy group_wait",
+        "D": "Sonda co 5 min"
+      },
+      "correct": "B",
+      "explanation": "Próbki.",
+      "code": "Reguła ServiceDown: scrape_interval 2 s, for 6 s, evaluation_interval 2 s, group_wait 1 s. Oszacuj najgorszy czas od awarii do powiadomienia i porównaj z laboratorium (11,3 s). Jak skrócić czas bez zwiększania liczby fałszywych alarmów?"
+    },
+    {
+      "question": "Ile fałszywych alertów bez for?",
+      "options": {
+        "A": "3",
+        "B": "48",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "W fazie strat ServiceDown 3 razy był w stanie pending, ale nie odpalił:\nLinkSaturated   pending: 58–62 s\nPacketLossHigh  pending: 94–102 s\nServiceDown     pending: 94 s, 118 s, 122 s, 134–138 s\nLinkSaturated   firing:  64–70 s\nPacketLossHigh  firing:  104–130 s\nServiceDown     firing:  140–156 s\nIle powiadomień dostałby dyżurny bez „for”? Dlaczego HTTP w ogóle zawodził, skoro proces działał?"
+    },
+    {
+      "question": "Dlaczego sondy HTTP zawodziły przy działającym procesie?",
+      "options": {
+        "A": "Proces się restartował",
+        "B": "Zły kod HTTP",
+        "C": "DNS",
+        "D": "Retransmisje TCP przekraczały timeout sondy"
+      },
+      "correct": "D",
+      "explanation": "RTO 1 s.",
+      "code": "W fazie strat ServiceDown 3 razy był w stanie pending, ale nie odpalił:\nLinkSaturated   pending: 58–62 s\nPacketLossHigh  pending: 94–102 s\nServiceDown     pending: 94 s, 118 s, 122 s, 134–138 s\nLinkSaturated   firing:  64–70 s\nPacketLossHigh  firing:  104–130 s\nServiceDown     firing:  140–156 s\nIle powiadomień dostałby dyżurny bez „for”? Dlaczego HTTP w ogóle zawodził, skoro proces działał?"
+    },
+    {
+      "question": "Dlaczego alert przyszedł po transferze?",
+      "options": {
+        "A": "Błąd SNMPv3",
+        "B": "Zgubiony trap",
+        "C": "Długie okno rate i for opóźniają wykrycie",
+        "D": "Brak group_by"
+      },
+      "correct": "C",
+      "explanation": "Okna.",
+      "code": "Transfer trwał od 30 do ok. 63,5 s. LinkSaturated (rate 30 s, for 6 s) odpalił w 64. sekundzie, a rate[10s] chwilowo pokazał 27,11 Mb/s na łączu 25 Mb/s. Wyjaśnij oba zjawiska i zaproponuj parametry dla łącza WAN oddziału."
+    },
+    {
+      "question": "Skąd 27 Mb/s na łączu 25 Mb/s?",
+      "options": {
+        "A": "Duplex",
+        "B": "Krótkie okno i skokowa aktualizacja liczników agenta",
+        "C": "Kompresja",
+        "D": "Błąd tbf"
+      },
+      "correct": "B",
+      "explanation": "Artefakt.",
+      "code": "Transfer trwał od 30 do ok. 63,5 s. LinkSaturated (rate 30 s, for 6 s) odpalił w 64. sekundzie, a rate[10s] chwilowo pokazał 27,11 Mb/s na łączu 25 Mb/s. Wyjaśnij oba zjawiska i zaproponuj parametry dla łącza WAN oddziału."
+    },
+    {
+      "question": "Odsetek błędnych ramek?",
+      "options": {
+        "A": "0,13%",
+        "B": "13%",
+        "C": "0,0133%",
+        "D": "1,33%"
+      },
+      "correct": "C",
+      "explanation": "Dzielenie.",
+      "code": "Port przełącznika: w 5 minut ifInErrors wzrósł o 1200, ifHCInUcastPkts o 9 000 000. Jaki to odsetek błędnych ramek? Jaki alert zaproponujesz i jaki jest pierwszy krok diagnozy?"
+    },
+    {
+      "question": "Pierwszy krok diagnozy?",
+      "options": {
+        "A": "Zmiana SLO",
+        "B": "Rodzaj błędów, duplex i warstwa fizyczna",
+        "C": "Restart aplikacji",
+        "D": "Zmiana routingu"
+      },
+      "correct": "B",
+      "explanation": "13/01.",
+      "code": "Port przełącznika: w 5 minut ifInErrors wzrósł o 1200, ifHCInUcastPkts o 9 000 000. Jaki to odsetek błędnych ramek? Jaki alert zaproponujesz i jaki jest pierwszy krok diagnozy?"
+    },
+    {
+      "question": "Maksymalna dostępność łańcucha?",
+      "options": {
+        "A": "99,95%",
+        "B": "99,9%",
+        "C": "99,5%",
+        "D": "99,70%"
+      },
+      "correct": "D",
+      "explanation": "Iloczyn.",
+      "code": "Usługa ERP w oddziale zależy szeregowo od: łącza WAN 99,9%, routera 99,95%, zapory 99,95% i serwera w centrali 99,9%. Jaka jest maksymalna dostępność? Co da drugie łącze WAN 99,5% od innego operatora (niezależne awarie)?"
+    },
+    {
+      "question": "Dostępność dwóch równoległych łączy 99,9% i 99,5%?",
+      "options": {
+        "A": "99,9995%",
+        "B": "99,7%",
+        "C": "100%",
+        "D": "99,4%"
+      },
+      "correct": "A",
+      "explanation": "1 − 0,001 × 0,005.",
+      "code": "Usługa ERP w oddziale zależy szeregowo od: łącza WAN 99,9%, routera 99,95%, zapory 99,95% i serwera w centrali 99,9%. Jaka jest maksymalna dostępność? Co da drugie łącze WAN 99,5% od innego operatora (niezależne awarie)?"
+    },
+    {
+      "question": "Ile powiadomień critical powinien dostać dyżurny?",
+      "options": {
+        "A": "Zero",
+        "B": "24",
+        "C": "Jedno — o routerze oddziału",
+        "D": "3"
+      },
+      "correct": "C",
+      "explanation": "Inhibicja.",
+      "code": "Zaprojektuj routing Alertmanagera dla 10 oddziałów: awaria routera oddziału generuje alerty dla routera, 20 hostów i 3 usług. Co ma dostać dyżurny?"
+    },
+    {
+      "question": "Jaki parametr ogranicza inhibicję do tego samego oddziału?",
+      "options": {
+        "A": "repeat_interval",
+        "B": "group_wait",
+        "C": "send_resolved",
+        "D": "equal: [site]"
+      },
+      "correct": "D",
+      "explanation": "inhibit_rules.",
+      "code": "Zaprojektuj routing Alertmanagera dla 10 oddziałów: awaria routera oddziału generuje alerty dla routera, 20 hostów i 3 usług. Co ma dostać dyżurny?"
+    },
+    {
+      "question": "Gdzie umieścić sondy?",
+      "options": {
+        "A": "W oddziale i w centrali",
+        "B": "Nigdzie, wystarczy Actuator",
+        "C": "Tylko w chmurze",
+        "D": "Tylko na serwerze aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Perspektywa.",
+      "code": "Zaprojektuj monitoring dla usługi Spring Boot w oddziale: SLI, SLO, sondy, metryki aplikacji i sieci, alerty i dashboard. Uwzględnij wyniki laboratorium."
+    },
+    {
+      "question": "Na co alert krytyczny?",
+      "options": {
+        "A": "Każda nieudana sonda",
+        "B": "Szybkie spalanie budżetu SLO",
+        "C": "Wykorzystanie 60%",
+        "D": "CPU > 50%"
+      },
+      "correct": "B",
+      "explanation": "Objawy.",
+      "code": "Zaprojektuj monitoring dla usługi Spring Boot w oddziale: SLI, SLO, sondy, metryki aplikacji i sieci, alerty i dashboard. Uwzględnij wyniki laboratorium."
+    }
+  ]
 }
