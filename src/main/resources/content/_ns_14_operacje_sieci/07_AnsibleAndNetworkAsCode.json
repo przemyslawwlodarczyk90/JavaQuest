@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Sieć jako kod: Git, Ansible i potok CI/CD dla konfiguracji",
+      "body": "W 14/05 automatyzacja była skryptem uruchamianym przez inżyniera. Sieć jako kod (Network as Code, NetDevOps, GitOps dla sieci) idzie krok dalej: stan zamierzony sieci żyje w repozytorium Git, każda zmiana to commit z opisem i autorem, przegląd odbywa się w merge requeście, a potok CI sprawdza zmianę (składnia, polityki bezpieczeństwa, dry-run) i — po scaleniu — sam ją wdraża i weryfikuje. To dokładnie ten proces, który programista Java zna z aplikacji: kod, review, testy, pipeline, wdrożenie, monitoring, rollback przez revert.\n\nLekcja: Ansible (inwentarz, playbooki, moduły sieciowe, połączenie network_cli, idempotencja, tryb --check --diff), zmienne i szablony, Ansible Vault dla sekretów, struktura repozytorium, potok CI z walidacją polityk (własne reguły, Batfish), wdrożenie i rollback, wykrywanie dryfu, Terraform dla chmury i kontrolerów. Build Lab: ansible-core 2.14.18 z kolekcją cisco.ios cisco.ios 4.6.1 wdraża VLAN-y i ACL na trzy urządzenia MiniIOS za SSH; repozytorium z trzema zmianami i potok CI: dobra zmiana przechodzi, zmiana łamiąca politykę zostaje odrzucona, ręczna zmiana na routerze wychodzi jako dryf i jest naprawiana. Mapowanie: CCNA 200-301 v1.1/v2 domena 6 (Ansible, Terraform, zarządzanie konfiguracją), Network+ N10-009 (IaC, zarządzanie konfiguracją), Security+ SY0-801 (automatyzacja, bezpieczne bazowe konfiguracje).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Ansible: inwentarz, playbook, moduł i połączenie",
+      "body": "Ansible jest bezagentowy: łączy się z urządzeniami (SSH, NETCONF, HTTPS API) i wykonuje zadania opisane w YAML. Inwentarz opisuje urządzenia i grupy oraz zmienne połączenia; playbook — listę zadań dla grup; moduł — jednostkę pracy (cisco.ios.ios_config, ios_vlans, ios_acls, arista.eos.eos_config, junipernetworks.junos.junos_config, ansible.netcommon.netconf_config). Dla urządzeń sieciowych moduły działają na węźle sterującym, a połączenie ansible.netcommon.network_cli (SSH do CLI), netconf lub httpapi zapewnia transport. Zmienne pochodzą z group_vars/host_vars, szablony Jinja2 generują fragmenty konfiguracji.\n\nInwentarz z laboratorium:\nall:\n  children:\n    routers:\n      hosts:\n        r1: {ansible_host: 10.0.0.1}\n        r2: {ansible_host: 10.0.0.2}\n        r3: {ansible_host: 10.0.0.3}\n      vars:\n        ansible_connection: ansible.netcommon.network_cli\n        ansible_network_os: cisco.ios.ios\n        ansible_network_cli_ssh_type: paramiko\n        ansible_user: netops\n        ansible_password: \"{{ vault_netops_password }}\"\n\nModuły mają dwa style: „config” (ios_config — linie tekstu konfiguracji, porównywane z running-config) i zasobowe (ios_vlans, ios_acls, ios_interfaces z state: merged/replaced/overridden/deleted/gathered) — te drugie parsują konfigurację do struktur i potrafią usunąć to, czego nie ma w danych (overridden).",
+      "code": null,
+      "image": "netsec/ns14-07-1.svg",
+      "imageAlt": "Ansible dla sieci. Inwentarz: grupy i zmienne: network_cli / netconf: hasło z Vault. Playbook: zadania dla grup: dane w group_vars: Jinja2. Moduły: ios_config: linie: ios_vlans: zasoby: --check --diff. Bezagentowo: SSH lub API z węzła sterującego."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Projekt budynku w repozytorium",
+      "body": "Ręczna konfiguracja to murarze przerabiający budynek według ustnych poleceń: po roku nikt nie wie, dlaczego ściana stoi tu, a nie tam. Sieć jako kod to projekt w archiwum z historią każdej poprawki: każda zmiana ma autora, datę i uzasadnienie, inspektor (review i CI) sprawdza ją z przepisami (polityki), zanim ekipa wejdzie na budowę, a kierownik (playbook) buduje dokładnie według projektu — drugi raz nic nie dobuduje, bo wszystko już stoi (idempotencja). Gdy ktoś w nocy wstawi drzwi „na skróty” (dryf), poranny przegląd porówna budynek z projektem i drzwi znikną.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Laboratorium: cztery przebiegi potoku",
+      "body": "Repozytorium: inventory.yml, group_vars/routers/main.yml (VLAN-y i ACL), vault.yml (hasło urządzeń, zaszyfrowane), site.yml, policy_check.py, ci.sh. Przebiegi:\n\n1. Commit inicjalny na main: lint ✓ → policy ✓ → syntax ✓ → check ✓ → deploy ✓ → verify ✓. Dry-run: r1 changed=3, r2 changed=3, r3 changed=3; wdrożenie: r1 changed=4, r2 changed=4, r3 changed=4; weryfikacja: r1 changed=0, r2 changed=0, r3 changed=0 (idempotencja).\n2. Gałąź „Kamery: nowy VLAN i otwarty dostęp”: lint ✓ → policy ✗ — zatrzymane przed kontaktem z urządzeniami:\nP1  VLAN 1003 poza zakresem 2–4094 lub zarezerwowany (1002–1005)\nP3  nazwa VLAN 1003 „kamery-nowe” niezgodna ze standardem\nP5  KAMERY-IN: zbyt szeroka reguła „permit ip any any”\n3. Gałąź poprawiona (drugi NVR, VLAN 60): MR lint ✓ → policy ✓ → syntax ✓ → check ✓ (r1 changed=2, r2 changed=2, r3 changed=2), po scaleniu lint ✓ → policy ✓ → syntax ✓ → check ✓ → deploy ✓ → verify ✓, weryfikacja r1 changed=0, r2 changed=0, r3 changed=0.\n4. Ktoś ręcznie dopisał „permit ip any any” do MGMT-IN na r2. Zaplanowany przebieg drift: r1 changed=0, r2 changed=2, r3 changed=0 — tylko r2 odbiega od repozytorium; przebieg main przywrócił stan (r1 changed=0, r2 changed=2, r3 changed=0).\n\nHistoria Git:\n*   fc09a64 Scal: kamery v2\n|\\  \n| * b78aeb2 Kamery: drugi rejestrator NVR (554) i VLAN 60 dla gości\n|/  \n| * 7936a8e Kamery: nowy VLAN i otwarty dostęp (szkic)\n|/  \n* 8988319 Inicjalna konfiguracja VLAN i ACL oddziałów",
+      "code": null,
+      "image": "netsec/ns14-07-2.svg",
+      "imageAlt": "Laboratorium: cztery przebiegi potoku. main (commit A): dry-run: 3 zmiany/host: deploy + zapis: verify: 0. MR „kamery”: lint ✓: policy ✗ (3 naruszenia): bez kontaktu z siecią. drift: r2: zmieniony: r1, r3: zgodne: naprawa w main. Poprawiona gałąź: dry-run w MR, wdrożenie po scaleniu, verify 0."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Playbook i dane z laboratorium",
+      "body": "Dane (co) są oddzielone od logiki (jak). Zmiana sieci = zmiana jednego pliku z danymi; playbook zmienia się rzadko.",
+      "code": "# group_vars/routers/main.yml\n---\n# Stan zamierzony routerów oddziałów — jedyne miejsce, w którym zmienia się VLAN-y i ACL.\nmgmt_interface: Gi0/0\nvlans:\n  - {id: 10, name: USERS}\n  - {id: 20, name: VOICE}\n  - {id: 30, name: PRINTERS}\n  - {id: 50, name: CAMERAS}\n  - {id: 99, name: MGMT}\nacls:\n  MGMT-IN:\n    - permit tcp 10.10.0.0 0.0.255.255 any eq 22\n    - permit tcp 10.10.0.0 0.0.255.255 any eq 830\n    - permit udp host 10.10.9.20 any eq 161\n    - deny ip any any log\n  KAMERY-IN:\n    - permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.10 eq 554\n    - deny ip 10.20.20.192 0.0.0.31 10.20.30.0 0.0.0.255 log\n    - deny ip any any log\n\n# site.yml\n---\n- name: VLAN-y i ACL routerów oddziałów\n  hosts: routers\n  gather_facts: false\n  tasks:\n    - name: VLAN-y\n      cisco.ios.ios_config:\n        parents: \"vlan {{ item.id }}\"\n        lines: [\"name {{ item.name }}\"]\n      loop: \"{{ vlans }}\"\n      loop_control: {label: \"vlan {{ item.id }}\"}\n\n    - name: ACL — cały blok, bo kolejność wpisów ma znaczenie\n      cisco.ios.ios_config:\n        parents: \"ip access-list extended {{ item.key }}\"\n        lines: \"{{ item.value }}\"\n        before: \"no ip access-list extended {{ item.key }}\"\n        match: exact\n        replace: block\n      loop: \"{{ acls | dict2items }}\"\n      loop_control: {label: \"{{ item.key }}\"}\n\n    - name: ACL na interfejsie zarządzania\n      cisco.ios.ios_config:\n        parents: \"interface {{ mgmt_interface }}\"\n        lines: [\"ip access-group MGMT-IN in\"]\n\n    - name: Zapis konfiguracji, jeśli coś się zmieniło\n      cisco.ios.ios_config:\n        save_when: modified"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Build Lab: potok CI i dziennik urządzenia",
+      "body": "Kontener debian:12: ansible-core 2.14.18, cisco.ios cisco.ios 4.6.1, yamllint, git, sshd z MiniIOS w trzech przestrzeniach sieciowych i przestrzeń „ci” jako runner. Hasło do Vault w pliku sekretu CI (/run/ci-secrets), nie w repozytorium. Wyjście Ansible w formacie JSON (callback ansible.posix.json) — z niego liczone są changed i polecenia.",
+      "code": "# ci.sh (fragment)\nset -u\nMODE=$1\nexport ANSIBLE_STDOUT_CALLBACK=ansible.posix.json ANSIBLE_LOAD_CALLBACK_PLUGINS=1\nVP=\"--vault-password-file /run/ci-secrets/vault_pass\"\nstage() { printf 'STAGE\\t%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\"; }\nif [ \"$MODE\" != drift ]; then\n  out=$(yamllint -d '{extends: relaxed, rules: {line-length: {max: 140}}}' inventory.yml site.yml group_vars/routers/main.yml 2>&1); rc=$?\n  stage lint $rc \"$(printf '%s' \"$out\" | base64 -w0)\"; [ $rc -eq 0 ] || exit 1\n  out=$(python3 policy_check.py 2>&1); rc=$?\n  stage policy $rc \"$(printf '%s' \"$out\" | base64 -w0)\"; [ $rc -eq 0 ] || exit 1\n  out=$(ansible-playbook site.yml --syntax-check $VP 2>&1 | tail -n 3); rc=$?\n  stage syntax $rc \"$(printf '%s' \"$out\" | base64 -w0)\"\nfi\nout=$(ansible-playbook site.yml --check --diff $VP 2>/dev/null); rc=$?\nstage check $rc \"$(printf '%s' \"$out\" | base64 -w0)\"\n[ \"$MODE\" = main ] || exit $rc\nout=$(ansible-playbook site.yml $VP 2>/dev/null); rc=$?\nstage deploy $rc \"$(printf '%s' \"$out\" | base64 -w0)\"; [ $rc -eq 0 ] || exit 1\nout=$(ansible-playbook site.yml --check $VP 2>/dev/null); rc=$?\nstage verify $rc \"$(printf '%s' \"$out\" | base64 -w0)\"\n\n# vault.yml w repozytorium\n$ANSIBLE_VAULT;1.1;AES256\n3666…\n\n# co Ansible wysłał do r2 przy naprawie dryfu (dziennik emulatora)\nconfigure terminal\nno ip access-list extended MGMT-IN\nip access-list extended MGMT-IN\npermit tcp 10.10.0.0 0.0.255.255 any eq 22\npermit tcp 10.10.0.0 0.0.255.255 any eq 830\npermit udp host 10.10.9.20 any eq 161\ndeny ip any any log\nend\ncopy running-config startup-config\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Przepływ zmiany w sieci jako kod",
+      "body": "1. Zgłoszenie (14/03) → gałąź feature/… w repozytorium.\n2. Zmiana danych (group_vars/host_vars), rzadziej playbooka lub szablonu.\n3. Merge request: automatyczny potok — lint (yamllint, ansible-lint), walidacja schematu danych, polityki (własne reguły, Batfish: czy ACL nie otwiera zarządzania, czy nie ma czarnych dziur routingu), --syntax-check.\n4. Dry-run na produkcji lub bliźniaczym laboratorium (--check --diff) — wynik dołączony do MR jako plan zmian.\n5. Review przez drugą osobę (cztery oczy), akceptacja zgodnie z ryzykiem (CAB dla wysokiego).\n6. Scalenie do main w oknie serwisowym → potok wdraża: najpierw kanarek (--limit), potem reszta (serial).\n7. Weryfikacja: ponowny --check = 0 zmian, testy funkcjonalne (sondy 14/02).\n8. Rollback = git revert i ponowne wdrożenie (dla modułów, które potrafią usuwać — overridden/replace block).\n9. Zaplanowany przebieg drift (np. co godzinę): --check bez zmian; różnice → alert i zgłoszenie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Idempotencja w Ansible i jej granice",
+      "body": "Moduły sieciowe porównują stan zamierzony z bieżącym i wysyłają tylko różnicę. W laboratorium ios_config pobierał show running-config, porównywał bloki i wysyłał polecenia tylko tam, gdzie były różnice: przy drugim przebiegu każdego wdrożenia wszystkie hosty miały changed=0. Tryb --check zwraca te same „updates” bez wysyłania — to plan zmian do review.\n\nGranice: ios_config z lines dodaje brakujące linie, ale nie usuwa nadmiarowych. W laboratorium r3 miał ręcznie założony VLAN 77 „TEST” — po wszystkich wdrożeniach nadal istnieje:\nVLAN Name                             Status    Ports\n---- -------------------------------- --------- ------\n10   USERS                            active\n20   VOICE                            active\n30   PRINTERS                         active\n50   CAMERAS                          active\n60   GUEST_WIFI                       active\n77   TEST                             active\n99   MGMT                             active\nDlatego dla ACL użyto replace: block z before: no ip access-list extended — cały blok jest odtwarzany, gdy cokolwiek się różni (kolejność wpisów ACL ma znaczenie, a w emulatorze, jak w IOS, nowe wpisy trafiają na koniec). Moduły zasobowe (ios_vlans state: overridden) usuwają to, czego nie ma w danych — mocniejsze, ale wymagają pełnych danych (jak w 14/05: niepełne źródło prawdy = skasowane potrzebne elementy).",
+      "code": null,
+      "image": "netsec/ns14-07-3.svg",
+      "imageAlt": "Idempotencja i jej granice. ios_config: porównuje running: wysyła różnicę: drugi przebieg: 0. ACL: kolejność ma znaczenie: replace: block: before: no ip access-list. Nadmiar: lines nie usuwają: VLAN 77 został: overridden: pełne dane. Dodawanie jest bezpieczne, usuwanie wymaga pełnego źródła prawdy."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Polityki w CI, Batfish i Terraform",
+      "body": "Walidator z laboratorium (policy_check.py) sprawdza dane, zanim cokolwiek dotknie urządzeń: zakres i zarezerwowane VLAN-y (1002–1005), unikalność, konwencje nazw, jawne „deny ip any any log” na końcu ACL, zakaz „permit ip any any”, a dla MGMT-IN — tylko sieć zarządzania i porty 22/830/161. Zmiana z gałęzi „kamery” została odrzucona trzema regułami w 2 etapach, bez ani jednego połączenia SSH.\n\nBatfish idzie dalej: buduje model całej sieci z plików konfiguracji i odpowiada na pytania „czy host A dosięgnie B na porcie 443?”, „czy ta zmiana ACL coś blokuje?”, „czy są nieużywane lub zacienione wpisy ACL?”, „czy po awarii łącza zostaje ścieżka?” — testy jednostkowe dla sieci przed wdrożeniem. Terraform (HCL, plan/apply, stan) jest standardem IaC dla chmury (VPC, security groups, 10/08–10/09) i dla kontrolerów z API (Meraki, SD-WAN, NetBox, zapory) — terraform plan to odpowiednik --check --diff. Ansible lepiej pasuje do konfiguracji urządzeń i procedur, Terraform do zasobów z cyklem życia i stanem; w praktyce działają razem.",
+      "code": null,
+      "image": "netsec/ns14-07-4.svg",
+      "imageAlt": "Potok sieci jako kod. MR: lint, schemat: polityki, Batfish: plan (--check). main: kanarek, serial: deploy: verify = 0. Zawsze: Vault, known_hosts: przypięte kolekcje: drift co godzinę. Rollback = git revert i ponowne wdrożenie."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki sieci jako kod",
+      "body": "Sekrety w repozytorium: hasła w group_vars jawnym tekstem trafiają do historii Gita na zawsze — w laboratorium vault.yml jest zaszyfrowany (AES-256), a hasło do Vault przychodzi z sekretu CI; alternatywnie lookup do HashiCorp Vault/CyberArk. Wyłączona weryfikacja kluczy hosta (host_key_checking = False w ansible.cfg) — w laboratorium True, klucze w known_hosts przygotowane wcześniej. Ręczne zmiany „na szybko” podczas awarii bez przeniesienia do repozytorium — następny przebieg CI je cofnie (czasem to dobrze, czasem usunie łatkę ratunkową); zasada: zmiana awaryjna → natychmiast commit. Uprawnienia: konto CI z pełnym zapisem na wszystkich urządzeniach jest bardzo cennym celem ataku — chroń runner (izolacja, krótkotrwałe poświadczenia), ogranicz konto (AAA, autoryzacja poleceń), loguj. Ataki na łańcuch dostaw: kolekcje Ansible i akcje CI pobierane z internetu przypinaj do wersji i sum kontrolnych. Pełne wdrożenie na 200 urządzeń naraz bez serial/kanarka. --check nie jest dowodem dla modułów, które nie wspierają trybu check (sprawdzaj dokumentację). Dryf ignorowany miesiącami — raport dryfu musi mieć właściciela.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Dryf, ręczne zmiany i bezpieczeństwo",
+      "body": "Dryf w laboratorium: ręcznie dodany wpis na r2 (po „deny ip any any log”, więc w IOS i tak bez efektu — ale następna osoba mogła poprawić kolejność):\nExtended IP access list MGMT-IN\n    10 permit tcp 10.10.0.0 0.0.255.255 any eq 22\n    20 permit tcp 10.10.0.0 0.0.255.255 any eq 830\n    30 permit udp host 10.10.9.20 any eq 161\n    40 deny ip any any log\n    50 permit ip any any\nExtended IP access list KAMERY-IN\n    10 permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.10 eq 554\n    20 permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.11 eq 554\n    30 deny ip 10.20.20.192 0.0.0.31 10.20.30.0 0.0.0.255 log\n    40 deny ip any any log\nPrzebieg drift pokazał tylko r2 z planem odtworzenia MGMT-IN: no ip access-list extended MGMT-IN | ip access-list extended MGMT-IN …\n\nDla SOC dryf to sygnał bezpieczeństwa (14/03): ręczna zmiana „permit ip any any” na ACL zarządzania to klasyczny ślad atakującego utrwalającego dostęp albo administratora omijającego proces. Wykrywanie dryfu z repozytorium daje odpowiedź „co powinno być” — porównanie z rzeczywistością robi się automatycznie, a każda różnica ma kontekst (kto, kiedy — logi AAA, powiadomienia NETCONF z 14/06). Repozytorium jest też dowodem dla audytu (NIS2/KSC, ISO 27001): historia zmian z autorami i zatwierdzeniami.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Repozytorium, które szkodzi",
+      "body": "Każda pozycja to realny błąd zespołów zaczynających z Ansible.",
+      "code": "# group_vars/all.yml\nansible_password: Cisco123                     # hasło w historii Gita na zawsze\n# ansible.cfg\nhost_key_checking = False                      # MITM na koncie z zapisem wszędzie\n# site.yml\n- cisco.ios.ios_config:\n    lines: \"{{ acl_entries }}\"                   # bez parents/replace: kolejność ACL nieprzewidywalna\n- cisco.ios.ios_command:\n    commands: [\"conf t\", \"vlan 10\", \"end\"]     # polecenia zamiast modułu config → zawsze „changed”\n- cisco.ios.ios_config: {save_when: always}    # zapis przy każdym przebiegu\n# CI: wdrożenie z gałęzi feature bez review\n# CI: brak walidacji polityk — pierwszy „test” to produkcja\n# brak --limit/serial: błąd na 200 routerach naraz\n# collections: cisco.ios: \"*\"                  # nieprzypięta wersja z internetu"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Wzorcowa struktura repozytorium i potoku",
+      "body": "Układ, który skaluje się od trzech do tysięcy urządzeń.",
+      "code": "network-as-code/\n├── ansible.cfg                # host_key_checking = True\n├── inventory/                 # generowany z NetBox (plugin netbox.netbox.nb_inventory)\n├── group_vars/routers/\n│   ├── main.yml               # dane: VLAN-y, ACL, NTP, logi\n│   └── vault.yml              # ansible-vault (klucz z sekretu CI)\n├── schemas/vlans.schema.json  # walidacja struktury danych\n├── policies/                  # policy_check.py, pytania Batfish\n├── site.yml                   # moduły zasobowe: ios_vlans/ios_acls state: replaced\n├── requirements.yml           # kolekcje przypięte do wersji\n└── .gitlab-ci.yml\n    stages: [lint, policy, plan, deploy, verify]\n    plan:   ansible-playbook site.yml --check --diff     # artefakt do MR\n    deploy: when: main, manual approval dla ryzyka wysokiego\n            ansible-playbook site.yml --limit canary && ansible-playbook site.yml\n    verify: ansible-playbook site.yml --check  # changed=0, inaczej alarm\n    drift:  schedule: co godzinę, --check, raport do zgłoszeń"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Sieć jako kod: stan zamierzony w Git, zmiany przez merge request, potok CI (lint → polityki → --syntax-check → --check --diff → review → wdrożenie → weryfikacja idempotencji), rollback przez revert, zaplanowane wykrywanie dryfu. Ansible: bezagentowy, inwentarz, playbook, moduły (config i zasobowe), połączenie network_cli/netconf/httpapi, zmienne w group_vars, Jinja2, Vault dla sekretów. Laboratorium: pierwsze wdrożenie 12 zmian na 3 routerach, weryfikacja 0; zmiana łamiąca polityki odrzucona przed kontaktem z urządzeniami (3 naruszenia); poprawna zmiana: dry-run, wdrożenie, 0 przy weryfikacji; ręczna zmiana na r2 wykryta jako dryf i cofnięta. Granice: lines nie usuwają nadmiaru (VLAN 77 został), kolejność ACL wymaga zastąpienia bloku; overridden wymaga pełnych danych. Batfish testuje zachowanie sieci przed wdrożeniem, Terraform zarządza chmurą i kontrolerami (plan/apply).\n\nŹródła:\nAnsible — Network automation — https://docs.ansible.com/ansible/latest/network/index.html\ncisco.ios.ios_config — https://docs.ansible.com/ansible/latest/collections/cisco/ios/ios_config_module.html\nAnsible Vault — https://docs.ansible.com/ansible/latest/vault_guide/index.html\nBatfish — https://batfish.readthedocs.io/\nTerraform — https://developer.hashicorp.com/terraform/docs\nNetBox inventory plugin — https://docs.ansible.com/ansible/latest/collections/netbox/netbox/nb_inventory_inventory.html\nCisco CCNA 200-301 — https://www.cisco.com/site/us/en/learn/training-certifications/exams/ccna.html",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Zmiana odrzucona przez CI — przygotuj analizę i test poprawki.\nMerge request z nowym VLAN 1003 i „permit ip any any” nie przechodzi potoku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: gałąź kamery.",
+      "solution": "Wniosek: Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła).\nSprawdzenie: Wynik etapu policy.\nOdbiór: Poprawione dane, ponowny potok bez naruszeń.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Drugi przebieg wciąż „changed” — przygotuj analizę i test poprawki.\nKażde uruchomienie playbooka zgłasza zmiany na wszystkich routerach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Idempotencja.",
+      "solution": "Wniosek: Zadanie nieidempotentne (ios_command zamiast ios_config).\nSprawdzenie: Wynik --check po wdrożeniu.\nOdbiór: Moduł config/zasobowy, weryfikacja changed=0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ręczna zmiana cofnięta przez CI — przygotuj analizę i test poprawki.\nŁatka wprowadzona ręcznie w nocy zniknęła po porannym przebiegu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dryf.",
+      "solution": "Wniosek: Zmiana poza repozytorium nadpisana stanem zamierzonym.\nSprawdzenie: Historia przebiegów i dryfu.\nOdbiór: Zmiany awaryjne natychmiast w repozytorium.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nieznany wpis w ACL zarządzania — przygotuj analizę i test poprawki.\nPrzebieg drift pokazuje różnicę MGMT-IN tylko na r2.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: r2.",
+      "solution": "Wniosek: Ręczna zmiana poza procesem (możliwy incydent).\nSprawdzenie: Logi AAA, kto i kiedy.\nOdbiór: Przywrócenie przez CI, zgłoszenie bezpieczeństwa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stary VLAN nie znika — przygotuj analizę i test poprawki.\nPo usunięciu VLAN z danych nadal istnieje na przełącznikach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: VLAN 77.",
+      "solution": "Wniosek: Moduł dodaje linie, ale nie usuwa nadmiaru.\nSprawdzenie: Typ modułu i state.\nOdbiór: Moduł zasobowy z state: overridden przy pełnych danych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolejność ACL pomieszana — przygotuj analizę i test poprawki.\nNowy wpis permit trafił za deny ip any any i nie działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. replace: block.",
+      "solution": "Wniosek: Dopisywanie linii na koniec ACL.\nSprawdzenie: show access-lists.\nOdbiór: Zastąpienie bloku lub numery sekwencji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasło w historii Gita — przygotuj analizę i test poprawki.\nAudyt znalazł hasło urządzeń w starym commicie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ansible Vault.",
+      "solution": "Wniosek: Sekret jawnym tekstem w repozytorium.\nSprawdzenie: Skaner sekretów (gitleaks).\nOdbiór: Rotacja hasła, Vault, czyszczenie historii.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "MITM w sieci zarządzania — przygotuj analizę i test poprawki.\nKonto CI mogło zostać przechwycone przez podstawiony serwer SSH.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bezpieczeństwo.",
+      "solution": "Wniosek: host_key_checking = False.\nSprawdzenie: ansible.cfg.\nOdbiór: Weryfikacja kluczy, known_hosts z inwentarza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wdrożenie na wszystkie naraz — przygotuj analizę i test poprawki.\nBłąd w szablonie zablokował zarządzanie na 200 routerach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stopniowo.",
+      "solution": "Wniosek: Brak kanarka i serial.\nSprawdzenie: Plan wdrożenia potoku.\nOdbiór: --limit canary, serial, warunek zatrzymania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dry-run pokazał zero, wdrożenie zmieniło — przygotuj analizę i test poprawki.\n--check nie pokazał zmian, a wdrożenie coś zmieniło.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. --check.",
+      "solution": "Wniosek: Moduł bez wsparcia trybu check.\nSprawdzenie: Dokumentacja modułu.\nOdbiór: Moduły z check mode, test w laboratorium.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konflikt dwóch MR — przygotuj analizę i test poprawki.\nDwa merge requesty zmieniają tę samą ACL różnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Git.",
+      "solution": "Wniosek: Brak kolejności zmian.\nSprawdzenie: Historia gałęzi.\nOdbiór: Rebase i ponowny potok przed scaleniem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolekcja zmieniła zachowanie — przygotuj analizę i test poprawki.\nPo aktualizacji kolekcji playbook działa inaczej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Łańcuch dostaw.",
+      "solution": "Wniosek: Nieprzypięte wersje zależności.\nSprawdzenie: requirements.yml.\nOdbiór: Przypięte wersje, aktualizacje przez MR.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Runner CI jako cel — przygotuj analizę i test poprawki.\nAtakujący z dostępem do runnera mógłby zmienić konfigurację całej sieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bezpieczeństwo CI.",
+      "solution": "Wniosek: Zbyt szerokie uprawnienia i słaba izolacja runnera.\nSprawdzenie: Uprawnienia konta i runnera.\nOdbiór: Izolowany runner, krótkotrwałe poświadczenia, ograniczone konto.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test dopiero na produkcji — przygotuj analizę i test poprawki.\nPierwszy test zmiany ACL odbył się po wdrożeniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Shift left.",
+      "solution": "Wniosek: Brak walidacji przed wdrożeniem.\nSprawdzenie: Etapy potoku.\nOdbiór: Polityki i Batfish w MR, laboratorium bliźniacze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dane w złym formacie — przygotuj analizę i test poprawki.\nPlaybook pada na r2 z powodu literówki w YAML.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lint.",
+      "solution": "Wniosek: Brak walidacji schematu danych.\nSprawdzenie: yamllint, schemat.\nOdbiór: Walidacja w CI przed playbookiem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nikt nie czyta raportów dryfu — przygotuj analizę i test poprawki.\nRaport dryfu od miesięcy pokazuje różnice na kilku routerach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dryf.",
+      "solution": "Wniosek: Brak właściciela procesu.\nSprawdzenie: Historia raportów.\nOdbiór: Właściciel, zgłoszenia automatyczne, SLA naprawy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rollback nie działa — przygotuj analizę i test poprawki.\ngit revert zmiany nie przywrócił poprzedniego stanu ACL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rollback.",
+      "solution": "Wniosek: Moduł nie usuwa elementów dodanych zmianą.\nSprawdzenie: Typ zadania.\nOdbiór: replace/overridden albo jawne zadania usuwające.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Terraform i ręczne zmiany w chmurze — przygotuj analizę i test poprawki.\nPlan Terraform chce usunąć regułę security group dodaną ręcznie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. IaC.",
+      "solution": "Wniosek: Dryf zasobów chmury względem stanu.\nSprawdzenie: terraform plan.\nOdbiór: Import do kodu albo usunięcie ręcznej zmiany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Inwentarz nieaktualny — przygotuj analizę i test poprawki.\nPlaybook pomija nowy oddział.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 14/03.",
+      "solution": "Wniosek: Ręcznie utrzymywany inwentarz.\nSprawdzenie: Porównanie z NetBox.\nOdbiór: Dynamiczny inwentarz ze źródła prawdy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana bez review — przygotuj analizę i test poprawki.\nInżynier scalił własną zmianę bez przeglądu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Cztery oczy.",
+      "solution": "Wniosek: Brak ochrony gałęzi main.\nSprawdzenie: Ustawienia repozytorium.\nOdbiór: Wymagane zatwierdzenie i zielony potok.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki przebiegów potoku z laboratorium:\n1) lint ✓ → policy ✓ → syntax ✓ → check ✓ → deploy ✓ → verify ✓\n2) lint ✓ → policy ✗\n3) MR lint ✓ → policy ✓ → syntax ✓ → check ✓; main lint ✓ → policy ✓ → syntax ✓ → check ✓ → deploy ✓ → verify ✓\n4) drift check ✓\nDla każdego przebiegu: co się stało na urządzeniach i dlaczego?",
+      "hint": "Który etap jako ostatni i czy był deploy.",
+      "solution": "1) Pełne wdrożenie: dry-run pokazał po 3 zmienione zadania, deploy wprowadził zmiany i zapis (4 changed na host), verify 0. 2) Etap policy zwrócił błąd — żadnego połączenia z urządzeniami. 3) MR zakończył się na dry-run (plan do review: VLAN 60 i nowy blok KAMERY-IN), po scaleniu deploy i verify 0. 4) Tylko --check: r2 changed>0 (dryf), r1 i r3 bez zmian; naprawa w kolejnym przebiegu main."
+    },
+    {
+      "prompt": "Naruszenia z gałęzi kamer:\nP1  VLAN 1003 poza zakresem 2–4094 lub zarezerwowany (1002–1005)\nP3  nazwa VLAN 1003 „kamery-nowe” niezgodna ze standardem\nP5  KAMERY-IN: zbyt szeroka reguła „permit ip any any”\nWyjaśnij każdą regułę i zaproponuj poprawną zmianę spełniającą potrzebę biznesową „kamery muszą wysyłać obraz do drugiego rejestratora 10.10.5.11”.",
+      "hint": "Najmniejsze uprawnienia.",
+      "solution": "P1: VLAN 1002–1005 są zarezerwowane (dawne FDDI/Token Ring) — wybierz np. VLAN 60/51. P3: konwencja nazw (wielkie litery) ułatwia automatyzację i wyszukiwanie. P5: „permit ip any any” otwiera wszystko z segmentu kamer (kamery IoT to częsty cel). Poprawnie (jak w commicie C): „permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.11 eq 554” wstawione przed wpisami deny — tylko RTSP do konkretnego NVR."
+    },
+    {
+      "prompt": "Dry-run MR dla r1:\nVLAN-y: vlan 60 | name GUEST_WIFI\nACL — cały blok, bo kolejność wpisów ma znaczenie: no ip access-list extended KAMERY-IN | ip access-list extended KAMERY-IN | permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.10 eq 554 | permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.11 eq 554 | deny ip 10.20.20.192 0.0.0.31 10.20.30.0 0.0.0.255 log | deny ip any any log\nDlaczego dla dodania jednego wpisu ACL Ansible chce usunąć i odtworzyć całą listę? Jakie ryzyko to niesie i jak je ograniczyć?",
+      "hint": "replace: block i kolejność.",
+      "solution": "Zadanie ACL ma match: exact i replace: block z before: „no ip access-list extended …” — każda różnica w bloku (tu nowy wpis w środku) powoduje odtworzenie całej listy, bo samo dopisanie trafiłoby na koniec (za deny). Ryzyko: między „no ip access-list” a ostatnim wpisem lista jest pusta lub niepełna — ACL przypięta do interfejsu chwilowo przepuszcza (pusta lista w IOS = brak filtrowania) lub blokuje. Ograniczenia: numery sekwencji i dopisywanie w środku (moduł ios_acls), atomowa zamiana (nowa lista pod nową nazwą, przepięcie na interfejsie, usunięcie starej), configure replace/commit z candidate (NETCONF, 14/06), okno serwisowe."
+    },
+    {
+      "prompt": "Na r2 ktoś ręcznie dodał wpis:\nExtended IP access list MGMT-IN\n    10 permit tcp 10.10.0.0 0.0.255.255 any eq 22\n    20 permit tcp 10.10.0.0 0.0.255.255 any eq 830\n    30 permit udp host 10.10.9.20 any eq 161\n    40 deny ip any any log\n    50 permit ip any any\nCzy ten wpis cokolwiek przepuszcza? Co powinien zrobić zespół po raporcie dryfu?",
+      "hint": "Wpisy po deny any any.",
+      "solution": "Nie — ACL działa od góry do dołu do pierwszego dopasowania, a „deny ip any any log” (40) dopasowuje wszystko, więc wpis 50 nigdy nie zadziała. Ale to sygnał: ktoś miał dostęp i chciał otworzyć zarządzanie (lub zrobił błąd w trakcie awarii). Postępowanie: zgłoszenie (incydent bezpieczeństwa do wyjaśnienia), logi AAA (kto, skąd, kiedy), przywrócenie przez CI, przegląd uprawnień kont, ewentualnie rotacja haseł. Gdyby zmiana była potrzebna — wprowadzić ją przez MR."
+    },
+    {
+      "prompt": "VLAN-y na r3 po wszystkich wdrożeniach:\nVLAN Name                             Status    Ports\n---- -------------------------------- --------- ------\n10   USERS                            active\n20   VOICE                            active\n30   PRINTERS                         active\n50   CAMERAS                          active\n60   GUEST_WIFI                       active\n77   TEST                             active\n99   MGMT                             active\nDane zawierają 10, 20, 30, 50, 60, 99. Skąd VLAN 77 i dlaczego Ansible go nie usunął? Zaproponuj zmianę playbooka i warunki jej bezpiecznego użycia.",
+      "hint": "lines vs overridden.",
+      "solution": "VLAN 77 „TEST” był na r3 przed automatyzacją (ręczna zmiana). ios_config z parents/lines tylko dodaje lub zmienia wskazane linie, nie usuwa innych. VLAN 99 zmienił nazwę ze STARE na MGMT, bo był w danych. Rozwiązanie: cisco.ios.ios_vlans z state: overridden (usuwa VLAN-y spoza danych) — ale najpierw przebieg gathered/--check, by zobaczyć listę do usunięcia, i potwierdzenie, że dane są pełne (inaczej usuniesz VLAN-y używane przez porty dostępowe)."
+    },
+    {
+      "prompt": "Plik vault.yml w repozytorium zaczyna się od „$ANSIBLE_VAULT;1.1;AES256”. Opisz, gdzie jest hasło do urządzeń, gdzie klucz do Vault i co trzeba zrobić, gdy klucz Vault wycieknie.",
+      "hint": "Dwa sekrety.",
+      "solution": "Hasło urządzeń jest w vault.yml zaszyfrowane AES-256 (klucz wyprowadzany z hasła Vault). Hasło Vault jest sekretem CI (plik /run/ci-secrets/vault_pass w runnerze), nie w repozytorium. Wyciek hasła Vault = każdy z dostępem do repozytorium odczyta hasła urządzeń, także z historii: rotacja haseł urządzeń, nowe hasło Vault (ansible-vault rekey), przegląd dostępu do repozytorium i runnera; lepiej: krótkotrwałe poświadczenia z HashiCorp Vault i osobne konto dla CI."
+    },
+    {
+      "prompt": "Dziennik emulatora r2 podczas naprawy dryfu (polecenia konfiguracji):\nconfigure terminal\nno ip access-list extended MGMT-IN\nip access-list extended MGMT-IN\npermit tcp 10.10.0.0 0.0.255.255 any eq 22\npermit tcp 10.10.0.0 0.0.255.255 any eq 830\npermit udp host 10.10.9.20 any eq 161\ndeny ip any any log\nend\ncopy running-config startup-config\nJakie polecenia odczytu wysyła Ansible przed zmianą i po co? Ile razy łączy się z urządzeniem?",
+      "hint": "show running-config, show startup-config.",
+      "solution": "Przed zmianą: terminal length 0/width (wyłączenie stronicowania), show version (informacje o urządzeniu dla cliconf), show running-config (porównanie dla każdego zadania ios_config). Po zmianie: show running-config i show startup-config (save_when: modified porównuje je i dopiero wtedy wysyła copy running-config startup-config, odpowiadając na pytanie o nazwę pliku). Połączenie network_cli jest trwałe (persistent connection) w ramach przebiegu — jedno logowanie na urządzenie, wiele poleceń."
+    },
+    {
+      "prompt": "Sieć 200 oddziałów, potok jak w laboratorium. Ile czasu zajmie przebieg, jeśli jedno urządzenie to ok. 20 s, a Ansible ma forks=20? Jak ustawić wdrożenie, żeby błąd nie objął wszystkich?",
+      "hint": "200 / 20 × 20 s.",
+      "solution": "200 / 20 × 20 s = 200 s (ok. 3,5 min) na jeden przebieg (check, deploy, verify — razem ok. 10 min). Bezpieczne wdrożenie: kanarek (--limit canary, 2 oddziały) z testami, potem serial: 10% z max_fail_percentage: 0 (zatrzymanie przy pierwszym błędzie partii), any_errors_fatal dla krytycznych zadań, okno serwisowe, gotowy revert."
+    },
+    {
+      "prompt": "Porównaj Ansible i Terraform dla trzech zadań: (a) VLAN-y i ACL na 200 przełącznikach IOS, (b) VPC, podsieci i security groups w AWS, (c) sieci w kontrolerze Meraki przez API.",
+      "hint": "Stan i cykl życia zasobów.",
+      "solution": "(a) Ansible — konfiguracja urządzeń przez CLI/NETCONF, procedury, kolejność zadań. (b) Terraform — zasoby z cyklem życia (tworzenie/usuwanie), plik stanu, terraform plan jako review, provider AWS; Ansible może, ale słabiej śledzi stan. (c) Oba mają providery/kolekcje; Terraform wygodny, gdy obiekty są zasobami API z jasnym stanem, Ansible, gdy potrzebne procedury i integracja z resztą playbooków. W obu: kod w Git, plan/dry-run w MR, sekrety poza repozytorium, wykrywanie dryfu (terraform plan, ansible --check)."
+    },
+    {
+      "prompt": "Zaprojektuj zabezpieczenie potoku sieci jako kod: repozytorium, runner, poświadczenia, zależności, ścieżka zatwierdzeń.",
+      "hint": "Łańcuch dostaw i najmniejsze uprawnienia.",
+      "solution": "Repozytorium: ochrona gałęzi main (wymagany zielony potok i zatwierdzenie drugiej osoby, CODEOWNERS dla polityk), podpisane commity, skanowanie sekretów. Runner: dedykowany, w sieci zarządzania, bez dostępu z internetu poza mirror kolekcji, efemeryczny. Poświadczenia: konto CI w AAA z autoryzacją poleceń (tylko potrzebne sekcje), hasła z HashiCorp Vault (krótkotrwałe), Ansible Vault tylko jako ostatnia linia, rotacja. Zależności: kolekcje i obrazy przypięte do wersji i sum, aktualizacje przez MR. Zatwierdzenia: niskie ryzyko — automatycznie po review; wysokie — ręczne zatwierdzenie etapu deploy (CAB, 14/03). Dzienniki potoku i AAA do SIEM, alert na wdrożenia spoza potoku (dryf)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Zmiana odrzucona przez CI — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "B": "Ręczna zmiana poza procesem (możliwy incydent)",
+        "C": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "D": "Zmiana poza repozytorium nadpisana stanem zamierzonym"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: gałąź kamery.",
+      "code": "Merge request z nowym VLAN 1003 i „permit ip any any” nie przechodzi potoku."
+    },
+    {
+      "question": "Zmiana odrzucona przez CI — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi AAA, kto i kiedy",
+        "B": "Wynik etapu policy",
+        "C": "Wynik --check po wdrożeniu",
+        "D": "Historia przebiegów i dryfu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: gałąź kamery.",
+      "code": "Merge request z nowym VLAN 1003 i „permit ip any any” nie przechodzi potoku."
+    },
+    {
+      "question": "Zmiana odrzucona przez CI — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawione dane, ponowny potok bez naruszeń",
+        "B": "Przywrócenie przez CI, zgłoszenie bezpieczeństwa",
+        "C": "Moduł config/zasobowy, weryfikacja changed=0",
+        "D": "Zmiany awaryjne natychmiast w repozytorium"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: gałąź kamery.",
+      "code": "Merge request z nowym VLAN 1003 i „permit ip any any” nie przechodzi potoku."
+    },
+    {
+      "question": "Drugi przebieg wciąż „changed” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ręczna zmiana poza procesem (możliwy incydent)",
+        "B": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "C": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "D": "Zadanie nieidempotentne (ios_command zamiast ios_config)"
+      },
+      "correct": "D",
+      "explanation": "Idempotencja.",
+      "code": "Każde uruchomienie playbooka zgłasza zmiany na wszystkich routerach."
+    },
+    {
+      "question": "Drugi przebieg wciąż „changed” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia przebiegów i dryfu",
+        "B": "Logi AAA, kto i kiedy",
+        "C": "Wynik etapu policy",
+        "D": "Wynik --check po wdrożeniu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Idempotencja.",
+      "code": "Każde uruchomienie playbooka zgłasza zmiany na wszystkich routerach."
+    },
+    {
+      "question": "Drugi przebieg wciąż „changed” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Moduł config/zasobowy, weryfikacja changed=0",
+        "B": "Przywrócenie przez CI, zgłoszenie bezpieczeństwa",
+        "C": "Poprawione dane, ponowny potok bez naruszeń",
+        "D": "Zmiany awaryjne natychmiast w repozytorium"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Idempotencja.",
+      "code": "Każde uruchomienie playbooka zgłasza zmiany na wszystkich routerach."
+    },
+    {
+      "question": "Ręczna zmiana cofnięta przez CI — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "B": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "C": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "D": "Ręczna zmiana poza procesem (możliwy incydent)"
+      },
+      "correct": "C",
+      "explanation": "Dryf.",
+      "code": "Łatka wprowadzona ręcznie w nocy zniknęła po porannym przebiegu."
+    },
+    {
+      "question": "Ręczna zmiana cofnięta przez CI — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi AAA, kto i kiedy",
+        "B": "Historia przebiegów i dryfu",
+        "C": "Wynik --check po wdrożeniu",
+        "D": "Wynik etapu policy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dryf.",
+      "code": "Łatka wprowadzona ręcznie w nocy zniknęła po porannym przebiegu."
+    },
+    {
+      "question": "Ręczna zmiana cofnięta przez CI — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawione dane, ponowny potok bez naruszeń",
+        "B": "Zmiany awaryjne natychmiast w repozytorium",
+        "C": "Moduł config/zasobowy, weryfikacja changed=0",
+        "D": "Przywrócenie przez CI, zgłoszenie bezpieczeństwa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dryf.",
+      "code": "Łatka wprowadzona ręcznie w nocy zniknęła po porannym przebiegu."
+    },
+    {
+      "question": "Nieznany wpis w ACL zarządzania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "B": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "C": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "D": "Ręczna zmiana poza procesem (możliwy incydent)"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: r2.",
+      "code": "Przebieg drift pokazuje różnicę MGMT-IN tylko na r2."
+    },
+    {
+      "question": "Nieznany wpis w ACL zarządzania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik etapu policy",
+        "B": "Wynik --check po wdrożeniu",
+        "C": "Logi AAA, kto i kiedy",
+        "D": "Historia przebiegów i dryfu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: r2.",
+      "code": "Przebieg drift pokazuje różnicę MGMT-IN tylko na r2."
+    },
+    {
+      "question": "Nieznany wpis w ACL zarządzania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przywrócenie przez CI, zgłoszenie bezpieczeństwa",
+        "B": "Moduł config/zasobowy, weryfikacja changed=0",
+        "C": "Zmiany awaryjne natychmiast w repozytorium",
+        "D": "Poprawione dane, ponowny potok bez naruszeń"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: r2.",
+      "code": "Przebieg drift pokazuje różnicę MGMT-IN tylko na r2."
+    },
+    {
+      "question": "Stary VLAN nie znika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "B": "Moduł dodaje linie, ale nie usuwa nadmiaru",
+        "C": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "D": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: VLAN 77.",
+      "code": "Po usunięciu VLAN z danych nadal istnieje na przełącznikach."
+    },
+    {
+      "question": "Stary VLAN nie znika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik --check po wdrożeniu",
+        "B": "Historia przebiegów i dryfu",
+        "C": "Wynik etapu policy",
+        "D": "Typ modułu i state"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: VLAN 77.",
+      "code": "Po usunięciu VLAN z danych nadal istnieje na przełącznikach."
+    },
+    {
+      "question": "Stary VLAN nie znika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zmiany awaryjne natychmiast w repozytorium",
+        "B": "Moduł config/zasobowy, weryfikacja changed=0",
+        "C": "Moduł zasobowy z state: overridden przy pełnych danych",
+        "D": "Poprawione dane, ponowny potok bez naruszeń"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: VLAN 77.",
+      "code": "Po usunięciu VLAN z danych nadal istnieje na przełącznikach."
+    },
+    {
+      "question": "Kolejność ACL pomieszana — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dopisywanie linii na koniec ACL",
+        "B": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "C": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "D": "Zmiana poza repozytorium nadpisana stanem zamierzonym"
+      },
+      "correct": "A",
+      "explanation": "replace: block.",
+      "code": "Nowy wpis permit trafił za deny ip any any i nie działa."
+    },
+    {
+      "question": "Kolejność ACL pomieszana — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik etapu policy",
+        "B": "show access-lists",
+        "C": "Historia przebiegów i dryfu",
+        "D": "Wynik --check po wdrożeniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. replace: block.",
+      "code": "Nowy wpis permit trafił za deny ip any any i nie działa."
+    },
+    {
+      "question": "Kolejność ACL pomieszana — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zastąpienie bloku lub numery sekwencji",
+        "B": "Moduł config/zasobowy, weryfikacja changed=0",
+        "C": "Zmiany awaryjne natychmiast w repozytorium",
+        "D": "Poprawione dane, ponowny potok bez naruszeń"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. replace: block.",
+      "code": "Nowy wpis permit trafił za deny ip any any i nie działa."
+    },
+    {
+      "question": "Hasło w historii Gita — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "B": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "C": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "D": "Sekret jawnym tekstem w repozytorium"
+      },
+      "correct": "D",
+      "explanation": "Ansible Vault.",
+      "code": "Audyt znalazł hasło urządzeń w starym commicie."
+    },
+    {
+      "question": "Hasło w historii Gita — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik etapu policy",
+        "B": "Wynik --check po wdrożeniu",
+        "C": "Skaner sekretów (gitleaks)",
+        "D": "Historia przebiegów i dryfu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ansible Vault.",
+      "code": "Audyt znalazł hasło urządzeń w starym commicie."
+    },
+    {
+      "question": "Hasło w historii Gita — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rotacja hasła, Vault, czyszczenie historii",
+        "B": "Zmiany awaryjne natychmiast w repozytorium",
+        "C": "Poprawione dane, ponowny potok bez naruszeń",
+        "D": "Moduł config/zasobowy, weryfikacja changed=0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ansible Vault.",
+      "code": "Audyt znalazł hasło urządzeń w starym commicie."
+    },
+    {
+      "question": "MITM w sieci zarządzania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "B": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "C": "host_key_checking = False",
+        "D": "Zadanie nieidempotentne (ios_command zamiast ios_config)"
+      },
+      "correct": "C",
+      "explanation": "Bezpieczeństwo.",
+      "code": "Konto CI mogło zostać przechwycone przez podstawiony serwer SSH."
+    },
+    {
+      "question": "MITM w sieci zarządzania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik --check po wdrożeniu",
+        "B": "Historia przebiegów i dryfu",
+        "C": "Wynik etapu policy",
+        "D": "ansible.cfg"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bezpieczeństwo.",
+      "code": "Konto CI mogło zostać przechwycone przez podstawiony serwer SSH."
+    },
+    {
+      "question": "MITM w sieci zarządzania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawione dane, ponowny potok bez naruszeń",
+        "B": "Weryfikacja kluczy, known_hosts z inwentarza",
+        "C": "Moduł config/zasobowy, weryfikacja changed=0",
+        "D": "Zmiany awaryjne natychmiast w repozytorium"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bezpieczeństwo.",
+      "code": "Konto CI mogło zostać przechwycone przez podstawiony serwer SSH."
+    },
+    {
+      "question": "Wdrożenie na wszystkie naraz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "B": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "C": "Brak kanarka i serial",
+        "D": "Zadanie nieidempotentne (ios_command zamiast ios_config)"
+      },
+      "correct": "C",
+      "explanation": "Stopniowo.",
+      "code": "Błąd w szablonie zablokował zarządzanie na 200 routerach."
+    },
+    {
+      "question": "Wdrożenie na wszystkie naraz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik etapu policy",
+        "B": "Historia przebiegów i dryfu",
+        "C": "Wynik --check po wdrożeniu",
+        "D": "Plan wdrożenia potoku"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stopniowo.",
+      "code": "Błąd w szablonie zablokował zarządzanie na 200 routerach."
+    },
+    {
+      "question": "Wdrożenie na wszystkie naraz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawione dane, ponowny potok bez naruszeń",
+        "B": "--limit canary, serial, warunek zatrzymania",
+        "C": "Moduł config/zasobowy, weryfikacja changed=0",
+        "D": "Zmiany awaryjne natychmiast w repozytorium"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stopniowo.",
+      "code": "Błąd w szablonie zablokował zarządzanie na 200 routerach."
+    },
+    {
+      "question": "Dry-run pokazał zero, wdrożenie zmieniło — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Moduł bez wsparcia trybu check",
+        "B": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "C": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "D": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)"
+      },
+      "correct": "A",
+      "explanation": "--check.",
+      "code": "--check nie pokazał zmian, a wdrożenie coś zmieniło."
+    },
+    {
+      "question": "Dry-run pokazał zero, wdrożenie zmieniło — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik --check po wdrożeniu",
+        "B": "Dokumentacja modułu",
+        "C": "Wynik etapu policy",
+        "D": "Historia przebiegów i dryfu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. --check.",
+      "code": "--check nie pokazał zmian, a wdrożenie coś zmieniło."
+    },
+    {
+      "question": "Dry-run pokazał zero, wdrożenie zmieniło — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zmiany awaryjne natychmiast w repozytorium",
+        "B": "Poprawione dane, ponowny potok bez naruszeń",
+        "C": "Moduły z check mode, test w laboratorium",
+        "D": "Moduł config/zasobowy, weryfikacja changed=0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. --check.",
+      "code": "--check nie pokazał zmian, a wdrożenie coś zmieniło."
+    },
+    {
+      "question": "Konflikt dwóch MR — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "B": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "C": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "D": "Brak kolejności zmian"
+      },
+      "correct": "D",
+      "explanation": "Git.",
+      "code": "Dwa merge requesty zmieniają tę samą ACL różnie."
+    },
+    {
+      "question": "Konflikt dwóch MR — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia gałęzi",
+        "B": "Historia przebiegów i dryfu",
+        "C": "Wynik etapu policy",
+        "D": "Wynik --check po wdrożeniu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Git.",
+      "code": "Dwa merge requesty zmieniają tę samą ACL różnie."
+    },
+    {
+      "question": "Konflikt dwóch MR — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Moduł config/zasobowy, weryfikacja changed=0",
+        "B": "Poprawione dane, ponowny potok bez naruszeń",
+        "C": "Zmiany awaryjne natychmiast w repozytorium",
+        "D": "Rebase i ponowny potok przed scaleniem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Git.",
+      "code": "Dwa merge requesty zmieniają tę samą ACL różnie."
+    },
+    {
+      "question": "Kolekcja zmieniła zachowanie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nieprzypięte wersje zależności",
+        "B": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "C": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "D": "Zmiana poza repozytorium nadpisana stanem zamierzonym"
+      },
+      "correct": "A",
+      "explanation": "Łańcuch dostaw.",
+      "code": "Po aktualizacji kolekcji playbook działa inaczej."
+    },
+    {
+      "question": "Kolekcja zmieniła zachowanie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik --check po wdrożeniu",
+        "B": "Wynik etapu policy",
+        "C": "requirements.yml",
+        "D": "Historia przebiegów i dryfu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Łańcuch dostaw.",
+      "code": "Po aktualizacji kolekcji playbook działa inaczej."
+    },
+    {
+      "question": "Kolekcja zmieniła zachowanie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawione dane, ponowny potok bez naruszeń",
+        "B": "Przypięte wersje, aktualizacje przez MR",
+        "C": "Zmiany awaryjne natychmiast w repozytorium",
+        "D": "Moduł config/zasobowy, weryfikacja changed=0"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Łańcuch dostaw.",
+      "code": "Po aktualizacji kolekcji playbook działa inaczej."
+    },
+    {
+      "question": "Runner CI jako cel — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "B": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "C": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "D": "Zbyt szerokie uprawnienia i słaba izolacja runnera"
+      },
+      "correct": "D",
+      "explanation": "Bezpieczeństwo CI.",
+      "code": "Atakujący z dostępem do runnera mógłby zmienić konfigurację całej sieci."
+    },
+    {
+      "question": "Runner CI jako cel — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik etapu policy",
+        "B": "Uprawnienia konta i runnera",
+        "C": "Wynik --check po wdrożeniu",
+        "D": "Historia przebiegów i dryfu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bezpieczeństwo CI.",
+      "code": "Atakujący z dostępem do runnera mógłby zmienić konfigurację całej sieci."
+    },
+    {
+      "question": "Runner CI jako cel — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolowany runner, krótkotrwałe poświadczenia, ograniczone konto",
+        "B": "Poprawione dane, ponowny potok bez naruszeń",
+        "C": "Zmiany awaryjne natychmiast w repozytorium",
+        "D": "Moduł config/zasobowy, weryfikacja changed=0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bezpieczeństwo CI.",
+      "code": "Atakujący z dostępem do runnera mógłby zmienić konfigurację całej sieci."
+    },
+    {
+      "question": "Test dopiero na produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "B": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "C": "Brak walidacji przed wdrożeniem",
+        "D": "Zadanie nieidempotentne (ios_command zamiast ios_config)"
+      },
+      "correct": "C",
+      "explanation": "Shift left.",
+      "code": "Pierwszy test zmiany ACL odbył się po wdrożeniu."
+    },
+    {
+      "question": "Test dopiero na produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik --check po wdrożeniu",
+        "B": "Wynik etapu policy",
+        "C": "Etapy potoku",
+        "D": "Historia przebiegów i dryfu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Shift left.",
+      "code": "Pierwszy test zmiany ACL odbył się po wdrożeniu."
+    },
+    {
+      "question": "Test dopiero na produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Polityki i Batfish w MR, laboratorium bliźniacze",
+        "B": "Moduł config/zasobowy, weryfikacja changed=0",
+        "C": "Zmiany awaryjne natychmiast w repozytorium",
+        "D": "Poprawione dane, ponowny potok bez naruszeń"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Shift left.",
+      "code": "Pierwszy test zmiany ACL odbył się po wdrożeniu."
+    },
+    {
+      "question": "Dane w złym formacie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "B": "Brak walidacji schematu danych",
+        "C": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "D": "Zadanie nieidempotentne (ios_command zamiast ios_config)"
+      },
+      "correct": "B",
+      "explanation": "Lint.",
+      "code": "Playbook pada na r2 z powodu literówki w YAML."
+    },
+    {
+      "question": "Dane w złym formacie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik --check po wdrożeniu",
+        "B": "Historia przebiegów i dryfu",
+        "C": "Wynik etapu policy",
+        "D": "yamllint, schemat"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lint.",
+      "code": "Playbook pada na r2 z powodu literówki w YAML."
+    },
+    {
+      "question": "Dane w złym formacie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zmiany awaryjne natychmiast w repozytorium",
+        "B": "Walidacja w CI przed playbookiem",
+        "C": "Poprawione dane, ponowny potok bez naruszeń",
+        "D": "Moduł config/zasobowy, weryfikacja changed=0"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lint.",
+      "code": "Playbook pada na r2 z powodu literówki w YAML."
+    },
+    {
+      "question": "Nikt nie czyta raportów dryfu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "B": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "C": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "D": "Brak właściciela procesu"
+      },
+      "correct": "D",
+      "explanation": "Dryf.",
+      "code": "Raport dryfu od miesięcy pokazuje różnice na kilku routerach."
+    },
+    {
+      "question": "Nikt nie czyta raportów dryfu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik etapu policy",
+        "B": "Wynik --check po wdrożeniu",
+        "C": "Historia raportów",
+        "D": "Historia przebiegów i dryfu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dryf.",
+      "code": "Raport dryfu od miesięcy pokazuje różnice na kilku routerach."
+    },
+    {
+      "question": "Nikt nie czyta raportów dryfu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Właściciel, zgłoszenia automatyczne, SLA naprawy",
+        "B": "Zmiany awaryjne natychmiast w repozytorium",
+        "C": "Poprawione dane, ponowny potok bez naruszeń",
+        "D": "Moduł config/zasobowy, weryfikacja changed=0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dryf.",
+      "code": "Raport dryfu od miesięcy pokazuje różnice na kilku routerach."
+    },
+    {
+      "question": "Rollback nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "B": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)",
+        "C": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "D": "Moduł nie usuwa elementów dodanych zmianą"
+      },
+      "correct": "D",
+      "explanation": "Rollback.",
+      "code": "git revert zmiany nie przywrócił poprzedniego stanu ACL."
+    },
+    {
+      "question": "Rollback nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik --check po wdrożeniu",
+        "B": "Wynik etapu policy",
+        "C": "Typ zadania",
+        "D": "Historia przebiegów i dryfu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rollback.",
+      "code": "git revert zmiany nie przywrócił poprzedniego stanu ACL."
+    },
+    {
+      "question": "Rollback nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zmiany awaryjne natychmiast w repozytorium",
+        "B": "replace/overridden albo jawne zadania usuwające",
+        "C": "Poprawione dane, ponowny potok bez naruszeń",
+        "D": "Moduł config/zasobowy, weryfikacja changed=0"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rollback.",
+      "code": "git revert zmiany nie przywrócił poprzedniego stanu ACL."
+    },
+    {
+      "question": "Terraform i ręczne zmiany w chmurze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dryf zasobów chmury względem stanu",
+        "B": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "C": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "D": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)"
+      },
+      "correct": "A",
+      "explanation": "IaC.",
+      "code": "Plan Terraform chce usunąć regułę security group dodaną ręcznie."
+    },
+    {
+      "question": "Terraform i ręczne zmiany w chmurze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "terraform plan",
+        "B": "Wynik --check po wdrożeniu",
+        "C": "Historia przebiegów i dryfu",
+        "D": "Wynik etapu policy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. IaC.",
+      "code": "Plan Terraform chce usunąć regułę security group dodaną ręcznie."
+    },
+    {
+      "question": "Terraform i ręczne zmiany w chmurze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Poprawione dane, ponowny potok bez naruszeń",
+        "B": "Zmiany awaryjne natychmiast w repozytorium",
+        "C": "Moduł config/zasobowy, weryfikacja changed=0",
+        "D": "Import do kodu albo usunięcie ręcznej zmiany"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. IaC.",
+      "code": "Plan Terraform chce usunąć regułę security group dodaną ręcznie."
+    },
+    {
+      "question": "Inwentarz nieaktualny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "B": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "C": "Ręcznie utrzymywany inwentarz",
+        "D": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)"
+      },
+      "correct": "C",
+      "explanation": "14/03.",
+      "code": "Playbook pomija nowy oddział."
+    },
+    {
+      "question": "Inwentarz nieaktualny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wynik --check po wdrożeniu",
+        "B": "Porównanie z NetBox",
+        "C": "Historia przebiegów i dryfu",
+        "D": "Wynik etapu policy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 14/03.",
+      "code": "Playbook pomija nowy oddział."
+    },
+    {
+      "question": "Inwentarz nieaktualny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dynamiczny inwentarz ze źródła prawdy",
+        "B": "Zmiany awaryjne natychmiast w repozytorium",
+        "C": "Poprawione dane, ponowny potok bez naruszeń",
+        "D": "Moduł config/zasobowy, weryfikacja changed=0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 14/03.",
+      "code": "Playbook pomija nowy oddział."
+    },
+    {
+      "question": "Zmiana bez review — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zmiana poza repozytorium nadpisana stanem zamierzonym",
+        "B": "Brak ochrony gałęzi main",
+        "C": "Zadanie nieidempotentne (ios_command zamiast ios_config)",
+        "D": "Naruszenie polityk (zarezerwowany VLAN, zbyt szeroka reguła)"
+      },
+      "correct": "B",
+      "explanation": "Cztery oczy.",
+      "code": "Inżynier scalił własną zmianę bez przeglądu."
+    },
+    {
+      "question": "Zmiana bez review — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia przebiegów i dryfu",
+        "B": "Wynik --check po wdrożeniu",
+        "C": "Ustawienia repozytorium",
+        "D": "Wynik etapu policy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Cztery oczy.",
+      "code": "Inżynier scalił własną zmianę bez przeglądu."
+    },
+    {
+      "question": "Zmiana bez review — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Moduł config/zasobowy, weryfikacja changed=0",
+        "B": "Zmiany awaryjne natychmiast w repozytorium",
+        "C": "Poprawione dane, ponowny potok bez naruszeń",
+        "D": "Wymagane zatwierdzenie i zielony potok"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Cztery oczy.",
+      "code": "Inżynier scalił własną zmianę bez przeglądu."
+    },
+    {
+      "question": "Czy Ansible wymaga agenta na urządzeniu sieciowym?",
+      "options": {
+        "A": "Tylko przez SNMP",
+        "B": "Tylko na Cisco",
+        "C": "Tak, zawsze",
+        "D": "Nie — łączy się przez SSH/API"
+      },
+      "correct": "D",
+      "explanation": "Bezagentowy."
+    },
+    {
+      "question": "Jakie połączenie Ansible służy do CLI urządzeń przez SSH?",
+      "options": {
+        "A": "winrm",
+        "B": "local",
+        "C": "ansible.netcommon.network_cli",
+        "D": "docker"
+      },
+      "correct": "C",
+      "explanation": "Połączenia."
+    },
+    {
+      "question": "Co robi ansible-playbook --check --diff?",
+      "options": {
+        "A": "Szyfruje pliki",
+        "B": "Pokazuje planowane zmiany bez wdrażania",
+        "C": "Usuwa konfigurację",
+        "D": "Wdraża zmiany"
+      },
+      "correct": "B",
+      "explanation": "Dry-run."
+    },
+    {
+      "question": "Do czego służy Ansible Vault?",
+      "options": {
+        "A": "Do szyfrowania sekretów w repozytorium",
+        "B": "Do kompresji",
+        "C": "Do testów sieci",
+        "D": "Do przechowywania logów"
+      },
+      "correct": "A",
+      "explanation": "Sekrety."
+    },
+    {
+      "question": "Jaki nagłówek ma plik zaszyfrowany Vault?",
+      "options": {
+        "A": "-----BEGIN VAULT-----",
+        "B": "$ANSIBLE_VAULT;1.1;AES256",
+        "C": "#!vault",
+        "D": "VAULT:1"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile zmian wykrył drugi przebieg po wdrożeniu?",
+      "options": {
+        "A": "3",
+        "B": "1",
+        "C": "12",
+        "D": "0"
+      },
+      "correct": "D",
+      "explanation": "Idempotencja."
+    },
+    {
+      "question": "Na którym etapie odrzucono gałąź kamer?",
+      "options": {
+        "A": "policy",
+        "B": "verify",
+        "C": "check",
+        "D": "deploy"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Ile naruszeń polityk znalazł walidator w gałęzi kamer?",
+      "options": {
+        "A": "10",
+        "B": "1",
+        "C": "3",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Który router wykazał dryf?",
+      "options": {
+        "A": "r3",
+        "B": "r2",
+        "C": "wszystkie",
+        "D": "r1"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Dlaczego VLAN 77 został na r3?",
+      "options": {
+        "A": "ios_config z lines nie usuwa nadmiarowych elementów",
+        "B": "Bo jest zarezerwowany",
+        "C": "Bo r3 był nieosiągalny",
+        "D": "Bo CI się nie udało"
+      },
+      "correct": "A",
+      "explanation": "Granice."
+    },
+    {
+      "question": "Po co replace: block dla ACL?",
+      "options": {
+        "A": "By pominąć zapis",
+        "B": "By przyspieszyć",
+        "C": "By odtworzyć cały blok w poprawnej kolejności",
+        "D": "By zaszyfrować"
+      },
+      "correct": "C",
+      "explanation": "Kolejność ACL."
+    },
+    {
+      "question": "Które VLAN-y są zarezerwowane w IOS?",
+      "options": {
+        "A": "4000–4094",
+        "B": "100–199",
+        "C": "1–10",
+        "D": "1002–1005"
+      },
+      "correct": "D",
+      "explanation": "P1."
+    },
+    {
+      "question": "Co robi state: overridden w module zasobowym?",
+      "options": {
+        "A": "Tylko odczytuje",
+        "B": "Tylko dodaje",
+        "C": "Usuwa wszystko, czego nie ma w danych, i ustawia resztę",
+        "D": "Zapisuje do startup"
+      },
+      "correct": "C",
+      "explanation": "Moduły zasobowe."
+    },
+    {
+      "question": "Co sprawdza Batfish?",
+      "options": {
+        "A": "Zachowanie sieci zbudowane z plików konfiguracji",
+        "B": "Certyfikaty TLS",
+        "C": "Logi syslog",
+        "D": "Wydajność CPU"
+      },
+      "correct": "A",
+      "explanation": "Testy przed wdrożeniem."
+    },
+    {
+      "question": "Jakie polecenie Terraform pokazuje plan zmian?",
+      "options": {
+        "A": "terraform show",
+        "B": "terraform diff",
+        "C": "terraform check",
+        "D": "terraform plan"
+      },
+      "correct": "D",
+      "explanation": "IaC."
+    },
+    {
+      "question": "Jak wykonać rollback w sieci jako kod?",
+      "options": {
+        "A": "Restart urządzeń",
+        "B": "git revert i ponowne wdrożenie",
+        "C": "Ręcznie na każdym urządzeniu",
+        "D": "Nie da się"
+      },
+      "correct": "B",
+      "explanation": "GitOps."
+    },
+    {
+      "question": "Co oznacza dryf konfiguracji?",
+      "options": {
+        "A": "Brak kolekcji",
+        "B": "Błąd YAML",
+        "C": "Różnicę między repozytorium a urządzeniem",
+        "D": "Wolne działanie Ansible"
+      },
+      "correct": "C",
+      "explanation": "Dryf."
+    },
+    {
+      "question": "Gdzie przechowywać hasło do Vault w CI?",
+      "options": {
+        "A": "W ansible.cfg",
+        "B": "W sekrecie CI poza repozytorium",
+        "C": "W README",
+        "D": "W inventory.yml"
+      },
+      "correct": "B",
+      "explanation": "Sekrety."
+    },
+    {
+      "question": "Jak ograniczyć wdrożenie do kanarka?",
+      "options": {
+        "A": "--diff",
+        "B": "--syntax-check",
+        "C": "--check",
+        "D": "--limit z grupą kanarków"
+      },
+      "correct": "D",
+      "explanation": "Stopniowo."
+    },
+    {
+      "question": "Który etap potoku chroni przed literówkami w YAML?",
+      "options": {
+        "A": "lint (yamllint/ansible-lint)",
+        "B": "verify",
+        "C": "drift",
+        "D": "deploy"
+      },
+      "correct": "A",
+      "explanation": "Lint."
+    },
+    {
+      "question": "Czy przebieg MR wdraża zmiany?",
+      "options": {
+        "A": "Tak, zawsze",
+        "B": "Tylko na r1",
+        "C": "Nie — kończy się na dry-run",
+        "D": "Tylko w nocy"
+      },
+      "correct": "C",
+      "explanation": "Potok.",
+      "code": "Wyniki przebiegów potoku z laboratorium:\n1) lint ✓ → policy ✓ → syntax ✓ → check ✓ → deploy ✓ → verify ✓\n2) lint ✓ → policy ✗\n3) MR lint ✓ → policy ✓ → syntax ✓ → check ✓; main lint ✓ → policy ✓ → syntax ✓ → check ✓ → deploy ✓ → verify ✓\n4) drift check ✓\nDla każdego przebiegu: co się stało na urządzeniach i dlaczego?"
+    },
+    {
+      "question": "Co oznacza verify z changed=0?",
+      "options": {
+        "A": "Urządzenia są zgodne ze stanem zamierzonym",
+        "B": "Wdrożenie się nie udało",
+        "C": "Brak połączenia",
+        "D": "Błąd polityki"
+      },
+      "correct": "A",
+      "explanation": "Idempotencja.",
+      "code": "Wyniki przebiegów potoku z laboratorium:\n1) lint ✓ → policy ✓ → syntax ✓ → check ✓ → deploy ✓ → verify ✓\n2) lint ✓ → policy ✗\n3) MR lint ✓ → policy ✓ → syntax ✓ → check ✓; main lint ✓ → policy ✓ → syntax ✓ → check ✓ → deploy ✓ → verify ✓\n4) drift check ✓\nDla każdego przebiegu: co się stało na urządzeniach i dlaczego?"
+    },
+    {
+      "question": "Dlaczego VLAN 1003 jest odrzucony?",
+      "options": {
+        "A": "Jest powyżej 4094",
+        "B": "Należy do zarezerwowanego zakresu 1002–1005",
+        "C": "Jest za mały",
+        "D": "Jest parzysty"
+      },
+      "correct": "B",
+      "explanation": "P1.",
+      "code": "Naruszenia z gałęzi kamer:\nP1  VLAN 1003 poza zakresem 2–4094 lub zarezerwowany (1002–1005)\nP3  nazwa VLAN 1003 „kamery-nowe” niezgodna ze standardem\nP5  KAMERY-IN: zbyt szeroka reguła „permit ip any any”\nWyjaśnij każdą regułę i zaproponuj poprawną zmianę spełniającą potrzebę biznesową „kamery muszą wysyłać obraz do drugiego rejestratora 10.10.5.11”."
+    },
+    {
+      "question": "Jak dopuścić tylko potrzebny ruch kamer?",
+      "options": {
+        "A": "permit ip any any",
+        "B": "deny ip any any",
+        "C": "permit udp any any",
+        "D": "permit tcp z podsieci kamer do hosta NVR na porcie 554"
+      },
+      "correct": "D",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Naruszenia z gałęzi kamer:\nP1  VLAN 1003 poza zakresem 2–4094 lub zarezerwowany (1002–1005)\nP3  nazwa VLAN 1003 „kamery-nowe” niezgodna ze standardem\nP5  KAMERY-IN: zbyt szeroka reguła „permit ip any any”\nWyjaśnij każdą regułę i zaproponuj poprawną zmianę spełniającą potrzebę biznesową „kamery muszą wysyłać obraz do drugiego rejestratora 10.10.5.11”."
+    },
+    {
+      "question": "Dlaczego cały blok jest odtwarzany?",
+      "options": {
+        "A": "Bo replace: block i kolejność wpisów ma znaczenie",
+        "B": "Bo Vault",
+        "C": "Bo Ansible nie umie dopisywać",
+        "D": "Bo ACL jest pusta"
+      },
+      "correct": "A",
+      "explanation": "Kolejność.",
+      "code": "Dry-run MR dla r1:\nVLAN-y: vlan 60 | name GUEST_WIFI\nACL — cały blok, bo kolejność wpisów ma znaczenie: no ip access-list extended KAMERY-IN | ip access-list extended KAMERY-IN | permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.10 eq 554 | permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.11 eq 554 | deny ip 10.20.20.192 0.0.0.31 10.20.30.0 0.0.0.255 log | deny ip any any log\nDlaczego dla dodania jednego wpisu ACL Ansible chce usunąć i odtworzyć całą listę? Jakie ryzyko to niesie i jak je ograniczyć?"
+    },
+    {
+      "question": "Jak zmienić ACL bez chwili bez ochrony?",
+      "options": {
+        "A": "Wyłączyć interfejs",
+        "B": "Usunąć ACL na dobę",
+        "C": "Nowa lista pod nową nazwą i przepięcie na interfejsie",
+        "D": "Zmienić VLAN"
+      },
+      "correct": "C",
+      "explanation": "Atomowo.",
+      "code": "Dry-run MR dla r1:\nVLAN-y: vlan 60 | name GUEST_WIFI\nACL — cały blok, bo kolejność wpisów ma znaczenie: no ip access-list extended KAMERY-IN | ip access-list extended KAMERY-IN | permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.10 eq 554 | permit tcp 10.20.20.192 0.0.0.31 host 10.10.5.11 eq 554 | deny ip 10.20.20.192 0.0.0.31 10.20.30.0 0.0.0.255 log | deny ip any any log\nDlaczego dla dodania jednego wpisu ACL Ansible chce usunąć i odtworzyć całą listę? Jakie ryzyko to niesie i jak je ograniczyć?"
+    },
+    {
+      "question": "Czy wpis po „deny ip any any” zadziała?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko dla TCP",
+        "C": "Tylko w nocy",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Kolejność ACL.",
+      "code": "Na r2 ktoś ręcznie dodał wpis:\nExtended IP access list MGMT-IN\n    10 permit tcp 10.10.0.0 0.0.255.255 any eq 22\n    20 permit tcp 10.10.0.0 0.0.255.255 any eq 830\n    30 permit udp host 10.10.9.20 any eq 161\n    40 deny ip any any log\n    50 permit ip any any\nCzy ten wpis cokolwiek przepuszcza? Co powinien zrobić zespół po raporcie dryfu?"
+    },
+    {
+      "question": "Jak traktować nieautoryzowaną zmianę ACL zarządzania?",
+      "options": {
+        "A": "Zignorować",
+        "B": "Jako potencjalny incydent bezpieczeństwa",
+        "C": "Jako szum",
+        "D": "Dodać do repozytorium bez pytań"
+      },
+      "correct": "B",
+      "explanation": "Dryf.",
+      "code": "Na r2 ktoś ręcznie dodał wpis:\nExtended IP access list MGMT-IN\n    10 permit tcp 10.10.0.0 0.0.255.255 any eq 22\n    20 permit tcp 10.10.0.0 0.0.255.255 any eq 830\n    30 permit udp host 10.10.9.20 any eq 161\n    40 deny ip any any log\n    50 permit ip any any\nCzy ten wpis cokolwiek przepuszcza? Co powinien zrobić zespół po raporcie dryfu?"
+    },
+    {
+      "question": "Dlaczego VLAN 77 został?",
+      "options": {
+        "A": "ios_config z lines nie usuwa nadmiarowych elementów",
+        "B": "Bo Vault",
+        "C": "Bo jest zarezerwowany",
+        "D": "Bo r3 był niedostępny"
+      },
+      "correct": "A",
+      "explanation": "Granice.",
+      "code": "VLAN-y na r3 po wszystkich wdrożeniach:\nVLAN Name                             Status    Ports\n---- -------------------------------- --------- ------\n10   USERS                            active\n20   VOICE                            active\n30   PRINTERS                         active\n50   CAMERAS                          active\n60   GUEST_WIFI                       active\n77   TEST                             active\n99   MGMT                             active\nDane zawierają 10, 20, 30, 50, 60, 99. Skąd VLAN 77 i dlaczego Ansible go nie usunął? Zaproponuj zmianę playbooka i warunki jej bezpiecznego użycia."
+    },
+    {
+      "question": "Który state usuwa elementy spoza danych?",
+      "options": {
+        "A": "merged",
+        "B": "overridden",
+        "C": "rendered",
+        "D": "gathered"
+      },
+      "correct": "B",
+      "explanation": "Moduły zasobowe.",
+      "code": "VLAN-y na r3 po wszystkich wdrożeniach:\nVLAN Name                             Status    Ports\n---- -------------------------------- --------- ------\n10   USERS                            active\n20   VOICE                            active\n30   PRINTERS                         active\n50   CAMERAS                          active\n60   GUEST_WIFI                       active\n77   TEST                             active\n99   MGMT                             active\nDane zawierają 10, 20, 30, 50, 60, 99. Skąd VLAN 77 i dlaczego Ansible go nie usunął? Zaproponuj zmianę playbooka i warunki jej bezpiecznego użycia."
+    },
+    {
+      "question": "Gdzie trzymać hasło do Vault?",
+      "options": {
+        "A": "W README",
+        "B": "W vault.yml",
+        "C": "W sekrecie CI poza repozytorium",
+        "D": "W ansible.cfg"
+      },
+      "correct": "C",
+      "explanation": "Sekrety.",
+      "code": "Plik vault.yml w repozytorium zaczyna się od „$ANSIBLE_VAULT;1.1;AES256”. Opisz, gdzie jest hasło do urządzeń, gdzie klucz do Vault i co trzeba zrobić, gdy klucz Vault wycieknie."
+    },
+    {
+      "question": "Co zrobić po wycieku hasła Vault?",
+      "options": {
+        "A": "Usunąć repozytorium",
+        "B": "Wyłączyć CI na zawsze",
+        "C": "Nic",
+        "D": "Rotować hasła urządzeń i zmienić klucz (rekey)"
+      },
+      "correct": "D",
+      "explanation": "Reakcja.",
+      "code": "Plik vault.yml w repozytorium zaczyna się od „$ANSIBLE_VAULT;1.1;AES256”. Opisz, gdzie jest hasło do urządzeń, gdzie klucz do Vault i co trzeba zrobić, gdy klucz Vault wycieknie."
+    },
+    {
+      "question": "Po co Ansible czyta show running-config?",
+      "options": {
+        "A": "By zrestartować urządzenie",
+        "B": "By zapisać logi",
+        "C": "By zmienić hasło",
+        "D": "By porównać stan i wysłać tylko różnicę"
+      },
+      "correct": "D",
+      "explanation": "Idempotencja.",
+      "code": "Dziennik emulatora r2 podczas naprawy dryfu (polecenia konfiguracji):\nconfigure terminal\nno ip access-list extended MGMT-IN\nip access-list extended MGMT-IN\npermit tcp 10.10.0.0 0.0.255.255 any eq 22\npermit tcp 10.10.0.0 0.0.255.255 any eq 830\npermit udp host 10.10.9.20 any eq 161\ndeny ip any any log\nend\ncopy running-config startup-config\nJakie polecenia odczytu wysyła Ansible przed zmianą i po co? Ile razy łączy się z urządzeniem?"
+    },
+    {
+      "question": "Kiedy save_when: modified zapisuje konfigurację?",
+      "options": {
+        "A": "Gdy running różni się od startup",
+        "B": "Co godzinę",
+        "C": "Zawsze",
+        "D": "Nigdy"
+      },
+      "correct": "A",
+      "explanation": "Zapis.",
+      "code": "Dziennik emulatora r2 podczas naprawy dryfu (polecenia konfiguracji):\nconfigure terminal\nno ip access-list extended MGMT-IN\nip access-list extended MGMT-IN\npermit tcp 10.10.0.0 0.0.255.255 any eq 22\npermit tcp 10.10.0.0 0.0.255.255 any eq 830\npermit udp host 10.10.9.20 any eq 161\ndeny ip any any log\nend\ncopy running-config startup-config\nJakie polecenia odczytu wysyła Ansible przed zmianą i po co? Ile razy łączy się z urządzeniem?"
+    },
+    {
+      "question": "Czas przebiegu dla 200 urządzeń przy forks=20?",
+      "options": {
+        "A": "ok. 4000 s",
+        "B": "ok. 200 s",
+        "C": "ok. 10 s",
+        "D": "ok. 20 s"
+      },
+      "correct": "B",
+      "explanation": "Obliczenie.",
+      "code": "Sieć 200 oddziałów, potok jak w laboratorium. Ile czasu zajmie przebieg, jeśli jedno urządzenie to ok. 20 s, a Ansible ma forks=20? Jak ustawić wdrożenie, żeby błąd nie objął wszystkich?"
+    },
+    {
+      "question": "Co zatrzyma wdrożenie przy błędzie w partii?",
+      "options": {
+        "A": "gather_facts",
+        "B": "--check",
+        "C": "serial z max_fail_percentage",
+        "D": "--diff"
+      },
+      "correct": "C",
+      "explanation": "Stopniowo.",
+      "code": "Sieć 200 oddziałów, potok jak w laboratorium. Ile czasu zajmie przebieg, jeśli jedno urządzenie to ok. 20 s, a Ansible ma forks=20? Jak ustawić wdrożenie, żeby błąd nie objął wszystkich?"
+    },
+    {
+      "question": "Co lepiej pasuje do VPC i security groups?",
+      "options": {
+        "A": "Ansible ios_config",
+        "B": "SNMP",
+        "C": "Netmiko",
+        "D": "Terraform"
+      },
+      "correct": "D",
+      "explanation": "IaC chmury.",
+      "code": "Porównaj Ansible i Terraform dla trzech zadań: (a) VLAN-y i ACL na 200 przełącznikach IOS, (b) VPC, podsieci i security groups w AWS, (c) sieci w kontrolerze Meraki przez API."
+    },
+    {
+      "question": "Jaki jest odpowiednik --check --diff w Terraform?",
+      "options": {
+        "A": "terraform destroy",
+        "B": "terraform plan",
+        "C": "terraform apply",
+        "D": "terraform init"
+      },
+      "correct": "B",
+      "explanation": "Plan.",
+      "code": "Porównaj Ansible i Terraform dla trzech zadań: (a) VLAN-y i ACL na 200 przełącznikach IOS, (b) VPC, podsieci i security groups w AWS, (c) sieci w kontrolerze Meraki przez API."
+    },
+    {
+      "question": "Co chroni main przed nieprzejrzaną zmianą?",
+      "options": {
+        "A": "Vault",
+        "B": "ansible.cfg",
+        "C": "Ochrona gałęzi z wymaganym review i zielonym potokiem",
+        "D": "yamllint"
+      },
+      "correct": "C",
+      "explanation": "Repozytorium.",
+      "code": "Zaprojektuj zabezpieczenie potoku sieci jako kod: repozytorium, runner, poświadczenia, zależności, ścieżka zatwierdzeń."
+    },
+    {
+      "question": "Jak ograniczyć skutki przejęcia runnera?",
+      "options": {
+        "A": "Ograniczone konto AAA i krótkotrwałe poświadczenia",
+        "B": "Hasło w repozytorium",
+        "C": "Konto admin na stałe",
+        "D": "Wyłączony host_key_checking"
+      },
+      "correct": "A",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Zaprojektuj zabezpieczenie potoku sieci jako kod: repozytorium, runner, poświadczenia, zależności, ścieżka zatwierdzeń."
+    }
+  ]
 }
