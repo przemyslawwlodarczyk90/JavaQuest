@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Model danych zamiast ekranu: YANG, NETCONF, RESTCONF i telemetria",
+      "body": "Screen scraping z 14/05 działa, ale jest kruchy: polecenia i formaty wyjścia różnią się między producentami i wersjami, błędy to tekst, a zmiana „połowy konfiguracji” nie ma transakcji. Programowalne interfejsy rozwiązują to od strony urządzenia: struktura danych jest opisana językiem YANG, protokół NETCONF (lub RESTCONF) przesyła ją jako XML lub JSON, urządzenie sprawdza zmianę względem modelu, zanim ją zastosuje, a całość działa transakcyjnie z możliwością wycofania. Telemetria strumieniowa (gNMI, YANG-push) zastępuje odpytywanie SNMP z 14/01: urządzenie samo wysyła dane, gdy się zmieniają lub co zadany interwał.\n\nLekcja: YANG (moduły, kontenery, listy z kluczami, liście, typy i zakresy, identityref, augment, dane konfiguracyjne i operacyjne), NETCONF (SSH 830, magazyny running/candidate/startup, edit-config, validate, commit, lock, confirmed-commit, NACM, powiadomienia), RESTCONF (HTTPS, /restconf/data, mapowanie metod HTTP, JSON z RFC 7951, kody błędów), gNMI i OpenConfig. Guided Lab: netopeer2-server 2.1.49 na sysrepo z modułami ietf-interfaces i ietf-ip; klient ncclient przez SSH z weryfikacją klucza hosta; brama RESTCONF przez HTTPS, curl i klient Java HttpClient. Mapowanie: CCNA 200-301 v1.1/v2 domena 6 (REST API, JSON, modele danych, kontrolery), Network+ N10-009 (automatyzacja i programowalność).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "YANG: jak opisuje się konfigurację",
+      "body": "YANG (RFC 7950) to język modelowania danych. Moduł ma przestrzeń nazw i prefiks; container grupuje węzły; list to kolekcja elementów z kluczem (interface* [name]); leaf to pojedyncza wartość o typie (string, boolean, uint8 z zakresem, inet:ipv4-address, identityref); leaf-list — lista wartości. Węzły rw to konfiguracja (config true), ro — dane operacyjne (stan, liczniki). mandatory, must, when i range to reguły walidacji. augment pozwala innemu modułowi dopiąć węzły do cudzego drzewa — ietf-ip dodaje ipv4/ipv6 do każdego interfejsu z ietf-interfaces.\n\nDrzewo z laboratorium (yanglint -f tree), fragment ietf-interfaces:\nmodule: ietf-interfaces\n  +--rw interfaces\n  |  +--rw interface* [name]\n  |     +--rw name                        string\n  |     +--rw description?                string\n  |     +--rw type                        identityref\n  |     +--rw enabled?                    boolean\n  |     +--ro oper-status                 enumeration\n  |     +--ro statistics\n  |     |  +--ro in-octets?            yang:counter64\n  |     |  +--ro in-errors?            yang:counter32\n\nWęzły dopięte przez ietf-ip (augment, prefiks ip:):\n  |     +--rw ip:ipv4!\n  |     |  +--rw ip:enabled?      boolean\n  |     |  +--rw ip:forwarding?   boolean\n  |     |  +--rw ip:mtu?          uint16\n  |     |  +--rw ip:address* [ip]\n  |     |  |  +--rw ip:ip          inet:ipv4-address-no-zone\n  |     |  |  +--rw (ip:subnet)\n  |     |  |  |  +--:(ip:prefix-length)\n  |     |  |  |  |  +--rw ip:prefix-length?   uint8\n  |     |  |  |  +--:(ip:netmask)\n  |     |  |  |     +--rw ip:netmask?   yang:dotted-quad {ipv4-non-contiguous-netmasks}?\n  |     |  |  +--ro ip:origin?     ip-address-origin\n  |     |  +--rw ip:neighbor* [ip]\n\nModele: IETF (ietf-interfaces, ietf-ip, ietf-routing), OpenConfig (neutralne wobec producentów, tworzone przez operatorów — openconfig-interfaces) i natywne modele producentów (Cisco-IOS-XE-native) obejmujące wszystko, czego standardy nie opisują.",
+      "code": null,
+      "image": "netsec/ns14-06-1.svg",
+      "imageAlt": "YANG: model danych interfejsu. ietf-interfaces: interface* [name]: rw: description, type: ro: oper-status, liczniki. ietf-ip (augment): ipv4 / address* [ip]: prefix-length 0..32: dopięty do interfejsu. Walidacja: typ: przy edit-config: mandatory: przy validate: polityka: w potoku. Modele: IETF, OpenConfig (neutralne) i natywne producentów."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Formularz urzędowy zamiast listu odręcznego",
+      "body": "Screen scraping to czytanie odręcznych listów od każdego urzędnika inaczej sformatowanych. YANG to wzór formularza: pola, ich typy i dopuszczalne wartości („długość prefiksu: liczba 0–32”, „typ interfejsu: obowiązkowe”). NETCONF to okienko, w którym składasz formularz: urzędnik sprawdza go z wzorem, zanim cokolwiek zmieni, możesz złożyć projekt (candidate), poprosić o sprawdzenie (validate), a potem zatwierdzić (commit). Confirmed-commit to zmiana „na próbę”: jeśli w ciągu pięciu minut nie potwierdzisz, że wszystko działa, urząd sam przywraca poprzedni stan. RESTCONF to ten sam formularz złożony przez internetowy portal (HTTP i JSON).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Laboratorium: NETCONF krok po kroku",
+      "body": "Sesja ncclient przez SSH na port 830 (klucz hosta ECDSA P-256 w known_hosts: 256 SHA256:+JTD2zPIhM4k8ztWpp14XfhImqgombfKQY//9QASQCc). Serwer ogłosił 28 capabilities, m.in.: base:1.0, base:1.1, capability:candidate:1.0, capability:confirmed-commit:1.1, capability:interleave:1.0, capability:notification:1.0, capability:rollback-on-error:1.0, capability:startup:1.0, capability:validate:1.1, capability:with-defaults:1.0, capability:writable-running:1.0, capability:xpath:1.0, capability:yang-library:1.1. get-config z filtrem subtree: 191,1 ms.\n\n1. NACM: zapis jako użytkownik netconf przed dodaniem reguły → access-denied: „Access to the data model \"ietf-interfaces\" is denied because \"netconf\" NACM authorization failed.”.\n2. prefix-length 33 w edit-config → bad-element: „Unsatisfied range - value \"33\" is out of the allowed range.” — typ z YANG (uint8, zakres 0..32) sprawdzony od razu.\n3. Interfejs bez obowiązkowego węzła type przeszedł edit-config do candidate, ale validate → operation-failed: „Mandatory node \"type\" instance does not exist.”.\n4. Blokada candidate w sesji A, edycja z sesji B → „Module \"ietf-interfaces\" is DS-locked by session 46.”.\n5. validate + commit dwóch interfejsów; powiadomienie netconf-config-change po 0,16 s z 22 zmianami (pierwsza: /interfaces/interface[name='Gi0/1'] create).\n6. confirmed-commit z timeout 5 s bez potwierdzenia: w trakcie opis „TEST zmiana ryzykowna”, po 8,6 s z powrotem „WAN-A obwod LDZ-4411”; powiadomienia o zmianie w 1,01 s i o wycofaniu w 6 s.\n7. confirmed-commit z potwierdzeniem (drugi commit) — zmiana Gi0/2 została.",
+      "code": null,
+      "image": "netsec/ns14-06-2.svg",
+      "imageAlt": "Laboratorium: zmiana przez NETCONF. Błędy: NACM: access-denied: zakres: 33 > 32: brak type: validate. Transakcja: lock candidate: edit → validate → commit: druga sesja: DS-locked. Confirmed-commit: timeout 5 s: bez potwierdzenia: wycofanie po ok. 5 s. Każdy commit i wycofanie zgłoszone powiadomieniem netconf-config-change."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "RESTCONF z Javy: HttpClient i JSON",
+      "body": "Klient z laboratorium w czystym JDK: TLS z własnym magazynem zaufania (bez wyłączania weryfikacji), Basic przez HTTPS, PATCH (merge) i GET. Wynik z laboratorium: PATCH 204, GET 200, złe hasło 401.",
+      "code": "String base = \"https://localhost:8443/restconf/data/ietf-interfaces:interfaces\";\nHttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();\n\nHttpRequest patch = HttpRequest.newBuilder(URI.create(base + \"/interface=Gi0%2F2\"))  // „/” w kluczu → %2F\n    .timeout(Duration.ofSeconds(5))\n    .header(\"Authorization\", auth)\n    .header(\"Content-Type\", \"application/yang-data+json\")\n    .method(\"PATCH\", BodyPublishers.ofString(\n        \"{\\\"ietf-interfaces:interface\\\":[{\\\"name\\\":\\\"Gi0/2\\\",\" +\n        \"\\\"description\\\":\\\"LAN uzytkownicy (zmiana z Javy)\\\"}]}\"))\n    .build();\nint code = http.send(patch, BodyHandlers.ofString()).statusCode();   // 204 No Content\n\n// java -Djavax.net.ssl.trustStore=ts.p12 -Djavax.net.ssl.trustStorePassword=... RestconfClient.java\n// W aplikacji: Jackson + rekordy odwzorowujące model (lub generator klas z YANG),\n// obsługa 400/409 (walidacja, konflikt) i 401/403 (uwierzytelnienie, NACM)."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Guided Lab: ncclient i curl",
+      "body": "Kontener sysrepo/sysrepo-netopeer2 (Netopeer2 2.1.49, sysrepo, libyang). Doinstalowany moduł iana-if-type, klucz hosta zamieniony na ECDSA, reguła NACM dla grupy netops. Brama RESTCONF (Python, ok. 150 linii) tłumaczy RFC 8040 na sesję NETCONF użytkownika, który się uwierzytelnił — NACM działa także dla RESTCONF. Lab sam usuwa obraz.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns14_06_yang_lab.py\n\nm = manager.connect(host=\"127.0.0.1\", port=830, username=\"netconf\", password=PW,\n                    hostkey_verify=True, look_for_keys=False, allow_agent=False)\nm.lock(target=\"candidate\")\nm.edit_config(target=\"candidate\", config=CONFIG_XML)\nm.validate(source=\"candidate\")\nm.commit()                                   # running ← candidate\nm.commit(confirmed=True, timeout=\"5\")         # bez drugiego commit → wycofanie po 5 s\n\ncurl --cacert c.pem -u netconf:*** -X PATCH -H 'Content-Type: application/yang-data+json' \\\n  -d '{\"ietf-interfaces:interface\":[{\"name\":\"Gi0/1\",\"description\":\"...\"}]}' \\\n  https://localhost:8443/restconf/data/ietf-interfaces:interfaces/interface=Gi0%2F1\n\nGET /restconf/data/ietf-interfaces:interfaces              → 200\nPATCH …/interface=Gi0%2F1 (opis)                           → 204\nGET …/interface=Gi0%2F1                                    → 200\nPUT …/interface=Gi0%2F5 (prefix-length 33)                 → 400\nPUT …/interface=Gi0%2F5 (poprawny)                         → 204\nDELETE …/interface=Gi0%2F5                                 → 204\nDELETE …/interface=Gi0%2F9 (nie istnieje)                  → 404\nGET …/interface=Gi0%2F9                                    → 404\nGET bez uwierzytelnienia                                   → 401\n\n{ \"ietf-interfaces:interface\": [ { \"name\": \"Gi0/1\", \"description\": \"WAN-A obwod LDZ-4411 (RESTCONF)\", \"enabled\": true, \"type\": \"iana-if-type:ethernetCsmacd\", \"ietf-ip:ipv4\": { \"address\": [ { \"ip\": \"192.0.2.1\", \"prefix-length\": 30 } ] } } ] }\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Bezpieczna zmiana przez NETCONF krok po kroku",
+      "body": "1. Sprawdź capabilities: candidate, validate, confirmed-commit, rollback-on-error, yang-library (jakie moduły i wersje obsługuje urządzenie).\n2. Zablokuj candidate (lock) — nikt inny nie zmieni go w trakcie; przy running bez candidate zablokuj running.\n3. edit-config do candidate (merge/replace/create/delete na poziomie węzłów) — błędy typów wychodzą od razu.\n4. validate — reguły całego modelu (mandatory, must, odwołania leafref).\n5. Porównaj candidate z running (get-config obu lub compare) — to treść do review.\n6. commit z confirmed i timeout dobrany do testu (np. 300 s), gdy zmiana może odciąć zarządzanie (ACL, routing, adres interfejsu zarządzania).\n7. Testy: łączność, sesje routingu, sondy (14/02). Jeśli OK — commit potwierdzający; jeśli nie — nic nie rób albo cancel-commit, urządzenie samo wróci.\n8. unlock, zapis do startup (copy-config lub automatycznie), raport z identyfikatorem zmiany.\nKażdy błąd w kroku 3–4 kończy się discard-changes — running nie został dotknięty.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "NETCONF: magazyny, operacje i NACM",
+      "body": "NETCONF (RFC 6241) działa nad SSH (port 830, podsystem „netconf”) lub TLS. Po połączeniu obie strony wymieniają hello z capabilities. Komunikaty to RPC w XML: get (konfiguracja + stan), get-config (tylko konfiguracja z wybranego magazynu), edit-config, copy-config, delete-config, lock/unlock, close-session/kill-session, a z capabilities — validate, commit, discard-changes, cancel-commit. Magazyny (datastores): running (aktywna konfiguracja), candidate (brudnopis do zatwierdzenia), startup (ładowana po restarcie); NMDA (RFC 8342) dodaje intended i operational. Filtry: subtree lub XPath. Błędy wracają jako rpc-error z error-type, error-tag (np. invalid-value, bad-element, access-denied, lock-denied, data-missing, operation-failed), error-path i error-message.\n\nNACM (RFC 8341) to kontrola dostępu na poziomie modelu: grupy użytkowników, listy reguł z modułem, ścieżką lub operacją i akcją permit/deny oraz wartości domyślne. W laboratorium: read-default permit, write-default deny — pierwszy zapis odrzucony, potem reguła:\n<read-default>permit</read-default>\n<write-default>deny</write-default>\n<exec-default>permit</exec-default>\n<group><name>netops</name><user-name>netconf</user-name></group>\n<group>netops</group>\n<rule>\n<module-name>ietf-interfaces</module-name>\n<access-operations>*</access-operations>\n<action>permit</action>\n</rule>",
+      "code": null,
+      "image": "netsec/ns14-06-3.svg",
+      "imageAlt": "NETCONF: protokół i magazyny. Transport: SSH, port 830: hello: capabilities: RPC w XML. Magazyny: candidate → running: startup po restarcie: NMDA: operational. Kontrola: NACM: grupy i reguły: rpc-error: error-tag: powiadomienia. Laboratorium: 28 capabilities, get-config 191,1 ms."
+    },
+    {
+      "type": "USAGE",
+      "heading": "RESTCONF: te same dane przez HTTP",
+      "body": "RESTCONF (RFC 8040) wystawia magazyn danych YANG jako zasoby HTTPS. Wejście: GET /.well-known/host-meta zwraca katalog główny (w laboratorium: /restconf). Dane: /restconf/data/<moduł>:<węzeł>/<lista>=<klucz>, np. /restconf/data/ietf-interfaces:interfaces/interface=Gi0%2F1 — znaki specjalne w kluczu kodowane procentowo. Metody: GET (odczyt), POST (utworzenie potomka lub wywołanie operacji RPC), PUT (utworzenie lub zastąpienie), PATCH (scalenie — odpowiednik merge), DELETE. Media types: application/yang-data+json lub +xml. JSON według RFC 7951: pierwszy węzeł i węzły z innego modułu mają prefiks nazwy modułu („ietf-interfaces:interface”, „ietf-ip:ipv4”), listy to tablice, identityref zapisany jako „iana-if-type:ethernetCsmacd”.\n\nRESTCONF nie ma candidate ani confirmed-commit — zmiany trafiają od razu do running (z walidacją). Błąd z laboratorium dla prefix-length 33 (HTTP 400):\n{\"ietf-restconf:errors\":{\"error\":[{\"error-type\":\"application\",\"error-tag\":\"bad-element\",\"error-path\":null,\"error-message\":\"Unsatisfied range - value \\\"33\\\" is out of the allowed range.\"}]}}\nDla programisty Java RESTCONF to zwykłe REST API z dobrze zdefiniowanym schematem — klasy można generować z YANG, a walidację robi urządzenie.",
+      "code": null,
+      "image": "netsec/ns14-06-4.svg",
+      "imageAlt": "RESTCONF i telemetria. RESTCONF: HTTPS /restconf/data: GET PUT PATCH DELETE: JSON RFC 7951. Kody z labu: PATCH 204, PUT zły 400: brak zasobu 404: bez hasła 401. Telemetria: gNMI: gRPC + protobuf: YANG-push: sample i on-change. RESTCONF nie ma candidate — zmiany trafiają od razu do running."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki programowalnych interfejsów",
+      "body": "Wyłączanie weryfikacji: hostkey_verify=False w ncclient, curl -k, TrustManager akceptujący wszystko w Javie — to samo ryzyko MITM co w 14/05, tylko z kontem mającym prawo zapisu w całym modelu. W laboratorium ncclient z weryfikacją nie połączył się z domyślnym kluczem RSA serwera (negocjował tylko „ssh-rsa” z known_hosts, a serwer oferował rsa-sha2-256/512) — rozwiązaniem był klucz ECDSA, nie wyłączenie weryfikacji. Inne pułapki: zapis bezpośrednio do running bez lock (dwie automatyzacje nadpisują się nawzajem), PUT zamiast PATCH (PUT zastępuje cały zasób — pola, których nie wysłałeś, znikają), brak kodowania „/” w kluczu listy (Gi0/1 → Gi0%2F1), założenie, że wszystkie urządzenia mają ten sam moduł i wersję (sprawdzaj yang-library), modele natywne zmieniające się między wersjami oprogramowania, różnica między konfiguracją a stanem (enabled=true nie znaczy, że oper-status=up), NACM wyłączony lub z regułą „permit *” dla wszystkich, konta automatyzacji z pełnym zapisem tam, gdzie wystarczy odczyt. Uwaga na błędy: sysrepo zwraca czasem kilka rpc-error (błąd i kontekst) — klient musi obsłużyć listę.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Telemetria strumieniowa: gNMI, YANG-push, OpenConfig",
+      "body": "SNMP (14/01) i zapytania NETCONF to model pull: kolektor co N sekund pyta o wszystko. Przy 500 urządzeniach × 48 interfejsach × 10 licznikach to 240 000 wartości na cykl, a zdarzenie między odczytami widać średnio po połowie interwału. Telemetria strumieniowa to model push: urządzenie wysyła dane okresowo (sample, np. co 10 s) lub przy zmianie (on-change — stan łącza, trasy, sąsiedzi BGP), w zwartym kodowaniu (protobuf), przez gRPC (gNMI: Get, Set, Subscribe, Capabilities) lub NETCONF/RESTCONF z YANG-push (RFC 8641, subskrypcje periodic i on-change). Tryby: dial-in (kolektor łączy się z urządzeniem) i dial-out (urządzenie łączy się z kolektorem). Ścieżki danych to ścieżki YANG — najczęściej OpenConfig, by jeden kolektor (Telegraf, gNMIc, Kafka → Prometheus/InfluxDB) obsłużył wielu producentów.\n\nW laboratorium NETCONF dostarczył powiadomienia netconf-config-change w ułamku sekundy po każdym commicie i po automatycznym wycofaniu — to zdarzenia, które SIEM i system zmian (14/03) powinny korelować: zmiana bez numeru CHG to dryf albo incydent.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Typowe błędy automatyzacji przez API",
+      "body": "Każda linia działała na stanowisku testowym i zawiodła w produkcji.",
+      "code": "manager.connect(..., hostkey_verify=False)            # MITM na koncie z prawem zapisu\ncurl -k -u admin:admin https://r1/restconf/...        # brak weryfikacji TLS, konto admin\nm.edit_config(target=\"running\", config=x)             # bez lock, bez validate, bez confirmed\nPUT /interface=Gi0%2F1 {\"description\":\"x\"}          # PUT zastępuje cały zasób → znika adres IP\nGET /interface=Gi0/1                                  # „/” w kluczu niezakodowany → 404\nexcept RPCError as e: print(e.tag)                    # ignoruje listę kilku rpc-error\nnacm: write-default permit                            # każdy użytkownik może wszystko\nsubskrypcja on-change na liczniki interfejsów         # lawina aktualizacji; liczniki → sample\nzakładanie modułu Cisco-IOS-XE-native 17.9 na 16.12   # sprawdź yang-library"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Wzorzec zmiany: NETCONF z confirmed-commit i weryfikacją",
+      "body": "Kod z laboratorium w wersji produkcyjnej: weryfikacja klucza, blokada, walidacja, potwierdzana zmiana z testem i sprzątanie po błędzie.",
+      "code": "with manager.connect(host=dev, port=830, username=USER, password=vault_pw(),\n                     hostkey_verify=True, look_for_keys=False, timeout=10) as m:\n    assert \":candidate\" in \" \".join(m.server_capabilities)\n    with m.locked(target=\"candidate\"):\n        try:\n            m.discard_changes()\n            m.edit_config(target=\"candidate\", config=render(intended), default_operation=\"merge\")\n            m.validate(source=\"candidate\")\n            diff = compare(m.get_config(\"running\"), m.get_config(\"candidate\"))\n            log_change(chg_id, diff)\n            m.commit(confirmed=True, timeout=\"300\")      # 5 min na testy\n            if post_checks_ok(dev):                     # ping, sesje BGP/OSPF, sondy\n                m.commit()                              # potwierdzenie\n            else:\n                m.cancel_commit()                       # natychmiastowe wycofanie\n        except RPCError as e:\n            for x in (e.errors or [e]):\n                log.error(\"%s %s %s\", x.tag, x.path, x.message)\n            m.discard_changes()\n            raise"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "YANG opisuje dane: container, list z kluczem, leaf z typem i zakresem, identityref, mandatory, augment (ietf-ip → ietf-interfaces), rw = konfiguracja, ro = stan. NETCONF: SSH 830, XML RPC, magazyny running/candidate/startup, lock, edit-config, validate, commit, confirmed-commit (laboratorium: wycofanie po 5 s bez potwierdzenia), rpc-error z error-tag, NACM (access-denied przed regułą). RESTCONF: HTTPS, /restconf/data, GET/POST/PUT/PATCH/DELETE, JSON RFC 7951 z prefiksami modułów, kody 200/201/204/400/401/403/404/409; bez candidate. Klucz listy kodowany procentowo (Gi0%2F1). Telemetria: push zamiast pull, gNMI (gRPC, protobuf), YANG-push (periodic, on-change), OpenConfig dla wielu producentów; powiadomienia o zmianach do korelacji z procesem zmian. Bezpieczeństwo: weryfikacja kluczy i certyfikatów, NACM z minimalnymi uprawnieniami.\n\nŹródła:\nRFC 7950 (YANG 1.1) — https://www.rfc-editor.org/rfc/rfc7950\nRFC 6241 (NETCONF) i RFC 6242 (NETCONF przez SSH) — https://www.rfc-editor.org/rfc/rfc6241\nRFC 8040 (RESTCONF) i RFC 7951 (JSON dla YANG) — https://www.rfc-editor.org/rfc/rfc8040\nRFC 8341 (NACM) — https://www.rfc-editor.org/rfc/rfc8341\nRFC 8641 (YANG-push) — https://www.rfc-editor.org/rfc/rfc8641\nRFC 8343 (ietf-interfaces), RFC 8344 (ietf-ip), RFC 8342 (NMDA)\ngNMI — https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-specification.md\nNetopeer2 / sysrepo — https://github.com/CESNET/netopeer2\nncclient — https://github.com/ncclient/ncclient",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Zapis odrzucony z access-denied — przygotuj analizę i test poprawki.\nAutomatyzacja dostaje access-denied przy edit-config, odczyt działa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: NACM.",
+      "solution": "Wniosek: NACM nie zezwala grupie użytkownika na zapis.\nSprawdzenie: Reguły NACM i grupa konta.\nOdbiór: Reguła permit dla potrzebnego modułu, reszta deny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błąd zakresu przy edycji — przygotuj analizę i test poprawki.\nedit-config z prefix-length 33 zwraca błąd od razu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: zakres.",
+      "solution": "Wniosek: Wartość spoza typu w modelu YANG.\nSprawdzenie: Definicja typu w drzewie YANG.\nOdbiór: Walidacja danych przed wysłaniem, poprawna wartość.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Validate odrzuca zmianę — przygotuj analizę i test poprawki.\nZmiana w candidate przechodzi edit-config, ale validate zwraca Mandatory node.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: mandatory.",
+      "solution": "Wniosek: Brak obowiązkowego węzła (type).\nSprawdzenie: Treść błędu i model.\nOdbiór: Uzupełnione dane, test validate w potoku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwie automatyzacje naraz — przygotuj analizę i test poprawki.\nSkrypt dostaje błąd „DS-locked by session”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: lock.",
+      "solution": "Wniosek: Inna sesja trzyma blokadę magazynu.\nSprawdzenie: Lista sesji i blokad.\nOdbiór: Kolejka zmian, ponowienie po zwolnieniu blokady.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana sama się wycofała — przygotuj analizę i test poprawki.\nPo 5 minutach konfiguracja wróciła do poprzedniej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: confirmed.",
+      "solution": "Wniosek: Confirmed-commit bez potwierdzenia.\nSprawdzenie: Powiadomienia i dziennik commitów.\nOdbiór: Potwierdzenie po testach lub świadome wycofanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odcięty dostęp po zmianie ACL — przygotuj analizę i test poprawki.\nPo zmianie ACL zarządzania nikt nie może się połączyć z routerem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bezpieczna zmiana.",
+      "solution": "Wniosek: Zmiana bez confirmed-commit.\nSprawdzenie: Konsola, dziennik zmian.\nOdbiór: Confirmed-commit z timeoutem dla ryzykownych zmian.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PUT skasował adres IP — przygotuj analizę i test poprawki.\nPo zmianie opisu przez RESTCONF interfejs stracił adres.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RESTCONF.",
+      "solution": "Wniosek: PUT zastępuje cały zasób.\nSprawdzenie: Treść żądania i metoda.\nOdbiór: PATCH dla częściowej zmiany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "404 dla istniejącego interfejsu — przygotuj analizę i test poprawki.\nGET /interface=Gi0/1 zwraca 404.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8040.",
+      "solution": "Wniosek: Niezakodowany „/” w kluczu.\nSprawdzenie: Kodowanie URI.\nOdbiór: Gi0%2F1 (kodowanie procentowe).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient nie łączy się z weryfikacją klucza — przygotuj analizę i test poprawki.\nncclient z hostkey_verify=True: „no acceptable host key”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: ECDSA.",
+      "solution": "Wniosek: Niedopasowanie algorytmów klucza hosta (ssh-rsa vs rsa-sha2).\nSprawdzenie: Algorytmy w known_hosts i serwera.\nOdbiór: Klucz ECDSA/Ed25519 lub nowszy klient — nie wyłączanie weryfikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skrypt gubi część błędów — przygotuj analizę i test poprawki.\nLog pokazuje jeden błąd, a urządzenie zgłosiło dwa.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: count 2.",
+      "solution": "Wniosek: Obsługa tylko pierwszego rpc-error.\nSprawdzenie: Pełna odpowiedź rpc-reply.\nOdbiór: Iteracja po liście błędów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Model nie pasuje do wersji — przygotuj analizę i test poprawki.\nZapytanie o węzeł natywnego modelu zwraca unknown-element.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wersje modeli.",
+      "solution": "Wniosek: Inna wersja modułu na urządzeniu.\nSprawdzenie: yang-library urządzenia.\nOdbiór: Wybór modelu według yang-library, testy na wersjach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "enabled, a łącze nie działa — przygotuj analizę i test poprawki.\nKonfiguracja enabled=true, użytkownicy bez sieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. rw vs ro.",
+      "solution": "Wniosek: Konfiguracja ≠ stan operacyjny.\nSprawdzenie: oper-status w danych operacyjnych.\nOdbiór: Monitoring stanu, nie tylko konfiguracji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lawina telemetrii — przygotuj analizę i test poprawki.\nKolektor zalany aktualizacjami liczników co milisekundę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. gNMI.",
+      "solution": "Wniosek: Subskrypcja on-change dla danych zmieniających się ciągle.\nSprawdzenie: Typ subskrypcji.\nOdbiór: sample dla liczników, on-change dla stanów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zdarzenie zauważone po minucie — przygotuj analizę i test poprawki.\nAwaria łącza widoczna w monitoringu dopiero po 60 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Push vs pull.",
+      "solution": "Wniosek: Odpytywanie co 60 s.\nSprawdzenie: Interwał odpytywania.\nOdbiór: Telemetria on-change dla stanu łączy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "curl -k w skryptach — przygotuj analizę i test poprawki.\nSkrypty RESTCONF używają curl -k.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. TLS.",
+      "solution": "Wniosek: Wyłączona weryfikacja certyfikatu.\nSprawdzenie: Przegląd skryptów.\nOdbiór: Zaufane CA lub przypięty certyfikat (--cacert).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto admin w automatyzacji — przygotuj analizę i test poprawki.\nSkrypt odczytu używa konta z pełnym zapisem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najmniejsze uprawnienia.",
+      "solution": "Wniosek: Nadmiarowe uprawnienia.\nSprawdzenie: Reguły NACM konta.\nOdbiór: Osobne konto tylko do odczytu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana bez śladu w systemie zmian — przygotuj analizę i test poprawki.\nSIEM pokazuje netconf-config-change bez numeru wniosku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Laboratorium: powiadomienia.",
+      "solution": "Wniosek: Nieautoryzowana zmiana lub dryf.\nSprawdzenie: Korelacja powiadomień z wnioskami.\nOdbiór: Alert na zmiany bez CHG.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RESTCONF bez candidate — przygotuj analizę i test poprawki.\nZespół chce testować zmianę przed zatwierdzeniem przez RESTCONF.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RFC 8040.",
+      "solution": "Wniosek: RESTCONF zapisuje od razu do running.\nSprawdzenie: Możliwości protokołu.\nOdbiór: NETCONF z candidate i confirmed-commit dla ryzykownych zmian.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Java ufa wszystkim certyfikatom — przygotuj analizę i test poprawki.\nKlient Java ma TrustManager akceptujący każdy certyfikat.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Wyłączona weryfikacja TLS.\nSprawdzenie: Kod klienta.\nOdbiór: Truststore z CA urządzeń.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Różne modele u różnych producentów — przygotuj analizę i test poprawki.\nKolektor ma osobny kod dla każdego producenta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. OpenConfig.",
+      "solution": "Wniosek: Modele natywne zamiast neutralnych.\nSprawdzenie: Obsługiwane modele.\nOdbiór: OpenConfig tam, gdzie wspierany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Drzewo YANG z laboratorium:\nmodule: ietf-interfaces\n  +--rw interfaces\n  |  +--rw interface* [name]\n  |     +--rw name                        string\n  |     +--rw description?                string\n  |     +--rw type                        identityref\n  |     +--rw enabled?                    boolean\n  |     +--ro oper-status                 enumeration\n  |     +--ro statistics\n  |     |  +--ro in-octets?            yang:counter64\n  |     |  +--ro in-errors?            yang:counter32\nWskaż klucz listy, węzły konfiguracyjne i operacyjne oraz węzeł obowiązkowy. Dlaczego interfejs bez type przeszedł edit-config do candidate, a odpadł na validate?",
+      "hint": "rw/ro, mandatory, kiedy sprawdzane.",
+      "solution": "Klucz: name (interface* [name]). Konfiguracja (rw): name, description, type, enabled. Stan (ro): oper-status, statistics. type jest obowiązkowe (brak „?”). edit-config sprawdza typy wartości i strukturę, ale candidate może być chwilowo niekompletny (budujesz zmianę w kilku krokach) — kompletność całego modelu (mandatory, must, leafref) sprawdza validate lub commit. Laboratorium: „Mandatory node \"type\" instance does not exist.”."
+    },
+    {
+      "prompt": "Wyniki RESTCONF z laboratorium:\nGET /restconf/data/ietf-interfaces:interfaces              → 200\nPATCH …/interface=Gi0%2F1 (opis)                           → 204\nGET …/interface=Gi0%2F1                                    → 200\nPUT …/interface=Gi0%2F5 (prefix-length 33)                 → 400\nPUT …/interface=Gi0%2F5 (poprawny)                         → 204\nDELETE …/interface=Gi0%2F5                                 → 204\nDELETE …/interface=Gi0%2F9 (nie istnieje)                  → 404\nGET …/interface=Gi0%2F9                                    → 404\nGET bez uwierzytelnienia                                   → 401\nZmapuj każdą metodę na operację NETCONF i wyjaśnij kody.",
+      "hint": "PATCH = merge, PUT = replace.",
+      "solution": "GET → get-config/get (200 lub 404, gdy brak zasobu); PATCH → edit-config merge na running (204); PUT → edit-config replace (204 lub 400, gdy wartość łamie typ YANG — błąd bad-element z zakresem); DELETE → edit-config delete (204 lub 404 przy data-missing); brak uwierzytelnienia → 401. POST tworzy potomka (201) lub wywołuje RPC. 409 — konflikt (data-exists, lock-denied)."
+    },
+    {
+      "prompt": "Zbuduj URI RESTCONF do adresu IPv4 interfejsu Gi0/2 (moduł ietf-ip augmentuje interfejs). Dlaczego klucz trzeba zakodować i jak wygląda treść PATCH zmieniająca enabled na false?",
+      "hint": "%2F, prefiks modułu przy węźle z augmentu.",
+      "solution": "/restconf/data/ietf-interfaces:interfaces/interface=Gi0%2F2/ietf-ip:ipv4/address=10.20.10.1 — „/” w kluczu zakodowany jako %2F (inaczej byłby separatorem ścieżki), węzeł z innego modułu z prefiksem „ietf-ip:”. PATCH na …/interface=Gi0%2F2: {\"ietf-interfaces:interface\":[{\"name\":\"Gi0/2\",\"enabled\":false}]} z Content-Type application/yang-data+json."
+    },
+    {
+      "prompt": "Laboratorium zwróciło dwa różne błędy dla dwóch złych zmian: prefix-length 33 → „Unsatisfied range - value \"33\" is out of the allowed range.”, brak type → „Mandatory node \"type\" instance does not exist.”. Wyjaśnij warstwy walidacji i co jeszcze warto walidować przed wysłaniem.",
+      "hint": "Typ, model, polityka.",
+      "solution": "1) Typ i struktura (zakres uint8 0..32, poprawny węzeł) — przy edit-config. 2) Spójność modelu (mandatory, must, leafref, unikalność) — przy validate/commit. 3) Polityka i semantyka sieci (np. adres nie nakłada się na inną podsieć, ACL nie odcina zarządzania) — tego YANG nie wie: walidacja w potoku (Batfish, testy, 14/07) i confirmed-commit. W kodzie Java można walidować wcześniej (Bean Validation na rekordach generowanych z YANG), ale ostateczny arbiter to urządzenie."
+    },
+    {
+      "prompt": "Sesja A zablokowała candidate, sesja B próbowała edytować: „Module \"ietf-interfaces\" is DS-locked by session 46.”. Porównaj to z blokadami w bazach danych i zaproponuj zachowanie automatyzacji.",
+      "hint": "Blokada pesymistyczna.",
+      "solution": "lock w NETCONF to blokada pesymistyczna całego magazynu (jak SELECT … FOR UPDATE na tabeli) — chroni przed przeplataniem zmian dwóch narzędzi. Automatyzacja: krótko trzymać blokadę (lock → edit → validate → commit → unlock), przy lock-denied ponowić z odczekaniem i limitem, nie zabijać cudzej sesji (kill-session tylko w procedurze awaryjnej), logować, kto trzymał blokadę. Bez lock dwie automatyzacje mogą nadpisać sobie candidate albo zatwierdzić cudzą zmianę."
+    },
+    {
+      "prompt": "Oś czasu z laboratorium (sekundy od pierwszego commitu): powiadomienie o zmianie po confirmed-commit 1,01 s, powiadomienie o wycofaniu 6 s, timeout = 5 s. Wyjaśnij mechanizm i podaj dwa przykłady zmian, dla których confirmed-commit jest obowiązkowy.",
+      "hint": "Różnica czasów ≈ timeout.",
+      "solution": "commit confirmed timeout 5 zastosował zmianę do running i uruchomił licznik; bez potwierdzającego commit urządzenie po ok. 5 s przywróciło poprzednią konfigurację (powiadomienie o „replace” opisu w 6 s). Obowiązkowo: zmiana ACL/zapory na interfejsie zarządzania, zmiana adresu/trasy, przez którą łączy się automatyzacja, zmiany routingu (BGP/OSPF) na łączu WAN, zmiana AAA/uwierzytelniania. Timeout dobrany do testów (np. 300 s)."
+    },
+    {
+      "prompt": "NACM w laboratorium: read-default permit, write-default deny, grupa netops z regułą permit dla modułu ietf-interfaces. Zaprojektuj NACM dla trzech kont: monitoring (tylko odczyt, bez kluczy i haseł), automatyzacja interfejsów, administratorzy.",
+      "hint": "Domyślnie deny, reguły per moduł/ścieżka.",
+      "solution": "Zmiana domyślnych: read-default deny (albo permit z regułami deny dla wrażliwych ścieżek), write-default deny, exec-default deny. monitoring: permit read dla ietf-interfaces, ietf-ip, openconfig-interfaces, ietf-routing; deny dla ietf-keystore, ietf-truststore, haseł (ścieżki z hasłami użytkowników). automatyzacja: permit read+update+create na /ietf-interfaces:interfaces/interface/description i enabled oraz ietf-ip; exec na lock/unlock/commit/validate. administratorzy: permit * z rejestrowaniem; konto awaryjne (recovery) tylko lokalnie. Każde konto osobno, hasła w sejfie, przegląd reguł przy zmianach."
+    },
+    {
+      "prompt": "Monitoring 500 urządzeń po 48 interfejsów, 10 liczników na interfejs. Ile wartości zbiera jedno odpytanie SNMP? Przy odpytywaniu co 60 s jaki jest średni i maksymalny czas wykrycia awarii łącza? Co daje telemetria on-change dla stanu łącza i sample co 10 s dla liczników?",
+      "hint": "Średnio połowa interwału.",
+      "solution": "240 000 wartości na cykl. Wykrycie: średnio 30 s, maksymalnie 60 s (plus czas odczytu). On-change: stan łącza wysłany w chwili zmiany (sekundy lub mniej), bez odpytywania 240 tys. wartości; liczniki sample co 10 s — 6× dokładniejsze wykresy, a urządzenie wysyła je samo, kodowane protobuf (mniej CPU niż obsługa zapytań SNMP). Kolektor: gNMIc/Telegraf → Kafka/Prometheus."
+    },
+    {
+      "prompt": "Odpowiedź RESTCONF z laboratorium:\n{ \"ietf-interfaces:interface\": [ { \"name\": \"Gi0/1\", \"description\": \"WAN-A obwod LDZ-4411 (RESTCONF)\", \"enabled\": true, \"type\": \"iana-if-type:ethernetCsmacd\", \"ietf-ip:ipv4\": { \"address\": [ { \"ip\": \"192.0.2.1\", \"prefix-length\": 30 } ] } } ] }\nWyjaśnij elementy kodowania RFC 7951 i zaprojektuj rekordy Javy do jej odwzorowania (Jackson).",
+      "hint": "Prefiksy modułów, lista jako tablica.",
+      "solution": "„ietf-interfaces:interface” — węzeł najwyższego poziomu z nazwą modułu; lista zawsze jako tablica (nawet z jednym elementem); „type”: „iana-if-type:ethernetCsmacd” — identityref z modułem; „ietf-ip:ipv4” — węzeł z augmentu, więc z prefiksem innego modułu; liczby jako liczby JSON (prefix-length), boolean jako true/false. Java: record Iface(String name, String description, String type, Boolean enabled, @JsonProperty(\"ietf-ip:ipv4\") Ipv4 ipv4) {} record Ipv4(List<Addr> address) {} record Addr(String ip, @JsonProperty(\"prefix-length\") int prefixLength) {} oraz opakowanie z @JsonProperty(\"ietf-interfaces:interface\") List<Iface>."
+    },
+    {
+      "prompt": "Zespół Java buduje usługę zmieniającą opisy i stan interfejsów na 200 urządzeniach z RESTCONF i NETCONF. Zaprojektuj ją: protokół dla jakich zmian, bezpieczeństwo, obsługa błędów, wycofanie, korelacja z procesem zmian.",
+      "hint": "RESTCONF dla prostych, NETCONF dla ryzykownych.",
+      "solution": "Opisy (niskie ryzyko): RESTCONF PATCH, walidacja lokalna, obsługa 400/401/403/409 z mapowaniem na wynik per urządzenie. Zmiany ryzykowne (enabled=false na uplinkach, adresy, ACL): NETCONF lock → edit candidate → validate → commit confirmed (300 s) → testy → potwierdzenie lub cancel-commit. Bezpieczeństwo: TLS z CA urządzeń (truststore), known_hosts lub certyfikaty SSH, konto z NACM ograniczonym do potrzebnych ścieżek, hasła/tokeny z sejfu. Wykonanie: kolejka z limitem współbieżności, kanarek i partie, timeouty, ponowienia tylko dla 5xx/409 z odczekaniem. Wycofanie: zapis poprzedniego stanu (GET przed zmianą) i odtworzenie PATCH/PUT. Korelacja: numer CHG w opisie zadania, subskrypcja powiadomień netconf-config-change i alert na zmiany bez CHG."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Zapis odrzucony z access-denied — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Inna sesja trzyma blokadę magazynu",
+        "B": "Wartość spoza typu w modelu YANG",
+        "C": "NACM nie zezwala grupie użytkownika na zapis",
+        "D": "Brak obowiązkowego węzła (type)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: NACM.",
+      "code": "Automatyzacja dostaje access-denied przy edit-config, odczyt działa."
+    },
+    {
+      "question": "Zapis odrzucony z access-denied — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Definicja typu w drzewie YANG",
+        "B": "Reguły NACM i grupa konta",
+        "C": "Lista sesji i blokad",
+        "D": "Treść błędu i model"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: NACM.",
+      "code": "Automatyzacja dostaje access-denied przy edit-config, odczyt działa."
+    },
+    {
+      "question": "Zapis odrzucony z access-denied — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "B": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "C": "Kolejka zmian, ponowienie po zwolnieniu blokady",
+        "D": "Uzupełnione dane, test validate w potoku"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: NACM.",
+      "code": "Automatyzacja dostaje access-denied przy edit-config, odczyt działa."
+    },
+    {
+      "question": "Błąd zakresu przy edycji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACM nie zezwala grupie użytkownika na zapis",
+        "B": "Brak obowiązkowego węzła (type)",
+        "C": "Inna sesja trzyma blokadę magazynu",
+        "D": "Wartość spoza typu w modelu YANG"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: zakres.",
+      "code": "edit-config z prefix-length 33 zwraca błąd od razu."
+    },
+    {
+      "question": "Błąd zakresu przy edycji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły NACM i grupa konta",
+        "B": "Treść błędu i model",
+        "C": "Lista sesji i blokad",
+        "D": "Definicja typu w drzewie YANG"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: zakres.",
+      "code": "edit-config z prefix-length 33 zwraca błąd od razu."
+    },
+    {
+      "question": "Błąd zakresu przy edycji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejka zmian, ponowienie po zwolnieniu blokady",
+        "B": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "C": "Uzupełnione dane, test validate w potoku",
+        "D": "Reguła permit dla potrzebnego modułu, reszta deny"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: zakres.",
+      "code": "edit-config z prefix-length 33 zwraca błąd od razu."
+    },
+    {
+      "question": "Validate odrzuca zmianę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wartość spoza typu w modelu YANG",
+        "B": "NACM nie zezwala grupie użytkownika na zapis",
+        "C": "Brak obowiązkowego węzła (type)",
+        "D": "Inna sesja trzyma blokadę magazynu"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: mandatory.",
+      "code": "Zmiana w candidate przechodzi edit-config, ale validate zwraca Mandatory node."
+    },
+    {
+      "question": "Validate odrzuca zmianę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść błędu i model",
+        "B": "Reguły NACM i grupa konta",
+        "C": "Definicja typu w drzewie YANG",
+        "D": "Lista sesji i blokad"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: mandatory.",
+      "code": "Zmiana w candidate przechodzi edit-config, ale validate zwraca Mandatory node."
+    },
+    {
+      "question": "Validate odrzuca zmianę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kolejka zmian, ponowienie po zwolnieniu blokady",
+        "B": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "C": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "D": "Uzupełnione dane, test validate w potoku"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: mandatory.",
+      "code": "Zmiana w candidate przechodzi edit-config, ale validate zwraca Mandatory node."
+    },
+    {
+      "question": "Dwie automatyzacje naraz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Inna sesja trzyma blokadę magazynu",
+        "B": "Brak obowiązkowego węzła (type)",
+        "C": "NACM nie zezwala grupie użytkownika na zapis",
+        "D": "Wartość spoza typu w modelu YANG"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: lock.",
+      "code": "Skrypt dostaje błąd „DS-locked by session”."
+    },
+    {
+      "question": "Dwie automatyzacje naraz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Definicja typu w drzewie YANG",
+        "B": "Lista sesji i blokad",
+        "C": "Reguły NACM i grupa konta",
+        "D": "Treść błędu i model"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: lock.",
+      "code": "Skrypt dostaje błąd „DS-locked by session”."
+    },
+    {
+      "question": "Dwie automatyzacje naraz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "B": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "C": "Kolejka zmian, ponowienie po zwolnieniu blokady",
+        "D": "Uzupełnione dane, test validate w potoku"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: lock.",
+      "code": "Skrypt dostaje błąd „DS-locked by session”."
+    },
+    {
+      "question": "Zmiana sama się wycofała — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Confirmed-commit bez potwierdzenia",
+        "B": "NACM nie zezwala grupie użytkownika na zapis",
+        "C": "Wartość spoza typu w modelu YANG",
+        "D": "Brak obowiązkowego węzła (type)"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: confirmed.",
+      "code": "Po 5 minutach konfiguracja wróciła do poprzedniej."
+    },
+    {
+      "question": "Zmiana sama się wycofała — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Definicja typu w drzewie YANG",
+        "B": "Treść błędu i model",
+        "C": "Reguły NACM i grupa konta",
+        "D": "Powiadomienia i dziennik commitów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: confirmed.",
+      "code": "Po 5 minutach konfiguracja wróciła do poprzedniej."
+    },
+    {
+      "question": "Zmiana sama się wycofała — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "B": "Potwierdzenie po testach lub świadome wycofanie",
+        "C": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "D": "Uzupełnione dane, test validate w potoku"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: confirmed.",
+      "code": "Po 5 minutach konfiguracja wróciła do poprzedniej."
+    },
+    {
+      "question": "Odcięty dostęp po zmianie ACL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACM nie zezwala grupie użytkownika na zapis",
+        "B": "Wartość spoza typu w modelu YANG",
+        "C": "Zmiana bez confirmed-commit",
+        "D": "Brak obowiązkowego węzła (type)"
+      },
+      "correct": "C",
+      "explanation": "Bezpieczna zmiana.",
+      "code": "Po zmianie ACL zarządzania nikt nie może się połączyć z routerem."
+    },
+    {
+      "question": "Odcięty dostęp po zmianie ACL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konsola, dziennik zmian",
+        "B": "Reguły NACM i grupa konta",
+        "C": "Definicja typu w drzewie YANG",
+        "D": "Treść błędu i model"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bezpieczna zmiana.",
+      "code": "Po zmianie ACL zarządzania nikt nie może się połączyć z routerem."
+    },
+    {
+      "question": "Odcięty dostęp po zmianie ACL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "B": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "C": "Uzupełnione dane, test validate w potoku",
+        "D": "Confirmed-commit z timeoutem dla ryzykownych zmian"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bezpieczna zmiana.",
+      "code": "Po zmianie ACL zarządzania nikt nie może się połączyć z routerem."
+    },
+    {
+      "question": "PUT skasował adres IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wartość spoza typu w modelu YANG",
+        "B": "Brak obowiązkowego węzła (type)",
+        "C": "PUT zastępuje cały zasób",
+        "D": "NACM nie zezwala grupie użytkownika na zapis"
+      },
+      "correct": "C",
+      "explanation": "RESTCONF.",
+      "code": "Po zmianie opisu przez RESTCONF interfejs stracił adres."
+    },
+    {
+      "question": "PUT skasował adres IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść błędu i model",
+        "B": "Treść żądania i metoda",
+        "C": "Reguły NACM i grupa konta",
+        "D": "Definicja typu w drzewie YANG"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RESTCONF.",
+      "code": "Po zmianie opisu przez RESTCONF interfejs stracił adres."
+    },
+    {
+      "question": "PUT skasował adres IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Uzupełnione dane, test validate w potoku",
+        "B": "PATCH dla częściowej zmiany",
+        "C": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "D": "Walidacja danych przed wysłaniem, poprawna wartość"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RESTCONF.",
+      "code": "Po zmianie opisu przez RESTCONF interfejs stracił adres."
+    },
+    {
+      "question": "404 dla istniejącego interfejsu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wartość spoza typu w modelu YANG",
+        "B": "Brak obowiązkowego węzła (type)",
+        "C": "NACM nie zezwala grupie użytkownika na zapis",
+        "D": "Niezakodowany „/” w kluczu"
+      },
+      "correct": "D",
+      "explanation": "RFC 8040.",
+      "code": "GET /interface=Gi0/1 zwraca 404."
+    },
+    {
+      "question": "404 dla istniejącego interfejsu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść błędu i model",
+        "B": "Definicja typu w drzewie YANG",
+        "C": "Kodowanie URI",
+        "D": "Reguły NACM i grupa konta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8040.",
+      "code": "GET /interface=Gi0/1 zwraca 404."
+    },
+    {
+      "question": "404 dla istniejącego interfejsu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Gi0%2F1 (kodowanie procentowe)",
+        "B": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "C": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "D": "Uzupełnione dane, test validate w potoku"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8040.",
+      "code": "GET /interface=Gi0/1 zwraca 404."
+    },
+    {
+      "question": "Klient nie łączy się z weryfikacją klucza — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak obowiązkowego węzła (type)",
+        "B": "Niedopasowanie algorytmów klucza hosta (ssh-rsa vs rsa-sha2)",
+        "C": "Wartość spoza typu w modelu YANG",
+        "D": "NACM nie zezwala grupie użytkownika na zapis"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium: ECDSA.",
+      "code": "ncclient z hostkey_verify=True: „no acceptable host key”."
+    },
+    {
+      "question": "Klient nie łączy się z weryfikacją klucza — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Algorytmy w known_hosts i serwera",
+        "B": "Definicja typu w drzewie YANG",
+        "C": "Treść błędu i model",
+        "D": "Reguły NACM i grupa konta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: ECDSA.",
+      "code": "ncclient z hostkey_verify=True: „no acceptable host key”."
+    },
+    {
+      "question": "Klient nie łączy się z weryfikacją klucza — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "B": "Uzupełnione dane, test validate w potoku",
+        "C": "Klucz ECDSA/Ed25519 lub nowszy klient — nie wyłączanie weryfikacji",
+        "D": "Walidacja danych przed wysłaniem, poprawna wartość"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: ECDSA.",
+      "code": "ncclient z hostkey_verify=True: „no acceptable host key”."
+    },
+    {
+      "question": "Skrypt gubi część błędów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACM nie zezwala grupie użytkownika na zapis",
+        "B": "Brak obowiązkowego węzła (type)",
+        "C": "Wartość spoza typu w modelu YANG",
+        "D": "Obsługa tylko pierwszego rpc-error"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium: count 2.",
+      "code": "Log pokazuje jeden błąd, a urządzenie zgłosiło dwa."
+    },
+    {
+      "question": "Skrypt gubi część błędów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść błędu i model",
+        "B": "Pełna odpowiedź rpc-reply",
+        "C": "Reguły NACM i grupa konta",
+        "D": "Definicja typu w drzewie YANG"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: count 2.",
+      "code": "Log pokazuje jeden błąd, a urządzenie zgłosiło dwa."
+    },
+    {
+      "question": "Skrypt gubi część błędów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "B": "Uzupełnione dane, test validate w potoku",
+        "C": "Iteracja po liście błędów",
+        "D": "Reguła permit dla potrzebnego modułu, reszta deny"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: count 2.",
+      "code": "Log pokazuje jeden błąd, a urządzenie zgłosiło dwa."
+    },
+    {
+      "question": "Model nie pasuje do wersji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Inna wersja modułu na urządzeniu",
+        "B": "NACM nie zezwala grupie użytkownika na zapis",
+        "C": "Wartość spoza typu w modelu YANG",
+        "D": "Brak obowiązkowego węzła (type)"
+      },
+      "correct": "A",
+      "explanation": "Wersje modeli.",
+      "code": "Zapytanie o węzeł natywnego modelu zwraca unknown-element."
+    },
+    {
+      "question": "Model nie pasuje do wersji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Definicja typu w drzewie YANG",
+        "B": "Treść błędu i model",
+        "C": "Reguły NACM i grupa konta",
+        "D": "yang-library urządzenia"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wersje modeli.",
+      "code": "Zapytanie o węzeł natywnego modelu zwraca unknown-element."
+    },
+    {
+      "question": "Model nie pasuje do wersji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "B": "Wybór modelu według yang-library, testy na wersjach",
+        "C": "Uzupełnione dane, test validate w potoku",
+        "D": "Walidacja danych przed wysłaniem, poprawna wartość"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wersje modeli.",
+      "code": "Zapytanie o węzeł natywnego modelu zwraca unknown-element."
+    },
+    {
+      "question": "enabled, a łącze nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACM nie zezwala grupie użytkownika na zapis",
+        "B": "Wartość spoza typu w modelu YANG",
+        "C": "Brak obowiązkowego węzła (type)",
+        "D": "Konfiguracja ≠ stan operacyjny"
+      },
+      "correct": "D",
+      "explanation": "rw vs ro.",
+      "code": "Konfiguracja enabled=true, użytkownicy bez sieci."
+    },
+    {
+      "question": "enabled, a łącze nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Definicja typu w drzewie YANG",
+        "B": "Reguły NACM i grupa konta",
+        "C": "oper-status w danych operacyjnych",
+        "D": "Treść błędu i model"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. rw vs ro.",
+      "code": "Konfiguracja enabled=true, użytkownicy bez sieci."
+    },
+    {
+      "question": "enabled, a łącze nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Monitoring stanu, nie tylko konfiguracji",
+        "B": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "C": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "D": "Uzupełnione dane, test validate w potoku"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. rw vs ro.",
+      "code": "Konfiguracja enabled=true, użytkownicy bez sieci."
+    },
+    {
+      "question": "Lawina telemetrii — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wartość spoza typu w modelu YANG",
+        "B": "NACM nie zezwala grupie użytkownika na zapis",
+        "C": "Brak obowiązkowego węzła (type)",
+        "D": "Subskrypcja on-change dla danych zmieniających się ciągle"
+      },
+      "correct": "D",
+      "explanation": "gNMI.",
+      "code": "Kolektor zalany aktualizacjami liczników co milisekundę."
+    },
+    {
+      "question": "Lawina telemetrii — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Definicja typu w drzewie YANG",
+        "B": "Reguły NACM i grupa konta",
+        "C": "Typ subskrypcji",
+        "D": "Treść błędu i model"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. gNMI.",
+      "code": "Kolektor zalany aktualizacjami liczników co milisekundę."
+    },
+    {
+      "question": "Lawina telemetrii — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "sample dla liczników, on-change dla stanów",
+        "B": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "C": "Uzupełnione dane, test validate w potoku",
+        "D": "Walidacja danych przed wysłaniem, poprawna wartość"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. gNMI.",
+      "code": "Kolektor zalany aktualizacjami liczników co milisekundę."
+    },
+    {
+      "question": "Zdarzenie zauważone po minucie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACM nie zezwala grupie użytkownika na zapis",
+        "B": "Odpytywanie co 60 s",
+        "C": "Wartość spoza typu w modelu YANG",
+        "D": "Brak obowiązkowego węzła (type)"
+      },
+      "correct": "B",
+      "explanation": "Push vs pull.",
+      "code": "Awaria łącza widoczna w monitoringu dopiero po 60 s."
+    },
+    {
+      "question": "Zdarzenie zauważone po minucie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Definicja typu w drzewie YANG",
+        "B": "Interwał odpytywania",
+        "C": "Reguły NACM i grupa konta",
+        "D": "Treść błędu i model"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Push vs pull.",
+      "code": "Awaria łącza widoczna w monitoringu dopiero po 60 s."
+    },
+    {
+      "question": "Zdarzenie zauważone po minucie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Telemetria on-change dla stanu łączy",
+        "B": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "C": "Uzupełnione dane, test validate w potoku",
+        "D": "Reguła permit dla potrzebnego modułu, reszta deny"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Push vs pull.",
+      "code": "Awaria łącza widoczna w monitoringu dopiero po 60 s."
+    },
+    {
+      "question": "curl -k w skryptach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wartość spoza typu w modelu YANG",
+        "B": "Brak obowiązkowego węzła (type)",
+        "C": "Wyłączona weryfikacja certyfikatu",
+        "D": "NACM nie zezwala grupie użytkownika na zapis"
+      },
+      "correct": "C",
+      "explanation": "TLS.",
+      "code": "Skrypty RESTCONF używają curl -k."
+    },
+    {
+      "question": "curl -k w skryptach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły NACM i grupa konta",
+        "B": "Treść błędu i model",
+        "C": "Definicja typu w drzewie YANG",
+        "D": "Przegląd skryptów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. TLS.",
+      "code": "Skrypty RESTCONF używają curl -k."
+    },
+    {
+      "question": "curl -k w skryptach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "B": "Zaufane CA lub przypięty certyfikat (--cacert)",
+        "C": "Uzupełnione dane, test validate w potoku",
+        "D": "Walidacja danych przed wysłaniem, poprawna wartość"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. TLS.",
+      "code": "Skrypty RESTCONF używają curl -k."
+    },
+    {
+      "question": "Konto admin w automatyzacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACM nie zezwala grupie użytkownika na zapis",
+        "B": "Wartość spoza typu w modelu YANG",
+        "C": "Brak obowiązkowego węzła (type)",
+        "D": "Nadmiarowe uprawnienia"
+      },
+      "correct": "D",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Skrypt odczytu używa konta z pełnym zapisem."
+    },
+    {
+      "question": "Konto admin w automatyzacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły NACM konta",
+        "B": "Definicja typu w drzewie YANG",
+        "C": "Reguły NACM i grupa konta",
+        "D": "Treść błędu i model"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najmniejsze uprawnienia.",
+      "code": "Skrypt odczytu używa konta z pełnym zapisem."
+    },
+    {
+      "question": "Konto admin w automatyzacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "B": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "C": "Osobne konto tylko do odczytu",
+        "D": "Uzupełnione dane, test validate w potoku"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najmniejsze uprawnienia.",
+      "code": "Skrypt odczytu używa konta z pełnym zapisem."
+    },
+    {
+      "question": "Zmiana bez śladu w systemie zmian — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wartość spoza typu w modelu YANG",
+        "B": "NACM nie zezwala grupie użytkownika na zapis",
+        "C": "Nieautoryzowana zmiana lub dryf",
+        "D": "Brak obowiązkowego węzła (type)"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium: powiadomienia.",
+      "code": "SIEM pokazuje netconf-config-change bez numeru wniosku."
+    },
+    {
+      "question": "Zmiana bez śladu w systemie zmian — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Definicja typu w drzewie YANG",
+        "B": "Korelacja powiadomień z wnioskami",
+        "C": "Reguły NACM i grupa konta",
+        "D": "Treść błędu i model"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Laboratorium: powiadomienia.",
+      "code": "SIEM pokazuje netconf-config-change bez numeru wniosku."
+    },
+    {
+      "question": "Zmiana bez śladu w systemie zmian — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert na zmiany bez CHG",
+        "B": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "C": "Uzupełnione dane, test validate w potoku",
+        "D": "Walidacja danych przed wysłaniem, poprawna wartość"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Laboratorium: powiadomienia.",
+      "code": "SIEM pokazuje netconf-config-change bez numeru wniosku."
+    },
+    {
+      "question": "RESTCONF bez candidate — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACM nie zezwala grupie użytkownika na zapis",
+        "B": "Wartość spoza typu w modelu YANG",
+        "C": "Brak obowiązkowego węzła (type)",
+        "D": "RESTCONF zapisuje od razu do running"
+      },
+      "correct": "D",
+      "explanation": "RFC 8040.",
+      "code": "Zespół chce testować zmianę przed zatwierdzeniem przez RESTCONF."
+    },
+    {
+      "question": "RESTCONF bez candidate — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść błędu i model",
+        "B": "Definicja typu w drzewie YANG",
+        "C": "Reguły NACM i grupa konta",
+        "D": "Możliwości protokołu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RFC 8040.",
+      "code": "Zespół chce testować zmianę przed zatwierdzeniem przez RESTCONF."
+    },
+    {
+      "question": "RESTCONF bez candidate — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NETCONF z candidate i confirmed-commit dla ryzykownych zmian",
+        "B": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "C": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "D": "Uzupełnione dane, test validate w potoku"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RFC 8040.",
+      "code": "Zespół chce testować zmianę przed zatwierdzeniem przez RESTCONF."
+    },
+    {
+      "question": "Java ufa wszystkim certyfikatom — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak obowiązkowego węzła (type)",
+        "B": "NACM nie zezwala grupie użytkownika na zapis",
+        "C": "Wyłączona weryfikacja TLS",
+        "D": "Wartość spoza typu w modelu YANG"
+      },
+      "correct": "C",
+      "explanation": "Java.",
+      "code": "Klient Java ma TrustManager akceptujący każdy certyfikat."
+    },
+    {
+      "question": "Java ufa wszystkim certyfikatom — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły NACM i grupa konta",
+        "B": "Kod klienta",
+        "C": "Treść błędu i model",
+        "D": "Definicja typu w drzewie YANG"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "Klient Java ma TrustManager akceptujący każdy certyfikat."
+    },
+    {
+      "question": "Java ufa wszystkim certyfikatom — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Truststore z CA urządzeń",
+        "B": "Uzupełnione dane, test validate w potoku",
+        "C": "Walidacja danych przed wysłaniem, poprawna wartość",
+        "D": "Reguła permit dla potrzebnego modułu, reszta deny"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "Klient Java ma TrustManager akceptujący każdy certyfikat."
+    },
+    {
+      "question": "Różne modele u różnych producentów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "NACM nie zezwala grupie użytkownika na zapis",
+        "B": "Modele natywne zamiast neutralnych",
+        "C": "Wartość spoza typu w modelu YANG",
+        "D": "Brak obowiązkowego węzła (type)"
+      },
+      "correct": "B",
+      "explanation": "OpenConfig.",
+      "code": "Kolektor ma osobny kod dla każdego producenta."
+    },
+    {
+      "question": "Różne modele u różnych producentów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Definicja typu w drzewie YANG",
+        "B": "Reguły NACM i grupa konta",
+        "C": "Treść błędu i model",
+        "D": "Obsługiwane modele"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. OpenConfig.",
+      "code": "Kolektor ma osobny kod dla każdego producenta."
+    },
+    {
+      "question": "Różne modele u różnych producentów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła permit dla potrzebnego modułu, reszta deny",
+        "B": "Uzupełnione dane, test validate w potoku",
+        "C": "OpenConfig tam, gdzie wspierany",
+        "D": "Walidacja danych przed wysłaniem, poprawna wartość"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. OpenConfig.",
+      "code": "Kolektor ma osobny kod dla każdego producenta."
+    },
+    {
+      "question": "Na jakim porcie działa NETCONF przez SSH?",
+      "options": {
+        "A": "443",
+        "B": "830",
+        "C": "22",
+        "D": "161"
+      },
+      "correct": "B",
+      "explanation": "RFC 6242."
+    },
+    {
+      "question": "Jaki format danych używa NETCONF?",
+      "options": {
+        "A": "XML",
+        "B": "protobuf",
+        "C": "YAML",
+        "D": "CSV"
+      },
+      "correct": "A",
+      "explanation": "RFC 6241."
+    },
+    {
+      "question": "Jakie kodowanie JSON dla danych YANG opisuje RFC 7951?",
+      "options": {
+        "A": "Tylko XML",
+        "B": "Base64",
+        "C": "Brak prefiksów",
+        "D": "Prefiksy nazw modułów i listy jako tablice"
+      },
+      "correct": "D",
+      "explanation": "„ietf-ip:ipv4”."
+    },
+    {
+      "question": "Co oznacza „rw” w drzewie YANG?",
+      "options": {
+        "A": "Klucz listy",
+        "B": "Węzeł obowiązkowy",
+        "C": "Dane konfiguracyjne",
+        "D": "Dane tylko do odczytu"
+      },
+      "correct": "C",
+      "explanation": "config true."
+    },
+    {
+      "question": "Do czego służy augment w YANG?",
+      "options": {
+        "A": "Usuwa węzły",
+        "B": "Dodaje węzły do drzewa innego modułu",
+        "C": "Tworzy klucz listy",
+        "D": "Szyfruje dane"
+      },
+      "correct": "B",
+      "explanation": "ietf-ip → ietf-interfaces."
+    },
+    {
+      "question": "Który magazyn NETCONF jest brudnopisem do zatwierdzenia?",
+      "options": {
+        "A": "running",
+        "B": "startup",
+        "C": "candidate",
+        "D": "operational"
+      },
+      "correct": "C",
+      "explanation": "Datastores."
+    },
+    {
+      "question": "Co robi confirmed-commit bez potwierdzenia?",
+      "options": {
+        "A": "Po upływie czasu wycofuje zmianę",
+        "B": "Nic",
+        "C": "Zapisuje do startup",
+        "D": "Blokuje sesję"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium: 5 s."
+    },
+    {
+      "question": "Jaki błąd zwrócił NACM przed dodaniem reguły?",
+      "options": {
+        "A": "invalid-value",
+        "B": "lock-denied",
+        "C": "data-missing",
+        "D": "access-denied"
+      },
+      "correct": "D",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki błąd zwróciło validate przy braku węzła type?",
+      "options": {
+        "A": "Mandatory node „type” instance does not exist",
+        "B": "Range error",
+        "C": "Access denied",
+        "D": "Lock denied"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Która metoda RESTCONF scala zmiany częściowe?",
+      "options": {
+        "A": "GET",
+        "B": "PATCH",
+        "C": "POST",
+        "D": "PUT"
+      },
+      "correct": "B",
+      "explanation": "Merge."
+    },
+    {
+      "question": "Która metoda RESTCONF zastępuje cały zasób?",
+      "options": {
+        "A": "PATCH",
+        "B": "OPTIONS",
+        "C": "GET",
+        "D": "PUT"
+      },
+      "correct": "D",
+      "explanation": "Replace."
+    },
+    {
+      "question": "Jaki kod HTTP zwróciła brama dla prefix-length 33?",
+      "options": {
+        "A": "204",
+        "B": "404",
+        "C": "400",
+        "D": "500"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium."
+    },
+    {
+      "question": "Jaki kod HTTP oznacza udany PATCH bez treści?",
+      "options": {
+        "A": "202",
+        "B": "201",
+        "C": "204",
+        "D": "200"
+      },
+      "correct": "C",
+      "explanation": "No Content."
+    },
+    {
+      "question": "Jak zakodować klucz Gi0/1 w URI RESTCONF?",
+      "options": {
+        "A": "Gi0%2F1",
+        "B": "Gi0/1",
+        "C": "Gi0%201",
+        "D": "Gi0-1"
+      },
+      "correct": "A",
+      "explanation": "Kodowanie procentowe."
+    },
+    {
+      "question": "Gdzie klient odkrywa katalog główny RESTCONF?",
+      "options": {
+        "A": "/yang",
+        "B": "/api",
+        "C": "/restconf.json",
+        "D": "/.well-known/host-meta"
+      },
+      "correct": "D",
+      "explanation": "RFC 8040."
+    },
+    {
+      "question": "Co opisuje RFC 8341?",
+      "options": {
+        "A": "gNMI",
+        "B": "NACM — kontrolę dostępu NETCONF/RESTCONF",
+        "C": "YANG 1.1",
+        "D": "RESTCONF"
+      },
+      "correct": "B",
+      "explanation": "NACM."
+    },
+    {
+      "question": "Jakiego transportu używa gNMI?",
+      "options": {
+        "A": "SNMP",
+        "B": "Telnet",
+        "C": "gRPC (HTTP/2) z protobuf",
+        "D": "SMTP"
+      },
+      "correct": "C",
+      "explanation": "Telemetria."
+    },
+    {
+      "question": "Czym różni się on-change od sample w telemetrii?",
+      "options": {
+        "A": "Niczym",
+        "B": "On-change wysyła przy zmianie, sample okresowo",
+        "C": "On-change to SNMP",
+        "D": "Sample tylko przy zmianie"
+      },
+      "correct": "B",
+      "explanation": "Subskrypcje."
+    },
+    {
+      "question": "Ile capabilities ogłosił serwer w laboratorium?",
+      "options": {
+        "A": "0",
+        "B": "3",
+        "C": "100",
+        "D": "28"
+      },
+      "correct": "D",
+      "explanation": "Hello."
+    },
+    {
+      "question": "Czym są modele OpenConfig?",
+      "options": {
+        "A": "Modelami YANG neutralnymi wobec producentów",
+        "B": "Protokołem transportu",
+        "C": "Formatem logów",
+        "D": "Typem kabla"
+      },
+      "correct": "A",
+      "explanation": "OpenConfig."
+    },
+    {
+      "question": "Jaki jest klucz listy interface?",
+      "options": {
+        "A": "description",
+        "B": "name",
+        "C": "type",
+        "D": "if-index"
+      },
+      "correct": "B",
+      "explanation": "[name].",
+      "code": "Drzewo YANG z laboratorium:\nmodule: ietf-interfaces\n  +--rw interfaces\n  |  +--rw interface* [name]\n  |     +--rw name                        string\n  |     +--rw description?                string\n  |     +--rw type                        identityref\n  |     +--rw enabled?                    boolean\n  |     +--ro oper-status                 enumeration\n  |     +--ro statistics\n  |     |  +--ro in-octets?            yang:counter64\n  |     |  +--ro in-errors?            yang:counter32\nWskaż klucz listy, węzły konfiguracyjne i operacyjne oraz węzeł obowiązkowy. Dlaczego interfejs bez type przeszedł edit-config do candidate, a odpadł na validate?"
+    },
+    {
+      "question": "Kiedy wykrywany jest brak węzła mandatory w candidate?",
+      "options": {
+        "A": "Przy validate/commit",
+        "B": "Przy lock",
+        "C": "Przy edit-config",
+        "D": "Nigdy"
+      },
+      "correct": "A",
+      "explanation": "Laboratorium.",
+      "code": "Drzewo YANG z laboratorium:\nmodule: ietf-interfaces\n  +--rw interfaces\n  |  +--rw interface* [name]\n  |     +--rw name                        string\n  |     +--rw description?                string\n  |     +--rw type                        identityref\n  |     +--rw enabled?                    boolean\n  |     +--ro oper-status                 enumeration\n  |     +--ro statistics\n  |     |  +--ro in-octets?            yang:counter64\n  |     |  +--ro in-errors?            yang:counter32\nWskaż klucz listy, węzły konfiguracyjne i operacyjne oraz węzeł obowiązkowy. Dlaczego interfejs bez type przeszedł edit-config do candidate, a odpadł na validate?"
+    },
+    {
+      "question": "Której operacji NETCONF odpowiada PATCH?",
+      "options": {
+        "A": "edit-config z replace",
+        "B": "get-config",
+        "C": "delete-config",
+        "D": "edit-config z merge"
+      },
+      "correct": "D",
+      "explanation": "RFC 8040.",
+      "code": "Wyniki RESTCONF z laboratorium:\nGET /restconf/data/ietf-interfaces:interfaces              → 200\nPATCH …/interface=Gi0%2F1 (opis)                           → 204\nGET …/interface=Gi0%2F1                                    → 200\nPUT …/interface=Gi0%2F5 (prefix-length 33)                 → 400\nPUT …/interface=Gi0%2F5 (poprawny)                         → 204\nDELETE …/interface=Gi0%2F5                                 → 204\nDELETE …/interface=Gi0%2F9 (nie istnieje)                  → 404\nGET …/interface=Gi0%2F9                                    → 404\nGET bez uwierzytelnienia                                   → 401\nZmapuj każdą metodę na operację NETCONF i wyjaśnij kody."
+    },
+    {
+      "question": "Jaki kod dla usunięcia nieistniejącego elementu?",
+      "options": {
+        "A": "204",
+        "B": "200",
+        "C": "404",
+        "D": "500"
+      },
+      "correct": "C",
+      "explanation": "data-missing.",
+      "code": "Wyniki RESTCONF z laboratorium:\nGET /restconf/data/ietf-interfaces:interfaces              → 200\nPATCH …/interface=Gi0%2F1 (opis)                           → 204\nGET …/interface=Gi0%2F1                                    → 200\nPUT …/interface=Gi0%2F5 (prefix-length 33)                 → 400\nPUT …/interface=Gi0%2F5 (poprawny)                         → 204\nDELETE …/interface=Gi0%2F5                                 → 204\nDELETE …/interface=Gi0%2F9 (nie istnieje)                  → 404\nGET …/interface=Gi0%2F9                                    → 404\nGET bez uwierzytelnienia                                   → 401\nZmapuj każdą metodę na operację NETCONF i wyjaśnij kody."
+    },
+    {
+      "question": "Jak zakodować „/” w kluczu?",
+      "options": {
+        "A": "//",
+        "B": "%2F",
+        "C": "%20",
+        "D": "\\/"
+      },
+      "correct": "B",
+      "explanation": "URI.",
+      "code": "Zbuduj URI RESTCONF do adresu IPv4 interfejsu Gi0/2 (moduł ietf-ip augmentuje interfejs). Dlaczego klucz trzeba zakodować i jak wygląda treść PATCH zmieniająca enabled na false?"
+    },
+    {
+      "question": "Jaki prefiks ma węzeł ipv4 w JSON?",
+      "options": {
+        "A": "iana-if-type:",
+        "B": "brak",
+        "C": "ietf-interfaces:",
+        "D": "ietf-ip:"
+      },
+      "correct": "D",
+      "explanation": "RFC 7951.",
+      "code": "Zbuduj URI RESTCONF do adresu IPv4 interfejsu Gi0/2 (moduł ietf-ip augmentuje interfejs). Dlaczego klucz trzeba zakodować i jak wygląda treść PATCH zmieniająca enabled na false?"
+    },
+    {
+      "question": "Która warstwa wykrywa nakładające się podsieci?",
+      "options": {
+        "A": "Walidacja polityki w potoku (np. Batfish)",
+        "B": "Typ YANG",
+        "C": "validate NETCONF",
+        "D": "NACM"
+      },
+      "correct": "A",
+      "explanation": "Semantyka.",
+      "code": "Laboratorium zwróciło dwa różne błędy dla dwóch złych zmian: prefix-length 33 → „Unsatisfied range - value \"33\" is out of the allowed range.”, brak type → „Mandatory node \"type\" instance does not exist.”. Wyjaśnij warstwy walidacji i co jeszcze warto walidować przed wysłaniem."
+    },
+    {
+      "question": "Kiedy wykrywany jest błąd zakresu?",
+      "options": {
+        "A": "Przy unlock",
+        "B": "Przy restarcie",
+        "C": "Przy edit-config",
+        "D": "Przy commit"
+      },
+      "correct": "C",
+      "explanation": "Laboratorium.",
+      "code": "Laboratorium zwróciło dwa różne błędy dla dwóch złych zmian: prefix-length 33 → „Unsatisfied range - value \"33\" is out of the allowed range.”, brak type → „Mandatory node \"type\" instance does not exist.”. Wyjaśnij warstwy walidacji i co jeszcze warto walidować przed wysłaniem."
+    },
+    {
+      "question": "Jaki typ blokady to lock w NETCONF?",
+      "options": {
+        "A": "Optymistyczna z wersją",
+        "B": "Na pojedynczy węzeł",
+        "C": "Pesymistyczna na magazyn danych",
+        "D": "Brak blokady"
+      },
+      "correct": "C",
+      "explanation": "Datastore lock.",
+      "code": "Sesja A zablokowała candidate, sesja B próbowała edytować: „Module \"ietf-interfaces\" is DS-locked by session 46.”. Porównaj to z blokadami w bazach danych i zaproponuj zachowanie automatyzacji."
+    },
+    {
+      "question": "Co zrobić przy lock-denied?",
+      "options": {
+        "A": "kill-session cudzej sesji od razu",
+        "B": "Zignorować",
+        "C": "Pisać do running bez blokady",
+        "D": "Ponowić z odczekaniem i limitem"
+      },
+      "correct": "D",
+      "explanation": "Współbieżność.",
+      "code": "Sesja A zablokowała candidate, sesja B próbowała edytować: „Module \"ietf-interfaces\" is DS-locked by session 46.”. Porównaj to z blokadami w bazach danych i zaproponuj zachowanie automatyzacji."
+    },
+    {
+      "question": "Po ilu sekundach od zmiany nastąpiło wycofanie?",
+      "options": {
+        "A": "0 s",
+        "B": "ok. 5 s",
+        "C": "60 s",
+        "D": "300 s"
+      },
+      "correct": "B",
+      "explanation": "Laboratorium.",
+      "code": "Oś czasu z laboratorium (sekundy od pierwszego commitu): powiadomienie o zmianie po confirmed-commit 1,01 s, powiadomienie o wycofaniu 6 s, timeout = 5 s. Wyjaśnij mechanizm i podaj dwa przykłady zmian, dla których confirmed-commit jest obowiązkowy."
+    },
+    {
+      "question": "Kiedy confirmed-commit jest szczególnie ważny?",
+      "options": {
+        "A": "Przy zmianach mogących odciąć zarządzanie",
+        "B": "Przy zmianie opisu",
+        "C": "Przy odczycie",
+        "D": "Nigdy"
+      },
+      "correct": "A",
+      "explanation": "ACL.",
+      "code": "Oś czasu z laboratorium (sekundy od pierwszego commitu): powiadomienie o zmianie po confirmed-commit 1,01 s, powiadomienie o wycofaniu 6 s, timeout = 5 s. Wyjaśnij mechanizm i podaj dwa przykłady zmian, dla których confirmed-commit jest obowiązkowy."
+    },
+    {
+      "question": "Jaka wartość domyślna zapisu jest bezpieczna?",
+      "options": {
+        "A": "read-default deny i write-default permit",
+        "B": "write-default permit",
+        "C": "brak NACM",
+        "D": "write-default deny"
+      },
+      "correct": "D",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "NACM w laboratorium: read-default permit, write-default deny, grupa netops z regułą permit dla modułu ietf-interfaces. Zaprojektuj NACM dla trzech kont: monitoring (tylko odczyt, bez kluczy i haseł), automatyzacja interfejsów, administratorzy."
+    },
+    {
+      "question": "Co ukryć przed kontem monitoringu?",
+      "options": {
+        "A": "Liczniki interfejsów",
+        "B": "Opisy",
+        "C": "Magazyny kluczy i hasła",
+        "D": "Stan łączy"
+      },
+      "correct": "C",
+      "explanation": "NACM.",
+      "code": "NACM w laboratorium: read-default permit, write-default deny, grupa netops z regułą permit dla modułu ietf-interfaces. Zaprojektuj NACM dla trzech kont: monitoring (tylko odczyt, bez kluczy i haseł), automatyzacja interfejsów, administratorzy."
+    },
+    {
+      "question": "Ile wartości w jednym cyklu odpytywania?",
+      "options": {
+        "A": "24 000",
+        "B": "240 000",
+        "C": "480",
+        "D": "2 400 000"
+      },
+      "correct": "B",
+      "explanation": "500 × 48 × 10.",
+      "code": "Monitoring 500 urządzeń po 48 interfejsów, 10 liczników na interfejs. Ile wartości zbiera jedno odpytanie SNMP? Przy odpytywaniu co 60 s jaki jest średni i maksymalny czas wykrycia awarii łącza? Co daje telemetria on-change dla stanu łącza i sample co 10 s dla liczników?"
+    },
+    {
+      "question": "Średni czas wykrycia przy odpytywaniu co 60 s?",
+      "options": {
+        "A": "30 s",
+        "B": "0 s",
+        "C": "60 s",
+        "D": "120 s"
+      },
+      "correct": "A",
+      "explanation": "Połowa interwału.",
+      "code": "Monitoring 500 urządzeń po 48 interfejsów, 10 liczników na interfejs. Ile wartości zbiera jedno odpytanie SNMP? Przy odpytywaniu co 60 s jaki jest średni i maksymalny czas wykrycia awarii łącza? Co daje telemetria on-change dla stanu łącza i sample co 10 s dla liczników?"
+    },
+    {
+      "question": "Dlaczego „ipv4” ma prefiks „ietf-ip:”?",
+      "options": {
+        "A": "Bo to IPv4",
+        "B": "Wymaga tego HTTP",
+        "C": "To błąd",
+        "D": "Pochodzi z innego modułu (augment)"
+      },
+      "correct": "D",
+      "explanation": "RFC 7951.",
+      "code": "Odpowiedź RESTCONF z laboratorium:\n{ \"ietf-interfaces:interface\": [ { \"name\": \"Gi0/1\", \"description\": \"WAN-A obwod LDZ-4411 (RESTCONF)\", \"enabled\": true, \"type\": \"iana-if-type:ethernetCsmacd\", \"ietf-ip:ipv4\": { \"address\": [ { \"ip\": \"192.0.2.1\", \"prefix-length\": 30 } ] } } ] }\nWyjaśnij elementy kodowania RFC 7951 i zaprojektuj rekordy Javy do jej odwzorowania (Jackson)."
+    },
+    {
+      "question": "Jak zakodowana jest lista z jednym elementem?",
+      "options": {
+        "A": "Jako liczba",
+        "B": "Jako tablica",
+        "C": "Jako napis",
+        "D": "Jako obiekt"
+      },
+      "correct": "B",
+      "explanation": "RFC 7951.",
+      "code": "Odpowiedź RESTCONF z laboratorium:\n{ \"ietf-interfaces:interface\": [ { \"name\": \"Gi0/1\", \"description\": \"WAN-A obwod LDZ-4411 (RESTCONF)\", \"enabled\": true, \"type\": \"iana-if-type:ethernetCsmacd\", \"ietf-ip:ipv4\": { \"address\": [ { \"ip\": \"192.0.2.1\", \"prefix-length\": 30 } ] } } ] }\nWyjaśnij elementy kodowania RFC 7951 i zaprojektuj rekordy Javy do jej odwzorowania (Jackson)."
+    },
+    {
+      "question": "Którym protokołem robić zmiany mogące odciąć dostęp?",
+      "options": {
+        "A": "Telnet",
+        "B": "SNMP SET",
+        "C": "NETCONF z confirmed-commit",
+        "D": "RESTCONF PUT"
+      },
+      "correct": "C",
+      "explanation": "Bezpieczna zmiana.",
+      "code": "Zespół Java buduje usługę zmieniającą opisy i stan interfejsów na 200 urządzeniach z RESTCONF i NETCONF. Zaprojektuj ją: protokół dla jakich zmian, bezpieczeństwo, obsługa błędów, wycofanie, korelacja z procesem zmian."
+    },
+    {
+      "question": "Jak przygotować wycofanie dla zmian RESTCONF?",
+      "options": {
+        "A": "Zapisać stan przed zmianą i odtworzyć go",
+        "B": "Wyłączyć NACM",
+        "C": "Nie da się",
+        "D": "Restart urządzenia"
+      },
+      "correct": "A",
+      "explanation": "Rollback.",
+      "code": "Zespół Java buduje usługę zmieniającą opisy i stan interfejsów na 200 urządzeniach z RESTCONF i NETCONF. Zaprojektuj ją: protokół dla jakich zmian, bezpieczeństwo, obsługa błędów, wycofanie, korelacja z procesem zmian."
+    }
+  ]
 }
