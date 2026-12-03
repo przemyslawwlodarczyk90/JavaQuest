@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Szyfrowanie w spoczynku i w tranzycie: przed kim właściwie chronimy?",
+      "body": "„Dane są szyfrowane” to jedno z najczęstszych i najmniej precyzyjnych zdań w dokumentacji bezpieczeństwa. Szyfrowanie dysku chroni przed kradzieżą laptopa, ale nie przed nikim, kto ma dostęp do działającego systemu. Szyfrowanie bazy (TDE) chroni pliki i kopie, ale administrator bazy i aplikacja z SQL injection widzą dane jawnie. Szyfrowanie na poziomie kolumny lub aplikacji chroni nawet przed administratorem bazy — za cenę złożoności i wydajności. A TLS do bazy bez weryfikacji certyfikatu szyfruje, ale nie chroni przed podstawionym serwerem. Każda warstwa odpowiada na inne zagrożenie i trzeba umieć je dobrać.\n\nLekcja: warstwy szyfrowania w spoczynku (dysk/wolumin, TDE bazy, kolumna, aplikacja), szyfrowanie kopertowe (envelope encryption: KEK w KMS, DEK przy danych), kontekst szyfrowania, rotacja i crypto-shredding, szyfrowanie połączeń z bazą i kolejką (sslmode, verify-full), tokenizacja i maskowanie w zarysie (17/06), dobór metody do klasyfikacji danych. Build Lab: PostgreSQL 18.6 w Dockerze z TLS (CA i certyfikat z keytool), JDBC w czterech trybach sslmode, pgcrypto z kluczem w zapytaniu, LocalStack KMS: GenerateDataKey z kontekstem, kolumna PESEL szyfrowana AES-GCM w aplikacji Java, widok administratora vs aplikacji, ReEncrypt i wyłączenie klucza. Mapowanie: Security+ SY0-801 domena 1 i 3 (szyfrowanie danych w stanach: at rest, in transit, in use; poziomy: dysk, partycja, plik, wolumin, baza, rekord), CySA+, ochrona danych osobowych (RODO art. 32).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Warstwy szyfrowania w spoczynku",
+      "body": "Dysk/wolumin (BitLocker, LUKS, szyfrowanie EBS/dysków chmurowych): przezroczyste dla systemu — chroni przed kradzieżą nośnika, utylizacją dysku, dostępem do kopii migawkowych spoza konta; nie chroni przed nikim, kto ma dostęp do działającego systemu. TDE (Transparent Data Encryption: SQL Server, Oracle, MySQL/InnoDB, rozszerzenia dla PostgreSQL): szyfruje pliki danych i logi bazy, odszyfrowuje przy odczycie — chroni pliki, kopie zapasowe i repliki na nośniku; administrator i zapytania widzą dane jawnie. Szyfrowanie kolumny w bazie (pgcrypto, Always Encrypted w SQL Server): baza przechowuje szyfrogram; w wariancie serwerowym (pgcrypto) klucz trafia do bazy w zapytaniu. Szyfrowanie aplikacyjne (po stronie klienta): aplikacja szyfruje przed wysłaniem — baza, kopie, logi bazy i administrator widzą tylko szyfrogram; kosztem jest utrata wyszukiwania i sortowania po polu (blind index, 17/01, 17/03) i konieczność zarządzania kluczami w aplikacji.\n\nTrzeci stan danych — w użyciu (in use) — chronią enklawy i poufne obliczenia (Intel TDX, AMD SEV-SNP, AWS Nitro Enclaves); to temat rozdziału o chmurze.",
+      "code": null,
+      "image": "netsec/ns17-05-1.svg",
+      "imageAlt": "Warstwy szyfrowania w spoczynku. Dysk / wolumin: kradzież nośnika: przezroczyste: admin widzi dane. TDE / kopie: pliki, kopie, repliki: klucz w bazie/KMS: zapytania widzą dane. Kolumna / aplikacja: także przed adminem: klucz w KMS: koszt: wyszukiwanie. Każda warstwa chroni przed innym zagrożeniem — dobieraj do klasyfikacji danych."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Sejf w sejfie i sejf na klucze",
+      "body": "Szyfrowanie dysku to zamknięty budynek: chroni przed kimś, kto wyniesie szafę, ale nie przed pracownikiem w środku. TDE to zamykana szafa w budynku, którą otwiera każdy uprawniony urzędnik. Szyfrowanie aplikacyjne to koperty zalakowane przez nadawcę — urzędnik przenosi je i archiwizuje, ale nie może przeczytać. Szyfrowanie kopertowe to klucze do kopert (DEK) trzymane w małych sejfikach obok kopert, a klucz do sejfików (KEK) w banku (KMS), który wydaje go tylko upoważnionym, zapisuje każde użycie i może go zablokować — wtedy wszystkie koperty stają się bezużyteczne jednocześnie (crypto-shredding).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Build Lab: co widzi administrator, a co aplikacja",
+      "body": "Tabela klient z kolumną pesel_ct (nonce 12 B + szyfrogram + tag), zaszyfrowaną w aplikacji AES-256-GCM kluczem danych (DEK) z KMS; AAD = „klient|pesel|<id>”. Administrator bazy (SELECT w psql, kopia zapasowa, replika):\n1001 | Kowalska | 0278748e1f8515c614ce005934ec088f9b5eacc0…\n1002 | Nowak | 09b07367d02fc25a172162f23d8d83eef669bfc9…\n1003 | Wiśniewski | 16328f46a760e1c4160d4c37baa5cd69d6ecfc00…\n\nAplikacja (po jednym wywołaniu KMS Decrypt dla klucza danych — wywołań przy odczycie: 1): 1001=85010112345, 1002=92072254321, 1003=78123099887.\n\nKlucz danych: 32 B w jawnej postaci tylko w pamięci aplikacji (wyzerowany po użyciu), w bazie tylko jego zaszyfrowana kopia (blob 116 B, tabela dek). Klucz główny (KEK c4d2171b…) nigdy nie opuszcza KMS. Szyfrowanie trzech wierszy: 11 ms. Dla porównania pgcrypto (szyfrowanie po stronie serwera) — log PostgreSQL z log_statement=all:\nLOG:  execute <unnamed>: INSERT INTO klient_pgc VALUES (1, pgp_sym_encrypt('85010112345', 'Tajny-Klucz-Kolumny'))\nKlucz kolumny trafił w jawnej postaci do logu serwera (a stamtąd do systemu logów, SIEM, kopii).",
+      "code": null,
+      "image": "netsec/ns17-05-2.svg",
+      "imageAlt": "Lab: widok administratora i aplikacji. Administrator: pesel_ct: szyfrogram: kopie i repliki też: tabela dek: bloby. Aplikacja: 1 × KMS Decrypt (DEK): AES-GCM + AAD wiersza: PESEL jawnie. pgcrypto: klucz w zapytaniu: log_statement=all: klucz w logu serwera. DEK 32 B tylko w pamięci aplikacji, KEK nigdy nie opuszcza KMS."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Szyfrowanie kopertowe w Javie (AWS SDK v2)",
+      "body": "Lab wywołuje API KMS bezpośrednio przez HttpClient (format JSON KMS, LocalStack); w aplikacji używa się SDK lub AWS Encryption SDK / Tink z KMS.",
+      "code": "GenerateDataKeyResponse dk = kms.generateDataKey(r -> r.keyId(\"alias/app-pesel\")\n        .keySpec(DataKeySpec.AES_256)\n        .encryptionContext(Map.of(\"tabela\", \"klient\", \"kolumna\", \"pesel\")));\nbyte[] dek = dk.plaintext().asByteArray();          // tylko w pamięci, krótko\nbyte[] dekBlob = dk.ciphertextBlob().asByteArray(); // do bazy obok danych\n\nbyte[] nonce = new byte[12]; rng.nextBytes(nonce);\nCipher c = Cipher.getInstance(\"AES/GCM/NoPadding\");\nc.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(dek, \"AES\"), new GCMParameterSpec(128, nonce));\nc.updateAAD((\"klient|pesel|\" + id).getBytes(UTF_8));\nbyte[] ct = c.doFinal(pesel.getBytes(UTF_8));\nArrays.fill(dek, (byte) 0);\n\n// odczyt: kms.decrypt(blob, ten sam encryptionContext) → DEK (w cache na kilka minut) → AES-GCM\n// IAM: rola aplikacji ma kms:GenerateDataKey/Decrypt tylko z kontekstem kolumna=pesel"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Build Lab: RestLab.java",
+      "body": "Jeden plik Javy z pgjdbc 42.7.8 (libs/, suma SHA-256 w nagłówku). Uruchamia kontenery ns17pg (postgres:18.6-alpine, log_statement=all) i ns17kms (LocalStack 4.9, tylko KMS), konfiguruje TLS w PostgreSQL certyfikatem podpisanym przez własne CA (keytool), wykonuje scenariusze i usuwa kontenery.",
+      "code": "java -cp \"libs/*\" RestLab.java\n\n# TLS do bazy (JDBC sslmode)\ndisable@localhost → ssl=false null null\nrequire@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@127.0.0.1 → The hostname 127.0.0.1 could not be verified by hostnameverifier PgjdbcHostnameVerifier.\nverify-ca@127.0.0.1 → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\n\n# pgcrypto — log serwera\nLOG:  execute <unnamed>: INSERT INTO klient_pgc VALUES (1, pgp_sym_encrypt('85010112345', 'Tajny-Klucz-Kolumny'))\n\n# KMS\nGenerateDataKey(AES_256, kontekst tabela=klient, kolumna=pesel) → DEK 32 B, blob 116 B\nDecrypt z innym kontekstem → Decrypt → HTTP 400 {\"__type\": \"InvalidCiphertextException\"}\nEnableKeyRotation → true; ReEncrypt → nowy blob: true\nDisableKey, potem Decrypt → Decrypt → HTTP 400 {\"__type\": \"DisabledException\", \"message\": \"arn:aws…\nwywołań KMS łącznie: 10\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Dobór szyfrowania do klasyfikacji danych",
+      "body": "1. Klasyfikuj dane (publiczne, wewnętrzne, poufne, szczególnie chronione — PESEL, zdrowie, dane kart) i przypisz właściciela (17/06, GRC).\n2. Dla każdej klasy określ zagrożenia: kradzież nośnika, wyciek kopii, administrator, SQL injection/przejęcie aplikacji, dostawca chmury, obowiązki prawne (RODO, PCI DSS, KSC).\n3. Warstwa bazowa dla wszystkiego: szyfrowanie woluminów/dysków i kopii (włączone domyślnie w chmurze, z kluczem KMS klienta dla danych poufnych) + TLS do wszystkich usług z weryfikacją.\n4. Dane poufne w bazie: TDE lub szyfrowanie kopii z osobnym kluczem i separacją dostępu do kopii.\n5. Dane szczególnie chronione: szyfrowanie aplikacyjne kopertowe (kolumna), kontekst szyfrowania, uprawnienia KMS tylko dla usług, które muszą je czytać, audyt użycia klucza.\n6. Gdzie nie trzeba oryginału: tokenizacja (dane kart) lub maskowanie/pseudonimizacja (środowiska testowe, analityka) — 17/06.\n7. Klucze: KMS/HSM, rotacja, separacja obowiązków (17/07); plan crypto-shreddingu dla retencji i prawa do usunięcia.\n8. Testy: czy administrator widzi tylko szyfrogram, czy logi nie zawierają kluczy i danych, czy TLS odrzuca złe certyfikaty.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Szyfrowanie kopertowe, kontekst i crypto-shredding",
+      "body": "Szyfrowanie kopertowe: dane szyfruje klucz danych (DEK, np. AES-256) generowany lokalnie lub przez KMS; DEK jest szyfrowany kluczem głównym (KEK) w KMS/HSM i przechowywany obok danych jako blob. Zalety: KMS nie przetwarza danych (wydajność, limity API, rozmiar), KEK nie opuszcza HSM, rotacja KEK wymaga tylko ponownego zaszyfrowania bloba DEK (ReEncrypt — w labie nowy blob: true, dane w tabeli bez zmian), jeden KEK może chronić miliony DEK. Kontekst szyfrowania (encryption context, AAD w KMS): pary klucz–wartość wiązane kryptograficznie z blobem i zapisywane w logach audytu; Decrypt z innym kontekstem zawodzi (lab: Decrypt → HTTP 400 {\"__type\": \"InvalidCiphertextException\"}), a polityki IAM mogą wymagać konkretnego kontekstu.\n\nCrypto-shredding: zniszczenie lub wyłączenie klucza czyni wszystkie dane zaszyfrowane nim nieczytelnymi — także w kopiach zapasowych, replikach i logach, których nie da się fizycznie wyczyścić. W labie po DisableKey odszyfrowanie DEK zwróciło DisabledException. Zastosowania: koniec retencji, prawo do usunięcia (osobny DEK na klienta), wycofanie systemu. Uwaga: KMS ma okres oczekiwania przed usunięciem klucza (7–30 dni) — po usunięciu nie ma odwrotu.",
+      "code": null,
+      "image": "netsec/ns17-05-3.svg",
+      "imageAlt": "Koperta: DEK, KEK i cykl życia. Szyfrowanie: GenerateDataKey: DEK → dane: blob DEK → baza. Rotacja: KEK: nowa wersja: ReEncrypt bloba: dane bez zmian. Kontekst i usunięcie: inny kontekst → błąd: DisableKey → DisabledException: crypto-shredding. Kontekst szyfrowania trafia do audytu i do warunków IAM."
+    },
+    {
+      "type": "USAGE",
+      "heading": "W tranzycie: TLS do bazy, kolejek i usług",
+      "body": "Połączenia aplikacji z bazą, Kafką, Redisem czy brokerem często idą „wewnątrz sieci” bez szyfrowania albo z szyfrowaniem bez weryfikacji. PostgreSQL JDBC sslmode w labie:\ndisable@localhost → ssl=false null null\nrequire@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@127.0.0.1 → The hostname 127.0.0.1 could not be verified by hostnameverifier PgjdbcHostnameVerifier.\nverify-ca@127.0.0.1 → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nZnaczenie: disable — jawny tekst (hasło SCRAM chronione, ale zapytania i dane widoczne w sieci); require — szyfrowanie bez sprawdzenia, z kim (podstawiony serwer przejmie połączenie); verify-ca — certyfikat podpisany przez zaufane CA, ale dowolna nazwa (lab: 127.0.0.1 zaakceptowany); verify-full — CA i nazwa hosta z SAN (lab: localhost OK, 127.0.0.1 odrzucony). Produkcja: verify-full z dedykowanym CA, a po stronie serwera wymuszenie TLS (hostssl w pg_hba.conf, ssl_min_protocol_version=TLSv1.3) i najlepiej mTLS/uwierzytelnianie certyfikatem klienta.\n\nAnalogicznie: Kafka (security.protocol=SSL/SASL_SSL, ssl.endpoint.identification.algorithm=https — domyślne od Kafki 2.0), Redis (rediss://, weryfikacja), MongoDB (tls=true), RabbitMQ (amqps), HTTP między usługami (mTLS, service mesh). W Kubernetes: siatka usług (Istio, Linkerd) daje mTLS między podami bez zmian w kodzie — ale weryfikuj, czy tryb jest STRICT, a nie PERMISSIVE.",
+      "code": null,
+      "image": "netsec/ns17-05-4.svg",
+      "imageAlt": "Tranzyt: sslmode w JDBC (lab). disable / require: jawnie / bez weryfikacji: require: TLS 1.3: podstawiony serwer: OK. verify-ca: zaufane CA: dowolna nazwa: 127.0.0.1 przyjęty. verify-full: CA + nazwa (SAN): localhost: OK: 127.0.0.1: odrzucony. Tak samo: Kafka, Redis, kolejki, mTLS w siatce usług (STRICT)."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki szyfrowania danych",
+      "body": "„Szyfrowanie dysku = dane zaszyfrowane” w odpowiedzi na pytanie audytora o ochronę przed administratorem lub SQLi. Klucze w tym samym miejscu co dane: klucz kolumny w konfiguracji bazy, w zapytaniu (pgcrypto → log serwera, jak w labie), w zmiennej środowiskowej wypisywanej przez /actuator/env, w obrazie kontenera. Szyfrowanie aplikacyjne bez AAD (podmiana szyfrogramów między wierszami — 17/01) i bez wersji/id klucza (niemożliwa rotacja). Jeden DEK na wszystko na zawsze — bez rotacji i bez możliwości usunięcia danych jednego klienta. Wywołanie KMS przy każdym wierszu — koszty, limity API, opóźnienia; DEK cache z krótkim TTL (AWS Encryption SDK ma gotowy). sslmode=require uznany za „bezpieczny” — szyfruje, ale bez uwierzytelnienia serwera. Kopie zapasowe, eksporty CSV, logi zapytań i hurtownie danych z jawnymi kopiami tych samych danych, które starannie szyfrujemy w bazie. Brak testu crypto-shreddingu i odtworzenia — wyłączony klucz w złym momencie to też utrata danych (dostępność!).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Klucze zarządzane przez dostawcę czy przez klienta",
+      "body": "W chmurze szyfrowanie w spoczynku zwykle jest włączone domyślnie kluczem zarządzanym przez dostawcę (AWS owned / Google-managed) — chroni przed kradzieżą nośnika w centrum danych, nie daje kontroli. Klucz zarządzany przez klienta w KMS (CMK, CMEK): kontrola polityki dostępu, audyt użycia w CloudTrail, wyłączenie/usunięcie = crypto-shredding, rotacja. BYOK (Bring Your Own Key): import własnego materiału klucza. HYOK/zewnętrzny magazyn kluczy (AWS XKS, Google EKM): klucz poza chmurą dostawcy — wymagane przez niektóre regulacje suwerenności danych, kosztem dostępności (awaria zewnętrznego HSM = niedostępne dane). Dla programisty Java: rola IAM aplikacji z minimalnymi uprawnieniami (kms:Decrypt tylko z określonym kontekstem), osobne klucze dla środowisk i klas danych, metryki i alerty na nietypowe użycie kluczy (SOC).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracje, które tylko udają ochronę",
+      "body": "Każda linia przechodzi listę kontrolną „czy szyfrujemy?” i zawodzi w praktyce.",
+      "code": "spring.datasource.url=jdbc:postgresql://db:5432/app?sslmode=require   # brak weryfikacji serwera\nINSERT ... pgp_sym_encrypt(:pesel, 'Klucz-Kolumny-2024')               # klucz w zapytaniu → log serwera\napp.crypto.key=MDEyMzQ1Njc4OWFi...                                     # klucz obok danych, w repozytorium\nCipher.getInstance(\"AES\")                                              # ECB (17/01)\n// jeden DEK dla całej bazy od 2019 r., bez id klucza w danych\n// kms.decrypt(...) przy każdym odczycie wiersza — limity API, opóźnienia\n// eksport nocny do CSV na udział sieciowy — jawny PESEL\nsecurity.protocol=PLAINTEXT                                             # Kafka bez TLS „bo w VPC”\n// „Dane szyfrowane (EBS)” jako odpowiedź na ryzyko SQL injection"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Konfiguracja wzorcowa dla usługi z danymi szczególnie chronionymi",
+      "body": "Warstwy uzupełniają się zamiast się zastępować.",
+      "code": "# transport\nspring.datasource.url=jdbc:postgresql://db.prod.lab:5432/app?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem\nspring.kafka.properties.security.protocol=SSL\nspring.kafka.properties.ssl.endpoint.identification.algorithm=https\n# serwer PostgreSQL: pg_hba.conf → hostssl all all 10.0.0.0/8 scram-sha-256 ; ssl_min_protocol_version=TLSv1.3\n\n# spoczynek\n#  - woluminy i kopie: szyfrowanie z kluczem KMS klienta (osobny klucz dla kopii)\n#  - kolumny szczególne (PESEL, nr dokumentu): AES-GCM w aplikacji, DEK z KMS, AAD z id wiersza,\n#    format: wersja | id DEK | nonce | szyfrogram+tag, blind index HMAC dla wyszukiwania\n#  - IAM: kms:GenerateDataKey, kms:Decrypt tylko z kontekstem kolumna=pesel, tylko rola usługi\n#  - cache DEK 5 min (AWS Encryption SDK / Tink KMS envelope)\n# logi: log_statement=ddl (nie all), maskowanie danych (17/06)\n# testy: widok DBA = szyfrogram, sslmode=verify-full odrzuca obcy certyfikat, crypto-shredding na stagingu"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Warstwy w spoczynku: dysk/wolumin (kradzież nośnika), TDE (pliki i kopie bazy), kolumna/aplikacja (także przed administratorem i wyciekiem bazy) — każda chroni przed czymś innym. Szyfrowanie kopertowe: DEK szyfruje dane, KEK w KMS szyfruje DEK; blob DEK obok danych; rotacja KEK przez ReEncrypt bez zmiany danych; kontekst szyfrowania wiąże blob z przeznaczeniem (lab: inny kontekst → InvalidCiphertextException); crypto-shredding — wyłączenie/usunięcie klucza czyni nieczytelnymi wszystkie kopie (lab: DisabledException). pgcrypto z kluczem w zapytaniu = klucz w logu serwera. W tranzycie: sslmode disable/require/verify-ca/verify-full — tylko verify-full uwierzytelnia serwer po nazwie (lab: 127.0.0.1 odrzucony, TLSv1.3 AES-256-GCM); to samo dla Kafki, Redisa, kolejek. Dobór metody wg klasyfikacji danych; klucze zarządzane przez klienta dla danych poufnych.\n\nŹródła:\nNIST SP 800-111 (szyfrowanie nośników) — https://csrc.nist.gov/pubs/sp/800/111/final\nAWS KMS — envelope encryption i encryption context — https://docs.aws.amazon.com/kms/latest/developerguide/concepts.html\nPostgreSQL: SSL Support, pgcrypto — https://www.postgresql.org/docs/current/ssl-tcp.html\npgJDBC — SSL (sslmode) — https://jdbc.postgresql.org/documentation/ssl/\nOWASP Cryptographic Storage Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html\nRODO art. 32 (bezpieczeństwo przetwarzania) — https://eur-lex.europa.eu/eli/reg/2016/679/oj\nLocalStack KMS — https://docs.localstack.cloud/user-guide/aws/kms/",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Wyciek kopii bazy — przygotuj analizę i test poprawki.\nKopia bazy z publicznego zasobnika ujawniła PESEL-e klientów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Warstwy.",
+      "solution": "Wniosek: Brak szyfrowania kopii lub danych w kolumnie.\nSprawdzenie: Konfiguracja kopii i kolumn.\nOdbiór: Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Administrator widzi dane — przygotuj analizę i test poprawki.\nAdministrator bazy przegląda dane medyczne pacjentów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: widok DBA.",
+      "solution": "Wniosek: TDE nie chroni przed uprawnionymi zapytaniami.\nSprawdzenie: Model zagrożeń.\nOdbiór: Szyfrowanie aplikacyjne kolumn, separacja kluczy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz w logach bazy — przygotuj analizę i test poprawki.\nW systemie logów znaleziono klucz szyfrowania kolumny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: pgcrypto.",
+      "solution": "Wniosek: pgcrypto z kluczem w zapytaniu i log_statement=all.\nSprawdzenie: Przegląd logów serwera.\nOdbiór: Szyfrowanie po stronie aplikacji, ograniczone logowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podstawiony serwer bazy — przygotuj analizę i test poprawki.\nAplikacja połączyła się z fałszywą bazą w sieci testowej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: tryby TLS.",
+      "solution": "Wniosek: sslmode=require bez weryfikacji.\nSprawdzenie: Parametry połączenia.\nOdbiór: sslmode=verify-full z CA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "verify-full odrzuca połączenie — przygotuj analizę i test poprawki.\nPo zmianie na verify-full aplikacja nie łączy się przez adres IP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 127.0.0.1.",
+      "solution": "Wniosek: Nazwa/IP spoza SAN certyfikatu.\nSprawdzenie: SAN certyfikatu serwera.\nOdbiór: Łączenie po nazwie z SAN lub poprawny certyfikat.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kafka bez TLS — przygotuj analizę i test poprawki.\nRuch Kafki z danymi osobowymi przechodzi jawnie w sieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tranzyt.",
+      "solution": "Wniosek: security.protocol=PLAINTEXT.\nSprawdzenie: Przechwyt ruchu.\nOdbiór: SSL/SASL_SSL z weryfikacją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odszyfrowanie odrzucone przez KMS — przygotuj analizę i test poprawki.\nUsługa raportowa nie odszyfrowuje kluczy danych PESEL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: kontekst.",
+      "solution": "Wniosek: Inny kontekst szyfrowania lub brak uprawnień.\nSprawdzenie: CloudTrail, kontekst w wywołaniu.\nOdbiór: Poprawny kontekst i polityka IAM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usunięcie danych klienta z kopii — przygotuj analizę i test poprawki.\nKlient żąda usunięcia danych, które są w wielu kopiach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Crypto-shredding.",
+      "solution": "Wniosek: Brak możliwości czyszczenia kopii.\nSprawdzenie: Architektura kluczy.\nOdbiór: Osobny DEK na klienta i crypto-shredding.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyłączony klucz w produkcji — przygotuj analizę i test poprawki.\nPo wyłączeniu klucza KMS aplikacja przestała odczytywać dane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: DisableKey.",
+      "solution": "Wniosek: Crypto-shredding nieumyślnie.\nSprawdzenie: Historia zmian klucza.\nOdbiór: Kontrola zmian kluczy, okres oczekiwania, alerty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rotacja klucza wymaga migracji danych — przygotuj analizę i test poprawki.\nZespół planuje przeszyfrowanie 2 TB danych przy rotacji klucza.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: ReEncrypt.",
+      "solution": "Wniosek: Brak szyfrowania kopertowego.\nSprawdzenie: Architektura.\nOdbiór: ReEncrypt bloba DEK.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Limity API KMS — przygotuj analizę i test poprawki.\nAplikacja dostaje ThrottlingException od KMS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wydajność.",
+      "solution": "Wniosek: Wywołanie KMS dla każdego wiersza.\nSprawdzenie: Liczba wywołań.\nOdbiór: Cache DEK, jeden DEK na partię.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Eksport z jawnymi danymi — przygotuj analizę i test poprawki.\nNocny eksport CSV zawiera PESEL jawnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 17/06.",
+      "solution": "Wniosek: Pominięte kopie danych poza bazą.\nSprawdzenie: Inwentarz przepływów danych.\nOdbiór: Maskowanie/tokenizacja w eksportach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz w application.properties — przygotuj analizę i test poprawki.\nKlucz szyfrowania kolumny w repozytorium.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 17/07.",
+      "solution": "Wniosek: Klucz obok danych i kodu.\nSprawdzenie: Skan sekretów.\nOdbiór: KMS i kopertowe szyfrowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Szyfrowanie dysku jako odpowiedź na SQLi — przygotuj analizę i test poprawki.\nAudytor pyta o ochronę przed SQLi, zespół wskazuje szyfrowanie EBS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Warstwy.",
+      "solution": "Wniosek: Błędne dopasowanie zabezpieczenia do zagrożenia.\nSprawdzenie: Model zagrożeń.\nOdbiór: Zapytania parametryzowane, szyfrowanie aplikacyjne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyszukiwanie po zaszyfrowanym PESEL — przygotuj analizę i test poprawki.\nPo szyfrowaniu aplikacyjnym przestało działać wyszukiwanie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 17/03.",
+      "solution": "Wniosek: Losowe szyfrowanie.\nSprawdzenie: Wymagania funkcjonalne.\nOdbiór: Blind index HMAC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Mesh w trybie PERMISSIVE — przygotuj analizę i test poprawki.\nSiatka usług pozwala na ruch bez mTLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tranzyt.",
+      "solution": "Wniosek: Tryb przejściowy pozostawiony.\nSprawdzenie: Polityka PeerAuthentication.\nOdbiór: Tryb STRICT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz dostawcy zamiast klienta — przygotuj analizę i test poprawki.\nDane poufne w chmurze szyfrowane kluczem zarządzanym przez dostawcę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Chmura.",
+      "solution": "Wniosek: Brak kontroli i audytu klucza.\nSprawdzenie: Konfiguracja szyfrowania.\nOdbiór: Klucz zarządzany przez klienta (CMK).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz danych w logach aplikacji — przygotuj analizę i test poprawki.\nDebug logował odpowiedź GenerateDataKey z polem Plaintext.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Logowanie sekretów.\nSprawdzenie: Przegląd logów.\nOdbiór: Maskowanie, brak logowania odpowiedzi KMS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Replika bez TLS — przygotuj analizę i test poprawki.\nReplikacja bazy między regionami jawnie przez internet.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tranzyt.",
+      "solution": "Wniosek: Brak szyfrowania replikacji.\nSprawdzenie: Konfiguracja replikacji.\nOdbiór: TLS dla replikacji, VPN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odtworzenie kopii niemożliwe — przygotuj analizę i test poprawki.\nKopia zaszyfrowana kluczem, który usunięto po rotacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 17/07.",
+      "solution": "Wniosek: Brak polityki przechowywania starych wersji kluczy.\nSprawdzenie: Polityka kluczy.\nOdbiór: Zachowanie wersji kluczy na czas retencji kopii.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dopasuj warstwę szyfrowania do zagrożenia: (a) kradzież laptopa z kopią bazy, (b) wyciek kopii zapasowej z zasobnika, (c) administrator bazy czytający PESEL-e, (d) SQL injection w aplikacji, (e) podsłuch w sieci centrum danych.",
+      "hint": "Kto ma klucz w danej warstwie?",
+      "solution": "(a) szyfrowanie dysku (BitLocker/LUKS); (b) szyfrowanie kopii/TDE z kluczem klienta i kontrolą dostępu do kopii (lub szyfrowanie aplikacyjne); (c) szyfrowanie aplikacyjne kolumn — administrator ma dostęp do bazy, ale nie do klucza w KMS; (d) częściowo szyfrowanie aplikacyjne (atakujący wyciągnie szyfrogram), ale aplikacja z SQLi może sama odszyfrować — podstawą są zapytania parametryzowane; (e) TLS z verify-full / mTLS."
+    },
+    {
+      "prompt": "Tryby sslmode z labu:\ndisable@localhost → ssl=false null null\nrequire@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@127.0.0.1 → The hostname 127.0.0.1 could not be verified by hostnameverifier PgjdbcHostnameVerifier.\nverify-ca@127.0.0.1 → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nKtóre tryby chronią przed podstawionym serwerem bazy i dlaczego?",
+      "hint": "Uwierzytelnienie vs szyfrowanie.",
+      "solution": "disable — nic; require — szyfruje, ale przyjmie dowolny certyfikat (podstawiony serwer odbierze hasło i dane, jeśli uwierzytelnianie nie wiąże kanału); verify-ca — tylko certyfikat od zaufanego CA, ale dowolna nazwa: każdy serwer z certyfikatem z tego CA może się podszyć; verify-full — CA i nazwa hosta (lab: localhost OK, 127.0.0.1 odrzucony) — jedyny w pełni chroniący. Do tego wymuszenie TLS po stronie serwera (hostssl) i silne uwierzytelnianie (SCRAM z channel binding lub certyfikat klienta)."
+    },
+    {
+      "prompt": "Log PostgreSQL z labu:\nLOG:  execute <unnamed>: INSERT INTO klient_pgc VALUES (1, pgp_sym_encrypt('85010112345', 'Tajny-Klucz-Kolumny'))\nWyjaśnij, czym grozi i jak to naprawić bez rezygnacji z szyfrowania kolumny.",
+      "hint": "Gdzie jest klucz?",
+      "solution": "Klucz przechodzi w zapytaniu do serwera — trafia do logu (log_statement, auto_explain, pg_stat_statements z parametrami), do systemu logów/SIEM, kopii logów i może być widoczny dla administratora (pg_stat_activity). Każdy z dostępem do logów odszyfruje kolumnę. Naprawa: szyfrowanie po stronie aplikacji (kopertowe z KMS) — do bazy trafia tylko szyfrogram; ograniczenie logowania (log_statement=ddl, maskowanie parametrów); rotacja ujawnionego klucza i ponowne zaszyfrowanie danych."
+    },
+    {
+      "prompt": "Klucz danych z labu: DEK 32 B, blob 116 B. Tabela ma 50 mln wierszy szyfrowanych jednym DEK. Oblicz ryzyko kolizji nonce GCM (n²/2⁹⁷) i zaproponuj strategię DEK.",
+      "hint": "17/01: limit 2³².",
+      "solution": "n = 5·10⁷ ≈ 2^25,6 → p ≈ 2^51,2/2^97 ≈ 2^-45,8 — bezpiecznie poniżej progu 2^-32; limit 2³² ≈ 4,3 mld szyfrowań na DEK. Strategia: DEK na partycję/okres (np. miesiąc) lub na klienta (crypto-shredding per klient), id DEK w każdym wierszu, rotacja przed 2³² operacji, cache odszyfrowanych DEK z TTL, KEK rotowany w KMS (ReEncrypt blobów)."
+    },
+    {
+      "prompt": "Lab: Decrypt z kontekstem {tabela: inna} → Decrypt → HTTP 400 {\"__type\": \"InvalidCiphertextException\"}. Zaprojektuj politykę IAM dla usług: „rejestracja” (zapis PESEL), „obsługa klienta” (odczyt), „raporty” (bez dostępu).",
+      "hint": "kms:EncryptionContext w warunkach.",
+      "solution": "rejestracja: kms:GenerateDataKey z warunkiem kms:EncryptionContext:kolumna = pesel; obsługa: kms:Decrypt z tym samym warunkiem; raporty: brak uprawnień do klucza (dostają dane zanonimizowane lub tokeny — 17/06). Klucz tylko dla ról usług, nie dla ludzi; administratorzy klucza (zarządzanie) ≠ użytkownicy klucza (użycie) — separacja obowiązków (17/07). Audyt CloudTrail: alert na Decrypt spoza ról i nietypowe wolumeny."
+    },
+    {
+      "prompt": "Rotacja w labie: EnableKeyRotation → true, ReEncrypt zmienił blob DEK (true). Opisz, co się dzieje z danymi i starymi kopiami przy rotacji KEK, a co przy rotacji DEK.",
+      "hint": "KEK chroni DEK, DEK chroni dane.",
+      "solution": "Rotacja KEK (automatyczna w KMS): nowy materiał klucza dla nowych operacji; stare wersje pozostają w KMS, więc stare bloby nadal się odszyfrowują; ReEncrypt przepina blob na nową wersję — dane się nie zmieniają. Stare kopie z blobami starej wersji nadal działają, dopóki KMS trzyma starą wersję (crypto-shredding całości = wyłączenie/usunięcie klucza). Rotacja DEK: nowe dane nowym DEK; stare dane wymagają przeszyfrowania (lub pozostają pod starym DEK do końca retencji) — dlatego id DEK w każdym wierszu."
+    },
+    {
+      "prompt": "Klient korzysta z prawa do usunięcia danych (RODO art. 17). Jego dane są w bazie, 30 dziennych kopiach, hurtowni i logach archiwalnych. Jak crypto-shredding pomaga i jakie są warunki? (Lab: DisableKey → Decrypt → HTTP 400 {\"__type\": \"DisabledException\", \"message\"…)",
+      "hint": "Osobny klucz na klienta.",
+      "solution": "Jeśli dane klienta są szyfrowane osobnym DEK (albo KEK) przypisanym do klienta, usunięcie tego klucza czyni nieczytelnymi wszystkie kopie naraz, bez fizycznego czyszczenia backupów. Warunki: szyfrowanie aplikacyjne obejmuje wszystkie miejsca (hurtownia, logi — inaczej jawne kopie zostają), klucz rzeczywiście usunięty (okres oczekiwania KMS minął, brak kopii klucza), dokumentacja procesu dla audytu; dane potrzebne dalej (np. księgowe) przechowywane osobno zgodnie z podstawą prawną."
+    },
+    {
+      "prompt": "Odczyt w labie wymagał 1 wywołania KMS dla 3 wierszy; łącznie lab wykonał 10 wywołań. Usługa czyta 2 000 wierszy/s z 20 DEK-ów. Ile wywołań KMS na sekundę przy braku cache i przy cache 5 min?",
+      "hint": "Jedno Decrypt na DEK.",
+      "solution": "Bez cache (Decrypt na wiersz): 2 000/s — przekroczy limity KMS (rzędu tysięcy/s na region) i doda opóźnienie ok. 5–20 ms na wiersz. Z cache DEK: 20 wywołań przy starcie i po 20 co 5 min ≈ 0,07/s. Cache w pamięci z krótkim TTL i limitem użyć (AWS Encryption SDK — CachingCryptoMaterialsManager), zerowanie przy wygaśnięciu, metryki trafień."
+    },
+    {
+      "prompt": "Zaprojektuj szyfrowanie dla systemu kadrowego (Spring Boot, PostgreSQL, Kafka, eksport do biura rachunkowego): dane — PESEL, wynagrodzenia, konto bankowe, dane kontaktowe. Uwzględnij spoczynek, tranzyt i kopie.",
+      "hint": "Klasyfikacja → warstwy.",
+      "solution": "Klasy: PESEL i konto — szczególnie chronione; wynagrodzenia — poufne; kontakt — wewnętrzne. Spoczynek: woluminy i kopie z kluczem KMS klienta (wszystko); PESEL i konto — AES-GCM w aplikacji, kopertowo, AAD z id pracownika, blind index PESEL; wynagrodzenia — szyfrowanie aplikacyjne lub TDE + ścisła kontrola ról. Tranzyt: JDBC verify-full, Kafka SSL z weryfikacją, mTLS między usługami; zdarzenia Kafki z PESEL szyfrowane end-to-end lub tokenizowane. Eksport: SFTP/HTTPS, pliki szyfrowane kluczem odbiorcy (OpenPGP/HPKE), minimalny zakres danych. Logi: maskowanie (17/06). Klucze: osobne dla klas danych, rotacja, IAM z kontekstem, audyt."
+    },
+    {
+      "prompt": "Napisz listę kontrolną testów dla szyfrowania w systemie z labu (do automatyzacji w CI lub na stagingu).",
+      "hint": "Każda warstwa i każda pułapka.",
+      "solution": "1) Widok DBA: SELECT zwraca szyfrogram dla kolumn chronionych. 2) Ten sam PESEL w dwóch wierszach → różne szyfrogramy; podmiana między wierszami → błąd (AAD). 3) JDBC verify-full z obcym certyfikatem/niewłaściwą nazwą → odmowa; serwer odrzuca połączenia bez TLS (hostssl). 4) Logi bazy i aplikacji nie zawierają PESEL ani kluczy (skan wzorców). 5) KMS: Decrypt z innym kontekstem → błąd; rola raportowa → AccessDenied. 6) Rotacja KEK i ReEncrypt na stagingu — odczyt działa. 7) Crypto-shredding na kopii stagingu — dane nieczytelne. 8) Odtworzenie kopii zapasowej z kluczami w zachowanych wersjach. 9) Eksporty i hurtownia bez jawnych danych chronionych."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Wyciek kopii bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak szyfrowania kopii lub danych w kolumnie",
+        "B": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "C": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "D": "sslmode=require bez weryfikacji"
+      },
+      "correct": "A",
+      "explanation": "Warstwy.",
+      "code": "Kopia bazy z publicznego zasobnika ujawniła PESEL-e klientów."
+    },
+    {
+      "question": "Wyciek kopii bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Parametry połączenia",
+        "B": "Konfiguracja kopii i kolumn",
+        "C": "Model zagrożeń",
+        "D": "Przegląd logów serwera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Warstwy.",
+      "code": "Kopia bazy z publicznego zasobnika ujawniła PESEL-e klientów."
+    },
+    {
+      "question": "Wyciek kopii bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "D": "sslmode=verify-full z CA"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Warstwy.",
+      "code": "Kopia bazy z publicznego zasobnika ujawniła PESEL-e klientów."
+    },
+    {
+      "question": "Administrator widzi dane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "B": "sslmode=require bez weryfikacji",
+        "C": "Brak szyfrowania kopii lub danych w kolumnie",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "D",
+      "explanation": "Lab: widok DBA.",
+      "code": "Administrator bazy przegląda dane medyczne pacjentów."
+    },
+    {
+      "question": "Administrator widzi dane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd logów serwera",
+        "B": "Model zagrożeń",
+        "C": "Parametry połączenia",
+        "D": "Konfiguracja kopii i kolumn"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: widok DBA.",
+      "code": "Administrator bazy przegląda dane medyczne pacjentów."
+    },
+    {
+      "question": "Administrator widzi dane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "sslmode=verify-full z CA",
+        "D": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: widok DBA.",
+      "code": "Administrator bazy przegląda dane medyczne pacjentów."
+    },
+    {
+      "question": "Klucz w logach bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "sslmode=require bez weryfikacji",
+        "B": "Brak szyfrowania kopii lub danych w kolumnie",
+        "C": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "C",
+      "explanation": "Lab: pgcrypto.",
+      "code": "W systemie logów znaleziono klucz szyfrowania kolumny."
+    },
+    {
+      "question": "Klucz w logach bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja kopii i kolumn",
+        "B": "Model zagrożeń",
+        "C": "Parametry połączenia",
+        "D": "Przegląd logów serwera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: pgcrypto.",
+      "code": "W systemie logów znaleziono klucz szyfrowania kolumny."
+    },
+    {
+      "question": "Klucz w logach bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "sslmode=verify-full z CA",
+        "B": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "C": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "D": "Szyfrowanie aplikacyjne kolumn, separacja kluczy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: pgcrypto.",
+      "code": "W systemie logów znaleziono klucz szyfrowania kolumny."
+    },
+    {
+      "question": "Podstawiony serwer bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "sslmode=require bez weryfikacji",
+        "B": "Brak szyfrowania kopii lub danych w kolumnie",
+        "C": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "D": "pgcrypto z kluczem w zapytaniu i log_statement=all"
+      },
+      "correct": "A",
+      "explanation": "Lab: tryby TLS.",
+      "code": "Aplikacja połączyła się z fałszywą bazą w sieci testowej."
+    },
+    {
+      "question": "Podstawiony serwer bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja kopii i kolumn",
+        "B": "Model zagrożeń",
+        "C": "Przegląd logów serwera",
+        "D": "Parametry połączenia"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: tryby TLS.",
+      "code": "Aplikacja połączyła się z fałszywą bazą w sieci testowej."
+    },
+    {
+      "question": "Podstawiony serwer bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "B": "sslmode=verify-full z CA",
+        "C": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "D": "Szyfrowanie aplikacyjne kolumn, separacja kluczy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: tryby TLS.",
+      "code": "Aplikacja połączyła się z fałszywą bazą w sieci testowej."
+    },
+    {
+      "question": "verify-full odrzuca połączenie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "B": "Nazwa/IP spoza SAN certyfikatu",
+        "C": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "D": "Brak szyfrowania kopii lub danych w kolumnie"
+      },
+      "correct": "B",
+      "explanation": "Lab: 127.0.0.1.",
+      "code": "Po zmianie na verify-full aplikacja nie łączy się przez adres IP."
+    },
+    {
+      "question": "verify-full odrzuca połączenie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd logów serwera",
+        "B": "Model zagrożeń",
+        "C": "Konfiguracja kopii i kolumn",
+        "D": "SAN certyfikatu serwera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 127.0.0.1.",
+      "code": "Po zmianie na verify-full aplikacja nie łączy się przez adres IP."
+    },
+    {
+      "question": "verify-full odrzuca połączenie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Łączenie po nazwie z SAN lub poprawny certyfikat",
+        "D": "Szyfrowanie aplikacyjne kolumn, separacja kluczy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 127.0.0.1.",
+      "code": "Po zmianie na verify-full aplikacja nie łączy się przez adres IP."
+    },
+    {
+      "question": "Kafka bez TLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "security.protocol=PLAINTEXT",
+        "B": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "C": "Brak szyfrowania kopii lub danych w kolumnie",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "A",
+      "explanation": "Tranzyt.",
+      "code": "Ruch Kafki z danymi osobowymi przechodzi jawnie w sieci."
+    },
+    {
+      "question": "Kafka bez TLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przechwyt ruchu",
+        "B": "Przegląd logów serwera",
+        "C": "Konfiguracja kopii i kolumn",
+        "D": "Model zagrożeń"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tranzyt.",
+      "code": "Ruch Kafki z danymi osobowymi przechodzi jawnie w sieci."
+    },
+    {
+      "question": "Kafka bez TLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "B": "SSL/SASL_SSL z weryfikacją",
+        "C": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "D": "Szyfrowanie aplikacyjne kolumn, separacja kluczy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tranzyt.",
+      "code": "Ruch Kafki z danymi osobowymi przechodzi jawnie w sieci."
+    },
+    {
+      "question": "Odszyfrowanie odrzucone przez KMS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak szyfrowania kopii lub danych w kolumnie",
+        "B": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "C": "Inny kontekst szyfrowania lub brak uprawnień",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "C",
+      "explanation": "Lab: kontekst.",
+      "code": "Usługa raportowa nie odszyfrowuje kluczy danych PESEL."
+    },
+    {
+      "question": "Odszyfrowanie odrzucone przez KMS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Model zagrożeń",
+        "B": "Konfiguracja kopii i kolumn",
+        "C": "Przegląd logów serwera",
+        "D": "CloudTrail, kontekst w wywołaniu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: kontekst.",
+      "code": "Usługa raportowa nie odszyfrowuje kluczy danych PESEL."
+    },
+    {
+      "question": "Odszyfrowanie odrzucone przez KMS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Poprawny kontekst i polityka IAM",
+        "D": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: kontekst.",
+      "code": "Usługa raportowa nie odszyfrowuje kluczy danych PESEL."
+    },
+    {
+      "question": "Usunięcie danych klienta z kopii — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "B": "Brak szyfrowania kopii lub danych w kolumnie",
+        "C": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "D": "Brak możliwości czyszczenia kopii"
+      },
+      "correct": "D",
+      "explanation": "Crypto-shredding.",
+      "code": "Klient żąda usunięcia danych, które są w wielu kopiach."
+    },
+    {
+      "question": "Usunięcie danych klienta z kopii — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Model zagrożeń",
+        "B": "Architektura kluczy",
+        "C": "Konfiguracja kopii i kolumn",
+        "D": "Przegląd logów serwera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Crypto-shredding.",
+      "code": "Klient żąda usunięcia danych, które są w wielu kopiach."
+    },
+    {
+      "question": "Usunięcie danych klienta z kopii — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobny DEK na klienta i crypto-shredding",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "D": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Crypto-shredding.",
+      "code": "Klient żąda usunięcia danych, które są w wielu kopiach."
+    },
+    {
+      "question": "Wyłączony klucz w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Crypto-shredding nieumyślnie",
+        "B": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "C": "Brak szyfrowania kopii lub danych w kolumnie",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "A",
+      "explanation": "Lab: DisableKey.",
+      "code": "Po wyłączeniu klucza KMS aplikacja przestała odczytywać dane."
+    },
+    {
+      "question": "Wyłączony klucz w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd logów serwera",
+        "B": "Konfiguracja kopii i kolumn",
+        "C": "Model zagrożeń",
+        "D": "Historia zmian klucza"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: DisableKey.",
+      "code": "Po wyłączeniu klucza KMS aplikacja przestała odczytywać dane."
+    },
+    {
+      "question": "Wyłączony klucz w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "B": "Kontrola zmian kluczy, okres oczekiwania, alerty",
+        "C": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "D": "Szyfrowanie aplikacyjne kolumn, separacja kluczy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: DisableKey.",
+      "code": "Po wyłączeniu klucza KMS aplikacja przestała odczytywać dane."
+    },
+    {
+      "question": "Rotacja klucza wymaga migracji danych — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak szyfrowania kopii lub danych w kolumnie",
+        "B": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "C": "Brak szyfrowania kopertowego",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "C",
+      "explanation": "Lab: ReEncrypt.",
+      "code": "Zespół planuje przeszyfrowanie 2 TB danych przy rotacji klucza."
+    },
+    {
+      "question": "Rotacja klucza wymaga migracji danych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja kopii i kolumn",
+        "B": "Architektura",
+        "C": "Model zagrożeń",
+        "D": "Przegląd logów serwera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: ReEncrypt.",
+      "code": "Zespół planuje przeszyfrowanie 2 TB danych przy rotacji klucza."
+    },
+    {
+      "question": "Rotacja klucza wymaga migracji danych — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ReEncrypt bloba DEK",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "D": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: ReEncrypt.",
+      "code": "Zespół planuje przeszyfrowanie 2 TB danych przy rotacji klucza."
+    },
+    {
+      "question": "Limity API KMS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "B": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "C": "Wywołanie KMS dla każdego wiersza",
+        "D": "Brak szyfrowania kopii lub danych w kolumnie"
+      },
+      "correct": "C",
+      "explanation": "Wydajność.",
+      "code": "Aplikacja dostaje ThrottlingException od KMS."
+    },
+    {
+      "question": "Limity API KMS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd logów serwera",
+        "B": "Model zagrożeń",
+        "C": "Konfiguracja kopii i kolumn",
+        "D": "Liczba wywołań"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wydajność.",
+      "code": "Aplikacja dostaje ThrottlingException od KMS."
+    },
+    {
+      "question": "Limity API KMS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "B": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "C": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "D": "Cache DEK, jeden DEK na partię"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wydajność.",
+      "code": "Aplikacja dostaje ThrottlingException od KMS."
+    },
+    {
+      "question": "Eksport z jawnymi danymi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak szyfrowania kopii lub danych w kolumnie",
+        "B": "Pominięte kopie danych poza bazą",
+        "C": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "B",
+      "explanation": "17/06.",
+      "code": "Nocny eksport CSV zawiera PESEL jawnie."
+    },
+    {
+      "question": "Eksport z jawnymi danymi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Model zagrożeń",
+        "B": "Konfiguracja kopii i kolumn",
+        "C": "Inwentarz przepływów danych",
+        "D": "Przegląd logów serwera"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 17/06.",
+      "code": "Nocny eksport CSV zawiera PESEL jawnie."
+    },
+    {
+      "question": "Eksport z jawnymi danymi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Maskowanie/tokenizacja w eksportach",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "D": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 17/06.",
+      "code": "Nocny eksport CSV zawiera PESEL jawnie."
+    },
+    {
+      "question": "Klucz w application.properties — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak szyfrowania kopii lub danych w kolumnie",
+        "B": "Klucz obok danych i kodu",
+        "C": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "B",
+      "explanation": "17/07.",
+      "code": "Klucz szyfrowania kolumny w repozytorium."
+    },
+    {
+      "question": "Klucz w application.properties — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przegląd logów serwera",
+        "B": "Model zagrożeń",
+        "C": "Skan sekretów",
+        "D": "Konfiguracja kopii i kolumn"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 17/07.",
+      "code": "Klucz szyfrowania kolumny w repozytorium."
+    },
+    {
+      "question": "Klucz w application.properties — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "D": "KMS i kopertowe szyfrowanie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 17/07.",
+      "code": "Klucz szyfrowania kolumny w repozytorium."
+    },
+    {
+      "question": "Szyfrowanie dysku jako odpowiedź na SQLi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Błędne dopasowanie zabezpieczenia do zagrożenia",
+        "B": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "C": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "D": "Brak szyfrowania kopii lub danych w kolumnie"
+      },
+      "correct": "A",
+      "explanation": "Warstwy.",
+      "code": "Audytor pyta o ochronę przed SQLi, zespół wskazuje szyfrowanie EBS."
+    },
+    {
+      "question": "Szyfrowanie dysku jako odpowiedź na SQLi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Parametry połączenia",
+        "B": "Przegląd logów serwera",
+        "C": "Konfiguracja kopii i kolumn",
+        "D": "Model zagrożeń"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Warstwy.",
+      "code": "Audytor pyta o ochronę przed SQLi, zespół wskazuje szyfrowanie EBS."
+    },
+    {
+      "question": "Szyfrowanie dysku jako odpowiedź na SQLi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Zapytania parametryzowane, szyfrowanie aplikacyjne",
+        "D": "Szyfrowanie aplikacyjne kolumn, separacja kluczy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Warstwy.",
+      "code": "Audytor pyta o ochronę przed SQLi, zespół wskazuje szyfrowanie EBS."
+    },
+    {
+      "question": "Wyszukiwanie po zaszyfrowanym PESEL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Losowe szyfrowanie",
+        "B": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "C": "Brak szyfrowania kopii lub danych w kolumnie",
+        "D": "pgcrypto z kluczem w zapytaniu i log_statement=all"
+      },
+      "correct": "A",
+      "explanation": "17/03.",
+      "code": "Po szyfrowaniu aplikacyjnym przestało działać wyszukiwanie."
+    },
+    {
+      "question": "Wyszukiwanie po zaszyfrowanym PESEL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Model zagrożeń",
+        "B": "Wymagania funkcjonalne",
+        "C": "Przegląd logów serwera",
+        "D": "Konfiguracja kopii i kolumn"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 17/03.",
+      "code": "Po szyfrowaniu aplikacyjnym przestało działać wyszukiwanie."
+    },
+    {
+      "question": "Wyszukiwanie po zaszyfrowanym PESEL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Blind index HMAC",
+        "D": "Szyfrowanie aplikacyjne kolumn, separacja kluczy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 17/03.",
+      "code": "Po szyfrowaniu aplikacyjnym przestało działać wyszukiwanie."
+    },
+    {
+      "question": "Mesh w trybie PERMISSIVE — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "B": "Tryb przejściowy pozostawiony",
+        "C": "Brak szyfrowania kopii lub danych w kolumnie",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "B",
+      "explanation": "Tranzyt.",
+      "code": "Siatka usług pozwala na ruch bez mTLS."
+    },
+    {
+      "question": "Mesh w trybie PERMISSIVE — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja kopii i kolumn",
+        "B": "Model zagrożeń",
+        "C": "Przegląd logów serwera",
+        "D": "Polityka PeerAuthentication"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tranzyt.",
+      "code": "Siatka usług pozwala na ruch bez mTLS."
+    },
+    {
+      "question": "Mesh w trybie PERMISSIVE — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tryb STRICT",
+        "B": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "C": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "D": "Szyfrowanie po stronie aplikacji, ograniczone logowanie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tranzyt.",
+      "code": "Siatka usług pozwala na ruch bez mTLS."
+    },
+    {
+      "question": "Klucz dostawcy zamiast klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "B": "Brak szyfrowania kopii lub danych w kolumnie",
+        "C": "Brak kontroli i audytu klucza",
+        "D": "TDE nie chroni przed uprawnionymi zapytaniami"
+      },
+      "correct": "C",
+      "explanation": "Chmura.",
+      "code": "Dane poufne w chmurze szyfrowane kluczem zarządzanym przez dostawcę."
+    },
+    {
+      "question": "Klucz dostawcy zamiast klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja kopii i kolumn",
+        "B": "Przegląd logów serwera",
+        "C": "Model zagrożeń",
+        "D": "Konfiguracja szyfrowania"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Chmura.",
+      "code": "Dane poufne w chmurze szyfrowane kluczem zarządzanym przez dostawcę."
+    },
+    {
+      "question": "Klucz dostawcy zamiast klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "B": "Klucz zarządzany przez klienta (CMK)",
+        "C": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "D": "Szyfrowanie po stronie aplikacji, ograniczone logowanie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Chmura.",
+      "code": "Dane poufne w chmurze szyfrowane kluczem zarządzanym przez dostawcę."
+    },
+    {
+      "question": "Klucz danych w logach aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Logowanie sekretów",
+        "B": "Brak szyfrowania kopii lub danych w kolumnie",
+        "C": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "D": "pgcrypto z kluczem w zapytaniu i log_statement=all"
+      },
+      "correct": "A",
+      "explanation": "Pułapki.",
+      "code": "Debug logował odpowiedź GenerateDataKey z polem Plaintext."
+    },
+    {
+      "question": "Klucz danych w logach aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Model zagrożeń",
+        "B": "Konfiguracja kopii i kolumn",
+        "C": "Przegląd logów serwera",
+        "D": "Przegląd logów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "Debug logował odpowiedź GenerateDataKey z polem Plaintext."
+    },
+    {
+      "question": "Klucz danych w logach aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Maskowanie, brak logowania odpowiedzi KMS",
+        "B": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "C": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "D": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "Debug logował odpowiedź GenerateDataKey z polem Plaintext."
+    },
+    {
+      "question": "Replika bez TLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak szyfrowania kopii lub danych w kolumnie",
+        "B": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "C": "Brak szyfrowania replikacji",
+        "D": "pgcrypto z kluczem w zapytaniu i log_statement=all"
+      },
+      "correct": "C",
+      "explanation": "Tranzyt.",
+      "code": "Replikacja bazy między regionami jawnie przez internet."
+    },
+    {
+      "question": "Replika bez TLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja kopii i kolumn",
+        "B": "Konfiguracja replikacji",
+        "C": "Model zagrożeń",
+        "D": "Przegląd logów serwera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tranzyt.",
+      "code": "Replikacja bazy między regionami jawnie przez internet."
+    },
+    {
+      "question": "Replika bez TLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "B": "Szyfrowanie aplikacyjne kolumn, separacja kluczy",
+        "C": "TLS dla replikacji, VPN",
+        "D": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tranzyt.",
+      "code": "Replikacja bazy między regionami jawnie przez internet."
+    },
+    {
+      "question": "Odtworzenie kopii niemożliwe — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "TDE nie chroni przed uprawnionymi zapytaniami",
+        "B": "pgcrypto z kluczem w zapytaniu i log_statement=all",
+        "C": "Brak szyfrowania kopii lub danych w kolumnie",
+        "D": "Brak polityki przechowywania starych wersji kluczy"
+      },
+      "correct": "D",
+      "explanation": "17/07.",
+      "code": "Kopia zaszyfrowana kluczem, który usunięto po rotacji."
+    },
+    {
+      "question": "Odtworzenie kopii niemożliwe — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Polityka kluczy",
+        "B": "Model zagrożeń",
+        "C": "Konfiguracja kopii i kolumn",
+        "D": "Przegląd logów serwera"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 17/07.",
+      "code": "Kopia zaszyfrowana kluczem, który usunięto po rotacji."
+    },
+    {
+      "question": "Odtworzenie kopii niemożliwe — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Szyfrowanie po stronie aplikacji, ograniczone logowanie",
+        "B": "Zachowanie wersji kluczy na czas retencji kopii",
+        "C": "Szyfrowanie kopii z kluczem KMS, kolumny aplikacyjnie",
+        "D": "Szyfrowanie aplikacyjne kolumn, separacja kluczy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 17/07.",
+      "code": "Kopia zaszyfrowana kluczem, który usunięto po rotacji."
+    },
+    {
+      "question": "Przed czym chroni szyfrowanie dysku?",
+      "options": {
+        "A": "Przed kradzieżą lub utylizacją nośnika",
+        "B": "Przed administratorem bazy",
+        "C": "Przed SQL injection",
+        "D": "Przed phishingiem"
+      },
+      "correct": "A",
+      "explanation": "Warstwy."
+    },
+    {
+      "question": "Czy TDE chroni przed administratorem bazy?",
+      "options": {
+        "A": "Tylko w PostgreSQL",
+        "B": "Nie — dane są odszyfrowywane przy zapytaniach",
+        "C": "Tak, zawsze",
+        "D": "Tylko w chmurze"
+      },
+      "correct": "B",
+      "explanation": "TDE."
+    },
+    {
+      "question": "Co widzi administrator przy szyfrowaniu aplikacyjnym?",
+      "options": {
+        "A": "Dane jawnie",
+        "B": "Klucz KEK",
+        "C": "Nic, kolumny nie ma",
+        "D": "Tylko szyfrogram"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co to jest szyfrowanie kopertowe?",
+      "options": {
+        "A": "Dwukrotne szyfrowanie AES tym samym kluczem",
+        "B": "Kompresja danych",
+        "C": "DEK szyfruje dane, KEK w KMS szyfruje DEK",
+        "D": "Szyfrowanie tylko e-maili"
+      },
+      "correct": "C",
+      "explanation": "Envelope."
+    },
+    {
+      "question": "Gdzie przechowuje się zaszyfrowany DEK?",
+      "options": {
+        "A": "W KMS jako jawny klucz",
+        "B": "Nigdzie",
+        "C": "W kodzie",
+        "D": "Obok danych (np. w tabeli)"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co daje kontekst szyfrowania w KMS?",
+      "options": {
+        "A": "Usuwa klucz",
+        "B": "Przyspiesza szyfrowanie",
+        "C": "Wiąże blob z przeznaczeniem i trafia do audytu",
+        "D": "Zastępuje IAM"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zwrócił KMS przy innym kontekście w labie?",
+      "options": {
+        "A": "InvalidCiphertextException",
+        "B": "NotFound",
+        "C": "DisabledException",
+        "D": "200 OK"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co to jest crypto-shredding?",
+      "options": {
+        "A": "Kopia zapasowa",
+        "B": "Usunięcie/wyłączenie klucza czyni dane nieczytelnymi",
+        "C": "Kompresja",
+        "D": "Fizyczne niszczenie dysków"
+      },
+      "correct": "B",
+      "explanation": "Crypto-shredding."
+    },
+    {
+      "question": "Co zwrócił KMS po DisableKey?",
+      "options": {
+        "A": "Throttling",
+        "B": "Plaintext",
+        "C": "InvalidCiphertextException",
+        "D": "DisabledException"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jak rotować KEK bez przeszyfrowania danych?",
+      "options": {
+        "A": "Nie da się",
+        "B": "ReEncrypt bloba DEK",
+        "C": "Zmienić hasło bazy",
+        "D": "Odszyfrować całą bazę"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Gdzie trafił klucz pgcrypto w labie?",
+      "options": {
+        "A": "Do logu serwera PostgreSQL",
+        "B": "Do KMS",
+        "C": "Nigdzie",
+        "D": "Do certyfikatu"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Który sslmode weryfikuje CA i nazwę hosta?",
+      "options": {
+        "A": "prefer",
+        "B": "require",
+        "C": "verify-full",
+        "D": "disable"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co oznacza sslmode=require?",
+      "options": {
+        "A": "Brak szyfrowania",
+        "B": "Tylko mTLS",
+        "C": "Pełną weryfikację",
+        "D": "Szyfrowanie bez weryfikacji serwera"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Dlaczego verify-full odrzucił 127.0.0.1?",
+      "options": {
+        "A": "Adresu nie było w SAN certyfikatu",
+        "B": "Bo TLS 1.3",
+        "C": "Bo zły port",
+        "D": "Bo zła data"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaką wersję TLS wynegocjowano z PostgreSQL w labie?",
+      "options": {
+        "A": "TLSv1.1",
+        "B": "TLSv1.3",
+        "C": "TLSv1.0",
+        "D": "SSLv3"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile wywołań KMS potrzebował odczyt trzech wierszy?",
+      "options": {
+        "A": "3",
+        "B": "6",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki parametr Kafki weryfikuje nazwę hosta brokera?",
+      "options": {
+        "A": "ssl.endpoint.identification.algorithm=https",
+        "B": "acks=all",
+        "C": "security.protocol=PLAINTEXT",
+        "D": "linger.ms"
+      },
+      "correct": "A",
+      "explanation": "Kafka."
+    },
+    {
+      "question": "Co oznacza CMK/CMEK?",
+      "options": {
+        "A": "Klucz SSH",
+        "B": "Certyfikat TLS",
+        "C": "Klucz w kodzie",
+        "D": "Klucz zarządzany przez klienta w KMS"
+      },
+      "correct": "D",
+      "explanation": "Chmura."
+    },
+    {
+      "question": "Jaki trzeci stan danych obok spoczynku i tranzytu?",
+      "options": {
+        "A": "W eksporcie",
+        "B": "W użyciu (in use)",
+        "C": "W archiwum",
+        "D": "W kolejce"
+      },
+      "correct": "B",
+      "explanation": "Security+."
+    },
+    {
+      "question": "Co zrobić z DEK po użyciu w pamięci?",
+      "options": {
+        "A": "Wpisać do konfiguracji",
+        "B": "Wysłać do bazy jawnie",
+        "C": "Wyzerować i trzymać krótko",
+        "D": "Zapisać w logu"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co chroni przed administratorem bazy?",
+      "options": {
+        "A": "Szyfrowanie dysku",
+        "B": "sslmode=require",
+        "C": "Szyfrowanie aplikacyjne z kluczem poza bazą",
+        "D": "TDE"
+      },
+      "correct": "C",
+      "explanation": "Warstwy.",
+      "code": "Dopasuj warstwę szyfrowania do zagrożenia: (a) kradzież laptopa z kopią bazy, (b) wyciek kopii zapasowej z zasobnika, (c) administrator bazy czytający PESEL-e, (d) SQL injection w aplikacji, (e) podsłuch w sieci centrum danych."
+    },
+    {
+      "question": "Co jest podstawą ochrony przed SQLi?",
+      "options": {
+        "A": "KMS",
+        "B": "Zapytania parametryzowane",
+        "C": "Szyfrowanie dysku",
+        "D": "TDE"
+      },
+      "correct": "B",
+      "explanation": "Granice.",
+      "code": "Dopasuj warstwę szyfrowania do zagrożenia: (a) kradzież laptopa z kopią bazy, (b) wyciek kopii zapasowej z zasobnika, (c) administrator bazy czytający PESEL-e, (d) SQL injection w aplikacji, (e) podsłuch w sieci centrum danych."
+    },
+    {
+      "question": "Który tryb w pełni uwierzytelnia serwer?",
+      "options": {
+        "A": "verify-full",
+        "B": "prefer",
+        "C": "require",
+        "D": "verify-ca"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Tryby sslmode z labu:\ndisable@localhost → ssl=false null null\nrequire@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@127.0.0.1 → The hostname 127.0.0.1 could not be verified by hostnameverifier PgjdbcHostnameVerifier.\nverify-ca@127.0.0.1 → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nKtóre tryby chronią przed podstawionym serwerem bazy i dlaczego?"
+    },
+    {
+      "question": "Czego nie sprawdza verify-ca?",
+      "options": {
+        "A": "Daty ważności",
+        "B": "Podpisu CA",
+        "C": "Szyfrowania",
+        "D": "Nazwy hosta"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Tryby sslmode z labu:\ndisable@localhost → ssl=false null null\nrequire@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@localhost → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nverify-full@127.0.0.1 → The hostname 127.0.0.1 could not be verified by hostnameverifier PgjdbcHostnameVerifier.\nverify-ca@127.0.0.1 → ssl=true TLSv1.3 TLS_AES_256_GCM_SHA384\nKtóre tryby chronią przed podstawionym serwerem bazy i dlaczego?"
+    },
+    {
+      "question": "Gdzie trafił klucz?",
+      "options": {
+        "A": "Do certyfikatu",
+        "B": "Do cache przeglądarki",
+        "C": "Do KMS",
+        "D": "Do logu serwera bazy"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Log PostgreSQL z labu:\nLOG:  execute <unnamed>: INSERT INTO klient_pgc VALUES (1, pgp_sym_encrypt('85010112345', 'Tajny-Klucz-Kolumny'))\nWyjaśnij, czym grozi i jak to naprawić bez rezygnacji z szyfrowania kolumny."
+    },
+    {
+      "question": "Jaka naprawa?",
+      "options": {
+        "A": "Szyfrowanie w aplikacji, do bazy tylko szyfrogram",
+        "B": "Dłuższy klucz pgcrypto",
+        "C": "Zmiana portu",
+        "D": "Wyłączenie TLS"
+      },
+      "correct": "A",
+      "explanation": "Envelope.",
+      "code": "Log PostgreSQL z labu:\nLOG:  execute <unnamed>: INSERT INTO klient_pgc VALUES (1, pgp_sym_encrypt('85010112345', 'Tajny-Klucz-Kolumny'))\nWyjaśnij, czym grozi i jak to naprawić bez rezygnacji z szyfrowania kolumny."
+    },
+    {
+      "question": "Czy 50 mln szyfrowań jednym DEK przekracza limit GCM?",
+      "options": {
+        "A": "Tylko przy AES-128",
+        "B": "Nie (limit ok. 2³²)",
+        "C": "Nie da się określić",
+        "D": "Tak"
+      },
+      "correct": "B",
+      "explanation": "Obliczenie.",
+      "code": "Klucz danych z labu: DEK 32 B, blob 116 B. Tabela ma 50 mln wierszy szyfrowanych jednym DEK. Oblicz ryzyko kolizji nonce GCM (n²/2⁹⁷) i zaproponuj strategię DEK."
+    },
+    {
+      "question": "Po co DEK na klienta?",
+      "options": {
+        "A": "By przyspieszyć",
+        "B": "By ominąć KMS",
+        "C": "By umożliwić crypto-shredding danych jednego klienta",
+        "D": "Bez powodu"
+      },
+      "correct": "C",
+      "explanation": "Strategia.",
+      "code": "Klucz danych z labu: DEK 32 B, blob 116 B. Tabela ma 50 mln wierszy szyfrowanych jednym DEK. Oblicz ryzyko kolizji nonce GCM (n²/2⁹⁷) i zaproponuj strategię DEK."
+    },
+    {
+      "question": "Co wymusza warunek kontekstu w polityce?",
+      "options": {
+        "A": "Usunięcie klucza",
+        "B": "Szybsze szyfrowanie",
+        "C": "Rotację",
+        "D": "Użycie klucza tylko dla wskazanego przeznaczenia"
+      },
+      "correct": "D",
+      "explanation": "IAM.",
+      "code": "Lab: Decrypt z kontekstem {tabela: inna} → Decrypt → HTTP 400 {\"__type\": \"InvalidCiphertextException\"}. Zaprojektuj politykę IAM dla usług: „rejestracja” (zapis PESEL), „obsługa klienta” (odczyt), „raporty” (bez dostępu)."
+    },
+    {
+      "question": "Czy usługa raportowa potrzebuje Decrypt?",
+      "options": {
+        "A": "Tylko w weekend",
+        "B": "Nie — dostaje dane zanonimizowane/tokeny",
+        "C": "Tak, zawsze",
+        "D": "Tylko w nocy"
+      },
+      "correct": "B",
+      "explanation": "Minimalne uprawnienia.",
+      "code": "Lab: Decrypt z kontekstem {tabela: inna} → Decrypt → HTTP 400 {\"__type\": \"InvalidCiphertextException\"}. Zaprojektuj politykę IAM dla usług: „rejestracja” (zapis PESEL), „obsługa klienta” (odczyt), „raporty” (bez dostępu)."
+    },
+    {
+      "question": "Czy rotacja KEK wymaga przeszyfrowania danych?",
+      "options": {
+        "A": "Nie, tylko blobów DEK (ReEncrypt)",
+        "B": "Tak, całej bazy",
+        "C": "Tak, logów",
+        "D": "Tak, kopii"
+      },
+      "correct": "A",
+      "explanation": "Envelope.",
+      "code": "Rotacja w labie: EnableKeyRotation → true, ReEncrypt zmienił blob DEK (true). Opisz, co się dzieje z danymi i starymi kopiami przy rotacji KEK, a co przy rotacji DEK."
+    },
+    {
+      "question": "Co jest potrzebne do rotacji DEK?",
+      "options": {
+        "A": "Stały nonce",
+        "B": "Brak AAD",
+        "C": "Id DEK przy każdym rekordzie",
+        "D": "Wyłączenie KMS"
+      },
+      "correct": "C",
+      "explanation": "Format.",
+      "code": "Rotacja w labie: EnableKeyRotation → true, ReEncrypt zmienił blob DEK (true). Opisz, co się dzieje z danymi i starymi kopiami przy rotacji KEK, a co przy rotacji DEK."
+    },
+    {
+      "question": "Co jest warunkiem crypto-shreddingu dla klienta?",
+      "options": {
+        "A": "Osobny klucz dla danych tego klienta",
+        "B": "Jeden klucz dla wszystkich",
+        "C": "sslmode=require",
+        "D": "Szyfrowanie dysku"
+      },
+      "correct": "A",
+      "explanation": "RODO.",
+      "code": "Klient korzysta z prawa do usunięcia danych (RODO art. 17). Jego dane są w bazie, 30 dziennych kopiach, hurtowni i logach archiwalnych. Jak crypto-shredding pomaga i jakie są warunki? (Lab: DisableKey → Decrypt → HTTP 400 {\"__type\": \"DisabledException\", \"message\"…)"
+    },
+    {
+      "question": "Co z jawnymi kopiami w hurtowni?",
+      "options": {
+        "A": "Usuwa je KMS",
+        "B": "Nie zostaną usunięte — muszą też być szyfrowane lub czyszczone",
+        "C": "Znikną automatycznie",
+        "D": "Nie mają znaczenia"
+      },
+      "correct": "B",
+      "explanation": "Granice.",
+      "code": "Klient korzysta z prawa do usunięcia danych (RODO art. 17). Jego dane są w bazie, 30 dziennych kopiach, hurtowni i logach archiwalnych. Jak crypto-shredding pomaga i jakie są warunki? (Lab: DisableKey → Decrypt → HTTP 400 {\"__type\": \"DisabledException\", \"message\"…)"
+    },
+    {
+      "question": "Ile wywołań/s bez cache?",
+      "options": {
+        "A": "1",
+        "B": "20",
+        "C": "2 000",
+        "D": "0,07"
+      },
+      "correct": "C",
+      "explanation": "Obliczenie.",
+      "code": "Odczyt w labie wymagał 1 wywołania KMS dla 3 wierszy; łącznie lab wykonał 10 wywołań. Usługa czyta 2 000 wierszy/s z 20 DEK-ów. Ile wywołań KMS na sekundę przy braku cache i przy cache 5 min?"
+    },
+    {
+      "question": "Ile średnio z cache 5 min dla 20 DEK?",
+      "options": {
+        "A": "0",
+        "B": "20/s",
+        "C": "2 000/s",
+        "D": "ok. 0,07/s"
+      },
+      "correct": "D",
+      "explanation": "Obliczenie.",
+      "code": "Odczyt w labie wymagał 1 wywołania KMS dla 3 wierszy; łącznie lab wykonał 10 wywołań. Usługa czyta 2 000 wierszy/s z 20 DEK-ów. Ile wywołań KMS na sekundę przy braku cache i przy cache 5 min?"
+    },
+    {
+      "question": "Jak chronić PESEL w zdarzeniach Kafki?",
+      "options": {
+        "A": "Base64",
+        "B": "PLAINTEXT",
+        "C": "Tylko TLS do brokera wystarczy zawsze",
+        "D": "Szyfrowanie end-to-end lub tokenizacja"
+      },
+      "correct": "D",
+      "explanation": "Tranzyt.",
+      "code": "Zaprojektuj szyfrowanie dla systemu kadrowego (Spring Boot, PostgreSQL, Kafka, eksport do biura rachunkowego): dane — PESEL, wynagrodzenia, konto bankowe, dane kontaktowe. Uwzględnij spoczynek, tranzyt i kopie."
+    },
+    {
+      "question": "Jak przekazać eksport biuru rachunkowemu?",
+      "options": {
+        "A": "W logach",
+        "B": "Szyfrowany kluczem odbiorcy przez bezpieczny kanał",
+        "C": "Na pendrive bez szyfrowania",
+        "D": "E-mailem jawnie"
+      },
+      "correct": "B",
+      "explanation": "Eksport.",
+      "code": "Zaprojektuj szyfrowanie dla systemu kadrowego (Spring Boot, PostgreSQL, Kafka, eksport do biura rachunkowego): dane — PESEL, wynagrodzenia, konto bankowe, dane kontaktowe. Uwzględnij spoczynek, tranzyt i kopie."
+    },
+    {
+      "question": "Jak sprawdzić, że TLS jest wymagany przez serwer?",
+      "options": {
+        "A": "Próba połączenia z sslmode=disable musi się nie udać",
+        "B": "Sprawdzić hasło",
+        "C": "Sprawdzić port",
+        "D": "Nie da się"
+      },
+      "correct": "A",
+      "explanation": "Testy.",
+      "code": "Napisz listę kontrolną testów dla szyfrowania w systemie z labu (do automatyzacji w CI lub na stagingu)."
+    },
+    {
+      "question": "Co sprawdzić w logach?",
+      "options": {
+        "A": "Nic",
+        "B": "Kolory",
+        "C": "Brak danych chronionych i kluczy",
+        "D": "Tylko liczbę linii"
+      },
+      "correct": "C",
+      "explanation": "Testy.",
+      "code": "Napisz listę kontrolną testów dla szyfrowania w systemie z labu (do automatyzacji w CI lub na stagingu)."
+    }
+  ]
 }
