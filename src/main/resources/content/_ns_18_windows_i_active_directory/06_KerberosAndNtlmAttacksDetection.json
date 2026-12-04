@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Kerberos i NTLM: jak atakujący nadużywa uwierzytelniania",
+      "body": "Po zdobyciu jednego konta domenowego atakujący rzadko potrzebuje exploita — wystarczy mu sam protokół uwierzytelniania. Kerberos i NTLM mają wbudowane cechy, które pozwalają zdobywać kolejne poświadczenia, nie dotykając kontrolera w sposób, który wygląda na włamanie: każdy użytkownik może poprosić o bilet do dowolnej usługi (Kerberoasting), konta bez wymaganego wstępnego uwierzytelnienia oddają materiał do łamania bez żadnego hasła (AS-REP roasting), a NTLM pozwala uwierzytelnić się samym skrótem hasła (pass-the-hash) i jest nieodróżnialny od zwykłego logowania. To techniki „living off the land” — ruch mieści się w normalnym protokole, więc obrona to nie blokada, lecz wykrywanie anomalii i odbieranie atakującemu paliwa (słabe hasła, RC4, brak preauth).\n\nLekcja: budowa Kerberosa (AS-REQ/REP, TGS-REQ/REP, PAC, bilety), typy szyfrowania i downgrade do RC4, Kerberoasting i AS-REP roasting, password spray kontra brute force i blokada konta, NTLM, pass-the-hash, overpass-the-hash, Golden/Silver Ticket (pojęciowo) i ich wykrywanie. Lab: domena LAB18 na Samba AD z włączonym audytem uwierzytelniania (auth_json_audit) — odgrywamy 8 normalnych logowań, password spray (8 kont), brute force jednego konta do blokady, enumerację i próbę AS-REP, Kerberoasting kont usług, NTLM i pass-the-hash, potem nakładamy poprawki i powtarzamy. Mapowanie: SC-200 (Defender for Identity), Security+ SY0-801 domena 2/4, CySA+, BTL1, MITRE T1558.003 (Kerberoasting), T1558.004 (AS-REP), T1110.003 (spray), T1550.002 (pass-the-hash), T1207/T1550.003 (bilety).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jak działa Kerberos",
+      "body": "Uwierzytelnienie bez przesyłania hasła, oparte na biletach i kluczu współdzielonym (skrót hasła konta). 1) AS-REQ/AS-REP: klient prosi KDC (usługa na DC) o bilet TGT; dowodzi znajomości hasła przez PA-ENC-TIMESTAMP (wstępne uwierzytelnienie — timestamp zaszyfrowany kluczem z hasła). KDC zwraca TGT zaszyfrowany kluczem konta krbtgt i klucz sesji. 2) TGS-REQ/TGS-REP: klient przedstawia TGT i prosi o bilet usługi (TGS) dla konkretnego SPN; KDC zwraca TGS zaszyfrowany kluczem konta usługi. 3) AP-REQ: klient przedstawia TGS usłudze, która odszyfrowuje go swoim kluczem i czyta PAC (Privilege Attribute Certificate — SID-y użytkownika i grup, podpisany przez KDC). Kluczowe konsekwencje bezpieczeństwa: TGS jest szyfrowany kluczem konta usługi (hasło/hash tego konta), więc kto ma TGS, może łamać hasło usługi offline (Kerberoasting); krbtgt podpisuje wszystko, więc jego hash = Golden Ticket; typ szyfrowania biletu bywa słaby (RC4 z NT-hasha) mimo dostępnego AES.\n\nW labie KDC Samby loguje każde AS-REQ/TGS-REQ (kerberos:3) i zdarzenia uwierzytelnienia jako JSON (auth_json_audit) — odpowiedniki zdarzeń Windows 4768 (TGT), 4769 (TGS), 4771 (błąd preauth).",
+      "code": null,
+      "image": "netsec/ns18-06-1.svg",
+      "imageAlt": "Przepływ Kerberos i punkty ataku. AS-REQ/REP: preauth: timestamp: KDC → TGT (klucz krbtgt): brak preauth → AS-REP roast. TGS-REQ/REP: TGT → bilet usługi: TGS (klucz konta usługi): RC4 → Kerberoasting. AP-REQ: TGS → usługa: PAC: SID-y, podpis KDC: krbtgt → Golden Ticket. Zdarzenia KDC: 4768 (TGT), 4769 (TGS), 4771 (błąd preauth)."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Bilety do kina i szatnia",
+      "body": "TGT to bilet wstępu do multipleksu: pokazujesz dowód (hasło) raz w kasie i dostajesz opaskę na rękę. TGS to bilet na konkretny seans: za opaskę dostajesz go bez ponownego pokazywania dowodu. Problem: bilet na seans jest zapieczętowany pieczęcią tej konkretnej sali (klucz konta usługi) — a atakujący może poprosić o bilet na KAŻDY seans, zabrać go do domu i w spokoju podrabiać pieczęć, aż odgadnie wzór (łamanie hasła usługi offline — Kerberoasting). Jeśli pieczęć jest prosta (RC4 ze słabego hasła), podrobi ją szybko; jeśli skomplikowana (AES z długiego losowego hasła), podda się. AS-REP roasting to kasa, która dla wybranych gości wydaje opaskę bez sprawdzania dowodu — a sama opaska zdradza wzór hasła. Pass-the-hash: ktoś skopiował Twoją opaskę NTLM i wchodzi jako Ty, a bramka nie widzi różnicy.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: Kerberoasting i downgrade do RC4",
+      "body": "Atakujący (konto k.wojcik) poprosił KDC o bilety TGS dla kont usług i dostał je — tak jak każdy użytkownik domeny. KDC wystawił bilety zaszyfrowane RC4 (etype 23), mimo że domena obsługuje AES, bo konta usług nie mają wymuszonego AES:\nMSSQLSvc/sql01.lab18.local:1433           etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\nHTTP/intranet.lab18.local                 etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\n\nBilet RC4 pochodzi z NT-hasha konta usługi, więc nadaje się do łamania offline bez dalszego kontaktu z DC. Symulacja łamania na krótkiej liście słownikowej:\nsvc-sql   złamane: Lato2024!\nsvc-web   nie złamane (hasło losowe)\n\nWniosek: konto ze słabym hasłem (svc-sql: „Lato2024!”) pada w sekundy; konto z długim losowym hasłem (svc-web) jest odporne mimo tej samej ekspozycji. Po poprawce (msDS-SupportedEncryptionTypes = AES) KDC wystawia już bilet AES:\nMSSQLSvc/sql01.lab18.local:1433           etype biletu 18 (aes256-cts)\nWykrywanie: zdarzenie 4769 z typem szyfrowania 0x17 (RC4) dla kont usług, zwłaszcza seria żądań wielu SPN z jednej stacji w krótkim czasie.",
+      "code": null,
+      "image": "netsec/ns18-06-2.svg",
+      "imageAlt": "Lab: Kerberoasting i downgrade. Żądanie: k.wojcik → TGS: 2 konta usług (SPN): 4769. Downgrade: bilet etype 23 (RC4): z NT-hasha usługi: łamanie offline. Wynik: svc-sql: złamane: svc-web: odporne: po AES → etype 18. 2 bilety RC4; słabe hasło pada, losowe nie."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Rozpoznanie i sygnatury w logach",
+      "body": "Atakujący enumeruje cele zwykłymi zapytaniami LDAP (jak w 18/05), potem prosi o bilety. Obrońca szuka tych samych kont i odpowiadających zdarzeń.",
+      "code": "# konta usług (Kerberoastable): użytkownicy z SPN\n(&(objectCategory=person)(objectClass=user)(servicePrincipalName=*))\n# konta bez wymaganego preauth (AS-REP roastable): DONT_REQ_PREAUTH = 0x400000\n(userAccountControl:1.2.840.113556.1.4.803:=4194304)\n\n# Windows — zdarzenia bezpieczeństwa na DC:\n#  4768  Kerberos TGT  (AS-REQ)   — Pre-Auth Type 0  = brak preauth (AS-REP roasting)\n#  4769  Kerberos TGS  (TGS-REQ)  — Ticket Encryption Type 0x17 = RC4 (Kerberoasting/downgrade)\n#  4771  Kerberos pre-auth failed (0x18 = złe hasło) — password spray/brute\n#  4625  logon failed; 4624 logon — Logon Type 3 (sieć), 9 (overpass-the-hash)\n#  4740  konto zablokowane\n# KQL (Sentinel): Kerberoasting\nSecurityEvent | where EventID==4769 and TicketEncryptionType=='0x17'\n| where ServiceName !endswith '$' and ServiceName!='krbtgt'\n| summarize SPNy=dcount(ServiceName), biletow=count() by Account, Computer, bin(TimeGenerated,10m)\n| where SPNy>=3 or biletow>=10"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: fazy ataku i wykrywanie",
+      "body": "build_domain.sh stawia domenę (18/05), run.sh włącza audyt i odgrywa fazy, detect.py liczy sygnatury z log.samba (KDC) i log.smbd (NTLM).",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns18_06_kerb_lab.py\n\nnormalne logowania: ok=8, pomyłki hasła=1\npassword spray: prób=8, nieudanych=8, trafień=0, kont=8  (spray nie przekracza progu blokady)\nbrute force t.kaminski@LAB18.LOCAL: nieudanych=4, po blokadzie=3  (próg 5 → konto zablokowane)\nAS-REP: konta bez preauth=z.praktykant; AS-REQ dla=z.praktykant\nKerberoasting (bilety TGS):\nMSSQLSvc/sql01.lab18.local:1433           etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\nHTTP/intranet.lab18.local                 etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\nłamanie offline:\nsvc-sql   złamane: Lato2024!\nsvc-web   nie złamane (hasło losowe)\nNTLM/pass-the-hash: udane=2 (SMB2 / NTLMSSP / NTLMv2), nieudane=1; PtH nieodróżnialne od hasła=true\npo poprawkach (AES wymuszony):\nMSSQLSvc/sql01.lab18.local:1433           etype biletu 18 (aes256-cts)\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Kerberoasting krok po kroku (i obrona)",
+      "body": "1. Enumeracja: atakujący (dowolne konto domenowe) pyta LDAP o konta użytkowników z atrybutem servicePrincipalName — to konta usług (SQL, IIS/HTTP, aplikacje). W labie: svc-sql (MSSQLSvc), svc-web (HTTP).\n2. Żądanie biletów: dla każdego SPN wysyła TGS-REQ. KDC zwraca TGS zaszyfrowany kluczem konta usługi — bez sprawdzania, czy klient naprawdę korzysta z usługi. Zdarzenie 4769.\n3. Downgrade: jeśli konto usługi nie ma wymuszonego AES, bilet jest RC4 (etype 23) z NT-hasha — szybki do łamania. W labie oba bilety były RC4.\n4. Łamanie offline: hashcat (tryb 13100) na liście haseł — bez kontaktu z DC, bez limitów prób i blokad. W labie svc-sql („Lato2024!”) padł, svc-web (losowe) nie.\n5. Wykorzystanie: hasło konta usługi daje dostęp do tej usługi, a często do innych systemów (reużycie haseł) lub do grup uprzywilejowanych (jak w 18/05 svc-sql w Administrators).\n6. Obrona: gMSA/dMSA lub hasła ≥ 25–30 znaków dla kont z SPN; msDS-SupportedEncryptionTypes = AES-only (w labie bilet zmienił się na etype 18); usunięcie zbędnych SPN; konta usług poza grupami uprzywilejowanymi; wykrywanie 4769 z 0x17 i serii SPN; honey-SPN (konto-pułapka z SPN, każdy bilet = alert).",
+      "code": null,
+      "image": "netsec/ns18-06-3.svg",
+      "imageAlt": "Kerberoasting krok po kroku. Enumeruj: LDAP: SPN=*: konta usług: honey-SPN. Żądaj i łam: TGS → hashcat 13100: offline, bez blokad: RC4 = szybko. Broń: gMSA + AES-only: długie hasła: monitor 4769/0x17. Obrona odbiera paliwo: silne hasła i AES zamiast RC4."
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "NTLM, pass-the-hash i bilety",
+      "body": "NTLM: starszy protokół typu wyzwanie-odpowiedź. Klient dowodzi znajomości hasła, licząc odpowiedź z NT-hasha (MD4 hasła) i wyzwania serwera — hasło nigdy nie jest przesyłane, ale sam NT-hash wystarcza. Pass-the-hash (PtH): atakujący, który zdobył NT-hash (z pamięci LSASS, bazy SAM, NTDS.dit), uwierzytelnia się nim bez znajomości hasła jawnego — dla DC wygląda to jak zwykłe logowanie NTLM. W labie logowanie hasłem i pass-the-hash dały identyczny wpis („SMB2 / NTLMSSP / NTLMv2”, NT_STATUS_OK) — PtH jest nieodróżnialny po samym zdarzeniu uwierzytelnienia; trzeba patrzeć na kontekst (nietypowa stacja źródłowa, konto, pora, logon type 3/9, korelacja z 4624). Overpass-the-hash (pass-the-key): z NT-hasha/klucza AES tworzy się TGT Kerberos — dlatego AES nie eliminuje ryzyka kradzieży klucza. Bilety: Golden Ticket to fałszywy TGT podpisany kluczem krbtgt (pełna kontrola, dowolny użytkownik/grupy w PAC); Silver Ticket to fałszywy TGS dla jednej usługi (klucz konta usługi, bez kontaktu z DC — brak 4769). Obrona przed biletami: ochrona krbtgt (dwukrotna rotacja po incydencie), ograniczenie dostępu do LSASS (Credential Guard, RunAsPPL — 18/01), wykrywanie anomalii w PAC i czasie życia biletów.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Wykrywanie ataków na uwierzytelnianie",
+      "body": "Kerberoasting: 4769 z Ticket Encryption Type 0x17 (RC4) i Ticket Options nietypowych, zwłaszcza wiele różnych ServiceName z jednego konta/stacji w krótkim czasie; honey-SPN. AS-REP roasting: 4768 z Pre-Authentication Type 0 (szczególnie dla kont, które nie powinny mieć wyłączonego preauth); monitoruj listę kont z DONT_REQ_PREAUTH. Password spray: wiele 4771/4625 (status 0x18 = złe hasło) na RÓŻNE konta z jednego źródła w oknie czasu, zwykle tuż poniżej progu blokady, często o okrągłych porach; w labie 8 błędów na 8 kont bez ani jednej blokady. Brute force jednego konta: seria 4771/4625 na TO SAMO konto i 4740 (blokada) — w labie t.kaminski zablokowany po progu. Pass-the-hash / NTLM: 4624/4625 Logon Type 3 z authentication package NTLM tam, gdzie oczekujesz Kerberos; ten sam hash z wielu stacji; logon type 9 (overpass-the-hash). Golden/Silver: TGT/TGS o nietypowym czasie życia, PAC bez niektórych pól, uwierzytelnienia do usług bez poprzedzającego 4769 (Silver). Narzędzia: Microsoft Defender for Identity (DCSync, Kerberoasting, PtH, rekonesans), Sentinel/SIEM z korelacją, reguły Sigma (18/09). NTLM warto ograniczać (polityki „Restrict NTLM”, audyt NTLM) i docelowo wyłączać.",
+      "code": null,
+      "image": "netsec/ns18-06-4.svg",
+      "imageAlt": "Wykrywanie ataków na uwierzytelnianie. Kerberos: 4769 0x17 (roast): 4768 preauth 0 (AS-REP): bilety: Golden/Silver. Hasła: 4771/4625 wiele kont = spray: jedno konto + 4740 = brute: 0x18 = złe hasło. NTLM: 4624 type 3 NTLM: PtH = ten sam wpis: kontekst: stacja, konto. PtH nieodróżnialny po zdarzeniu — liczy się kontekst i ochrona LSASS."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki obrony przed atakami na uwierzytelnianie",
+      "body": "Konta usług ze słabym hasłem i SPN (lab: svc-sql padł, svc-web nie) — Kerberoasting łamie offline, bez blokad i logów prób. RC4 wciąż włączony w domenie (bilety etype 23 do łamania); „wyłączenie RC4” bez testów psuje zaufania i stare systemy — trzeba etapowo. Poleganie na blokadzie konta przeciw spray — spray celowo robi 1 próbę na konto, nigdy nie przekracza progu (lab: 0 blokad przy 8 błędach); za to agresywna blokada sama staje się atakiem DoS. Traktowanie pass-the-hash jak wykrywalnego zdarzenia uwierzytelnienia — jest nieodróżnialny bez kontekstu stacji/konta. Konta z DONT_REQ_PREAUTH „bo stara aplikacja”. Brak monitoringu 4769 z 0x17 i 4768 z preauth 0. Logowanie bez zbierania do SIEM i bez korelacji źródła. Nierotowany krbtgt po incydencie (Golden Ticket przeżywa reset haseł użytkowników). Administratorzy logujący się NTLM-em/RDP na stacje niższej warstwy (zostawiają poświadczenia do kradzieży — patrz model warstwowy 18/05 i 18/07).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Kerberos i NTLM w aplikacjach Java",
+      "body": "Aplikacje Java używają Kerberosa przez GSS-API/JAAS (SPNEGO dla SSO w intranecie, sterowniki JDBC do SQL Server/PostgreSQL z integrated security, Kafka z SASL/GSSAPI). Konto usługi aplikacji ma wtedy SPN (np. HTTP/app.firma.pl) i keytab — to dokładnie cel Kerberoastingu. Dobre praktyki: konto usługi jako gMSA (Windows pobiera i rotuje hasło) albo keytab z hasłem ≥ 30 znaków i tylko kluczami AES (ktpass /crypto AES256-SHA1; w JVM -Dsun.security.krb5.rc4=false i enctypes AES w krb5.conf); keytab z restrykcyjnym dostępem (czytelny tylko dla konta usługi), nie w repozytorium; brak członkostw uprzywilejowanych; osobne konta per usługa (ograniczają Silver Ticket do jednej usługi). Dla NTLM: jeśli aplikacja wymusza NTLM (stary LDAP bind, SMB), przejść na Kerberos/LDAPS i włączyć podpisywanie oraz channel binding. Monitoruj 4769 z 0x17 dla SPN swoich aplikacji — seria oznacza Kerberoasting Twojego konta usługi.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracje sprzyjające atakom",
+      "body": "Spotykane w domenach i w konfiguracji aplikacji.",
+      "code": "# konto usługi z SPN, słabym hasłem i bez wymuszonego AES (Kerberoastable + RC4)\nsamba-tool user create svc-sql 'Lato2024!'\nsamba-tool spn add MSSQLSvc/sql01.lab18.local:1433 svc-sql\n# (brak msDS-SupportedEncryptionTypes → bilety RC4, etype 23)\n\n# konto bez wymaganego preauth (AS-REP roastable)\nuserAccountControl |= 0x400000   # DONT_REQ_PREAUTH\n\n# polityka: agresywna blokada jako jedyna obrona przed spray (DoS) i brak monitoringu\naccount-lockout-threshold=3        # łatwo zablokować całą firmę jednym spray'em\n\n# JVM dopuszcza RC4 i słabe enctypes w kliencie Kerberos\n[libdefaults]\n  default_tkt_enctypes = rc4-hmac aes256-cts\n  allow_weak_crypto = true\n# keytab w repozytorium, czytelny dla wszystkich\n-rw-rw-rw- app.keytab   # + commit do gita"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Twardnienie uwierzytelniania",
+      "body": "Poprawki z labu i konfiguracja aplikacji Java.",
+      "code": "# AES-only dla kont z SPN (w labie bilet zmienił się na etype 18)\nSet-ADServiceAccount svc-sql -Replace @{'msDS-SupportedEncryptionTypes'=24}  # tylko AES128+AES256\n# konta usług jako gMSA (hasło zarządzane i rotowane przez AD)\nNew-ADServiceAccount svcSqlGmsa -DNSHostName sql01.lab18.local -PrincipalsAllowedToRetrieveManagedPassword grpSql\n# usunięcie braku preauth\nSet-ADUser z.praktykant -Replace @{'userAccountControl'=512}\n# polityka haseł: długie hasła kont usług, rozsądny próg blokady + obserwacja + Smart Lockout\n# krb5.conf klienta (JVM): tylko AES\n[libdefaults]\n  default_tkt_enctypes = aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96\n  default_tgs_enctypes = aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96\n# keytab: ktpass ... /crypto AES256-SHA1 ; chmod 400, właściciel = konto usługi, poza repo\n# po incydencie: dwukrotna rotacja krbtgt (unieważnia Golden Ticket)"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Kerberos: AS-REQ/REP (TGT), TGS-REQ/REP (TGS dla SPN), PAC podpisany przez KDC. Kerberoasting: każdy użytkownik dostaje TGS konta usługi i łamie je offline — lab: oba konta RC4 (etype 23), svc-sql ze słabym hasłem złamane, svc-web (losowe) nie; po AES-only bilet etype 18. AS-REP roasting: konta z DONT_REQ_PREAUTH oddają materiał bez hasła (lab: z.praktykant); wykrycie 4768 preauth type 0. Password spray (T1110.003) omija blokadę (lab: 8 błędów, 0 blokad), brute force jednego konta ją wywołuje (lab: t.kaminski zablokowany). NTLM pass-the-hash jest nieodróżnialny od logowania hasłem (lab: identyczny wpis SMB2 / NTLMSSP / NTLMv2) — liczy się kontekst. Golden Ticket = klucz krbtgt (dwukrotna rotacja po incydencie), Silver Ticket = klucz konta usługi (brak 4769). Obrona: gMSA + AES + długie hasła, usuwanie RC4 i braku preauth, monitoring 4769/0x17, 4768/preauth0, 4771/4625, 4740, ograniczanie NTLM, Credential Guard, model warstwowy.\n\nŹródła:\nMicrosoft Learn: Kerberos Authentication Overview; Decrypting the Selection of Supported Kerberos Encryption Types — https://learn.microsoft.com/windows-server/security/kerberos/kerberos-authentication-overview\nMicrosoft Learn: Audit Kerberos Service Ticket Operations (4769), Audit Kerberos Authentication Service (4768)\nMicrosoft: Microsoft Defender for Identity — security alerts (Kerberoasting, AS-REP, PtH) — https://learn.microsoft.com/defender-for-identity/alerts-overview\nMITRE ATT&CK: T1558.003, T1558.004, T1110.003, T1550.002\nhashcat: modes 13100 (Kerberoast TGS-REP), 18200 (AS-REP), 1000 (NTLM)",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Seria biletów RC4 dla kont usług — przygotuj analizę i test poprawki.\n4769 z Ticket Encryption Type 0x17 dla 5 różnych SPN z jednej stacji w 2 minuty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: oba bilety RC4.",
+      "solution": "Wniosek: Kerberoasting.\nSprawdzenie: Czy konta mają wymuszony AES i jak silne mają hasła.\nOdbiór: AES-only + gMSA, alert na serię 4769/0x17.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TGT bez wstępnego uwierzytelnienia — przygotuj analizę i test poprawki.\n4768 z Pre-Authentication Type 0 dla konta aplikacyjnego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: z.praktykant.",
+      "solution": "Wniosek: AS-REP roasting.\nSprawdzenie: Lista kont z DONT_REQ_PREAUTH.\nOdbiór: Usunięcie flagi, hasło zmienione, alert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błędy hasła na wiele kont z jednego IP — przygotuj analizę i test poprawki.\n4771/4625 (0x18) dla 30 kont z jednego źródła, po jednym na konto, o 03:00.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: spray bez blokad.",
+      "solution": "Wniosek: Password spray.\nSprawdzenie: Źródło, wspólne hasło, brak blokad.\nOdbiór: Smart Lockout, MFA, blok źródła, alert korelacyjny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jedno konto, wiele błędów i blokada — przygotuj analizę i test poprawki.\n7 błędów hasła na jedno konto i 4740.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: t.kaminski zablokowany.",
+      "solution": "Wniosek: Brute force konta.\nSprawdzenie: Źródło i czas prób.\nOdbiór: Blokada zadziałała; zbadać źródło.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logowanie NTLM tam, gdzie ma być Kerberos — przygotuj analizę i test poprawki.\n4624 Logon Type 3 z pakietem NTLM na serwer aplikacyjny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: PtH = ten sam wpis.",
+      "solution": "Wniosek: Możliwy pass-the-hash lub stary klient.\nSprawdzenie: Stacja źródłowa, konto, czy używa Kerberos.\nOdbiór: Wymuszenie Kerberos/LDAPS, badanie źródła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ten sam NT-hash z wielu stacji — przygotuj analizę i test poprawki.\nTo samo konto loguje się NTLM z 4 stacji naraz.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PtH.",
+      "solution": "Wniosek: Pass-the-hash po kradzieży z LSASS.\nSprawdzenie: Korelacja 4624, EDR na dump LSASS.\nOdbiór: Izolacja, reset hasła, Credential Guard.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dostęp do usługi bez 4769 — przygotuj analizę i test poprawki.\nUwierzytelnienie do usługi, dla której nie ma wcześniejszego TGS w logach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bilety.",
+      "solution": "Wniosek: Silver Ticket (sfałszowany TGS).\nSprawdzenie: Czas życia biletu, PAC.\nOdbiór: Reset hasła konta usługi, badanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bilety o dziwnym czasie życia — przygotuj analizę i test poprawki.\nTGT z czasem życia 10 lat, nietypowy PAC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bilety.",
+      "solution": "Wniosek: Golden Ticket (klucz krbtgt).\nSprawdzenie: Kiedy ostatnio rotowano krbtgt.\nOdbiór: Dwukrotna rotacja krbtgt, pełne dochodzenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto usługi SQL w grupie administratorów — przygotuj analizę i test poprawki.\nsvc-sql (SPN, słabe hasło) należy do Administrators.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab + 18/05.",
+      "solution": "Wniosek: Kerberoast → natychmiastowa eskalacja.\nSprawdzenie: Członkostwa i siła hasła.\nOdbiór: gMSA, wyjęcie z grupy, AES.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasło konta usługi złamane offline — przygotuj analizę i test poprawki.\nAnalityk znajduje jawne hasło svc-sql w narzędziu atakującego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: svc-sql złamane.",
+      "solution": "Wniosek: Kerberoasting + słabe hasło.\nSprawdzenie: Jak silne są hasła kont z SPN.\nOdbiór: Rotacja, hasło ≥ 30 znaków, gMSA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "svc-web oparł się łamaniu — przygotuj analizę i test poprawki.\nMimo przechwycenia biletu svc-web nie złamano.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: svc-web odporny.",
+      "solution": "Wniosek: Długie losowe hasło.\nSprawdzenie: Polityka haseł kont usług.\nOdbiór: Taki sam standard dla wszystkich kont usług.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Enumeracja SPN przez LDAP — przygotuj analizę i test poprawki.\nZapytanie LDAP o wszystkie konta z servicePrincipalName ze stacji użytkownika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Rozpoznanie.",
+      "solution": "Wniosek: Przygotowanie do Kerberoastingu.\nSprawdzenie: Logi LDAP/MDI, konto źródłowe.\nOdbiór: Wykrycie, honey-SPN, obserwacja konta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Administrator loguje się RDP na stację — przygotuj analizę i test poprawki.\nKonto Tier 0 użyte na stacji użytkownika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 18/05.",
+      "solution": "Wniosek: Ryzyko kradzieży poświadczeń (PtH/Kerberos).\nSprawdzenie: Logi logowania, model warstwowy.\nOdbiór: PAW, Protected Users, zakaz logowań Tier0 na niższych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RC4 nadal w użyciu w domenie — przygotuj analizę i test poprawki.\nWiele 4769 z 0x17 od zwykłych usług.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: downgrade.",
+      "solution": "Wniosek: Downgrade możliwy dla wszystkich.\nSprawdzenie: Zależności od RC4 (stare systemy, zaufania).\nOdbiór: Etapowe wyłączanie RC4, AES-only.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto bez preauth dla „starej aplikacji” — przygotuj analizę i test poprawki.\nZespół prosi o wyłączenie preauth dla konta integracyjnego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AS-REP.",
+      "solution": "Wniosek: Tworzenie celu AS-REP roasting.\nSprawdzenie: Czy aplikacja naprawdę tego wymaga.\nOdbiór: Odmowa/alternatywa, jeśli konieczne — długie hasło i monitoring.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Spray tuż pod progiem blokady — przygotuj analizę i test poprawki.\nDokładnie 1 próba na konto co 30 minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 0 blokad.",
+      "solution": "Wniosek: Password spray omijający blokadę.\nSprawdzenie: Korelacja źródła w czasie.\nOdbiór: Detekcja po źródle, MFA, Smart Lockout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Keytab aplikacji Java w repozytorium — przygotuj analizę i test poprawki.\napp.keytab znaleziony w gicie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Ujawnienie klucza konta usługi.\nSprawdzenie: Uprawnienia i lokalizacja keytaba.\nOdbiór: Usunięcie z repo, rotacja, chmod 400, poza repo.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "JVM akceptuje RC4 — przygotuj analizę i test poprawki.\nkrb5.conf aplikacji ma allow_weak_crypto.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Wymuszenie downgrade do RC4.\nSprawdzenie: Konfiguracja klienta Kerberos.\nOdbiór: Tylko AES w default_tkt/tgs_enctypes.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Golden Ticket po resecie haseł — przygotuj analizę i test poprawki.\nMimo resetu haseł użytkowników atakujący wciąż ma dostęp.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bilety.",
+      "solution": "Wniosek: krbtgt nie rotowany.\nSprawdzenie: Data ostatniej rotacji krbtgt.\nOdbiór: Dwukrotna rotacja krbtgt.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak audytu Kerberos na DC — przygotuj analizę i test poprawki.\nNie ma zdarzeń 4769/4768.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Audyt.",
+      "solution": "Wniosek: Wyłączony audyt operacji biletów.\nSprawdzenie: Polityka audytu na DC.\nOdbiór: Włączyć Audit Kerberos Service/Authentication.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bilety z labu:\nMSSQLSvc/sql01.lab18.local:1433           etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\nHTTP/intranet.lab18.local                 etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\nNapisz w KQL regułę wykrywającą Kerberoasting i wyjaśnij, czemu samo 4769 nie wystarcza jako alert.",
+      "hint": "0x17, liczba różnych SPN, wykluczenia.",
+      "solution": "SecurityEvent | where EventID==4769 and TicketEncryptionType==\"0x17\" | where ServiceName !endswith \"$\" and ServiceName!=\"krbtgt\" and TicketOptions!=\"0x40800000\" | summarize SPN=dcount(ServiceName), bilety=count(), lista=make_set(ServiceName) by TargetAccount=Account, Client=IpAddress, bin(TimeGenerated,10m) | where SPN>=3 or bilety>=10. Samo 4769 to normalne zdarzenie (każde użycie usługi je generuje — miliony dziennie). Alertem jest WZORZEC: RC4 (0x17) tam, gdzie powinien być AES, dużo RÓŻNYCH SPN z jednego konta/stacji w krótkim czasie, konta użytkowników (nie komputerów) jako cel. Dodatkowo: honey-SPN (konto-pułapka — każdy bilet = alert) i korelacja ze stacją, która nie powinna odpytywać tych usług."
+    },
+    {
+      "prompt": "Łamanie offline w labie:\nsvc-sql   złamane: Lato2024!\nsvc-web   nie złamane (hasło losowe)\nWyjaśnij, dlaczego jedno konto padło, a drugie nie, i jak zabezpieczyć wszystkie konta usług.",
+      "hint": "Entropia hasła vs offline bez limitów.",
+      "solution": "Łamanie biletu RC4 to atak offline na NT-hash konta usługi — bez kontaktu z DC, bez blokad, z pełną szybkością GPU. O wyniku decyduje wyłącznie entropia hasła: svc-sql miał słabe, słownikowe „Lato2024!” (pada w sekundy), svc-web miał długie losowe (poza zasięgiem list i rozsądnego brute). Zabezpieczenie wszystkich kont usług: gMSA/dMSA (AD generuje i rotuje 240-znakowe hasło) albo, gdy gMSA niemożliwe, hasło ≥ 25–30 znaków losowe z rotacją; wszędzie msDS-SupportedEncryptionTypes = AES-only (eliminuje tani RC4); usunięcie zbędnych SPN; konta usług poza grupami uprzywilejowanymi (ogranicza skutki złamania)."
+    },
+    {
+      "prompt": "Lab: password spray zrobił 8 nieudanych prób na 8 kont i wywołał 0 blokad, a brute force na t.kaminski wywołał blokadę. Zaprojektuj detekcję obu, nie polegając wyłącznie na blokadzie konta.",
+      "hint": "Korelacja po źródle vs po koncie.",
+      "solution": "Spray (wiele kont, mało prób na konto): korelacja 4771/4625 (status 0x18) PO ŹRÓDLE i oknie czasu — alert, gdy jedno IP/konto-źródło generuje błędy dla ≥ N różnych kont w T minut, zwłaszcza o okrągłych porach; wzbogacić o to, czy były udane logowania po serii błędów. Brute (jedno konto, wiele prób): alert na ≥ N błędów dla TEGO SAMEGO konta i 4740 (blokada). Oba: nie opierać się na blokadzie (spray ją omija, a agresywna blokada to DoS) — zamiast tego MFA, Smart Lockout (Entra), ograniczenie ekspozycji logowania, geofencing. KQL spray: SecurityEvent | where EventID in (4771,4625) | summarize konta=dcount(TargetAccount) by IpAddress, bin(TimeGenerated,15m) | where konta>=10."
+    },
+    {
+      "prompt": "Lab: logowanie hasłem i pass-the-hash dały identyczny wpis „SMB2 / NTLMSSP / NTLMv2” (NT_STATUS_OK). Skoro PtH jest nieodróżnialny po zdarzeniu uwierzytelnienia, jak go wykrywać i jak mu zapobiegać?",
+      "hint": "Kontekst, kradzież hasha u źródła.",
+      "solution": "Wykrywanie przez KONTEKST, nie pojedynczy wpis: ten sam NT-hash/konto logujący się z wielu stacji lub ze stacji, z której dane konto nigdy się nie loguje; NTLM tam, gdzie środowisko używa Kerberos; logon type 3 z nietypowych źródeł; korelacja z sygnałami kradzieży poświadczeń u źródła (EDR na dostęp do LSASS, Sysmon 10 do lsass, 4624/4672). Zapobieganie: Credential Guard (izolacja LSASS), RunAsPPL (18/01), ograniczenie uprawnień lokalnego administratora i LAPS (unikalne hasła lokalne), Protected Users i „sensitive, cannot be delegated” dla kont Tier 0, model warstwowy (admin nie loguje się na stacje), ograniczanie i audyt NTLM, docelowo jego wyłączenie. MDI wykrywa PtH po korelacji."
+    },
+    {
+      "prompt": "AS-REP roasting w labie: konto z.praktykant ma flagę DONT_REQ_PREAUTH. Wyjaśnij atak, dlaczego nie wymaga żadnego konta, i jak go wykryć oraz naprawić.",
+      "hint": "Brak preauth = AS-REP z materiałem do łamania.",
+      "solution": "Gdy konto ma DONT_REQ_PREAUTH, KDC wystawia AS-REP bez sprawdzenia hasła (bez PA-ENC-TIMESTAMP). Część AS-REP jest zaszyfrowana kluczem z hasła konta — atakujący, znając tylko nazwę konta (żadnego uwierzytelnienia), bierze ten materiał i łamie offline (hashcat 18200). Wykrycie: 4768 z Pre-Authentication Type 0, szczególnie dla kont, które nie powinny mieć wyłączonego preauth; stały monitoring listy kont z flagą (filtr LDAP userAccountControl:...:=4194304). Naprawa: usunąć flagę (userAccountControl = 512), zmienić hasło na długie; jeśli jakaś stara aplikacja naprawdę wymaga braku preauth — odmówić lub wymusić bardzo długie losowe hasło i ścisły monitoring. W labie KDC Samby i tak wymusił preauth (ograniczenie), ale flaga jest wykrywalna i była wykryta."
+    },
+    {
+      "prompt": "Zespół Java wdraża usługę ze sterownikiem JDBC do SQL Server z uwierzytelnianiem Kerberos. Konto usługi ma SPN MSSQLSvc/.... Zaprojektuj je tak, by nie było łatwym celem Kerberoastingu.",
+      "hint": "gMSA/keytab, AES, uprawnienia, monitoring.",
+      "solution": "Konto: gMSA (AD rotuje 240-znakowe hasło) albo konto z hasłem ≥ 30 znaków losowym i rotacją. Szyfrowanie: msDS-SupportedEncryptionTypes = AES128+AES256 (24), bez RC4; klient JVM z krb5.conf tylko AES (default_tkt/tgs_enctypes = aes256/aes128), -Dsun.security.krb5.rc4=false. Keytab (jeśli nie gMSA): ktpass /crypto AES256-SHA1, plik chmod 400 należący do konta usługi, poza repozytorium (sekret w magazynie). Uprawnienia: konto tylko do bazy, poza grupami uprzywilejowanymi (ogranicza skutki złamania i Silver Ticket do tej jednej usługi). Monitoring: alert na 4769 z 0x17 dla tego SPN (oznaczałby próbę downgrade/Kerberoastingu Twojego konta). Przegląd: usunąć zbędne SPN, jedno konto per usługa."
+    },
+    {
+      "prompt": "Po incydencie, w którym atakujący uzyskał hash krbtgt, zespół zresetował hasła wszystkich użytkowników, a atakujący nadal ma dostęp. Wyjaśnij i podaj właściwą reakcję.",
+      "hint": "Golden Ticket, rotacja krbtgt.",
+      "solution": "Hash krbtgt podpisuje wszystkie bilety — mając go, atakujący tworzy Golden Ticket (fałszywy TGT jako dowolny użytkownik z dowolnymi grupami w PAC), niezależny od haseł użytkowników. Reset haseł użytkowników nic nie daje. Reakcja: rotacja hasła konta krbtgt DWUKROTNIE, z odstępem ≥ maksymalny czas życia biletu (zwykle ≥ 10 h; druga rotacja unieważnia bilety podpisane poprzednim kluczem, bo krbtgt przechowuje bieżący i poprzedni klucz). Dodatkowo: pełne dochodzenie (jak zdobyto krbtgt — zwykle DCSync lub dostęp do DC/NTDS.dit), reset kont uprzywilejowanych i kont komputerów DC, przegląd trwałości (18/09), rozważyć odbudowę zaufania do lasu. Wykrywanie Golden: bilety o nietypowym czasie życia, PAC bez pełnych pól, anomalie MDI."
+    },
+    {
+      "prompt": "Domena ma włączony RC4. Kierownik chce „jutro wyłączyć RC4 wszędzie”, by zabić Kerberoasting. Doradź bezpieczne podejście.",
+      "hint": "Zależności, etapy, pomiar.",
+      "solution": "Nagłe wyłączenie RC4 psuje: stare systemy i aplikacje bez AES, zaufania do domen obsługujących tylko RC4, konta z kluczami tylko RC4 (stare hasła nieodświeżone), niektóre scenariusze NetApp/appliance. Podejście etapowe: 1) Pomiar — zbierz 4769/4768 z TicketEncryptionType i znajdź, kto używa RC4 (konta, usługi, zaufania). 2) Napraw źródła — wymuś AES na kontach usług (msDS-SupportedEncryptionTypes), odśwież hasła (klucze AES powstają przy zmianie hasła), zaktualizuj/zastąp stare systemy. 3) Monitoruj spadek RC4 do zera dla danej grupy. 4) Dopiero wtedy wyłącz RC4 dla tej grupy (GPO Network security: Configure encryption types / per-account), zaczynając od kont usług i stacji, na końcu zaufania. 5) Równolegle i tak twardnij konta (długie hasła, gMSA) — to działa niezależnie od RC4. Kerberoasting AES jest znacznie trudniejszy, ale hasła nadal muszą być silne."
+    },
+    {
+      "prompt": "Zaprojektuj monitoring ataków na uwierzytelnianie dla domeny jak w labie: zdarzenia, reguły i źródła (≥ 5 reguł).",
+      "hint": "4769/0x17, 4768/preauth0, spray, brute, PtH.",
+      "solution": "Zbieraj z DC (WEF/AMA): Audit Kerberos Service Ticket Operations (4769), Kerberos Authentication Service (4768), Credential Validation (4776 — NTLM), Logon/Logoff (4624/4625), Account Lockout (4740). Reguły: 1) Kerberoasting — 4769 z 0x17 dla kont nie-komputerów, ≥3 różne SPN z konta/stacji w 10 min. 2) AS-REP — 4768 z Pre-Auth Type 0 (lista dozwolonych wyjątków = pusta). 3) Spray — 4771/4625 (0x18) z jednego źródła na ≥10 kont w 15 min. 4) Brute — ≥ próg 4625/4771 na jedno konto + 4740. 5) PtH/NTLM anomalie — 4624 type 3 z NTLM na hostach oczekujących Kerberos; to samo konto NTLM z wielu stacji; type 9. 6) Golden/Silver — bilety o nietypowym czasie życia, usługi bez poprzedzającego 4769. Wzbogacenie: honey-SPN i honey-account; MDI jako warstwa behawioralna; dashboard trendu RC4. Dostrajanie: wykluczyć skanery podatności i konta serwisowe generujące szum."
+    },
+    {
+      "prompt": "Analityk widzi dla konta usługi svc-app serię 4769 z 0x17 z jednej stacji, a 20 minut później udane logowanie svc-app z zupełnie innej stacji. Zbuduj hipotezę i plan działania.",
+      "hint": "Kerberoast → złamanie → użycie.",
+      "solution": "Hipoteza: Kerberoasting svc-app (seria 4769/0x17), złamanie hasła offline i użycie go z innej stacji (udane logowanie z nietypowego źródła). Plan: 1) Potwierdź — czy svc-app ma słabe hasło/RC4 i do czego ma uprawnienia (ryzyko eskalacji, jak svc-sql w 18/05). 2) Zakres — gdzie jeszcze użyto svc-app, jakie konta były roastowane z tej samej stacji źródłowej, kto ją kontroluje. 3) Powstrzymanie — natychmiastowa rotacja hasła svc-app (najlepiej przejście na gMSA + AES), izolacja stacji źródłowej i stacji logowania, przegląd uprawnień konta. 4) Dochodzenie — jak zdobyto konto startowe do roastingu, inne ślady (18/09). 5) Utwardzenie — AES-only, długie hasło/gMSA dla wszystkich kont usług, honey-SPN, reguła na 4769/0x17. Udokumentuj oś czasu (roast → łamanie → użycie) jako dowód."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Seria biletów RC4 dla kont usług — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Password spray",
+        "C": "AS-REP roasting",
+        "D": "Brute force konta"
+      },
+      "correct": "A",
+      "explanation": "Lab: oba bilety RC4.",
+      "code": "4769 z Ticket Encryption Type 0x17 dla 5 różnych SPN z jednej stacji w 2 minuty."
+    },
+    {
+      "question": "Seria biletów RC4 dla kont usług — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło, wspólne hasło, brak blokad",
+        "B": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "C": "Źródło i czas prób",
+        "D": "Lista kont z DONT_REQ_PREAUTH"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: oba bilety RC4.",
+      "code": "4769 z Ticket Encryption Type 0x17 dla 5 różnych SPN z jednej stacji w 2 minuty."
+    },
+    {
+      "question": "Seria biletów RC4 dla kont usług — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "B": "Usunięcie flagi, hasło zmienione, alert",
+        "C": "AES-only + gMSA, alert na serię 4769/0x17",
+        "D": "Blokada zadziałała; zbadać źródło"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: oba bilety RC4.",
+      "code": "4769 z Ticket Encryption Type 0x17 dla 5 różnych SPN z jednej stacji w 2 minuty."
+    },
+    {
+      "question": "TGT bez wstępnego uwierzytelnienia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Brute force konta",
+        "C": "Kerberoasting",
+        "D": "AS-REP roasting"
+      },
+      "correct": "D",
+      "explanation": "Lab: z.praktykant.",
+      "code": "4768 z Pre-Authentication Type 0 dla konta aplikacyjnego."
+    },
+    {
+      "question": "TGT bez wstępnego uwierzytelnienia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło, wspólne hasło, brak blokad",
+        "B": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "C": "Źródło i czas prób",
+        "D": "Lista kont z DONT_REQ_PREAUTH"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: z.praktykant.",
+      "code": "4768 z Pre-Authentication Type 0 dla konta aplikacyjnego."
+    },
+    {
+      "question": "TGT bez wstępnego uwierzytelnienia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "B": "Usunięcie flagi, hasło zmienione, alert",
+        "C": "Blokada zadziałała; zbadać źródło",
+        "D": "AES-only + gMSA, alert na serię 4769/0x17"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: z.praktykant.",
+      "code": "4768 z Pre-Authentication Type 0 dla konta aplikacyjnego."
+    },
+    {
+      "question": "Błędy hasła na wiele kont z jednego IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Brute force konta",
+        "C": "Kerberoasting",
+        "D": "AS-REP roasting"
+      },
+      "correct": "A",
+      "explanation": "Lab: spray bez blokad.",
+      "code": "4771/4625 (0x18) dla 30 kont z jednego źródła, po jednym na konto, o 03:00."
+    },
+    {
+      "question": "Błędy hasła na wiele kont z jednego IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło i czas prób",
+        "B": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "C": "Źródło, wspólne hasło, brak blokad",
+        "D": "Lista kont z DONT_REQ_PREAUTH"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: spray bez blokad.",
+      "code": "4771/4625 (0x18) dla 30 kont z jednego źródła, po jednym na konto, o 03:00."
+    },
+    {
+      "question": "Błędy hasła na wiele kont z jednego IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Blokada zadziałała; zbadać źródło",
+        "B": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "C": "Usunięcie flagi, hasło zmienione, alert",
+        "D": "AES-only + gMSA, alert na serię 4769/0x17"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: spray bez blokad.",
+      "code": "4771/4625 (0x18) dla 30 kont z jednego źródła, po jednym na konto, o 03:00."
+    },
+    {
+      "question": "Jedno konto, wiele błędów i blokada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brute force konta",
+        "B": "AS-REP roasting",
+        "C": "Password spray",
+        "D": "Kerberoasting"
+      },
+      "correct": "A",
+      "explanation": "Lab: t.kaminski zablokowany.",
+      "code": "7 błędów hasła na jedno konto i 4740."
+    },
+    {
+      "question": "Jedno konto, wiele błędów i blokada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista kont z DONT_REQ_PREAUTH",
+        "B": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "C": "Źródło, wspólne hasło, brak blokad",
+        "D": "Źródło i czas prób"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: t.kaminski zablokowany.",
+      "code": "7 błędów hasła na jedno konto i 4740."
+    },
+    {
+      "question": "Jedno konto, wiele błędów i blokada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie flagi, hasło zmienione, alert",
+        "B": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "C": "Blokada zadziałała; zbadać źródło",
+        "D": "AES-only + gMSA, alert na serię 4769/0x17"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: t.kaminski zablokowany.",
+      "code": "7 błędów hasła na jedno konto i 4740."
+    },
+    {
+      "question": "Logowanie NTLM tam, gdzie ma być Kerberos — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwy pass-the-hash lub stary klient",
+        "B": "AS-REP roasting",
+        "C": "Kerberoasting",
+        "D": "Password spray"
+      },
+      "correct": "A",
+      "explanation": "Lab: PtH = ten sam wpis.",
+      "code": "4624 Logon Type 3 z pakietem NTLM na serwer aplikacyjny."
+    },
+    {
+      "question": "Logowanie NTLM tam, gdzie ma być Kerberos — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista kont z DONT_REQ_PREAUTH",
+        "B": "Stacja źródłowa, konto, czy używa Kerberos",
+        "C": "Źródło, wspólne hasło, brak blokad",
+        "D": "Czy konta mają wymuszony AES i jak silne mają hasła"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: PtH = ten sam wpis.",
+      "code": "4624 Logon Type 3 z pakietem NTLM na serwer aplikacyjny."
+    },
+    {
+      "question": "Logowanie NTLM tam, gdzie ma być Kerberos — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie flagi, hasło zmienione, alert",
+        "B": "AES-only + gMSA, alert na serię 4769/0x17",
+        "C": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "D": "Wymuszenie Kerberos/LDAPS, badanie źródła"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: PtH = ten sam wpis.",
+      "code": "4624 Logon Type 3 z pakietem NTLM na serwer aplikacyjny."
+    },
+    {
+      "question": "Ten sam NT-hash z wielu stacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Kerberoasting",
+        "C": "Pass-the-hash po kradzieży z LSASS",
+        "D": "AS-REP roasting"
+      },
+      "correct": "C",
+      "explanation": "PtH.",
+      "code": "To samo konto loguje się NTLM z 4 stacji naraz."
+    },
+    {
+      "question": "Ten sam NT-hash z wielu stacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja 4624, EDR na dump LSASS",
+        "B": "Lista kont z DONT_REQ_PREAUTH",
+        "C": "Źródło, wspólne hasło, brak blokad",
+        "D": "Czy konta mają wymuszony AES i jak silne mają hasła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PtH.",
+      "code": "To samo konto loguje się NTLM z 4 stacji naraz."
+    },
+    {
+      "question": "Ten sam NT-hash z wielu stacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AES-only + gMSA, alert na serię 4769/0x17",
+        "B": "Izolacja, reset hasła, Credential Guard",
+        "C": "Usunięcie flagi, hasło zmienione, alert",
+        "D": "Smart Lockout, MFA, blok źródła, alert korelacyjny"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PtH.",
+      "code": "To samo konto loguje się NTLM z 4 stacji naraz."
+    },
+    {
+      "question": "Dostęp do usługi bez 4769 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "AS-REP roasting",
+        "C": "Silver Ticket (sfałszowany TGS)",
+        "D": "Kerberoasting"
+      },
+      "correct": "C",
+      "explanation": "Bilety.",
+      "code": "Uwierzytelnienie do usługi, dla której nie ma wcześniejszego TGS w logach."
+    },
+    {
+      "question": "Dostęp do usługi bez 4769 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "B": "Źródło, wspólne hasło, brak blokad",
+        "C": "Lista kont z DONT_REQ_PREAUTH",
+        "D": "Czas życia biletu, PAC"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bilety.",
+      "code": "Uwierzytelnienie do usługi, dla której nie ma wcześniejszego TGS w logach."
+    },
+    {
+      "question": "Dostęp do usługi bez 4769 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "B": "Reset hasła konta usługi, badanie",
+        "C": "AES-only + gMSA, alert na serię 4769/0x17",
+        "D": "Usunięcie flagi, hasło zmienione, alert"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bilety.",
+      "code": "Uwierzytelnienie do usługi, dla której nie ma wcześniejszego TGS w logach."
+    },
+    {
+      "question": "Bilety o dziwnym czasie życia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Password spray",
+        "C": "AS-REP roasting",
+        "D": "Golden Ticket (klucz krbtgt)"
+      },
+      "correct": "D",
+      "explanation": "Bilety.",
+      "code": "TGT z czasem życia 10 lat, nietypowy PAC."
+    },
+    {
+      "question": "Bilety o dziwnym czasie życia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kiedy ostatnio rotowano krbtgt",
+        "B": "Lista kont z DONT_REQ_PREAUTH",
+        "C": "Źródło, wspólne hasło, brak blokad",
+        "D": "Czy konta mają wymuszony AES i jak silne mają hasła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bilety.",
+      "code": "TGT z czasem życia 10 lat, nietypowy PAC."
+    },
+    {
+      "question": "Bilety o dziwnym czasie życia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie flagi, hasło zmienione, alert",
+        "B": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "C": "Dwukrotna rotacja krbtgt, pełne dochodzenie",
+        "D": "AES-only + gMSA, alert na serię 4769/0x17"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bilety.",
+      "code": "TGT z czasem życia 10 lat, nietypowy PAC."
+    },
+    {
+      "question": "Konto usługi SQL w grupie administratorów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "AS-REP roasting",
+        "C": "Password spray",
+        "D": "Kerberoast → natychmiastowa eskalacja"
+      },
+      "correct": "D",
+      "explanation": "Lab + 18/05.",
+      "code": "svc-sql (SPN, słabe hasło) należy do Administrators."
+    },
+    {
+      "question": "Konto usługi SQL w grupie administratorów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista kont z DONT_REQ_PREAUTH",
+        "B": "Członkostwa i siła hasła",
+        "C": "Źródło, wspólne hasło, brak blokad",
+        "D": "Czy konta mają wymuszony AES i jak silne mają hasła"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab + 18/05.",
+      "code": "svc-sql (SPN, słabe hasło) należy do Administrators."
+    },
+    {
+      "question": "Konto usługi SQL w grupie administratorów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "gMSA, wyjęcie z grupy, AES",
+        "B": "Usunięcie flagi, hasło zmienione, alert",
+        "C": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "D": "AES-only + gMSA, alert na serię 4769/0x17"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab + 18/05.",
+      "code": "svc-sql (SPN, słabe hasło) należy do Administrators."
+    },
+    {
+      "question": "Hasło konta usługi złamane offline — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "AS-REP roasting",
+        "C": "Kerberoasting + słabe hasło",
+        "D": "Password spray"
+      },
+      "correct": "C",
+      "explanation": "Lab: svc-sql złamane.",
+      "code": "Analityk znajduje jawne hasło svc-sql w narzędziu atakującego."
+    },
+    {
+      "question": "Hasło konta usługi złamane offline — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Jak silne są hasła kont z SPN",
+        "B": "Lista kont z DONT_REQ_PREAUTH",
+        "C": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "D": "Źródło, wspólne hasło, brak blokad"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: svc-sql złamane.",
+      "code": "Analityk znajduje jawne hasło svc-sql w narzędziu atakującego."
+    },
+    {
+      "question": "Hasło konta usługi złamane offline — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie flagi, hasło zmienione, alert",
+        "B": "AES-only + gMSA, alert na serię 4769/0x17",
+        "C": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "D": "Rotacja, hasło ≥ 30 znaków, gMSA"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: svc-sql złamane.",
+      "code": "Analityk znajduje jawne hasło svc-sql w narzędziu atakującego."
+    },
+    {
+      "question": "svc-web oparł się łamaniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "AS-REP roasting",
+        "C": "Długie losowe hasło",
+        "D": "Password spray"
+      },
+      "correct": "C",
+      "explanation": "Lab: svc-web odporny.",
+      "code": "Mimo przechwycenia biletu svc-web nie złamano."
+    },
+    {
+      "question": "svc-web oparł się łamaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło, wspólne hasło, brak blokad",
+        "B": "Polityka haseł kont usług",
+        "C": "Lista kont z DONT_REQ_PREAUTH",
+        "D": "Czy konta mają wymuszony AES i jak silne mają hasła"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: svc-web odporny.",
+      "code": "Mimo przechwycenia biletu svc-web nie złamano."
+    },
+    {
+      "question": "svc-web oparł się łamaniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "B": "AES-only + gMSA, alert na serię 4769/0x17",
+        "C": "Usunięcie flagi, hasło zmienione, alert",
+        "D": "Taki sam standard dla wszystkich kont usług"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: svc-web odporny.",
+      "code": "Mimo przechwycenia biletu svc-web nie złamano."
+    },
+    {
+      "question": "Enumeracja SPN przez LDAP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Kerberoasting",
+        "C": "Przygotowanie do Kerberoastingu",
+        "D": "AS-REP roasting"
+      },
+      "correct": "C",
+      "explanation": "Rozpoznanie.",
+      "code": "Zapytanie LDAP o wszystkie konta z servicePrincipalName ze stacji użytkownika."
+    },
+    {
+      "question": "Enumeracja SPN przez LDAP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło, wspólne hasło, brak blokad",
+        "B": "Logi LDAP/MDI, konto źródłowe",
+        "C": "Lista kont z DONT_REQ_PREAUTH",
+        "D": "Czy konta mają wymuszony AES i jak silne mają hasła"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Rozpoznanie.",
+      "code": "Zapytanie LDAP o wszystkie konta z servicePrincipalName ze stacji użytkownika."
+    },
+    {
+      "question": "Enumeracja SPN przez LDAP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wykrycie, honey-SPN, obserwacja konta",
+        "B": "Usunięcie flagi, hasło zmienione, alert",
+        "C": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "D": "AES-only + gMSA, alert na serię 4769/0x17"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Rozpoznanie.",
+      "code": "Zapytanie LDAP o wszystkie konta z servicePrincipalName ze stacji użytkownika."
+    },
+    {
+      "question": "Administrator loguje się RDP na stację — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ryzyko kradzieży poświadczeń (PtH/Kerberos)",
+        "B": "Kerberoasting",
+        "C": "AS-REP roasting",
+        "D": "Password spray"
+      },
+      "correct": "A",
+      "explanation": "18/05.",
+      "code": "Konto Tier 0 użyte na stacji użytkownika."
+    },
+    {
+      "question": "Administrator loguje się RDP na stację — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista kont z DONT_REQ_PREAUTH",
+        "B": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "C": "Logi logowania, model warstwowy",
+        "D": "Źródło, wspólne hasło, brak blokad"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 18/05.",
+      "code": "Konto Tier 0 użyte na stacji użytkownika."
+    },
+    {
+      "question": "Administrator loguje się RDP na stację — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie flagi, hasło zmienione, alert",
+        "B": "AES-only + gMSA, alert na serię 4769/0x17",
+        "C": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "D": "PAW, Protected Users, zakaz logowań Tier0 na niższych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 18/05.",
+      "code": "Konto Tier 0 użyte na stacji użytkownika."
+    },
+    {
+      "question": "RC4 nadal w użyciu w domenie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Downgrade możliwy dla wszystkich",
+        "C": "Kerberoasting",
+        "D": "AS-REP roasting"
+      },
+      "correct": "B",
+      "explanation": "Lab: downgrade.",
+      "code": "Wiele 4769 z 0x17 od zwykłych usług."
+    },
+    {
+      "question": "RC4 nadal w użyciu w domenie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "B": "Lista kont z DONT_REQ_PREAUTH",
+        "C": "Źródło, wspólne hasło, brak blokad",
+        "D": "Zależności od RC4 (stare systemy, zaufania)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: downgrade.",
+      "code": "Wiele 4769 z 0x17 od zwykłych usług."
+    },
+    {
+      "question": "RC4 nadal w użyciu w domenie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AES-only + gMSA, alert na serię 4769/0x17",
+        "B": "Etapowe wyłączanie RC4, AES-only",
+        "C": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "D": "Usunięcie flagi, hasło zmienione, alert"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: downgrade.",
+      "code": "Wiele 4769 z 0x17 od zwykłych usług."
+    },
+    {
+      "question": "Konto bez preauth dla „starej aplikacji” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tworzenie celu AS-REP roasting",
+        "B": "Kerberoasting",
+        "C": "Password spray",
+        "D": "AS-REP roasting"
+      },
+      "correct": "A",
+      "explanation": "AS-REP.",
+      "code": "Zespół prosi o wyłączenie preauth dla konta integracyjnego."
+    },
+    {
+      "question": "Konto bez preauth dla „starej aplikacji” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło, wspólne hasło, brak blokad",
+        "B": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "C": "Czy aplikacja naprawdę tego wymaga",
+        "D": "Lista kont z DONT_REQ_PREAUTH"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AS-REP.",
+      "code": "Zespół prosi o wyłączenie preauth dla konta integracyjnego."
+    },
+    {
+      "question": "Konto bez preauth dla „starej aplikacji” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AES-only + gMSA, alert na serię 4769/0x17",
+        "B": "Usunięcie flagi, hasło zmienione, alert",
+        "C": "Odmowa/alternatywa, jeśli konieczne — długie hasło i monitoring",
+        "D": "Smart Lockout, MFA, blok źródła, alert korelacyjny"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AS-REP.",
+      "code": "Zespół prosi o wyłączenie preauth dla konta integracyjnego."
+    },
+    {
+      "question": "Spray tuż pod progiem blokady — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Password spray omijający blokadę",
+        "C": "Password spray",
+        "D": "AS-REP roasting"
+      },
+      "correct": "B",
+      "explanation": "Lab: 0 blokad.",
+      "code": "Dokładnie 1 próba na konto co 30 minut."
+    },
+    {
+      "question": "Spray tuż pod progiem blokady — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło, wspólne hasło, brak blokad",
+        "B": "Lista kont z DONT_REQ_PREAUTH",
+        "C": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "D": "Korelacja źródła w czasie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 0 blokad.",
+      "code": "Dokładnie 1 próba na konto co 30 minut."
+    },
+    {
+      "question": "Spray tuż pod progiem blokady — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Detekcja po źródle, MFA, Smart Lockout",
+        "B": "AES-only + gMSA, alert na serię 4769/0x17",
+        "C": "Usunięcie flagi, hasło zmienione, alert",
+        "D": "Smart Lockout, MFA, blok źródła, alert korelacyjny"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 0 blokad.",
+      "code": "Dokładnie 1 próba na konto co 30 minut."
+    },
+    {
+      "question": "Keytab aplikacji Java w repozytorium — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "AS-REP roasting",
+        "B": "Ujawnienie klucza konta usługi",
+        "C": "Kerberoasting",
+        "D": "Password spray"
+      },
+      "correct": "B",
+      "explanation": "Java.",
+      "code": "app.keytab znaleziony w gicie."
+    },
+    {
+      "question": "Keytab aplikacji Java w repozytorium — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło, wspólne hasło, brak blokad",
+        "B": "Lista kont z DONT_REQ_PREAUTH",
+        "C": "Uprawnienia i lokalizacja keytaba",
+        "D": "Czy konta mają wymuszony AES i jak silne mają hasła"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "app.keytab znaleziony w gicie."
+    },
+    {
+      "question": "Keytab aplikacji Java w repozytorium — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "B": "AES-only + gMSA, alert na serię 4769/0x17",
+        "C": "Usunięcie flagi, hasło zmienione, alert",
+        "D": "Usunięcie z repo, rotacja, chmod 400, poza repo"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "app.keytab znaleziony w gicie."
+    },
+    {
+      "question": "JVM akceptuje RC4 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wymuszenie downgrade do RC4",
+        "B": "AS-REP roasting",
+        "C": "Kerberoasting",
+        "D": "Password spray"
+      },
+      "correct": "A",
+      "explanation": "Java.",
+      "code": "krb5.conf aplikacji ma allow_weak_crypto."
+    },
+    {
+      "question": "JVM akceptuje RC4 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja klienta Kerberos",
+        "B": "Lista kont z DONT_REQ_PREAUTH",
+        "C": "Źródło, wspólne hasło, brak blokad",
+        "D": "Czy konta mają wymuszony AES i jak silne mają hasła"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "krb5.conf aplikacji ma allow_weak_crypto."
+    },
+    {
+      "question": "JVM akceptuje RC4 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "B": "Tylko AES w default_tkt/tgs_enctypes",
+        "C": "AES-only + gMSA, alert na serię 4769/0x17",
+        "D": "Usunięcie flagi, hasło zmienione, alert"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "krb5.conf aplikacji ma allow_weak_crypto."
+    },
+    {
+      "question": "Golden Ticket po resecie haseł — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "AS-REP roasting",
+        "B": "Password spray",
+        "C": "Kerberoasting",
+        "D": "krbtgt nie rotowany"
+      },
+      "correct": "D",
+      "explanation": "Bilety.",
+      "code": "Mimo resetu haseł użytkowników atakujący wciąż ma dostęp."
+    },
+    {
+      "question": "Golden Ticket po resecie haseł — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista kont z DONT_REQ_PREAUTH",
+        "B": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "C": "Data ostatniej rotacji krbtgt",
+        "D": "Źródło, wspólne hasło, brak blokad"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bilety.",
+      "code": "Mimo resetu haseł użytkowników atakujący wciąż ma dostęp."
+    },
+    {
+      "question": "Golden Ticket po resecie haseł — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "AES-only + gMSA, alert na serię 4769/0x17",
+        "B": "Dwukrotna rotacja krbtgt",
+        "C": "Usunięcie flagi, hasło zmienione, alert",
+        "D": "Smart Lockout, MFA, blok źródła, alert korelacyjny"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bilety.",
+      "code": "Mimo resetu haseł użytkowników atakujący wciąż ma dostęp."
+    },
+    {
+      "question": "Brak audytu Kerberos na DC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "AS-REP roasting",
+        "C": "Password spray",
+        "D": "Wyłączony audyt operacji biletów"
+      },
+      "correct": "D",
+      "explanation": "Audyt.",
+      "code": "Nie ma zdarzeń 4769/4768."
+    },
+    {
+      "question": "Brak audytu Kerberos na DC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło, wspólne hasło, brak blokad",
+        "B": "Czy konta mają wymuszony AES i jak silne mają hasła",
+        "C": "Polityka audytu na DC",
+        "D": "Lista kont z DONT_REQ_PREAUTH"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Audyt.",
+      "code": "Nie ma zdarzeń 4769/4768."
+    },
+    {
+      "question": "Brak audytu Kerberos na DC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Włączyć Audit Kerberos Service/Authentication",
+        "B": "Usunięcie flagi, hasło zmienione, alert",
+        "C": "Smart Lockout, MFA, blok źródła, alert korelacyjny",
+        "D": "AES-only + gMSA, alert na serię 4769/0x17"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Audyt.",
+      "code": "Nie ma zdarzeń 4769/4768."
+    },
+    {
+      "question": "Które zdarzenie opisuje żądanie biletu usługi (TGS)?",
+      "options": {
+        "A": "4768",
+        "B": "4769",
+        "C": "4740",
+        "D": "4771"
+      },
+      "correct": "B",
+      "explanation": "Zdarzenia."
+    },
+    {
+      "question": "Które zdarzenie opisuje żądanie TGT (AS-REQ)?",
+      "options": {
+        "A": "4768",
+        "B": "4624",
+        "C": "7045",
+        "D": "4769"
+      },
+      "correct": "A",
+      "explanation": "Zdarzenia."
+    },
+    {
+      "question": "Jaki typ szyfrowania biletu (0x17) wskazuje Kerberoasting/downgrade?",
+      "options": {
+        "A": "AES256",
+        "B": "AES128",
+        "C": "RC4 (arcfour)",
+        "D": "DES"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co oznacza Pre-Authentication Type 0 w 4768?",
+      "options": {
+        "A": "Silne hasło",
+        "B": "RC4",
+        "C": "Konto zablokowane",
+        "D": "Brak wstępnego uwierzytelnienia (AS-REP roastable)"
+      },
+      "correct": "D",
+      "explanation": "AS-REP."
+    },
+    {
+      "question": "Ile kont usług w labie dało bilet RC4 (roastable)?",
+      "options": {
+        "A": "1",
+        "B": "3",
+        "C": "2",
+        "D": "4"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Które hasło konta usługi złamano w labie?",
+      "options": {
+        "A": "Lato2024! (svc-sql)",
+        "B": "Hasło krbtgt",
+        "C": "Żadnego",
+        "D": "Hasło svc-web"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Dlaczego svc-web się oparł?",
+      "options": {
+        "A": "Był wyłączony",
+        "B": "Miał RC4",
+        "C": "Brak SPN",
+        "D": "Długie losowe hasło"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zmieniło się po ustawieniu AES-only?",
+      "options": {
+        "A": "Konto usunięte",
+        "B": "Bilet TGS stał się etype 18 (AES)",
+        "C": "Blokada",
+        "D": "RC4 nadal"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy password spray przekracza próg blokady?",
+      "options": {
+        "A": "Nie — 1 próba na konto",
+        "B": "Tylko z RC4",
+        "C": "Tak, zawsze",
+        "D": "Tylko dla admina"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile blokad wywołał spray w labie?",
+      "options": {
+        "A": "3",
+        "B": "1",
+        "C": "0",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co wywołało blokadę t.kaminski w labie?",
+      "options": {
+        "A": "Password spray",
+        "B": "Brute force jednego konta",
+        "C": "Normalne logowanie",
+        "D": "Kerberoasting"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czym jest pass-the-hash?",
+      "options": {
+        "A": "Łamaniem AES",
+        "B": "Resetem hasła",
+        "C": "Fałszowaniem TGT",
+        "D": "Uwierzytelnienie samym NT-hashem bez hasła"
+      },
+      "correct": "D",
+      "explanation": "NTLM."
+    },
+    {
+      "question": "Czy pass-the-hash jest odróżnialny od logowania hasłem na DC?",
+      "options": {
+        "A": "Tylko z 4740",
+        "B": "Tak, zawsze",
+        "C": "Nie bez kontekstu",
+        "D": "Tylko w Kerberos"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czym jest Golden Ticket?",
+      "options": {
+        "A": "Certyfikat",
+        "B": "Fałszywy TGT podpisany kluczem krbtgt",
+        "C": "Fałszywy TGS usługi",
+        "D": "Hasło administratora"
+      },
+      "correct": "B",
+      "explanation": "Bilety."
+    },
+    {
+      "question": "Czym jest Silver Ticket?",
+      "options": {
+        "A": "Reset hasła",
+        "B": "Bilet VPN",
+        "C": "Fałszywy TGT",
+        "D": "Fałszywy TGS dla jednej usługi (klucz konta usługi)"
+      },
+      "correct": "D",
+      "explanation": "Bilety."
+    },
+    {
+      "question": "Co unieważnia Golden Ticket?",
+      "options": {
+        "A": "Dwukrotna rotacja konta krbtgt",
+        "B": "Wyłączenie NTLM",
+        "C": "Restart DC",
+        "D": "Reset haseł użytkowników"
+      },
+      "correct": "A",
+      "explanation": "Reakcja."
+    },
+    {
+      "question": "Jaki tryb hashcat łamie bilet Kerberoast (TGS-REP)?",
+      "options": {
+        "A": "0",
+        "B": "18200",
+        "C": "13100",
+        "D": "1000"
+      },
+      "correct": "C",
+      "explanation": "Narzędzia."
+    },
+    {
+      "question": "Jak najlepiej zabezpieczyć konto usługi z SPN?",
+      "options": {
+        "A": "gMSA lub długie hasło + AES-only",
+        "B": "Wyłączyć audyt",
+        "C": "Dodać do Administrators",
+        "D": "Krótkie hasło"
+      },
+      "correct": "A",
+      "explanation": "Obrona."
+    },
+    {
+      "question": "Który protokół warto ograniczać i docelowo wyłączać?",
+      "options": {
+        "A": "TLS",
+        "B": "LDAPS",
+        "C": "Kerberos",
+        "D": "NTLM"
+      },
+      "correct": "D",
+      "explanation": "Obrona."
+    },
+    {
+      "question": "Co robi overpass-the-hash?",
+      "options": {
+        "A": "Usuwa SPN",
+        "B": "Tworzy TGT Kerberos z NT-hasha/klucza",
+        "C": "Blokuje konto",
+        "D": "Łamie AES"
+      },
+      "correct": "B",
+      "explanation": "Bilety."
+    },
+    {
+      "question": "Jaki TicketEncryptionType wskazuje downgrade?",
+      "options": {
+        "A": "0x03 (DES)",
+        "B": "0x12 (AES256)",
+        "C": "0x11 (AES128)",
+        "D": "0x17 (RC4)"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Bilety z labu:\nMSSQLSvc/sql01.lab18.local:1433           etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\nHTTP/intranet.lab18.local                 etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\nNapisz w KQL regułę wykrywającą Kerberoasting i wyjaśnij, czemu samo 4769 nie wystarcza jako alert."
+    },
+    {
+      "question": "Czemu samo 4769 nie jest alertem?",
+      "options": {
+        "A": "To normalne zdarzenie; liczy się wzorzec (RC4, wiele SPN)",
+        "B": "Bo oznacza blokadę",
+        "C": "Bo jest rzadkie",
+        "D": "Bo dotyczy tylko admina"
+      },
+      "correct": "A",
+      "explanation": "Detekcja.",
+      "code": "Bilety z labu:\nMSSQLSvc/sql01.lab18.local:1433           etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\nHTTP/intranet.lab18.local                 etype biletu 23 (arcfour (RC4)) → ŁAMALNY offline\nNapisz w KQL regułę wykrywającą Kerberoasting i wyjaśnij, czemu samo 4769 nie wystarcza jako alert."
+    },
+    {
+      "question": "Co decyduje o powodzeniu łamania offline?",
+      "options": {
+        "A": "Szybkość sieci",
+        "B": "Entropia (długość/losowość) hasła",
+        "C": "Pora dnia",
+        "D": "Wersja Windows"
+      },
+      "correct": "B",
+      "explanation": "Offline.",
+      "code": "Łamanie offline w labie:\nsvc-sql   złamane: Lato2024!\nsvc-web   nie złamane (hasło losowe)\nWyjaśnij, dlaczego jedno konto padło, a drugie nie, i jak zabezpieczyć wszystkie konta usług."
+    },
+    {
+      "question": "Najlepsze zabezpieczenie konta usługi?",
+      "options": {
+        "A": "Dodanie do Domain Admins",
+        "B": "RC4",
+        "C": "gMSA (zarządzane, rotowane hasło)",
+        "D": "Krótkie hasło"
+      },
+      "correct": "C",
+      "explanation": "Obrona.",
+      "code": "Łamanie offline w labie:\nsvc-sql   złamane: Lato2024!\nsvc-web   nie złamane (hasło losowe)\nWyjaśnij, dlaczego jedno konto padło, a drugie nie, i jak zabezpieczyć wszystkie konta usług."
+    },
+    {
+      "question": "Jak wykryć spray?",
+      "options": {
+        "A": "Korelacja błędów po źródle na wiele kont",
+        "B": "Tylko blokadą konta",
+        "C": "Po 4769",
+        "D": "Po 4740"
+      },
+      "correct": "A",
+      "explanation": "Spray.",
+      "code": "Lab: password spray zrobił 8 nieudanych prób na 8 kont i wywołał 0 blokad, a brute force na t.kaminski wywołał blokadę. Zaprojektuj detekcję obu, nie polegając wyłącznie na blokadzie konta."
+    },
+    {
+      "question": "Czemu blokada nie wystarcza?",
+      "options": {
+        "A": "Bo wymaga RC4",
+        "B": "Spray ją omija, a agresywna blokada to DoS",
+        "C": "Bo nie loguje",
+        "D": "Bo jest za wolna"
+      },
+      "correct": "B",
+      "explanation": "Obrona.",
+      "code": "Lab: password spray zrobił 8 nieudanych prób na 8 kont i wywołał 0 blokad, a brute force na t.kaminski wywołał blokadę. Zaprojektuj detekcję obu, nie polegając wyłącznie na blokadzie konta."
+    },
+    {
+      "question": "Jak wykryć PtH?",
+      "options": {
+        "A": "Po statusie zdarzenia",
+        "B": "Nie da się w ogóle",
+        "C": "Po 4740",
+        "D": "Po kontekście: ten sam hash/konto z wielu/nietypowych stacji"
+      },
+      "correct": "D",
+      "explanation": "PtH.",
+      "code": "Lab: logowanie hasłem i pass-the-hash dały identyczny wpis „SMB2 / NTLMSSP / NTLMv2” (NT_STATUS_OK). Skoro PtH jest nieodróżnialny po zdarzeniu uwierzytelnienia, jak go wykrywać i jak mu zapobiegać?"
+    },
+    {
+      "question": "Co izoluje LSASS przed kradzieżą hasha?",
+      "options": {
+        "A": "Spray",
+        "B": "NTLM",
+        "C": "Credential Guard",
+        "D": "RC4"
+      },
+      "correct": "C",
+      "explanation": "Prewencja.",
+      "code": "Lab: logowanie hasłem i pass-the-hash dały identyczny wpis „SMB2 / NTLMSSP / NTLMv2” (NT_STATUS_OK). Skoro PtH jest nieodróżnialny po zdarzeniu uwierzytelnienia, jak go wykrywać i jak mu zapobiegać?"
+    },
+    {
+      "question": "Czego NIE potrzebuje AS-REP roasting?",
+      "options": {
+        "A": "Żadnego konta ani hasła — tylko nazwy konta celu",
+        "B": "Biletu TGS",
+        "C": "Dostępu do LSASS",
+        "D": "Uprawnień admina"
+      },
+      "correct": "A",
+      "explanation": "AS-REP.",
+      "code": "AS-REP roasting w labie: konto z.praktykant ma flagę DONT_REQ_PREAUTH. Wyjaśnij atak, dlaczego nie wymaga żadnego konta, i jak go wykryć oraz naprawić."
+    },
+    {
+      "question": "Jak wykryć?",
+      "options": {
+        "A": "4740",
+        "B": "4768 z Pre-Auth Type 0 + lista kont z DONT_REQ_PREAUTH",
+        "C": "4624 type 9",
+        "D": "4769 0x17"
+      },
+      "correct": "B",
+      "explanation": "Detekcja.",
+      "code": "AS-REP roasting w labie: konto z.praktykant ma flagę DONT_REQ_PREAUTH. Wyjaśnij atak, dlaczego nie wymaga żadnego konta, i jak go wykryć oraz naprawić."
+    },
+    {
+      "question": "Jak wymusić AES dla konta usługi?",
+      "options": {
+        "A": "Dodać RC4",
+        "B": "allow_weak_crypto",
+        "C": "msDS-SupportedEncryptionTypes = 24 (AES only)",
+        "D": "Krótkie hasło"
+      },
+      "correct": "C",
+      "explanation": "Obrona.",
+      "code": "Zespół Java wdraża usługę ze sterownikiem JDBC do SQL Server z uwierzytelnianiem Kerberos. Konto usługi ma SPN MSSQLSvc/.... Zaprojektuj je tak, by nie było łatwym celem Kerberoastingu."
+    },
+    {
+      "question": "Gdzie trzymać keytab?",
+      "options": {
+        "A": "W logach",
+        "B": "Publicznie",
+        "C": "W gicie",
+        "D": "Poza repo, chmod 400, właściciel = konto usługi"
+      },
+      "correct": "D",
+      "explanation": "Java.",
+      "code": "Zespół Java wdraża usługę ze sterownikiem JDBC do SQL Server z uwierzytelnianiem Kerberos. Konto usługi ma SPN MSSQLSvc/.... Zaprojektuj je tak, by nie było łatwym celem Kerberoastingu."
+    },
+    {
+      "question": "Jak unieważnić Golden Ticket po incydencie?",
+      "options": {
+        "A": "Wyłączenie NTLM",
+        "B": "Reset haseł użytkowników",
+        "C": "Dwukrotna rotacja krbtgt z odstępem",
+        "D": "Restart DC"
+      },
+      "correct": "C",
+      "explanation": "Reakcja.",
+      "code": "Po incydencie, w którym atakujący uzyskał hash krbtgt, zespół zresetował hasła wszystkich użytkowników, a atakujący nadal ma dostęp. Wyjaśnij i podaj właściwą reakcję."
+    },
+    {
+      "question": "Dlaczego krbtgt rotujemy dwa razy?",
+      "options": {
+        "A": "Dla pewności",
+        "B": "krbtgt trzyma bieżący i poprzedni klucz",
+        "C": "Wymóg licencji",
+        "D": "Bo pierwszy raz nie działa"
+      },
+      "correct": "B",
+      "explanation": "krbtgt.",
+      "code": "Po incydencie, w którym atakujący uzyskał hash krbtgt, zespół zresetował hasła wszystkich użytkowników, a atakujący nadal ma dostęp. Wyjaśnij i podaj właściwą reakcję."
+    },
+    {
+      "question": "Dlaczego nie wyłączać RC4 „jutro wszędzie”?",
+      "options": {
+        "A": "Bo RC4 jest bezpieczny",
+        "B": "Bo wymaga restartu lasu",
+        "C": "Bo to niemożliwe",
+        "D": "Psuje stare systemy i zaufania — trzeba etapowo"
+      },
+      "correct": "D",
+      "explanation": "Migracja.",
+      "code": "Domena ma włączony RC4. Kierownik chce „jutro wyłączyć RC4 wszędzie”, by zabić Kerberoasting. Doradź bezpieczne podejście."
+    },
+    {
+      "question": "Jak rodzą się klucze AES konta?",
+      "options": {
+        "A": "Przy zmianie/odświeżeniu hasła",
+        "B": "Nigdy",
+        "C": "Automatycznie co noc",
+        "D": "Po restarcie DC"
+      },
+      "correct": "A",
+      "explanation": "Enctypes.",
+      "code": "Domena ma włączony RC4. Kierownik chce „jutro wyłączyć RC4 wszędzie”, by zabić Kerberoasting. Doradź bezpieczne podejście."
+    },
+    {
+      "question": "Która reguła łapie Kerberoasting?",
+      "options": {
+        "A": "4769 z 0x17, wiele SPN z jednego konta",
+        "B": "4740",
+        "C": "4776",
+        "D": "4768 preauth 0"
+      },
+      "correct": "A",
+      "explanation": "Monitoring.",
+      "code": "Zaprojektuj monitoring ataków na uwierzytelnianie dla domeny jak w labie: zdarzenia, reguły i źródła (≥ 5 reguł)."
+    },
+    {
+      "question": "Co to honey-SPN?",
+      "options": {
+        "A": "Typ szyfrowania",
+        "B": "Silne hasło",
+        "C": "Grupa chroniona",
+        "D": "Konto-pułapka z SPN — każdy bilet = alert"
+      },
+      "correct": "D",
+      "explanation": "Detekcja.",
+      "code": "Zaprojektuj monitoring ataków na uwierzytelnianie dla domeny jak w labie: zdarzenia, reguły i źródła (≥ 5 reguł)."
+    },
+    {
+      "question": "Co łączy serię 4769/0x17 z późniejszym logowaniem z innej stacji?",
+      "options": {
+        "A": "Normalna replikacja",
+        "B": "Aktualizacja",
+        "C": "Kerberoast → złamanie offline → użycie hasła",
+        "D": "Przypadek"
+      },
+      "correct": "C",
+      "explanation": "Hunt.",
+      "code": "Analityk widzi dla konta usługi svc-app serię 4769 z 0x17 z jednej stacji, a 20 minut później udane logowanie svc-app z zupełnie innej stacji. Zbuduj hipotezę i plan działania."
+    },
+    {
+      "question": "Pierwsze działanie powstrzymujące?",
+      "options": {
+        "A": "Restart DC",
+        "B": "Rotacja hasła svc-app (gMSA+AES) i izolacja",
+        "C": "Reset wszystkich haseł",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Reakcja.",
+      "code": "Analityk widzi dla konta usługi svc-app serię 4769 z 0x17 z jednej stacji, a 20 minut później udane logowanie svc-app z zupełnie innej stacji. Zbuduj hipotezę i plan działania."
+    }
+  ]
 }
