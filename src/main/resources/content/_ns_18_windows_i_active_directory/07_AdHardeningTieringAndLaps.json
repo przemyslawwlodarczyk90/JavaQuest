@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Utwardzanie AD: zabrać atakującemu drogi, nie tylko je widzieć",
+      "body": "W 18/05 i 18/06 widzieliśmy, jak atakujący przechodzi od jednego konta do Domain Admins przez uprawnienia i protokoły. Utwardzanie to druga strona: tak ułożyć konta, stacje i serwery, żeby przejęcie jednej maszyny nie dawało kolejnych, a poświadczenia administratora nigdy nie trafiały tam, gdzie atakujący może je ukraść. Najważniejsza zmiana nie jest techniczna, lecz organizacyjna: model warstwowy (tiering) — rozdzielenie tożsamości i stacji administracyjnych tak, by konto zarządzające kontrolerami domeny nie logowało się nigdy na zwykłą stację użytkownika. Reszta (Protected Users, LAPS, PAW, Authentication Policy Silos) to mechanizmy, które ten podział egzekwują.\n\nLekcja: Enterprise Access Model i warstwy Tier 0/1/2, zasada „clean source”, Protected Users i konta poufne (nie do delegacji), LAPS/Windows LAPS i promień rażenia, PAW (stacje uprzywilejowane), Authentication Policy Silos, Credential Guard i RunAsPPL (18/01), higiena kont usług. Lab: domena LAB18 na Samba AD — pokazujemy konto Tier 0 przed utwardzeniem (loguje się NTLM, delegacja możliwa) i po (dodane do Protected Users i oznaczone jako poufne: NTLM odrzucony z NT_STATUS_ACCOUNT_RESTRICTION, Kerberos nadal działa; MAQ=0) oraz symulację LAPS (60 maszyn: wspólne hasło lokalnego administratora → promień rażenia 100%, LAPS → 2%). Mapowanie: SC-200, Security+ SY0-801 domena 2/3, CySA+, BTL1, MITRE mitygacje M1026 (zarządzanie kontami uprzywilejowanymi), M1015, M1017.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Model warstwowy (Enterprise Access Model)",
+      "body": "Microsoft dzieli zasoby na warstwy według tego, co mogą zniszczyć: Tier 0 — tożsamość (kontrolery domeny, konta i grupy administratorów domeny/lasu, ADCS, Entra Connect, serwery zarządzania tożsamością, konto krbtgt); Tier 1 — serwery i aplikacje (bazy, serwery aplikacyjne, hypervisory); Tier 2 — stacje użytkowników i urządzenia. Reguła: konta administracyjne danej warstwy logują się TYLKO na maszyny tej warstwy. Administrator Tier 0 nigdy nie loguje się na serwer Tier 1 ani stację Tier 2 — bo gdy tamta maszyna jest przejęta, jego poświadczenia (bilet, hash w pamięci LSASS) zostają skradzione i atakujący awansuje do Tier 0. To zasada „clean source”: zaufanie może płynąć tylko z równej lub wyższej warstwy, nigdy z niższej. Egzekwuje się ją przez: osobne konta administracyjne per warstwa (nie te same co konto do poczty), zakaz logowań między warstwami (GPO „Deny log on” lub Authentication Policy Silos), oddzielne stacje administracyjne (PAW) i grupy administratorów per warstwa.\n\nW labie OU odwzorowują warstwy (Tier0/Tier1/Tier2 z 18/05). Raport zgodności sprawdza, czy konta Tier 0 (adm.kowalski, adm.zielinska, svc-sql) są odpowiednio chronione — przed utwardzeniem 0 z 3, po utwardzeniu 3 z 3.",
+      "code": null,
+      "image": "netsec/ns18-07-1.svg",
+      "imageAlt": "Model warstwowy (Enterprise Access Model). Tier 0 — tożsamość: DC, Domain/Enterprise Admins: ADCS, Entra Connect, krbtgt: PAW, Protected Users. Tier 1 — serwery: aplikacje, bazy, hypervisory: konta usług = gMSA: jump host Tier 1. Tier 2 — stacje: użytkownicy, urządzenia: LAPS, Credential Guard: dostęp JIT/PIM. Clean source: zaufanie tylko z równej lub wyższej warstwy; admin Tier 0 nie loguje się niżej."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Klucze generalne i strefy budynku",
+      "body": "Wyobraź sobie budynek ze strefą serwerowni (Tier 0), biurami (Tier 1) i recepcją (Tier 2). Administrator Tier 0 ma klucz generalny. Jeśli chodzi z nim po recepcji i wpina go do byle zamka, złodziej, który opanował recepcję, dorobi odcisk klucza generalnego i wejdzie do serwerowni. Tiering mówi: klucz generalny używany jest wyłącznie w serwerowni, z osobnej, pilnowanej śluzy (PAW), i nie da się go użyć na recepcji (Deny logon). Protected Users to taki klucz, który po prostu nie pasuje do prostych zamków (NTLM, RC4) — nawet jeśli trafi na recepcję, nic nim nie otworzysz. LAPS to zasada, że każde pomieszczenie ma inny zamek: złamanie jednego nie otwiera reszty (w labie: wspólny zamek = 100% budynku, osobne zamki = 2%).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: Protected Users wyłącza NTLM dla Tier 0",
+      "body": "Konto administratora domeny adm.kowalski przed utwardzeniem:\nadm.kowalski    Protected Users: NIE   | cannot-be-delegated: NIE\nadm.zielinska   Protected Users: NIE   | cannot-be-delegated: NIE\nsvc-sql         Protected Users: NIE   | cannot-be-delegated: NIE\n\nTest logowania PRZED: NTLM (SMB) — NT_STATUS_OK (działa), Kerberos — OK. Czyli hash tego konta, skradziony z dowolnej maszyny, na której się logowało, pozwala na pass-the-hash (18/06).\n\nPo dodaniu kont Tier 0 do grupy Protected Users i ustawieniu flagi „konto poufne, nie może być delegowane”:\nadm.kowalski    Protected Users: tak   | cannot-be-delegated: tak\nadm.zielinska   Protected Users: tak   | cannot-be-delegated: tak\nsvc-sql         Protected Users: tak   | cannot-be-delegated: tak\n\nTest logowania PO: NTLM — NT_STATUS_ACCOUNT_RESTRICTION (odrzucone!), Kerberos — OK (nadal działa). Protected Users wymusza: brak uwierzytelniania NTLM, brak RC4 w Kerberos (tylko AES), brak delegacji poświadczeń, krótki czas życia TGT (4 h, bez odnawiania). Efekt: skradziony NT-hash konta Tier 0 jest bezużyteczny do pass-the-hash, a bilety do Silver/Golden trudniejsze. Dodatkowo MAQ ustawiono na 0 (było 10) — zwykli użytkownicy nie dodają już kont komputerów (baza ataków RBCD z 18/05). Uwaga: Protected Users jest dla kont INTERAKTYWNYCH administratorów — nie dla kont usług (łamie je); konto svc-sql widoczne w Tier 0 powinno zostać z Tier 0 USUNIĘTE (18/05), a nie wkładane do Protected Users.",
+      "code": null,
+      "image": "netsec/ns18-07-2.svg",
+      "imageAlt": "Lab: Protected Users wyłącza NTLM. Przed: Tier 0 poza Protected Users: NTLM: OK: hash → pass-the-hash. Utwardzenie: + Protected Users: + cannot-be-delegated: MAQ 10 → 0. Po: NTLM: ACCOUNT_RESTRICTION: Kerberos: OK: TGT 4 h, brak RC4. Protected Users: dla kont administratorów, NIE dla kont usług."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Mechanizmy utwardzania w praktyce",
+      "body": "Protected Users, konta poufne, zakaz logowań między warstwami, MAQ, LAPS.",
+      "code": "# dodanie kont administratorów (interaktywnych!) do Protected Users\nAdd-ADGroupMember 'Protected Users' -Members adm.kowalski, adm.zielinska\n# konto poufne, nie do delegacji (userAccountControl |= 0x100000 = NOT_DELEGATED)\nSet-ADUser adm.kowalski -AccountNotDelegated $true\n# zakaz logowań Tier 0 na niższe warstwy — GPO na OU Tier1/Tier2:\n#   Deny log on locally / through RDP / as a batch / as a service  = grupa 'Tier0-Admins'\n# Authentication Policy Silo (nowocześniej): konto Tier 0 może się uwierzytelniać tylko z PAW\nNew-ADAuthenticationPolicy T0 -UserTGTLifetimeMins 240 -UserAllowedToAuthenticateFrom '<ACL PAW>'\nNew-ADAuthenticationPolicySilo T0Silo -UserAuthenticationPolicy T0 ... ; Grant-ADAuthenticationPolicySiloAccess\n# MachineAccountQuota = 0 (blokuje RBCD od zwykłych użytkowników)\nSet-ADObject (Get-ADDomain).DistinguishedName -Replace @{'ms-DS-MachineAccountQuota'=0}\n# Windows LAPS: unikalne, rotowane hasło lokalnego administratora w AD (lub Entra)\nSet-LapsADComputerSelfPermission -Identity 'OU=Workstations,...'; Update-LapsADSchema"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: stan przed i po utwardzeniu",
+      "body": "build_domain.sh stawia domenę (18/05), run.sh testuje NTLM i Kerberos konta Tier 0, harden.py dodaje konta Tier 0 do Protected Users i ustawia flagi + MAQ=0, laps_sim.py liczy promień rażenia.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns18_07_harden_lab.py\n\nPRZED:  Tier 0 NTLM = NT_STATUS_OK ; Kerberos = OK ; MAQ = 10\nadm.kowalski    Protected Users: NIE   | cannot-be-delegated: NIE\nadm.zielinska   Protected Users: NIE   | cannot-be-delegated: NIE\nsvc-sql         Protected Users: NIE   | cannot-be-delegated: NIE\n  zgodność z modelem warstwowym: 0/3 (NIEZGODNE)\n\nPO:     Tier 0 NTLM = NT_STATUS_ACCOUNT_RESTRICTION ; Kerberos = OK ; MAQ = 0\nadm.kowalski    Protected Users: tak   | cannot-be-delegated: tak\nadm.zielinska   Protected Users: tak   | cannot-be-delegated: tak\nsvc-sql         Protected Users: tak   | cannot-be-delegated: tak\n  zgodność: 3/3 (OK)\n\nLAPS (60 maszyn): wspólne hasło → unikalnych 1, promień rażenia 60 (100%)\n                        LAPS      → unikalnych 60, promień rażenia 1 (2%)\nRESULT: OK"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wdrożenie modelu warstwowego krok po kroku",
+      "body": "1. Zinwentaryzuj Tier 0: kontrolery domeny, konta i grupy administratorów domeny/lasu, ADCS, Entra Connect, konta z prawami replikacji (DCSync), konta kopii NTDS.dit, krbtgt. Usuń z Tier 0 to, co tam nie należy — konta usług, stare konta (w labie svc-sql trafiło do Administrators przez zagnieżdżenie z 18/05 — to naprawia się usunięciem z grupy, nie Protected Users).\n2. Osobne konta administracyjne: każdy administrator dostaje konto per warstwa (adm-t0-jan, adm-t1-jan), odrębne od konta codziennego; konta Tier 0 bez skrzynki pocztowej i bez internetu.\n3. Rozdziel stacje: PAW dla Tier 0 (i Tier 1) — wzmocnione, bez poczty/przeglądarki, tylko do administracji.\n4. Zablokuj logowania między warstwami: GPO „Deny log on” dla grup warstw na obcych OU, albo Authentication Policy Silos (nowocześniej — wiążą konto z dozwolonymi hostami i skracają TGT).\n5. Dodaj konta Tier 0 (interaktywne) do Protected Users i oznacz jako poufne (nie do delegacji) — w labie wyłączyło to NTLM i RC4 dla tych kont.\n6. LAPS na wszystkich maszynach: unikalne, rotowane hasła lokalnego administratora (w labie promień rażenia spadł z 100% do 2%).\n7. Włącz ochronę poświadczeń na hostach: Credential Guard, RunAsPPL dla LSASS (18/01), wyłącz zapis haseł WDigest.\n8. Monitoruj zgodność: raport „kto z Tier 0 jest chroniony”, alert na logowanie konta Tier 0 na maszynie spoza warstwy.",
+      "code": null,
+      "image": "netsec/ns18-07-3.svg",
+      "imageAlt": "Wdrożenie tieringu krok po kroku. Rozdziel: konta per warstwa: PAW dla Tier 0/1: usuń konta usług z Tier 0. Egzekwuj: Deny logon / Silos: Protected Users + poufne: LAPS, MAQ=0. Pilnuj: Credential Guard: raport zgodności: alert: Tier 0 na niższej warstwie. Lab: zgodność 0/3 → 3/3."
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Protected Users, konta poufne i Authentication Policy Silos",
+      "body": "Grupa Protected Users (od Windows Server 2012 R2): członkowie nie mogą uwierzytelniać się NTLM, nie używają RC4 ani DES w Kerberos, nie korzystają z delegacji (ograniczonej ani nieograniczonej), nie buforują poświadczeń (logowanie offline niemożliwe), a ich TGT żyje maksymalnie 4 godziny bez odnawiania. To mocna ochrona kont administratorów przed kradzieżą poświadczeń i pass-the-hash — ale ZŁA dla kont usług i kont logujących się na starych systemach (łamie NTLM/offline). Flaga „Account is sensitive and cannot be delegated” (NOT_DELEGATED, UAC 0x100000): konto nie może być delegowane przez żadną usługę — chroni przed kradzieżą tożsamości na serwerze z delegacją (18/05, SRV-APP01). Authentication Policy Silos: nowocześniejszy mechanizm — „kontener” wiążący konta, komputery i usługi z polityką, która ogranicza, Z JAKICH hostów konto może się uwierzytelniać (Kerberos armoring/FAST, claims) i skraca czas życia TGT. Pozwala wymusić: „konta Tier 0 uwierzytelniają się tylko z PAW”. Razem z Protected Users i tieringiem tworzą warstwę, której samo członkostwo w grupie nie zapewnia.\n\nW labie Samba egzekwuje Protected Users (NTLM konta Tier 0 → NT_STATUS_ACCOUNT_RESTRICTION) i flagę NOT_DELEGATED; Authentication Policy Silos to funkcja Windows (Samba ich nie realizuje) — omawiamy je pojęciowo.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Monitorowanie i egzekwowanie higieny uprzywilejowanej",
+      "body": "Zgodność konfiguracji: cykliczny raport „kto jest w Tier 0” (tranzytywnie, jak w labie i 18/05) i „które konta Tier 0 są w Protected Users oraz oznaczone jako poufne”; alert na dodanie konta do grup Tier 0 (4728/4732/4756) i na usunięcie z Protected Users. Logowania między warstwami: alert na 4624 konta Tier 0 na maszynie Tier 1/2 (korelacja konto↔warstwa maszyny); to najważniejszy sygnał naruszenia tieringu. Kradzież poświadczeń u źródła: Sysmon 10 (dostęp do LSASS), zdarzenia Credential Guard, 4648 (logowanie z jawnymi poświadczeniami — „runas”), nietypowe 4624 typ 9 (overpass-the-hash). LAPS: audyt odczytów hasła LAPS z AD (4662 na atrybucie ms-Mcs-AdmPwd / msLAPS-Password), kto i jak często czyta; brak LAPS na maszynie = luka. MAQ: 4741 (tworzenie kont komputerów) przez zwykłych użytkowników. Narzędzia oceny: PingCastle, Purple Knight, BloodHound (ścieżki), Microsoft Defender for Identity (postawa bezpieczeństwa tożsamości), skrypty własne (raport zgodności w CI zespołu IAM). Dokumentuj wyjątki (konta, które muszą zostać poza Protected Users) i przeglądaj je.",
+      "code": null,
+      "image": "netsec/ns18-07-4.svg",
+      "imageAlt": "LAPS i promień rażenia. Wspólne hasło: jeden NT-hash: pass-the-hash na flotę: promień 100%. LAPS: unikalne hasła: rotacja + ACL odczytu: promień 2%. Monitoruj: 4662 odczyt LAPS: brak LAPS = luka: Credential Guard, RunAsPPL. 60 maszyn: LAPS zamienia 100% zasięgu na jedną maszynę."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki utwardzania AD",
+      "body": "Dodanie kont usług do Protected Users — łamie je (brak NTLM, brak delegacji, krótki TGT); konto usługi trzeba zamiast tego wyjąć z Tier 0 i uczynić gMSA (18/06). Tiering „na papierze” bez egzekwowania logowań — konta Tier 0 nadal logują się na stacje (brak Deny logon/Silos), więc podział nic nie daje. Te same konta do administracji i do poczty/internetu — jedno phishingowe kliknięcie oddaje Tier 0. Brak PAW — administrator loguje się z zainfekowanej stacji, więc „clean source” jest złamany u źródła. LAPS wdrożony, ale z nadmiernym dostępem do odczytu haseł (cała grupa Helpdesk czyta hasła wszystkich serwerów) albo bez rotacji. Pozostawiony WDigest/odwracalne hasła i brak Credential Guard — hash i tak w pamięci. MAQ > 0 (domyślne 10). Zbyt szeroka grupa Protected Users obejmująca konta logujące się na stare systemy (awarie). Brak monitoringu zgodności — utwardzenie „rozjeżdża się” w czasie (ktoś dodaje konto do Domain Admins i nie dokłada go do Protected Users).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Tiering a zespoły i aplikacje Java",
+      "body": "Serwery aplikacyjne Java i ich konta usług to zwykle Tier 1 — nie mogą trafić do Tier 0. Konkretnie: konto usługi aplikacji (bind LDAP, SPN Kerberos) nie należy do Domain Admins/Administrators (18/05), nie jest w Protected Users (bo to konto usługi — użyj gMSA, AES-only, długie hasło z 18/06), a serwer aplikacyjny nie ma delegacji nieograniczonej. Administratorzy aplikacji to Tier 1: osobne konta administracyjne, logowanie na serwery aplikacyjne z PAW/jump host Tier 1, nigdy konta Tier 0 na serwerze aplikacji. CI/CD (runnery na Windows) to często Tier 1 lub osobna warstwa — konto runnera bez praw administratora domeny, sekrety z magazynu, LAPS na maszynach build. Deweloperzy pracują w Tier 2 i nie mają stałych praw administratora na serwerach (dostęp czasowy, PIM/JIT). Dla integracji LDAP/Kerberos: LDAPS lub podpisywanie + channel binding, konto odczytu tylko do odczytu. Własny nocny raport zgodności (kto z Tier 0 jest chroniony, czy konto aplikacji nie awansowało) da się napisać w Javie i wpiąć w pipeline zespołu IAM.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracje łamiące model warstwowy",
+      "body": " Spotykane w audytach.",
+      "code": "# to samo konto do poczty i do administracji DC\nmember 'Domain Admins' = jan.kowalski   # loguje się też na swoją stację Tier 2\n# konto usługi w grupie Tier 0 (eskalacja po Kerberoastingu — 18/06)\nmember 'Administrators' = svc-sql\n# brak zakazu logowań: admin Tier 0 loguje się RDP na serwer Tier 1 i stację Tier 2\n# (żadnego Deny log on, żadnych Authentication Policy Silos)\n# wspólne hasło lokalnego administratora na wszystkich maszynach (złoty obraz)\nlocaladmin:Firma#Admin2021   # pass-the-hash na całą flotę (promień rażenia 100%)\nms-DS-MachineAccountQuota = 10            # RBCD od zwykłych użytkowników\n# Protected Users użyte do konta usługi (łamie aplikację) zamiast gMSA\nAdd-ADGroupMember 'Protected Users' -Members svc-sql"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Utwardzenie z labu i docelowy stan",
+      "body": "Poprawki zweryfikowane w labie oraz docelowa konfiguracja.",
+      "code": "# konta administratorów (interaktywne) do Protected Users + poufne\nAdd-ADGroupMember 'Protected Users' -Members adm.kowalski, adm.zielinska\nSet-ADUser adm.kowalski -AccountNotDelegated $true     # w labie: NTLM → NT_STATUS_ACCOUNT_RESTRICTION, Kerberos OK\n# konto usługi: WYJĄĆ z Tier 0 i zrobić gMSA (nie Protected Users)\nRemove-ADGroupMember 'Administrators' -Members svc-sql ; # + gMSA, AES (18/06)\n# zakaz logowań między warstwami / Authentication Policy Silos dla Tier 0 z PAW\n# LAPS na wszystkich maszynach — unikalne, rotowane hasła (w labie promień 100% → 2%)\nms-DS-MachineAccountQuota = 0\n# Credential Guard + RunAsPPL (18/01), wyłączony WDigest\n# nocny raport zgodności: 3/3 kont Tier 0 chronionych (zgodne)"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Tiering (Enterprise Access Model): Tier 0 tożsamość, Tier 1 serwery, Tier 2 stacje; konta administracyjne logują się tylko na swoją warstwę („clean source”, zaufanie nie płynie z niższej warstwy). Protected Users: brak NTLM, RC4, delegacji, buforowania, TGT 4 h — dla kont INTERAKTYWNYCH administratorów, NIE dla kont usług; w labie wyłączyło NTLM konta Tier 0 (NT_STATUS_ACCOUNT_RESTRICTION), Kerberos działał. Konto poufne (NOT_DELEGATED) chroni przed kradzieżą przez delegację. Authentication Policy Silos wiążą konto z dozwolonymi hostami (tylko PAW) i skracają TGT. LAPS: unikalne, rotowane hasła lokalnego administratora — w labie promień rażenia pass-the-hash spadł z 100% do 2% (60 maszyn). PAW: osobne wzmocnione stacje administracyjne. MAQ=0 (było 10), Credential Guard, RunAsPPL. Konta usług: gMSA + AES, poza Tier 0 (18/06). Monitoruj zgodność i logowania między warstwami (4624 Tier 0 na maszynie Tier 1/2).\n\nŹródła:\nMicrosoft Learn: Enterprise Access Model (dawniej model warstwowy) — https://learn.microsoft.com/security/privileged-access-workstations/privileged-access-access-model\nMicrosoft Learn: Protected Users Security Group — https://learn.microsoft.com/windows-server/security/credentials-protection-and-management/protected-users-security-group\nMicrosoft Learn: Windows LAPS overview — https://learn.microsoft.com/windows-server/identity/laps/laps-overview\nMicrosoft Learn: Authentication Policies and Authentication Policy Silos; Privileged Access Workstations\nMITRE ATT&CK mitigations: M1026, M1015, M1017",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Konto Tier 0 loguje się na stację użytkownika — przygotuj analizę i test poprawki.\n4624 konta adm.kowalski (Domain Admins) na stacji Tier 2.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Tier 0.",
+      "solution": "Wniosek: Naruszenie modelu warstwowego.\nSprawdzenie: Korelacja konto↔warstwa maszyny.\nOdbiór: Deny logon/Silos, PAW, alert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NTLM konta administratora odrzucony — przygotuj analizę i test poprawki.\nPo zmianie konto admin przestało logować się NTLM-em.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: ACCOUNT_RESTRICTION.",
+      "solution": "Wniosek: Dodane do Protected Users (oczekiwane).\nSprawdzenie: Członkostwo Protected Users.\nOdbiór: To działa zgodnie z planem; użyć Kerberos.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pass-the-hash na całą flotę — przygotuj analizę i test poprawki.\nJeden skradziony hash lokalnego administratora działa na 200 maszyn.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: promień 100%.",
+      "solution": "Wniosek: Wspólne hasło lokalnego administratora.\nSprawdzenie: Czy wdrożono LAPS.\nOdbiór: LAPS (unikalne hasła), rotacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja padła po dodaniu konta usługi do Protected Users — przygotuj analizę i test poprawki.\nUsługa Java przestała się uwierzytelniać.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Protected Users użyte do konta usługi.\nSprawdzenie: Czy konto to usługa.\nOdbiór: Wyjąć z Protected Users, zrobić gMSA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto usługi w Administrators — przygotuj analizę i test poprawki.\nsvc-sql (SPN) należy do Administrators.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab + 18/05.",
+      "solution": "Wniosek: Konto usługi w Tier 0.\nSprawdzenie: Członkostwa i droga (zagnieżdżenie).\nOdbiór: Usunięcie z grupy, gMSA, AES.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serwer z delegacją nieograniczoną — przygotuj analizę i test poprawki.\nSRV-APP01 ma TRUSTED_FOR_DELEGATION.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 18/05.",
+      "solution": "Wniosek: Kradzież TGT uwierzytelniających się kont.\nSprawdzenie: Flagi delegacji.\nOdbiór: Delegacja ograniczona/RBCD, konta Tier 0 poufne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Administrator oznaczony jako poufny — przygotuj analizę i test poprawki.\nadm.kowalski ma AccountNotDelegated.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: flaga.",
+      "solution": "Wniosek: Ochrona przed delegacją (oczekiwane).\nSprawdzenie: Flaga NOT_DELEGATED.\nOdbiór: Utrzymać dla wszystkich kont Tier 0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Helpdesk czyta hasła LAPS wszystkich serwerów — przygotuj analizę i test poprawki.\n4662 odczytu msLAPS-Password dla serwerów przez Helpdesk.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. LAPS.",
+      "solution": "Wniosek: Nadmierny dostęp do haseł LAPS.\nSprawdzenie: ACL atrybutu LAPS.\nOdbiór: Zawęzić odczyt do właściwej warstwy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak PAW — przygotuj analizę i test poprawki.\nAdministrator loguje się na DC z własnej stacji z pocztą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PAW.",
+      "solution": "Wniosek: Złamana zasada clean source.\nSprawdzenie: Skąd logują się konta Tier 0.\nOdbiór: Wdrożyć PAW, Silos z PAW.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "To samo konto do poczty i administracji — przygotuj analizę i test poprawki.\nadm.kowalski odbiera pocztę i zarządza DC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tiering.",
+      "solution": "Wniosek: Brak rozdziału kont.\nSprawdzenie: Czy konta administracyjne są osobne.\nOdbiór: Osobne konta per warstwa, bez poczty Tier 0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "MAQ = 10 — przygotuj analizę i test poprawki.\nZwykły użytkownik dodał konta komputerów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: MAQ.",
+      "solution": "Wniosek: RBCD możliwy.\nSprawdzenie: ms-DS-MachineAccountQuota.\nOdbiór: MAQ=0, dołączanie przez delegację.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto Tier 0 bez Protected Users — przygotuj analizę i test poprawki.\nadm.zielinska nie jest w Protected Users.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: zgodność.",
+      "solution": "Wniosek: Niezgodność z utwardzeniem.\nSprawdzenie: Raport zgodności.\nOdbiór: Dodać do Protected Users (interaktywne).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Golden Ticket mimo Protected Users — przygotuj analizę i test poprawki.\nAtakujący ma dostęp mimo utwardzenia kont.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Bilety.",
+      "solution": "Wniosek: Przejęty krbtgt (Tier 0 wcześniej).\nSprawdzenie: Rotacja krbtgt, droga do DC.\nOdbiór: Dwukrotna rotacja krbtgt (18/06), dochodzenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WDigest włączony — przygotuj analizę i test poprawki.\nW pamięci LSASS jawne hasła.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 18/01.",
+      "solution": "Wniosek: Brak ochrony poświadczeń.\nSprawdzenie: Ustawienie WDigest, Credential Guard.\nOdbiór: Wyłączyć WDigest, Credential Guard, RunAsPPL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stare systemy w Protected Users — przygotuj analizę i test poprawki.\nKonto na starym serwerze przestało działać po dodaniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Protected Users wyłączył NTLM/offline.\nSprawdzenie: Zależności od NTLM.\nOdbiór: Wyjątek i plan migracji, docelowo bez NTLM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto runnera CI jako Domain Admin — przygotuj analizę i test poprawki.\nRunner buildów ma prawa administratora domeny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Nadmiarowe uprawnienia Tier 1→Tier 0.\nSprawdzenie: Prawa konta CI.\nOdbiór: Konto bez admina domeny, LAPS na build.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logowanie z jawnymi poświadczeniami — przygotuj analizę i test poprawki.\n4648 (runas) konta Tier 0 na serwerze Tier 1.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Monitoring.",
+      "solution": "Wniosek: Poświadczenia Tier 0 wyeksponowane.\nSprawdzenie: 4648, stacja źródłowa.\nOdbiór: PAW, Silos, zakaz logowań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raport zgodności spada w czasie — przygotuj analizę i test poprawki.\nPo miesiącu część kont Tier 0 znów bez ochrony.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Monitoring.",
+      "solution": "Wniosek: Brak egzekwowania (dryf konfiguracji).\nSprawdzenie: Różnica raportów.\nOdbiór: Alert na zmiany, proces zmian, automatyzacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dostęp czasowy zamiast stałego — przygotuj analizę i test poprawki.\nDeweloper ma stałe prawa admina na serwerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tiering.",
+      "solution": "Wniosek: Brak JIT/PIM.\nSprawdzenie: Przegląd uprawnień.\nOdbiór: Dostęp czasowy (PIM/JIT), przegląd.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto Tier 0 z delegacją — przygotuj analizę i test poprawki.\nadm.kowalski można delegować na serwerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: flaga.",
+      "solution": "Wniosek: Brak flagi poufności.\nSprawdzenie: UAC konta.\nOdbiór: AccountNotDelegated + Protected Users.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stan kont Tier 0 przed i po utwardzeniu w labie:\nPRZED:\nadm.kowalski    Protected Users: NIE   | cannot-be-delegated: NIE\nadm.zielinska   Protected Users: NIE   | cannot-be-delegated: NIE\nsvc-sql         Protected Users: NIE   | cannot-be-delegated: NIE\nPO:\nadm.kowalski    Protected Users: tak   | cannot-be-delegated: tak\nadm.zielinska   Protected Users: tak   | cannot-be-delegated: tak\nsvc-sql         Protected Users: tak   | cannot-be-delegated: tak\nWyjaśnij, co zmieniło dodanie do Protected Users i dlaczego konto svc-sql wymaga INNEGO działania.",
+      "hint": "Protected Users vs konto usługi.",
+      "solution": "Dodanie do Protected Users + flaga poufności wyłączyło dla kont administratorów NTLM (w labie NT_STATUS_OK → NT_STATUS_ACCOUNT_RESTRICTION), RC4, delegację, buforowanie i skróciło TGT do 4 h — skradziony hash staje się bezużyteczny do pass-the-hash. Dla adm.kowalski/adm.zielinska to właściwe. svc-sql to KONTO USŁUGI (ma SPN, loguje się nieinteraktywnie, bywa delegowane) — Protected Users je ZŁAMIE (brak NTLM/delegacji/krótki TGT). Właściwe działanie dla svc-sql: usunąć je z Tier 0 (z grupy Administrators, do której trafiło przez zagnieżdżenie SQL-Admins w 18/05), zrobić z niego gMSA i wymusić AES (18/06). Zasada: Protected Users dla ludzi-administratorów, gMSA+AES+brak Tier 0 dla kont usług."
+    },
+    {
+      "prompt": "LAPS w labie: 60 maszyn, wspólne hasło lokalnego administratora → promień rażenia 60 (100%); LAPS → 1 (2%). Wyjaśnij mechanizm i zaprojektuj bezpieczne wdrożenie LAPS.",
+      "hint": "Pass-the-hash lokalnego administratora, dostęp do odczytu.",
+      "solution": "Wspólne hasło lokalnego administratora oznacza wspólny NT-hash — atakujący, który zdobędzie go z jednej maszyny (dump SAM/LSASS), robi pass-the-hash na wszystkie pozostałe bez łamania (ruch boczny, T1550.002). LAPS nadaje każdej maszynie inne losowe hasło, rotowane i przechowywane w AD/Entra — przejęcie jednej nie daje żadnej innej (promień 2%). Bezpieczne wdrożenie: Windows LAPS (nowszy, szyfrowanie hasła w AD, integracja z Entra), rotacja (np. co 30 dni i po każdym użyciu), ACL odczytu hasła zawężone do właściwej warstwy/zespołu (nie cały Helpdesk do wszystkich serwerów), audyt odczytów (4662 na atrybucie LAPS), hasło o wysokiej entropii, rozszerzenie schematu i uprawnienia self na komputerach. Uzupełnienie: wyłączyć wbudowane konto Administrator tam, gdzie zbędne, i Credential Guard."
+    },
+    {
+      "prompt": "Administrator domeny zalogował się RDP na serwer aplikacyjny Tier 1, a potem na stację użytkownika Tier 2. Wyjaśnij ryzyko i jak temu zapobiec technicznie.",
+      "hint": "Clean source, kradzież poświadczeń, Deny logon/Silos.",
+      "solution": "Każde logowanie zostawia na docelowej maszynie poświadczenia (bilety Kerberos, przy NTLM/WDigest także materiał hasła) w pamięci LSASS. Jeśli serwer Tier 1 lub stacja Tier 2 jest przejęta, atakujący kradnie poświadczenia Tier 0 i awansuje — to klasyczne złamanie zasady clean source. Zapobieganie: 1) osobne konta per warstwa (konto Tier 0 nie ma po co być na Tier 1/2); 2) GPO „Deny log on locally/through Remote Desktop/as batch/as service” dla grupy Tier 0 na OU Tier 1 i Tier 2; 3) Authentication Policy Silos — konto Tier 0 uwierzytelnia się tylko z PAW; 4) Protected Users (krótki TGT, brak NTLM, brak delegacji) ogranicza skutki; 5) Credential Guard na wszystkich hostach; 6) alert na 4624 konta Tier 0 poza Tier 0. Administracja Tier 1 z jump hosta/PAW Tier 1, nie kontem Tier 0."
+    },
+    {
+      "prompt": "Zaprojektuj przypisanie warstw (Tier 0/1/2) i kont dla firmy z: 2 DC, serwerem SQL, serwerem aplikacji Java, 2 administratorami IT, 50 stacjami. Uwzględnij konta usług aplikacji.",
+      "hint": "Zasoby → warstwy, konta per warstwa, konta usług poza Tier 0.",
+      "solution": "Tier 0: 2 DC, konta administratorów domeny, krbtgt, (ewentualnie ADCS/Entra Connect). Tier 1: serwer SQL, serwer aplikacji Java. Tier 2: 50 stacji. Konta: każdy z 2 administratorów dostaje 3 konta — codzienne (Tier 2, poczta), adm-t1 (administracja serwerów), adm-t0 (administracja DC, bez poczty/internetu, w Protected Users + poufne, uwierzytelnianie tylko z PAW przez Silo). Konta usług: svc-sql i svc-app to gMSA przypisane do konkretnych serwerów, z AES, BEZ członkostw uprzywilejowanych, NIE w Protected Users (to konta usług). Stacje i serwery: LAPS (unikalne hasła lokalnego admina), Credential Guard. PAW: min. jedna stacja Tier 0 (i Tier 1) tylko do administracji. Egzekwowanie: Deny logon/Silos między warstwami; MAQ=0; nocny raport zgodności (kto w Tier 0, czy chronieni)."
+    },
+    {
+      "prompt": "Raport zgodności z labu pokazuje przed utwardzeniem 0/3 kont Tier 0 chronionych, po — 3/3. Jak zbudować i utrzymać taki raport w czasie?",
+      "hint": "Tranzytywne Tier 0, różnica w czasie, alerty.",
+      "solution": "Raport: wylicz tranzytywnych członków grup Tier 0 (Domain/Enterprise/Schema Admins, Administrators, operatorzy, DnsAdmins — jak w 18/05), dla każdego sprawdź członkostwo w Protected Users i flagę NOT_DELEGATED (oraz czy to nie konto usługi, które nie powinno tam być). Wynik: lista „chronione / do poprawy”. Utrzymanie: uruchamiaj nocnie (skrypt/CI zespołu IAM), zapisuj wynik i alertuj na RÓŻNICĘ względem poprzedniego (nowe konto w Tier 0 bez ochrony, usunięcie z Protected Users). Dołącz zdarzenia 4728/4732/4756 (dodanie do grup Tier 0) i 4624 kont Tier 0 na maszynach spoza warstwy. Dokumentuj wyjątki (konta usług do migracji na gMSA). Narzędzia gotowe: PingCastle/Purple Knight/MDI; raport własny daje kontrolę nad definicją Tier 0."
+    },
+    {
+      "prompt": "Po dodaniu konta do Protected Users zespół zgłasza, że nie działa logowanie na pewien stary serwer (tylko NTLM) i logowanie offline na laptopie. Jak to rozwiązać, nie rezygnując z ochrony?",
+      "hint": "Protected Users wyłącza NTLM i buforowanie.",
+      "solution": "To oczekiwane skutki Protected Users: brak NTLM (stary serwer) i brak buforowania poświadczeń (logowanie offline). Rozwiązanie: 1) Stary serwer — przejść na Kerberos/LDAPS (większość usług to potrafi), a jeśli naprawdę wymaga NTLM, to jest to dług techniczny do usunięcia; tymczasowo dane konto administracyjne tego serwera może być Tier 1 poza Protected Users, z osobnym twardnieniem (długie hasło, monitoring), nigdy konto Tier 0. 2) Logowanie offline dotyczy kont interaktywnych na laptopach — konta Tier 0 i tak nie powinny logować się na laptopy (Tier 2); dla zwykłych użytkowników nie stosuje się Protected Users. Zasada: Protected Users dla kont administracyjnych uwierzytelniających się przez Kerberos do infrastruktury; wyjątki dokumentować i ograniczać czasowo, z planem migracji z NTLM."
+    },
+    {
+      "prompt": "Atakujący uzyskał hash lokalnego konta Administrator jednej stacji i robi pass-the-hash na inne. W firmie nie ma LAPS. Opisz powstrzymanie i trwałe rozwiązanie.",
+      "hint": "Wspólne hasło, blast radius, LAPS + Credential Guard.",
+      "solution": "Powstrzymanie: zidentyfikuj zasięg (które maszyny mają ten sam lokalny Administrator/hash — w praktyce wszystkie ze złotego obrazu), odetnij ruch boczny (segmentacja, blokada SMB/WinRM między stacjami — 18/09), zmień hasło lokalnego administratora na wszystkich (tymczasowo skryptem), poluj na ślady PtH (4624 type 3 NTLM, to samo konto z wielu stacji — 18/06). Trwałe rozwiązanie: Windows LAPS (unikalne, rotowane hasła lokalnego administratora — w labie promień rażenia spadł z 100% do 2%), wyłączenie wbudowanego konta Administrator gdzie zbędne, Credential Guard (ochrona LSASS), zakaz logowań administratorów między stacjami, SMB signing i zapora host-to-host. Dochodzenie: skąd pierwszy hash (dump LSASS/SAM — Sysmon 10, EDR)."
+    },
+    {
+      "prompt": "Wyjaśnij różnicę między Protected Users, flagą „cannot be delegated” i Authentication Policy Silos — kiedy używać których.",
+      "hint": "Trzy warstwy ochrony kont uprzywilejowanych.",
+      "solution": "Protected Users (członkostwo w grupie): globalnie wyłącza dla konta NTLM, RC4/DES, delegację, buforowanie i skraca TGT do 4 h — szeroka ochrona kont interaktywnych administratorów przed kradzieżą poświadczeń; nie dla kont usług/starych systemów. Flaga „Account is sensitive and cannot be delegated” (NOT_DELEGATED): węższa — blokuje tylko delegowanie konta przez usługi (chroni przed kradzieżą tożsamości na serwerze z delegacją); można ją ustawić też kontom, których nie wkładamy do Protected Users (np. konta usług, które muszą używać NTLM, ale nie mogą być delegowane). Authentication Policy Silos: ograniczają, Z JAKICH hostów konto może się uwierzytelniać (np. tylko PAW) i dają własny, krótki czas życia TGT oraz Kerberos armoring. Stosowanie łącznie: konta Tier 0 → Protected Users + poufne + Silo z PAW; konta usług → NOT_DELEGATED (jeśli nie delegowane) + gMSA, bez Protected Users."
+    },
+    {
+      "prompt": "Zespół chce „wrzucić wszystkich administratorów i konta usług do Protected Users jednym skryptem”. Doradź.",
+      "hint": "Konta usług, stare systemy, etapowość.",
+      "solution": "Odradź masowe dodanie. Protected Users łamie: konta usług (brak NTLM/delegacji/krótki TGT → padają aplikacje), konta logujące się na systemy obsługujące tylko NTLM, konta wymagające logowania offline. Podejście: 1) Zidentyfikuj konta INTERAKTYWNE administratorów Tier 0/Tier 1 (nie usługi). 2) Przetestuj na pilotażowej grupie, obserwuj błędy uwierzytelniania (ACCOUNT_RESTRICTION) i zależności od NTLM. 3) Napraw zależności (Kerberos/LDAPS, usunięcie RC4). 4) Rozszerzaj etapami, dokumentując wyjątki. Konta usług zamiast Protected Users: gMSA + AES + NOT_DELEGATED + wyjęcie z Tier 0 (18/06). Równolegle: tiering, LAPS, Credential Guard — działają niezależnie i bez ryzyka awarii aplikacji."
+    },
+    {
+      "prompt": "Zaprojektuj monitoring utwardzenia AD: które sygnały świadczą o naruszeniu tieringu i dryfie konfiguracji (≥ 5)?",
+      "hint": "Logowania między warstwami, zmiany grup, LAPS, LSASS.",
+      "solution": "1) 4624 konta Tier 0 na maszynie Tier 1/2 (korelacja konto↔warstwa) — najważniejszy sygnał naruszenia tieringu. 2) 4728/4732/4756 — dodanie konta do grup Tier 0; natychmiast sprawdź, czy dołączono je do Protected Users. 3) Usunięcie konta z Protected Users (5136/zmiana member) — osłabienie ochrony. 4) 4662 na atrybucie LAPS — kto czyta hasła i czy zgodnie z warstwą; brak LAPS na nowej maszynie. 5) Sysmon 10 / zdarzenia Credential Guard — dostęp do LSASS (kradzież poświadczeń). 6) 4648 (runas z jawnymi poświadczeniami) konta Tier 0 poza PAW. 7) 4741 — tworzenie kont komputerów (MAQ) przez zwykłych użytkowników. 8) Różnica nocnego raportu zgodności (nowe konto Tier 0 bez ochrony, zmiana MAQ, delegacja na nowym serwerze). Wzbogać o MDI (postawa tożsamości) i honey-account Tier 0."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Konto Tier 0 loguje się na stację użytkownika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólne hasło lokalnego administratora",
+        "B": "Dodane do Protected Users (oczekiwane)",
+        "C": "Protected Users użyte do konta usługi",
+        "D": "Naruszenie modelu warstwowego"
+      },
+      "correct": "D",
+      "explanation": "Lab: Tier 0.",
+      "code": "4624 konta adm.kowalski (Domain Admins) na stacji Tier 2."
+    },
+    {
+      "question": "Konto Tier 0 loguje się na stację użytkownika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja konto↔warstwa maszyny",
+        "B": "Czy konto to usługa",
+        "C": "Członkostwo Protected Users",
+        "D": "Czy wdrożono LAPS"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Tier 0.",
+      "code": "4624 konta adm.kowalski (Domain Admins) na stacji Tier 2."
+    },
+    {
+      "question": "Konto Tier 0 loguje się na stację użytkownika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "LAPS (unikalne hasła), rotacja",
+        "B": "Wyjąć z Protected Users, zrobić gMSA",
+        "C": "Deny logon/Silos, PAW, alert",
+        "D": "To działa zgodnie z planem; użyć Kerberos"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Tier 0.",
+      "code": "4624 konta adm.kowalski (Domain Admins) na stacji Tier 2."
+    },
+    {
+      "question": "NTLM konta administratora odrzucony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Protected Users użyte do konta usługi",
+        "B": "Dodane do Protected Users (oczekiwane)",
+        "C": "Naruszenie modelu warstwowego",
+        "D": "Wspólne hasło lokalnego administratora"
+      },
+      "correct": "B",
+      "explanation": "Lab: ACCOUNT_RESTRICTION.",
+      "code": "Po zmianie konto admin przestało logować się NTLM-em."
+    },
+    {
+      "question": "NTLM konta administratora odrzucony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy wdrożono LAPS",
+        "B": "Korelacja konto↔warstwa maszyny",
+        "C": "Czy konto to usługa",
+        "D": "Członkostwo Protected Users"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: ACCOUNT_RESTRICTION.",
+      "code": "Po zmianie konto admin przestało logować się NTLM-em."
+    },
+    {
+      "question": "NTLM konta administratora odrzucony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deny logon/Silos, PAW, alert",
+        "B": "Wyjąć z Protected Users, zrobić gMSA",
+        "C": "To działa zgodnie z planem; użyć Kerberos",
+        "D": "LAPS (unikalne hasła), rotacja"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: ACCOUNT_RESTRICTION.",
+      "code": "Po zmianie konto admin przestało logować się NTLM-em."
+    },
+    {
+      "question": "Pass-the-hash na całą flotę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dodane do Protected Users (oczekiwane)",
+        "B": "Wspólne hasło lokalnego administratora",
+        "C": "Protected Users użyte do konta usługi",
+        "D": "Naruszenie modelu warstwowego"
+      },
+      "correct": "B",
+      "explanation": "Lab: promień 100%.",
+      "code": "Jeden skradziony hash lokalnego administratora działa na 200 maszyn."
+    },
+    {
+      "question": "Pass-the-hash na całą flotę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy wdrożono LAPS",
+        "B": "Czy konto to usługa",
+        "C": "Korelacja konto↔warstwa maszyny",
+        "D": "Członkostwo Protected Users"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: promień 100%.",
+      "code": "Jeden skradziony hash lokalnego administratora działa na 200 maszyn."
+    },
+    {
+      "question": "Pass-the-hash na całą flotę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "To działa zgodnie z planem; użyć Kerberos",
+        "B": "LAPS (unikalne hasła), rotacja",
+        "C": "Deny logon/Silos, PAW, alert",
+        "D": "Wyjąć z Protected Users, zrobić gMSA"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: promień 100%.",
+      "code": "Jeden skradziony hash lokalnego administratora działa na 200 maszyn."
+    },
+    {
+      "question": "Aplikacja padła po dodaniu konta usługi do Protected Users — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólne hasło lokalnego administratora",
+        "B": "Dodane do Protected Users (oczekiwane)",
+        "C": "Naruszenie modelu warstwowego",
+        "D": "Protected Users użyte do konta usługi"
+      },
+      "correct": "D",
+      "explanation": "Pułapki.",
+      "code": "Usługa Java przestała się uwierzytelniać."
+    },
+    {
+      "question": "Aplikacja padła po dodaniu konta usługi do Protected Users — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Członkostwo Protected Users",
+        "B": "Korelacja konto↔warstwa maszyny",
+        "C": "Czy konto to usługa",
+        "D": "Czy wdrożono LAPS"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "Usługa Java przestała się uwierzytelniać."
+    },
+    {
+      "question": "Aplikacja padła po dodaniu konta usługi do Protected Users — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjąć z Protected Users, zrobić gMSA",
+        "B": "LAPS (unikalne hasła), rotacja",
+        "C": "To działa zgodnie z planem; użyć Kerberos",
+        "D": "Deny logon/Silos, PAW, alert"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "Usługa Java przestała się uwierzytelniać."
+    },
+    {
+      "question": "Konto usługi w Administrators — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dodane do Protected Users (oczekiwane)",
+        "B": "Konto usługi w Tier 0",
+        "C": "Naruszenie modelu warstwowego",
+        "D": "Wspólne hasło lokalnego administratora"
+      },
+      "correct": "B",
+      "explanation": "Lab + 18/05.",
+      "code": "svc-sql (SPN) należy do Administrators."
+    },
+    {
+      "question": "Konto usługi w Administrators — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Członkostwa i droga (zagnieżdżenie)",
+        "B": "Korelacja konto↔warstwa maszyny",
+        "C": "Czy wdrożono LAPS",
+        "D": "Członkostwo Protected Users"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab + 18/05.",
+      "code": "svc-sql (SPN) należy do Administrators."
+    },
+    {
+      "question": "Konto usługi w Administrators — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deny logon/Silos, PAW, alert",
+        "B": "To działa zgodnie z planem; użyć Kerberos",
+        "C": "Usunięcie z grupy, gMSA, AES",
+        "D": "LAPS (unikalne hasła), rotacja"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab + 18/05.",
+      "code": "svc-sql (SPN) należy do Administrators."
+    },
+    {
+      "question": "Serwer z delegacją nieograniczoną — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie modelu warstwowego",
+        "B": "Wspólne hasło lokalnego administratora",
+        "C": "Dodane do Protected Users (oczekiwane)",
+        "D": "Kradzież TGT uwierzytelniających się kont"
+      },
+      "correct": "D",
+      "explanation": "18/05.",
+      "code": "SRV-APP01 ma TRUSTED_FOR_DELEGATION."
+    },
+    {
+      "question": "Serwer z delegacją nieograniczoną — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Flagi delegacji",
+        "B": "Czy wdrożono LAPS",
+        "C": "Korelacja konto↔warstwa maszyny",
+        "D": "Członkostwo Protected Users"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 18/05.",
+      "code": "SRV-APP01 ma TRUSTED_FOR_DELEGATION."
+    },
+    {
+      "question": "Serwer z delegacją nieograniczoną — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deny logon/Silos, PAW, alert",
+        "B": "Delegacja ograniczona/RBCD, konta Tier 0 poufne",
+        "C": "LAPS (unikalne hasła), rotacja",
+        "D": "To działa zgodnie z planem; użyć Kerberos"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 18/05.",
+      "code": "SRV-APP01 ma TRUSTED_FOR_DELEGATION."
+    },
+    {
+      "question": "Administrator oznaczony jako poufny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie modelu warstwowego",
+        "B": "Wspólne hasło lokalnego administratora",
+        "C": "Ochrona przed delegacją (oczekiwane)",
+        "D": "Dodane do Protected Users (oczekiwane)"
+      },
+      "correct": "C",
+      "explanation": "Lab: flaga.",
+      "code": "adm.kowalski ma AccountNotDelegated."
+    },
+    {
+      "question": "Administrator oznaczony jako poufny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy wdrożono LAPS",
+        "B": "Członkostwo Protected Users",
+        "C": "Korelacja konto↔warstwa maszyny",
+        "D": "Flaga NOT_DELEGATED"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: flaga.",
+      "code": "adm.kowalski ma AccountNotDelegated."
+    },
+    {
+      "question": "Administrator oznaczony jako poufny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "LAPS (unikalne hasła), rotacja",
+        "B": "To działa zgodnie z planem; użyć Kerberos",
+        "C": "Deny logon/Silos, PAW, alert",
+        "D": "Utrzymać dla wszystkich kont Tier 0"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: flaga.",
+      "code": "adm.kowalski ma AccountNotDelegated."
+    },
+    {
+      "question": "Helpdesk czyta hasła LAPS wszystkich serwerów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dodane do Protected Users (oczekiwane)",
+        "B": "Nadmierny dostęp do haseł LAPS",
+        "C": "Wspólne hasło lokalnego administratora",
+        "D": "Naruszenie modelu warstwowego"
+      },
+      "correct": "B",
+      "explanation": "LAPS.",
+      "code": "4662 odczytu msLAPS-Password dla serwerów przez Helpdesk."
+    },
+    {
+      "question": "Helpdesk czyta hasła LAPS wszystkich serwerów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ACL atrybutu LAPS",
+        "B": "Korelacja konto↔warstwa maszyny",
+        "C": "Czy wdrożono LAPS",
+        "D": "Członkostwo Protected Users"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. LAPS.",
+      "code": "4662 odczytu msLAPS-Password dla serwerów przez Helpdesk."
+    },
+    {
+      "question": "Helpdesk czyta hasła LAPS wszystkich serwerów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "LAPS (unikalne hasła), rotacja",
+        "B": "To działa zgodnie z planem; użyć Kerberos",
+        "C": "Zawęzić odczyt do właściwej warstwy",
+        "D": "Deny logon/Silos, PAW, alert"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. LAPS.",
+      "code": "4662 odczytu msLAPS-Password dla serwerów przez Helpdesk."
+    },
+    {
+      "question": "Brak PAW — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie modelu warstwowego",
+        "B": "Wspólne hasło lokalnego administratora",
+        "C": "Złamana zasada clean source",
+        "D": "Dodane do Protected Users (oczekiwane)"
+      },
+      "correct": "C",
+      "explanation": "PAW.",
+      "code": "Administrator loguje się na DC z własnej stacji z pocztą."
+    },
+    {
+      "question": "Brak PAW — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja konto↔warstwa maszyny",
+        "B": "Członkostwo Protected Users",
+        "C": "Czy wdrożono LAPS",
+        "D": "Skąd logują się konta Tier 0"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PAW.",
+      "code": "Administrator loguje się na DC z własnej stacji z pocztą."
+    },
+    {
+      "question": "Brak PAW — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "To działa zgodnie z planem; użyć Kerberos",
+        "B": "Wdrożyć PAW, Silos z PAW",
+        "C": "LAPS (unikalne hasła), rotacja",
+        "D": "Deny logon/Silos, PAW, alert"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PAW.",
+      "code": "Administrator loguje się na DC z własnej stacji z pocztą."
+    },
+    {
+      "question": "To samo konto do poczty i administracji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak rozdziału kont",
+        "B": "Wspólne hasło lokalnego administratora",
+        "C": "Dodane do Protected Users (oczekiwane)",
+        "D": "Naruszenie modelu warstwowego"
+      },
+      "correct": "A",
+      "explanation": "Tiering.",
+      "code": "adm.kowalski odbiera pocztę i zarządza DC."
+    },
+    {
+      "question": "To samo konto do poczty i administracji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy wdrożono LAPS",
+        "B": "Członkostwo Protected Users",
+        "C": "Czy konta administracyjne są osobne",
+        "D": "Korelacja konto↔warstwa maszyny"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tiering.",
+      "code": "adm.kowalski odbiera pocztę i zarządza DC."
+    },
+    {
+      "question": "To samo konto do poczty i administracji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "To działa zgodnie z planem; użyć Kerberos",
+        "B": "Osobne konta per warstwa, bez poczty Tier 0",
+        "C": "LAPS (unikalne hasła), rotacja",
+        "D": "Deny logon/Silos, PAW, alert"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tiering.",
+      "code": "adm.kowalski odbiera pocztę i zarządza DC."
+    },
+    {
+      "question": "MAQ = 10 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RBCD możliwy",
+        "B": "Dodane do Protected Users (oczekiwane)",
+        "C": "Wspólne hasło lokalnego administratora",
+        "D": "Naruszenie modelu warstwowego"
+      },
+      "correct": "A",
+      "explanation": "Lab: MAQ.",
+      "code": "Zwykły użytkownik dodał konta komputerów."
+    },
+    {
+      "question": "MAQ = 10 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja konto↔warstwa maszyny",
+        "B": "Członkostwo Protected Users",
+        "C": "Czy wdrożono LAPS",
+        "D": "ms-DS-MachineAccountQuota"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: MAQ.",
+      "code": "Zwykły użytkownik dodał konta komputerów."
+    },
+    {
+      "question": "MAQ = 10 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deny logon/Silos, PAW, alert",
+        "B": "To działa zgodnie z planem; użyć Kerberos",
+        "C": "LAPS (unikalne hasła), rotacja",
+        "D": "MAQ=0, dołączanie przez delegację"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: MAQ.",
+      "code": "Zwykły użytkownik dodał konta komputerów."
+    },
+    {
+      "question": "Konto Tier 0 bez Protected Users — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niezgodność z utwardzeniem",
+        "B": "Wspólne hasło lokalnego administratora",
+        "C": "Naruszenie modelu warstwowego",
+        "D": "Dodane do Protected Users (oczekiwane)"
+      },
+      "correct": "A",
+      "explanation": "Lab: zgodność.",
+      "code": "adm.zielinska nie jest w Protected Users."
+    },
+    {
+      "question": "Konto Tier 0 bez Protected Users — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja konto↔warstwa maszyny",
+        "B": "Członkostwo Protected Users",
+        "C": "Raport zgodności",
+        "D": "Czy wdrożono LAPS"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: zgodność.",
+      "code": "adm.zielinska nie jest w Protected Users."
+    },
+    {
+      "question": "Konto Tier 0 bez Protected Users — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deny logon/Silos, PAW, alert",
+        "B": "Dodać do Protected Users (interaktywne)",
+        "C": "To działa zgodnie z planem; użyć Kerberos",
+        "D": "LAPS (unikalne hasła), rotacja"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: zgodność.",
+      "code": "adm.zielinska nie jest w Protected Users."
+    },
+    {
+      "question": "Golden Ticket mimo Protected Users — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dodane do Protected Users (oczekiwane)",
+        "B": "Naruszenie modelu warstwowego",
+        "C": "Przejęty krbtgt (Tier 0 wcześniej)",
+        "D": "Wspólne hasło lokalnego administratora"
+      },
+      "correct": "C",
+      "explanation": "Bilety.",
+      "code": "Atakujący ma dostęp mimo utwardzenia kont."
+    },
+    {
+      "question": "Golden Ticket mimo Protected Users — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rotacja krbtgt, droga do DC",
+        "B": "Korelacja konto↔warstwa maszyny",
+        "C": "Czy wdrożono LAPS",
+        "D": "Członkostwo Protected Users"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Bilety.",
+      "code": "Atakujący ma dostęp mimo utwardzenia kont."
+    },
+    {
+      "question": "Golden Ticket mimo Protected Users — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deny logon/Silos, PAW, alert",
+        "B": "LAPS (unikalne hasła), rotacja",
+        "C": "To działa zgodnie z planem; użyć Kerberos",
+        "D": "Dwukrotna rotacja krbtgt (18/06), dochodzenie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Bilety.",
+      "code": "Atakujący ma dostęp mimo utwardzenia kont."
+    },
+    {
+      "question": "WDigest włączony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Naruszenie modelu warstwowego",
+        "B": "Brak ochrony poświadczeń",
+        "C": "Dodane do Protected Users (oczekiwane)",
+        "D": "Wspólne hasło lokalnego administratora"
+      },
+      "correct": "B",
+      "explanation": "18/01.",
+      "code": "W pamięci LSASS jawne hasła."
+    },
+    {
+      "question": "WDigest włączony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy wdrożono LAPS",
+        "B": "Ustawienie WDigest, Credential Guard",
+        "C": "Członkostwo Protected Users",
+        "D": "Korelacja konto↔warstwa maszyny"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 18/01.",
+      "code": "W pamięci LSASS jawne hasła."
+    },
+    {
+      "question": "WDigest włączony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "LAPS (unikalne hasła), rotacja",
+        "B": "To działa zgodnie z planem; użyć Kerberos",
+        "C": "Wyłączyć WDigest, Credential Guard, RunAsPPL",
+        "D": "Deny logon/Silos, PAW, alert"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 18/01.",
+      "code": "W pamięci LSASS jawne hasła."
+    },
+    {
+      "question": "Stare systemy w Protected Users — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dodane do Protected Users (oczekiwane)",
+        "B": "Wspólne hasło lokalnego administratora",
+        "C": "Naruszenie modelu warstwowego",
+        "D": "Protected Users wyłączył NTLM/offline"
+      },
+      "correct": "D",
+      "explanation": "Pułapki.",
+      "code": "Konto na starym serwerze przestało działać po dodaniu."
+    },
+    {
+      "question": "Stare systemy w Protected Users — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zależności od NTLM",
+        "B": "Czy wdrożono LAPS",
+        "C": "Korelacja konto↔warstwa maszyny",
+        "D": "Członkostwo Protected Users"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "Konto na starym serwerze przestało działać po dodaniu."
+    },
+    {
+      "question": "Stare systemy w Protected Users — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "To działa zgodnie z planem; użyć Kerberos",
+        "B": "Wyjątek i plan migracji, docelowo bez NTLM",
+        "C": "LAPS (unikalne hasła), rotacja",
+        "D": "Deny logon/Silos, PAW, alert"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "Konto na starym serwerze przestało działać po dodaniu."
+    },
+    {
+      "question": "Konto runnera CI jako Domain Admin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowe uprawnienia Tier 1→Tier 0",
+        "B": "Naruszenie modelu warstwowego",
+        "C": "Wspólne hasło lokalnego administratora",
+        "D": "Dodane do Protected Users (oczekiwane)"
+      },
+      "correct": "A",
+      "explanation": "Java.",
+      "code": "Runner buildów ma prawa administratora domeny."
+    },
+    {
+      "question": "Konto runnera CI jako Domain Admin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy wdrożono LAPS",
+        "B": "Członkostwo Protected Users",
+        "C": "Prawa konta CI",
+        "D": "Korelacja konto↔warstwa maszyny"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "Runner buildów ma prawa administratora domeny."
+    },
+    {
+      "question": "Konto runnera CI jako Domain Admin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "LAPS (unikalne hasła), rotacja",
+        "B": "Deny logon/Silos, PAW, alert",
+        "C": "To działa zgodnie z planem; użyć Kerberos",
+        "D": "Konto bez admina domeny, LAPS na build"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "Runner buildów ma prawa administratora domeny."
+    },
+    {
+      "question": "Logowanie z jawnymi poświadczeniami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Poświadczenia Tier 0 wyeksponowane",
+        "B": "Wspólne hasło lokalnego administratora",
+        "C": "Dodane do Protected Users (oczekiwane)",
+        "D": "Naruszenie modelu warstwowego"
+      },
+      "correct": "A",
+      "explanation": "Monitoring.",
+      "code": "4648 (runas) konta Tier 0 na serwerze Tier 1."
+    },
+    {
+      "question": "Logowanie z jawnymi poświadczeniami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja konto↔warstwa maszyny",
+        "B": "4648, stacja źródłowa",
+        "C": "Członkostwo Protected Users",
+        "D": "Czy wdrożono LAPS"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Monitoring.",
+      "code": "4648 (runas) konta Tier 0 na serwerze Tier 1."
+    },
+    {
+      "question": "Logowanie z jawnymi poświadczeniami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deny logon/Silos, PAW, alert",
+        "B": "To działa zgodnie z planem; użyć Kerberos",
+        "C": "PAW, Silos, zakaz logowań",
+        "D": "LAPS (unikalne hasła), rotacja"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Monitoring.",
+      "code": "4648 (runas) konta Tier 0 na serwerze Tier 1."
+    },
+    {
+      "question": "Raport zgodności spada w czasie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólne hasło lokalnego administratora",
+        "B": "Dodane do Protected Users (oczekiwane)",
+        "C": "Naruszenie modelu warstwowego",
+        "D": "Brak egzekwowania (dryf konfiguracji)"
+      },
+      "correct": "D",
+      "explanation": "Monitoring.",
+      "code": "Po miesiącu część kont Tier 0 znów bez ochrony."
+    },
+    {
+      "question": "Raport zgodności spada w czasie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Członkostwo Protected Users",
+        "B": "Czy wdrożono LAPS",
+        "C": "Różnica raportów",
+        "D": "Korelacja konto↔warstwa maszyny"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Monitoring.",
+      "code": "Po miesiącu część kont Tier 0 znów bez ochrony."
+    },
+    {
+      "question": "Raport zgodności spada w czasie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert na zmiany, proces zmian, automatyzacja",
+        "B": "To działa zgodnie z planem; użyć Kerberos",
+        "C": "LAPS (unikalne hasła), rotacja",
+        "D": "Deny logon/Silos, PAW, alert"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Monitoring.",
+      "code": "Po miesiącu część kont Tier 0 znów bez ochrony."
+    },
+    {
+      "question": "Dostęp czasowy zamiast stałego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wspólne hasło lokalnego administratora",
+        "B": "Brak JIT/PIM",
+        "C": "Dodane do Protected Users (oczekiwane)",
+        "D": "Naruszenie modelu warstwowego"
+      },
+      "correct": "B",
+      "explanation": "Tiering.",
+      "code": "Deweloper ma stałe prawa admina na serwerze."
+    },
+    {
+      "question": "Dostęp czasowy zamiast stałego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Korelacja konto↔warstwa maszyny",
+        "B": "Członkostwo Protected Users",
+        "C": "Czy wdrożono LAPS",
+        "D": "Przegląd uprawnień"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tiering.",
+      "code": "Deweloper ma stałe prawa admina na serwerze."
+    },
+    {
+      "question": "Dostęp czasowy zamiast stałego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Deny logon/Silos, PAW, alert",
+        "B": "LAPS (unikalne hasła), rotacja",
+        "C": "To działa zgodnie z planem; użyć Kerberos",
+        "D": "Dostęp czasowy (PIM/JIT), przegląd"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tiering.",
+      "code": "Deweloper ma stałe prawa admina na serwerze."
+    },
+    {
+      "question": "Konto Tier 0 z delegacją — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak flagi poufności",
+        "B": "Dodane do Protected Users (oczekiwane)",
+        "C": "Naruszenie modelu warstwowego",
+        "D": "Wspólne hasło lokalnego administratora"
+      },
+      "correct": "A",
+      "explanation": "Lab: flaga.",
+      "code": "adm.kowalski można delegować na serwerze."
+    },
+    {
+      "question": "Konto Tier 0 z delegacją — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Członkostwo Protected Users",
+        "B": "Czy wdrożono LAPS",
+        "C": "UAC konta",
+        "D": "Korelacja konto↔warstwa maszyny"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: flaga.",
+      "code": "adm.kowalski można delegować na serwerze."
+    },
+    {
+      "question": "Konto Tier 0 z delegacją — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "To działa zgodnie z planem; użyć Kerberos",
+        "B": "AccountNotDelegated + Protected Users",
+        "C": "Deny logon/Silos, PAW, alert",
+        "D": "LAPS (unikalne hasła), rotacja"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: flaga.",
+      "code": "adm.kowalski można delegować na serwerze."
+    },
+    {
+      "question": "Co obejmuje Tier 0?",
+      "options": {
+        "A": "Tylko stacje użytkowników",
+        "B": "Tylko drukarki",
+        "C": "Tylko pocztę",
+        "D": "Tożsamość: DC, administratorzy domeny/lasu, ADCS, krbtgt"
+      },
+      "correct": "D",
+      "explanation": "Tiering."
+    },
+    {
+      "question": "Na jakich maszynach loguje się konto Tier 0?",
+      "options": {
+        "A": "Tylko zdalnie",
+        "B": "Tylko Tier 2",
+        "C": "Tylko na maszyny Tier 0",
+        "D": "Na dowolne"
+      },
+      "correct": "C",
+      "explanation": "Tiering."
+    },
+    {
+      "question": "Co oznacza zasada clean source?",
+      "options": {
+        "A": "Szyfrowanie dysku",
+        "B": "Zaufanie tylko z równej lub wyższej warstwy",
+        "C": "Kasowanie logów",
+        "D": "Czysta instalacja systemu"
+      },
+      "correct": "B",
+      "explanation": "Tiering."
+    },
+    {
+      "question": "Czego NIE może członek Protected Users?",
+      "options": {
+        "A": "Uwierzytelniać się NTLM",
+        "B": "Czytać poczty",
+        "C": "Zmieniać hasła",
+        "D": "Logować się w ogóle"
+      },
+      "correct": "A",
+      "explanation": "Protected Users."
+    },
+    {
+      "question": "Jaki status NTLM dostało konto Tier 0 po dodaniu do Protected Users w labie?",
+      "options": {
+        "A": "Brak",
+        "B": "NT_STATUS_ACCOUNT_RESTRICTION",
+        "C": "NT_STATUS_OK",
+        "D": "NT_STATUS_PASSWORD_EXPIRED"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy Kerberos działał dla konta Tier 0 po utwardzeniu w labie?",
+      "options": {
+        "A": "Tylko RC4",
+        "B": "Tylko offline",
+        "C": "Nie",
+        "D": "Tak"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki jest maksymalny czas życia TGT członka Protected Users?",
+      "options": {
+        "A": "7 dni",
+        "B": "10 godzin",
+        "C": "4 godziny",
+        "D": "Bez limitu"
+      },
+      "correct": "C",
+      "explanation": "Protected Users."
+    },
+    {
+      "question": "Dla jakich kont NIE należy używać Protected Users?",
+      "options": {
+        "A": "Kont usług",
+        "B": "Kont interaktywnych",
+        "C": "Kont Tier 0",
+        "D": "Administratorów"
+      },
+      "correct": "A",
+      "explanation": "Pułapki."
+    },
+    {
+      "question": "Co robi flaga NOT_DELEGATED (0x100000)?",
+      "options": {
+        "A": "Blokuje hasło",
+        "B": "Konto nie może być delegowane",
+        "C": "Wyłącza konto",
+        "D": "Wymusza RC4"
+      },
+      "correct": "B",
+      "explanation": "Flagi."
+    },
+    {
+      "question": "Co dają Authentication Policy Silos?",
+      "options": {
+        "A": "Szyfrują dysk",
+        "B": "Tworzą GPO",
+        "C": "Rotują LAPS",
+        "D": "Ograniczają, z jakich hostów konto się uwierzytelnia + krótki TGT"
+      },
+      "correct": "D",
+      "explanation": "Silos."
+    },
+    {
+      "question": "Co robi LAPS?",
+      "options": {
+        "A": "Unikalne, rotowane hasła lokalnego administratora",
+        "B": "Loguje zdarzenia",
+        "C": "Blokuje NTLM",
+        "D": "Szyfruje AD"
+      },
+      "correct": "A",
+      "explanation": "LAPS."
+    },
+    {
+      "question": "Promień rażenia przy wspólnym haśle lokalnego administratora w labie?",
+      "options": {
+        "A": "2%",
+        "B": "80%",
+        "C": "100%",
+        "D": "0%"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Promień rażenia po wdrożeniu LAPS w labie?",
+      "options": {
+        "A": "100%",
+        "B": "25%",
+        "C": "50%",
+        "D": "2%"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czym jest PAW?",
+      "options": {
+        "A": "Serwer plików",
+        "B": "Wzmocniona stacja tylko do administracji",
+        "C": "Konto usługi",
+        "D": "Grupa domenowa"
+      },
+      "correct": "B",
+      "explanation": "PAW."
+    },
+    {
+      "question": "Jaką wartość MAQ ustawiono w labie po utwardzeniu?",
+      "options": {
+        "A": "1",
+        "B": "5",
+        "C": "0",
+        "D": "10"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co chroni poświadczenia w pamięci LSASS?",
+      "options": {
+        "A": "Credential Guard i RunAsPPL",
+        "B": "Execution Policy",
+        "C": "LAPS",
+        "D": "MAQ"
+      },
+      "correct": "A",
+      "explanation": "18/01."
+    },
+    {
+      "question": "Jak naprawić konto usługi w Tier 0?",
+      "options": {
+        "A": "Nic",
+        "B": "Dodać do Protected Users",
+        "C": "Wyjąć z Tier 0 i zrobić gMSA",
+        "D": "Włączyć RC4"
+      },
+      "correct": "C",
+      "explanation": "18/06."
+    },
+    {
+      "question": "Który sygnał najlepiej zdradza naruszenie tieringu?",
+      "options": {
+        "A": "4624 konta Tier 0 na maszynie Tier 1/2",
+        "B": "4740",
+        "C": "4104",
+        "D": "7045"
+      },
+      "correct": "A",
+      "explanation": "Monitoring."
+    },
+    {
+      "question": "Jak nadawać prawa administratora deweloperom?",
+      "options": {
+        "A": "Na stałe",
+        "B": "Dostęp czasowy (PIM/JIT)",
+        "C": "Konto współdzielone",
+        "D": "Domain Admin"
+      },
+      "correct": "B",
+      "explanation": "Tiering."
+    },
+    {
+      "question": "Które zdarzenie pokazuje odczyt hasła LAPS?",
+      "options": {
+        "A": "1102",
+        "B": "4768",
+        "C": "4728",
+        "D": "4662 na atrybucie LAPS"
+      },
+      "correct": "D",
+      "explanation": "LAPS."
+    },
+    {
+      "question": "Co Protected Users robi z NTLM konta?",
+      "options": {
+        "A": "Przyspiesza",
+        "B": "Blokuje (ACCOUNT_RESTRICTION)",
+        "C": "Nic",
+        "D": "Wymusza"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Stan kont Tier 0 przed i po utwardzeniu w labie:\nPRZED:\nadm.kowalski    Protected Users: NIE   | cannot-be-delegated: NIE\nadm.zielinska   Protected Users: NIE   | cannot-be-delegated: NIE\nsvc-sql         Protected Users: NIE   | cannot-be-delegated: NIE\nPO:\nadm.kowalski    Protected Users: tak   | cannot-be-delegated: tak\nadm.zielinska   Protected Users: tak   | cannot-be-delegated: tak\nsvc-sql         Protected Users: tak   | cannot-be-delegated: tak\nWyjaśnij, co zmieniło dodanie do Protected Users i dlaczego konto svc-sql wymaga INNEGO działania."
+    },
+    {
+      "question": "Co zrobić z svc-sql zamiast Protected Users?",
+      "options": {
+        "A": "Nic",
+        "B": "Włączyć RC4",
+        "C": "Wyjąć z Tier 0 i zrobić gMSA",
+        "D": "Dodać do Domain Admins"
+      },
+      "correct": "C",
+      "explanation": "Konta usług.",
+      "code": "Stan kont Tier 0 przed i po utwardzeniu w labie:\nPRZED:\nadm.kowalski    Protected Users: NIE   | cannot-be-delegated: NIE\nadm.zielinska   Protected Users: NIE   | cannot-be-delegated: NIE\nsvc-sql         Protected Users: NIE   | cannot-be-delegated: NIE\nPO:\nadm.kowalski    Protected Users: tak   | cannot-be-delegated: tak\nadm.zielinska   Protected Users: tak   | cannot-be-delegated: tak\nsvc-sql         Protected Users: tak   | cannot-be-delegated: tak\nWyjaśnij, co zmieniło dodanie do Protected Users i dlaczego konto svc-sql wymaga INNEGO działania."
+    },
+    {
+      "question": "Dlaczego wspólne hasło = pass-the-hash na flotę?",
+      "options": {
+        "A": "Wspólny NT-hash działa na każdej maszynie",
+        "B": "Bo hasło jest słabe",
+        "C": "Bo jest w AD",
+        "D": "Bo RC4"
+      },
+      "correct": "A",
+      "explanation": "LAPS.",
+      "code": "LAPS w labie: 60 maszyn, wspólne hasło lokalnego administratora → promień rażenia 60 (100%); LAPS → 1 (2%). Wyjaśnij mechanizm i zaprojektuj bezpieczne wdrożenie LAPS."
+    },
+    {
+      "question": "Jak zawęzić dostęp do haseł LAPS?",
+      "options": {
+        "A": "Dać całemu Helpdeskowi",
+        "B": "Publicznie",
+        "C": "Bez ograniczeń",
+        "D": "ACL odczytu per warstwa/zespół + audyt 4662"
+      },
+      "correct": "D",
+      "explanation": "LAPS.",
+      "code": "LAPS w labie: 60 maszyn, wspólne hasło lokalnego administratora → promień rażenia 60 (100%); LAPS → 1 (2%). Wyjaśnij mechanizm i zaprojektuj bezpieczne wdrożenie LAPS."
+    },
+    {
+      "question": "Dlaczego logowanie Tier 0 na Tier 2 jest groźne?",
+      "options": {
+        "A": "Jest wolne",
+        "B": "Zużywa licencje",
+        "C": "Nie jest groźne",
+        "D": "Zostawia poświadczenia Tier 0 do kradzieży"
+      },
+      "correct": "D",
+      "explanation": "Clean source.",
+      "code": "Administrator domeny zalogował się RDP na serwer aplikacyjny Tier 1, a potem na stację użytkownika Tier 2. Wyjaśnij ryzyko i jak temu zapobiec technicznie."
+    },
+    {
+      "question": "Co technicznie blokuje logowania między warstwami?",
+      "options": {
+        "A": "Deny logon (GPO) lub Authentication Policy Silos",
+        "B": "MAQ",
+        "C": "Execution Policy",
+        "D": "LAPS"
+      },
+      "correct": "A",
+      "explanation": "Egzekwowanie.",
+      "code": "Administrator domeny zalogował się RDP na serwer aplikacyjny Tier 1, a potem na stację użytkownika Tier 2. Wyjaśnij ryzyko i jak temu zapobiec technicznie."
+    },
+    {
+      "question": "Do której warstwy trafia serwer aplikacji Java?",
+      "options": {
+        "A": "Żadnej",
+        "B": "Tier 2",
+        "C": "Tier 1",
+        "D": "Tier 0"
+      },
+      "correct": "C",
+      "explanation": "Tiering.",
+      "code": "Zaprojektuj przypisanie warstw (Tier 0/1/2) i kont dla firmy z: 2 DC, serwerem SQL, serwerem aplikacji Java, 2 administratorami IT, 50 stacjami. Uwzględnij konta usług aplikacji."
+    },
+    {
+      "question": "Czym powinno być konto usługi aplikacji?",
+      "options": {
+        "A": "Członek Protected Users",
+        "B": "gMSA z AES, poza Tier 0 i Protected Users",
+        "C": "Kontem osobistym admina",
+        "D": "Domain Admin"
+      },
+      "correct": "B",
+      "explanation": "Konta usług.",
+      "code": "Zaprojektuj przypisanie warstw (Tier 0/1/2) i kont dla firmy z: 2 DC, serwerem SQL, serwerem aplikacji Java, 2 administratorami IT, 50 stacjami. Uwzględnij konta usług aplikacji."
+    },
+    {
+      "question": "Kogo liczyć do Tier 0 w raporcie?",
+      "options": {
+        "A": "Tylko komputery",
+        "B": "Tranzytywnych członków grup Tier 0",
+        "C": "Wszystkich użytkowników",
+        "D": "Tylko Domain Admins bezpośrednio"
+      },
+      "correct": "B",
+      "explanation": "Raport.",
+      "code": "Raport zgodności z labu pokazuje przed utwardzeniem 0/3 kont Tier 0 chronionych, po — 3/3. Jak zbudować i utrzymać taki raport w czasie?"
+    },
+    {
+      "question": "Co alertować?",
+      "options": {
+        "A": "Różnicę: nowe konto Tier 0 bez ochrony / usunięcie z Protected Users",
+        "B": "Każde logowanie",
+        "C": "Nic",
+        "D": "Tylko restart DC"
+      },
+      "correct": "A",
+      "explanation": "Monitoring.",
+      "code": "Raport zgodności z labu pokazuje przed utwardzeniem 0/3 kont Tier 0 chronionych, po — 3/3. Jak zbudować i utrzymać taki raport w czasie?"
+    },
+    {
+      "question": "Czemu stary serwer NTLM przestał działać?",
+      "options": {
+        "A": "Złe hasło",
+        "B": "RC4",
+        "C": "Protected Users wyłącza NTLM",
+        "D": "Awaria DNS"
+      },
+      "correct": "C",
+      "explanation": "Protected Users.",
+      "code": "Po dodaniu konta do Protected Users zespół zgłasza, że nie działa logowanie na pewien stary serwer (tylko NTLM) i logowanie offline na laptopie. Jak to rozwiązać, nie rezygnując z ochrony?"
+    },
+    {
+      "question": "Właściwe rozwiązanie dla usługi NTLM?",
+      "options": {
+        "A": "Włączyć WDigest",
+        "B": "Wyłączyć Protected Users wszędzie",
+        "C": "Dodać RC4",
+        "D": "Migracja na Kerberos/LDAPS, nie rezygnacja z ochrony"
+      },
+      "correct": "D",
+      "explanation": "Obrona.",
+      "code": "Po dodaniu konta do Protected Users zespół zgłasza, że nie działa logowanie na pewien stary serwer (tylko NTLM) i logowanie offline na laptopie. Jak to rozwiązać, nie rezygnując z ochrony?"
+    },
+    {
+      "question": "Co ogranicza promień rażenia lokalnego administratora?",
+      "options": {
+        "A": "RC4",
+        "B": "Wspólne hasło",
+        "C": "LAPS (unikalne hasła)",
+        "D": "MAQ=10"
+      },
+      "correct": "C",
+      "explanation": "LAPS.",
+      "code": "Atakujący uzyskał hash lokalnego konta Administrator jednej stacji i robi pass-the-hash na inne. W firmie nie ma LAPS. Opisz powstrzymanie i trwałe rozwiązanie."
+    },
+    {
+      "question": "Jaki ruch odciąć, by zatrzymać PtH między stacjami?",
+      "options": {
+        "A": "DNS",
+        "B": "SMB/WinRM host-to-host (segmentacja)",
+        "C": "E-mail",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Powstrzymanie.",
+      "code": "Atakujący uzyskał hash lokalnego konta Administrator jednej stacji i robi pass-the-hash na inne. W firmie nie ma LAPS. Opisz powstrzymanie i trwałe rozwiązanie."
+    },
+    {
+      "question": "Co jest NAJszersze w działaniu?",
+      "options": {
+        "A": "Silos",
+        "B": "MAQ",
+        "C": "NOT_DELEGATED",
+        "D": "Protected Users (NTLM, RC4, delegacja, bufor, TGT)"
+      },
+      "correct": "D",
+      "explanation": "Porównanie.",
+      "code": "Wyjaśnij różnicę między Protected Users, flagą „cannot be delegated” i Authentication Policy Silos — kiedy używać których."
+    },
+    {
+      "question": "Co ogranicza, z jakich hostów konto się uwierzytelnia?",
+      "options": {
+        "A": "Authentication Policy Silos",
+        "B": "LAPS",
+        "C": "Protected Users",
+        "D": "WDigest"
+      },
+      "correct": "A",
+      "explanation": "Silos.",
+      "code": "Wyjaśnij różnicę między Protected Users, flagą „cannot be delegated” i Authentication Policy Silos — kiedy używać których."
+    },
+    {
+      "question": "Czemu nie wrzucać kont usług do Protected Users?",
+      "options": {
+        "A": "Bo są za duże",
+        "B": "Łamie je (brak NTLM/delegacji, krótki TGT)",
+        "C": "Bo to wolne",
+        "D": "Nie ma powodu"
+      },
+      "correct": "B",
+      "explanation": "Pułapki.",
+      "code": "Zespół chce „wrzucić wszystkich administratorów i konta usług do Protected Users jednym skryptem”. Doradź."
+    },
+    {
+      "question": "Jak wdrażać Protected Users?",
+      "options": {
+        "A": "Nigdy",
+        "B": "Masowo skryptem",
+        "C": "Tylko na konta usług",
+        "D": "Etapami, na kontach interaktywnych, z testami"
+      },
+      "correct": "D",
+      "explanation": "Wdrożenie.",
+      "code": "Zespół chce „wrzucić wszystkich administratorów i konta usług do Protected Users jednym skryptem”. Doradź."
+    },
+    {
+      "question": "Najmocniejszy sygnał naruszenia tieringu?",
+      "options": {
+        "A": "4624 konta Tier 0 na maszynie niższej warstwy",
+        "B": "4740",
+        "C": "7045",
+        "D": "4104"
+      },
+      "correct": "A",
+      "explanation": "Monitoring.",
+      "code": "Zaprojektuj monitoring utwardzenia AD: które sygnały świadczą o naruszeniu tieringu i dryfie konfiguracji (≥ 5)?"
+    },
+    {
+      "question": "Co zrobić po 4728 (dodanie do Tier 0)?",
+      "options": {
+        "A": "Wyłączyć audyt",
+        "B": "Restart DC",
+        "C": "Sprawdzić, czy konto jest chronione (Protected Users)",
+        "D": "Zignorować"
+      },
+      "correct": "C",
+      "explanation": "Reakcja.",
+      "code": "Zaprojektuj monitoring utwardzenia AD: które sygnały świadczą o naruszeniu tieringu i dryfie konfiguracji (≥ 5)?"
+    }
+  ]
 }
