@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss: domena pod ostrzałem",
+      "body": "To zadanie zamykające rozdział o Windows i Active Directory. Dostajesz dowody z prawdziwego w stylu incydentu w domenie LAB18: 2743 zdarzeń z czterech źródeł (ADCS 19, Security 2099, Sysmon 618, System 7), wśród których ukryte jest 16 zdarzeń jednego ataku trwającego 85 minut — od RCE w aplikacji Java na serwerze SRV-APP01 do przejęcia całej domeny przez DCSync. Twoja rola: analityk SOC i lider reagowania. Musisz złożyć oś czasu, zmapować etapy na MITRE ATT&CK, ocenić, które etapy byłyby w ogóle widoczne przy różnych politykach logowania, policzyć ścieżki ataku w grafie AD przed i po poprawkach oraz przygotować plan wyczyszczenia domeny. Wszystko, czego używasz, poznałeś w lekcjach 18/01–18/10: tokeny i dzienniki, Sysmon, PowerShell, architektura AD, Kerberos/NTLM, model warstwowy, AD CS, trwałość i ruch boczny, KQL.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Łańcuch ataku na domenę",
+      "body": "Typowy atak na AD przechodzi te same fazy: dostęp początkowy (phishing, podatna aplikacja wystawiona do sieci — tu deserializacja w Javie, T1190), wykonanie i rekonesans (PowerShell, nltest, zapytania LDAP o SPN i grupy — T1087.002), kradzież poświadczeń (zrzut LSASS — T1003.001; Kerberoasting — T1558.003), ruch boczny (pass-the-hash przez NTLM — T1550.002; RDP, PsExec), eskalacja do Tier 0 (błędy ACL, AD CS ESC1 — T1649, delegacje), dominacja domeny (DCSync — T1003.006, Golden Ticket), trwałość (usługi, zadania, członkostwo w grupach, certyfikaty — T1543.003, T1098) i zacieranie śladów (T1070.001). Obrońca ma przewagę: atakujący musi przejść WSZYSTKIE etapy, a wystarczy wykryć jeden wcześnie i przerwać łańcuch.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Włamanie do banku",
+      "body": "Złodziej wchodzi przez źle zabezpieczone drzwi zaplecza (aplikacja Java), w szatni znajduje marynarkę kierownika z przepustką (hash w LSASS po sesji RDP administratora), dorabia klucze do szafek pracowników (Kerberoasting kont usług), a w końcu prosi automat do wydawania identyfikatorów o kartę z nazwiskiem prezesa — i automat ją wydaje, bo nikt nie sprawdza, czy nazwisko na wniosku zgadza się z wnioskodawcą (ESC1). Z kartą prezesa kopiuje sejf z kluczami do wszystkich drzwi (DCSync — krbtgt), zostawia sobie ukryte wejście (usługa, konto w Domain Admins) i wyłącza kamery (1102). Pytanie dla ochrony: które kamery w ogóle nagrywały? Jeśli tylko te przy wyjściu — zobaczysz złodzieja, gdy już wychodzi z sejfem.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: oś czasu ataku",
+      "body": "Z 2743 zdarzeń reguły wyłuskały łańcuch:\n10:13  1. Dostęp początkowy (T1190) — RCE przez deserializację w aplikacji Java na SRV-APP01 → powershell\n10:17  2. Wykonanie i rekonesans (T1087.002) — Zapytania LDAP o konta z SPN i grupy uprzywilejowane\n10:22  3. Kradzież poświadczeń z LSASS (T1003.001) — Zrzut pamięci LSASS (procdump) — hash konta adm.kowalski z sesji RDP\n10:28  4. Kerberoasting (T1558.003) — Bilety RC4 dla 4 kont usług z SRV-APP01; svc-sql złamane offline\n11:05  5. Ruch boczny (pass-the-hash) (T1550.002) — NTLM jako adm.kowalski z SRV-APP01 na SRV-SQL01 i SRV-CA01\n11:14  6. Eskalacja przez AD CS (ESC1) (T1649) — Certyfikat z szablonu WebServer-Legacy z SAN administrator@lab18.local\n11:17  7. Uwierzytelnienie certyfikatem (PKINIT) (T1649) — TGT dla administratora z certyfikatem — bez znajomości hasła\n11:23  8. DCSync (T1003.006) — Replikacja haseł (w tym krbtgt) z hosta, który nie jest kontrolerem\n11:31  9. Trwałość (T1543.003 / T1098) — Usługa z Temp na SRV-SQL01 i konto svc-backup dodane do Domain Admins\n11:38  10. Zacieranie śladów (T1070.001) — Wyczyszczenie dziennika Security na SRV-SQL01\n\nOd RCE do DCSync minęło 70 minut, do wyczyszczenia dziennika 85. Etap 2 (rekonesans) nie ma reguły w zestawie — to zwykłe nltest i zapytania LDAP; wykrywa go dopiero Defender for Identity albo zdarzenie 1644 (zapytania LDAP) na DC — taki ślepy punkt trzeba znać.",
+      "code": null,
+      "image": "netsec/ns18-11-1.svg",
+      "imageAlt": "Łańcuch ataku na domenę LAB18 (85 min). Wejście i poświadczenia: 10:13 RCE Java (T1190): 10:22 zrzut LSASS: 10:28 Kerberoasting. Eskalacja: 11:05 pass-the-hash: 11:14 ESC1 (AD CS): 11:17 PKINIT admin. Dominacja: 11:23 DCSync: 11:31 usługa, Domain Admins: 11:38 1102 (czyszczenie). Wystarczy przerwać jeden etap — im wcześniej, tym taniej."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Lab: pokrycie telemetrii w trzech profilach",
+      "body": "Ten sam atak, trzy polityki logowania. Profil minimalny: tylko podstawowe zdarzenia Security i System (logowania, grupy, usługi, 1102). Audyt zaawansowany: dodatkowo Kerberos Service Ticket/Authentication (4768/4769), Directory Service Access z SACL (4662), audyt AD CS (4887), tworzenie procesów 4688. Pełny: plus Sysmon.",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns18_11_boss_lab.py\n\nminimalny: widocznych 1316 zdarzeń, wykryte etapy 3/10, MTTD 52 min, zapas do DCSync 18 min\n+ audyt zaawansowany: widocznych 2125 zdarzeń, wykryte etapy 8/10, MTTD 0 min, zapas do DCSync 70 min\n+ Sysmon: widocznych 2743 zdarzeń, wykryte etapy 9/10, MTTD 0 min, zapas do DCSync 70 min\n\ntrafienia reguł (minimalny / audyt / Sysmon):\n 0 / 1 / 2  java_spawns_shell — 1. Dostęp początkowy\n 0 / 0 / 1  lsass_access — 3. Kradzież poświadczeń z LSASS\n 0 / 1 / 1  kerberoasting_rc4 — 4. Kerberoasting\n 2 / 2 / 2  ntlm_privileged_logon — 5. Ruch boczny (pass-the-hash)\n 0 / 1 / 1  adcs_san_mismatch — 6. Eskalacja przez AD CS (ESC1)\n 0 / 1 / 1  pkinit_privileged — 7. Uwierzytelnienie certyfikatem (PKINIT)\n 0 / 1 / 1  dcsync_non_dc — 8. DCSync\n 1 / 1 / 1  service_from_temp — 9. Trwałość\n 1 / 1 / 1  domain_admins_add — 9. Trwałość\n 1 / 1 / 1  security_log_cleared — 10. Zacieranie śladów\n\nślepe etapy (minimalny): 1. Dostęp początkowy, 2. Wykonanie i rekonesans, 3. Kradzież poświadczeń z LSASS, 4. Kerberoasting, 6. Eskalacja przez AD CS (ESC1), 7. Uwierzytelnienie certyfikatem (PKINIT), 8. DCSync\nślepe etapy (Sysmon):    2. Wykonanie i rekonesans",
+      "image": "netsec/ns18-11-2.svg",
+      "imageAlt": "Pokrycie telemetrii — ten sam atak. Minimalny: etapy 3/10: MTTD 52 min: DCSync niewidoczny. + audyt zaawansowany: etapy 8/10: MTTD 0 min: 4662, 4769, 4887, 4688. + Sysmon: etapy 9/10: LSASS (Sysmon 10): ślepy: rekonesans. Bez audytu zaawansowanego SOC widzi skutki, a nie przebieg ataku."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: graf ścieżek ataku i poprawki",
+      "body": "Graf jak w BloodHound (18/05): węzły to hosty, konta i grupy, krawędzie to sposoby przejęcia (RunsAs, HasSession, Kerberoastable, AdminTo, ESC1, GenericWrite, MemberOf). Lab wylicza wszystkie ścieżki z przyczółka SRV-APP01 do Domain Admins, a potem stosuje poprawki po kolei.",
+      "code": "ścieżki do Domain Admins (stan wyjściowy):\n1. SRV-APP01 → adm.kowalski → Domain Admins\n2. SRV-APP01 → svc-app → SRV-SQL01 → svc-backup → Domain Admins\n3. SRV-APP01 → svc-app → Domain Admins\n4. SRV-APP01 → svc-app → svc-web → Domain Admins\n5. SRV-APP01 → svc-app → svc-sql → Domain Admins\n6. SRV-APP01 → svc-app → svc-sql → SRV-SQL01 → svc-backup → Domain Admins\n\npo kolejnych poprawkach:\n 6 ścieżek, 12 krawędzi — po: stan wyjściowy\n 3 ścieżek, 10 krawędzi — po: Model warstwowy: zakaz logowań Tier 0 na serwery Tier 1 (PAW)\n 1 ścieżek,  8 krawędzi — po: Konta usług jako gMSA (AES, hasło 240 znaków) — Kerberoasting bezużyteczny\n 0 ścieżek,  5 krawędzi — po: Szablon WebServer-Legacy: wyłączony SAN od zgłaszającego, zapis tylko dla Tier 0\n 0 ścieżek,  3 krawędzi — po: Usunięcie nadmiarowych praw lokalnych svc-app i ACL GenericWrite\n\nile ścieżek przecina pojedyncza poprawka (osobno):\n  3  Model warstwowy: zakaz logowań Tier 0 na serwery Tier 1 (PAW)\n  3  Konta usług jako gMSA (AES, hasło 240 znaków) — Kerberoasting bezużyteczny\n  3  Szablon WebServer-Legacy: wyłączony SAN od zgłaszającego, zapis tylko dla Tier 0\n  2  Usunięcie nadmiarowych praw lokalnych svc-app i ACL GenericWrite",
+      "image": "netsec/ns18-11-3.svg",
+      "imageAlt": "Ścieżki do Domain Admins i poprawki. Stan wyjściowy: 6 ścieżek: sesja admina, Kerberoast: ESC1, GenericWrite. Po poprawkach: 3 → po warstwach: 1 → po gMSA: 0 → po szablonie AD CS. Wniosek: pojedyncza: maks. 3: potrzebny zestaw: ponowna analiza grafu. Graf ma wiele niezależnych dróg — poprawki działają razem."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Przebieg dochodzenia krok po kroku",
+      "body": "1. Triage alertów: posortuj wykrycia po czasie, zacznij od najwcześniejszego (w profilu z audytem: java.exe → powershell o 10:13) — to przyczółek.\n2. Pivot po encjach: host SRV-APP01, konto svc-app, adres 10.18.10.21 — wszystkie zdarzenia z nimi związane (KQL z 18/10).\n3. Oś czasu i MITRE: ułóż etapy, dla każdego dowód (EventID, host, konto).\n4. Zakres: które konta były użyte lub ujawnione (svc-app, adm.kowalski, svc-sql, administrator, svc-backup, krbtgt przez DCSync), które hosty (SRV-APP01, SRV-SQL01, SRV-CA01), jakie artefakty trwałości (usługa, członkostwo, CERTYFIKAT).\n5. Ograniczenie: izolacja hostów (EDR), wyłączenie kont, zachowanie dowodów (pamięć, dyski, EVTX — zanim ktoś „posprząta”).\n6. Wyczyszczenie: unieważnienie certyfikatu, reset haseł, krbtgt dwa razy, usunięcie trwałości.\n7. Naprawa przyczyn: łatka aplikacji, ESC1, gMSA, model warstwowy, audyt.\n8. Wnioski: brakujące reguły (rekonesans), brakująca telemetria, mierniki (MTTD/MTTR).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Dlaczego DCSync zmienia skalę incydentu",
+      "body": "DCSync (żądanie replikacji DS-Replication-Get-Changes-All, zdarzenie 4662 z GUID 1131f6aa-… z konta, które nie jest kontrolerem) daje atakującemu hashe WSZYSTKICH kont, w tym krbtgt. Z kluczem krbtgt może wystawiać Golden Tickety — bilety TGT dla dowolnego konta, ważne niezależnie od zmian haseł użytkowników. Dlatego po DCSync incydent przestaje dotyczyć „kilku kont”: trzeba zresetować krbtgt DWUKROTNIE (domena trzyma bieżące i poprzednie hasło; odstęp co najmniej maksymalnego czasu życia biletu, domyślnie 10 h, by nie zerwać replikacji i działających sesji), a także wszystkie konta uprzywilejowane i kont usług. W skrajnych przypadkach (długi dwell time, nieznany zakres) rozważa się odbudowę lasu. W labie DCSync nastąpił 70 minut po RCE — tyle czasu ma SOC, by przerwać łańcuch tańszym kosztem.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Certyfikat jako trwałość — o czym zapomina się przy sprzątaniu",
+      "body": "Atakujący uzyskał przez ESC1 certyfikat z SAN administrator@lab18.local. Taki certyfikat pozwala uzyskać TGT (PKINIT, zdarzenie 4768 z typem preauth 15 i wystawcą certyfikatu) przez cały okres ważności — zwykle rok lub dłużej — i NIE traci ważności po zmianie hasła administratora. Sprzątanie musi więc obejmować: odszukanie wydanych certyfikatów w bazie CA (4887, certutil -view z filtrem po szablonie i dacie), unieważnienie ich (CRL, publikacja), naprawę szablonu (bez CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT, prawa zapisu tylko Tier 0), a od 2025 r. — tryb pełnego wymuszania silnego mapowania certyfikatów (KB5014754), który utrudnia podszywanie się przez SAN. Ten sam problem dotyczy innych „poświadczeń poza hasłem”: kluczy shadow credentials (msDS-KeyCredentialLink), tokenów aplikacji, Golden Ticketów.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki reagowania na incydent AD",
+      "body": "Reset hasła administratora jako jedyna akcja — certyfikat, Golden Ticket, konto svc-backup w Domain Admins i usługa na SRV-SQL01 nadal działają. Jednorazowy reset krbtgt — stare bilety wciąż ważne (poprzednie hasło); zbyt szybki drugi reset — problemy z replikacją i masowe błędy uwierzytelnienia. „Sprzątanie” przed zabezpieczeniem dowodów — tracisz pamięć LSASS, EVTX (atakujący i tak wyczyścił Security na SRV-SQL01 — dlatego centralne zbieranie do SIEM jest kluczowe). Działania widoczne dla atakującego zanim znasz pełny zakres — przyspiesza i zmienia taktykę (np. szyfruje). Ignorowanie przyczyny źródłowej — bez łatki aplikacji Java wejdzie ponownie tą samą drogą. Profil minimalny logowania — w labie wykrycie dopiero po 52 minutach, tylko 18 minut przed DCSync.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Rola Java developera w tym incydencie",
+      "body": "Wszystko zaczęło się w aplikacji: niezaufana deserializacja (ObjectInputStream na danych z sieci) dała wykonanie kodu jako svc-app. Developer może przerwać ten łańcuch na trzech poziomach: kod (bez natywnej deserializacji danych z zewnątrz; ObjectInputFilter z JEP 290/415 z białą listą klas; aktualne biblioteki — SCA w CI), uruchomienie (konto usługi bez praw lokalnego administratora na innych serwerach, gMSA zamiast zwykłego konta z hasłem w pliku konfiguracyjnym, brak powłoki potrzebnej aplikacji — AppLocker/WDAC może zablokować powershell dla svc-app) oraz telemetria (logi aplikacji z wyjątkami deserializacji do SIEM, korelacja z DeviceProcessEvents — 18/10). W labie pierwsza reguła — java.exe jako rodzic powershell — wykryła atak w minucie zero, ale tylko przy włączonym audycie procesów lub Sysmonie.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Plan, który zostawia atakującego w domenie",
+      "body": "Typowe błędy „szybkiego sprzątania”.",
+      "code": "# 1) tylko zmiana hasła administratora\nSet-ADAccountPassword administrator -Reset ...\n#    → certyfikat ESC1 (PKINIT) i Golden Ticket nadal działają\n\n# 2) krbtgt raz (albo dwa razy w odstępie minuty)\n#    → stare bilety ważne / problemy replikacji\n\n# 3) reinstalacja SRV-APP01 bez łatki aplikacji\n#    → ta sama deserializacja, ten sam przyczółek\n\n# 4) usunięcie usługi WinSvcHelper, ale svc-backup zostaje w Domain Admins\n\n# 5) brak SIEM — dziennik Security na SRV-SQL01 wyczyszczony (1102), dowody stracone"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Plan wyczyszczenia domeny z labu",
+      "body": "Kolejność ma znaczenie: najpierw zabezpieczenie i ograniczenie, potem eliminacja wszystkich dróg powrotu, na końcu naprawa przyczyn i wzmocniony monitoring.",
+      "code": "1. Izolacja SRV-APP01, SRV-SQL01, SRV-CA01 (EDR) — zachowaj pamięć i dyski do analizy\n2. Unieważnienie certyfikatu z SAN administrator (CRL) — reset hasła NIE unieważnia certyfikatu\n3. Usunięcie svc-backup z Domain Admins i usługi WinSvcHelper; przegląd innych mechanizmów trwałości\n4. Reset haseł: svc-app, svc-sql, svc-web, adm.kowalski, administrator, svc-backup\n5. Reset krbtgt dwukrotnie (odstęp ≥ max czas życia biletu, 10 h) — DCSync ujawnił klucz krbtgt\n6. Naprawa szablonu WebServer-Legacy (ESC1), gMSA dla kont usług, model warstwowy\n7. Łatka aplikacji Java (deserializacja: filtr JEP 290 / aktualizacja biblioteki)\n8. Monitoring wzmożony 30 dni: reguły z labu + hunting po IOC\n\n# po poprawkach graf: 6 → 0 ścieżek do Domain Admins z SRV-APP01",
+      "image": "netsec/ns18-11-4.svg",
+      "imageAlt": "Plan wyczyszczenia domeny. Ograniczenie: dowody (pamięć, EVTX): izolacja 3 hostów: wyłączenie kont. Eliminacja: unieważnij certyfikat: krbtgt 2×, 6 kont: usuń trwałość. Naprawa: łatka aplikacji Java: ESC1, gMSA, warstwy: monitoring 30 dni. Odetnij wszystkie drogi powrotu jednocześnie."
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Atak w labie: 16 zdarzeń wśród 2743, 10 etapów w 85 min (RCE Java → LSASS → Kerberoasting → PtH → ESC1 → PKINIT → DCSync → trwałość → 1102). Pokrycie: profil minimalny wykrywa 3/10 etapów i dopiero po 52 min; audyt zaawansowany 8/10 od minuty 0; z Sysmonem 9/10. DCSync widać tylko z audytem Directory Service Access (4662 + SACL). Graf: 6 ścieżek do Domain Admins, żadna pojedyncza poprawka nie przecina wszystkich (maks. 3), zestaw poprawek (warstwy, gMSA, szablon AD CS) sprowadza je do 0. Sprzątanie: unieważnij certyfikat, krbtgt 2×, wszystkie ujawnione konta, trwałość, łatka aplikacji. Certyfikaty: Security+ (IR), CySA+ (analiza, IR), SC-200, BTL1.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "java.exe uruchamia powershell -enc — przygotuj analizę i test poprawki.\nSysmon 1 / 4688 na SRV-APP01 o 10:13, konto svc-app.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 1.",
+      "solution": "Wniosek: Dostęp początkowy przez RCE w aplikacji Java.\nSprawdzenie: Logi aplikacji (wyjątki deserializacji), linia poleceń.\nOdbiór: Izolacja hosta, łatka, filtr deserializacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "procdump64 otwiera lsass.exe — przygotuj analizę i test poprawki.\nSysmon 10 z GrantedAccess 0x1fffff na SRV-APP01.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 3.",
+      "solution": "Wniosek: Kradzież poświadczeń z LSASS.\nSprawdzenie: Czyje sesje były na hoście (RDP adm.kowalski).\nOdbiór: Reset haseł kont z sesjami, Credential Guard, PAW.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cztery bilety RC4 z serwera aplikacji — przygotuj analizę i test poprawki.\n4769 etype 0x17 dla 4 SPN z 10.18.10.21.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 4.",
+      "solution": "Wniosek: Kerberoasting.\nSprawdzenie: Siła haseł kont usług, czy mają RC4.\nOdbiór: gMSA, AES, reset haseł kont usług.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NTLM administratora z serwera aplikacji — przygotuj analizę i test poprawki.\n4624 Type 3 NTLM adm.kowalski na SRV-SQL01 i SRV-CA01.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 5.",
+      "solution": "Wniosek: Pass-the-hash (ruch boczny).\nSprawdzenie: Źródło, czy konto Tier 0 powinno tam być.\nOdbiór: Protected Users, model warstwowy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat z SAN innego użytkownika — przygotuj analizę i test poprawki.\n4887: svc-sql, szablon WebServer-Legacy, SAN administrator.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 6.",
+      "solution": "Wniosek: ESC1 — eskalacja przez AD CS.\nSprawdzenie: Ustawienia szablonu, kto może się zapisać.\nOdbiór: Unieważnienie, naprawa szablonu (18/08).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "TGT administratora przez certyfikat — przygotuj analizę i test poprawki.\n4768 z typem preauth 15 i wystawcą LAB18-CA.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 7.",
+      "solution": "Wniosek: Uwierzytelnienie PKINIT certyfikatem z ESC1.\nSprawdzenie: Który certyfikat, kiedy wydany.\nOdbiór: Unieważnienie certyfikatu, silne mapowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Replikacja z hosta, który nie jest DC — przygotuj analizę i test poprawki.\n4662 z GUID replikacji, konto administrator, źródło 10.18.10.21.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 8.",
+      "solution": "Wniosek: DCSync.\nSprawdzenie: Prawa replikacji, adres źródła.\nOdbiór: krbtgt 2×, reset kont, przegląd ACL domeny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowa usługa z C:\\Windows\\Temp — przygotuj analizę i test poprawki.\n7045 WinSvcHelper na SRV-SQL01.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 9.",
+      "solution": "Wniosek: Trwałość przez usługę.\nSprawdzenie: Plik, hash, kto utworzył.\nOdbiór: Usunięcie, analiza pliku, przegląd autostartu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto serwisowe dodane do Domain Admins — przygotuj analizę i test poprawki.\n4728 svc-backup → Domain Admins.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 9.",
+      "solution": "Wniosek: Trwałość przez członkostwo w grupie.\nSprawdzenie: Kto i skąd dodał.\nOdbiór: Usunięcie, reset hasła, alert na grupy Tier 0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyczyszczony dziennik Security — przygotuj analizę i test poprawki.\n1102 na SRV-SQL01.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: etap 10.",
+      "solution": "Wniosek: Zacieranie śladów.\nSprawdzenie: Kopia w SIEM, inne źródła (Sysmon, EDR).\nOdbiór: Centralne zbieranie, alert wysokiej ważności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SOC widzi alert dopiero po godzinie — przygotuj analizę i test poprawki.\nProfil minimalny: pierwszy alert po 52 min (NTLM administratora).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: pokrycie.",
+      "solution": "Wniosek: Brak audytu zaawansowanego i Sysmona.\nSprawdzenie: Polityka audytu, źródła w SIEM.\nOdbiór: Audyt Kerberos, DS Access, AD CS, 4688, Sysmon.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła DCSync nigdy nie alarmuje — przygotuj analizę i test poprawki.\nBrak 4662 w SIEM mimo reguły.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: profil minimalny.",
+      "solution": "Wniosek: Brak audytu Directory Service Access lub SACL na obiekcie domeny.\nSprawdzenie: Advanced Audit Policy na DC, SACL.\nOdbiór: Włączyć audyt i SACL, test na nagraniu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rekonesans niewidoczny w żadnym profilu — przygotuj analizę i test poprawki.\nnltest i zapytania LDAP bez alertu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: ślepy etap 2.",
+      "solution": "Wniosek: Brak reguły/telemetrii na rekonesans.\nSprawdzenie: Zdarzenie 1644 na DC, Defender for Identity.\nOdbiór: MDI lub reguła na rekonesans LDAP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po resecie hasła administratora atakujący wraca — przygotuj analizę i test poprawki.\nNowe TGT administratora bez znajomości hasła.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Certyfikaty.",
+      "solution": "Wniosek: Certyfikat z ESC1 nadal ważny.\nSprawdzenie: 4768 z certyfikatem, baza CA.\nOdbiór: Unieważnić certyfikat, silne mapowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po jednym resecie krbtgt nadal ważne bilety — przygotuj analizę i test poprawki.\nBilety TGT sfałszowane starym kluczem działają.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. krbtgt.",
+      "solution": "Wniosek: Domena pamięta poprzednie hasło krbtgt.\nSprawdzenie: Historia resetów krbtgt.\nOdbiór: Drugi reset po ≥10 h.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Poprawka ESC1 nie zamyka wszystkich dróg — przygotuj analizę i test poprawki.\nPo naprawie szablonu nadal ścieżki do Domain Admins.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: graf.",
+      "solution": "Wniosek: Wiele niezależnych ścieżek w grafie.\nSprawdzenie: Pełna analiza grafu (BloodHound).\nOdbiór: Komplet poprawek, ponowna analiza do 0 ścieżek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Administrator logował się RDP na serwer aplikacji — przygotuj analizę i test poprawki.\nSesja adm.kowalski na SRV-APP01 = hash w LSASS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: HasSession.",
+      "solution": "Wniosek: Złamanie modelu warstwowego.\nSprawdzenie: Gdzie logują się konta Tier 0.\nOdbiór: Logowanie tylko z PAW, ograniczenia logowań (GPO).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "svc-app jest administratorem na SRV-SQL01 — przygotuj analizę i test poprawki.\nKonto aplikacji ma prawa lokalne na innym serwerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: AdminTo.",
+      "solution": "Wniosek: Nadmiarowe uprawnienia konta usługi.\nSprawdzenie: Członkostwo w lokalnych Administrators.\nOdbiór: Najmniejsze uprawnienia, gMSA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiele kont i hostów w incydencie — przygotuj analizę i test poprawki.\n6 kont i 3 hosty wykorzystane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: zakres.",
+      "solution": "Wniosek: Zakres kompromitacji obejmuje Tier 0.\nSprawdzenie: Oś czasu, pivot po encjach.\nOdbiór: Plan wyczyszczenia całości, nie punktowo.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja wraca do produkcji po reinstalacji — przygotuj analizę i test poprawki.\nTen sam obraz, ta sama wersja biblioteki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Przyczyna źródłowa nienaprawiona.\nSprawdzenie: SCA, wersje bibliotek, wektor RCE.\nOdbiór: Łatka, ObjectInputFilter, test regresji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ułóż oś czasu ataku z labu i zmapuj etapy na MITRE ATT&CK; wskaż dowód dla każdego.\n10:13  1. Dostęp początkowy (T1190) — RCE przez deserializację w aplikacji Java na SRV-APP01 → powershell\n10:17  2. Wykonanie i rekonesans (T1087.002) — Zapytania LDAP o konta z SPN i grupy uprzywilejowane\n10:22  3. Kradzież poświadczeń z LSASS (T1003.001) — Zrzut pamięci LSASS (procdump) — hash konta adm.kowalski z sesji RDP\n10:28  4. Kerberoasting (T1558.003) — Bilety RC4 dla 4 kont usług z SRV-APP01; svc-sql złamane offline\n11:05  5. Ruch boczny (pass-the-hash) (T1550.002) — NTLM jako adm.kowalski z SRV-APP01 na SRV-SQL01 i SRV-CA01\n11:14  6. Eskalacja przez AD CS (ESC1) (T1649) — Certyfikat z szablonu WebServer-Legacy z SAN administrator@lab18.local\n11:17  7. Uwierzytelnienie certyfikatem (PKINIT) (T1649) — TGT dla administratora z certyfikatem — bez znajomości hasła\n11:23  8. DCSync (T1003.006) — Replikacja haseł (w tym krbtgt) z hosta, który nie jest kontrolerem\n11:31  9. Trwałość (T1543.003 / T1098) — Usługa z Temp na SRV-SQL01 i konto svc-backup dodane do Domain Admins\n11:38  10. Zacieranie śladów (T1070.001) — Wyczyszczenie dziennika Security na SRV-SQL01",
+      "hint": "EventID, host, konto dla każdego etapu.",
+      "solution": "Etapy i dowody: 1) T1190 — Sysmon 1/4688 java.exe→powershell na SRV-APP01 (svc-app); 2) T1087.002 — nltest/LDAP (brak reguły, MDI/1644); 3) T1003.001 — Sysmon 10 procdump64→lsass 0x1fffff; 4) T1558.003 — 4769 etype 0x17 dla 4 SPN z 10.18.10.21; 5) T1550.002 — 4624 Type 3 NTLM adm.kowalski na SRV-SQL01/SRV-CA01; 6) T1649 — 4887 SAN administrator z szablonu WebServer-Legacy; 7) T1649 — 4768 preauth 15 (PKINIT); 8) T1003.006 — 4662 z GUID replikacji z 10.18.10.21; 9) T1543.003/T1098 — 7045 z Temp, 4728 svc-backup→Domain Admins; 10) T1070.001 — 1102. Czas do DCSync: 70 min."
+    },
+    {
+      "prompt": "Porównaj profile telemetrii:\nminimalny: widocznych 1316 zdarzeń, wykryte etapy 3/10, MTTD 52 min, zapas do DCSync 18 min\n+ audyt zaawansowany: widocznych 2125 zdarzeń, wykryte etapy 8/10, MTTD 0 min, zapas do DCSync 70 min\n+ Sysmon: widocznych 2743 zdarzeń, wykryte etapy 9/10, MTTD 0 min, zapas do DCSync 70 min\nUzasadnij, które ustawienia audytu włączyć w pierwszej kolejności.",
+      "hint": "Co daje 4662, 4769, 4887, 4688.",
+      "solution": "Profil minimalny widzi 3/10 etapów i alarmuje po 52 min — zapas do DCSync tylko 18 min. Audyt zaawansowany daje 8/10 i alert w minucie 0 (4688 java→powershell), zapas 70 min. Kolejność: 1) Audit Process Creation + linia poleceń (4688) — wczesne wykrycie RCE; 2) Kerberos Service Ticket Operations i Authentication Service (4769/4768) na DC — Kerberoasting, PKINIT; 3) Directory Service Access + SACL na obiekcie domeny (4662) — DCSync; 4) audyt Certification Services (4886/4887) — ESC1; 5) Sysmon na serwerach — LSASS (10), procesy, sieć."
+    },
+    {
+      "prompt": "Ścieżki ataku w grafie (stan wyjściowy):\n1. SRV-APP01 → adm.kowalski → Domain Admins\n2. SRV-APP01 → svc-app → SRV-SQL01 → svc-backup → Domain Admins\n3. SRV-APP01 → svc-app → Domain Admins\n4. SRV-APP01 → svc-app → svc-web → Domain Admins\n5. SRV-APP01 → svc-app → svc-sql → Domain Admins\n6. SRV-APP01 → svc-app → svc-sql → SRV-SQL01 → svc-backup → Domain Admins\nWskaż, czemu żadna pojedyncza poprawka nie wystarcza, i zaproponuj minimalny zestaw.",
+      "hint": "Policz ścieżki, które przecina każda poprawka.",
+      "solution": "Pojedyncze poprawki przecinają: 3 — Model warstwowy: zakaz logowań Tier 0 na serwery Tier 1 (PAW); 3 — Konta usług jako gMSA (AES, hasło 240 znaków) — Kerberoasting bezużyteczny; 3 — Szablon WebServer-Legacy: wyłączony SAN od zgłaszającego, zapis tylko dla Tier 0; 2 — Usunięcie nadmiarowych praw lokalnych svc-app i ACL GenericWrite. Maksimum 3 z 6 — ścieżki idą niezależnymi drogami (sesja administratora, Kerberoasting, ESC1 bezpośrednio z svc-app, GenericWrite). Zestaw: model warstwowy (6→3), gMSA (3→1), naprawa szablonu AD CS (→0). Czwarta poprawka (prawa lokalne, GenericWrite) to obrona w głąb — usuwa krawędzie, zanim pojawi się nowa ścieżka."
+    },
+    {
+      "prompt": "Przygotuj plan wyczyszczenia domeny po tym incydencie z uzasadnieniem kolejności.",
+      "hint": "Dowody → ograniczenie → wszystkie drogi powrotu → przyczyna.",
+      "solution": "1. Izolacja SRV-APP01, SRV-SQL01, SRV-CA01 (EDR) — zachowaj pamięć i dyski do analizy\n2. Unieważnienie certyfikatu z SAN administrator (CRL) — reset hasła NIE unieważnia certyfikatu\n3. Usunięcie svc-backup z Domain Admins i usługi WinSvcHelper; przegląd innych mechanizmów trwałości\n4. Reset haseł: svc-app, svc-sql, svc-web, adm.kowalski, administrator, svc-backup\n5. Reset krbtgt dwukrotnie (odstęp ≥ max czas życia biletu, 10 h) — DCSync ujawnił klucz krbtgt\n6. Naprawa szablonu WebServer-Legacy (ESC1), gMSA dla kont usług, model warstwowy\n7. Łatka aplikacji Java (deserializacja: filtr JEP 290 / aktualizacja biblioteki)\n8. Monitoring wzmożony 30 dni: reguły z labu + hunting po IOC\nUzasadnienie: najpierw dowody i izolacja (nie tracimy pamięci i nie alarmujemy przedwcześnie), potem jednoczesne odcięcie wszystkich dróg powrotu (certyfikat, trwałość, hasła, krbtgt), bo atakujący z jedną pozostawioną drogą wróci; na końcu przyczyny i monitoring."
+    },
+    {
+      "prompt": "Napisz w KQL (tabela SecurityEvent) detekcję DCSync i ESC1 na podstawie zdarzeń z labu.",
+      "hint": "4662 + Properties z GUID; 4887 z SAN ≠ zgłaszający.",
+      "solution": "DCSync:\nSecurityEvent\n| where EventID == 4662\n| where Properties has \"1131f6aa-9c07-11d1-f79f-00c04fc2dcd2\" or Properties has \"1131f6ad-9c07-11d1-f79f-00c04fc2dcd2\"\n| where SubjectUserName !endswith \"$\"\n| project TimeGenerated, Computer, SubjectUserName, IpAddress\nESC1 (po sparsowaniu 4887 do kolumn Requester i SanUpn):\n| where EventID == 4887 | where tolower(split(SanUpn,\"@\")[0]) != tolower(Requester)\nKonta komputerów DC ($) to legalna replikacja — w labie DC02$ odfiltrowane."
+    },
+    {
+      "prompt": "Atak zaczął się od deserializacji w aplikacji Java. Opisz trzy warstwy obrony po stronie zespołu aplikacji i jak każda przerwałaby łańcuch z labu.",
+      "hint": "Kod, uruchomienie, telemetria.",
+      "solution": "Kod: brak ObjectInputStream na danych z sieci (JSON z wiązaniem do konkretnych klas), ObjectInputFilter (JEP 290/415) z białą listą, SCA w CI blokujące podatne biblioteki → brak etapu 1. Uruchomienie: svc-app jako gMSA bez praw lokalnych na innych serwerach, WDAC/AppLocker blokujący powershell dla konta usługi → RCE bez narzędzi, brak AdminTo i Kerberoastingu z tego konta. Telemetria: wyjątki deserializacji w logach do SIEM + reguła java.exe→powłoka (w labie alert w minucie 0 przy audycie 4688) → wykrycie 70 min przed DCSync."
+    },
+    {
+      "prompt": "Dlaczego profil minimalny wykrył atak dopiero przez NTLM administratora (po 52 min) i co by się stało, gdyby atakujący użył Kerberosa (overpass-the-hash) zamiast NTLM?",
+      "hint": "Które reguły zostają bez danych.",
+      "solution": "W profilu minimalnym widać tylko logowania, grupy, usługi i 1102. Pierwszy widoczny sygnał to 4624 NTLM konta Tier 0 na serwerach. Gdyby atakujący użył overpass-the-hash (Kerberos z hashem/kluczem AES), zdarzenie 4624 byłoby Kerberosowe i reguła NTLM by milczała — pierwsze wykrycia byłyby dopiero przy trwałości (7045 o 11:31, 4728 o 11:32), czyli PO DCSync. Wniosek: profil minimalny realnie wykrywa skutki, nie przebieg; potrzebny audyt Kerberos (4768/4769 z anomaliami etype) i Sysmon/EDR na LSASS."
+    },
+    {
+      "prompt": "Zaproponuj mierniki (KPI) programu detekcji dla tej domeny na podstawie labu i cele po poprawkach.",
+      "hint": "MTTD, pokrycie etapów, ścieżki ataku.",
+      "solution": "Pokrycie etapów łańcucha: obecnie 3/10 (minimalny) → cel ≥ 9/10 (9/10 z Sysmonem, rekonesans przez MDI). MTTD: 52 min → cel < 5 min (osiągalne: 0 min). Zapas do dominacji domeny: 18 min → cel > 60 min. Liczba ścieżek do Domain Admins z serwerów Tier 1: 6 → 0, mierzona cyklicznie (BloodHound w CI). Odsetek reguł z testem na nagraniu: 100% (detection-as-code, 18/10). MTTR dla izolacji hosta < 15 min."
+    },
+    {
+      "prompt": "Lab: Sysmon wykrył dostęp procdump64 do lsass (0x1fffff), ale w tle było też 75 dostępów MsMpEng.exe (0x1000). Zaprojektuj regułę LSASS z niskim odsetkiem fałszywych alarmów.",
+      "hint": "GrantedAccess, obraz źródłowy, podpis.",
+      "solution": "Sysmon EventID 10, TargetImage endswith lsass.exe; GrantedAccess w zestawie wskazującym na odczyt pamięci (0x1010, 0x1410, 0x1438, 0x143a, 0x1fffff); wykluczenia po pełnej ścieżce i podpisie (MsMpEng.exe Defendera, agent EDR, svchost WerFault przy awariach) — nie po samej nazwie, bo atakujący może zmienić nazwę pliku. W labie: 1 trafienie (procdump64) zamiast 76. Uzupełnienie: Credential Guard i reguła ASR „Block credential stealing from LSASS”, LSA Protection (RunAsPPL)."
+    },
+    {
+      "prompt": "Przygotuj raport dla zarządu (5 punktów) z tego incydentu: co się stało, skutki, przyczyny, działania, inwestycje.",
+      "hint": "Bez żargonu, z liczbami z labu.",
+      "solution": "1) Co: przez podatność w aplikacji internetowej atakujący w 85 min przejął pełną kontrolę nad domeną (wszystkie konta i hasła). 2) Skutki: 6 kont, 3 serwery, klucz główny domeny ujawniony — wymagany pełny reset poświadczeń, ryzyko dalszych działań (ransomware). 3) Przyczyny: podatna biblioteka w aplikacji, logowanie administratorów na serwerach aplikacji, słabe hasła kont usług, błędny szablon certyfikatów, niewystarczające logowanie (wykrycie po 52 min). 4) Działania: izolacja, unieważnienie certyfikatów, reset krbtgt 2×, usunięcie trwałości, łatka. 5) Inwestycje: audyt zaawansowany + Sysmon/EDR (wykrycie w minucie 0), model warstwowy i PAW, gMSA, przegląd AD CS, cykliczna analiza ścieżek ataku (6→0)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "java.exe uruchamia powershell -enc — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pass-the-hash (ruch boczny)",
+        "B": "Kerberoasting",
+        "C": "Dostęp początkowy przez RCE w aplikacji Java",
+        "D": "Kradzież poświadczeń z LSASS"
+      },
+      "correct": "C",
+      "explanation": "Lab: etap 1.",
+      "code": "Sysmon 1 / 4688 na SRV-APP01 o 10:13, konto svc-app."
+    },
+    {
+      "question": "java.exe uruchamia powershell -enc — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "B": "Źródło, czy konto Tier 0 powinno tam być",
+        "C": "Siła haseł kont usług, czy mają RC4",
+        "D": "Logi aplikacji (wyjątki deserializacji), linia poleceń"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 1.",
+      "code": "Sysmon 1 / 4688 na SRV-APP01 o 10:13, konto svc-app."
+    },
+    {
+      "question": "java.exe uruchamia powershell -enc — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja hosta, łatka, filtr deserializacji",
+        "B": "gMSA, AES, reset haseł kont usług",
+        "C": "Protected Users, model warstwowy",
+        "D": "Reset haseł kont z sesjami, Credential Guard, PAW"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 1.",
+      "code": "Sysmon 1 / 4688 na SRV-APP01 o 10:13, konto svc-app."
+    },
+    {
+      "question": "procdump64 otwiera lsass.exe — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pass-the-hash (ruch boczny)",
+        "B": "Kradzież poświadczeń z LSASS",
+        "C": "Dostęp początkowy przez RCE w aplikacji Java",
+        "D": "Kerberoasting"
+      },
+      "correct": "B",
+      "explanation": "Lab: etap 3.",
+      "code": "Sysmon 10 z GrantedAccess 0x1fffff na SRV-APP01."
+    },
+    {
+      "question": "procdump64 otwiera lsass.exe — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "B": "Źródło, czy konto Tier 0 powinno tam być",
+        "C": "Siła haseł kont usług, czy mają RC4",
+        "D": "Logi aplikacji (wyjątki deserializacji), linia poleceń"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 3.",
+      "code": "Sysmon 10 z GrantedAccess 0x1fffff na SRV-APP01."
+    },
+    {
+      "question": "procdump64 otwiera lsass.exe — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja hosta, łatka, filtr deserializacji",
+        "B": "gMSA, AES, reset haseł kont usług",
+        "C": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "D": "Protected Users, model warstwowy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 3.",
+      "code": "Sysmon 10 z GrantedAccess 0x1fffff na SRV-APP01."
+    },
+    {
+      "question": "Cztery bilety RC4 z serwera aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dostęp początkowy przez RCE w aplikacji Java",
+        "B": "Kradzież poświadczeń z LSASS",
+        "C": "Pass-the-hash (ruch boczny)",
+        "D": "Kerberoasting"
+      },
+      "correct": "D",
+      "explanation": "Lab: etap 4.",
+      "code": "4769 etype 0x17 dla 4 SPN z 10.18.10.21."
+    },
+    {
+      "question": "Cztery bilety RC4 z serwera aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "B": "Siła haseł kont usług, czy mają RC4",
+        "C": "Źródło, czy konto Tier 0 powinno tam być",
+        "D": "Czyje sesje były na hoście (RDP adm.kowalski)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 4.",
+      "code": "4769 etype 0x17 dla 4 SPN z 10.18.10.21."
+    },
+    {
+      "question": "Cztery bilety RC4 z serwera aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Protected Users, model warstwowy",
+        "B": "gMSA, AES, reset haseł kont usług",
+        "C": "Izolacja hosta, łatka, filtr deserializacji",
+        "D": "Reset haseł kont z sesjami, Credential Guard, PAW"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 4.",
+      "code": "4769 etype 0x17 dla 4 SPN z 10.18.10.21."
+    },
+    {
+      "question": "NTLM administratora z serwera aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pass-the-hash (ruch boczny)",
+        "B": "Kradzież poświadczeń z LSASS",
+        "C": "Dostęp początkowy przez RCE w aplikacji Java",
+        "D": "Kerberoasting"
+      },
+      "correct": "A",
+      "explanation": "Lab: etap 5.",
+      "code": "4624 Type 3 NTLM adm.kowalski na SRV-SQL01 i SRV-CA01."
+    },
+    {
+      "question": "NTLM administratora z serwera aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Siła haseł kont usług, czy mają RC4",
+        "B": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "C": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "D": "Źródło, czy konto Tier 0 powinno tam być"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 5.",
+      "code": "4624 Type 3 NTLM adm.kowalski na SRV-SQL01 i SRV-CA01."
+    },
+    {
+      "question": "NTLM administratora z serwera aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "gMSA, AES, reset haseł kont usług",
+        "B": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "C": "Protected Users, model warstwowy",
+        "D": "Izolacja hosta, łatka, filtr deserializacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 5.",
+      "code": "4624 Type 3 NTLM adm.kowalski na SRV-SQL01 i SRV-CA01."
+    },
+    {
+      "question": "Certyfikat z SAN innego użytkownika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dostęp początkowy przez RCE w aplikacji Java",
+        "B": "ESC1 — eskalacja przez AD CS",
+        "C": "Kerberoasting",
+        "D": "Kradzież poświadczeń z LSASS"
+      },
+      "correct": "B",
+      "explanation": "Lab: etap 6.",
+      "code": "4887: svc-sql, szablon WebServer-Legacy, SAN administrator."
+    },
+    {
+      "question": "Certyfikat z SAN innego użytkownika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Siła haseł kont usług, czy mają RC4",
+        "B": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "C": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "D": "Ustawienia szablonu, kto może się zapisać"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 6.",
+      "code": "4887: svc-sql, szablon WebServer-Legacy, SAN administrator."
+    },
+    {
+      "question": "Certyfikat z SAN innego użytkownika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Unieważnienie, naprawa szablonu (18/08)",
+        "B": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "C": "gMSA, AES, reset haseł kont usług",
+        "D": "Izolacja hosta, łatka, filtr deserializacji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 6.",
+      "code": "4887: svc-sql, szablon WebServer-Legacy, SAN administrator."
+    },
+    {
+      "question": "TGT administratora przez certyfikat — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież poświadczeń z LSASS",
+        "B": "Kerberoasting",
+        "C": "Uwierzytelnienie PKINIT certyfikatem z ESC1",
+        "D": "Dostęp początkowy przez RCE w aplikacji Java"
+      },
+      "correct": "C",
+      "explanation": "Lab: etap 7.",
+      "code": "4768 z typem preauth 15 i wystawcą LAB18-CA."
+    },
+    {
+      "question": "TGT administratora przez certyfikat — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "B": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "C": "Który certyfikat, kiedy wydany",
+        "D": "Siła haseł kont usług, czy mają RC4"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 7.",
+      "code": "4768 z typem preauth 15 i wystawcą LAB18-CA."
+    },
+    {
+      "question": "TGT administratora przez certyfikat — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Unieważnienie certyfikatu, silne mapowanie",
+        "B": "gMSA, AES, reset haseł kont usług",
+        "C": "Izolacja hosta, łatka, filtr deserializacji",
+        "D": "Reset haseł kont z sesjami, Credential Guard, PAW"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 7.",
+      "code": "4768 z typem preauth 15 i wystawcą LAB18-CA."
+    },
+    {
+      "question": "Replikacja z hosta, który nie jest DC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież poświadczeń z LSASS",
+        "B": "Kerberoasting",
+        "C": "Dostęp początkowy przez RCE w aplikacji Java",
+        "D": "DCSync"
+      },
+      "correct": "D",
+      "explanation": "Lab: etap 8.",
+      "code": "4662 z GUID replikacji, konto administrator, źródło 10.18.10.21."
+    },
+    {
+      "question": "Replikacja z hosta, który nie jest DC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Siła haseł kont usług, czy mają RC4",
+        "B": "Prawa replikacji, adres źródła",
+        "C": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "D": "Czyje sesje były na hoście (RDP adm.kowalski)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 8.",
+      "code": "4662 z GUID replikacji, konto administrator, źródło 10.18.10.21."
+    },
+    {
+      "question": "Replikacja z hosta, który nie jest DC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "B": "gMSA, AES, reset haseł kont usług",
+        "C": "krbtgt 2×, reset kont, przegląd ACL domeny",
+        "D": "Izolacja hosta, łatka, filtr deserializacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 8.",
+      "code": "4662 z GUID replikacji, konto administrator, źródło 10.18.10.21."
+    },
+    {
+      "question": "Nowa usługa z C:\\Windows\\Temp — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trwałość przez usługę",
+        "B": "Kradzież poświadczeń z LSASS",
+        "C": "Kerberoasting",
+        "D": "Dostęp początkowy przez RCE w aplikacji Java"
+      },
+      "correct": "A",
+      "explanation": "Lab: etap 9.",
+      "code": "7045 WinSvcHelper na SRV-SQL01."
+    },
+    {
+      "question": "Nowa usługa z C:\\Windows\\Temp — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Siła haseł kont usług, czy mają RC4",
+        "B": "Plik, hash, kto utworzył",
+        "C": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "D": "Logi aplikacji (wyjątki deserializacji), linia poleceń"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 9.",
+      "code": "7045 WinSvcHelper na SRV-SQL01."
+    },
+    {
+      "question": "Nowa usługa z C:\\Windows\\Temp — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja hosta, łatka, filtr deserializacji",
+        "B": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "C": "gMSA, AES, reset haseł kont usług",
+        "D": "Usunięcie, analiza pliku, przegląd autostartu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 9.",
+      "code": "7045 WinSvcHelper na SRV-SQL01."
+    },
+    {
+      "question": "Konto serwisowe dodane do Domain Admins — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Trwałość przez członkostwo w grupie",
+        "C": "Dostęp początkowy przez RCE w aplikacji Java",
+        "D": "Kradzież poświadczeń z LSASS"
+      },
+      "correct": "B",
+      "explanation": "Lab: etap 9.",
+      "code": "4728 svc-backup → Domain Admins."
+    },
+    {
+      "question": "Konto serwisowe dodane do Domain Admins — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "B": "Siła haseł kont usług, czy mają RC4",
+        "C": "Kto i skąd dodał",
+        "D": "Logi aplikacji (wyjątki deserializacji), linia poleceń"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 9.",
+      "code": "4728 svc-backup → Domain Admins."
+    },
+    {
+      "question": "Konto serwisowe dodane do Domain Admins — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, reset hasła, alert na grupy Tier 0",
+        "B": "gMSA, AES, reset haseł kont usług",
+        "C": "Izolacja hosta, łatka, filtr deserializacji",
+        "D": "Reset haseł kont z sesjami, Credential Guard, PAW"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 9.",
+      "code": "4728 svc-backup → Domain Admins."
+    },
+    {
+      "question": "Wyczyszczony dziennik Security — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Dostęp początkowy przez RCE w aplikacji Java",
+        "C": "Kradzież poświadczeń z LSASS",
+        "D": "Zacieranie śladów"
+      },
+      "correct": "D",
+      "explanation": "Lab: etap 10.",
+      "code": "1102 na SRV-SQL01."
+    },
+    {
+      "question": "Wyczyszczony dziennik Security — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "B": "Siła haseł kont usług, czy mają RC4",
+        "C": "Kopia w SIEM, inne źródła (Sysmon, EDR)",
+        "D": "Czyje sesje były na hoście (RDP adm.kowalski)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: etap 10.",
+      "code": "1102 na SRV-SQL01."
+    },
+    {
+      "question": "Wyczyszczony dziennik Security — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Centralne zbieranie, alert wysokiej ważności",
+        "B": "Izolacja hosta, łatka, filtr deserializacji",
+        "C": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "D": "gMSA, AES, reset haseł kont usług"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: etap 10.",
+      "code": "1102 na SRV-SQL01."
+    },
+    {
+      "question": "SOC widzi alert dopiero po godzinie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież poświadczeń z LSASS",
+        "B": "Dostęp początkowy przez RCE w aplikacji Java",
+        "C": "Kerberoasting",
+        "D": "Brak audytu zaawansowanego i Sysmona"
+      },
+      "correct": "D",
+      "explanation": "Lab: pokrycie.",
+      "code": "Profil minimalny: pierwszy alert po 52 min (NTLM administratora)."
+    },
+    {
+      "question": "SOC widzi alert dopiero po godzinie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "B": "Polityka audytu, źródła w SIEM",
+        "C": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "D": "Siła haseł kont usług, czy mają RC4"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: pokrycie.",
+      "code": "Profil minimalny: pierwszy alert po 52 min (NTLM administratora)."
+    },
+    {
+      "question": "SOC widzi alert dopiero po godzinie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "B": "Audyt Kerberos, DS Access, AD CS, 4688, Sysmon",
+        "C": "gMSA, AES, reset haseł kont usług",
+        "D": "Izolacja hosta, łatka, filtr deserializacji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: pokrycie.",
+      "code": "Profil minimalny: pierwszy alert po 52 min (NTLM administratora)."
+    },
+    {
+      "question": "Reguła DCSync nigdy nie alarmuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak audytu Directory Service Access lub SACL na obiekcie domeny",
+        "B": "Kerberoasting",
+        "C": "Dostęp początkowy przez RCE w aplikacji Java",
+        "D": "Kradzież poświadczeń z LSASS"
+      },
+      "correct": "A",
+      "explanation": "Lab: profil minimalny.",
+      "code": "Brak 4662 w SIEM mimo reguły."
+    },
+    {
+      "question": "Reguła DCSync nigdy nie alarmuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "B": "Siła haseł kont usług, czy mają RC4",
+        "C": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "D": "Advanced Audit Policy na DC, SACL"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: profil minimalny.",
+      "code": "Brak 4662 w SIEM mimo reguły."
+    },
+    {
+      "question": "Reguła DCSync nigdy nie alarmuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "B": "Izolacja hosta, łatka, filtr deserializacji",
+        "C": "Włączyć audyt i SACL, test na nagraniu",
+        "D": "gMSA, AES, reset haseł kont usług"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: profil minimalny.",
+      "code": "Brak 4662 w SIEM mimo reguły."
+    },
+    {
+      "question": "Rekonesans niewidoczny w żadnym profilu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Kradzież poświadczeń z LSASS",
+        "C": "Brak reguły/telemetrii na rekonesans",
+        "D": "Dostęp początkowy przez RCE w aplikacji Java"
+      },
+      "correct": "C",
+      "explanation": "Lab: ślepy etap 2.",
+      "code": "nltest i zapytania LDAP bez alertu."
+    },
+    {
+      "question": "Rekonesans niewidoczny w żadnym profilu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "B": "Zdarzenie 1644 na DC, Defender for Identity",
+        "C": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "D": "Siła haseł kont usług, czy mają RC4"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: ślepy etap 2.",
+      "code": "nltest i zapytania LDAP bez alertu."
+    },
+    {
+      "question": "Rekonesans niewidoczny w żadnym profilu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja hosta, łatka, filtr deserializacji",
+        "B": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "C": "gMSA, AES, reset haseł kont usług",
+        "D": "MDI lub reguła na rekonesans LDAP"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: ślepy etap 2.",
+      "code": "nltest i zapytania LDAP bez alertu."
+    },
+    {
+      "question": "Po resecie hasła administratora atakujący wraca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Certyfikat z ESC1 nadal ważny",
+        "B": "Kerberoasting",
+        "C": "Dostęp początkowy przez RCE w aplikacji Java",
+        "D": "Kradzież poświadczeń z LSASS"
+      },
+      "correct": "A",
+      "explanation": "Certyfikaty.",
+      "code": "Nowe TGT administratora bez znajomości hasła."
+    },
+    {
+      "question": "Po resecie hasła administratora atakujący wraca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Siła haseł kont usług, czy mają RC4",
+        "B": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "C": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "D": "4768 z certyfikatem, baza CA"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Certyfikaty.",
+      "code": "Nowe TGT administratora bez znajomości hasła."
+    },
+    {
+      "question": "Po resecie hasła administratora atakujący wraca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Unieważnić certyfikat, silne mapowanie",
+        "B": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "C": "gMSA, AES, reset haseł kont usług",
+        "D": "Izolacja hosta, łatka, filtr deserializacji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Certyfikaty.",
+      "code": "Nowe TGT administratora bez znajomości hasła."
+    },
+    {
+      "question": "Po jednym resecie krbtgt nadal ważne bilety — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Domena pamięta poprzednie hasło krbtgt",
+        "C": "Dostęp początkowy przez RCE w aplikacji Java",
+        "D": "Kradzież poświadczeń z LSASS"
+      },
+      "correct": "B",
+      "explanation": "krbtgt.",
+      "code": "Bilety TGT sfałszowane starym kluczem działają."
+    },
+    {
+      "question": "Po jednym resecie krbtgt nadal ważne bilety — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "B": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "C": "Historia resetów krbtgt",
+        "D": "Siła haseł kont usług, czy mają RC4"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. krbtgt.",
+      "code": "Bilety TGT sfałszowane starym kluczem działają."
+    },
+    {
+      "question": "Po jednym resecie krbtgt nadal ważne bilety — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja hosta, łatka, filtr deserializacji",
+        "B": "gMSA, AES, reset haseł kont usług",
+        "C": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "D": "Drugi reset po ≥10 h"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. krbtgt.",
+      "code": "Bilety TGT sfałszowane starym kluczem działają."
+    },
+    {
+      "question": "Poprawka ESC1 nie zamyka wszystkich dróg — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dostęp początkowy przez RCE w aplikacji Java",
+        "B": "Kradzież poświadczeń z LSASS",
+        "C": "Wiele niezależnych ścieżek w grafie",
+        "D": "Kerberoasting"
+      },
+      "correct": "C",
+      "explanation": "Lab: graf.",
+      "code": "Po naprawie szablonu nadal ścieżki do Domain Admins."
+    },
+    {
+      "question": "Poprawka ESC1 nie zamyka wszystkich dróg — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "B": "Pełna analiza grafu (BloodHound)",
+        "C": "Siła haseł kont usług, czy mają RC4",
+        "D": "Czyje sesje były na hoście (RDP adm.kowalski)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: graf.",
+      "code": "Po naprawie szablonu nadal ścieżki do Domain Admins."
+    },
+    {
+      "question": "Poprawka ESC1 nie zamyka wszystkich dróg — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Komplet poprawek, ponowna analiza do 0 ścieżek",
+        "B": "gMSA, AES, reset haseł kont usług",
+        "C": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "D": "Izolacja hosta, łatka, filtr deserializacji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: graf.",
+      "code": "Po naprawie szablonu nadal ścieżki do Domain Admins."
+    },
+    {
+      "question": "Administrator logował się RDP na serwer aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież poświadczeń z LSASS",
+        "B": "Dostęp początkowy przez RCE w aplikacji Java",
+        "C": "Kerberoasting",
+        "D": "Złamanie modelu warstwowego"
+      },
+      "correct": "D",
+      "explanation": "Lab: HasSession.",
+      "code": "Sesja adm.kowalski na SRV-APP01 = hash w LSASS."
+    },
+    {
+      "question": "Administrator logował się RDP na serwer aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Gdzie logują się konta Tier 0",
+        "B": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "C": "Siła haseł kont usług, czy mają RC4",
+        "D": "Logi aplikacji (wyjątki deserializacji), linia poleceń"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: HasSession.",
+      "code": "Sesja adm.kowalski na SRV-APP01 = hash w LSASS."
+    },
+    {
+      "question": "Administrator logował się RDP na serwer aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "gMSA, AES, reset haseł kont usług",
+        "B": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "C": "Logowanie tylko z PAW, ograniczenia logowań (GPO)",
+        "D": "Izolacja hosta, łatka, filtr deserializacji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: HasSession.",
+      "code": "Sesja adm.kowalski na SRV-APP01 = hash w LSASS."
+    },
+    {
+      "question": "svc-app jest administratorem na SRV-SQL01 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Nadmiarowe uprawnienia konta usługi",
+        "C": "Kradzież poświadczeń z LSASS",
+        "D": "Dostęp początkowy przez RCE w aplikacji Java"
+      },
+      "correct": "B",
+      "explanation": "Lab: AdminTo.",
+      "code": "Konto aplikacji ma prawa lokalne na innym serwerze."
+    },
+    {
+      "question": "svc-app jest administratorem na SRV-SQL01 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "B": "Siła haseł kont usług, czy mają RC4",
+        "C": "Członkostwo w lokalnych Administrators",
+        "D": "Czyje sesje były na hoście (RDP adm.kowalski)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: AdminTo.",
+      "code": "Konto aplikacji ma prawa lokalne na innym serwerze."
+    },
+    {
+      "question": "svc-app jest administratorem na SRV-SQL01 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja hosta, łatka, filtr deserializacji",
+        "B": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "C": "gMSA, AES, reset haseł kont usług",
+        "D": "Najmniejsze uprawnienia, gMSA"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: AdminTo.",
+      "code": "Konto aplikacji ma prawa lokalne na innym serwerze."
+    },
+    {
+      "question": "Wiele kont i hostów w incydencie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zakres kompromitacji obejmuje Tier 0",
+        "B": "Kradzież poświadczeń z LSASS",
+        "C": "Kerberoasting",
+        "D": "Dostęp początkowy przez RCE w aplikacji Java"
+      },
+      "correct": "A",
+      "explanation": "Lab: zakres.",
+      "code": "6 kont i 3 hosty wykorzystane."
+    },
+    {
+      "question": "Wiele kont i hostów w incydencie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czyje sesje były na hoście (RDP adm.kowalski)",
+        "B": "Oś czasu, pivot po encjach",
+        "C": "Siła haseł kont usług, czy mają RC4",
+        "D": "Logi aplikacji (wyjątki deserializacji), linia poleceń"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: zakres.",
+      "code": "6 kont i 3 hosty wykorzystane."
+    },
+    {
+      "question": "Wiele kont i hostów w incydencie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reset haseł kont z sesjami, Credential Guard, PAW",
+        "B": "Plan wyczyszczenia całości, nie punktowo",
+        "C": "Izolacja hosta, łatka, filtr deserializacji",
+        "D": "gMSA, AES, reset haseł kont usług"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: zakres.",
+      "code": "6 kont i 3 hosty wykorzystane."
+    },
+    {
+      "question": "Aplikacja wraca do produkcji po reinstalacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież poświadczeń z LSASS",
+        "B": "Dostęp początkowy przez RCE w aplikacji Java",
+        "C": "Kerberoasting",
+        "D": "Przyczyna źródłowa nienaprawiona"
+      },
+      "correct": "D",
+      "explanation": "Java.",
+      "code": "Ten sam obraz, ta sama wersja biblioteki."
+    },
+    {
+      "question": "Aplikacja wraca do produkcji po reinstalacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (wyjątki deserializacji), linia poleceń",
+        "B": "Siła haseł kont usług, czy mają RC4",
+        "C": "SCA, wersje bibliotek, wektor RCE",
+        "D": "Czyje sesje były na hoście (RDP adm.kowalski)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "Ten sam obraz, ta sama wersja biblioteki."
+    },
+    {
+      "question": "Aplikacja wraca do produkcji po reinstalacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Łatka, ObjectInputFilter, test regresji",
+        "B": "gMSA, AES, reset haseł kont usług",
+        "C": "Izolacja hosta, łatka, filtr deserializacji",
+        "D": "Reset haseł kont z sesjami, Credential Guard, PAW"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "Ten sam obraz, ta sama wersja biblioteki."
+    },
+    {
+      "question": "Ile zdarzeń obejmował zbiór dowodów w labie?",
+      "options": {
+        "A": "2744",
+        "B": "2742",
+        "C": "2743",
+        "D": "2745"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile zdarzeń należało do ataku?",
+      "options": {
+        "A": "18",
+        "B": "17",
+        "C": "15",
+        "D": "16"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile etapów wykrył profil minimalny?",
+      "options": {
+        "A": "5",
+        "B": "3",
+        "C": "2",
+        "D": "4"
+      },
+      "correct": "B",
+      "explanation": "Lab: pokrycie."
+    },
+    {
+      "question": "Ile etapów wykrył profil z audytem zaawansowanym?",
+      "options": {
+        "A": "8",
+        "B": "9",
+        "C": "7",
+        "D": "10"
+      },
+      "correct": "A",
+      "explanation": "Lab: pokrycie."
+    },
+    {
+      "question": "Po ilu minutach profil minimalny dał pierwszy alert?",
+      "options": {
+        "A": "51",
+        "B": "53",
+        "C": "54",
+        "D": "52"
+      },
+      "correct": "D",
+      "explanation": "Lab: MTTD."
+    },
+    {
+      "question": "Ile ścieżek do Domain Admins było w stanie wyjściowym?",
+      "options": {
+        "A": "6",
+        "B": "7",
+        "C": "8",
+        "D": "5"
+      },
+      "correct": "A",
+      "explanation": "Lab: graf."
+    },
+    {
+      "question": "Ile ścieżek przecina najlepsza pojedyncza poprawka?",
+      "options": {
+        "A": "5",
+        "B": "4",
+        "C": "3",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "Lab: graf."
+    },
+    {
+      "question": "Które zdarzenie zdradza DCSync?",
+      "options": {
+        "A": "4624 Type 10",
+        "B": "4662 z GUID replikacji z konta niebędącego DC",
+        "C": "7045",
+        "D": "4740"
+      },
+      "correct": "B",
+      "explanation": "DCSync."
+    },
+    {
+      "question": "Jaki typ preauth w 4768 oznacza logowanie certyfikatem (PKINIT)?",
+      "options": {
+        "A": "11",
+        "B": "0",
+        "C": "2",
+        "D": "15"
+      },
+      "correct": "D",
+      "explanation": "PKINIT."
+    },
+    {
+      "question": "Ile razy resetuje się krbtgt po DCSync?",
+      "options": {
+        "A": "Codziennie przez miesiąc",
+        "B": "Dwa razy, z odstępem",
+        "C": "Raz",
+        "D": "Wcale"
+      },
+      "correct": "B",
+      "explanation": "krbtgt."
+    },
+    {
+      "question": "Czy reset hasła unieważnia certyfikat z ESC1?",
+      "options": {
+        "A": "Tylko dla kont komputerów",
+        "B": "Tak, automatycznie",
+        "C": "Nie — trzeba go unieważnić w CA",
+        "D": "Tak, po 10 h"
+      },
+      "correct": "C",
+      "explanation": "Certyfikaty."
+    },
+    {
+      "question": "Która technika MITRE to Kerberoasting?",
+      "options": {
+        "A": "T1558.003",
+        "B": "T1190",
+        "C": "T1070.001",
+        "D": "T1003.006"
+      },
+      "correct": "A",
+      "explanation": "MITRE."
+    },
+    {
+      "question": "Która technika MITRE to DCSync?",
+      "options": {
+        "A": "T1003.006",
+        "B": "T1543.003",
+        "C": "T1558.003",
+        "D": "T1550.002"
+      },
+      "correct": "A",
+      "explanation": "MITRE."
+    },
+    {
+      "question": "Co oznacza zdarzenie 1102?",
+      "options": {
+        "A": "Nowa usługa",
+        "B": "Wyczyszczenie dziennika Security",
+        "C": "Dodanie do grupy",
+        "D": "Blokada konta"
+      },
+      "correct": "B",
+      "explanation": "Zdarzenia."
+    },
+    {
+      "question": "Jakie źródło wykryło zrzut LSASS?",
+      "options": {
+        "A": "1102",
+        "B": "4624",
+        "C": "Sysmon 10 (dostęp do procesu)",
+        "D": "4769"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Który etap był ślepy nawet z Sysmonem?",
+      "options": {
+        "A": "Zacieranie śladów",
+        "B": "DCSync",
+        "C": "Kerberoasting",
+        "D": "Rekonesans (LDAP, nltest)"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zrobić PRZED sprzątaniem hostów?",
+      "options": {
+        "A": "Powiadomić atakującego",
+        "B": "Zabezpieczyć dowody (pamięć, dyski, EVTX)",
+        "C": "Sformatować dyski",
+        "D": "Wyłączyć SIEM"
+      },
+      "correct": "B",
+      "explanation": "IR."
+    },
+    {
+      "question": "Co chroni przed natywną deserializacją w Javie?",
+      "options": {
+        "A": "Większa sterta",
+        "B": "TLS 1.3",
+        "C": "ObjectInputFilter (JEP 290) z białą listą",
+        "D": "Wątki wirtualne"
+      },
+      "correct": "C",
+      "explanation": "Java."
+    },
+    {
+      "question": "Dlaczego zestaw poprawek zamiast jednej?",
+      "options": {
+        "A": "Bo tak taniej",
+        "B": "Bo wymaga tego licencja",
+        "C": "Bo jedna wystarcza zawsze",
+        "D": "Graf ma wiele niezależnych ścieżek"
+      },
+      "correct": "D",
+      "explanation": "Graf."
+    },
+    {
+      "question": "Co daje model warstwowy w tym incydencie?",
+      "options": {
+        "A": "Brak hashy Tier 0 na serwerach Tier 1",
+        "B": "Szybszą replikację",
+        "C": "Mniejsze logi",
+        "D": "Szyfrowanie dysków"
+      },
+      "correct": "A",
+      "explanation": "Warstwy."
+    },
+    {
+      "question": "Ile minut minęło od RCE do DCSync?",
+      "options": {
+        "A": "85",
+        "B": "52",
+        "C": "70",
+        "D": "18"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Ułóż oś czasu ataku z labu i zmapuj etapy na MITRE ATT&CK; wskaż dowód dla każdego.\n10:13  1. Dostęp początkowy (T1190) — RCE przez deserializację w aplikacji Java na SRV-APP01 → powershell\n10:17  2. Wykonanie i rekonesans (T1087.002) — Zapytania LDAP o konta z SPN i grupy uprzywilejowane\n10:22  3. Kradzież poświadczeń z LSASS (T1003.001) — Zrzut pamięci LSASS (procdump) — hash konta adm.kowalski z sesji RDP\n10:28  4. Kerberoasting (T1558.003) — Bilety RC4 dla 4 kont usług z SRV-APP01; svc-sql złamane offline\n11:05  5. Ruch boczny (pass-the-hash) (T1550.002) — NTLM jako adm.kowalski z SRV-APP01 na SRV-SQL01 i SRV-CA01\n11:14  6. Eskalacja przez AD CS (ESC1) (T1649) — Certyfikat z szablonu WebServer-Legacy z SAN administrator@lab18.local\n11:17  7. Uwierzytelnienie certyfikatem (PKINIT) (T1649) — TGT dla administratora z certyfikatem — bez znajomości hasła\n11:23  8. DCSync (T1003.006) — Replikacja haseł (w tym krbtgt) z hosta, który nie jest kontrolerem\n11:31  9. Trwałość (T1543.003 / T1098) — Usługa z Temp na SRV-SQL01 i konto svc-backup dodane do Domain Admins\n11:38  10. Zacieranie śladów (T1070.001) — Wyczyszczenie dziennika Security na SRV-SQL01"
+    },
+    {
+      "question": "Która technika odpowiada ESC1?",
+      "options": {
+        "A": "T1649",
+        "B": "T1190",
+        "C": "T1070.001",
+        "D": "T1550.002"
+      },
+      "correct": "A",
+      "explanation": "MITRE.",
+      "code": "Ułóż oś czasu ataku z labu i zmapuj etapy na MITRE ATT&CK; wskaż dowód dla każdego.\n10:13  1. Dostęp początkowy (T1190) — RCE przez deserializację w aplikacji Java na SRV-APP01 → powershell\n10:17  2. Wykonanie i rekonesans (T1087.002) — Zapytania LDAP o konta z SPN i grupy uprzywilejowane\n10:22  3. Kradzież poświadczeń z LSASS (T1003.001) — Zrzut pamięci LSASS (procdump) — hash konta adm.kowalski z sesji RDP\n10:28  4. Kerberoasting (T1558.003) — Bilety RC4 dla 4 kont usług z SRV-APP01; svc-sql złamane offline\n11:05  5. Ruch boczny (pass-the-hash) (T1550.002) — NTLM jako adm.kowalski z SRV-APP01 na SRV-SQL01 i SRV-CA01\n11:14  6. Eskalacja przez AD CS (ESC1) (T1649) — Certyfikat z szablonu WebServer-Legacy z SAN administrator@lab18.local\n11:17  7. Uwierzytelnienie certyfikatem (PKINIT) (T1649) — TGT dla administratora z certyfikatem — bez znajomości hasła\n11:23  8. DCSync (T1003.006) — Replikacja haseł (w tym krbtgt) z hosta, który nie jest kontrolerem\n11:31  9. Trwałość (T1543.003 / T1098) — Usługa z Temp na SRV-SQL01 i konto svc-backup dodane do Domain Admins\n11:38  10. Zacieranie śladów (T1070.001) — Wyczyszczenie dziennika Security na SRV-SQL01"
+    },
+    {
+      "question": "Ile minut zapasu do DCSync daje profil minimalny?",
+      "options": {
+        "A": "19",
+        "B": "20",
+        "C": "17",
+        "D": "18"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Porównaj profile telemetrii:\nminimalny: widocznych 1316 zdarzeń, wykryte etapy 3/10, MTTD 52 min, zapas do DCSync 18 min\n+ audyt zaawansowany: widocznych 2125 zdarzeń, wykryte etapy 8/10, MTTD 0 min, zapas do DCSync 70 min\n+ Sysmon: widocznych 2743 zdarzeń, wykryte etapy 9/10, MTTD 0 min, zapas do DCSync 70 min\nUzasadnij, które ustawienia audytu włączyć w pierwszej kolejności."
+    },
+    {
+      "question": "Które zdarzenie wymaga SACL na obiekcie domeny?",
+      "options": {
+        "A": "7045",
+        "B": "4662 (DCSync)",
+        "C": "1102",
+        "D": "4624"
+      },
+      "correct": "B",
+      "explanation": "Audyt.",
+      "code": "Porównaj profile telemetrii:\nminimalny: widocznych 1316 zdarzeń, wykryte etapy 3/10, MTTD 52 min, zapas do DCSync 18 min\n+ audyt zaawansowany: widocznych 2125 zdarzeń, wykryte etapy 8/10, MTTD 0 min, zapas do DCSync 70 min\n+ Sysmon: widocznych 2743 zdarzeń, wykryte etapy 9/10, MTTD 0 min, zapas do DCSync 70 min\nUzasadnij, które ustawienia audytu włączyć w pierwszej kolejności."
+    },
+    {
+      "question": "Ile ścieżek było na początku?",
+      "options": {
+        "A": "7",
+        "B": "5",
+        "C": "6",
+        "D": "8"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Ścieżki ataku w grafie (stan wyjściowy):\n1. SRV-APP01 → adm.kowalski → Domain Admins\n2. SRV-APP01 → svc-app → SRV-SQL01 → svc-backup → Domain Admins\n3. SRV-APP01 → svc-app → Domain Admins\n4. SRV-APP01 → svc-app → svc-web → Domain Admins\n5. SRV-APP01 → svc-app → svc-sql → Domain Admins\n6. SRV-APP01 → svc-app → svc-sql → SRV-SQL01 → svc-backup → Domain Admins\nWskaż, czemu żadna pojedyncza poprawka nie wystarcza, i zaproponuj minimalny zestaw."
+    },
+    {
+      "question": "Po ilu poprawkach liczba ścieżek spadła do 0?",
+      "options": {
+        "A": "5",
+        "B": "2",
+        "C": "4",
+        "D": "3"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Ścieżki ataku w grafie (stan wyjściowy):\n1. SRV-APP01 → adm.kowalski → Domain Admins\n2. SRV-APP01 → svc-app → SRV-SQL01 → svc-backup → Domain Admins\n3. SRV-APP01 → svc-app → Domain Admins\n4. SRV-APP01 → svc-app → svc-web → Domain Admins\n5. SRV-APP01 → svc-app → svc-sql → Domain Admins\n6. SRV-APP01 → svc-app → svc-sql → SRV-SQL01 → svc-backup → Domain Admins\nWskaż, czemu żadna pojedyncza poprawka nie wystarcza, i zaproponuj minimalny zestaw."
+    },
+    {
+      "question": "Dlaczego unieważnić certyfikat przed resetem haseł?",
+      "options": {
+        "A": "Bo CRL jest szybsza",
+        "B": "Certyfikat daje TGT niezależnie od hasła",
+        "C": "Bo reset usuwa certyfikat",
+        "D": "Nie ma znaczenia"
+      },
+      "correct": "B",
+      "explanation": "Certyfikaty.",
+      "code": "Przygotuj plan wyczyszczenia domeny po tym incydencie z uzasadnieniem kolejności."
+    },
+    {
+      "question": "Ile kont trzeba co najmniej objąć resetem (bez krbtgt) wg labu?",
+      "options": {
+        "A": "6",
+        "B": "2",
+        "C": "10",
+        "D": "3"
+      },
+      "correct": "A",
+      "explanation": "Plan.",
+      "code": "Przygotuj plan wyczyszczenia domeny po tym incydencie z uzasadnieniem kolejności."
+    },
+    {
+      "question": "Czemu wykluczamy konta z $ w regule DCSync?",
+      "options": {
+        "A": "To kontrolery domeny — legalna replikacja",
+        "B": "Bo mają RC4",
+        "C": "Bo to konta użytkowników",
+        "D": "Bo nie logują"
+      },
+      "correct": "A",
+      "explanation": "DCSync.",
+      "code": "Napisz w KQL (tabela SecurityEvent) detekcję DCSync i ESC1 na podstawie zdarzeń z labu."
+    },
+    {
+      "question": "Co jest sygnałem ESC1 w 4887?",
+      "options": {
+        "A": "Ważność 1 rok",
+        "B": "SAN wskazuje innego użytkownika niż zgłaszający",
+        "C": "Szablon User",
+        "D": "Długi klucz"
+      },
+      "correct": "B",
+      "explanation": "ESC1.",
+      "code": "Napisz w KQL (tabela SecurityEvent) detekcję DCSync i ESC1 na podstawie zdarzeń z labu."
+    },
+    {
+      "question": "Który mechanizm JDK filtruje deserializację?",
+      "options": {
+        "A": "JFR",
+        "B": "jlink",
+        "C": "SecurityManager",
+        "D": "ObjectInputFilter (JEP 290)"
+      },
+      "correct": "D",
+      "explanation": "Java.",
+      "code": "Atak zaczął się od deserializacji w aplikacji Java. Opisz trzy warstwy obrony po stronie zespołu aplikacji i jak każda przerwałaby łańcuch z labu."
+    },
+    {
+      "question": "Kiedy reguła java→powershell alarmowała przy audycie?",
+      "options": {
+        "A": "Po 52 min",
+        "B": "Po DCSync",
+        "C": "W minucie 0 (10:13)",
+        "D": "Nigdy"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Atak zaczął się od deserializacji w aplikacji Java. Opisz trzy warstwy obrony po stronie zespołu aplikacji i jak każda przerwałaby łańcuch z labu."
+    },
+    {
+      "question": "Która reguła dała pierwszy alert w profilu minimalnym?",
+      "options": {
+        "A": "lsass_access",
+        "B": "kerberoasting_rc4",
+        "C": "ntlm_privileged_logon",
+        "D": "dcsync_non_dc"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Dlaczego profil minimalny wykrył atak dopiero przez NTLM administratora (po 52 min) i co by się stało, gdyby atakujący użył Kerberosa (overpass-the-hash) zamiast NTLM?"
+    },
+    {
+      "question": "Co wykryłby profil minimalny przy overpass-the-hash?",
+      "options": {
+        "A": "Dopiero trwałość, po DCSync",
+        "B": "Kerberoasting",
+        "C": "Zrzut LSASS",
+        "D": "DCSync"
+      },
+      "correct": "A",
+      "explanation": "Pokrycie.",
+      "code": "Dlaczego profil minimalny wykrył atak dopiero przez NTLM administratora (po 52 min) i co by się stało, gdyby atakujący użył Kerberosa (overpass-the-hash) zamiast NTLM?"
+    },
+    {
+      "question": "Ile etapów pokrywa pełny profil?",
+      "options": {
+        "A": "10",
+        "B": "9",
+        "C": "8",
+        "D": "11"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Zaproponuj mierniki (KPI) programu detekcji dla tej domeny na podstawie labu i cele po poprawkach."
+    },
+    {
+      "question": "Jaki cel dla liczby ścieżek do Domain Admins?",
+      "options": {
+        "A": "Tyle co teraz",
+        "B": "Mniej niż 10",
+        "C": "Bez znaczenia",
+        "D": "0, mierzone cyklicznie"
+      },
+      "correct": "D",
+      "explanation": "KPI.",
+      "code": "Zaproponuj mierniki (KPI) programu detekcji dla tej domeny na podstawie labu i cele po poprawkach."
+    },
+    {
+      "question": "Ile trafień dała reguła LSASS z wykluczeniem MsMpEng?",
+      "options": {
+        "A": "1",
+        "B": "75",
+        "C": "0",
+        "D": "76"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Lab: Sysmon wykrył dostęp procdump64 do lsass (0x1fffff), ale w tle było też 75 dostępów MsMpEng.exe (0x1000). Zaprojektuj regułę LSASS z niskim odsetkiem fałszywych alarmów."
+    },
+    {
+      "question": "Czemu wykluczać po ścieżce i podpisie, a nie nazwie?",
+      "options": {
+        "A": "Nie trzeba wykluczać",
+        "B": "Bo ścieżki są krótsze",
+        "C": "Nazwę pliku łatwo podrobić",
+        "D": "Bo podpis jest szybszy"
+      },
+      "correct": "C",
+      "explanation": "FP.",
+      "code": "Lab: Sysmon wykrył dostęp procdump64 do lsass (0x1fffff), ale w tle było też 75 dostępów MsMpEng.exe (0x1000). Zaprojektuj regułę LSASS z niskim odsetkiem fałszywych alarmów."
+    },
+    {
+      "question": "Ile trwał atak od RCE do zacierania śladów?",
+      "options": {
+        "A": "52 min",
+        "B": "10 min",
+        "C": "3 dni",
+        "D": "85 min"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Przygotuj raport dla zarządu (5 punktów) z tego incydentu: co się stało, skutki, przyczyny, działania, inwestycje."
+    },
+    {
+      "question": "Która inwestycja skróciła MTTD do minuty 0 w labie?",
+      "options": {
+        "A": "Większy dysk SIEM",
+        "B": "Audyt zaawansowany (4688) / Sysmon",
+        "C": "Szybszy kontroler domeny",
+        "D": "Nowe hasło administratora"
+      },
+      "correct": "B",
+      "explanation": "Raport.",
+      "code": "Przygotuj raport dla zarządu (5 punktów) z tego incydentu: co się stało, skutki, przyczyny, działania, inwestycje."
+    }
+  ]
 }
