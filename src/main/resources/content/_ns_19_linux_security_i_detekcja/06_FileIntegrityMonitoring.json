@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "FIM: wiedzieć, że coś się zmieniło, zanim zrobi to szkodę",
+      "body": "Monitorowanie integralności plików (File Integrity Monitoring) to porównywanie stanu plików z wzorcem: jeśli plik, który nie powinien się zmieniać bez wdrożenia (binarka, konfiguracja, lista kont, JAR aplikacji), ma inny hash, uprawnienia lub właściciela — alarm. PCI DSS (wymaganie 11.5) wprost wymaga FIM dla krytycznych plików, a dla obrońcy to jeden z najpewniejszych sygnałów trwałości (19/05) i podmiany aplikacji. W labie (AIDE 0.18.3; osqueryi version 5.24.1; openjdk version \"17.0.21.1\" 2026-11-17) serwer z aplikacją Java dostaje podmieniony app.jar z dodatkową klasą i podrobionym mtime, nowe konto z sudo NOPASSWD i nasłuch na porcie 4444 — AIDE i osquery wykrywają wszystko, a porównanie konfiguracji dostrojonej (10 zgłoszeń) z „monitoruj wszystko” (74) pokazuje, czemu dobór ścieżek jest połową sukcesu.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jak działa FIM",
+      "body": "Faza 1 — baza (baseline): narzędzie zapisuje dla wybranych ścieżek atrybuty: uprawnienia, właściciela, grupę, i-węzeł, liczbę dowiązań, rozmiar, mtime, ctime, hash (SHA-256/512), ewentualnie ACL i xattr (np. capabilities — 19/01). Baza musi być chroniona (tylko do odczytu, poza hostem, podpisana) — atakujący z rootem inaczej ją zaktualizuje. Faza 2 — sprawdzenie: okresowe (AIDE z crona) albo ciągłe (inotify/fanotify/eBPF/auditd — osquery file_events, Wazuh syscheck realtime). Wynik: dodane, usunięte, zmienione pliki z listą zmienionych atrybutów. Faza 3 — obsługa zmian: zmiana zgodna z wdrożeniem/ticketem → aktualizacja bazy (aide --update), niezgodna → incydent. Narzędzia: AIDE (klasyczne, plikowe), Tripwire, Samhain, Wazuh (agent + manager, FIM w SIEM), osquery (SQL nad systemem: stan + zdarzenia), EDR, a w chmurze — usługi typu Defender for Cloud/Wazuh/Falco (19/04).",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Plomby na drzwiach magazynu",
+      "body": "Baza FIM to protokół plombowania: każdy kontener w magazynie dostaje plombę z numerem (hash), a w zeszycie zapisujesz numery. Kontrola to obejście magazynu z zeszytem: plomba z innym numerem lub zerwana = ktoś otwierał. Atakujący może podmienić etykietę z datą na kontenerze (mtime), ale nie numer plomby (hash) ani wpis w zeszycie przechowywanym w sejfie poza magazynem (baza poza hostem). Jeśli zaplombujesz też kosz na śmieci i skrzynkę na listy (/var/log, cache), każdy obchód kończy się dziesiątkami fałszywych alarmów i nikt już nie czyta raportu.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: raport AIDE po ataku",
+      "body": "Dostrojona konfiguracja (tylko pliki, które nie powinny zmieniać się bez wdrożenia) zgłosiła 10 pozycji (dodane 1, zmienione 9):\nf+++++++++++++++++ /etc/sudoers.d/90-monitor\nf > ... mci.H      /etc/group\nf > ... mc..H      /etc/group-\nf > ... mci.H      /etc/passwd\nf > ... mc..H      /etc/passwd-\nf > ... mci.H      /etc/shadow\nf > ... mc..H      /etc/shadow-\nd = ... mc..       /etc/sudoers.d\nd = ... mc..       /opt/app\nf > ... .ci.H      /opt/app/app.jar\n\n5 to sygnały ataku (app.jar, passwd, shadow, group, sudoers.d/90-monitor), 5 to skutki uboczne tych samych zmian (kopie passwd-/shadow-/group- robione przez useradd, katalogi). Flagi JAR-a: „f > ... .ci.H” — mtime NIE zmieniony (atakujący przywrócił go touch -r), ale ctime (c), i-węzeł (i) i hash (H) tak. Konfiguracja „wszystko” (/etc, /var, /opt, /usr/local, /root, /home) dla tej samej sytuacji: 74 pozycji — logi, cache apt, instalacja jq, pliki osquery.",
+      "code": null,
+      "image": "netsec/ns19-06-1.svg",
+      "imageAlt": "Lab: co wykrył FIM. Podmieniony app.jar: mtime bez zmian: ctime, i-węzeł, hash: + Updater.class. Konto i sudo: svc-monitor (uid 1002): passwd, shadow, group: sudoers.d/90-monitor. Szum: 10 zgłoszeń (dostrojona): 74 (wszystko): 5 sygnałów ataku. Hash i ctime zdradzają podmianę mimo podrobionego mtime."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "AIDE: konfiguracja i cykl pracy",
+      "body": "Reguły to zestawy atrybutów przypisane do ścieżek; ! wyklucza ścieżkę.",
+      "code": "database_in=file:/var/lib/aide/aide.db\ndatabase_out=file:/var/lib/aide/aide.db.new\nreport_url=stdout\nFIPSR = p+i+n+u+g+s+m+c+sha256\n/opt/app            FIPSR\n/etc/passwd         FIPSR\n/etc/shadow         FIPSR\n/etc/group          FIPSR\n/etc/sudoers        FIPSR\n/etc/sudoers.d      FIPSR\n/etc/ssh            FIPSR\n/etc/systemd/system FIPSR\n/etc/cron.d         FIPSR\n/usr/local/bin      FIPSR\n/root/.ssh          FIPSR\n\n# cykl pracy\naide --config aide.conf --init          # baza → aide.db.new\nmv /var/lib/aide/aide.db.new /var/lib/aide/aide.db   # + kopia poza hostem, tylko do odczytu\naide --config aide.conf --check         # kod wyjścia ≠ 0 przy różnicach (lab: 5)\naide --config aide.conf --update        # po zatwierdzonej zmianie (wdrożenie)\n# Debian/Ubuntu: aideinit, /etc/aide/aide.conf, codzienny cron dailyaidecheck"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: osquery — stan i zdarzenia",
+      "body": "osquery to SQL nad systemem: tabele file + hash, users, listening_ports, processes, suid_bin, authorized_keys, crontab… Porównanie stanu sprzed i po ataku oraz file_events z osqueryd (inotify).",
+      "code": "SELECT f.path, h.sha256, f.size, f.mtime, f.ctime FROM file f JOIN hash h USING (path)\n  WHERE f.path LIKE '/opt/app/%.jar';\n  przed: sha256=7d55b592ed50820a… size=1314 mtime=1796464971 ctime=1796464971\n  po:    sha256=7c5357a544c22f98… size=1648 mtime=1796464971 ctime=1796464992\n  artefakt z potoku (v1.4.2): 7d55b592ed50820a… → NIEZGODNY\n\nSELECT username, uid, shell FROM users WHERE uid >= 1000;\n  nowy: svc-monitor uid=1002 shell=/bin/bash\n\nSELECT lp.port, lp.address, p.name, p.uid FROM listening_ports lp JOIN processes p USING (pid);\n  nowy: port 4444 0.0.0.0 python3 uid=1002\n\nfile_events (osqueryd, inotify) dla app.jar: DELETED, MOVED_TO, ATTRIBUTES_MODIFIED, UPDATED, ATTRIBUTES_MODIFIED\nJAR przed: META-INF/ META-INF/MANIFEST.MF App.class\nJAR po:    META-INF/ META-INF/MANIFEST.MF App.class Updater.class",
+      "image": "netsec/ns19-06-2.svg",
+      "imageAlt": "Cykl FIM. Baza: atrybuty + hash: na czystym systemie: poza hostem, RO. Sprawdzenie: okresowe (AIDE): ciągłe (file_events): raport do SIEM. Obsługa: wdrożenie → --update: bez ticketu → incydent: korelacja: auditd/eBPF. Baza bez ochrony to baza, którą zaktualizuje atakujący."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wdrożenie FIM krok po kroku",
+      "body": "1. Wybierz ścieżki: binarki i biblioteki systemu (/bin, /sbin, /usr/bin, /usr/lib — lub weryfikacja pakietów), konfiguracja bezpieczeństwa (/etc/passwd, shadow, group, sudoers*, ssh, pam.d, ld.so.preload, cron, systemd), katalogi aplikacji (JAR-y, konfiguracja), klucze (/root/.ssh, authorized_keys).\n2. Wyklucz to, co zmienia się legalnie: /var/log, /var/cache, /tmp, katalogi danych baz i kolejek — logi chroni potok do SIEM (19/02).\n3. Zbuduj bazę na czystym systemie (najlepiej w obrazie/potoku) i przechowuj ją poza hostem, tylko do odczytu.\n4. Ustal częstotliwość: AIDE codziennie lub co godzinę; ciągłe zdarzenia (osquery file_events, Wazuh realtime, auditd) dla najważniejszych ścieżek.\n5. Powiąż z procesem zmian: wdrożenie aktualizuje bazę (aide --update) i oczekiwany hash artefaktu; zmiana bez ticketu = incydent.\n6. Wysyłaj wyniki do SIEM (kod wyjścia, raport, JSON osquery), alertuj na kluczowe ścieżki z wysoką ważnością.\n7. Testuj: kontrolowana zmiana (jak lab) musi dać alert.\n8. Mierz szum: liczba zgłoszeń na tydzień — jeśli rośnie, popraw wykluczenia, nie ignoruj raportu.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Weryfikacja artefaktu Java: hash, podpis, SBOM",
+      "body": "Dla aplikacji Java najmocniejszą „bazą” jest sam potok: build produkuje app.jar z SHA-256 zapisanym w repozytorium artefaktów (Nexus/Artifactory), podpisem (jarsigner lub Sigstore/cosign dla obrazów — 17/09) i SBOM (CycloneDX). FIM na serwerze porównuje hash wdrożonego pliku z oczekiwanym (w labie: artefakt 7d55b592ed50820a…, na dysku 7c5357a544c22f98… — niezgodny). Zawartość JAR to archiwum ZIP: porównanie listy wpisów pokazało dodatkową klasę Updater.class. Dodatkowe sygnały: zmiana daty w MANIFEST, nowe pakiety, klasy z nazwami udającymi bibliotekę, nieoczekiwane pliki w BOOT-INF/lib. W kontenerach: obraz z digestem (sha256:…) + readOnlyRootFilesystem — podmiana JAR-a w działającym kontenerze jest wtedy niemożliwa, a w obrazie wykrywa ją weryfikacja podpisu przy wdrożeniu.",
+      "code": null,
+      "image": "netsec/ns19-06-3.svg",
+      "imageAlt": "Weryfikacja artefaktu Java. Potok: build → SHA-256: podpis, SBOM: repozytorium. Serwer: hash wdrożonego JAR: 7c5357a544c22f98…: ≠ 7d55b592ed50820a…. Kontener: obraz z digestem: readOnlyRootFilesystem: weryfikacja przy admission. Źródło prawdy jest poza serwerem."
+    },
+    {
+      "type": "USAGE",
+      "heading": "osquery w praktyce obrońcy",
+      "body": "osquery (Linux, Windows, macOS) wystawia system jako tabele SQL — idealne do FIM stanu i polowania (19/05). Przydatne tabele: file + hash (hashe plików), file_events (zmiany na żywo z inotify — wymaga osqueryd i file_paths), users/groups/shadow, authorized_keys, crontab, systemd_units, suid_bin, listening_ports + processes + process_open_sockets, kernel_modules, deb_packages/rpm_packages, process_envs (LD_PRELOAD, JAVA_TOOL_OPTIONS). Tryby: osqueryi (interaktywny) i osqueryd (harmonogram zapytań, wyniki różnicowe added/removed do logu lub TLS) — zarządzane flotowo przez Fleet/Kolide/osctrl i wysyłane do SIEM. W labie 17 wyników różnicowych z osqueryd, w tym nasłuch na 4444 i zdarzenia app.jar (DELETED, MOVED_TO, ATTRIBUTES_MODIFIED, UPDATED, ATTRIBUTES_MODIFIED). Uwaga z labu: agent w kontenerze bez CAP_SYS_PTRACE nie widzi gniazd procesów innych użytkowników — listening_ports było puste, dopóki nie dodano tej capability.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki FIM",
+      "body": "Monitorowanie wszystkiego — w labie 74 zgłoszeń zamiast 10; raport, którego nikt nie czyta, nie chroni. Baza na tym samym hoście i zapisywalna — atakujący z rootem uruchomi aide --update albo podmieni bazę. Ufanie mtime — w labie JAR miał identyczny mtime jak oryginał (touch -r), wykryły go ctime, i-węzeł i hash. Brak powiązania z wdrożeniami — każde wydanie generuje „alert”, zespół zaczyna ignorować FIM. Zbyt rzadkie sprawdzenia (raz w tygodniu) — atakujący zdąży zrobić swoje. Brak kontekstu „kto” — FIM mówi co i kiedy, auditd/eBPF mówią kto i jakim procesem (19/03, 19/04) — łącz źródła. Agent bez uprawnień (CAP_SYS_PTRACE, dostęp do /proc) — niepełne wyniki bez błędu. FIM tylko na serwerze, bez weryfikacji artefaktu i obrazu — podmiana w potoku przejdzie jako „zgodna z bazą”.",
+      "code": null,
+      "image": "netsec/ns19-06-4.svg",
+      "imageAlt": "osquery: stan i zdarzenia. Stan (SQL): hash, users: listening_ports: process_envs. Zdarzenia: file_events (inotify): wyniki różnicowe: osqueryd → SIEM. Pułapka z labu: agent bez CAP_SYS_PTRACE: puste listening_ports: bez błędu. Testuj agenta kontrolowaną zmianą."
+    },
+    {
+      "type": "NOTE",
+      "heading": "FIM a aplikacje Java w praktyce",
+      "body": "Dla klasycznych wdrożeń (JAR na VM, Tomcat): FIM na katalogu aplikacji, JDK (podmiana lib/security/cacerts lub java.security to atak na TLS!), skryptach startowych i jednostkach systemd; baza aktualizowana przez potok wdrożeniowy (Ansible: po rozpakowaniu artefaktu → aide --update z oczekiwanym hashem). Dla kontenerów: obraz niezmienny z digestem, readOnlyRootFilesystem, weryfikacja podpisu przy admission — FIM wewnątrz kontenera ma mniejszy sens, ważniejszy jest runtime (Falco: zapis do katalogu aplikacji — 19/04). W samej aplikacji: Spring Boot może przy starcie zweryfikować hash własnego JAR-a lub konfiguracji (słabe — atakujący zmieni też kod weryfikacji), lepsze jest zewnętrzne źródło prawdy. Zwracaj uwagę na pliki, które aplikacja ma prawo zmieniać (uploady, cache) — nie mogą leżeć w katalogu, z którego ładowany jest kod.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracje FIM, które nie działają",
+      "body": "Błędy, które zamieniają FIM w generator szumu albo w fałszywe poczucie bezpieczeństwa.",
+      "code": "# 1) wszystko — lab: 74 zgłoszeń po zwykłym dniu z atakiem\n/etc ALL\n/var ALL\n/opt ALL\n/home ALL\n\n# 2) tylko mtime i rozmiar — podmieniony JAR z touch -r i dopełnionym rozmiarem przejdzie\n/opt/app p+s+m\n\n# 3) baza na hoście, zapisywalna — atakujący: aide --update\ndatabase_in=file:/var/lib/aide/aide.db   # bez kopii poza hostem\n\n# 4) brak procesu zmian — każde wdrożenie to „alarm”, nikt nie czyta raportu\n\n# 5) agent osquery bez CAP_SYS_PTRACE w kontenerze — listening_ports puste, bez błędu"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Konfiguracja i zapytania z labu",
+      "body": "Ścieżki krytyczne z pełnym zestawem atrybutów, wykluczenie logów, porównanie z artefaktem z potoku.",
+      "code": "FIPSR = p+i+n+u+g+s+m+c+sha256\n/opt/app            FIPSR\n/etc/passwd         FIPSR\n/etc/sudoers.d      FIPSR\n/etc/systemd/system FIPSR\n/root/.ssh          FIPSR\n# /var/log — przez potok do SIEM, nie FIM\n\n# osquery (osqueryd, wyniki różnicowe do SIEM):\nSELECT target_path, action, sha256 FROM file_events;        -- /opt/app/%%, /etc/passwd, sudoers.d\nSELECT path, sha256 FROM hash WHERE path = '/opt/app/app.jar';  -- ≠ 7d55b592ed50820a… z repozytorium = alert\n\n# wynik labu: dostrojona AIDE 10 zgłoszeń, w tym 5 sygnałów ataku; osquery: JAR, svc-monitor, port 4444"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "FIM = baza atrybutów (uprawnienia, właściciel, i-węzeł, rozmiar, mtime, ctime, hash) + okresowe lub ciągłe sprawdzenie + obsługa zmian przez proces wdrożeń. Narzędzia: AIDE (--init/--check/--update), Wazuh syscheck, osquery (file/hash, file_events, users, listening_ports), Tripwire, EDR. PCI DSS 11.5 wymaga FIM. Lab: podmieniony app.jar z dodatkową klasą i tym samym mtime — wykryty przez ctime, i-węzeł i hash (artefakt 7d55b592ed50820a… ≠ 7c5357a544c22f98…), konto svc-monitor z sudo, port 4444; dostrojona AIDE 10 zgłoszeń (5 sygnałów ataku), „wszystko” 74. Bazę trzymaj poza hostem, wykluczaj /var/log i cache, łącz FIM z auditd/eBPF (kto) i z hashem artefaktu z potoku. Egzaminy: Security+ (FIM, integralność), CySA+ (analiza hosta), PCI DSS.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "app.jar z innym hashem, ale tym samym mtime — przygotuj analizę i test poprawki.\nAIDE: f > ... .ci.H dla /opt/app/app.jar.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: app.jar.",
+      "solution": "Wniosek: Podmiana JAR z timestompingiem.\nSprawdzenie: Porównanie z hashem artefaktu, lista wpisów JAR.\nOdbiór: Przywrócenie z repozytorium, dochodzenie wejścia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy plik /etc/sudoers.d/90-monitor — przygotuj analizę i test poprawki.\nAIDE added, osquery SUDO added.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: sudoers.",
+      "solution": "Wniosek: Eskalacja/trwałość przez sudo.\nSprawdzenie: Treść pliku, kto utworzył (auditd).\nOdbiór: Usunięcie, alert wysokiej ważności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmienione passwd, shadow, group — przygotuj analizę i test poprawki.\nAIDE: m c i H dla trzech plików.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: konto.",
+      "solution": "Wniosek: Nowe konto.\nSprawdzenie: osquery users (svc-monitor uid 1002).\nOdbiór: Usunięcie konta, przegląd logowań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy nasłuch na 4444 — przygotuj analizę i test poprawki.\nosquery: python3 uid 1002 na 0.0.0.0:4444.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: port.",
+      "solution": "Wniosek: Tylne drzwi / usługa atakującego.\nSprawdzenie: Proces, użytkownik, połączenia.\nOdbiór: Zabicie procesu, blokada portu, analiza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmienione passwd- i shadow- — przygotuj analizę i test poprawki.\nKopie zapasowe w raporcie AIDE.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: skutki uboczne.",
+      "solution": "Wniosek: Skutek uboczny useradd (pliki kopii).\nSprawdzenie: Czas zgodny ze zmianą głównego pliku.\nOdbiór: Grupować skutki uboczne z główną zmianą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raport AIDE ma 70+ pozycji — przygotuj analizę i test poprawki.\nKonfiguracja obejmuje /var i /home.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 74.",
+      "solution": "Wniosek: Monitorowanie zbyt szerokie.\nSprawdzenie: Rozkład zmian per katalog.\nOdbiór: Wykluczyć logi i cache, ścieżki krytyczne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Baza AIDE zaktualizowana w nocy bez wdrożenia — przygotuj analizę i test poprawki.\naide --update w historii roota.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ochrona bazy.",
+      "solution": "Wniosek: Atakujący „zalegalizował” zmiany.\nSprawdzenie: Kopia bazy poza hostem.\nOdbiór: Baza tylko do odczytu, poza hostem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Każde wdrożenie wywołuje alarm FIM — przygotuj analizę i test poprawki.\nZespół ignoruje raporty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Proces.",
+      "solution": "Wniosek: Brak powiązania FIM z procesem zmian.\nSprawdzenie: Ticket vs zmiana.\nOdbiór: Aktualizacja bazy przez potok.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "listening_ports puste w agencie — przygotuj analizę i test poprawki.\nosquery nie widzi gniazd innych użytkowników.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: ptrace.",
+      "solution": "Wniosek: Brak CAP_SYS_PTRACE dla agenta.\nSprawdzenie: Uprawnienia kontenera agenta.\nOdbiór: Nadać wymagane uprawnienia, test.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmieniony cacerts w JDK — przygotuj analizę i test poprawki.\nNowy certyfikat CA w lib/security/cacerts.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Przygotowanie ataku MITM na TLS z aplikacji.\nSprawdzenie: keytool -list, porównanie z pakietem.\nOdbiór: FIM na katalogu JDK, przywrócenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy JAR w BOOT-INF/lib — przygotuj analizę i test poprawki.\nBiblioteka spoza SBOM.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Podmieniony/dorzucony kod.\nSprawdzenie: SBOM vs zawartość.\nOdbiór: Weryfikacja podpisu i SBOM przy wdrożeniu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana jednostki systemd aplikacji — przygotuj analizę i test poprawki.\nDodane JAVA_TOOL_OPTIONS=-javaagent.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Trwałość przez agenta JVM.\nSprawdzenie: FIM na /etc/systemd/system, osquery process_envs.\nOdbiór: Przywrócenie, dochodzenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "FIM sprawdza raz w tygodniu — przygotuj analizę i test poprawki.\nZmiana sprzed 6 dni wykryta dziś.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Częstotliwość.",
+      "solution": "Wniosek: Zbyt rzadkie sprawdzenia.\nSprawdzenie: Harmonogram.\nOdbiór: Ciągłe zdarzenia dla ścieżek krytycznych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "FIM wykrył zmianę, nie wiadomo kto — przygotuj analizę i test poprawki.\nRaport pokazuje plik i czas.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Korelacja.",
+      "solution": "Wniosek: FIM nie daje kontekstu procesu.\nSprawdzenie: auditd/eBPF w tym czasie.\nOdbiór: Łączenie źródeł w SIEM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hash JAR zgodny z bazą, ale aplikacja złośliwa — przygotuj analizę i test poprawki.\nZłośliwy kod dodany w potoku CI.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Łańcuch dostaw.",
+      "solution": "Wniosek: Kompromitacja łańcucha dostaw.\nSprawdzenie: Podpis, SBOM, logi CI.\nOdbiór: Weryfikacja źródła (SLSA), podpisy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontener z zapisywalnym systemem plików — przygotuj analizę i test poprawki.\nJAR podmieniony w działającym podzie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontenery.",
+      "solution": "Wniosek: Brak readOnlyRootFilesystem.\nSprawdzenie: Specyfikacja poda.\nOdbiór: Obraz niezmienny, digest, RO filesystem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Uploady użytkowników w katalogu aplikacji — przygotuj analizę i test poprawki.\nFIM zgłasza setki nowych plików.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Architektura.",
+      "solution": "Wniosek: Dane w katalogu kodu.\nSprawdzenie: Struktura katalogów.\nOdbiór: Oddzielić dane od kodu, wykluczyć katalog danych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana uprawnień binarki bez zmiany treści — przygotuj analizę i test poprawki.\nAIDE: tylko flaga p i c.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Uprawnienia.",
+      "solution": "Wniosek: Np. dodany SUID.\nSprawdzenie: stat, porównanie z bazą SUID (19/01).\nOdbiór: Przywrócenie, dochodzenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowe capability na pliku — przygotuj analizę i test poprawki.\ngetcap pokazuje cap_setuid na binarce.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Capabilities.",
+      "solution": "Wniosek: Ukryta eskalacja.\nSprawdzenie: FIM z xattrs, getcap.\nOdbiór: Usunięcie, monitorowanie xattr.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PCI DSS audyt pyta o FIM — przygotuj analizę i test poprawki.\nBrak dowodów monitorowania plików krytycznych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zgodność.",
+      "solution": "Wniosek: Niezgodność z wymaganiem 11.5.\nSprawdzenie: Konfiguracja, raporty, alerty.\nOdbiór: Wdrożenie FIM z alertowaniem i przeglądem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raport dostrojonej AIDE:\nf+++++++++++++++++ /etc/sudoers.d/90-monitor\nf > ... mci.H      /etc/group\nf > ... mc..H      /etc/group-\nf > ... mci.H      /etc/passwd\nf > ... mc..H      /etc/passwd-\nf > ... mci.H      /etc/shadow\nf > ... mc..H      /etc/shadow-\nd = ... mc..       /etc/sudoers.d\nd = ... mc..       /opt/app\nf > ... .ci.H      /opt/app/app.jar\nRozdziel pozycje na sygnały ataku i skutki uboczne, odczytaj flagi app.jar.",
+      "hint": "Kopie passwd-/shadow-, katalogi; flagi m c i H.",
+      "solution": "Sygnały (5): /opt/app/app.jar (podmiana), /etc/passwd, /etc/shadow, /etc/group (nowe konto), /etc/sudoers.d/90-monitor (sudo). Skutki uboczne (5): /etc/passwd-, /etc/shadow-, /etc/group- (kopie robione przez useradd), /etc/sudoers.d i /opt/app (zmiana zawartości katalogu = mtime/ctime katalogu). Flagi app.jar „f > ... .ci.H”: > rozmiar większy, mtime bez zmian (kropka — podrobiony touch -r), c — ctime zmieniony, i — nowy i-węzeł (plik zastąpiony), H — inny hash. Wniosek: podmiana pliku z timestompingiem."
+    },
+    {
+      "prompt": "Porównaj konfigurację dostrojoną (10 zgłoszeń) z „wszystko” (74). Policz stosunek sygnału do szumu w obu i zaproponuj zasady doboru ścieżek.",
+      "hint": "5 sygnałów w obu przypadkach.",
+      "solution": "Dostrojona: 5/10 ≈ 50% zgłoszeń to sygnały (reszta to skutki uboczne tych samych zmian). „Wszystko”: 5/74 ≈ 7% — sygnały toną w logach, cache apt, instalacji pakietu i plikach agenta. Zasady: monitoruj to, co nie powinno się zmieniać bez wdrożenia (konfiguracja bezpieczeństwa, binarki, kod aplikacji, klucze), wykluczaj dane i logi, łącz z procesem zmian, mierz liczbę zgłoszeń tygodniowo."
+    },
+    {
+      "prompt": "Atakujący przywrócił mtime JAR-a (touch -r). Dlaczego FIM go wykrył i jak zaprojektować regułę odporną na podrabianie atrybutów?",
+      "hint": "ctime, i-węzeł, hash; czego nie da się podrobić.",
+      "solution": "mtime i atime można ustawić dowolnie (utimensat), ctime ustawia jądro przy każdej zmianie i-węzła i nie da się go cofnąć bez zmiany zegara; zastąpienie pliku daje nowy i-węzeł; hash zależy od treści. W labie: mtime 1796464971 = jak przed (1796464971), ctime 1796464971 → 1796464992, hash 7d55b592ed50820a… → 7c5357a544c22f98…. Reguła odporna: zawsze hash (SHA-256) + ctime + i-węzeł + uprawnienia + właściciel; mtime traktuj jako informację, nie dowód. Dodatkowo porównuj z hashem artefaktu spoza hosta."
+    },
+    {
+      "prompt": "Napisz zestaw zapytań osquery (harmonogram osqueryd) do FIM serwera aplikacji Java i opisz, jak wyniki trafią do SIEM.",
+      "hint": "file_events, hash, users, listening_ports, process_envs.",
+      "solution": "file_paths: {app: ['/opt/app/%%'], identity: ['/etc/passwd','/etc/shadow','/etc/group','/etc/sudoers.d/%%'], systemd: ['/etc/systemd/system/%%']}\nschedule:\n fim_events: SELECT target_path, action, sha256, uid FROM file_events;  (co 60 s)\n jar_hash: SELECT path, sha256 FROM hash WHERE path LIKE '/opt/app/%.jar';  (co 300 s, porównanie z repozytorium w SIEM)\n users: SELECT username, uid, shell FROM users;  (różnicowo)\n listening: SELECT lp.port, p.name, p.uid FROM listening_ports lp JOIN processes p USING (pid);\n jvm_env: SELECT pid, key, value FROM process_envs WHERE key IN ('JAVA_TOOL_OPTIONS','LD_PRELOAD');\nWyniki różnicowe (added/removed) idą do logu JSON lub przez TLS do menedżera (Fleet), stamtąd do SIEM; reguły SIEM alarmują na added w identity/app i nowe porty. Agent potrzebuje uprawnień (w labie CAP_SYS_PTRACE)."
+    },
+    {
+      "prompt": "Zaprojektuj powiązanie FIM z potokiem wdrożeń aplikacji Java tak, by wdrożenie nie dawało alarmów, a podmiana poza potokiem — tak.",
+      "hint": "Hash artefaktu, aktualizacja bazy, ticket.",
+      "solution": "1) Build: app.jar → SHA-256 i podpis w repozytorium artefaktów (lab: 7d55b592ed50820a…), SBOM. 2) Wdrożenie (Ansible/CD): pobiera artefakt, weryfikuje hash/podpis, instaluje, aktualizuje bazę FIM (aide --update lub oczekiwany hash w SIEM) z identyfikatorem wdrożenia. 3) SIEM: zmiana /opt/app/*.jar → sprawdzenie, czy w oknie było wdrożenie z tym hashem; jeśli nie albo hash ≠ repozytorium → alert wysokiej ważności. 4) Zmiany ręczne zabronione (dostęp tylko przez potok). W labie podmiana miała hash 7c5357a544c22f98… spoza repozytorium → alert."
+    },
+    {
+      "prompt": "Lista wpisów JAR przed: META-INF/, META-INF/MANIFEST.MF, App.class; po: META-INF/, META-INF/MANIFEST.MF, App.class, Updater.class. Jak zbadać podmieniony JAR bez uruchamiania go?",
+      "hint": "unzip -l, javap, hash klas, strings.",
+      "solution": "1) Zabezpiecz kopię (hash, stat). 2) unzip -l — nowe wpisy (Updater.class). 3) unzip -p app.jar Updater.class > U.class; javap -c -p U.class — kod bajtowy bez uruchamiania; strings — stałe (w labie adres 203.0.113.50). 4) Porównaj hashe pozostałych klas z artefaktem (czy App.class też zmieniony). 5) MANIFEST: Main-Class, Premain-Class/Agent-Class (agent!), Class-Path. 6) Skan antywirusowy/YARA. 7) Ustal, jak klasa jest ładowana (statyczny inicjalizator, SPI w META-INF/services, zmieniony Main-Class)."
+    },
+    {
+      "prompt": "FIM wykrył zmianę /etc/sudoers.d/90-monitor o konkretnej godzinie. Jakie inne źródła połączysz, by ustalić „kto i jak”?",
+      "hint": "auditd, eBPF, auth.log, osquery.",
+      "solution": "auditd: -w /etc/sudoers.d -p wa (19/03) — rekord z auid, uid, exe i sesją (kto naprawdę). eBPF/Falco (19/04): proces, kontener, rodzic. auth.log/journal z kolektora (19/02): kto był zalogowany i skąd (Accepted …), polecenia sudo. osquery: users (nowe konto svc-monitor uid 1002), last/logged_in_users, procesy i porty (python3 na 4444 jako uid 1002). Korelacja po czasie z FIM daje łańcuch: logowanie → useradd → sudoers → nasłuch."
+    },
+    {
+      "prompt": "Porównaj FIM okresowy (AIDE z crona) z ciągłym (osquery file_events, Wazuh realtime) — kiedy który?",
+      "hint": "Opóźnienie, koszt, kompletność.",
+      "solution": "Okresowy: pełne porównanie wszystkich atrybutów i hashy, niezależne od zdarzeń (wykryje zmianę nawet przy wyłączonym agencie zdarzeń), tani w spoczynku, ale opóźnienie = okres (godziny) i koszt I/O przy sprawdzaniu. Ciągły: zdarzenia natychmiast (w labie file_events: DELETED, MOVED_TO, ATTRIBUTES_MODIFIED, UPDATED, ATTRIBUTES_MODIFIED dla app.jar), dobre do alertów, ale inotify ma limity (liczba watchy), może gubić zdarzenia przy przeciążeniu i nie widzi zmian przy wyłączonym agencie. Praktyka: ciągły dla ścieżek krytycznych + okresowy pełny skan jako kontrola kompletności (i dowód dla audytu)."
+    },
+    {
+      "prompt": "Atakujący z rootem wie, że działa AIDE. Jakie ma możliwości i jak się przed nimi bronić?",
+      "hint": "Baza, binarka, konfiguracja, harmonogram.",
+      "solution": "Możliwości: aide --update (zalegalizowanie zmian), podmiana bazy lub binarki aide, edycja aide.conf (wykluczenie ścieżki), wyłączenie crona, zmiana tylko plików spoza monitorowanych ścieżek, działanie wyłącznie w pamięci. Obrona: baza poza hostem i tylko do odczytu (porównanie z kopią z zewnątrz), uruchamianie sprawdzenia z zaufanego nośnika lub z zewnątrz (skan obrazu dysku), FIM na samej konfiguracji i binarce FIM, alert na brak raportu (cisza), drugie niezależne źródło (osquery/EDR/auditd), wysyłanie wyników na bieżąco do SIEM."
+    },
+    {
+      "prompt": "Przygotuj listę ścieżek FIM (10 pozycji) dla serwera z aplikacją Spring Boot na JDK 21 pod systemd.",
+      "hint": "System, bezpieczeństwo, aplikacja, JDK, klucze.",
+      "solution": "1) /etc/passwd, shadow, group, gshadow. 2) /etc/sudoers, /etc/sudoers.d. 3) /etc/ssh, /root/.ssh, authorized_keys kont ludzi. 4) /etc/pam.d, /etc/ld.so.preload, /etc/ld.so.conf.d. 5) /etc/cron*, /var/spool/cron. 6) /etc/systemd/system (w tym jednostka aplikacji i JAVA_TOOL_OPTIONS). 7) /opt/app (JAR, konfiguracja — bez katalogu danych/uploadów). 8) Katalog JDK: bin/, lib/ (w tym lib/security/cacerts i java.security). 9) /usr/local/bin, /usr/local/sbin (+ weryfikacja pakietów dla /usr/bin). 10) /etc/hosts, /etc/resolv.conf (przekierowanie ruchu). Wykluczenia: /var/log, /var/cache, /tmp, katalogi danych."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "app.jar z innym hashem, ale tym samym mtime — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podmiana JAR z timestompingiem",
+        "B": "Tylne drzwi / usługa atakującego",
+        "C": "Nowe konto",
+        "D": "Eskalacja/trwałość przez sudo"
+      },
+      "correct": "A",
+      "explanation": "Lab: app.jar.",
+      "code": "AIDE: f > ... .ci.H dla /opt/app/app.jar."
+    },
+    {
+      "question": "app.jar z innym hashem, ale tym samym mtime — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "osquery users (svc-monitor uid 1002)",
+        "B": "Treść pliku, kto utworzył (auditd)",
+        "C": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "D": "Proces, użytkownik, połączenia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: app.jar.",
+      "code": "AIDE: f > ... .ci.H dla /opt/app/app.jar."
+    },
+    {
+      "question": "app.jar z innym hashem, ale tym samym mtime — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, alert wysokiej ważności",
+        "B": "Usunięcie konta, przegląd logowań",
+        "C": "Zabicie procesu, blokada portu, analiza",
+        "D": "Przywrócenie z repozytorium, dochodzenie wejścia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: app.jar.",
+      "code": "AIDE: f > ... .ci.H dla /opt/app/app.jar."
+    },
+    {
+      "question": "Nowy plik /etc/sudoers.d/90-monitor — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowe konto",
+        "B": "Eskalacja/trwałość przez sudo",
+        "C": "Tylne drzwi / usługa atakującego",
+        "D": "Podmiana JAR z timestompingiem"
+      },
+      "correct": "B",
+      "explanation": "Lab: sudoers.",
+      "code": "AIDE added, osquery SUDO added."
+    },
+    {
+      "question": "Nowy plik /etc/sudoers.d/90-monitor — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Proces, użytkownik, połączenia",
+        "B": "osquery users (svc-monitor uid 1002)",
+        "C": "Treść pliku, kto utworzył (auditd)",
+        "D": "Porównanie z hashem artefaktu, lista wpisów JAR"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: sudoers.",
+      "code": "AIDE added, osquery SUDO added."
+    },
+    {
+      "question": "Nowy plik /etc/sudoers.d/90-monitor — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, alert wysokiej ważności",
+        "B": "Zabicie procesu, blokada portu, analiza",
+        "C": "Usunięcie konta, przegląd logowań",
+        "D": "Przywrócenie z repozytorium, dochodzenie wejścia"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: sudoers.",
+      "code": "AIDE added, osquery SUDO added."
+    },
+    {
+      "question": "Zmienione passwd, shadow, group — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tylne drzwi / usługa atakującego",
+        "B": "Nowe konto",
+        "C": "Podmiana JAR z timestompingiem",
+        "D": "Eskalacja/trwałość przez sudo"
+      },
+      "correct": "B",
+      "explanation": "Lab: konto.",
+      "code": "AIDE: m c i H dla trzech plików."
+    },
+    {
+      "question": "Zmienione passwd, shadow, group — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "B": "Treść pliku, kto utworzył (auditd)",
+        "C": "Proces, użytkownik, połączenia",
+        "D": "osquery users (svc-monitor uid 1002)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: konto.",
+      "code": "AIDE: m c i H dla trzech plików."
+    },
+    {
+      "question": "Zmienione passwd, shadow, group — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "B": "Zabicie procesu, blokada portu, analiza",
+        "C": "Usunięcie konta, przegląd logowań",
+        "D": "Usunięcie, alert wysokiej ważności"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: konto.",
+      "code": "AIDE: m c i H dla trzech plików."
+    },
+    {
+      "question": "Nowy nasłuch na 4444 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja/trwałość przez sudo",
+        "B": "Podmiana JAR z timestompingiem",
+        "C": "Nowe konto",
+        "D": "Tylne drzwi / usługa atakującego"
+      },
+      "correct": "D",
+      "explanation": "Lab: port.",
+      "code": "osquery: python3 uid 1002 na 0.0.0.0:4444."
+    },
+    {
+      "question": "Nowy nasłuch na 4444 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "osquery users (svc-monitor uid 1002)",
+        "B": "Proces, użytkownik, połączenia",
+        "C": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "D": "Treść pliku, kto utworzył (auditd)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: port.",
+      "code": "osquery: python3 uid 1002 na 0.0.0.0:4444."
+    },
+    {
+      "question": "Nowy nasłuch na 4444 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zabicie procesu, blokada portu, analiza",
+        "B": "Usunięcie, alert wysokiej ważności",
+        "C": "Usunięcie konta, przegląd logowań",
+        "D": "Przywrócenie z repozytorium, dochodzenie wejścia"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: port.",
+      "code": "osquery: python3 uid 1002 na 0.0.0.0:4444."
+    },
+    {
+      "question": "Zmienione passwd- i shadow- — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skutek uboczny useradd (pliki kopii)",
+        "B": "Podmiana JAR z timestompingiem",
+        "C": "Eskalacja/trwałość przez sudo",
+        "D": "Nowe konto"
+      },
+      "correct": "A",
+      "explanation": "Lab: skutki uboczne.",
+      "code": "Kopie zapasowe w raporcie AIDE."
+    },
+    {
+      "question": "Zmienione passwd- i shadow- — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "B": "Czas zgodny ze zmianą głównego pliku",
+        "C": "osquery users (svc-monitor uid 1002)",
+        "D": "Treść pliku, kto utworzył (auditd)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: skutki uboczne.",
+      "code": "Kopie zapasowe w raporcie AIDE."
+    },
+    {
+      "question": "Zmienione passwd- i shadow- — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd logowań",
+        "B": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "C": "Grupować skutki uboczne z główną zmianą",
+        "D": "Usunięcie, alert wysokiej ważności"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: skutki uboczne.",
+      "code": "Kopie zapasowe w raporcie AIDE."
+    },
+    {
+      "question": "Raport AIDE ma 70+ pozycji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowe konto",
+        "B": "Eskalacja/trwałość przez sudo",
+        "C": "Podmiana JAR z timestompingiem",
+        "D": "Monitorowanie zbyt szerokie"
+      },
+      "correct": "D",
+      "explanation": "Lab: 74.",
+      "code": "Konfiguracja obejmuje /var i /home."
+    },
+    {
+      "question": "Raport AIDE ma 70+ pozycji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść pliku, kto utworzył (auditd)",
+        "B": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "C": "osquery users (svc-monitor uid 1002)",
+        "D": "Rozkład zmian per katalog"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 74.",
+      "code": "Konfiguracja obejmuje /var i /home."
+    },
+    {
+      "question": "Raport AIDE ma 70+ pozycji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wykluczyć logi i cache, ścieżki krytyczne",
+        "B": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "C": "Usunięcie konta, przegląd logowań",
+        "D": "Usunięcie, alert wysokiej ważności"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 74.",
+      "code": "Konfiguracja obejmuje /var i /home."
+    },
+    {
+      "question": "Baza AIDE zaktualizowana w nocy bez wdrożenia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podmiana JAR z timestompingiem",
+        "B": "Nowe konto",
+        "C": "Atakujący „zalegalizował” zmiany",
+        "D": "Eskalacja/trwałość przez sudo"
+      },
+      "correct": "C",
+      "explanation": "Ochrona bazy.",
+      "code": "aide --update w historii roota."
+    },
+    {
+      "question": "Baza AIDE zaktualizowana w nocy bez wdrożenia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść pliku, kto utworzył (auditd)",
+        "B": "Kopia bazy poza hostem",
+        "C": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "D": "osquery users (svc-monitor uid 1002)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ochrona bazy.",
+      "code": "aide --update w historii roota."
+    },
+    {
+      "question": "Baza AIDE zaktualizowana w nocy bez wdrożenia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, alert wysokiej ważności",
+        "B": "Usunięcie konta, przegląd logowań",
+        "C": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "D": "Baza tylko do odczytu, poza hostem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ochrona bazy.",
+      "code": "aide --update w historii roota."
+    },
+    {
+      "question": "Każde wdrożenie wywołuje alarm FIM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak powiązania FIM z procesem zmian",
+        "B": "Nowe konto",
+        "C": "Eskalacja/trwałość przez sudo",
+        "D": "Podmiana JAR z timestompingiem"
+      },
+      "correct": "A",
+      "explanation": "Proces.",
+      "code": "Zespół ignoruje raporty."
+    },
+    {
+      "question": "Każde wdrożenie wywołuje alarm FIM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "osquery users (svc-monitor uid 1002)",
+        "B": "Ticket vs zmiana",
+        "C": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "D": "Treść pliku, kto utworzył (auditd)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Proces.",
+      "code": "Zespół ignoruje raporty."
+    },
+    {
+      "question": "Każde wdrożenie wywołuje alarm FIM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, alert wysokiej ważności",
+        "B": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "C": "Aktualizacja bazy przez potok",
+        "D": "Usunięcie konta, przegląd logowań"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Proces.",
+      "code": "Zespół ignoruje raporty."
+    },
+    {
+      "question": "listening_ports puste w agencie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja/trwałość przez sudo",
+        "B": "Brak CAP_SYS_PTRACE dla agenta",
+        "C": "Podmiana JAR z timestompingiem",
+        "D": "Nowe konto"
+      },
+      "correct": "B",
+      "explanation": "Lab: ptrace.",
+      "code": "osquery nie widzi gniazd innych użytkowników."
+    },
+    {
+      "question": "listening_ports puste w agencie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia kontenera agenta",
+        "B": "osquery users (svc-monitor uid 1002)",
+        "C": "Treść pliku, kto utworzył (auditd)",
+        "D": "Porównanie z hashem artefaktu, lista wpisów JAR"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: ptrace.",
+      "code": "osquery nie widzi gniazd innych użytkowników."
+    },
+    {
+      "question": "listening_ports puste w agencie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, alert wysokiej ważności",
+        "B": "Usunięcie konta, przegląd logowań",
+        "C": "Nadać wymagane uprawnienia, test",
+        "D": "Przywrócenie z repozytorium, dochodzenie wejścia"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: ptrace.",
+      "code": "osquery nie widzi gniazd innych użytkowników."
+    },
+    {
+      "question": "Zmieniony cacerts w JDK — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja/trwałość przez sudo",
+        "B": "Nowe konto",
+        "C": "Podmiana JAR z timestompingiem",
+        "D": "Przygotowanie ataku MITM na TLS z aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Java.",
+      "code": "Nowy certyfikat CA w lib/security/cacerts."
+    },
+    {
+      "question": "Zmieniony cacerts w JDK — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "keytool -list, porównanie z pakietem",
+        "B": "osquery users (svc-monitor uid 1002)",
+        "C": "Treść pliku, kto utworzył (auditd)",
+        "D": "Porównanie z hashem artefaktu, lista wpisów JAR"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "Nowy certyfikat CA w lib/security/cacerts."
+    },
+    {
+      "question": "Zmieniony cacerts w JDK — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, alert wysokiej ważności",
+        "B": "Usunięcie konta, przegląd logowań",
+        "C": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "D": "FIM na katalogu JDK, przywrócenie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "Nowy certyfikat CA w lib/security/cacerts."
+    },
+    {
+      "question": "Nowy JAR w BOOT-INF/lib — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowe konto",
+        "B": "Podmiana JAR z timestompingiem",
+        "C": "Podmieniony/dorzucony kod",
+        "D": "Eskalacja/trwałość przez sudo"
+      },
+      "correct": "C",
+      "explanation": "Java.",
+      "code": "Biblioteka spoza SBOM."
+    },
+    {
+      "question": "Nowy JAR w BOOT-INF/lib — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "B": "SBOM vs zawartość",
+        "C": "osquery users (svc-monitor uid 1002)",
+        "D": "Treść pliku, kto utworzył (auditd)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "Biblioteka spoza SBOM."
+    },
+    {
+      "question": "Nowy JAR w BOOT-INF/lib — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Weryfikacja podpisu i SBOM przy wdrożeniu",
+        "B": "Usunięcie, alert wysokiej ważności",
+        "C": "Usunięcie konta, przegląd logowań",
+        "D": "Przywrócenie z repozytorium, dochodzenie wejścia"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "Biblioteka spoza SBOM."
+    },
+    {
+      "question": "Zmiana jednostki systemd aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja/trwałość przez sudo",
+        "B": "Trwałość przez agenta JVM",
+        "C": "Podmiana JAR z timestompingiem",
+        "D": "Nowe konto"
+      },
+      "correct": "B",
+      "explanation": "Java.",
+      "code": "Dodane JAVA_TOOL_OPTIONS=-javaagent."
+    },
+    {
+      "question": "Zmiana jednostki systemd aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "osquery users (svc-monitor uid 1002)",
+        "B": "Treść pliku, kto utworzył (auditd)",
+        "C": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "D": "FIM na /etc/systemd/system, osquery process_envs"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "Dodane JAVA_TOOL_OPTIONS=-javaagent."
+    },
+    {
+      "question": "Zmiana jednostki systemd aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, alert wysokiej ważności",
+        "B": "Usunięcie konta, przegląd logowań",
+        "C": "Przywrócenie, dochodzenie",
+        "D": "Przywrócenie z repozytorium, dochodzenie wejścia"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "Dodane JAVA_TOOL_OPTIONS=-javaagent."
+    },
+    {
+      "question": "FIM sprawdza raz w tygodniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowe konto",
+        "B": "Podmiana JAR z timestompingiem",
+        "C": "Zbyt rzadkie sprawdzenia",
+        "D": "Eskalacja/trwałość przez sudo"
+      },
+      "correct": "C",
+      "explanation": "Częstotliwość.",
+      "code": "Zmiana sprzed 6 dni wykryta dziś."
+    },
+    {
+      "question": "FIM sprawdza raz w tygodniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "osquery users (svc-monitor uid 1002)",
+        "B": "Treść pliku, kto utworzył (auditd)",
+        "C": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "D": "Harmonogram"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Częstotliwość.",
+      "code": "Zmiana sprzed 6 dni wykryta dziś."
+    },
+    {
+      "question": "FIM sprawdza raz w tygodniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd logowań",
+        "B": "Ciągłe zdarzenia dla ścieżek krytycznych",
+        "C": "Usunięcie, alert wysokiej ważności",
+        "D": "Przywrócenie z repozytorium, dochodzenie wejścia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Częstotliwość.",
+      "code": "Zmiana sprzed 6 dni wykryta dziś."
+    },
+    {
+      "question": "FIM wykrył zmianę, nie wiadomo kto — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "FIM nie daje kontekstu procesu",
+        "B": "Podmiana JAR z timestompingiem",
+        "C": "Eskalacja/trwałość przez sudo",
+        "D": "Nowe konto"
+      },
+      "correct": "A",
+      "explanation": "Korelacja.",
+      "code": "Raport pokazuje plik i czas."
+    },
+    {
+      "question": "FIM wykrył zmianę, nie wiadomo kto — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść pliku, kto utworzył (auditd)",
+        "B": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "C": "auditd/eBPF w tym czasie",
+        "D": "osquery users (svc-monitor uid 1002)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Korelacja.",
+      "code": "Raport pokazuje plik i czas."
+    },
+    {
+      "question": "FIM wykrył zmianę, nie wiadomo kto — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Łączenie źródeł w SIEM",
+        "B": "Usunięcie konta, przegląd logowań",
+        "C": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "D": "Usunięcie, alert wysokiej ważności"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Korelacja.",
+      "code": "Raport pokazuje plik i czas."
+    },
+    {
+      "question": "Hash JAR zgodny z bazą, ale aplikacja złośliwa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podmiana JAR z timestompingiem",
+        "B": "Eskalacja/trwałość przez sudo",
+        "C": "Nowe konto",
+        "D": "Kompromitacja łańcucha dostaw"
+      },
+      "correct": "D",
+      "explanation": "Łańcuch dostaw.",
+      "code": "Złośliwy kod dodany w potoku CI."
+    },
+    {
+      "question": "Hash JAR zgodny z bazą, ale aplikacja złośliwa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "B": "Podpis, SBOM, logi CI",
+        "C": "osquery users (svc-monitor uid 1002)",
+        "D": "Treść pliku, kto utworzył (auditd)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Łańcuch dostaw.",
+      "code": "Złośliwy kod dodany w potoku CI."
+    },
+    {
+      "question": "Hash JAR zgodny z bazą, ale aplikacja złośliwa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd logowań",
+        "B": "Usunięcie, alert wysokiej ważności",
+        "C": "Weryfikacja źródła (SLSA), podpisy",
+        "D": "Przywrócenie z repozytorium, dochodzenie wejścia"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Łańcuch dostaw.",
+      "code": "Złośliwy kod dodany w potoku CI."
+    },
+    {
+      "question": "Kontener z zapisywalnym systemem plików — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nowe konto",
+        "B": "Brak readOnlyRootFilesystem",
+        "C": "Podmiana JAR z timestompingiem",
+        "D": "Eskalacja/trwałość przez sudo"
+      },
+      "correct": "B",
+      "explanation": "Kontenery.",
+      "code": "JAR podmieniony w działającym podzie."
+    },
+    {
+      "question": "Kontener z zapisywalnym systemem plików — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Specyfikacja poda",
+        "B": "Treść pliku, kto utworzył (auditd)",
+        "C": "osquery users (svc-monitor uid 1002)",
+        "D": "Porównanie z hashem artefaktu, lista wpisów JAR"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontenery.",
+      "code": "JAR podmieniony w działającym podzie."
+    },
+    {
+      "question": "Kontener z zapisywalnym systemem plików — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd logowań",
+        "B": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "C": "Usunięcie, alert wysokiej ważności",
+        "D": "Obraz niezmienny, digest, RO filesystem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontenery.",
+      "code": "JAR podmieniony w działającym podzie."
+    },
+    {
+      "question": "Uploady użytkowników w katalogu aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dane w katalogu kodu",
+        "B": "Nowe konto",
+        "C": "Podmiana JAR z timestompingiem",
+        "D": "Eskalacja/trwałość przez sudo"
+      },
+      "correct": "A",
+      "explanation": "Architektura.",
+      "code": "FIM zgłasza setki nowych plików."
+    },
+    {
+      "question": "Uploady użytkowników w katalogu aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść pliku, kto utworzył (auditd)",
+        "B": "osquery users (svc-monitor uid 1002)",
+        "C": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "D": "Struktura katalogów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Architektura.",
+      "code": "FIM zgłasza setki nowych plików."
+    },
+    {
+      "question": "Uploady użytkowników w katalogu aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd logowań",
+        "B": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "C": "Oddzielić dane od kodu, wykluczyć katalog danych",
+        "D": "Usunięcie, alert wysokiej ważności"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Architektura.",
+      "code": "FIM zgłasza setki nowych plików."
+    },
+    {
+      "question": "Zmiana uprawnień binarki bez zmiany treści — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja/trwałość przez sudo",
+        "B": "Np. dodany SUID",
+        "C": "Nowe konto",
+        "D": "Podmiana JAR z timestompingiem"
+      },
+      "correct": "B",
+      "explanation": "Uprawnienia.",
+      "code": "AIDE: tylko flaga p i c."
+    },
+    {
+      "question": "Zmiana uprawnień binarki bez zmiany treści — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "stat, porównanie z bazą SUID (19/01)",
+        "B": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "C": "Treść pliku, kto utworzył (auditd)",
+        "D": "osquery users (svc-monitor uid 1002)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Uprawnienia.",
+      "code": "AIDE: tylko flaga p i c."
+    },
+    {
+      "question": "Zmiana uprawnień binarki bez zmiany treści — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, alert wysokiej ważności",
+        "B": "Przywrócenie, dochodzenie",
+        "C": "Usunięcie konta, przegląd logowań",
+        "D": "Przywrócenie z repozytorium, dochodzenie wejścia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Uprawnienia.",
+      "code": "AIDE: tylko flaga p i c."
+    },
+    {
+      "question": "Nowe capability na pliku — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja/trwałość przez sudo",
+        "B": "Nowe konto",
+        "C": "Podmiana JAR z timestompingiem",
+        "D": "Ukryta eskalacja"
+      },
+      "correct": "D",
+      "explanation": "Capabilities.",
+      "code": "getcap pokazuje cap_setuid na binarce."
+    },
+    {
+      "question": "Nowe capability na pliku — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "B": "osquery users (svc-monitor uid 1002)",
+        "C": "FIM z xattrs, getcap",
+        "D": "Treść pliku, kto utworzył (auditd)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Capabilities.",
+      "code": "getcap pokazuje cap_setuid na binarce."
+    },
+    {
+      "question": "Nowe capability na pliku — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "B": "Usunięcie konta, przegląd logowań",
+        "C": "Usunięcie, monitorowanie xattr",
+        "D": "Usunięcie, alert wysokiej ważności"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Capabilities.",
+      "code": "getcap pokazuje cap_setuid na binarce."
+    },
+    {
+      "question": "PCI DSS audyt pyta o FIM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niezgodność z wymaganiem 11.5",
+        "B": "Nowe konto",
+        "C": "Podmiana JAR z timestompingiem",
+        "D": "Eskalacja/trwałość przez sudo"
+      },
+      "correct": "A",
+      "explanation": "Zgodność.",
+      "code": "Brak dowodów monitorowania plików krytycznych."
+    },
+    {
+      "question": "PCI DSS audyt pyta o FIM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z hashem artefaktu, lista wpisów JAR",
+        "B": "Konfiguracja, raporty, alerty",
+        "C": "Treść pliku, kto utworzył (auditd)",
+        "D": "osquery users (svc-monitor uid 1002)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zgodność.",
+      "code": "Brak dowodów monitorowania plików krytycznych."
+    },
+    {
+      "question": "PCI DSS audyt pyta o FIM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przywrócenie z repozytorium, dochodzenie wejścia",
+        "B": "Usunięcie, alert wysokiej ważności",
+        "C": "Usunięcie konta, przegląd logowań",
+        "D": "Wdrożenie FIM z alertowaniem i przeglądem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zgodność.",
+      "code": "Brak dowodów monitorowania plików krytycznych."
+    },
+    {
+      "question": "Co porównuje FIM?",
+      "options": {
+        "A": "Stan plików z bazą (hash, atrybuty)",
+        "B": "Hasła",
+        "C": "Logi aplikacji",
+        "D": "Ruch sieciowy"
+      },
+      "correct": "A",
+      "explanation": "FIM."
+    },
+    {
+      "question": "Które wymaganie PCI DSS dotyczy FIM?",
+      "options": {
+        "A": "3.4",
+        "B": "1.1",
+        "C": "11.5",
+        "D": "8.2"
+      },
+      "correct": "C",
+      "explanation": "Zgodność."
+    },
+    {
+      "question": "Które polecenie tworzy bazę AIDE?",
+      "options": {
+        "A": "aide --update",
+        "B": "aide --init",
+        "C": "aide --list",
+        "D": "aide --check"
+      },
+      "correct": "B",
+      "explanation": "AIDE."
+    },
+    {
+      "question": "Które polecenie porównuje z bazą?",
+      "options": {
+        "A": "aide --init",
+        "B": "aide --clean",
+        "C": "aideinit --remove",
+        "D": "aide --check"
+      },
+      "correct": "D",
+      "explanation": "AIDE."
+    },
+    {
+      "question": "Gdzie przechowywać bazę FIM?",
+      "options": {
+        "A": "Nigdzie",
+        "B": "W /tmp",
+        "C": "Poza hostem, tylko do odczytu",
+        "D": "W katalogu aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Ochrona."
+    },
+    {
+      "question": "Która tabela osquery daje zmiany plików na żywo?",
+      "options": {
+        "A": "users",
+        "B": "file_events",
+        "C": "hash",
+        "D": "os_version"
+      },
+      "correct": "B",
+      "explanation": "osquery."
+    },
+    {
+      "question": "Który atrybut zdradził podmieniony JAR mimo identycznego mtime?",
+      "options": {
+        "A": "ctime, i-węzeł i hash",
+        "B": "nazwa pliku",
+        "C": "mtime",
+        "D": "właściciel"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile pozycji zgłosiła dostrojona AIDE?",
+      "options": {
+        "A": "12",
+        "B": "11",
+        "C": "9",
+        "D": "10"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile pozycji zgłosiła konfiguracja „wszystko”?",
+      "options": {
+        "A": "73",
+        "B": "74",
+        "C": "75",
+        "D": "76"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile zgłoszeń dostrojonej AIDE to sygnały ataku?",
+      "options": {
+        "A": "6",
+        "B": "7",
+        "C": "5",
+        "D": "4"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki port otworzył atakujący w labie?",
+      "options": {
+        "A": "4444",
+        "B": "443",
+        "C": "8080",
+        "D": "22"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakie konto dodał atakujący?",
+      "options": {
+        "A": "root",
+        "B": "deploy",
+        "C": "app",
+        "D": "svc-monitor"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaka klasa pojawiła się w podmienionym JAR?",
+      "options": {
+        "A": "MANIFEST.MF",
+        "B": "Updater.class",
+        "C": "Main.class",
+        "D": "App.class"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czego brakowało agentowi osquery, by widzieć gniazda innych użytkowników?",
+      "options": {
+        "A": "CAP_SYS_PTRACE",
+        "B": "CAP_NET_RAW",
+        "C": "CAP_KILL",
+        "D": "CAP_CHOWN"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zrobić po zatwierdzonym wdrożeniu?",
+      "options": {
+        "A": "Wyłączyć FIM",
+        "B": "Nic",
+        "C": "Usunąć raport",
+        "D": "Zaktualizować bazę (aide --update) przez potok"
+      },
+      "correct": "D",
+      "explanation": "Proces."
+    },
+    {
+      "question": "Dlaczego wykluczać /var/log z FIM?",
+      "options": {
+        "A": "Bo są małe",
+        "B": "Bo są szyfrowane",
+        "C": "Logi zmieniają się stale — chroni je potok do SIEM",
+        "D": "Nie wykluczać"
+      },
+      "correct": "C",
+      "explanation": "Szum."
+    },
+    {
+      "question": "Co daje FIM, a czego nie daje?",
+      "options": {
+        "A": "Wszystko",
+        "B": "Nic",
+        "C": "Co i kiedy, bez „kto” (to auditd/eBPF)",
+        "D": "Tylko „kto”"
+      },
+      "correct": "C",
+      "explanation": "Korelacja."
+    },
+    {
+      "question": "Jak zweryfikować wdrożony JAR?",
+      "options": {
+        "A": "Porównać SHA-256 z repozytorium artefaktów/podpisem",
+        "B": "Po rozmiarze",
+        "C": "Po dacie",
+        "D": "Po nazwie"
+      },
+      "correct": "A",
+      "explanation": "Java."
+    },
+    {
+      "question": "Co uniemożliwia podmianę JAR w działającym kontenerze?",
+      "options": {
+        "A": "Większy limit CPU",
+        "B": "Więcej replik",
+        "C": "Port 443",
+        "D": "readOnlyRootFilesystem"
+      },
+      "correct": "D",
+      "explanation": "Kontenery."
+    },
+    {
+      "question": "Który plik JDK warto objąć FIM ze względu na TLS?",
+      "options": {
+        "A": "release",
+        "B": "lib/security/cacerts",
+        "C": "bin/jshell",
+        "D": "src.zip"
+      },
+      "correct": "B",
+      "explanation": "Java."
+    },
+    {
+      "question": "Ile pozycji to skutki uboczne?",
+      "options": {
+        "A": "5",
+        "B": "6",
+        "C": "7",
+        "D": "4"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Raport dostrojonej AIDE:\nf+++++++++++++++++ /etc/sudoers.d/90-monitor\nf > ... mci.H      /etc/group\nf > ... mc..H      /etc/group-\nf > ... mci.H      /etc/passwd\nf > ... mc..H      /etc/passwd-\nf > ... mci.H      /etc/shadow\nf > ... mc..H      /etc/shadow-\nd = ... mc..       /etc/sudoers.d\nd = ... mc..       /opt/app\nf > ... .ci.H      /opt/app/app.jar\nRozdziel pozycje na sygnały ataku i skutki uboczne, odczytaj flagi app.jar."
+    },
+    {
+      "question": "Co oznacza flaga i w raporcie AIDE?",
+      "options": {
+        "A": "Inne uprawnienia",
+        "B": "Zmieniony rozmiar",
+        "C": "Zmieniony i-węzeł (plik zastąpiony)",
+        "D": "Inny właściciel"
+      },
+      "correct": "C",
+      "explanation": "AIDE.",
+      "code": "Raport dostrojonej AIDE:\nf+++++++++++++++++ /etc/sudoers.d/90-monitor\nf > ... mci.H      /etc/group\nf > ... mc..H      /etc/group-\nf > ... mci.H      /etc/passwd\nf > ... mc..H      /etc/passwd-\nf > ... mci.H      /etc/shadow\nf > ... mc..H      /etc/shadow-\nd = ... mc..       /etc/sudoers.d\nd = ... mc..       /opt/app\nf > ... .ci.H      /opt/app/app.jar\nRozdziel pozycje na sygnały ataku i skutki uboczne, odczytaj flagi app.jar."
+    },
+    {
+      "question": "Jaki odsetek zgłoszeń to sygnały w konfiguracji dostrojonej?",
+      "options": {
+        "A": "1%",
+        "B": "50%",
+        "C": "100%",
+        "D": "7%"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Porównaj konfigurację dostrojoną (10 zgłoszeń) z „wszystko” (74). Policz stosunek sygnału do szumu w obu i zaproponuj zasady doboru ścieżek."
+    },
+    {
+      "question": "Co wykluczyć z FIM?",
+      "options": {
+        "A": "JAR aplikacji",
+        "B": "/etc/passwd",
+        "C": "sudoers",
+        "D": "Logi, cache, dane aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Dobór.",
+      "code": "Porównaj konfigurację dostrojoną (10 zgłoszeń) z „wszystko” (74). Policz stosunek sygnału do szumu w obu i zaproponuj zasady doboru ścieżek."
+    },
+    {
+      "question": "Którego atrybutu nie cofnie touch?",
+      "options": {
+        "A": "ctime",
+        "B": "atime",
+        "C": "nazwa",
+        "D": "mtime"
+      },
+      "correct": "A",
+      "explanation": "Timestomping.",
+      "code": "Atakujący przywrócił mtime JAR-a (touch -r). Dlaczego FIM go wykrył i jak zaprojektować regułę odporną na podrabianie atrybutów?"
+    },
+    {
+      "question": "Najpewniejszy atrybut wykrycia podmiany treści?",
+      "options": {
+        "A": "rozmiar",
+        "B": "mtime",
+        "C": "nazwa",
+        "D": "Hash (SHA-256)"
+      },
+      "correct": "D",
+      "explanation": "FIM.",
+      "code": "Atakujący przywrócił mtime JAR-a (touch -r). Dlaczego FIM go wykrył i jak zaprojektować regułę odporną na podrabianie atrybutów?"
+    },
+    {
+      "question": "Jaki tryb osquery uruchamia harmonogram?",
+      "options": {
+        "A": "osqueryi",
+        "B": "osqueryctl",
+        "C": "osqueryd",
+        "D": "osquery-shell"
+      },
+      "correct": "C",
+      "explanation": "osquery.",
+      "code": "Napisz zestaw zapytań osquery (harmonogram osqueryd) do FIM serwera aplikacji Java i opisz, jak wyniki trafią do SIEM."
+    },
+    {
+      "question": "Jakie wyniki wysyła osqueryd?",
+      "options": {
+        "A": "Tylko błędy",
+        "B": "Różnicowe (added/removed)",
+        "C": "Tylko pełne zrzuty",
+        "D": "Brak"
+      },
+      "correct": "B",
+      "explanation": "osquery.",
+      "code": "Napisz zestaw zapytań osquery (harmonogram osqueryd) do FIM serwera aplikacji Java i opisz, jak wyniki trafią do SIEM."
+    },
+    {
+      "question": "Co SIEM porównuje przy zmianie JAR?",
+      "options": {
+        "A": "Godzinę",
+        "B": "Rozmiar pliku",
+        "C": "Nazwę hosta",
+        "D": "Hash z repozytorium i okno wdrożenia"
+      },
+      "correct": "D",
+      "explanation": "Proces.",
+      "code": "Zaprojektuj powiązanie FIM z potokiem wdrożeń aplikacji Java tak, by wdrożenie nie dawało alarmów, a podmiana poza potokiem — tak."
+    },
+    {
+      "question": "Kto aktualizuje bazę FIM po wdrożeniu?",
+      "options": {
+        "A": "Potok wdrożeniowy",
+        "B": "Administrator ręcznie po alarmie",
+        "C": "Atakujący",
+        "D": "Nikt"
+      },
+      "correct": "A",
+      "explanation": "Proces.",
+      "code": "Zaprojektuj powiązanie FIM z potokiem wdrożeń aplikacji Java tak, by wdrożenie nie dawało alarmów, a podmiana poza potokiem — tak."
+    },
+    {
+      "question": "Które narzędzie JDK pokazuje kod bajtowy?",
+      "options": {
+        "A": "jshell",
+        "B": "javap -c",
+        "C": "jstack",
+        "D": "jcmd"
+      },
+      "correct": "B",
+      "explanation": "Java.",
+      "code": "Lista wpisów JAR przed: META-INF/, META-INF/MANIFEST.MF, App.class; po: META-INF/, META-INF/MANIFEST.MF, App.class, Updater.class. Jak zbadać podmieniony JAR bez uruchamiania go?"
+    },
+    {
+      "question": "Który wpis MANIFEST wskazuje agenta JVM?",
+      "options": {
+        "A": "Created-By",
+        "B": "Implementation-Version",
+        "C": "Premain-Class / Agent-Class",
+        "D": "Name"
+      },
+      "correct": "C",
+      "explanation": "Java.",
+      "code": "Lista wpisów JAR przed: META-INF/, META-INF/MANIFEST.MF, App.class; po: META-INF/, META-INF/MANIFEST.MF, App.class, Updater.class. Jak zbadać podmieniony JAR bez uruchamiania go?"
+    },
+    {
+      "question": "Które źródło daje pierwotnego użytkownika mimo sudo?",
+      "options": {
+        "A": "dpkg",
+        "B": "auditd (auid)",
+        "C": "AIDE",
+        "D": "FIM"
+      },
+      "correct": "B",
+      "explanation": "Korelacja.",
+      "code": "FIM wykrył zmianę /etc/sudoers.d/90-monitor o konkretnej godzinie. Jakie inne źródła połączysz, by ustalić „kto i jak”?"
+    },
+    {
+      "question": "Co FIM sam w sobie podaje?",
+      "options": {
+        "A": "Hasło",
+        "B": "Adres IP",
+        "C": "Kto i jakim procesem",
+        "D": "Co się zmieniło i kiedy"
+      },
+      "correct": "D",
+      "explanation": "FIM.",
+      "code": "FIM wykrył zmianę /etc/sudoers.d/90-monitor o konkretnej godzinie. Jakie inne źródła połączysz, by ustalić „kto i jak”?"
+    },
+    {
+      "question": "Zaleta FIM ciągłego?",
+      "options": {
+        "A": "Natychmiastowe alerty",
+        "B": "Brak kosztów",
+        "C": "Pełny hash wszystkiego co godzinę",
+        "D": "Brak agenta"
+      },
+      "correct": "A",
+      "explanation": "Porównanie.",
+      "code": "Porównaj FIM okresowy (AIDE z crona) z ciągłym (osquery file_events, Wazuh realtime) — kiedy który?"
+    },
+    {
+      "question": "Zaleta pełnego skanu okresowego?",
+      "options": {
+        "A": "Brak I/O",
+        "B": "Brak opóźnienia",
+        "C": "Kompletność niezależna od zdarzeń",
+        "D": "Kontekst procesu"
+      },
+      "correct": "C",
+      "explanation": "Porównanie.",
+      "code": "Porównaj FIM okresowy (AIDE z crona) z ciągłym (osquery file_events, Wazuh realtime) — kiedy który?"
+    },
+    {
+      "question": "Najważniejsza ochrona bazy FIM?",
+      "options": {
+        "A": "Kopia poza hostem, tylko do odczytu",
+        "B": "Większy dysk",
+        "C": "Ukryta nazwa",
+        "D": "Kompresja"
+      },
+      "correct": "A",
+      "explanation": "Ochrona.",
+      "code": "Atakujący z rootem wie, że działa AIDE. Jakie ma możliwości i jak się przed nimi bronić?"
+    },
+    {
+      "question": "Co oznacza brak raportu FIM?",
+      "options": {
+        "A": "Wyłączony serwer zawsze",
+        "B": "Sygnał do sprawdzenia (cisza)",
+        "C": "Wszystko w porządku",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Monitoring.",
+      "code": "Atakujący z rootem wie, że działa AIDE. Jakie ma możliwości i jak się przed nimi bronić?"
+    },
+    {
+      "question": "Który plik JDK chronić ze względu na zaufane CA?",
+      "options": {
+        "A": "lib/src.zip",
+        "B": "bin/java tylko",
+        "C": "release",
+        "D": "lib/security/cacerts"
+      },
+      "correct": "D",
+      "explanation": "Java.",
+      "code": "Przygotuj listę ścieżek FIM (10 pozycji) dla serwera z aplikacją Spring Boot na JDK 21 pod systemd."
+    },
+    {
+      "question": "Czego NIE obejmować FIM-em?",
+      "options": {
+        "A": "authorized_keys",
+        "B": "JAR aplikacji",
+        "C": "Katalogu uploadów i logów",
+        "D": "sudoers"
+      },
+      "correct": "C",
+      "explanation": "Dobór.",
+      "code": "Przygotuj listę ścieżek FIM (10 pozycji) dla serwera z aplikacją Spring Boot na JDK 21 pod systemd."
+    }
+  ]
 }
