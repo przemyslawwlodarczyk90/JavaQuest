@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Logi Linuksa: pierwsze źródło prawdy obrońcy",
+      "body": "Na serwerze Linux z aplikacją Java każde logowanie SSH, każde sudo, każdy restart usługi i błąd jądra zostawia wpis w logach systemowych. Problem w tym, że logi leżące na serwerze należą do każdego, kto zdobędzie roota — atakujący zaczyna od ich wyczyszczenia. Ta lekcja porządkuje mapę logów (journald, rsyslog, /var/log/auth.log lub secure, wtmp/btmp), składnię syslogu (facility i severity), wzorce wpisów SSH i sudo, a w labie buduje to, czego wymaga każdy SOC: przekazywanie logów przez TLS do centralnego kolektora i wykrywanie ataków na SSH w danych, których atakujący już nie skasuje. Lab: 199 zdarzeń dotarło do kolektora, 4 reguły wykryły atak słownikowy, password spray, udane logowanie po serii błędów i próbę sudo — a lokalny auth.log wyczyszczony do zera niczego nie zmienił.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Mapa logów: journald, rsyslog i pliki",
+      "body": "systemd-journald zbiera komunikaty z jądra, stdout/stderr usług systemd, syslog() i własnego API; przechowuje je w binarnym dzienniku (/var/log/journal przy Storage=persistent, inaczej /run — znika po restarcie) z polami strukturalnymi (_PID, _UID, _SYSTEMD_UNIT, _COMM). Odczyt: journalctl -u app.service, -p warning, --since, -o json, _UID=1000. rsyslog (lub syslog-ng) czyta z /dev/log lub z journald (imjournal) i zapisuje pliki tekstowe według reguł facility.severity: Debian/Ubuntu — /var/log/auth.log (logowania, sudo, sshd), syslog, kern.log; RHEL/Fedora — /var/log/secure, messages. Osobno: audit.log (auditd, 19/03), wtmp (udane logowania — last), btmp (nieudane — lastb, tylko root), lastlog (ostatnie logowanie każdego konta). Logi aplikacji Java: zwykle stdout → journald (usługa systemd) lub stdout kontenera, albo pliki Logback.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Dziennik pokładowy i czarna skrzynka",
+      "body": "Logi na serwerze to dziennik pokładowy prowadzony na mostku — pełny, ale w rękach tego, kto przejmie mostek. Przekazywanie do kolektora to czarna skrzynka: kopia zapisywana na bieżąco w miejscu, do którego załoga (ani porywacz) nie ma dostępu. TLS to plombowany kabel do skrzynki — nikt po drodze nie podsłucha ani nie podmieni zapisu, a certyfikaty gwarantują, że skrzynka przyjmuje dane tylko z tego statku. Kolejka dyskowa to bufor na czas, gdy łączność ze skrzynką padnie — zapisy nie przepadną, tylko poczekają.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: atak na SSH oczami kolektora",
+      "body": "Kolektor (rsyslog z TLS na 6514) zebrał 199 zdarzeń z srv-app01 (sshd 184, useradd 6, sudo 4, chpasswd 3, root 2). Wpisy sshd: Failed password 36, Invalid user 25, Accepted 3. Per źródło:\n127.0.0.10: porażki 1, Invalid user 0, różne loginy 1, istniejące konta 1, sukcesy alice\n127.0.0.66: porażki 30, Invalid user 25, różne loginy 6, istniejące konta 1, sukcesy —\n127.0.0.77: porażki 5, Invalid user 0, różne loginy 3, istniejące konta 3, sukcesy bob\n\nAlerty:\nssh_dictionary: ip=127.0.0.66, porazki=30, loginy=6\nssh_spray: ip=127.0.0.77, konta=3, porazki=5\nssh_success_after_failures: ip=127.0.0.77, konto=bob, porazki_przed=4\nsudo_not_in_sudoers: konto=bob, msg=bob : user NOT in sudoers ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/id\n\nLegalny użytkownik (127.0.0.10, jedna literówka) nie dał alertu. Lokalny auth.log miał 198 wierszy, po wyczyszczeniu przez „atakującego” 0 — kolektor zachował wszystko (all.jsonl 199, srv-app01/chpasswd.log 3, srv-app01/root.log 2, srv-app01/sshd.log 184, srv-app01/sudo.log 4, srv-app01/useradd.log 6).",
+      "code": null,
+      "image": "netsec/ns19-02-1.svg",
+      "imageAlt": "Lab: atak na SSH w danych kolektora. 127.0.0.66: słownikowy: 30 porażek: 6 loginów, Invalid user: alert: ssh_dictionary. 127.0.0.77: spray: 3 konta: 4 porażki → Accepted bob: alerty: spray, sukces. Po przejęciu: bob: sudo id: user NOT in sudoers: alert: sudo. Legalna literówka (127.0.0.10) bez alertu; liczy się sukces po porażkach."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Składnia syslog: facility, severity, wpisy SSH i sudo",
+      "body": "Każdy komunikat syslog ma facility (źródło: kern, user, mail, daemon, auth, authpriv, cron, local0–7) i severity 0–7 (emerg, alert, crit, err, warning, notice, info, debug). Reguła rsyslog „auth,authpriv.* /var/log/auth.log” wybiera po obu.",
+      "code": "# rozkład w kolektorze (lab): auth.info 108, authpriv.notice 65, authpriv.info 12, authpriv.err 7, authpriv.debug 3, auth.notice 1, daemon.err 1, authpriv.crit 1, authpriv.alert 1\n\n# wzorce sshd (OpenSSH)\nFailed password for alice from 127.0.0.10 port 50635 ssh2          # złe hasło, konto istnieje\nInvalid user oracle from 127.0.0.66 port 37999                      # konto nie istnieje\nFailed password for invalid user oracle from 127.0.0.66 port ...    # ...i próba hasła\nAccepted password for bob from 127.0.0.77 port ... ssh2             # sukces (password/publickey)\n# sudo\nbob : user NOT in sudoers ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/id\n\n# szybkie zapytania na serwerze\njournalctl -u ssh --since '1 hour ago' | grep -E 'Failed|Invalid|Accepted'\ngrep 'Failed password' /var/log/auth.log | awk '{print $(NF-3)}' | sort | uniq -c | sort -rn\nlastb -w | head      # nieudane logowania z btmp (lab: 40 wpisów)\nlast -w              # udane logowania z wtmp"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: rsyslog z TLS do kolektora",
+      "body": "Serwer przekazuje auth/authpriv i wszystko od warning wzwyż; wzajemne uwierzytelnienie certyfikatami (x509/name) i kolejka dyskowa. Kolektor zapisuje pliki per host/program oraz JSONL dla analizy.",
+      "code": "# serwer: /etc/rsyslog.d/90-forward.conf\nif ($syslogfacility-text == \"auth\" or $syslogfacility-text == \"authpriv\" or $syslogseverity <= 4) then {\n  action(type=\"omfwd\" target=\"siem.lab\" port=\"6514\" protocol=\"tcp\"\n         StreamDriver=\"gtls\" StreamDriverMode=\"1\" StreamDriverAuthMode=\"x509/name\"\n         StreamDriverPermittedPeers=\"collector.lab\"\n         queue.type=\"LinkedList\" queue.filename=\"fwd_siem\" queue.saveOnShutdown=\"on\"\n         action.resumeRetryCount=\"-1\")\n}\n# kolektor: imtcp z gtls, PermittedPeer=[\"srv-app01.lab\"], plik per %HOSTNAME%/%PROGRAMNAME%\n\n# test filtra (logger):\nsrv-app01 auth.notice root: lab19: test auth.notice (do SIEM)\nsrv-app01 daemon.err root: lab19: test daemon.err (do SIEM — severity <= warning)\n# user.info nie dotarł — zgodnie z regułą\n\n# tcpdump na porcie 6514: 331 pakietów, wystąpień 'Failed password' w tekście jawnym: 0",
+      "image": "netsec/ns19-02-2.svg",
+      "imageAlt": "Przekazywanie logów do SIEM. Serwer: sshd, sudo → /dev/log: rsyslog: auth.log: filtr: auth + warning. Transport: TCP 6514 + TLS: wzajemne x509/name: kolejka dyskowa. Kolektor: 199 zdarzeń: pliki per host/program: JSONL → detekcje. W ruchu do SIEM: 0 wystąpień tekstu jawnego."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Centralne logowanie krok po kroku",
+      "body": "1. Ustal, co zbierać: auth/authpriv (SSH, sudo, PAM), kern, wszystko od warning, journald usług aplikacji, audit.log (19/03).\n2. Lokalnie: journald Storage=persistent, limity (SystemMaxUse), rsyslog z czasem RFC 3339 i strefą (spójne znaczniki czasu, NTP — 08/09).\n3. Transport: TCP + TLS (port 6514, RFC 5425), wzajemne uwierzytelnienie certyfikatami, kolejka dyskowa i ponawianie — UDP 514 traci wpisy i jest jawny.\n4. Kolektor: rsyslog/syslog-ng/Fluent Bit/Vector/agent SIEM (Wazuh, Elastic Agent, Azure Monitor Agent → Syslog w Sentinelu 18/10, Splunk UF).\n5. Normalizacja: parsowanie do pól (host, program, użytkownik, IP) — JSON.\n6. Detekcje: reguły na wzorce (jak w labie) i korelacja z innymi źródłami.\n7. Ochrona: logi na kolektorze tylko do odczytu dla administratorów serwerów (rozdział obowiązków), retencja wg polityki/regulacji, WORM lub podpisy dla dowodów.\n8. Monitoring zdrowia: alert, gdy host przestał przysyłać logi — cisza też jest sygnałem.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Atak słownikowy, brute force i password spray w logach",
+      "body": "Brute force: wiele haseł na JEDNO konto — w logach seria Failed password dla tego samego loginu z jednego IP. Atak słownikowy: popularne loginy (root, admin, oracle, test, ubuntu, postgres) × popularne hasła — dużo „Invalid user” (konta nie istnieją); w labie 127.0.0.66: 30 porażek na 6 loginach. Password spray: jedno-dwa popularne hasła na wiele ISTNIEJĄCYCH kont, mało prób na konto (omija blokadę) — w labie 127.0.0.77: 3 istniejące konta, 5 porażek, potem sukces na bob (hasło sezonowe Wiosna2026!). Credential stuffing: pary login/hasło z wycieków — mało porażek, wysoki odsetek sukcesu. Najważniejszy sygnał to nie liczba porażek, tylko SUKCES po porażkach z tego samego źródła (4 porażki przed sukcesem bob) i to, co konto robi potem (sudo bez uprawnień).",
+      "code": null,
+      "image": "netsec/ns19-02-3.svg",
+      "imageAlt": "Rodzaje ataków na hasła w logach. Brute force: jedno konto: wiele haseł: Failed password ×N. Słownikowy: popularne loginy: popularne hasła: Invalid user. Spray: wiele kont: 1-2 hasła: mało prób/konto. Każdy wymaga innej agregacji: po koncie, po IP, po liczbie kont."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Obrona SSH, której ślady widać w logach",
+      "body": "Klucze zamiast haseł (PasswordAuthentication no) — w labie hasła były włączone celowo; przy kluczach atak słownikowy kończy się na „Connection closed … [preauth]”. PermitRootLogin no (root w labie dostał tylko Failed password). AllowUsers/AllowGroups, MFA (pam_u2f, pam_google_authenticator) lub certyfikaty SSH (17/08), dostęp tylko przez VPN/bastion/Zero Trust (np. SSH przez IAP/SSM). fail2ban lub sshguard czytają auth.log/journald i blokują IP po N porażkach; OpenSSH 9.8+ ma wbudowane PerSourcePenalties. MaxAuthTries, LoginGraceTime, MaxStartups ograniczają tempo. Blokada konta po błędach: pam_faillock (uwaga — spray celowo jej unika, a blokada może być użyta do DoS kont). Wszystkie te mechanizmy logują swoje decyzje — ich wpisy też trafiają do SIEM.",
+      "code": null,
+      "image": "netsec/ns19-02-4.svg",
+      "imageAlt": "Obrona SSH widoczna w logach. Uwierzytelnienie: klucze, nie hasła: PermitRootLogin no: MFA / certyfikaty SSH. Tempo: fail2ban / sshguard: MaxAuthTries: PerSourcePenalties. Dostęp: bastion / VPN: AllowGroups: logi do SIEM. Każda decyzja mechanizmu obrony też jest wpisem w logu."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki logowania w Linuksie",
+      "body": "journald bez Storage=persistent — po restarcie logi znikają (w kontenerach i niektórych obrazach to domyślne). Przekazywanie przez UDP 514 — utrata wpisów przy przeciążeniu, tekst jawny (hasła wpisane zamiast loginu lądują w „Invalid user …” i lecą siecią!), łatwe podszycie. Brak kolejki — awaria kolektora = dziura w danych. Różne strefy czasowe i brak NTP — korelacja niemożliwa. Logi tylko lokalnie — atakujący z rootem czyści je (w labie : > /var/log/auth.log, 198 → 0 wierszy) albo edytuje wtmp/btmp. Zbyt szeroki filtr — koszty SIEM (18/10), zbyt wąski — brak authpriv lub kern. Aplikacja Java logująca dane osobowe lub sekrety (17/06) — trafiają do centralnego systemu z szerokim dostępem. Brak alertu na ciszę — wyłączony rsyslog wygląda jak „spokojny dzień”.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Logi aplikacji Java obok logów systemu",
+      "body": "Usługa Spring Boot pod systemd pisze stdout do journald — journalctl -u app.service -o json daje pola _PID, _UID, PRIORITY; Logback może też wysyłać syslog (SyslogAppender, logstash-logback-encoder z JSON i TCP/TLS) lub do OpenTelemetry. Spójność: znacznik czasu w UTC z milisekundami, identyfikator żądania (traceId), użytkownik aplikacji, adres klienta (z X-Forwarded-For tylko od zaufanego proxy — 11/02). Korelacja z logami systemu: ten sam host i czas — np. seria błędów logowania do aplikacji (Spring Security AuthenticationFailureBadCredentialsEvent) z IP, które chwilę wcześniej skanowało SSH. Własne zdarzenia bezpieczeństwa aplikacji (logowanie, zmiana uprawnień, eksport danych) loguj jako osobny strumień „audit” z ustalonym formatem — to wymóg OWASP ASVS V7 i podstawa detekcji nadużyć.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracje, które gubią dowody",
+      "body": "Typowe błędy przekazywania i przechowywania logów.",
+      "code": "# 1) UDP i tekst jawny — utrata i podsłuch\n*.* @siem.lab:514\n\n# 2) TCP bez kolejki — przy awarii kolektora wpisy przepadają\n*.* @@siem.lab:514\n\n# 3) journald ulotny (domyślnie w wielu obrazach)\n[Journal]\nStorage=volatile\n\n# 4) logi tylko lokalnie — atakujący z rootem:\n: > /var/log/auth.log      # w labie: 198 → 0 wierszy lokalnie\n\n# 5) alert tylko na „Failed password” — 100 alertów/h, przeoczony sukces po porażkach"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Detekcje z labu",
+      "body": "Reguły działające na danych kolektora — po źródle (IP), z rozróżnieniem kont istniejących i nieistniejących oraz korelacją sukcesu.",
+      "code": "# ssh_dictionary: >= 10 porażek z IP i są Invalid user\n# ssh_spray: >= 3 istniejące konta z IP, <= 2 próby na konto\n# ssh_success_after_failures: Accepted z IP, które miało >= 3 porażki\n# sudo_not_in_sudoers: 'user NOT in sudoers'\n\nwynik labu:\nssh_dictionary: ip=127.0.0.66, porazki=30, loginy=6\nssh_spray: ip=127.0.0.77, konta=3, porazki=5\nssh_success_after_failures: ip=127.0.0.77, konto=bob, porazki_przed=4\nsudo_not_in_sudoers: konto=bob, msg=bob : user NOT in sudoers ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/id\n\n# odpowiednik w KQL (Sentinel, tabela Syslog):\nSyslog | where ProcessName == 'sshd' and SyslogMessage has 'Failed password'\n| extend ip = extract(@'from (\\S+) port', 1, SyslogMessage)\n| summarize porazki = count(), loginy = dcount(extract(@'for (?:invalid user )?(\\S+)', 1, SyslogMessage)) by ip, bin(TimeGenerated, 15m)\n| where porazki >= 10"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "journald (binarny, strukturalny, journalctl) + rsyslog (pliki tekstowe wg facility.severity): auth.log/secure, syslog/messages, kern.log; wtmp/btmp/lastlog (last, lastb). Severity 0–7 (emerg…debug), facility auth/authpriv dla logowań i sudo. Wzorce: Failed password, Invalid user, Accepted, user NOT in sudoers. Lab: 199 zdarzeń w kolektorze, atak słownikowy (30 porażek, 6 loginów), spray (3 konta) z sukcesem bob po 4 porażkach, sudo bez uprawnień; legalna literówka bez alertu. Przekazuj przez TCP+TLS (6514) z wzajemnym uwierzytelnieniem i kolejką dyskową — lokalny auth.log wyczyszczony do 0, kolektor ma wszystko, a w ruchu 0 wystąpień tekstu jawnego. Egzaminy: Security+ (logi, SIEM), CySA+ (analiza logów), Linux+.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Seria Invalid user z jednego adresu — przygotuj analizę i test poprawki.\n25 wpisów Invalid user (root, admin, oracle…) z 127.0.0.66.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: dictionary.",
+      "solution": "Wniosek: Atak słownikowy na SSH.\nSprawdzenie: Liczba porażek i loginów per IP w oknie.\nOdbiór: Reguła ssh_dictionary, blokada IP, klucze zamiast haseł.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jedno hasło na wiele kont — przygotuj analizę i test poprawki.\nPo 1-2 porażki na alice, bob, deploy z 127.0.0.77.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: spray.",
+      "solution": "Wniosek: Password spray.\nSprawdzenie: Istniejące konta per IP, próby na konto.\nOdbiór: Reguła spray, MFA, zakaz haseł sezonowych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Accepted po serii porażek — przygotuj analizę i test poprawki.\nAccepted password for bob z IP, które miało 4 porażki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: sukces.",
+      "solution": "Wniosek: Prawdopodobne przejęcie konta.\nSprawdzenie: Co konto robiło po zalogowaniu.\nOdbiór: Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "bob : user NOT in sudoers — przygotuj analizę i test poprawki.\nNowo zalogowany bob próbuje sudo id.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: sudo.",
+      "solution": "Wniosek: Rekonesans po przejęciu konta.\nSprawdzenie: Historia poleceń, inne próby eskalacji.\nOdbiór: Izolacja, dochodzenie (19/08).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pusty auth.log na serwerze — przygotuj analizę i test poprawki.\nauth.log ma 0 wierszy, kolektor ma setki wpisów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: wipe.",
+      "solution": "Wniosek: Zacieranie śladów przez atakującego z rootem.\nSprawdzenie: Porównanie z kolektorem, czasy modyfikacji.\nOdbiór: Centralne logi jako źródło prawdy, alert na różnicę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logi lecą UDP 514 — przygotuj analizę i test poprawki.\nKolektor gubi wpisy przy szczytach, ruch jawny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Transport.",
+      "solution": "Wniosek: Brak niezawodności i poufności transportu.\nSprawdzenie: tcpdump, liczniki wpisów.\nOdbiór: TCP + TLS 6514 + kolejka dyskowa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po restarcie brak logów sprzed restartu — przygotuj analizę i test poprawki.\njournalctl -b -1 nic nie pokazuje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. journald.",
+      "solution": "Wniosek: journald ulotny (Storage=volatile/auto bez /var/log/journal).\nSprawdzenie: journald.conf, katalog /var/log/journal.\nOdbiór: Storage=persistent, przekazywanie do SIEM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasło w logu Invalid user — przygotuj analizę i test poprawki.\nInvalid user Haslo123! from …",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Użytkownik wpisał hasło w pole loginu.\nSprawdzenie: Czy log leci jawnie, kto ma dostęp.\nOdbiór: TLS, ograniczenie dostępu, rotacja hasła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Legalna literówka — przygotuj analizę i test poprawki.\nJedno Failed password, potem Accepted z tego samego IP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: legalny.",
+      "solution": "Wniosek: Normalne zachowanie użytkownika.\nSprawdzenie: Próg porażek, kontekst IP.\nOdbiór: Brak alertu poniżej progu (lab: 127.0.0.10).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Host przestał wysyłać logi — przygotuj analizę i test poprawki.\nOd 2 h zero wpisów z srv-app01.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Monitoring.",
+      "solution": "Wniosek: Awaria rsyslog/sieci lub celowe wyłączenie.\nSprawdzenie: Stan usługi, kolejka, połączenie TLS.\nOdbiór: Alert na ciszę, kolejka dyskowa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolektor odrzuca połączenie TLS — przygotuj analizę i test poprawki.\nBłąd uwierzytelnienia peer w logu kolektora.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. TLS.",
+      "solution": "Wniosek: Niezgodny certyfikat/nazwa (x509/name).\nSprawdzenie: CN/SAN certyfikatu, PermittedPeer.\nOdbiór: Poprawny certyfikat, monitoring wygaśnięcia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Znaczniki czasu nie pasują między hostami — przygotuj analizę i test poprawki.\nZdarzenia z dwóch serwerów w złej kolejności.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Czas.",
+      "solution": "Wniosek: Brak NTP lub różne strefy.\nSprawdzenie: chronyc tracking, format czasu.\nOdbiór: NTP, RFC 3339 z UTC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tysiące alertów Failed password — przygotuj analizę i test poprawki.\nReguła na każdy wpis zalewa SOC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Detekcja.",
+      "solution": "Wniosek: Brak agregacji i progów.\nSprawdzenie: Rozkład per IP/konto.\nOdbiór: Agregacja, progi, korelacja sukcesu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "fail2ban blokuje firmowy NAT — przygotuj analizę i test poprawki.\nWielu pracowników za jednym IP zablokowanych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. fail2ban.",
+      "solution": "Wniosek: Próg zbyt niski dla współdzielonego IP.\nSprawdzenie: Źródła porażek.\nOdbiór: Biała lista, klucze SSH, bastion.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Atakujący edytuje wtmp — przygotuj analizę i test poprawki.\nlast nie pokazuje jego logowania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Integralność.",
+      "solution": "Wniosek: Manipulacja lokalnymi plikami logowania.\nSprawdzenie: Porównanie z kolektorem i auditd.\nOdbiór: Centralne logi, auditd na wtmp.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Root loguje się po SSH hasłem — przygotuj analizę i test poprawki.\nAccepted password for root.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SSH.",
+      "solution": "Wniosek: PermitRootLogin yes i hasła.\nSprawdzenie: sshd_config, kto zna hasło.\nOdbiór: PermitRootLogin no, klucze, sudo.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logi aplikacji Java tylko w pliku na dysku — przygotuj analizę i test poprawki.\nIncydent w aplikacji, plik zrotowany i usunięty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Brak przekazywania logów aplikacji.\nSprawdzenie: Konfiguracja Logback, journald.\nOdbiór: stdout → journald → SIEM lub appender TLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dane osobowe w logach SIEM — przygotuj analizę i test poprawki.\nPełne numery PESEL w logach aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RODO.",
+      "solution": "Wniosek: Logowanie nadmiarowych danych.\nSprawdzenie: Przegląd formatów logów.\nOdbiór: Maskowanie (17/06), minimalizacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logowania z nowego kraju — przygotuj analizę i test poprawki.\nAccepted publickey z nietypowej lokalizacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontekst.",
+      "solution": "Wniosek: Możliwy wyciek klucza.\nSprawdzenie: Źródło, klucz (fingerprint), czas.\nOdbiór: Weryfikacja z użytkownikiem, rotacja klucza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolektor pełen danych debug — przygotuj analizę i test poprawki.\nKoszt SIEM rośnie, ważne wpisy giną.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Koszty.",
+      "solution": "Wniosek: Za szeroki filtr przekazywania.\nSprawdzenie: Rozkład facility.severity.\nOdbiór: Filtr: auth/authpriv + warning wzwyż.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dane kolektora per źródło:\n127.0.0.10: porażki 1, Invalid user 0, różne loginy 1, istniejące konta 1, sukcesy alice\n127.0.0.66: porażki 30, Invalid user 25, różne loginy 6, istniejące konta 1, sukcesy —\n127.0.0.77: porażki 5, Invalid user 0, różne loginy 3, istniejące konta 3, sukcesy bob\nSklasyfikuj każde źródło (legalne / słownikowy / spray) i uzasadnij.",
+      "hint": "Invalid user, istniejące konta, próby na konto.",
+      "solution": "127.0.0.10 — legalny: 1 porażka i sukces na własnym koncie (literówka). 127.0.0.66 — atak słownikowy: 30 porażek, 25 Invalid user, 6 popularnych loginów (root jedynym istniejącym). 127.0.0.77 — password spray: 3 istniejące konta, 1-2 próby na konto, sukces na bob → przejęcie."
+    },
+    {
+      "prompt": "Napisz potok poleceń, który z /var/log/auth.log wyliczy liczbę porażek per IP i wskaże IP z sukcesem po porażkach.",
+      "hint": "grep, awk, sort, uniq; dwa przebiegi.",
+      "solution": "# porażki per IP\ngrep 'Failed password' /var/log/auth.log | grep -oE 'from [0-9.]+' | awk '{print $2}' | sort | uniq -c | sort -rn\n# IP z sukcesem\ngrep 'Accepted' /var/log/auth.log | grep -oE 'from [0-9.]+' | awk '{print $2}' | sort -u > ok.txt\n# przecięcie: IP z porażkami >= 3 i sukcesem\ngrep 'Failed password' /var/log/auth.log | grep -oE 'from [0-9.]+' | awk '{print $2}' | sort | uniq -c | awk '$1>=3{print $2}' | grep -Fxf ok.txt\nW labie wynik: 127.0.0.77 (bob). Uwaga: na serwerze po włamaniu użyj kopii z kolektora — lokalny plik mógł zostać wyczyszczony."
+    },
+    {
+      "prompt": "Wyjaśnij regułę przekazywania z labu: auth/authpriv lub severity <= 4. Które z testowych komunikatów (user.info, auth.notice, daemon.err) dotrą i dlaczego?",
+      "hint": "Facility i liczby severity.",
+      "solution": "Warunek: facility auth lub authpriv (wszystkie severity) ALBO severity <= 4 (emerg 0, alert 1, crit 2, err 3, warning 4) z dowolnej facility. auth.notice — dotarło (facility auth). daemon.err — dotarło (err = 3 ≤ 4). user.info — nie (facility user, info = 6). Wynik labu:\n2026-12-05T08:59:16+00:00 srv-app01 auth.notice root: lab19: test auth.notice (do SIEM)\n2026-12-05T08:59:16+00:00 srv-app01 daemon.err root: lab19: test daemon.err (do SIEM — severity <= warning)"
+    },
+    {
+      "prompt": "Uzasadnij wybór TCP + TLS (6514) z wzajemnym uwierzytelnieniem i kolejką dyskową zamiast UDP 514. W labie tcpdump złapał 331 pakietów, a „Failed password” w tekście jawnym wystąpiło 0 razy.",
+      "hint": "Utrata, poufność, autentyczność, dostępność.",
+      "solution": "UDP: brak potwierdzeń (utrata przy przeciążeniu), tekst jawny (podsłuch loginów — w tym haseł wpisanych w pole loginu), brak uwierzytelnienia (każdy może wstrzyknąć fałszywe wpisy). TCP: niezawodność. TLS: poufność i integralność — w labie 0 wystąpień tekstu jawnego w 331 pakietach. Wzajemne x509/name: kolektor przyjmuje tylko znane hosty, serwer wysyła tylko do prawdziwego kolektora (ochrona przed podszyciem). Kolejka dyskowa + resumeRetryCount=-1: przy awarii kolektora wpisy czekają na dysku zamiast przepaść."
+    },
+    {
+      "prompt": "Zaprojektuj reakcję na alert ssh_success_after_failures dla konta bob (IP 127.0.0.77).",
+      "hint": "Weryfikacja, ograniczenie, zakres, przyczyna.",
+      "solution": "1) Potwierdź: sekwencja w kolektorze — porażki na alice/deploy/bob, potem Accepted bob, chwilę później „bob : user NOT in sudoers” (rekonesans). 2) Ograniczenie: zablokuj IP, zabij sesje bob (pkill -u bob / loginctl terminate-user), zablokuj konto (usermod -L, wygaś hasło). 3) Zakres: co bob robił — historia poleceń, auditd (19/03), nowe pliki, ~/.ssh/authorized_keys (19/05), połączenia wychodzące; czy te same dane logowania działają gdzie indziej. 4) Przyczyna: hasło sezonowe (Wiosna2026!) + logowanie hasłem z sieci — wyłączyć PasswordAuthentication, MFA, polityka haseł z listą zakazanych. 5) Detekcja: reguła spraya + sukcesu jako wysoka ważność."
+    },
+    {
+      "prompt": "Porównaj journald i rsyslog: format, przechowywanie, zapytania, przekazywanie. Kiedy używać którego?",
+      "hint": "Binarny/strukturalny vs tekst; imjournal.",
+      "solution": "journald: binarny dziennik z polami (_PID, _UID, _SYSTEMD_UNIT), indeksowane zapytania (journalctl -u, -p, --since, -o json), łapie stdout usług systemd (aplikacje Java!), domyślnie bywa ulotny. rsyslog: pliki tekstowe wg facility.severity, bogate reguły filtrowania i szablony, dojrzałe przekazywanie (TCP/TLS, RELP, kolejki), czyta z journald przez imjournal. Typowo: journald jako lokalne źródło + rsyslog/agent jako przekaźnik do SIEM. Alternatywy: systemd-journal-upload/remote (natywnie), Fluent Bit, Vector, agenci SIEM."
+    },
+    {
+      "prompt": "Lokalny auth.log miał 198 wierszy i został wyczyszczony do 0. Jakie inne miejsca na serwerze i poza nim zachowują ślady logowań i jak wykryć samo czyszczenie?",
+      "hint": "wtmp/btmp/lastlog, journald, auditd, kolektor.",
+      "solution": "Na serwerze: journald (jeśli trwały — osobna kopia), wtmp (last), btmp (lastb — w labie 40 wpisów porażek), lastlog, audit.log (auditd), logi aplikacji. Poza serwerem: kolektor/SIEM (pełna kopia — w labie 199 zdarzeń), logi bastionu/VPN, zapory (połączenia na 22). Wykrycie czyszczenia: nagły spadek rozmiaru pliku, luka w ciągłości (brak wpisów, które kolektor ma), auditd watch na /var/log/auth.log (zapis/truncate przez proces inny niż rsyslogd), alert na różnicę lokalnie vs kolektor, ciszę hosta."
+    },
+    {
+      "prompt": "Zaproponuj zestaw 5 reguł SIEM dla serwerów Linux z aplikacją Java na podstawie labu i lekcji.",
+      "hint": "SSH, sudo, cisza, root, aplikacja.",
+      "solution": "1) ssh_dictionary/brute: ≥10 porażek z IP w 15 min (lab: 30). 2) ssh_spray: ≥3 istniejące konta z IP, ≤2 próby/konto (lab: 3). 3) ssh_success_after_failures: Accepted z IP z ≥3 porażkami — wysoka ważność (lab: bob). 4) sudo_not_in_sudoers lub sudo z nietypowym poleceniem (powłoka, edycja sudoers) — rekonesans/eskalacja. 5) host_silent: brak wpisów z hosta > 30 min. Dodatkowo: Accepted dla root, logowania spoza bastionu, błędy uwierzytelnienia w aplikacji Java z IP atakującego SSH (korelacja)."
+    },
+    {
+      "prompt": "Atakujący wpisuje hasło zamiast loginu: w logu pojawia się „Invalid user Haslo123! from …”. Jakie to ma konsekwencje dla projektowania logowania i dostępu do SIEM?",
+      "hint": "Poufność logów, transport, dostęp, retencja.",
+      "solution": "Logi uwierzytelnienia zawierają przypadkowo sekrety (hasła w polu loginu, tokeny w URL-ach logów aplikacji). Konsekwencje: transport tylko szyfrowany (TLS — w labie 0 tekstu jawnego), dostęp do surowych logów auth ograniczony (RBAC w SIEM, rozdział obowiązków), retencja zgodna z polityką, ewentualne maskowanie w potoku (Fluent Bit/Vector), rotacja hasła, jeśli wpis wskazuje prawdziwe hasło (np. pojawia się tuż przed Accepted dla tego samego IP)."
+    },
+    {
+      "prompt": "Skonfiguruj logowanie usługi Spring Boot tak, by zdarzenia bezpieczeństwa aplikacji trafiały do tego samego SIEM co logi systemu.",
+      "hint": "journald lub appender, JSON, pola, osobny strumień audit.",
+      "solution": "Opcja 1: usługa systemd, logi na stdout w JSON (logstash-logback-encoder), journald → rsyslog imjournal → TLS do kolektora (jak w labie). Opcja 2: Logback SyslogAppender/TCP+TLS lub OpenTelemetry Logs → kolektor. Pola: @timestamp UTC, level, logger, traceId, user, client_ip (z zaufanego proxy), event (np. LOGIN_FAILED, ROLE_CHANGED). Osobny logger „security-audit” z ustalonym schematem; bez haseł, tokenów i pełnych danych osobowych (17/06). Reguły korelacji: błędy logowania w aplikacji + SSH z tego samego IP; sukces po serii porażek w aplikacji (ta sama logika co w labie)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Seria Invalid user z jednego adresu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobne przejęcie konta",
+        "B": "Atak słownikowy na SSH",
+        "C": "Password spray",
+        "D": "Rekonesans po przejęciu konta"
+      },
+      "correct": "B",
+      "explanation": "Lab: dictionary.",
+      "code": "25 wpisów Invalid user (root, admin, oracle…) z 127.0.0.66."
+    },
+    {
+      "question": "Seria Invalid user z jednego adresu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba porażek i loginów per IP w oknie",
+        "B": "Istniejące konta per IP, próby na konto",
+        "C": "Co konto robiło po zalogowaniu",
+        "D": "Historia poleceń, inne próby eskalacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: dictionary.",
+      "code": "25 wpisów Invalid user (root, admin, oracle…) z 127.0.0.66."
+    },
+    {
+      "question": "Seria Invalid user z jednego adresu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja, dochodzenie (19/08)",
+        "B": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "C": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: dictionary.",
+      "code": "25 wpisów Invalid user (root, admin, oracle…) z 127.0.0.66."
+    },
+    {
+      "question": "Jedno hasło na wiele kont — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobne przejęcie konta",
+        "B": "Atak słownikowy na SSH",
+        "C": "Rekonesans po przejęciu konta",
+        "D": "Password spray"
+      },
+      "correct": "D",
+      "explanation": "Lab: spray.",
+      "code": "Po 1-2 porażki na alice, bob, deploy z 127.0.0.77."
+    },
+    {
+      "question": "Jedno hasło na wiele kont — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia poleceń, inne próby eskalacji",
+        "B": "Istniejące konta per IP, próby na konto",
+        "C": "Co konto robiło po zalogowaniu",
+        "D": "Liczba porażek i loginów per IP w oknie"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: spray.",
+      "code": "Po 1-2 porażki na alice, bob, deploy z 127.0.0.77."
+    },
+    {
+      "question": "Jedno hasło na wiele kont — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "B": "Izolacja, dochodzenie (19/08)",
+        "C": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: spray.",
+      "code": "Po 1-2 porażki na alice, bob, deploy z 127.0.0.77."
+    },
+    {
+      "question": "Accepted po serii porażek — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak słownikowy na SSH",
+        "B": "Rekonesans po przejęciu konta",
+        "C": "Password spray",
+        "D": "Prawdopodobne przejęcie konta"
+      },
+      "correct": "D",
+      "explanation": "Lab: sukces.",
+      "code": "Accepted password for bob z IP, które miało 4 porażki."
+    },
+    {
+      "question": "Accepted po serii porażek — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Co konto robiło po zalogowaniu",
+        "B": "Historia poleceń, inne próby eskalacji",
+        "C": "Liczba porażek i loginów per IP w oknie",
+        "D": "Istniejące konta per IP, próby na konto"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: sukces.",
+      "code": "Accepted password for bob z IP, które miało 4 porażki."
+    },
+    {
+      "question": "Accepted po serii porażek — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "B": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "C": "Izolacja, dochodzenie (19/08)",
+        "D": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: sukces.",
+      "code": "Accepted password for bob z IP, które miało 4 porażki."
+    },
+    {
+      "question": "bob : user NOT in sudoers — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobne przejęcie konta",
+        "B": "Atak słownikowy na SSH",
+        "C": "Rekonesans po przejęciu konta",
+        "D": "Password spray"
+      },
+      "correct": "C",
+      "explanation": "Lab: sudo.",
+      "code": "Nowo zalogowany bob próbuje sudo id."
+    },
+    {
+      "question": "bob : user NOT in sudoers — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba porażek i loginów per IP w oknie",
+        "B": "Historia poleceń, inne próby eskalacji",
+        "C": "Istniejące konta per IP, próby na konto",
+        "D": "Co konto robiło po zalogowaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: sudo.",
+      "code": "Nowo zalogowany bob próbuje sudo id."
+    },
+    {
+      "question": "bob : user NOT in sudoers — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "B": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "C": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "D": "Izolacja, dochodzenie (19/08)"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: sudo.",
+      "code": "Nowo zalogowany bob próbuje sudo id."
+    },
+    {
+      "question": "Pusty auth.log na serwerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zacieranie śladów przez atakującego z rootem",
+        "B": "Password spray",
+        "C": "Atak słownikowy na SSH",
+        "D": "Prawdopodobne przejęcie konta"
+      },
+      "correct": "A",
+      "explanation": "Lab: wipe.",
+      "code": "auth.log ma 0 wierszy, kolektor ma setki wpisów."
+    },
+    {
+      "question": "Pusty auth.log na serwerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Co konto robiło po zalogowaniu",
+        "B": "Istniejące konta per IP, próby na konto",
+        "C": "Liczba porażek i loginów per IP w oknie",
+        "D": "Porównanie z kolektorem, czasy modyfikacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: wipe.",
+      "code": "auth.log ma 0 wierszy, kolektor ma setki wpisów."
+    },
+    {
+      "question": "Pusty auth.log na serwerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "B": "Centralne logi jako źródło prawdy, alert na różnicę",
+        "C": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "D": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: wipe.",
+      "code": "auth.log ma 0 wierszy, kolektor ma setki wpisów."
+    },
+    {
+      "question": "Logi lecą UDP 514 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Atak słownikowy na SSH",
+        "C": "Brak niezawodności i poufności transportu",
+        "D": "Prawdopodobne przejęcie konta"
+      },
+      "correct": "C",
+      "explanation": "Transport.",
+      "code": "Kolektor gubi wpisy przy szczytach, ruch jawny."
+    },
+    {
+      "question": "Logi lecą UDP 514 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Co konto robiło po zalogowaniu",
+        "B": "Liczba porażek i loginów per IP w oknie",
+        "C": "tcpdump, liczniki wpisów",
+        "D": "Istniejące konta per IP, próby na konto"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Transport.",
+      "code": "Kolektor gubi wpisy przy szczytach, ruch jawny."
+    },
+    {
+      "question": "Logi lecą UDP 514 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TCP + TLS 6514 + kolejka dyskowa",
+        "B": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "C": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "D": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Transport.",
+      "code": "Kolektor gubi wpisy przy szczytach, ruch jawny."
+    },
+    {
+      "question": "Po restarcie brak logów sprzed restartu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Atak słownikowy na SSH",
+        "C": "Prawdopodobne przejęcie konta",
+        "D": "journald ulotny (Storage=volatile/auto bez /var/log/journal)"
+      },
+      "correct": "D",
+      "explanation": "journald.",
+      "code": "journalctl -b -1 nic nie pokazuje."
+    },
+    {
+      "question": "Po restarcie brak logów sprzed restartu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Co konto robiło po zalogowaniu",
+        "B": "journald.conf, katalog /var/log/journal",
+        "C": "Liczba porażek i loginów per IP w oknie",
+        "D": "Istniejące konta per IP, próby na konto"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. journald.",
+      "code": "journalctl -b -1 nic nie pokazuje."
+    },
+    {
+      "question": "Po restarcie brak logów sprzed restartu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Storage=persistent, przekazywanie do SIEM",
+        "B": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "C": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "D": "Reguła spray, MFA, zakaz haseł sezonowych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. journald.",
+      "code": "journalctl -b -1 nic nie pokazuje."
+    },
+    {
+      "question": "Hasło w logu Invalid user — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak słownikowy na SSH",
+        "B": "Prawdopodobne przejęcie konta",
+        "C": "Użytkownik wpisał hasło w pole loginu",
+        "D": "Password spray"
+      },
+      "correct": "C",
+      "explanation": "Pułapki.",
+      "code": "Invalid user Haslo123! from …"
+    },
+    {
+      "question": "Hasło w logu Invalid user — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Istniejące konta per IP, próby na konto",
+        "B": "Liczba porażek i loginów per IP w oknie",
+        "C": "Co konto robiło po zalogowaniu",
+        "D": "Czy log leci jawnie, kto ma dostęp"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "Invalid user Haslo123! from …"
+    },
+    {
+      "question": "Hasło w logu Invalid user — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "B": "TLS, ograniczenie dostępu, rotacja hasła",
+        "C": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "Invalid user Haslo123! from …"
+    },
+    {
+      "question": "Legalna literówka — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Normalne zachowanie użytkownika",
+        "B": "Atak słownikowy na SSH",
+        "C": "Password spray",
+        "D": "Prawdopodobne przejęcie konta"
+      },
+      "correct": "A",
+      "explanation": "Lab: legalny.",
+      "code": "Jedno Failed password, potem Accepted z tego samego IP."
+    },
+    {
+      "question": "Legalna literówka — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Istniejące konta per IP, próby na konto",
+        "B": "Liczba porażek i loginów per IP w oknie",
+        "C": "Próg porażek, kontekst IP",
+        "D": "Co konto robiło po zalogowaniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: legalny.",
+      "code": "Jedno Failed password, potem Accepted z tego samego IP."
+    },
+    {
+      "question": "Legalna literówka — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "B": "Brak alertu poniżej progu (lab: 127.0.0.10)",
+        "C": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "D": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: legalny.",
+      "code": "Jedno Failed password, potem Accepted z tego samego IP."
+    },
+    {
+      "question": "Host przestał wysyłać logi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobne przejęcie konta",
+        "B": "Password spray",
+        "C": "Atak słownikowy na SSH",
+        "D": "Awaria rsyslog/sieci lub celowe wyłączenie"
+      },
+      "correct": "D",
+      "explanation": "Monitoring.",
+      "code": "Od 2 h zero wpisów z srv-app01."
+    },
+    {
+      "question": "Host przestał wysyłać logi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba porażek i loginów per IP w oknie",
+        "B": "Stan usługi, kolejka, połączenie TLS",
+        "C": "Istniejące konta per IP, próby na konto",
+        "D": "Co konto robiło po zalogowaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Monitoring.",
+      "code": "Od 2 h zero wpisów z srv-app01."
+    },
+    {
+      "question": "Host przestał wysyłać logi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "B": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "C": "Alert na ciszę, kolejka dyskowa",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Monitoring.",
+      "code": "Od 2 h zero wpisów z srv-app01."
+    },
+    {
+      "question": "Kolektor odrzuca połączenie TLS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Atak słownikowy na SSH",
+        "C": "Prawdopodobne przejęcie konta",
+        "D": "Niezgodny certyfikat/nazwa (x509/name)"
+      },
+      "correct": "D",
+      "explanation": "TLS.",
+      "code": "Błąd uwierzytelnienia peer w logu kolektora."
+    },
+    {
+      "question": "Kolektor odrzuca połączenie TLS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "CN/SAN certyfikatu, PermittedPeer",
+        "B": "Istniejące konta per IP, próby na konto",
+        "C": "Co konto robiło po zalogowaniu",
+        "D": "Liczba porażek i loginów per IP w oknie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. TLS.",
+      "code": "Błąd uwierzytelnienia peer w logu kolektora."
+    },
+    {
+      "question": "Kolektor odrzuca połączenie TLS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "B": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "C": "Poprawny certyfikat, monitoring wygaśnięcia",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. TLS.",
+      "code": "Błąd uwierzytelnienia peer w logu kolektora."
+    },
+    {
+      "question": "Znaczniki czasu nie pasują między hostami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Atak słownikowy na SSH",
+        "C": "Prawdopodobne przejęcie konta",
+        "D": "Brak NTP lub różne strefy"
+      },
+      "correct": "D",
+      "explanation": "Czas.",
+      "code": "Zdarzenia z dwóch serwerów w złej kolejności."
+    },
+    {
+      "question": "Znaczniki czasu nie pasują między hostami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Istniejące konta per IP, próby na konto",
+        "B": "chronyc tracking, format czasu",
+        "C": "Liczba porażek i loginów per IP w oknie",
+        "D": "Co konto robiło po zalogowaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Czas.",
+      "code": "Zdarzenia z dwóch serwerów w złej kolejności."
+    },
+    {
+      "question": "Znaczniki czasu nie pasują między hostami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NTP, RFC 3339 z UTC",
+        "B": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "C": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "D": "Reguła spray, MFA, zakaz haseł sezonowych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Czas.",
+      "code": "Zdarzenia z dwóch serwerów w złej kolejności."
+    },
+    {
+      "question": "Tysiące alertów Failed password — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak słownikowy na SSH",
+        "B": "Prawdopodobne przejęcie konta",
+        "C": "Password spray",
+        "D": "Brak agregacji i progów"
+      },
+      "correct": "D",
+      "explanation": "Detekcja.",
+      "code": "Reguła na każdy wpis zalewa SOC."
+    },
+    {
+      "question": "Tysiące alertów Failed password — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Istniejące konta per IP, próby na konto",
+        "B": "Rozkład per IP/konto",
+        "C": "Co konto robiło po zalogowaniu",
+        "D": "Liczba porażek i loginów per IP w oknie"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Detekcja.",
+      "code": "Reguła na każdy wpis zalewa SOC."
+    },
+    {
+      "question": "Tysiące alertów Failed password — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Agregacja, progi, korelacja sukcesu",
+        "B": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "C": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Detekcja.",
+      "code": "Reguła na każdy wpis zalewa SOC."
+    },
+    {
+      "question": "fail2ban blokuje firmowy NAT — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak słownikowy na SSH",
+        "B": "Password spray",
+        "C": "Próg zbyt niski dla współdzielonego IP",
+        "D": "Prawdopodobne przejęcie konta"
+      },
+      "correct": "C",
+      "explanation": "fail2ban.",
+      "code": "Wielu pracowników za jednym IP zablokowanych."
+    },
+    {
+      "question": "fail2ban blokuje firmowy NAT — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródła porażek",
+        "B": "Co konto robiło po zalogowaniu",
+        "C": "Istniejące konta per IP, próby na konto",
+        "D": "Liczba porażek i loginów per IP w oknie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. fail2ban.",
+      "code": "Wielu pracowników za jednym IP zablokowanych."
+    },
+    {
+      "question": "fail2ban blokuje firmowy NAT — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "B": "Biała lista, klucze SSH, bastion",
+        "C": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. fail2ban.",
+      "code": "Wielu pracowników za jednym IP zablokowanych."
+    },
+    {
+      "question": "Atakujący edytuje wtmp — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobne przejęcie konta",
+        "B": "Atak słownikowy na SSH",
+        "C": "Password spray",
+        "D": "Manipulacja lokalnymi plikami logowania"
+      },
+      "correct": "D",
+      "explanation": "Integralność.",
+      "code": "last nie pokazuje jego logowania."
+    },
+    {
+      "question": "Atakujący edytuje wtmp — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Istniejące konta per IP, próby na konto",
+        "B": "Liczba porażek i loginów per IP w oknie",
+        "C": "Porównanie z kolektorem i auditd",
+        "D": "Co konto robiło po zalogowaniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Integralność.",
+      "code": "last nie pokazuje jego logowania."
+    },
+    {
+      "question": "Atakujący edytuje wtmp — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Centralne logi, auditd na wtmp",
+        "B": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "C": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "D": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Integralność.",
+      "code": "last nie pokazuje jego logowania."
+    },
+    {
+      "question": "Root loguje się po SSH hasłem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak słownikowy na SSH",
+        "B": "Prawdopodobne przejęcie konta",
+        "C": "Password spray",
+        "D": "PermitRootLogin yes i hasła"
+      },
+      "correct": "D",
+      "explanation": "SSH.",
+      "code": "Accepted password for root."
+    },
+    {
+      "question": "Root loguje się po SSH hasłem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba porażek i loginów per IP w oknie",
+        "B": "Co konto robiło po zalogowaniu",
+        "C": "sshd_config, kto zna hasło",
+        "D": "Istniejące konta per IP, próby na konto"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SSH.",
+      "code": "Accepted password for root."
+    },
+    {
+      "question": "Root loguje się po SSH hasłem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "B": "PermitRootLogin no, klucze, sudo",
+        "C": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SSH.",
+      "code": "Accepted password for root."
+    },
+    {
+      "question": "Logi aplikacji Java tylko w pliku na dysku — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak przekazywania logów aplikacji",
+        "B": "Password spray",
+        "C": "Atak słownikowy na SSH",
+        "D": "Prawdopodobne przejęcie konta"
+      },
+      "correct": "A",
+      "explanation": "Java.",
+      "code": "Incydent w aplikacji, plik zrotowany i usunięty."
+    },
+    {
+      "question": "Logi aplikacji Java tylko w pliku na dysku — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba porażek i loginów per IP w oknie",
+        "B": "Istniejące konta per IP, próby na konto",
+        "C": "Konfiguracja Logback, journald",
+        "D": "Co konto robiło po zalogowaniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "Incydent w aplikacji, plik zrotowany i usunięty."
+    },
+    {
+      "question": "Logi aplikacji Java tylko w pliku na dysku — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "B": "stdout → journald → SIEM lub appender TLS",
+        "C": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "Incydent w aplikacji, plik zrotowany i usunięty."
+    },
+    {
+      "question": "Dane osobowe w logach SIEM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobne przejęcie konta",
+        "B": "Password spray",
+        "C": "Atak słownikowy na SSH",
+        "D": "Logowanie nadmiarowych danych"
+      },
+      "correct": "D",
+      "explanation": "RODO.",
+      "code": "Pełne numery PESEL w logach aplikacji."
+    },
+    {
+      "question": "Dane osobowe w logach SIEM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba porażek i loginów per IP w oknie",
+        "B": "Istniejące konta per IP, próby na konto",
+        "C": "Co konto robiło po zalogowaniu",
+        "D": "Przegląd formatów logów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RODO.",
+      "code": "Pełne numery PESEL w logach aplikacji."
+    },
+    {
+      "question": "Dane osobowe w logach SIEM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "B": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "C": "Maskowanie (17/06), minimalizacja",
+        "D": "Reguła spray, MFA, zakaz haseł sezonowych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RODO.",
+      "code": "Pełne numery PESEL w logach aplikacji."
+    },
+    {
+      "question": "Logowania z nowego kraju — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwy wyciek klucza",
+        "B": "Prawdopodobne przejęcie konta",
+        "C": "Atak słownikowy na SSH",
+        "D": "Password spray"
+      },
+      "correct": "A",
+      "explanation": "Kontekst.",
+      "code": "Accepted publickey z nietypowej lokalizacji."
+    },
+    {
+      "question": "Logowania z nowego kraju — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba porażek i loginów per IP w oknie",
+        "B": "Źródło, klucz (fingerprint), czas",
+        "C": "Istniejące konta per IP, próby na konto",
+        "D": "Co konto robiło po zalogowaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontekst.",
+      "code": "Accepted publickey z nietypowej lokalizacji."
+    },
+    {
+      "question": "Logowania z nowego kraju — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Weryfikacja z użytkownikiem, rotacja klucza",
+        "B": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł",
+        "C": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "D": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontekst.",
+      "code": "Accepted publickey z nietypowej lokalizacji."
+    },
+    {
+      "question": "Kolektor pełen danych debug — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak słownikowy na SSH",
+        "B": "Prawdopodobne przejęcie konta",
+        "C": "Za szeroki filtr przekazywania",
+        "D": "Password spray"
+      },
+      "correct": "C",
+      "explanation": "Koszty.",
+      "code": "Koszt SIEM rośnie, ważne wpisy giną."
+    },
+    {
+      "question": "Kolektor pełen danych debug — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Co konto robiło po zalogowaniu",
+        "B": "Liczba porażek i loginów per IP w oknie",
+        "C": "Istniejące konta per IP, próby na konto",
+        "D": "Rozkład facility.severity"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Koszty.",
+      "code": "Koszt SIEM rośnie, ważne wpisy giną."
+    },
+    {
+      "question": "Kolektor pełen danych debug — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reset hasła, sesje, klucze SSH konta, alert wysokiej ważności",
+        "B": "Filtr: auth/authpriv + warning wzwyż",
+        "C": "Reguła spray, MFA, zakaz haseł sezonowych",
+        "D": "Reguła ssh_dictionary, blokada IP, klucze zamiast haseł"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Koszty.",
+      "code": "Koszt SIEM rośnie, ważne wpisy giną."
+    },
+    {
+      "question": "Gdzie Debian/Ubuntu zapisuje logowania i sudo?",
+      "options": {
+        "A": "/var/log/kern.log",
+        "B": "/var/log/dpkg.log",
+        "C": "/var/log/auth.log",
+        "D": "/var/log/secure"
+      },
+      "correct": "C",
+      "explanation": "Pliki."
+    },
+    {
+      "question": "Gdzie RHEL zapisuje logowania i sudo?",
+      "options": {
+        "A": "/var/log/boot.log",
+        "B": "/var/log/secure",
+        "C": "/var/log/cron",
+        "D": "/var/log/auth.log"
+      },
+      "correct": "B",
+      "explanation": "Pliki."
+    },
+    {
+      "question": "Które polecenie pokazuje nieudane logowania z btmp?",
+      "options": {
+        "A": "lastb",
+        "B": "who",
+        "C": "last",
+        "D": "w"
+      },
+      "correct": "A",
+      "explanation": "wtmp/btmp."
+    },
+    {
+      "question": "Jaki numer severity ma warning?",
+      "options": {
+        "A": "5",
+        "B": "3",
+        "C": "6",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "Syslog."
+    },
+    {
+      "question": "Jaki numer severity ma emerg?",
+      "options": {
+        "A": "7",
+        "B": "3",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "D",
+      "explanation": "Syslog."
+    },
+    {
+      "question": "Który port to syslog przez TLS?",
+      "options": {
+        "A": "514",
+        "B": "601",
+        "C": "6514",
+        "D": "443"
+      },
+      "correct": "C",
+      "explanation": "Transport."
+    },
+    {
+      "question": "Co oznacza „Invalid user” w logu sshd?",
+      "options": {
+        "A": "Login nie istnieje w systemie",
+        "B": "Złe hasło istniejącego konta",
+        "C": "Błąd klucza hosta",
+        "D": "Udane logowanie"
+      },
+      "correct": "A",
+      "explanation": "SSH."
+    },
+    {
+      "question": "Ile wpisów Failed password zebrał kolektor?",
+      "options": {
+        "A": "38",
+        "B": "36",
+        "C": "37",
+        "D": "35"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile zdarzeń dotarło do kolektora?",
+      "options": {
+        "A": "198",
+        "B": "199",
+        "C": "200",
+        "D": "201"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile porażek przed sukcesem miał bob z IP sprayu?",
+      "options": {
+        "A": "6",
+        "B": "5",
+        "C": "3",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile wierszy miał lokalny auth.log po wyczyszczeniu?",
+      "options": {
+        "A": "0",
+        "B": "2",
+        "C": "1",
+        "D": "198"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile wystąpień „Failed password” było w tekście jawnym ruchu do SIEM?",
+      "options": {
+        "A": "10",
+        "B": "36",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jak ustawić trwały journald?",
+      "options": {
+        "A": "ForwardToSyslog=no",
+        "B": "Storage=persistent",
+        "C": "Storage=volatile",
+        "D": "Storage=none"
+      },
+      "correct": "B",
+      "explanation": "journald."
+    },
+    {
+      "question": "Czym różni się spray od brute force?",
+      "options": {
+        "A": "Mało prób na wiele kont vs wiele prób na jedno",
+        "B": "Brute force omija blokadę",
+        "C": "Niczym",
+        "D": "Spray używa kluczy"
+      },
+      "correct": "A",
+      "explanation": "Ataki."
+    },
+    {
+      "question": "Najważniejszy sygnał przejęcia w logach SSH?",
+      "options": {
+        "A": "Invalid user",
+        "B": "Pojedyncza literówka",
+        "C": "Sukces po serii porażek z tego samego IP",
+        "D": "Connection closed"
+      },
+      "correct": "C",
+      "explanation": "Detekcja."
+    },
+    {
+      "question": "Co zapewnia kolejka dyskowa rsyslog?",
+      "options": {
+        "A": "Szyfrowanie",
+        "B": "Kompresję",
+        "C": "Deduplikację",
+        "D": "Wpisy przetrwają niedostępność kolektora"
+      },
+      "correct": "D",
+      "explanation": "rsyslog."
+    },
+    {
+      "question": "Jakie uwierzytelnienie TLS użyto w labie?",
+      "options": {
+        "A": "Tylko serwer",
+        "B": "Hasło",
+        "C": "Brak",
+        "D": "Wzajemne, certyfikaty x509 z nazwą"
+      },
+      "correct": "D",
+      "explanation": "TLS."
+    },
+    {
+      "question": "Które polecenie filtruje journald po usłudze?",
+      "options": {
+        "A": "journalctl -k",
+        "B": "dmesg",
+        "C": "journalctl -u app.service",
+        "D": "tail -f"
+      },
+      "correct": "C",
+      "explanation": "journald."
+    },
+    {
+      "question": "Która facility obejmuje sudo i PAM?",
+      "options": {
+        "A": "lpr",
+        "B": "authpriv",
+        "C": "mail",
+        "D": "local7"
+      },
+      "correct": "B",
+      "explanation": "Syslog."
+    },
+    {
+      "question": "Co blokuje IP po N porażkach SSH na podstawie logów?",
+      "options": {
+        "A": "fail2ban / sshguard",
+        "B": "rsyslog",
+        "C": "cron",
+        "D": "logrotate"
+      },
+      "correct": "A",
+      "explanation": "Obrona."
+    },
+    {
+      "question": "Które IP to password spray?",
+      "options": {
+        "A": "127.0.0.66",
+        "B": "127.0.0.1",
+        "C": "127.0.0.77",
+        "D": "127.0.0.10"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Dane kolektora per źródło:\n127.0.0.10: porażki 1, Invalid user 0, różne loginy 1, istniejące konta 1, sukcesy alice\n127.0.0.66: porażki 30, Invalid user 25, różne loginy 6, istniejące konta 1, sukcesy —\n127.0.0.77: porażki 5, Invalid user 0, różne loginy 3, istniejące konta 3, sukcesy bob\nSklasyfikuj każde źródło (legalne / słownikowy / spray) i uzasadnij."
+    },
+    {
+      "question": "Ile porażek miało źródło ataku słownikowego?",
+      "options": {
+        "A": "30",
+        "B": "29",
+        "C": "31",
+        "D": "32"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Dane kolektora per źródło:\n127.0.0.10: porażki 1, Invalid user 0, różne loginy 1, istniejące konta 1, sukcesy alice\n127.0.0.66: porażki 30, Invalid user 25, różne loginy 6, istniejące konta 1, sukcesy —\n127.0.0.77: porażki 5, Invalid user 0, różne loginy 3, istniejące konta 3, sukcesy bob\nSklasyfikuj każde źródło (legalne / słownikowy / spray) i uzasadnij."
+    },
+    {
+      "question": "Które IP zwróci przecięcie w labie?",
+      "options": {
+        "A": "127.0.0.66",
+        "B": "127.0.0.10",
+        "C": "żadne",
+        "D": "127.0.0.77"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Napisz potok poleceń, który z /var/log/auth.log wyliczy liczbę porażek per IP i wskaże IP z sukcesem po porażkach."
+    },
+    {
+      "question": "Dlaczego analizować kopię z kolektora?",
+      "options": {
+        "A": "Jest szybsza",
+        "B": "Lokalny log mógł zostać wyczyszczony",
+        "C": "Nie ma różnicy",
+        "D": "Jest krótsza"
+      },
+      "correct": "B",
+      "explanation": "Dowody.",
+      "code": "Napisz potok poleceń, który z /var/log/auth.log wyliczy liczbę porażek per IP i wskaże IP z sukcesem po porażkach."
+    },
+    {
+      "question": "Czy user.info trafi do SIEM wg reguły?",
+      "options": {
+        "A": "Tylko po TLS",
+        "B": "Tak",
+        "C": "Tylko w nocy",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Filtr.",
+      "code": "Wyjaśnij regułę przekazywania z labu: auth/authpriv lub severity <= 4. Które z testowych komunikatów (user.info, auth.notice, daemon.err) dotrą i dlaczego?"
+    },
+    {
+      "question": "Jaki numer ma severity err?",
+      "options": {
+        "A": "3",
+        "B": "5",
+        "C": "2",
+        "D": "4"
+      },
+      "correct": "A",
+      "explanation": "Syslog.",
+      "code": "Wyjaśnij regułę przekazywania z labu: auth/authpriv lub severity <= 4. Które z testowych komunikatów (user.info, auth.notice, daemon.err) dotrą i dlaczego?"
+    },
+    {
+      "question": "Ile wystąpień tekstu jawnego znalazł tcpdump?",
+      "options": {
+        "A": "1",
+        "B": "36",
+        "C": "0",
+        "D": "331"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Uzasadnij wybór TCP + TLS (6514) z wzajemnym uwierzytelnieniem i kolejką dyskową zamiast UDP 514. W labie tcpdump złapał 331 pakietów, a „Failed password” w tekście jawnym wystąpiło 0 razy."
+    },
+    {
+      "question": "Co chroni przed wstrzyknięciem fałszywych wpisów do kolektora?",
+      "options": {
+        "A": "Kolejka dyskowa",
+        "B": "Wzajemne uwierzytelnienie certyfikatami",
+        "C": "Kompresja",
+        "D": "UDP"
+      },
+      "correct": "B",
+      "explanation": "TLS.",
+      "code": "Uzasadnij wybór TCP + TLS (6514) z wzajemnym uwierzytelnieniem i kolejką dyskową zamiast UDP 514. W labie tcpdump złapał 331 pakietów, a „Failed password” w tekście jawnym wystąpiło 0 razy."
+    },
+    {
+      "question": "Co wskazuje rekonesans po przejęciu w labie?",
+      "options": {
+        "A": "user NOT in sudoers",
+        "B": "Invalid user",
+        "C": "Connection closed",
+        "D": "Accepted publickey"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Zaprojektuj reakcję na alert ssh_success_after_failures dla konta bob (IP 127.0.0.77)."
+    },
+    {
+      "question": "Przyczyna źródłowa przejęcia bob?",
+      "options": {
+        "A": "Brak NTP",
+        "B": "Słabe hasło sezonowe i logowanie hasłem",
+        "C": "UDP",
+        "D": "Błąd TLS"
+      },
+      "correct": "B",
+      "explanation": "Przyczyna.",
+      "code": "Zaprojektuj reakcję na alert ssh_success_after_failures dla konta bob (IP 127.0.0.77)."
+    },
+    {
+      "question": "Który mechanizm łapie stdout usług systemd?",
+      "options": {
+        "A": "rsyslog bez imjournal",
+        "B": "cron",
+        "C": "logrotate",
+        "D": "journald"
+      },
+      "correct": "D",
+      "explanation": "journald.",
+      "code": "Porównaj journald i rsyslog: format, przechowywanie, zapytania, przekazywanie. Kiedy używać którego?"
+    },
+    {
+      "question": "Który moduł rsyslog czyta z journald?",
+      "options": {
+        "A": "omfwd",
+        "B": "imtcp",
+        "C": "imjournal",
+        "D": "imklog"
+      },
+      "correct": "C",
+      "explanation": "rsyslog.",
+      "code": "Porównaj journald i rsyslog: format, przechowywanie, zapytania, przekazywanie. Kiedy używać którego?"
+    },
+    {
+      "question": "Skąd lastb czyta dane?",
+      "options": {
+        "A": "/etc/passwd",
+        "B": "/var/log/auth.log",
+        "C": "/var/log/btmp",
+        "D": "/var/log/wtmp"
+      },
+      "correct": "C",
+      "explanation": "Pliki.",
+      "code": "Lokalny auth.log miał 198 wierszy i został wyczyszczony do 0. Jakie inne miejsca na serwerze i poza nim zachowują ślady logowań i jak wykryć samo czyszczenie?"
+    },
+    {
+      "question": "Jak wykryć czyszczenie auth.log?",
+      "options": {
+        "A": "Tylko ręcznie",
+        "B": "Restart rsyslog",
+        "C": "Nie da się",
+        "D": "auditd watch na pliku + porównanie z kolektorem"
+      },
+      "correct": "D",
+      "explanation": "Detekcja.",
+      "code": "Lokalny auth.log miał 198 wierszy i został wyczyszczony do 0. Jakie inne miejsca na serwerze i poza nim zachowują ślady logowań i jak wykryć samo czyszczenie?"
+    },
+    {
+      "question": "Która reguła łapie wyłączenie przekazywania logów?",
+      "options": {
+        "A": "host_silent (brak wpisów)",
+        "B": "ssh_spray",
+        "C": "ssh_dictionary",
+        "D": "sudo_not_in_sudoers"
+      },
+      "correct": "A",
+      "explanation": "Detekcja.",
+      "code": "Zaproponuj zestaw 5 reguł SIEM dla serwerów Linux z aplikacją Java na podstawie labu i lekcji."
+    },
+    {
+      "question": "Która reguła ma najwyższą ważność?",
+      "options": {
+        "A": "Pojedyncza porażka",
+        "B": "Sukces po serii porażek",
+        "C": "Restart rsyslog",
+        "D": "Invalid user"
+      },
+      "correct": "B",
+      "explanation": "Priorytety.",
+      "code": "Zaproponuj zestaw 5 reguł SIEM dla serwerów Linux z aplikacją Java na podstawie labu i lekcji."
+    },
+    {
+      "question": "Gdzie może trafić hasło wpisane jako login?",
+      "options": {
+        "A": "Do /etc/shadow",
+        "B": "Do wpisu Invalid user w auth.log",
+        "C": "Nigdzie",
+        "D": "Do wtmp jako sukces"
+      },
+      "correct": "B",
+      "explanation": "Poufność.",
+      "code": "Atakujący wpisuje hasło zamiast loginu: w logu pojawia się „Invalid user Haslo123! from …”. Jakie to ma konsekwencje dla projektowania logowania i dostępu do SIEM?"
+    },
+    {
+      "question": "Co ograniczyć w SIEM z tego powodu?",
+      "options": {
+        "A": "Dostęp do surowych logów auth (RBAC)",
+        "B": "Liczbę hostów",
+        "C": "Rozmiar dysku",
+        "D": "Liczbę reguł"
+      },
+      "correct": "A",
+      "explanation": "SIEM.",
+      "code": "Atakujący wpisuje hasło zamiast loginu: w logu pojawia się „Invalid user Haslo123! from …”. Jakie to ma konsekwencje dla projektowania logowania i dostępu do SIEM?"
+    },
+    {
+      "question": "Jaki format logów aplikacji ułatwia parsowanie w SIEM?",
+      "options": {
+        "A": "Dowolny tekst",
+        "B": "HTML",
+        "C": "JSON z ustalonymi polami",
+        "D": "Binarny"
+      },
+      "correct": "C",
+      "explanation": "Java.",
+      "code": "Skonfiguruj logowanie usługi Spring Boot tak, by zdarzenia bezpieczeństwa aplikacji trafiały do tego samego SIEM co logi systemu."
+    },
+    {
+      "question": "Czego nie wolno logować w zdarzeniach audytu?",
+      "options": {
+        "A": "Czasu",
+        "B": "Nazwy zdarzenia",
+        "C": "Identyfikatora żądania",
+        "D": "Haseł i tokenów"
+      },
+      "correct": "D",
+      "explanation": "Logowanie.",
+      "code": "Skonfiguruj logowanie usługi Spring Boot tak, by zdarzenia bezpieczeństwa aplikacji trafiały do tego samego SIEM co logi systemu."
+    }
+  ]
 }
