@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Model bezpieczeństwa Linuksa oczami obrońcy",
+      "body": "Większość aplikacji Java w produkcji działa na Linuksie — na maszynie wirtualnej, w kontenerze albo w podzie Kubernetesa. Gdy atakujący przejmie aplikację (RCE, 18/11), dostaje dokładnie te uprawnienia, z którymi działa proces JVM. Jeśli to root — gra skończona. Jeśli to konto systemowe bez powłoki, z jedną potrzebną capability i bez możliwości eskalacji — atakujący jest zamknięty w małym pokoju. Ta lekcja odświeża model uprawnień Linuksa (UID/GID, rwx, ACL, SUID/SGID, capabilities, sudo, PAM) pod kątem obrony i pokazuje lab: audyt serwera z typowymi zaniedbaniami (12 znalezisk w 9 kategoriach) i ich naprawę do zera, w tym uruchomienie usługi Java na porcie 443 bez roota.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Użytkownicy, grupy i uprawnienia plików",
+      "body": "Każdy proces ma identyfikatory: rzeczywisty, efektywny i zapisany UID/GID (real/effective/saved) oraz grupy dodatkowe. Jądro sprawdza dostęp do plików po EFEKTYWNYM UID. UID 0 to root — omija sprawdzanie uprawnień plików (formalnie: ma capabilities CAP_DAC_OVERRIDE i inne). Konta w /etc/passwd (nazwa, UID, GID, katalog, powłoka), hashe w /etc/shadow (tylko root). Uprawnienia pliku: właściciel/grupa/inni × r(4) w(2) x(1) — np. 0640 = rw-r-----. Dla katalogu: r = lista, w = tworzenie/usuwanie, x = wejście. umask (np. 027) odejmuje bity od nowych plików. ACL (getfacl/setfacl) pozwalają nadać prawa konkretnemu użytkownikowi lub grupie bez zmiany właściciela. Bity specjalne: SUID (4000) — program działa z UID właściciela; SGID (2000) — z GID grupy (na katalogu: dziedziczenie grupy); sticky (1000) na katalogu — usuwać może tylko właściciel pliku (/tmp).",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Klucze w hotelu",
+      "body": "Root to klucz generalny kierownika — otwiera każde drzwi. Zwykły gość ma kartę do swojego pokoju (UID) i może wejść na swoje piętro (grupa). SUID to winda serwisowa, która wozi gości na zaplecze z uprawnieniami obsługi — wygodna, ale jeśli da się w niej nacisnąć dowolny przycisk (find, vim, bash), gość dociera wszędzie. Capabilities to pojedyncze klucze z pęku kierownika: zamiast dawać portierowi klucz generalny, dajesz mu tylko klucz do bramy (CAP_NET_BIND_SERVICE — port 443). sudo to recepcja wydająca klucze na prośbę według regulaminu (sudoers) — jeśli regulamin mówi „wydaj klucz do pokoju z narzędziami (vim)”, to w praktyce wydałeś klucz generalny.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: 12 znalezisk na zaniedbanym serwerze",
+      "body": "Kontener Ubuntu z Javą 25 po „latach eksploatacji”. audit.sh porównuje pliki SUID/SGID z bazą z czystego systemu (14 plików), czyta reguły sudo, capabilities plików, konta z UID 0, prawa w katalogu aplikacji i procesy nasłuchujące jako root:\n[SUID/SGID spoza bazy] /usr/bin/find (-rwsr-xr-x root)\n[SUID/SGID spoza bazy] /usr/local/bin/bashx (-rwsr-xr-x root)\n[sudo: pełny root] ubuntu: (ALL : ALL) ALL\n[sudo: symbol wieloznaczny] deploy: (ALL) NOPASSWD: /usr/bin/vim, /usr/bin/find, /usr/bin/systemctl restart *\n[sudo: program z ucieczką do powłoki] deploy: vim\n[sudo: program z ucieczką do powłoki] deploy: find\n[sudo: pełny root] intern: (ALL) NOPASSWD: ALL\n[niebezpieczna capability pliku] /usr/bin/tar cap_dac_override=ep\n[drugie konto UID 0] svc-old\n[plik zapisywalny dla wszystkich] /opt/app/application.properties (-rw-rw-rw- root:root)\n[sekret czytelny dla wszystkich] /opt/app/application.properties (-rw-rw-rw- root:root)\n[usługa sieciowa jako root] java (pid 726) na porcie 443\n\nDowody ryzyka (tylko id -u i próba odczytu): deploy przez sudo find uruchamia program jako UID 0; zwykły użytkownik przez SUID find — efektywny UID 0; tar z cap_dac_override czyta /etc/shadow (etc/shadow); intern widzi hasło bazy w application.properties. Bezpośrednio deploy nie przeczyta /etc/shadow („cat: /etc/shadow: Permission denied”) — eskalacja idzie wyłącznie przez błędne uprawnienia.",
+      "code": null,
+      "image": "netsec/ns19-01-1.svg",
+      "imageAlt": "Lab: audyt zaniedbanego serwera. Eskalacja lokalna: SUID: find, bashx: sudo: ALL, vim, find, *: tar: cap_dac_override. Konta i pliki: drugi UID 0 (svc-old): konto ubuntu w sudo: sekret 0666. Wynik: 12 znalezisk przed: 0 po poprawkach: Java: root → app. Audyt zaczyna się od bazy czystego systemu i porównania."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Polecenia audytu uprawnień",
+      "body": "Każde znalezisko z labu ma swoje polecenie — to zestaw do pierwszych minut na nieznanym serwerze.",
+      "code": "# pliki SUID/SGID (porównaj z bazą z czystego obrazu)\nfind / -xdev \\( -perm -4000 -o -perm -2000 \\) -type f 2>/dev/null\n# capabilities plików\ngetcap -r / 2>/dev/null\n# reguły sudo każdego użytkownika\nsudo -l -U deploy\n# konta z UID 0 inne niż root\nawk -F: '$3==0 && $1!=\"root\"' /etc/passwd\n# pliki zapisywalne dla wszystkich\nfind /opt/app /etc -xdev -type f -perm -0002\n# kto nasłuchuje i jako kto\nss -ltnp; ps -o user,pid,comm -p <pid>\n# capabilities procesu\ngrep Cap /proc/<pid>/status; capsh --decode=0000000000000400"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: poprawki i audyt po",
+      "body": "Poprawki: usunięcie SUID z find i kopii bash, setcap -r na tar, usunięcie drugiego konta UID 0 i nieużywanego domyślnego konta obrazu (grupa sudo), sudoers zawężone do jednej komendy, application.properties root:app 0640, użytkownik systemowy app i uruchomienie Javy z jedną capability.",
+      "code": "visudo -c        → /etc/sudoers: parsed OK\nsudo -l -U deploy → (root) NOPASSWD: /usr/bin/systemctl restart app.service\nsudo -l -U intern → User intern is not allowed to run sudo on 7ea04c9b4392.\n\n# Java jako app BEZ capability (ip_unprivileged_port_start=1024):\nBIND_ERROR BindException: Permission denied\n# Java jako app z ambient CAP_NET_BIND_SERVICE + no_new_privs:\ncurl http://127.0.0.1:443/ → user=app port=443\nps → app       1080 java\n/proc/PID/status:\nUid: 999 999 999 999\nCapInh: 0000000000000400\nCapPrm: 0000000000000400\nCapEff: 0000000000000400\nCapBnd: 0000000000000400\nCapAmb: 0000000000000400\nNoNewPrivs: 1\ncapsh --decode → 0x0000000000000400=cap_net_bind_service\n\naudyt po poprawkach: 0 znalezisk",
+      "image": "netsec/ns19-01-2.svg",
+      "imageAlt": "Java na porcie 443 bez roota. Źle: User=root: RCE = root: user=root port=443. Bez capability: User=app: port 443: BindException. Dobrze: User=app + Ambient: CapEff = 0x400: NoNewPrivs = 1. Jedno uprawnienie roota zamiast wszystkich."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Bezpieczne uruchomienie usługi Spring Boot",
+      "body": "1. Utwórz konto systemowe: useradd --system --no-create-home --shell /usr/sbin/nologin app (UID < 1000, brak powłoki i hasła).\n2. Pliki: JAR root:app 0640 (aplikacja czyta, nie nadpisze sama siebie), sekrety root:app 0640 lub lepiej z menedżera sekretów (17/07), katalogi zapisu /var/lib/app i /var/log/app należące do app.\n3. Port 443: AmbientCapabilities=CAP_NET_BIND_SERVICE w jednostce systemd (albo port 8443 + przekierowanie / reverse proxy) — nigdy User=root.\n4. NoNewPrivileges=true — proces i jego dzieci nie zyskają uprawnień przez SUID/capabilities plików.\n5. Sandbox systemd: ProtectSystem=strict, ProtectHome, PrivateTmp, PrivateDevices, ProtectKernel*, RestrictSUIDSGID, RestrictAddressFamilies, CapabilityBoundingSet.\n6. Sprawdź: systemd-analyze security app.service (ocena ekspozycji), ps -o user, /proc/PID/status (CapEff, NoNewPrivs).\n7. sudo dla zespołu: tylko systemctl restart app.service z pełną ścieżką.\n8. Zapisz bazę (SUID, capabilities, sudoers) i monitoruj zmiany (FIM — 19/06, auditd — 19/03).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Capabilities: rozbity root",
+      "body": "Od Linuksa 2.2 uprawnienia roota są podzielone na ok. 40 capabilities, np. CAP_NET_BIND_SERVICE (porty < 1024), CAP_NET_RAW (surowe gniazda — ping, tcpdump), CAP_NET_ADMIN (konfiguracja sieci), CAP_DAC_OVERRIDE (pomijanie praw plików), CAP_DAC_READ_SEARCH (odczyt dowolnych plików), CAP_SETUID, CAP_SYS_PTRACE (podgląd innych procesów), CAP_SYS_ADMIN (worek „prawie root”). Proces ma zbiory: Permitted (co może mieć), Effective (co ma teraz), Inheritable, Bounding (górny limit — w labie 0000000000000400), Ambient (dziedziczone przez exec zwykłych programów — tak systemd daje capability procesowi java). Pliki też mogą mieć capabilities (setcap) — jak SUID, tylko węższe. Docker domyślnie zostawia kontenerowi ok. 14 capabilities (bez CAP_DAC_READ_SEARCH, CAP_SYS_ADMIN, CAP_NET_ADMIN) i ustawia ip_unprivileged_port_start=0 — dlatego w kontenerze port 80 „działa bez roota”, a na VM już nie.",
+      "code": null,
+      "image": "netsec/ns19-01-3.svg",
+      "imageAlt": "Capabilities: zbiory procesu. Bounding: górny limit: CapabilityBoundingSet: nie da się przekroczyć. Permitted / Effective: co może mieć: co ma teraz: sprawdzane przez jądro. Ambient / Inheritable: przechodzą przez exec: tak systemd daje cap: zwykłym programom. Capability pliku działa jak węższy SUID — też wymaga audytu."
+    },
+    {
+      "type": "USAGE",
+      "heading": "sudo i PAM bez pułapek",
+      "body": "Plik /etc/sudoers i katalog /etc/sudoers.d (edycja tylko przez visudo — sprawdza składnię; błąd składni = nikt nie ma sudo). Reguła: kto host=(jako_kto) [NOPASSWD:] polecenia. Zasady: pełne ścieżki, konkretne argumenty, żadnych wieloznaczników (systemctl restart * pozwala na „restart x --help”… i inne sztuczki), żadnych programów, które umieją uruchomić powłokę lub zapisać dowolny plik (vim, less, find, awk, tar, python, env, cp, tee — katalog GTFOBins), żadnych skryptów zapisywalnych przez użytkownika. Defaults: use_pty, log_output/iolog, logfile — każde sudo w logu (auth.log/journal, 19/02). PAM (/etc/pam.d) to łańcuch modułów uwierzytelniania: pam_unix (hasła), pam_faillock (blokada po błędach), pam_pwquality (siła haseł), pam_limits, pam_access; MFA (pam_google_authenticator, pam_u2f) dla sudo i SSH. Zmiany w PAM testuj w drugiej sesji — łatwo zablokować sobie dostęp.",
+      "code": null,
+      "image": "netsec/ns19-01-4.svg",
+      "imageAlt": "sudo: reguła wąska vs szeroka. Szeroka (źle): NOPASSWD: ALL: vim, find, less: restart *. Ryzyko: pełny root: ucieczka do powłoki: dowolne argumenty. Wąska (dobrze): (root) jedna komenda: pełna ścieżka: sudoedit, visudo -c. Każdy program z ucieczką do powłoki w sudo = root."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki: Java, capabilities i kontenery",
+      "body": "setcap cap_net_bind_service=+ep na /usr/bin/java — działa, ale KAŻDY program Java na maszynie dostaje port 443, a binarka z capabilities uruchamia się w trybie secure-exec: loader ignoruje LD_LIBRARY_PATH i java potrafi nie znaleźć libjli.so — lepiej AmbientCapabilities w systemd. MemoryDenyWriteExecute=true w jednostce systemd psuje JIT JVM (strony W+X) — usługa Java nie wystartuje albo będzie bardzo wolna. Docker: ip_unprivileged_port_start=0 i domyślne capabilities sprawiają, że w kontenerze błędy uprawnień „nie występują”, a na produkcyjnej VM wychodzą — testuj z --cap-drop=ALL i USER w Dockerfile. Ubuntu i obrazy chmurowe mają domyślne konto (ubuntu, ec2-user) w grupie sudo — w labie to było znalezisko. chmod 777 „żeby działało” — w labie sekret 0666 czytał każdy. SUID ustawiony „tymczasowo” na narzędziu diagnostycznym zostaje na lata.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Linux w JavaQuest i u Java developera",
+      "body": "To odświeżenie łączy się z rozdziałami Linux w JavaQuest (uprawnienia, procesy, systemd). Dla developera najważniejsze decyzje zapadają w Dockerfile i jednostce systemd: USER 10001 zamiast domyślnego roota w obrazie (eclipse-temurin domyślnie uruchamia jako root!), readOnlyRootFilesystem i capabilities: drop: [ALL] w Kubernetesie (securityContext), allowPrivilegeEscalation: false (to jest no_new_privs). Spring Boot nie potrzebuje żadnej capability poza ewentualnie NET_BIND_SERVICE — a za load balancerem zwykle nie potrzebuje nawet jej (port 8080). Kod Java uruchamiający procesy (ProcessBuilder) dziedziczy uprawnienia JVM — z kontem app i NoNewPrivileges nawet RCE kończy się w ciasnym pudełku. Odwrotnie: aplikacja jako root w kontenerze z hostPath to w praktyce root na węźle.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja z labu przed poprawkami",
+      "body": "Każda linia to jedno ze znalezisk audytu.",
+      "code": "# /etc/sudoers.d/team\ndeploy ALL=(ALL) NOPASSWD: /usr/bin/vim, /usr/bin/find, /usr/bin/systemctl restart *\nintern ALL=(ALL) NOPASSWD: ALL\n\nchmod u+s /usr/bin/find                      # SUID na programie z -exec\ncp /bin/bash /usr/local/bin/bashx && chmod 4755 /usr/local/bin/bashx\nsetcap cap_dac_override=ep /usr/bin/tar      # „backup bez roota” = odczyt /etc/shadow\nuseradd -o -u 0 svc-old                      # drugie konto root\nchmod 0666 /opt/app/application.properties   # hasło do bazy dla każdego\njava -jar app.jar --server.port=443          # jako root\n# wynik: root       726 java → user=root port=443"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Konfiguracja po poprawkach",
+      "body": "Wąskie sudo, brak nadmiarowych SUID/capabilities, usługa jako app z jedną capability.",
+      "code": "# /etc/sudoers.d/team\ndeploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart app.service\n\nuseradd --system --no-create-home --shell /usr/sbin/nologin app\nchown root:app /opt/app/application.properties && chmod 0640 /opt/app/application.properties\n\n# /etc/systemd/system/app.service (fragment)\nUser=app\nGroup=app\nExecStart=/usr/bin/java -jar /opt/app/app.jar --server.port=443\nAmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\nNoNewPrivileges=true\nProtectSystem=strict\nReadWritePaths=/var/lib/app /var/log/app\nPrivateTmp=true\nRestrictSUIDSGID=true\nUMask=0027\n\n# wynik w labie: app       1080 java → user=app port=443, CapEff = 0x0000000000000400=cap_net_bind_service"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Jądro sprawdza dostęp po efektywnym UID; root (UID 0) omija prawa plików. Uprawnienia rwx w ósemkach, umask, ACL; bity SUID/SGID/sticky. Capabilities dzielą roota na części; zbiory Permitted/Effective/Inheritable/Bounding/Ambient; systemd AmbientCapabilities daje usłudze tylko potrzebne (CAP_NET_BIND_SERVICE = 0x400). no_new_privs blokuje eskalację przez SUID. sudo: pełne ścieżki, konkretne argumenty, bez wieloznaczników i programów z ucieczką do powłoki (GTFOBins), visudo -c. Lab: 12 znalezisk (2× SUID/SGID spoza bazy, 2× sudo: pełny root, 1× sudo: symbol wieloznaczny, 2× sudo: program z ucieczką do powłoki, 1× niebezpieczna capability pliku, 1× drugie konto UID 0, 1× plik zapisywalny dla wszystkich, 1× sekret czytelny dla wszystkich, 1× usługa sieciowa jako root) → 0 po poprawkach; Java na 443 jako app zamiast root. Audyt zaczynaj od bazy (SUID, capabilities, sudoers) i monitoruj zmiany. Egzaminy: Security+ (hardening, najmniejsze uprawnienia), CySA+ (analiza hosta), Linux+/LPIC.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "find z bitem SUID — przygotuj analizę i test poprawki.\nAudyt: /usr/bin/find -rwsr-xr-x root spoza bazy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: euid 0.",
+      "solution": "Wniosek: SUID na programie, który uruchamia inne programy.\nSprawdzenie: Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik.\nOdbiór: chmod u-s, baza SUID monitorowana (FIM).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kopia bash z SUID w /usr/local/bin — przygotuj analizę i test poprawki.\nbashx -rwsr-xr-x root.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: bashx.",
+      "solution": "Wniosek: Tylne drzwi lub pozostałość — powłoka roota dla każdego.\nSprawdzenie: Kto i kiedy utworzył (auditd, mtime, pakiet).\nOdbiór: Usunięcie, szukanie innych artefaktów (19/05).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "sudo NOPASSWD: ALL dla stażysty — przygotuj analizę i test poprawki.\nintern: (ALL) NOPASSWD: ALL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: intern.",
+      "solution": "Wniosek: Pełny root bez hasła.\nSprawdzenie: sudo -l -U intern, historia zmian sudoers.\nOdbiór: Usunięcie reguły, role i zatwierdzanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "sudo vim dla deploy — przygotuj analizę i test poprawki.\ndeploy może uruchomić vim jako root.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: vim.",
+      "solution": "Wniosek: Program z ucieczką do powłoki = pełny root.\nSprawdzenie: GTFOBins, sudo -l.\nOdbiór: Zastąpić sudoedit lub konkretną komendą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "sudo systemctl restart * — przygotuj analizę i test poprawki.\nReguła z symbolem wieloznacznym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: wildcard.",
+      "solution": "Wniosek: Wieloznacznik pozwala na dowolne argumenty.\nSprawdzenie: Analiza reguły, test argumentów.\nOdbiór: Pełna komenda: restart app.service.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "tar z cap_dac_override — przygotuj analizę i test poprawki.\ngetcap: /usr/bin/tar cap_dac_override=ep.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: tar.",
+      "solution": "Wniosek: Capability pliku omija prawa — odczyt /etc/shadow.\nSprawdzenie: getcap -r /, test odczytu.\nOdbiór: setcap -r, backup przez dedykowane konto/usługę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Drugie konto z UID 0 — przygotuj analizę i test poprawki.\nsvc-old z UID 0 w /etc/passwd.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: svc-old.",
+      "solution": "Wniosek: Ukryty root (pozostałość lub trwałość).\nSprawdzenie: awk $3==0, lastlog, auth.log.\nOdbiór: Usunięcie konta, przegląd logowań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "application.properties 0666 — przygotuj analizę i test poprawki.\nHasło bazy czytelne i zapisywalne dla wszystkich.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: sekret.",
+      "solution": "Wniosek: Ujawnienie sekretu i możliwa podmiana konfiguracji.\nSprawdzenie: stat, find -perm -0002.\nOdbiór: root:app 0640 albo menedżer sekretów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Java nasłuchuje na 443 jako root — przygotuj analizę i test poprawki.\nss -ltnp + ps: java jako root.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: root 726 java.",
+      "solution": "Wniosek: RCE w aplikacji = root na serwerze.\nSprawdzenie: ps -o user, jednostka systemd.\nOdbiór: User=app + AmbientCapabilities=CAP_NET_BIND_SERVICE.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto ubuntu w grupie sudo — przygotuj analizę i test poprawki.\n(ALL : ALL) ALL dla nieużywanego konta obrazu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: ubuntu.",
+      "solution": "Wniosek: Domyślne konto obrazu z uprawnieniami admina.\nSprawdzenie: Lista kont z sudo, ostatnie logowania.\nOdbiór: Usunięcie lub zablokowanie konta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Java jako app nie wstaje na 443 — przygotuj analizę i test poprawki.\nBindException: Permission denied.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: nocap.",
+      "solution": "Wniosek: Brak CAP_NET_BIND_SERVICE (port < 1024).\nSprawdzenie: ip_unprivileged_port_start, CapEff.\nOdbiór: AmbientCapabilities lub port 8443 za proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W kontenerze działa, na VM nie — przygotuj analizę i test poprawki.\nPort 80 bez roota działa tylko w Dockerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontenery.",
+      "solution": "Wniosek: Docker ustawia ip_unprivileged_port_start=0.\nSprawdzenie: sysctl w kontenerze i na hoście.\nOdbiór: Testy z tymi samymi ustawieniami co produkcja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "setcap na /usr/bin/java i błąd libjli.so — przygotuj analizę i test poprawki.\nPo setcap java nie startuje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Secure-exec ignoruje LD_LIBRARY_PATH/RPATH $ORIGIN.\nSprawdzenie: ldd, komunikat loadera.\nOdbiór: AmbientCapabilities zamiast setcap na binarce.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usługa Java nie startuje po hardeningu — przygotuj analizę i test poprawki.\nPo dodaniu MemoryDenyWriteExecute JVM pada.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. systemd.",
+      "solution": "Wniosek: JIT potrzebuje stron W+X.\nSprawdzenie: journalctl -u app, test bez opcji.\nOdbiór: Usunąć MemoryDenyWriteExecute dla JVM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Literówka w sudoers — przygotuj analizę i test poprawki.\nPo edycji nikt nie może użyć sudo.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. sudo.",
+      "solution": "Wniosek: Błąd składni w sudoers.\nSprawdzenie: visudo -c.\nOdbiór: Edytować tylko przez visudo, mieć drugą sesję.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skrypt w sudo zapisywalny przez użytkownika — przygotuj analizę i test poprawki.\ndeploy może edytować /opt/scripts/restart.sh uruchamiany przez sudo.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. sudo.",
+      "solution": "Wniosek: Eskalacja przez modyfikację skryptu.\nSprawdzenie: Prawa skryptu i katalogu.\nOdbiór: root:root 0755, katalog niezapisywalny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy plik SUID po aktualizacji pakietu — przygotuj analizę i test poprawki.\nAudyt pokazuje nowy SUID w /usr/lib.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Baza.",
+      "solution": "Wniosek: Może być legalny (pakiet) lub podejrzany.\nSprawdzenie: dpkg -S / rpm -qf, sumy kontrolne.\nOdbiór: Aktualizacja bazy po weryfikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Proces z CapEff pełnym zestawem — przygotuj analizę i test poprawki.\nCapEff: 000001ffffffffff dla procesu aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Capabilities.",
+      "solution": "Wniosek: Usługa działa jako root lub z pełnymi capabilities.\nSprawdzenie: /proc/PID/status, capsh --decode.\nOdbiór: Konto usługi, CapabilityBoundingSet.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontener z obrazem eclipse-temurin działa jako root — przygotuj analizę i test poprawki.\nid w kontenerze: uid=0.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontenery.",
+      "solution": "Wniosek: Brak USER w Dockerfile.\nSprawdzenie: docker inspect, kubectl securityContext.\nOdbiór: USER 10001, runAsNonRoot, drop ALL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Blokada po zmianie PAM — przygotuj analizę i test poprawki.\nPo edycji /etc/pam.d/sshd nikt nie loguje się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PAM.",
+      "solution": "Wniosek: Błąd w łańcuchu PAM.\nSprawdzenie: Druga otwarta sesja root, journal.\nOdbiór: Testować w drugiej sesji, kopia zapasowa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zdekoduj uprawnienia z labu: -rwsr-xr-x root (find), -rw-rw-rw- root:root (application.properties), a po poprawce 0640 root:app. Zapisz każde ósemkowo i wyjaśnij skutek.",
+      "hint": "SUID = 4000; r=4 w=2 x=1.",
+      "solution": "-rwsr-xr-x = 4755: SUID + rwx właściciel, r-x grupa i inni — każdy uruchamia find z euid 0 (w labie id -u → 0). -rw-rw-rw- = 0666: każdy czyta i zapisuje — hasło bazy ujawnione, konfigurację można podmienić. 0640 root:app = rw- r-- ---: root zapisuje, grupa app (usługa) czyta, inni nic — intern dostaje „Permission denied”."
+    },
+    {
+      "prompt": "Audyt znalazł: 2× SUID/SGID spoza bazy, 2× sudo: pełny root, 1× sudo: symbol wieloznaczny, 2× sudo: program z ucieczką do powłoki, 1× niebezpieczna capability pliku, 1× drugie konto UID 0, 1× plik zapisywalny dla wszystkich, 1× sekret czytelny dla wszystkich, 1× usługa sieciowa jako root. Uszereguj znaleziska od najgroźniejszego i uzasadnij.",
+      "hint": "Bez hasła / dla każdego / wymaga konta.",
+      "solution": "1) sudo NOPASSWD: ALL (intern) i drugie konto UID 0 — natychmiastowy root. 2) SUID na find i kopii bash — root dla KAŻDEGO lokalnego użytkownika, także dla przejętej usługi. 3) Java jako root — każda podatność aplikacji = root (zdalnie!). 4) sudo vim/find/wildcard dla deploy — root dla konta deploy. 5) tar z cap_dac_override — odczyt /etc/shadow, kluczy SSH. 6) sekret 0666 — ujawnienie hasła bazy. 7) konto ubuntu w sudo — wymaga hasła, ale to zbędna powierzchnia. Kolejność naprawy: najpierw to, co osiągalne zdalnie (usługa jako root) i bez uwierzytelnienia lokalnego."
+    },
+    {
+      "prompt": "Zinterpretuj /proc/PID/status procesu Javy po poprawkach:\nUid: 999 999 999 999\nCapInh: 0000000000000400\nCapPrm: 0000000000000400\nCapEff: 0000000000000400\nCapBnd: 0000000000000400\nCapAmb: 0000000000000400\nNoNewPrivs: 1",
+      "hint": "Uid, zbiory Cap*, NoNewPrivs.",
+      "solution": "Uid 999 ×4 — rzeczywisty, efektywny, zapisany i systemu plików to konto app (systemowe). CapInh/CapPrm/CapEff/CapBnd/CapAmb = 0x400 = CAP_NET_BIND_SERVICE (bit 10) — proces ma tylko to jedno uprawnienie roota, a bounding set nie pozwala zdobyć innych. NoNewPrivs: 1 — exec programu SUID lub z capabilities plików nie zwiększy uprawnień. Skutek: RCE w aplikacji daje atakującemu konto app bez powłoki, bez dostępu do /etc/shadow i bez drogi do roota przez SUID."
+    },
+    {
+      "prompt": "Przepisz regułę sudo „deploy ALL=(ALL) NOPASSWD: /usr/bin/vim, /usr/bin/find, /usr/bin/systemctl restart *” tak, by deploy mógł wdrażać aplikację, a nie miał roota. Uzasadnij każdą zmianę.",
+      "hint": "Pełna komenda, sudoedit, (root).",
+      "solution": "deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart app.service\n(opcjonalnie) deploy ALL=(root) sudoedit /opt/app/application.properties\nZmiany: (ALL)→(root) — tylko jeden docelowy użytkownik; vim → sudoedit (edytor działa jako deploy na kopii pliku, root tylko podmienia plik — brak ucieczki do powłoki); find usunięte (-exec = dowolna komenda); systemctl restart * → konkretna jednostka (wieloznacznik dopuszcza dowolne argumenty). Weryfikacja: visudo -c (/etc/sudoers: parsed OK), sudo -l -U deploy."
+    },
+    {
+      "prompt": "Porównaj trzy sposoby uruchomienia Spring Boot na porcie 443 bez roota: AmbientCapabilities w systemd, setcap na /usr/bin/java, port 8443 + przekierowanie/reverse proxy.",
+      "hint": "Zasięg uprawnienia, problemy, prostota.",
+      "solution": "AmbientCapabilities=CAP_NET_BIND_SERVICE (+CapabilityBoundingSet): uprawnienie tylko dla tej jednej usługi, bez zmian w binarce — zalecane (w labie: app       1080 java, 0x0000000000000400=cap_net_bind_service). setcap na /usr/bin/java: każdy program Java na maszynie dostaje port < 1024; secure-exec psuje ładowanie libjli.so; aktualizacja JDK kasuje capability — odradzane. Port 8443 + nftables redirect lub reverse proxy (nginx/load balancer terminujący TLS): aplikacja w ogóle bez capabilities — najczęstsze w produkcji i w Kubernetesie."
+    },
+    {
+      "prompt": "Baza SUID czystego obrazu ma 14 plików, audyt znalazł 2 spoza bazy. Zaprojektuj ciągły monitoring SUID i capabilities.",
+      "hint": "Baza, porównanie, alert, pakiety.",
+      "solution": "1) Baza: lista SUID/SGID i getcap z czystego obrazu (Golden Image) w repozytorium. 2) Cyklicznie (cron/systemd timer) lub w agencie (osquery: tabela suid_bin, 19/06; Wazuh syscheck) porównuj z bazą. 3) Alert na nowy plik SUID/capability, z kontekstem dpkg -S (czy z pakietu). 4) auditd: reguła na chmod/fchmodat z bitem SUID i setxattr security.capability (19/03). 5) Po aktualizacjach systemu — przegląd i aktualizacja bazy. 6) mount z nosuid dla /tmp, /home, /var/tmp."
+    },
+    {
+      "prompt": "Dlaczego w Dockerze aplikacja „bez roota” nasłuchuje na porcie 80, a na VM dostaje Permission denied? Jak zbudować test, który to wykryje przed produkcją?",
+      "hint": "ip_unprivileged_port_start, capabilities kontenera.",
+      "solution": "Docker ustawia w przestrzeni nazw sieci kontenera net.ipv4.ip_unprivileged_port_start=0 i daje kontenerowi domyślne capabilities (w tym NET_BIND_SERVICE). Na VM wartość to 1024, więc bez capability bind kończy się BindException: Permission denied (w labie: „BIND_ERROR BindException: Permission denied”). Test: uruchamiaj kontener testowy z --sysctl net.ipv4.ip_unprivileged_port_start=1024 --cap-drop=ALL --user 10001 (jak w labie) albo w Kubernetesie z securityContext odpowiadającym produkcji."
+    },
+    {
+      "prompt": "Napisz checklistę przeglądu nowego serwera Linux (10 punktów) na podstawie labu.",
+      "hint": "Konta, sudo, SUID, capabilities, usługi, pliki, logi.",
+      "solution": "1) Konta z UID 0 (tylko root). 2) Konta z powłoką i ostatnie logowania (lastlog), domyślne konta obrazu. 3) sudo -l dla każdego, sudoers.d, Defaults logowania. 4) SUID/SGID vs baza. 5) getcap -r /. 6) Usługi nasłuchujące i ich użytkownicy (ss -ltnp + ps). 7) Jednostki systemd: User=, capabilities, NoNewPrivileges (systemd-analyze security). 8) Pliki zapisywalne dla wszystkich w /etc i katalogach aplikacji, sekrety czytelne dla innych. 9) SSH: PermitRootLogin no, klucze, authorized_keys (19/05). 10) Logowanie do SIEM (19/02) i auditd (19/03). W labie punkty 1, 2, 3, 4, 5, 6, 8 dały 12 znalezisk."
+    },
+    {
+      "prompt": "Przetłumacz hardening z labu na Kubernetes securityContext dla poda Spring Boot.",
+      "hint": "runAsNonRoot, capabilities, allowPrivilegeEscalation.",
+      "solution": "securityContext (pod): runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}. Kontener: allowPrivilegeEscalation: false (= no_new_privs), readOnlyRootFilesystem: true (+ emptyDir na /tmp), capabilities: {drop: [ALL]} (port 8080 — brak potrzeby NET_BIND_SERVICE; jeśli musi być 443: add: [NET_BIND_SERVICE]). Pod Security Admission na poziomie restricted wymusza te ustawienia. Odpowiedniki labu: User=app ↔ runAsUser, AmbientCapabilities ↔ capabilities.add, NoNewPrivileges ↔ allowPrivilegeEscalation: false."
+    },
+    {
+      "prompt": "Podczas incydentu znajdujesz /usr/local/bin/bashx z SUID i konto svc-old z UID 0. Opisz dochodzenie i bezpieczne usunięcie.",
+      "hint": "Dowody przed usunięciem, oś czasu, inne artefakty.",
+      "solution": "1) Zabezpiecz dowody: stat (czasy MAC), sha256sum, kopia pliku, wpis /etc/passwd i /etc/shadow, lastlog/wtmp dla svc-old. 2) Oś czasu: kiedy powstały (ctime), kto był zalogowany (auth.log, journal, auditd — chmod/useradd). 3) Czy to legalna pozostałość (ticket zmiany) czy trwałość atakującego — jeśli brak uzasadnienia, traktuj jako incydent (18/11, 19/08). 4) Szukaj innych mechanizmów: cron, systemd, authorized_keys, ld.so.preload (19/05). 5) Usuń: rm bashx, userdel svc-old; zmień hasła/klucze kont uprzywilejowanych. 6) Reguły detekcji: auditd na chmod +s i useradd -o, baza SUID (FIM)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "find z bitem SUID — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "B": "Pełny root bez hasła",
+        "C": "Program z ucieczką do powłoki = pełny root",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "D",
+      "explanation": "Lab: euid 0.",
+      "code": "Audyt: /usr/bin/find -rwsr-xr-x root spoza bazy."
+    },
+    {
+      "question": "find z bitem SUID — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "GTFOBins, sudo -l",
+        "B": "sudo -l -U intern, historia zmian sudoers",
+        "C": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "D": "Kto i kiedy utworzył (auditd, mtime, pakiet)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: euid 0.",
+      "code": "Audyt: /usr/bin/find -rwsr-xr-x root spoza bazy."
+    },
+    {
+      "question": "find z bitem SUID — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "chmod u-s, baza SUID monitorowana (FIM)",
+        "B": "Usunięcie reguły, role i zatwierdzanie",
+        "C": "Zastąpić sudoedit lub konkretną komendą",
+        "D": "Usunięcie, szukanie innych artefaktów (19/05)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: euid 0.",
+      "code": "Audyt: /usr/bin/find -rwsr-xr-x root spoza bazy."
+    },
+    {
+      "question": "Kopia bash z SUID w /usr/local/bin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Program z ucieczką do powłoki = pełny root",
+        "B": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "C": "Pełny root bez hasła",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "B",
+      "explanation": "Lab: bashx.",
+      "code": "bashx -rwsr-xr-x root."
+    },
+    {
+      "question": "Kopia bash z SUID w /usr/local/bin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "GTFOBins, sudo -l",
+        "B": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "C": "sudo -l -U intern, historia zmian sudoers",
+        "D": "Kto i kiedy utworzył (auditd, mtime, pakiet)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: bashx.",
+      "code": "bashx -rwsr-xr-x root."
+    },
+    {
+      "question": "Kopia bash z SUID w /usr/local/bin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie reguły, role i zatwierdzanie",
+        "B": "chmod u-s, baza SUID monitorowana (FIM)",
+        "C": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "D": "Zastąpić sudoedit lub konkretną komendą"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: bashx.",
+      "code": "bashx -rwsr-xr-x root."
+    },
+    {
+      "question": "sudo NOPASSWD: ALL dla stażysty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pełny root bez hasła",
+        "B": "SUID na programie, który uruchamia inne programy",
+        "C": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "D": "Program z ucieczką do powłoki = pełny root"
+      },
+      "correct": "A",
+      "explanation": "Lab: intern.",
+      "code": "intern: (ALL) NOPASSWD: ALL."
+    },
+    {
+      "question": "sudo NOPASSWD: ALL dla stażysty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "B": "sudo -l -U intern, historia zmian sudoers",
+        "C": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "D": "GTFOBins, sudo -l"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: intern.",
+      "code": "intern: (ALL) NOPASSWD: ALL."
+    },
+    {
+      "question": "sudo NOPASSWD: ALL dla stażysty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "chmod u-s, baza SUID monitorowana (FIM)",
+        "B": "Usunięcie reguły, role i zatwierdzanie",
+        "C": "Zastąpić sudoedit lub konkretną komendą",
+        "D": "Usunięcie, szukanie innych artefaktów (19/05)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: intern.",
+      "code": "intern: (ALL) NOPASSWD: ALL."
+    },
+    {
+      "question": "sudo vim dla deploy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "B": "Pełny root bez hasła",
+        "C": "Program z ucieczką do powłoki = pełny root",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "C",
+      "explanation": "Lab: vim.",
+      "code": "deploy może uruchomić vim jako root."
+    },
+    {
+      "question": "sudo vim dla deploy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sudo -l -U intern, historia zmian sudoers",
+        "B": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "C": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "D": "GTFOBins, sudo -l"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: vim.",
+      "code": "deploy może uruchomić vim jako root."
+    },
+    {
+      "question": "sudo vim dla deploy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zastąpić sudoedit lub konkretną komendą",
+        "B": "Usunięcie reguły, role i zatwierdzanie",
+        "C": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "D": "chmod u-s, baza SUID monitorowana (FIM)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: vim.",
+      "code": "deploy może uruchomić vim jako root."
+    },
+    {
+      "question": "sudo systemctl restart * — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "B": "Pełny root bez hasła",
+        "C": "Wieloznacznik pozwala na dowolne argumenty",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "C",
+      "explanation": "Lab: wildcard.",
+      "code": "Reguła z symbolem wieloznacznym."
+    },
+    {
+      "question": "sudo systemctl restart * — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "B": "sudo -l -U intern, historia zmian sudoers",
+        "C": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "D": "Analiza reguły, test argumentów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: wildcard.",
+      "code": "Reguła z symbolem wieloznacznym."
+    },
+    {
+      "question": "sudo systemctl restart * — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełna komenda: restart app.service",
+        "B": "chmod u-s, baza SUID monitorowana (FIM)",
+        "C": "Usunięcie reguły, role i zatwierdzanie",
+        "D": "Usunięcie, szukanie innych artefaktów (19/05)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: wildcard.",
+      "code": "Reguła z symbolem wieloznacznym."
+    },
+    {
+      "question": "tar z cap_dac_override — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pełny root bez hasła",
+        "B": "Capability pliku omija prawa — odczyt /etc/shadow",
+        "C": "SUID na programie, który uruchamia inne programy",
+        "D": "Tylne drzwi lub pozostałość — powłoka roota dla każdego"
+      },
+      "correct": "B",
+      "explanation": "Lab: tar.",
+      "code": "getcap: /usr/bin/tar cap_dac_override=ep."
+    },
+    {
+      "question": "tar z cap_dac_override — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "getcap -r /, test odczytu",
+        "B": "sudo -l -U intern, historia zmian sudoers",
+        "C": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "D": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: tar.",
+      "code": "getcap: /usr/bin/tar cap_dac_override=ep."
+    },
+    {
+      "question": "tar z cap_dac_override — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "chmod u-s, baza SUID monitorowana (FIM)",
+        "B": "setcap -r, backup przez dedykowane konto/usługę",
+        "C": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "D": "Usunięcie reguły, role i zatwierdzanie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: tar.",
+      "code": "getcap: /usr/bin/tar cap_dac_override=ep."
+    },
+    {
+      "question": "Drugie konto z UID 0 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pełny root bez hasła",
+        "B": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "C": "Ukryty root (pozostałość lub trwałość)",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "C",
+      "explanation": "Lab: svc-old.",
+      "code": "svc-old z UID 0 w /etc/passwd."
+    },
+    {
+      "question": "Drugie konto z UID 0 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sudo -l -U intern, historia zmian sudoers",
+        "B": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "C": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "D": "awk $3==0, lastlog, auth.log"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: svc-old.",
+      "code": "svc-old z UID 0 w /etc/passwd."
+    },
+    {
+      "question": "Drugie konto z UID 0 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd logowań",
+        "B": "Usunięcie reguły, role i zatwierdzanie",
+        "C": "chmod u-s, baza SUID monitorowana (FIM)",
+        "D": "Usunięcie, szukanie innych artefaktów (19/05)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: svc-old.",
+      "code": "svc-old z UID 0 w /etc/passwd."
+    },
+    {
+      "question": "application.properties 0666 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "B": "Ujawnienie sekretu i możliwa podmiana konfiguracji",
+        "C": "Pełny root bez hasła",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "B",
+      "explanation": "Lab: sekret.",
+      "code": "Hasło bazy czytelne i zapisywalne dla wszystkich."
+    },
+    {
+      "question": "application.properties 0666 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sudo -l -U intern, historia zmian sudoers",
+        "B": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "C": "stat, find -perm -0002",
+        "D": "Kto i kiedy utworzył (auditd, mtime, pakiet)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: sekret.",
+      "code": "Hasło bazy czytelne i zapisywalne dla wszystkich."
+    },
+    {
+      "question": "application.properties 0666 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "B": "Usunięcie reguły, role i zatwierdzanie",
+        "C": "chmod u-s, baza SUID monitorowana (FIM)",
+        "D": "root:app 0640 albo menedżer sekretów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: sekret.",
+      "code": "Hasło bazy czytelne i zapisywalne dla wszystkich."
+    },
+    {
+      "question": "Java nasłuchuje na 443 jako root — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SUID na programie, który uruchamia inne programy",
+        "B": "Pełny root bez hasła",
+        "C": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "D": "RCE w aplikacji = root na serwerze"
+      },
+      "correct": "D",
+      "explanation": "Lab: root 726 java.",
+      "code": "ss -ltnp + ps: java jako root."
+    },
+    {
+      "question": "Java nasłuchuje na 443 jako root — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "B": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "C": "ps -o user, jednostka systemd",
+        "D": "sudo -l -U intern, historia zmian sudoers"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: root 726 java.",
+      "code": "ss -ltnp + ps: java jako root."
+    },
+    {
+      "question": "Java nasłuchuje na 443 jako root — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "User=app + AmbientCapabilities=CAP_NET_BIND_SERVICE",
+        "B": "chmod u-s, baza SUID monitorowana (FIM)",
+        "C": "Usunięcie reguły, role i zatwierdzanie",
+        "D": "Usunięcie, szukanie innych artefaktów (19/05)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: root 726 java.",
+      "code": "ss -ltnp + ps: java jako root."
+    },
+    {
+      "question": "Konto ubuntu w grupie sudo — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pełny root bez hasła",
+        "B": "Domyślne konto obrazu z uprawnieniami admina",
+        "C": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "B",
+      "explanation": "Lab: ubuntu.",
+      "code": "(ALL : ALL) ALL dla nieużywanego konta obrazu."
+    },
+    {
+      "question": "Konto ubuntu w grupie sudo — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "B": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "C": "sudo -l -U intern, historia zmian sudoers",
+        "D": "Lista kont z sudo, ostatnie logowania"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: ubuntu.",
+      "code": "(ALL : ALL) ALL dla nieużywanego konta obrazu."
+    },
+    {
+      "question": "Konto ubuntu w grupie sudo — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "B": "chmod u-s, baza SUID monitorowana (FIM)",
+        "C": "Usunięcie lub zablokowanie konta",
+        "D": "Usunięcie reguły, role i zatwierdzanie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: ubuntu.",
+      "code": "(ALL : ALL) ALL dla nieużywanego konta obrazu."
+    },
+    {
+      "question": "Java jako app nie wstaje na 443 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "B": "Brak CAP_NET_BIND_SERVICE (port < 1024)",
+        "C": "SUID na programie, który uruchamia inne programy",
+        "D": "Pełny root bez hasła"
+      },
+      "correct": "B",
+      "explanation": "Lab: nocap.",
+      "code": "BindException: Permission denied."
+    },
+    {
+      "question": "Java jako app nie wstaje na 443 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ip_unprivileged_port_start, CapEff",
+        "B": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "C": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "D": "sudo -l -U intern, historia zmian sudoers"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: nocap.",
+      "code": "BindException: Permission denied."
+    },
+    {
+      "question": "Java jako app nie wstaje na 443 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "B": "chmod u-s, baza SUID monitorowana (FIM)",
+        "C": "AmbientCapabilities lub port 8443 za proxy",
+        "D": "Usunięcie reguły, role i zatwierdzanie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: nocap.",
+      "code": "BindException: Permission denied."
+    },
+    {
+      "question": "W kontenerze działa, na VM nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SUID na programie, który uruchamia inne programy",
+        "B": "Pełny root bez hasła",
+        "C": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "D": "Docker ustawia ip_unprivileged_port_start=0"
+      },
+      "correct": "D",
+      "explanation": "Kontenery.",
+      "code": "Port 80 bez roota działa tylko w Dockerze."
+    },
+    {
+      "question": "W kontenerze działa, na VM nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "B": "sysctl w kontenerze i na hoście",
+        "C": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "D": "sudo -l -U intern, historia zmian sudoers"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontenery.",
+      "code": "Port 80 bez roota działa tylko w Dockerze."
+    },
+    {
+      "question": "W kontenerze działa, na VM nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Testy z tymi samymi ustawieniami co produkcja",
+        "B": "Usunięcie reguły, role i zatwierdzanie",
+        "C": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "D": "chmod u-s, baza SUID monitorowana (FIM)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontenery.",
+      "code": "Port 80 bez roota działa tylko w Dockerze."
+    },
+    {
+      "question": "setcap na /usr/bin/java i błąd libjli.so — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pełny root bez hasła",
+        "B": "Secure-exec ignoruje LD_LIBRARY_PATH/RPATH $ORIGIN",
+        "C": "SUID na programie, który uruchamia inne programy",
+        "D": "Tylne drzwi lub pozostałość — powłoka roota dla każdego"
+      },
+      "correct": "B",
+      "explanation": "Java.",
+      "code": "Po setcap java nie startuje."
+    },
+    {
+      "question": "setcap na /usr/bin/java i błąd libjli.so — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sudo -l -U intern, historia zmian sudoers",
+        "B": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "C": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "D": "ldd, komunikat loadera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "Po setcap java nie startuje."
+    },
+    {
+      "question": "setcap na /usr/bin/java i błąd libjli.so — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "B": "Usunięcie reguły, role i zatwierdzanie",
+        "C": "AmbientCapabilities zamiast setcap na binarce",
+        "D": "chmod u-s, baza SUID monitorowana (FIM)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "Po setcap java nie startuje."
+    },
+    {
+      "question": "Usługa Java nie startuje po hardeningu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "JIT potrzebuje stron W+X",
+        "B": "SUID na programie, który uruchamia inne programy",
+        "C": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "D": "Pełny root bez hasła"
+      },
+      "correct": "A",
+      "explanation": "systemd.",
+      "code": "Po dodaniu MemoryDenyWriteExecute JVM pada."
+    },
+    {
+      "question": "Usługa Java nie startuje po hardeningu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "B": "journalctl -u app, test bez opcji",
+        "C": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "D": "sudo -l -U intern, historia zmian sudoers"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. systemd.",
+      "code": "Po dodaniu MemoryDenyWriteExecute JVM pada."
+    },
+    {
+      "question": "Usługa Java nie startuje po hardeningu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "chmod u-s, baza SUID monitorowana (FIM)",
+        "B": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "C": "Usunięcie reguły, role i zatwierdzanie",
+        "D": "Usunąć MemoryDenyWriteExecute dla JVM"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. systemd.",
+      "code": "Po dodaniu MemoryDenyWriteExecute JVM pada."
+    },
+    {
+      "question": "Literówka w sudoers — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Błąd składni w sudoers",
+        "B": "SUID na programie, który uruchamia inne programy",
+        "C": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "D": "Pełny root bez hasła"
+      },
+      "correct": "A",
+      "explanation": "sudo.",
+      "code": "Po edycji nikt nie może użyć sudo."
+    },
+    {
+      "question": "Literówka w sudoers — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "B": "sudo -l -U intern, historia zmian sudoers",
+        "C": "visudo -c",
+        "D": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. sudo.",
+      "code": "Po edycji nikt nie może użyć sudo."
+    },
+    {
+      "question": "Literówka w sudoers — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Edytować tylko przez visudo, mieć drugą sesję",
+        "B": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "C": "chmod u-s, baza SUID monitorowana (FIM)",
+        "D": "Usunięcie reguły, role i zatwierdzanie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. sudo.",
+      "code": "Po edycji nikt nie może użyć sudo."
+    },
+    {
+      "question": "Skrypt w sudo zapisywalny przez użytkownika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SUID na programie, który uruchamia inne programy",
+        "B": "Eskalacja przez modyfikację skryptu",
+        "C": "Pełny root bez hasła",
+        "D": "Tylne drzwi lub pozostałość — powłoka roota dla każdego"
+      },
+      "correct": "B",
+      "explanation": "sudo.",
+      "code": "deploy może edytować /opt/scripts/restart.sh uruchamiany przez sudo."
+    },
+    {
+      "question": "Skrypt w sudo zapisywalny przez użytkownika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "B": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "C": "sudo -l -U intern, historia zmian sudoers",
+        "D": "Prawa skryptu i katalogu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. sudo.",
+      "code": "deploy może edytować /opt/scripts/restart.sh uruchamiany przez sudo."
+    },
+    {
+      "question": "Skrypt w sudo zapisywalny przez użytkownika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "B": "chmod u-s, baza SUID monitorowana (FIM)",
+        "C": "root:root 0755, katalog niezapisywalny",
+        "D": "Usunięcie reguły, role i zatwierdzanie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. sudo.",
+      "code": "deploy może edytować /opt/scripts/restart.sh uruchamiany przez sudo."
+    },
+    {
+      "question": "Nowy plik SUID po aktualizacji pakietu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "B": "Pełny root bez hasła",
+        "C": "Może być legalny (pakiet) lub podejrzany",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "C",
+      "explanation": "Baza.",
+      "code": "Audyt pokazuje nowy SUID w /usr/lib."
+    },
+    {
+      "question": "Nowy plik SUID po aktualizacji pakietu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "B": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "C": "sudo -l -U intern, historia zmian sudoers",
+        "D": "dpkg -S / rpm -qf, sumy kontrolne"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Baza.",
+      "code": "Audyt pokazuje nowy SUID w /usr/lib."
+    },
+    {
+      "question": "Nowy plik SUID po aktualizacji pakietu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "chmod u-s, baza SUID monitorowana (FIM)",
+        "B": "Aktualizacja bazy po weryfikacji",
+        "C": "Usunięcie reguły, role i zatwierdzanie",
+        "D": "Usunięcie, szukanie innych artefaktów (19/05)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Baza.",
+      "code": "Audyt pokazuje nowy SUID w /usr/lib."
+    },
+    {
+      "question": "Proces z CapEff pełnym zestawem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa działa jako root lub z pełnymi capabilities",
+        "B": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "C": "Pełny root bez hasła",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "A",
+      "explanation": "Capabilities.",
+      "code": "CapEff: 000001ffffffffff dla procesu aplikacji."
+    },
+    {
+      "question": "Proces z CapEff pełnym zestawem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "B": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "C": "sudo -l -U intern, historia zmian sudoers",
+        "D": "/proc/PID/status, capsh --decode"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Capabilities.",
+      "code": "CapEff: 000001ffffffffff dla procesu aplikacji."
+    },
+    {
+      "question": "Proces z CapEff pełnym zestawem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konto usługi, CapabilityBoundingSet",
+        "B": "chmod u-s, baza SUID monitorowana (FIM)",
+        "C": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "D": "Usunięcie reguły, role i zatwierdzanie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Capabilities.",
+      "code": "CapEff: 000001ffffffffff dla procesu aplikacji."
+    },
+    {
+      "question": "Kontener z obrazem eclipse-temurin działa jako root — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "B": "Brak USER w Dockerfile",
+        "C": "Pełny root bez hasła",
+        "D": "SUID na programie, który uruchamia inne programy"
+      },
+      "correct": "B",
+      "explanation": "Kontenery.",
+      "code": "id w kontenerze: uid=0."
+    },
+    {
+      "question": "Kontener z obrazem eclipse-temurin działa jako root — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sudo -l -U intern, historia zmian sudoers",
+        "B": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "C": "docker inspect, kubectl securityContext",
+        "D": "Kto i kiedy utworzył (auditd, mtime, pakiet)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontenery.",
+      "code": "id w kontenerze: uid=0."
+    },
+    {
+      "question": "Kontener z obrazem eclipse-temurin działa jako root — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie, szukanie innych artefaktów (19/05)",
+        "B": "USER 10001, runAsNonRoot, drop ALL",
+        "C": "Usunięcie reguły, role i zatwierdzanie",
+        "D": "chmod u-s, baza SUID monitorowana (FIM)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontenery.",
+      "code": "id w kontenerze: uid=0."
+    },
+    {
+      "question": "Blokada po zmianie PAM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Błąd w łańcuchu PAM",
+        "B": "SUID na programie, który uruchamia inne programy",
+        "C": "Tylne drzwi lub pozostałość — powłoka roota dla każdego",
+        "D": "Pełny root bez hasła"
+      },
+      "correct": "A",
+      "explanation": "PAM.",
+      "code": "Po edycji /etc/pam.d/sshd nikt nie loguje się."
+    },
+    {
+      "question": "Blokada po zmianie PAM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "sudo -l -U intern, historia zmian sudoers",
+        "B": "Kto i kiedy utworzył (auditd, mtime, pakiet)",
+        "C": "Porównanie z bazą SUID, -exec id -u jako zwykły użytkownik",
+        "D": "Druga otwarta sesja root, journal"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PAM.",
+      "code": "Po edycji /etc/pam.d/sshd nikt nie loguje się."
+    },
+    {
+      "question": "Blokada po zmianie PAM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "chmod u-s, baza SUID monitorowana (FIM)",
+        "B": "Usunięcie reguły, role i zatwierdzanie",
+        "C": "Testować w drugiej sesji, kopia zapasowa",
+        "D": "Usunięcie, szukanie innych artefaktów (19/05)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PAM.",
+      "code": "Po edycji /etc/pam.d/sshd nikt nie loguje się."
+    },
+    {
+      "question": "Który identyfikator jądro sprawdza przy dostępie do pliku?",
+      "options": {
+        "A": "PID",
+        "B": "Efektywny UID",
+        "C": "Numer sesji",
+        "D": "Rzeczywisty UID"
+      },
+      "correct": "B",
+      "explanation": "UID."
+    },
+    {
+      "question": "Co oznacza 0640?",
+      "options": {
+        "A": "rwx r-x r-x",
+        "B": "rw- rw- rw-",
+        "C": "rw- r-- --- (właściciel rw, grupa r)",
+        "D": "r-- r-- r--"
+      },
+      "correct": "C",
+      "explanation": "Uprawnienia."
+    },
+    {
+      "question": "Co robi bit SUID na pliku wykonywalnym?",
+      "options": {
+        "A": "Program działa z UID właściciela pliku",
+        "B": "Tylko właściciel usuwa plik",
+        "C": "Plik jest tylko do odczytu",
+        "D": "Plik jest ukryty"
+      },
+      "correct": "A",
+      "explanation": "SUID."
+    },
+    {
+      "question": "Co robi sticky bit na katalogu?",
+      "options": {
+        "A": "Pliki są szyfrowane",
+        "B": "Katalog jest niewidoczny",
+        "C": "Pliki dziedziczą grupę",
+        "D": "Usunąć plik może tylko jego właściciel"
+      },
+      "correct": "D",
+      "explanation": "Sticky."
+    },
+    {
+      "question": "Która capability pozwala na porty < 1024?",
+      "options": {
+        "A": "CAP_NET_RAW",
+        "B": "CAP_NET_BIND_SERVICE",
+        "C": "CAP_SETUID",
+        "D": "CAP_SYS_ADMIN"
+      },
+      "correct": "B",
+      "explanation": "Capabilities."
+    },
+    {
+      "question": "Jaka wartość CapEff oznacza tylko CAP_NET_BIND_SERVICE?",
+      "options": {
+        "A": "0x0",
+        "B": "0x1",
+        "C": "0x400",
+        "D": "0x1fffff"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Który zbiór capabilities dziedziczy zwykły program przez exec?",
+      "options": {
+        "A": "Tylko Effective",
+        "B": "Żaden",
+        "C": "Bounding",
+        "D": "Ambient"
+      },
+      "correct": "D",
+      "explanation": "Capabilities."
+    },
+    {
+      "question": "Co daje no_new_privs?",
+      "options": {
+        "A": "Exec nie zwiększy uprawnień (SUID, capabilities plików)",
+        "B": "Wyłącza logi",
+        "C": "Szyfruje pamięć",
+        "D": "Blokuje sieć"
+      },
+      "correct": "A",
+      "explanation": "no_new_privs."
+    },
+    {
+      "question": "Ile znalezisk wykrył audyt przed poprawkami?",
+      "options": {
+        "A": "14",
+        "B": "11",
+        "C": "13",
+        "D": "12"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile znalezisk zostało po poprawkach?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "0",
+        "D": "3"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile plików SUID/SGID było w bazie czystego obrazu?",
+      "options": {
+        "A": "15",
+        "B": "14",
+        "C": "16",
+        "D": "13"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czym edytować sudoers?",
+      "options": {
+        "A": "visudo",
+        "B": "nano bez sprawdzenia",
+        "C": "echo >>",
+        "D": "sed -i bez kopii"
+      },
+      "correct": "A",
+      "explanation": "sudo."
+    },
+    {
+      "question": "Dlaczego sudo vim to pełny root?",
+      "options": {
+        "A": "Vim potrafi uruchomić powłokę i zapisać dowolny plik",
+        "B": "Vim jest SUID",
+        "C": "Vim wyłącza logi",
+        "D": "Nie jest"
+      },
+      "correct": "A",
+      "explanation": "GTFOBins."
+    },
+    {
+      "question": "Jaka opcja systemd psuje JIT JVM?",
+      "options": {
+        "A": "ProtectHome",
+        "B": "PrivateTmp",
+        "C": "MemoryDenyWriteExecute",
+        "D": "NoNewPrivileges"
+      },
+      "correct": "C",
+      "explanation": "Java."
+    },
+    {
+      "question": "Jaką wartość ustawia Docker dla ip_unprivileged_port_start?",
+      "options": {
+        "A": "1024",
+        "B": "0",
+        "C": "80",
+        "D": "65535"
+      },
+      "correct": "B",
+      "explanation": "Kontenery."
+    },
+    {
+      "question": "Jak nazywa się katalog programów z ucieczką do powłoki?",
+      "options": {
+        "A": "LOLBAS",
+        "B": "CVE",
+        "C": "OWASP",
+        "D": "GTFOBins"
+      },
+      "correct": "D",
+      "explanation": "sudo."
+    },
+    {
+      "question": "Gdzie są hashe haseł?",
+      "options": {
+        "A": "/etc/shadow",
+        "B": "/etc/passwd",
+        "C": "/etc/sudoers",
+        "D": "/etc/group"
+      },
+      "correct": "A",
+      "explanation": "Konta."
+    },
+    {
+      "question": "Jaką powłokę dać kontu usługi?",
+      "options": {
+        "A": "/bin/bash",
+        "B": "/bin/sh",
+        "C": "/usr/bin/zsh",
+        "D": "/usr/sbin/nologin"
+      },
+      "correct": "D",
+      "explanation": "Konta usług."
+    },
+    {
+      "question": "Które polecenie pokazuje capabilities plików?",
+      "options": {
+        "A": "ls -l",
+        "B": "getcap -r /",
+        "C": "chmod",
+        "D": "id"
+      },
+      "correct": "B",
+      "explanation": "Narzędzia."
+    },
+    {
+      "question": "Co robi CapabilityBoundingSet w systemd?",
+      "options": {
+        "A": "Dodaje root",
+        "B": "Otwiera porty",
+        "C": "Ogranicza górny zbiór capabilities usługi",
+        "D": "Ustawia hasło"
+      },
+      "correct": "C",
+      "explanation": "systemd."
+    },
+    {
+      "question": "Jaka ósemka odpowiada -rwsr-xr-x?",
+      "options": {
+        "A": "0755",
+        "B": "4777",
+        "C": "2755",
+        "D": "4755"
+      },
+      "correct": "D",
+      "explanation": "SUID.",
+      "code": "Zdekoduj uprawnienia z labu: -rwsr-xr-x root (find), -rw-rw-rw- root:root (application.properties), a po poprawce 0640 root:app. Zapisz każde ósemkowo i wyjaśnij skutek."
+    },
+    {
+      "question": "Kto czyta plik 0640 root:app?",
+      "options": {
+        "A": "Wszyscy",
+        "B": "Root i członkowie grupy app",
+        "C": "Tylko root",
+        "D": "Nikt"
+      },
+      "correct": "B",
+      "explanation": "Uprawnienia.",
+      "code": "Zdekoduj uprawnienia z labu: -rwsr-xr-x root (find), -rw-rw-rw- root:root (application.properties), a po poprawce 0640 root:app. Zapisz każde ósemkowo i wyjaśnij skutek."
+    },
+    {
+      "question": "Które znalezisko jest osiągalne ZDALNIE?",
+      "options": {
+        "A": "Java nasłuchująca jako root",
+        "B": "Konto ubuntu w sudo",
+        "C": "sudo vim dla deploy",
+        "D": "tar z capability"
+      },
+      "correct": "A",
+      "explanation": "Priorytety.",
+      "code": "Audyt znalazł: 2× SUID/SGID spoza bazy, 2× sudo: pełny root, 1× sudo: symbol wieloznaczny, 2× sudo: program z ucieczką do powłoki, 1× niebezpieczna capability pliku, 1× drugie konto UID 0, 1× plik zapisywalny dla wszystkich, 1× sekret czytelny dla wszystkich, 1× usługa sieciowa jako root. Uszereguj znaleziska od najgroźniejszego i uzasadnij."
+    },
+    {
+      "question": "Ile kategorii znalezisk było w labie?",
+      "options": {
+        "A": "11",
+        "B": "10",
+        "C": "9",
+        "D": "8"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Audyt znalazł: 2× SUID/SGID spoza bazy, 2× sudo: pełny root, 1× sudo: symbol wieloznaczny, 2× sudo: program z ucieczką do powłoki, 1× niebezpieczna capability pliku, 1× drugie konto UID 0, 1× plik zapisywalny dla wszystkich, 1× sekret czytelny dla wszystkich, 1× usługa sieciowa jako root. Uszereguj znaleziska od najgroźniejszego i uzasadnij."
+    },
+    {
+      "question": "Który bit capabilities to CAP_NET_BIND_SERVICE?",
+      "options": {
+        "A": "0 (0x1)",
+        "B": "7 (0x80)",
+        "C": "10 (0x400)",
+        "D": "21 (0x200000)"
+      },
+      "correct": "C",
+      "explanation": "Capabilities.",
+      "code": "Zinterpretuj /proc/PID/status procesu Javy po poprawkach:\nUid: 999 999 999 999\nCapInh: 0000000000000400\nCapPrm: 0000000000000400\nCapEff: 0000000000000400\nCapBnd: 0000000000000400\nCapAmb: 0000000000000400\nNoNewPrivs: 1"
+    },
+    {
+      "question": "Co oznacza NoNewPrivs: 1?",
+      "options": {
+        "A": "Brak sieci",
+        "B": "SUID/capabilities plików nie podniosą uprawnień",
+        "C": "Proces zatrzymany",
+        "D": "Proces jest rootem"
+      },
+      "correct": "B",
+      "explanation": "no_new_privs.",
+      "code": "Zinterpretuj /proc/PID/status procesu Javy po poprawkach:\nUid: 999 999 999 999\nCapInh: 0000000000000400\nCapPrm: 0000000000000400\nCapEff: 0000000000000400\nCapBnd: 0000000000000400\nCapAmb: 0000000000000400\nNoNewPrivs: 1"
+    },
+    {
+      "question": "Czym zastąpić sudo vim?",
+      "options": {
+        "A": "sudoedit",
+        "B": "sudo -s",
+        "C": "sudo nano",
+        "D": "sudo less"
+      },
+      "correct": "A",
+      "explanation": "sudo.",
+      "code": "Przepisz regułę sudo „deploy ALL=(ALL) NOPASSWD: /usr/bin/vim, /usr/bin/find, /usr/bin/systemctl restart *” tak, by deploy mógł wdrażać aplikację, a nie miał roota. Uzasadnij każdą zmianę."
+    },
+    {
+      "question": "Czemu usunąć wieloznacznik z reguły?",
+      "options": {
+        "A": "Nie trzeba",
+        "B": "Bo visudo go nie akceptuje",
+        "C": "Bo spowalnia sudo",
+        "D": "Pozwala na dowolne argumenty"
+      },
+      "correct": "D",
+      "explanation": "sudo.",
+      "code": "Przepisz regułę sudo „deploy ALL=(ALL) NOPASSWD: /usr/bin/vim, /usr/bin/find, /usr/bin/systemctl restart *” tak, by deploy mógł wdrażać aplikację, a nie miał roota. Uzasadnij każdą zmianę."
+    },
+    {
+      "question": "Wada setcap na /usr/bin/java?",
+      "options": {
+        "A": "Każdy program Java dostaje uprawnienie",
+        "B": "Wymaga roota w runtime",
+        "C": "Wyłącza TLS",
+        "D": "Nie działa nigdy"
+      },
+      "correct": "A",
+      "explanation": "Java.",
+      "code": "Porównaj trzy sposoby uruchomienia Spring Boot na porcie 443 bez roota: AmbientCapabilities w systemd, setcap na /usr/bin/java, port 8443 + przekierowanie/reverse proxy."
+    },
+    {
+      "question": "Który sposób nie wymaga żadnej capability?",
+      "options": {
+        "A": "User=root",
+        "B": "setcap",
+        "C": "Port 8443 + proxy/przekierowanie",
+        "D": "AmbientCapabilities"
+      },
+      "correct": "C",
+      "explanation": "Porty.",
+      "code": "Porównaj trzy sposoby uruchomienia Spring Boot na porcie 443 bez roota: AmbientCapabilities w systemd, setcap na /usr/bin/java, port 8443 + przekierowanie/reverse proxy."
+    },
+    {
+      "question": "Ile plików SUID było spoza bazy w labie?",
+      "options": {
+        "A": "5",
+        "B": "3",
+        "C": "4",
+        "D": "2"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Baza SUID czystego obrazu ma 14 plików, audyt znalazł 2 spoza bazy. Zaprojektuj ciągły monitoring SUID i capabilities."
+    },
+    {
+      "question": "Która opcja montowania blokuje SUID na partycji?",
+      "options": {
+        "A": "ro",
+        "B": "nosuid",
+        "C": "sync",
+        "D": "noatime"
+      },
+      "correct": "B",
+      "explanation": "Hardening.",
+      "code": "Baza SUID czystego obrazu ma 14 plików, audyt znalazł 2 spoza bazy. Zaprojektuj ciągły monitoring SUID i capabilities."
+    },
+    {
+      "question": "Jaką wartość miał ip_unprivileged_port_start w labie?",
+      "options": {
+        "A": "1024",
+        "B": "80",
+        "C": "443",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Dlaczego w Dockerze aplikacja „bez roota” nasłuchuje na porcie 80, a na VM dostaje Permission denied? Jak zbudować test, który to wykryje przed produkcją?"
+    },
+    {
+      "question": "Jaki wyjątek rzuca Java bez uprawnienia do portu?",
+      "options": {
+        "A": "NullPointerException",
+        "B": "BindException: Permission denied",
+        "C": "SocketTimeoutException",
+        "D": "ClassNotFoundException"
+      },
+      "correct": "B",
+      "explanation": "Java.",
+      "code": "Dlaczego w Dockerze aplikacja „bez roota” nasłuchuje na porcie 80, a na VM dostaje Permission denied? Jak zbudować test, który to wykryje przed produkcją?"
+    },
+    {
+      "question": "Które polecenie ocenia sandbox jednostki systemd?",
+      "options": {
+        "A": "journalctl -f",
+        "B": "systemctl status",
+        "C": "ss -ltnp",
+        "D": "systemd-analyze security"
+      },
+      "correct": "D",
+      "explanation": "systemd.",
+      "code": "Napisz checklistę przeglądu nowego serwera Linux (10 punktów) na podstawie labu."
+    },
+    {
+      "question": "Ile znalezisk dał audyt w labie?",
+      "options": {
+        "A": "11",
+        "B": "13",
+        "C": "12",
+        "D": "14"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Napisz checklistę przeglądu nowego serwera Linux (10 punktów) na podstawie labu."
+    },
+    {
+      "question": "Odpowiednik NoNewPrivileges w Kubernetesie?",
+      "options": {
+        "A": "privileged: true",
+        "B": "allowPrivilegeEscalation: false",
+        "C": "runAsUser: 0",
+        "D": "hostNetwork: true"
+      },
+      "correct": "B",
+      "explanation": "K8s.",
+      "code": "Przetłumacz hardening z labu na Kubernetes securityContext dla poda Spring Boot."
+    },
+    {
+      "question": "Jaki poziom Pod Security wymusza te ustawienia?",
+      "options": {
+        "A": "privileged",
+        "B": "baseline",
+        "C": "none",
+        "D": "restricted"
+      },
+      "correct": "D",
+      "explanation": "K8s.",
+      "code": "Przetłumacz hardening z labu na Kubernetes securityContext dla poda Spring Boot."
+    },
+    {
+      "question": "Co zrobić PRZED usunięciem pliku?",
+      "options": {
+        "A": "Zabezpieczyć dowody (stat, hash, kopia)",
+        "B": "Zrestartować serwer",
+        "C": "Nic",
+        "D": "Usunąć logi"
+      },
+      "correct": "A",
+      "explanation": "IR.",
+      "code": "Podczas incydentu znajdujesz /usr/local/bin/bashx z SUID i konto svc-old z UID 0. Opisz dochodzenie i bezpieczne usunięcie."
+    },
+    {
+      "question": "Która opcja useradd tworzy duplikat UID?",
+      "options": {
+        "A": "-m",
+        "B": "-r",
+        "C": "-o (non-unique)",
+        "D": "-s"
+      },
+      "correct": "C",
+      "explanation": "Konta.",
+      "code": "Podczas incydentu znajdujesz /usr/local/bin/bashx z SUID i konto svc-old z UID 0. Opisz dochodzenie i bezpieczne usunięcie."
+    }
+  ]
 }
