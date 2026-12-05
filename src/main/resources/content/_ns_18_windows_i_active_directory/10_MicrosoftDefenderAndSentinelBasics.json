@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Microsoft Defender XDR i Sentinel: gdzie ląduje telemetria Windows i AD",
+      "body": "Poprzednie lekcje pokazały źródła (dzienniki Windows, Sysmon, PowerShell, audyt AD) i reguły Sigma. W firmach na Microsoft 365 te dane trafiają do dwóch połączonych produktów: Microsoft Defender XDR (EDR na stacjach i serwerach — Defender for Endpoint; tożsamość AD — Defender for Identity; poczta — Defender for Office 365; aplikacje chmurowe — Defender for Cloud Apps) oraz Microsoft Sentinel (chmurowy SIEM/SOAR na Log Analytics). Oba odpytuje się tym samym językiem — KQL (Kusto Query Language). Egzamin SC-200 (Microsoft Security Operations Analyst) w dużej mierze sprawdza właśnie umiejętność pisania i czytania KQL, budowania reguł analitycznych i prowadzenia incydentu. W tej lekcji uruchamiamy prawdziwy silnik Kusto (emulator kustainer) i piszemy detekcje ataków z całego rozdziału.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Architektura: Defender XDR, Sentinel, Log Analytics",
+      "body": "Defender XDR zbiera telemetrię z agentów (Defender for Endpoint wbudowany w Windows 10/11 i Server; sensor Defender for Identity na kontrolerach domeny i serwerach AD CS/AD FS) do własnych tabel Advanced Hunting (DeviceProcessEvents, DeviceLogonEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceRegistryEvents, IdentityLogonEvents, IdentityQueryEvents, IdentityDirectoryEvents, EmailEvents, AlertInfo/AlertEvidence) — domyślnie 30 dni. Sentinel to przestrzeń Log Analytics z konektorami danych: SecurityEvent (Windows przez Azure Monitor Agent i regułę zbierania danych DCR), Syslog/CommonSecurityLog (Linux, CEF z zapór), SigninLogs/AuditLogs (Entra ID — 16/07), AzureActivity, a także tabele Defender XDR przez konektor. Sentinel dodaje reguły analityczne (scheduled, NRT, Fusion, ML), incydenty, workbooki, hunting, watchlisty, TI i automatyzację (playbooki Logic Apps). Od 2024–2025 Sentinel jest dostępny w zunifikowanym portalu Defender (security.microsoft.com) — jedna kolejka incydentów i wspólny Advanced Hunting.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Biblioteka z katalogiem i bibliotekarzem",
+      "body": "Log Analytics to ogromna biblioteka, w której każda tabela to regał z jednym rodzajem dokumentów (logowania, procesy, bilety Kerberos). KQL to sposób zadawania pytań bibliotekarzowi: „z regału SecurityEvent weź tylko karty 4769, zostaw te z szyfrowaniem RC4, pogrupuj po stanowisku, z którego ktoś je zamawiał, i pokaż tylko stanowiska, które w 10 minut zamówiły więcej niż trzy różne tomy”. Reguła analityczna to bibliotekarz, który zadaje to pytanie co 5 minut i dzwoni do ochrony (incydent), gdy odpowiedź nie jest pusta. Defender XDR to z kolei ochroniarze na piętrach (agenci EDR), którzy sami wpisują obserwacje do swojego zeszytu i mogą od razu zamknąć drzwi (izolacja urządzenia).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: 2599 zdarzeń, 8 detekcji KQL",
+      "body": "Emulator Kusto dostał 2599 zdarzeń w schemacie zbliżonym do SecurityEvent: tydzień zwykłego ruchu domeny LAB18 (logowania, pomyłki haseł, bilety usług z AES) i wplecione ataki z rozdziału. Wyniki detekcji (liczba wierszy = liczba kandydatów na alert):\n  1  kerberoasting — Kerberoasting: bilety TGS z szyfrowaniem RC4 (0x17) dla kont usług (SPN), seria z jednego konta/źródła\n  1  password_spray — Password spray: błędy preauth (0x18) na wiele różnych kont z jednego IP w krótkim oknie\n  1  brute_force_lockout — Brute force jednego konta zakończony blokadą (4740)\n  1  rdp_lateral — Ruch boczny RDP: logowania Type 10 jednego konta z jednego IP na wiele hostów\n  2  psexec — Ruch boczny PsExec: utworzenie usługi PSEXESVC na celu (7045)\n  1  persist_service_temp — Trwałość: nowa usługa z plikiem w katalogu Temp/AppData\n  1  scheduled_task — Trwałość: nowe zadanie harmonogramu (4698) na serwerze\n  1  java_spawns_powershell — RCE na serwerze aplikacji: java.exe jako rodzic powershell.exe\n\nŁącznie 9 wierszy alertów na 2599 zdarzeń. Dla kontrastu: naiwna reguła „każde 4625 to alert” dałaby 68 alertów, a samych udanych logowań 4624 jest 1505. Kerberoasting: 6 biletów RC4 dla 6 różnych SPN z jednego adresu; spray: 14 kont z jednego IP w 15 minut; brute force: 8 prób przed blokadą; RDP: to samo konto na 3 serwerach.",
+      "code": null,
+      "image": "netsec/ns18-10-1.svg",
+      "imageAlt": "Defender XDR i Sentinel — przepływ danych. Źródła: Windows: AMA + DCR: MDE / MDI sensory: Entra ID, Syslog, CEF. Log Analytics: SecurityEvent, Device*: Identity*, SigninLogs: KQL na wszystkim. Reakcja: reguły → incydenty: hunting, workbooki: playbooki, izolacja. Jeden język (KQL) dla Advanced Hunting i Sentinela, wspólny portal Defender."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "KQL: potok operatorów",
+      "body": "Zapytanie KQL zaczyna się od tabeli, a każdy operator po | przetwarza wynik poprzedniego — jak Stream API w Javie (filter → map → collect).",
+      "code": "SecurityEvent                                   // tabela (źródło)\n| where TimeGenerated > ago(1d)                  // filtr czasu NAJPIERW (wydajność!)\n| where EventID == 4625 and Status == '0x18'      // filter\n| extend Dzien = startofday(TimeGenerated)        // map: nowa kolumna\n| project TimeGenerated, Account, IpAddress       // wybór kolumn\n| summarize proby = count(), konta = dcount(Account)\n    by IpAddress, bin(TimeGenerated, 15m)         // groupingBy + okna czasowe\n| where konta >= 8                               // filtr po agregacji (HAVING)\n| order by proby desc                            // sort\n| take 10                                        // limit\n\n// ważne operatory: where, project, extend, summarize, join, union, let,\n// mv-expand, parse, extract, make_set, dcount, bin, ago, has / contains / =~",
+      "image": "netsec/ns18-10-2.svg",
+      "imageAlt": "Potok KQL (jak Stream API). Wejście: SecurityEvent: where czas NAJPIERW: where EventID. Przetwarzanie: extend / project: summarize … by bin(): dcount, make_set. Wynik: where po agregacji: order / take: encje → alert. Filtr czasu na początku = szybkie i tanie zapytanie."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: prawdziwy silnik Kusto w Dockerze",
+      "body": "Driver uruchamia kontener kustainer-linux, tworzy tabelę SecurityEvent, ładuje zdarzenia partiami (.set-or-append z mv-expand dynamicznej tablicy) i wykonuje 11 zapytań przez REST (/v1/rest/query).",
+      "code": "python -I scripts/content-migration/netsec/lessons/ns18_10_kql_lab.py\n\nzdarzeń załadowanych: 2599\n  1  kerberoasting — Kerberoasting: bilety TGS z szyfrowaniem RC4 (0x17) dla kont usług (SPN), seria z jednego konta/źródła\n  1  password_spray — Password spray: błędy preauth (0x18) na wiele różnych kont z jednego IP w krótkim oknie\n  1  brute_force_lockout — Brute force jednego konta zakończony blokadą (4740)\n  1  rdp_lateral — Ruch boczny RDP: logowania Type 10 jednego konta z jednego IP na wiele hostów\n  2  psexec — Ruch boczny PsExec: utworzenie usługi PSEXESVC na celu (7045)\n  1  persist_service_temp — Trwałość: nowa usługa z plikiem w katalogu Temp/AppData\n  1  scheduled_task — Trwałość: nowe zadanie harmonogramu (4698) na serwerze\n  1  java_spawns_powershell — RCE na serwerze aplikacji: java.exe jako rodzic powershell.exe\n\nhunting — oś czasu IP 10.18.0.201: EventID 4769: 6 zdarzeń, EventID 4771: 14 zdarzeń, EventID 4625: 8 zdarzeń, EventID 4624: 5 zdarzeń\nnaiwna reguła 4625: 68 alertów; tło 4624: 1505\nRESULT: OK\n\n# zapytanie Kerberoasting z labu:\nSecurityEvent\n| where EventID == 4769 and TicketEncryptionType == '0x17'\n| where ServiceName !endswith '$' and ServiceName !in ('krbtgt','cifs/dc01')\n| summarize SPN=dcount(ServiceName), bilety=count(), konta=make_set(Account) by IpAddress, bin(TimeGenerated, 10m)\n| where SPN >= 3 or bilety >= 5"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Od zapytania do reguły analitycznej w Sentinelu",
+      "body": "1. Hunting: napisz zapytanie w Logs/Advanced Hunting na danych historycznych, sprawdź, ile zwraca i ile to fałszywe alarmy.\n2. Dostrój: progi (dcount, okna bin), wykluczenia (konta komputerów $, krbtgt, watchlisty kont serwisowych).\n3. Utwórz regułę Scheduled: częstotliwość (np. 5 min) i okno wstecz (lookback, np. 10 min — nakładające się okna, by nie zgubić zdarzeń opóźnionych w ingestii), próg „wyniki > 0”.\n4. Mapowanie encji (Account, Host, IP) — dzięki nim Sentinel łączy alerty w incydenty i pozwala pivotować.\n5. Mapowanie MITRE ATT&CK (np. T1558.003 Kerberoasting), ważność, grupowanie alertów (np. po IP w 5 h).\n6. Automatyzacja: reguła automatyzacji przypisuje analityka, playbook wzbogaca o TI lub wyłącza konto.\n7. Testuj regułę na nagraniu ataku (jak w labie) i trzymaj ją w repozytorium (Sentinel Repositories / ARM/Bicep — detection-as-code).",
+      "code": null,
+      "image": "netsec/ns18-10-3.svg",
+      "imageAlt": "Lab: detekcje na 2599 zdarzeniach. Poświadczenia: Kerberoast: 6 SPN: spray: 14 kont: brute: 8 prób. Ruch boczny i trwałość: RDP: 3 hosty: PsExec: 2: usługa Temp, zadanie. Kontrast: naiwne 4625: 68: dostrojone: 9: tło 4624: 1505. Agregacja i progi zamieniają szum w kilka trafnych alertów."
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Defender for Identity i Advanced Hunting",
+      "body": "Defender for Identity (MDI) to sensor na kontrolerach domeny, który analizuje ruch Kerberos/NTLM/LDAP/DNS i dziennik zdarzeń — sam wykrywa Kerberoasting, AS-REP roasting, DCSync, pass-the-hash/ticket, password spray, rekonesans LDAP i podejrzane zmiany grup (to, co w labach 18/05–18/09 liczyliśmy ręcznie). Jego dane trafiają do tabel IdentityLogonEvents, IdentityQueryEvents, IdentityDirectoryEvents. Defender for Endpoint daje DeviceProcessEvents (z linią poleceń i drzewem procesów — odpowiednik Sysmon 1), DeviceLogonEvents, DeviceNetworkEvents. Advanced Hunting pozwala pisać własne reguły detekcji (custom detection rules) na tych tabelach z akcjami (izolacja urządzenia, wyłączenie użytkownika). Przykład RCE z serwera Java: DeviceProcessEvents | where InitiatingProcessFileName =~ \"java.exe\" and FileName in~ (\"powershell.exe\",\"cmd.exe\").",
+      "code": null,
+      "image": "netsec/ns18-10-4.svg",
+      "imageAlt": "Od zapytania do reguły analitycznej. Hunting: zapytanie na historii: pomiar FP: dostrojenie progów. Reguła: co 5 min, lookback z zapasem: encje + MITRE: grupowanie alertów. Utrzymanie: repo + test na nagraniu: CI z emulatorem Kusto: automatyzacja (SOAR). Detekcja to kod: wersjonowana, testowana, wdrażana."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Typowe zapytania SC-200 na danych Windows/AD",
+      "body": "Logowania: SecurityEvent | where EventID == 4624 | summarize by LogonType — rozkład typów (2 interaktywne, 3 sieciowe, 10 RDP). Nieudane: 4625/4771 z kodami Status/SubStatus (0xC000006A złe hasło, 0x18 Kerberos preauth). Kerberos: 4768 (TGT), 4769 (TGS, TicketEncryptionType 0x17=RC4, 0x12=AES256). Konta: 4720 (nowe), 4728/4732/4756 (dodanie do grup), 4740 (blokada). Usługi/zadania: 7045, 4697, 4698. Procesy: 4688 lub Sysmon/DeviceProcessEvents. Czyszczenie dziennika: 1102. Korelacja: join SigninLogs z SecurityEvent po koncie, union tabel z różnych źródeł, let dla list (watchlisty: _GetWatchlist(\"VIP\")). Wizualizacja: | render timechart. Funkcje parsera: ASIM (imAuthentication, imProcessCreate) normalizują schematy różnych dostawców.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki KQL i reguł analitycznych",
+      "body": "Brak filtra czasu na początku — zapytanie skanuje 90 dni i jest drogie/wolne. contains zamiast has — has szuka po termach (indeks), contains po podciągu (wolniej); has nie znajdzie fragmentu wewnątrz słowa. Porównanie == jest wrażliwe na wielkość liter, =~ nie. Okno lookback równe częstotliwości gubi zdarzenia opóźnione w ingestii — dawaj zapas. Reguła „każde 4625” (w labie 68 alertów na tydzień w małej domenie) zatyka kolejkę i uczy ignorowania alertów. Brak mapowania encji — incydenty się nie grupują. Koszty: Sentinel płaci się za GB ingestii — zbieranie „wszystkiego” z SecurityEvent bywa drogie; DCR z filtrem XPath lub warstwa Basic/Auxiliary Logs dla danych o niskiej wartości. Brak danych: jeśli audyt (Advanced Audit Policy) nie jest włączony, 4769/4698 w ogóle nie powstaną (18/02).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "KQL dla programisty Java",
+      "body": "KQL przypomina Stream API i SQL jednocześnie: where = filter, extend = map, summarize … by = Collectors.groupingBy, make_set = toSet, dcount = przybliżona liczba unikalnych (HyperLogLog, jak w bibliotekach do strumieni). Aplikacja Java w Azure (App Service, AKS, Container Apps) wysyła telemetrię przez Application Insights / OpenTelemetry Java agent do tej samej przestrzeni Log Analytics — tabele AppRequests, AppExceptions, AppTraces. To pozwala korelować: wyjątek deserializacji w AppExceptions → minutę później java.exe uruchamia powershell w DeviceProcessEvents. Z Javy KQL odpytasz SDK azure-monitor-query (LogsQueryClient) albo klientem Kusto (com.microsoft.azure.kusto:kusto-data) — do raportów i testów reguł w CI. Detekcje możesz testować jak kod: dane wejściowe (nagranie) + zapytanie + oczekiwana liczba wierszy — dokładnie to robi lab.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Reguły, które nie działają w praktyce",
+      "body": "Typowe błędy w regułach analitycznych.",
+      "code": "// 1) brak filtra czasu i agregacji — alert na każde zdarzenie\nSecurityEvent | where EventID == 4625                 // lab: 68 alertów/tydzień\n\n// 2) contains na całej tabeli zamiast has + filtr czasu\nSecurityEvent | where CommandLine contains \"mimikatz\" // wolne, łatwe do obejścia nazwą\n\n// 3) wrażliwość na wielkość liter\n| where NewProcessName endswith \"PowerShell.exe\"       // nie złapie powershell.exe\n\n// 4) Kerberoasting bez wykluczeń — konta komputerów i krbtgt dają szum\nSecurityEvent | where EventID == 4769 and TicketEncryptionType == \"0x17\"\n\n// 5) lookback = częstotliwość (5m/5m) — opóźniona ingestia = zgubione zdarzenia"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Reguły dostrojone",
+      "body": "Agregacja, progi, wykluczenia, encje — jak w labie.",
+      "code": "SecurityEvent\n| where EventID in (4771, 4625) and Status == '0x18'\n| summarize konta=dcount(Account), proby=count() by IpAddress, bin(TimeGenerated, 15m)\n| where konta >= 8\n// lab: 1 wiersz(y), 14 kont z jednego IP\n\nSecurityEvent\n| where EventID == 4688\n| where ParentProcessName endswith 'java.exe' and NewProcessName endswith 'powershell.exe'\n| project TimeGenerated, Computer, Account, ParentProcessName, NewProcessName\n// lab: 1 — RCE na SRV-APP01\n\n// w Defender XDR (Advanced Hunting):\nDeviceProcessEvents\n| where Timestamp > ago(1h)\n| where InitiatingProcessFileName =~ \"java.exe\"\n| where FileName in~ (\"powershell.exe\",\"cmd.exe\",\"bash\",\"sh\")\n| project Timestamp, DeviceName, AccountName, ProcessCommandLine"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Defender XDR (Endpoint, Identity, Office 365, Cloud Apps) i Sentinel (SIEM/SOAR na Log Analytics) — wspólny portal i wspólny język KQL. KQL: tabela | where (najpierw czas) | extend | project | summarize … by bin() | where po agregacji | join/union/let. Kluczowe zdarzenia: 4624/4625 (LogonType 3/10), 4768/4769 (0x17 = RC4), 4771, 4740, 7045/4697, 4698, 4688, 1102. Reguła analityczna: zapytanie + częstotliwość + lookback z zapasem + próg + encje + MITRE + grupowanie + automatyzacja. Lab: 2599 zdarzeń, 8 detekcji wykryło wszystkie ataki rozdziału (9 wierszy), a naiwna reguła dałaby 68 alertów. Detekcje testuj jak kod: nagranie + zapytanie + oczekiwany wynik. Egzamin: SC-200, Security+/CySA+ (SIEM, analiza logów).",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Seria biletów RC4 z jednej stacji — przygotuj analizę i test poprawki.\n4769 z TicketEncryptionType 0x17 dla 6 różnych SPN z 10.18.0.201 w minutę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: kerberoasting.",
+      "solution": "Wniosek: Kerberoasting.\nSprawdzenie: Konto żądające, SPN, czy konta usług mają RC4.\nOdbiór: Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jeden IP, wiele kont, po jednej próbie — przygotuj analizę i test poprawki.\n4771 Status 0x18 na 14 kont z jednego adresu w 15 minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: spray.",
+      "solution": "Wniosek: Password spray.\nSprawdzenie: dcount(Account) po IP i oknie czasu.\nOdbiór: Reguła spray, MFA, blokada IP, polityka haseł.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiele 4625 i blokada konta — przygotuj analizę i test poprawki.\n4625 x8 na t.kaminski, potem 4740.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: brute.",
+      "solution": "Wniosek: Brute force jednego konta.\nSprawdzenie: let z kontami zablokowanymi + join z 4625.\nOdbiór: Alert z blokadą, źródło, ewentualnie Smart Lockout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto admina loguje się RDP na kilka serwerów — przygotuj analizę i test poprawki.\n4624 LogonType 10 adm.kowalski na 3 serwerach w 30 min z jednego IP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: RDP.",
+      "solution": "Wniosek: Ruch boczny RDP.\nSprawdzenie: dcount(Computer) po koncie i IP.\nOdbiór: Alert, PAW i model warstwowy (18/07).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usługa PSEXESVC na serwerze — przygotuj analizę i test poprawki.\n7045 ServiceName PSEXESVC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: PsExec.",
+      "solution": "Wniosek: Ruch boczny PsExec.\nSprawdzenie: Źródło logowania Type 3 w tym czasie.\nOdbiór: Reguła 7045 + kontekst źródła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usługa z AppData\\Local\\Temp — przygotuj analizę i test poprawki.\n7045 ImagePath w katalogu Temp profilu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: trwałość.",
+      "solution": "Wniosek: Trwałość przez usługę.\nSprawdzenie: Plik, konto tworzące, hash.\nOdbiór: Reguła na ścieżki użytkownika, usunięcie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "java.exe uruchamia powershell — przygotuj analizę i test poprawki.\n4688: rodzic java.exe, proces powershell.exe na SRV-APP01.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Java.",
+      "solution": "Wniosek: RCE w aplikacji Java.\nSprawdzenie: Logi aplikacji (AppExceptions), linia poleceń.\nOdbiór: Izolacja hosta, łatka, reguła na rodzica.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła 4625 zalewa kolejkę — przygotuj analizę i test poprawki.\nReguła bez agregacji daje 68 alertów tygodniowo.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: szum.",
+      "solution": "Wniosek: Brak agregacji i progów.\nSprawdzenie: Rozkład 4625 po koncie/IP.\nOdbiór: summarize + próg + okno.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła nie łapie zdarzeń z opóźnieniem — przygotuj analizę i test poprawki.\nAtak w logach jest, alertu nie ma.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Reguły.",
+      "solution": "Wniosek: Lookback równy częstotliwości przy opóźnionej ingestii.\nSprawdzenie: Porównać TimeGenerated z ingestion_time().\nOdbiór: Lookback z zapasem, NRT dla krytycznych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapytanie trwa minutami — przygotuj analizę i test poprawki.\nAdvanced Hunting przekracza limit.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wydajność.",
+      "solution": "Wniosek: Brak filtra czasu, contains na dużej tabeli.\nSprawdzenie: Plan zapytania, wolumen.\nOdbiór: where TimeGenerated na początku, has zamiast contains.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak 4769 w Sentinelu — przygotuj analizę i test poprawki.\nReguła Kerberoasting nigdy nic nie zwraca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dane.",
+      "solution": "Wniosek: Audyt Kerberos Service Ticket Operations wyłączony lub DCR odfiltrowuje.\nSprawdzenie: Sprawdzić politykę audytu i DCR.\nOdbiór: Włączyć audyt, test na nagraniu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alerty się nie łączą w incydenty — przygotuj analizę i test poprawki.\nKażdy alert osobno, brak kontekstu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sentinel.",
+      "solution": "Wniosek: Brak mapowania encji.\nSprawdzenie: Konfiguracja reguły (entity mapping).\nOdbiór: Mapowanie Account/Host/IP, grupowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Duży rachunek za Sentinel — przygotuj analizę i test poprawki.\nIngestia SecurityEvent „All events” z setek serwerów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Koszty.",
+      "solution": "Wniosek: Zbieranie danych o niskiej wartości w Analytics Logs.\nSprawdzenie: Wolumen per EventID (Usage, summarize by EventID).\nOdbiór: DCR z XPath, Basic/Auxiliary Logs.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Defender for Identity zgłasza DCSync — przygotuj analizę i test poprawki.\nAlert MDI: replikacja z niekontrolera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. MDI.",
+      "solution": "Wniosek: Atak DCSync (trwałość/kradzież haseł).\nSprawdzenie: Kto ma prawa replikacji (18/05).\nOdbiór: Cofnięcie praw, reset krbtgt x2.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyjątek deserializacji i potem proces — przygotuj analizę i test poprawki.\nAppExceptions: InvalidClassException, minutę później powershell z java.exe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Eksploatacja aplikacji Java.\nSprawdzenie: join AppExceptions z DeviceProcessEvents po czasie i hoście.\nOdbiór: Łatka, filtr deserializacji (JEP 290), reguła korelacyjna.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ten sam IP w wielu atakach — przygotuj analizę i test poprawki.\nSpray, Kerberoasting i RDP z 10.18.0.201.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: hunting.",
+      "solution": "Wniosek: Jeden przejęty host atakującego.\nSprawdzenie: Oś czasu po encji IP (hunting).\nOdbiór: Izolacja hosta, incydent zbiorczy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto serwisowe generuje 4625 co minutę — przygotuj analizę i test poprawki.\nStara usługa z nieaktualnym hasłem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dostrajanie.",
+      "solution": "Wniosek: Fałszywy alarm (błędna konfiguracja).\nSprawdzenie: Źródło, nazwa procesu, regularność.\nOdbiór: Naprawić usługę lub watchlista wykluczeń.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyczyszczony dziennik Security — przygotuj analizę i test poprawki.\n1102 na serwerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Anti-forensics.",
+      "solution": "Wniosek: Zacieranie śladów.\nSprawdzenie: Kto i kiedy, co było wcześniej w SIEM.\nOdbiór: Alert wysokiej ważności, centralne zbieranie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła z „PowerShell.exe” nic nie wykrywa — przygotuj analizę i test poprawki.\n== i endswith porównują z rozróżnianiem wielkości liter.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. KQL.",
+      "solution": "Wniosek: Wrażliwość na wielkość liter.\nSprawdzenie: Test na nagraniu z różną pisownią.\nOdbiór: =~, endswith_cs vs endswith, in~.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Spray rozłożony na wiele godzin — przygotuj analizę i test poprawki.\nPo 1 próbie na konto co 30 min.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spray.",
+      "solution": "Wniosek: Spray low-and-slow omija okno 15 min.\nSprawdzenie: Dłuższe okna, dcount na dobę.\nOdbiór: Reguła z oknem 24 h + MDI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Napisz zapytanie KQL wykrywające Kerberoasting na SecurityEvent i uzasadnij każdy element. W labie wynik: 6 biletów RC4, 6 SPN z jednego IP.",
+      "hint": "4769, 0x17, wykluczenia, dcount, okno.",
+      "solution": "SecurityEvent\n| where EventID == 4769 and TicketEncryptionType == '0x17'\n| where ServiceName !endswith '$' and ServiceName !in ('krbtgt','cifs/dc01')\n| summarize SPN=dcount(ServiceName), bilety=count(), konta=make_set(Account) by IpAddress, bin(TimeGenerated, 10m)\n| where SPN >= 3 or bilety >= 5\nUzasadnienie: 4769 = żądanie biletu usługi; 0x17 = RC4 (łamalny offline, 18/06); wykluczamy konta komputerów ($) i krbtgt — legalny szum; dcount(ServiceName) po IP i 10-minutowym oknie — atakujący prosi o wiele SPN naraz, użytkownik o kilka typowych. Próg 3 SPN lub 5 biletów. Encje: IpAddress, Account. MITRE T1558.003."
+    },
+    {
+      "prompt": "Lab: spray objął 14 kont z jednego IP. Napisz regułę i wyjaśnij, czemu brute force i spray wymagają innych agregacji.",
+      "hint": "dcount kont po IP vs liczba prób na konto.",
+      "solution": "SecurityEvent\n| where EventID in (4771, 4625) and Status == '0x18'\n| summarize konta=dcount(Account), proby=count() by IpAddress, bin(TimeGenerated, 15m)\n| where konta >= 8\nSpray: dużo RÓŻNYCH kont, mało prób na konto (unika blokady) — agregujemy dcount(Account) po IP. Brute force: dużo prób na JEDNO konto — count() po koncie, często z 4740. Jedna reguła „>5 błędów” nie złapie sprayu (1 próba/konto)."
+    },
+    {
+      "prompt": "Zbuduj z zapytania brute force regułę analityczną Sentinela: podaj częstotliwość, lookback, próg, encje, MITRE i grupowanie.",
+      "hint": "5 min / 15+ min, encje Account/Host/IP.",
+      "solution": "Zapytanie: let locked = SecurityEvent | where EventID == 4740 | distinct Account; SecurityEvent | where EventID == 4625 and Account in (locked) | summarize proby=count() by Account, Computer, bin(TimeGenerated, 15m) | where proby >= 5\nCzęstotliwość 5 min, lookback 20 min (zapas na opóźnienie ingestii), alert gdy wyniki > 0. Encje: Account → Account, Host → Computer, IP → IpAddress (dodać do project). MITRE: Credential Access T1110.001. Ważność: Medium (High dla kont uprzywilejowanych — watchlista). Grupowanie: alerty po Account w 24 h w jeden incydent. Automatyzacja: playbook dodaje komentarz z geolokalizacją IP. W labie: 8 prób przed blokadą."
+    },
+    {
+      "prompt": "Hunting: oś czasu IP 10.18.0.201 w labie: EventID 4769: 6 zdarzeń, EventID 4771: 14 zdarzeń, EventID 4625: 8 zdarzeń, EventID 4624: 5 zdarzeń (razem 33 zdarzeń). Zinterpretuj kolejność i zaproponuj działania.",
+      "hint": "Fazy ataku z rozdziału.",
+      "solution": "Kolejność odpowiada łańcuchowi ataku: 4769 RC4 (Kerberoasting — kradzież biletów do łamania offline), 4771 (spray), 4625 (brute force), potem 4624 Type 10/3 (ruch boczny RDP i PsExec po zdobyciu poświadczeń adm.kowalski). Jeden host = jeden incydent zbiorczy. Działania: izolacja 10.18.0.201 (Defender for Endpoint), reset haseł kont usług z RC4 i adm.kowalski, sprawdzenie trwałości na serwerach (7045, 4698 z labu), zablokowanie RC4."
+    },
+    {
+      "prompt": "Porównaj: naiwna reguła „każde 4625” daje 68 alertów na tydzień, a dostrojony zestaw 9 wierszy. Oblicz, ile razy mniej alertów, i opisz zasady dostrajania.",
+      "hint": "Iloraz, agregacja, kontekst.",
+      "solution": "Iloraz: 68 / 9 ≈ 7.6 raza mniej alertów, a zestaw dostrojony pokrywa więcej technik. Zasady: agreguj (summarize + próg), wykluczaj znany szum (konta komputerów, watchlisty serwisów), koreluj sygnały (blokada + błędy), mapuj encje, testuj na nagraniu i mierz odsetek fałszywych alarmów."
+    },
+    {
+      "prompt": "Przepisz detekcję „java.exe → powershell.exe” z SecurityEvent na Advanced Hunting w Defender XDR i dodaj kontekst aplikacji.",
+      "hint": "DeviceProcessEvents, InitiatingProcessFileName, =~.",
+      "solution": "DeviceProcessEvents\n| where Timestamp > ago(1h)\n| where InitiatingProcessFileName =~ \"java.exe\"\n| where FileName in~ (\"powershell.exe\",\"cmd.exe\",\"rundll32.exe\",\"certutil.exe\")\n| project Timestamp, DeviceName, AccountName, ProcessCommandLine, InitiatingProcessCommandLine\nKontekst: InitiatingProcessCommandLine pokazuje, która aplikacja (jar) uruchomiła powłokę; join z AppExceptions (Application Insights) po hoście i czasie ±5 min ujawnia wyjątek eksploatacji. Custom detection rule z akcją izolacji urządzenia. W labie: 1 trafienie na SRV-APP01."
+    },
+    {
+      "prompt": "Reguła Kerberoasting w produkcji nic nie zwraca od miesiąca. Przeprowadź diagnostykę „ciszy” detekcji.",
+      "hint": "Dane, polityka audytu, DCR, test.",
+      "solution": "1) Czy dane w ogóle są: SecurityEvent | where EventID == 4769 | summarize count() by Computer — jeśli 0, problem u źródła. 2) Polityka audytu DC: Audit Kerberos Service Ticket Operations (Success+Failure). 3) DCR/XPath: czy 4769 nie jest odfiltrowany dla oszczędności. 4) Czy pole TicketEncryptionType ma oczekiwany format (0x17 vs 23). 5) Test: odtworzyć nagranie/zdarzenie testowe (jak lab — 6 biletów) i sprawdzić alert. 6) Monitoring zdrowia: reguła „brak 4769 z DC od 1 h”."
+    },
+    {
+      "prompt": "Firma ma 300 serwerów i rachunek za Sentinel rośnie. Zaproponuj strategię danych dla SecurityEvent bez utraty detekcji z tej lekcji.",
+      "hint": "Które EventID są potrzebne; warstwy logów.",
+      "solution": "Zbieraj zestaw „Common”/własny XPath: 4624, 4625, 4634?, 4648, 4688, 4697, 4698, 4720, 4728/4732/4756, 4740, 4768, 4769, 4771, 4776, 1102, 7045 — pokrywa wszystkie detekcje labu. Mierz wolumen: Usage oraz SecurityEvent | summarize count() by EventID. Szum (np. 4634, 5156 WFP) do Basic/Auxiliary Logs lub wcale. Kontrolery domeny — pełniej niż stacje. Defender XDR (MDE/MDI) dostarcza bogatsze dane bez ingestii SecurityEvent ze stacji. Retencja: długa w archiwum, krótka w Analytics."
+    },
+    {
+      "prompt": "Spray low-and-slow: atakujący próbuje 1 konto co 30 min. Dostosuj regułę i wyjaśnij kompromis.",
+      "hint": "Dłuższe okno, niższa częstotliwość.",
+      "solution": "Okno bin 24 h zamiast 15 min, próg dcount(Account) >= 8 na IP na dobę; reguła co 1 h z lookback 25 h. Kompromis: później wykrywamy (opóźnienie), większy koszt zapytania, więcej FP z serwerów pośredniczących (NAT, proxy, VPN) — wykluczyć znane bramy watchlistą. Uzupełnienie: MDI i Entra ID Protection wykrywają spray behawioralnie."
+    },
+    {
+      "prompt": "Zaprojektuj testy detekcji jako kod dla reguł z labu (jak testy jednostkowe w Javie).",
+      "hint": "Dane wejściowe, zapytanie, oczekiwany wynik, CI.",
+      "solution": "Każda reguła w repo: plik KQL + metadane (MITRE, encje, ważność) + nagranie testowe (JSONL zdarzeń jak gen_events.py) + oczekiwania (≥1 wiersz dla ataku, 0 dla tła). CI: uruchamia kustainer w kontenerze (jak lab), ładuje nagrania, wykonuje zapytania, porównuje (w labie: 8 detekcji, każda ≥1, tło 1505 zdarzeń 4624 bez alertów RDP). Test negatywny: same zwykłe logowania → 0. Po zielonym CI — wdrożenie przez Sentinel Repositories/Bicep. W Javie: JUnit + kusto-data jako klient."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Seria biletów RC4 z jednej stacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brute force jednego konta",
+        "B": "Password spray",
+        "C": "Kerberoasting",
+        "D": "Ruch boczny RDP"
+      },
+      "correct": "C",
+      "explanation": "Lab: kerberoasting.",
+      "code": "4769 z TicketEncryptionType 0x17 dla 6 różnych SPN z 10.18.0.201 w minutę."
+    },
+    {
+      "question": "Seria biletów RC4 z jednej stacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Account) po IP i oknie czasu",
+        "B": "dcount(Computer) po koncie i IP",
+        "C": "let z kontami zablokowanymi + join z 4625",
+        "D": "Konto żądające, SPN, czy konta usług mają RC4"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: kerberoasting.",
+      "code": "4769 z TicketEncryptionType 0x17 dla 6 różnych SPN z 10.18.0.201 w minutę."
+    },
+    {
+      "question": "Seria biletów RC4 z jednej stacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "B": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "C": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "D": "Alert, PAW i model warstwowy (18/07)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: kerberoasting.",
+      "code": "4769 z TicketEncryptionType 0x17 dla 6 różnych SPN z 10.18.0.201 w minutę."
+    },
+    {
+      "question": "Jeden IP, wiele kont, po jednej próbie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Kerberoasting",
+        "C": "Brute force jednego konta",
+        "D": "Ruch boczny RDP"
+      },
+      "correct": "A",
+      "explanation": "Lab: spray.",
+      "code": "4771 Status 0x18 na 14 kont z jednego adresu w 15 minut."
+    },
+    {
+      "question": "Jeden IP, wiele kont, po jednej próbie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Computer) po koncie i IP",
+        "B": "dcount(Account) po IP i oknie czasu",
+        "C": "Konto żądające, SPN, czy konta usług mają RC4",
+        "D": "let z kontami zablokowanymi + join z 4625"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: spray.",
+      "code": "4771 Status 0x18 na 14 kont z jednego adresu w 15 minut."
+    },
+    {
+      "question": "Jeden IP, wiele kont, po jednej próbie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "B": "Alert, PAW i model warstwowy (18/07)",
+        "C": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "D": "Reguła spray, MFA, blokada IP, polityka haseł"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: spray.",
+      "code": "4771 Status 0x18 na 14 kont z jednego adresu w 15 minut."
+    },
+    {
+      "question": "Wiele 4625 i blokada konta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brute force jednego konta",
+        "B": "Ruch boczny RDP",
+        "C": "Password spray",
+        "D": "Kerberoasting"
+      },
+      "correct": "A",
+      "explanation": "Lab: brute.",
+      "code": "4625 x8 na t.kaminski, potem 4740."
+    },
+    {
+      "question": "Wiele 4625 i blokada konta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Account) po IP i oknie czasu",
+        "B": "dcount(Computer) po koncie i IP",
+        "C": "let z kontami zablokowanymi + join z 4625",
+        "D": "Konto żądające, SPN, czy konta usług mają RC4"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: brute.",
+      "code": "4625 x8 na t.kaminski, potem 4740."
+    },
+    {
+      "question": "Wiele 4625 i blokada konta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "B": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "C": "Alert, PAW i model warstwowy (18/07)",
+        "D": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: brute.",
+      "code": "4625 x8 na t.kaminski, potem 4740."
+    },
+    {
+      "question": "Konto admina loguje się RDP na kilka serwerów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brute force jednego konta",
+        "B": "Kerberoasting",
+        "C": "Password spray",
+        "D": "Ruch boczny RDP"
+      },
+      "correct": "D",
+      "explanation": "Lab: RDP.",
+      "code": "4624 LogonType 10 adm.kowalski na 3 serwerach w 30 min z jednego IP."
+    },
+    {
+      "question": "Konto admina loguje się RDP na kilka serwerów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Computer) po koncie i IP",
+        "B": "Konto żądające, SPN, czy konta usług mają RC4",
+        "C": "let z kontami zablokowanymi + join z 4625",
+        "D": "dcount(Account) po IP i oknie czasu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: RDP.",
+      "code": "4624 LogonType 10 adm.kowalski na 3 serwerach w 30 min z jednego IP."
+    },
+    {
+      "question": "Konto admina loguje się RDP na kilka serwerów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "B": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "C": "Alert, PAW i model warstwowy (18/07)",
+        "D": "Reguła spray, MFA, blokada IP, polityka haseł"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: RDP.",
+      "code": "4624 LogonType 10 adm.kowalski na 3 serwerach w 30 min z jednego IP."
+    },
+    {
+      "question": "Usługa PSEXESVC na serwerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Brute force jednego konta",
+        "C": "Password spray",
+        "D": "Ruch boczny PsExec"
+      },
+      "correct": "D",
+      "explanation": "Lab: PsExec.",
+      "code": "7045 ServiceName PSEXESVC."
+    },
+    {
+      "question": "Usługa PSEXESVC na serwerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Account) po IP i oknie czasu",
+        "B": "Źródło logowania Type 3 w tym czasie",
+        "C": "Konto żądające, SPN, czy konta usług mają RC4",
+        "D": "let z kontami zablokowanymi + join z 4625"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: PsExec.",
+      "code": "7045 ServiceName PSEXESVC."
+    },
+    {
+      "question": "Usługa PSEXESVC na serwerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "B": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "C": "Reguła 7045 + kontekst źródła",
+        "D": "Alert z blokadą, źródło, ewentualnie Smart Lockout"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: PsExec.",
+      "code": "7045 ServiceName PSEXESVC."
+    },
+    {
+      "question": "Usługa z AppData\\Local\\Temp — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trwałość przez usługę",
+        "B": "Brute force jednego konta",
+        "C": "Password spray",
+        "D": "Kerberoasting"
+      },
+      "correct": "A",
+      "explanation": "Lab: trwałość.",
+      "code": "7045 ImagePath w katalogu Temp profilu."
+    },
+    {
+      "question": "Usługa z AppData\\Local\\Temp — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Account) po IP i oknie czasu",
+        "B": "Plik, konto tworzące, hash",
+        "C": "let z kontami zablokowanymi + join z 4625",
+        "D": "Konto żądające, SPN, czy konta usług mają RC4"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: trwałość.",
+      "code": "7045 ImagePath w katalogu Temp profilu."
+    },
+    {
+      "question": "Usługa z AppData\\Local\\Temp — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła na ścieżki użytkownika, usunięcie",
+        "B": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "C": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "D": "Reguła spray, MFA, blokada IP, polityka haseł"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: trwałość.",
+      "code": "7045 ImagePath w katalogu Temp profilu."
+    },
+    {
+      "question": "java.exe uruchamia powershell — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kerberoasting",
+        "B": "Password spray",
+        "C": "Brute force jednego konta",
+        "D": "RCE w aplikacji Java"
+      },
+      "correct": "D",
+      "explanation": "Lab: Java.",
+      "code": "4688: rodzic java.exe, proces powershell.exe na SRV-APP01."
+    },
+    {
+      "question": "java.exe uruchamia powershell — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Account) po IP i oknie czasu",
+        "B": "Konto żądające, SPN, czy konta usług mają RC4",
+        "C": "Logi aplikacji (AppExceptions), linia poleceń",
+        "D": "let z kontami zablokowanymi + join z 4625"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Java.",
+      "code": "4688: rodzic java.exe, proces powershell.exe na SRV-APP01."
+    },
+    {
+      "question": "java.exe uruchamia powershell — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "B": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "C": "Izolacja hosta, łatka, reguła na rodzica",
+        "D": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Java.",
+      "code": "4688: rodzic java.exe, proces powershell.exe na SRV-APP01."
+    },
+    {
+      "question": "Reguła 4625 zalewa kolejkę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Kerberoasting",
+        "C": "Brute force jednego konta",
+        "D": "Brak agregacji i progów"
+      },
+      "correct": "D",
+      "explanation": "Lab: szum.",
+      "code": "Reguła bez agregacji daje 68 alertów tygodniowo."
+    },
+    {
+      "question": "Reguła 4625 zalewa kolejkę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozkład 4625 po koncie/IP",
+        "B": "dcount(Account) po IP i oknie czasu",
+        "C": "Konto żądające, SPN, czy konta usług mają RC4",
+        "D": "let z kontami zablokowanymi + join z 4625"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: szum.",
+      "code": "Reguła bez agregacji daje 68 alertów tygodniowo."
+    },
+    {
+      "question": "Reguła 4625 zalewa kolejkę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "B": "summarize + próg + okno",
+        "C": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "D": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: szum.",
+      "code": "Reguła bez agregacji daje 68 alertów tygodniowo."
+    },
+    {
+      "question": "Reguła nie łapie zdarzeń z opóźnieniem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brute force jednego konta",
+        "B": "Kerberoasting",
+        "C": "Lookback równy częstotliwości przy opóźnionej ingestii",
+        "D": "Password spray"
+      },
+      "correct": "C",
+      "explanation": "Reguły.",
+      "code": "Atak w logach jest, alertu nie ma."
+    },
+    {
+      "question": "Reguła nie łapie zdarzeń z opóźnieniem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Account) po IP i oknie czasu",
+        "B": "Porównać TimeGenerated z ingestion_time()",
+        "C": "Konto żądające, SPN, czy konta usług mają RC4",
+        "D": "let z kontami zablokowanymi + join z 4625"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Reguły.",
+      "code": "Atak w logach jest, alertu nie ma."
+    },
+    {
+      "question": "Reguła nie łapie zdarzeń z opóźnieniem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "B": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "C": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "D": "Lookback z zapasem, NRT dla krytycznych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Reguły.",
+      "code": "Atak w logach jest, alertu nie ma."
+    },
+    {
+      "question": "Zapytanie trwa minutami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak filtra czasu, contains na dużej tabeli",
+        "B": "Brute force jednego konta",
+        "C": "Kerberoasting",
+        "D": "Password spray"
+      },
+      "correct": "A",
+      "explanation": "Wydajność.",
+      "code": "Advanced Hunting przekracza limit."
+    },
+    {
+      "question": "Zapytanie trwa minutami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "let z kontami zablokowanymi + join z 4625",
+        "B": "Plan zapytania, wolumen",
+        "C": "Konto żądające, SPN, czy konta usług mają RC4",
+        "D": "dcount(Account) po IP i oknie czasu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wydajność.",
+      "code": "Advanced Hunting przekracza limit."
+    },
+    {
+      "question": "Zapytanie trwa minutami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "B": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "C": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "D": "where TimeGenerated na początku, has zamiast contains"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wydajność.",
+      "code": "Advanced Hunting przekracza limit."
+    },
+    {
+      "question": "Brak 4769 w Sentinelu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Audyt Kerberos Service Ticket Operations wyłączony lub DCR odfiltrowuje",
+        "B": "Kerberoasting",
+        "C": "Brute force jednego konta",
+        "D": "Password spray"
+      },
+      "correct": "A",
+      "explanation": "Dane.",
+      "code": "Reguła Kerberoasting nigdy nic nie zwraca."
+    },
+    {
+      "question": "Brak 4769 w Sentinelu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konto żądające, SPN, czy konta usług mają RC4",
+        "B": "let z kontami zablokowanymi + join z 4625",
+        "C": "Sprawdzić politykę audytu i DCR",
+        "D": "dcount(Account) po IP i oknie czasu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dane.",
+      "code": "Reguła Kerberoasting nigdy nic nie zwraca."
+    },
+    {
+      "question": "Brak 4769 w Sentinelu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "B": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "C": "Włączyć audyt, test na nagraniu",
+        "D": "Reguła spray, MFA, blokada IP, polityka haseł"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dane.",
+      "code": "Reguła Kerberoasting nigdy nic nie zwraca."
+    },
+    {
+      "question": "Alerty się nie łączą w incydenty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brute force jednego konta",
+        "B": "Brak mapowania encji",
+        "C": "Password spray",
+        "D": "Kerberoasting"
+      },
+      "correct": "B",
+      "explanation": "Sentinel.",
+      "code": "Każdy alert osobno, brak kontekstu."
+    },
+    {
+      "question": "Alerty się nie łączą w incydenty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konto żądające, SPN, czy konta usług mają RC4",
+        "B": "let z kontami zablokowanymi + join z 4625",
+        "C": "dcount(Account) po IP i oknie czasu",
+        "D": "Konfiguracja reguły (entity mapping)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sentinel.",
+      "code": "Każdy alert osobno, brak kontekstu."
+    },
+    {
+      "question": "Alerty się nie łączą w incydenty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Mapowanie Account/Host/IP, grupowanie",
+        "B": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "C": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "D": "Alert z blokadą, źródło, ewentualnie Smart Lockout"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sentinel.",
+      "code": "Każdy alert osobno, brak kontekstu."
+    },
+    {
+      "question": "Duży rachunek za Sentinel — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brute force jednego konta",
+        "B": "Zbieranie danych o niskiej wartości w Analytics Logs",
+        "C": "Kerberoasting",
+        "D": "Password spray"
+      },
+      "correct": "B",
+      "explanation": "Koszty.",
+      "code": "Ingestia SecurityEvent „All events” z setek serwerów."
+    },
+    {
+      "question": "Duży rachunek za Sentinel — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Account) po IP i oknie czasu",
+        "B": "let z kontami zablokowanymi + join z 4625",
+        "C": "Wolumen per EventID (Usage, summarize by EventID)",
+        "D": "Konto żądające, SPN, czy konta usług mają RC4"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Koszty.",
+      "code": "Ingestia SecurityEvent „All events” z setek serwerów."
+    },
+    {
+      "question": "Duży rachunek za Sentinel — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DCR z XPath, Basic/Auxiliary Logs",
+        "B": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "C": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "D": "Alert z blokadą, źródło, ewentualnie Smart Lockout"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Koszty.",
+      "code": "Ingestia SecurityEvent „All events” z setek serwerów."
+    },
+    {
+      "question": "Defender for Identity zgłasza DCSync — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Brute force jednego konta",
+        "C": "Kerberoasting",
+        "D": "Atak DCSync (trwałość/kradzież haseł)"
+      },
+      "correct": "D",
+      "explanation": "MDI.",
+      "code": "Alert MDI: replikacja z niekontrolera."
+    },
+    {
+      "question": "Defender for Identity zgłasza DCSync — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konto żądające, SPN, czy konta usług mają RC4",
+        "B": "dcount(Account) po IP i oknie czasu",
+        "C": "Kto ma prawa replikacji (18/05)",
+        "D": "let z kontami zablokowanymi + join z 4625"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. MDI.",
+      "code": "Alert MDI: replikacja z niekontrolera."
+    },
+    {
+      "question": "Defender for Identity zgłasza DCSync — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Cofnięcie praw, reset krbtgt x2",
+        "B": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "C": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "D": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. MDI.",
+      "code": "Alert MDI: replikacja z niekontrolera."
+    },
+    {
+      "question": "Wyjątek deserializacji i potem proces — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brute force jednego konta",
+        "B": "Password spray",
+        "C": "Kerberoasting",
+        "D": "Eksploatacja aplikacji Java"
+      },
+      "correct": "D",
+      "explanation": "Java.",
+      "code": "AppExceptions: InvalidClassException, minutę później powershell z java.exe."
+    },
+    {
+      "question": "Wyjątek deserializacji i potem proces — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "let z kontami zablokowanymi + join z 4625",
+        "B": "join AppExceptions z DeviceProcessEvents po czasie i hoście",
+        "C": "Konto żądające, SPN, czy konta usług mają RC4",
+        "D": "dcount(Account) po IP i oknie czasu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "AppExceptions: InvalidClassException, minutę później powershell z java.exe."
+    },
+    {
+      "question": "Wyjątek deserializacji i potem proces — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "B": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "C": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "D": "Łatka, filtr deserializacji (JEP 290), reguła korelacyjna"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "AppExceptions: InvalidClassException, minutę później powershell z java.exe."
+    },
+    {
+      "question": "Ten sam IP w wielu atakach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Jeden przejęty host atakującego",
+        "B": "Brute force jednego konta",
+        "C": "Password spray",
+        "D": "Kerberoasting"
+      },
+      "correct": "A",
+      "explanation": "Lab: hunting.",
+      "code": "Spray, Kerberoasting i RDP z 10.18.0.201."
+    },
+    {
+      "question": "Ten sam IP w wielu atakach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konto żądające, SPN, czy konta usług mają RC4",
+        "B": "let z kontami zablokowanymi + join z 4625",
+        "C": "Oś czasu po encji IP (hunting)",
+        "D": "dcount(Account) po IP i oknie czasu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: hunting.",
+      "code": "Spray, Kerberoasting i RDP z 10.18.0.201."
+    },
+    {
+      "question": "Ten sam IP w wielu atakach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "B": "Izolacja hosta, incydent zbiorczy",
+        "C": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "D": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: hunting.",
+      "code": "Spray, Kerberoasting i RDP z 10.18.0.201."
+    },
+    {
+      "question": "Konto serwisowe generuje 4625 co minutę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brute force jednego konta",
+        "B": "Password spray",
+        "C": "Kerberoasting",
+        "D": "Fałszywy alarm (błędna konfiguracja)"
+      },
+      "correct": "D",
+      "explanation": "Dostrajanie.",
+      "code": "Stara usługa z nieaktualnym hasłem."
+    },
+    {
+      "question": "Konto serwisowe generuje 4625 co minutę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konto żądające, SPN, czy konta usług mają RC4",
+        "B": "let z kontami zablokowanymi + join z 4625",
+        "C": "Źródło, nazwa procesu, regularność",
+        "D": "dcount(Account) po IP i oknie czasu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dostrajanie.",
+      "code": "Stara usługa z nieaktualnym hasłem."
+    },
+    {
+      "question": "Konto serwisowe generuje 4625 co minutę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "B": "Naprawić usługę lub watchlista wykluczeń",
+        "C": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "D": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dostrajanie.",
+      "code": "Stara usługa z nieaktualnym hasłem."
+    },
+    {
+      "question": "Wyczyszczony dziennik Security — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zacieranie śladów",
+        "B": "Brute force jednego konta",
+        "C": "Kerberoasting",
+        "D": "Password spray"
+      },
+      "correct": "A",
+      "explanation": "Anti-forensics.",
+      "code": "1102 na serwerze."
+    },
+    {
+      "question": "Wyczyszczony dziennik Security — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "let z kontami zablokowanymi + join z 4625",
+        "B": "Konto żądające, SPN, czy konta usług mają RC4",
+        "C": "dcount(Account) po IP i oknie czasu",
+        "D": "Kto i kiedy, co było wcześniej w SIEM"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Anti-forensics.",
+      "code": "1102 na serwerze."
+    },
+    {
+      "question": "Wyczyszczony dziennik Security — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "B": "Alert wysokiej ważności, centralne zbieranie",
+        "C": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "D": "Alert z blokadą, źródło, ewentualnie Smart Lockout"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Anti-forensics.",
+      "code": "1102 na serwerze."
+    },
+    {
+      "question": "Reguła z „PowerShell.exe” nic nie wykrywa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wrażliwość na wielkość liter",
+        "B": "Kerberoasting",
+        "C": "Brute force jednego konta",
+        "D": "Password spray"
+      },
+      "correct": "A",
+      "explanation": "KQL.",
+      "code": "== i endswith porównują z rozróżnianiem wielkości liter."
+    },
+    {
+      "question": "Reguła z „PowerShell.exe” nic nie wykrywa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "dcount(Account) po IP i oknie czasu",
+        "B": "let z kontami zablokowanymi + join z 4625",
+        "C": "Test na nagraniu z różną pisownią",
+        "D": "Konto żądające, SPN, czy konta usług mają RC4"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. KQL.",
+      "code": "== i endswith porównują z rozróżnianiem wielkości liter."
+    },
+    {
+      "question": "Reguła z „PowerShell.exe” nic nie wykrywa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "B": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)",
+        "C": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "D": "=~, endswith_cs vs endswith, in~"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. KQL.",
+      "code": "== i endswith porównują z rozróżnianiem wielkości liter."
+    },
+    {
+      "question": "Spray rozłożony na wiele godzin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Password spray",
+        "B": "Spray low-and-slow omija okno 15 min",
+        "C": "Kerberoasting",
+        "D": "Brute force jednego konta"
+      },
+      "correct": "B",
+      "explanation": "Spray.",
+      "code": "Po 1 próbie na konto co 30 min."
+    },
+    {
+      "question": "Spray rozłożony na wiele godzin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dłuższe okna, dcount na dobę",
+        "B": "Konto żądające, SPN, czy konta usług mają RC4",
+        "C": "dcount(Account) po IP i oknie czasu",
+        "D": "let z kontami zablokowanymi + join z 4625"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spray.",
+      "code": "Po 1 próbie na konto co 30 min."
+    },
+    {
+      "question": "Spray rozłożony na wiele godzin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert z blokadą, źródło, ewentualnie Smart Lockout",
+        "B": "Reguła spray, MFA, blokada IP, polityka haseł",
+        "C": "Reguła z oknem 24 h + MDI",
+        "D": "Reguła z dcount(SPN) i wykluczeniami, AES na kontach usług (18/06)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spray.",
+      "code": "Po 1 próbie na konto co 30 min."
+    },
+    {
+      "question": "Jaki język zapytań używa Sentinel i Defender XDR?",
+      "options": {
+        "A": "SQL Server T-SQL",
+        "B": "Lucene",
+        "C": "KQL",
+        "D": "SPL"
+      },
+      "correct": "C",
+      "explanation": "KQL."
+    },
+    {
+      "question": "Na czym działa Microsoft Sentinel?",
+      "options": {
+        "A": "Na Elasticsearch",
+        "B": "Na przestrzeni Log Analytics",
+        "C": "Na Splunku",
+        "D": "Na kontrolerze domeny"
+      },
+      "correct": "B",
+      "explanation": "Architektura."
+    },
+    {
+      "question": "Co monitoruje Defender for Identity?",
+      "options": {
+        "A": "Kontrolery domeny (Kerberos, NTLM, LDAP)",
+        "B": "Ruch DNS w chmurze",
+        "C": "Pocztę",
+        "D": "Pliki w OneDrive"
+      },
+      "correct": "A",
+      "explanation": "MDI."
+    },
+    {
+      "question": "Który operator KQL grupuje i agreguje?",
+      "options": {
+        "A": "project",
+        "B": "take",
+        "C": "extend",
+        "D": "summarize"
+      },
+      "correct": "D",
+      "explanation": "KQL."
+    },
+    {
+      "question": "Co robi bin(TimeGenerated, 15m)?",
+      "options": {
+        "A": "Sortuje",
+        "B": "Filtruje",
+        "C": "Usuwa 15 minut",
+        "D": "Dzieli czas na okna 15-minutowe"
+      },
+      "correct": "D",
+      "explanation": "KQL."
+    },
+    {
+      "question": "Jaki kod szyfrowania biletu wskazuje RC4?",
+      "options": {
+        "A": "0x12",
+        "B": "0x18",
+        "C": "0x17",
+        "D": "0x0"
+      },
+      "correct": "C",
+      "explanation": "Kerberos."
+    },
+    {
+      "question": "Ile zdarzeń załadował lab?",
+      "options": {
+        "A": "2601",
+        "B": "2599",
+        "C": "2600",
+        "D": "2598"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile różnych SPN obejmowała seria Kerberoasting w labie?",
+      "options": {
+        "A": "6",
+        "B": "5",
+        "C": "7",
+        "D": "8"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile kont zaatakował spray w labie?",
+      "options": {
+        "A": "15",
+        "B": "14",
+        "C": "13",
+        "D": "16"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile alertów dałaby naiwna reguła „każde 4625”?",
+      "options": {
+        "A": "70",
+        "B": "67",
+        "C": "69",
+        "D": "68"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czym różni się has od contains?",
+      "options": {
+        "A": "has szuka całych termów (indeks), contains podciągu",
+        "B": "Niczym",
+        "C": "has jest wrażliwe na wielkość liter",
+        "D": "contains jest szybsze"
+      },
+      "correct": "A",
+      "explanation": "Wydajność."
+    },
+    {
+      "question": "Który operator porównuje bez rozróżniania wielkości liter?",
+      "options": {
+        "A": "==",
+        "B": "!=",
+        "C": "=~",
+        "D": "has_cs"
+      },
+      "correct": "C",
+      "explanation": "KQL."
+    },
+    {
+      "question": "Która tabela Defender XDR odpowiada Sysmon 1?",
+      "options": {
+        "A": "DeviceProcessEvents",
+        "B": "IdentityLogonEvents",
+        "C": "EmailEvents",
+        "D": "AzureActivity"
+      },
+      "correct": "A",
+      "explanation": "Tabele."
+    },
+    {
+      "question": "Po co mapowanie encji w regule analitycznej?",
+      "options": {
+        "A": "Zmniejszenie kosztów",
+        "B": "Usunięcie logów",
+        "C": "Grupowanie alertów w incydenty i pivot",
+        "D": "Szyfrowanie"
+      },
+      "correct": "C",
+      "explanation": "Sentinel."
+    },
+    {
+      "question": "Czemu lookback powinien być dłuższy niż częstotliwość?",
+      "options": {
+        "A": "Bo tak wymaga licencja",
+        "B": "Opóźnienia ingestii nie gubią zdarzeń",
+        "C": "Dla ładnych wykresów",
+        "D": "Nie powinien"
+      },
+      "correct": "B",
+      "explanation": "Reguły."
+    },
+    {
+      "question": "Jak obniżyć koszty ingestii w Sentinelu?",
+      "options": {
+        "A": "Zbierać wszystko",
+        "B": "Wyłączyć Sentinel",
+        "C": "Skrócić hasła",
+        "D": "DCR z filtrem XPath, Basic/Auxiliary Logs"
+      },
+      "correct": "D",
+      "explanation": "Koszty."
+    },
+    {
+      "question": "Co oznacza 1102 w dzienniku Security?",
+      "options": {
+        "A": "Wyczyszczenie dziennika",
+        "B": "Blokada konta",
+        "C": "Bilet TGS",
+        "D": "Nowa usługa"
+      },
+      "correct": "A",
+      "explanation": "Zdarzenia."
+    },
+    {
+      "question": "Który egzamin Microsoft dotyczy analityka SOC?",
+      "options": {
+        "A": "MS-900",
+        "B": "SC-200",
+        "C": "AZ-104",
+        "D": "DP-900"
+      },
+      "correct": "B",
+      "explanation": "Certyfikaty."
+    },
+    {
+      "question": "Do czego służy let w KQL?",
+      "options": {
+        "A": "Usuwa tabelę",
+        "B": "Tworzy indeks",
+        "C": "Definiuje zmienną/podzapytanie wielokrotnego użytku",
+        "D": "Sortuje"
+      },
+      "correct": "C",
+      "explanation": "KQL."
+    },
+    {
+      "question": "Czym jest emulator kustainer?",
+      "options": {
+        "A": "Agent Defender",
+        "B": "Antywirus",
+        "C": "Kontroler domeny",
+        "D": "Lokalny silnik Kusto w kontenerze"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Dlaczego wykluczamy konta kończące się na $?",
+      "options": {
+        "A": "Bo są szyfrowane AES",
+        "B": "Bo to krbtgt",
+        "C": "To konta komputerów — legalne bilety, szum",
+        "D": "Bo nie mają SPN"
+      },
+      "correct": "C",
+      "explanation": "Wykluczenia.",
+      "code": "Napisz zapytanie KQL wykrywające Kerberoasting na SecurityEvent i uzasadnij każdy element. W labie wynik: 6 biletów RC4, 6 SPN z jednego IP."
+    },
+    {
+      "question": "Ile SPN miała seria w labie?",
+      "options": {
+        "A": "8",
+        "B": "6",
+        "C": "7",
+        "D": "5"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Napisz zapytanie KQL wykrywające Kerberoasting na SecurityEvent i uzasadnij każdy element. W labie wynik: 6 biletów RC4, 6 SPN z jednego IP."
+    },
+    {
+      "question": "Która agregacja wykrywa spray?",
+      "options": {
+        "A": "take 10",
+        "B": "count() po Account",
+        "C": "max(TimeGenerated)",
+        "D": "dcount(Account) po IpAddress"
+      },
+      "correct": "D",
+      "explanation": "Spray.",
+      "code": "Lab: spray objął 14 kont z jednego IP. Napisz regułę i wyjaśnij, czemu brute force i spray wymagają innych agregacji."
+    },
+    {
+      "question": "Ile kont w sprayu w labie?",
+      "options": {
+        "A": "14",
+        "B": "15",
+        "C": "16",
+        "D": "13"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Lab: spray objął 14 kont z jednego IP. Napisz regułę i wyjaśnij, czemu brute force i spray wymagają innych agregacji."
+    },
+    {
+      "question": "Czemu lookback 20 min przy częstotliwości 5 min?",
+      "options": {
+        "A": "Nie ma powodu",
+        "B": "Żeby było więcej alertów",
+        "C": "Bo tak taniej",
+        "D": "Zapas na opóźnioną ingestię"
+      },
+      "correct": "D",
+      "explanation": "Reguły.",
+      "code": "Zbuduj z zapytania brute force regułę analityczną Sentinela: podaj częstotliwość, lookback, próg, encje, MITRE i grupowanie."
+    },
+    {
+      "question": "Do czego służy watchlista w tej regule?",
+      "options": {
+        "A": "Zbieranie logów",
+        "B": "Podniesienie ważności dla kont uprzywilejowanych",
+        "C": "Usuwanie alertów",
+        "D": "Szyfrowanie"
+      },
+      "correct": "B",
+      "explanation": "Watchlisty.",
+      "code": "Zbuduj z zapytania brute force regułę analityczną Sentinela: podaj częstotliwość, lookback, próg, encje, MITRE i grupowanie."
+    },
+    {
+      "question": "Ile zdarzeń z IP atakującego zebrał hunting?",
+      "options": {
+        "A": "35",
+        "B": "32",
+        "C": "33",
+        "D": "34"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Hunting: oś czasu IP 10.18.0.201 w labie: EventID 4769: 6 zdarzeń, EventID 4771: 14 zdarzeń, EventID 4625: 8 zdarzeń, EventID 4624: 5 zdarzeń (razem 33 zdarzeń). Zinterpretuj kolejność i zaproponuj działania."
+    },
+    {
+      "question": "Jaka technika huntingu tu zastosowana?",
+      "options": {
+        "A": "Pivot po encji (IP) i oś czasu",
+        "B": "Skan portów",
+        "C": "Usuwanie logów",
+        "D": "Losowe próbkowanie"
+      },
+      "correct": "A",
+      "explanation": "Hunting.",
+      "code": "Hunting: oś czasu IP 10.18.0.201 w labie: EventID 4769: 6 zdarzeń, EventID 4771: 14 zdarzeń, EventID 4625: 8 zdarzeń, EventID 4624: 5 zdarzeń (razem 33 zdarzeń). Zinterpretuj kolejność i zaproponuj działania."
+    },
+    {
+      "question": "Ile wierszy dał dostrojony zestaw?",
+      "options": {
+        "A": "8",
+        "B": "11",
+        "C": "10",
+        "D": "9"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Porównaj: naiwna reguła „każde 4625” daje 68 alertów na tydzień, a dostrojony zestaw 9 wierszy. Oblicz, ile razy mniej alertów, i opisz zasady dostrajania."
+    },
+    {
+      "question": "Główny skutek zalewu alertów?",
+      "options": {
+        "A": "Lepsza detekcja",
+        "B": "Zmęczenie analityków i przeoczenie prawdziwych ataków",
+        "C": "Niższe koszty",
+        "D": "Szybsze zapytania"
+      },
+      "correct": "B",
+      "explanation": "Szum.",
+      "code": "Porównaj: naiwna reguła „każde 4625” daje 68 alertów na tydzień, a dostrojony zestaw 9 wierszy. Oblicz, ile razy mniej alertów, i opisz zasady dostrajania."
+    },
+    {
+      "question": "Która kolumna wskazuje proces-rodzica w DeviceProcessEvents?",
+      "options": {
+        "A": "InitiatingProcessFileName",
+        "B": "DeviceName",
+        "C": "ReportId",
+        "D": "FileName"
+      },
+      "correct": "A",
+      "explanation": "Tabele.",
+      "code": "Przepisz detekcję „java.exe → powershell.exe” z SecurityEvent na Advanced Hunting w Defender XDR i dodaj kontekst aplikacji."
+    },
+    {
+      "question": "Czemu in~ zamiast in?",
+      "options": {
+        "A": "Jest szybsze dla liczb",
+        "B": "Szuka podciągów",
+        "C": "Ignoruje wielkość liter",
+        "D": "Sortuje"
+      },
+      "correct": "C",
+      "explanation": "KQL.",
+      "code": "Przepisz detekcję „java.exe → powershell.exe” z SecurityEvent na Advanced Hunting w Defender XDR i dodaj kontekst aplikacji."
+    },
+    {
+      "question": "Pierwszy krok diagnostyki ciszy?",
+      "options": {
+        "A": "Zmienić SIEM",
+        "B": "Usunąć regułę",
+        "C": "Sprawdzić, czy zdarzenia 4769 w ogóle są w tabeli",
+        "D": "Obniżyć próg do 0"
+      },
+      "correct": "C",
+      "explanation": "Dane.",
+      "code": "Reguła Kerberoasting w produkcji nic nie zwraca od miesiąca. Przeprowadź diagnostykę „ciszy” detekcji."
+    },
+    {
+      "question": "Jak chronić się przed ciszą w przyszłości?",
+      "options": {
+        "A": "Ręczne przeglądy co rok",
+        "B": "Wyłączyć audyt",
+        "C": "Więcej alertów 4625",
+        "D": "Reguła zdrowia danych (brak zdarzeń z DC)"
+      },
+      "correct": "D",
+      "explanation": "Monitoring.",
+      "code": "Reguła Kerberoasting w produkcji nic nie zwraca od miesiąca. Przeprowadź diagnostykę „ciszy” detekcji."
+    },
+    {
+      "question": "Który EventID MUSI zostać dla Kerberoastingu?",
+      "options": {
+        "A": "4663",
+        "B": "4769",
+        "C": "5156",
+        "D": "4634"
+      },
+      "correct": "B",
+      "explanation": "Dane.",
+      "code": "Firma ma 300 serwerów i rachunek za Sentinel rośnie. Zaproponuj strategię danych dla SecurityEvent bez utraty detekcji z tej lekcji."
+    },
+    {
+      "question": "Gdzie trzymać logi o niskiej wartości?",
+      "options": {
+        "A": "Basic/Auxiliary Logs lub archiwum",
+        "B": "Na kontrolerze domeny",
+        "C": "W Analytics na 2 lata",
+        "D": "Nigdzie, zawsze usuwać"
+      },
+      "correct": "A",
+      "explanation": "Koszty.",
+      "code": "Firma ma 300 serwerów i rachunek za Sentinel rośnie. Zaproponuj strategię danych dla SecurityEvent bez utraty detekcji z tej lekcji."
+    },
+    {
+      "question": "Jakie okno dla low-and-slow?",
+      "options": {
+        "A": "5 sekund",
+        "B": "1 minuta",
+        "C": "15 minut",
+        "D": "Doba (24 h)"
+      },
+      "correct": "D",
+      "explanation": "Spray.",
+      "code": "Spray low-and-slow: atakujący próbuje 1 konto co 30 min. Dostosuj regułę i wyjaśnij kompromis."
+    },
+    {
+      "question": "Jakie źródło FP przy długim oknie?",
+      "options": {
+        "A": "Bilety AES",
+        "B": "Konta komputerów",
+        "C": "NAT/VPN/proxy — wiele kont z jednego IP",
+        "D": "krbtgt"
+      },
+      "correct": "C",
+      "explanation": "FP.",
+      "code": "Spray low-and-slow: atakujący próbuje 1 konto co 30 min. Dostosuj regułę i wyjaśnij kompromis."
+    },
+    {
+      "question": "Czym jest test negatywny reguły?",
+      "options": {
+        "A": "Reguła ma zawsze dawać 0",
+        "B": "Dane bez ataku muszą dać 0 wyników",
+        "C": "Usunięcie reguły",
+        "D": "Test bez danych"
+      },
+      "correct": "B",
+      "explanation": "Testy.",
+      "code": "Zaprojektuj testy detekcji jako kod dla reguł z labu (jak testy jednostkowe w Javie)."
+    },
+    {
+      "question": "Ile detekcji testował lab?",
+      "options": {
+        "A": "8",
+        "B": "7",
+        "C": "10",
+        "D": "9"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Zaprojektuj testy detekcji jako kod dla reguł z labu (jak testy jednostkowe w Javie)."
+    }
+  ]
 }
