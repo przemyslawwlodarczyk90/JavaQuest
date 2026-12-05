@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "auditd: czarna skrzynka jądra",
+      "body": "Logi z 19/02 mówią, co programy same zechcą zapisać. Podsystem audytu jądra Linux (Linux Audit) zapisuje to, co procesy ROBIĄ: każde wywołanie systemowe pasujące do reguły — uruchomienie programu, otwarcie pliku do zapisu, zmianę uprawnień, połączenie sieciowe — z informacją, kto (uid, euid, a przede wszystkim auid — pierwotny zalogowany użytkownik), jakim programem, z jakim wynikiem. To podstawowe źródło detekcji na serwerach Linux (wymagane przez PCI DSS, STIG, CIS) i dane, na których działają agenci SIEM. W labie aplikacja Java zostaje przejęta, a atakujący z hasłem deploy zmienia sudoers, dodaje klucz SSH roota, konto z UID 0, zadanie cron i SUID — 18 reguł daje 35 zdarzeń w 8 kluczach, a reguła „loguj wszystko” 655.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Architektura Linux Audit",
+      "body": "Jądro ma podsystem audytu z listami reguł (exit — przy wyjściu z wywołania systemowego, oraz user, exclude, filesystem). Rekordy trafiają przez gniazdo netlink do demona auditd, który zapisuje je do /var/log/audit/audit.log (konfiguracja /etc/audit/auditd.conf: rozmiar, rotacja, działanie przy zapełnieniu dysku — np. suspend/halt). auditctl ładuje i wyświetla reguły (auditctl -l, -s), augenrules składa /etc/audit/rules.d/*.rules w audit.rules przy starcie. audisp/wtyczki (af_unix, syslog, Laurel — JSON) przekazują zdarzenia dalej. Narzędzia analizy: ausearch (wyszukiwanie po kluczu, użytkowniku, pliku, czasie; -i interpretuje liczby na nazwy; --format text/csv), aureport (raporty zbiorcze). Ważne ograniczenie: audyt nie jest przestrzenią nazw — kontener nie ma własnego audytu, reguły ładuje się na hoście (w labie Docker Desktop odmówił dostępu nawet kontenerowi --privileged, więc reguły zastosował emulator, a analiza użyła prawdziwych ausearch/aureport).",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Rejestrator rozmów w centrali",
+      "body": "Logi aplikacji to notatki, które pracownicy sami robią po rozmowie — mogą pominąć niewygodne fakty. auditd to rejestrator w centrali telefonicznej: według listy reguł („nagrywaj każde połączenie z działu kadr”, „każdą rozmowę o sejfie”) zapisuje, kto dzwonił, z którego aparatu i kiedy — niezależnie od tego, co rozmówca zanotuje. auid to numer identyfikatora pracownika, który podniósł słuchawkę: nawet jeśli przełączył się na linię szefa (sudo), rejestrator wie, kto naprawdę rozmawia. Za dużo reguł — i rejestrator zapełnia taśmy szumem, a centrala zwalnia.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: 35 zdarzeń zamiast 655",
+      "body": "Scenariusz: tło (administratorka alice, cron roota, deploy przez sudo wdraża wersję, zwykłe żądanie aplikacji) i atak (RCE w aplikacji Java → /bin/sh, id, uname, cat /etc/passwd, curl; potem jako root z auid=deploy: NOPASSWD w sudoers.d, klucz SSH roota, konto sysupd z UID 0, /etc/cron.d/updater, SUID na find). aureport -k --summary:\n 16  rootcmd\n  6  app_exec\n  5  identity\n  3  app_net\n  2  rootkey\n  1  sudoers\n  1  cron\n  1  perm_mod\n\nPorównanie kosztu dla tej samej aktywności (679 wywołań systemowych ocenionych): zestaw 18 reguł → 35 zdarzeń, 24 KB logu; „-S execve,openat,connect” dla wszystkich → 655 zdarzeń, 420 KB (×19). Reguły never wyciszyły 2 starty JVM.",
+      "code": null,
+      "image": "netsec/ns19-03-1.svg",
+      "imageAlt": "Lab: klucze audytu w scenariuszu ataku. Aplikacja Java (uid 998): app_exec: 6 (sh, id, curl): app_net: 3: JVM: wyciszona (never). Root z auid=deploy: sudoers: 1: rootkey: 2, identity: 5: cron: 1, perm_mod: 1. Koszt: 18 reguł → 35 zdarzeń: „wszystko” → 655: ×19 więcej. Ukierunkowane reguły wykrywają każdy etap przy ułamku wolumenu."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Składnia reguł auditctl",
+      "body": "Dwa rodzaje reguł: watch na pliku/katalogu (-w) i reguły wywołań systemowych (-a lista,akcja -S wywołania -F filtry). -k nadaje klucz do wyszukiwania.",
+      "code": "# watch: plik lub katalog (rekurencyjnie), uprawnienia r w x a (odczyt, zapis, wykonanie, atrybuty)\n-w /etc/sudoers.d -p wa -k sudoers\n\n# wywołania systemowe: lista exit, akcja always/never, architektura, filtry pól\n-a always,exit -F arch=b64 -S execve -F uid=998 -k app_exec\n-a always,exit -F arch=b64 -S chmod,fchmodat -F auid>=1000 -F auid!=unset -k perm_mod\n\n# wyjątek PRZED regułą ogólną — pierwsza pasująca reguła wygrywa\n-a never,exit -F arch=b64 -S execve -F uid=998 -F exe=/usr/lib/jvm/java-17-openjdk-amd64/bin/java\n\n# pola: uid, euid, auid (loginuid), gid, success, exit, dir, path, exe, perm, arch, key\n# ładowanie i stan\nauditctl -R /etc/audit/rules.d/lab.rules ; auditctl -l ; auditctl -s\n# na końcu pliku na produkcji: -e 2 (reguły niezmienne do restartu)",
+      "image": "netsec/ns19-03-2.svg",
+      "imageAlt": "Przepływ zdarzenia audytu. Jądro: wywołanie systemowe: reguły exit po kolei: pierwsza pasująca. auditd: netlink → audit.log: SYSCALL, EXECVE, PATH: auditd.conf. Analiza: ausearch / aureport: Laurel → JSON: SIEM. Audyt nie jest przestrzenią nazw — działa na hoście, nie w kontenerze."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: ausearch i aureport",
+      "body": "Analiza wygenerowanego audit.log prawdziwymi narzędziami z pakietu auditd (-if = plik wejściowy).",
+      "code": "ausearch -if audit.log -k sudoers --format text\ndeploy, acting as root, successfully opened-file /etc/sudoers.d/team using bash\n\nausearch -k rootkey --format text\ndeploy, acting as root, successfully opened-file /root/.ssh/authorized_keys using bash\ndeploy, acting as root, successfully changed-file-permissions-of /root/.ssh/authorized_keys to 0600 using /usr/bin/chmod\n\nausearch -k app_exec --format text\nsystem, acting as app, successfully executed /usr/lib/jvm/java-17-openjdk-amd64/lib/jspawnhelper \nsystem, acting as app, successfully executed /bin/sh \nsystem, acting as app, successfully executed /usr/bin/id \nsystem, acting as app, successfully executed /usr/bin/uname \nsystem, acting as app, successfully executed /usr/bin/cat \nsystem, acting as app, successfully executed /usr/bin/curl\n\nausearch -k perm_mod --format text\ndeploy, acting as root, successfully changed-file-permissions-of /usr/bin/find to suid,0755 using /usr/bin/chmod\n\nausearch -k app_net --format text\nsystem, acting as app, unsuccessfully connected-to ::ffff:127.0.0.1 using /usr/lib/jvm/java-17-openjdk-amd64/bin/java\nsystem, acting as app, unsuccessfully connected-to ::ffff:127.0.0.1 using /usr/lib/jvm/java-17-openjdk-amd64/bin/java\nsystem, acting as app, unsuccessfully connected-to 203.0.113.50 using /usr/bin/curl"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wdrożenie auditd krok po kroku",
+      "body": "1. Zainstaluj auditd, ustaw auditd.conf: max_log_file, num_logs, space_left_action=email/syslog, disk_full_action — zdecyduj świadomie (suspend vs halt dla systemów wymagających ciągłości audytu).\n2. Zacznij od sprawdzonego zestawu (Neo23x0/auditd — „best practice”, reguły STIG/CIS lub OSPP z pakietu) zamiast pisać od zera; usuń reguły dla nieistniejących ścieżek.\n3. Dodaj reguły dla aplikacji: execve konta usługi (uid aplikacji) z wyjątkiem samej JVM, connect konta usługi, watch na katalogu aplikacji i jej konfiguracji.\n4. Kolejność: never (wyjątki szumu) przed always; reguły dla 32 i 64 bitów (arch=b32 i b64), inaczej obejście przez wywołania 32-bitowe.\n5. Zmierz koszt: auditctl -s (lost, backlog), rozmiar logu na godzinę, obciążenie CPU przy szczycie; podnieś -b (backlog) przy utracie.\n6. Na końcu -e 2 (immutable) — zmiana reguł wymaga restartu, co samo jest sygnałem.\n7. Przekazuj: audisp-syslog lub Laurel (JSON) → SIEM (19/02); reguły korelacji na kluczach.\n8. Testuj reguły scenariuszem (jak lab): każda technika ma swój klucz, tło nie daje fałszywych alarmów.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Rekordy audytu i auid",
+      "body": "Jedno zdarzenie to kilka rekordów z tym samym znacznikiem audit(czas:numer): SYSCALL (arch, syscall, success, exit, a0–a3, ppid, pid, auid, uid, euid…, tty, ses, comm, exe, key), EXECVE (argc i argumenty — długie lub z odstępami zapisane szesnastkowo), CWD, PATH (każda ścieżka: name, inode, mode, ouid, nametype CREATE/DELETE/NORMAL/PARENT), SOCKADDR (adres docelowy szesnastkowo), PROCTITLE (pełna linia poleceń szesnastkowo). auid (audit/login UID) ustawia pam_loginuid przy logowaniu i NIE zmienia się przez su ani sudo — dlatego w labie zmiany jako root mają auid=deploy, a usługi startowane przez systemd mają auid=unset (4294967295). Reguła -F auid>=1000 -F auid!=unset wybiera działania ludzi, nie demonów. ses to numer sesji logowania — łączy wszystkie działania jednej sesji SSH.",
+      "code": null,
+      "image": "netsec/ns19-03-3.svg",
+      "imageAlt": "auid: kto naprawdę to zrobił. Logowanie: ssh deploy: pam_loginuid: auid = 1002. Zmiana tożsamości: sudo -i: uid = euid = 0: auid nadal 1002. Rekord: auid=deploy uid=root: ses = sesja SSH: rozliczalność. auid przetrwa sudo i su; usługi mają auid=unset."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Co monitorować na serwerze aplikacji Java",
+      "body": "Tożsamość: /etc/passwd, shadow, group, gshadow (useradd/usermod). Uprawnienia: /etc/sudoers, /etc/sudoers.d, chmod/chown/setxattr przez ludzi, setuid/setgid. Dostęp: /root/.ssh, authorized_keys użytkowników, /etc/ssh/sshd_config, /etc/pam.d. Trwałość: /etc/cron*, /var/spool/cron, /etc/systemd/system, ~/.config/systemd/user, /etc/ld.so.preload, moduły jądra (init_module, finit_module, delete_module), /etc/rc.local (19/05). Aplikacja: execve konta usługi poza JVM (powłoka z java — RCE), connect konta usługi do nietypowych adresów, zapis do katalogu aplikacji i podmiana JAR (19/06), odczyt sekretów (watch -p r na pliku z hasłem). Narzędzia: curl, wget, nc, base64 (klucz susp_tools). Ślady zacierania: zapis do /var/log, auditctl, zmiany /etc/audit.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki auditd",
+      "body": "„Loguj wszystko” (w labie ×19 więcej zdarzeń) — utrata rekordów przy szczycie (backlog, lost w auditctl -s), spowolnienie aplikacji (każde openat JVM ładującej klasy!) i SIEM pełen szumu. Kolejność reguł — pierwsza pasująca wygrywa: w labie curl uruchomiony przez konto aplikacji trafił pod app_exec, a nie susp_tools (0 trafień) — to w porządku, ale reguła never postawiona za szeroko wycisza atak. Tylko arch=b64 — atakujący użyje wywołań 32-bitowych. Watch na katalogu domowym wszystkich użytkowników — szum; lepiej konkretne pliki. Brak -e 2 — atakujący z rootem wykona auditctl -D. Audyt w kontenerach nie działa — reguły na hoście (lub eBPF — 19/04). Brak przekazywania — root czyści audit.log. auditd.conf z disk_full_action=halt bez monitoringu miejsca — awaria produkcji.",
+      "code": null,
+      "image": "netsec/ns19-03-4.svg",
+      "imageAlt": "Pułapki reguł. Za szeroko: execve,openat dla wszystkich: utrata rekordów: koszt SIEM. Kolejność: never za szeroki: wycisza atak: pierwsza wygrywa. Ochrona: b32 i b64: -e 2 na końcu: przekazywanie. Testuj reguły scenariuszem ataku i tła."
+    },
+    {
+      "type": "NOTE",
+      "heading": "auditd a aplikacje Java",
+      "body": "JVM to hałaśliwy proces dla audytu: przy starcie otwiera setki plików (moduły, JAR-y, /proc), ma dziesiątki wątków (clone) — reguły na openat dla konta usługi szybko zalewają log. Skuteczniej: execve dla konta usługi (aplikacja Spring Boot prawie nigdy nie uruchamia programów — jeśli tak, to znane i wpisane w never), connect do adresów spoza znanych (baza, broker, API) — w labie 3 zdarzenia, z czego curl do 203.0.113.50 to sygnał wycieku/pobrania. Uwaga na jspawnhelper: od JDK 12 ProcessBuilder na Linuksie domyślnie uruchamia procesy przez posix_spawn i pomocnika jspawnhelper — w audycie widać execve jspawnhelper, a potem /bin/sh (w labie 6 wykonań w kluczu app_exec). Kod aplikacji nie powinien uruchamiać powłoki z danymi z żądania; jeśli musi uruchamiać programy, lista dozwolonych ścieżek w regule never jest jednocześnie specyfikacją.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Reguły, które szkodzą",
+      "body": "Typowe błędy w audit.rules.",
+      "code": "# 1) wszystko dla wszystkich — utrata rekordów, wolna JVM, szum\n-a always,exit -F arch=b64 -S execve,openat,connect -k all   # lab: 655 zdarzeń, 420 KB\n\n# 2) wyjątek za szeroki — wycisza każde execve konta aplikacji (także /bin/sh po RCE)\n-a never,exit -F arch=b64 -S execve -F uid=998\n\n# 3) tylko 64 bity — wywołania 32-bitowe omijają regułę\n-a always,exit -F arch=b64 -S execve -k exec\n\n# 4) brak klucza — nie da się wyszukać ani raportować\n-w /etc/sudoers -p wa\n\n# 5) brak -e 2 i przekazywania — root wykona: auditctl -D; : > /var/log/audit/audit.log"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Zestaw reguł z labu",
+      "body": "Krótki, uporządkowany zestaw: watch na tożsamości, sudo, kluczach, harmonogramie i usługach, wyjątek JVM przed regułą konta usługi, działania ludzi jako root.",
+      "code": "-w /etc/passwd -p wa -k identity\n-w /etc/shadow -p wa -k identity\n-w /etc/group -p wa -k identity\n-w /etc/sudoers -p wa -k sudoers\n-w /etc/sudoers.d -p wa -k sudoers\n-w /root/.ssh -p wa -k rootkey\n-w /etc/cron.d -p wa -k cron\n-w /etc/crontab -p wa -k cron\n-w /var/spool/cron -p wa -k cron\n-w /etc/systemd/system -p wa -k systemd\n-a never,exit -F arch=b64 -S execve -F uid=998 -F exe=/usr/lib/jvm/java-17-openjdk-amd64/bin/java\n-a always,exit -F arch=b64 -S execve -F uid=998 -k app_exec\n-a always,exit -F arch=b64 -S connect -F uid=998 -k app_net\n-a always,exit -F arch=b64 -S chmod,fchmodat -F auid>=1000 -F auid!=unset -k perm_mod\n-a always,exit -F arch=b64 -S execve -F euid=0 -F auid>=1000 -F auid!=unset -k rootcmd\n-w /usr/bin/curl -p x -k susp_tools\n-w /usr/bin/wget -p x -k susp_tools\n-a always,exit -F arch=b64 -S init_module,finit_module -k modules\n\n# wynik: 35 zdarzeń (24 KB), klucze:\n 16  rootcmd\n  6  app_exec\n  5  identity\n  3  app_net\n  2  rootkey\n  1  sudoers\n  1  cron\n  1  perm_mod"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Linux Audit: reguły w jądrze (exit list), auditd zapisuje /var/log/audit/audit.log, auditctl/augenrules ładują reguły, ausearch/aureport analizują (-i, --format text/csv, -k, -ua, -f). Reguły: -w ścieżka -p rwxa -k klucz; -a always|never,exit -F arch=b64 -S wywołania -F pola -k klucz; pierwsza pasująca wygrywa — never przed always; b32 i b64; -e 2 na końcu. auid zachowuje pierwotnego użytkownika przez sudo/su (lab: deploy działający jako root). Rekordy SYSCALL, EXECVE, PATH, SOCKADDR, PROCTITLE. Lab: 18 reguł → 35 zdarzeń wykrywających wszystkie etapy (sudoers, rootkey, identity, cron, perm_mod, app_exec, app_net); „loguj wszystko” → 655 (×19). Audyt nie działa w kontenerach — reguły na hoście. Egzaminy: Security+ (logowanie, hardening), CySA+ (analiza hosta), RHCSA/RHCE (auditd).",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Zapis do /etc/sudoers.d/team przez roota — przygotuj analizę i test poprawki.\nausearch -k sudoers: auid=deploy, uid=root, openat O_WRONLY|O_CREAT|O_APPEND.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: sudoers.",
+      "solution": "Wniosek: Eskalacja przez modyfikację sudo.\nSprawdzenie: Treść pliku, sesja ses, skąd zalogował się deploy.\nOdbiór: Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz SSH dopisany do konta root — przygotuj analizę i test poprawki.\n-k rootkey: otwarcie authorized_keys i chmod 0600.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: rootkey.",
+      "solution": "Wniosek: Trwałość przez klucz SSH.\nSprawdzenie: Zawartość authorized_keys, fingerprint, logowania tym kluczem.\nOdbiór: Usunięcie klucza, PermitRootLogin no, FIM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "useradd tworzy konto z UID 0 — przygotuj analizę i test poprawki.\n-k identity: useradd otwiera passwd, group, shadow i robi rename.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: identity.",
+      "solution": "Wniosek: Ukryte konto roota.\nSprawdzenie: awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń.\nOdbiór: Usunięcie konta, przegląd innych zmian sesji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy plik w /etc/cron.d — przygotuj analizę i test poprawki.\n-k cron: bash tworzy /etc/cron.d/updater.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: cron.",
+      "solution": "Wniosek: Trwałość przez cron.\nSprawdzenie: Treść zadania (curl | sh).\nOdbiór: Usunięcie, blokada adresu, przegląd cron.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "chmod u+s na find — przygotuj analizę i test poprawki.\n-k perm_mod: zmiana uprawnień na suid,0755.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: perm_mod.",
+      "solution": "Wniosek: Przygotowanie eskalacji (SUID).\nSprawdzenie: Baza SUID (19/01), sesja.\nOdbiór: chmod u-s, monitoring SUID.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto aplikacji uruchamia /bin/sh — przygotuj analizę i test poprawki.\n-k app_exec: jspawnhelper → /bin/sh → id, uname, cat, curl.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: app_exec.",
+      "solution": "Wniosek: RCE w aplikacji Java.\nSprawdzenie: Argumenty EXECVE, logi aplikacji.\nOdbiór: Izolacja, łatka, reguła app_exec jako wysoka ważność.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto aplikacji łączy się z 203.0.113.50 — przygotuj analizę i test poprawki.\n-k app_net: curl connect do nieznanego adresu (nieudany).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: app_net.",
+      "solution": "Wniosek: Próba pobrania narzędzi lub wycieku.\nSprawdzenie: SOCKADDR, DNS, zapora.\nOdbiór: Blokada egress, lista dozwolonych celów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiany jako root, ale kto to zrobił? — przygotuj analizę i test poprawki.\nuid=root w każdym rekordzie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: auid.",
+      "solution": "Wniosek: auid wskazuje pierwotnego użytkownika (deploy).\nSprawdzenie: ausearch -ua 1002, ses.\nOdbiór: Rozliczalność przez auid i pam_loginuid.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Log audytu rośnie o setki MB na godzinę — przygotuj analizę i test poprawki.\nReguła execve,openat,connect dla wszystkich.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: ×19.",
+      "solution": "Wniosek: Reguły zbyt szerokie.\nSprawdzenie: aureport --summary, auditctl -s.\nOdbiór: Zestaw ukierunkowany, wyjątki never.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "auditctl -s pokazuje lost > 0 — przygotuj analizę i test poprawki.\nRekordy gubione przy szczytach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wydajność.",
+      "solution": "Wniosek: Za mały backlog lub za szerokie reguły.\nSprawdzenie: backlog, rate, lost.\nOdbiór: -b 8192+, zawężenie reguł.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "curl bez trafienia w susp_tools — przygotuj analizę i test poprawki.\nReguła susp_tools ma 0 trafień mimo curl.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: kolejność.",
+      "solution": "Wniosek: Pierwsza pasująca reguła (app_exec) wygrała.\nSprawdzenie: Kolejność reguł.\nOdbiór: Świadoma kolejność, klucze per technika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Start JVM w każdym raporcie app_exec — przygotuj analizę i test poprawki.\nKażde uruchomienie usługi daje alert.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: never.",
+      "solution": "Wniosek: Brak wyjątku dla samej JVM.\nSprawdzenie: exe w rekordach.\nOdbiór: never dla ścieżki java PRZED regułą ogólną.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyjątek wycisza atak — przygotuj analizę i test poprawki.\nPo dodaniu never -F uid=998 nie ma żadnych app_exec.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Wyjątek zbyt szeroki.\nSprawdzenie: Test scenariuszem ataku.\nOdbiór: Wyjątek po exe, nie po całym koncie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguły znikają po restarcie — przygotuj analizę i test poprawki.\nauditctl -l pusty po reboot.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wdrożenie.",
+      "solution": "Wniosek: Reguły dodane tylko auditctl, nie w rules.d.\nSprawdzenie: /etc/audit/rules.d.\nOdbiór: augenrules --load, plik w rules.d.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Atakujący wyłącza audyt — przygotuj analizę i test poprawki.\nauditctl -D w historii, potem cisza.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ochrona.",
+      "solution": "Wniosek: Brak -e 2 (immutable).\nSprawdzenie: auditctl -s enabled.\nOdbiór: -e 2, alert na brak zdarzeń z hosta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "auditd w kontenerze nie startuje — przygotuj analizę i test poprawki.\nOperation not permitted przy auditctl.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Docker.",
+      "solution": "Wniosek: Audyt nie jest przestrzenią nazw.\nSprawdzenie: Gdzie działa audyt.\nOdbiór: Reguły na hoście / eBPF (19/04).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wywołanie 32-bitowe omija regułę — przygotuj analizę i test poprawki.\nProgram 32-bitowy wykonuje execve bez rekordu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Reguły tylko dla arch=b64.\nSprawdzenie: Lista reguł.\nOdbiór: Duplikat reguł dla arch=b32.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odczyt pliku z hasłem do bazy — przygotuj analizę i test poprawki.\nKto czyta application.properties?",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sekrety.",
+      "solution": "Wniosek: Brak reguły odczytu sekretów.\nSprawdzenie: watch -p r na pliku.\nOdbiór: -w plik -p r -k secrets (z wyjątkiem JVM).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dysk pełny i serwer stanął — przygotuj analizę i test poprawki.\nauditd z disk_full_action=halt.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Konfiguracja.",
+      "solution": "Wniosek: Polityka audytu bez monitoringu miejsca.\nSprawdzenie: auditd.conf, df.\nOdbiór: Rotacja, space_left_action, monitoring.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SIEM nie rozumie audit.log — przygotuj analizę i test poprawki.\nWieloliniowe rekordy szesnastkowe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Integracja.",
+      "solution": "Wniosek: Brak normalizacji.\nSprawdzenie: Format rekordów.\nOdbiór: Laurel (JSON) lub parser agenta SIEM.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Napisz reguły auditd wykrywające: zmianę sudoers, dodanie klucza SSH roota, uruchomienie powłoki przez konto usługi Java (uid 998) z pominięciem samej JVM. Uzasadnij kolejność.",
+      "hint": "-w ... -p wa; never przed always.",
+      "solution": "-w /etc/sudoers -p wa -k sudoers\n-w /etc/sudoers.d -p wa -k sudoers\n-w /root/.ssh -p wa -k rootkey\n-a never,exit -F arch=b64 -S execve -F uid=998 -F exe=/usr/lib/jvm/java-17-openjdk-amd64/bin/java\n-a always,exit -F arch=b64 -S execve -F uid=998 -k app_exec\n(+ te same dla arch=b32)\nKolejność: pierwsza pasująca reguła wygrywa — wyjątek never musi być przed regułą always, inaczej start JVM da alert; wyjątek po exe, nie po całym uid, inaczej wyciszy /bin/sh. W labie: sudoers 1, rootkey 2, app_exec 6, never 2."
+    },
+    {
+      "prompt": "Zinterpretuj rekord SYSCALL z labu:\ntype=SYSCALL msg=audit(1796461985.611:1014): arch=c000003e syscall=257 success=yes exit=3 a0=0 a1=0 a2=441 a3=0 items=1 ppid=1 pid=4425 auid=1002 uid=0 gid=0 euid=0 suid=0 fsuid=0 egid=0 sgid=0 fsgid=0 tty=pts2 ses=7 comm=\"bash\" exe=\"/usr/bin/bash\" subj=unconfined key=\"sudoers\"",
+      "hint": "syscall 257, a2, auid vs uid, key.",
+      "solution": "syscall=257 to openat (x86_64), success=yes exit=3 — otwarto deskryptor 3; a2=0x441 = O_WRONLY|O_CREAT|O_APPEND (zapis z dopisaniem); auid=1002 (deploy) przy uid=euid=0 — człowiek zalogowany jako deploy działa jako root (sudo); tty=pts2 ses=7 — interaktywna sesja; comm/exe bash — przekierowanie >> w powłoce; key=\"sudoers\" — trafienie reguły watch na /etc/sudoers.d (rekord PATH podaje /etc/sudoers.d/team, nametype=CREATE)."
+    },
+    {
+      "prompt": "Porównaj koszt: zestaw 18 reguł → 35 zdarzeń (24 KB), „-S execve,openat,connect” dla wszystkich → 655 (420 KB) przy tej samej aktywności. Oszacuj dobowy wolumen dla serwera z 50× większą aktywnością i wyciągnij wnioski.",
+      "hint": "Pomnóż, porównaj, pomyśl o SIEM.",
+      "solution": "Stosunek ≈ ×19. Przy 50× większej aktywności w ciągu „sceny” labu: zestaw ≈ 1221 KB, „wszystko” ≈ 20 MB — a lab to kilkanaście sekund; w skali doby i wielu serwerów szeroka reguła to gigabajty, utrata rekordów (backlog) i koszt SIEM (płatność za GB, 18/10). Wniosek: reguły ukierunkowane na techniki (klucze), wyjątki dla znanego szumu, a szerokie śledzenie tylko czasowo w dochodzeniu."
+    },
+    {
+      "prompt": "Na podstawie wyniku ausearch -ua 1002 --format text odtwórz oś czasu działań atakującego z hasłem deploy:\ndeploy, acting as root, successfully executed /usr/bin/bash \ndeploy, acting as root, successfully opened-file /etc/sudoers.d/team using bash\ndeploy, acting as root, successfully executed /usr/bin/bash \ndeploy, acting as root, successfully executed /usr/bin/mkdir \ndeploy, acting as root, successfully opened-file /root/.ssh/authorized_keys using bash\ndeploy, acting as root, successfully executed /usr/bin/chmod \ndeploy, acting as root, successfully changed-file-permissions-of /root/.ssh/authorized_keys to 0600 using /usr/bin/chmod\ndeploy, acting as root, successfully executed /usr/sbin/useradd \ndeploy, acting as root, successfully opened-file /etc/passwd using /usr/sbin/useradd\ndeploy, acting as root, successfully opened-file /etc/group using /usr/sbin/useradd\ndeploy, acting as root, successfully opened-file /etc/shadow using /usr/sbin/useradd\ndeploy, acting as root, successfully renamed using /usr/sbin/useradd\ndeploy, acting as root, successfully renamed using /usr/sbin/useradd",
+      "hint": "Oddziel legalny deploy (wcześniej) od ataku.",
+      "solution": "Wcześniej (inna sesja ses=5): legalne wdrożenie — cp app.txt i chown (rootcmd, tło). Atak (ses=7): 1) bash dopisuje NOPASSWD: ALL do /etc/sudoers.d/team (sudoers); 2) mkdir /root/.ssh, dopisanie klucza do authorized_keys, chmod 0600 (rootkey); 3) useradd sysupd z UID 0 — otwarcia passwd/group/shadow i rename (identity); 4) /etc/cron.d/updater (cron); 5) chmod u+s /usr/bin/find (perm_mod). Kluczowe: auid=deploy przez cały czas, choć uid=root — rozliczalność. Rozróżnienie po ses i treści, nie po koncie."
+    },
+    {
+      "prompt": "Zaprojektuj reguły auditd dla serwera aplikacji Spring Boot (uid 998): co monitorować i z jakimi wyjątkami, żeby JVM nie zalała logu.",
+      "hint": "execve, connect, katalog aplikacji, sekrety.",
+      "solution": "1) execve konta usługi: never dla ścieżki JVM (i ewentualnie znanych programów), potem always -k app_exec. 2) connect konta usługi: -k app_net; w SIEM filtr znanych celów (baza, broker) — w labie 3 zdarzenia, curl do 203.0.113.50 to sygnał. 3) Watch na /opt/app -p wa -k app_files (podmiana JAR, 19/06) — deploy daje zdarzenia oczekiwane (korelacja ze zmianą). 4) Watch -p r na pliku z sekretami z wyjątkiem JVM: never -F exe=java przed -w. 5) Unikać openat dla uid 998 bez filtrów — setki plików przy starcie JVM."
+    },
+    {
+      "prompt": "Wyjaśnij, dlaczego w labie zdarzenie curl trafiło do klucza app_exec, a reguła susp_tools miała 0 trafień. Czy to błąd? Jak zaprojektować klucze, gdy technika pasuje do wielu reguł?",
+      "hint": "Pierwsza pasująca reguła.",
+      "solution": "Jądro ocenia reguły listy exit po kolei i rejestruje zdarzenie z kluczem PIERWSZEJ pasującej reguły. Reguła app_exec (execve uid=998) stoi wcześniej niż watch -p x na /usr/bin/curl, więc curl uruchomiony przez konto aplikacji dostał klucz app_exec. To nie błąd — zdarzenie jest zapisane — ale raport po kluczu susp_tools go nie pokaże. Projekt: klucze od najbardziej szczegółowych do ogólnych, w SIEM korelacja po polach (exe, uid), nie tylko po kluczu; ewentualnie wiele kluczy w jednej regule (-k a -k b, wspierane od audit 2.x)."
+    },
+    {
+      "prompt": "Atakujący z rootem chce ukryć działania przed auditd. Wymień 4 sposoby i obronę przed każdym.",
+      "hint": "auditctl, plik logu, wywołania 32-bitowe, wyłączenie usługi.",
+      "solution": "1) auditctl -D / -e 0 — obrona: -e 2 (immutable), alert na brak zdarzeń z hosta i na zmianę konfiguracji audytu (watch /etc/audit -k audit_cfg). 2) Czyszczenie /var/log/audit/audit.log — obrona: przekazywanie na bieżąco (audisp/Laurel → SIEM, 19/02). 3) Wywołania 32-bitowe (arch=b32) — obrona: reguły dla obu architektur. 4) Zatrzymanie auditd / przepełnienie backlogu — obrona: monitoring auditctl -s (lost), alert na zatrzymanie usługi, rozmiar backlogu. Dodatkowo eBPF/EDR (19/04) jako drugie, niezależne źródło."
+    },
+    {
+      "prompt": "Zdekoduj rekord EXECVE z labu: a0=/bin/sh a1=-c a2=\"id; uname -a; cat /etc/passwd > /tmp/.x; curl …\". Co mówi o ataku i jakie dalsze zapytania wykonasz?",
+      "hint": "Rekonesans, eksfiltracja, pobieranie.",
+      "solution": "Powłoka uruchomiona przez konto aplikacji z jednym długim poleceniem: id i uname (rekonesans: kim jestem, jaki system), cat /etc/passwd > /tmp/.x (zebranie kont do pliku ukrytego), curl do 203.0.113.50/s.sh (pobranie skryptu — połączenie nieudane, ale próba widoczna w app_net). Dalej: ausearch -k app_net (dokąd się łączył), -f /tmp/.x i /tmp/.s (pliki), -ui 998 w oknie czasu (inne działania konta), logi aplikacji z tej minuty (żądanie wywołujące RCE), połączenia sieciowe z IP źródłowego żądania."
+    },
+    {
+      "prompt": "Dlaczego auditd nie zadziałał w kontenerze (nawet --privileged) i jak monitorować kontenery z aplikacjami Java?",
+      "hint": "Przestrzenie nazw, host, eBPF.",
+      "solution": "Podsystem audytu jądra nie jest przestrzenią nazw: jedna konfiguracja dla całego jądra, a netlink audytu przyjmuje polecenia tylko z początkowej przestrzeni PID (i sieci) hosta. Kontener — nawet uprzywilejowany — działa w innej przestrzeni PID, więc dostaje Operation not permitted (w Docker Desktop/WSL2 dodatkowo silnik sam jest w osobnej przestrzeni). Monitoring kontenerów: auditd na HOŚCIE (zdarzenia z procesów kontenerów trafiają do tego samego audytu hosta; kontener rozpoznaje się po pid i cgroup procesu), albo narzędzia eBPF świadome kontenerów (Falco, Tetragon — 19/04), albo EDR na węźle."
+    },
+    {
+      "prompt": "Przygotuj zestaw zapytań ausearch/aureport do porannego przeglądu serwera (5 pozycji) i co w nich sprawdzasz.",
+      "hint": "Klucze, użytkownicy, nieudane, wykonania.",
+      "solution": "1) aureport -k --summary --start yesterday — rozkład kluczy (lab: rootcmd 16, app_net 3, app_exec 6, sudoers 1, rootkey 2, identity 5, cron 1, perm_mod 1); skoki = do analizy. 2) ausearch -k sudoers,identity,rootkey,cron --format text --start yesterday — każda zmiana tożsamości/uprawnień musi mieć ticket. 3) ausearch -k app_exec -i — każde trafienie to incydent (aplikacja nie uruchamia programów). 4) aureport -f --failed i aureport -x --summary — nieudane dostępy i nietypowe programy. 5) auditctl -s — lost=0, enabled=2. Automatyzuj w SIEM, a ręczny przegląd zostaw dla trendów."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Zapis do /etc/sudoers.d/team przez roota — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez modyfikację sudo",
+        "B": "Trwałość przez klucz SSH",
+        "C": "Trwałość przez cron",
+        "D": "Ukryte konto roota"
+      },
+      "correct": "A",
+      "explanation": "Lab: sudoers.",
+      "code": "ausearch -k sudoers: auid=deploy, uid=root, openat O_WRONLY|O_CREAT|O_APPEND."
+    },
+    {
+      "question": "Zapis do /etc/sudoers.d/team przez roota — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "B": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "C": "Treść zadania (curl | sh)",
+        "D": "Zawartość authorized_keys, fingerprint, logowania tym kluczem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: sudoers.",
+      "code": "ausearch -k sudoers: auid=deploy, uid=root, openat O_WRONLY|O_CREAT|O_APPEND."
+    },
+    {
+      "question": "Zapis do /etc/sudoers.d/team przez roota — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd innych zmian sesji",
+        "B": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "C": "Usunięcie, blokada adresu, przegląd cron",
+        "D": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: sudoers.",
+      "code": "ausearch -k sudoers: auid=deploy, uid=root, openat O_WRONLY|O_CREAT|O_APPEND."
+    },
+    {
+      "question": "Klucz SSH dopisany do konta root — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte konto roota",
+        "B": "Eskalacja przez modyfikację sudo",
+        "C": "Trwałość przez klucz SSH",
+        "D": "Trwałość przez cron"
+      },
+      "correct": "C",
+      "explanation": "Lab: rootkey.",
+      "code": "-k rootkey: otwarcie authorized_keys i chmod 0600."
+    },
+    {
+      "question": "Klucz SSH dopisany do konta root — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "B": "Treść zadania (curl | sh)",
+        "C": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "D": "Zawartość authorized_keys, fingerprint, logowania tym kluczem"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: rootkey.",
+      "code": "-k rootkey: otwarcie authorized_keys i chmod 0600."
+    },
+    {
+      "question": "Klucz SSH dopisany do konta root — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "B": "Usunięcie, blokada adresu, przegląd cron",
+        "C": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "D": "Usunięcie konta, przegląd innych zmian sesji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: rootkey.",
+      "code": "-k rootkey: otwarcie authorized_keys i chmod 0600."
+    },
+    {
+      "question": "useradd tworzy konto z UID 0 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte konto roota",
+        "B": "Trwałość przez klucz SSH",
+        "C": "Trwałość przez cron",
+        "D": "Eskalacja przez modyfikację sudo"
+      },
+      "correct": "A",
+      "explanation": "Lab: identity.",
+      "code": "-k identity: useradd otwiera passwd, group, shadow i robi rename."
+    },
+    {
+      "question": "useradd tworzy konto z UID 0 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść zadania (curl | sh)",
+        "B": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "C": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "D": "Treść pliku, sesja ses, skąd zalogował się deploy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: identity.",
+      "code": "-k identity: useradd otwiera passwd, group, shadow i robi rename."
+    },
+    {
+      "question": "useradd tworzy konto z UID 0 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd innych zmian sesji",
+        "B": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "C": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "D": "Usunięcie, blokada adresu, przegląd cron"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: identity.",
+      "code": "-k identity: useradd otwiera passwd, group, shadow i robi rename."
+    },
+    {
+      "question": "Nowy plik w /etc/cron.d — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trwałość przez klucz SSH",
+        "B": "Ukryte konto roota",
+        "C": "Trwałość przez cron",
+        "D": "Eskalacja przez modyfikację sudo"
+      },
+      "correct": "C",
+      "explanation": "Lab: cron.",
+      "code": "-k cron: bash tworzy /etc/cron.d/updater."
+    },
+    {
+      "question": "Nowy plik w /etc/cron.d — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "B": "Treść zadania (curl | sh)",
+        "C": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "D": "Zawartość authorized_keys, fingerprint, logowania tym kluczem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: cron.",
+      "code": "-k cron: bash tworzy /etc/cron.d/updater."
+    },
+    {
+      "question": "Nowy plik w /etc/cron.d — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "B": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "C": "Usunięcie konta, przegląd innych zmian sesji",
+        "D": "Usunięcie, blokada adresu, przegląd cron"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: cron.",
+      "code": "-k cron: bash tworzy /etc/cron.d/updater."
+    },
+    {
+      "question": "chmod u+s na find — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trwałość przez klucz SSH",
+        "B": "Ukryte konto roota",
+        "C": "Przygotowanie eskalacji (SUID)",
+        "D": "Eskalacja przez modyfikację sudo"
+      },
+      "correct": "C",
+      "explanation": "Lab: perm_mod.",
+      "code": "-k perm_mod: zmiana uprawnień na suid,0755."
+    },
+    {
+      "question": "chmod u+s na find — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "B": "Baza SUID (19/01), sesja",
+        "C": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "D": "Zawartość authorized_keys, fingerprint, logowania tym kluczem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: perm_mod.",
+      "code": "-k perm_mod: zmiana uprawnień na suid,0755."
+    },
+    {
+      "question": "chmod u+s na find — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd innych zmian sesji",
+        "B": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "C": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "D": "chmod u-s, monitoring SUID"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: perm_mod.",
+      "code": "-k perm_mod: zmiana uprawnień na suid,0755."
+    },
+    {
+      "question": "Konto aplikacji uruchamia /bin/sh — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Ukryte konto roota",
+        "C": "Eskalacja przez modyfikację sudo",
+        "D": "Trwałość przez klucz SSH"
+      },
+      "correct": "A",
+      "explanation": "Lab: app_exec.",
+      "code": "-k app_exec: jspawnhelper → /bin/sh → id, uname, cat, curl."
+    },
+    {
+      "question": "Konto aplikacji uruchamia /bin/sh — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "B": "Argumenty EXECVE, logi aplikacji",
+        "C": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "D": "Treść pliku, sesja ses, skąd zalogował się deploy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: app_exec.",
+      "code": "-k app_exec: jspawnhelper → /bin/sh → id, uname, cat, curl."
+    },
+    {
+      "question": "Konto aplikacji uruchamia /bin/sh — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "B": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "C": "Usunięcie konta, przegląd innych zmian sesji",
+        "D": "Izolacja, łatka, reguła app_exec jako wysoka ważność"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: app_exec.",
+      "code": "-k app_exec: jspawnhelper → /bin/sh → id, uname, cat, curl."
+    },
+    {
+      "question": "Konto aplikacji łączy się z 203.0.113.50 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trwałość przez klucz SSH",
+        "B": "Ukryte konto roota",
+        "C": "Próba pobrania narzędzi lub wycieku",
+        "D": "Eskalacja przez modyfikację sudo"
+      },
+      "correct": "C",
+      "explanation": "Lab: app_net.",
+      "code": "-k app_net: curl connect do nieznanego adresu (nieudany)."
+    },
+    {
+      "question": "Konto aplikacji łączy się z 203.0.113.50 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "SOCKADDR, DNS, zapora",
+        "B": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "C": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "D": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: app_net.",
+      "code": "-k app_net: curl connect do nieznanego adresu (nieudany)."
+    },
+    {
+      "question": "Konto aplikacji łączy się z 203.0.113.50 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "B": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "C": "Blokada egress, lista dozwolonych celów",
+        "D": "Usunięcie konta, przegląd innych zmian sesji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: app_net.",
+      "code": "-k app_net: curl connect do nieznanego adresu (nieudany)."
+    },
+    {
+      "question": "Zmiany jako root, ale kto to zrobił? — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "auid wskazuje pierwotnego użytkownika (deploy)",
+        "B": "Trwałość przez klucz SSH",
+        "C": "Ukryte konto roota",
+        "D": "Eskalacja przez modyfikację sudo"
+      },
+      "correct": "A",
+      "explanation": "Lab: auid.",
+      "code": "uid=root w każdym rekordzie."
+    },
+    {
+      "question": "Zmiany jako root, ale kto to zrobił? — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "B": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "C": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "D": "ausearch -ua 1002, ses"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: auid.",
+      "code": "uid=root w każdym rekordzie."
+    },
+    {
+      "question": "Zmiany jako root, ale kto to zrobił? — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "B": "Rozliczalność przez auid i pam_loginuid",
+        "C": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "D": "Usunięcie konta, przegląd innych zmian sesji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: auid.",
+      "code": "uid=root w każdym rekordzie."
+    },
+    {
+      "question": "Log audytu rośnie o setki MB na godzinę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Reguły zbyt szerokie",
+        "B": "Ukryte konto roota",
+        "C": "Trwałość przez klucz SSH",
+        "D": "Eskalacja przez modyfikację sudo"
+      },
+      "correct": "A",
+      "explanation": "Lab: ×19.",
+      "code": "Reguła execve,openat,connect dla wszystkich."
+    },
+    {
+      "question": "Log audytu rośnie o setki MB na godzinę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "B": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "C": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "D": "aureport --summary, auditctl -s"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: ×19.",
+      "code": "Reguła execve,openat,connect dla wszystkich."
+    },
+    {
+      "question": "Log audytu rośnie o setki MB na godzinę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "B": "Usunięcie konta, przegląd innych zmian sesji",
+        "C": "Zestaw ukierunkowany, wyjątki never",
+        "D": "Usunięcie klucza, PermitRootLogin no, FIM"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: ×19.",
+      "code": "Reguła execve,openat,connect dla wszystkich."
+    },
+    {
+      "question": "auditctl -s pokazuje lost > 0 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte konto roota",
+        "B": "Za mały backlog lub za szerokie reguły",
+        "C": "Trwałość przez klucz SSH",
+        "D": "Eskalacja przez modyfikację sudo"
+      },
+      "correct": "B",
+      "explanation": "Wydajność.",
+      "code": "Rekordy gubione przy szczytach."
+    },
+    {
+      "question": "auditctl -s pokazuje lost > 0 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "backlog, rate, lost",
+        "B": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "C": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "D": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wydajność.",
+      "code": "Rekordy gubione przy szczytach."
+    },
+    {
+      "question": "auditctl -s pokazuje lost > 0 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "B": "Usunięcie konta, przegląd innych zmian sesji",
+        "C": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "D": "-b 8192+, zawężenie reguł"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wydajność.",
+      "code": "Rekordy gubione przy szczytach."
+    },
+    {
+      "question": "curl bez trafienia w susp_tools — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte konto roota",
+        "B": "Pierwsza pasująca reguła (app_exec) wygrała",
+        "C": "Eskalacja przez modyfikację sudo",
+        "D": "Trwałość przez klucz SSH"
+      },
+      "correct": "B",
+      "explanation": "Lab: kolejność.",
+      "code": "Reguła susp_tools ma 0 trafień mimo curl."
+    },
+    {
+      "question": "curl bez trafienia w susp_tools — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "B": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "C": "Kolejność reguł",
+        "D": "Zawartość authorized_keys, fingerprint, logowania tym kluczem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: kolejność.",
+      "code": "Reguła susp_tools ma 0 trafień mimo curl."
+    },
+    {
+      "question": "curl bez trafienia w susp_tools — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd innych zmian sesji",
+        "B": "Świadoma kolejność, klucze per technika",
+        "C": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "D": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: kolejność.",
+      "code": "Reguła susp_tools ma 0 trafień mimo curl."
+    },
+    {
+      "question": "Start JVM w każdym raporcie app_exec — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez modyfikację sudo",
+        "B": "Trwałość przez klucz SSH",
+        "C": "Brak wyjątku dla samej JVM",
+        "D": "Ukryte konto roota"
+      },
+      "correct": "C",
+      "explanation": "Lab: never.",
+      "code": "Każde uruchomienie usługi daje alert."
+    },
+    {
+      "question": "Start JVM w każdym raporcie app_exec — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "exe w rekordach",
+        "B": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "C": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "D": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: never.",
+      "code": "Każde uruchomienie usługi daje alert."
+    },
+    {
+      "question": "Start JVM w każdym raporcie app_exec — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd innych zmian sesji",
+        "B": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "C": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "D": "never dla ścieżki java PRZED regułą ogólną"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: never.",
+      "code": "Każde uruchomienie usługi daje alert."
+    },
+    {
+      "question": "Wyjątek wycisza atak — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte konto roota",
+        "B": "Wyjątek zbyt szeroki",
+        "C": "Eskalacja przez modyfikację sudo",
+        "D": "Trwałość przez klucz SSH"
+      },
+      "correct": "B",
+      "explanation": "Pułapki.",
+      "code": "Po dodaniu never -F uid=998 nie ma żadnych app_exec."
+    },
+    {
+      "question": "Wyjątek wycisza atak — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "B": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "C": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "D": "Test scenariuszem ataku"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "Po dodaniu never -F uid=998 nie ma żadnych app_exec."
+    },
+    {
+      "question": "Wyjątek wycisza atak — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek po exe, nie po całym koncie",
+        "B": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "C": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "D": "Usunięcie konta, przegląd innych zmian sesji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "Po dodaniu never -F uid=998 nie ma żadnych app_exec."
+    },
+    {
+      "question": "Reguły znikają po restarcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez modyfikację sudo",
+        "B": "Trwałość przez klucz SSH",
+        "C": "Reguły dodane tylko auditctl, nie w rules.d",
+        "D": "Ukryte konto roota"
+      },
+      "correct": "C",
+      "explanation": "Wdrożenie.",
+      "code": "auditctl -l pusty po reboot."
+    },
+    {
+      "question": "Reguły znikają po restarcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "B": "/etc/audit/rules.d",
+        "C": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "D": "Zawartość authorized_keys, fingerprint, logowania tym kluczem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wdrożenie.",
+      "code": "auditctl -l pusty po reboot."
+    },
+    {
+      "question": "Reguły znikają po restarcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "augenrules --load, plik w rules.d",
+        "B": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "C": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "D": "Usunięcie konta, przegląd innych zmian sesji"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wdrożenie.",
+      "code": "auditctl -l pusty po reboot."
+    },
+    {
+      "question": "Atakujący wyłącza audyt — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trwałość przez klucz SSH",
+        "B": "Eskalacja przez modyfikację sudo",
+        "C": "Brak -e 2 (immutable)",
+        "D": "Ukryte konto roota"
+      },
+      "correct": "C",
+      "explanation": "Ochrona.",
+      "code": "auditctl -D w historii, potem cisza."
+    },
+    {
+      "question": "Atakujący wyłącza audyt — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "B": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "C": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "D": "auditctl -s enabled"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ochrona.",
+      "code": "auditctl -D w historii, potem cisza."
+    },
+    {
+      "question": "Atakujący wyłącza audyt — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "B": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "C": "-e 2, alert na brak zdarzeń z hosta",
+        "D": "Usunięcie konta, przegląd innych zmian sesji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ochrona.",
+      "code": "auditctl -D w historii, potem cisza."
+    },
+    {
+      "question": "auditd w kontenerze nie startuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte konto roota",
+        "B": "Trwałość przez klucz SSH",
+        "C": "Eskalacja przez modyfikację sudo",
+        "D": "Audyt nie jest przestrzenią nazw"
+      },
+      "correct": "D",
+      "explanation": "Lab: Docker.",
+      "code": "Operation not permitted przy auditctl."
+    },
+    {
+      "question": "auditd w kontenerze nie startuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "B": "Gdzie działa audyt",
+        "C": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "D": "Zawartość authorized_keys, fingerprint, logowania tym kluczem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Docker.",
+      "code": "Operation not permitted przy auditctl."
+    },
+    {
+      "question": "auditd w kontenerze nie startuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguły na hoście / eBPF (19/04)",
+        "B": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "C": "Usunięcie konta, przegląd innych zmian sesji",
+        "D": "Usunięcie klucza, PermitRootLogin no, FIM"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Docker.",
+      "code": "Operation not permitted przy auditctl."
+    },
+    {
+      "question": "Wywołanie 32-bitowe omija regułę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez modyfikację sudo",
+        "B": "Ukryte konto roota",
+        "C": "Trwałość przez klucz SSH",
+        "D": "Reguły tylko dla arch=b64"
+      },
+      "correct": "D",
+      "explanation": "Pułapki.",
+      "code": "Program 32-bitowy wykonuje execve bez rekordu."
+    },
+    {
+      "question": "Wywołanie 32-bitowe omija regułę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "B": "Lista reguł",
+        "C": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "D": "Zawartość authorized_keys, fingerprint, logowania tym kluczem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "Program 32-bitowy wykonuje execve bez rekordu."
+    },
+    {
+      "question": "Wywołanie 32-bitowe omija regułę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Duplikat reguł dla arch=b32",
+        "B": "Usunięcie konta, przegląd innych zmian sesji",
+        "C": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "D": "Usunięcie klucza, PermitRootLogin no, FIM"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "Program 32-bitowy wykonuje execve bez rekordu."
+    },
+    {
+      "question": "Odczyt pliku z hasłem do bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte konto roota",
+        "B": "Eskalacja przez modyfikację sudo",
+        "C": "Brak reguły odczytu sekretów",
+        "D": "Trwałość przez klucz SSH"
+      },
+      "correct": "C",
+      "explanation": "Sekrety.",
+      "code": "Kto czyta application.properties?"
+    },
+    {
+      "question": "Odczyt pliku z hasłem do bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "B": "watch -p r na pliku",
+        "C": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "D": "Zawartość authorized_keys, fingerprint, logowania tym kluczem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sekrety.",
+      "code": "Kto czyta application.properties?"
+    },
+    {
+      "question": "Odczyt pliku z hasłem do bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "B": "Usunięcie konta, przegląd innych zmian sesji",
+        "C": "-w plik -p r -k secrets (z wyjątkiem JVM)",
+        "D": "Usunięcie klucza, PermitRootLogin no, FIM"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sekrety.",
+      "code": "Kto czyta application.properties?"
+    },
+    {
+      "question": "Dysk pełny i serwer stanął — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Polityka audytu bez monitoringu miejsca",
+        "B": "Trwałość przez klucz SSH",
+        "C": "Ukryte konto roota",
+        "D": "Eskalacja przez modyfikację sudo"
+      },
+      "correct": "A",
+      "explanation": "Konfiguracja.",
+      "code": "auditd z disk_full_action=halt."
+    },
+    {
+      "question": "Dysk pełny i serwer stanął — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "B": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "C": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń",
+        "D": "auditd.conf, df"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Konfiguracja.",
+      "code": "auditd z disk_full_action=halt."
+    },
+    {
+      "question": "Dysk pełny i serwer stanął — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "B": "Usunięcie konta, przegląd innych zmian sesji",
+        "C": "Rotacja, space_left_action, monitoring",
+        "D": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Konfiguracja.",
+      "code": "auditd z disk_full_action=halt."
+    },
+    {
+      "question": "SIEM nie rozumie audit.log — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Trwałość przez klucz SSH",
+        "B": "Brak normalizacji",
+        "C": "Eskalacja przez modyfikację sudo",
+        "D": "Ukryte konto roota"
+      },
+      "correct": "B",
+      "explanation": "Integracja.",
+      "code": "Wieloliniowe rekordy szesnastkowe."
+    },
+    {
+      "question": "SIEM nie rozumie audit.log — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Format rekordów",
+        "B": "Treść pliku, sesja ses, skąd zalogował się deploy",
+        "C": "Zawartość authorized_keys, fingerprint, logowania tym kluczem",
+        "D": "awk $3==0 /etc/passwd, auid sprawdzonych zdarzeń"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Integracja.",
+      "code": "Wieloliniowe rekordy szesnastkowe."
+    },
+    {
+      "question": "SIEM nie rozumie audit.log — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie konta, przegląd innych zmian sesji",
+        "B": "Usunięcie klucza, PermitRootLogin no, FIM",
+        "C": "Usunięcie wpisu, reset hasła deploy, alert na klucz sudoers",
+        "D": "Laurel (JSON) lub parser agenta SIEM"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Integracja.",
+      "code": "Wieloliniowe rekordy szesnastkowe."
+    },
+    {
+      "question": "Gdzie auditd zapisuje zdarzenia?",
+      "options": {
+        "A": "/var/log/audit/audit.log",
+        "B": "/etc/audit/audit.rules",
+        "C": "/var/log/auth.log",
+        "D": "/var/log/syslog"
+      },
+      "correct": "A",
+      "explanation": "auditd."
+    },
+    {
+      "question": "Które polecenie ładuje i listuje reguły?",
+      "options": {
+        "A": "aureport",
+        "B": "journalctl",
+        "C": "ausearch",
+        "D": "auditctl"
+      },
+      "correct": "D",
+      "explanation": "Narzędzia."
+    },
+    {
+      "question": "Co oznacza -p wa w regule watch?",
+      "options": {
+        "A": "Tylko odczyt",
+        "B": "Wszystko",
+        "C": "Zapis i zmiana atrybutów",
+        "D": "Odczyt i wykonanie"
+      },
+      "correct": "C",
+      "explanation": "Watch."
+    },
+    {
+      "question": "Co oznacza auid?",
+      "options": {
+        "A": "Grupa",
+        "B": "Pierwotny zalogowany użytkownik (loginuid)",
+        "C": "Efektywny UID",
+        "D": "Numer procesu"
+      },
+      "correct": "B",
+      "explanation": "auid."
+    },
+    {
+      "question": "Jaką wartość ma auid usług systemowych?",
+      "options": {
+        "A": "998",
+        "B": "unset (4294967295)",
+        "C": "1000",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "auid."
+    },
+    {
+      "question": "Która reguła wygrywa, gdy pasuje kilka?",
+      "options": {
+        "A": "Najbardziej szczegółowa",
+        "B": "Ostatnia",
+        "C": "Losowa",
+        "D": "Pierwsza na liście"
+      },
+      "correct": "D",
+      "explanation": "Kolejność."
+    },
+    {
+      "question": "Co robi -e 2?",
+      "options": {
+        "A": "Blokuje zmiany reguł do restartu",
+        "B": "Czyści log",
+        "C": "Włącza debug",
+        "D": "Wyłącza audyt"
+      },
+      "correct": "A",
+      "explanation": "Ochrona."
+    },
+    {
+      "question": "Ile zdarzeń dał zestaw reguł w labie?",
+      "options": {
+        "A": "36",
+        "B": "37",
+        "C": "35",
+        "D": "34"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile zdarzeń dała reguła „loguj wszystko”?",
+      "options": {
+        "A": "656",
+        "B": "655",
+        "C": "657",
+        "D": "654"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile wywołań systemowych oceniono w labie?",
+      "options": {
+        "A": "678",
+        "B": "681",
+        "C": "679",
+        "D": "680"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile reguł zawierał zestaw z labu?",
+      "options": {
+        "A": "19",
+        "B": "17",
+        "C": "20",
+        "D": "18"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Który rekord zawiera argumenty polecenia?",
+      "options": {
+        "A": "EXECVE",
+        "B": "SOCKADDR",
+        "C": "CWD",
+        "D": "PATH"
+      },
+      "correct": "A",
+      "explanation": "Rekordy."
+    },
+    {
+      "question": "Który rekord zawiera adres połączenia?",
+      "options": {
+        "A": "PROCTITLE",
+        "B": "EXECVE",
+        "C": "CWD",
+        "D": "SOCKADDR"
+      },
+      "correct": "D",
+      "explanation": "Rekordy."
+    },
+    {
+      "question": "Które polecenie daje zdania „deploy, acting as root…”?",
+      "options": {
+        "A": "auditctl -l",
+        "B": "aureport -x",
+        "C": "ausearch --format text",
+        "D": "augenrules"
+      },
+      "correct": "C",
+      "explanation": "ausearch."
+    },
+    {
+      "question": "Jaki pomocnik JDK pojawia się przed /bin/sh z ProcessBuilder?",
+      "options": {
+        "A": "javaw",
+        "B": "jspawnhelper",
+        "C": "jexec",
+        "D": "jcmd"
+      },
+      "correct": "B",
+      "explanation": "Java."
+    },
+    {
+      "question": "Czemu audyt nie działa w kontenerze?",
+      "options": {
+        "A": "Nie jest przestrzenią nazw — tylko host",
+        "B": "Wymaga Windows",
+        "C": "Wymaga GUI",
+        "D": "Brak pakietu"
+      },
+      "correct": "A",
+      "explanation": "Kontenery."
+    },
+    {
+      "question": "Co łączy działania jednej sesji SSH?",
+      "options": {
+        "A": "arch",
+        "B": "inode",
+        "C": "ses (numer sesji)",
+        "D": "pid"
+      },
+      "correct": "C",
+      "explanation": "Rekordy."
+    },
+    {
+      "question": "Które narzędzie zamienia audit.log na JSON?",
+      "options": {
+        "A": "tcpdump",
+        "B": "Laurel",
+        "C": "logrotate",
+        "D": "strace"
+      },
+      "correct": "B",
+      "explanation": "Integracja."
+    },
+    {
+      "question": "Jak sprawdzić utratę rekordów?",
+      "options": {
+        "A": "df -h",
+        "B": "uptime",
+        "C": "ls -l",
+        "D": "auditctl -s (lost, backlog)"
+      },
+      "correct": "D",
+      "explanation": "Wydajność."
+    },
+    {
+      "question": "Skąd brać sprawdzone zestawy reguł?",
+      "options": {
+        "A": "Neo23x0/auditd, STIG, CIS, OSPP",
+        "B": "Nie trzeba reguł",
+        "C": "Z losowego bloga",
+        "D": "Generować wszystkie wywołania"
+      },
+      "correct": "A",
+      "explanation": "Reguły."
+    },
+    {
+      "question": "Gdzie musi stać reguła never?",
+      "options": {
+        "A": "Przed regułą always",
+        "B": "Na końcu pliku",
+        "C": "Po regule always",
+        "D": "Obojętnie"
+      },
+      "correct": "A",
+      "explanation": "Kolejność.",
+      "code": "Napisz reguły auditd wykrywające: zmianę sudoers, dodanie klucza SSH roota, uruchomienie powłoki przez konto usługi Java (uid 998) z pominięciem samej JVM. Uzasadnij kolejność."
+    },
+    {
+      "question": "Ile zdarzeń app_exec dał lab?",
+      "options": {
+        "A": "8",
+        "B": "7",
+        "C": "5",
+        "D": "6"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Napisz reguły auditd wykrywające: zmianę sudoers, dodanie klucza SSH roota, uruchomienie powłoki przez konto usługi Java (uid 998) z pominięciem samej JVM. Uzasadnij kolejność."
+    },
+    {
+      "question": "Co oznacza a2=0x441 dla openat?",
+      "options": {
+        "A": "O_DIRECTORY",
+        "B": "O_WRONLY|O_CREAT|O_APPEND",
+        "C": "O_RDONLY",
+        "D": "O_RDWR|O_TRUNC"
+      },
+      "correct": "B",
+      "explanation": "Flagi.",
+      "code": "Zinterpretuj rekord SYSCALL z labu:\ntype=SYSCALL msg=audit(1796461985.611:1014): arch=c000003e syscall=257 success=yes exit=3 a0=0 a1=0 a2=441 a3=0 items=1 ppid=1 pid=4425 auid=1002 uid=0 gid=0 euid=0 suid=0 fsuid=0 egid=0 sgid=0 fsgid=0 tty=pts2 ses=7 comm=\"bash\" exe=\"/usr/bin/bash\" subj=unconfined key=\"sudoers\""
+    },
+    {
+      "question": "Kto naprawdę wykonał zmianę?",
+      "options": {
+        "A": "alice",
+        "B": "root",
+        "C": "deploy (auid=1002)",
+        "D": "app"
+      },
+      "correct": "C",
+      "explanation": "auid.",
+      "code": "Zinterpretuj rekord SYSCALL z labu:\ntype=SYSCALL msg=audit(1796461985.611:1014): arch=c000003e syscall=257 success=yes exit=3 a0=0 a1=0 a2=441 a3=0 items=1 ppid=1 pid=4425 auid=1002 uid=0 gid=0 euid=0 suid=0 fsuid=0 egid=0 sgid=0 fsgid=0 tty=pts2 ses=7 comm=\"bash\" exe=\"/usr/bin/bash\" subj=unconfined key=\"sudoers\""
+    },
+    {
+      "question": "Ile razy więcej zdarzeń dała reguła „wszystko”?",
+      "options": {
+        "A": "×1",
+        "B": "×2",
+        "C": "×57",
+        "D": "×19"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Porównaj koszt: zestaw 18 reguł → 35 zdarzeń (24 KB), „-S execve,openat,connect” dla wszystkich → 655 (420 KB) przy tej samej aktywności. Oszacuj dobowy wolumen dla serwera z 50× większą aktywnością i wyciągnij wnioski."
+    },
+    {
+      "question": "Ryzyko zbyt szerokich reguł?",
+      "options": {
+        "A": "Brak zdarzeń",
+        "B": "Utrata rekordów i koszt SIEM",
+        "C": "Mniejsze logi",
+        "D": "Szybsza JVM"
+      },
+      "correct": "B",
+      "explanation": "Wydajność.",
+      "code": "Porównaj koszt: zestaw 18 reguł → 35 zdarzeń (24 KB), „-S execve,openat,connect” dla wszystkich → 655 (420 KB) przy tej samej aktywności. Oszacuj dobowy wolumen dla serwera z 50× większą aktywnością i wyciągnij wnioski."
+    },
+    {
+      "question": "Co odróżnia legalny deploy od ataku w audycie?",
+      "options": {
+        "A": "arch",
+        "B": "auid",
+        "C": "Numer sesji (ses) i rodzaj działań",
+        "D": "uid"
+      },
+      "correct": "C",
+      "explanation": "Analiza.",
+      "code": "Na podstawie wyniku ausearch -ua 1002 --format text odtwórz oś czasu działań atakującego z hasłem deploy:\ndeploy, acting as root, successfully executed /usr/bin/bash \ndeploy, acting as root, successfully opened-file /etc/sudoers.d/team using bash\ndeploy, acting as root, successfully executed /usr/bin/bash \ndeploy, acting as root, successfully executed /usr/bin/mkdir \ndeploy, acting as root, successfully opened-file /root/.ssh/authorized_keys using bash\ndeploy, acting as root, successfully executed /usr/bin/chmod \ndeploy, acting as root, successfully changed-file-permissions-of /root/.ssh/authorized_keys to 0600 using /usr/bin/chmod\ndeploy, acting as root, successfully executed /usr/sbin/useradd \ndeploy, acting as root, successfully opened-file /etc/passwd using /usr/sbin/useradd\ndeploy, acting as root, successfully opened-file /etc/group using /usr/sbin/useradd\ndeploy, acting as root, successfully opened-file /etc/shadow using /usr/sbin/useradd\ndeploy, acting as root, successfully renamed using /usr/sbin/useradd\ndeploy, acting as root, successfully renamed using /usr/sbin/useradd"
+    },
+    {
+      "question": "Którym kluczem oznaczono zmianę SUID?",
+      "options": {
+        "A": "perm_mod",
+        "B": "rootkey",
+        "C": "identity",
+        "D": "cron"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Na podstawie wyniku ausearch -ua 1002 --format text odtwórz oś czasu działań atakującego z hasłem deploy:\ndeploy, acting as root, successfully executed /usr/bin/bash \ndeploy, acting as root, successfully opened-file /etc/sudoers.d/team using bash\ndeploy, acting as root, successfully executed /usr/bin/bash \ndeploy, acting as root, successfully executed /usr/bin/mkdir \ndeploy, acting as root, successfully opened-file /root/.ssh/authorized_keys using bash\ndeploy, acting as root, successfully executed /usr/bin/chmod \ndeploy, acting as root, successfully changed-file-permissions-of /root/.ssh/authorized_keys to 0600 using /usr/bin/chmod\ndeploy, acting as root, successfully executed /usr/sbin/useradd \ndeploy, acting as root, successfully opened-file /etc/passwd using /usr/sbin/useradd\ndeploy, acting as root, successfully opened-file /etc/group using /usr/sbin/useradd\ndeploy, acting as root, successfully opened-file /etc/shadow using /usr/sbin/useradd\ndeploy, acting as root, successfully renamed using /usr/sbin/useradd\ndeploy, acting as root, successfully renamed using /usr/sbin/useradd"
+    },
+    {
+      "question": "Czego unikać dla konta JVM?",
+      "options": {
+        "A": "Watch na sudoers",
+        "B": "Reguł execve",
+        "C": "Kluczy",
+        "D": "Szerokich reguł openat"
+      },
+      "correct": "D",
+      "explanation": "Java.",
+      "code": "Zaprojektuj reguły auditd dla serwera aplikacji Spring Boot (uid 998): co monitorować i z jakimi wyjątkami, żeby JVM nie zalała logu."
+    },
+    {
+      "question": "Co wykrywa watch -p wa na katalogu aplikacji?",
+      "options": {
+        "A": "Ruch DNS",
+        "B": "Podmianę JAR/konfiguracji",
+        "C": "Logowania SSH",
+        "D": "Błędy GC"
+      },
+      "correct": "B",
+      "explanation": "FIM.",
+      "code": "Zaprojektuj reguły auditd dla serwera aplikacji Spring Boot (uid 998): co monitorować i z jakimi wyjątkami, żeby JVM nie zalała logu."
+    },
+    {
+      "question": "Ile trafień miała reguła susp_tools?",
+      "options": {
+        "A": "2",
+        "B": "6",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Wyjaśnij, dlaczego w labie zdarzenie curl trafiło do klucza app_exec, a reguła susp_tools miała 0 trafień. Czy to błąd? Jak zaprojektować klucze, gdy technika pasuje do wielu reguł?"
+    },
+    {
+      "question": "Co decyduje o kluczu zdarzenia?",
+      "options": {
+        "A": "Pierwsza pasująca reguła",
+        "B": "Nazwa pliku",
+        "C": "Ostatnia reguła",
+        "D": "Czas"
+      },
+      "correct": "A",
+      "explanation": "Kolejność.",
+      "code": "Wyjaśnij, dlaczego w labie zdarzenie curl trafiło do klucza app_exec, a reguła susp_tools miała 0 trafień. Czy to błąd? Jak zaprojektować klucze, gdy technika pasuje do wielu reguł?"
+    },
+    {
+      "question": "Co chroni reguły przed auditctl -D?",
+      "options": {
+        "A": "-k",
+        "B": "-e 2 (immutable)",
+        "C": "-b 8192",
+        "D": "-f 1"
+      },
+      "correct": "B",
+      "explanation": "Ochrona.",
+      "code": "Atakujący z rootem chce ukryć działania przed auditd. Wymień 4 sposoby i obronę przed każdym."
+    },
+    {
+      "question": "Jak obronić się przed czyszczeniem audit.log?",
+      "options": {
+        "A": "Kompresja",
+        "B": "Rotacja",
+        "C": "Większy dysk",
+        "D": "Przekazywanie na bieżąco do SIEM"
+      },
+      "correct": "D",
+      "explanation": "Ochrona.",
+      "code": "Atakujący z rootem chce ukryć działania przed auditd. Wymień 4 sposoby i obronę przed każdym."
+    },
+    {
+      "question": "Jaki cel ma cat /etc/passwd > /tmp/.x?",
+      "options": {
+        "A": "Zebranie listy kont",
+        "B": "Instalacja pakietu",
+        "C": "Restart usługi",
+        "D": "Zmiana hasła"
+      },
+      "correct": "A",
+      "explanation": "Analiza.",
+      "code": "Zdekoduj rekord EXECVE z labu: a0=/bin/sh a1=-c a2=\"id; uname -a; cat /etc/passwd > /tmp/.x; curl …\". Co mówi o ataku i jakie dalsze zapytania wykonasz?"
+    },
+    {
+      "question": "Którym kluczem widać próbę połączenia curl?",
+      "options": {
+        "A": "cron",
+        "B": "app_exec",
+        "C": "app_net",
+        "D": "identity"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Zdekoduj rekord EXECVE z labu: a0=/bin/sh a1=-c a2=\"id; uname -a; cat /etc/passwd > /tmp/.x; curl …\". Co mówi o ataku i jakie dalsze zapytania wykonasz?"
+    },
+    {
+      "question": "Gdzie ładować reguły audytu dla kontenerów?",
+      "options": {
+        "A": "Na hoście",
+        "B": "W każdym kontenerze",
+        "C": "W Dockerfile",
+        "D": "W obrazie"
+      },
+      "correct": "A",
+      "explanation": "Kontenery.",
+      "code": "Dlaczego auditd nie zadziałał w kontenerze (nawet --privileged) i jak monitorować kontenery z aplikacjami Java?"
+    },
+    {
+      "question": "Jaka alternatywa daje kontekst kontenera?",
+      "options": {
+        "A": "rsyslog",
+        "B": "eBPF (Falco, Tetragon)",
+        "C": "logrotate",
+        "D": "cron"
+      },
+      "correct": "B",
+      "explanation": "eBPF.",
+      "code": "Dlaczego auditd nie zadziałał w kontenerze (nawet --privileged) i jak monitorować kontenery z aplikacjami Java?"
+    },
+    {
+      "question": "Co sprawdzić w auditctl -s?",
+      "options": {
+        "A": "Liczbę plików",
+        "B": "Wersję jądra",
+        "C": "Czas pracy",
+        "D": "lost=0 i enabled=2"
+      },
+      "correct": "D",
+      "explanation": "Zdrowie.",
+      "code": "Przygotuj zestaw zapytań ausearch/aureport do porannego przeglądu serwera (5 pozycji) i co w nich sprawdzasz."
+    },
+    {
+      "question": "Które trafienie traktować zawsze jako incydent?",
+      "options": {
+        "A": "identity przy onboardingu",
+        "B": "rootcmd przy deploy",
+        "C": "app_exec",
+        "D": "cron z ticketem"
+      },
+      "correct": "C",
+      "explanation": "Priorytety.",
+      "code": "Przygotuj zestaw zapytań ausearch/aureport do porannego przeglądu serwera (5 pozycji) i co w nich sprawdzasz."
+    }
+  ]
 }
