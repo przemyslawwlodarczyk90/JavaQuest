@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Krajobraz zagrożeń sieciowych: mapa przed bitwą",
+      "body": "Rozdział 20 przechodzi od hosta (18, 19) do sieci. Zanim zaczniemy bronić warstwy 2, DNS czy usług przed DDoS, potrzebna jest mapa: jakie są klasy zagrożeń sieciowych, na której warstwie działają, co je zatrzymuje i gdzie zostawiają ślady. W labie godzina telemetrii małej firmy (40835 przepływów, 160 zdarzeń ARP, 2227 zapytań DNS) zawiera sześć zagrożeń: rozpoznanie, podszywanie ARP z przechwyceniem ruchu, SYN flood, wyprowadzanie danych przez DNS, beaconing C2 i podsłuch. Proste detektory na właściwych źródłach wykrywają 6 z 7 — podsłuchu nie widać w żadnym logu ruchu, i to też jest lekcja. Wszystkie ćwiczenia w tym rozdziale dotyczą wyłącznie izolowanych labów i własnych systemów.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Klasy zagrożeń sieciowych",
+      "body": "Podsłuch (sniffing, eavesdropping): pasywne odczytywanie ruchu — kabel, port SPAN, Wi-Fi, przejęty przełącznik; groźny dla protokołów jawnych (HTTP, FTP, Telnet, SNMPv1/2c, stare LDAP). Podszywanie (spoofing): fałszywa tożsamość w warstwie 2 (ARP, MAC, DHCP), 3 (IP), 7 (DNS, e-mail). Man-in-the-middle: przechwycenie i ewentualna modyfikacja ruchu między stronami — skutek podszywania (ARP, DHCP, DNS, fałszywe AP) albo przejęcia urządzenia pośredniego. Odmowa usługi (DoS/DDoS): wyczerpanie łącza (wolumetryczne), stanu (protokołowe — SYN flood) lub aplikacji (L7). Rozpoznanie: skanowanie hostów i portów, enumeracja usług, zbieranie informacji (DNS, certyfikaty). Ruch C2 i wyprowadzanie danych: komunikacja przejętego hosta z atakującym (beaconing HTTPS, tunele DNS, usługi chmurowe). Do tego ruch boczny w sieci wewnętrznej (20/09) i zagrożenia Wi-Fi (20/08).",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Zagrożenia w budynku biurowym",
+      "body": "Podsłuch to ktoś stojący przy drzwiach sali i słuchający rozmów — nie zostawia śladów w księdze gości. Podszywanie ARP to oszust, który przyczepia do drzwi recepcji kartkę „recepcja przeniesiona do pokoju 66”. MITM to ten oszust w pokoju 66, który przyjmuje przesyłki, otwiera je i przekazuje dalej. DoS to tłum fałszywych interesantów blokujących wejście. Rozpoznanie to ktoś obchodzący budynek i sprawdzający, które okna są otwarte. C2 to pracownik-szpieg, który co godzinę wychodzi na papierosa i dzwoni z budki. Każdy z nich zostawia inny ślad — w księdze gości (logi), na kamerze (NSM), w kontroli kart (przełącznik) — albo żadnego (podsłuch).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: macierz zagrożenie → warstwa → zabezpieczenie → źródło wykrycia",
+      "body": "Wynik detektorów na godzinie telemetrii:\nskan portów              L3/L4  | zapora z domyślnym deny, minimalna ekspozycja, IPS | NetFlow/zapora/IDS | wykryte: 10.20.0.66\nARP spoofing             L2     | Dynamic ARP Inspection + DHCP snooping, 802.1X | przełącznik (DAI, tablica ARP) | wykryte: 02:00:00:00:66:66\nman-in-the-middle        L2–L7  | TLS z walidacją, HSTS, mTLS + ochrona L2 | przełącznik, NSM, błędy TLS na klientach | wykryte: 10.20.0.105\nSYN flood                L4     | SYN cookies, limity conntrack, scrubbing/CDN | NetFlow, liczniki serwera/LB | wykryte: 10.20.0.80\nwyprowadzanie przez DNS  L7     | resolver z RPZ, blokada bezpośredniego DNS, DoH tylko firmowy | logi resolvera | wykryte: 10.20.0.118\nbeaconing C2             L7     | egress filtering, proxy z inspekcją, reputacja | NetFlow/proxy/Zeek | wykryte: 10.20.0.122\npodsłuch (sniffing)      L1/L2  | szyfrowanie (TLS, MACsec, WPA3), kontrola portów SPAN | host (tryb promiscuous), konfiguracja przełącznika — niewidoczny w przepływach | wykryte: —\n\nSkala zagrożeń w danych: SYN flood 30000 przepływów w 90 s, skan 1200 portów w 2 min, tunel DNS 400 zapytań (np. api.google.com…), beacon 55 połączeń co 60 s. Detektory nie dały ani jednego fałszywego alarmu na tle.",
+      "code": null,
+      "image": "netsec/ns20-01-1.svg",
+      "imageAlt": "Lab: zagrożenia w godzinie telemetrii. L2: ARP spoofing → MITM: źródło: przełącznik: wykryte: MAC atakującego. L3/L4: skan 1200 portów: SYN flood 30 000: źródło: NetFlow. L7: tunel DNS, beacon C2: źródło: resolver, NetFlow: podsłuch: brak śladu. 6 z 7 zagrożeń wykrytych, 0 fałszywych alarmów."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Detektory z labu (logika)",
+      "body": "Każdy detektor patrzy na właściwe źródło i cechę zagrożenia, nie na pojedynczy pakiet.",
+      "code": "rozpoznanie:  ≥ 100 różnych portów docelowych z jednego źródła w minucie (flagi tylko SYN)\nARP:          zmiana MAC dla tego samego IP (brama!) w tablicy przełącznika\nMITM:         ruch ofiary do internetu z docelowym MAC innym niż MAC bramy\nSYN flood:    ≥ 1000 przepływów na usługę w 10 s, > 90% tylko SYN (bez ACK)\nDNS exfil:    ≥ 50 zapytań klienta do jednej domeny, średnia etykieta > 40 znaków, entropia > 3,5 bit\nbeacon C2:    ≥ 20 połączeń do RZADKIEGO celu, odchylenie interwałów / średnia < 0,1\npodsłuch:     brak śladu w przepływach — host (promisc), przełącznik (sesje SPAN), szyfrowanie",
+      "image": "netsec/ns20-01-2.svg",
+      "imageAlt": "Kontekst kontra fałszywe alarmy. Naiwnie: regularne połączenia: 7 źródeł: 6 fałszywe. Z kontekstem: rzadki cel zewnętrzny: CV < 0,1, ≥ 20: 1 źródło: C2. Wniosek: test na tle: test na ataku: lista dozwolonych. Aktualizacje i NTP też są regularne."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: progi i kontekst decydują o fałszywych alarmach",
+      "body": "Ten sam beaconing wykryty naiwnie (regularność bez warunku „rzadki cel”, port 443 lub 123) zgłasza 7 źródeł, z czego 6 to fałszywe alarmy: 10.20.0.100, 10.20.0.101, 10.20.0.102, 10.20.0.103, 10.20.0.104, 10.20.0.80 (aktualizacje systemu co ~5 min do popularnego celu i NTP co minutę). Dodanie kontekstu — cel odwiedzany tylko przez jedną stację, ruch wychodzący — zostawia wyłącznie 10.20.0.122.",
+      "code": "naiwnie:  regularne połączenia ≥ 10, CV < 0,3          → 7 źródeł, FP 6\nz kontekstem: + cel zewnętrzny i rzadki, CV < 0,1, ≥ 20 → 10.20.0.122, FP 0\n\nskan naiwnie (≥ 10 portów/min) → 10.20.0.66, FP 0 — w tej sieci stacje używają kilku portów, więc próg jest bezpieczny;\nw sieci z serwerami pośredniczącymi (proxy, NAT, skanery podatności) trzeba je wyłączyć z reguły."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak zbudować własną macierz zagrożeń",
+      "body": "1. Inwentaryzacja: segmenty, usługi, przepływy biznesowe (kto z kim, na jakim porcie) — bez niej nie ma „normalności”.\n2. Dla każdej klasy zagrożenia: na której warstwie działa i co jest celem (poufność, integralność, dostępność).\n3. Zabezpieczenie zapobiegawcze: konfiguracja (DAI, SYN cookies, egress deny), architektura (segmentacja), kryptografia (TLS, MACsec).\n4. Źródło wykrycia: przełącznik (DAI, port security), zapora, NetFlow/IPFIX, IDS (Suricata), NSM (Zeek), resolver DNS, proxy, host (EDR, auditd).\n5. Reguła i próg — z testem na danych tła (jak w labie: 0 FP) i na symulacji zagrożenia w labie.\n6. Właściciel i reakcja: kto dostaje alert, co robi (playbook).\n7. Luki: zagrożenia bez źródła wykrycia (podsłuch) → kompensuj zapobieganiem (szyfrowanie).\n8. Przegląd co kwartał i po każdym incydencie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Źródła wykrycia w sieci",
+      "body": "Przełącznik: tablica MAC/ARP, port security, DHCP snooping, DAI — zdarzenia L2 widoczne tylko tu. Zapora: odrzucone i dozwolone połączenia, NAT, limity. NetFlow/IPFIX/sFlow: metadane przepływów (kto, z kim, ile, kiedy) z routerów i przełączników — tanie i kompletne, bez treści. NSM: Zeek (logi conn, dns, http, ssl, smb), Suricata (IDS/IPS z sygnaturami), pełny pcap w wybranych miejscach. Resolver DNS: każde zapytanie klienta — jedno z najcenniejszych źródeł (C2, tunele, phishing). Proxy WWW: URL, kategorie, TLS. Host: EDR, auditd, Sysmon for Linux, logi aplikacji. W labie każdy detektor użył innego źródła — żadne pojedyncze źródło nie widzi wszystkiego.",
+      "code": null,
+      "image": "netsec/ns20-01-3.svg",
+      "imageAlt": "Źródła wykrycia w sieci. Infrastruktura: przełącznik (DAI): zapora: NetFlow/IPFIX. Usługi: resolver DNS: proxy WWW: NSM: Zeek, Suricata. Hosty: EDR, auditd: logi aplikacji: promisc, procesy. Żadne pojedyncze źródło nie widzi wszystkiego."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Zabezpieczenia wg warstw (obrona w głąb)",
+      "body": "L1/L2: kontrola dostępu do portów (802.1X, NAC — 13/05), port security, DHCP snooping + DAI (20/02), wyłączone porty nieużywane, BPDU guard (02/07), MACsec na łączach. L3/L4: segmentacja i ACL (09), zapory z domyślnym deny, uRPF przeciw podszywaniu IP, SYN cookies i limity conntrack (20/05), ochrona płaszczyzny sterowania routerów. L7: TLS wszędzie z poprawną walidacją (07), HSTS, mTLS między usługami, WAF/rate limiting, resolver z RPZ i blokada DNS do internetu poza resolverem (20/04), proxy z egress filtering przeciw C2. Na wszystkich warstwach: monitoring i reagowanie (rozdziały SIEM/SOC). Dla aplikacji Java: klient HTTP nigdy z „trust all” (20/07), timeouty i limity (12/07), mTLS w siatce usług.",
+      "code": null,
+      "image": "netsec/ns20-01-4.svg",
+      "imageAlt": "Obrona w głąb wg warstw. L1/L2: 802.1X, port security: DHCP snooping + DAI: MACsec, BPDU guard. L3/L4: segmentacja, ACL: SYN cookies, limity: uRPF, egress deny. L7: TLS, HSTS, mTLS: resolver z RPZ: WAF, proxy. Zapobieganie tam, gdzie brak źródła wykrycia."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki w myśleniu o zagrożeniach sieciowych",
+      "body": "„Mamy zaporę, więc sieć wewnętrzna jest bezpieczna” — ARP spoofing, MITM i ruch boczny dzieją się za zaporą. „Szyfrujemy, więc podsłuch nie istnieje” — metadane (kto z kim, kiedy, ile, SNI, DNS) nadal wyciekają. Detektory bez kontekstu — w labie naiwny beaconing to 6 fałszywe alarmy z 7. Szukanie zagrożeń tam, gdzie łatwo patrzeć, a nie tam, gdzie zostawiają ślad (ARP widać tylko na przełączniku, tunel DNS tylko na resolverze). Uznanie braku alertu za brak zagrożenia — podsłuch nie zostawia śladu w przepływach. Testy „na produkcji” — wszystkie ćwiczenia ofensywne wyłącznie w izolowanym labie i za zgodą właściciela.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Zagrożenia sieciowe z perspektywy aplikacji Java",
+      "body": "Aplikacja Java jest zarówno celem, jak i czujnikiem. Cel: usługa HTTP pada od SYN flood albo od wolnych żądań L7 (slowloris — limity Tomcata/Netty, 12/07), klient HTTP bez walidacji certyfikatu oddaje dane przy MITM, aplikacja z bezpośrednim DNS do internetu omija RPZ. Czujnik: logi aplikacji (nietypowe IP, błędy TLS klientów, nagłe skoki żądań), metryki (Micrometer: liczba połączeń, odrzucone żądania, czasy), błędy SSLHandshakeException w logach to często pierwszy sygnał MITM lub inspekcji TLS. Przejęta aplikacja jest źródłem C2 — dlatego egress filtering i proxy dotyczą też serwerów aplikacyjnych, nie tylko stacji.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Macierz, która nic nie mówi",
+      "body": "Typowe błędy w ocenie zagrożeń.",
+      "code": "zagrożenie: „hakerzy”   warstwa: „sieć”   zabezpieczenie: „firewall”   wykrycie: „SIEM”\n# zbyt ogólnie — nie wiadomo, co skonfigurować ani gdzie patrzeć\n\nreguła: alarm na każde połączenie co stały odstęp\n# lab: 7 źródeł, 6 fałszywe (aktualizacje, NTP)\n\nreguła ARP na zaporze\n# zapora nie widzi ARP w segmencie L2 — źródłem jest przełącznik (DAI)"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Macierz z labu",
+      "body": "Konkretne zagrożenie, warstwa, zabezpieczenie i źródło, sprawdzone na danych.",
+      "code": "skan portów              L3/L4  | zapora z domyślnym deny, minimalna ekspozycja, IPS | NetFlow/zapora/IDS | wykryte: 10.20.0.66\nARP spoofing             L2     | Dynamic ARP Inspection + DHCP snooping, 802.1X | przełącznik (DAI, tablica ARP) | wykryte: 02:00:00:00:66:66\nman-in-the-middle        L2–L7  | TLS z walidacją, HSTS, mTLS + ochrona L2 | przełącznik, NSM, błędy TLS na klientach | wykryte: 10.20.0.105\nSYN flood                L4     | SYN cookies, limity conntrack, scrubbing/CDN | NetFlow, liczniki serwera/LB | wykryte: 10.20.0.80\nwyprowadzanie przez DNS  L7     | resolver z RPZ, blokada bezpośredniego DNS, DoH tylko firmowy | logi resolvera | wykryte: 10.20.0.118\nbeaconing C2             L7     | egress filtering, proxy z inspekcją, reputacja | NetFlow/proxy/Zeek | wykryte: 10.20.0.122\npodsłuch (sniffing)      L1/L2  | szyfrowanie (TLS, MACsec, WPA3), kontrola portów SPAN | host (tryb promiscuous), konfiguracja przełącznika — niewidoczny w przepływach | wykryte: —"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Klasy zagrożeń: podsłuch, podszywanie (L2/L3/L7), MITM, DoS/DDoS, rozpoznanie, C2 i wyprowadzanie danych, ruch boczny, zagrożenia Wi-Fi. Każde ma swoją warstwę, zabezpieczenie i źródło wykrycia: przełącznik (ARP, DHCP), NetFlow/zapora (skan, SYN flood, beacon), resolver (tunele DNS), NSM/proxy (C2), host (podsłuch, promisc). Lab: 40835 przepływów, 6 z 7 zagrożeń wykrytych bez fałszywych alarmów, podsłuch niewidoczny w przepływach; naiwny beaconing dał 6 FP — kontekst (rzadki cel) jest kluczowy. Obrona w głąb na wszystkich warstwach, ćwiczenia ofensywne tylko w izolowanym labie. Egzaminy: Security+ (zagrożenia, ataki sieciowe), Network+ (bezpieczeństwo sieci), CCNA (bezpieczeństwo L2).",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "1200 portów z jednego adresu w 2 minuty — przygotuj analizę i test poprawki.\nNetFlow: 10.20.0.66 → 10.20.0.80, same SYN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: rozpoznanie.",
+      "solution": "Wniosek: Skan portów (rozpoznanie).\nSprawdzenie: Liczba portów na minutę, odpowiedzi SYN-ACK.\nOdbiór: Minimalna ekspozycja, IPS, blokada źródła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "MAC bramy zmienia się w tablicy przełącznika — przygotuj analizę i test poprawki.\n10.20.0.1 → 02:00:00:00:66:66 na porcie Gi1/0/17.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: ARP.",
+      "solution": "Wniosek: Podszywanie ARP.\nSprawdzenie: Historia ARP, port fizyczny.\nOdbiór: Dynamic ARP Inspection, DHCP snooping.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ruch ofiary do internetu przez obcy MAC — przygotuj analizę i test poprawki.\n10.20.0.105 wysyła ramki do MAC atakującego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: MITM.",
+      "solution": "Wniosek: MITM po ARP spoofingu.\nSprawdzenie: Docelowy MAC vs MAC bramy.\nOdbiór: DAI + TLS z walidacją na kliencie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "30 000 SYN w 90 s na serwer WWW — przygotuj analizę i test poprawki.\nPonad 90% przepływów bez ACK, losowe źródła.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: DoS.",
+      "solution": "Wniosek: SYN flood (DoS protokołowy).\nSprawdzenie: Liczniki SYN_RECV, conntrack.\nOdbiór: SYN cookies, scrubbing, limity.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Setki zapytań TXT z długimi etykietami — przygotuj analizę i test poprawki.\n10.20.0.118: 400 zapytań *.x7.exfil-cdn.net.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: DNS.",
+      "solution": "Wniosek: Wyprowadzanie danych przez DNS.\nSprawdzenie: Długość i entropia etykiet, jedna domena.\nOdbiór: RPZ, blokada domeny, analiza hosta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Połączenie co 60 s do rzadkiego IP — przygotuj analizę i test poprawki.\n10.20.0.122 → 185.199.111.77:443, małe porcje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: C2.",
+      "solution": "Wniosek: Beaconing C2.\nSprawdzenie: Regularność, popularność celu.\nOdbiór: Blokada egress, izolacja hosta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aktualizacje co 5 minut wykryte jako beacon — przygotuj analizę i test poprawki.\nNaiwna reguła zgłasza 5 stacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: naiwne.",
+      "solution": "Wniosek: Fałszywy alarm — popularny cel.\nSprawdzenie: Ile hostów łączy się z celem.\nOdbiór: Warunek „rzadki cel”, lista dozwolonych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NTP co minutę jako beacon — przygotuj analizę i test poprawki.\nSerwer WWW łączy się regularnie z bramą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: NTP.",
+      "solution": "Wniosek: Fałszywy alarm — usługa wewnętrzna.\nSprawdzenie: Kierunek ruchu.\nOdbiór: Tylko ruch wychodzący zewnętrzny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak śladów, a dane wyciekły — przygotuj analizę i test poprawki.\nPrzepływy w normie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: podsłuch.",
+      "solution": "Wniosek: Pasywny podsłuch (np. port SPAN, kabel).\nSprawdzenie: Konfiguracja przełączników, promisc na hostach.\nOdbiór: Szyfrowanie, kontrola SPAN, MACsec.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapora nie widzi ARP spoofingu — przygotuj analizę i test poprawki.\nBrak zdarzeń na zaporze mimo MITM w segmencie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Źródła.",
+      "solution": "Wniosek: Złe źródło wykrycia.\nSprawdzenie: Gdzie widać L2.\nOdbiór: Przełącznik (DAI), NAC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serwer aplikacji łączy się bezpośrednio z DNS w internecie — przygotuj analizę i test poprawki.\nZapytania z 10.20.0.80 do 8.8.8.8:53.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DNS.",
+      "solution": "Wniosek: Ominięcie resolvera (RPZ).\nSprawdzenie: Logi zapory: UDP/TCP 53, 853, DoH.\nOdbiór: Blokada DNS poza resolverem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Błędy SSLHandshakeException u klientów Java — przygotuj analizę i test poprawki.\nNagły wzrost błędów certyfikatu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Możliwy MITM lub inspekcja TLS.\nSprawdzenie: Wystawca certyfikatu, sieć klientów.\nOdbiór: Dochodzenie, nie wyłączać walidacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usługa pada przy tysiącach wolnych połączeń — przygotuj analizę i test poprawki.\nBrak skoku pakietów, wątki zajęte.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DoS L7.",
+      "solution": "Wniosek: DoS aplikacyjny (slowloris).\nSprawdzenie: Liczba otwartych połączeń, czasy.\nOdbiór: Timeouty, limity połączeń, proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SNMPv2c z community public w sieci — przygotuj analizę i test poprawki.\nHasło widoczne w ruchu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Podsłuch.",
+      "solution": "Wniosek: Ryzyko podsłuchu i nadużycia.\nSprawdzenie: Protokoły jawne w ruchu.\nOdbiór: SNMPv3 authPriv.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nagły ruch SMB między stacjami — przygotuj analizę i test poprawki.\nStacja → stacja na 445.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ruch boczny.",
+      "solution": "Wniosek: Możliwy ruch boczny.\nSprawdzenie: Pary host–host w NetFlow.\nOdbiór: Segmentacja, host firewall (20/09).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fałszywy serwer DHCP — przygotuj analizę i test poprawki.\nKlienci dostają inną bramę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. L2.",
+      "solution": "Wniosek: Podszywanie DHCP → MITM.\nSprawdzenie: Logi DHCP snooping.\nOdbiór: DHCP snooping, porty zaufane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skaner podatności firmy wygląda jak atak — przygotuj analizę i test poprawki.\nReguła skanu alarmuje co noc.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontekst.",
+      "solution": "Wniosek: Legalne skanowanie bez wyjątku.\nSprawdzenie: Harmonogram, źródło.\nOdbiór: Wyjątek dla znanego skanera z oknem czasowym.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kopanie kryptowalut w sieci — przygotuj analizę i test poprawki.\nPołączenia na port 3333 do puli.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. C2/nadużycie.",
+      "solution": "Wniosek: Przejęty host (zasób).\nSprawdzenie: Cel, proces na hoście.\nOdbiór: Egress filtering, izolacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ruch HTTP z hasłami w sieci wewnętrznej — przygotuj analizę i test poprawki.\nFormularze logowania bez TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kryptografia.",
+      "solution": "Wniosek: Podatność na podsłuch i MITM.\nSprawdzenie: Protokoły jawne.\nOdbiór: TLS wszędzie, HSTS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Detektor bez testu na tle — przygotuj analizę i test poprawki.\nReguła wdrożona prosto na produkcję.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Proces.",
+      "solution": "Wniosek: Ryzyko zalewu fałszywych alarmów.\nSprawdzenie: Test na historycznych danych.\nOdbiór: Testy dodatnie i ujemne (jak lab).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Uzupełnij macierz dla 6 zagrożeń z labu: warstwa, zabezpieczenie zapobiegawcze, źródło wykrycia, cecha wykrywająca.",
+      "hint": "Patrz: wynik labu.",
+      "solution": "skan portów              L3/L4  | zapora z domyślnym deny, minimalna ekspozycja, IPS | NetFlow/zapora/IDS | wykryte: 10.20.0.66\nARP spoofing             L2     | Dynamic ARP Inspection + DHCP snooping, 802.1X | przełącznik (DAI, tablica ARP) | wykryte: 02:00:00:00:66:66\nman-in-the-middle        L2–L7  | TLS z walidacją, HSTS, mTLS + ochrona L2 | przełącznik, NSM, błędy TLS na klientach | wykryte: 10.20.0.105\nSYN flood                L4     | SYN cookies, limity conntrack, scrubbing/CDN | NetFlow, liczniki serwera/LB | wykryte: 10.20.0.80\nwyprowadzanie przez DNS  L7     | resolver z RPZ, blokada bezpośredniego DNS, DoH tylko firmowy | logi resolvera | wykryte: 10.20.0.118\nbeaconing C2             L7     | egress filtering, proxy z inspekcją, reputacja | NetFlow/proxy/Zeek | wykryte: 10.20.0.122\npodsłuch (sniffing)      L1/L2  | szyfrowanie (TLS, MACsec, WPA3), kontrola portów SPAN | host (tryb promiscuous), konfiguracja przełącznika — niewidoczny w przepływach | wykryte: —\nCechy: skan — liczba portów/min; ARP — zmiana MAC dla IP; MITM — obcy docelowy MAC; SYN flood — odsetek SYN bez ACK; DNS — długość i entropia etykiet; C2 — regularność + rzadki cel."
+    },
+    {
+      "prompt": "Naiwny detektor beaconingu zgłosił: 10.20.0.100, 10.20.0.101, 10.20.0.102, 10.20.0.103, 10.20.0.104, 10.20.0.122, 10.20.0.80. Wyjaśnij, które to fałszywe alarmy i jak poprawić regułę.",
+      "hint": "Aktualizacje, NTP, rzadki cel.",
+      "solution": "Fałszywe (6): 10.20.0.100, 10.20.0.101, 10.20.0.102, 10.20.0.103, 10.20.0.104, 10.20.0.80 — stacje 100–104 łączą się co ~5 min z serwerem aktualizacji (cel odwiedzany przez wiele stacji), a 10.20.0.80 synchronizuje czas (NTP do bramy, ruch wewnętrzny). Prawdziwy: 10.20.0.122. Poprawki: tylko ruch wychodzący do zewnętrznych adresów, cel rzadki (odwiedzany przez 1–2 hosty), ostrzejsza regularność (CV < 0,1), minimum 20 połączeń, lista dozwolonych (aktualizacje, monitoring)."
+    },
+    {
+      "prompt": "Policz w danych labu: SYN flood to 30000 przepływów w 90 s. Jakie to tempo na sekundę i dlaczego detektor patrzy na odsetek SYN bez ACK, a nie tylko na liczbę?",
+      "hint": "30000/90; legalny szczyt.",
+      "solution": "Tempo ≈ 333 nowych przepływów/s. Sama liczba myli się z legalnym szczytem (promocja, start dnia), ale legalni klienci kończą uzgodnienie (SYN → SYN-ACK → ACK), więc przepływy mają flagi SA/F. W SYN flood źródła są podrobione i nie odpowiadają — > 90% przepływów to sam SYN. Dlatego cecha to odsetek półotwartych połączeń przy wysokim wolumenie."
+    },
+    {
+      "prompt": "Przykład zapytania z tunelu: api.google.com. Oszacuj, ile danych wyprowadzono w 400 zapytaniach, jeśli etykieta to base32 z 35 bajtów.",
+      "hint": "35 B na zapytanie.",
+      "solution": "Każda etykieta niesie 35 bajtów danych (base32 → 56 znaków). 400 × 35 B = 14000 B ≈ 13.7 KiB. Mało? Wystarczy na klucze, hasła, tokeny. Tunel jest wolny, ale omija zapory zezwalające na DNS. Wykrycie: długość i entropia etykiet, liczba unikalnych nazw na domenę, typ TXT, nowa domena; obrona: resolver z RPZ, blokada bezpośredniego DNS."
+    },
+    {
+      "prompt": "Podsłuch nie zostawił śladu w danych labu. Jak go wykrywać i jak się przed nim chronić?",
+      "hint": "Host, przełącznik, kryptografia.",
+      "solution": "Wykrywanie: tryb promiscuous na hostach (ip link — flaga PROMISC, EDR), nieautoryzowane sesje SPAN/RSPAN i zmiany konfiguracji przełączników (konfiguracja w Git, alert na zmianę — 14/03), nieznane urządzenia na portach (NAC, 802.1X), fałszywe AP (WIDS). Ochrona: szyfrowanie wszędzie (TLS, SSH, SNMPv3, LDAPS), MACsec na łączach, WPA3, segmentacja (mniej ruchu w zasięgu), kontrola fizyczna. Założenie: sieć jest podsłuchiwana — aplikacje muszą to wytrzymać."
+    },
+    {
+      "prompt": "Firma ma tylko zaporę z logami. Które zagrożenia z macierzy pozostają niewidoczne i jakie źródła dodać w pierwszej kolejności?",
+      "hint": "L2, DNS, przepływy wewnętrzne.",
+      "solution": "Zapora widzi ruch między strefami: skan z zewnątrz, część C2 (połączenia wychodzące), DoS na krawędzi. Nie widzi: ARP spoofingu i MITM w segmencie (L2 — przełącznik), tunelu DNS (jeśli resolver wewnętrzny jest dozwolony — logi resolvera), ruchu bocznego w tym samym segmencie (NetFlow z przełączników/Zeek), podsłuchu (host). Priorytet: 1) logi resolvera DNS (tanie, ogromna wartość), 2) DHCP snooping + DAI z logami na przełącznikach, 3) NetFlow/IPFIX z rdzenia, 4) Zeek w kluczowym punkcie, 5) EDR na hostach."
+    },
+    {
+      "prompt": "Dla usługi Spring Boot wystawionej do internetu zaproponuj zabezpieczenie i źródło wykrycia dla każdej klasy zagrożenia.",
+      "hint": "DoS, MITM, rozpoznanie, C2, DNS.",
+      "solution": "Rozpoznanie: minimalna ekspozycja (tylko 443 przez LB, Actuator na osobnym porcie wewnętrznym), WAF; wykrycie — logi LB/WAF (serie 404, 19/08). DoS: CDN/scrubbing, limity na LB i w Tomcat/Netty (połączenia, timeouty), SYN cookies na hoście; wykrycie — metryki LB i Micrometer. MITM: TLS 1.2/1.3 z HSTS, mTLS do usług zaplecza, klient Java z poprawną walidacją; wykrycie — błędy handshake. C2/wyciek z przejętej aplikacji: egress deny + proxy, brak bezpośredniego DNS; wykrycie — logi proxy/zapory, Zeek. DNS: firmowy resolver z RPZ; wykrycie — logi resolvera."
+    },
+    {
+      "prompt": "Ułóż playbook dla alertu „zmiana MAC bramy w tablicy ARP” (pierwsze 15 minut).",
+      "hint": "Weryfikacja, port, izolacja, ofiary.",
+      "solution": "1) Potwierdź: historia ARP na przełączniku (IP bramy → nowy MAC 02:00:00:00:66:66), port fizyczny (Gi1/0/17), czy to nie wymiana sprzętu/HA (VRRP zmienia MAC wirtualny — inny wzorzec). 2) Ofiary: kto ma w ARP fałszywy MAC (lab: 10.20.0.105), czy ruch szedł przez atakującego (obcy docelowy MAC). 3) Izolacja: wyłącz port lub przenieś do VLAN kwarantanny, zachowaj dowody (MAC, port, czas). 4) Odbuduj: wyczyść ARP ofiar, sprawdź, czy przechwycono poświadczenia (ruch jawny?), rotuj sesje/hasła. 5) Zapobieganie: DHCP snooping + DAI na VLAN, 802.1X."
+    },
+    {
+      "prompt": "Dlaczego w labie każde zagrożenie wymagało innego źródła danych? Zaprojektuj minimalny zestaw źródeł pokrywający całą macierz.",
+      "hint": "L2, L3/L4, L7, host.",
+      "solution": "Zagrożenia zostawiają ślady w miejscu, w którym działają: L2 (ARP) tylko na przełączniku, przepływy (skan, DoS, C2) w NetFlow/zaporze, nazwy (tunel DNS) w resolverze, treść i TLS (MITM, C2) w NSM/proxy, pasywny podsłuch tylko na hoście/konfiguracji. Minimalny zestaw: przełączniki z DHCP snooping/DAI i logami (L2), NetFlow/IPFIX z rdzenia i krawędzi (L3/L4), logi resolvera DNS (L7), Zeek lub proxy w punkcie wyjścia (L7/TLS), EDR na hostach (podsłuch, procesy). Plus centralny SIEM i korelacja."
+    },
+    {
+      "prompt": "Zasady etyczne i prawne ćwiczeń z ataków sieciowych w tym rozdziale — sformułuj 5 reguł dla zespołu.",
+      "hint": "Izolacja, zgoda, zakres, dane, dokumentacja.",
+      "solution": "1) Tylko izolowane laby (kontenery, sieci wirtualne, sprzęt testowy) — nigdy sieć firmowa, publiczna ani cudza. 2) Testy na systemach produkcyjnych wyłącznie z pisemną zgodą właściciela, określonym zakresem i oknem czasowym (rules of engagement). 3) Bez prawdziwych danych osobowych i haseł — dane syntetyczne. 4) Ćwiczenia służą obronie: każda technika kończy się detekcją i zabezpieczeniem. 5) Dokumentacja i sprzątanie: co uruchomiono, kiedy, wynik; środowisko usunięte po ćwiczeniu. Naruszenie może być przestępstwem (art. 267–269b KK)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "1200 portów z jednego adresu w 2 minuty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SYN flood (DoS protokołowy)",
+        "B": "Podszywanie ARP",
+        "C": "MITM po ARP spoofingu",
+        "D": "Skan portów (rozpoznanie)"
+      },
+      "correct": "D",
+      "explanation": "Lab: rozpoznanie.",
+      "code": "NetFlow: 10.20.0.66 → 10.20.0.80, same SYN."
+    },
+    {
+      "question": "1200 portów z jednego adresu w 2 minuty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia ARP, port fizyczny",
+        "B": "Liczniki SYN_RECV, conntrack",
+        "C": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "D": "Docelowy MAC vs MAC bramy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: rozpoznanie.",
+      "code": "NetFlow: 10.20.0.66 → 10.20.0.80, same SYN."
+    },
+    {
+      "question": "1200 portów z jednego adresu w 2 minuty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ekspozycja, IPS, blokada źródła",
+        "B": "SYN cookies, scrubbing, limity",
+        "C": "Dynamic ARP Inspection, DHCP snooping",
+        "D": "DAI + TLS z walidacją na kliencie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: rozpoznanie.",
+      "code": "NetFlow: 10.20.0.66 → 10.20.0.80, same SYN."
+    },
+    {
+      "question": "MAC bramy zmienia się w tablicy przełącznika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skan portów (rozpoznanie)",
+        "B": "Podszywanie ARP",
+        "C": "MITM po ARP spoofingu",
+        "D": "SYN flood (DoS protokołowy)"
+      },
+      "correct": "B",
+      "explanation": "Lab: ARP.",
+      "code": "10.20.0.1 → 02:00:00:00:66:66 na porcie Gi1/0/17."
+    },
+    {
+      "question": "MAC bramy zmienia się w tablicy przełącznika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "B": "Historia ARP, port fizyczny",
+        "C": "Docelowy MAC vs MAC bramy",
+        "D": "Liczniki SYN_RECV, conntrack"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: ARP.",
+      "code": "10.20.0.1 → 02:00:00:00:66:66 na porcie Gi1/0/17."
+    },
+    {
+      "question": "MAC bramy zmienia się w tablicy przełącznika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ekspozycja, IPS, blokada źródła",
+        "B": "DAI + TLS z walidacją na kliencie",
+        "C": "SYN cookies, scrubbing, limity",
+        "D": "Dynamic ARP Inspection, DHCP snooping"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: ARP.",
+      "code": "10.20.0.1 → 02:00:00:00:66:66 na porcie Gi1/0/17."
+    },
+    {
+      "question": "Ruch ofiary do internetu przez obcy MAC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podszywanie ARP",
+        "B": "Skan portów (rozpoznanie)",
+        "C": "MITM po ARP spoofingu",
+        "D": "SYN flood (DoS protokołowy)"
+      },
+      "correct": "C",
+      "explanation": "Lab: MITM.",
+      "code": "10.20.0.105 wysyła ramki do MAC atakującego."
+    },
+    {
+      "question": "Ruch ofiary do internetu przez obcy MAC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Docelowy MAC vs MAC bramy",
+        "B": "Historia ARP, port fizyczny",
+        "C": "Liczniki SYN_RECV, conntrack",
+        "D": "Liczba portów na minutę, odpowiedzi SYN-ACK"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: MITM.",
+      "code": "10.20.0.105 wysyła ramki do MAC atakującego."
+    },
+    {
+      "question": "Ruch ofiary do internetu przez obcy MAC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DAI + TLS z walidacją na kliencie",
+        "B": "Dynamic ARP Inspection, DHCP snooping",
+        "C": "SYN cookies, scrubbing, limity",
+        "D": "Minimalna ekspozycja, IPS, blokada źródła"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: MITM.",
+      "code": "10.20.0.105 wysyła ramki do MAC atakującego."
+    },
+    {
+      "question": "30 000 SYN w 90 s na serwer WWW — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "MITM po ARP spoofingu",
+        "B": "Skan portów (rozpoznanie)",
+        "C": "Podszywanie ARP",
+        "D": "SYN flood (DoS protokołowy)"
+      },
+      "correct": "D",
+      "explanation": "Lab: DoS.",
+      "code": "Ponad 90% przepływów bez ACK, losowe źródła."
+    },
+    {
+      "question": "30 000 SYN w 90 s na serwer WWW — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Docelowy MAC vs MAC bramy",
+        "B": "Liczniki SYN_RECV, conntrack",
+        "C": "Historia ARP, port fizyczny",
+        "D": "Liczba portów na minutę, odpowiedzi SYN-ACK"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: DoS.",
+      "code": "Ponad 90% przepływów bez ACK, losowe źródła."
+    },
+    {
+      "question": "30 000 SYN w 90 s na serwer WWW — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ekspozycja, IPS, blokada źródła",
+        "B": "Dynamic ARP Inspection, DHCP snooping",
+        "C": "SYN cookies, scrubbing, limity",
+        "D": "DAI + TLS z walidacją na kliencie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: DoS.",
+      "code": "Ponad 90% przepływów bez ACK, losowe źródła."
+    },
+    {
+      "question": "Setki zapytań TXT z długimi etykietami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyprowadzanie danych przez DNS",
+        "B": "Podszywanie ARP",
+        "C": "MITM po ARP spoofingu",
+        "D": "Skan portów (rozpoznanie)"
+      },
+      "correct": "A",
+      "explanation": "Lab: DNS.",
+      "code": "10.20.0.118: 400 zapytań *.x7.exfil-cdn.net."
+    },
+    {
+      "question": "Setki zapytań TXT z długimi etykietami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia ARP, port fizyczny",
+        "B": "Docelowy MAC vs MAC bramy",
+        "C": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "D": "Długość i entropia etykiet, jedna domena"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: DNS.",
+      "code": "10.20.0.118: 400 zapytań *.x7.exfil-cdn.net."
+    },
+    {
+      "question": "Setki zapytań TXT z długimi etykietami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ekspozycja, IPS, blokada źródła",
+        "B": "DAI + TLS z walidacją na kliencie",
+        "C": "RPZ, blokada domeny, analiza hosta",
+        "D": "Dynamic ARP Inspection, DHCP snooping"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: DNS.",
+      "code": "10.20.0.118: 400 zapytań *.x7.exfil-cdn.net."
+    },
+    {
+      "question": "Połączenie co 60 s do rzadkiego IP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skan portów (rozpoznanie)",
+        "B": "Beaconing C2",
+        "C": "MITM po ARP spoofingu",
+        "D": "Podszywanie ARP"
+      },
+      "correct": "B",
+      "explanation": "Lab: C2.",
+      "code": "10.20.0.122 → 185.199.111.77:443, małe porcje."
+    },
+    {
+      "question": "Połączenie co 60 s do rzadkiego IP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia ARP, port fizyczny",
+        "B": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "C": "Docelowy MAC vs MAC bramy",
+        "D": "Regularność, popularność celu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: C2.",
+      "code": "10.20.0.122 → 185.199.111.77:443, małe porcje."
+    },
+    {
+      "question": "Połączenie co 60 s do rzadkiego IP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dynamic ARP Inspection, DHCP snooping",
+        "B": "Minimalna ekspozycja, IPS, blokada źródła",
+        "C": "Blokada egress, izolacja hosta",
+        "D": "DAI + TLS z walidacją na kliencie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: C2.",
+      "code": "10.20.0.122 → 185.199.111.77:443, małe porcje."
+    },
+    {
+      "question": "Aktualizacje co 5 minut wykryte jako beacon — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "MITM po ARP spoofingu",
+        "B": "Fałszywy alarm — popularny cel",
+        "C": "Skan portów (rozpoznanie)",
+        "D": "Podszywanie ARP"
+      },
+      "correct": "B",
+      "explanation": "Lab: naiwne.",
+      "code": "Naiwna reguła zgłasza 5 stacji."
+    },
+    {
+      "question": "Aktualizacje co 5 minut wykryte jako beacon — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ile hostów łączy się z celem",
+        "B": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "C": "Historia ARP, port fizyczny",
+        "D": "Docelowy MAC vs MAC bramy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: naiwne.",
+      "code": "Naiwna reguła zgłasza 5 stacji."
+    },
+    {
+      "question": "Aktualizacje co 5 minut wykryte jako beacon — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ekspozycja, IPS, blokada źródła",
+        "B": "DAI + TLS z walidacją na kliencie",
+        "C": "Dynamic ARP Inspection, DHCP snooping",
+        "D": "Warunek „rzadki cel”, lista dozwolonych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: naiwne.",
+      "code": "Naiwna reguła zgłasza 5 stacji."
+    },
+    {
+      "question": "NTP co minutę jako beacon — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podszywanie ARP",
+        "B": "Fałszywy alarm — usługa wewnętrzna",
+        "C": "MITM po ARP spoofingu",
+        "D": "Skan portów (rozpoznanie)"
+      },
+      "correct": "B",
+      "explanation": "Lab: NTP.",
+      "code": "Serwer WWW łączy się regularnie z bramą."
+    },
+    {
+      "question": "NTP co minutę jako beacon — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kierunek ruchu",
+        "B": "Docelowy MAC vs MAC bramy",
+        "C": "Historia ARP, port fizyczny",
+        "D": "Liczba portów na minutę, odpowiedzi SYN-ACK"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: NTP.",
+      "code": "Serwer WWW łączy się regularnie z bramą."
+    },
+    {
+      "question": "NTP co minutę jako beacon — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ekspozycja, IPS, blokada źródła",
+        "B": "DAI + TLS z walidacją na kliencie",
+        "C": "Tylko ruch wychodzący zewnętrzny",
+        "D": "Dynamic ARP Inspection, DHCP snooping"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: NTP.",
+      "code": "Serwer WWW łączy się regularnie z bramą."
+    },
+    {
+      "question": "Brak śladów, a dane wyciekły — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "MITM po ARP spoofingu",
+        "B": "Pasywny podsłuch (np. port SPAN, kabel)",
+        "C": "Skan portów (rozpoznanie)",
+        "D": "Podszywanie ARP"
+      },
+      "correct": "B",
+      "explanation": "Lab: podsłuch.",
+      "code": "Przepływy w normie."
+    },
+    {
+      "question": "Brak śladów, a dane wyciekły — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia ARP, port fizyczny",
+        "B": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "C": "Docelowy MAC vs MAC bramy",
+        "D": "Konfiguracja przełączników, promisc na hostach"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: podsłuch.",
+      "code": "Przepływy w normie."
+    },
+    {
+      "question": "Brak śladów, a dane wyciekły — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DAI + TLS z walidacją na kliencie",
+        "B": "Dynamic ARP Inspection, DHCP snooping",
+        "C": "Szyfrowanie, kontrola SPAN, MACsec",
+        "D": "Minimalna ekspozycja, IPS, blokada źródła"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: podsłuch.",
+      "code": "Przepływy w normie."
+    },
+    {
+      "question": "Zapora nie widzi ARP spoofingu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Złe źródło wykrycia",
+        "B": "Podszywanie ARP",
+        "C": "Skan portów (rozpoznanie)",
+        "D": "MITM po ARP spoofingu"
+      },
+      "correct": "A",
+      "explanation": "Źródła.",
+      "code": "Brak zdarzeń na zaporze mimo MITM w segmencie."
+    },
+    {
+      "question": "Zapora nie widzi ARP spoofingu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia ARP, port fizyczny",
+        "B": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "C": "Docelowy MAC vs MAC bramy",
+        "D": "Gdzie widać L2"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Źródła.",
+      "code": "Brak zdarzeń na zaporze mimo MITM w segmencie."
+    },
+    {
+      "question": "Zapora nie widzi ARP spoofingu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DAI + TLS z walidacją na kliencie",
+        "B": "Minimalna ekspozycja, IPS, blokada źródła",
+        "C": "Przełącznik (DAI), NAC",
+        "D": "Dynamic ARP Inspection, DHCP snooping"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Źródła.",
+      "code": "Brak zdarzeń na zaporze mimo MITM w segmencie."
+    },
+    {
+      "question": "Serwer aplikacji łączy się bezpośrednio z DNS w internecie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ominięcie resolvera (RPZ)",
+        "B": "Skan portów (rozpoznanie)",
+        "C": "MITM po ARP spoofingu",
+        "D": "Podszywanie ARP"
+      },
+      "correct": "A",
+      "explanation": "DNS.",
+      "code": "Zapytania z 10.20.0.80 do 8.8.8.8:53."
+    },
+    {
+      "question": "Serwer aplikacji łączy się bezpośrednio z DNS w internecie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia ARP, port fizyczny",
+        "B": "Logi zapory: UDP/TCP 53, 853, DoH",
+        "C": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "D": "Docelowy MAC vs MAC bramy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DNS.",
+      "code": "Zapytania z 10.20.0.80 do 8.8.8.8:53."
+    },
+    {
+      "question": "Serwer aplikacji łączy się bezpośrednio z DNS w internecie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ekspozycja, IPS, blokada źródła",
+        "B": "Dynamic ARP Inspection, DHCP snooping",
+        "C": "DAI + TLS z walidacją na kliencie",
+        "D": "Blokada DNS poza resolverem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DNS.",
+      "code": "Zapytania z 10.20.0.80 do 8.8.8.8:53."
+    },
+    {
+      "question": "Błędy SSLHandshakeException u klientów Java — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwy MITM lub inspekcja TLS",
+        "B": "MITM po ARP spoofingu",
+        "C": "Podszywanie ARP",
+        "D": "Skan portów (rozpoznanie)"
+      },
+      "correct": "A",
+      "explanation": "Java.",
+      "code": "Nagły wzrost błędów certyfikatu."
+    },
+    {
+      "question": "Błędy SSLHandshakeException u klientów Java — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia ARP, port fizyczny",
+        "B": "Docelowy MAC vs MAC bramy",
+        "C": "Wystawca certyfikatu, sieć klientów",
+        "D": "Liczba portów na minutę, odpowiedzi SYN-ACK"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "Nagły wzrost błędów certyfikatu."
+    },
+    {
+      "question": "Błędy SSLHandshakeException u klientów Java — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DAI + TLS z walidacją na kliencie",
+        "B": "Dochodzenie, nie wyłączać walidacji",
+        "C": "Dynamic ARP Inspection, DHCP snooping",
+        "D": "Minimalna ekspozycja, IPS, blokada źródła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "Nagły wzrost błędów certyfikatu."
+    },
+    {
+      "question": "Usługa pada przy tysiącach wolnych połączeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "MITM po ARP spoofingu",
+        "B": "DoS aplikacyjny (slowloris)",
+        "C": "Skan portów (rozpoznanie)",
+        "D": "Podszywanie ARP"
+      },
+      "correct": "B",
+      "explanation": "DoS L7.",
+      "code": "Brak skoku pakietów, wątki zajęte."
+    },
+    {
+      "question": "Usługa pada przy tysiącach wolnych połączeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "B": "Historia ARP, port fizyczny",
+        "C": "Docelowy MAC vs MAC bramy",
+        "D": "Liczba otwartych połączeń, czasy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DoS L7.",
+      "code": "Brak skoku pakietów, wątki zajęte."
+    },
+    {
+      "question": "Usługa pada przy tysiącach wolnych połączeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DAI + TLS z walidacją na kliencie",
+        "B": "Minimalna ekspozycja, IPS, blokada źródła",
+        "C": "Timeouty, limity połączeń, proxy",
+        "D": "Dynamic ARP Inspection, DHCP snooping"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DoS L7.",
+      "code": "Brak skoku pakietów, wątki zajęte."
+    },
+    {
+      "question": "SNMPv2c z community public w sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ryzyko podsłuchu i nadużycia",
+        "B": "MITM po ARP spoofingu",
+        "C": "Podszywanie ARP",
+        "D": "Skan portów (rozpoznanie)"
+      },
+      "correct": "A",
+      "explanation": "Podsłuch.",
+      "code": "Hasło widoczne w ruchu."
+    },
+    {
+      "question": "SNMPv2c z community public w sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia ARP, port fizyczny",
+        "B": "Docelowy MAC vs MAC bramy",
+        "C": "Protokoły jawne w ruchu",
+        "D": "Liczba portów na minutę, odpowiedzi SYN-ACK"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Podsłuch.",
+      "code": "Hasło widoczne w ruchu."
+    },
+    {
+      "question": "SNMPv2c z community public w sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dynamic ARP Inspection, DHCP snooping",
+        "B": "SNMPv3 authPriv",
+        "C": "DAI + TLS z walidacją na kliencie",
+        "D": "Minimalna ekspozycja, IPS, blokada źródła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Podsłuch.",
+      "code": "Hasło widoczne w ruchu."
+    },
+    {
+      "question": "Nagły ruch SMB między stacjami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "MITM po ARP spoofingu",
+        "B": "Skan portów (rozpoznanie)",
+        "C": "Podszywanie ARP",
+        "D": "Możliwy ruch boczny"
+      },
+      "correct": "D",
+      "explanation": "Ruch boczny.",
+      "code": "Stacja → stacja na 445."
+    },
+    {
+      "question": "Nagły ruch SMB między stacjami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pary host–host w NetFlow",
+        "B": "Docelowy MAC vs MAC bramy",
+        "C": "Historia ARP, port fizyczny",
+        "D": "Liczba portów na minutę, odpowiedzi SYN-ACK"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ruch boczny.",
+      "code": "Stacja → stacja na 445."
+    },
+    {
+      "question": "Nagły ruch SMB między stacjami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DAI + TLS z walidacją na kliencie",
+        "B": "Segmentacja, host firewall (20/09)",
+        "C": "Dynamic ARP Inspection, DHCP snooping",
+        "D": "Minimalna ekspozycja, IPS, blokada źródła"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ruch boczny.",
+      "code": "Stacja → stacja na 445."
+    },
+    {
+      "question": "Fałszywy serwer DHCP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podszywanie ARP",
+        "B": "MITM po ARP spoofingu",
+        "C": "Skan portów (rozpoznanie)",
+        "D": "Podszywanie DHCP → MITM"
+      },
+      "correct": "D",
+      "explanation": "L2.",
+      "code": "Klienci dostają inną bramę."
+    },
+    {
+      "question": "Fałszywy serwer DHCP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi DHCP snooping",
+        "B": "Docelowy MAC vs MAC bramy",
+        "C": "Historia ARP, port fizyczny",
+        "D": "Liczba portów na minutę, odpowiedzi SYN-ACK"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. L2.",
+      "code": "Klienci dostają inną bramę."
+    },
+    {
+      "question": "Fałszywy serwer DHCP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DAI + TLS z walidacją na kliencie",
+        "B": "Minimalna ekspozycja, IPS, blokada źródła",
+        "C": "DHCP snooping, porty zaufane",
+        "D": "Dynamic ARP Inspection, DHCP snooping"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. L2.",
+      "code": "Klienci dostają inną bramę."
+    },
+    {
+      "question": "Skaner podatności firmy wygląda jak atak — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skan portów (rozpoznanie)",
+        "B": "Legalne skanowanie bez wyjątku",
+        "C": "MITM po ARP spoofingu",
+        "D": "Podszywanie ARP"
+      },
+      "correct": "B",
+      "explanation": "Kontekst.",
+      "code": "Reguła skanu alarmuje co noc."
+    },
+    {
+      "question": "Skaner podatności firmy wygląda jak atak — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Docelowy MAC vs MAC bramy",
+        "B": "Historia ARP, port fizyczny",
+        "C": "Harmonogram, źródło",
+        "D": "Liczba portów na minutę, odpowiedzi SYN-ACK"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontekst.",
+      "code": "Reguła skanu alarmuje co noc."
+    },
+    {
+      "question": "Skaner podatności firmy wygląda jak atak — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek dla znanego skanera z oknem czasowym",
+        "B": "DAI + TLS z walidacją na kliencie",
+        "C": "Minimalna ekspozycja, IPS, blokada źródła",
+        "D": "Dynamic ARP Inspection, DHCP snooping"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontekst.",
+      "code": "Reguła skanu alarmuje co noc."
+    },
+    {
+      "question": "Kopanie kryptowalut w sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skan portów (rozpoznanie)",
+        "B": "MITM po ARP spoofingu",
+        "C": "Podszywanie ARP",
+        "D": "Przejęty host (zasób)"
+      },
+      "correct": "D",
+      "explanation": "C2/nadużycie.",
+      "code": "Połączenia na port 3333 do puli."
+    },
+    {
+      "question": "Kopanie kryptowalut w sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "B": "Historia ARP, port fizyczny",
+        "C": "Cel, proces na hoście",
+        "D": "Docelowy MAC vs MAC bramy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. C2/nadużycie.",
+      "code": "Połączenia na port 3333 do puli."
+    },
+    {
+      "question": "Kopanie kryptowalut w sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ekspozycja, IPS, blokada źródła",
+        "B": "Dynamic ARP Inspection, DHCP snooping",
+        "C": "DAI + TLS z walidacją na kliencie",
+        "D": "Egress filtering, izolacja"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. C2/nadużycie.",
+      "code": "Połączenia na port 3333 do puli."
+    },
+    {
+      "question": "Ruch HTTP z hasłami w sieci wewnętrznej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podszywanie ARP",
+        "B": "Podatność na podsłuch i MITM",
+        "C": "Skan portów (rozpoznanie)",
+        "D": "MITM po ARP spoofingu"
+      },
+      "correct": "B",
+      "explanation": "Kryptografia.",
+      "code": "Formularze logowania bez TLS."
+    },
+    {
+      "question": "Ruch HTTP z hasłami w sieci wewnętrznej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Protokoły jawne",
+        "B": "Liczba portów na minutę, odpowiedzi SYN-ACK",
+        "C": "Docelowy MAC vs MAC bramy",
+        "D": "Historia ARP, port fizyczny"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kryptografia.",
+      "code": "Formularze logowania bez TLS."
+    },
+    {
+      "question": "Ruch HTTP z hasłami w sieci wewnętrznej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dynamic ARP Inspection, DHCP snooping",
+        "B": "Minimalna ekspozycja, IPS, blokada źródła",
+        "C": "DAI + TLS z walidacją na kliencie",
+        "D": "TLS wszędzie, HSTS"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kryptografia.",
+      "code": "Formularze logowania bez TLS."
+    },
+    {
+      "question": "Detektor bez testu na tle — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skan portów (rozpoznanie)",
+        "B": "Ryzyko zalewu fałszywych alarmów",
+        "C": "Podszywanie ARP",
+        "D": "MITM po ARP spoofingu"
+      },
+      "correct": "B",
+      "explanation": "Proces.",
+      "code": "Reguła wdrożona prosto na produkcję."
+    },
+    {
+      "question": "Detektor bez testu na tle — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Docelowy MAC vs MAC bramy",
+        "B": "Historia ARP, port fizyczny",
+        "C": "Test na historycznych danych",
+        "D": "Liczba portów na minutę, odpowiedzi SYN-ACK"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Proces.",
+      "code": "Reguła wdrożona prosto na produkcję."
+    },
+    {
+      "question": "Detektor bez testu na tle — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Testy dodatnie i ujemne (jak lab)",
+        "B": "DAI + TLS z walidacją na kliencie",
+        "C": "Dynamic ARP Inspection, DHCP snooping",
+        "D": "Minimalna ekspozycja, IPS, blokada źródła"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Proces.",
+      "code": "Reguła wdrożona prosto na produkcję."
+    },
+    {
+      "question": "Ile przepływów miał lab?",
+      "options": {
+        "A": "40834",
+        "B": "40836",
+        "C": "40835",
+        "D": "40837"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile zagrożeń wykryły detektory w labie?",
+      "options": {
+        "A": "5",
+        "B": "6",
+        "C": "7",
+        "D": "8"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Którego zagrożenia nie widać w przepływach?",
+      "options": {
+        "A": "Podsłuchu pasywnego",
+        "B": "Skanu portów",
+        "C": "Beaconingu",
+        "D": "SYN flood"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Gdzie widać ARP spoofing?",
+      "options": {
+        "A": "Na zaporze",
+        "B": "W logach aplikacji",
+        "C": "W DNS",
+        "D": "Na przełączniku (tablica ARP, DAI)"
+      },
+      "correct": "D",
+      "explanation": "Źródła."
+    },
+    {
+      "question": "Gdzie widać tunel DNS?",
+      "options": {
+        "A": "W NetFlow tylko",
+        "B": "W tablicy MAC",
+        "C": "W logach resolvera",
+        "D": "Nigdzie"
+      },
+      "correct": "C",
+      "explanation": "Źródła."
+    },
+    {
+      "question": "Na której warstwie działa SYN flood?",
+      "options": {
+        "A": "L4",
+        "B": "L7",
+        "C": "L2",
+        "D": "L1"
+      },
+      "correct": "A",
+      "explanation": "Warstwy."
+    },
+    {
+      "question": "Na której warstwie działa ARP spoofing?",
+      "options": {
+        "A": "L4",
+        "B": "L2",
+        "C": "L7",
+        "D": "L3"
+      },
+      "correct": "B",
+      "explanation": "Warstwy."
+    },
+    {
+      "question": "Co zatrzymuje ARP spoofing?",
+      "options": {
+        "A": "SYN cookies",
+        "B": "HSTS",
+        "C": "RPZ",
+        "D": "Dynamic ARP Inspection z DHCP snooping"
+      },
+      "correct": "D",
+      "explanation": "Zabezpieczenia."
+    },
+    {
+      "question": "Co zatrzymuje SYN flood na serwerze?",
+      "options": {
+        "A": "DAI",
+        "B": "RPZ",
+        "C": "802.1X",
+        "D": "SYN cookies i limity"
+      },
+      "correct": "D",
+      "explanation": "Zabezpieczenia."
+    },
+    {
+      "question": "Co ogranicza wyprowadzanie przez DNS?",
+      "options": {
+        "A": "BPDU guard",
+        "B": "Resolver z RPZ i blokada DNS poza nim",
+        "C": "MACsec",
+        "D": "Port security"
+      },
+      "correct": "B",
+      "explanation": "Zabezpieczenia."
+    },
+    {
+      "question": "Ile fałszywych alarmów dał naiwny beaconing?",
+      "options": {
+        "A": "6",
+        "B": "5",
+        "C": "8",
+        "D": "7"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki warunek usunął fałszywe alarmy beaconingu?",
+      "options": {
+        "A": "Większa liczba bajtów",
+        "B": "Protokół UDP",
+        "C": "Rzadki cel zewnętrzny",
+        "D": "Port 80"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co jest celem DoS?",
+      "options": {
+        "A": "Rozliczalność",
+        "B": "Dostępność",
+        "C": "Integralność",
+        "D": "Poufność"
+      },
+      "correct": "B",
+      "explanation": "CIA."
+    },
+    {
+      "question": "Co jest celem podsłuchu?",
+      "options": {
+        "A": "Poufność",
+        "B": "Wydajność",
+        "C": "Dostępność",
+        "D": "Rozliczalność"
+      },
+      "correct": "A",
+      "explanation": "CIA."
+    },
+    {
+      "question": "Ile zapytań liczył tunel DNS w labie?",
+      "options": {
+        "A": "401",
+        "B": "399",
+        "C": "402",
+        "D": "400"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki odstęp miał beacon C2 w labie?",
+      "options": {
+        "A": "1 h",
+        "B": "5 s",
+        "C": "60 s",
+        "D": "15 min"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co daje NetFlow/IPFIX?",
+      "options": {
+        "A": "Pełną treść pakietów",
+        "B": "Hasła",
+        "C": "Metadane przepływów (kto, z kim, ile)",
+        "D": "Tylko błędy"
+      },
+      "correct": "C",
+      "explanation": "Źródła."
+    },
+    {
+      "question": "Które narzędzie NSM tworzy logi conn, dns, http, ssl?",
+      "options": {
+        "A": "Zeek",
+        "B": "Logrotate",
+        "C": "Nginx",
+        "D": "Ansible"
+      },
+      "correct": "A",
+      "explanation": "NSM."
+    },
+    {
+      "question": "Gdzie wolno ćwiczyć techniki ataków sieciowych?",
+      "options": {
+        "A": "W sieci firmowej",
+        "B": "U klienta bez zgody",
+        "C": "W sieci publicznej",
+        "D": "Tylko w izolowanym labie za zgodą"
+      },
+      "correct": "D",
+      "explanation": "Etyka."
+    },
+    {
+      "question": "Co chroni metadane mimo TLS?",
+      "options": {
+        "A": "TLS 1.3 wszystko",
+        "B": "Nic w pełni — DNS/SNI/przepływy nadal widoczne",
+        "C": "Kompresja",
+        "D": "HTTP/2"
+      },
+      "correct": "B",
+      "explanation": "Kryptografia."
+    },
+    {
+      "question": "Która cecha wykrywa tunel DNS?",
+      "options": {
+        "A": "Długość i entropia etykiet",
+        "B": "Zmiana MAC",
+        "C": "Liczba portów",
+        "D": "Odsetek SYN"
+      },
+      "correct": "A",
+      "explanation": "Detekcja.",
+      "code": "Uzupełnij macierz dla 6 zagrożeń z labu: warstwa, zabezpieczenie zapobiegawcze, źródło wykrycia, cecha wykrywająca."
+    },
+    {
+      "question": "Które źródło wykrywa SYN flood?",
+      "options": {
+        "A": "Tablica ARP",
+        "B": "NetFlow/liczniki serwera",
+        "C": "Resolver DNS",
+        "D": "Logi DHCP"
+      },
+      "correct": "B",
+      "explanation": "Źródła.",
+      "code": "Uzupełnij macierz dla 6 zagrożeń z labu: warstwa, zabezpieczenie zapobiegawcze, źródło wykrycia, cecha wykrywająca."
+    },
+    {
+      "question": "Ile fałszywych alarmów dała reguła naiwna?",
+      "options": {
+        "A": "8",
+        "B": "5",
+        "C": "7",
+        "D": "6"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Naiwny detektor beaconingu zgłosił: 10.20.0.100, 10.20.0.101, 10.20.0.102, 10.20.0.103, 10.20.0.104, 10.20.0.122, 10.20.0.80. Wyjaśnij, które to fałszywe alarmy i jak poprawić regułę."
+    },
+    {
+      "question": "Który warunek odrzucił aktualizacje?",
+      "options": {
+        "A": "Pora dnia",
+        "B": "Rozmiar pakietu",
+        "C": "Rzadki cel (tylko jedna stacja)",
+        "D": "Port 443"
+      },
+      "correct": "C",
+      "explanation": "Kontekst.",
+      "code": "Naiwny detektor beaconingu zgłosił: 10.20.0.100, 10.20.0.101, 10.20.0.102, 10.20.0.103, 10.20.0.104, 10.20.0.122, 10.20.0.80. Wyjaśnij, które to fałszywe alarmy i jak poprawić regułę."
+    },
+    {
+      "question": "Ile przepływów na sekundę w SYN flood?",
+      "options": {
+        "A": "334",
+        "B": "335",
+        "C": "333",
+        "D": "332"
+      },
+      "correct": "C",
+      "explanation": "Obliczenia.",
+      "code": "Policz w danych labu: SYN flood to 30000 przepływów w 90 s. Jakie to tempo na sekundę i dlaczego detektor patrzy na odsetek SYN bez ACK, a nie tylko na liczbę?"
+    },
+    {
+      "question": "Co odróżnia SYN flood od szczytu ruchu?",
+      "options": {
+        "A": "Brak dokończenia uzgodnienia TCP",
+        "B": "Pora dnia",
+        "C": "Port 443",
+        "D": "Rozmiar pakietów"
+      },
+      "correct": "A",
+      "explanation": "Detekcja.",
+      "code": "Policz w danych labu: SYN flood to 30000 przepływów w 90 s. Jakie to tempo na sekundę i dlaczego detektor patrzy na odsetek SYN bez ACK, a nie tylko na liczbę?"
+    },
+    {
+      "question": "Ile bajtów wyprowadzono?",
+      "options": {
+        "A": "14002",
+        "B": "14001",
+        "C": "13999",
+        "D": "14000"
+      },
+      "correct": "D",
+      "explanation": "Obliczenia.",
+      "code": "Przykład zapytania z tunelu: api.google.com. Oszacuj, ile danych wyprowadzono w 400 zapytaniach, jeśli etykieta to base32 z 35 bajtów."
+    },
+    {
+      "question": "Dlaczego tunel DNS omija zapory?",
+      "options": {
+        "A": "Bo jest szyfrowany TLS",
+        "B": "DNS jest zwykle dozwolony",
+        "C": "Bo używa portu 443",
+        "D": "Bo nie ma pakietów"
+      },
+      "correct": "B",
+      "explanation": "DNS.",
+      "code": "Przykład zapytania z tunelu: api.google.com. Oszacuj, ile danych wyprowadzono w 400 zapytaniach, jeśli etykieta to base32 z 35 bajtów."
+    },
+    {
+      "question": "Gdzie szukać śladu podsłuchu?",
+      "options": {
+        "A": "NetFlow",
+        "B": "Host (promisc) i konfiguracja przełącznika (SPAN)",
+        "C": "Logi aplikacji",
+        "D": "Resolver DNS"
+      },
+      "correct": "B",
+      "explanation": "Podsłuch.",
+      "code": "Podsłuch nie zostawił śladu w danych labu. Jak go wykrywać i jak się przed nim chronić?"
+    },
+    {
+      "question": "Najskuteczniejsza ochrona?",
+      "options": {
+        "A": "Duże MTU",
+        "B": "Szybszy przełącznik",
+        "C": "Więcej logów",
+        "D": "Szyfrowanie ruchu"
+      },
+      "correct": "D",
+      "explanation": "Ochrona.",
+      "code": "Podsłuch nie zostawił śladu w danych labu. Jak go wykrywać i jak się przed nim chronić?"
+    },
+    {
+      "question": "Które źródło dodać najpierw?",
+      "options": {
+        "A": "Pełny pcap wszędzie",
+        "B": "Logi drukarek",
+        "C": "Logi resolvera DNS",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Priorytety.",
+      "code": "Firma ma tylko zaporę z logami. Które zagrożenia z macierzy pozostają niewidoczne i jakie źródła dodać w pierwszej kolejności?"
+    },
+    {
+      "question": "Czy zapora widzi ARP spoofing w segmencie?",
+      "options": {
+        "A": "Nie",
+        "B": "Tylko w nocy",
+        "C": "Tak",
+        "D": "Tylko w IPv6"
+      },
+      "correct": "A",
+      "explanation": "Źródła.",
+      "code": "Firma ma tylko zaporę z logami. Które zagrożenia z macierzy pozostają niewidoczne i jakie źródła dodać w pierwszej kolejności?"
+    },
+    {
+      "question": "Gdzie wystawić Actuator?",
+      "options": {
+        "A": "Nigdzie nie wolno go używać",
+        "B": "Publicznie na 443",
+        "C": "Osobny port tylko wewnętrzny",
+        "D": "Na porcie 80"
+      },
+      "correct": "C",
+      "explanation": "Ekspozycja.",
+      "code": "Dla usługi Spring Boot wystawionej do internetu zaproponuj zabezpieczenie i źródło wykrycia dla każdej klasy zagrożenia."
+    },
+    {
+      "question": "Co ogranicza C2 z przejętej aplikacji?",
+      "options": {
+        "A": "Większy heap",
+        "B": "Egress filtering i proxy",
+        "C": "Więcej replik",
+        "D": "HTTP/2"
+      },
+      "correct": "B",
+      "explanation": "C2.",
+      "code": "Dla usługi Spring Boot wystawionej do internetu zaproponuj zabezpieczenie i źródło wykrycia dla każdej klasy zagrożenia."
+    },
+    {
+      "question": "Co sprawdzić, by wykluczyć legalną zmianę?",
+      "options": {
+        "A": "Pogodę",
+        "B": "Wersję JDK",
+        "C": "Rozmiar MTU",
+        "D": "Wymianę sprzętu / HA (VRRP)"
+      },
+      "correct": "D",
+      "explanation": "Weryfikacja.",
+      "code": "Ułóż playbook dla alertu „zmiana MAC bramy w tablicy ARP” (pierwsze 15 minut)."
+    },
+    {
+      "question": "Jak odciąć atakującego?",
+      "options": {
+        "A": "Wyłączyć port lub VLAN kwarantanny",
+        "B": "Zmienić DNS",
+        "C": "Wyłączyć TLS",
+        "D": "Zrestartować bramę"
+      },
+      "correct": "A",
+      "explanation": "Izolacja.",
+      "code": "Ułóż playbook dla alertu „zmiana MAC bramy w tablicy ARP” (pierwsze 15 minut)."
+    },
+    {
+      "question": "Ile różnych źródeł użyły detektory labu?",
+      "options": {
+        "A": "Co najmniej 3 (ARP, przepływy, DNS)",
+        "B": "1",
+        "C": "Tylko zapora",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Źródła.",
+      "code": "Dlaczego w labie każde zagrożenie wymagało innego źródła danych? Zaprojektuj minimalny zestaw źródeł pokrywający całą macierz."
+    },
+    {
+      "question": "Co wykrywa podsłuch?",
+      "options": {
+        "A": "Resolver",
+        "B": "Host/konfiguracja przełącznika",
+        "C": "NetFlow",
+        "D": "WAF"
+      },
+      "correct": "B",
+      "explanation": "Źródła.",
+      "code": "Dlaczego w labie każde zagrożenie wymagało innego źródła danych? Zaprojektuj minimalny zestaw źródeł pokrywający całą macierz."
+    },
+    {
+      "question": "Gdzie wolno uruchamiać symulacje ataków?",
+      "options": {
+        "A": "W internecie",
+        "B": "U sąsiada",
+        "C": "W izolowanym labie",
+        "D": "W sieci firmowej bez zgody"
+      },
+      "correct": "C",
+      "explanation": "Etyka.",
+      "code": "Zasady etyczne i prawne ćwiczeń z ataków sieciowych w tym rozdziale — sformułuj 5 reguł dla zespołu."
+    },
+    {
+      "question": "Co jest wymagane do testów produkcji?",
+      "options": {
+        "A": "Ustna zgoda kolegi",
+        "B": "Nic",
+        "C": "Wystarczy VPN",
+        "D": "Pisemna zgoda i zakres"
+      },
+      "correct": "D",
+      "explanation": "Etyka.",
+      "code": "Zasady etyczne i prawne ćwiczeń z ataków sieciowych w tym rozdziale — sformułuj 5 reguł dla zespołu."
+    }
+  ]
 }
