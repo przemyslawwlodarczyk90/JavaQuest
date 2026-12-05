@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "MAC: gdy nawet root dostaje „odmowa dostępu”",
+      "body": "Uprawnienia rwx, sudo i capabilities (19/01) to kontrola uznaniowa (DAC): właściciel decyduje, a root omija prawie wszystko. Obowiązkowa kontrola dostępu (MAC) dodaje drugą warstwę, której nie zmieni ani właściciel pliku, ani root w aplikacji: politykę ładowaną do jądra przez moduł bezpieczeństwa (LSM) — SELinux (RHEL, Fedora, Android), AppArmor (Ubuntu, Debian, SUSE), Landlock (sandbox, który proces nakłada sam na siebie), a także Smack, TOMOYO, BPF LSM. W labie usługa Java działa jako root: bez MAC przejęta aplikacja czyta /etc/shadow, pisze do cron i katalogu kodu, uruchamia powłokę (6/6 akcji); ta sama usługa pod Landlockiem dostaje 4 odmowy, a potrzebne operacje (konfiguracja, katalog danych) działają. Do tego profil AppArmor sprawdzony kompilatorem i lekcja z audit2allow, czemu „naprawianie” odmów SELinux jest pułapką.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "DAC vs MAC i moduły LSM",
+      "body": "DAC (Discretionary Access Control): właściciel ustala prawa (chmod, ACL), procesy dziedziczą tożsamość użytkownika, root (CAP_DAC_OVERRIDE) omija sprawdzenia. MAC (Mandatory Access Control): administrator polityki ustala reguły w jądrze, nikt w systemie (także root bez uprawnień do zmiany polityki) ich nie obejdzie; dostęp wymaga zgody DAC I MAC. LSM (Linux Security Modules) to hooki w jądrze (security_file_open, security_bprm_check…) wywoływane przy operacjach. SELinux: etykiety (konteksty user:role:type:level) na procesach i plikach, reguły typu allow domena_t typ_t:klasa uprawnienia — type enforcement. AppArmor: profile przypisane do ścieżek programów, reguły na ścieżkach plików, sieć i capabilities. Landlock (od 5.13): nieuprzywilejowany sandbox — proces sam ogranicza sobie dostęp do systemu plików (od ABI 4 także porty TCP), nieodwracalnie. W jądrze labu aktywne LSM to: capability, landlock, yama, safesetid, selinux (bez polityki); AppArmor wkompilowany, ale wyłączony (enabled=N).",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Klucz i przepustka w biurowcu",
+      "body": "DAC to klucze do pokoi: właściciel pokoju dorabia klucze komu chce, a woźny (root) ma klucz generalny. MAC to dodatkowo ochrona przy każdych drzwiach z listą od dyrekcji: „kurier (proces aplikacji) może wejść tylko do recepcji i magazynu przesyłek” — nawet jeśli ktoś da kurierowi klucz generalny, ochrona go nie wpuści do archiwum kadr (/etc/shadow). SELinux sprawdza naklejki na drzwiach i identyfikatorze (etykiety), AppArmor — listę adresów pokoi przypisaną do osoby (ścieżki), a Landlock to kurier, który przed wejściem sam podpisuje oświadczenie „nie wejdę nigdzie poza recepcją i magazynem” — i od tej chwili nie może go odwołać.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: ta sama aplikacja, ten sam root — bez MAC i z Landlockiem",
+      "body": "Usługa Java (uid 0) z punktami /read, /write, /exec symulującymi działania po RCE:\nodczyt application.properties  bez MAC: OK spring.datasource.password=Sup3rTajne!      | Landlock: OK spring.datasource.password=Sup3rTajne!\nodczyt /etc/shadow             bez MAC: OK root:***                                    | Landlock: DENIED: AccessDeniedException: /etc/shadow\nzapis /var/lib/app/data.txt    bez MAC: OK zapisano                                    | Landlock: OK zapisano\nzapis /etc/cron.d/backdoor     bez MAC: OK zapisano                                    | Landlock: DENIED: AccessDeniedException: /etc/cron.d/backdoor\nzapis /opt/app/evil.jar        bez MAC: OK zapisano                                    | Landlock: DENIED: AccessDeniedException: /opt/app/evil.jar\nuruchomienie /bin/sh           bez MAC: OK uid=0(root) gid=0(root) groups=0(root) (exit 0) | Landlock: DENIED: IOException: Cannot run program \"/bin/sh\": error=13, Permissio…\n\nStan procesu pod Landlockiem: Uid: 0 0 0 0, NoNewPrivs: 1 — root, ale z no_new_privs i polityką, której nie może zdjąć. Pliki po próbach: brak /etc/cron.d/backdoor; brak /opt/app/evil.jar; /var/lib/app/data.txt.",
+      "code": null,
+      "image": "netsec/ns19-07-1.svg",
+      "imageAlt": "Lab: root w aplikacji bez MAC i z Landlockiem. Bez MAC (DAC): root czyta /etc/shadow: pisze cron i JAR: uruchamia /bin/sh. Landlock: shadow: AccessDenied: cron, JAR: AccessDenied: sh: error=13. Działa nadal: application.properties: /var/lib/app: Uid 0, NoNewPrivs 1. MAC ogranicza nawet roota — 4 z 6 akcji ataku zablokowane."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Landlock: reguły sandboxa usługi Java",
+      "body": "sandbox.c tworzy ruleset (obsługiwane prawa: odczyt, zapis, tworzenie, usuwanie, wykonanie, refer, truncate), dodaje reguły „pod ścieżką”, ustawia no_new_privs i landlock_restrict_self, potem execvp.",
+      "code": "sandbox \\\n  --exec /usr/lib/jvm /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 \\\n  --ro /usr /lib /lib64 /opt/app /proc /sys /dev/urandom /dev/random /etc/java-17-openjdk /etc/ssl /etc/passwd /etc/group /etc/nsswitch.conf /etc/hosts /etc/host.conf /etc/resolv.conf /etc/localtime /etc/ld.so.cache \\\n  --rw /var/lib/app /dev/null \\\n  -- java -XX:-UsePerfData -Djava.io.tmpdir=/var/lib/app/tmp /opt/app/MacApp.java\n\n# --exec: JDK i loader ld-linux (execve ELF wymaga wykonania interpretera!)\n# --ro:   biblioteki, kod aplikacji, wybrane pliki /etc (bez shadow, sudoers, cron)\n# --rw:   tylko katalog danych i /dev/null\n# stderr: sandbox: Landlock ABI 3 aktywny",
+      "image": "netsec/ns19-07-2.svg",
+      "imageAlt": "Trzy modele MAC. SELinux: etykiety, typy: allow domena typ:klasa: booleany, permissive. AppArmor: profil na ścieżce: pliki, sieć, capability: complain / enforce. Landlock: proces sam siebie: ruleset → restrict_self: ABI wg jądra (lab: 3). Wybór zależy od dystrybucji; Landlock działa wszędzie, gdzie jest w jądrze."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "AppArmor: profil usługi Spring Boot",
+      "body": "Profil przypisany do ścieżki programu; abstrakcje (base, nameservice, ssl_certs) dają typowe uprawnienia. Lab kompiluje go apparmor_parser -Q (bez ładowania — AppArmor wyłączony w jądrze WSL2): rc=0, 25 reguł. Ten sam profil z usuniętym przecinkiem: at line 28: syntax error, unexpected TOK_ID, expecting TOK_END_OF_RULE.",
+      "code": "abi <abi/3.0>,\ninclude <tunables/global>\n\nprofile orders-app /usr/lib/jvm/java-17-openjdk-amd64/bin/java flags=(attach_disconnected) {\n  include <abstractions/base>\n  include <abstractions/nameservice>\n  include <abstractions/ssl_certs>\n\n  # JVM: biblioteki i konfiguracja JDK\n  /usr/lib/jvm/java-17-openjdk-amd64/** mr,\n  /usr/lib/jvm/java-17-openjdk-amd64/bin/java mrix,\n  /etc/java-17-openjdk/** r,\n  @{PROC}/@{pid}/** r,\n  /sys/fs/cgroup/** r,\n  /sys/devices/system/cpu/** r,\n\n  # aplikacja: kod tylko do odczytu, dane i logi do zapisu\n  /opt/app/ r,\n  /opt/app/** r,\n  /var/lib/app/ rw,\n  /var/lib/app/** rwk,\n  /var/log/app/** w,\n\n  # sieć: tylko TCP/UDP po IPv4/IPv6 (bez raw, bez netlink)\n  network inet stream,\n  network inet6 stream,\n  network inet dgram,\n  network inet6 dgram,\n  capability net_bind_service,\n\n  # jawne odmowy (zapisywane w logu nawet w trybie enforce)\n  deny /etc/shadow r,\n  deny /etc/sudoers rw,\n  deny /etc/sudoers.d/** rw,\n  deny /etc/cron.d/** w,\n  deny /root/** rw,\n  deny /{,usr/}bin/{,ba,da}sh x,\n  deny /usr/bin/{curl,wget,nc} x,\n  deny capability sys_admin,\n  deny capability sys_ptrace,\n}\n"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wdrażanie profilu MAC dla usługi krok po kroku",
+      "body": "1. Sprawdź, co jest aktywne: aa-status / sestatus / cat /sys/kernel/security/lsm.\n2. Zacznij od trybu uczenia: AppArmor complain (aa-complain), SELinux permissive dla domeny (semanage permissive -a domena_t) — odmowy są logowane, nie blokowane.\n3. Uruchom pełny scenariusz aplikacji: start, wszystkie funkcje, zadania okresowe, zamknięcie, aktualizację.\n4. Zbierz odmowy (journal/audit.log: apparmor=\"DENIED\", type=AVC) i PRZEJRZYJ je: aa-logprof / audit2why — każda reguła to decyzja, nie formalność.\n5. Dla SELinux najpierw szukaj boolean (setsebool) lub poprawnej etykiety (semanage fcontext + restorecon, semanage port), dopiero potem własny moduł z minimalnymi regułami.\n6. Przełącz na enforce (aa-enforce / usunięcie permissive), testy regresji.\n7. Monitoruj odmowy w SIEM — odmowa w produkcji to albo błąd profilu, albo atak (np. RCE próbujące uruchomić powłokę).\n8. Wersjonuj profile w repozytorium razem z aplikacją (zmiana ścieżek w aplikacji = zmiana profilu).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "SELinux: konteksty, typy, booleany, tryby",
+      "body": "Każdy proces i plik ma kontekst, np. system_u:system_r:httpd_t:s0 (proces serwera WWW) i system_u:object_r:shadow_t:s0 (/etc/shadow). Polityka type enforcement mówi, które domeny (typy procesów) mogą wykonywać jakie operacje na typach obiektów: allow httpd_t httpd_sys_content_t:file read. Przejścia domen (type_transition) nadają nowym procesom właściwą domenę. Booleany (getsebool/setsebool) włączają opcjonalne fragmenty polityki, np. httpd_can_network_connect. Tryby: enforcing (blokuje i loguje), permissive (tylko loguje; także per domena), disabled. Etykiety plików: ls -Z, chcon (tymczasowo), semanage fcontext + restorecon (trwale); porty: semanage port. Ważne dla Javy: w RHEL własna usługa Spring Boot uruchomiona przez systemd bez własnej polityki działa w domenie unconfined_service_t — SELinux jej praktycznie nie ogranicza. Tomcat z pakietu ma tomcat_t; dla własnej aplikacji: sepolicy generate --init /usr/bin/java… tworzy szkielet modułu.",
+      "code": null,
+      "image": "netsec/ns19-07-3.svg",
+      "imageAlt": "SELinux: odmowa to sygnał, nie usterka. Odmowy AVC z ataku: execute bash: name_connect 4444: read shadow, write cron. audit2why: boolean dla połączenia: Missing TE rule: „allowed by policy” dla bash. audit2allow (ślepo): allow shadow_t read: allow cron write: = legalizacja ataku. Najpierw zrozum, potem etykieta/boolean — albo incydent."
+    },
+    {
+      "type": "USAGE",
+      "heading": "audit2why i audit2allow — narzędzia, nie wyrocznie",
+      "body": "audit2why wyjaśnia przyczynę odmowy, audit2allow generuje reguły pozwalające na odmówione operacje. Lab przepuszcza przez nie 4 odmowy AVC z próby ataku przejętej aplikacji (domena httpd_t): uruchomienie bash, połączenie na port 4444, odczyt /etc/shadow, zapis do /etc/cron.d. audit2why: połączenie — „One of the following booleans was set incorrectly” (httpd_can_network_connect); shadow i cron — „Missing type enforcement (TE) allow rule”. audit2allow bez wahania generuje: allow httpd_t shadow_t:file read; allow httpd_t system_cron_spool_t:dir write; allow httpd_t unreserved_port_t:tcp_socket name_connect — czyli dokładnie to, czego potrzebuje atakujący. Wniosek: odmowa SELinux to często SYGNAŁ ATAKU, a ślepe audit2allow -M fix && semodule -i fix.pp legalizuje włamanie.",
+      "code": null,
+      "image": "netsec/ns19-07-4.svg",
+      "imageAlt": "Wdrażanie profilu MAC. Uczenie: complain / permissive: pełny scenariusz: zbieranie odmów. Przegląd: aa-logprof / audit2why: etykiety, booleany: wąskie reguły. Egzekwowanie: enforce: testy regresji: odmowy → SIEM. Nigdy setenforce 0 ani /** rwix „żeby działało”."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki MAC",
+      "body": "setenforce 0 / wyłączenie AppArmor „bo aplikacja nie działa” — najczęstszy błąd, likwiduje całą warstwę. Ślepe audit2allow/aa-logprof bez czytania — w labie wygenerowało dostęp do shadow i cron. Etykiety po skopiowaniu plików (cp/mv zachowuje kontekst źródła, nowe pliki dziedziczą katalog) — „działało na teście, nie działa na produkcji”: restorecon. Profil AppArmor na ścieżkę, a aplikacja uruchamiana inną ścieżką (symlink /usr/bin/java → profil nie przypisany) lub z innego JDK. Zbyt szerokie reguły (/** rwix) — profil tylko z nazwy. Brak monitorowania odmów — blokada działa, ale nikt nie wie o próbie ataku. Landlock: brak prawa execute dla interpretera ld-linux blokuje start każdego programu dynamicznego (w labie pierwsze uruchomienie skończyło się „execvp: Permission denied”); ABI zależy od jądra (6.6 → ABI 3, bez reguł sieciowych). Kontenery: profile AppArmor/SELinux kontenerów (docker-default, container_t) chronią hosta przed kontenerem, nie aplikację w kontenerze przed atakującym — potrzebny profil aplikacji.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "MAC dla aplikacji Java: co realnie wdrożyć",
+      "body": "Na Ubuntu/Debian: profil AppArmor dla usługi (jak w labie) — kod tylko do odczytu, zapis tylko do katalogów danych i logów, sieć inet stream, deny dla powłok, curl/wget, shadow, sudoers, cron; w trybie complain przez tydzień, potem enforce. Na RHEL: własna domena (sepolicy generate --init), etykiety katalogów (semanage fcontext -a -t app_var_lib_t \"/var/lib/app(/.*)?\"), port (semanage port -a -t http_port_t -p tcp 8080) i booleany zamiast allow. W Kubernetesie: securityContext.appArmorProfile (K8s ≥ 1.30) / seLinuxOptions, a dla wszystkich: seccompProfile RuntimeDefault, readOnlyRootFilesystem, brak powłoki w obrazie. Landlock z poziomu Javy: JVM nie ma natywnego API, ale proces startowy (wrapper jak sandbox.c, systemd z przyszłymi opcjami, narzędzia typu landrun) może nałożyć sandbox przed exec JVM — w labie wystarczyło 3 linie reguł. Ograniczenie powłoki dodatkowo blokuje ProcessBuilder (w labie: error=13).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "„Naprawy”, które legalizują atak",
+      "body": "Typowe reakcje na odmowę MAC — wszystkie złe.",
+      "code": "# 1) wyłączenie całej warstwy\nsetenforce 0                 # SELinux permissive dla całego systemu\nsystemctl disable apparmor   # albo aa-disable dla profilu\n\n# 2) ślepe audit2allow na odmowach z ataku (wynik labu):\naudit2allow -i avc.log -M fix && semodule -i fix.pp\nallow httpd_t shadow_t:file read;\nallow httpd_t shell_exec_t:file execute;\nallow httpd_t system_cron_spool_t:dir write;\nallow httpd_t unreserved_port_t:tcp_socket name_connect;\n\n# 3) profil bez ograniczeń\nprofile app /usr/bin/java {\n  /** rwix,\n  network,\n  capability,\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Właściwa reakcja na odmowę",
+      "body": "Najpierw zrozum (audit2why), potem wybierz najwęższe rozwiązanie albo uznaj odmowę za incydent.",
+      "code": "audit2why -i avc.log            # przyczyna każdej odmowy\n# name_connect do 4444 → boolean httpd_can_network_connect — ale aplikacja NIE łączy się z 4444 → incydent\n# read shadow_t, write system_cron_spool_t → aplikacja nie ma powodu → incydent, NIE allow\n\n# legalna potrzeba (np. katalog danych):\nsemanage fcontext -a -t httpd_sys_rw_content_t \"/var/lib/app(/.*)?\"\nrestorecon -Rv /var/lib/app\nsemanage port -a -t http_port_t -p tcp 8080\n\n# AppArmor: complain → aa-logprof (przegląd każdej propozycji) → enforce\naa-complain /etc/apparmor.d/opt.app.orders\naa-logprof\naa-enforce /etc/apparmor.d/opt.app.orders"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "DAC (właściciel, root omija) vs MAC (polityka w jądrze, root też podlega); LSM: SELinux (etykiety, type enforcement, booleany, enforcing/permissive), AppArmor (profile na ścieżkach, complain/enforce), Landlock (sandbox nakładany przez proces, ABI wg jądra), Yama, BPF LSM. Lab: usługa Java jako root — bez MAC 6/6 akcji ataku się udaje, pod Landlockiem 4 odmowy (shadow, cron, katalog kodu, powłoka — error=13), legalne operacje działają; profil AppArmor kompiluje się (25 reguł), błąd składni wykrywa parser; audit2allow na odmowach z ataku generuje allow dla shadow i cron — dlatego najpierw audit2why, booleany i etykiety, a odmowy monitoruj jako sygnał ataku. Dla Javy w RHEL: bez własnej polityki usługa działa jako unconfined_service_t. Egzaminy: Security+ (MAC, hardening), RHCSA (SELinux), CySA+.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Root w aplikacji czyta /etc/shadow — przygotuj analizę i test poprawki.\nBez MAC: OK root:***.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: bez MAC.",
+      "solution": "Wniosek: DAC nie chroni przed rootem.\nSprawdzenie: Uprawnienia procesu, aktywne LSM.\nOdbiór: MAC (profil/Landlock) + usługa nie jako root.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod Landlockiem: AccessDeniedException /etc/shadow — przygotuj analizę i test poprawki.\nTen sam root, DENIED: AccessDeniedException: /etc/shadow.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Landlock.",
+      "solution": "Wniosek: Polityka MAC zablokowała odczyt.\nSprawdzenie: Reguły sandboxa (brak /etc/shadow w --ro).\nOdbiór: Utrzymać, monitorować odmowy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cannot run program /bin/sh: error=13 — przygotuj analizę i test poprawki.\nProcessBuilder zwraca Permission denied.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: exec.",
+      "solution": "Wniosek: Brak prawa execute dla powłoki.\nSprawdzenie: Czy aplikacja legalnie uruchamia programy.\nOdbiór: Dla usług bez potrzeby — utrzymać blokadę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "execvp: Permission denied przy starcie sandboxa — przygotuj analizę i test poprawki.\nJava nie wystartowała pod Landlockiem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: pułapka.",
+      "solution": "Wniosek: Brak execute dla interpretera ld-linux.\nSprawdzenie: Ścieżki interpretera ELF.\nOdbiór: --exec dla ld-linux-x86-64.so.2.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapis do /opt/app odrzucony — przygotuj analizę i test poprawki.\nw_code: AccessDenied.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: w_code.",
+      "solution": "Wniosek: Kod aplikacji tylko do odczytu.\nSprawdzenie: Reguły --ro dla katalogu kodu.\nOdbiór: Utrzymać — chroni przed podmianą JAR.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja nie startuje po włączeniu profilu AppArmor — przygotuj analizę i test poprawki.\napparmor=\"DENIED\" operation=\"open\" name=\"/etc/java-17-openjdk/…\".",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AppArmor.",
+      "solution": "Wniosek: Profil nie obejmuje konfiguracji JDK.\nSprawdzenie: Log odmów, aa-logprof.\nOdbiór: Dodać brakującą regułę po przeglądzie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Parser odrzuca profil — przygotuj analizę i test poprawki.\nsyntax error, unexpected TOK_ID.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: parser.",
+      "solution": "Wniosek: Błąd składni (brak przecinka).\nSprawdzenie: apparmor_parser -Q -T -K.\nOdbiór: Walidacja profilu w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "AVC: httpd_t name_connect do 4444 — przygotuj analizę i test poprawki.\naudit2why: boolean httpd_can_network_connect.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: SELinux.",
+      "solution": "Wniosek: Próba połączenia z nietypowym portem.\nSprawdzenie: Czy aplikacja ma się tam łączyć.\nOdbiór: Nie włączać booleana — badać jako incydent.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "AVC: httpd_t read shadow_t — przygotuj analizę i test poprawki.\naudit2why: Missing TE allow rule.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: SELinux.",
+      "solution": "Wniosek: Aplikacja próbuje czytać hashe haseł.\nSprawdzenie: Proces, żądanie, czas.\nOdbiór: Incydent — nie dodawać allow.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Administrator wykonał audit2allow -M fix — przygotuj analizę i test poprawki.\nPo module aplikacja „działa”, odmów brak.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: blindfix.",
+      "solution": "Wniosek: Polityka zalegalizowała atak.\nSprawdzenie: Treść .te modułu.\nOdbiór: Usunąć moduł, dochodzenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "setenforce 0 na produkcji — przygotuj analizę i test poprawki.\nSELinux permissive od tygodni.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Wyłączona warstwa MAC.\nSprawdzenie: sestatus, historia zmian.\nOdbiór: Przywrócić enforcing, naprawić przyczynę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pliki po mv mają złą etykietę — przygotuj analizę i test poprawki.\nAplikacja nie czyta plików skopiowanych z /home.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SELinux.",
+      "solution": "Wniosek: Kontekst zachowany z katalogu źródłowego.\nSprawdzenie: ls -Z.\nOdbiór: restorecon / semanage fcontext.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Spring Boot w RHEL bez ograniczeń — przygotuj analizę i test poprawki.\nps -Z: unconfined_service_t.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Brak polityki dla własnej usługi.\nSprawdzenie: Kontekst procesu.\nOdbiór: sepolicy generate --init, własna domena.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Port 8080 odrzucony przez SELinux — przygotuj analizę i test poprawki.\nname_bind denied dla nietypowego portu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SELinux.",
+      "solution": "Wniosek: Port bez etykiety dla domeny.\nSprawdzenie: semanage port -l.\nOdbiór: semanage port -a -t http_port_t -p tcp 8080.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Profil przypisany do /usr/bin/java nie działa — przygotuj analizę i test poprawki.\nUsługa uruchamiana z /opt/jdk/bin/java.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. AppArmor.",
+      "solution": "Wniosek: Profil AppArmor dopasowany do ścieżki.\nSprawdzenie: aa-status, ścieżka procesu.\nOdbiór: Profil dla faktycznej ścieżki lub nazwanego profilu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Landlock nie ogranicza sieci — przygotuj analizę i test poprawki.\nAplikacja łączy się z dowolnym portem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Landlock.",
+      "solution": "Wniosek: ABI 3 (jądro 6.6) bez reguł TCP.\nSprawdzenie: Wersja ABI.\nOdbiór: Jądro ≥ 6.7 (ABI 4) lub zapora/NetworkPolicy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontener z docker-default też czyta pliki aplikacji — przygotuj analizę i test poprawki.\nProfil kontenera nie chroni sekretów aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontenery.",
+      "solution": "Wniosek: docker-default chroni hosta, nie aplikację.\nSprawdzenie: Profil kontenera.\nOdbiór: Własny profil aplikacji, readOnlyRootFilesystem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odmowy MAC nikt nie widzi — przygotuj analizę i test poprawki.\nLogi AVC/apparmor tylko lokalnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Monitoring.",
+      "solution": "Wniosek: Brak monitorowania odmów.\nSprawdzenie: Przekazywanie audit/journal.\nOdbiór: Odmowy do SIEM, alert na nietypowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Profil z /** rwix — przygotuj analizę i test poprawki.\nProfil formalnie istnieje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Brak realnego ograniczenia.\nSprawdzenie: Przegląd reguł.\nOdbiór: Zasada najmniejszych uprawnień.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wdrożenie profilu zablokowało produkcję — przygotuj analizę i test poprawki.\nNowy profil od razu w enforce.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wdrożenie.",
+      "solution": "Wniosek: Brak fazy complain/permissive.\nSprawdzenie: Plan wdrożenia.\nOdbiór: Complain → przegląd → enforce.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Porównanie z labu:\nodczyt application.properties  bez MAC: OK spring.datasource.password=Sup3rTajne!      | Landlock: OK spring.datasource.password=Sup3rTajne!\nodczyt /etc/shadow             bez MAC: OK root:***                                    | Landlock: DENIED: AccessDeniedException: /etc/shadow\nzapis /var/lib/app/data.txt    bez MAC: OK zapisano                                    | Landlock: OK zapisano\nzapis /etc/cron.d/backdoor     bez MAC: OK zapisano                                    | Landlock: DENIED: AccessDeniedException: /etc/cron.d/backdoor\nzapis /opt/app/evil.jar        bez MAC: OK zapisano                                    | Landlock: DENIED: AccessDeniedException: /opt/app/evil.jar\nuruchomienie /bin/sh           bez MAC: OK uid=0(root) gid=0(root) groups=0(root) (exit 0) | Landlock: DENIED: IOException: Cannot run program \"/bin/sh\": error=13, Permissio…\nWyjaśnij, które akcje i dlaczego zostały dozwolone, a które zablokowane, choć proces działał jako root.",
+      "hint": "DAC vs MAC, reguły --ro/--rw/--exec.",
+      "solution": "Bez MAC decyduje DAC, a root ma CAP_DAC_OVERRIDE — wszystkie 6 akcji się udało. Landlock to MAC: dostęp wymaga reguły, niezależnie od uid. Dozwolone: odczyt /opt/app (reguła --ro /opt/app), zapis /var/lib/app (--rw). Zablokowane: /etc/shadow (w --ro są tylko wybrane pliki /etc), /etc/cron.d (brak reguły zapisu), /opt/app/evil.jar (katalog kodu tylko --ro), /bin/sh (--exec tylko JDK i ld-linux). Proces: Uid 0, NoNewPrivs 1 — root bez możliwości zdjęcia polityki."
+    },
+    {
+      "prompt": "Odmowy AVC z labu przepuszczone przez audit2why dały m.in.:\nWas caused by:\nPossible mismatch between current in-memory boolean settings vs. permanent ones.\nWas caused by:\nOne of the following booleans was set incorrectly.\n# setsebool -P httpd_can_network_connect 1\n# setsebool -P allow_ypbind 1\nZaproponuj właściwą reakcję na każdą z 4 odmów.",
+      "hint": "Czy aplikacja ma legalną potrzebę?",
+      "solution": "1) execute shell_exec_t (bash) — usługa nie potrzebuje powłoki → sygnał RCE, incydent (w polityce Debiana to nawet dozwolone — audit2why: „would be allowed by active policy” — sama polityka bywa zbyt luźna). 2) name_connect do 4444 — boolean httpd_can_network_connect otworzyłby WSZYSTKIE połączenia; aplikacja łączy się tylko z bazą → nie włączać, badać cel 4444 (C2?). 3) read shadow_t — brak powodu → incydent. 4) write system_cron_spool_t — próba trwałości → incydent. Żadna z odmów nie powinna zostać „naprawiona” regułą allow."
+    },
+    {
+      "prompt": "Moduł wygenerowany przez audit2allow -M blindfix z odmów ataku:\nallow httpd_t shadow_t:file read;\nallow httpd_t shell_exec_t:file execute;\nallow httpd_t system_cron_spool_t:dir write;\nallow httpd_t unreserved_port_t:tcp_socket name_connect;\nOceń skutki wgrania go (semodule -i) i opisz poprawny proces obsługi odmów.",
+      "hint": "Co uzyskuje atakujący.",
+      "solution": "Moduł daje domenie aplikacji (httpd_t) odczyt hashy haseł, zapis do katalogu cron (trwałość), połączenia z dowolnym nieuprzywilejowanym portem (C2) i wykonanie powłoki — dokładnie łańcuch ataku. Wgranie = legalizacja włamania i utrata warstwy MAC dla tej domeny. Proces: audit2why dla każdej odmowy → czy aplikacja ma legalną potrzebę (dokumentacja, kod) → jeśli tak: etykieta (semanage fcontext/port) lub boolean o najwęższym zakresie → dopiero wyjątkowo minimalny moduł z przeglądem; jeśli nie: incydent, a odmowa jest dowodem."
+    },
+    {
+      "prompt": "Napisz minimalny profil AppArmor dla usługi Spring Boot uruchamianej z /usr/lib/jvm/java-21-openjdk-amd64/bin/java, z kodem w /opt/app, danymi w /var/lib/app, logami w /var/log/app, portem 8443.",
+      "hint": "Abstrakcje, mr/r/rw, network, capability, deny.",
+      "solution": "abi <abi/3.0>,\ninclude <tunables/global>\nprofile orders-app /usr/lib/jvm/java-21-openjdk-amd64/bin/java {\n  include <abstractions/base>\n  include <abstractions/nameservice>\n  include <abstractions/ssl_certs>\n  /usr/lib/jvm/java-21-openjdk-amd64/** mr,\n  /etc/java-21-openjdk/** r,\n  @{PROC}/@{pid}/** r,\n  /sys/fs/cgroup/** r,\n  /opt/app/** r,\n  /var/lib/app/** rwk,\n  /var/log/app/** w,\n  network inet stream, network inet6 stream,\n  deny /etc/shadow r, deny /{,usr/}bin/{,ba,da}sh x, deny /etc/cron.d/** w,\n}\n(port 8443 > 1024 — bez capability net_bind_service). Walidacja: apparmor_parser -Q -T -K (w labie: 25 reguł, rc=0), wdrożenie: complain → aa-logprof → enforce."
+    },
+    {
+      "prompt": "Pierwsze uruchomienie Javy pod Landlockiem zakończyło się „execvp: Permission denied”, mimo reguły --exec /usr/lib/jvm. Wyjaśnij przyczynę i jak diagnozować podobne problemy.",
+      "hint": "Program dynamiczny, PT_INTERP.",
+      "solution": "Plik ELF z dynamicznym łączeniem ma sekcję PT_INTERP wskazującą loader (/lib64/ld-linux-x86-64.so.2 → /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2). execve otwiera do wykonania i program, i interpreter — Landlock sprawdza prawo EXECUTE dla obu. Brak reguły dla loadera = odmowa execve. Diagnoza: readelf -l program | grep interpreter, strace -f (który open/execve zwraca EACCES), dopisywanie reguł po jednej; dla skryptów — interpreter z #! też wymaga execute."
+    },
+    {
+      "prompt": "Usługa Spring Boot na RHEL 9 działa jako unconfined_service_t. Zaplanuj objęcie jej SELinuxem bez przestoju.",
+      "hint": "sepolicy generate, permissive per domena, etykiety, booleany.",
+      "solution": "1) sepolicy generate --init /opt/app/start.sh (lub ścieżka java) → moduł orders.te/.fc/.if z domeną orders_t i typami plików. 2) Etykiety: semanage fcontext dla /opt/app (orders_exec_t, tylko odczyt), /var/lib/app (orders_var_lib_t), /var/log/app; restorecon -Rv. 3) Port: semanage port -a -t orders_port_t -p tcp 8443 (jeśli własny typ) lub istniejący. 4) Moduł w trybie permissive dla domeny (semanage permissive -a orders_t), pełny scenariusz, przegląd AVC (audit2why, nie ślepe allow). 5) Usunięcie permissive → enforcing dla domeny, testy, monitoring odmów w SIEM. 6) Moduł i etykiety w repozytorium i w roli Ansible."
+    },
+    {
+      "prompt": "Porównaj SELinux, AppArmor i Landlock dla zespołu, który wdraża aplikacje Java na Ubuntu i RHEL oraz w Kubernetesie.",
+      "hint": "Model, kto definiuje, gdzie dostępny, trudność.",
+      "solution": "SELinux: etykiety i type enforcement, polityka systemowa (RHEL/Fedora domyślnie enforcing), najsilniejszy i najbardziej złożony; w K8s seLinuxOptions, container_t z MCS izoluje kontenery. AppArmor: profile ścieżkowe, prostsze w pisaniu (Ubuntu/Debian/SUSE), aa-logprof; w K8s appArmorProfile; wyłączony w jądrze WSL2 labu. Landlock: aplikacja/wrapper sam ogranicza siebie, bez roota i bez administratora polityki, warstwa „defense in depth” niezależna od dystrybucji, ABI zależy od jądra (w labie 3 — tylko system plików). Rekomendacja: polityka systemowa zgodna z dystrybucją + seccomp RuntimeDefault + readOnlyRootFilesystem; Landlock jako dodatkowy sandbox procesu tam, gdzie brak profilu."
+    },
+    {
+      "prompt": "Zaprojektuj monitorowanie odmów MAC w SIEM: źródła, pola, reguły alertów.",
+      "hint": "audit.log AVC, apparmor=\"DENIED\", journal.",
+      "solution": "Źródła: /var/log/audit/audit.log (type=AVC — SELinux; type=AVC/APPARMOR z apparmor=\"DENIED\"), journal/kern.log (AppArmor), Landlock — błędy EACCES widoczne w logach aplikacji (i od jądra 6.15 audyt Landlock). Pola: domena/profil, operacja (read/write/execute/name_connect), obiekt (ścieżka/typ/port), proces (comm/exe/pid). Reguły: wysoka ważność dla odmów execute powłok i narzędzi (sh, bash, curl, wget, nc) przez domeny usług, odczytu shadow_t/sekretów, zapisu do cron/systemd, name_connect do nietypowych portów; średnia — nowe typy odmów po wdrożeniu (błąd profilu); korelacja z alertami Falco (19/04) i auditd (19/03). Odmowa ataku = dowód, że MAC zadziałał — i że trzeba szukać wektora wejścia."
+    },
+    {
+      "prompt": "Aplikacja Java ma legalnie generować PDF przez zewnętrzny program /usr/bin/wkhtmltopdf. Jak pogodzić to z blokadą uruchamiania programów (Landlock z labu, AppArmor, SELinux)?",
+      "hint": "Wąski wyjątek, ścieżka, osobny profil.",
+      "solution": "Landlock: dodaj --exec tylko dla /usr/bin/wkhtmltopdf (i jego interpretera/bibliotek) — /bin/sh nadal zablokowany, więc ProcessBuilder musi wywoływać program bezpośrednio (bez sh -c) z listą argumentów. AppArmor: w profilu aplikacji /usr/bin/wkhtmltopdf Px (przejście do osobnego, ciasnego profilu programu) zamiast ix; deny dla powłok zostaje. SELinux: przejście domeny do typu programu (domain_auto_trans) lub osobna domena dla konwertera. Dodatkowo: walidacja danych wejściowych, timeout, osobne konto/kontener dla konwersji. Wyjątek dokumentuje legalną potrzebę."
+    },
+    {
+      "prompt": "Po wdrożeniu profilu AppArmor usługa przestała działać w produkcji. Opisz bezpieczny plan naprawy bez wyłączania ochrony.",
+      "hint": "complain dla profilu, logi, przegląd.",
+      "solution": "1) Przełącz TYLKO ten profil na complain (aa-complain /etc/apparmor.d/opt.app.orders) — usługa działa, odmowy dalej logowane. 2) Zbierz odmowy (journalctl -k | grep apparmor, audit.log) z realnego ruchu. 3) aa-logprof — przegląd każdej propozycji: legalne ścieżki dopisz wąsko (np. konkretny katalog, nie /**), podejrzane (powłoka, sekrety) odrzuć i zbadaj. 4) Test w stagingu z pełnym scenariuszem. 5) aa-enforce. 6) Retrospektywa: wdrażanie profili zawsze przez complain i testy, profil w repozytorium z aplikacją. Nie: aa-disable, usuwanie profilu, /** rwix."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Root w aplikacji czyta /etc/shadow — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak execute dla interpretera ld-linux",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "Brak prawa execute dla powłoki",
+        "D": "DAC nie chroni przed rootem"
+      },
+      "correct": "D",
+      "explanation": "Lab: bez MAC.",
+      "code": "Bez MAC: OK root:***."
+    },
+    {
+      "question": "Root w aplikacji czyta /etc/shadow — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia procesu, aktywne LSM",
+        "B": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "C": "Czy aplikacja legalnie uruchamia programy",
+        "D": "Ścieżki interpretera ELF"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: bez MAC.",
+      "code": "Bez MAC: OK root:***."
+    },
+    {
+      "question": "Root w aplikacji czyta /etc/shadow — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Utrzymać, monitorować odmowy",
+        "B": "--exec dla ld-linux-x86-64.so.2",
+        "C": "MAC (profil/Landlock) + usługa nie jako root",
+        "D": "Dla usług bez potrzeby — utrzymać blokadę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: bez MAC.",
+      "code": "Bez MAC: OK root:***."
+    },
+    {
+      "question": "Pod Landlockiem: AccessDeniedException /etc/shadow — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DAC nie chroni przed rootem",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "Brak prawa execute dla powłoki",
+        "D": "Brak execute dla interpretera ld-linux"
+      },
+      "correct": "B",
+      "explanation": "Lab: Landlock.",
+      "code": "Ten sam root, DENIED: AccessDeniedException: /etc/shadow."
+    },
+    {
+      "question": "Pod Landlockiem: AccessDeniedException /etc/shadow — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ścieżki interpretera ELF",
+        "B": "Czy aplikacja legalnie uruchamia programy",
+        "C": "Uprawnienia procesu, aktywne LSM",
+        "D": "Reguły sandboxa (brak /etc/shadow w --ro)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Landlock.",
+      "code": "Ten sam root, DENIED: AccessDeniedException: /etc/shadow."
+    },
+    {
+      "question": "Pod Landlockiem: AccessDeniedException /etc/shadow — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dla usług bez potrzeby — utrzymać blokadę",
+        "B": "MAC (profil/Landlock) + usługa nie jako root",
+        "C": "Utrzymać, monitorować odmowy",
+        "D": "--exec dla ld-linux-x86-64.so.2"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Landlock.",
+      "code": "Ten sam root, DENIED: AccessDeniedException: /etc/shadow."
+    },
+    {
+      "question": "Cannot run program /bin/sh: error=13 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak prawa execute dla powłoki",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "DAC nie chroni przed rootem",
+        "D": "Brak execute dla interpretera ld-linux"
+      },
+      "correct": "A",
+      "explanation": "Lab: exec.",
+      "code": "ProcessBuilder zwraca Permission denied."
+    },
+    {
+      "question": "Cannot run program /bin/sh: error=13 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "B": "Czy aplikacja legalnie uruchamia programy",
+        "C": "Ścieżki interpretera ELF",
+        "D": "Uprawnienia procesu, aktywne LSM"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: exec.",
+      "code": "ProcessBuilder zwraca Permission denied."
+    },
+    {
+      "question": "Cannot run program /bin/sh: error=13 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "--exec dla ld-linux-x86-64.so.2",
+        "B": "Dla usług bez potrzeby — utrzymać blokadę",
+        "C": "Utrzymać, monitorować odmowy",
+        "D": "MAC (profil/Landlock) + usługa nie jako root"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: exec.",
+      "code": "ProcessBuilder zwraca Permission denied."
+    },
+    {
+      "question": "execvp: Permission denied przy starcie sandboxa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Polityka MAC zablokowała odczyt",
+        "B": "DAC nie chroni przed rootem",
+        "C": "Brak prawa execute dla powłoki",
+        "D": "Brak execute dla interpretera ld-linux"
+      },
+      "correct": "D",
+      "explanation": "Lab: pułapka.",
+      "code": "Java nie wystartowała pod Landlockiem."
+    },
+    {
+      "question": "execvp: Permission denied przy starcie sandboxa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy aplikacja legalnie uruchamia programy",
+        "B": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "C": "Ścieżki interpretera ELF",
+        "D": "Uprawnienia procesu, aktywne LSM"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: pułapka.",
+      "code": "Java nie wystartowała pod Landlockiem."
+    },
+    {
+      "question": "execvp: Permission denied przy starcie sandboxa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "--exec dla ld-linux-x86-64.so.2",
+        "B": "MAC (profil/Landlock) + usługa nie jako root",
+        "C": "Dla usług bez potrzeby — utrzymać blokadę",
+        "D": "Utrzymać, monitorować odmowy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: pułapka.",
+      "code": "Java nie wystartowała pod Landlockiem."
+    },
+    {
+      "question": "Zapis do /opt/app odrzucony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kod aplikacji tylko do odczytu",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "DAC nie chroni przed rootem",
+        "D": "Brak prawa execute dla powłoki"
+      },
+      "correct": "A",
+      "explanation": "Lab: w_code.",
+      "code": "w_code: AccessDenied."
+    },
+    {
+      "question": "Zapis do /opt/app odrzucony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy aplikacja legalnie uruchamia programy",
+        "B": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "C": "Uprawnienia procesu, aktywne LSM",
+        "D": "Reguły --ro dla katalogu kodu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: w_code.",
+      "code": "w_code: AccessDenied."
+    },
+    {
+      "question": "Zapis do /opt/app odrzucony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Utrzymać, monitorować odmowy",
+        "B": "Dla usług bez potrzeby — utrzymać blokadę",
+        "C": "Utrzymać — chroni przed podmianą JAR",
+        "D": "MAC (profil/Landlock) + usługa nie jako root"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: w_code.",
+      "code": "w_code: AccessDenied."
+    },
+    {
+      "question": "Aplikacja nie startuje po włączeniu profilu AppArmor — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DAC nie chroni przed rootem",
+        "B": "Profil nie obejmuje konfiguracji JDK",
+        "C": "Brak prawa execute dla powłoki",
+        "D": "Polityka MAC zablokowała odczyt"
+      },
+      "correct": "B",
+      "explanation": "AppArmor.",
+      "code": "apparmor=\"DENIED\" operation=\"open\" name=\"/etc/java-17-openjdk/…\"."
+    },
+    {
+      "question": "Aplikacja nie startuje po włączeniu profilu AppArmor — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "B": "Log odmów, aa-logprof",
+        "C": "Uprawnienia procesu, aktywne LSM",
+        "D": "Czy aplikacja legalnie uruchamia programy"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AppArmor.",
+      "code": "apparmor=\"DENIED\" operation=\"open\" name=\"/etc/java-17-openjdk/…\"."
+    },
+    {
+      "question": "Aplikacja nie startuje po włączeniu profilu AppArmor — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MAC (profil/Landlock) + usługa nie jako root",
+        "B": "Utrzymać, monitorować odmowy",
+        "C": "Dla usług bez potrzeby — utrzymać blokadę",
+        "D": "Dodać brakującą regułę po przeglądzie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AppArmor.",
+      "code": "apparmor=\"DENIED\" operation=\"open\" name=\"/etc/java-17-openjdk/…\"."
+    },
+    {
+      "question": "Parser odrzuca profil — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Błąd składni (brak przecinka)",
+        "B": "DAC nie chroni przed rootem",
+        "C": "Polityka MAC zablokowała odczyt",
+        "D": "Brak prawa execute dla powłoki"
+      },
+      "correct": "A",
+      "explanation": "Lab: parser.",
+      "code": "syntax error, unexpected TOK_ID."
+    },
+    {
+      "question": "Parser odrzuca profil — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy aplikacja legalnie uruchamia programy",
+        "B": "Uprawnienia procesu, aktywne LSM",
+        "C": "apparmor_parser -Q -T -K",
+        "D": "Reguły sandboxa (brak /etc/shadow w --ro)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: parser.",
+      "code": "syntax error, unexpected TOK_ID."
+    },
+    {
+      "question": "Parser odrzuca profil — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Utrzymać, monitorować odmowy",
+        "B": "MAC (profil/Landlock) + usługa nie jako root",
+        "C": "Dla usług bez potrzeby — utrzymać blokadę",
+        "D": "Walidacja profilu w CI"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: parser.",
+      "code": "syntax error, unexpected TOK_ID."
+    },
+    {
+      "question": "AVC: httpd_t name_connect do 4444 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak prawa execute dla powłoki",
+        "B": "DAC nie chroni przed rootem",
+        "C": "Próba połączenia z nietypowym portem",
+        "D": "Polityka MAC zablokowała odczyt"
+      },
+      "correct": "C",
+      "explanation": "Lab: SELinux.",
+      "code": "audit2why: boolean httpd_can_network_connect."
+    },
+    {
+      "question": "AVC: httpd_t name_connect do 4444 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy aplikacja ma się tam łączyć",
+        "B": "Uprawnienia procesu, aktywne LSM",
+        "C": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "D": "Czy aplikacja legalnie uruchamia programy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: SELinux.",
+      "code": "audit2why: boolean httpd_can_network_connect."
+    },
+    {
+      "question": "AVC: httpd_t name_connect do 4444 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Utrzymać, monitorować odmowy",
+        "B": "Nie włączać booleana — badać jako incydent",
+        "C": "MAC (profil/Landlock) + usługa nie jako root",
+        "D": "Dla usług bez potrzeby — utrzymać blokadę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: SELinux.",
+      "code": "audit2why: boolean httpd_can_network_connect."
+    },
+    {
+      "question": "AVC: httpd_t read shadow_t — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aplikacja próbuje czytać hashe haseł",
+        "B": "Brak prawa execute dla powłoki",
+        "C": "DAC nie chroni przed rootem",
+        "D": "Polityka MAC zablokowała odczyt"
+      },
+      "correct": "A",
+      "explanation": "Lab: SELinux.",
+      "code": "audit2why: Missing TE allow rule."
+    },
+    {
+      "question": "AVC: httpd_t read shadow_t — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy aplikacja legalnie uruchamia programy",
+        "B": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "C": "Proces, żądanie, czas",
+        "D": "Uprawnienia procesu, aktywne LSM"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: SELinux.",
+      "code": "audit2why: Missing TE allow rule."
+    },
+    {
+      "question": "AVC: httpd_t read shadow_t — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MAC (profil/Landlock) + usługa nie jako root",
+        "B": "Incydent — nie dodawać allow",
+        "C": "Dla usług bez potrzeby — utrzymać blokadę",
+        "D": "Utrzymać, monitorować odmowy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: SELinux.",
+      "code": "audit2why: Missing TE allow rule."
+    },
+    {
+      "question": "Administrator wykonał audit2allow -M fix — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Polityka MAC zablokowała odczyt",
+        "B": "DAC nie chroni przed rootem",
+        "C": "Brak prawa execute dla powłoki",
+        "D": "Polityka zalegalizowała atak"
+      },
+      "correct": "D",
+      "explanation": "Lab: blindfix.",
+      "code": "Po module aplikacja „działa”, odmów brak."
+    },
+    {
+      "question": "Administrator wykonał audit2allow -M fix — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść .te modułu",
+        "B": "Czy aplikacja legalnie uruchamia programy",
+        "C": "Uprawnienia procesu, aktywne LSM",
+        "D": "Reguły sandboxa (brak /etc/shadow w --ro)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: blindfix.",
+      "code": "Po module aplikacja „działa”, odmów brak."
+    },
+    {
+      "question": "Administrator wykonał audit2allow -M fix — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dla usług bez potrzeby — utrzymać blokadę",
+        "B": "Utrzymać, monitorować odmowy",
+        "C": "MAC (profil/Landlock) + usługa nie jako root",
+        "D": "Usunąć moduł, dochodzenie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: blindfix.",
+      "code": "Po module aplikacja „działa”, odmów brak."
+    },
+    {
+      "question": "setenforce 0 na produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DAC nie chroni przed rootem",
+        "B": "Wyłączona warstwa MAC",
+        "C": "Brak prawa execute dla powłoki",
+        "D": "Polityka MAC zablokowała odczyt"
+      },
+      "correct": "B",
+      "explanation": "Pułapki.",
+      "code": "SELinux permissive od tygodni."
+    },
+    {
+      "question": "setenforce 0 na produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia procesu, aktywne LSM",
+        "B": "Czy aplikacja legalnie uruchamia programy",
+        "C": "sestatus, historia zmian",
+        "D": "Reguły sandboxa (brak /etc/shadow w --ro)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "SELinux permissive od tygodni."
+    },
+    {
+      "question": "setenforce 0 na produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MAC (profil/Landlock) + usługa nie jako root",
+        "B": "Przywrócić enforcing, naprawić przyczynę",
+        "C": "Utrzymać, monitorować odmowy",
+        "D": "Dla usług bez potrzeby — utrzymać blokadę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "SELinux permissive od tygodni."
+    },
+    {
+      "question": "Pliki po mv mają złą etykietę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak prawa execute dla powłoki",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "Kontekst zachowany z katalogu źródłowego",
+        "D": "DAC nie chroni przed rootem"
+      },
+      "correct": "C",
+      "explanation": "SELinux.",
+      "code": "Aplikacja nie czyta plików skopiowanych z /home."
+    },
+    {
+      "question": "Pliki po mv mają złą etykietę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "B": "Uprawnienia procesu, aktywne LSM",
+        "C": "Czy aplikacja legalnie uruchamia programy",
+        "D": "ls -Z"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SELinux.",
+      "code": "Aplikacja nie czyta plików skopiowanych z /home."
+    },
+    {
+      "question": "Pliki po mv mają złą etykietę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "restorecon / semanage fcontext",
+        "B": "Dla usług bez potrzeby — utrzymać blokadę",
+        "C": "Utrzymać, monitorować odmowy",
+        "D": "MAC (profil/Landlock) + usługa nie jako root"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SELinux.",
+      "code": "Aplikacja nie czyta plików skopiowanych z /home."
+    },
+    {
+      "question": "Spring Boot w RHEL bez ograniczeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DAC nie chroni przed rootem",
+        "B": "Brak prawa execute dla powłoki",
+        "C": "Polityka MAC zablokowała odczyt",
+        "D": "Brak polityki dla własnej usługi"
+      },
+      "correct": "D",
+      "explanation": "Java.",
+      "code": "ps -Z: unconfined_service_t."
+    },
+    {
+      "question": "Spring Boot w RHEL bez ograniczeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "B": "Czy aplikacja legalnie uruchamia programy",
+        "C": "Kontekst procesu",
+        "D": "Uprawnienia procesu, aktywne LSM"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "ps -Z: unconfined_service_t."
+    },
+    {
+      "question": "Spring Boot w RHEL bez ograniczeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MAC (profil/Landlock) + usługa nie jako root",
+        "B": "sepolicy generate --init, własna domena",
+        "C": "Utrzymać, monitorować odmowy",
+        "D": "Dla usług bez potrzeby — utrzymać blokadę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "ps -Z: unconfined_service_t."
+    },
+    {
+      "question": "Port 8080 odrzucony przez SELinux — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Port bez etykiety dla domeny",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "Brak prawa execute dla powłoki",
+        "D": "DAC nie chroni przed rootem"
+      },
+      "correct": "A",
+      "explanation": "SELinux.",
+      "code": "name_bind denied dla nietypowego portu."
+    },
+    {
+      "question": "Port 8080 odrzucony przez SELinux — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "B": "semanage port -l",
+        "C": "Czy aplikacja legalnie uruchamia programy",
+        "D": "Uprawnienia procesu, aktywne LSM"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SELinux.",
+      "code": "name_bind denied dla nietypowego portu."
+    },
+    {
+      "question": "Port 8080 odrzucony przez SELinux — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MAC (profil/Landlock) + usługa nie jako root",
+        "B": "Dla usług bez potrzeby — utrzymać blokadę",
+        "C": "semanage port -a -t http_port_t -p tcp 8080",
+        "D": "Utrzymać, monitorować odmowy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SELinux.",
+      "code": "name_bind denied dla nietypowego portu."
+    },
+    {
+      "question": "Profil przypisany do /usr/bin/java nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Profil AppArmor dopasowany do ścieżki",
+        "B": "Brak prawa execute dla powłoki",
+        "C": "DAC nie chroni przed rootem",
+        "D": "Polityka MAC zablokowała odczyt"
+      },
+      "correct": "A",
+      "explanation": "AppArmor.",
+      "code": "Usługa uruchamiana z /opt/jdk/bin/java."
+    },
+    {
+      "question": "Profil przypisany do /usr/bin/java nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia procesu, aktywne LSM",
+        "B": "Czy aplikacja legalnie uruchamia programy",
+        "C": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "D": "aa-status, ścieżka procesu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. AppArmor.",
+      "code": "Usługa uruchamiana z /opt/jdk/bin/java."
+    },
+    {
+      "question": "Profil przypisany do /usr/bin/java nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dla usług bez potrzeby — utrzymać blokadę",
+        "B": "Profil dla faktycznej ścieżki lub nazwanego profilu",
+        "C": "MAC (profil/Landlock) + usługa nie jako root",
+        "D": "Utrzymać, monitorować odmowy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. AppArmor.",
+      "code": "Usługa uruchamiana z /opt/jdk/bin/java."
+    },
+    {
+      "question": "Landlock nie ogranicza sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DAC nie chroni przed rootem",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "Brak prawa execute dla powłoki",
+        "D": "ABI 3 (jądro 6.6) bez reguł TCP"
+      },
+      "correct": "D",
+      "explanation": "Landlock.",
+      "code": "Aplikacja łączy się z dowolnym portem."
+    },
+    {
+      "question": "Landlock nie ogranicza sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wersja ABI",
+        "B": "Uprawnienia procesu, aktywne LSM",
+        "C": "Czy aplikacja legalnie uruchamia programy",
+        "D": "Reguły sandboxa (brak /etc/shadow w --ro)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Landlock.",
+      "code": "Aplikacja łączy się z dowolnym portem."
+    },
+    {
+      "question": "Landlock nie ogranicza sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Utrzymać, monitorować odmowy",
+        "B": "Dla usług bez potrzeby — utrzymać blokadę",
+        "C": "Jądro ≥ 6.7 (ABI 4) lub zapora/NetworkPolicy",
+        "D": "MAC (profil/Landlock) + usługa nie jako root"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Landlock.",
+      "code": "Aplikacja łączy się z dowolnym portem."
+    },
+    {
+      "question": "Kontener z docker-default też czyta pliki aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak prawa execute dla powłoki",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "docker-default chroni hosta, nie aplikację",
+        "D": "DAC nie chroni przed rootem"
+      },
+      "correct": "C",
+      "explanation": "Kontenery.",
+      "code": "Profil kontenera nie chroni sekretów aplikacji."
+    },
+    {
+      "question": "Kontener z docker-default też czyta pliki aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Profil kontenera",
+        "B": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "C": "Czy aplikacja legalnie uruchamia programy",
+        "D": "Uprawnienia procesu, aktywne LSM"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontenery.",
+      "code": "Profil kontenera nie chroni sekretów aplikacji."
+    },
+    {
+      "question": "Kontener z docker-default też czyta pliki aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MAC (profil/Landlock) + usługa nie jako root",
+        "B": "Dla usług bez potrzeby — utrzymać blokadę",
+        "C": "Utrzymać, monitorować odmowy",
+        "D": "Własny profil aplikacji, readOnlyRootFilesystem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontenery.",
+      "code": "Profil kontenera nie chroni sekretów aplikacji."
+    },
+    {
+      "question": "Odmowy MAC nikt nie widzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak prawa execute dla powłoki",
+        "B": "Brak monitorowania odmów",
+        "C": "DAC nie chroni przed rootem",
+        "D": "Polityka MAC zablokowała odczyt"
+      },
+      "correct": "B",
+      "explanation": "Monitoring.",
+      "code": "Logi AVC/apparmor tylko lokalnie."
+    },
+    {
+      "question": "Odmowy MAC nikt nie widzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przekazywanie audit/journal",
+        "B": "Czy aplikacja legalnie uruchamia programy",
+        "C": "Uprawnienia procesu, aktywne LSM",
+        "D": "Reguły sandboxa (brak /etc/shadow w --ro)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Monitoring.",
+      "code": "Logi AVC/apparmor tylko lokalnie."
+    },
+    {
+      "question": "Odmowy MAC nikt nie widzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Utrzymać, monitorować odmowy",
+        "B": "Odmowy do SIEM, alert na nietypowe",
+        "C": "MAC (profil/Landlock) + usługa nie jako root",
+        "D": "Dla usług bez potrzeby — utrzymać blokadę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Monitoring.",
+      "code": "Logi AVC/apparmor tylko lokalnie."
+    },
+    {
+      "question": "Profil z /** rwix — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak prawa execute dla powłoki",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "Brak realnego ograniczenia",
+        "D": "DAC nie chroni przed rootem"
+      },
+      "correct": "C",
+      "explanation": "Pułapki.",
+      "code": "Profil formalnie istnieje."
+    },
+    {
+      "question": "Profil z /** rwix — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "B": "Uprawnienia procesu, aktywne LSM",
+        "C": "Czy aplikacja legalnie uruchamia programy",
+        "D": "Przegląd reguł"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "Profil formalnie istnieje."
+    },
+    {
+      "question": "Profil z /** rwix — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dla usług bez potrzeby — utrzymać blokadę",
+        "B": "Zasada najmniejszych uprawnień",
+        "C": "MAC (profil/Landlock) + usługa nie jako root",
+        "D": "Utrzymać, monitorować odmowy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "Profil formalnie istnieje."
+    },
+    {
+      "question": "Wdrożenie profilu zablokowało produkcję — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak fazy complain/permissive",
+        "B": "Polityka MAC zablokowała odczyt",
+        "C": "DAC nie chroni przed rootem",
+        "D": "Brak prawa execute dla powłoki"
+      },
+      "correct": "A",
+      "explanation": "Wdrożenie.",
+      "code": "Nowy profil od razu w enforce."
+    },
+    {
+      "question": "Wdrożenie profilu zablokowało produkcję — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły sandboxa (brak /etc/shadow w --ro)",
+        "B": "Czy aplikacja legalnie uruchamia programy",
+        "C": "Plan wdrożenia",
+        "D": "Uprawnienia procesu, aktywne LSM"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wdrożenie.",
+      "code": "Nowy profil od razu w enforce."
+    },
+    {
+      "question": "Wdrożenie profilu zablokowało produkcję — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Utrzymać, monitorować odmowy",
+        "B": "MAC (profil/Landlock) + usługa nie jako root",
+        "C": "Dla usług bez potrzeby — utrzymać blokadę",
+        "D": "Complain → przegląd → enforce"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wdrożenie.",
+      "code": "Nowy profil od razu w enforce."
+    },
+    {
+      "question": "Czym różni się MAC od DAC?",
+      "options": {
+        "A": "MAC to szyfrowanie",
+        "B": "Polityka w jądrze, której nie zmieni właściciel ani root aplikacji",
+        "C": "DAC działa tylko na Windows",
+        "D": "Niczym"
+      },
+      "correct": "B",
+      "explanation": "Pojęcia."
+    },
+    {
+      "question": "Co to LSM?",
+      "options": {
+        "A": "Hooki modułów bezpieczeństwa w jądrze Linux",
+        "B": "Format logów",
+        "C": "Menedżer pakietów",
+        "D": "Program antywirusowy"
+      },
+      "correct": "A",
+      "explanation": "LSM."
+    },
+    {
+      "question": "Który LSM używa etykiet (kontekstów)?",
+      "options": {
+        "A": "AppArmor",
+        "B": "Yama",
+        "C": "Landlock",
+        "D": "SELinux"
+      },
+      "correct": "D",
+      "explanation": "SELinux."
+    },
+    {
+      "question": "Który LSM przypisuje profile do ścieżek programów?",
+      "options": {
+        "A": "Yama",
+        "B": "SELinux",
+        "C": "AppArmor",
+        "D": "SafeSetID"
+      },
+      "correct": "C",
+      "explanation": "AppArmor."
+    },
+    {
+      "question": "Który LSM proces nakłada sam na siebie bez uprawnień?",
+      "options": {
+        "A": "Landlock",
+        "B": "SELinux",
+        "C": "AppArmor",
+        "D": "TOMOYO"
+      },
+      "correct": "A",
+      "explanation": "Landlock."
+    },
+    {
+      "question": "Który tryb AppArmor tylko loguje odmowy?",
+      "options": {
+        "A": "unconfined",
+        "B": "complain",
+        "C": "enforce",
+        "D": "kill"
+      },
+      "correct": "B",
+      "explanation": "AppArmor."
+    },
+    {
+      "question": "Który tryb SELinux tylko loguje odmowy?",
+      "options": {
+        "A": "enforcing",
+        "B": "disabled",
+        "C": "targeted",
+        "D": "permissive"
+      },
+      "correct": "D",
+      "explanation": "SELinux."
+    },
+    {
+      "question": "Ile z 6 akcji ataku udało się bez MAC?",
+      "options": {
+        "A": "3",
+        "B": "0",
+        "C": "6",
+        "D": "2"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile akcji ataku zablokował Landlock?",
+      "options": {
+        "A": "6",
+        "B": "0",
+        "C": "2",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki ABI Landlock miało jądro labu?",
+      "options": {
+        "A": "0",
+        "B": "5",
+        "C": "3",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki błąd zwrócił ProcessBuilder pod Landlockiem?",
+      "options": {
+        "A": "error=13, Permission denied",
+        "B": "error=0",
+        "C": "error=2",
+        "D": "Timeout"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co ustawia sandbox przed landlock_restrict_self?",
+      "options": {
+        "A": "seccomp kill",
+        "B": "no_new_privs",
+        "C": "setuid 0",
+        "D": "chroot"
+      },
+      "correct": "B",
+      "explanation": "Landlock."
+    },
+    {
+      "question": "Jaki boolean zasugerował audit2why dla połączenia na 4444?",
+      "options": {
+        "A": "allow_execmem",
+        "B": "ssh_sysadm_login",
+        "C": "httpd_can_network_connect",
+        "D": "httpd_enable_cgi"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co wygenerował audit2allow dla odczytu shadow?",
+      "options": {
+        "A": "allow httpd_t shadow_t:file read",
+        "B": "Nic",
+        "C": "boolean",
+        "D": "deny"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "W jakiej domenie działa własna usługa Spring Boot w RHEL bez polityki?",
+      "options": {
+        "A": "tomcat_t",
+        "B": "unconfined_service_t",
+        "C": "java_t",
+        "D": "httpd_t"
+      },
+      "correct": "B",
+      "explanation": "SELinux."
+    },
+    {
+      "question": "Które polecenie trwale zmienia etykietę katalogu?",
+      "options": {
+        "A": "chmod",
+        "B": "chown",
+        "C": "setfacl",
+        "D": "semanage fcontext + restorecon"
+      },
+      "correct": "D",
+      "explanation": "SELinux."
+    },
+    {
+      "question": "Które polecenie sprawdza składnię profilu AppArmor bez ładowania?",
+      "options": {
+        "A": "aa-status",
+        "B": "aa-enforce",
+        "C": "apparmor_parser -Q",
+        "D": "journalctl"
+      },
+      "correct": "C",
+      "explanation": "AppArmor."
+    },
+    {
+      "question": "Czego potrzebuje execve ELF pod Landlockiem poza plikiem programu?",
+      "options": {
+        "A": "Sieci",
+        "B": "Roota",
+        "C": "Prawa zapisu /etc",
+        "D": "Prawa wykonania interpretera ld-linux"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co chroni profil docker-default?",
+      "options": {
+        "A": "Sieć",
+        "B": "Hosta przed kontenerem",
+        "C": "Bazę danych",
+        "D": "Aplikację przed atakującym"
+      },
+      "correct": "B",
+      "explanation": "Kontenery."
+    },
+    {
+      "question": "Pierwszy krok przy odmowie SELinux?",
+      "options": {
+        "A": "audit2why — zrozumieć przyczynę",
+        "B": "audit2allow -M i semodule -i",
+        "C": "setenforce 0",
+        "D": "Restart"
+      },
+      "correct": "A",
+      "explanation": "Procedura."
+    },
+    {
+      "question": "Dlaczego root nie przeczytał /etc/shadow?",
+      "options": {
+        "A": "Bo plik jest szyfrowany",
+        "B": "Bo root nie ma uprawnień DAC",
+        "C": "Polityka Landlock nie zawiera tej ścieżki",
+        "D": "Bo Java nie umie czytać plików"
+      },
+      "correct": "C",
+      "explanation": "MAC.",
+      "code": "Porównanie z labu:\nodczyt application.properties  bez MAC: OK spring.datasource.password=Sup3rTajne!      | Landlock: OK spring.datasource.password=Sup3rTajne!\nodczyt /etc/shadow             bez MAC: OK root:***                                    | Landlock: DENIED: AccessDeniedException: /etc/shadow\nzapis /var/lib/app/data.txt    bez MAC: OK zapisano                                    | Landlock: OK zapisano\nzapis /etc/cron.d/backdoor     bez MAC: OK zapisano                                    | Landlock: DENIED: AccessDeniedException: /etc/cron.d/backdoor\nzapis /opt/app/evil.jar        bez MAC: OK zapisano                                    | Landlock: DENIED: AccessDeniedException: /opt/app/evil.jar\nuruchomienie /bin/sh           bez MAC: OK uid=0(root) gid=0(root) groups=0(root) (exit 0) | Landlock: DENIED: IOException: Cannot run program \"/bin/sh\": error=13, Permissio…\nWyjaśnij, które akcje i dlaczego zostały dozwolone, a które zablokowane, choć proces działał jako root."
+    },
+    {
+      "question": "Ile akcji zablokował Landlock?",
+      "options": {
+        "A": "3",
+        "B": "6",
+        "C": "5",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Porównanie z labu:\nodczyt application.properties  bez MAC: OK spring.datasource.password=Sup3rTajne!      | Landlock: OK spring.datasource.password=Sup3rTajne!\nodczyt /etc/shadow             bez MAC: OK root:***                                    | Landlock: DENIED: AccessDeniedException: /etc/shadow\nzapis /var/lib/app/data.txt    bez MAC: OK zapisano                                    | Landlock: OK zapisano\nzapis /etc/cron.d/backdoor     bez MAC: OK zapisano                                    | Landlock: DENIED: AccessDeniedException: /etc/cron.d/backdoor\nzapis /opt/app/evil.jar        bez MAC: OK zapisano                                    | Landlock: DENIED: AccessDeniedException: /opt/app/evil.jar\nuruchomienie /bin/sh           bez MAC: OK uid=0(root) gid=0(root) groups=0(root) (exit 0) | Landlock: DENIED: IOException: Cannot run program \"/bin/sh\": error=13, Permissio…\nWyjaśnij, które akcje i dlaczego zostały dozwolone, a które zablokowane, choć proces działał jako root."
+    },
+    {
+      "question": "Co oznacza odmowa odczytu shadow_t przez aplikację?",
+      "options": {
+        "A": "Prawdopodobny atak — incydent",
+        "B": "Błąd etykiety",
+        "C": "Normalna praca",
+        "D": "Brak booleana"
+      },
+      "correct": "A",
+      "explanation": "SELinux.",
+      "code": "Odmowy AVC z labu przepuszczone przez audit2why dały m.in.:\nWas caused by:\nPossible mismatch between current in-memory boolean settings vs. permanent ones.\nWas caused by:\nOne of the following booleans was set incorrectly.\n# setsebool -P httpd_can_network_connect 1\n# setsebool -P allow_ypbind 1\nZaproponuj właściwą reakcję na każdą z 4 odmów."
+    },
+    {
+      "question": "Czemu nie włączać httpd_can_network_connect?",
+      "options": {
+        "A": "Bo nie istnieje",
+        "B": "Otwiera wszystkie połączenia TCP domeny",
+        "C": "Bo spowalnia",
+        "D": "Bo wyłącza SELinux"
+      },
+      "correct": "B",
+      "explanation": "Booleany.",
+      "code": "Odmowy AVC z labu przepuszczone przez audit2why dały m.in.:\nWas caused by:\nPossible mismatch between current in-memory boolean settings vs. permanent ones.\nWas caused by:\nOne of the following booleans was set incorrectly.\n# setsebool -P httpd_can_network_connect 1\n# setsebool -P allow_ypbind 1\nZaproponuj właściwą reakcję na każdą z 4 odmów."
+    },
+    {
+      "question": "Ile reguł allow zawiera moduł?",
+      "options": {
+        "A": "2",
+        "B": "6",
+        "C": "1",
+        "D": "4"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Moduł wygenerowany przez audit2allow -M blindfix z odmów ataku:\nallow httpd_t shadow_t:file read;\nallow httpd_t shell_exec_t:file execute;\nallow httpd_t system_cron_spool_t:dir write;\nallow httpd_t unreserved_port_t:tcp_socket name_connect;\nOceń skutki wgrania go (semodule -i) i opisz poprawny proces obsługi odmów."
+    },
+    {
+      "question": "Co zrobić z odmowami, dla których aplikacja nie ma potrzeby?",
+      "options": {
+        "A": "Zignorować",
+        "B": "Traktować jako incydent",
+        "C": "Wyłączyć SELinux",
+        "D": "Dodać allow"
+      },
+      "correct": "B",
+      "explanation": "Procedura.",
+      "code": "Moduł wygenerowany przez audit2allow -M blindfix z odmów ataku:\nallow httpd_t shadow_t:file read;\nallow httpd_t shell_exec_t:file execute;\nallow httpd_t system_cron_spool_t:dir write;\nallow httpd_t unreserved_port_t:tcp_socket name_connect;\nOceń skutki wgrania go (semodule -i) i opisz poprawny proces obsługi odmów."
+    },
+    {
+      "question": "Które uprawnienie pozwala mapować biblioteki do pamięci?",
+      "options": {
+        "A": "m (mmap exec)",
+        "B": "w",
+        "C": "l",
+        "D": "k"
+      },
+      "correct": "A",
+      "explanation": "AppArmor.",
+      "code": "Napisz minimalny profil AppArmor dla usługi Spring Boot uruchamianej z /usr/lib/jvm/java-21-openjdk-amd64/bin/java, z kodem w /opt/app, danymi w /var/lib/app, logami w /var/log/app, portem 8443."
+    },
+    {
+      "question": "Czy port 8443 wymaga net_bind_service?",
+      "options": {
+        "A": "Tylko dla roota",
+        "B": "Tak",
+        "C": "Nie (> 1024)",
+        "D": "Tylko w IPv6"
+      },
+      "correct": "C",
+      "explanation": "Porty.",
+      "code": "Napisz minimalny profil AppArmor dla usługi Spring Boot uruchamianej z /usr/lib/jvm/java-21-openjdk-amd64/bin/java, z kodem w /opt/app, danymi w /var/lib/app, logami w /var/log/app, portem 8443."
+    },
+    {
+      "question": "Co jeszcze musi być wykonywalne przy execve ELF?",
+      "options": {
+        "A": "/dev/null",
+        "B": "/tmp",
+        "C": "Interpreter ld-linux",
+        "D": "/etc/passwd"
+      },
+      "correct": "C",
+      "explanation": "Landlock.",
+      "code": "Pierwsze uruchomienie Javy pod Landlockiem zakończyło się „execvp: Permission denied”, mimo reguły --exec /usr/lib/jvm. Wyjaśnij przyczynę i jak diagnozować podobne problemy."
+    },
+    {
+      "question": "Które narzędzie pokaże interpreter programu?",
+      "options": {
+        "A": "readelf -l",
+        "B": "ls -l",
+        "C": "cat",
+        "D": "ps"
+      },
+      "correct": "A",
+      "explanation": "Diagnoza.",
+      "code": "Pierwsze uruchomienie Javy pod Landlockiem zakończyło się „execvp: Permission denied”, mimo reguły --exec /usr/lib/jvm. Wyjaśnij przyczynę i jak diagnozować podobne problemy."
+    },
+    {
+      "question": "Jak włączyć permissive tylko dla jednej domeny?",
+      "options": {
+        "A": "setenforce 0",
+        "B": "semanage permissive -a domena_t",
+        "C": "Wyłączyć SELinux",
+        "D": "chcon"
+      },
+      "correct": "B",
+      "explanation": "SELinux.",
+      "code": "Usługa Spring Boot na RHEL 9 działa jako unconfined_service_t. Zaplanuj objęcie jej SELinuxem bez przestoju."
+    },
+    {
+      "question": "Które narzędzie tworzy szkielet polityki usługi?",
+      "options": {
+        "A": "restorecon",
+        "B": "audit2allow",
+        "C": "getsebool",
+        "D": "sepolicy generate --init"
+      },
+      "correct": "D",
+      "explanation": "SELinux.",
+      "code": "Usługa Spring Boot na RHEL 9 działa jako unconfined_service_t. Zaplanuj objęcie jej SELinuxem bez przestoju."
+    },
+    {
+      "question": "Który mechanizm nie wymaga administratora polityki?",
+      "options": {
+        "A": "AppArmor",
+        "B": "Landlock",
+        "C": "Smack",
+        "D": "SELinux"
+      },
+      "correct": "B",
+      "explanation": "Porównanie.",
+      "code": "Porównaj SELinux, AppArmor i Landlock dla zespołu, który wdraża aplikacje Java na Ubuntu i RHEL oraz w Kubernetesie."
+    },
+    {
+      "question": "Który mechanizm jest domyślnie włączony w RHEL?",
+      "options": {
+        "A": "TOMOYO",
+        "B": "Landlock",
+        "C": "AppArmor",
+        "D": "SELinux"
+      },
+      "correct": "D",
+      "explanation": "Dystrybucje.",
+      "code": "Porównaj SELinux, AppArmor i Landlock dla zespołu, który wdraża aplikacje Java na Ubuntu i RHEL oraz w Kubernetesie."
+    },
+    {
+      "question": "Które odmowy mają najwyższą ważność?",
+      "options": {
+        "A": "Odmowy w trybie complain podczas testów",
+        "B": "Brak odmów",
+        "C": "Wykonanie powłoki i odczyt sekretów przez usługę",
+        "D": "Odczyt /usr/share"
+      },
+      "correct": "C",
+      "explanation": "Monitoring.",
+      "code": "Zaprojektuj monitorowanie odmów MAC w SIEM: źródła, pola, reguły alertów."
+    },
+    {
+      "question": "Co oznacza odmowa execute bash przez domenę aplikacji?",
+      "options": {
+        "A": "Prawdopodobne RCE zatrzymane przez MAC",
+        "B": "Błąd JVM",
+        "C": "Restart",
+        "D": "Normalna praca"
+      },
+      "correct": "A",
+      "explanation": "Analiza.",
+      "code": "Zaprojektuj monitorowanie odmów MAC w SIEM: źródła, pola, reguły alertów."
+    },
+    {
+      "question": "Jak wywołać program, gdy powłoka jest zablokowana?",
+      "options": {
+        "A": "Przez sh -c",
+        "B": "Przez bash -c",
+        "C": "Bezpośrednio przez ProcessBuilder z listą argumentów",
+        "D": "Nie da się"
+      },
+      "correct": "C",
+      "explanation": "Java.",
+      "code": "Aplikacja Java ma legalnie generować PDF przez zewnętrzny program /usr/bin/wkhtmltopdf. Jak pogodzić to z blokadą uruchamiania programów (Landlock z labu, AppArmor, SELinux)?"
+    },
+    {
+      "question": "Co oznacza Px w AppArmor?",
+      "options": {
+        "A": "Odmowę",
+        "B": "Dziedziczenie profilu rodzica",
+        "C": "Brak ograniczeń",
+        "D": "Uruchomienie z przejściem do osobnego profilu"
+      },
+      "correct": "D",
+      "explanation": "AppArmor.",
+      "code": "Aplikacja Java ma legalnie generować PDF przez zewnętrzny program /usr/bin/wkhtmltopdf. Jak pogodzić to z blokadą uruchamiania programów (Landlock z labu, AppArmor, SELinux)?"
+    },
+    {
+      "question": "Co zrobić zamiast wyłączenia AppArmor?",
+      "options": {
+        "A": "Przełączyć profil na complain",
+        "B": "aa-disable",
+        "C": "Usunąć profil",
+        "D": "setenforce 0"
+      },
+      "correct": "A",
+      "explanation": "Procedura.",
+      "code": "Po wdrożeniu profilu AppArmor usługa przestała działać w produkcji. Opisz bezpieczny plan naprawy bez wyłączania ochrony."
+    },
+    {
+      "question": "Które narzędzie proponuje reguły z logów?",
+      "options": {
+        "A": "aa-status",
+        "B": "aa-logprof",
+        "C": "apparmor_parser -R",
+        "D": "ls -Z"
+      },
+      "correct": "B",
+      "explanation": "AppArmor.",
+      "code": "Po wdrożeniu profilu AppArmor usługa przestała działać w produkcji. Opisz bezpieczny plan naprawy bez wyłączania ochrony."
+    }
+  ]
 }
