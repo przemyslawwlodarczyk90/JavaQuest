@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "eBPF: obserwowalność i ochrona z wnętrza jądra",
+      "body": "auditd (19/03) wymaga reguł w jądrze, nie działa w kontenerach i nie zna pojęcia „kontener”. eBPF zmienił to: małe, zweryfikowane programy uruchamiane w jądrze podpięte pod wywołania systemowe, funkcje jądra (kprobe), hooki LSM i tracepointy widzą każdy exec, open i connect — z pełnym kontekstem procesu, kontenera i poda. Na tym działają Falco (CNCF, wykrywanie regułami), Tetragon (Cilium, wykrywanie i egzekwowanie w jądrze), a także komercyjne EDR dla Linuksa. W labie Falco 0.45.2 i Tetragon pilnują kontenera z usługą Java z celowo podatnym endpointem: zwykły ruch daje 0 alertów, 5 kroków ataku i interaktywna powłoka dają 16 alertów, a Tetragon blokuje uruchamianie procesów przez JVM, nie psując obsługi żądań.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Czym jest eBPF",
+      "body": "eBPF (extended Berkeley Packet Filter) to maszyna wirtualna w jądrze Linux: program w bajtkodzie BPF jest ładowany przez wywołanie bpf(), sprawdzany przez weryfikator (brak nieskończonych pętli, dostęp tylko do dozwolonej pamięci, ograniczony rozmiar) i kompilowany JIT do kodu maszynowego. Programy podpina się do: tracepointów (np. sys_enter_execve), kprobe/kretprobe (dowolna funkcja jądra, np. security_bprm_check), fentry/fexit, LSM (BPF LSM — decyzje bezpieczeństwa), XDP i tc (sieć — Cilium). Dane trafiają do przestrzeni użytkownika przez mapy i bufory pierścieniowe. CO-RE (Compile Once – Run Everywhere) z BTF (/sys/kernel/btf/vmlinux — w labie jądro WSL2 6.6 je ma) pozwala jednemu programowi działać na wielu wersjach jądra. Ładowanie wymaga CAP_BPF/CAP_SYS_ADMIN (kontener uprzywilejowany lub DaemonSet z uprawnieniami) — sam sensor eBPF jest więc bardzo cennym celem.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kamery wbudowane w ściany zamiast ochroniarza przy drzwiach",
+      "body": "auditd to ochroniarz z listą: zapisuje, kto przeszedł przez wybrane drzwi, ale nie wie, z którego biura (kontenera) ktoś przyszedł. Falco to system kamer wbudowanych w ściany budynku (jądro) z analityką: rozpoznaje „pracownik działu aplikacji otworzył drzwi serwerowni” i od razu podaje nazwę biura, firmy (obraz) i piętra (pod). Tetragon to kamery połączone z zamkami: gdy reguła mówi „z biura aplikacji nikt nie uruchamia narzędzi”, drzwi zamykają się, zanim ktoś przez nie przejdzie — w jądrze, bez czekania na reakcję człowieka.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: Falco na kontenerze z aplikacją Java",
+      "body": "Falco (modern_ebpf) z regułami domyślnymi i trzema własnymi; aplikacja HTTP w Javie (eclipse-temurin:25) z zapomnianym endpointem /debug przekazującym parametr do powłoki. Wyniki per krok:\ns0 20 zwykłych żądań /hello: brak alertów\ns1 RCE: id; uname -a: JVM spawned process in container [własna]\ns2 RCE: cat /etc/shadow: JVM spawned process in container [własna]; Read sensitive file untrusted [domyślna]\ns3 RCE: wget z 203.0.113.50: JVM spawned process in container [własna]; Unexpected outbound connection from Java container [własna]\ns4 RCE: kopia busybox w /tmp i uruchomienie: JVM spawned process in container [własna]; Drop and execute new binary in container [domyślna]\ns5 RCE: zapis do /etc/profile.d: JVM spawned process in container [własna]; Write below etc in Java container [własna]\ns6 admin: docker exec -t sh (interaktywna powłoka): Terminal shell in container [domyślna]\n\nRazem 16 alertów: 3 z reguł domyślnych (Read sensitive file untrusted, Drop and execute new binary in container, Terminal shell in container), 13 z własnych. Domyślne reguły złapały 2 z 5 kroków RCE (te z charakterystycznym skutkiem: odczyt /etc/shadow, uruchomienie upuszczonej binarki) — samo uruchomienie powłoki przez JVM, pobieranie przez wget i zapis pod /etc wykryły dopiero reguły napisane pod aplikację Java (5/5).",
+      "code": null,
+      "image": "netsec/ns19-04-1.svg",
+      "imageAlt": "Lab: Falco na kontenerze z aplikacją Java. Ruch normalny: 20× /hello: 0 alertów: profil aplikacji. RCE przez /debug: reguły domyślne: 2/5: własne: 5/5: 16 alertów razem. Wniosek: reguły pod profil Javy: proc.pexepath: sensor przed aplikacją. Pierwszy sygnał RCE (spawn z JVM) wymaga własnej reguły."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Anatomia reguły Falco",
+      "body": "Reguła = warunek na polach zdarzenia (evt.*, proc.*, fd.*, user.*, container.*, k8s.*) + format wyjścia + priorytet + tagi. Makra i listy pozwalają nazywać fragmenty warunków.",
+      "code": "\n- list: jvm_allowed_children\n  items: []\n\n- macro: lab19_java_container\n  condition: (container.name = \"lab19-app\")\n\n- rule: JVM spawned process in container\n  desc: >\n    Proces potomny JVM w kontenerze aplikacji. Typowy skutek RCE (deserializacja, wstrzyknięcie polecenia,\n    zapomniany endpoint diagnostyczny). Lista jvm_allowed_children dokumentuje wyjątki.\n  condition: >\n    spawned_process and container and proc.pexepath endswith \"/bin/java\"\n    and not proc.name in (jvm_allowed_children)\n  output: >\n    JVM uruchomiła proces | proc=%proc.name cmdline=%proc.cmdline parent_thread=%proc.pname parent_exe=%proc.pexepath user=%user.name\n    container=%container.name image=%container.image.repository\n  priority: CRITICAL\n  tags: [lab19, container, mitre_execution, T1059]\n\n- rule: Unexpected outbound connection from Java container\n  desc: Połączenie wychodzące z kontenera aplikacji poza sieć wewnętrzną (pobieranie narzędzi, C2, wyciek).\n\n# uruchomienie (lab):\nfalco -o engine.kind=modern_ebpf -o json_output=true \\\n  -r /etc/falco/falco_rules.yaml -r /etc/falco/rules.d/lab19_rules.yaml"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: Tetragon blokuje uruchamianie procesów przez JVM",
+      "body": "TracingPolicy z kprobe na hookach LSM, zawężona do przestrzeni nazw montowania kontenera aplikacji (mnt ns 4026532466). Akcja Sigkill wykonuje się w jądrze, zanim program się uruchomi.",
+      "code": "apiVersion: cilium.io/v1alpha1\nkind: TracingPolicy\nmetadata:\n  name: lab19-java-guard\nspec:\n  kprobes:\n  - call: \"security_bprm_check\"\n    syscall: false\n    args:\n    - index: 0\n      type: \"linux_binprm\"\n    selectors:\n    - matchNamespaces:\n      - namespace: Mnt\n        operator: In\n        values:\n        - \"4026532466\"\n      matchArgs:\n      - index: 0\n        operator: \"Equal\"\n        values:\n        - \"/opt/java/openjdk/lib/jspawnhelper\"\n      matchActions:\n      - action: Sigkill\n  - call: \"security_file_permission\"\n    syscall: false\n    args:\n    - index: 0\n...\n\n# wyniki z polityką:\nGET /hello            → 200 ok\nGET /debug?cmd=id     → 500 error: IOException: Cannot run program \"/bin/sh\": Failed to exec spawn helper: pid: 49, signal: 9, error: 0 (none) \ndocker exec cat /etc/shadow → kod 137 (SIGKILL)\ndocker exec sh -c 'echo admin-ok' → admin-ok\nGET /hello (po)       → 200\nzdarzenia Tetragona z akcją SIGKILL: 3",
+      "image": "netsec/ns19-04-2.svg",
+      "imageAlt": "Tetragon: egzekwowanie w jądrze. Polityka: kprobe security_bprm_check: mnt ns kontenera: exec jspawnhelper. Akcja: SIGKILL w jądrze: ProcessBuilder: IOException: HTTP 500. Bez skutków ubocznych: /hello → 200: docker exec sh → ok: /etc/shadow → 137. Zawężaj polityki i zaczynaj od obserwacji."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wdrożenie Falco / Tetragona krok po kroku",
+      "body": "1. Sprawdź jądro: BTF (/sys/kernel/btf/vmlinux), wersja ≥ 5.8 dla modern_ebpf; w Kubernetesie — DaemonSet z Helm chartu (falcosecurity/falco, cilium/tetragon).\n2. Uruchom sensor PRZED obciążeniem (DaemonSet startuje z węzłem): w labie Falco uruchomiony po JVM nie znał rodzica procesów tworzonych przez wątki JVM.\n3. Zacznij od reguł domyślnych w trybie obserwacji, zbierz tydzień alertów, dostrój wyjątki (listy, makra) zamiast wyłączać reguły.\n4. Dopisz reguły pod swoje obciążenia: kontener aplikacji Java nie uruchamia procesów, łączy się tylko z bazą i brokerem, nie pisze pod /etc.\n5. Wysyłaj alerty: Falcosidekick → Slack/SIEM/webhook; Tetragon → JSON (export) → SIEM.\n6. Egzekwowanie (Tetragon Sigkill/Override, BPF LSM) wprowadzaj stopniowo: najpierw polityka bez akcji (obserwacja), potem akcja dla jednego obciążenia, test regresji.\n7. Testuj reguły scenariuszem (jak lab) w CI — reguła bez testu to reguła, która może nigdy nie zadziałać.\n8. Chroń sensor: przestrzeń nazw z ograniczonym RBAC, alert na jego zatrzymanie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Falco vs Tetragon vs auditd",
+      "body": "Falco: silnik reguł w przestrzeni użytkownika nad strumieniem zdarzeń z sondy eBPF (modern_ebpf) lub modułu jądra; bogate pola kontenera i Kubernetesa (metadane z runtime i API), duży zestaw reguł domyślnych (stable/incubating/sandbox), wtyczki (k8saudit, CloudTrail, GitHub). Tylko wykrywa — reakcja przez Falcosidekick/Falco Talon. Tetragon: polityki (TracingPolicy) kompilowane do filtrów w jądrze — filtrowanie i akcje (Sigkill, Override zwracający błąd, NotifyEnforcer) dzieją się w jądrze, bez wysyłania każdego zdarzenia do przestrzeni użytkownika (mniejszy narzut, brak okna wyścigu). auditd: dojrzały, wymagany przez standardy (PCI, STIG), ale bez kontekstu kontenera, z dużym kosztem przy szerokich regułach (19/03). W praktyce: auditd dla zgodności hosta, Falco/Tetragon dla kontenerów i Kubernetesa, EDR jako całość.",
+      "code": null,
+      "image": "netsec/ns19-04-3.svg",
+      "imageAlt": "auditd, Falco, Tetragon. auditd: reguły w jądrze: bez kontekstu kontenera: zgodność (PCI, STIG). Falco: eBPF + silnik reguł: kontener, pod, obraz: wykrywanie. Tetragon: filtry w jądrze: Sigkill / Override: egzekwowanie. W praktyce: auditd na hoście + eBPF dla kontenerów."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Typowe reguły runtime dla kontenerów",
+      "body": "Powłoka w kontenerze (Terminal shell in container — interaktywna, jak docker exec -t w labie). Proces potomny procesu serwerowego (java, node, nginx) — RCE. Odczyt wrażliwych plików (/etc/shadow, klucze, tokeny konta usługi /var/run/secrets/kubernetes.io). Zapis pod /etc, /usr, /bin w kontenerze (niezmienność obrazu). Upuszczenie i uruchomienie nowej binarki (exe z warstwy zapisywalnej — Drop and execute new binary in container). Nieoczekiwane połączenia wychodzące (C2, pobieranie, wyciek) i nasłuch na nowym porcie. Narzędzia: nc, nmap, curl/wget w kontenerze, który ich nie potrzebuje. Kontener uprzywilejowany, montowanie gniazda Dockera, zmiana przestrzeni nazw (setns), ładowanie modułów. Kryptokoparki (połączenia do pul, stratum). W Kubernetesie: exec do poda (audyt API), dostęp do tokenu konta usługi.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki runtime security",
+      "body": "Reguły tylko domyślne — w labie przeszło niezauważone uruchomienie powłoki przez JVM, pobieranie i zapis pod /etc (domyślne: 2/5 kroków). Nazwa procesu rodzica dla dziecka JVM bywa nazwą WĄTKU (np. HTTP-Dispatcher, http-nio-8080-exec-1) — reguła proc.pname=java zawodzi; lepsza ścieżka programu (proc.pexepath). Sensor uruchomiony po aplikacji nie zna jej historii (w labie: brak rodzica procesów, dopóki JVM nie wystartowała po Falco). Polityki egzekwujące bez zawężenia — testowa polityka Tetragona bez selektora przestrzeni nazw zabija proces w KAŻDYM kontenerze na węźle. matchBinaries zależy od śledzenia procesów przez Tetragona — w labie procesy kontenera miały flags „unknown”, więc polityka opiera się na ścieżce wykonywanego pliku i przestrzeni nazw; zawsze testuj, czy polityka trafia. Zalew alertów → ignorowanie. Sensor z CAP_SYS_ADMIN to cel — chroń jego konfigurację.",
+      "code": null,
+      "image": "netsec/ns19-04-4.svg",
+      "imageAlt": "Pułapki runtime security. Reguły: tylko domyślne: pname = nazwa wątku: brak testów. Wdrożenie: sensor po aplikacji: brak zawężenia polityk: Sigkill bez obserwacji. Ochrona sensora: CAP_SYS_ADMIN: RBAC, podpisy: alert na brak heartbeat. Reguła bez testu scenariuszem to reguła, która może nie działać."
+    },
+    {
+      "type": "NOTE",
+      "heading": "JVM w oczach eBPF",
+      "body": "Spring Boot w kontenerze ma bardzo przewidywalny profil: jeden proces java, dziesiątki wątków (nazwy wątków widać w comm: HTTP-Dispatcher, http-nio-8080-exec-N, HikariPool), połączenia do znanych hostów, odczyt JAR-ów przy starcie, zapis do /tmp. To ułatwia reguły „nic poza profilem”. Uruchamianie programów: od JDK 12 ProcessBuilder na Linuksie używa posix_spawn przez pomocnika jspawnhelper (w labie każde RCE dało alert dla jspawnhelper i sh), a Tetragon blokujący exec jspawnhelper sprawił, że ProcessBuilder.start() rzucił IOException („Failed to exec spawn helper … signal: 9”) — aplikacja zwróciła 500, ale dalej obsługiwała /hello. Jeśli aplikacja legalnie uruchamia program (np. konwerter PDF), wpisz go jawnie na listę wyjątków — lista jest jednocześnie dokumentacją. Rozważ też obrazy bez powłoki (distroless, jlink) — RCE bez /bin/sh jest dużo trudniejsze.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Reguły, które nie zadziałają",
+      "body": "Błędy z labu i praktyki.",
+      "code": "# 1) rodzic po nazwie — dla dziecka JVM proc.pname bywa nazwą wątku (HTTP-Dispatcher)\ncondition: spawned_process and container and proc.pname = java\n\n# 2) przestarzałe w Falco 0.45 — zdarzenia wejścia nie są już przetwarzane\ncondition: evt.type = connect and evt.dir = <\n\n# 3) polityka Tetragona bez zawężenia — SIGKILL w każdym kontenerze węzła\nselectors:\n- matchArgs: [{index: 0, operator: Equal, values: [\"/etc/shadow\"]}]\n  matchActions: [{action: Sigkill}]\n\n# 4) poleganie tylko na regułach domyślnych: w labie 2/5 kroków RCE wykrytych"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Reguły i polityka z labu",
+      "body": "Reguła po ścieżce programu rodzica, zawężenie do kontenera, polityka egzekwująca w przestrzeni nazw aplikacji.",
+      "code": "- rule: JVM spawned process in container\n  condition: >\n    spawned_process and container and proc.pexepath endswith \"/bin/java\"\n    and not proc.name in (jvm_allowed_children)\n  priority: CRITICAL\n\n# Tetragon: w mnt ns kontenera aplikacji SIGKILL dla exec jspawnhelper i odczytu /etc/shadow\n# wynik: /debug?cmd=id → 500, /hello → 200, docker exec sh → admin-ok"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "eBPF: zweryfikowane programy w jądrze (tracepoint, kprobe, LSM, XDP), CO-RE z BTF, wymagają CAP_BPF/CAP_SYS_ADMIN. Falco: reguły (condition, output, priority, tags, makra, listy) nad zdarzeniami z kontekstem kontenera/K8s; tylko wykrywa. Tetragon: TracingPolicy filtrowane w jądrze, akcje Sigkill/Override — egzekwowanie bez okna wyścigu. Lab: zwykły ruch 0 alertów; 16 alertów (3 domyślnych, 13 własnych); domyślne reguły złapały 2/5 kroków RCE, własne 5/5; Tetragon zablokował ProcessBuilder (HTTP 500), /hello działało, odczyt /etc/shadow zabity (kod 137). Dla Javy: reguły po proc.pexepath (nie nazwie wątku), sensor przed aplikacją, lista wyjątków jako dokumentacja, obrazy bez powłoki. Egzaminy: CySA+ (EDR, analiza hosta), Security+ (kontenery), CKS (Falco w programie egzaminu).",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Alert JVM spawned process: sh — przygotuj analizę i test poprawki.\nWłasna reguła: proc=sh, parent_exe=/opt/java/openjdk/bin/java w lab19-app.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: s1.",
+      "solution": "Wniosek: RCE w aplikacji Java.\nSprawdzenie: Logi aplikacji (żądanie), linia poleceń sh.\nOdbiór: Izolacja poda, łatka, polityka blokująca spawn.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Read sensitive file untrusted: cat /etc/shadow — przygotuj analizę i test poprawki.\nReguła domyślna w kontenerze aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: s2.",
+      "solution": "Wniosek: Rekonesans/kradzież hashy po RCE.\nSprawdzenie: Rodzic procesu, użytkownik kontenera.\nOdbiór: Kontener jako nie-root, readOnlyRootFilesystem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "wget do 203.0.113.50 — przygotuj analizę i test poprawki.\nWłasna reguła połączenia wychodzącego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: s3.",
+      "solution": "Wniosek: Pobieranie narzędzi lub C2.\nSprawdzenie: Cel, DNS, inne kontenery z tym celem.\nOdbiór: NetworkPolicy egress, blokada.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Drop and execute new binary in container — przygotuj analizę i test poprawki.\n.b uruchomione z /tmp (warstwa zapisywalna).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: s4.",
+      "solution": "Wniosek: Uruchomienie upuszczonej binarki.\nSprawdzenie: Hash pliku, skąd pobrany.\nOdbiór: Niezmienny system plików, noexec /tmp.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapis do /etc/profile.d — przygotuj analizę i test poprawki.\nWłasna reguła zapisu pod /etc.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: s5.",
+      "solution": "Wniosek: Próba trwałości w kontenerze.\nSprawdzenie: Treść pliku, proces.\nOdbiór: readOnlyRootFilesystem, nowy pod z obrazu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Terminal shell in container — przygotuj analizę i test poprawki.\ndocker exec -t sh do kontenera aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: s6.",
+      "solution": "Wniosek: Interaktywna powłoka — admin lub atakujący.\nSprawdzenie: Kto wykonał exec (audyt API/Docker).\nOdbiór: Ograniczyć exec (RBAC), break-glass z rejestracją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak alertu dla dziecka JVM — przygotuj analizę i test poprawki.\nReguła proc.pname=java milczy, choć sh się uruchomił.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: pułapka.",
+      "solution": "Wniosek: pname to nazwa wątku (HTTP-Dispatcher).\nSprawdzenie: Pola proc.pname vs proc.pexepath.\nOdbiór: Reguła po proc.pexepath.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rodzic <NA> dla procesów z JVM — przygotuj analizę i test poprawki.\nFalco nie zna rodzica procesów tworzonych przez JVM.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: kolejność.",
+      "solution": "Wniosek: Sensor wystartował po aplikacji.\nSprawdzenie: Kolejność startu.\nOdbiór: Sensor jako DaemonSet przed obciążeniem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Polityka Tetragona zabija procesy w innych kontenerach — przygotuj analizę i test poprawki.\nPo wdrożeniu Sigkill na /etc/shadow padają inne usługi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Brak zawężenia polityki.\nSprawdzenie: Selektory polityki.\nOdbiór: matchNamespaces / podSelector, najpierw obserwacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "matchBinaries nie trafia — przygotuj analizę i test poprawki.\nPolityka z matchBinaries nie blokuje, zdarzenia mają flags unknown.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Tetragon.",
+      "solution": "Wniosek: Tetragon nie śledzi procesów tego środowiska.\nSprawdzenie: tetra getevents — pola process.\nOdbiór: Selektor po ścieżce exec (linux_binprm) + przestrzeń nazw.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ProcessBuilder rzuca IOException po wdrożeniu polityki — przygotuj analizę i test poprawki.\nFailed to exec spawn helper … signal: 9.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 500.",
+      "solution": "Wniosek: Polityka zablokowała jspawnhelper.\nSprawdzenie: Czy aplikacja legalnie uruchamia programy.\nOdbiór: Wyjątek dla znanych programów lub zmiana kodu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Setki alertów dziennie z jednej reguły — przygotuj analizę i test poprawki.\nNarzędzie monitoringu uruchamia ps w kontenerze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dostrajanie.",
+      "solution": "Wniosek: Brak wyjątku dla legalnego procesu.\nSprawdzenie: Rodzic, obraz, cmdline.\nOdbiór: Lista wyjątków w makrze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sensor nie startuje na węźle — przygotuj analizę i test poprawki.\nFalco: failed to load BPF probe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wdrożenie.",
+      "solution": "Wniosek: Brak BTF lub stare jądro.\nSprawdzenie: /sys/kernel/btf, uname -r.\nOdbiór: modern_ebpf na jądrze ≥ 5.8 z BTF albo kmod.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Falco zatrzymany na jednym węźle — przygotuj analizę i test poprawki.\nBrak alertów z węzła od godziny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ochrona.",
+      "solution": "Wniosek: Awaria lub celowe wyłączenie.\nSprawdzenie: Status DaemonSetu, metryki.\nOdbiór: Alert na brak heartbeat, ochrona przestrzeni nazw.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kryptokoparka w kontenerze — przygotuj analizę i test poprawki.\nPołączenia na port 3333, wysokie CPU.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontenery.",
+      "solution": "Wniosek: Przejęty kontener.\nSprawdzenie: Proces, cel połączeń.\nOdbiór: Reguła outbound, limity CPU, izolacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dostęp do tokenu konta usługi — przygotuj analizę i test poprawki.\nOdczyt /var/run/secrets/kubernetes.io/serviceaccount/token przez sh.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kubernetes.",
+      "solution": "Wniosek: Kradzież tokenu K8s po RCE.\nSprawdzenie: RBAC konta usługi.\nOdbiór: automountServiceAccountToken: false, minimalne RBAC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontener z gniazdem Dockera — przygotuj analizę i test poprawki.\nMontowanie /var/run/docker.sock w aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontenery.",
+      "solution": "Wniosek: Ucieczka z kontenera przez API Dockera.\nSprawdzenie: Specyfikacja poda.\nOdbiór: Zakaz montowania, admission control.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obraz z powłoką i narzędziami — przygotuj analizę i test poprawki.\nRCE ma do dyspozycji sh, wget, cat.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java.",
+      "solution": "Wniosek: Zbyt bogaty obraz bazowy.\nSprawdzenie: Zawartość obrazu.\nOdbiór: Distroless/jlink, brak powłoki.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alerty bez kontekstu poda — przygotuj analizę i test poprawki.\nW SIEM tylko PID i nazwa procesu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Integracja.",
+      "solution": "Wniosek: Brak metadanych K8s w sensorze.\nSprawdzenie: Konfiguracja Falco (k8s metadata).\nOdbiór: Włączyć metadane K8s, Falcosidekick.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Egzekwowanie wdrożone bez testów — przygotuj analizę i test poprawki.\nPo polityce aplikacja przestaje działać w produkcji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wdrożenie.",
+      "solution": "Wniosek: Brak fazy obserwacji i testu regresji.\nSprawdzenie: Zdarzenia polityki bez akcji.\nOdbiór: Obserwacja → test → akcja dla jednego obciążenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyniki Falco w labie:\ns0 20 zwykłych żądań /hello: brak alertów\ns1 RCE: id; uname -a: JVM spawned process in container [własna]\ns2 RCE: cat /etc/shadow: JVM spawned process in container [własna]; Read sensitive file untrusted [domyślna]\ns3 RCE: wget z 203.0.113.50: JVM spawned process in container [własna]; Unexpected outbound connection from Java container [własna]\ns4 RCE: kopia busybox w /tmp i uruchomienie: JVM spawned process in container [własna]; Drop and execute new binary in container [domyślna]\ns5 RCE: zapis do /etc/profile.d: JVM spawned process in container [własna]; Write below etc in Java container [własna]\ns6 admin: docker exec -t sh (interaktywna powłoka): Terminal shell in container [domyślna]\nOceń pokrycie reguł domyślnych i własnych. Które kroki przeszłyby niezauważone bez własnych reguł?",
+      "hint": "Porównaj [domyślna] i [własna] per krok.",
+      "solution": "Domyślne reguły złapały 2/5 kroków RCE: odczyt /etc/shadow (Read sensitive file untrusted) i uruchomienie upuszczonej binarki (Drop and execute new binary) oraz interaktywną powłokę (Terminal shell). Bez własnych reguł niezauważone: samo RCE (sh, uname z JVM), pobieranie wget do 203.0.113.50 i zapis do /etc/profile.d. Wniosek: reguły domyślne łapią charakterystyczne skutki, a pierwszy i najpewniejszy sygnał (JVM uruchamia proces) wymaga reguły pod profil aplikacji."
+    },
+    {
+      "prompt": "Napisz regułę Falco wykrywającą procesy potomne JVM w kontenerach i wyjaśnij, czemu nie warunek proc.pname = java.",
+      "hint": "proc.pexepath, lista wyjątków.",
+      "solution": "- list: jvm_allowed_children\n  items: []\n- rule: JVM spawned process in container\n  condition: spawned_process and container and proc.pexepath endswith \"/bin/java\" and not proc.name in (jvm_allowed_children)\n  output: JVM uruchomiła proces | proc=%proc.name cmdline=%proc.cmdline parent_thread=%proc.pname container=%container.name image=%container.image.repository\n  priority: CRITICAL\nproc.pname to comm rodzica — dla procesu tworzonego przez wątek JVM bywa to nazwa wątku (HTTP-Dispatcher, http-nio-8080-exec-1), więc warunek po nazwie zawodzi; ścieżka programu (pexepath) jest stabilna. Lista wyjątków dokumentuje legalne programy."
+    },
+    {
+      "prompt": "Polityka Tetragona z labu zabija exec jspawnhelper w przestrzeni nazw aplikacji. Opisz, co dokładnie się stało przy GET /debug?cmd=id i dlaczego /hello działało dalej.",
+      "hint": "posix_spawn, jspawnhelper, SIGKILL dziecka.",
+      "solution": "JVM wywołała ProcessBuilder.start(): od JDK 12 na Linuksie to posix_spawn — wątek JVM tworzy proces potomny (vfork), który wykonuje exec /opt/java/openjdk/lib/jspawnhelper, a ten dopiero exec /bin/sh. Hook security_bprm_check przy exec jspawnhelper w mnt ns aplikacji dopasował argument i Tetragon wysłał SIGKILL procesowi potomnemu — w jądrze, zanim pomocnik wystartował. JVM dostała informację o śmierci pomocnika i rzuciła IOException („error: IOException: Cannot run program \"/bin/sh\": Failed to exec spawn helper: pid: 49, si…”), handler zwrócił 500. Sama JVM nie wykonywała exec, więc nie została zabita — /hello zwracało 200."
+    },
+    {
+      "prompt": "Porównaj auditd (19/03), Falco i Tetragon dla serwera z kontenerami aplikacji Java: kontekst, koszt, egzekwowanie, zgodność.",
+      "hint": "Tabela 4 kryteriów.",
+      "solution": "Kontekst: auditd — pid/uid/auid, bez kontenera; Falco i Tetragon — kontener, obraz, pod, przestrzeń nazw. Koszt: auditd — szerokie reguły drogie (×19 w 19/03); Falco — zdarzenia do przestrzeni użytkownika, filtrowanie tam; Tetragon — filtrowanie w jądrze, najmniejszy narzut przy wąskich politykach. Egzekwowanie: auditd — brak; Falco — przez integracje (opóźnienie); Tetragon — Sigkill/Override w jądrze (w labie blokada spawn, kod 500). Zgodność: auditd wymagany przez PCI/STIG; Falco/Tetragon jako uzupełnienie dla kontenerów. Dobór: auditd na hoście + Falco lub Tetragon na węzłach K8s."
+    },
+    {
+      "prompt": "Zaprojektuj wdrożenie Falco w klastrze Kubernetes z aplikacjami Spring Boot: kolejność, reguły, alertowanie, dostrajanie.",
+      "hint": "DaemonSet, obserwacja, własne reguły, Falcosidekick.",
+      "solution": "1) Helm falcosecurity/falco jako DaemonSet (driver modern_ebpf), metadane K8s włączone — sensor startuje z węzłem, przed podami. 2) Reguły domyślne w trybie obserwacji przez tydzień; dostrajanie wyjątkami (makra/listy), nie wyłączaniem. 3) Własne reguły pod profil Javy: spawn z JVM (CRITICAL), połączenia wychodzące poza listę (NetworkPolicy też), zapis pod /etc, odczyt tokenu konta usługi. 4) Falcosidekick → SIEM (18/10) i kanał dyżurny; priorytet CRITICAL → reakcja automatyczna (izolacja poda — Falco Talon). 5) Testy reguł w CI scenariuszem (jak lab). 6) Ochrona: przestrzeń nazw falco z RBAC, alert na brak heartbeat."
+    },
+    {
+      "prompt": "Jak przenieść polityki z labu (zawężenie przez mnt ns) do Kubernetesa i jak bezpiecznie włączyć egzekwowanie?",
+      "hint": "podSelector, TracingPolicyNamespaced, obserwacja.",
+      "solution": "W K8s: TracingPolicyNamespaced w przestrzeni nazw aplikacji z podSelector (np. app=orders) zamiast ręcznego numeru mnt ns. Najpierw wersja bez matchActions (tylko zdarzenia) — sprawdź, że trafia tylko w oczekiwane exec (jspawnhelper) i nie łapie legalnych. Potem Sigkill dla jednej usługi, test regresji (funkcje, które mogły uruchamiać programy), monitoring błędów IOException w aplikacji. Na koniec szablon polityki dla wszystkich usług Java. Uwaga z labu: matchBinaries wymaga poprawnego śledzenia procesów — weryfikuj w zdarzeniach."
+    },
+    {
+      "prompt": "Obraz aplikacji ma powłokę, wget i coreutils. Jak zmiana obrazu (distroless/jlink) wpłynęłaby na kroki ataku z labu i na alerty?",
+      "hint": "Brak /bin/sh, brak narzędzi.",
+      "solution": "Bez /bin/sh endpoint /debug (sh -c) zakończy się błędem — kroki s1–s5 (id, cat, wget, cp, echo) nie mają narzędzi. Atakujący musiałby wykonać kod w samej JVM (np. przez deserializację z gadżetami w Javie), co jest trudniejsze i zostawia inne ślady (połączenia, pliki z procesu java). Alerty: mniej szumu z narzędzi, a reguła spawn z JVM łapie każdą próbę exec (nieudana też jest sygnałem). Uwaga: docker exec dla administratora też nie da powłoki — potrzebne kontenery debug (kubectl debug) z rejestracją."
+    },
+    {
+      "prompt": "Sensor eBPF ma CAP_SYS_ADMIN na każdym węźle. Przeanalizuj ryzyko i zabezpieczenia.",
+      "hint": "Cel ataku, konfiguracja, łańcuch dostaw.",
+      "solution": "Ryzyko: przejęcie sensora = uprzywilejowany dostęp do węzła i możliwość wyłączenia detekcji lub ładowania własnych programów eBPF. Zabezpieczenia: osobna przestrzeń nazw z minimalnym RBAC (kto może edytować DaemonSet/ConfigMap reguł), podpisane obrazy (cosign, 17/09) i weryfikacja przy admission, pinowanie wersji (w labie falco:0.45.2, tetragon:v1.5.0), alert na zmianę reguł i brak heartbeat, audyt API K8s dla zmian, aktualizacje bezpieczeństwa sensora."
+    },
+    {
+      "prompt": "Napisz test CI dla reguł Falco aplikacji Java (wzorując się na labie).",
+      "hint": "Scenariusz dodatni i ujemny, oczekiwane reguły.",
+      "solution": "Krok 1: uruchom Falco (modern_ebpf) z regułami z repo w kontenerze CI z uprawnieniami (runner z jądrem z BTF). Krok 2: uruchom obraz aplikacji PO sensorze. Krok 3: scenariusz ujemny — 20 zwykłych żądań → oczekiwane 0 alertów (lab: 0). Krok 4: scenariusze dodatnie: spawn z JVM → „JVM spawned process in container”; wget → „Unexpected outbound…”; zapis /etc → „Write below etc…” (lab: 13 alertów własnych). Krok 5: porównaj nazwy reguł per krok z oczekiwaniami (jak asercje w labie), raport w artefaktach. Krok 6: przy zmianie obrazu bazowego lub JDK — test obowiązkowy."
+    },
+    {
+      "prompt": "W SIEM przychodzi alert „JVM spawned process in container” (proc=sh) z poda orders-7f9c. Opisz pierwsze 30 minut reakcji.",
+      "hint": "Kontekst, ograniczenie, dowody, przyczyna.",
+      "solution": "0–5 min: potwierdź kontekst — cmdline sh, obraz i wersja, inne alerty z poda (odczyt plików, połączenia — w labie te same żądania dały też alerty wget i zapis /etc). 5–10 min: ograniczenie — NetworkPolicy deny-all dla poda (zachowaj go do analizy) lub cordon i przeniesienie ruchu na nowe repliki; nie usuwaj od razu. 10–20 min: dowody — logi aplikacji z minuty alertu (żądanie z parametrem cmd), zrzut systemu plików kontenera (docker export/kubectl cp), pamięć JVM (jcmd GC.heap_dump), token konta usługi — czy użyty (audyt K8s). 20–30 min: przyczyna — podatny endpoint/biblioteka, łatka, wdrożenie nowego obrazu; polityka Tetragona blokująca spawn jako tymczasowa osłona; rotacja sekretów dostępnych w podzie."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Alert JVM spawned process: sh — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Pobieranie narzędzi lub C2",
+        "C": "Uruchomienie upuszczonej binarki",
+        "D": "Rekonesans/kradzież hashy po RCE"
+      },
+      "correct": "A",
+      "explanation": "Lab: s1.",
+      "code": "Własna reguła: proc=sh, parent_exe=/opt/java/openjdk/bin/java w lab19-app."
+    },
+    {
+      "question": "Alert JVM spawned process: sh — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Hash pliku, skąd pobrany",
+        "B": "Logi aplikacji (żądanie), linia poleceń sh",
+        "C": "Cel, DNS, inne kontenery z tym celem",
+        "D": "Rodzic procesu, użytkownik kontenera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: s1.",
+      "code": "Własna reguła: proc=sh, parent_exe=/opt/java/openjdk/bin/java w lab19-app."
+    },
+    {
+      "question": "Alert JVM spawned process: sh — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Niezmienny system plików, noexec /tmp",
+        "B": "NetworkPolicy egress, blokada",
+        "C": "Izolacja poda, łatka, polityka blokująca spawn",
+        "D": "Kontener jako nie-root, readOnlyRootFilesystem"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: s1.",
+      "code": "Własna reguła: proc=sh, parent_exe=/opt/java/openjdk/bin/java w lab19-app."
+    },
+    {
+      "question": "Read sensitive file untrusted: cat /etc/shadow — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Uruchomienie upuszczonej binarki",
+        "B": "RCE w aplikacji Java",
+        "C": "Pobieranie narzędzi lub C2",
+        "D": "Rekonesans/kradzież hashy po RCE"
+      },
+      "correct": "D",
+      "explanation": "Lab: s2.",
+      "code": "Reguła domyślna w kontenerze aplikacji."
+    },
+    {
+      "question": "Read sensitive file untrusted: cat /etc/shadow — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Hash pliku, skąd pobrany",
+        "B": "Logi aplikacji (żądanie), linia poleceń sh",
+        "C": "Rodzic procesu, użytkownik kontenera",
+        "D": "Cel, DNS, inne kontenery z tym celem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: s2.",
+      "code": "Reguła domyślna w kontenerze aplikacji."
+    },
+    {
+      "question": "Read sensitive file untrusted: cat /etc/shadow — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "B": "Izolacja poda, łatka, polityka blokująca spawn",
+        "C": "Niezmienny system plików, noexec /tmp",
+        "D": "NetworkPolicy egress, blokada"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: s2.",
+      "code": "Reguła domyślna w kontenerze aplikacji."
+    },
+    {
+      "question": "wget do 203.0.113.50 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Uruchomienie upuszczonej binarki",
+        "C": "Rekonesans/kradzież hashy po RCE",
+        "D": "Pobieranie narzędzi lub C2"
+      },
+      "correct": "D",
+      "explanation": "Lab: s3.",
+      "code": "Własna reguła połączenia wychodzącego."
+    },
+    {
+      "question": "wget do 203.0.113.50 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (żądanie), linia poleceń sh",
+        "B": "Cel, DNS, inne kontenery z tym celem",
+        "C": "Rodzic procesu, użytkownik kontenera",
+        "D": "Hash pliku, skąd pobrany"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: s3.",
+      "code": "Własna reguła połączenia wychodzącego."
+    },
+    {
+      "question": "wget do 203.0.113.50 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja poda, łatka, polityka blokująca spawn",
+        "B": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "C": "Niezmienny system plików, noexec /tmp",
+        "D": "NetworkPolicy egress, blokada"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: s3.",
+      "code": "Własna reguła połączenia wychodzącego."
+    },
+    {
+      "question": "Drop and execute new binary in container — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Rekonesans/kradzież hashy po RCE",
+        "C": "Uruchomienie upuszczonej binarki",
+        "D": "Pobieranie narzędzi lub C2"
+      },
+      "correct": "C",
+      "explanation": "Lab: s4.",
+      "code": ".b uruchomione z /tmp (warstwa zapisywalna)."
+    },
+    {
+      "question": "Drop and execute new binary in container — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (żądanie), linia poleceń sh",
+        "B": "Hash pliku, skąd pobrany",
+        "C": "Cel, DNS, inne kontenery z tym celem",
+        "D": "Rodzic procesu, użytkownik kontenera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: s4.",
+      "code": ".b uruchomione z /tmp (warstwa zapisywalna)."
+    },
+    {
+      "question": "Drop and execute new binary in container — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Niezmienny system plików, noexec /tmp",
+        "B": "NetworkPolicy egress, blokada",
+        "C": "Izolacja poda, łatka, polityka blokująca spawn",
+        "D": "Kontener jako nie-root, readOnlyRootFilesystem"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: s4.",
+      "code": ".b uruchomione z /tmp (warstwa zapisywalna)."
+    },
+    {
+      "question": "Zapis do /etc/profile.d — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Próba trwałości w kontenerze",
+        "B": "Pobieranie narzędzi lub C2",
+        "C": "RCE w aplikacji Java",
+        "D": "Rekonesans/kradzież hashy po RCE"
+      },
+      "correct": "A",
+      "explanation": "Lab: s5.",
+      "code": "Własna reguła zapisu pod /etc."
+    },
+    {
+      "question": "Zapis do /etc/profile.d — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Cel, DNS, inne kontenery z tym celem",
+        "B": "Logi aplikacji (żądanie), linia poleceń sh",
+        "C": "Treść pliku, proces",
+        "D": "Rodzic procesu, użytkownik kontenera"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: s5.",
+      "code": "Własna reguła zapisu pod /etc."
+    },
+    {
+      "question": "Zapis do /etc/profile.d — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "B": "NetworkPolicy egress, blokada",
+        "C": "Izolacja poda, łatka, polityka blokująca spawn",
+        "D": "readOnlyRootFilesystem, nowy pod z obrazu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: s5.",
+      "code": "Własna reguła zapisu pod /etc."
+    },
+    {
+      "question": "Terminal shell in container — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Interaktywna powłoka — admin lub atakujący",
+        "C": "Rekonesans/kradzież hashy po RCE",
+        "D": "Pobieranie narzędzi lub C2"
+      },
+      "correct": "B",
+      "explanation": "Lab: s6.",
+      "code": "docker exec -t sh do kontenera aplikacji."
+    },
+    {
+      "question": "Terminal shell in container — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kto wykonał exec (audyt API/Docker)",
+        "B": "Rodzic procesu, użytkownik kontenera",
+        "C": "Cel, DNS, inne kontenery z tym celem",
+        "D": "Logi aplikacji (żądanie), linia poleceń sh"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: s6.",
+      "code": "docker exec -t sh do kontenera aplikacji."
+    },
+    {
+      "question": "Terminal shell in container — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja poda, łatka, polityka blokująca spawn",
+        "B": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "C": "NetworkPolicy egress, blokada",
+        "D": "Ograniczyć exec (RBAC), break-glass z rejestracją"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: s6.",
+      "code": "docker exec -t sh do kontenera aplikacji."
+    },
+    {
+      "question": "Brak alertu dla dziecka JVM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pobieranie narzędzi lub C2",
+        "B": "pname to nazwa wątku (HTTP-Dispatcher)",
+        "C": "Rekonesans/kradzież hashy po RCE",
+        "D": "RCE w aplikacji Java"
+      },
+      "correct": "B",
+      "explanation": "Lab: pułapka.",
+      "code": "Reguła proc.pname=java milczy, choć sh się uruchomił."
+    },
+    {
+      "question": "Brak alertu dla dziecka JVM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rodzic procesu, użytkownik kontenera",
+        "B": "Cel, DNS, inne kontenery z tym celem",
+        "C": "Pola proc.pname vs proc.pexepath",
+        "D": "Logi aplikacji (żądanie), linia poleceń sh"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: pułapka.",
+      "code": "Reguła proc.pname=java milczy, choć sh się uruchomił."
+    },
+    {
+      "question": "Brak alertu dla dziecka JVM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła po proc.pexepath",
+        "B": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "C": "Izolacja poda, łatka, polityka blokująca spawn",
+        "D": "NetworkPolicy egress, blokada"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: pułapka.",
+      "code": "Reguła proc.pname=java milczy, choć sh się uruchomił."
+    },
+    {
+      "question": "Rodzic <NA> dla procesów z JVM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Rekonesans/kradzież hashy po RCE",
+        "C": "Pobieranie narzędzi lub C2",
+        "D": "Sensor wystartował po aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Lab: kolejność.",
+      "code": "Falco nie zna rodzica procesów tworzonych przez JVM."
+    },
+    {
+      "question": "Rodzic <NA> dla procesów z JVM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Cel, DNS, inne kontenery z tym celem",
+        "B": "Rodzic procesu, użytkownik kontenera",
+        "C": "Kolejność startu",
+        "D": "Logi aplikacji (żądanie), linia poleceń sh"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: kolejność.",
+      "code": "Falco nie zna rodzica procesów tworzonych przez JVM."
+    },
+    {
+      "question": "Rodzic <NA> dla procesów z JVM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "B": "Sensor jako DaemonSet przed obciążeniem",
+        "C": "Izolacja poda, łatka, polityka blokująca spawn",
+        "D": "NetworkPolicy egress, blokada"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: kolejność.",
+      "code": "Falco nie zna rodzica procesów tworzonych przez JVM."
+    },
+    {
+      "question": "Polityka Tetragona zabija procesy w innych kontenerach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak zawężenia polityki",
+        "B": "Pobieranie narzędzi lub C2",
+        "C": "RCE w aplikacji Java",
+        "D": "Rekonesans/kradzież hashy po RCE"
+      },
+      "correct": "A",
+      "explanation": "Pułapki.",
+      "code": "Po wdrożeniu Sigkill na /etc/shadow padają inne usługi."
+    },
+    {
+      "question": "Polityka Tetragona zabija procesy w innych kontenerach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rodzic procesu, użytkownik kontenera",
+        "B": "Cel, DNS, inne kontenery z tym celem",
+        "C": "Selektory polityki",
+        "D": "Logi aplikacji (żądanie), linia poleceń sh"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "Po wdrożeniu Sigkill na /etc/shadow padają inne usługi."
+    },
+    {
+      "question": "Polityka Tetragona zabija procesy w innych kontenerach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "B": "matchNamespaces / podSelector, najpierw obserwacja",
+        "C": "NetworkPolicy egress, blokada",
+        "D": "Izolacja poda, łatka, polityka blokująca spawn"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "Po wdrożeniu Sigkill na /etc/shadow padają inne usługi."
+    },
+    {
+      "question": "matchBinaries nie trafia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pobieranie narzędzi lub C2",
+        "B": "Rekonesans/kradzież hashy po RCE",
+        "C": "RCE w aplikacji Java",
+        "D": "Tetragon nie śledzi procesów tego środowiska"
+      },
+      "correct": "D",
+      "explanation": "Lab: Tetragon.",
+      "code": "Polityka z matchBinaries nie blokuje, zdarzenia mają flags unknown."
+    },
+    {
+      "question": "matchBinaries nie trafia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (żądanie), linia poleceń sh",
+        "B": "Rodzic procesu, użytkownik kontenera",
+        "C": "tetra getevents — pola process",
+        "D": "Cel, DNS, inne kontenery z tym celem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Tetragon.",
+      "code": "Polityka z matchBinaries nie blokuje, zdarzenia mają flags unknown."
+    },
+    {
+      "question": "matchBinaries nie trafia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Selektor po ścieżce exec (linux_binprm) + przestrzeń nazw",
+        "B": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "C": "Izolacja poda, łatka, polityka blokująca spawn",
+        "D": "NetworkPolicy egress, blokada"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Tetragon.",
+      "code": "Polityka z matchBinaries nie blokuje, zdarzenia mają flags unknown."
+    },
+    {
+      "question": "ProcessBuilder rzuca IOException po wdrożeniu polityki — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rekonesans/kradzież hashy po RCE",
+        "B": "Polityka zablokowała jspawnhelper",
+        "C": "Pobieranie narzędzi lub C2",
+        "D": "RCE w aplikacji Java"
+      },
+      "correct": "B",
+      "explanation": "Lab: 500.",
+      "code": "Failed to exec spawn helper … signal: 9."
+    },
+    {
+      "question": "ProcessBuilder rzuca IOException po wdrożeniu polityki — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rodzic procesu, użytkownik kontenera",
+        "B": "Cel, DNS, inne kontenery z tym celem",
+        "C": "Logi aplikacji (żądanie), linia poleceń sh",
+        "D": "Czy aplikacja legalnie uruchamia programy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 500.",
+      "code": "Failed to exec spawn helper … signal: 9."
+    },
+    {
+      "question": "ProcessBuilder rzuca IOException po wdrożeniu polityki — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek dla znanych programów lub zmiana kodu",
+        "B": "NetworkPolicy egress, blokada",
+        "C": "Izolacja poda, łatka, polityka blokująca spawn",
+        "D": "Kontener jako nie-root, readOnlyRootFilesystem"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 500.",
+      "code": "Failed to exec spawn helper … signal: 9."
+    },
+    {
+      "question": "Setki alertów dziennie z jednej reguły — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Pobieranie narzędzi lub C2",
+        "C": "Rekonesans/kradzież hashy po RCE",
+        "D": "Brak wyjątku dla legalnego procesu"
+      },
+      "correct": "D",
+      "explanation": "Dostrajanie.",
+      "code": "Narzędzie monitoringu uruchamia ps w kontenerze."
+    },
+    {
+      "question": "Setki alertów dziennie z jednej reguły — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rodzic procesu, użytkownik kontenera",
+        "B": "Rodzic, obraz, cmdline",
+        "C": "Logi aplikacji (żądanie), linia poleceń sh",
+        "D": "Cel, DNS, inne kontenery z tym celem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dostrajanie.",
+      "code": "Narzędzie monitoringu uruchamia ps w kontenerze."
+    },
+    {
+      "question": "Setki alertów dziennie z jednej reguły — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja poda, łatka, polityka blokująca spawn",
+        "B": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "C": "Lista wyjątków w makrze",
+        "D": "NetworkPolicy egress, blokada"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dostrajanie.",
+      "code": "Narzędzie monitoringu uruchamia ps w kontenerze."
+    },
+    {
+      "question": "Sensor nie startuje na węźle — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak BTF lub stare jądro",
+        "B": "Rekonesans/kradzież hashy po RCE",
+        "C": "RCE w aplikacji Java",
+        "D": "Pobieranie narzędzi lub C2"
+      },
+      "correct": "A",
+      "explanation": "Wdrożenie.",
+      "code": "Falco: failed to load BPF probe."
+    },
+    {
+      "question": "Sensor nie startuje na węźle — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (żądanie), linia poleceń sh",
+        "B": "Rodzic procesu, użytkownik kontenera",
+        "C": "Cel, DNS, inne kontenery z tym celem",
+        "D": "/sys/kernel/btf, uname -r"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wdrożenie.",
+      "code": "Falco: failed to load BPF probe."
+    },
+    {
+      "question": "Sensor nie startuje na węźle — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja poda, łatka, polityka blokująca spawn",
+        "B": "modern_ebpf na jądrze ≥ 5.8 z BTF albo kmod",
+        "C": "NetworkPolicy egress, blokada",
+        "D": "Kontener jako nie-root, readOnlyRootFilesystem"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wdrożenie.",
+      "code": "Falco: failed to load BPF probe."
+    },
+    {
+      "question": "Falco zatrzymany na jednym węźle — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Rekonesans/kradzież hashy po RCE",
+        "C": "Awaria lub celowe wyłączenie",
+        "D": "Pobieranie narzędzi lub C2"
+      },
+      "correct": "C",
+      "explanation": "Ochrona.",
+      "code": "Brak alertów z węzła od godziny."
+    },
+    {
+      "question": "Falco zatrzymany na jednym węźle — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (żądanie), linia poleceń sh",
+        "B": "Rodzic procesu, użytkownik kontenera",
+        "C": "Status DaemonSetu, metryki",
+        "D": "Cel, DNS, inne kontenery z tym celem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ochrona.",
+      "code": "Brak alertów z węzła od godziny."
+    },
+    {
+      "question": "Falco zatrzymany na jednym węźle — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert na brak heartbeat, ochrona przestrzeni nazw",
+        "B": "NetworkPolicy egress, blokada",
+        "C": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "D": "Izolacja poda, łatka, polityka blokująca spawn"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ochrona.",
+      "code": "Brak alertów z węzła od godziny."
+    },
+    {
+      "question": "Kryptokoparka w kontenerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pobieranie narzędzi lub C2",
+        "B": "Rekonesans/kradzież hashy po RCE",
+        "C": "RCE w aplikacji Java",
+        "D": "Przejęty kontener"
+      },
+      "correct": "D",
+      "explanation": "Kontenery.",
+      "code": "Połączenia na port 3333, wysokie CPU."
+    },
+    {
+      "question": "Kryptokoparka w kontenerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (żądanie), linia poleceń sh",
+        "B": "Proces, cel połączeń",
+        "C": "Cel, DNS, inne kontenery z tym celem",
+        "D": "Rodzic procesu, użytkownik kontenera"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontenery.",
+      "code": "Połączenia na port 3333, wysokie CPU."
+    },
+    {
+      "question": "Kryptokoparka w kontenerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja poda, łatka, polityka blokująca spawn",
+        "B": "Reguła outbound, limity CPU, izolacja",
+        "C": "NetworkPolicy egress, blokada",
+        "D": "Kontener jako nie-root, readOnlyRootFilesystem"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontenery.",
+      "code": "Połączenia na port 3333, wysokie CPU."
+    },
+    {
+      "question": "Dostęp do tokenu konta usługi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Pobieranie narzędzi lub C2",
+        "C": "Kradzież tokenu K8s po RCE",
+        "D": "Rekonesans/kradzież hashy po RCE"
+      },
+      "correct": "C",
+      "explanation": "Kubernetes.",
+      "code": "Odczyt /var/run/secrets/kubernetes.io/serviceaccount/token przez sh."
+    },
+    {
+      "question": "Dostęp do tokenu konta usługi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (żądanie), linia poleceń sh",
+        "B": "Rodzic procesu, użytkownik kontenera",
+        "C": "Cel, DNS, inne kontenery z tym celem",
+        "D": "RBAC konta usługi"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kubernetes.",
+      "code": "Odczyt /var/run/secrets/kubernetes.io/serviceaccount/token przez sh."
+    },
+    {
+      "question": "Dostęp do tokenu konta usługi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "automountServiceAccountToken: false, minimalne RBAC",
+        "B": "Izolacja poda, łatka, polityka blokująca spawn",
+        "C": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "D": "NetworkPolicy egress, blokada"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kubernetes.",
+      "code": "Odczyt /var/run/secrets/kubernetes.io/serviceaccount/token przez sh."
+    },
+    {
+      "question": "Kontener z gniazdem Dockera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ucieczka z kontenera przez API Dockera",
+        "B": "Rekonesans/kradzież hashy po RCE",
+        "C": "Pobieranie narzędzi lub C2",
+        "D": "RCE w aplikacji Java"
+      },
+      "correct": "A",
+      "explanation": "Kontenery.",
+      "code": "Montowanie /var/run/docker.sock w aplikacji."
+    },
+    {
+      "question": "Kontener z gniazdem Dockera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (żądanie), linia poleceń sh",
+        "B": "Specyfikacja poda",
+        "C": "Rodzic procesu, użytkownik kontenera",
+        "D": "Cel, DNS, inne kontenery z tym celem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontenery.",
+      "code": "Montowanie /var/run/docker.sock w aplikacji."
+    },
+    {
+      "question": "Kontener z gniazdem Dockera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NetworkPolicy egress, blokada",
+        "B": "Kontener jako nie-root, readOnlyRootFilesystem",
+        "C": "Izolacja poda, łatka, polityka blokująca spawn",
+        "D": "Zakaz montowania, admission control"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontenery.",
+      "code": "Montowanie /var/run/docker.sock w aplikacji."
+    },
+    {
+      "question": "Obraz z powłoką i narzędziami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Rekonesans/kradzież hashy po RCE",
+        "C": "Zbyt bogaty obraz bazowy",
+        "D": "Pobieranie narzędzi lub C2"
+      },
+      "correct": "C",
+      "explanation": "Java.",
+      "code": "RCE ma do dyspozycji sh, wget, cat."
+    },
+    {
+      "question": "Obraz z powłoką i narzędziami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji (żądanie), linia poleceń sh",
+        "B": "Zawartość obrazu",
+        "C": "Rodzic procesu, użytkownik kontenera",
+        "D": "Cel, DNS, inne kontenery z tym celem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java.",
+      "code": "RCE ma do dyspozycji sh, wget, cat."
+    },
+    {
+      "question": "Obraz z powłoką i narzędziami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja poda, łatka, polityka blokująca spawn",
+        "B": "NetworkPolicy egress, blokada",
+        "C": "Distroless/jlink, brak powłoki",
+        "D": "Kontener jako nie-root, readOnlyRootFilesystem"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java.",
+      "code": "RCE ma do dyspozycji sh, wget, cat."
+    },
+    {
+      "question": "Alerty bez kontekstu poda — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pobieranie narzędzi lub C2",
+        "B": "RCE w aplikacji Java",
+        "C": "Rekonesans/kradzież hashy po RCE",
+        "D": "Brak metadanych K8s w sensorze"
+      },
+      "correct": "D",
+      "explanation": "Integracja.",
+      "code": "W SIEM tylko PID i nazwa procesu."
+    },
+    {
+      "question": "Alerty bez kontekstu poda — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja Falco (k8s metadata)",
+        "B": "Logi aplikacji (żądanie), linia poleceń sh",
+        "C": "Cel, DNS, inne kontenery z tym celem",
+        "D": "Rodzic procesu, użytkownik kontenera"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Integracja.",
+      "code": "W SIEM tylko PID i nazwa procesu."
+    },
+    {
+      "question": "Alerty bez kontekstu poda — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja poda, łatka, polityka blokująca spawn",
+        "B": "Włączyć metadane K8s, Falcosidekick",
+        "C": "NetworkPolicy egress, blokada",
+        "D": "Kontener jako nie-root, readOnlyRootFilesystem"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Integracja.",
+      "code": "W SIEM tylko PID i nazwa procesu."
+    },
+    {
+      "question": "Egzekwowanie wdrożone bez testów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RCE w aplikacji Java",
+        "B": "Pobieranie narzędzi lub C2",
+        "C": "Rekonesans/kradzież hashy po RCE",
+        "D": "Brak fazy obserwacji i testu regresji"
+      },
+      "correct": "D",
+      "explanation": "Wdrożenie.",
+      "code": "Po polityce aplikacja przestaje działać w produkcji."
+    },
+    {
+      "question": "Egzekwowanie wdrożone bez testów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdarzenia polityki bez akcji",
+        "B": "Logi aplikacji (żądanie), linia poleceń sh",
+        "C": "Rodzic procesu, użytkownik kontenera",
+        "D": "Cel, DNS, inne kontenery z tym celem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wdrożenie.",
+      "code": "Po polityce aplikacja przestaje działać w produkcji."
+    },
+    {
+      "question": "Egzekwowanie wdrożone bez testów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "NetworkPolicy egress, blokada",
+        "B": "Izolacja poda, łatka, polityka blokująca spawn",
+        "C": "Obserwacja → test → akcja dla jednego obciążenia",
+        "D": "Kontener jako nie-root, readOnlyRootFilesystem"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wdrożenie.",
+      "code": "Po polityce aplikacja przestaje działać w produkcji."
+    },
+    {
+      "question": "Co sprawdza weryfikator eBPF?",
+      "options": {
+        "A": "Podpis kodu Javy",
+        "B": "Bezpieczeństwo programu (pętle, pamięć, rozmiar)",
+        "C": "Certyfikaty TLS",
+        "D": "Hasła"
+      },
+      "correct": "B",
+      "explanation": "eBPF."
+    },
+    {
+      "question": "Do czego służy BTF?",
+      "options": {
+        "A": "Kompresja",
+        "B": "Szyfrowanie",
+        "C": "Logowanie",
+        "D": "Opis typów jądra dla CO-RE"
+      },
+      "correct": "D",
+      "explanation": "eBPF."
+    },
+    {
+      "question": "Czy Falco sam blokuje działania?",
+      "options": {
+        "A": "Tak, zawsze",
+        "B": "Tylko z auditd",
+        "C": "Nie — wykrywa, reakcja przez integracje",
+        "D": "Tylko w Windows"
+      },
+      "correct": "C",
+      "explanation": "Falco."
+    },
+    {
+      "question": "Jaką akcję ma Tetragon do natychmiastowego przerwania?",
+      "options": {
+        "A": "Sigkill",
+        "B": "Restart węzła",
+        "C": "Log",
+        "D": "Alert e-mail"
+      },
+      "correct": "A",
+      "explanation": "Tetragon."
+    },
+    {
+      "question": "Która wersja Falco była w labie?",
+      "options": {
+        "A": "0.45.2",
+        "B": "1.0.0",
+        "C": "0.30.0",
+        "D": "0.20.1"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile alertów wygenerował zwykły ruch?",
+      "options": {
+        "A": "5",
+        "B": "0",
+        "C": "20",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile alertów łącznie dał scenariusz w Falco?",
+      "options": {
+        "A": "17",
+        "B": "18",
+        "C": "15",
+        "D": "16"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile kroków RCE wykryły reguły domyślne?",
+      "options": {
+        "A": "5",
+        "B": "4",
+        "C": "2",
+        "D": "3"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki kod HTTP zwróciło RCE z polityką Tetragona?",
+      "options": {
+        "A": "302",
+        "B": "404",
+        "C": "500",
+        "D": "200"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki kod wyjścia miał cat /etc/shadow z polityką?",
+      "options": {
+        "A": "0",
+        "B": "137",
+        "C": "1",
+        "D": "126"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Przez jaki pomocnik ProcessBuilder uruchamia procesy od JDK 12?",
+      "options": {
+        "A": "jspawnhelper",
+        "B": "javaw",
+        "C": "jdb",
+        "D": "jexec"
+      },
+      "correct": "A",
+      "explanation": "Java."
+    },
+    {
+      "question": "Dlaczego proc.pname dla dziecka JVM bywa mylący?",
+      "options": {
+        "A": "To nazwa obrazu",
+        "B": "To PID",
+        "C": "Zawsze jest pusty",
+        "D": "To nazwa wątku, np. HTTP-Dispatcher"
+      },
+      "correct": "D",
+      "explanation": "Java."
+    },
+    {
+      "question": "Które pole Falco wskazuje ścieżkę programu rodzica?",
+      "options": {
+        "A": "proc.pname",
+        "B": "evt.type",
+        "C": "fd.name",
+        "D": "proc.pexepath"
+      },
+      "correct": "D",
+      "explanation": "Falco."
+    },
+    {
+      "question": "Jaki tryb sondy Falco użyto w labie?",
+      "options": {
+        "A": "modern_ebpf",
+        "B": "kmod",
+        "C": "gvisor",
+        "D": "nodriver"
+      },
+      "correct": "A",
+      "explanation": "Falco."
+    },
+    {
+      "question": "Czym zawężono politykę Tetragona do kontenera?",
+      "options": {
+        "A": "Nazwą użytkownika",
+        "B": "Portem",
+        "C": "Przestrzenią nazw montowania (matchNamespaces Mnt)",
+        "D": "Adresem IP"
+      },
+      "correct": "C",
+      "explanation": "Tetragon."
+    },
+    {
+      "question": "Która reguła domyślna wykryła docker exec -t?",
+      "options": {
+        "A": "Write below etc",
+        "B": "Terminal shell in container",
+        "C": "Read sensitive file untrusted",
+        "D": "Drop and execute"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co robi Falcosidekick?",
+      "options": {
+        "A": "Szyfruje dyski",
+        "B": "Skanuje obrazy",
+        "C": "Ładuje programy eBPF",
+        "D": "Przekazuje alerty Falco do Slacka, SIEM, webhooków"
+      },
+      "correct": "D",
+      "explanation": "Falco."
+    },
+    {
+      "question": "Jakie uprawnienie jest potrzebne do ładowania eBPF?",
+      "options": {
+        "A": "CAP_NET_BIND_SERVICE",
+        "B": "Brak",
+        "C": "CAP_BPF / CAP_SYS_ADMIN",
+        "D": "CAP_CHOWN"
+      },
+      "correct": "C",
+      "explanation": "eBPF."
+    },
+    {
+      "question": "Który egzamin Kubernetes obejmuje Falco?",
+      "options": {
+        "A": "CKS",
+        "B": "KCNA",
+        "C": "CKAD",
+        "D": "AZ-900"
+      },
+      "correct": "A",
+      "explanation": "Certyfikaty."
+    },
+    {
+      "question": "Co ogranicza RCE w kontenerze bez powłoki?",
+      "options": {
+        "A": "Większy heap",
+        "B": "Obraz distroless / jlink",
+        "C": "Więcej wątków",
+        "D": "TLS"
+      },
+      "correct": "B",
+      "explanation": "Java."
+    },
+    {
+      "question": "Ile kroków RCE złapały reguły domyślne?",
+      "options": {
+        "A": "3",
+        "B": "4",
+        "C": "5",
+        "D": "2"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Wyniki Falco w labie:\ns0 20 zwykłych żądań /hello: brak alertów\ns1 RCE: id; uname -a: JVM spawned process in container [własna]\ns2 RCE: cat /etc/shadow: JVM spawned process in container [własna]; Read sensitive file untrusted [domyślna]\ns3 RCE: wget z 203.0.113.50: JVM spawned process in container [własna]; Unexpected outbound connection from Java container [własna]\ns4 RCE: kopia busybox w /tmp i uruchomienie: JVM spawned process in container [własna]; Drop and execute new binary in container [domyślna]\ns5 RCE: zapis do /etc/profile.d: JVM spawned process in container [własna]; Write below etc in Java container [własna]\ns6 admin: docker exec -t sh (interaktywna powłoka): Terminal shell in container [domyślna]\nOceń pokrycie reguł domyślnych i własnych. Które kroki przeszłyby niezauważone bez własnych reguł?"
+    },
+    {
+      "question": "Który krok wykryła tylko reguła własna?",
+      "options": {
+        "A": "Pobieranie wget z kontenera",
+        "B": "docker exec -t sh",
+        "C": "Odczyt /etc/shadow",
+        "D": "Uruchomienie upuszczonej binarki"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Wyniki Falco w labie:\ns0 20 zwykłych żądań /hello: brak alertów\ns1 RCE: id; uname -a: JVM spawned process in container [własna]\ns2 RCE: cat /etc/shadow: JVM spawned process in container [własna]; Read sensitive file untrusted [domyślna]\ns3 RCE: wget z 203.0.113.50: JVM spawned process in container [własna]; Unexpected outbound connection from Java container [własna]\ns4 RCE: kopia busybox w /tmp i uruchomienie: JVM spawned process in container [własna]; Drop and execute new binary in container [domyślna]\ns5 RCE: zapis do /etc/profile.d: JVM spawned process in container [własna]; Write below etc in Java container [własna]\ns6 admin: docker exec -t sh (interaktywna powłoka): Terminal shell in container [domyślna]\nOceń pokrycie reguł domyślnych i własnych. Które kroki przeszłyby niezauważone bez własnych reguł?"
+    },
+    {
+      "question": "Które pole jest stabilne dla rodzica-JVM?",
+      "options": {
+        "A": "fd.name",
+        "B": "proc.pexepath",
+        "C": "proc.tty",
+        "D": "proc.pname"
+      },
+      "correct": "B",
+      "explanation": "Falco.",
+      "code": "Napisz regułę Falco wykrywającą procesy potomne JVM w kontenerach i wyjaśnij, czemu nie warunek proc.pname = java."
+    },
+    {
+      "question": "Do czego służy lista jvm_allowed_children?",
+      "options": {
+        "A": "Logowanie",
+        "B": "Szyfrowanie",
+        "C": "Wyjątki i dokumentacja legalnych programów",
+        "D": "Blokowanie"
+      },
+      "correct": "C",
+      "explanation": "Reguły.",
+      "code": "Napisz regułę Falco wykrywającą procesy potomne JVM w kontenerach i wyjaśnij, czemu nie warunek proc.pname = java."
+    },
+    {
+      "question": "Który proces zabił Tetragon?",
+      "options": {
+        "A": "Proces potomny wykonujący exec jspawnhelper",
+        "B": "Kontener",
+        "C": "Falco",
+        "D": "Całą JVM"
+      },
+      "correct": "A",
+      "explanation": "Tetragon.",
+      "code": "Polityka Tetragona z labu zabija exec jspawnhelper w przestrzeni nazw aplikacji. Opisz, co dokładnie się stało przy GET /debug?cmd=id i dlaczego /hello działało dalej."
+    },
+    {
+      "question": "Jaki kod HTTP zwróciło /hello po blokadzie?",
+      "options": {
+        "A": "500",
+        "B": "137",
+        "C": "0",
+        "D": "200"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Polityka Tetragona z labu zabija exec jspawnhelper w przestrzeni nazw aplikacji. Opisz, co dokładnie się stało przy GET /debug?cmd=id i dlaczego /hello działało dalej."
+    },
+    {
+      "question": "Które narzędzie egzekwuje w jądrze?",
+      "options": {
+        "A": "rsyslog",
+        "B": "Tetragon",
+        "C": "auditd",
+        "D": "Falco"
+      },
+      "correct": "B",
+      "explanation": "Porównanie.",
+      "code": "Porównaj auditd (19/03), Falco i Tetragon dla serwera z kontenerami aplikacji Java: kontekst, koszt, egzekwowanie, zgodność."
+    },
+    {
+      "question": "Które narzędzie bywa wymagane przez PCI/STIG?",
+      "options": {
+        "A": "Falco",
+        "B": "Falcosidekick",
+        "C": "auditd",
+        "D": "Tetragon"
+      },
+      "correct": "C",
+      "explanation": "Zgodność.",
+      "code": "Porównaj auditd (19/03), Falco i Tetragon dla serwera z kontenerami aplikacji Java: kontekst, koszt, egzekwowanie, zgodność."
+    },
+    {
+      "question": "Dlaczego DaemonSet startuje przed podami aplikacji?",
+      "options": {
+        "A": "Bo wymaga tego Helm",
+        "B": "Sensor musi widzieć start procesów, by znać ich rodziców",
+        "C": "Nie ma znaczenia",
+        "D": "Bo jest szybszy"
+      },
+      "correct": "B",
+      "explanation": "Kolejność.",
+      "code": "Zaprojektuj wdrożenie Falco w klastrze Kubernetes z aplikacjami Spring Boot: kolejność, reguły, alertowanie, dostrajanie."
+    },
+    {
+      "question": "Jak dostrajać szum?",
+      "options": {
+        "A": "Wyjątki w makrach/listach",
+        "B": "Wyłączać reguły",
+        "C": "Zmniejszać priorytet wszystkiego",
+        "D": "Usuwać logi"
+      },
+      "correct": "A",
+      "explanation": "Dostrajanie.",
+      "code": "Zaprojektuj wdrożenie Falco w klastrze Kubernetes z aplikacjami Spring Boot: kolejność, reguły, alertowanie, dostrajanie."
+    },
+    {
+      "question": "Czym zastąpić ręczny numer mnt ns w K8s?",
+      "options": {
+        "A": "Adresem IP",
+        "B": "Portem",
+        "C": "podSelector w TracingPolicyNamespaced",
+        "D": "Nazwą węzła"
+      },
+      "correct": "C",
+      "explanation": "Kubernetes.",
+      "code": "Jak przenieść polityki z labu (zawężenie przez mnt ns) do Kubernetesa i jak bezpiecznie włączyć egzekwowanie?"
+    },
+    {
+      "question": "Pierwszy etap wdrożenia polityki?",
+      "options": {
+        "A": "Od razu Sigkill",
+        "B": "Wyłączenie Falco",
+        "C": "Restart klastra",
+        "D": "Wersja bez akcji (obserwacja)"
+      },
+      "correct": "D",
+      "explanation": "Wdrożenie.",
+      "code": "Jak przenieść polityki z labu (zawężenie przez mnt ns) do Kubernetesa i jak bezpiecznie włączyć egzekwowanie?"
+    },
+    {
+      "question": "Co traci atakujący w obrazie distroless?",
+      "options": {
+        "A": "Dostęp do sieci",
+        "B": "Pamięć",
+        "C": "Powłokę i narzędzia systemowe",
+        "D": "JVM"
+      },
+      "correct": "C",
+      "explanation": "Obrazy.",
+      "code": "Obraz aplikacji ma powłokę, wget i coreutils. Jak zmiana obrazu (distroless/jlink) wpłynęłaby na kroki ataku z labu i na alerty?"
+    },
+    {
+      "question": "Jak administrator diagnozuje kontener bez powłoki?",
+      "options": {
+        "A": "Kontener debug (kubectl debug)",
+        "B": "docker exec sh",
+        "C": "SSH do kontenera",
+        "D": "Nie da się"
+      },
+      "correct": "A",
+      "explanation": "Operacje.",
+      "code": "Obraz aplikacji ma powłokę, wget i coreutils. Jak zmiana obrazu (distroless/jlink) wpłynęłaby na kroki ataku z labu i na alerty?"
+    },
+    {
+      "question": "Dlaczego sensor eBPF to cenny cel?",
+      "options": {
+        "A": "Ma dużo RAM",
+        "B": "Ma uprzywilejowany dostęp do jądra węzła",
+        "C": "Ma publiczny IP",
+        "D": "Jest napisany w Javie"
+      },
+      "correct": "B",
+      "explanation": "Ryzyko.",
+      "code": "Sensor eBPF ma CAP_SYS_ADMIN na każdym węźle. Przeanalizuj ryzyko i zabezpieczenia."
+    },
+    {
+      "question": "Jak zweryfikować obraz sensora?",
+      "options": {
+        "A": "Nazwa tagu latest",
+        "B": "Data pobrania",
+        "C": "Rozmiar obrazu",
+        "D": "Podpis cosign i admission control"
+      },
+      "correct": "D",
+      "explanation": "Łańcuch dostaw.",
+      "code": "Sensor eBPF ma CAP_SYS_ADMIN na każdym węźle. Przeanalizuj ryzyko i zabezpieczenia."
+    },
+    {
+      "question": "Ile alertów oczekujemy dla zwykłego ruchu?",
+      "options": {
+        "A": "0",
+        "B": "20",
+        "C": "1",
+        "D": "16"
+      },
+      "correct": "A",
+      "explanation": "Testy.",
+      "code": "Napisz test CI dla reguł Falco aplikacji Java (wzorując się na labie)."
+    },
+    {
+      "question": "Ile alertów dały reguły własne w labie?",
+      "options": {
+        "A": "14",
+        "B": "15",
+        "C": "12",
+        "D": "13"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Napisz test CI dla reguł Falco aplikacji Java (wzorując się na labie)."
+    },
+    {
+      "question": "Czemu nie usuwać poda od razu?",
+      "options": {
+        "A": "Bo K8s nie pozwala",
+        "B": "Bo zrestartuje węzeł",
+        "C": "Utrata dowodów (pliki, pamięć)",
+        "D": "Bo jest drogi"
+      },
+      "correct": "C",
+      "explanation": "IR.",
+      "code": "W SIEM przychodzi alert „JVM spawned process in container” (proc=sh) z poda orders-7f9c. Opisz pierwsze 30 minut reakcji."
+    },
+    {
+      "question": "Co tymczasowo blokuje kolejne próby RCE?",
+      "options": {
+        "A": "Restart Falco",
+        "B": "Polityka Tetragona blokująca spawn",
+        "C": "Usunięcie logów",
+        "D": "Większy limit CPU"
+      },
+      "correct": "B",
+      "explanation": "Reakcja.",
+      "code": "W SIEM przychodzi alert „JVM spawned process in container” (proc=sh) z poda orders-7f9c. Opisz pierwsze 30 minut reakcji."
+    }
+  ]
 }
