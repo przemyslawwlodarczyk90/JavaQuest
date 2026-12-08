@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "DNS: protokół, którego nikt nie blokuje",
+      "body": "Prawie każda aplikacja zaczyna połączenie od pytania DNS, więc port 53 jest otwarty nawet tam, gdzie reszta ruchu wychodzącego jest zamknięta. To daje trzy rodziny zagrożeń: fałszywa odpowiedź (zatrucie cache, przejęcie resolvera), przejęta nazwa (konto u rejestratora, porzucony CNAME) i DNS jako kanał transportowy (C2, wyprowadzanie danych). Ten sam protokół jest też świetnym punktem kontroli: jeden resolver widzi zamiary wszystkich hostów. W labie klient bez żadnego połączenia z internetem wyprowadza 3600 B w 120 zapytaniach TXT przez legalny resolver firmowy. Reguła na logu resolvera wykrywa tunel, RPZ odcina domeny napastnika, a zapora zamyka obejście resolvera.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Mapa zagrożeń DNS i właściwych zabezpieczeń",
+      "body": "Zatrucie cache (cache poisoning): resolver przyjmuje sfałszowaną odpowiedź i podaje ją wszystkim klientom do końca TTL. Obrona: losowy port źródłowy i identyfikator transakcji, DNSSEC, aktualny resolver.\nPrzejęcie domeny: napastnik zmienia delegację lub rekordy przez konto u rejestratora albo dostawcy DNS. Obrona: MFA odporne na phishing, registry lock, monitoring NS/DS i Certificate Transparency.\nPrzejęcie subdomeny (dangling CNAME): rekord wskazuje na usunięty zasób chmurowy, który ktoś inny może utworzyć pod tą samą nazwą. Obrona: usuwanie rekordu PRZED zasobem i cykliczny audyt.\nTunelowanie: dane zakodowane w nazwach zapytań, polecenia w odpowiedziach. Obrona: monitoring zapytań, RPZ, wymuszenie własnego resolvera.\nAmplifikacja: otwarty resolver odbija ruch na ofiarę (20/05). Obrona: rekurencja tylko dla własnych sieci, RRL na serwerach autorytatywnych.",
+      "code": null,
+      "image": "netsec/ns20-04-1.svg",
+      "imageAlt": "Trzy rodziny zagrożeń DNS. Fałszywa odpowiedź: zatrucie cache: podmiana po drodze: obrona: DNSSEC, DoT. Przejęta nazwa: konto rejestratora: dangling CNAME: obrona: lock, MFA, audyt. DNS jako kanał: tunel w nazwach: polecenia C2: obrona: RPZ, monitoring. Najpierw nazwij, kto kłamie i gdzie — potem wybierz zabezpieczenie."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Tajny list w pytaniach do informacji",
+      "body": "Wyobraź sobie biuro, z którego nie wolno wysyłać listów, ale wolno dzwonić na informację telefoniczną. Pracownik dzwoni 120 razy i pyta: „czy macie numer do firmy K7QX-część-1?”, „…M2PA-część-2?”. Centrala nie zna takich firm, więc za każdym razem uprzejmie przekazuje pytanie do właściciela katalogu — a właściciel zapisuje pytania. Odpowiedź nie ma znaczenia: treść wyszła w samym pytaniu. Centrala widzi jednak coś dziwnego: jedna osoba, jeden katalog, 120 pytań, żadne się nie powtarza, a nazwy wyglądają jak losowe znaki. Dokładnie te cechy mierzy reguła z labu.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: tunel przez legalny resolver",
+      "body": "Topologia: klient 10.30.0.10, resolver unbound 10.30.0.53 z log-queries, serwer autorytatywny napastnika 10.30.0.66. Klient pyta wyłącznie resolver firmowy.\n\nRunda 1 — bez RPZ: plik 3600 B podzielony na 120 kawałków po 30 B. Każdy kawałek to 48 znaków base32 w jednej etykiecie. Serwer napastnika zapisał 120 nazw z tunelu, a klient dostał odpowiedź TXT \"ack\".\nRunda 2 — z RPZ: te same zapytania, resolver odpowiada NXDOMAIN, do napastnika dotarło 0 zapytań tunelu i 0 zapytań C2. Log RPZ: 126 trafień.\nRunda 3 — obejście: klient pyta 10.30.0.66 bezpośrednio i dostaje odpowiedź mimo RPZ. Po włączeniu reguły nftables „DNS tylko do resolvera” zapytanie ginie (licznik drop: 1), a app.corp.lab nadal się rozwiązuje.",
+      "code": null,
+      "image": "netsec/ns20-04-2.svg",
+      "imageAlt": "Lab: tunel DNS w trzech rundach. 1. Bez RPZ: 120 zapytań TXT: 3600 B w nazwach: napastnik odebrał: 120. 2. Z RPZ: odpowiedź NXDOMAIN: trafienia w logu: 126: napastnik odebrał: 0. 3. Obejście: dig @napastnik działa: zapora 53/853: drop: resolver nadal działa. RPZ działa tylko wtedy, gdy resolver jest jedyną drogą."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Jak tunel wygląda w logu resolvera",
+      "body": "Pierwszy wiersz to zwykłe zapytanie aplikacji, dwa następne to tunel. Nie trzeba znać kodowania, żeby zauważyć różnicę.",
+      "code": "10.30.0.10 app.corp.lab. A IN\n10.30.0.10 yr5sd75oxn2hkxhulrwh7s7rmdbff73j3mroh2pbimmseg4c.39.exfil-cdn.lab. TXT IN\n10.30.0.10 btkkmw6w2v3mx6jawxclr4kebgt6pb53sb3zl5nrixfnfo27.40.exfil-cdn.lab. TXT IN\n\n# log RPZ po zablokowaniu domeny:\nrpz: applied [lab-rpz] *.malware-c2.lab. rpz-nxdomain 10.30.0.10@36222 beacon1.malware-c2.lab. A IN"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: detekcja po długości, unikalności i entropii",
+      "body": "detect.py grupuje zapytania po parze (klient, domena rejestrowana). Alarm wymaga spełnienia CZTERECH warunków naraz: co najmniej 30 zapytań, ponad 90% unikalnych nazw, średnia długość etykiety powyżej 30 znaków, entropia powyżej 3,5 bita na znak. Razem 286 zapytań w logu:",
+      "code": "domena            zapytań   unik.  śr.długość  entropia   TXT   wynik\ncorp.lab             160       4         3     1,38    0%      -\nexfil-cdn.lab        120     120        48     4,46  100%  ALARM\nmalware-c2.lab         6       5         7     2,81    0%      -\n\nrow[\"alert\"] = (queries >= 30\n                and unique / queries > 0.9\n                and avg_len > 30\n                and avg_entropy > 3.5)"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wdrożenie ochrony DNS w firmie krok po kroku",
+      "body": "1. Ustal jedyną drogę: wszystkie hosty używają resolverów firmowych (DHCP, obrazy VM, CoreDNS w klastrze).\n2. Włącz logowanie zapytań z adresem klienta (log-queries, dnstap albo Zeek dns.log) i wyślij je do SIEM.\n3. Zablokuj na brzegu UDP/TCP 53 oraz TCP i UDP 853 (DoT i DoQ) do wszystkiego poza resolverami. DoH na 443 ogranicz polityką przeglądarek i listą znanych dostawców.\n4. Włącz walidację DNSSEC na resolverze i sprawdź ją domeną z celowo błędnym podpisem (oczekiwane SERVFAIL).\n5. Uruchom RPZ najpierw w trybie „tylko loguj”, przejrzyj trafienia, potem przełącz na NXDOMAIN lub przekierowanie na stronę informacyjną.\n6. Dodaj regułę tunelu i listę wyjątków (CDN, antywirus, telemetria) opartą na własnej bazie ruchu.\n7. Chroń nazwy własne: MFA i registry lock, strefy w Git, audyt CNAME co noc, alert na nowy certyfikat w CT.\n8. Ćwicz reakcję: trafienie RPZ oznacza host do zbadania, a nie „zablokowane, zamykam”.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "DNSSEC, DoT/DoH i RPZ: trzy różne problemy",
+      "body": "DNSSEC podpisuje dane strefy (RRSIG, DNSKEY, DS): daje autentyczność i integralność odpowiedzi, ale nie ukrywa zapytań i nie ocenia, czy domena jest złośliwa. Domena napastnika też może być poprawnie podpisana.\nDoT (853/TCP), DoH (443) i DoQ (853/UDP) szyfrują odcinek klient–resolver: chronią przed podsłuchem i podmianą po drodze, ale nie dowodzą, że resolver mówi prawdę. Szyfrowany DNS do obcego resolvera odbiera firmie widoczność.\nRPZ (Response Policy Zone) to zapora na poziomie nazw: strefa z regułami dostarczana jak zwykła strefa DNS (także przez AXFR/IXFR od dostawcy CTI). Wyzwalacze: nazwa, adres w odpowiedzi, nazwa lub adres serwera NS. Akcje: NXDOMAIN (CNAME .), NODATA (CNAME *.), PASSTHRU, DROP, przekierowanie na własny adres.\nWniosek: te mechanizmy się uzupełniają, a nie zastępują.",
+      "code": null,
+      "image": "netsec/ns20-04-3.svg",
+      "imageAlt": "DNSSEC, szyfrowany DNS i RPZ. DNSSEC: podpis danych strefy: autentyczność: nie ukrywa zapytań. DoT / DoH / DoQ: szyfruje odcinek: klient – resolver: nie ocenia domen. RPZ: polityka na resolverze: NXDOMAIN, passthru: nie leczy hosta. Mechanizmy rozwiązują różne problemy i się uzupełniają."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Co monitorować w zapytaniach DNS",
+      "body": "Tunel: wiele unikalnych, długich etykiet w jednej domenie, przewaga TXT/NULL/CNAME, duży wolumen od jednego klienta (lab: 120 unikalnych na 120, 48 znaków, entropia 4,46).\nDGA: seria NXDOMAIN dla wielu RÓŻNYCH domen od jednego hosta w krótkim czasie.\nBeaconing: regularne odstępy zapytań o tę samą nazwę (20/01). W labie domena C2 miała tylko 6 zapytań i krótkie nazwy, więc reguła tunelu jej NIE wykryła. Zatrzymała ją dopiero lista RPZ.\nNowe domeny: pierwsze wystąpienie w organizacji i wiek domeny poniżej 30 dni.\nOmijanie: próby 53/853 poza resolver (licznik zapory), zapytania o nazwy publicznych serwerów DoH.\nWłasne strefy: zmiana NS/DS/MX, nowy certyfikat w CT, CNAME do nieistniejącego celu.",
+      "code": null,
+      "image": "netsec/ns20-04-4.svg",
+      "imageAlt": "Cechy ruchu w logu resolvera. corp.lab: 160 zapytań, 4 nazwy: długość 3: brak alarmu. exfil-cdn.lab: 120 zapytań, 120 nazw: dł. 48, entropia 4,46: ALARM: tunel. malware-c2.lab: 6 zapytań, 5 nazw: długość 7: reguła milczy → RPZ. Jedna reguła wykrywa jedno zachowanie: cichy C2 wymaga innego czujnika."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki ochrony DNS",
+      "body": "RPZ bez blokady egress: w labie klient ominął politykę jednym dig @10.30.0.66.\nWpis RPZ tylko dla domeny głównej: „exfil-cdn.lab CNAME .” nie obejmuje subdomen — potrzebny jest też „*.exfil-cdn.lab CNAME .”.\nReguła wyłącznie na entropię: skróty w nazwach CDN, DKIM i antywirusów też są losowe. Łącz kilka cech i grupuj po domenie.\nWycinanie domeny rejestrowanej jako „dwie ostatnie etykiety”: działa dla corp.lab, ale dla firma.com.pl da com.pl. Użyj Public Suffix List.\nLog za NAT-em lub za forwarderem: w SIEM widać tylko adres forwardera, a nie zainfekowany host.\nDNSSEC włączony bez monitoringu: wygasły podpis lub stary DS daje SERVFAIL i własna domena znika dla walidujących resolverów.\nBlokada wszystkich TXT: psuje SPF, DKIM, DMARC i ACME.\nUsunięcie zasobu chmurowego przed rekordem DNS: okno na przejęcie subdomeny.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Aplikacja Java pyta przez resolver systemowy i nie waliduje DNSSEC, więc decyzje bezpieczeństwa opieraj na TLS (walidacja nazwy w certyfikacie), a nie na samym adresie IP. To właśnie TLS zatrzymuje skutki zatrutej odpowiedzi: serwer napastnika nie ma certyfikatu dla Twojej nazwy.\nSSRF i DNS rebinding: sprawdzenie „czy host wskazuje na publiczny adres”, a potem osobne połączenie po nazwie, to dwa zapytania DNS i dwie możliwe odpowiedzi. Rozwiąż nazwę raz, sprawdź każdy adres i połącz się z adresem sprawdzonym, albo wypuść ruch przez proxy wychodzące z allow-listą.\nNie loguj i nie wstawiaj danych użytkownika do nazw hostów. Podatność typu Log4Shell była wykrywana i wykorzystywana właśnie przez wyszukiwania DNS: nazwa w zapytaniu może zawierać wartość zmiennej środowiskowej.\nSubdomena przejęta przez obcy zasób może czytać ciasteczka z Domain=.firma.pl i przechodzić przez CORS z regułą *.firma.pl.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracje i kod podatne",
+      "body": "Trzy częste błędy: otwarty resolver bez logów, RPZ bez subdomen i dwa osobne rozwiązania nazwy.",
+      "code": "# unbound: otwarty resolver, brak logów\nserver:\n  interface: 0.0.0.0\n  access-control: 0.0.0.0/0 allow      # amplifikacja i obcy klienci\n\n; RPZ: subdomeny tunelu przechodzą\nexfil-cdn.lab CNAME .\n\n// Java: sprawdzenie i użycie to dwa różne zapytania DNS (rebinding)\nInetAddress a = InetAddress.getByName(uri.getHost());\nif (!a.isSiteLocalAddress()) {\n    client.send(HttpRequest.newBuilder(uri).build(), ofString());  // nazwa rozwiązywana ponownie\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Resolver z RPZ i wymuszona droga (z labu)",
+      "body": "Konfiguracja potwierdzona w labie: 126 trafień RPZ, 0 zapytań u napastnika, obejście zablokowane.",
+      "code": "server:\n  interface: 10.30.0.53\n  access-control: 10.30.0.0/24 allow\n  log-queries: yes\n  module-config: \"respip iterator\"     # produkcja: \"respip validator iterator\" (DNSSEC)\nrpz:\n  name: \"rpz.lab.\"\n  zonefile: \"/tmp/rpz.zone\"\n  rpz-log: yes\n  rpz-log-name: \"lab-rpz\"\n\n; rpz.zone — domena ORAZ subdomeny\nexfil-cdn.lab    CNAME .\n*.exfil-cdn.lab  CNAME .\n\n# nftables: DNS tylko do resolvera firmowego\ntable inet egress {\n  chain out {\n    type filter hook output priority 0; policy accept;\n    ip daddr 10.30.0.53 udp dport 53 accept\n    ip daddr 10.30.0.53 tcp dport 53 accept\n    udp dport { 53, 853 } counter drop\n    tcp dport { 53, 853 } counter drop\n  }\n}"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "DNS jest celem (zatrucie, przejęcie domeny, dangling CNAME) i nośnikiem (C2, tunel). Tunel działa przez legalny resolver, bo ten sam przekazuje pytania do serwera autorytatywnego napastnika. Lab: 120 zapytań TXT wyniosło 3600 B. Reguła czterech cech wskazała tylko exfil-cdn.lab (długość 48, entropia 4,46) bez alarmu na corp.lab (160 zapytań, 4 nazwy). Cichej domeny C2 reguła nie zauważyła — potrzebna jest też lista RPZ. RPZ: 126 trafień i 0 zapytań u napastnika, ale bez blokady 53/853 poza resolver daje się ominąć. DNSSEC = autentyczność danych, DoT/DoH/DoQ = poufność odcinka do resolvera, RPZ = polityka. Egzaminy: Security+ (filtrowanie DNS, ataki DNS), Network+ (DNSSEC, DoH, DoT, zatrucie DNS), CySA+ (analiza logów i beaconing).",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Host pyta o setki losowych subdomen jednej domeny — przygotuj analizę i test poprawki.\nLog: 120 zapytań TXT, 120 unikalnych, średnio 48 znaków w etykiecie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: exfil-cdn.lab.",
+      "solution": "Wniosek: Tunel DNS wyprowadzający dane w nazwach zapytań.\nSprawdzenie: Grupowanie po kliencie i domenie: długość, unikalność, entropia.\nOdbiór: Domena w RPZ, host odizolowany, 0 zapytań u celu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Seria NXDOMAIN dla wielu różnych domen — przygotuj analizę i test poprawki.\nJeden laptop: 400 nieistniejących domen w 5 minut, każda inna.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DGA szuka żywego C2 wśród wielu domen.",
+      "solution": "Wniosek: Algorytm generowania domen (DGA) w malware.\nSprawdzenie: Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy.\nOdbiór: Alert DGA działa, a literówki użytkowników go nie wywołują.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zablokowana domena nadal odpowiada — przygotuj analizę i test poprawki.\nRPZ zwraca NXDOMAIN, ale dig @10.30.0.66 dostaje odpowiedź.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: runda 3.",
+      "solution": "Wniosek: Klient omija resolver firmowy bezpośrednim zapytaniem.\nSprawdzenie: Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver.\nOdbiór: Zapora odrzuca DNS poza resolver, nazwy firmowe działają.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Subdomena promo pokazuje obcą treść — przygotuj analizę i test poprawki.\nCNAME wskazuje na usunięty zasobnik w chmurze, który utworzył ktoś inny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kolejność usuwania ma znaczenie.",
+      "solution": "Wniosek: Przejęcie subdomeny przez dangling CNAME.\nSprawdzenie: Porównanie celów CNAME z inwentarzem zasobów chmurowych.\nOdbiór: Rekord usuwany przed zasobem, nocny audyt bez sierot.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Domena firmowa nagle ma obce serwery NS — przygotuj analizę i test poprawki.\nZmiana delegacji w nocy, nikt z zespołu jej nie wykonał.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Napastnik z kontrolą DNS uzyska też certyfikat.",
+      "solution": "Wniosek: Przejęte konto u rejestratora domeny.\nSprawdzenie: Dziennik konta rejestratora, historia NS i nowe certyfikaty w CT.\nOdbiór: Registry lock i MFA odporne na phishing, alert na zmianę NS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klienci banku trafiają na zły adres — przygotuj analizę i test poprawki.\nTylko jeden resolver zwraca zły adres A; po wygaśnięciu TTL problem znika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Cache działa do końca TTL.",
+      "solution": "Wniosek: Zatruty cache jednego resolvera.\nSprawdzenie: Porównanie odpowiedzi resolvera z serwerem autorytatywnym.\nOdbiór: Walidacja DNSSEC odrzuca fałszywą odpowiedź, porty są losowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Własna domena zwraca SERVFAIL tylko u części odbiorców — przygotuj analizę i test poprawki.\nResolvery bez walidacji odpowiadają poprawnie, walidujące nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. +cd wyłącza walidację po stronie resolvera.",
+      "solution": "Wniosek: Błąd łańcucha DNSSEC: wygasły RRSIG lub zły DS.\nSprawdzenie: dig +dnssec i dig +cd, porównanie DS u rodzica z DNSKEY.\nOdbiór: Monitoring ważności podpisów alarmuje przed wygaśnięciem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Resolver wysyła gigabity odpowiedzi do obcego adresu — przygotuj analizę i test poprawki.\nMałe zapytania ANY z jednego adresu, duże odpowiedzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. access-control.",
+      "solution": "Wniosek: Otwarty resolver użyty do amplifikacji.\nSprawdzenie: Zapytania rekurencyjne spoza własnych sieci w logu.\nOdbiór: Rekurencja tylko dla własnych podsieci, test z zewnątrz: REFUSED.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przeglądarka nie pojawia się w logach DNS — przygotuj analizę i test poprawki.\nStrony działają, a resolver firmowy nie widzi zapytań przeglądarki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DoH wygląda jak HTTPS.",
+      "solution": "Wniosek: DoH w przeglądarce kieruje zapytania do obcego dostawcy.\nSprawdzenie: Połączenia 443 do znanych serwerów DoH i polityka przeglądarki.\nOdbiór: Polityka GPO wskazuje firmowy DoH, zapytania wróciły do logu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RPZ blokuje domenę, ale tunel działa dalej — przygotuj analizę i test poprawki.\nW strefie jest tylko wpis exfil-cdn.lab CNAME .",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Reguła nazwy jest dokładna.",
+      "solution": "Wniosek: Brak wpisu z gwiazdką dla subdomen.\nSprawdzenie: Zapytanie testowe o x.exfil-cdn.lab przez resolver.\nOdbiór: Wpisy dla domeny i *.domeny, test obu nazw daje NXDOMAIN.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alarm tunelu na domenie antywirusa — przygotuj analizę i test poprawki.\nDługie skróty plików w nazwach, wysoka entropia, znany dostawca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wyjątek ma być wąski.",
+      "solution": "Wniosek: Fałszywy alarm: legalna usługa reputacji przez DNS.\nSprawdzenie: Dostawca, rozkład na wszystkich hostach i podpisany proces.\nOdbiór: Wyjątek dla konkretnej domeny, reguła nadal łapie test tunelu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SIEM widzi jednego „zainfekowanego” klienta — przygotuj analizę i test poprawki.\nWszystkie trafienia RPZ mają adres kontrolera domeny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Loguj najbliżej klienta.",
+      "solution": "Wniosek: Log powstaje za forwarderem, który ukrywa prawdziwego klienta.\nSprawdzenie: Log zapytań na samym forwarderze lub dnstap z adresem źródła.\nOdbiór: Każde trafienie w SIEM wskazuje konkretny host.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod w Kubernetes odpytuje dziwną domenę — przygotuj analizę i test poprawki.\nCoreDNS nie ma włączonego logowania, zapora widzi tylko węzeł.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SNAT ukrywa poda.",
+      "solution": "Wniosek: Brak widoczności DNS na poziomie podów.\nSprawdzenie: Wtyczka log w CoreDNS i korelacja adresu poda z wdrożeniem.\nOdbiór: Log wskazuje pod i namespace, NetworkPolicy ogranicza DNS do CoreDNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Filtr SSRF przepuszcza adres wewnętrzny — przygotuj analizę i test poprawki.\nWalidacja widzi adres publiczny, a połączenie idzie do 169.254.169.254.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Czas sprawdzenia a czas użycia.",
+      "solution": "Wniosek: DNS rebinding między sprawdzeniem a połączeniem.\nSprawdzenie: Dwa zapytania o tę samą nazwę z TTL 0 i różne odpowiedzi.\nOdbiór: Połączenie tylko ze sprawdzonym adresem, test rebindingu odrzucony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W logu DNS widać wartość zmiennej środowiskowej — przygotuj analizę i test poprawki.\nZapytanie: wartosc-sekretu.x7.obca-domena.example od serwera aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wzorzec Log4Shell.",
+      "solution": "Wniosek: Wstrzyknięcie wyrażenia do biblioteki wykonującej wyszukiwanie nazw.\nSprawdzenie: Żądania HTTP z tej samej sekundy i wersje bibliotek logujących.\nOdbiór: Biblioteka zaktualizowana, sekret zrotowany, payload nie daje zapytania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cicha domena C2 nie wywołała reguły tunelu — przygotuj analizę i test poprawki.\nTylko 6 zapytań, etykiety po 7 znaków.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: malware-c2.lab.",
+      "solution": "Wniosek: Wolumen i długość poniżej progów — to nie jest tunel danych.\nSprawdzenie: Reputacja domeny, jej wiek i regularność odstępów.\nOdbiór: Domena na liście RPZ i osobna reguła beaconingu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła zgłasza tunel do „com.pl” — przygotuj analizę i test poprawki.\nSkrypt bierze dwie ostatnie etykiety nazwy jako domenę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sufiks publiczny może mieć dwie etykiety.",
+      "solution": "Wniosek: Błędne wyznaczanie domeny rejestrowanej.\nSprawdzenie: Przypadki testowe z com.pl i co.uk.\nOdbiór: Public Suffix List w parserze, testy dla com.pl przechodzą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po blokadzie rekordów TXT przestała działać poczta — przygotuj analizę i test poprawki.\nSerwer pocztowy nie może sprawdzić SPF, DKIM i DMARC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. TXT ma legalne zastosowania.",
+      "solution": "Wniosek: Zbyt szeroka blokada typu rekordu.\nSprawdzenie: Zapytania TXT serwera poczty i lista typów w regule.\nOdbiór: Blokada po domenie lub cechach, TXT dla poczty działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy certyfikat dla domeny, którego nikt nie zamawiał — przygotuj analizę i test poprawki.\nAlert z Certificate Transparency: login.firma.example.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CT jest niezależnym świadkiem.",
+      "solution": "Wniosek: Ktoś przeszedł walidację domeny — możliwe przejęcie DNS lub hosta.\nSprawdzenie: Historia rekordów, serwery NS i konto ACME.\nOdbiór: CAA z accounturi, certyfikat unieważniony, źródło usunięte.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po trafieniu RPZ zgłoszenie zamknięto jako „zablokowane” — przygotuj analizę i test poprawki.\nTen sam host generuje trafienia codziennie od tygodnia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RPZ to czujnik, nie leczenie.",
+      "solution": "Wniosek: Zablokowano objaw, a host nadal jest zainfekowany.\nSprawdzenie: Proces wysyłający zapytania (Sysmon 22, eBPF) na hoście.\nOdbiór: Host oczyszczony, brak nowych trafień przez ustalony okres.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Policz, ile zapytań potrzebuje tunel na plik 1 MiB (1 048 576 B), jeśli niesie 30 B na zapytanie jak w labie. Ile potrwa przy 20 zapytaniach na sekundę?",
+      "hint": "Dziel i zaokrąglij w górę.",
+      "solution": "1 048 576 / 30 = 34 952,53 → 34 953 zapytania. 34 953 / 20 = 1747,65 s, czyli ok. 29 minut. Wniosek: tunel jest powolny i głośny — dziesiątki tysięcy unikalnych nazw w jednej domenie. Napastnik może zwolnić, by ukryć się pod progiem, dlatego oprócz okna 5-minutowego licz także sumę dobową na parę (klient, domena)."
+    },
+    {
+      "prompt": "Ile kombinacji musi trafić napastnik spoza ścieżki, jeśli resolver losuje 16-bitowy identyfikator i port źródłowy z 64 000 portów? Porównaj ze stałym portem.",
+      "hint": "Pomnóż niezależne przestrzenie.",
+      "solution": "Stały port: 2^16 = 65 536 możliwości. Z losowym portem: 65 536 · 64 000 = 4 194 304 000 (ok. 4,2 mld), czyli 64 000 razy więcej. To nadal ochrona probabilistyczna: NAT, który nadaje porty kolejno, potrafi ją zepsuć, a napastnik na ścieżce widzi oba pola. Kryptograficzny dowód daje dopiero DNSSEC."
+    },
+    {
+      "prompt": "Zinterpretuj wynik detektora:\ncorp.lab: 160 zapytań, 4 unikalne\nexfil-cdn.lab: 120 zapytań, 120 unikalnych\nmalware-c2.lab: 6 zapytań, 5 unikalnych\nCo reguła wykryła, a czego nie?",
+      "hint": "Porównaj z czterema progami.",
+      "solution": "corp.lab ma największy wolumen, ale unikalność 4/160 = 2,5% — brak alarmu. exfil-cdn.lab spełnia wszystkie cztery warunki (100% unikalnych, 48 znaków, entropia 4,46). malware-c2.lab nie osiąga progu 30 zapytań, ma krótkie nazwy i entropię 2,81, więc reguła milczy, choć domena jest złośliwa. Każda reguła wykrywa jedno zachowanie: C2 wymaga listy reputacyjnej, wieku domeny albo analizy okresowości."
+    },
+    {
+      "prompt": "Napisz strefę RPZ: zablokuj evil.example z subdomenami, przekieruj phish.example na 10.0.0.99 i przepuść dobra.evil.example.",
+      "hint": "Wpis dokładny ma pierwszeństwo przed gwiazdką.",
+      "solution": "$ORIGIN rpz.firma.\n$TTL 60\n@ SOA localhost. admin.localhost. 1 3600 600 86400 60\n@ NS localhost.\nevil.example        CNAME .\n*.evil.example      CNAME .\ndobra.evil.example  CNAME rpz-passthru.\nphish.example       A 10.0.0.99\n*.phish.example     A 10.0.0.99\nTest: evil.example i x.evil.example → NXDOMAIN, dobra.evil.example → prawdziwa odpowiedź, phish.example → 10.0.0.99. Przekierowanie na stronę informacyjną przy HTTPS pokaże błąd certyfikatu — i tak ma być."
+    },
+    {
+      "prompt": "Zaprojektuj nocny audyt dangling CNAME dla 800 rekordów w trzech chmurach. Co jest źródłem prawdy i co ma się stać po znalezieniu sieroty?",
+      "hint": "Strefa, inwentarz, właściciel.",
+      "solution": "1) Eksport stref z API dostawcy DNS (nie skanowanie z zewnątrz). 2) Inwentarz zasobów z API chmur: zasobniki, aplikacje, dystrybucje CDN. 3) Dla każdego CNAME do domeny dostawcy: czy zasób istnieje na NASZYM koncie? Sama poprawna odpowiedź HTTP nie wystarcza, bo zasób może już należeć do kogoś innego. 4) Sierota → zgłoszenie o wysokim priorytecie i usunięcie rekordu. 5) Przyczyna: w Terraform rekord zależy od zasobu, więc przy destroy najpierw znika rekord. 6) Jeśli subdomena była przejęta: unieważnij certyfikaty i sesje z Domain=.firma.pl oraz sprawdź reguły CORS."
+    },
+    {
+      "prompt": "Napisz w Javie metodę entropii Shannona dla etykiety i podaj wynik dla „aaaa” oraz „abcd”.",
+      "hint": "−Σ p·log2(p).",
+      "solution": "static double entropy(String s) {\n    if (s.isEmpty()) return 0;\n    return s.chars().boxed()\n        .collect(Collectors.groupingBy(c -> c, Collectors.counting()))\n        .values().stream()\n        .mapToDouble(n -> (double) n / s.length())\n        .map(p -> -p * Math.log(p) / Math.log(2))\n        .sum();\n}\n„aaaa”: jeden znak z p = 1 → 0. „abcd”: cztery znaki z p = 0,25 → 2 bity na znak. Base32 ma 32 symbole, więc maksimum to 5; etykiety tunelu z labu mają średnio 4,46, bo w 48 znakach rozkład nie jest idealnie równy. Krótkie nazwy mają niską entropię z samej długości, dlatego próg łączy się z długością."
+    },
+    {
+      "prompt": "Użytkownicy zgłaszają, że sklep.example nie działa z sieci firmowej, a działa z telefonu. dig zwraca SERVFAIL, dig +cd zwraca poprawny adres. Zdiagnozuj.",
+      "hint": "+cd = checking disabled.",
+      "solution": "+cd wyłącza walidację, więc dane istnieją, ale ich podpis się nie zgadza: wygasły RRSIG, DS u rodzica nie pasuje do DNSKEY po rotacji albo zły zegar resolvera. Sprawdź datę na resolverze, dig DS sklep.example oraz dig DNSKEY sklep.example +dnssec i daty w RRSIG. Jeśli zawiniła cudza strefa — zgłoś to właścicielowi; ewentualny negative trust anchor (domain-insecure w unbound) ustaw tylko dla tej domeny, czasowo i po potwierdzeniu, że to pomyłka, a nie atak. Nie wyłączaj walidacji globalnie."
+    },
+    {
+      "prompt": "Ułóż reguły zapory na brzegu dla sieci 10.20.0.0/16 z resolverami 10.20.0.53 i 10.20.0.54. Uwzględnij DNS, DoT i DoQ oraz wyjaśnij, co z DoH.",
+      "hint": "Kto może mówić do świata na 53?",
+      "solution": "1) Z 10.20.0.53 i .54 do internetu: UDP i TCP 53 (oraz 853, jeśli przekazują przez DoT) — zezwól.\n2) Z 10.20.0.0/16 do internetu: UDP/TCP 53 i UDP/TCP 853 — odrzuć i loguj.\n3) Klienci do resolverów: UDP i TCP 53 — zezwól (TCP jest potrzebne przy odpowiedziach z flagą TC).\nDoH to zwykły HTTPS na 443, więc port go nie wyróżnia: polityka przeglądarek, blokada znanych serwerów DoH po nazwie i adresie, proxy dla serwerów oraz domyślny deny wyjścia z sieci serwerowej. Licznik reguły 2 traktuj jako detekcję."
+    },
+    {
+      "prompt": "Trafienie RPZ: host 10.30.0.10 pyta o beacon1.malware-c2.lab. Opisz dochodzenie od trafienia do zamknięcia zgłoszenia.",
+      "hint": "Proces, zakres, izolacja, weryfikacja.",
+      "solution": "1) Potwierdź klienta (czy to nie forwarder lub NAT) i zapisz czas. 2) Na hoście znajdź proces: Sysmon 22, EDR lub eBPF; rodzic, ścieżka, podpis, skrót pliku. 3) Zakres: kto jeszcze pytał o tę domenę w ostatnich 90 dniach, szczególnie PRZED dodaniem wpisu RPZ — wtedy zapytania dochodziły (lab: napastnik je zapisał). 4) Izoluj host z zachowaniem pamięci i dowodów. 5) Sprawdź tunel: suma unikalnych nazw, szacunek danych (zapytania × ładunek). 6) Usuń przyczynę, zrotuj poświadczenia używane na hoście. 7) Zamknij po okresie bez nowych trafień i dopisz wnioski do reguł."
+    },
+    {
+      "prompt": "Porównaj DNSSEC, DoH i RPZ dla trzech ataków: fałszywa odpowiedź w publicznym Wi-Fi, zatrucie cache resolvera, domena phishingowa zarejestrowana legalnie.",
+      "hint": "Co kontroluje napastnik?",
+      "solution": "Publiczne Wi-Fi: DoH do zaufanego resolvera szyfruje odcinek, więc podmiana po drodze się nie uda. DNSSEC walidowany dopiero na resolverze nie chroni ostatniego odcinka.\nZatrucie cache: pomaga DNSSEC (podpisana strefa i walidujący resolver). DoH dostarczy zatrutą odpowiedź bezpiecznie zaszyfrowaną.\nDomena phishingowa: DNS odpowiada prawdziwie, więc DNSSEC i DoH nic nie zmienią. Pomaga RPZ lub filtr DNS, a dalej passkeys i filtr poczty.\nWniosek: zanim wybierzesz mechanizm, nazwij, kto kłamie i w którym miejscu."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Host pyta o setki losowych subdomen jednej domeny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Algorytm generowania domen (DGA) w malware",
+        "B": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "C": "Przejęcie subdomeny przez dangling CNAME",
+        "D": "Tunel DNS wyprowadzający dane w nazwach zapytań"
+      },
+      "correct": "D",
+      "explanation": "Lab: exfil-cdn.lab.",
+      "code": "Log: 120 zapytań TXT, 120 unikalnych, średnio 48 znaków w etykiecie."
+    },
+    {
+      "question": "Host pyta o setki losowych subdomen jednej domeny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie celów CNAME z inwentarzem zasobów chmurowych",
+        "B": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "C": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "D": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: exfil-cdn.lab.",
+      "code": "Log: 120 zapytań TXT, 120 unikalnych, średnio 48 znaków w etykiecie."
+    },
+    {
+      "question": "Host pyta o setki losowych subdomen jednej domeny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "B": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "C": "Rekord usuwany przed zasobem, nocny audyt bez sierot",
+        "D": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: exfil-cdn.lab.",
+      "code": "Log: 120 zapytań TXT, 120 unikalnych, średnio 48 znaków w etykiecie."
+    },
+    {
+      "question": "Seria NXDOMAIN dla wielu różnych domen — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przejęcie subdomeny przez dangling CNAME",
+        "B": "Algorytm generowania domen (DGA) w malware",
+        "C": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "D": "Tunel DNS wyprowadzający dane w nazwach zapytań"
+      },
+      "correct": "B",
+      "explanation": "DGA szuka żywego C2 wśród wielu domen.",
+      "code": "Jeden laptop: 400 nieistniejących domen w 5 minut, każda inna."
+    },
+    {
+      "question": "Seria NXDOMAIN dla wielu różnych domen — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "B": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "C": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "D": "Porównanie celów CNAME z inwentarzem zasobów chmurowych"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DGA szuka żywego C2 wśród wielu domen.",
+      "code": "Jeden laptop: 400 nieistniejących domen w 5 minut, każda inna."
+    },
+    {
+      "question": "Seria NXDOMAIN dla wielu różnych domen — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rekord usuwany przed zasobem, nocny audyt bez sierot",
+        "B": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "C": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "D": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DGA szuka żywego C2 wśród wielu domen.",
+      "code": "Jeden laptop: 400 nieistniejących domen w 5 minut, każda inna."
+    },
+    {
+      "question": "Zablokowana domena nadal odpowiada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "B": "Algorytm generowania domen (DGA) w malware",
+        "C": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "D": "Przejęcie subdomeny przez dangling CNAME"
+      },
+      "correct": "A",
+      "explanation": "Lab: runda 3.",
+      "code": "RPZ zwraca NXDOMAIN, ale dig @10.30.0.66 dostaje odpowiedź."
+    },
+    {
+      "question": "Zablokowana domena nadal odpowiada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "B": "Porównanie celów CNAME z inwentarzem zasobów chmurowych",
+        "C": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "D": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: runda 3.",
+      "code": "RPZ zwraca NXDOMAIN, ale dig @10.30.0.66 dostaje odpowiedź."
+    },
+    {
+      "question": "Zablokowana domena nadal odpowiada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rekord usuwany przed zasobem, nocny audyt bez sierot",
+        "B": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "C": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "D": "Alert DGA działa, a literówki użytkowników go nie wywołują"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: runda 3.",
+      "code": "RPZ zwraca NXDOMAIN, ale dig @10.30.0.66 dostaje odpowiedź."
+    },
+    {
+      "question": "Subdomena promo pokazuje obcą treść — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "B": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "C": "Algorytm generowania domen (DGA) w malware",
+        "D": "Przejęcie subdomeny przez dangling CNAME"
+      },
+      "correct": "D",
+      "explanation": "Kolejność usuwania ma znaczenie.",
+      "code": "CNAME wskazuje na usunięty zasobnik w chmurze, który utworzył ktoś inny."
+    },
+    {
+      "question": "Subdomena promo pokazuje obcą treść — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "B": "Porównanie celów CNAME z inwentarzem zasobów chmurowych",
+        "C": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "D": "Grupowanie po kliencie i domenie: długość, unikalność, entropia"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kolejność usuwania ma znaczenie.",
+      "code": "CNAME wskazuje na usunięty zasobnik w chmurze, który utworzył ktoś inny."
+    },
+    {
+      "question": "Subdomena promo pokazuje obcą treść — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rekord usuwany przed zasobem, nocny audyt bez sierot",
+        "B": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "C": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "D": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kolejność usuwania ma znaczenie.",
+      "code": "CNAME wskazuje na usunięty zasobnik w chmurze, który utworzył ktoś inny."
+    },
+    {
+      "question": "Domena firmowa nagle ma obce serwery NS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Algorytm generowania domen (DGA) w malware",
+        "B": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "C": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "D": "Przejęte konto u rejestratora domeny"
+      },
+      "correct": "D",
+      "explanation": "Napastnik z kontrolą DNS uzyska też certyfikat.",
+      "code": "Zmiana delegacji w nocy, nikt z zespołu jej nie wykonał."
+    },
+    {
+      "question": "Domena firmowa nagle ma obce serwery NS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "B": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "C": "Dziennik konta rejestratora, historia NS i nowe certyfikaty w CT",
+        "D": "Grupowanie po kliencie i domenie: długość, unikalność, entropia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Napastnik z kontrolą DNS uzyska też certyfikat.",
+      "code": "Zmiana delegacji w nocy, nikt z zespołu jej nie wykonał."
+    },
+    {
+      "question": "Domena firmowa nagle ma obce serwery NS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "B": "Registry lock i MFA odporne na phishing, alert na zmianę NS",
+        "C": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "D": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Napastnik z kontrolą DNS uzyska też certyfikat.",
+      "code": "Zmiana delegacji w nocy, nikt z zespołu jej nie wykonał."
+    },
+    {
+      "question": "Klienci banku trafiają na zły adres — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zatruty cache jednego resolvera",
+        "B": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "C": "Algorytm generowania domen (DGA) w malware",
+        "D": "Klient omija resolver firmowy bezpośrednim zapytaniem"
+      },
+      "correct": "A",
+      "explanation": "Cache działa do końca TTL.",
+      "code": "Tylko jeden resolver zwraca zły adres A; po wygaśnięciu TTL problem znika."
+    },
+    {
+      "question": "Klienci banku trafiają na zły adres — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie odpowiedzi resolvera z serwerem autorytatywnym",
+        "B": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "C": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "D": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Cache działa do końca TTL.",
+      "code": "Tylko jeden resolver zwraca zły adres A; po wygaśnięciu TTL problem znika."
+    },
+    {
+      "question": "Klienci banku trafiają na zły adres — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "B": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "C": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "D": "Walidacja DNSSEC odrzuca fałszywą odpowiedź, porty są losowe"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Cache działa do końca TTL.",
+      "code": "Tylko jeden resolver zwraca zły adres A; po wygaśnięciu TTL problem znika."
+    },
+    {
+      "question": "Własna domena zwraca SERVFAIL tylko u części odbiorców — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Algorytm generowania domen (DGA) w malware",
+        "B": "Błąd łańcucha DNSSEC: wygasły RRSIG lub zły DS",
+        "C": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "D": "Tunel DNS wyprowadzający dane w nazwach zapytań"
+      },
+      "correct": "B",
+      "explanation": "+cd wyłącza walidację po stronie resolvera.",
+      "code": "Resolvery bez walidacji odpowiadają poprawnie, walidujące nie."
+    },
+    {
+      "question": "Własna domena zwraca SERVFAIL tylko u części odbiorców — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "B": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "C": "dig +dnssec i dig +cd, porównanie DS u rodzica z DNSKEY",
+        "D": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. +cd wyłącza walidację po stronie resolvera.",
+      "code": "Resolvery bez walidacji odpowiadają poprawnie, walidujące nie."
+    },
+    {
+      "question": "Własna domena zwraca SERVFAIL tylko u części odbiorców — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "B": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "C": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "D": "Monitoring ważności podpisów alarmuje przed wygaśnięciem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. +cd wyłącza walidację po stronie resolvera.",
+      "code": "Resolvery bez walidacji odpowiadają poprawnie, walidujące nie."
+    },
+    {
+      "question": "Resolver wysyła gigabity odpowiedzi do obcego adresu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Otwarty resolver użyty do amplifikacji",
+        "B": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "C": "Algorytm generowania domen (DGA) w malware",
+        "D": "Klient omija resolver firmowy bezpośrednim zapytaniem"
+      },
+      "correct": "A",
+      "explanation": "access-control.",
+      "code": "Małe zapytania ANY z jednego adresu, duże odpowiedzi."
+    },
+    {
+      "question": "Resolver wysyła gigabity odpowiedzi do obcego adresu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "B": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "C": "Zapytania rekurencyjne spoza własnych sieci w logu",
+        "D": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. access-control.",
+      "code": "Małe zapytania ANY z jednego adresu, duże odpowiedzi."
+    },
+    {
+      "question": "Resolver wysyła gigabity odpowiedzi do obcego adresu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "B": "Rekurencja tylko dla własnych podsieci, test z zewnątrz: REFUSED",
+        "C": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "D": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. access-control.",
+      "code": "Małe zapytania ANY z jednego adresu, duże odpowiedzi."
+    },
+    {
+      "question": "Przeglądarka nie pojawia się w logach DNS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Algorytm generowania domen (DGA) w malware",
+        "B": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "C": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "D": "DoH w przeglądarce kieruje zapytania do obcego dostawcy"
+      },
+      "correct": "D",
+      "explanation": "DoH wygląda jak HTTPS.",
+      "code": "Strony działają, a resolver firmowy nie widzi zapytań przeglądarki."
+    },
+    {
+      "question": "Przeglądarka nie pojawia się w logach DNS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "B": "Połączenia 443 do znanych serwerów DoH i polityka przeglądarki",
+        "C": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "D": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DoH wygląda jak HTTPS.",
+      "code": "Strony działają, a resolver firmowy nie widzi zapytań przeglądarki."
+    },
+    {
+      "question": "Przeglądarka nie pojawia się w logach DNS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "B": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "C": "Polityka GPO wskazuje firmowy DoH, zapytania wróciły do logu",
+        "D": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DoH wygląda jak HTTPS.",
+      "code": "Strony działają, a resolver firmowy nie widzi zapytań przeglądarki."
+    },
+    {
+      "question": "RPZ blokuje domenę, ale tunel działa dalej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak wpisu z gwiazdką dla subdomen",
+        "B": "Algorytm generowania domen (DGA) w malware",
+        "C": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "D": "Tunel DNS wyprowadzający dane w nazwach zapytań"
+      },
+      "correct": "A",
+      "explanation": "Reguła nazwy jest dokładna.",
+      "code": "W strefie jest tylko wpis exfil-cdn.lab CNAME ."
+    },
+    {
+      "question": "RPZ blokuje domenę, ale tunel działa dalej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "B": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "C": "Zapytanie testowe o x.exfil-cdn.lab przez resolver",
+        "D": "Grupowanie po kliencie i domenie: długość, unikalność, entropia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Reguła nazwy jest dokładna.",
+      "code": "W strefie jest tylko wpis exfil-cdn.lab CNAME ."
+    },
+    {
+      "question": "RPZ blokuje domenę, ale tunel działa dalej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wpisy dla domeny i *.domeny, test obu nazw daje NXDOMAIN",
+        "B": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "C": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "D": "Domena w RPZ, host odizolowany, 0 zapytań u celu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Reguła nazwy jest dokładna.",
+      "code": "W strefie jest tylko wpis exfil-cdn.lab CNAME ."
+    },
+    {
+      "question": "Alarm tunelu na domenie antywirusa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "B": "Algorytm generowania domen (DGA) w malware",
+        "C": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "D": "Fałszywy alarm: legalna usługa reputacji przez DNS"
+      },
+      "correct": "D",
+      "explanation": "Wyjątek ma być wąski.",
+      "code": "Długie skróty plików w nazwach, wysoka entropia, znany dostawca."
+    },
+    {
+      "question": "Alarm tunelu na domenie antywirusa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "B": "Dostawca, rozkład na wszystkich hostach i podpisany proces",
+        "C": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "D": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wyjątek ma być wąski.",
+      "code": "Długie skróty plików w nazwach, wysoka entropia, znany dostawca."
+    },
+    {
+      "question": "Alarm tunelu na domenie antywirusa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek dla konkretnej domeny, reguła nadal łapie test tunelu",
+        "B": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "C": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "D": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wyjątek ma być wąski.",
+      "code": "Długie skróty plików w nazwach, wysoka entropia, znany dostawca."
+    },
+    {
+      "question": "SIEM widzi jednego „zainfekowanego” klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Algorytm generowania domen (DGA) w malware",
+        "B": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "C": "Log powstaje za forwarderem, który ukrywa prawdziwego klienta",
+        "D": "Klient omija resolver firmowy bezpośrednim zapytaniem"
+      },
+      "correct": "C",
+      "explanation": "Loguj najbliżej klienta.",
+      "code": "Wszystkie trafienia RPZ mają adres kontrolera domeny."
+    },
+    {
+      "question": "SIEM widzi jednego „zainfekowanego” klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "B": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "C": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "D": "Log zapytań na samym forwarderze lub dnstap z adresem źródła"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Loguj najbliżej klienta.",
+      "code": "Wszystkie trafienia RPZ mają adres kontrolera domeny."
+    },
+    {
+      "question": "SIEM widzi jednego „zainfekowanego” klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "B": "Każde trafienie w SIEM wskazuje konkretny host",
+        "C": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "D": "Domena w RPZ, host odizolowany, 0 zapytań u celu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Loguj najbliżej klienta.",
+      "code": "Wszystkie trafienia RPZ mają adres kontrolera domeny."
+    },
+    {
+      "question": "Pod w Kubernetes odpytuje dziwną domenę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "B": "Algorytm generowania domen (DGA) w malware",
+        "C": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "D": "Brak widoczności DNS na poziomie podów"
+      },
+      "correct": "D",
+      "explanation": "SNAT ukrywa poda.",
+      "code": "CoreDNS nie ma włączonego logowania, zapora widzi tylko węzeł."
+    },
+    {
+      "question": "Pod w Kubernetes odpytuje dziwną domenę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "B": "Wtyczka log w CoreDNS i korelacja adresu poda z wdrożeniem",
+        "C": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "D": "Grupowanie po kliencie i domenie: długość, unikalność, entropia"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SNAT ukrywa poda.",
+      "code": "CoreDNS nie ma włączonego logowania, zapora widzi tylko węzeł."
+    },
+    {
+      "question": "Pod w Kubernetes odpytuje dziwną domenę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "B": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "C": "Log wskazuje pod i namespace, NetworkPolicy ogranicza DNS do CoreDNS",
+        "D": "Domena w RPZ, host odizolowany, 0 zapytań u celu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SNAT ukrywa poda.",
+      "code": "CoreDNS nie ma włączonego logowania, zapora widzi tylko węzeł."
+    },
+    {
+      "question": "Filtr SSRF przepuszcza adres wewnętrzny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "DNS rebinding między sprawdzeniem a połączeniem",
+        "B": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "C": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "D": "Algorytm generowania domen (DGA) w malware"
+      },
+      "correct": "A",
+      "explanation": "Czas sprawdzenia a czas użycia.",
+      "code": "Walidacja widzi adres publiczny, a połączenie idzie do 169.254.169.254."
+    },
+    {
+      "question": "Filtr SSRF przepuszcza adres wewnętrzny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dwa zapytania o tę samą nazwę z TTL 0 i różne odpowiedzi",
+        "B": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "C": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "D": "Grupowanie po kliencie i domenie: długość, unikalność, entropia"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Czas sprawdzenia a czas użycia.",
+      "code": "Walidacja widzi adres publiczny, a połączenie idzie do 169.254.169.254."
+    },
+    {
+      "question": "Filtr SSRF przepuszcza adres wewnętrzny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "B": "Połączenie tylko ze sprawdzonym adresem, test rebindingu odrzucony",
+        "C": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "D": "Domena w RPZ, host odizolowany, 0 zapytań u celu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Czas sprawdzenia a czas użycia.",
+      "code": "Walidacja widzi adres publiczny, a połączenie idzie do 169.254.169.254."
+    },
+    {
+      "question": "W logu DNS widać wartość zmiennej środowiskowej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "B": "Algorytm generowania domen (DGA) w malware",
+        "C": "Wstrzyknięcie wyrażenia do biblioteki wykonującej wyszukiwanie nazw",
+        "D": "Tunel DNS wyprowadzający dane w nazwach zapytań"
+      },
+      "correct": "C",
+      "explanation": "Wzorzec Log4Shell.",
+      "code": "Zapytanie: wartosc-sekretu.x7.obca-domena.example od serwera aplikacji."
+    },
+    {
+      "question": "W logu DNS widać wartość zmiennej środowiskowej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "B": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "C": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "D": "Żądania HTTP z tej samej sekundy i wersje bibliotek logujących"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wzorzec Log4Shell.",
+      "code": "Zapytanie: wartosc-sekretu.x7.obca-domena.example od serwera aplikacji."
+    },
+    {
+      "question": "W logu DNS widać wartość zmiennej środowiskowej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Biblioteka zaktualizowana, sekret zrotowany, payload nie daje zapytania",
+        "B": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "C": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "D": "Alert DGA działa, a literówki użytkowników go nie wywołują"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wzorzec Log4Shell.",
+      "code": "Zapytanie: wartosc-sekretu.x7.obca-domena.example od serwera aplikacji."
+    },
+    {
+      "question": "Cicha domena C2 nie wywołała reguły tunelu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "B": "Wolumen i długość poniżej progów — to nie jest tunel danych",
+        "C": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "D": "Algorytm generowania domen (DGA) w malware"
+      },
+      "correct": "B",
+      "explanation": "Lab: malware-c2.lab.",
+      "code": "Tylko 6 zapytań, etykiety po 7 znaków."
+    },
+    {
+      "question": "Cicha domena C2 nie wywołała reguły tunelu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "B": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "C": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "D": "Reputacja domeny, jej wiek i regularność odstępów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: malware-c2.lab.",
+      "code": "Tylko 6 zapytań, etykiety po 7 znaków."
+    },
+    {
+      "question": "Cicha domena C2 nie wywołała reguły tunelu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "B": "Alert DGA działa, a literówki użytkowników go nie wywołują",
+        "C": "Domena na liście RPZ i osobna reguła beaconingu",
+        "D": "Domena w RPZ, host odizolowany, 0 zapytań u celu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: malware-c2.lab.",
+      "code": "Tylko 6 zapytań, etykiety po 7 znaków."
+    },
+    {
+      "question": "Reguła zgłasza tunel do „com.pl” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tunel DNS wyprowadzający dane w nazwach zapytań",
+        "B": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "C": "Algorytm generowania domen (DGA) w malware",
+        "D": "Błędne wyznaczanie domeny rejestrowanej"
+      },
+      "correct": "D",
+      "explanation": "Sufiks publiczny może mieć dwie etykiety.",
+      "code": "Skrypt bierze dwie ostatnie etykiety nazwy jako domenę."
+    },
+    {
+      "question": "Reguła zgłasza tunel do „com.pl” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przypadki testowe z com.pl i co.uk",
+        "B": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "C": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "D": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sufiks publiczny może mieć dwie etykiety.",
+      "code": "Skrypt bierze dwie ostatnie etykiety nazwy jako domenę."
+    },
+    {
+      "question": "Reguła zgłasza tunel do „com.pl” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "B": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "C": "Public Suffix List w parserze, testy dla com.pl przechodzą",
+        "D": "Alert DGA działa, a literówki użytkowników go nie wywołują"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sufiks publiczny może mieć dwie etykiety.",
+      "code": "Skrypt bierze dwie ostatnie etykiety nazwy jako domenę."
+    },
+    {
+      "question": "Po blokadzie rekordów TXT przestała działać poczta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "B": "Zbyt szeroka blokada typu rekordu",
+        "C": "Algorytm generowania domen (DGA) w malware",
+        "D": "Tunel DNS wyprowadzający dane w nazwach zapytań"
+      },
+      "correct": "B",
+      "explanation": "TXT ma legalne zastosowania.",
+      "code": "Serwer pocztowy nie może sprawdzić SPF, DKIM i DMARC."
+    },
+    {
+      "question": "Po blokadzie rekordów TXT przestała działać poczta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "B": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "C": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "D": "Zapytania TXT serwera poczty i lista typów w regule"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. TXT ma legalne zastosowania.",
+      "code": "Serwer pocztowy nie może sprawdzić SPF, DKIM i DMARC."
+    },
+    {
+      "question": "Po blokadzie rekordów TXT przestała działać poczta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "B": "Blokada po domenie lub cechach, TXT dla poczty działa",
+        "C": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "D": "Alert DGA działa, a literówki użytkowników go nie wywołują"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. TXT ma legalne zastosowania.",
+      "code": "Serwer pocztowy nie może sprawdzić SPF, DKIM i DMARC."
+    },
+    {
+      "question": "Nowy certyfikat dla domeny, którego nikt nie zamawiał — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ktoś przeszedł walidację domeny — możliwe przejęcie DNS lub hosta",
+        "B": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "C": "Algorytm generowania domen (DGA) w malware",
+        "D": "Tunel DNS wyprowadzający dane w nazwach zapytań"
+      },
+      "correct": "A",
+      "explanation": "CT jest niezależnym świadkiem.",
+      "code": "Alert z Certificate Transparency: login.firma.example."
+    },
+    {
+      "question": "Nowy certyfikat dla domeny, którego nikt nie zamawiał — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "B": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "C": "Historia rekordów, serwery NS i konto ACME",
+        "D": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CT jest niezależnym świadkiem.",
+      "code": "Alert z Certificate Transparency: login.firma.example."
+    },
+    {
+      "question": "Nowy certyfikat dla domeny, którego nikt nie zamawiał — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "B": "CAA z accounturi, certyfikat unieważniony, źródło usunięte",
+        "C": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "D": "Alert DGA działa, a literówki użytkowników go nie wywołują"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CT jest niezależnym świadkiem.",
+      "code": "Alert z Certificate Transparency: login.firma.example."
+    },
+    {
+      "question": "Po trafieniu RPZ zgłoszenie zamknięto jako „zablokowane” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Klient omija resolver firmowy bezpośrednim zapytaniem",
+        "B": "Algorytm generowania domen (DGA) w malware",
+        "C": "Zablokowano objaw, a host nadal jest zainfekowany",
+        "D": "Tunel DNS wyprowadzający dane w nazwach zapytań"
+      },
+      "correct": "C",
+      "explanation": "RPZ to czujnik, nie leczenie.",
+      "code": "Ten sam host generuje trafienia codziennie od tygodnia."
+    },
+    {
+      "question": "Po trafieniu RPZ zgłoszenie zamknięto jako „zablokowane” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Grupowanie po kliencie i domenie: długość, unikalność, entropia",
+        "B": "Liczba różnych domen z NXDOMAIN na klienta i proces źródłowy",
+        "C": "Przepływy UDP/TCP 53 i 853 do adresów innych niż resolver",
+        "D": "Proces wysyłający zapytania (Sysmon 22, eBPF) na hoście"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RPZ to czujnik, nie leczenie.",
+      "code": "Ten sam host generuje trafienia codziennie od tygodnia."
+    },
+    {
+      "question": "Po trafieniu RPZ zgłoszenie zamknięto jako „zablokowane” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Host oczyszczony, brak nowych trafień przez ustalony okres",
+        "B": "Domena w RPZ, host odizolowany, 0 zapytań u celu",
+        "C": "Zapora odrzuca DNS poza resolver, nazwy firmowe działają",
+        "D": "Alert DGA działa, a literówki użytkowników go nie wywołują"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RPZ to czujnik, nie leczenie.",
+      "code": "Ten sam host generuje trafienia codziennie od tygodnia."
+    },
+    {
+      "question": "Dlaczego tunel DNS działa mimo zamkniętego wyjścia do internetu?",
+      "options": {
+        "A": "Resolver firmowy sam przekazuje pytania do serwera napastnika",
+        "B": "Rekordy TXT są szyfrowane",
+        "C": "Klient zmienia swój adres IP",
+        "D": "Zapora nie obsługuje UDP"
+      },
+      "correct": "A",
+      "explanation": "Nośnikiem jest rekurencja."
+    },
+    {
+      "question": "Ile bajtów pliku wyniósł tunel w labie?",
+      "options": {
+        "A": "63",
+        "B": "120",
+        "C": "3600",
+        "D": "48"
+      },
+      "correct": "C",
+      "explanation": "120 kawałków po 30 B."
+    },
+    {
+      "question": "Ile znaków base32 (bez dopełnienia) daje 30 bajtów?",
+      "options": {
+        "A": "60",
+        "B": "30",
+        "C": "40",
+        "D": "48"
+      },
+      "correct": "D",
+      "explanation": "30·8/5 = 48."
+    },
+    {
+      "question": "Jaka jest maksymalna długość jednej etykiety DNS?",
+      "options": {
+        "A": "255 bajtów",
+        "B": "63 bajty",
+        "C": "48 bajtów",
+        "D": "128 bajtów"
+      },
+      "correct": "B",
+      "explanation": "RFC 1035."
+    },
+    {
+      "question": "Która cecha odróżniła corp.lab od tunelu najmocniej?",
+      "options": {
+        "A": "Wersja IP",
+        "B": "Port docelowy",
+        "C": "Unikalność: 4 nazwy na 160 zapytań",
+        "D": "Adres klienta"
+      },
+      "correct": "C",
+      "explanation": "Legalne nazwy się powtarzają."
+    },
+    {
+      "question": "Co zapewnia DNSSEC?",
+      "options": {
+        "A": "Blokowanie malware",
+        "B": "Poufność zapytań",
+        "C": "Ochronę przed DDoS",
+        "D": "Autentyczność i integralność danych"
+      },
+      "correct": "D",
+      "explanation": "Podpisy RRSIG."
+    },
+    {
+      "question": "Co zapewnia DoT?",
+      "options": {
+        "A": "Ukrycie domeny przed resolverem",
+        "B": "Szyfrowanie odcinka klient–resolver",
+        "C": "Blokadę złośliwych domen",
+        "D": "Podpis rekordów strefy"
+      },
+      "correct": "B",
+      "explanation": "Port 853/TCP."
+    },
+    {
+      "question": "Co oznacza w RPZ rekord „CNAME .”?",
+      "options": {
+        "A": "Odpowiedź NXDOMAIN",
+        "B": "Odpowiedź z cache",
+        "C": "Przekierowanie do roota",
+        "D": "Przepuszczenie zapytania"
+      },
+      "correct": "A",
+      "explanation": "Akcja RPZ."
+    },
+    {
+      "question": "Co oznacza w RPZ rekord „CNAME *.”?",
+      "options": {
+        "A": "Brak odpowiedzi",
+        "B": "Odpowiedź NODATA",
+        "C": "Blokadę wszystkich domen",
+        "D": "Odpowiedź NXDOMAIN"
+      },
+      "correct": "B",
+      "explanation": "Akcja RPZ."
+    },
+    {
+      "question": "Ile zapytań tunelu dotarło do napastnika po włączeniu RPZ?",
+      "options": {
+        "A": "120",
+        "B": "126",
+        "C": "5",
+        "D": "0"
+      },
+      "correct": "D",
+      "explanation": "Lab, runda 2."
+    },
+    {
+      "question": "Co zamknęło obejście resolvera w labie?",
+      "options": {
+        "A": "Zmiana adresu klienta",
+        "B": "Walidacja DNSSEC",
+        "C": "Zapora: porty 53 i 853 tylko do resolvera",
+        "D": "Dłuższy TTL"
+      },
+      "correct": "C",
+      "explanation": "Lab, runda 3."
+    },
+    {
+      "question": "Co utrudnia zatrucie cache poza kluczem transakcji?",
+      "options": {
+        "A": "Losowy port źródłowy zapytania",
+        "B": "Krótka nazwa domeny",
+        "C": "Rekord TXT",
+        "D": "Duży TTL"
+      },
+      "correct": "A",
+      "explanation": "Do zgadnięcia jest więcej bitów."
+    },
+    {
+      "question": "Czym jest dangling CNAME?",
+      "options": {
+        "A": "Rekordem z dwoma adresami",
+        "B": "Rekordem wskazującym na nieistniejący już zasób",
+        "C": "Rekordem bez TTL",
+        "D": "Podpisem bez klucza"
+      },
+      "correct": "B",
+      "explanation": "Przejęcie subdomeny."
+    },
+    {
+      "question": "Co usunąć najpierw przy likwidacji usługi w chmurze?",
+      "options": {
+        "A": "Zasobnik",
+        "B": "Certyfikat",
+        "C": "Konto użytkownika",
+        "D": "Rekord DNS"
+      },
+      "correct": "D",
+      "explanation": "Inaczej powstaje okno na przejęcie."
+    },
+    {
+      "question": "Który rekord ogranicza urzędy mogące wystawić certyfikat?",
+      "options": {
+        "A": "CAA",
+        "B": "PTR",
+        "C": "SRV",
+        "D": "MX"
+      },
+      "correct": "A",
+      "explanation": "RFC 8659."
+    },
+    {
+      "question": "Co zobaczy klient walidującego resolvera, gdy podpis DNSSEC wygasł?",
+      "options": {
+        "A": "REFUSED",
+        "B": "NXDOMAIN",
+        "C": "SERVFAIL",
+        "D": "NOERROR z ostrzeżeniem"
+      },
+      "correct": "C",
+      "explanation": "Walidacja nie powiodła się."
+    },
+    {
+      "question": "Które zdarzenie Sysmon pokazuje zapytanie DNS procesu?",
+      "options": {
+        "A": "22",
+        "B": "11",
+        "C": "1",
+        "D": "3"
+      },
+      "correct": "A",
+      "explanation": "DNSEvent."
+    },
+    {
+      "question": "Co chroni aplikację Java, gdy DNS zwróci fałszywy adres?",
+      "options": {
+        "A": "Cache DNS w JVM",
+        "B": "Connection pooling",
+        "C": "Duży timeout",
+        "D": "Walidacja nazwy w certyfikacie TLS"
+      },
+      "correct": "D",
+      "explanation": "Napastnik nie ma certyfikatu."
+    },
+    {
+      "question": "Dlaczego sama entropia nie wystarcza do alarmu?",
+      "options": {
+        "A": "Resolver jej nie loguje",
+        "B": "Legalne CDN i antywirusy też używają losowych nazw",
+        "C": "Entropii nie da się policzyć",
+        "D": "Tunel ma zawsze entropię 0"
+      },
+      "correct": "B",
+      "explanation": "Łącz kilka cech."
+    },
+    {
+      "question": "Jaki jest pierwszy bezpieczny etap wdrożenia RPZ?",
+      "options": {
+        "A": "Wyłączenie logów",
+        "B": "Blokada wszystkich nowych domen",
+        "C": "Tryb samego logowania trafień",
+        "D": "DROP dla wszystkich TXT"
+      },
+      "correct": "C",
+      "explanation": "Najpierw zmierz fałszywe trafienia."
+    },
+    {
+      "question": "Ile zapytań potrzeba na 1 MiB przy 30 B?",
+      "options": {
+        "A": "1 048 576",
+        "B": "34 953",
+        "C": "104 858",
+        "D": "3 495"
+      },
+      "correct": "B",
+      "explanation": "Zaokrąglenie w górę.",
+      "code": "Policz, ile zapytań potrzebuje tunel na plik 1 MiB (1 048 576 B), jeśli niesie 30 B na zapytanie jak w labie. Ile potrwa przy 20 zapytaniach na sekundę?"
+    },
+    {
+      "question": "Jak wykryć tunel celowo spowolniony?",
+      "options": {
+        "A": "Tylko limit długości pakietu",
+        "B": "Krótsze okno 1 s",
+        "C": "Suma dobowa unikalnych nazw na domenę",
+        "D": "Wyłączenie cache"
+      },
+      "correct": "C",
+      "explanation": "Dłuższe okno.",
+      "code": "Policz, ile zapytań potrzebuje tunel na plik 1 MiB (1 048 576 B), jeśli niesie 30 B na zapytanie jak w labie. Ile potrwa przy 20 zapytaniach na sekundę?"
+    },
+    {
+      "question": "Ile razy rośnie przestrzeń dzięki 64 000 portów?",
+      "options": {
+        "A": "256 razy",
+        "B": "2 razy",
+        "C": "16 razy",
+        "D": "64 000 razy"
+      },
+      "correct": "D",
+      "explanation": "Mnożenie przestrzeni.",
+      "code": "Ile kombinacji musi trafić napastnik spoza ścieżki, jeśli resolver losuje 16-bitowy identyfikator i port źródłowy z 64 000 portów? Porównaj ze stałym portem."
+    },
+    {
+      "question": "Kto widzi oba pola i omija tę ochronę?",
+      "options": {
+        "A": "Napastnik na ścieżce pakietów",
+        "B": "Każdy użytkownik internetu",
+        "C": "Rejestrator domeny",
+        "D": "Serwer NTP"
+      },
+      "correct": "A",
+      "explanation": "On-path.",
+      "code": "Ile kombinacji musi trafić napastnik spoza ścieżki, jeśli resolver losuje 16-bitowy identyfikator i port źródłowy z 64 000 portów? Porównaj ze stałym portem."
+    },
+    {
+      "question": "Dlaczego corp.lab nie wywołał alarmu?",
+      "options": {
+        "A": "Nazwy się powtarzają i są krótkie",
+        "B": "Ma za mało zapytań",
+        "C": "Jest na liście RPZ",
+        "D": "Używa TCP"
+      },
+      "correct": "A",
+      "explanation": "Unikalność 2,5%.",
+      "code": "Zinterpretuj wynik detektora:\ncorp.lab: 160 zapytań, 4 unikalne\nexfil-cdn.lab: 120 zapytań, 120 unikalnych\nmalware-c2.lab: 6 zapytań, 5 unikalnych\nCo reguła wykryła, a czego nie?"
+    },
+    {
+      "question": "Czym wykryć malware-c2.lab?",
+      "options": {
+        "A": "Niższym progiem długości",
+        "B": "Limitem MTU",
+        "C": "Walidacją DNSSEC",
+        "D": "Reputacją domeny lub regularnością odstępów"
+      },
+      "correct": "D",
+      "explanation": "Inna klasa zachowania.",
+      "code": "Zinterpretuj wynik detektora:\ncorp.lab: 160 zapytań, 4 unikalne\nexfil-cdn.lab: 120 zapytań, 120 unikalnych\nmalware-c2.lab: 6 zapytań, 5 unikalnych\nCo reguła wykryła, a czego nie?"
+    },
+    {
+      "question": "Która akcja RPZ przepuszcza nazwę?",
+      "options": {
+        "A": "CNAME .",
+        "B": "CNAME rpz-passthru.",
+        "C": "CNAME rpz-drop.",
+        "D": "CNAME *."
+      },
+      "correct": "B",
+      "explanation": "Wyjątek.",
+      "code": "Napisz strefę RPZ: zablokuj evil.example z subdomenami, przekieruj phish.example na 10.0.0.99 i przepuść dobra.evil.example."
+    },
+    {
+      "question": "Co zobaczy użytkownik HTTPS po przekierowaniu na 10.0.0.99?",
+      "options": {
+        "A": "Oryginalną stronę",
+        "B": "Pusty plik",
+        "C": "Błąd certyfikatu",
+        "D": "Okno logowania domeny"
+      },
+      "correct": "C",
+      "explanation": "Serwer nie ma certyfikatu tej nazwy.",
+      "code": "Napisz strefę RPZ: zablokuj evil.example z subdomenami, przekieruj phish.example na 10.0.0.99 i przepuść dobra.evil.example."
+    },
+    {
+      "question": "Dlaczego odpowiedź HTTP 200 nie dowodzi, że jest dobrze?",
+      "options": {
+        "A": "200 oznacza błąd DNS",
+        "B": "Zasób mógł utworzyć ktoś obcy",
+        "C": "HTTP nie używa CNAME",
+        "D": "CDN nie zwraca 200"
+      },
+      "correct": "B",
+      "explanation": "Liczy się własność.",
+      "code": "Zaprojektuj nocny audyt dangling CNAME dla 800 rekordów w trzech chmurach. Co jest źródłem prawdy i co ma się stać po znalezieniu sieroty?"
+    },
+    {
+      "question": "Co z sesjami po przejęciu subdomeny?",
+      "options": {
+        "A": "Przenieść do URL",
+        "B": "Nic nie robić",
+        "C": "Wydłużyć ich czas",
+        "D": "Unieważnić, jeśli ciasteczka mają Domain=.firma.pl"
+      },
+      "correct": "D",
+      "explanation": "Zasięg ciasteczek.",
+      "code": "Zaprojektuj nocny audyt dangling CNAME dla 800 rekordów w trzech chmurach. Co jest źródłem prawdy i co ma się stać po znalezieniu sieroty?"
+    },
+    {
+      "question": "Jaka jest entropia „abcd”?",
+      "options": {
+        "A": "2 bity na znak",
+        "B": "4 bity na znak",
+        "C": "0 bitów na znak",
+        "D": "1 bit na znak"
+      },
+      "correct": "A",
+      "explanation": "log2(4) = 2.",
+      "code": "Napisz w Javie metodę entropii Shannona dla etykiety i podaj wynik dla „aaaa” oraz „abcd”."
+    },
+    {
+      "question": "Jakie jest maksimum dla alfabetu base32?",
+      "options": {
+        "A": "3,5 bita na znak",
+        "B": "8 bitów na znak",
+        "C": "5 bitów na znak",
+        "D": "32 bity na znak"
+      },
+      "correct": "C",
+      "explanation": "log2(32).",
+      "code": "Napisz w Javie metodę entropii Shannona dla etykiety i podaj wynik dla „aaaa” oraz „abcd”."
+    },
+    {
+      "question": "Na co wskazuje SERVFAIL bez +cd i odpowiedź z +cd?",
+      "options": {
+        "A": "Na błąd walidacji DNSSEC",
+        "B": "Na blokadę portu 53",
+        "C": "Na pętlę CNAME",
+        "D": "Na brak domeny"
+      },
+      "correct": "A",
+      "explanation": "Dane są, podpis nie.",
+      "code": "Użytkownicy zgłaszają, że sklep.example nie działa z sieci firmowej, a działa z telefonu. dig zwraca SERVFAIL, dig +cd zwraca poprawny adres. Zdiagnozuj."
+    },
+    {
+      "question": "Jaki wyjątek jest najmniej ryzykowny?",
+      "options": {
+        "A": "Publiczny resolver dla wszystkich",
+        "B": "Czasowy negative trust anchor dla jednej domeny",
+        "C": "Wyłączenie DNSSEC globalnie",
+        "D": "Wpis w hosts na każdym PC"
+      },
+      "correct": "B",
+      "explanation": "Wąsko i czasowo.",
+      "code": "Użytkownicy zgłaszają, że sklep.example nie działa z sieci firmowej, a działa z telefonu. dig zwraca SERVFAIL, dig +cd zwraca poprawny adres. Zdiagnozuj."
+    },
+    {
+      "question": "Dlaczego klienci potrzebują także TCP 53?",
+      "options": {
+        "A": "DNSSEC działa tylko po TCP",
+        "B": "UDP jest zabronione w DNS",
+        "C": "TCP jest zawsze szybsze",
+        "D": "Duże odpowiedzi z flagą TC są ponawiane po TCP"
+      },
+      "correct": "D",
+      "explanation": "Truncation.",
+      "code": "Ułóż reguły zapory na brzegu dla sieci 10.20.0.0/16 z resolverami 10.20.0.53 i 10.20.0.54. Uwzględnij DNS, DoT i DoQ oraz wyjaśnij, co z DoH."
+    },
+    {
+      "question": "Dlaczego blokada portu nie zatrzyma DoH?",
+      "options": {
+        "A": "Używa ICMP",
+        "B": "Nie używa sieci",
+        "C": "Używa 443 jak zwykły HTTPS",
+        "D": "Używa losowych portów"
+      },
+      "correct": "C",
+      "explanation": "Wspólny port.",
+      "code": "Ułóż reguły zapory na brzegu dla sieci 10.20.0.0/16 z resolverami 10.20.0.53 i 10.20.0.54. Uwzględnij DNS, DoT i DoQ oraz wyjaśnij, co z DoH."
+    },
+    {
+      "question": "Dlaczego przejrzeć okres sprzed dodania wpisu RPZ?",
+      "options": {
+        "A": "RPZ kasuje historię",
+        "B": "Wtedy zapytania docierały do napastnika",
+        "C": "Logi są krótsze",
+        "D": "Wtedy działał DNSSEC"
+      },
+      "correct": "B",
+      "explanation": "Zakres incydentu.",
+      "code": "Trafienie RPZ: host 10.30.0.10 pyta o beacon1.malware-c2.lab. Opisz dochodzenie od trafienia do zamknięcia zgłoszenia."
+    },
+    {
+      "question": "Co wskaże program wysyłający zapytania?",
+      "options": {
+        "A": "Tablica MAC przełącznika",
+        "B": "Plik strefy RPZ",
+        "C": "Rekord SOA",
+        "D": "Sysmon 22, EDR lub eBPF na hoście"
+      },
+      "correct": "D",
+      "explanation": "Telemetria hosta.",
+      "code": "Trafienie RPZ: host 10.30.0.10 pyta o beacon1.malware-c2.lab. Opisz dochodzenie od trafienia do zamknięcia zgłoszenia."
+    },
+    {
+      "question": "Co pomaga przeciw legalnie zarejestrowanej domenie phishingowej?",
+      "options": {
+        "A": "RPZ lub filtr DNS",
+        "B": "DoH",
+        "C": "Losowy port źródłowy",
+        "D": "DNSSEC"
+      },
+      "correct": "A",
+      "explanation": "Odpowiedź DNS jest prawdziwa.",
+      "code": "Porównaj DNSSEC, DoH i RPZ dla trzech ataków: fałszywa odpowiedź w publicznym Wi-Fi, zatrucie cache resolvera, domena phishingowa zarejestrowana legalnie."
+    },
+    {
+      "question": "Co zatrzyma zatrucie cache podpisanej strefy?",
+      "options": {
+        "A": "Dłuższy TTL",
+        "B": "Blokada portu 853",
+        "C": "Walidacja DNSSEC na resolverze",
+        "D": "DoH do tego samego resolvera"
+      },
+      "correct": "C",
+      "explanation": "Podpis się nie zgadza.",
+      "code": "Porównaj DNSSEC, DoH i RPZ dla trzech ataków: fałszywa odpowiedź w publicznym Wi-Fi, zatrucie cache resolvera, domena phishingowa zarejestrowana legalnie."
+    }
+  ]
 }
