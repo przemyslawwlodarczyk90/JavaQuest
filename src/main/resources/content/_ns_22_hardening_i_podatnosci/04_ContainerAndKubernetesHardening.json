@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Manifest, który działa, i manifest, który wystarczy",
+      "body": "Kubernetes domyślnie chce uruchomić wszystko, o co poprosisz. Lab stawia prawdziwy klaster v1.35.0 (k3s) z Kyverno 1.20 i tę samą aplikację Java w dwóch wersjach. Wersja „działa” ma UID 0, czyta Secrety przez API i łączy się z usługą działu kadr. Wersja utwardzona odpowiada na HTTP tak samo, ale nie może żadnej z tych rzeczy. Potem sprawdzamy dwie bramki wejściowe. Pod Security odrzuciło trzy groźne pody i przepuściło obraz latest, obcy rejestr i brak limitu pamięci. Polityka Kyverno zrobiła dokładnie odwrotnie. Nie zastępują się, tylko uzupełniają. Jest też niespodzianka: etykieta bezpieczeństwa nie zatrzymała działającego poda, ale po jego usunięciu nowy już nie powstał.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Warstwy ochrony obciążenia",
+      "body": "Obraz: minimalny (distroless, jlink), bez powłoki, ze stałą wersją lub skrótem @sha256.\nsecurityContext: runAsNonRoot, allowPrivilegeEscalation=false, readOnlyRootFilesystem, capabilities drop ALL, seccomp RuntimeDefault.\nPod Security Standards: privileged (bez ograniczeń), baseline (blokuje znane drogi eskalacji), restricted (dobre praktyki). Włącza się je etykietą namespace w trybie enforce, audit lub warn.\nServiceAccount i RBAC: tożsamość poda i jej prawa do API klastra.\nNetworkPolicy: kto z kim rozmawia. Bez niej każdy pod łączy się z każdym. Potrzebna wtyczka sieciowa, która ją wymusza.\nAdmission control: sprawdzenie obiektu przed zapisem do etcd. Kyverno i ValidatingAdmissionPolicy używają wyrażeń CEL.\nCIS Kubernetes Benchmark i kube-bench: ustawienia węzłów i control plane.",
+      "code": null,
+      "image": "netsec/ns22-04-1.svg",
+      "imageAlt": "Trzy miejsca ochrony poda. Przed klastrem: minimalny obraz: stały skrót obrazu: polityki w CI. Na wejściu: Pod Security: Kyverno / CEL: RBAC. W działaniu: UID, capabilities: tylko odczyt, limity: NetworkPolicy. Jedna warstwa zawodzi po cichu; trzy dają czas na wykrycie."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Hotel z recepcją i sejfem",
+      "body": "Klaster to hotel. Domyślny pod jest gościem, który dostał klucz uniwersalny, bo nikt nie zapytał, po co mu on. securityContext zamienia go na klucz do jednego pokoju. NetworkPolicy to drzwi na korytarzach między piętrami. RBAC decyduje, kto może poprosić recepcję o listę gości i zawartość sejfu. Pod Security to stały regulamin budynku: żadnych butli z gazem i żadnego wejścia na dach. Kyverno to zasady właściciela: goście tylko z rezerwacją z naszego systemu i z podaną długością pobytu. Nowy regulamin powieszony w holu nie wyrzuca gości, którzy już śpią. Gdy jednak wyjdą na spacer, z butlą już nie wrócą.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: ta sama aplikacja przed i po",
+      "body": "Sondy uruchomione wewnątrz poda przez kubectl exec:\n\nco może proces w podzie               przed              po\nużytkownik (UID)                      0                  10001\nuprawnienia jądra (CapEff)            00000000a80425fb   0000000000000000\nzapis w katalogu Javy w obrazie       tak                nie\ntoken konta usługi na dysku           tak                nie\nodczyt Secretów przez API             tak                nie\npołączenie do usługi działu kadr      tak                nie\nrozwiązywanie nazw DNS (potrzebne)    tak                tak\nodpowiedź aplikacji HTTP              ok                 ok\n\nOdczyt Secretów wynikał z RoleBinding „wygoda”, która dała domyślnemu kontu rolę admin w namespace. Po utwardzeniu działają trzy niezależne blokady: brak tokenu, brak uprawnień i brak drogi sieciowej do API. DNS i HTTP to kontrole pozytywne: bez nich pod odcięty od wszystkiego wyglądałby na świetnie zabezpieczony.",
+      "code": null,
+      "image": "netsec/ns22-04-2.svg",
+      "imageAlt": "Lab: ta sama aplikacja Java. Przed: UID 0, 14 uprawnień: Secrety: odczytane: kadry: dostępne. Po: UID 10001, 0 uprawnień: Secrety: odmowa: kadry: odmowa. Bez zmian: odpowiedź HTTP: ok: DNS działa: ten sam kod. Zmienił się tylko manifest, uprawnienia i polityka sieciowa."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Przegląd klastra w pięciu pytaniach",
+      "body": "Same odczyty.",
+      "code": "# które namespace mają wymuszony poziom?\nkubectl get ns -L pod-security.kubernetes.io/enforce\n\n# pody uprzywilejowane\nkubectl get pods -A -o json | jq -r '.items[] | select(any(.spec.containers[]; .securityContext.privileged==true)) | .metadata.namespace+\"/\"+.metadata.name'\n\n# co może konto aplikacji?\nkubectl auth can-i --list -n sklep --as=system:serviceaccount:sklep:app\n\n# gdzie brakuje polityk sieciowych?\nkubectl get netpol -A\n\n# co by się stało po włączeniu restricted? (bez zmiany)\nkubectl label --dry-run=server --overwrite ns sklep pod-security.kubernetes.io/enforce=restricted"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: co odrzuca która bramka",
+      "body": "Każdą próbę wysłano z --dry-run=server do dwóch namespace: jeden miał tylko Pod Security, drugi tylko politykę Kyverno.",
+      "code": "próba                     Pod Security restricted   polityka Kyverno\npoprawny pod              przyjęty                  przyjęty\nprivileged                ODRZUCONY                 przyjęty\nhostPath /                ODRZUCONY                 przyjęty\nroot (runAsUser 0)        ODRZUCONY                 przyjęty\nobraz :latest             przyjęty                  ODRZUCONY\nobcy rejestr              przyjęty                  ODRZUCONY\nbrak limitu pamięci       przyjęty                  ODRZUCONY\n\n# komunikat Pod Security\nviolates PodSecurity \"restricted:latest\": runAsNonRoot != true (pod must not set securityContext.runAsNonRoot=false), runAsUser=0 (pod must not set runAsUser=0)\n# komunikat Kyverno\ndenied the request: Policy firma-obrazy-i-limity failed: Obraz spoza dozwolonego rejestru docker.io/library",
+      "image": "netsec/ns22-04-3.svg",
+      "imageAlt": "Lab: dwie bramki, różne odmowy. Pod Security: privileged: hostPath: root. Kyverno: obraz :latest: obcy rejestr: brak limitu pamięci. Obie przyjęły: poprawny pod: UID 1000: limit 32 MiB. Każda odrzuciła 3 próby z 6; razem wszystkie."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Utwardzenie Deploymentu bez przerwy",
+      "body": "1. Spisz potrzeby aplikacji: port, katalogi zapisu, usługi docelowe, API klastra (zwykle wcale).\n2. Osobny ServiceAccount, automountServiceAccountToken: false.\n3. Dodaj securityContext i zamontuj emptyDir w /tmp.\n4. Ustaw requests i limit pamięci; dla JVM MaxRAMPercentage około 70.\n5. Uruchom w środowisku testowym i sprawdź funkcje oraz odmowy.\n6. Włącz warn i audit=restricted na namespace, popraw zgłoszone obiekty.\n7. Sprawdź enforce przez --dry-run=server, dopiero potem ustaw naprawdę.\n8. Zrób kontrolowany rollout restart. Tylko nowy pod dowodzi, że manifest przechodzi.\n9. NetworkPolicy: najpierw domyślna blokada i DNS, potem konkretne połączenia. Testuj oba kierunki.\n10. Kyverno: polityka w trybie Audit, przegląd raportów, Deny.\n11. Te same polityki uruchom w CI przez kyverno CLI.\n12. Zapisz wyjątki z właścicielem i terminem.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Kiedy bramka działa, a kiedy nie",
+      "body": "Admission ocenia tworzenie i zmianę obiektu. Nie zatrzymuje działających podów. Lab: po ustawieniu enforce=restricted stary pod miał stan Running, a po usunięciu ReplicaSet nie utworzył żadnego nowego.\nPod Security ocenia pody. Deployment z uprzywilejowanym podem został przyjęty z ostrzeżeniem, ale miał 0 z 1 gotowych replik. Przyczynę widać w zdarzeniach ReplicaSet.\nKyverno tworzy z reguły dla podów także regułę dla Deployment i innych kontrolerów. Odrzuciło więc Deployment od razu, z komunikatem dla programisty.\nfailurePolicy: Fail oznacza, że awaria Kyverno wstrzymuje wdrożenia objęte polityką; Ignore oznacza, że w czasie awarii przechodzi wszystko. Dla zabezpieczeń wybierz Fail i kilka replik.\nKto może zmieniać etykiety namespace, ten może wyłączyć obie bramki.",
+      "code": null,
+      "image": "netsec/ns22-04-4.svg",
+      "imageAlt": "Etykieta działa dopiero przy tworzeniu. 1. Zmiana etykiety: enforce=restricted: ostrzeżenie w konsoli: stary pod: Running. 2. Pod znika: awaria lub restart: ReplicaSet próbuje: Pod Security odmawia. 3. Skutek: nowe pody: 0: usługa nie działa: powód w zdarzeniach. Dlatego po zmianie zasad od razu wykonaj kontrolowany rollout."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Podział pracy między narzędzia",
+      "body": "Pod Security restricted: wszystkie namespace aplikacji. Nie wymaga instalacji.\nbaseline lub privileged: tylko agenty węzłów (CNI, Falco, sterowniki dysków), w osobnych namespace z wąskim dostępem.\nKyverno lub ValidatingAdmissionPolicy: rejestr, tag, limity, etykieta właściciela, podpis obrazu (24/08).\nCI: kyverno apply, trivy config, kubeconform — błąd widać w PR, zanim dotrze do klastra.\nWykrywanie: audit log API, Falco, alarm na kubectl exec w produkcji.\nMiary: odsetek namespace z enforce=restricted, pody z UID 0, konta usług z prawem do Secretów, namespace bez domyślnej blokady, wiek wyjątków.\nCKS wymaga tych zadań z ręki: securityContext, NetworkPolicy, RBAC, Pod Security, seccomp i AppArmor.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Polityka sprawdza tylko spec.containers: initContainers i ephemeralContainers omijają ją. Tak jest w uproszczonej polityce z labu, więc przed produkcją trzeba ją rozszerzyć.\ncontains(\":\") przepuści rejestr:5000/obraz bez tagu, bo dwukropek jest w porcie.\nTag 1.2.3 można nadpisać; niezmienny jest tylko skrót @sha256.\nNetworkPolicy bez wyjścia do DNS: aplikacja „traci bazę”, choć brakuje tylko nazw.\nNetworkPolicy zapisana w klastrze, którego CNI jej nie wymusza.\nSecret to base64, nie szyfrowanie. Włącz szyfrowanie etcd i ogranicz get, list oraz watch.\nPrawo do tworzenia podów pośrednio daje dostęp do każdego Secretu w namespace.\nhostPath, hostPID i gniazdo containerd to przejęcie węzła.\nreadOnlyRootFilesystem bez emptyDir: Tomcat nie utworzy katalogu roboczego.\nZbyt mały limit pamięci: OOMKilled (137), nie luka.\nWyłączenie ochrony całego namespace dla jednego poda.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Spring Boot na JVM potrzebuje zapisu tylko w /tmp. Przy readOnlyRootFilesystem zamontuj emptyDir z sizeLimit.\nUżytkownik w obrazie: USER 10001 liczbą, nie nazwą. Przy runAsNonRoot kubelet musi wiedzieć, że UID jest różny od zera, a nazwy nie sprawdzi.\nToken: jeśli aplikacja nie używa Spring Cloud Kubernetes ani klienta API, wyłącz go. Jeśli używa, daj rolę z get na konkretny ConfigMap przez resourceNames.\nSekrety: plik z wolumenu i spring.config.import=configtree:/etc/secrets/ zamiast zmiennych środowiskowych, które trafiają do zrzutów i /actuator/env.\nSondy: livenessProbe nie może zależeć od bazy, bo jej awaria zrestartuje wszystkie pody.\nPorty: 8080 nie wymaga NET_BIND_SERVICE.\nDiagnostyka obrazu bez powłoki: kubectl debug z kontenerem tymczasowym, objętym tą samą polityką i audytem.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Wygodny manifest",
+      "body": "Wszystkie groźne sondy z labu się udały.",
+      "code": "# „bo kubectl z poda był potrzebny na chwilę”\nkind: RoleBinding\nmetadata: { name: wygoda, namespace: stary }\nroleRef: { kind: ClusterRole, name: admin }\nsubjects: [{ kind: ServiceAccount, name: default }]\n---\nkind: Deployment\nspec:\n  template:\n    spec:\n      containers:\n        - name: app\n          image: eclipse-temurin:21-jre-alpine\n          # brak securityContext → UID 0, CapEff 00000000a80425fb\n          # brak limits, NetworkPolicy i własnego konta\n\n→ odczyt Secret haslo-bazy przez API: tak\n→ usługa działu kadr dostępna: tak"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Manifest i polityka z labu",
+      "body": "Dokładnie te pliki uruchomiono w klastrze. Przed produkcją rozszerz politykę o initContainers i ephemeralContainers.",
+      "code": "apiVersion: v1\nkind: ServiceAccount\nmetadata: { name: app, namespace: sklep }\nautomountServiceAccountToken: false\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata: { name: app, namespace: sklep }\nspec:\n  selector: { matchLabels: { app: app } }\n  template:\n    metadata: { labels: { app: app } }\n    spec:\n      serviceAccountName: app\n      automountServiceAccountToken: false\n      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }\n      containers:\n        - name: app\n          image: docker.io/library/eclipse-temurin:21-jre-alpine\n          command: [java, -XX:MaxRAMPercentage=70, -cp, /code, Web]\n          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }\n          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 256Mi } }\n          volumeMounts: [{ name: code, mountPath: /code, readOnly: true }, { name: tmp, mountPath: /tmp }]\n      volumes: [{ name: code, configMap: { name: code } }, { name: tmp, emptyDir: { sizeLimit: 64Mi } }]\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: app, namespace: sklep }\nspec:\n  podSelector: {}\n  policyTypes: [Ingress, Egress]\n  ingress:\n    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: stary } } }]\n      ports: [{ port: 8080 }]\n  egress:\n    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]\n      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]\n---\napiVersion: policies.kyverno.io/v1\nkind: ValidatingPolicy\nmetadata: { name: firma-obrazy-i-limity }\nspec:\n  validationActions: [Deny]\n  matchConstraints:\n    namespaceSelector: { matchLabels: { kyverno: \"tak\" } }\n    resourceRules:\n      - { apiGroups: [\"\"], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }\n  validations:\n    - expression: \"object.spec.containers.all(c, c.image.startsWith('docker.io/library/'))\"\n      message: \"Obraz spoza dozwolonego rejestru docker.io/library\"\n    - expression: \"object.spec.containers.all(c, c.image.contains(':') && !c.image.endsWith(':latest'))\"\n      message: \"Obraz musi miec konkretny tag lub skrot, nie latest\"\n    - expression: \"object.spec.containers.all(c, has(c.resources) && has(c.resources.limits) && 'memory' in c.resources.limits)\"\n      message: \"Wymagany limit pamieci\""
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Domyślny pod działa z uprawnieniami, których aplikacja nie potrzebuje. Po utwardzeniu: UID 10001, zero capabilities, obraz tylko do odczytu, brak tokenu, brak drogi do kadr, a HTTP i DNS działają. Pod Security restricted i Kyverno odrzuciły po trzy różne próby, razem sześć z sześciu, i przyjęły poprawny pod. Admission działa przy tworzeniu: stary pod żyje do restartu, dlatego po zmianie zrób kontrolowany rollout. Deployment przyjęty z ostrzeżeniem może mieć zero podów. Polityka musi obejmować wszystkie rodzaje kontenerów. NetworkPolicy zaczyna się od blokady i DNS. Prawo do tworzenia podów lub etykietowania namespace to mocne uprawnienie. Egzaminy: CKS (hardening, supply chain, microservice vulnerabilities), Security+ i CySA+ (kontenery, najmniejsze uprawnienia).",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Przejęta aplikacja odczytała Secrety całego namespace — przygotuj analizę i test poprawki.\nW podzie jest token konta default.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: sekrety.",
+      "solution": "Wniosek: Domyślne konto ma rolę admin.\nSprawdzenie: kubectl auth can-i --list dla konta.\nOdbiór: Własne konto bez tokenu i roli, API odmawia, aplikacja działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Deployment istnieje, ale ma 0/1 podów — przygotuj analizę i test poprawki.\nkubectl apply pokazał tylko ostrzeżenie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: /1.",
+      "solution": "Wniosek: Pod Security odrzuca pody, nie Deployment.\nSprawdzenie: Zdarzenia ReplicaSet.\nOdbiór: Manifest zgodny z restricted, 1/1 gotowych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po włączeniu restricted nadal działa pod root — przygotuj analizę i test poprawki.\nEtykieta jest poprawna.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Do pierwszego restartu.",
+      "solution": "Wniosek: Admission nie ocenia działających podów.\nSprawdzenie: Data utworzenia poda i etykiety.\nOdbiór: Kontrolowany rollout, nowy pod z UID różnym od 0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja nie wstała po awarii węzła — przygotuj analizę i test poprawki.\nTydzień wcześniej zmieniono etykietę namespace.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ukryta awaria.",
+      "solution": "Wniosek: Zmiana zasad bez testowego odtworzenia poda.\nSprawdzenie: Zdarzenia i dry-run etykiety.\nOdbiór: Manifest poprawiony, restart testowany zaraz po zmianie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Obraz ze złośliwym initContainer przeszedł politykę — przygotuj analizę i test poprawki.\nSprawdzany jest tylko spec.containers.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Testuj obejście.",
+      "solution": "Wniosek: Polityka pomija inne rodzaje kontenerów.\nSprawdzenie: Wyrażenie CEL i manifest.\nOdbiór: initContainers i ephemeralContainers objęte, próba odrzucona.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sklep nie łączy się z bazą po NetworkPolicy — przygotuj analizę i test poprawki.\nUnknownHostException.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nazwa przed połączeniem.",
+      "solution": "Wniosek: Brak reguły wyjścia do DNS.\nSprawdzenie: nslookup z poda i egress.\nOdbiór: UDP i TCP 53 do kube-dns dozwolone, baza działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "NetworkPolicy istnieje, a ruch przechodzi — przygotuj analizę i test poprawki.\nKlaster na innej wtyczce sieciowej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obiekt to nie egzekucja.",
+      "solution": "Wniosek: CNI nie wymusza polityk.\nSprawdzenie: Dokumentacja CNI i test połączenia.\nOdbiór: Wspierane CNI, próba odrzucona, dozwolony ruch działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tomcat nie startuje po readOnlyRootFilesystem — przygotuj analizę i test poprawki.\nUnable to create tempDir.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie cofaj całości.",
+      "solution": "Wniosek: Brak zapisywalnego /tmp.\nSprawdzenie: Log i volumeMounts.\nOdbiór: emptyDir w /tmp, reszta nadal tylko do odczytu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod nie startuje: image has non-numeric user — przygotuj analizę i test poprawki.\nrunAsNonRoot: true, USER app.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Liczba, nie nazwa.",
+      "solution": "Wniosek: Kubelet nie może potwierdzić UID.\nSprawdzenie: docker inspect Config.User.\nOdbiór: USER 10001 lub runAsUser, pod działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Każdy developer może oznaczyć namespace jako privileged — przygotuj analizę i test poprawki.\nRola pozwala na patch namespaces.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kto pilnuje bramki?",
+      "solution": "Wniosek: Możliwość wyłączenia bramki przez etykietę.\nSprawdzenie: Role z patch lub update namespaces.\nOdbiór: Etykiety tylko z GitOps, próba odrzucona i w audycie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wdrożenia stanęły, webhook Kyverno nie odpowiada — przygotuj analizę i test poprawki.\nJedna replika na zepsutym węźle.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie przełączaj na Ignore na stałe.",
+      "solution": "Wniosek: Brak wysokiej dostępności admission.\nSprawdzenie: Repliki i failurePolicy.\nOdbiór: Trzy repliki na różnych węzłach, Fail zachowane, test awarii.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod restartuje się z kodem 137 — przygotuj analizę i test poprawki.\nLimit 256Mi, Xmx512m.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie incydent.",
+      "solution": "Wniosek: Sterta JVM większa niż limit kontenera.\nSprawdzenie: OOMKilled i opcje JVM.\nOdbiór: MaxRAMPercentage i zapas poza stertą, brak restartów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Secret w repozytorium „bo jest zaszyfrowany” — przygotuj analizę i test poprawki.\nPlik YAML zawiera base64.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Każdy to odczyta.",
+      "solution": "Wniosek: Kodowanie pomylone z szyfrowaniem.\nSprawdzenie: base64 -d i historia Git.\nOdbiór: Hasło zmienione, External Secrets lub SOPS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystkie pody zrestartowały się przy awarii bazy — przygotuj analizę i test poprawki.\nLiveness sprawdza bazę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Restart nie naprawi bazy.",
+      "solution": "Wniosek: Sonda żywotności zależy od usługi zewnętrznej.\nSprawdzenie: Konfiguracja health groups.\nOdbiór: Baza tylko w readiness, brak masowych restartów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Agent monitoringu wymaga hostPath — przygotuj analizę i test poprawki.\nKtoś chce wyłączyć restricted w namespace sklep.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Oddziel wyjątki.",
+      "solution": "Wniosek: Wyjątek szerszy niż potrzeba.\nSprawdzenie: Uprawnienia agenta.\nOdbiór: Osobny namespace agenta, sklep nadal restricted.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ten sam tag zachowuje się inaczej na dwóch węzłach — przygotuj analizę i test poprawki.\nTag nadpisano w rejestrze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tag jest etykietą.",
+      "solution": "Wniosek: Zmienny tag zamiast skrótu.\nSprawdzenie: imageID podów.\nOdbiór: Wdrożenie po @sha256, ten sam skrót wszędzie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CI może tworzyć pody w namespace produkcji — przygotuj analizę i test poprawki.\nNie ma prawa get secrets.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Prawo pośrednie.",
+      "solution": "Wniosek: Tworzenie podów pozwala zamontować Secrety.\nSprawdzenie: Role CI i możliwe manifesty.\nOdbiór: GitOps wdraża, CI tylko zmienia repozytorium.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Programista wszedł kubectl exec do produkcji — przygotuj analizę i test poprawki.\nNikt nie wie po co.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ślad i termin.",
+      "solution": "Wniosek: Brak kontroli dostępu interaktywnego.\nSprawdzenie: Audit log: pods/exec.\nOdbiór: exec tylko awaryjnie na czas, alarm i powód.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skan kube-bench zgłasza brak szyfrowania Secretów — przygotuj analizę i test poprawki.\nKopia etcd leży na serwerze plików.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stare wpisy też.",
+      "solution": "Wniosek: Sekrety czytelne w kopii zapasowej.\nSprawdzenie: EncryptionConfiguration i prawa do kopii.\nOdbiór: Szyfrowanie włączone, Secrety zapisane ponownie, kopia zaszyfrowana.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod sklepu połączył się z usługą kadr — przygotuj analizę i test poprawki.\nOba namespace w jednym klastrze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Namespace to nie zapora.",
+      "solution": "Wniosek: Brak domyślnej blokady ruchu.\nSprawdzenie: NetworkPolicy i test wget.\nOdbiór: Egress tylko do potrzebnych usług, kadry niedostępne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyjaśnij, dlaczego warto mieć obie bramki, na podstawie wyniku:\n\npróba                     Pod Security restricted   polityka Kyverno\npoprawny pod              przyjęty                  przyjęty\nprivileged                ODRZUCONY                 przyjęty\nhostPath /                ODRZUCONY                 przyjęty\nroot (runAsUser 0)        ODRZUCONY                 przyjęty\nobraz :latest             przyjęty                  ODRZUCONY\nobcy rejestr              przyjęty                  ODRZUCONY\nbrak limitu pamięci       przyjęty                  ODRZUCONY",
+      "hint": "Porównaj rodzaj reguł, nie liczbę.",
+      "solution": "Pod Security zna ryzyka eskalacji na węzeł: privileged, hostPath, root. Nie wie nic o firmowych zasadach. Polityka Kyverno z labu zna rejestr, tag i limity, ale nie sprawdza securityContext. Razem odrzucają 6 z 6 złych prób i przyjmują poprawny pod. Kyverno mogłoby sprawdzać też zasady restricted, lecz wbudowana bramka działa nawet wtedy, gdy Kyverno jest wyłączone."
+    },
+    {
+      "prompt": "Popraw wyrażenie CEL, które pomija initContainers i przepuszcza rejestr:5000/obraz bez tagu.",
+      "hint": "Złącz listy; sprawdź część po ostatnim ukośniku.",
+      "solution": "variables:\n- name: wszystkie\n  expression: \"object.spec.containers + object.spec.?initContainers.orValue([]) + object.spec.?ephemeralContainers.orValue([])\"\nvalidations:\n- expression: \"variables.wszystkie.all(c, c.image.matches('@sha256:[a-f0-9]{64}$') || (c.image.matches(':[^/:@]+$') && !c.image.endsWith(':latest')))\"\n\nTag to ostatni dwukropek, po którym nie ma ukośnika. Dla kontenerów tymczasowych dodaj zasób pods/ephemeralcontainers do resourceRules. Testy: init z obcego rejestru, rejestr:5000/obraz, obraz:latest — odrzucone; obraz:1.2 i obraz@sha256 — przyjęte. To szkic do sprawdzenia w kyverno CLI, lab używał prostszej wersji."
+    },
+    {
+      "prompt": "Aplikacja sklep ma przyjmować ruch z ingress, łączyć się z bazą w namespace dane (5432) i z DNS. Opisz NetworkPolicy i testy.",
+      "hint": "Osobno ingress i egress; dwa testy odmowy.",
+      "solution": "podSelector app=sklep, policyTypes Ingress i Egress. Ingress: z namespace ingress, TCP 8080. Egress: do namespace dane i podSelector app=baza (w jednym elemencie listy, czyli oba warunki), TCP 5432; do kube-system i k8s-app=kube-dns, UDP i TCP 53. Osobna domyślna blokada dla namespace. Testy zgody: strona przez ingress, SELECT 1. Testy odmowy: usługa kadr i adres w internecie. Uwaga: dwa osobne elementy „-” oznaczają LUB i otworzyłyby cały namespace dane."
+    },
+    {
+      "prompt": "Zaplanuj przejście 12 namespace na restricted bez awarii ukrytej do następnego restartu.",
+      "hint": "warn → dry-run → enforce → rollout.",
+      "solution": "1) warn i audit=restricted wszędzie; lista naruszeń z --dry-run=server. 2) Podział: zgodne, wymagające zmian, agenty węzłów. 3) Dla każdego: poprawiony manifest, test, enforce z przypiętą wersją (enforce-version), potem od razu rollout restart przy dwóch replikach i PodDisruptionBudget. 4) Dowód: wszystkie pody młodsze niż etykieta i gotowe. 5) Agenty w osobnych namespace. 6) Powrót: poprzednia etykieta z GitOps. Bez rolloutu błąd ujawni awaria węzła, zwykle w nocy."
+    },
+    {
+      "prompt": "Zdekoduj CapEff 00000000a80425fb: ile to uprawnień? Wskazówka: policz jedynki w a8 04 25 fb.",
+      "hint": "a=1010, 8=1000, 4=0100, 2=0010, 5=0101, f=1111, b=1011.",
+      "solution": "a=2, 8=1, 0=0, 4=1, 2=1, 5=2, f=4, b=3 jedynek. Razem 14 uprawnień, jak w labie 21/12. Są wśród nich CHOWN, DAC_OVERRIDE, SETUID, NET_RAW i NET_BIND_SERVICE. Aplikacja na porcie 8080 nie potrzebuje żadnego, dlatego drop ALL daje 0. NET_RAW umożliwia fałszowanie pakietów w sieci podów."
+    },
+    {
+      "prompt": "Oceń role: a) get na ConfigMap sklep-cfg, b) list secrets w namespace, c) create pods w namespace, d) * na * w klastrze dla CI, e) patch namespaces.",
+      "hint": "Skutek bezpośredni i pośredni.",
+      "solution": "a) Wąska i dobra (resourceNames). b) Zła: list zwraca treść wszystkich Secretów, nie tylko nazwy. c) Mocna: pozwala zamontować każdy Secret i użyć każdego konta usługi w namespace; tylko kontroler GitOps. d) Krytyczna: cluster-admin w CI; przejęcie pipeline to przejęcie klastra. e) Ukryta furtka: zmiana etykiet wyłącza Pod Security i politykę z selektorem. Kolejność naprawy: d, e, c, b."
+    },
+    {
+      "prompt": "Policz pamięć: limit 512 MiB, MaxRAMPercentage=70, metaspace 90 MiB, 60 wątków po 1 MiB, bufory 30 MiB. Czy wystarczy?",
+      "hint": "512 · 0,7 = 358,4.",
+      "solution": "Sterta do 358,4 MiB, poza nią 90 + 60 + 30 = 180 MiB. Razem 538,4 MiB, czyli o 26,4 za dużo w najgorszym przypadku. Opcje: MaxRAMPercentage=60 (307,2 + 180 = 487,2) albo limit 640 MiB (448 + 180 = 628). Stosy wątków zwykle nie zajmują całego 1 MiB, więc potwierdź pomiarem: Native Memory Tracking pod obciążeniem. Limit chroni węzeł przed jednym podem, dlatego go poprawiamy, a nie usuwamy."
+    },
+    {
+      "prompt": "Kyverno ma jedną replikę i failurePolicy Fail. Węzeł padł w nocy. Co działa, co nie i jak to poprawić?",
+      "hint": "Działające pody a nowe obiekty.",
+      "solution": "Działające pody odpowiadają dalej. Nowych podów w objętych namespace nie da się utworzyć, więc nie zadziała autoskalowanie ani odtworzenie podów z padłego węzła — aż Kyverno wstanie na innym węźle. Jego własny namespace jest wyłączony z webhooka, więc może. Poprawa: 3 repliki, topologySpreadConstraints, PodDisruptionBudget, alarm na czas i błędy webhooka, ćwiczenie awarii. Przełączenie na Ignore tylko awaryjnie, z wpisem i terminem. Alternatywa bez webhooka: ValidatingAdmissionPolicy w API serverze dla najprostszych zasad."
+    },
+    {
+      "prompt": "W obrazie distroless nie ma powłoki, a aplikacja zawiesza się w produkcji. Zbierz zrzut wątków bez osłabiania zasad.",
+      "hint": "Kontener tymczasowy i audyt.",
+      "solution": "1) Najpierw bez wejścia: metryki i log. 2) kubectl debug -it pod/sklep-… --image=rejestr/narzedzia-jdk@sha256:… --target=app --profile=restricted, ten sam UID 10001. 3) jcmd 1 Thread.print; jcmd potrzebuje wspólnej przestrzeni procesów (--target) i dostępu do /tmp aplikacji przez /proc/1/root/tmp. 4) Zrzut sterty może zawierać dane osobowe i hasła: zaszyfrowane miejsce, termin usunięcia. 5) Dostęp awaryjny na godzinę, powód w zgłoszeniu. 6) Po pracy usuń pod, bo kontenera tymczasowego nie da się z niego wyjąć."
+    },
+    {
+      "prompt": "Przygotuj kryteria odbioru namespace aplikacji (8 punktów), każdy z poleceniem lub testem.",
+      "hint": "Odmowy i funkcje.",
+      "solution": "1) enforce=restricted: kubectl get ns -L. 2) Pody młodsze niż zmiana i gotowe: get pods. 3) UID różny od 0, CapEff 0: sonda. 4) Zapis do obrazu odrzucony, /tmp działa. 5) Brak tokenu; can-i --list pokazuje tylko prawa podstawowe. 6) Próba do kadr i internetu odrzucona, DNS i baza działają. 7) Obraz latest i obcy rejestr odrzucone, także w initContainers. 8) HTTP 200 i test główny zielone przed i po rollout restart. Wynik zapisany w CI z datą i skrótem obrazu."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Przejęta aplikacja odczytała Secrety całego namespace — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślne konto ma rolę admin",
+        "B": "Admission nie ocenia działających podów",
+        "C": "Zmiana zasad bez testowego odtworzenia poda",
+        "D": "Pod Security odrzuca pody, nie Deployment"
+      },
+      "correct": "A",
+      "explanation": "Lab: sekrety.",
+      "code": "W podzie jest token konta default."
+    },
+    {
+      "question": "Przejęta aplikacja odczytała Secrety całego namespace — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdarzenia ReplicaSet",
+        "B": "kubectl auth can-i --list dla konta",
+        "C": "Zdarzenia i dry-run etykiety",
+        "D": "Data utworzenia poda i etykiety"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: sekrety.",
+      "code": "W podzie jest token konta default."
+    },
+    {
+      "question": "Przejęta aplikacja odczytała Secrety całego namespace — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Manifest zgodny z restricted, 1/1 gotowych",
+        "B": "Manifest poprawiony, restart testowany zaraz po zmianie",
+        "C": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "D": "Kontrolowany rollout, nowy pod z UID różnym od 0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: sekrety.",
+      "code": "W podzie jest token konta default."
+    },
+    {
+      "question": "Deployment istnieje, ale ma 0/1 podów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Admission nie ocenia działających podów",
+        "B": "Domyślne konto ma rolę admin",
+        "C": "Zmiana zasad bez testowego odtworzenia poda",
+        "D": "Pod Security odrzuca pody, nie Deployment"
+      },
+      "correct": "D",
+      "explanation": "Lab: /1.",
+      "code": "kubectl apply pokazał tylko ostrzeżenie."
+    },
+    {
+      "question": "Deployment istnieje, ale ma 0/1 podów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Data utworzenia poda i etykiety",
+        "B": "Zdarzenia i dry-run etykiety",
+        "C": "kubectl auth can-i --list dla konta",
+        "D": "Zdarzenia ReplicaSet"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: /1.",
+      "code": "kubectl apply pokazał tylko ostrzeżenie."
+    },
+    {
+      "question": "Deployment istnieje, ale ma 0/1 podów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Manifest zgodny z restricted, 1/1 gotowych",
+        "B": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "C": "Manifest poprawiony, restart testowany zaraz po zmianie",
+        "D": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: /1.",
+      "code": "kubectl apply pokazał tylko ostrzeżenie."
+    },
+    {
+      "question": "Po włączeniu restricted nadal działa pod root — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pod Security odrzuca pody, nie Deployment",
+        "B": "Admission nie ocenia działających podów",
+        "C": "Domyślne konto ma rolę admin",
+        "D": "Zmiana zasad bez testowego odtworzenia poda"
+      },
+      "correct": "B",
+      "explanation": "Do pierwszego restartu.",
+      "code": "Etykieta jest poprawna."
+    },
+    {
+      "question": "Po włączeniu restricted nadal działa pod root — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdarzenia ReplicaSet",
+        "B": "kubectl auth can-i --list dla konta",
+        "C": "Data utworzenia poda i etykiety",
+        "D": "Zdarzenia i dry-run etykiety"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Do pierwszego restartu.",
+      "code": "Etykieta jest poprawna."
+    },
+    {
+      "question": "Po włączeniu restricted nadal działa pod root — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Manifest poprawiony, restart testowany zaraz po zmianie",
+        "B": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "C": "Manifest zgodny z restricted, 1/1 gotowych",
+        "D": "Kontrolowany rollout, nowy pod z UID różnym od 0"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Do pierwszego restartu.",
+      "code": "Etykieta jest poprawna."
+    },
+    {
+      "question": "Aplikacja nie wstała po awarii węzła — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślne konto ma rolę admin",
+        "B": "Pod Security odrzuca pody, nie Deployment",
+        "C": "Zmiana zasad bez testowego odtworzenia poda",
+        "D": "Admission nie ocenia działających podów"
+      },
+      "correct": "C",
+      "explanation": "Ukryta awaria.",
+      "code": "Tydzień wcześniej zmieniono etykietę namespace."
+    },
+    {
+      "question": "Aplikacja nie wstała po awarii węzła — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdarzenia ReplicaSet",
+        "B": "Zdarzenia i dry-run etykiety",
+        "C": "kubectl auth can-i --list dla konta",
+        "D": "Data utworzenia poda i etykiety"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ukryta awaria.",
+      "code": "Tydzień wcześniej zmieniono etykietę namespace."
+    },
+    {
+      "question": "Aplikacja nie wstała po awarii węzła — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Manifest poprawiony, restart testowany zaraz po zmianie",
+        "B": "Manifest zgodny z restricted, 1/1 gotowych",
+        "C": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "D": "Kontrolowany rollout, nowy pod z UID różnym od 0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ukryta awaria.",
+      "code": "Tydzień wcześniej zmieniono etykietę namespace."
+    },
+    {
+      "question": "Obraz ze złośliwym initContainer przeszedł politykę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Admission nie ocenia działających podów",
+        "B": "Domyślne konto ma rolę admin",
+        "C": "Polityka pomija inne rodzaje kontenerów",
+        "D": "Pod Security odrzuca pody, nie Deployment"
+      },
+      "correct": "C",
+      "explanation": "Testuj obejście.",
+      "code": "Sprawdzany jest tylko spec.containers."
+    },
+    {
+      "question": "Obraz ze złośliwym initContainer przeszedł politykę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Data utworzenia poda i etykiety",
+        "B": "Wyrażenie CEL i manifest",
+        "C": "kubectl auth can-i --list dla konta",
+        "D": "Zdarzenia ReplicaSet"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Testuj obejście.",
+      "code": "Sprawdzany jest tylko spec.containers."
+    },
+    {
+      "question": "Obraz ze złośliwym initContainer przeszedł politykę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "initContainers i ephemeralContainers objęte, próba odrzucona",
+        "B": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "C": "Manifest zgodny z restricted, 1/1 gotowych",
+        "D": "Kontrolowany rollout, nowy pod z UID różnym od 0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Testuj obejście.",
+      "code": "Sprawdzany jest tylko spec.containers."
+    },
+    {
+      "question": "Sklep nie łączy się z bazą po NetworkPolicy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pod Security odrzuca pody, nie Deployment",
+        "B": "Admission nie ocenia działających podów",
+        "C": "Domyślne konto ma rolę admin",
+        "D": "Brak reguły wyjścia do DNS"
+      },
+      "correct": "D",
+      "explanation": "Nazwa przed połączeniem.",
+      "code": "UnknownHostException."
+    },
+    {
+      "question": "Sklep nie łączy się z bazą po NetworkPolicy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdarzenia ReplicaSet",
+        "B": "kubectl auth can-i --list dla konta",
+        "C": "Data utworzenia poda i etykiety",
+        "D": "nslookup z poda i egress"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nazwa przed połączeniem.",
+      "code": "UnknownHostException."
+    },
+    {
+      "question": "Sklep nie łączy się z bazą po NetworkPolicy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Manifest zgodny z restricted, 1/1 gotowych",
+        "B": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "C": "UDP i TCP 53 do kube-dns dozwolone, baza działa",
+        "D": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nazwa przed połączeniem.",
+      "code": "UnknownHostException."
+    },
+    {
+      "question": "NetworkPolicy istnieje, a ruch przechodzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślne konto ma rolę admin",
+        "B": "CNI nie wymusza polityk",
+        "C": "Admission nie ocenia działających podów",
+        "D": "Pod Security odrzuca pody, nie Deployment"
+      },
+      "correct": "B",
+      "explanation": "Obiekt to nie egzekucja.",
+      "code": "Klaster na innej wtyczce sieciowej."
+    },
+    {
+      "question": "NetworkPolicy istnieje, a ruch przechodzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dokumentacja CNI i test połączenia",
+        "B": "kubectl auth can-i --list dla konta",
+        "C": "Data utworzenia poda i etykiety",
+        "D": "Zdarzenia ReplicaSet"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obiekt to nie egzekucja.",
+      "code": "Klaster na innej wtyczce sieciowej."
+    },
+    {
+      "question": "NetworkPolicy istnieje, a ruch przechodzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "B": "Manifest zgodny z restricted, 1/1 gotowych",
+        "C": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "D": "Wspierane CNI, próba odrzucona, dozwolony ruch działa"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obiekt to nie egzekucja.",
+      "code": "Klaster na innej wtyczce sieciowej."
+    },
+    {
+      "question": "Tomcat nie startuje po readOnlyRootFilesystem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak zapisywalnego /tmp",
+        "B": "Domyślne konto ma rolę admin",
+        "C": "Pod Security odrzuca pody, nie Deployment",
+        "D": "Admission nie ocenia działających podów"
+      },
+      "correct": "A",
+      "explanation": "Nie cofaj całości.",
+      "code": "Unable to create tempDir."
+    },
+    {
+      "question": "Tomcat nie startuje po readOnlyRootFilesystem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdarzenia ReplicaSet",
+        "B": "Log i volumeMounts",
+        "C": "Data utworzenia poda i etykiety",
+        "D": "kubectl auth can-i --list dla konta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie cofaj całości.",
+      "code": "Unable to create tempDir."
+    },
+    {
+      "question": "Tomcat nie startuje po readOnlyRootFilesystem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "B": "Manifest zgodny z restricted, 1/1 gotowych",
+        "C": "emptyDir w /tmp, reszta nadal tylko do odczytu",
+        "D": "Kontrolowany rollout, nowy pod z UID różnym od 0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie cofaj całości.",
+      "code": "Unable to create tempDir."
+    },
+    {
+      "question": "Pod nie startuje: image has non-numeric user — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślne konto ma rolę admin",
+        "B": "Admission nie ocenia działających podów",
+        "C": "Pod Security odrzuca pody, nie Deployment",
+        "D": "Kubelet nie może potwierdzić UID"
+      },
+      "correct": "D",
+      "explanation": "Liczba, nie nazwa.",
+      "code": "runAsNonRoot: true, USER app."
+    },
+    {
+      "question": "Pod nie startuje: image has non-numeric user — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl auth can-i --list dla konta",
+        "B": "Data utworzenia poda i etykiety",
+        "C": "docker inspect Config.User",
+        "D": "Zdarzenia ReplicaSet"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Liczba, nie nazwa.",
+      "code": "runAsNonRoot: true, USER app."
+    },
+    {
+      "question": "Pod nie startuje: image has non-numeric user — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "USER 10001 lub runAsUser, pod działa",
+        "B": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "C": "Manifest zgodny z restricted, 1/1 gotowych",
+        "D": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Liczba, nie nazwa.",
+      "code": "runAsNonRoot: true, USER app."
+    },
+    {
+      "question": "Każdy developer może oznaczyć namespace jako privileged — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pod Security odrzuca pody, nie Deployment",
+        "B": "Możliwość wyłączenia bramki przez etykietę",
+        "C": "Domyślne konto ma rolę admin",
+        "D": "Admission nie ocenia działających podów"
+      },
+      "correct": "B",
+      "explanation": "Kto pilnuje bramki?",
+      "code": "Rola pozwala na patch namespaces."
+    },
+    {
+      "question": "Każdy developer może oznaczyć namespace jako privileged — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Role z patch lub update namespaces",
+        "B": "kubectl auth can-i --list dla konta",
+        "C": "Data utworzenia poda i etykiety",
+        "D": "Zdarzenia ReplicaSet"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kto pilnuje bramki?",
+      "code": "Rola pozwala na patch namespaces."
+    },
+    {
+      "question": "Każdy developer może oznaczyć namespace jako privileged — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Manifest zgodny z restricted, 1/1 gotowych",
+        "B": "Etykiety tylko z GitOps, próba odrzucona i w audycie",
+        "C": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "D": "Kontrolowany rollout, nowy pod z UID różnym od 0"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kto pilnuje bramki?",
+      "code": "Rola pozwala na patch namespaces."
+    },
+    {
+      "question": "Wdrożenia stanęły, webhook Kyverno nie odpowiada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pod Security odrzuca pody, nie Deployment",
+        "B": "Admission nie ocenia działających podów",
+        "C": "Brak wysokiej dostępności admission",
+        "D": "Domyślne konto ma rolę admin"
+      },
+      "correct": "C",
+      "explanation": "Nie przełączaj na Ignore na stałe.",
+      "code": "Jedna replika na zepsutym węźle."
+    },
+    {
+      "question": "Wdrożenia stanęły, webhook Kyverno nie odpowiada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdarzenia ReplicaSet",
+        "B": "kubectl auth can-i --list dla konta",
+        "C": "Data utworzenia poda i etykiety",
+        "D": "Repliki i failurePolicy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie przełączaj na Ignore na stałe.",
+      "code": "Jedna replika na zepsutym węźle."
+    },
+    {
+      "question": "Wdrożenia stanęły, webhook Kyverno nie odpowiada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "B": "Manifest zgodny z restricted, 1/1 gotowych",
+        "C": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "D": "Trzy repliki na różnych węzłach, Fail zachowane, test awarii"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie przełączaj na Ignore na stałe.",
+      "code": "Jedna replika na zepsutym węźle."
+    },
+    {
+      "question": "Pod restartuje się z kodem 137 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Admission nie ocenia działających podów",
+        "B": "Pod Security odrzuca pody, nie Deployment",
+        "C": "Sterta JVM większa niż limit kontenera",
+        "D": "Domyślne konto ma rolę admin"
+      },
+      "correct": "C",
+      "explanation": "Nie incydent.",
+      "code": "Limit 256Mi, Xmx512m."
+    },
+    {
+      "question": "Pod restartuje się z kodem 137 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "OOMKilled i opcje JVM",
+        "B": "kubectl auth can-i --list dla konta",
+        "C": "Zdarzenia ReplicaSet",
+        "D": "Data utworzenia poda i etykiety"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie incydent.",
+      "code": "Limit 256Mi, Xmx512m."
+    },
+    {
+      "question": "Pod restartuje się z kodem 137 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "B": "MaxRAMPercentage i zapas poza stertą, brak restartów",
+        "C": "Manifest zgodny z restricted, 1/1 gotowych",
+        "D": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie incydent.",
+      "code": "Limit 256Mi, Xmx512m."
+    },
+    {
+      "question": "Secret w repozytorium „bo jest zaszyfrowany” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Admission nie ocenia działających podów",
+        "B": "Kodowanie pomylone z szyfrowaniem",
+        "C": "Pod Security odrzuca pody, nie Deployment",
+        "D": "Domyślne konto ma rolę admin"
+      },
+      "correct": "B",
+      "explanation": "Każdy to odczyta.",
+      "code": "Plik YAML zawiera base64."
+    },
+    {
+      "question": "Secret w repozytorium „bo jest zaszyfrowany” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "base64 -d i historia Git",
+        "B": "Zdarzenia ReplicaSet",
+        "C": "kubectl auth can-i --list dla konta",
+        "D": "Data utworzenia poda i etykiety"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Każdy to odczyta.",
+      "code": "Plik YAML zawiera base64."
+    },
+    {
+      "question": "Secret w repozytorium „bo jest zaszyfrowany” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Manifest zgodny z restricted, 1/1 gotowych",
+        "B": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "C": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "D": "Hasło zmienione, External Secrets lub SOPS"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Każdy to odczyta.",
+      "code": "Plik YAML zawiera base64."
+    },
+    {
+      "question": "Wszystkie pody zrestartowały się przy awarii bazy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Admission nie ocenia działających podów",
+        "B": "Domyślne konto ma rolę admin",
+        "C": "Sonda żywotności zależy od usługi zewnętrznej",
+        "D": "Pod Security odrzuca pody, nie Deployment"
+      },
+      "correct": "C",
+      "explanation": "Restart nie naprawi bazy.",
+      "code": "Liveness sprawdza bazę."
+    },
+    {
+      "question": "Wszystkie pody zrestartowały się przy awarii bazy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Data utworzenia poda i etykiety",
+        "B": "Konfiguracja health groups",
+        "C": "Zdarzenia ReplicaSet",
+        "D": "kubectl auth can-i --list dla konta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Restart nie naprawi bazy.",
+      "code": "Liveness sprawdza bazę."
+    },
+    {
+      "question": "Wszystkie pody zrestartowały się przy awarii bazy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Baza tylko w readiness, brak masowych restartów",
+        "B": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "C": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "D": "Manifest zgodny z restricted, 1/1 gotowych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Restart nie naprawi bazy.",
+      "code": "Liveness sprawdza bazę."
+    },
+    {
+      "question": "Agent monitoringu wymaga hostPath — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślne konto ma rolę admin",
+        "B": "Pod Security odrzuca pody, nie Deployment",
+        "C": "Wyjątek szerszy niż potrzeba",
+        "D": "Admission nie ocenia działających podów"
+      },
+      "correct": "C",
+      "explanation": "Oddziel wyjątki.",
+      "code": "Ktoś chce wyłączyć restricted w namespace sklep."
+    },
+    {
+      "question": "Agent monitoringu wymaga hostPath — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zdarzenia ReplicaSet",
+        "B": "kubectl auth can-i --list dla konta",
+        "C": "Data utworzenia poda i etykiety",
+        "D": "Uprawnienia agenta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Oddziel wyjątki.",
+      "code": "Ktoś chce wyłączyć restricted w namespace sklep."
+    },
+    {
+      "question": "Agent monitoringu wymaga hostPath — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "B": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "C": "Manifest zgodny z restricted, 1/1 gotowych",
+        "D": "Osobny namespace agenta, sklep nadal restricted"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Oddziel wyjątki.",
+      "code": "Ktoś chce wyłączyć restricted w namespace sklep."
+    },
+    {
+      "question": "Ten sam tag zachowuje się inaczej na dwóch węzłach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Domyślne konto ma rolę admin",
+        "B": "Zmienny tag zamiast skrótu",
+        "C": "Pod Security odrzuca pody, nie Deployment",
+        "D": "Admission nie ocenia działających podów"
+      },
+      "correct": "B",
+      "explanation": "Tag jest etykietą.",
+      "code": "Tag nadpisano w rejestrze."
+    },
+    {
+      "question": "Ten sam tag zachowuje się inaczej na dwóch węzłach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "kubectl auth can-i --list dla konta",
+        "B": "Data utworzenia poda i etykiety",
+        "C": "imageID podów",
+        "D": "Zdarzenia ReplicaSet"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tag jest etykietą.",
+      "code": "Tag nadpisano w rejestrze."
+    },
+    {
+      "question": "Ten sam tag zachowuje się inaczej na dwóch węzłach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wdrożenie po @sha256, ten sam skrót wszędzie",
+        "B": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "C": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "D": "Manifest zgodny z restricted, 1/1 gotowych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tag jest etykietą.",
+      "code": "Tag nadpisano w rejestrze."
+    },
+    {
+      "question": "CI może tworzyć pody w namespace produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tworzenie podów pozwala zamontować Secrety",
+        "B": "Domyślne konto ma rolę admin",
+        "C": "Admission nie ocenia działających podów",
+        "D": "Pod Security odrzuca pody, nie Deployment"
+      },
+      "correct": "A",
+      "explanation": "Prawo pośrednie.",
+      "code": "Nie ma prawa get secrets."
+    },
+    {
+      "question": "CI może tworzyć pody w namespace produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Data utworzenia poda i etykiety",
+        "B": "Zdarzenia ReplicaSet",
+        "C": "Role CI i możliwe manifesty",
+        "D": "kubectl auth can-i --list dla konta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Prawo pośrednie.",
+      "code": "Nie ma prawa get secrets."
+    },
+    {
+      "question": "CI może tworzyć pody w namespace produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "B": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "C": "Manifest zgodny z restricted, 1/1 gotowych",
+        "D": "GitOps wdraża, CI tylko zmienia repozytorium"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Prawo pośrednie.",
+      "code": "Nie ma prawa get secrets."
+    },
+    {
+      "question": "Programista wszedł kubectl exec do produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Admission nie ocenia działających podów",
+        "B": "Brak kontroli dostępu interaktywnego",
+        "C": "Pod Security odrzuca pody, nie Deployment",
+        "D": "Domyślne konto ma rolę admin"
+      },
+      "correct": "B",
+      "explanation": "Ślad i termin.",
+      "code": "Nikt nie wie po co."
+    },
+    {
+      "question": "Programista wszedł kubectl exec do produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Audit log: pods/exec",
+        "B": "Data utworzenia poda i etykiety",
+        "C": "Zdarzenia ReplicaSet",
+        "D": "kubectl auth can-i --list dla konta"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ślad i termin.",
+      "code": "Nikt nie wie po co."
+    },
+    {
+      "question": "Programista wszedł kubectl exec do produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "B": "exec tylko awaryjnie na czas, alarm i powód",
+        "C": "Manifest zgodny z restricted, 1/1 gotowych",
+        "D": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ślad i termin.",
+      "code": "Nikt nie wie po co."
+    },
+    {
+      "question": "Skan kube-bench zgłasza brak szyfrowania Secretów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Admission nie ocenia działających podów",
+        "B": "Domyślne konto ma rolę admin",
+        "C": "Pod Security odrzuca pody, nie Deployment",
+        "D": "Sekrety czytelne w kopii zapasowej"
+      },
+      "correct": "D",
+      "explanation": "Stare wpisy też.",
+      "code": "Kopia etcd leży na serwerze plików."
+    },
+    {
+      "question": "Skan kube-bench zgłasza brak szyfrowania Secretów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Data utworzenia poda i etykiety",
+        "B": "kubectl auth can-i --list dla konta",
+        "C": "EncryptionConfiguration i prawa do kopii",
+        "D": "Zdarzenia ReplicaSet"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stare wpisy też.",
+      "code": "Kopia etcd leży na serwerze plików."
+    },
+    {
+      "question": "Skan kube-bench zgłasza brak szyfrowania Secretów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa",
+        "B": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "C": "Manifest zgodny z restricted, 1/1 gotowych",
+        "D": "Szyfrowanie włączone, Secrety zapisane ponownie, kopia zaszyfrowana"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stare wpisy też.",
+      "code": "Kopia etcd leży na serwerze plików."
+    },
+    {
+      "question": "Pod sklepu połączył się z usługą kadr — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak domyślnej blokady ruchu",
+        "B": "Domyślne konto ma rolę admin",
+        "C": "Admission nie ocenia działających podów",
+        "D": "Pod Security odrzuca pody, nie Deployment"
+      },
+      "correct": "A",
+      "explanation": "Namespace to nie zapora.",
+      "code": "Oba namespace w jednym klastrze."
+    },
+    {
+      "question": "Pod sklepu połączył się z usługą kadr — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Data utworzenia poda i etykiety",
+        "B": "NetworkPolicy i test wget",
+        "C": "Zdarzenia ReplicaSet",
+        "D": "kubectl auth can-i --list dla konta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Namespace to nie zapora.",
+      "code": "Oba namespace w jednym klastrze."
+    },
+    {
+      "question": "Pod sklepu połączył się z usługą kadr — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Kontrolowany rollout, nowy pod z UID różnym od 0",
+        "B": "Manifest zgodny z restricted, 1/1 gotowych",
+        "C": "Egress tylko do potrzebnych usług, kadry niedostępne",
+        "D": "Własne konto bez tokenu i roli, API odmawia, aplikacja działa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Namespace to nie zapora.",
+      "code": "Oba namespace w jednym klastrze."
+    },
+    {
+      "question": "Ile prób odrzuciło samo Pod Security restricted?",
+      "options": {
+        "A": "3",
+        "B": "0",
+        "C": "1",
+        "D": "6"
+      },
+      "correct": "A",
+      "explanation": "privileged, hostPath, root."
+    },
+    {
+      "question": "Ile prób odrzuciła sama polityka Kyverno?",
+      "options": {
+        "A": "0",
+        "B": "7",
+        "C": "3",
+        "D": "6"
+      },
+      "correct": "C",
+      "explanation": "latest, rejestr, limit."
+    },
+    {
+      "question": "Co stało się z działającym podem po zmianie etykiety?",
+      "options": {
+        "A": "Został usunięty",
+        "B": "Stracił sieć",
+        "C": "Zmienił UID",
+        "D": "Działał dalej"
+      },
+      "correct": "D",
+      "explanation": "Admission przy tworzeniu."
+    },
+    {
+      "question": "Co stało się po usunięciu starego poda?",
+      "options": {
+        "A": "Namespace zniknął",
+        "B": "Nowy nie powstał",
+        "C": "Etykieta wygasła",
+        "D": "Nowy działał jako root"
+      },
+      "correct": "B",
+      "explanation": "Bramka odmówiła."
+    },
+    {
+      "question": "Co zrobiło Pod Security z Deploymentem privileged?",
+      "options": {
+        "A": "Zmieniło obraz",
+        "B": "Usunęło klaster",
+        "C": "Uruchomiło pod",
+        "D": "Ostrzegło, a pody odrzuciło"
+      },
+      "correct": "D",
+      "explanation": "0 z 1 replik."
+    },
+    {
+      "question": "Jaki poziom Pod Security jest najostrzejszy?",
+      "options": {
+        "A": "latest",
+        "B": "privileged",
+        "C": "restricted",
+        "D": "baseline"
+      },
+      "correct": "C",
+      "explanation": "Dobre praktyki."
+    },
+    {
+      "question": "Jaki UID miała aplikacja przed utwardzeniem?",
+      "options": {
+        "A": "0",
+        "B": "10001",
+        "C": "65534",
+        "D": "1000"
+      },
+      "correct": "A",
+      "explanation": "root w kontenerze."
+    },
+    {
+      "question": "Dokąd musi zezwalać egress, by działały nazwy?",
+      "options": {
+        "A": "Do portu 22",
+        "B": "Do DNS klastra na porcie 53",
+        "C": "Do kadr",
+        "D": "Do etcd"
+      },
+      "correct": "B",
+      "explanation": "UDP i TCP."
+    },
+    {
+      "question": "Czym jest Secret w YAML?",
+      "options": {
+        "A": "Certyfikatem",
+        "B": "Skrótem SHA",
+        "C": "Danymi w base64",
+        "D": "Danymi AES"
+      },
+      "correct": "C",
+      "explanation": "Kodowanie."
+    },
+    {
+      "question": "Co daje automountServiceAccountToken: false?",
+      "options": {
+        "A": "Pod nie dostaje tokenu API",
+        "B": "Szyfruje dysk",
+        "C": "Wyłącza DNS",
+        "D": "Usuwa konto"
+      },
+      "correct": "A",
+      "explanation": "Mniej do kradzieży."
+    },
+    {
+      "question": "Co robi allowPrivilegeEscalation: false?",
+      "options": {
+        "A": "Dodaje roota",
+        "B": "Wyłącza sieć",
+        "C": "Usuwa limit",
+        "D": "Blokuje zyskanie praw przez SUID"
+      },
+      "correct": "D",
+      "explanation": "no_new_privs."
+    },
+    {
+      "question": "Co zamontować przy readOnlyRootFilesystem dla Tomcata?",
+      "options": {
+        "A": "etcd",
+        "B": "emptyDir w /tmp",
+        "C": "Gniazdo Dockera",
+        "D": "hostPath /"
+      },
+      "correct": "B",
+      "explanation": "Z sizeLimit."
+    },
+    {
+      "question": "Które kontenery musi objąć polityka?",
+      "options": {
+        "A": "Tylko pierwszy",
+        "B": "Żadne",
+        "C": "Zwykłe, init i ephemeral",
+        "D": "Tylko zwykłe"
+      },
+      "correct": "C",
+      "explanation": "Pominięty typ to obejście."
+    },
+    {
+      "question": "Co jest niezmiennym wskazaniem obrazu?",
+      "options": {
+        "A": "Skrót @sha256",
+        "B": "Tag 1.0",
+        "C": "Tag latest",
+        "D": "Nazwa poda"
+      },
+      "correct": "A",
+      "explanation": "Treść."
+    },
+    {
+      "question": "Co oznacza failurePolicy: Fail?",
+      "options": {
+        "A": "Wszystko przechodzi",
+        "B": "Awaria webhooka wstrzymuje żądania",
+        "C": "Pody są usuwane",
+        "D": "Brak logów"
+      },
+      "correct": "B",
+      "explanation": "Bezpieczna odmowa."
+    },
+    {
+      "question": "Jakie prawo pośrednio daje dostęp do Secretów?",
+      "options": {
+        "A": "Odczyt węzłów",
+        "B": "Lista namespace",
+        "C": "Odczyt zdarzeń",
+        "D": "Tworzenie podów"
+      },
+      "correct": "D",
+      "explanation": "Montowanie."
+    },
+    {
+      "question": "Co sprawdza kube-bench?",
+      "options": {
+        "A": "Certyfikaty WWW",
+        "B": "Składnię Javy",
+        "C": "CIS Kubernetes Benchmark",
+        "D": "Wydajność bazy"
+      },
+      "correct": "C",
+      "explanation": "Węzły i control plane."
+    },
+    {
+      "question": "Bez NetworkPolicy ruch między podami jest…",
+      "options": {
+        "A": "dozwolony",
+        "B": "zablokowany",
+        "C": "szyfrowany",
+        "D": "tylko UDP"
+      },
+      "correct": "A",
+      "explanation": "Domyślnie otwarty."
+    },
+    {
+      "question": "Co oznacza kod 137 z OOMKilled?",
+      "options": {
+        "A": "Odrzucenie Kyverno",
+        "B": "Przekroczony limit pamięci",
+        "C": "Błąd DNS",
+        "D": "Brak tokenu"
+      },
+      "correct": "B",
+      "explanation": "128 + 9."
+    },
+    {
+      "question": "Jak podać USER w obrazie dla runAsNonRoot?",
+      "options": {
+        "A": "Pustą wartością",
+        "B": "Adresem IP",
+        "C": "Słowem root",
+        "D": "Liczbą, np. 10001"
+      },
+      "correct": "D",
+      "explanation": "Kubelet sprawdza UID."
+    },
+    {
+      "question": "Która próba przeszła Pod Security?",
+      "options": {
+        "A": "Obraz z obcego rejestru",
+        "B": "root",
+        "C": "privileged",
+        "D": "hostPath"
+      },
+      "correct": "A",
+      "explanation": "Zasada firmowa.",
+      "code": "Wyjaśnij, dlaczego warto mieć obie bramki, na podstawie wyniku:\n\npróba                     Pod Security restricted   polityka Kyverno\npoprawny pod              przyjęty                  przyjęty\nprivileged                ODRZUCONY                 przyjęty\nhostPath /                ODRZUCONY                 przyjęty\nroot (runAsUser 0)        ODRZUCONY                 przyjęty\nobraz :latest             przyjęty                  ODRZUCONY\nobcy rejestr              przyjęty                  ODRZUCONY\nbrak limitu pamięci       przyjęty                  ODRZUCONY"
+    },
+    {
+      "question": "Po co w teście poprawny pod?",
+      "options": {
+        "A": "Dla wydajności",
+        "B": "Dla DNS",
+        "C": "Dla etcd",
+        "D": "Dowodzi, że bramka nie odrzuca wszystkiego"
+      },
+      "correct": "D",
+      "explanation": "Kontrola pozytywna.",
+      "code": "Wyjaśnij, dlaczego warto mieć obie bramki, na podstawie wyniku:\n\npróba                     Pod Security restricted   polityka Kyverno\npoprawny pod              przyjęty                  przyjęty\nprivileged                ODRZUCONY                 przyjęty\nhostPath /                ODRZUCONY                 przyjęty\nroot (runAsUser 0)        ODRZUCONY                 przyjęty\nobraz :latest             przyjęty                  ODRZUCONY\nobcy rejestr              przyjęty                  ODRZUCONY\nbrak limitu pamięci       przyjęty                  ODRZUCONY"
+    },
+    {
+      "question": "Dlaczego contains(\":\") nie wystarcza?",
+      "options": {
+        "A": "Tagi są liczbami",
+        "B": "Dwukropek może należeć do portu",
+        "C": "CEL nie zna tekstu",
+        "D": "Skrót nie ma znaków"
+      },
+      "correct": "B",
+      "explanation": "rejestr:5000.",
+      "code": "Popraw wyrażenie CEL, które pomija initContainers i przepuszcza rejestr:5000/obraz bez tagu."
+    },
+    {
+      "question": "Co dopisać dla kontenerów tymczasowych?",
+      "options": {
+        "A": "Nowy namespace",
+        "B": "Zasób nodes",
+        "C": "Zasób pods/ephemeralcontainers",
+        "D": "Port 53"
+      },
+      "correct": "C",
+      "explanation": "To osobny podzasób.",
+      "code": "Popraw wyrażenie CEL, które pomija initContainers i przepuszcza rejestr:5000/obraz bez tagu."
+    },
+    {
+      "question": "Co oznaczają selektory w jednym elemencie?",
+      "options": {
+        "A": "Odmowę",
+        "B": "Nic",
+        "C": "Dowolny z nich",
+        "D": "Oba warunki naraz"
+      },
+      "correct": "D",
+      "explanation": "I, nie LUB.",
+      "code": "Aplikacja sklep ma przyjmować ruch z ingress, łączyć się z bazą w namespace dane (5432) i z DNS. Opisz NetworkPolicy i testy."
+    },
+    {
+      "question": "Który test jest negatywny?",
+      "options": {
+        "A": "Połączenie z kadrami ma się nie udać",
+        "B": "Strona główna",
+        "C": "nslookup",
+        "D": "SELECT 1"
+      },
+      "correct": "A",
+      "explanation": "Odmowa.",
+      "code": "Aplikacja sklep ma przyjmować ruch z ingress, łączyć się z bazą w namespace dane (5432) i z DNS. Opisz NetworkPolicy i testy."
+    },
+    {
+      "question": "Co ujawnia ukryty błąd od razu?",
+      "options": {
+        "A": "Większy limit",
+        "B": "Nowy DNS",
+        "C": "Rollout restart po zmianie etykiety",
+        "D": "Czekanie"
+      },
+      "correct": "C",
+      "explanation": "Nowe pody przechodzą bramkę.",
+      "code": "Zaplanuj przejście 12 namespace na restricted bez awarii ukrytej do następnego restartu."
+    },
+    {
+      "question": "Po co enforce-version?",
+      "options": {
+        "A": "Dla Javy",
+        "B": "Aktualizacja klastra nie zmieni zasad nagle",
+        "C": "Dla rejestru",
+        "D": "Dla sieci"
+      },
+      "correct": "B",
+      "explanation": "Przewidywalność.",
+      "code": "Zaplanuj przejście 12 namespace na restricted bez awarii ukrytej do następnego restartu."
+    },
+    {
+      "question": "Ile uprawnień to a80425fb?",
+      "options": {
+        "A": "8",
+        "B": "41",
+        "C": "32",
+        "D": "14"
+      },
+      "correct": "D",
+      "explanation": "2+1+0+1+1+2+4+3.",
+      "code": "Zdekoduj CapEff 00000000a80425fb: ile to uprawnień? Wskazówka: policz jedynki w a8 04 25 fb."
+    },
+    {
+      "question": "Ile potrzebuje Web na porcie 8080?",
+      "options": {
+        "A": "0",
+        "B": "14",
+        "C": "1",
+        "D": "2"
+      },
+      "correct": "A",
+      "explanation": "Port powyżej 1023.",
+      "code": "Zdekoduj CapEff 00000000a80425fb: ile to uprawnień? Wskazówka: policz jedynki w a8 04 25 fb."
+    },
+    {
+      "question": "Co zwraca list secrets?",
+      "options": {
+        "A": "Tylko liczbę",
+        "B": "Także zawartość",
+        "C": "Tylko nazwy",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Często mylone.",
+      "code": "Oceń role: a) get na ConfigMap sklep-cfg, b) list secrets w namespace, c) create pods w namespace, d) * na * w klastrze dla CI, e) patch namespaces."
+    },
+    {
+      "question": "Dlaczego patch namespaces jest groźne?",
+      "options": {
+        "A": "Usuwa DNS",
+        "B": "Zwiększa RAM",
+        "C": "Pozwala zmienić etykiety bramek",
+        "D": "Zmienia UID"
+      },
+      "correct": "C",
+      "explanation": "Wyłączenie ochrony.",
+      "code": "Oceń role: a) get na ConfigMap sklep-cfg, b) list secrets w namespace, c) create pods w namespace, d) * na * w klastrze dla CI, e) patch namespaces."
+    },
+    {
+      "question": "Ile wynosi suma w najgorszym przypadku?",
+      "options": {
+        "A": "538,4 MiB",
+        "B": "512 MiB",
+        "C": "180 MiB",
+        "D": "358,4 MiB"
+      },
+      "correct": "A",
+      "explanation": "358,4 + 180.",
+      "code": "Policz pamięć: limit 512 MiB, MaxRAMPercentage=70, metaspace 90 MiB, 60 wątków po 1 MiB, bufory 30 MiB. Czy wystarczy?"
+    },
+    {
+      "question": "Dlaczego nie usunąć limitu?",
+      "options": {
+        "A": "DNS zniknie",
+        "B": "Kyverno padnie",
+        "C": "Jeden pod zagrozi całemu węzłowi",
+        "D": "Java nie ruszy"
+      },
+      "correct": "C",
+      "explanation": "Dostępność.",
+      "code": "Policz pamięć: limit 512 MiB, MaxRAMPercentage=70, metaspace 90 MiB, 60 wątków po 1 MiB, bufory 30 MiB. Czy wystarczy?"
+    },
+    {
+      "question": "Co przestaje działać?",
+      "options": {
+        "A": "Wszystkie węzły",
+        "B": "Tworzenie nowych podów",
+        "C": "Działające strony",
+        "D": "DNS hosta"
+      },
+      "correct": "B",
+      "explanation": "Admission.",
+      "code": "Kyverno ma jedną replikę i failurePolicy Fail. Węzeł padł w nocy. Co działa, co nie i jak to poprawić?"
+    },
+    {
+      "question": "Co nie wymaga webhooka?",
+      "options": {
+        "A": "Trivy",
+        "B": "Ingress",
+        "C": "Falco",
+        "D": "ValidatingAdmissionPolicy"
+      },
+      "correct": "D",
+      "explanation": "CEL w API serverze.",
+      "code": "Kyverno ma jedną replikę i failurePolicy Fail. Węzeł padł w nocy. Co działa, co nie i jak to poprawić?"
+    },
+    {
+      "question": "Po co --target=app?",
+      "options": {
+        "A": "Otwiera internet",
+        "B": "Daje wgląd w procesy kontenera aplikacji",
+        "C": "Usuwa pod",
+        "D": "Zmienia obraz"
+      },
+      "correct": "B",
+      "explanation": "Wspólne procesy.",
+      "code": "W obrazie distroless nie ma powłoki, a aplikacja zawiesza się w produkcji. Zbierz zrzut wątków bez osłabiania zasad."
+    },
+    {
+      "question": "Dlaczego chronić zrzut sterty?",
+      "options": {
+        "A": "Jest publiczny",
+        "B": "To tylko liczby",
+        "C": "Może zawierać hasła i dane",
+        "D": "Jest mały"
+      },
+      "correct": "C",
+      "explanation": "Pamięć aplikacji.",
+      "code": "W obrazie distroless nie ma powłoki, a aplikacja zawiesza się w produkcji. Zbierz zrzut wątków bez osłabiania zasad."
+    },
+    {
+      "question": "Dlaczego powtórzyć test po rollout?",
+      "options": {
+        "A": "Zmienia się DNS",
+        "B": "Dla etykiet",
+        "C": "Dla kosztów",
+        "D": "Tylko nowe pody przechodzą bramkę"
+      },
+      "correct": "D",
+      "explanation": "Dowód odtwarzalności.",
+      "code": "Przygotuj kryteria odbioru namespace aplikacji (8 punktów), każdy z poleceniem lub testem."
+    },
+    {
+      "question": "Który punkt jest testem funkcji?",
+      "options": {
+        "A": "HTTP 200 i test główny",
+        "B": "Odrzucony latest",
+        "C": "UID",
+        "D": "Brak tokenu"
+      },
+      "correct": "A",
+      "explanation": "Dostępność.",
+      "code": "Przygotuj kryteria odbioru namespace aplikacji (8 punktów), każdy z poleceniem lub testem."
+    }
+  ]
 }
