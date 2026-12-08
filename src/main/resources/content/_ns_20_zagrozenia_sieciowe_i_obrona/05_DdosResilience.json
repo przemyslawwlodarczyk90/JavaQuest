@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "DDoS: pytanie brzmi „który zasób skończy się pierwszy?”",
+      "body": "Odmowa usługi nie wymaga włamania. Wystarczy zużyć jeden skończony zasób: pasmo łącza, kolejkę połączeń, gniazda procesu, wątki aplikacji albo pulę połączeń do bazy. Dlatego obrona zaczyna się od listy wąskich gardeł, a nie od kupna urządzenia. W labie trzy różne zasoby zostają wyczerpane przez jeden host w izolowanej sieci, a legalny klient wykonuje za każdym razem 20 żądań. Bez ochrony dostaje kolejno 6, 2 i 0 poprawnych odpowiedzi. Po włączeniu właściwej ochrony: 20, 20 i 20. Żadna z trzech ochron nie zastąpiłaby pozostałych.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Trzy klasy ataków i ich jednostki",
+      "body": "Wolumetryczne (bity na sekundę): zapychają łącze, często przez odbicie i wzmocnienie (DNS, NTP, memcached) z podrobionym adresem źródłowym. Własny serwer nic nie poradzi, gdy pełna jest rura przed nim: potrzebny jest operator, CDN lub centrum czyszczenia ruchu.\nProtokołowe (pakiety na sekundę): wyczerpują stan w jądrze, zaporze lub load balancerze — SYN flood, zapełnienie tablicy conntrack.\nAplikacyjne, L7 (żądania na sekundę): poprawne żądania HTTP do drogich operacji, powolne nagłówki, szybkie resety strumieni HTTP/2 (CVE-2023-44487). Wolumen bywa mały, a ruch wygląda legalnie.\nDoS pochodzi z jednego źródła, DDoS z wielu. Odmowa usługi może też być przypadkowa: burza ponowień, kampania reklamowa, błędny cron. Mechanizmy ochrony są w dużej części te same.",
+      "code": null,
+      "image": "netsec/ns20-05-1.svg",
+      "imageAlt": "Trzy klasy ataków na dostępność. Wolumetryczne: b/s: pełne łącze: odbicie i wzmocnienie: operator, CDN, scrubbing. Protokołowe: pakiety/s: stan w jądrze: SYN flood, conntrack: SYN cookies, filtr, XDP. Aplikacyjne L7: żądania/s: drogie operacje: ruch wygląda legalnie: limity, cache, 503. Najpierw ustal, który zasób się kończy — to wskazuje warstwę obrony."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Restauracja i trzy sposoby na jej zablokowanie",
+      "body": "Pierwszy: tłum blokuje ulicę, więc goście nie dojdą do drzwi — kelner nic nie zrobi, potrzebna jest policja na skrzyżowaniu (operator, scrubbing). Drugi: setki osób rezerwują stolik przez telefon i nie przychodzą — pomaga przyjmowanie rezerwacji bez zajmowania stolika, na podstawie kodu, który gość musi podać przy wejściu (SYN cookies). Trzeci: jedna osoba zamawia po kolei wszystkie najbardziej pracochłonne dania — kuchnia stoi, choć sala jest prawie pusta, więc potrzebny jest limit zamówień na stolik (rate limiting). A gość, który siedzi trzy godziny nad otwartym menu i niczego nie zamawia, to powolne połączenie HTTP.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: trzy wąskie gardła, jeden legalny klient",
+      "body": "Serwer 10.50.0.80 (Nginx), legalny klient 10.50.0.10 (20 żądań, limit czasu 1 s), obciążający host 10.50.0.66. Przestrzenie nazw nie mają wyjścia na zewnątrz.\n\n1. Półotwarte połączenia: 600 connect() z hosta, który odrzuca u siebie SYN-ACK. Kolejka 128. Bez SYN cookies legalny klient: 6/20. Z cookies: 20/20.\n2. Kosztowny endpoint: backend ma 4 miejsca po 100 ms, czyli najwyżej 40 żądań/s. 60 równoległych klientów bez limitu: legalny 2/20. Z limit_req 10 żądań/s na adres: 20/20, mediana 102 ms (bez obciążenia 104 ms).\n3. Bezczynne połączenia: 150 niedokończonych nagłówków przy worker_connections 64. Legalny klient: 0/20. Z limitem 20 połączeń na adres w nftables: 20/20.",
+      "code": null,
+      "image": "netsec/ns20-05-2.svg",
+      "imageAlt": "Lab: 20 żądań legalnego klienta podczas obciążenia. Kolejka SYN: 600 półotwartych: bez ochrony: 6/20: SYN cookies: 20/20. Kosztowny endpoint: 60 klientów, 40 żądań/s: bez ochrony: 2/20: limit_req: 20/20. Gniazda Nginx: 150 powolnych nagłówków: bez ochrony: 0/20: ct count 20: 20/20. Trzy zasoby, trzy różne ochrony — żadna nie zastępuje pozostałych."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Odczyt liczników: co właściwie się skończyło?",
+      "body": "Zanim zmienisz konfigurację, znajdź licznik, który rośnie. Każde wąskie gardło ma własny.",
+      "code": "# 1. kolejka półotwartych połączeń\nss -Htn state syn-recv | wc -l            # lab: 97 (bez cookies), 193 (z cookies)\nnstat -az TcpExtSyncookiesSent TcpExtSyncookiesRecv\n#   wysłane 2375, odebrane poprawne 20  ← tylko legalny klient dokończył handshake\n\n# 2. kolejka accept i tablica conntrack\nss -ltn                                   # Recv-Q blisko Send-Q = aplikacja nie odbiera\nnstat -az TcpExtListenOverflows TcpExtListenDrops\nsysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max\n\n# 3. gniazda Nginx\ngrep \"worker_connections are not enough\" /var/log/nginx/error.log\n#   lab: 64 worker_connections are not enough"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: wynik z ochroną i bez niej",
+      "body": "Ten sam klient i to samo obciążenie, zmienia się wyłącznie jedno ustawienie.",
+      "code": "zasób                    bez ochrony   z ochroną   ochrona\nkolejka SYN (128)         6/20         20/20       net.ipv4.tcp_syncookies=1\nbackend (4 × 100 ms)      2/20         20/20       limit_req 10 r/s, burst 5 nodelay\ngniazda Nginx (64)        0/20         20/20       nftables ct count over 20\n\nobciążający host przy limit_req: 299 × 200, 16877 × 429\nobciążający host bez limitu:     1204 × 200 (zajął prawie całą przepustowość)\nnftables odrzuciło połączeń:     130 ze 150"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Przygotowanie usługi na przeciążenie",
+      "body": "1. Narysuj drogę żądania: łącze → CDN → load balancer → Nginx → aplikacja → baza. Przy każdym elemencie zapisz limit i licznik.\n2. Zmierz przepustowość testem obciążenia w środowisku testowym. Bez tej liczby progi są zgadywaniem.\n3. Ukryj źródło: ruch tylko przez CDN/WAF, zapora origin przyjmuje wyłącznie adresy CDN (lub mTLS/tunel). Znany adres origin pozwala ominąć CDN.\n4. Jądro: SYN cookies włączone, rozsądny somaxconn i backlog, zapas w conntrack.\n5. Proxy: limit żądań i połączeń, krótkie timeouty nagłówka i treści, maksymalny rozmiar żądania.\n6. Aplikacja: timeouty, ograniczone pule i kolejki, bulkhead, load shedding (503 + Retry-After), cache, limity na użytkownika i koszt operacji.\n7. Rozdziel endpointy: logowanie i płatności nie mogą dzielić puli z raportami.\n8. Plan reagowania: kontakt do operatora, przełącznik „tryb ataku”, strona statusowa, role, ćwiczenie co pół roku.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jak działają SYN cookies i limitery",
+      "body": "SYN cookies: gdy kolejka jest pełna, serwer nie zapisuje stanu. Koduje potrzebne dane w początkowym numerze sekwencyjnym SYN-ACK (skrót adresów, portów, licznika czasu i sekretu oraz zakodowany MSS). Stan powstaje dopiero po ACK z poprawnym numerem. Podrobiony adres nie zobaczy SYN-ACK, więc nie dokończy połączenia. Koszt: opcje TCP (skala okna, SACK) przetrwają tylko, gdy klient używa znaczników czasu. Wartość 1 włącza cookies dopiero po zapełnieniu kolejki.\nlimit_req w Nginx to cieknące wiadro: rate=10r/s oznacza jedno żądanie co 100 ms, burst=5 pozwala na nadmiar, nodelay obsługuje go natychmiast, a reszta dostaje 429.\nlimit_conn i limit_req działają dopiero po odczytaniu całego nagłówka żądania. Dlatego powolnych nagłówków nie liczą — w labie zatrzymał je limit połączeń w nftables, a w produkcji dodatkowo client_header_timeout.",
+      "code": null,
+      "image": "netsec/ns20-05-3.svg",
+      "imageAlt": "SYN cookies krok po kroku. SYN: kolejka pełna: serwer nie zapisuje stanu: liczy skrót i MSS. SYN-ACK: ISN = cookie: wysłane w labie: 2375: podrobiony adres milczy. ACK: numer = cookie + 1: poprawnych w labie: 20: dopiero teraz gniazdo. Stan powstaje dopiero dla klienta, który udowodnił, że odbiera pakiety."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Która warstwa odpowiada za który atak",
+      "body": "Łącze pełne (Gb/s): operator, anycast CDN, scrubbing przez przekierowanie BGP, RTBH jako ostateczność (poświęca atakowany adres, żeby uratować resztę).\nDużo pakietów (Mpps): filtrowanie na brzegu bezstanowo, XDP/eBPF, SYN cookies lub SYN proxy.\nDużo połączeń: limit na adres, timeouty, większe limity gniazd, event loop zamiast wątku na połączenie.\nDużo żądań: rate limiting po kluczu użytkownika, WAF, wyzwanie w przeglądarce, cache.\nDrogie żądania: limit kosztu (stronicowanie, głębokość GraphQL, rozmiar pliku), kolejka asynchroniczna, uwierzytelnienie przed pracą.\nMetryki do alarmów: przepustowość i pps na brzegu, SyncookiesSent, zajętość conntrack powyżej 80%, odsetek 429 i 5xx, p99, długość kolejki puli wątków i połączeń. Alarm opieraj na objawie widocznym dla użytkownika, resztę traktuj jako diagnozę.",
+      "code": null,
+      "image": "netsec/ns20-05-4.svg",
+      "imageAlt": "Warstwy ochrony usługi. Brzeg: anycast CDN, WAF: zamknięty origin: umowa z operatorem. Host i proxy: SYN cookies, conntrack: limit_req, limit połączeń: timeout nagłówka. Aplikacja Java: bulkhead, timeouty: ograniczone kolejki: 503 + Retry-After. Każda warstwa ma własny limit, licznik i alarm."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki ochrony przed DDoS",
+      "body": "Limit po adresie IP za CDN lub load balancerem: wszyscy użytkownicy mają adres proxy i jeden limit. Użyj real_ip wyłącznie z zaufanymi adresami (inaczej napastnik podrobi X-Forwarded-For).\nLimit tylko po IP w ogóle: za CGNAT-em są tysiące ludzi, a botnet ma tysiące adresów. Łącz IP, konto, klucz API i koszt. Dla IPv6 licz prefiks /64.\nAutoskalowanie bez górnego limitu: atak na dostępność zamienia się w atak na fakturę.\nPonowienia bez backoff i jitter: własne klienty dobijają usługę po krótkiej awarii.\nZapora stanowa przed serwerem DNS lub Nginx: conntrack zapełnia się pierwszy, zanim cokolwiek zobaczy serwer.\nHealth check zależny od bazy: przeciążona baza wyłącza wszystkie instancje naraz.\nDługie kolejki „na wszelki wypadek”: żądanie czeka 30 s, a klient dawno odszedł — praca idzie na marne.\nTest obciążenia na produkcji lub cudzej infrastrukturze bez pisemnej zgody: to po prostu atak.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Spring Boot z Tomcatem ma kilka kolejek w szeregu: accept-count (domyślnie 100), max-connections (8192), threads.max (200), a za nimi HikariCP (10 połączeń). 200 wątków czekających na 10 połączeń to typowy obraz przeciążenia L7.\nWątki wirtualne usuwają limit 200, ale nie zwiększają bazy: bez semafora przenoszą tłok na pulę połączeń.\nUstaw: server.tomcat.connection-timeout, spring.datasource.hikari.connection-timeout krótszy niż timeout klienta, limity rozmiaru żądania, Resilience4j Bulkhead i RateLimiter, odpowiedź 503 z Retry-After zamiast kolejki bez końca.\nDrogie miejsca, które same są podatnością: regex z katastrofalnym nawrotem (ReDoS), rozpakowywanie archiwów bez limitu, page size z parametru bez maksimum, sortowanie po niezindeksowanej kolumnie, hashowanie bardzo długiego hasła. OWASP API Security nazywa to Unrestricted Resource Consumption (API4:2023).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja, która podda się pierwsza",
+      "body": "Brak limitów, długie timeouty i zaufanie do nagłówka od klienta.",
+      "code": "# sysctl\nnet.ipv4.tcp_syncookies = 0\n\n# nginx\nevents { worker_connections 64; }\nclient_header_timeout 300s;             # powolne nagłówki trzymają gniazda 5 minut\nset_real_ip_from 0.0.0.0/0;             # każdy podrobi swój adres\nlocation / { proxy_pass http://app; }   # brak limit_req\n\n// Java: rozmiar strony z zewnątrz bez maksimum, kolejka bez końca\n@GetMapping(\"/report\")\nList<Row> report(@RequestParam int size) { return repo.findTop(size); }\nExecutorService pool = Executors.newFixedThreadPool(4);   // LinkedBlockingQueue bez limitu"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Warstwy ochrony potwierdzone w labie",
+      "body": "Ustawienia sieciowe z labu oraz odpowiadający im bezpiecznik w aplikacji.",
+      "code": "# sysctl\nnet.ipv4.tcp_syncookies = 1\n\n# nginx\nlimit_req_zone $binary_remote_addr zone=perip:1m rate=10r/s;\nlimit_req_status 429;\nclient_header_timeout 10s;\nlocation / { limit_req zone=perip burst=5 nodelay; proxy_pass http://127.0.0.1:8080; }\n\n# nftables: najwyżej 20 połączeń z jednego adresu\ntable inet guard {\n  set perip { type ipv4_addr; size 65535; flags dynamic; }\n  chain inp {\n    type filter hook input priority 0; policy accept;\n    tcp dport 80 ct state new add @perip { ip saddr ct count over 20 } counter reject with tcp reset\n  }\n}\n\n// Java: ograniczona współbieżność i szybka odmowa\nprivate final Semaphore slots = new Semaphore(4);\n\nResponseEntity<?> report(int size) {\n    if (!slots.tryAcquire())\n        return ResponseEntity.status(503).header(\"Retry-After\", \"2\").build();\n    try { return ResponseEntity.ok(service.report(Math.min(size, 100))); }\n    finally { slots.release(); }\n}"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Atak wolumetryczny mierzysz w b/s, protokołowy w pakietach/s, aplikacyjny w żądaniach/s. Pełnego łącza nie naprawisz na serwerze: potrzebny jest operator, CDN lub scrubbing. SYN cookies nie trzymają stanu do czasu poprawnego ACK (lab: 2375 wysłanych, 20 dokończonych, legalny klient 6 → 20/20). limit_req chroni kosztowny backend (2 → 20/20, obciążający dostał 16877 odpowiedzi 429). Powolne nagłówki zatrzymuje limit połączeń i timeout nagłówka, a nie limit żądań (0 → 20/20). Limity po IP wymagają prawdziwego adresu klienta i uzupełnienia o konto lub klucz API. W aplikacji: timeouty, ograniczone kolejki, 503 z Retry-After. Plan i ćwiczenie są częścią ochrony. Egzaminy: Security+ (DDoS odbity i wzmocniony, dostępność), Network+ (ataki DoS/DDoS), CySA+ (reakcja i analiza).",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Łącze 1 Gb/s jest pełne, a serwer prawie bezczynny — przygotuj analizę i test poprawki.\nNa brzegu 1 Gb/s UDP z portu 53 od tysięcy adresów, CPU serwera 5%.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lokalna zapora jest za pełną rurą.",
+      "solution": "Wniosek: Atak wolumetryczny przez odbicie i wzmocnienie DNS.\nSprawdzenie: Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł.\nOdbiór: Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowe połączenia nie wchodzą, istniejące działają — przygotuj analizę i test poprawki.\nss pokazuje 97 gniazd SYN-RECV, SyncookiesSent = 0.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: część 1.",
+      "solution": "Wniosek: Zapełniona kolejka półotwartych połączeń bez SYN cookies.\nSprawdzenie: Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies.\nOdbiór: SYN cookies włączone, legalny klient ma 20/20 podczas testu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raporty zatkały całą aplikację — przygotuj analizę i test poprawki.\n60 równoległych żądań /report, backend obsługuje najwyżej 40/s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: część 2.",
+      "solution": "Wniosek: Kosztowny endpoint bez limitu zużywa całą przepustowość.\nSprawdzenie: Rozkład żądań i czasu pracy według endpointu i klienta.\nOdbiór: limit_req i osobna pula, /report zwraca 429, reszta działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nginx odmawia połączeń przy znikomym ruchu — przygotuj analizę i test poprawki.\nLog: 64 worker_connections are not enough, większość połączeń nie ma pełnego nagłówka.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: część 3.",
+      "solution": "Wniosek: Powolne nagłówki zajęły wszystkie gniazda procesu.\nSprawdzenie: Stan połączeń, czas ich życia i brak wpisów w access logu.\nOdbiór: Limit połączeń na adres i krótki client_header_timeout.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po wdrożeniu CDN wszyscy użytkownicy dostają 429 — przygotuj analizę i test poprawki.\nlimit_req liczy $binary_remote_addr, a w logu jest kilka adresów CDN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Klucz limitu musi opisywać klienta.",
+      "solution": "Wniosek: Limit liczony po adresie proxy zamiast klienta.\nSprawdzenie: Adres klienta w access logu i konfiguracja real_ip.\nOdbiór: set_real_ip_from tylko z adresami CDN, dwa klienty mają osobne limity.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Napastnik omija limit, zmieniając X-Forwarded-For — przygotuj analizę i test poprawki.\nKażde żądanie ma inny „adres”, TCP pochodzi z jednego hosta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zaufanie tylko do własnego proxy.",
+      "solution": "Wniosek: Serwer ufa nagłówkowi od dowolnego nadawcy.\nSprawdzenie: Porównanie adresu TCP z nagłówkiem i lista zaufanych proxy.\nOdbiór: Nagłówek od obcego hosta ignorowany, test podróbki dostaje 429.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Atak trwa mimo włączonego CDN — przygotuj analizę i test poprawki.\nW logu origin są żądania spoza adresów CDN.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ukryj i zamknij origin.",
+      "solution": "Wniosek: Napastnik zna adres origin i omija CDN.\nSprawdzenie: Adresy źródłowe na origin i historia rekordów DNS.\nOdbiór: Origin przyjmuje tylko CDN, bezpośrednie połączenie odrzucone.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rachunek za chmurę wzrósł dwudziestokrotnie — przygotuj analizę i test poprawki.\nAutoskalowanie podniosło usługę do 400 instancji, użytkownicy nic nie zauważyli.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Economic denial of sustainability.",
+      "solution": "Wniosek: Odmowa usługi przełożona na koszt przez skalowanie bez limitu.\nSprawdzenie: Historia liczby instancji i źródła żądań.\nOdbiór: Maksymalna liczba instancji, alert budżetowy i limit żądań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zapora gubi pakiety, choć serwery mają zapas — przygotuj analizę i test poprawki.\ndmesg: nf_conntrack: table full, dropping packet.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Stan też jest zasobem.",
+      "solution": "Wniosek: Wyczerpana tablica śledzenia połączeń.\nSprawdzenie: nf_conntrack_count wobec nf_conntrack_max i czasy życia wpisów.\nOdbiór: Zapas w tablicy, notrack dla bezstanowych usług, alarm od 80%.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po minutowej awarii bazy usługa nie wstaje przez godzinę — przygotuj analizę i test poprawki.\nKlienci ponawiają natychmiast i równocześnie, ruch wzrósł pięciokrotnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nie każdy DoS jest atakiem.",
+      "solution": "Wniosek: Burza ponowień własnych klientów.\nSprawdzenie: Wykres żądań po awarii z podziałem na próby.\nOdbiór: Backoff z jitter, budżet ponowień, usługa wstaje w minutę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HTTP/2: mało połączeń, ogromne zużycie CPU — przygotuj analizę i test poprawki.\nKlient otwiera strumienie i natychmiast wysyła RST_STREAM.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Limit strumieni nie liczy anulowanych.",
+      "solution": "Wniosek: Atak szybkich resetów HTTP/2 (CVE-2023-44487).\nSprawdzenie: Liczba RST_STREAM na połączenie i wersja serwera.\nOdbiór: Zaktualizowany serwer zamyka połączenie po przekroczeniu limitu resetów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jedno żądanie zajmuje rdzeń na minutę — przygotuj analizę i test poprawki.\nWalidacja e-maila wyrażeniem z zagnieżdżonym powtórzeniem, wejście ma 40 znaków.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Koszt nieproporcjonalny do wejścia.",
+      "solution": "Wniosek: ReDoS: katastrofalny nawrót wyrażenia regularnego.\nSprawdzenie: Zrzut wątków: java.util.regex.Pattern na szczycie stosu.\nOdbiór: Proste wyrażenie i limit długości, test złośliwego wejścia < 50 ms.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystkie instancje naraz wypadły z load balancera — przygotuj analizę i test poprawki.\nHealth check wykonuje zapytanie do przeciążonej bazy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sprawdzaj instancję, nie świat.",
+      "solution": "Wniosek: Głęboki health check zamienił spowolnienie w całkowitą awarię.\nSprawdzenie: Definicja sprawdzenia i czas wyłączenia instancji.\nOdbiór: Płytki health check, spowolniona baza nie wyłącza instancji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Operator wyłączył zaatakowany adres — przygotuj analizę i test poprawki.\nPo zgłoszeniu ataku cały ruch do 203.0.113.80 znika u operatora.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Napastnik osiągnął cel dla tego adresu.",
+      "solution": "Wniosek: RTBH: poświęcenie celu dla ratowania reszty sieci.\nSprawdzenie: Komunikat operatora i społeczność BGP blackhole.\nOdbiór: Scrubbing lub flowspec uzgodnione w umowie, RTBH jako ostateczność.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Biuro klienta za jednym NAT-em jest blokowane — przygotuj analizę i test poprawki.\n300 pracowników ma wspólny adres, limit to 10 żądań/s na IP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Adres nie oznacza człowieka.",
+      "solution": "Wniosek: Limit po adresie IP karze współdzielony NAT.\nSprawdzenie: Liczba kont i sesji na blokowany adres.\nOdbiór: Limit po koncie dla zalogowanych, luźniejszy po IP dla reszty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Limit po pełnym adresie IPv6 nic nie daje — przygotuj analizę i test poprawki.\nKażde żądanie z innego adresu tego samego /64.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Jeden abonent ma co najmniej /64.",
+      "solution": "Wniosek: Klient IPv6 dysponuje całym prefiksem adresów.\nSprawdzenie: Grupowanie źródeł po /64.\nOdbiór: Klucz limitu to prefiks /64, zmiana adresu nie resetuje licznika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kolejka aplikacji ma 50 tysięcy zadań — przygotuj analizę i test poprawki.\nCzas oczekiwania 90 s, klienci rozłączają się po 10 s.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Odmowa na czas jest lepsza.",
+      "solution": "Wniosek: Kolejka bez limitu wykonuje pracę, na którą nikt nie czeka.\nSprawdzenie: Długość kolejki i odsetek odpowiedzi do zamkniętych połączeń.\nOdbiór: Ograniczona kolejka i 503 z Retry-After, p99 poniżej celu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wątki wirtualne, a baza nadal pada — przygotuj analizę i test poprawki.\nTysiące żądań czekają na 10 połączeń HikariCP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Tanie wątki nie tworzą zasobów.",
+      "solution": "Wniosek: Wąskie gardło przeniosło się do puli połączeń bazy.\nSprawdzenie: Metryka hikaricp.connections.pending i zapytania w bazie.\nOdbiór: Semafor przed bazą i krótki connection-timeout, stabilny czas zapytań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W trakcie ataku DDoS ktoś loguje się z nowego kraju — przygotuj analizę i test poprawki.\nZespół patrzy na wykres ruchu, alerty logowania czekają od godziny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Podział ról w planie.",
+      "solution": "Wniosek: DDoS mógł posłużyć jako zasłona dla innego działania.\nSprawdzenie: Równoległy przegląd uwierzytelnień i transferów danych.\nOdbiór: Osobna osoba pilnuje pozostałych alertów podczas ataku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Plan DDoS ma nieaktualny telefon do operatora — przygotuj analizę i test poprawki.\nKontakt znaleziono po 70 minutach przestoju.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dokument bez próby nie działa.",
+      "solution": "Wniosek: Plan reagowania nie był ćwiczony.\nSprawdzenie: Data ostatniego ćwiczenia i weryfikacja kontaktów.\nOdbiór: Ćwiczenie co pół roku, kontakt i uruchomienie ochrony poniżej 10 minut.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Backend ma 4 miejsca wykonawcze, a każde żądanie trwa 100 ms. Policz przepustowość oraz czas odpowiedzi przy 60 klientach stale czekających na wynik.",
+      "hint": "Przepustowość = miejsca / czas. Potem prawo Little’a.",
+      "solution": "Przepustowość: 4 / 0,1 s = 40 żądań/s. Prawo Little’a: L = λ · W, więc W = 60 / 40 = 1,5 s. Legalny klient ma limit czasu 1 s, dlatego prawie zawsze odchodzi z błędem (lab: 2/20). Backend cały czas działa „na 100%” i nie zgłasza żadnego błędu — widać go dopiero w czasie odpowiedzi i po stronie klienta."
+    },
+    {
+      "prompt": "Zapytanie DNS ma 60 B, a odpowiedź 3000 B. Napastnik wysyła 100 Mb/s zapytań do otwartych resolverów. Policz współczynnik wzmocnienia i ruch u ofiary.",
+      "hint": "Stosunek rozmiarów (pomiń narzut warstw niższych).",
+      "solution": "Wzmocnienie: 3000 / 60 = 50. Ruch u ofiary: 100 Mb/s · 50 = 5 Gb/s. Łącze 1 Gb/s jest pełne, zanim pakiet zobaczy serwer. Obrona ofiary: filtrowanie u operatora lub CDN. Obrona ekosystemu: BCP 38 (brak podrobionych adresów), zamknięte resolvery, RRL na serwerach autorytatywnych."
+    },
+    {
+      "prompt": "Nginx: rate=10r/s, burst=5 nodelay. Klient wysyła 20 żądań w jednej chwili. Ile dostanie 200, a ile 429? Co zmieni brak nodelay?",
+      "hint": "Jedno zgodne z tempem plus burst.",
+      "solution": "Przejdzie 1 + 5 = 6 żądań, a 14 dostanie 429. Potem wiadro „cieknie” z prędkością jednego miejsca co 100 ms. Bez nodelay liczba przyjętych jest ta sama, ale pięć nadmiarowych czeka po 100, 200, 300, 400 i 500 ms. W labie przez 30 s obciążający host dostał 299 odpowiedzi 200, czyli prawie dokładnie 10 na sekundę."
+    },
+    {
+      "prompt": "Zinterpretuj liczniki z labu: SyncookiesSent = 2375, SyncookiesRecv = 20. Co mówi różnica? Czy podobny wynik może wystąpić bez ataku?",
+      "hint": "Kto odesłał ACK?",
+      "solution": "Serwer odpowiedział 2375 razy bez trzymania stanu, a poprawny ACK wrócił 20 razy — dokładnie tyle, ile połączeń wykonał legalny klient. Pozostałe SYN pochodziły od hosta, który nie kończy handshake. Cookies mogą pojawić się też bez ataku: nagły wzrost legalnego ruchu lub zbyt mały backlog — wtedy jednak Recv jest bliskie Sent. Stosunek Recv/Sent odróżnia zatłoczenie od SYN flood."
+    },
+    {
+      "prompt": "Ustaw limity dla API sklepu: katalog publiczny, logowanie, płatność, eksport raportu. Dla każdego podaj klucz limitu i reakcję po przekroczeniu.",
+      "hint": "Koszt i tożsamość są różne.",
+      "solution": "Katalog: cache w CDN, luźny limit po IP lub /64, po przekroczeniu 429.\nLogowanie: dwa liczniki — po koncie i po IP — z narastającym opóźnieniem; bez twardej blokady konta, bo napastnik zablokowałby cudze konta.\nPłatność: po koncie, z kluczem idempotencji i osobną pulą, żeby inne endpointy jej nie zagłodziły.\nEksport: po koncie i po koszcie, jedno zadanie naraz, praca w kolejce asynchronicznej, odpowiedź 202 z adresem statusu.\nWszędzie Retry-After oraz metryka 429 z podziałem na endpoint."
+    },
+    {
+      "prompt": "Tomcat ma 200 wątków, HikariCP 10 połączeń, zapytanie trwa 200 ms. Jaka jest maksymalna przepustowość i co się stanie przy 100 żądaniach/s?",
+      "hint": "Wąskie gardło to pula.",
+      "solution": "10 / 0,2 s = 50 żądań/s. Przy 100/s co sekundę przybywa 50 czekających. Po ok. 4 s wszystkie 200 wątków jest zajętych, rośnie kolejka połączeń, a potem przychodzą timeouty — także na endpointach, które nie używają bazy. Pomaga: szybsze zapytanie (indeks, cache), semafor na operacje bazodanowe, krótki connection-timeout i 503 z Retry-After. Zwiększenie puli do 200 zwykle pogarsza sprawę, bo baza ma skończoną liczbę rdzeni i dysków."
+    },
+    {
+      "prompt": "Tablica conntrack ma 262 144 wpisów, a wpis UDP żyje 30 s. Ile nowych „połączeń” UDP na sekundę ją zapełni? Jak chronić serwer DNS?",
+      "hint": "Pojemność / czas życia.",
+      "solution": "262 144 / 30 = 8738,1, więc ok. 8739 nowych wpisów na sekundę utrzyma tablicę pełną — to znikomy ruch (kilka Mb/s). Dla serwera DNS śledzenie stanu jest zbędne: reguła notrack dla UDP 53 w łańcuchu raw w obu kierunkach i bezstanowe reguły accept. Do tego alarm od 80% zajętości. Zwiększenie tablicy tylko przesuwa granicę i zużywa pamięć."
+    },
+    {
+      "prompt": "Napisz skrócony plan reagowania na DDoS (pierwsze 60 minut) dla sklepu za CDN.",
+      "hint": "Potwierdź, sklasyfikuj, ogranicz, komunikuj.",
+      "solution": "0–5 min: potwierdź objaw z perspektywy użytkownika, wyznacz prowadzącego, otwórz kanał incydentu.\n5–15 min: klasyfikacja — b/s, pakiety/s czy żądania/s? Pełne łącze, gniazda czy backend? Sprawdź, czy to nie wdrożenie lub kampania marketingowa.\n15–30 min: ograniczenie na właściwej warstwie — telefon do operatora lub tryb ataku w CDN, reguła WAF na wspólną cechę żądań, wyłączenie drogich funkcji, blokada ruchu omijającego CDN.\n30–60 min: strona statusowa, pomiar skutków ubocznych, osobna osoba przegląda pozostałe alerty, zachowanie próbek ruchu i logów.\nPo: oś czasu, koszt, poprawki limitów, ocena obowiązku zgłoszenia (KSC/NIS2)."
+    },
+    {
+      "prompt": "Porównaj reakcje na przeciążenie: długa kolejka, autoskalowanie i load shedding. Kiedy która jest dobra?",
+      "hint": "Krótki szczyt, trwały wzrost, atak.",
+      "solution": "Kolejka: dobra na krótkie szczyty (sekundy), jeśli jest ograniczona, a czas oczekiwania mieści się w timeoucie klienta.\nAutoskalowanie: dobre na trwały legalny wzrost; potrzebuje minut, nie pomoże, gdy wąskim gardłem jest baza, i wymaga limitu kosztów.\nLoad shedding: dobry zawsze jako ostatnia linia; natychmiastowy, chroni ustaloną przepustowość, a część klientów dostaje 503. Najpierw odrzucaj ruch o niskim priorytecie (raporty, boty), a chroń płatności.\nRazem: mała kolejka + skalowanie z limitem + odrzucanie według priorytetu."
+    },
+    {
+      "prompt": "Zaprojektuj test akceptacyjny ochrony z labu, który można uruchamiać w CI. Co ma mierzyć i kiedy ma nie przejść?",
+      "hint": "Mierz legalnego klienta, nie atakującego.",
+      "solution": "Środowisko: izolowane przestrzenie nazw lub sieć Compose bez wyjścia. Dwa przebiegi: bez ochrony (kontrola — test ma pokazać problem) i z ochroną. Pomiar: odsetek poprawnych odpowiedzi i mediana legalnego klienta podczas obciążenia. Warunki: z ochroną 20/20 i mediana bliska pomiarowi bazowemu (104 ms), bez ochrony najwyżej 10/20. Jeśli przebieg kontrolny przechodzi w 100%, obciążenie jest za słabe i test niczego nie dowodzi. Uwaga z budowy labu: obciążenie musi trwać dłużej niż cały pomiar, inaczej końcówka próbek jest fałszywie dobra."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Łącze 1 Gb/s jest pełne, a serwer prawie bezczynny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "B": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "C": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "D": "Powolne nagłówki zajęły wszystkie gniazda procesu"
+      },
+      "correct": "C",
+      "explanation": "Lokalna zapora jest za pełną rurą.",
+      "code": "Na brzegu 1 Gb/s UDP z portu 53 od tysięcy adresów, CPU serwera 5%."
+    },
+    {
+      "question": "Łącze 1 Gb/s jest pełne, a serwer prawie bezczynny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stan połączeń, czas ich życia i brak wpisów w access logu",
+        "B": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "C": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "D": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lokalna zapora jest za pełną rurą.",
+      "code": "Na brzegu 1 Gb/s UDP z portu 53 od tysięcy adresów, CPU serwera 5%."
+    },
+    {
+      "question": "Łącze 1 Gb/s jest pełne, a serwer prawie bezczynny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "B": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "C": "Limit połączeń na adres i krótki client_header_timeout",
+        "D": "SYN cookies włączone, legalny klient ma 20/20 podczas testu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lokalna zapora jest za pełną rurą.",
+      "code": "Na brzegu 1 Gb/s UDP z portu 53 od tysięcy adresów, CPU serwera 5%."
+    },
+    {
+      "question": "Nowe połączenia nie wchodzą, istniejące działają — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Powolne nagłówki zajęły wszystkie gniazda procesu",
+        "B": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "C": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "D": "Zapełniona kolejka półotwartych połączeń bez SYN cookies"
+      },
+      "correct": "D",
+      "explanation": "Lab: część 1.",
+      "code": "ss pokazuje 97 gniazd SYN-RECV, SyncookiesSent = 0."
+    },
+    {
+      "question": "Nowe połączenia nie wchodzą, istniejące działają — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "B": "Stan połączeń, czas ich życia i brak wpisów w access logu",
+        "C": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "D": "Rozkład żądań i czasu pracy według endpointu i klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: część 1.",
+      "code": "ss pokazuje 97 gniazd SYN-RECV, SyncookiesSent = 0."
+    },
+    {
+      "question": "Nowe połączenia nie wchodzą, istniejące działają — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "B": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "C": "Limit połączeń na adres i krótki client_header_timeout",
+        "D": "limit_req i osobna pula, /report zwraca 429, reszta działa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: część 1.",
+      "code": "ss pokazuje 97 gniazd SYN-RECV, SyncookiesSent = 0."
+    },
+    {
+      "question": "Raporty zatkały całą aplikację — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "B": "Powolne nagłówki zajęły wszystkie gniazda procesu",
+        "C": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "D": "Zapełniona kolejka półotwartych połączeń bez SYN cookies"
+      },
+      "correct": "A",
+      "explanation": "Lab: część 2.",
+      "code": "60 równoległych żądań /report, backend obsługuje najwyżej 40/s."
+    },
+    {
+      "question": "Raporty zatkały całą aplikację — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "B": "Stan połączeń, czas ich życia i brak wpisów w access logu",
+        "C": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "D": "Rozkład żądań i czasu pracy według endpointu i klienta"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: część 2.",
+      "code": "60 równoległych żądań /report, backend obsługuje najwyżej 40/s."
+    },
+    {
+      "question": "Raporty zatkały całą aplikację — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit połączeń na adres i krótki client_header_timeout",
+        "B": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "C": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "D": "limit_req i osobna pula, /report zwraca 429, reszta działa"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: część 2.",
+      "code": "60 równoległych żądań /report, backend obsługuje najwyżej 40/s."
+    },
+    {
+      "question": "Nginx odmawia połączeń przy znikomym ruchu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Powolne nagłówki zajęły wszystkie gniazda procesu",
+        "B": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "C": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "D": "Zapełniona kolejka półotwartych połączeń bez SYN cookies"
+      },
+      "correct": "A",
+      "explanation": "Lab: część 3.",
+      "code": "Log: 64 worker_connections are not enough, większość połączeń nie ma pełnego nagłówka."
+    },
+    {
+      "question": "Nginx odmawia połączeń przy znikomym ruchu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "B": "Stan połączeń, czas ich życia i brak wpisów w access logu",
+        "C": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "D": "Rozkład żądań i czasu pracy według endpointu i klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: część 3.",
+      "code": "Log: 64 worker_connections are not enough, większość połączeń nie ma pełnego nagłówka."
+    },
+    {
+      "question": "Nginx odmawia połączeń przy znikomym ruchu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "B": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "C": "Limit połączeń na adres i krótki client_header_timeout",
+        "D": "SYN cookies włączone, legalny klient ma 20/20 podczas testu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: część 3.",
+      "code": "Log: 64 worker_connections are not enough, większość połączeń nie ma pełnego nagłówka."
+    },
+    {
+      "question": "Po wdrożeniu CDN wszyscy użytkownicy dostają 429 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "B": "Limit liczony po adresie proxy zamiast klienta",
+        "C": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "D": "Kosztowny endpoint bez limitu zużywa całą przepustowość"
+      },
+      "correct": "B",
+      "explanation": "Klucz limitu musi opisywać klienta.",
+      "code": "limit_req liczy $binary_remote_addr, a w logu jest kilka adresów CDN."
+    },
+    {
+      "question": "Po wdrożeniu CDN wszyscy użytkownicy dostają 429 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "B": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "C": "Adres klienta w access logu i konfiguracja real_ip",
+        "D": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Klucz limitu musi opisywać klienta.",
+      "code": "limit_req liczy $binary_remote_addr, a w logu jest kilka adresów CDN."
+    },
+    {
+      "question": "Po wdrożeniu CDN wszyscy użytkownicy dostają 429 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "B": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "C": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "D": "set_real_ip_from tylko z adresami CDN, dwa klienty mają osobne limity"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Klucz limitu musi opisywać klienta.",
+      "code": "limit_req liczy $binary_remote_addr, a w logu jest kilka adresów CDN."
+    },
+    {
+      "question": "Napastnik omija limit, zmieniając X-Forwarded-For — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Serwer ufa nagłówkowi od dowolnego nadawcy",
+        "B": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "C": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "D": "Atak wolumetryczny przez odbicie i wzmocnienie DNS"
+      },
+      "correct": "A",
+      "explanation": "Zaufanie tylko do własnego proxy.",
+      "code": "Każde żądanie ma inny „adres”, TCP pochodzi z jednego hosta."
+    },
+    {
+      "question": "Napastnik omija limit, zmieniając X-Forwarded-For — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "B": "Porównanie adresu TCP z nagłówkiem i lista zaufanych proxy",
+        "C": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "D": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zaufanie tylko do własnego proxy.",
+      "code": "Każde żądanie ma inny „adres”, TCP pochodzi z jednego hosta."
+    },
+    {
+      "question": "Napastnik omija limit, zmieniając X-Forwarded-For — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "B": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "C": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "D": "Nagłówek od obcego hosta ignorowany, test podróbki dostaje 429"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zaufanie tylko do własnego proxy.",
+      "code": "Każde żądanie ma inny „adres”, TCP pochodzi z jednego hosta."
+    },
+    {
+      "question": "Atak trwa mimo włączonego CDN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Napastnik zna adres origin i omija CDN",
+        "B": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "C": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "D": "Atak wolumetryczny przez odbicie i wzmocnienie DNS"
+      },
+      "correct": "A",
+      "explanation": "Ukryj i zamknij origin.",
+      "code": "W logu origin są żądania spoza adresów CDN."
+    },
+    {
+      "question": "Atak trwa mimo włączonego CDN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "B": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "C": "Adresy źródłowe na origin i historia rekordów DNS",
+        "D": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ukryj i zamknij origin.",
+      "code": "W logu origin są żądania spoza adresów CDN."
+    },
+    {
+      "question": "Atak trwa mimo włączonego CDN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "B": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "C": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "D": "Origin przyjmuje tylko CDN, bezpośrednie połączenie odrzucone"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ukryj i zamknij origin.",
+      "code": "W logu origin są żądania spoza adresów CDN."
+    },
+    {
+      "question": "Rachunek za chmurę wzrósł dwudziestokrotnie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Odmowa usługi przełożona na koszt przez skalowanie bez limitu",
+        "B": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "C": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "D": "Zapełniona kolejka półotwartych połączeń bez SYN cookies"
+      },
+      "correct": "A",
+      "explanation": "Economic denial of sustainability.",
+      "code": "Autoskalowanie podniosło usługę do 400 instancji, użytkownicy nic nie zauważyli."
+    },
+    {
+      "question": "Rachunek za chmurę wzrósł dwudziestokrotnie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "B": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "C": "Historia liczby instancji i źródła żądań",
+        "D": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Economic denial of sustainability.",
+      "code": "Autoskalowanie podniosło usługę do 400 instancji, użytkownicy nic nie zauważyli."
+    },
+    {
+      "question": "Rachunek za chmurę wzrósł dwudziestokrotnie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "B": "Maksymalna liczba instancji, alert budżetowy i limit żądań",
+        "C": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "D": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Economic denial of sustainability.",
+      "code": "Autoskalowanie podniosło usługę do 400 instancji, użytkownicy nic nie zauważyli."
+    },
+    {
+      "question": "Zapora gubi pakiety, choć serwery mają zapas — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "B": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "C": "Wyczerpana tablica śledzenia połączeń",
+        "D": "Kosztowny endpoint bez limitu zużywa całą przepustowość"
+      },
+      "correct": "C",
+      "explanation": "Stan też jest zasobem.",
+      "code": "dmesg: nf_conntrack: table full, dropping packet."
+    },
+    {
+      "question": "Zapora gubi pakiety, choć serwery mają zapas — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "B": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "C": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "D": "nf_conntrack_count wobec nf_conntrack_max i czasy życia wpisów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Stan też jest zasobem.",
+      "code": "dmesg: nf_conntrack: table full, dropping packet."
+    },
+    {
+      "question": "Zapora gubi pakiety, choć serwery mają zapas — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zapas w tablicy, notrack dla bezstanowych usług, alarm od 80%",
+        "B": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "C": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "D": "limit_req i osobna pula, /report zwraca 429, reszta działa"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Stan też jest zasobem.",
+      "code": "dmesg: nf_conntrack: table full, dropping packet."
+    },
+    {
+      "question": "Po minutowej awarii bazy usługa nie wstaje przez godzinę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "B": "Burza ponowień własnych klientów",
+        "C": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "D": "Atak wolumetryczny przez odbicie i wzmocnienie DNS"
+      },
+      "correct": "B",
+      "explanation": "Nie każdy DoS jest atakiem.",
+      "code": "Klienci ponawiają natychmiast i równocześnie, ruch wzrósł pięciokrotnie."
+    },
+    {
+      "question": "Po minutowej awarii bazy usługa nie wstaje przez godzinę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "B": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "C": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "D": "Wykres żądań po awarii z podziałem na próby"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nie każdy DoS jest atakiem.",
+      "code": "Klienci ponawiają natychmiast i równocześnie, ruch wzrósł pięciokrotnie."
+    },
+    {
+      "question": "Po minutowej awarii bazy usługa nie wstaje przez godzinę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "B": "Backoff z jitter, budżet ponowień, usługa wstaje w minutę",
+        "C": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "D": "limit_req i osobna pula, /report zwraca 429, reszta działa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nie każdy DoS jest atakiem.",
+      "code": "Klienci ponawiają natychmiast i równocześnie, ruch wzrósł pięciokrotnie."
+    },
+    {
+      "question": "HTTP/2: mało połączeń, ogromne zużycie CPU — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "B": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "C": "Atak szybkich resetów HTTP/2 (CVE-2023-44487)",
+        "D": "Atak wolumetryczny przez odbicie i wzmocnienie DNS"
+      },
+      "correct": "C",
+      "explanation": "Limit strumieni nie liczy anulowanych.",
+      "code": "Klient otwiera strumienie i natychmiast wysyła RST_STREAM."
+    },
+    {
+      "question": "HTTP/2: mało połączeń, ogromne zużycie CPU — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba RST_STREAM na połączenie i wersja serwera",
+        "B": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "C": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "D": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Limit strumieni nie liczy anulowanych.",
+      "code": "Klient otwiera strumienie i natychmiast wysyła RST_STREAM."
+    },
+    {
+      "question": "HTTP/2: mało połączeń, ogromne zużycie CPU — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "B": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "C": "Zaktualizowany serwer zamyka połączenie po przekroczeniu limitu resetów",
+        "D": "SYN cookies włączone, legalny klient ma 20/20 podczas testu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Limit strumieni nie liczy anulowanych.",
+      "code": "Klient otwiera strumienie i natychmiast wysyła RST_STREAM."
+    },
+    {
+      "question": "Jedno żądanie zajmuje rdzeń na minutę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "B": "ReDoS: katastrofalny nawrót wyrażenia regularnego",
+        "C": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "D": "Atak wolumetryczny przez odbicie i wzmocnienie DNS"
+      },
+      "correct": "B",
+      "explanation": "Koszt nieproporcjonalny do wejścia.",
+      "code": "Walidacja e-maila wyrażeniem z zagnieżdżonym powtórzeniem, wejście ma 40 znaków."
+    },
+    {
+      "question": "Jedno żądanie zajmuje rdzeń na minutę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zrzut wątków: java.util.regex.Pattern na szczycie stosu",
+        "B": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "C": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "D": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Koszt nieproporcjonalny do wejścia.",
+      "code": "Walidacja e-maila wyrażeniem z zagnieżdżonym powtórzeniem, wejście ma 40 znaków."
+    },
+    {
+      "question": "Jedno żądanie zajmuje rdzeń na minutę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "B": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "C": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "D": "Proste wyrażenie i limit długości, test złośliwego wejścia < 50 ms"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Koszt nieproporcjonalny do wejścia.",
+      "code": "Walidacja e-maila wyrażeniem z zagnieżdżonym powtórzeniem, wejście ma 40 znaków."
+    },
+    {
+      "question": "Wszystkie instancje naraz wypadły z load balancera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "B": "Głęboki health check zamienił spowolnienie w całkowitą awarię",
+        "C": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "D": "Kosztowny endpoint bez limitu zużywa całą przepustowość"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzaj instancję, nie świat.",
+      "code": "Health check wykonuje zapytanie do przeciążonej bazy."
+    },
+    {
+      "question": "Wszystkie instancje naraz wypadły z load balancera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "B": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "C": "Definicja sprawdzenia i czas wyłączenia instancji",
+        "D": "Rozkład żądań i czasu pracy według endpointu i klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sprawdzaj instancję, nie świat.",
+      "code": "Health check wykonuje zapytanie do przeciążonej bazy."
+    },
+    {
+      "question": "Wszystkie instancje naraz wypadły z load balancera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "B": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "C": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "D": "Płytki health check, spowolniona baza nie wyłącza instancji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sprawdzaj instancję, nie świat.",
+      "code": "Health check wykonuje zapytanie do przeciążonej bazy."
+    },
+    {
+      "question": "Operator wyłączył zaatakowany adres — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "RTBH: poświęcenie celu dla ratowania reszty sieci",
+        "B": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "C": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "D": "Atak wolumetryczny przez odbicie i wzmocnienie DNS"
+      },
+      "correct": "A",
+      "explanation": "Napastnik osiągnął cel dla tego adresu.",
+      "code": "Po zgłoszeniu ataku cały ruch do 203.0.113.80 znika u operatora."
+    },
+    {
+      "question": "Operator wyłączył zaatakowany adres — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "B": "Komunikat operatora i społeczność BGP blackhole",
+        "C": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "D": "Rozkład żądań i czasu pracy według endpointu i klienta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Napastnik osiągnął cel dla tego adresu.",
+      "code": "Po zgłoszeniu ataku cały ruch do 203.0.113.80 znika u operatora."
+    },
+    {
+      "question": "Operator wyłączył zaatakowany adres — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "B": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "C": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "D": "Scrubbing lub flowspec uzgodnione w umowie, RTBH jako ostateczność"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Napastnik osiągnął cel dla tego adresu.",
+      "code": "Po zgłoszeniu ataku cały ruch do 203.0.113.80 znika u operatora."
+    },
+    {
+      "question": "Biuro klienta za jednym NAT-em jest blokowane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "B": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "C": "Limit po adresie IP karze współdzielony NAT",
+        "D": "Zapełniona kolejka półotwartych połączeń bez SYN cookies"
+      },
+      "correct": "C",
+      "explanation": "Adres nie oznacza człowieka.",
+      "code": "300 pracowników ma wspólny adres, limit to 10 żądań/s na IP."
+    },
+    {
+      "question": "Biuro klienta za jednym NAT-em jest blokowane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba kont i sesji na blokowany adres",
+        "B": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "C": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "D": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Adres nie oznacza człowieka.",
+      "code": "300 pracowników ma wspólny adres, limit to 10 żądań/s na IP."
+    },
+    {
+      "question": "Biuro klienta za jednym NAT-em jest blokowane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit po koncie dla zalogowanych, luźniejszy po IP dla reszty",
+        "B": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "C": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "D": "SYN cookies włączone, legalny klient ma 20/20 podczas testu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Adres nie oznacza człowieka.",
+      "code": "300 pracowników ma wspólny adres, limit to 10 żądań/s na IP."
+    },
+    {
+      "question": "Limit po pełnym adresie IPv6 nic nie daje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "B": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "C": "Klient IPv6 dysponuje całym prefiksem adresów",
+        "D": "Atak wolumetryczny przez odbicie i wzmocnienie DNS"
+      },
+      "correct": "C",
+      "explanation": "Jeden abonent ma co najmniej /64.",
+      "code": "Każde żądanie z innego adresu tego samego /64."
+    },
+    {
+      "question": "Limit po pełnym adresie IPv6 nic nie daje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "B": "Grupowanie źródeł po /64",
+        "C": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "D": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Jeden abonent ma co najmniej /64.",
+      "code": "Każde żądanie z innego adresu tego samego /64."
+    },
+    {
+      "question": "Limit po pełnym adresie IPv6 nic nie daje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "B": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "C": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "D": "Klucz limitu to prefiks /64, zmiana adresu nie resetuje licznika"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Jeden abonent ma co najmniej /64.",
+      "code": "Każde żądanie z innego adresu tego samego /64."
+    },
+    {
+      "question": "Kolejka aplikacji ma 50 tysięcy zadań — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kolejka bez limitu wykonuje pracę, na którą nikt nie czeka",
+        "B": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "C": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "D": "Atak wolumetryczny przez odbicie i wzmocnienie DNS"
+      },
+      "correct": "A",
+      "explanation": "Odmowa na czas jest lepsza.",
+      "code": "Czas oczekiwania 90 s, klienci rozłączają się po 10 s."
+    },
+    {
+      "question": "Kolejka aplikacji ma 50 tysięcy zadań — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "B": "Długość kolejki i odsetek odpowiedzi do zamkniętych połączeń",
+        "C": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "D": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Odmowa na czas jest lepsza.",
+      "code": "Czas oczekiwania 90 s, klienci rozłączają się po 10 s."
+    },
+    {
+      "question": "Kolejka aplikacji ma 50 tysięcy zadań — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "B": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "C": "Ograniczona kolejka i 503 z Retry-After, p99 poniżej celu",
+        "D": "limit_req i osobna pula, /report zwraca 429, reszta działa"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Odmowa na czas jest lepsza.",
+      "code": "Czas oczekiwania 90 s, klienci rozłączają się po 10 s."
+    },
+    {
+      "question": "Wątki wirtualne, a baza nadal pada — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "B": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "C": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "D": "Wąskie gardło przeniosło się do puli połączeń bazy"
+      },
+      "correct": "D",
+      "explanation": "Tanie wątki nie tworzą zasobów.",
+      "code": "Tysiące żądań czekają na 10 połączeń HikariCP."
+    },
+    {
+      "question": "Wątki wirtualne, a baza nadal pada — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł",
+        "B": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "C": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "D": "Metryka hikaricp.connections.pending i zapytania w bazie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Tanie wątki nie tworzą zasobów.",
+      "code": "Tysiące żądań czekają na 10 połączeń HikariCP."
+    },
+    {
+      "question": "Wątki wirtualne, a baza nadal pada — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "B": "Semafor przed bazą i krótki connection-timeout, stabilny czas zapytań",
+        "C": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "D": "limit_req i osobna pula, /report zwraca 429, reszta działa"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Tanie wątki nie tworzą zasobów.",
+      "code": "Tysiące żądań czekają na 10 połączeń HikariCP."
+    },
+    {
+      "question": "W trakcie ataku DDoS ktoś loguje się z nowego kraju — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zapełniona kolejka półotwartych połączeń bez SYN cookies",
+        "B": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "C": "DDoS mógł posłużyć jako zasłona dla innego działania",
+        "D": "Atak wolumetryczny przez odbicie i wzmocnienie DNS"
+      },
+      "correct": "C",
+      "explanation": "Podział ról w planie.",
+      "code": "Zespół patrzy na wykres ruchu, alerty logowania czekają od godziny."
+    },
+    {
+      "question": "W trakcie ataku DDoS ktoś loguje się z nowego kraju — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Równoległy przegląd uwierzytelnień i transferów danych",
+        "B": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "C": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "D": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Podział ról w planie.",
+      "code": "Zespół patrzy na wykres ruchu, alerty logowania czekają od godziny."
+    },
+    {
+      "question": "W trakcie ataku DDoS ktoś loguje się z nowego kraju — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "B": "Osobna osoba pilnuje pozostałych alertów podczas ataku",
+        "C": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "D": "SYN cookies włączone, legalny klient ma 20/20 podczas testu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Podział ról w planie.",
+      "code": "Zespół patrzy na wykres ruchu, alerty logowania czekają od godziny."
+    },
+    {
+      "question": "Plan DDoS ma nieaktualny telefon do operatora — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Plan reagowania nie był ćwiczony",
+        "B": "Atak wolumetryczny przez odbicie i wzmocnienie DNS",
+        "C": "Kosztowny endpoint bez limitu zużywa całą przepustowość",
+        "D": "Zapełniona kolejka półotwartych połączeń bez SYN cookies"
+      },
+      "correct": "A",
+      "explanation": "Dokument bez próby nie działa.",
+      "code": "Kontakt znaleziono po 70 minutach przestoju."
+    },
+    {
+      "question": "Plan DDoS ma nieaktualny telefon do operatora — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozkład żądań i czasu pracy według endpointu i klienta",
+        "B": "Liczba SYN-RECV, limit backlogu i wartość tcp_syncookies",
+        "C": "Data ostatniego ćwiczenia i weryfikacja kontaktów",
+        "D": "Przepływy NetFlow u operatora: port źródłowy, rozmiar i liczba źródeł"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dokument bez próby nie działa.",
+      "code": "Kontakt znaleziono po 70 minutach przestoju."
+    },
+    {
+      "question": "Plan DDoS ma nieaktualny telefon do operatora — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SYN cookies włączone, legalny klient ma 20/20 podczas testu",
+        "B": "Ruch odfiltrowany przed łączem, klienci mają normalny czas odpowiedzi",
+        "C": "limit_req i osobna pula, /report zwraca 429, reszta działa",
+        "D": "Ćwiczenie co pół roku, kontakt i uruchomienie ochrony poniżej 10 minut"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dokument bez próby nie działa.",
+      "code": "Kontakt znaleziono po 70 minutach przestoju."
+    },
+    {
+      "question": "W jakiej jednostce mierzy się atak aplikacyjny L7?",
+      "options": {
+        "A": "Milisekundy TTL",
+        "B": "Bity na sekundę",
+        "C": "Żądania na sekundę",
+        "D": "Liczba portów"
+      },
+      "correct": "C",
+      "explanation": "Wolumetryczny: b/s, protokołowy: pakiety/s."
+    },
+    {
+      "question": "Gdzie trzeba zatrzymać atak, który zapełnia łącze?",
+      "options": {
+        "A": "Przed łączem: operator, CDN, scrubbing",
+        "B": "Na serwerze w iptables",
+        "C": "W kodzie kontrolera",
+        "D": "W bazie danych"
+      },
+      "correct": "A",
+      "explanation": "Lokalny filtr działa za pełną rurą."
+    },
+    {
+      "question": "Gdzie SYN cookie zapisuje dane połączenia?",
+      "options": {
+        "A": "W tablicy ARP",
+        "B": "W początkowym numerze sekwencyjnym SYN-ACK",
+        "C": "W rekordzie DNS",
+        "D": "W ciasteczku HTTP"
+      },
+      "correct": "B",
+      "explanation": "Serwer nie trzyma stanu."
+    },
+    {
+      "question": "Ile cookies wróciło poprawnie w labie?",
+      "options": {
+        "A": "600",
+        "B": "2375",
+        "C": "0",
+        "D": "20"
+      },
+      "correct": "D",
+      "explanation": "Dokończył tylko legalny klient."
+    },
+    {
+      "question": "Co oznacza tcp_syncookies=1?",
+      "options": {
+        "A": "Cookies zawsze",
+        "B": "Cookies dopiero po zapełnieniu kolejki",
+        "C": "Cookies nigdy",
+        "D": "Limit jednego połączenia"
+      },
+      "correct": "B",
+      "explanation": "2 oznacza zawsze."
+    },
+    {
+      "question": "Dlaczego limit_req nie zatrzymał powolnych nagłówków?",
+      "options": {
+        "A": "Ignoruje adresy prywatne",
+        "B": "Działa tylko dla UDP",
+        "C": "Liczy dopiero po odczytaniu nagłówka",
+        "D": "Wymaga HTTP/3"
+      },
+      "correct": "C",
+      "explanation": "Żądanie formalnie jeszcze nie istnieje."
+    },
+    {
+      "question": "Ile odpowiedzi 429 dostał obciążający host?",
+      "options": {
+        "A": "20",
+        "B": "1204",
+        "C": "299",
+        "D": "16877"
+      },
+      "correct": "D",
+      "explanation": "Lab: część 2."
+    },
+    {
+      "question": "Ile połączeń z jednego adresu przepuściło nftables w labie?",
+      "options": {
+        "A": "20",
+        "B": "64",
+        "C": "130",
+        "D": "150"
+      },
+      "correct": "A",
+      "explanation": "ct count over 20."
+    },
+    {
+      "question": "Jaki kod HTTP oznacza przekroczony limit żądań?",
+      "options": {
+        "A": "404",
+        "B": "502",
+        "C": "429",
+        "D": "401"
+      },
+      "correct": "C",
+      "explanation": "Too Many Requests."
+    },
+    {
+      "question": "Który nagłówek mówi klientowi, kiedy ponowić?",
+      "options": {
+        "A": "Expect",
+        "B": "Retry-After",
+        "C": "ETag",
+        "D": "Cache-Control"
+      },
+      "correct": "B",
+      "explanation": "Przy 429 i 503."
+    },
+    {
+      "question": "Co robi RTBH?",
+      "options": {
+        "A": "Szyfruje połączenia",
+        "B": "Czyści ruch i przepuszcza legalny",
+        "C": "Dodaje serwery",
+        "D": "Odrzuca cały ruch do atakowanego adresu"
+      },
+      "correct": "D",
+      "explanation": "Remotely Triggered Black Hole."
+    },
+    {
+      "question": "Co jest potrzebne do ataku odbitego?",
+      "options": {
+        "A": "Podrobienie adresu źródłowego",
+        "B": "Dostęp do kodu",
+        "C": "Certyfikat TLS",
+        "D": "Konto administratora"
+      },
+      "correct": "A",
+      "explanation": "Odpowiedzi trafiają do ofiary."
+    },
+    {
+      "question": "Które zalecenie ogranicza podrabianie adresów u operatorów?",
+      "options": {
+        "A": "RFC 1918",
+        "B": "BCP 38",
+        "C": "RFC 2616",
+        "D": "BCP 47"
+      },
+      "correct": "B",
+      "explanation": "Filtrowanie wejściowe."
+    },
+    {
+      "question": "Jaki klucz limitu jest rozsądny dla anonimowego IPv6?",
+      "options": {
+        "A": "Prefiks /8",
+        "B": "Port źródłowy",
+        "C": "Pełny adres /128",
+        "D": "Prefiks /64"
+      },
+      "correct": "D",
+      "explanation": "Klient swobodnie zmienia adres w /64."
+    },
+    {
+      "question": "Co oznacza komunikat „table full, dropping packet”?",
+      "options": {
+        "A": "Pełną tablicę conntrack",
+        "B": "Pełny dysk",
+        "C": "Pełny cache DNS",
+        "D": "Pełną tablicę routingu"
+      },
+      "correct": "A",
+      "explanation": "Zapora stanowa ma limit wpisów."
+    },
+    {
+      "question": "Jaką rolę ma load shedding?",
+      "options": {
+        "A": "Wyłącza monitoring",
+        "B": "Kopiuje bazę",
+        "C": "Szybko odrzuca nadmiar, by obsłużyć resztę",
+        "D": "Wydłuża kolejki"
+      },
+      "correct": "C",
+      "explanation": "Lepiej 503 teraz niż timeout później."
+    },
+    {
+      "question": "Ile domyślnie wątków roboczych ma Tomcat w Spring Boot?",
+      "options": {
+        "A": "8192",
+        "B": "200",
+        "C": "10",
+        "D": "100"
+      },
+      "correct": "B",
+      "explanation": "server.tomcat.threads.max."
+    },
+    {
+      "question": "Ile połączeń ma domyślnie pula HikariCP?",
+      "options": {
+        "A": "10",
+        "B": "50",
+        "C": "100",
+        "D": "200"
+      },
+      "correct": "A",
+      "explanation": "maximumPoolSize."
+    },
+    {
+      "question": "Która pozycja OWASP API 2023 dotyczy zużycia zasobów?",
+      "options": {
+        "A": "API7 SSRF",
+        "B": "API9 Improper Inventory Management",
+        "C": "API4 Unrestricted Resource Consumption",
+        "D": "API1 BOLA"
+      },
+      "correct": "C",
+      "explanation": "Limity i koszty."
+    },
+    {
+      "question": "Kiedy wolno wykonać test obciążenia?",
+      "options": {
+        "A": "Tylko w nocy",
+        "B": "Na stronie konkurencji",
+        "C": "Zawsze, jeśli jest krótki",
+        "D": "Na własnym środowisku lub z pisemną zgodą"
+      },
+      "correct": "D",
+      "explanation": "Bez zgody to atak."
+    },
+    {
+      "question": "Jaka jest maksymalna przepustowość backendu?",
+      "options": {
+        "A": "4 żądania/s",
+        "B": "60 żądań/s",
+        "C": "400 żądań/s",
+        "D": "40 żądań/s"
+      },
+      "correct": "D",
+      "explanation": "4 / 0,1.",
+      "code": "Backend ma 4 miejsca wykonawcze, a każde żądanie trwa 100 ms. Policz przepustowość oraz czas odpowiedzi przy 60 klientach stale czekających na wynik."
+    },
+    {
+      "question": "Ile czeka żądanie przy 60 klientach w obiegu?",
+      "options": {
+        "A": "0,1 s",
+        "B": "1,5 s",
+        "C": "0,6 s",
+        "D": "6 s"
+      },
+      "correct": "B",
+      "explanation": "60 / 40.",
+      "code": "Backend ma 4 miejsca wykonawcze, a każde żądanie trwa 100 ms. Policz przepustowość oraz czas odpowiedzi przy 60 klientach stale czekających na wynik."
+    },
+    {
+      "question": "Ile wynosi współczynnik wzmocnienia?",
+      "options": {
+        "A": "50",
+        "B": "20",
+        "C": "300",
+        "D": "60"
+      },
+      "correct": "A",
+      "explanation": "3000 / 60.",
+      "code": "Zapytanie DNS ma 60 B, a odpowiedź 3000 B. Napastnik wysyła 100 Mb/s zapytań do otwartych resolverów. Policz współczynnik wzmocnienia i ruch u ofiary."
+    },
+    {
+      "question": "Jaki ruch dotrze do ofiary?",
+      "options": {
+        "A": "500 Mb/s",
+        "B": "1 Gb/s",
+        "C": "5 Gb/s",
+        "D": "50 Gb/s"
+      },
+      "correct": "C",
+      "explanation": "100 Mb/s · 50.",
+      "code": "Zapytanie DNS ma 60 B, a odpowiedź 3000 B. Napastnik wysyła 100 Mb/s zapytań do otwartych resolverów. Policz współczynnik wzmocnienia i ruch u ofiary."
+    },
+    {
+      "question": "Ile z 20 jednoczesnych żądań przejdzie?",
+      "options": {
+        "A": "20",
+        "B": "5",
+        "C": "10",
+        "D": "6"
+      },
+      "correct": "D",
+      "explanation": "1 + burst 5.",
+      "code": "Nginx: rate=10r/s, burst=5 nodelay. Klient wysyła 20 żądań w jednej chwili. Ile dostanie 200, a ile 429? Co zmieni brak nodelay?"
+    },
+    {
+      "question": "Co robi nodelay?",
+      "options": {
+        "A": "Podwaja rate",
+        "B": "Obsługuje nadmiar z burst od razu",
+        "C": "Wyłącza limit",
+        "D": "Zwraca 503 zamiast 429"
+      },
+      "correct": "B",
+      "explanation": "Bez kolejkowania.",
+      "code": "Nginx: rate=10r/s, burst=5 nodelay. Klient wysyła 20 żądań w jednej chwili. Ile dostanie 200, a ile 429? Co zmieni brak nodelay?"
+    },
+    {
+      "question": "Co wskazuje Recv bliskie Sent?",
+      "options": {
+        "A": "Wyłączone cookies",
+        "B": "Pewny atak SYN",
+        "C": "Legalny tłum lub za mały backlog",
+        "D": "Błąd DNS"
+      },
+      "correct": "C",
+      "explanation": "Klienci kończą handshake.",
+      "code": "Zinterpretuj liczniki z labu: SyncookiesSent = 2375, SyncookiesRecv = 20. Co mówi różnica? Czy podobny wynik może wystąpić bez ataku?"
+    },
+    {
+      "question": "Ile połączeń dokończono dzięki cookies?",
+      "options": {
+        "A": "20",
+        "B": "600",
+        "C": "128",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Legalny klient.",
+      "code": "Zinterpretuj liczniki z labu: SyncookiesSent = 2375, SyncookiesRecv = 20. Co mówi różnica? Czy podobny wynik może wystąpić bez ataku?"
+    },
+    {
+      "question": "Dlaczego nie blokować konta na stałe po błędnych hasłach?",
+      "options": {
+        "A": "Napastnik mógłby blokować cudze konta",
+        "B": "Skraca to sesję",
+        "C": "Hasła są wtedy jawne",
+        "D": "HTTP na to nie pozwala"
+      },
+      "correct": "A",
+      "explanation": "Blokada to też odmowa usługi.",
+      "code": "Ustaw limity dla API sklepu: katalog publiczny, logowanie, płatność, eksport raportu. Dla każdego podaj klucz limitu i reakcję po przekroczeniu."
+    },
+    {
+      "question": "Jak obsłużyć drogi eksport?",
+      "options": {
+        "A": "W wątku health checka",
+        "B": "Asynchronicznie: 202 i jedno zadanie na konto",
+        "C": "Przez UDP",
+        "D": "Synchronicznie bez limitu"
+      },
+      "correct": "B",
+      "explanation": "Odseparuj koszt.",
+      "code": "Ustaw limity dla API sklepu: katalog publiczny, logowanie, płatność, eksport raportu. Dla każdego podaj klucz limitu i reakcję po przekroczeniu."
+    },
+    {
+      "question": "Jaka jest przepustowość tej puli?",
+      "options": {
+        "A": "1000 żądań/s",
+        "B": "200 żądań/s",
+        "C": "10 żądań/s",
+        "D": "50 żądań/s"
+      },
+      "correct": "D",
+      "explanation": "10 / 0,2.",
+      "code": "Tomcat ma 200 wątków, HikariCP 10 połączeń, zapytanie trwa 200 ms. Jaka jest maksymalna przepustowość i co się stanie przy 100 żądaniach/s?"
+    },
+    {
+      "question": "Po jakim czasie zajęte będą wszystkie wątki?",
+      "options": {
+        "A": "Nigdy",
+        "B": "Ok. 0,2 s",
+        "C": "Ok. 4 s",
+        "D": "Ok. 60 s"
+      },
+      "correct": "C",
+      "explanation": "200 / 50.",
+      "code": "Tomcat ma 200 wątków, HikariCP 10 połączeń, zapytanie trwa 200 ms. Jaka jest maksymalna przepustowość i co się stanie przy 100 żądaniach/s?"
+    },
+    {
+      "question": "Ile nowych wpisów/s zapełnia tablicę?",
+      "options": {
+        "A": "Ok. 262 tys.",
+        "B": "Ok. 8,7 tys.",
+        "C": "Ok. 260",
+        "D": "Ok. 7,8 mln"
+      },
+      "correct": "B",
+      "explanation": "262 144 / 30.",
+      "code": "Tablica conntrack ma 262 144 wpisów, a wpis UDP żyje 30 s. Ile nowych „połączeń” UDP na sekundę ją zapełni? Jak chronić serwer DNS?"
+    },
+    {
+      "question": "Jak odciążyć conntrack na serwerze DNS?",
+      "options": {
+        "A": "Wyłączenie DNS po TCP",
+        "B": "Dłuższy czas życia wpisów",
+        "C": "notrack dla UDP 53 w obu kierunkach",
+        "D": "NAT przed serwerem"
+      },
+      "correct": "C",
+      "explanation": "Brak stanu.",
+      "code": "Tablica conntrack ma 262 144 wpisów, a wpis UDP żyje 30 s. Ile nowych „połączeń” UDP na sekundę ją zapełni? Jak chronić serwer DNS?"
+    },
+    {
+      "question": "Co zrobić przed wyborem ochrony?",
+      "options": {
+        "A": "Sklasyfikować atak według zużywanego zasobu",
+        "B": "Zmienić domenę",
+        "C": "Wyłączyć logi",
+        "D": "Zrestartować wszystko"
+      },
+      "correct": "A",
+      "explanation": "Warstwa decyduje o narzędziu.",
+      "code": "Napisz skrócony plan reagowania na DDoS (pierwsze 60 minut) dla sklepu za CDN."
+    },
+    {
+      "question": "Po co osobna osoba do innych alertów?",
+      "options": {
+        "A": "Wymaga tego TCP",
+        "B": "By wyłączyć alarmy",
+        "C": "Dla szybszego CDN",
+        "D": "DDoS może zasłaniać włamanie"
+      },
+      "correct": "D",
+      "explanation": "Dywersja.",
+      "code": "Napisz skrócony plan reagowania na DDoS (pierwsze 60 minut) dla sklepu za CDN."
+    },
+    {
+      "question": "Co działa natychmiast przy nagłym ataku?",
+      "options": {
+        "A": "Dłuższa kolejka",
+        "B": "Autoskalowanie",
+        "C": "Load shedding",
+        "D": "Zakup serwera"
+      },
+      "correct": "C",
+      "explanation": "Skalowanie trwa minuty.",
+      "code": "Porównaj reakcje na przeciążenie: długa kolejka, autoskalowanie i load shedding. Kiedy która jest dobra?"
+    },
+    {
+      "question": "Kiedy autoskalowanie aplikacji nie pomoże?",
+      "options": {
+        "A": "Gdy ruch jest legalny",
+        "B": "Gdy wąskim gardłem jest baza",
+        "C": "Gdy działa CDN",
+        "D": "Gdy są dwie instancje"
+      },
+      "correct": "B",
+      "explanation": "Więcej klientów bazy pogarsza sprawę.",
+      "code": "Porównaj reakcje na przeciążenie: długa kolejka, autoskalowanie i load shedding. Kiedy która jest dobra?"
+    },
+    {
+      "question": "Co jest główną miarą testu?",
+      "options": {
+        "A": "Odpowiedzi dla legalnego klienta podczas obciążenia",
+        "B": "Liczba odrzuconych pakietów",
+        "C": "Zużycie dysku",
+        "D": "Długość konfiguracji"
+      },
+      "correct": "A",
+      "explanation": "Cel to dostępność.",
+      "code": "Zaprojektuj test akceptacyjny ochrony z labu, który można uruchamiać w CI. Co ma mierzyć i kiedy ma nie przejść?"
+    },
+    {
+      "question": "Co oznacza idealny wynik bez ochrony?",
+      "options": {
+        "A": "Test zakończony sukcesem",
+        "B": "Ochrona jest zbędna na zawsze",
+        "C": "Błąd TLS",
+        "D": "Obciążenie za słabe, test niczego nie dowodzi"
+      },
+      "correct": "D",
+      "explanation": "Kontrola negatywna.",
+      "code": "Zaprojektuj test akceptacyjny ochrony z labu, który można uruchamiać w CI. Co ma mierzyć i kiedy ma nie przejść?"
+    }
+  ]
 }
