@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Łatka zainstalowana to jeszcze nie naprawa",
+      "body": "Lab ma trzy części. W pierwszej uruchamiamy serwer z obrazu Debian 12.0 z lipca 2023: glibc 2.36-9. Opublikowany przez Qualys test CVE-2023-4911 (Looney Tunables) kończy się kodem 139 (SIGSEGV w ld.so) — system jest podatny. Do aktualizacji czeka 49 pakietów, z czego 25 z repozytorium bezpieczeństwa. Po instalacji glibc 2.36-9+deb12u15 test zwraca 0, ale usługa uruchomiona przed łatką nadal ma w pamięci starą bibliotekę: „/usr/lib/x86_64-linux-gnu/libc.so.6 (deleted)”. Dopiero restart kończy naprawę. W drugiej części sprawdzamy w JDK 25 mitygacje Log4Shell: przełącznik formatMsgNoLookups blokuje wektor w treści komunikatu, ale nie w kontekście wątku. W trzeciej liczymy metryki remediacji dla 180 zgłoszeń z kwartału.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Cykl remediacji i pojęcia",
+      "body": "Cykl: wykrycie → ocena i priorytet (22/08) → naprawa lub mitygacja → weryfikacja → zamknięcie i raport.\nŁatka (patch): zmiana kodu od dostawcy usuwająca podatność. Aktualizacja może zawierać też zmiany funkcjonalne.\nBackport: dystrybucja przenosi poprawkę do starszej wersji (glibc 2.36-9+deb12u5 to nadal 2.36, ale z poprawką CVE-2023-4911). Numer wersji z góry nie mówi o podatności.\nMitygacja kompensująca: działanie zmniejszające ryzyko, gdy łatki nie ma albo nie można jej jeszcze wdrożyć — konfiguracja, filtr, segmentacja, wyłączenie funkcji, WAF, monitoring.\nWeryfikacja: dowód, że podatności nie da się już wykorzystać na działającym systemie (wersja w pamięci, test, ponowny skan), a nie tylko że pakiet ma nowy numer.\nMTTR (mean time to remediate): średni czas od wykrycia do zamknięcia; zawsze osobno dla każdego priorytetu.\nOkno serwisowe: uzgodniony czas na zmiany z przerwą w działaniu.",
+      "code": null,
+      "image": "netsec/ns22-10-1.svg",
+      "imageAlt": "Cykl remediacji. Wykrycie i ocena: skan, KEV, SBOM: priorytet i termin: właściciel. Naprawa: łatka lub mitygacja: test, fale, wycofanie: restart usług. Weryfikacja: test na działającym: ponowny skan: raport MTTR i SLA. Zgłoszenie zamyka dowód z działającego systemu, nie numer pakietu."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Wymiana zamka w biurowcu",
+      "body": "Producent przysłał nowe wkładki do zamków (łatka). Kierownik budynku odhacza zadanie, gdy kartony leżą w magazynie (pakiet zainstalowany). Ale stare wkładki siedzą w drzwiach, dopóki ktoś ich nie wymieni, a do tego trzeba na chwilę zamknąć piętro (restart, okno serwisowe). Do czasu wymiany ochrona stawia strażnika przy drzwiach (mitygacja kompensująca). Strażnik pilnuje jednak tylko głównego wejścia — jeśli ktoś wejdzie od zaplecza (kontekst wątku w Log4j), strażnik nic nie da. Raport zarządcy powinien mówić, ile drzwi ma nowe zamki, a nie ile kartonów dotarło.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: glibc przed i po",
+      "body": "Serwer debian:12.0, scenariusz debian.sh:\n\nwersja glibc przed:        2.36-9\ntest CVE-2023-4911 przed:  kod 139 (SIGSEGV = podatny)\napt list --upgradable:     49 pakietów, 25 z *-security\n  apt/oldstable-security 2.6.2 amd64 [upgradable from: 2.6.1]\n  base-files/oldstable 12.4+deb12u15 amd64 [upgradable from: 12.4]\n  bash/oldstable 5.2.15-2+b13 amd64 [upgradable from: 5.2.15-2+b2]\n  bsdutils/oldstable-security 1:2.38.1-5+deb12u4 amd64 [upgradable from: 1:2.38.1-5+b1]\nwersja po aktualizacji:    2.36-9+deb12u15 (15 wydań, 26 CVE w changelogu)\npoprawka CVE-2023-4911 od: 2.36-9+deb12u5\ntest po:                   kod 0\nusługa sprzed łatki:       /usr/lib/x86_64-linux-gnu/libc.so.6 (deleted)\nnowy proces:               /usr/lib/x86_64-linux-gnu/libc.so.6\nprocesy do restartu:       1 bash, 17 sleep\npo restarcie usługi:       /usr/lib/x86_64-linux-gnu/libc.so.6; do restartu: 1 bash\n\nPID 1 (bash) to proces główny kontenera — na serwerze odpowiada mu systemd: restart wymaga przeładowania (systemctl daemon-reexec) albo ponownego uruchomienia systemu.",
+      "code": null,
+      "image": "netsec/ns22-10-2.svg",
+      "imageAlt": "Lab: glibc w Debian 12.0. Przed: 2.36-9: test: kod 139: podatny: do aktualizacji: 49. Po apt: +deb12u15: test: kod 0: usługa: stara libc: (deleted) w pamięci. Po restarcie: nowa libc w usłudze: do restartu: PID 1: = reboot na serwerze. Instalacja zmienia plik na dysku; proces zmienia się dopiero po restarcie."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Łatanie i weryfikacja na Debianie/Ubuntu",
+      "body": "Instalacja to połowa pracy; druga połowa to sprawdzenie, co nadal działa ze starym kodem.",
+      "code": "# co czeka, w tym z repozytorium bezpieczeństwa\napt-get update\napt list --upgradable 2>/dev/null | grep -- -security\n\n# czy wersja zawiera poprawkę konkretnego CVE (backport!)\nzcat /usr/share/doc/libc6/changelog.Debian.gz | grep -m1 -B20 CVE-2023-4911 | grep \"^glibc (\"\n# albo: debsecan --suite bookworm --only-fixed, Debian Security Tracker, USN dla Ubuntu\n\n# aktualizacja nienadzorowana (tylko bezpieczeństwo)\napt-get install unattended-upgrades\n#   /etc/apt/apt.conf.d/50unattended-upgrades: Origins-Pattern \"origin=Debian,codename=${distro_codename}-security\"\n\n# co trzeba zrestartować\nneedrestart -b              # usługi systemd ze starymi bibliotekami\ngrep -l \"(deleted)\" /proc/[0-9]*/maps   # surowo: procesy z usuniętymi plikami w pamięci\n[ -f /var/run/reboot-required ] && cat /var/run/reboot-required.pkgs   # nowe jądro, libc"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: mitygacje Log4Shell w JDK 25",
+      "body": "Sonda Log4jProbe.java loguje ciąg ${jndi:ldap://127.0.0.1:PORT/…} raz w treści komunikatu, raz w ThreadContext (wzorzec log4j2.xml zawiera $${ctx:user}). Lokalny nasłuch rejestruje tylko, czy biblioteka próbuje połączenia LDAP — bez żadnego ładunku. Usunięta z jar klasa: org/apache/logging/log4j/core/lookup/JndiLookup.class.",
+      "code": "konfiguracja                       klasa JndiLookup  ${jndi} w wiadomości  ${jndi} w kontekście\n2.14.1 bez mitygacji               jest              TAK (0x30 = LDAP)     TAK (0x30 = LDAP)\n2.14.1 + formatMsgNoLookups=true   jest              nie                   TAK (0x30 = LDAP)\n2.14.1 bez klasy JndiLookup        brak              nie                   nie\n2.26.1 (aktualizacja)              jest              nie                   nie\n\n# nowy JDK nie chroni: połączenie LDAP wychodzi także w Javie 25\n# (trustURLCodebase=false blokuje tylko ładowanie klas z URL, nie samo połączenie i nie łańcuchy gadżetów)\n# formatMsgNoLookups=true: wektor w kontekście (CVE-2021-45046) nadal działa\n# usunięcie JndiLookup: oba wektory zablokowane — obejście tymczasowe, łamie podpis/sumy jar\n# 2.26.1: lookupy w wiadomościach usunięte, JNDI domyślnie wyłączone (log4j2.enableJndiLookup)",
+      "image": "netsec/ns22-10-3.svg",
+      "imageAlt": "Lab: mitygacje Log4Shell w JDK 25. 2.14.1: wiadomość: połączenie: kontekst: połączenie: nowy JDK nie chroni. Mitygacje: noLookups: kontekst przechodzi: bez JndiLookup: oba blok: + blokada egress. 2.26.1: wiadomość: brak: kontekst: brak: właściwa naprawa. Mitygację testuje się tak samo jak łatkę — wszystkimi znanymi wektorami."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Proces łatania krok po kroku",
+      "body": "1. Źródła: skanery (22/06), biuletyny producentów, KEV, SBOM i Dependency-Track dla aplikacji.\n2. Ocena i priorytet z terminem (22/08); dla każdej pary CVE–zasób właściciel.\n3. Decyzja: łatka teraz, łatka w oknie, mitygacja do czasu łatki albo wyjątek (22/11).\n4. Test: środowisko testowe, testy automatyczne aplikacji, plan wycofania (snapshot, poprzedni obraz, flaga).\n5. Wdrożenie falami: kanarek → 10% → reszta; w kontenerach nowy obraz zamiast łatania w miejscu.\n6. Restart: usługi z needrestart, reboot dla jądra i libc; w K8s rollout Deploymentu.\n7. Weryfikacja: test podatności lub ponowny skan na działającym systemie, wersja w pamięci, brak procesów ze starymi bibliotekami.\n8. Zamknięcie z dowodem (wynik skanu, wersja, data), usunięcie mitygacji tymczasowych, jeśli przeszkadzają.\n9. Raport: MTTR i odsetek w SLA dla każdego priorytetu, przeterminowane, wyjątki.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Mitygacje kompensujące — rodzaje i granice",
+      "body": "Wyłączenie funkcji lub komponentu (usunięcie klasy JndiLookup, wyłączenie modułu, zamknięcie endpointu Actuatora).\nKonfiguracja (formatMsgNoLookups, nagłówki, limity).\nSegmentacja i filtrowanie ruchu: blokada ruchu wychodzącego z serwerów aplikacji (Log4Shell potrzebował połączenia LDAP na zewnątrz), dostęp do panelu tylko z VPN.\nWAF i IPS: reguły wirtualnego łatania (virtual patching) — łatwe do obejścia przez kodowanie i odmiany zapisu.\nMonitoring i detekcja: reguły na próby wykorzystania, polowanie na ślady.\nZasady: mitygacja ma właściciela i termin wygaśnięcia, jest testowana tak jak łatka (lab: formatMsgNoLookups zostawił wektor w kontekście), a jej istnienie jest zapisane przy podatności, by nie zniknęła przy następnym wdrożeniu. Mitygacja obniża ryzyko, nie zamyka zgłoszenia.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Okna serwisowe, SLA i automatyzacja",
+      "body": "Typowe terminy: P1 72 h (poza oknem, tryb awaryjny), P2 7 dni, P3 30 dni (miesięczne okno), P4 90 dni.\nUnattended-upgrades / dnf-automatic dla poprawek bezpieczeństwa systemu, z automatycznym rebootem w oknie.\nWindows: WSUS, Intune, Windows Autopatch z pierścieniami wdrożeń; Patch Tuesday w drugi wtorek miesiąca.\nKontenery: nie łatamy w miejscu — odbudowa obrazu z nową warstwą bazową, skan w CI, rollout. Renovate i Dependabot dla obrazów bazowych i zależności.\nKubernetes: węzły łatane przez zastępowanie (node pool upgrade) z PodDisruptionBudget.\nZgodność: NIS2 i KSC wymagają obsługi podatności; PCI DSS 4.0 — krytyczne w miesiąc; Security+ SY0-801: patching, compensating controls, rescanning; CySA+ V4 D2: remediation, validation, MTTR.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "„Pakiet zaktualizowany = zamknięte”: w labie usługa sprzed łatki działała ze starą libc (/usr/lib/x86_64-linux-gnu/libc.so.6 (deleted)) aż do restartu.\nPorównywanie numerów wersji z NVD: Debian łata przez backport; 2.36 może być podatne albo nie — decyduje changelog lub tracker dystrybucji.\nMitygacja bez testu: formatMsgNoLookups zablokował jeden wektor, drugi (TAK (0x30 = LDAP)) przeszedł.\n„Mamy nową Javę, więc Log4Shell nas nie dotyczy”: połączenie LDAP wyszło także w JDK 25.\nMTTR jako jedna liczba dla wszystkiego: w labie ogólny MTTR to 17,9 dnia, co nic nie mówi o P1 (3,4 przy SLA 3 dni).\nOdsetek w SLA liczony tylko z zamkniętych: P3 wygląda na 83,3%, a z otwartymi po terminie to 72,7%.\nŚrednia zamiast mediany i p90: długi ogon (P2 max 31,7 dnia) przesuwa średnią.\nWyjątki ukryte w metrykach: pozycje z wyjątkiem nie są „po terminie”, ale muszą być raportowane osobno (22/11).\nŁatanie kontenera w miejscu (apt-get upgrade w działającym podzie): zmiana znika przy restarcie poda.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Zależności łatasz Ty: log4j-core, jackson-databind, spring-web. Renovate/Dependabot + testy w CI + automerge dla wersji poprawkowych skraca P3/P4 do dni.\nObraz bazowy (eclipse-temurin, distroless) ma własne łatki: odbudowuj obraz co tydzień nawet bez zmian w kodzie.\nJVM ładuje klasy do pamięci: podmiana JAR na dysku nie zmienia działającej aplikacji — potrzebny restart (rollout), tak jak z libc w labie.\nNowa wersja JDK nie zastępuje aktualizacji biblioteki: JDK 25 nie zatrzymał próby połączenia LDAP z Log4j 2.14.1.\nMitygacje w kodzie mają termin: flaga log4j2.formatMsgNoLookups w JAVA_TOOL_OPTIONS zostanie w manifestach na lata, jeśli nikt jej nie zapisze przy zgłoszeniu.\nBlokada ruchu wychodzącego (egress NetworkPolicy, 22/04) to mitygacja chroniąca przed całą klasą błędów typu JNDI/SSRF.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Raport, który wygląda dobrze",
+      "body": "Jedna liczba MTTR i odsetek w SLA tylko z zamkniętych zgłoszeń.",
+      "code": "# raport kwartalny (źle)\nzgłoszeń: 180\nMTTR: 17,9 dnia            # średnia ze wszystkich priorytetów\nmediana: 12,9 dnia\nw SLA (zamknięte): P1 57,1%, P2 43,5%, P3 83,3%, P4 100%\n# brak: otwartych po terminie, wyjątków, p90, P4 ma tylko 16 zamkniętych z 60"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Lab: metryki remediacji na syntetycznym rejestrze",
+      "body": "Rejestr 180 zgłoszeń z III kwartału 2026 (dane syntetyczne, ziarno stałe), raport na 2026-10-01. „W SLA” = zamknięte w terminie / (zamknięte + otwarte po terminie), bez pozycji z zatwierdzonym wyjątkiem.",
+      "code": "prio  SLA   liczba  zamkn.  otwarte  po terminie  wyjątki  MTTR   mediana  p90    w SLA   w SLA (tylko zamkn.)\nP1    3 d   8       7       1        0            0        3,4    2,3      5,2    57,1%   57,1%\nP2    7 d   27      23      4        2            1        9,7    7,6      15,2   40%     43,5%\nP3    30 d  85      48      37       7            6        19,1   14,8     35,7   72,7%   83,3%\nP4    90 d  60      16      44       0            0        32,1   24,9     62,7   100%    100%\n\n# najstarsze otwarte\nVULN-1123  P1  3 dni\nVULN-1127  P2  83 dni  (wyjątek)\nVULN-1079  P2  24 dni\nVULN-1019  P2  12 dni\nVULN-1137  P2  4 dni\nVULN-1143  P3  86 dni  (wyjątek)",
+      "image": "netsec/ns22-10-4.svg",
+      "imageAlt": "Lab: metryki kwartału (180 zgłoszeń). MTTR ogólny: 17,9 d: miesza priorytety: nic nie mówi: mediana: 12,9 d. W SLA (z otwartymi): P1: 57,1%: P2: 40%: P3: 72,7%. Tylko zamknięte: P3: 83,3%: zawyżone: zaległości znikają. Raportuj per priorytet, z otwartymi po terminie i z wyjątkami osobno."
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Remediacja kończy się weryfikacją na działającym systemie: w labie test CVE-2023-4911 zmienił wynik z 139 na 0, ale usługa sprzed łatki miała w pamięci starą libc do restartu. Dystrybucje łatają przez backport, więc o podatności decyduje changelog, nie numer wersji z góry. Mitygacje kompensujące kupują czas, ale mają granice: formatMsgNoLookups zostawił wektor przez kontekst wątku, usunięcie JndiLookup zablokowało oba, aktualizacja do 2.26.1 rozwiązała problem. Metryki: MTTR, mediana i p90 osobno dla priorytetów, odsetek w SLA liczony z otwartymi po terminie, wyjątki osobno. Egzaminy: Security+ SY0-801 (patching, compensating controls, rescan), CySA+ V4 D2 (remediation, validation, metrics).",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Skaner nadal pokazuje CVE po aktualizacji — przygotuj analizę i test poprawki.\nPakiet ma nową wersję.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: (deleted) w mapie.",
+      "solution": "Wniosek: Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod.\nSprawdzenie: Changelog dystrybucji i /proc/*/maps.\nOdbiór: Zgłoszenie zamknięte po zgodnym skanie i restarcie usług.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po łataniu glibc test wciąż wywala usługę — przygotuj analizę i test poprawki.\nPakiet zaktualizowany wczoraj.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 1 bash, 17 sleep.",
+      "solution": "Wniosek: Usługa nie została zrestartowana.\nSprawdzenie: needrestart i mapy pamięci procesów.\nOdbiór: Restart usług w oknie, brak procesów ze starą libc.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Mitygacja formatMsgNoLookups w produkcji od 2021 — przygotuj analizę i test poprawki.\nLog4j 2.14.1 nadal w JAR.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: kontekst przechodzi.",
+      "solution": "Wniosek: Niepełna mitygacja traktowana jak naprawa.\nSprawdzenie: Test wektora przez kontekst wątku.\nOdbiór: Aktualizacja do wspieranej wersji, flaga usunięta z manifestów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zespół twierdzi, że Java 21 chroni przed Log4Shell — przygotuj analizę i test poprawki.\nBrak aktualizacji biblioteki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: połączenie w JDK 25.",
+      "solution": "Wniosek: Mylenie zabezpieczeń JDK z poprawką biblioteki.\nSprawdzenie: Sonda połączenia LDAP z lokalnym nasłuchem.\nOdbiór: Nowa wersja log4j-core i blokada ruchu wychodzącego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Łatka krytyczna, a okno serwisowe za 3 tygodnie — przygotuj analizę i test poprawki.\nKEV, zasób w internecie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. P1 poza oknem.",
+      "solution": "Wniosek: Konflikt SLA z harmonogramem zmian.\nSprawdzenie: Polityka zmian awaryjnych.\nOdbiór: Zmiana awaryjna w 72 h z planem wycofania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Producent nie wydał poprawki — przygotuj analizę i test poprawki.\nPodatność w urządzeniu brzegowym.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 22/11.",
+      "solution": "Wniosek: Brak łatki — potrzebna mitygacja i wyjątek.\nSprawdzenie: Zalecenia producenta, ekspozycja.\nOdbiór: Mitygacja (ACL, wyłączenie funkcji), wyjątek z terminem, monitoring.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aktualizacja psuje aplikację — przygotuj analizę i test poprawki.\nPo patchu błąd 500.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Fale wdrożeń.",
+      "solution": "Wniosek: Brak testów i planu wycofania.\nSprawdzenie: Środowisko testowe i kanarek.\nOdbiór: Wycofanie w 15 min, poprawka testowana, ponowne wdrożenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "MTTR spadł, a incydenty nie — przygotuj analizę i test poprawki.\nRaport kwartalny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: średnia ogólna myli.",
+      "solution": "Wniosek: Metryka zamyka łatwe pozycje.\nSprawdzenie: MTTR wg priorytetu i p90.\nOdbiór: Raport osobno dla P1–P4 z przeterminowanymi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W podzie wykonano apt-get upgrade — przygotuj analizę i test poprawki.\nPo restarcie podatność wraca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontenery są niezmienne.",
+      "solution": "Wniosek: Łatanie kontenera w miejscu.\nSprawdzenie: Wersja obrazu w rejestrze.\nOdbiór: Nowy obraz w CI, rollout, skan obrazu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serwer z uptime 400 dni — przygotuj analizę i test poprawki.\nWszystkie pakiety aktualne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Łatka bez restartu.",
+      "solution": "Wniosek: Jądro i libc w pamięci stare.\nSprawdzenie: /var/run/reboot-required, uname -r vs pakiet.\nOdbiór: Reboot w oknie, potwierdzenie wersji jądra.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WAF jako jedyna ochrona od roku — przygotuj analizę i test poprawki.\nReguła wirtualnego łatania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kodowanie omija WAF.",
+      "solution": "Wniosek: Mitygacja stała się trwała bez terminu.\nSprawdzenie: Rejestr mitygacji i daty.\nOdbiór: Termin wygaśnięcia, plan łatki, test obejścia reguły.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Unattended-upgrades nie instaluje poprawek — przygotuj analizę i test poprawki.\nKonfiguracja domyślna.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Konfiguracja.",
+      "solution": "Wniosek: Origins-Pattern nie obejmuje repozytorium bezpieczeństwa.\nSprawdzenie: Log unattended-upgrades.\nOdbiór: Poprawki -security instalowane codziennie, raport.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "P4 ma 100% w SLA — przygotuj analizę i test poprawki.\nTylko 16 zamkniętych z 60.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: P4.",
+      "solution": "Wniosek: Metryka nie pokazuje zaległości.\nSprawdzenie: Wiek otwartych P4.\nOdbiór: Raport z liczbą otwartych i wiekiem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odsetek w SLA liczony tylko z zamkniętych — przygotuj analizę i test poprawki.\nP3: 83%.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: P3.",
+      "solution": "Wniosek: Pominięte otwarte po terminie.\nSprawdzenie: Licznik przeterminowanych otwartych.\nOdbiór: Wzór z otwartymi po terminie: 72,7%.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usunięto klasę JndiLookup, aktualizacja zapomniana — przygotuj analizę i test poprawki.\nRok później audyt.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Obejście ≠ łatka.",
+      "solution": "Wniosek: Tymczasowe obejście bez terminu.\nSprawdzenie: Inwentarz zmodyfikowanych JAR.\nOdbiór: Aktualizacja, usunięcie zmodyfikowanego JAR, wpis zamknięty.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Debian zgłaszany jako podatny wg wersji upstream — przygotuj analizę i test poprawki.\nglibc 2.36.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 22/07.",
+      "solution": "Wniosek: Backport nieuwzględniony przez skaner.\nSprawdzenie: Debian Security Tracker.\nOdbiór: Skaner z bazą dystrybucji, wyjątek dla fałszywego alarmu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Patch Tuesday: 80 poprawek dla stacji — przygotuj analizę i test poprawki.\nOgraniczone zasoby.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Windows Autopatch.",
+      "solution": "Wniosek: Brak pierścieni wdrożeń.\nSprawdzenie: Grupa pilotażowa i telemetria.\nOdbiór: Pierścienie: IT → pilot → reszta w 7 dni.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zależność Javy ma nową wersję poprawkową — przygotuj analizę i test poprawki.\nDependabot otworzył PR tydzień temu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Krótszy P3.",
+      "solution": "Wniosek: PR czeka na ręczny przegląd.\nSprawdzenie: Polityka automerge.\nOdbiór: Automerge wersji poprawkowych przy zielonych testach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po łatce jądra węzły K8s restartują się jednocześnie — przygotuj analizę i test poprawki.\nPrzestój aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Fale.",
+      "solution": "Wniosek: Brak PodDisruptionBudget i fal.\nSprawdzenie: Polityka wymiany węzłów.\nOdbiór: PDB, wymiana po jednym węźle, sprawdzenie gotowości.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zarząd pyta, czy jesteśmy załatani na nowy KEV — przygotuj analizę i test poprawki.\nBrak danych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dowód, nie deklaracja.",
+      "solution": "Wniosek: Brak weryfikacji na działających systemach.\nSprawdzenie: Skan uwierzytelniony i inwentarz.\nOdbiór: Odpowiedź z liczbą systemów zweryfikowanych i pozostałych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyjaśnij na podstawie labu, dlaczego zgłoszenie CVE-2023-4911 nie mogło być zamknięte zaraz po apt-get install (wersja 2.36-9+deb12u15, test 0).",
+      "hint": "Mapa pamięci usługi.",
+      "solution": "Instalacja podmieniła plik libc.so.6 na dysku, więc nowe procesy (test su) ładują poprawioną bibliotekę i test zwraca 0. Procesy uruchomione wcześniej mają starą bibliotekę zmapowaną w pamięci: „/usr/lib/x86_64-linux-gnu/libc.so.6 (deleted)”. Lista procesów do restartu: 1 bash, 17 sleep. PID 1 odpowiada systemd lub init — dla libc i jądra praktycznie oznacza to reboot. Zamknięcie: po restarcie usług (w labie: /usr/lib/x86_64-linux-gnu/libc.so.6) i ponownym teście/skanie uwierzytelnionym, z zapisanym dowodem."
+    },
+    {
+      "prompt": "Na serwerze Debian 12 skaner zgłasza CVE-2023-4911 dla glibc 2.36. Jak w 5 minut ustalić, czy to prawdziwy pozytyw?",
+      "hint": "Wersja pakietu z sufiksem i changelog.",
+      "solution": "1) dpkg-query -W libc6 → pełna wersja z sufiksem (+deb12uN). 2) Changelog: zcat /usr/share/doc/libc6/changelog.Debian.gz | grep CVE-2023-4911 → wersja poprawki (2.36-9+deb12u5). 3) Jeśli zainstalowana ≥ wersji poprawki — pakiet naprawiony; sprawdź jeszcze restart (needrestart, reboot-required). 4) Alternatywnie Debian Security Tracker dla CVE. 5) Jeśli skaner dopasowuje wersję upstream (2.36) bez backportów — fałszywy pozytyw, zgłoś i ustaw źródło danych dystrybucji (Trivy/Grype robią to poprawnie dla pakietów OS)."
+    },
+    {
+      "prompt": "Uzasadnij, którą z mitygacji Log4Shell wybrać na 48 h do czasu aktualizacji w aplikacji z log4j-core 2.14.1, mając tabelę labu.",
+      "hint": "Wektory i skutki uboczne.",
+      "solution": "formatMsgNoLookups=true blokuje tylko wektor w treści komunikatu; wektor przez ThreadContext i lookupy we wzorcu (TAK (0x30 = LDAP)) przechodzi — niewystarczające, jeśli konfiguracja używa ${ctx:} albo $${…}. Usunięcie klasy JndiLookup zablokowało oba wektory; minusy: zmodyfikowany artefakt (inne sumy, podpis), trzeba to zrobić w obrazie przy budowie i zapisać. Dodatkowo blokada ruchu wychodzącego LDAP/RMI z serwera i reguły detekcji ${jndi:. Wybór: usunięcie JndiLookup + egress + detekcja, z terminem 48 h i właścicielem; potem aktualizacja do 2.26.1, która w labie zablokowała oba wektory bez modyfikacji JAR."
+    },
+    {
+      "prompt": "Policz i oceń: P1 — 8 zgłoszeń, 7 zamkniętych, MTTR 3,4 d, mediana 2,3 d, p90 5,2 d, w SLA 57,1% (SLA 3 dni). Co przekazać zarządowi?",
+      "hint": "Mediana poniżej SLA, średnia powyżej.",
+      "solution": "Połowa P1 zamyka się w 2,3 dnia, czyli w terminie, ale średnia 3,4 i p90 5,2 pokazują ogon — kilka pozycji trwa ponad 5 dni (max 7,3). W SLA tylko 57,1%. Komunikat: „8 podatności krytycznych w kwartale, 57,1% w terminie 72 h; opóźnienia dotyczą X systemów (np. zmiany wymagające okna); działanie: tryb awaryjny bez okna dla P1, mitygacje w 24 h”. Dla małej liczby (8) procenty skaczą — podaj też liczby bezwzględne."
+    },
+    {
+      "prompt": "Porównaj dwa wzory odsetka w SLA dla P2 i P3: tylko zamknięte (43,5%, 83,3%) i z otwartymi po terminie (40%, 72,7%). Który stosować i dlaczego?",
+      "hint": "Co dzieje się z zaległościami.",
+      "solution": "Wzór „tylko zamknięte” nagradza niezamykanie trudnych pozycji: zgłoszenie po terminie, które wciąż jest otwarte, w ogóle się nie liczy. P3 ma 7 otwartych po terminie, P2 2. Właściwy wzór: zamknięte w terminie / (zamknięte + otwarte po terminie). Pozycje z zatwierdzonym wyjątkiem (1 w P2, 6 w P3) wyłączamy z mianownika, ale raportujemy osobno z terminem wyjątku, by wyjątki nie stały się sposobem na poprawę metryki."
+    },
+    {
+      "prompt": "Zaprojektuj proces łatania dla 40 serwerów Debian z aplikacjami Spring Boot (systemd) i jednego klastra K8s. Uwzględnij restart i weryfikację.",
+      "hint": "Automatyzacja, fale, needrestart, obrazy.",
+      "solution": "Serwery: unattended-upgrades tylko dla -security codziennie; needrestart w trybie automatycznym dla usług (Spring Boot restartuje się w kilka sekund za load balancerem); reboot w cotygodniowym oknie, gdy istnieje /var/run/reboot-required (jądro, libc), falami po 25% z kontrolą zdrowia. Weryfikacja: skan uwierzytelniony (22/06) dzień po oknie + raport procesów z (deleted). K8s: odbudowa obrazów aplikacji co tydzień i przy CVE P1/P2 (Renovate dla obrazu bazowego), rollout z PDB; węzły przez wymianę puli. Dokumentacja: każde okno = zmiana z planem wycofania; wyniki do raportu MTTR."
+    },
+    {
+      "prompt": "Napisz kartę mitygacji kompensującej dla Log4Shell w systemie, którego dostawca wyda poprawkę za 3 tygodnie.",
+      "hint": "Opis, właściciel, test, termin, monitoring.",
+      "solution": "Podatność: CVE-2021-44228/45046 w log4j-core 2.14.1 (system raportowy, wersja dostawcy X). Mitygacja: 1) usunięcie JndiLookup.class z JAR przy wdrożeniu (skrypt w repozytorium konfiguracji); 2) egress: serwer może łączyć się tylko z bazą i SMTP, LDAP/RMI zablokowane; 3) reguła SIEM na ${jndi: w logach WWW i aplikacji oraz na połączenia wychodzące z serwera. Test: sonda z labu (połączenie na 127.0.0.1) dla obu wektorów — wynik „brak”; test reguły egress. Właściciel: zespół systemu raportowego. Termin wygaśnięcia: data wydania łatki + 7 dni. Przegląd: co tydzień. Ryzyko resztkowe: inne podatności tej wersji (np. CVE-2021-45105 DoS) — akceptacja do terminu."
+    },
+    {
+      "prompt": "Obraz kontenera aplikacji opiera się na eclipse-temurin:25-jre. Trivy pokazuje 3 HIGH w bazie, kod się nie zmienił od miesiąca. Co robisz?",
+      "hint": "Odbudowa obrazu, harmonogram.",
+      "solution": "Łatki bazy pojawiają się niezależnie od kodu. Odbudowa obrazu (docker build --pull), skan nowego obrazu w CI, wdrożenie przez rollout. Automatyzacja: cotygodniowy pipeline „rebuild” nawet bez zmian, Renovate śledzi digest obrazu bazowego i otwiera PR. Jeśli poprawki w bazie brak (Debian: „will not fix”/brak wersji) — VEX/wyjątek z oceną, czy pakiet jest używany (22/07). Weryfikacja: wersja obrazu działającego w klastrze (kubectl get pods -o jsonpath image digest), nie tylko w rejestrze."
+    },
+    {
+      "prompt": "Przygotuj kwartalny zestaw metryk remediacji (6–8 pozycji) na podstawie tabeli labu.",
+      "hint": "Per priorytet, otwarte, wyjątki, trend.",
+      "solution": "1) Liczba nowych zgłoszeń wg priorytetu (P1 8, P2 27, P3 85, P4 60). 2) Odsetek w SLA z otwartymi po terminie (P1 57,1%, P2 40%, P3 72,7%). 3) Mediana i p90 czasu naprawy wg priorytetu. 4) Otwarte po terminie z wiekiem i właścicielem. 5) Aktywne wyjątki z datą wygaśnięcia. 6) Aktywne mitygacje kompensujące z terminem. 7) Pokrycie skanami (odsetek zasobów zeskanowanych w okresie). 8) Trend kwartał do kwartału. Bez średniego MTTR dla wszystkich priorytetów naraz (17,9 dnia nic nie znaczy)."
+    },
+    {
+      "prompt": "Napisz kryteria odbioru procesu łatania (8 punktów).",
+      "hint": "Źródła, terminy, restart, weryfikacja, metryki.",
+      "solution": "1) Każda podatność ma priorytet, termin i właściciela. 2) Poprawki bezpieczeństwa systemu instalowane automatycznie co najmniej codziennie. 3) Po aktualizacji brak procesów ze starymi bibliotekami po oknie (needrestart, reboot-required). 4) Zamknięcie wymaga dowodu z działającego systemu: test lub skan po restarcie. 5) Mitygacje kompensujące mają kartę: test obu wektorów, właściciela, termin. 6) Kontenery łatane przez odbudowę obrazu i rollout; obrazy odbudowywane co tydzień. 7) P1 wdrażane poza oknem w trybie zmiany awaryjnej z planem wycofania. 8) Raport: odsetek w SLA z otwartymi po terminie, mediana i p90 wg priorytetu, wyjątki i mitygacje osobno."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Skaner nadal pokazuje CVE po aktualizacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "B": "Niepełna mitygacja traktowana jak naprawa",
+        "C": "Mylenie zabezpieczeń JDK z poprawką biblioteki",
+        "D": "Usługa nie została zrestartowana"
+      },
+      "correct": "A",
+      "explanation": "Lab: (deleted) w mapie.",
+      "code": "Pakiet ma nową wersję."
+    },
+    {
+      "question": "Skaner nadal pokazuje CVE po aktualizacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test wektora przez kontekst wątku",
+        "B": "needrestart i mapy pamięci procesów",
+        "C": "Changelog dystrybucji i /proc/*/maps",
+        "D": "Sonda połączenia LDAP z lokalnym nasłuchem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: (deleted) w mapie.",
+      "code": "Pakiet ma nową wersję."
+    },
+    {
+      "question": "Skaner nadal pokazuje CVE po aktualizacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nowa wersja log4j-core i blokada ruchu wychodzącego",
+        "B": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "C": "Restart usług w oknie, brak procesów ze starą libc",
+        "D": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: (deleted) w mapie.",
+      "code": "Pakiet ma nową wersję."
+    },
+    {
+      "question": "Po łataniu glibc test wciąż wywala usługę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niepełna mitygacja traktowana jak naprawa",
+        "B": "Mylenie zabezpieczeń JDK z poprawką biblioteki",
+        "C": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "D": "Usługa nie została zrestartowana"
+      },
+      "correct": "D",
+      "explanation": "Lab: 1 bash, 17 sleep.",
+      "code": "Pakiet zaktualizowany wczoraj."
+    },
+    {
+      "question": "Po łataniu glibc test wciąż wywala usługę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test wektora przez kontekst wątku",
+        "B": "Changelog dystrybucji i /proc/*/maps",
+        "C": "Sonda połączenia LDAP z lokalnym nasłuchem",
+        "D": "needrestart i mapy pamięci procesów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 1 bash, 17 sleep.",
+      "code": "Pakiet zaktualizowany wczoraj."
+    },
+    {
+      "question": "Po łataniu glibc test wciąż wywala usługę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "C": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "D": "Nowa wersja log4j-core i blokada ruchu wychodzącego"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 1 bash, 17 sleep.",
+      "code": "Pakiet zaktualizowany wczoraj."
+    },
+    {
+      "question": "Mitygacja formatMsgNoLookups w produkcji od 2021 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "B": "Niepełna mitygacja traktowana jak naprawa",
+        "C": "Mylenie zabezpieczeń JDK z poprawką biblioteki",
+        "D": "Usługa nie została zrestartowana"
+      },
+      "correct": "B",
+      "explanation": "Lab: kontekst przechodzi.",
+      "code": "Log4j 2.14.1 nadal w JAR."
+    },
+    {
+      "question": "Mitygacja formatMsgNoLookups w produkcji od 2021 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Changelog dystrybucji i /proc/*/maps",
+        "B": "Sonda połączenia LDAP z lokalnym nasłuchem",
+        "C": "Test wektora przez kontekst wątku",
+        "D": "needrestart i mapy pamięci procesów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: kontekst przechodzi.",
+      "code": "Log4j 2.14.1 nadal w JAR."
+    },
+    {
+      "question": "Mitygacja formatMsgNoLookups w produkcji od 2021 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "C": "Nowa wersja log4j-core i blokada ruchu wychodzącego",
+        "D": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: kontekst przechodzi.",
+      "code": "Log4j 2.14.1 nadal w JAR."
+    },
+    {
+      "question": "Zespół twierdzi, że Java 21 chroni przed Log4Shell — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Mylenie zabezpieczeń JDK z poprawką biblioteki",
+        "B": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "C": "Usługa nie została zrestartowana",
+        "D": "Niepełna mitygacja traktowana jak naprawa"
+      },
+      "correct": "A",
+      "explanation": "Lab: połączenie w JDK 25.",
+      "code": "Brak aktualizacji biblioteki."
+    },
+    {
+      "question": "Zespół twierdzi, że Java 21 chroni przed Log4Shell — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Changelog dystrybucji i /proc/*/maps",
+        "B": "needrestart i mapy pamięci procesów",
+        "C": "Sonda połączenia LDAP z lokalnym nasłuchem",
+        "D": "Test wektora przez kontekst wątku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: połączenie w JDK 25.",
+      "code": "Brak aktualizacji biblioteki."
+    },
+    {
+      "question": "Zespół twierdzi, że Java 21 chroni przed Log4Shell — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "C": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "D": "Nowa wersja log4j-core i blokada ruchu wychodzącego"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: połączenie w JDK 25.",
+      "code": "Brak aktualizacji biblioteki."
+    },
+    {
+      "question": "Łatka krytyczna, a okno serwisowe za 3 tygodnie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niepełna mitygacja traktowana jak naprawa",
+        "B": "Konflikt SLA z harmonogramem zmian",
+        "C": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "D": "Usługa nie została zrestartowana"
+      },
+      "correct": "B",
+      "explanation": "P1 poza oknem.",
+      "code": "KEV, zasób w internecie."
+    },
+    {
+      "question": "Łatka krytyczna, a okno serwisowe za 3 tygodnie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "needrestart i mapy pamięci procesów",
+        "B": "Test wektora przez kontekst wątku",
+        "C": "Polityka zmian awaryjnych",
+        "D": "Changelog dystrybucji i /proc/*/maps"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. P1 poza oknem.",
+      "code": "KEV, zasób w internecie."
+    },
+    {
+      "question": "Łatka krytyczna, a okno serwisowe za 3 tygodnie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zmiana awaryjna w 72 h z planem wycofania",
+        "B": "Restart usług w oknie, brak procesów ze starą libc",
+        "C": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "D": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. P1 poza oknem.",
+      "code": "KEV, zasób w internecie."
+    },
+    {
+      "question": "Producent nie wydał poprawki — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niepełna mitygacja traktowana jak naprawa",
+        "B": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "C": "Usługa nie została zrestartowana",
+        "D": "Brak łatki — potrzebna mitygacja i wyjątek"
+      },
+      "correct": "D",
+      "explanation": "22/11.",
+      "code": "Podatność w urządzeniu brzegowym."
+    },
+    {
+      "question": "Producent nie wydał poprawki — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "needrestart i mapy pamięci procesów",
+        "B": "Test wektora przez kontekst wątku",
+        "C": "Zalecenia producenta, ekspozycja",
+        "D": "Changelog dystrybucji i /proc/*/maps"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 22/11.",
+      "code": "Podatność w urządzeniu brzegowym."
+    },
+    {
+      "question": "Producent nie wydał poprawki — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Mitygacja (ACL, wyłączenie funkcji), wyjątek z terminem, monitoring",
+        "B": "Restart usług w oknie, brak procesów ze starą libc",
+        "C": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "D": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 22/11.",
+      "code": "Podatność w urządzeniu brzegowym."
+    },
+    {
+      "question": "Aktualizacja psuje aplikację — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa nie została zrestartowana",
+        "B": "Niepełna mitygacja traktowana jak naprawa",
+        "C": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "D": "Brak testów i planu wycofania"
+      },
+      "correct": "D",
+      "explanation": "Fale wdrożeń.",
+      "code": "Po patchu błąd 500."
+    },
+    {
+      "question": "Aktualizacja psuje aplikację — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "needrestart i mapy pamięci procesów",
+        "B": "Środowisko testowe i kanarek",
+        "C": "Test wektora przez kontekst wątku",
+        "D": "Changelog dystrybucji i /proc/*/maps"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Fale wdrożeń.",
+      "code": "Po patchu błąd 500."
+    },
+    {
+      "question": "Aktualizacja psuje aplikację — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "C": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "D": "Wycofanie w 15 min, poprawka testowana, ponowne wdrożenie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Fale wdrożeń.",
+      "code": "Po patchu błąd 500."
+    },
+    {
+      "question": "MTTR spadł, a incydenty nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Metryka zamyka łatwe pozycje",
+        "B": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "C": "Usługa nie została zrestartowana",
+        "D": "Niepełna mitygacja traktowana jak naprawa"
+      },
+      "correct": "A",
+      "explanation": "Lab: średnia ogólna myli.",
+      "code": "Raport kwartalny."
+    },
+    {
+      "question": "MTTR spadł, a incydenty nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Changelog dystrybucji i /proc/*/maps",
+        "B": "needrestart i mapy pamięci procesów",
+        "C": "MTTR wg priorytetu i p90",
+        "D": "Test wektora przez kontekst wątku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: średnia ogólna myli.",
+      "code": "Raport kwartalny."
+    },
+    {
+      "question": "MTTR spadł, a incydenty nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Raport osobno dla P1–P4 z przeterminowanymi",
+        "C": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "D": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: średnia ogólna myli.",
+      "code": "Raport kwartalny."
+    },
+    {
+      "question": "W podzie wykonano apt-get upgrade — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niepełna mitygacja traktowana jak naprawa",
+        "B": "Usługa nie została zrestartowana",
+        "C": "Łatanie kontenera w miejscu",
+        "D": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod"
+      },
+      "correct": "C",
+      "explanation": "Kontenery są niezmienne.",
+      "code": "Po restarcie podatność wraca."
+    },
+    {
+      "question": "W podzie wykonano apt-get upgrade — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "needrestart i mapy pamięci procesów",
+        "B": "Changelog dystrybucji i /proc/*/maps",
+        "C": "Test wektora przez kontekst wątku",
+        "D": "Wersja obrazu w rejestrze"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontenery są niezmienne.",
+      "code": "Po restarcie podatność wraca."
+    },
+    {
+      "question": "W podzie wykonano apt-get upgrade — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "B": "Nowy obraz w CI, rollout, skan obrazu",
+        "C": "Restart usług w oknie, brak procesów ze starą libc",
+        "D": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontenery są niezmienne.",
+      "code": "Po restarcie podatność wraca."
+    },
+    {
+      "question": "Serwer z uptime 400 dni — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Jądro i libc w pamięci stare",
+        "B": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "C": "Niepełna mitygacja traktowana jak naprawa",
+        "D": "Usługa nie została zrestartowana"
+      },
+      "correct": "A",
+      "explanation": "Łatka bez restartu.",
+      "code": "Wszystkie pakiety aktualne."
+    },
+    {
+      "question": "Serwer z uptime 400 dni — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test wektora przez kontekst wątku",
+        "B": "Changelog dystrybucji i /proc/*/maps",
+        "C": "/var/run/reboot-required, uname -r vs pakiet",
+        "D": "needrestart i mapy pamięci procesów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Łatka bez restartu.",
+      "code": "Wszystkie pakiety aktualne."
+    },
+    {
+      "question": "Serwer z uptime 400 dni — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "B": "Reboot w oknie, potwierdzenie wersji jądra",
+        "C": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "D": "Restart usług w oknie, brak procesów ze starą libc"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Łatka bez restartu.",
+      "code": "Wszystkie pakiety aktualne."
+    },
+    {
+      "question": "WAF jako jedyna ochrona od roku — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Mitygacja stała się trwała bez terminu",
+        "B": "Niepełna mitygacja traktowana jak naprawa",
+        "C": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "D": "Usługa nie została zrestartowana"
+      },
+      "correct": "A",
+      "explanation": "Kodowanie omija WAF.",
+      "code": "Reguła wirtualnego łatania."
+    },
+    {
+      "question": "WAF jako jedyna ochrona od roku — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "needrestart i mapy pamięci procesów",
+        "B": "Changelog dystrybucji i /proc/*/maps",
+        "C": "Test wektora przez kontekst wątku",
+        "D": "Rejestr mitygacji i daty"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kodowanie omija WAF.",
+      "code": "Reguła wirtualnego łatania."
+    },
+    {
+      "question": "WAF jako jedyna ochrona od roku — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "B": "Restart usług w oknie, brak procesów ze starą libc",
+        "C": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "D": "Termin wygaśnięcia, plan łatki, test obejścia reguły"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kodowanie omija WAF.",
+      "code": "Reguła wirtualnego łatania."
+    },
+    {
+      "question": "Unattended-upgrades nie instaluje poprawek — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Origins-Pattern nie obejmuje repozytorium bezpieczeństwa",
+        "B": "Usługa nie została zrestartowana",
+        "C": "Niepełna mitygacja traktowana jak naprawa",
+        "D": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod"
+      },
+      "correct": "A",
+      "explanation": "Konfiguracja.",
+      "code": "Konfiguracja domyślna."
+    },
+    {
+      "question": "Unattended-upgrades nie instaluje poprawek — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "needrestart i mapy pamięci procesów",
+        "B": "Log unattended-upgrades",
+        "C": "Changelog dystrybucji i /proc/*/maps",
+        "D": "Test wektora przez kontekst wątku"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Konfiguracja.",
+      "code": "Konfiguracja domyślna."
+    },
+    {
+      "question": "Unattended-upgrades nie instaluje poprawek — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "C": "Poprawki -security instalowane codziennie, raport",
+        "D": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Konfiguracja.",
+      "code": "Konfiguracja domyślna."
+    },
+    {
+      "question": "P4 ma 100% w SLA — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa nie została zrestartowana",
+        "B": "Niepełna mitygacja traktowana jak naprawa",
+        "C": "Metryka nie pokazuje zaległości",
+        "D": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod"
+      },
+      "correct": "C",
+      "explanation": "Lab: P4.",
+      "code": "Tylko 16 zamkniętych z 60."
+    },
+    {
+      "question": "P4 ma 100% w SLA — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Changelog dystrybucji i /proc/*/maps",
+        "B": "Wiek otwartych P4",
+        "C": "Test wektora przez kontekst wątku",
+        "D": "needrestart i mapy pamięci procesów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: P4.",
+      "code": "Tylko 16 zamkniętych z 60."
+    },
+    {
+      "question": "P4 ma 100% w SLA — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "C": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "D": "Raport z liczbą otwartych i wiekiem"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: P4.",
+      "code": "Tylko 16 zamkniętych z 60."
+    },
+    {
+      "question": "Odsetek w SLA liczony tylko z zamkniętych — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pominięte otwarte po terminie",
+        "B": "Niepełna mitygacja traktowana jak naprawa",
+        "C": "Usługa nie została zrestartowana",
+        "D": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod"
+      },
+      "correct": "A",
+      "explanation": "Lab: P3.",
+      "code": "P3: 83%."
+    },
+    {
+      "question": "Odsetek w SLA liczony tylko z zamkniętych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Changelog dystrybucji i /proc/*/maps",
+        "B": "Test wektora przez kontekst wątku",
+        "C": "needrestart i mapy pamięci procesów",
+        "D": "Licznik przeterminowanych otwartych"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: P3.",
+      "code": "P3: 83%."
+    },
+    {
+      "question": "Odsetek w SLA liczony tylko z zamkniętych — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Wzór z otwartymi po terminie: 72,7%",
+        "C": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "D": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: P3.",
+      "code": "P3: 83%."
+    },
+    {
+      "question": "Usunięto klasę JndiLookup, aktualizacja zapomniana — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niepełna mitygacja traktowana jak naprawa",
+        "B": "Usługa nie została zrestartowana",
+        "C": "Tymczasowe obejście bez terminu",
+        "D": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod"
+      },
+      "correct": "C",
+      "explanation": "Obejście ≠ łatka.",
+      "code": "Rok później audyt."
+    },
+    {
+      "question": "Usunięto klasę JndiLookup, aktualizacja zapomniana — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Inwentarz zmodyfikowanych JAR",
+        "B": "Changelog dystrybucji i /proc/*/maps",
+        "C": "Test wektora przez kontekst wątku",
+        "D": "needrestart i mapy pamięci procesów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Obejście ≠ łatka.",
+      "code": "Rok później audyt."
+    },
+    {
+      "question": "Usunięto klasę JndiLookup, aktualizacja zapomniana — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "B": "Restart usług w oknie, brak procesów ze starą libc",
+        "C": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "D": "Aktualizacja, usunięcie zmodyfikowanego JAR, wpis zamknięty"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Obejście ≠ łatka.",
+      "code": "Rok później audyt."
+    },
+    {
+      "question": "Debian zgłaszany jako podatny wg wersji upstream — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Usługa nie została zrestartowana",
+        "B": "Niepełna mitygacja traktowana jak naprawa",
+        "C": "Backport nieuwzględniony przez skaner",
+        "D": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod"
+      },
+      "correct": "C",
+      "explanation": "22/07.",
+      "code": "glibc 2.36."
+    },
+    {
+      "question": "Debian zgłaszany jako podatny wg wersji upstream — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Debian Security Tracker",
+        "B": "needrestart i mapy pamięci procesów",
+        "C": "Changelog dystrybucji i /proc/*/maps",
+        "D": "Test wektora przez kontekst wątku"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 22/07.",
+      "code": "glibc 2.36."
+    },
+    {
+      "question": "Debian zgłaszany jako podatny wg wersji upstream — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "B": "Skaner z bazą dystrybucji, wyjątek dla fałszywego alarmu",
+        "C": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "D": "Restart usług w oknie, brak procesów ze starą libc"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 22/07.",
+      "code": "glibc 2.36."
+    },
+    {
+      "question": "Patch Tuesday: 80 poprawek dla stacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak pierścieni wdrożeń",
+        "B": "Niepełna mitygacja traktowana jak naprawa",
+        "C": "Usługa nie została zrestartowana",
+        "D": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod"
+      },
+      "correct": "A",
+      "explanation": "Windows Autopatch.",
+      "code": "Ograniczone zasoby."
+    },
+    {
+      "question": "Patch Tuesday: 80 poprawek dla stacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Changelog dystrybucji i /proc/*/maps",
+        "B": "Grupa pilotażowa i telemetria",
+        "C": "Test wektora przez kontekst wątku",
+        "D": "needrestart i mapy pamięci procesów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Windows Autopatch.",
+      "code": "Ograniczone zasoby."
+    },
+    {
+      "question": "Patch Tuesday: 80 poprawek dla stacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "B": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "C": "Restart usług w oknie, brak procesów ze starą libc",
+        "D": "Pierścienie: IT → pilot → reszta w 7 dni"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Windows Autopatch.",
+      "code": "Ograniczone zasoby."
+    },
+    {
+      "question": "Zależność Javy ma nową wersję poprawkową — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niepełna mitygacja traktowana jak naprawa",
+        "B": "Usługa nie została zrestartowana",
+        "C": "PR czeka na ręczny przegląd",
+        "D": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod"
+      },
+      "correct": "C",
+      "explanation": "Krótszy P3.",
+      "code": "Dependabot otworzył PR tydzień temu."
+    },
+    {
+      "question": "Zależność Javy ma nową wersję poprawkową — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Polityka automerge",
+        "B": "Changelog dystrybucji i /proc/*/maps",
+        "C": "needrestart i mapy pamięci procesów",
+        "D": "Test wektora przez kontekst wątku"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Krótszy P3.",
+      "code": "Dependabot otworzył PR tydzień temu."
+    },
+    {
+      "question": "Zależność Javy ma nową wersję poprawkową — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "B": "Restart usług w oknie, brak procesów ze starą libc",
+        "C": "Automerge wersji poprawkowych przy zielonych testach",
+        "D": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Krótszy P3.",
+      "code": "Dependabot otworzył PR tydzień temu."
+    },
+    {
+      "question": "Po łatce jądra węzły K8s restartują się jednocześnie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niepełna mitygacja traktowana jak naprawa",
+        "B": "Usługa nie została zrestartowana",
+        "C": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "D": "Brak PodDisruptionBudget i fal"
+      },
+      "correct": "D",
+      "explanation": "Fale.",
+      "code": "Przestój aplikacji."
+    },
+    {
+      "question": "Po łatce jądra węzły K8s restartują się jednocześnie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "needrestart i mapy pamięci procesów",
+        "B": "Polityka wymiany węzłów",
+        "C": "Test wektora przez kontekst wątku",
+        "D": "Changelog dystrybucji i /proc/*/maps"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Fale.",
+      "code": "Przestój aplikacji."
+    },
+    {
+      "question": "Po łatce jądra węzły K8s restartują się jednocześnie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "C": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług",
+        "D": "PDB, wymiana po jednym węźle, sprawdzenie gotowości"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Fale.",
+      "code": "Przestój aplikacji."
+    },
+    {
+      "question": "Zarząd pyta, czy jesteśmy załatani na nowy KEV — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak weryfikacji na działających systemach",
+        "B": "Usługa nie została zrestartowana",
+        "C": "Skaner dopasowuje wersję z innego źródła lub działający proces ma stary kod",
+        "D": "Niepełna mitygacja traktowana jak naprawa"
+      },
+      "correct": "A",
+      "explanation": "Dowód, nie deklaracja.",
+      "code": "Brak danych."
+    },
+    {
+      "question": "Zarząd pyta, czy jesteśmy załatani na nowy KEV — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Changelog dystrybucji i /proc/*/maps",
+        "B": "Skan uwierzytelniony i inwentarz",
+        "C": "Test wektora przez kontekst wątku",
+        "D": "needrestart i mapy pamięci procesów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dowód, nie deklaracja.",
+      "code": "Brak danych."
+    },
+    {
+      "question": "Zarząd pyta, czy jesteśmy załatani na nowy KEV — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Restart usług w oknie, brak procesów ze starą libc",
+        "B": "Aktualizacja do wspieranej wersji, flaga usunięta z manifestów",
+        "C": "Odpowiedź z liczbą systemów zweryfikowanych i pozostałych",
+        "D": "Zgłoszenie zamknięte po zgodnym skanie i restarcie usług"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dowód, nie deklaracja.",
+      "code": "Brak danych."
+    },
+    {
+      "question": "Jaki kod zwrócił test CVE-2023-4911 przed łatką?",
+      "options": {
+        "A": "0",
+        "B": "139",
+        "C": "1",
+        "D": "127"
+      },
+      "correct": "B",
+      "explanation": "SIGSEGV = 128 + 11."
+    },
+    {
+      "question": "Od której wersji Debiana glibc ma poprawkę CVE-2023-4911?",
+      "options": {
+        "A": "2.36-9+deb12u15",
+        "B": "2.36-9",
+        "C": "2.38",
+        "D": "2.36-9+deb12u5"
+      },
+      "correct": "D",
+      "explanation": "Changelog."
+    },
+    {
+      "question": "Co pokazała mapa pamięci usługi po łatce?",
+      "options": {
+        "A": "Błąd odczytu",
+        "B": "Brak libc",
+        "C": "Starą libc oznaczoną (deleted)",
+        "D": "Nową libc"
+      },
+      "correct": "C",
+      "explanation": "Restart potrzebny."
+    },
+    {
+      "question": "Ile pakietów czekało na aktualizację w obrazie 12.0?",
+      "options": {
+        "A": "49",
+        "B": "5",
+        "C": "25",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "apt list --upgradable."
+    },
+    {
+      "question": "Ile CVE wymienia changelog glibc od 2.36-9?",
+      "options": {
+        "A": "3",
+        "B": "1",
+        "C": "26",
+        "D": "15"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co to jest backport?",
+      "options": {
+        "A": "Nowa wersja główna",
+        "B": "Przeniesienie poprawki do starszej wersji pakietu",
+        "C": "Wyłączenie funkcji",
+        "D": "Powrót do starej wersji"
+      },
+      "correct": "B",
+      "explanation": "Debian, RHEL."
+    },
+    {
+      "question": "Który wektor przeszedł mimo formatMsgNoLookups=true?",
+      "options": {
+        "A": "Oba",
+        "B": "Żaden",
+        "C": "Ciąg w treści komunikatu",
+        "D": "Ciąg w kontekście wątku (CVE-2021-45046)"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zablokowało oba wektory w 2.14.1?",
+      "options": {
+        "A": "Usunięcie klasy JndiLookup z JAR",
+        "B": "Zmiana poziomu logowania",
+        "C": "formatMsgNoLookups",
+        "D": "Nowy JDK"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy JDK 25 zatrzymał próbę połączenia LDAP z Log4j 2.14.1?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak",
+        "C": "Tylko na Windows",
+        "D": "Tylko z flagą"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co oznacza pierwszy bajt 0x30 w połączeniu?",
+      "options": {
+        "A": "TLS",
+        "B": "HTTP",
+        "C": "Początek komunikatu LDAP (BER SEQUENCE)",
+        "D": "DNS"
+      },
+      "correct": "C",
+      "explanation": "Sonda."
+    },
+    {
+      "question": "Ile wyniósł ogólny MTTR w labie?",
+      "options": {
+        "A": "32,1",
+        "B": "17,9",
+        "C": "12,9",
+        "D": "3,4"
+      },
+      "correct": "B",
+      "explanation": "Średnia ze wszystkiego."
+    },
+    {
+      "question": "Jaki odsetek P3 w SLA z otwartymi po terminie?",
+      "options": {
+        "A": "50%",
+        "B": "100%",
+        "C": "83,3%",
+        "D": "72,7%"
+      },
+      "correct": "D",
+      "explanation": "Właściwy wzór."
+    },
+    {
+      "question": "Ile zgłoszeń P2 było po terminie?",
+      "options": {
+        "A": "10",
+        "B": "2",
+        "C": "27",
+        "D": "4"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Po co p90 obok mediany?",
+      "options": {
+        "A": "Jest średnią",
+        "B": "Liczy wyjątki",
+        "C": "Pokazuje długi ogon czasów naprawy",
+        "D": "Zastępuje SLA"
+      },
+      "correct": "C",
+      "explanation": "Rozkład."
+    },
+    {
+      "question": "Gdzie sprawdzić, czy reboot jest wymagany na Debianie/Ubuntu?",
+      "options": {
+        "A": "/proc/cpuinfo",
+        "B": "/var/log/syslog",
+        "C": "/etc/hosts",
+        "D": "/var/run/reboot-required"
+      },
+      "correct": "D",
+      "explanation": "Plik flagi."
+    },
+    {
+      "question": "Co robi needrestart?",
+      "options": {
+        "A": "Wskazuje usługi używające starych bibliotek",
+        "B": "Restartuje jądro",
+        "C": "Skanuje porty",
+        "D": "Instaluje łatki"
+      },
+      "correct": "A",
+      "explanation": "Po aktualizacji."
+    },
+    {
+      "question": "Jak łatać kontenery?",
+      "options": {
+        "A": "apt-get upgrade w podzie",
+        "B": "Restartem poda",
+        "C": "Nie trzeba",
+        "D": "Odbudować obraz i wdrożyć nowy"
+      },
+      "correct": "D",
+      "explanation": "Niezmienność."
+    },
+    {
+      "question": "Czym jest virtual patching?",
+      "options": {
+        "A": "Snapshot",
+        "B": "Łatka w maszynie wirtualnej",
+        "C": "Reguła WAF/IPS blokująca wykorzystanie bez zmiany kodu",
+        "D": "Backport"
+      },
+      "correct": "C",
+      "explanation": "Mitygacja."
+    },
+    {
+      "question": "Kiedy jest Patch Tuesday?",
+      "options": {
+        "A": "Raz na kwartał",
+        "B": "W drugi wtorek miesiąca",
+        "C": "Pierwszego dnia miesiąca",
+        "D": "W każdy wtorek"
+      },
+      "correct": "B",
+      "explanation": "Microsoft."
+    },
+    {
+      "question": "Co musi mieć mitygacja kompensująca?",
+      "options": {
+        "A": "Właściciela, termin wygaśnięcia i test",
+        "B": "Nic",
+        "C": "Kolor",
+        "D": "Tylko opis"
+      },
+      "correct": "A",
+      "explanation": "Inaczej zostaje na zawsze."
+    },
+    {
+      "question": "Co oznacza (deleted) w /proc/PID/maps?",
+      "options": {
+        "A": "Proces używa pliku, który został zastąpiony na dysku",
+        "B": "Brak uprawnień",
+        "C": "Proces zabity",
+        "D": "Plik uszkodzony"
+      },
+      "correct": "A",
+      "explanation": "Stara wersja w pamięci.",
+      "code": "Wyjaśnij na podstawie labu, dlaczego zgłoszenie CVE-2023-4911 nie mogło być zamknięte zaraz po apt-get install (wersja 2.36-9+deb12u15, test 0)."
+    },
+    {
+      "question": "Co jest dowodem zamknięcia?",
+      "options": {
+        "A": "Numer pakietu",
+        "B": "Mail od administratora",
+        "C": "Test lub skan po restarcie usług",
+        "D": "Zgłoszenie w Jira"
+      },
+      "correct": "C",
+      "explanation": "Weryfikacja.",
+      "code": "Wyjaśnij na podstawie labu, dlaczego zgłoszenie CVE-2023-4911 nie mogło być zamknięte zaraz po apt-get install (wersja 2.36-9+deb12u15, test 0)."
+    },
+    {
+      "question": "Co mówi sufiks +deb12u5?",
+      "options": {
+        "A": "Wersja jądra",
+        "B": "Wersja upstream 5",
+        "C": "Brak poprawek",
+        "D": "Piąta aktualizacja Debiana 12 dla pakietu"
+      },
+      "correct": "D",
+      "explanation": "Backport.",
+      "code": "Na serwerze Debian 12 skaner zgłasza CVE-2023-4911 dla glibc 2.36. Jak w 5 minut ustalić, czy to prawdziwy pozytyw?"
+    },
+    {
+      "question": "Gdzie Debian publikuje stan CVE?",
+      "options": {
+        "A": "EPSS",
+        "B": "Debian Security Tracker",
+        "C": "NVD tylko",
+        "D": "KEV"
+      },
+      "correct": "B",
+      "explanation": "Tracker dystrybucji.",
+      "code": "Na serwerze Debian 12 skaner zgłasza CVE-2023-4911 dla glibc 2.36. Jak w 5 minut ustalić, czy to prawdziwy pozytyw?"
+    },
+    {
+      "question": "Która mitygacja zablokowała oba wektory w 2.14.1?",
+      "options": {
+        "A": "Nowy JDK",
+        "B": "formatMsgNoLookups",
+        "C": "Zmiana poziomu logów",
+        "D": "Usunięcie JndiLookup"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Uzasadnij, którą z mitygacji Log4Shell wybrać na 48 h do czasu aktualizacji w aplikacji z log4j-core 2.14.1, mając tabelę labu."
+    },
+    {
+      "question": "Co dodać jako kontrolę sieciową?",
+      "options": {
+        "A": "Nic",
+        "B": "Wyłączenie TLS",
+        "C": "Blokadę ruchu wychodzącego z serwera",
+        "D": "Otwarcie portu 389"
+      },
+      "correct": "C",
+      "explanation": "Egress.",
+      "code": "Uzasadnij, którą z mitygacji Log4Shell wybrać na 48 h do czasu aktualizacji w aplikacji z log4j-core 2.14.1, mając tabelę labu."
+    },
+    {
+      "question": "Ile P1 było w SLA (w %)?",
+      "options": {
+        "A": "3,4%",
+        "B": "57,1%",
+        "C": "0%",
+        "D": "100%"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Policz i oceń: P1 — 8 zgłoszeń, 7 zamkniętych, MTTR 3,4 d, mediana 2,3 d, p90 5,2 d, w SLA 57,1% (SLA 3 dni). Co przekazać zarządowi?"
+    },
+    {
+      "question": "Dlaczego podać liczby bezwzględne?",
+      "options": {
+        "A": "Przy małej próbie procenty są niestabilne",
+        "B": "Nie trzeba",
+        "C": "Bo tak każe RODO",
+        "D": "Bo są większe"
+      },
+      "correct": "A",
+      "explanation": "8 zgłoszeń.",
+      "code": "Policz i oceń: P1 — 8 zgłoszeń, 7 zamkniętych, MTTR 3,4 d, mediana 2,3 d, p90 5,2 d, w SLA 57,1% (SLA 3 dni). Co przekazać zarządowi?"
+    },
+    {
+      "question": "Ile P3 było otwartych po terminie?",
+      "options": {
+        "A": "37",
+        "B": "6",
+        "C": "7",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Porównaj dwa wzory odsetka w SLA dla P2 i P3: tylko zamknięte (43,5%, 83,3%) i z otwartymi po terminie (40%, 72,7%). Który stosować i dlaczego?"
+    },
+    {
+      "question": "Jak traktować wyjątki?",
+      "options": {
+        "A": "Jak zamknięte w SLA",
+        "B": "Poza mianownikiem, ale osobno w raporcie",
+        "C": "Ukryć",
+        "D": "Jak przeterminowane bez wyjaśnienia"
+      },
+      "correct": "B",
+      "explanation": "Przejrzystość.",
+      "code": "Porównaj dwa wzory odsetka w SLA dla P2 i P3: tylko zamknięte (43,5%, 83,3%) i z otwartymi po terminie (40%, 72,7%). Który stosować i dlaczego?"
+    },
+    {
+      "question": "Co wyzwala reboot w oknie?",
+      "options": {
+        "A": "Plik /var/run/reboot-required",
+        "B": "Nic",
+        "C": "Ręczna decyzja co rok",
+        "D": "Każda aktualizacja"
+      },
+      "correct": "A",
+      "explanation": "Jądro, libc.",
+      "code": "Zaprojektuj proces łatania dla 40 serwerów Debian z aplikacjami Spring Boot (systemd) i jednego klastra K8s. Uwzględnij restart i weryfikację."
+    },
+    {
+      "question": "Jak łatać aplikacje w K8s?",
+      "options": {
+        "A": "kubectl exec apt upgrade",
+        "B": "Restart węzłów bez PDB",
+        "C": "Usunąć klaster",
+        "D": "Nowy obraz i rollout z PDB"
+      },
+      "correct": "D",
+      "explanation": "Niezmienność.",
+      "code": "Zaprojektuj proces łatania dla 40 serwerów Debian z aplikacjami Spring Boot (systemd) i jednego klastra K8s. Uwzględnij restart i weryfikację."
+    },
+    {
+      "question": "Co musi zawierać karta mitygacji?",
+      "options": {
+        "A": "Logo dostawcy",
+        "B": "Tylko opis",
+        "C": "Test skuteczności i termin wygaśnięcia",
+        "D": "Wynik CVSS"
+      },
+      "correct": "C",
+      "explanation": "Kontrolowalność.",
+      "code": "Napisz kartę mitygacji kompensującej dla Log4Shell w systemie, którego dostawca wyda poprawkę za 3 tygodnie."
+    },
+    {
+      "question": "Jak przetestować mitygację?",
+      "options": {
+        "A": "Zapytać dostawcę",
+        "B": "Sondą obu wektorów z nasłuchem lokalnym",
+        "C": "Nie testować",
+        "D": "Wyłączyć logi"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Napisz kartę mitygacji kompensującej dla Log4Shell w systemie, którego dostawca wyda poprawkę za 3 tygodnie."
+    },
+    {
+      "question": "Dlaczego obraz trzeba odbudować bez zmian w kodzie?",
+      "options": {
+        "A": "Baza dostaje własne łatki",
+        "B": "Bo zmienia się kod",
+        "C": "Nie trzeba",
+        "D": "Dla nowej wersji JDK major"
+      },
+      "correct": "A",
+      "explanation": "Warstwy.",
+      "code": "Obraz kontenera aplikacji opiera się na eclipse-temurin:25-jre. Trivy pokazuje 3 HIGH w bazie, kod się nie zmienił od miesiąca. Co robisz?"
+    },
+    {
+      "question": "Co sprawdzić po wdrożeniu?",
+      "options": {
+        "A": "Plik Dockerfile",
+        "B": "Wersję kubectl",
+        "C": "Tylko rejestr",
+        "D": "Digest obrazu działających podów"
+      },
+      "correct": "D",
+      "explanation": "Weryfikacja.",
+      "code": "Obraz kontenera aplikacji opiera się na eclipse-temurin:25-jre. Trivy pokazuje 3 HIGH w bazie, kod się nie zmienił od miesiąca. Co robisz?"
+    },
+    {
+      "question": "Której metryki unikać?",
+      "options": {
+        "A": "Odsetka w SLA",
+        "B": "p90",
+        "C": "Liczby wyjątków",
+        "D": "Jednego MTTR dla wszystkich priorytetów"
+      },
+      "correct": "D",
+      "explanation": "Mieszanie skal.",
+      "code": "Przygotuj kwartalny zestaw metryk remediacji (6–8 pozycji) na podstawie tabeli labu."
+    },
+    {
+      "question": "Co uzupełnia metryki czasu?",
+      "options": {
+        "A": "Pokrycie skanami",
+        "B": "Kolor raportu",
+        "C": "Liczba narzędzi",
+        "D": "Liczba maili"
+      },
+      "correct": "A",
+      "explanation": "Nie mierzysz tego, czego nie skanujesz.",
+      "code": "Przygotuj kwartalny zestaw metryk remediacji (6–8 pozycji) na podstawie tabeli labu."
+    },
+    {
+      "question": "Co jest warunkiem zamknięcia?",
+      "options": {
+        "A": "Nowy numer pakietu",
+        "B": "Zgoda kierownika",
+        "C": "Dowód z działającego systemu",
+        "D": "Upływ terminu"
+      },
+      "correct": "C",
+      "explanation": "Weryfikacja.",
+      "code": "Napisz kryteria odbioru procesu łatania (8 punktów)."
+    },
+    {
+      "question": "Jak często odbudowywać obrazy?",
+      "options": {
+        "A": "Nigdy",
+        "B": "Co najmniej co tydzień i przy P1/P2",
+        "C": "Raz w roku",
+        "D": "Przy zmianie logo"
+      },
+      "correct": "B",
+      "explanation": "Łatki bazy.",
+      "code": "Napisz kryteria odbioru procesu łatania (8 punktów)."
+    }
+  ]
 }
