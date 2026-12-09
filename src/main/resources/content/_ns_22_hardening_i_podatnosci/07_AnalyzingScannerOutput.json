@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "26 476 wierszy, 10 decyzji",
+      "body": "Lab skanuje trzy stare obrazy fikcyjnej firmy dwoma skanerami: front (nginx, wystawiony do internetu), cache (redis, sieć wewnętrzna) i panel (python, sieć administracyjna). Sześć raportów dało 26 476 wierszy. Po deduplikacji zostało 24 895 par (zasób, pakiet, CVE), z czego 22 911 (92%) dotyczy jednego pakietu: nagłówków jądra linux-libc-dev, które w kontenerze niczego nie wykonują. Potem lab uruchamia każdy kontener i sprawdza, które podatne pakiety są naprawdę załadowane w pamięci procesów. Zostaje 228 pozycji, a po zgrupowaniu po pakiecie źródłowym 10 zadań na ten tydzień. Ta lekcja pokazuje, jak dojść od surowego raportu do uzasadnionej listy, nie gubiąc przy tym prawdziwych problemów.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Pojęcia analizy wyników",
+      "body": "Walidacja: potwierdzenie, że znalezisko dotyczy tego systemu (wersja pakietu, obecność komponentu, konfiguracja, użycie w czasie działania).\nFałszywy pozytyw (FP): zgłoszenie bez podatności. Fałszywy negatyw (FN): podatność bez zgłoszenia.\nDeduplikacja: łączenie tych samych problemów z wielu skanerów, obrazów i aliasów (CVE, GHSA, DLA/DSA, ALAS).\nPakiet źródłowy: jedna naprawa w dystrybucji (openssl) obejmuje kilka pakietów binarnych (libssl3, libcrypto3, openssl).\nKontekst: ekspozycja (internet, sieć wewnętrzna), dane, krytyczność biznesowa, kontrole kompensujące.\nSkan agentowy kontra bezagentowy, aktywny kontra pasywny, z uwierzytelnieniem kontra bez (22/06).\nOsiągalność (reachability): czy podatny kod może zostać wywołany — od „jest na dysku” przez „jest załadowany” po „jest wywoływany z danymi z zewnątrz”.",
+      "code": null,
+      "image": "netsec/ns22-07-2.svg",
+      "imageAlt": "Skąd różnice między skanerami. Tylko Trivy: dane dystrybucji: nagłówki jądra: aliasy DLA. Tylko Grype: dopasowanie CPE: 231: binarka pythona: pomija linux-libc-dev. Oba: najpewniejsze: wspólne pary: pierwsze w kolejce. Rozbieżność to informacja o metodzie, a nie dowód błędu jednego skanera."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Sortownia listów po powodzi",
+      "body": "Po powodzi do urzędu przychodzi 26 tysięcy zgłoszeń szkód. Część to te same szkody zgłoszone przez dwóch sąsiadów. Większość dotyczy piwnic w budynkach, w których nikt nie mieszka. Kilka dotyczy pękniętych ścian nośnych w zamieszkanych blokach przy głównej ulicy. Rzeczoznawca nie zaczyna od pierwszego listu w stosie. Najpierw łączy duplikaty, potem sprawdza, gdzie ktoś mieszka (proces działa), potem, które budynki stoją przy ruchliwej ulicy (ekspozycja), a na końcu, czy jest już ekipa z materiałem (poprawka). Piwnice nie znikają z rejestru, ale nie są pierwsze w kolejce.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: lejek triage",
+      "body": "Liczba par (zasób, pakiet, CVE) i liczba unikalnych CVE na każdym etapie:\n\nsurowe wiersze z 6 skanów                   26 476         –\npo deduplikacji (zasób, pakiet, CVE)        24 895    12 377\nz dostępną poprawką                         22 198    11 191\npakiet załadowany w działającym procesie       228       166\n…i waga HIGH lub CRITICAL                      106        70\n\nWagi po deduplikacji: CRITICAL 120, HIGH 4614, MEDIUM 17 032, LOW 3071. W 698 parach skanery podały różną wagę; lab bierze wyższą. Z 120 par CRITICAL 95 dotyczy pakietów, których żaden proces nie załadował. Dziesięć pozycji to 10 pakietów źródłowych, a nie dziesięć CVE: jedna aktualizacja zamyka od 1 do 80 CVE.",
+      "code": null,
+      "image": "netsec/ns22-07-1.svg",
+      "imageAlt": "Lab: lejek triage. Wejście: 3 obrazy, 2 skanery: wiersze: 26 476: po deduplikacji: 24 895. Walidacja: nagłówki jądra: 22 911: z poprawką: 22 198: załadowane: 228. Decyzja: HIGH/CRITICAL: 106: pakiety źródłowe: 10 napraw w tym tygodniu. Odrzucone pozycje nie znikają: dostają uzasadnienie (VEX) i termin przeglądu."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Pierwsze pytania do surowego raportu",
+      "body": "Na pliku JSON z Trivy, zanim ktokolwiek zacznie naprawiać.",
+      "code": "# ile wierszy na pakiet? (szukaj jednego „rekordzisty”)\njq -r '.Results[].Vulnerabilities[]?.PkgName' trivy.json | sort | uniq -c | sort -rn | head\n\n# ile ma gotową poprawkę?\njq '[.Results[].Vulnerabilities[]? | select(.FixedVersion != null and .FixedVersion != \"\")] | length' trivy.json\n\n# Grype: jak dopasowano? (cpe-match = po nazwie i wersji, mniej pewne)\njq -r '.matches[].matchDetails[0].type' grype.json | sort | uniq -c\n\n# czy biblioteka jest załadowana w działającym procesie?\ndocker exec app sh -c 'cat /proc/[0-9]*/maps | awk \"{print \\$6}\" | grep \"^/\" | sort -u'"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: dwa skanery, trzy obrazy",
+      "body": "Wiersze i zgodność skanerów na zasób:",
+      "code": "zasób  obraz                          ekspozycja       Trivy    Grype   unikalne  oba    tylko T  tylko G\nfront  nginx:1.25.3-alpine            internet         74       205     205       74     0        131\ncache  redis:7.0.11                   wewnętrzna       12 426   708     12 446    688    11 738   20\npanel  python:3.10.12-slim-bookworm   administracyjna  12 164   899     12 244    819    11 345   80\n\nnajwięcej par na pakiet:\n  front: curl 59, nginx 31, tiff 16, libcurl 14\n  cache: linux-libc-dev 11 589, stdlib 130, libssl3 59, libc6-dev 54\n  panel: linux-libc-dev 11 322, python 80, openssl 59, libssl3 59\n\nGrype: 231 par tylko z dopasowania CPE (bez potwierdzenia przez dane dystrybucji)\nGrype domyślnie pomija linux-libc-dev; Trivy zgłasza go z wszystkimi CVE jądra\nbinarka pythona w panelu (3.10.12): 80 par, tylko Grype (cpe-match), proces załadowany: tak"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Od raportu do listy na ten tydzień",
+      "body": "1. Zbierz wyniki w jednym formacie (JSON, SARIF, CycloneDX VEX) z datą i skrótem obrazu.\n2. Normalizuj identyfikatory: alias GHSA, DLA, DSA → CVE; nazwy pakietów do małych liter.\n3. Deduplikuj po (zasób, pakiet, CVE), a potem grupuj po pakiecie źródłowym.\n4. Odfiltruj komponenty nieużywane w czasie działania, ale ich nie usuwaj: zapisz powód.\n5. Oznacz pewność dopasowania: dane dystrybucji > zgodność dwóch skanerów > samo CPE.\n6. Dodaj kontekst: ekspozycja, dane, właściciel, kontrole kompensujące.\n7. Dla kandydatów zrób walidację: wersja pakietu, obecność pliku, załadowanie, konfiguracja.\n8. Ułóż kolejność: załadowane i pewne, z poprawką, wystawione, waga. W 22/08 dojdą EPSS i KEV.\n9. Jedno zadanie na naprawę (pakiet źródłowy albo przebudowa obrazu), lista CVE w opisie.\n10. Zapisz decyzje dla odrzuconych (VEX) i termin ponownej oceny.\n11. Po naprawie: ponowny skan i porównanie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Walidacja w czasie działania",
+      "body": "Lab uruchamia każdy kontener i czyta /proc/*/maps: listę plików zmapowanych w pamięci wszystkich procesów. Pakiet jest „załadowany”, jeśli którykolwiek jego plik (biblioteka .so lub program) jest na tej liście. Dla Pythona dodatkowo python -X importtime wypisuje zaimportowane moduły.\nfront: z 23 pakietów z CVE załadowanych jest 7: busybox, libcrypto3, libssl3, musl, nginx, pcre2, zlib.\ncache: libc6 (spośród pakietów z CVE redis-server korzysta tylko z glibc).\npanel: libbz2-1.0, libc-bin, libc6, liblzma5, libssl3, python, zlib1g.\nOgraniczenia: biblioteka ładowana dopiero przy rzadkiej ścieżce (np. tylko przy błędzie) nie będzie widoczna. Skrypt powłoki z curl uruchamiany cronem też nie. „Niezaładowany” obniża priorytet, ale nie zamyka zgłoszenia. Ten sam pomysł w produkcji realizują agenci runtime (eBPF) w narzędziach CNAPP.",
+      "code": null,
+      "image": "netsec/ns22-07-3.svg",
+      "imageAlt": "Walidacja w działającym kontenerze. Uruchom: ten sam obraz: typowa komenda: chwila na start. Zmierz: /proc/*/maps: python -X importtime: pliki pakietów. Wynik: front: 7 z 23 pakietów: panel: 7 z 71: cache: 1 z 66. Brak w pamięci obniża priorytet, ale nie zamyka zgłoszenia."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie to się przydaje",
+      "body": "Zespół bezpieczeństwa: cotygodniowy przegląd wyników z właścicielami systemów.\nCI: bramka tylko na pewne i naprawialne (fixed, CRITICAL/HIGH, komponent w artefakcie produkcyjnym), reszta jako raport.\nRejestr obrazów: grupowanie po obrazie bazowym — jedna przebudowa zamyka wiele zgłoszeń.\nVEX: zapis decyzji not_affected z uzasadnieniem (component_not_present, vulnerable_code_not_in_execute_path), czytany przez Trivy i Grype przy następnym skanie.\nPlatformy (DefectDojo, Dependency-Track): import wielu skanerów, deduplikacja, historia.\nEgzaminy: CySA+ V4 D2 (analiza wyników, walidacja, fałszywe alarmy, kontekst), Security+ (vulnerability analysis, false positives). Typowe zadanie: z listy znalezisk wybierz, co naprawić najpierw, i uzasadnij.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Sortowanie po samej wadze CVSS: na górze ląduje 11 589 CVE nagłówków jądra w redis.\nUsunięcie linux-libc-dev z raportu „bo to szum” zamiast z obrazu: pakiet nadal jest, więc wróci przy każdym skanie.\nZaufanie jednemu skanerowi: Trivy nie widzi binarki pythona spoza menedżera pakietów, Grype nie potwierdza danymi dystrybucji 231 dopasowań CPE.\nZamknięcie dopasowania CPE jako FP bez sprawdzenia: python 3.10.12 naprawdę jest podatny, poprawka jest w nowszej wersji 3.10.\nLiczenie CVE zamiast napraw: openssl to kilka pakietów binarnych i dziesiątki CVE, ale jedna aktualizacja.\nAliasy: DLA-… i CVE-… dla tej samej poprawki liczone dwa razy.\n„Niezaładowany” jako dowód braku ryzyka: kod uruchamiany rzadko nie był w pamięci podczas pomiaru.\nTriage bez właściciela: lista trafia do zespołu, który nie może zmienić obrazu.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "JAR w obrazie: skaner zgłasza bibliotekę z BOOT-INF/lib. Czy klasa jest ładowana, sprawdzisz w działającej JVM: jcmd <pid> VM.class_hierarchy albo -Xlog:class+load i wyszukanie pakietu.\nSpring Boot ładuje klasy leniwie: biblioteka nieużyta przy starcie może zostać wczytana przy pierwszym żądaniu określonego typu. Mierz po teście obciążeniowym, nie po samym starcie.\nZależność w scope test lub provided nie trafia do artefaktu: skanuj artefakt, nie tylko pom.xml.\nObraz bazowy eclipse-temurin zawiera pakiety systemu, których aplikacja nie używa. Distroless lub jlink zmniejsza raport tak samo jak lejek, ale trwale.\nDependency-Track z SBOM z budowy daje historię i deduplikację per projekt; VEX w repozytorium trzyma decyzje obok kodu.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Lista „10 najgorszych” wg samej wagi",
+      "body": "Typowy pierwszy pomysł: posortuj po wadze i weź początek.",
+      "code": "jq -r '.Results[].Vulnerabilities[] | select(.Severity==\"CRITICAL\") | .PkgName+\" \"+.VulnerabilityID' trivy-*.json | head\n\n# w labie: 120 par CRITICAL, z czego 95 w pakietach niezaładowanych\n# 7 par CRITICAL dla nginx we froncie pochodzi tylko z dopasowania CPE w Grype, bez poprawki w danych Alpine\n# zlib1g CVE-2023-45853: CRITICAL tylko w Trivy, bez poprawki w Debianie\n# lista nie mówi, co zrobić ani komu to przypisać"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Lab: dziesięć zadań z uzasadnieniem",
+      "body": "Kolejność: pakiet załadowany → potwierdzony (oba skanery lub dane dystrybucji) → jest poprawka → ekspozycja → waga. Jedna pozycja na pakiet źródłowy w zasobie.",
+      "code": "#  zasób  pakiet źródłowy  wersja            przykładowa CVE   waga      poprawka           skaner  CVE w źródle\n1  front  openssl          3.1.4-r5          CVE-2024-4741     CRITICAL  3.1.6-r0           oba     7\n2  front  musl             1.2.4-r2          CVE-2025-26519    HIGH      1.2.4-r3           oba     3\n3  front  busybox          1.36.1-r5         CVE-2023-42363    MEDIUM    1.36.1-r7          oba     7\n4  panel  openssl          3.0.9-1           CVE-2024-4741     CRITICAL  3.0.14-1~deb12u1   oba     59\n5  cache  glibc            2.36-9            CVE-2023-4911     HIGH      2.36-9+deb12u3     oba     54\n6  panel  glibc            2.36-9+deb12u1    CVE-2023-4911     HIGH      2.36-9+deb12u3     oba     54\n7  panel  xz-utils         5.4.1-0.2         CVE-2025-31115    HIGH      5.4.1-1            oba     7\n8  panel  zlib             1:1.2.13.dfsg-1   CVE-2026-85091    HIGH      1:1.2.13.dfsg-1+de oba     3\n9  panel  bzip2            1.0.8-5+b1        CVE-2026-42250    MEDIUM    brak               oba     1\n10 panel  python           3.10.12           CVE-2025-4517     CRITICAL  3.10.18            grype   80\n\nUwagi: front jest wystawiony do internetu, więc openssl 3.1.4-r5 idzie pierwszy. CVE-2023-4911 w glibc to podniesienie uprawnień lokalnie przez programy setuid; w kontenerze bez takich programów ryzyko jest niższe, ale poprawka jest gotowa. Wszystkie pozycje z poprawką w jednym obrazie zamyka jedna przebudowa na aktualnej wersji obrazu bazowego.",
+      "image": "netsec/ns22-07-4.svg",
+      "imageAlt": "Kolejność na liście tygodniowej. 1. Użycie: pakiet załadowany: w działającym procesie: pomiar z datą. 2. Pewność: oba skanery lub: dane dystrybucji: jest poprawka. 3. Kontekst: ekspozycja zasobu: waga: (22/08: EPSS, KEV). Jedna pozycja na pakiet źródłowy w zasobie; CVE w opisie zadania."
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Surowy raport to materiał, nie lista zadań: 26 476 wierszy dało 10 napraw. Najpierw deduplikacja i grupowanie po pakiecie źródłowym, potem walidacja: czy komponent jest używany, czy dopasowanie jest pewne, czy jest poprawka, jak bardzo zasób jest wystawiony. Jeden pakiet (linux-libc-dev) wygenerował 92% par. Skanery się uzupełniają: Trivy nie zobaczył binarki pythona, a Grype dodał 231 dopasowań CPE wymagających sprawdzenia. „Niezaładowany” obniża priorytet, ale nie zamyka sprawy. Każdą odrzuconą pozycję zapisz z uzasadnieniem (VEX). Egzaminy: CySA+ V4 D2, Security+.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Raport ma 12 tysięcy CVE w jednym obrazie — przygotuj analizę i test poprawki.\nPrawie wszystkie w linux-libc-dev.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: cache.",
+      "solution": "Wniosek: Nagłówki jądra w obrazie kontenera.\nSprawdzenie: Liczba wierszy na pakiet.\nOdbiór: Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Trivy i Grype podają inne liczby — przygotuj analizę i test poprawki.\nRóżnica w setkach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: tabela.",
+      "solution": "Wniosek: Różne źródła danych i reguły dopasowania.\nSprawdzenie: Porównanie po (pakiet, CVE) i typ dopasowania.\nOdbiór: Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Grype zgłasza CRITICAL w nginx bez poprawki — przygotuj analizę i test poprawki.\nTrivy milczy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CPE to hipoteza.",
+      "solution": "Wniosek: Dopasowanie po CPE wersji upstream.\nSprawdzenie: Dane dystrybucji i wersja gałęzi.\nOdbiór: Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Binarka pythona widoczna tylko w Grype — przygotuj analizę i test poprawki.\nPython z /usr/local, nie z pakietu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Prawdziwy pozytyw.",
+      "solution": "Wniosek: Komponent spoza menedżera pakietów.\nSprawdzenie: python --version i ogłoszenia Pythona.\nOdbiór: Obraz z poprawioną wersją, oba skanery bez trafienia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lista 10 CVE, a naprawy są 4 — przygotuj analizę i test poprawki.\nlibssl3 i libcrypto3 osobno.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Naprawa, nie CVE.",
+      "solution": "Wniosek: Brak grupowania po pakiecie źródłowym.\nSprawdzenie: Pole źródła w skanerze.\nOdbiór: Jedno zadanie na pakiet źródłowy z listą CVE.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "To samo zgłoszone jako CVE i DLA — przygotuj analizę i test poprawki.\nDwa wiersze, jedna poprawka.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Normalizacja ID.",
+      "solution": "Wniosek: Alias identyfikatora.\nSprawdzenie: Odnośniki w advisory.\nOdbiór: Jeden wpis z aliasami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CRITICAL w zlib dotyczy minizip — przygotuj analizę i test poprawki.\nDebian nie buduje minizip w zlib1g.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: tylko Trivy.",
+      "solution": "Wniosek: Podatny komponent nieobecny w pakiecie.\nSprawdzenie: Zawartość pakietu i tracker.\nOdbiór: VEX component_not_present, przegląd za kwartał.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zespół zamknął wszystkie niezaładowane — przygotuj analizę i test poprawki.\nPomiar tylko po starcie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Brak dowodu ≠ dowód braku.",
+      "solution": "Wniosek: Kod ładowany przy rzadkiej ścieżce.\nSprawdzenie: Pomiar po teście funkcjonalnym.\nOdbiór: Niezaładowane jako niższy priorytet, nie zamknięte.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wagi z dwóch skanerów się różnią — przygotuj analizę i test poprawki.\nHIGH w jednym, MEDIUM w drugim.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: setki par.",
+      "solution": "Wniosek: Różne źródła oceny (dystrybucja, NVD).\nSprawdzenie: Źródło wagi w raporcie.\nOdbiór: Reguła: wyższa waga do triage, ocena środowiskowa w 22/08.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Naprawiono pakiet, skaner nadal zgłasza — przygotuj analizę i test poprawki.\nObraz nie przebudowany.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Weryfikacja.",
+      "solution": "Wniosek: Poprawka w repozytorium, nie w obrazie.\nSprawdzenie: Skrót obrazu w produkcji.\nOdbiór: Nowy obraz wdrożony, ponowny skan bez trafienia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Właściciel odrzuca zgłoszenie bez powodu — przygotuj analizę i test poprawki.\n„To nie nasze”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Triage potrzebuje właściciela.",
+      "solution": "Wniosek: Brak przypisania zasobu.\nSprawdzenie: Inwentarz i etykiety obrazu.\nOdbiór: Właściciel w metadanych, zgłoszenie przyjęte.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Agent runtime pokazuje inną listę niż skan obrazu — przygotuj analizę i test poprawki.\nMniej pozycji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dwie perspektywy.",
+      "solution": "Wniosek: Uwzględnienie załadowania w pamięci.\nSprawdzenie: Porównanie list.\nOdbiór: Obie listy w raporcie, priorytet z runtime.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Każdy skan zgłasza te same zaakceptowane CVE — przygotuj analizę i test poprawki.\nBrak zapisu decyzji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pamięć organizacji.",
+      "solution": "Wniosek: Decyzje trzymane poza skanerem.\nSprawdzenie: Pliki VEX lub ignore z uzasadnieniem.\nOdbiór: VEX w repozytorium, skaner je czyta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Glibc CVE-2023-4911 na szczycie listy — przygotuj analizę i test poprawki.\nKontener bez programów setuid.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontekst zmienia kolejność.",
+      "solution": "Wniosek: Podatność lokalna o ograniczonym znaczeniu w tym kontekście.\nSprawdzenie: find / -perm -4000 w obrazie.\nOdbiór: Poprawka w przebudowie, priorytet obniżony z opisem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raport mówi „0 podatności” — przygotuj analizę i test poprawki.\nSkaner nie rozpoznał systemu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zero też do walidacji.",
+      "solution": "Wniosek: Nieobsługiwana lub nieznana dystrybucja.\nSprawdzenie: Ostrzeżenia skanera w logu.\nOdbiór: Obsługiwany obraz bazowy, skan z wynikami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W panelu jest pip i setuptools z CVE — przygotuj analizę i test poprawki.\nNie są importowane przez usługę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Mniej narzędzi.",
+      "solution": "Wniosek: Narzędzia budowania w obrazie produkcyjnym.\nSprawdzenie: python -X importtime.\nOdbiór: Obraz wieloetapowy bez pip w warstwie końcowej.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Front wystawiony, panel tylko z VPN — przygotuj analizę i test poprawki.\nTa sama CVE w obu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontekst.",
+      "solution": "Wniosek: Różna ekspozycja tego samego błędu.\nSprawdzenie: Ścieżka sieciowa do usługi.\nOdbiór: Front wcześniej, panel w terminie SLA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa obrazy z tej samej bazy, 300 zgłoszeń — przygotuj analizę i test poprawki.\nKażde osobno w Jira.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Naprawa u źródła.",
+      "solution": "Wniosek: Brak grupowania po obrazie bazowym.\nSprawdzenie: Warstwy obrazu.\nOdbiór: Jedno zadanie: przebudowa bazy, lista obrazów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skaner zgłasza CVE w bibliotece testowej — przygotuj analizę i test poprawki.\nScope test w pom.xml.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Artefakt, nie repozytorium.",
+      "solution": "Wniosek: Komponent nieobecny w artefakcie.\nSprawdzenie: dependency:tree i zawartość JAR.\nOdbiór: Skan artefaktu, zgłoszenie odrzucone z powodem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lista na tydzień ma 80 pozycji — przygotuj analizę i test poprawki.\nNikt jej nie zrealizuje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Priorytet to wybór.",
+      "solution": "Wniosek: Brak ograniczenia do możliwości zespołu.\nSprawdzenie: Liczba napraw na pakiet źródłowy.\nOdbiór: 10 napraw z uzasadnieniem, reszta w kolejce z terminami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Na podstawie lejka zaproponuj, co raportować kierownictwu, a co zespołowi:\n\nsurowe wiersze z 6 skanów                   26 476         –\npo deduplikacji (zasób, pakiet, CVE)        24 895    12 377\nz dostępną poprawką                         22 198    11 191\npakiet załadowany w działającym procesie       228       166\n…i waga HIGH lub CRITICAL                      106        70",
+      "hint": "Liczby dla decyzji, nie dla efektu.",
+      "solution": "Kierownictwo: liczba napraw (10 w tym tygodniu, z czego 3 we froncie wystawionym do internetu), stan w SLA i trend. Nie 26 476, bo ta liczba zależy od skanerów, a nie od ryzyka. Zespół: pełna lista 10 napraw z CVE, uzasadnieniem i poleceniem weryfikacji, osobno pakiety do usunięcia z obrazów (linux-libc-dev, narzędzia budowania) i decyzje VEX. Obie grupy widzą tę samą metodę lejka, więc liczby są porównywalne między miesiącami."
+    },
+    {
+      "prompt": "W obrazie cache Trivy zgłosił 11 589 par dla linux-libc-dev, Grype 0. Kto ma rację i co zrobić?",
+      "hint": "Co zawiera pakiet i co uruchamia kontener?",
+      "solution": "Oba skanery mają rację w swoim modelu. linux-libc-dev zawiera pliki nagłówkowe jądra do kompilacji; Debian przypisuje mu CVE jądra, bo pochodzi z tego samego pakietu źródłowego linux. Kontener nie uruchamia własnego jądra, tylko jądro hosta, więc te CVE nie dotyczą procesu w kontenerze (dotyczą hosta i tam trzeba je łatać). Grype domyślnie ignoruje ten pakiet. Najlepsza decyzja: usunąć pakiet z obrazu produkcyjnego (obraz wieloetapowy, bez narzędzi kompilacji), a do tego czasu zapisać VEX not_affected z uzasadnieniem. Ponowny skan potwierdzi spadek liczby par."
+    },
+    {
+      "prompt": "Lista końcowa:\n\n#  zasób  pakiet źródłowy  wersja            przykładowa CVE   waga      poprawka           skaner  CVE w źródle\n1  front  openssl          3.1.4-r5          CVE-2024-4741     CRITICAL  3.1.6-r0           oba     7\n2  front  musl             1.2.4-r2          CVE-2025-26519    HIGH      1.2.4-r3           oba     3\n3  front  busybox          1.36.1-r5         CVE-2023-42363    MEDIUM    1.36.1-r7          oba     7\n4  panel  openssl          3.0.9-1           CVE-2024-4741     CRITICAL  3.0.14-1~deb12u1   oba     59\n5  cache  glibc            2.36-9            CVE-2023-4911     HIGH      2.36-9+deb12u3     oba     54\n6  panel  glibc            2.36-9+deb12u1    CVE-2023-4911     HIGH      2.36-9+deb12u3     oba     54\n7  panel  xz-utils         5.4.1-0.2         CVE-2025-31115    HIGH      5.4.1-1            oba     7\n8  panel  zlib             1:1.2.13.dfsg-1   CVE-2026-85091    HIGH      1:1.2.13.dfsg-1+de oba     3\n9  panel  bzip2            1.0.8-5+b1        CVE-2026-42250    MEDIUM    brak               oba     1\n10 panel  python           3.10.12           CVE-2025-4517     CRITICAL  3.10.18            grype   80\n\nUzasadnij pozycję 1 i ostatnią.",
+      "hint": "Kolejność kryteriów.",
+      "solution": "Pozycja 1: openssl we froncie — biblioteka załadowana w nginx, wystawionym do internetu, oba skanery zgodne, poprawka 3.1.6-r0 dostępna, waga CRITICAL. Ostatnia: python w panel — tylko grype (cpe-match), z poprawką, sieć administracyjna. Kolejność nie jest jedyną możliwą: w 22/08 dojdą EPSS i KEV, które mogą przesunąć pozycje. Ważne, żeby kryteria były jawne i stosowane konsekwentnie."
+    },
+    {
+      "prompt": "Binarka pythona 3.10.12 w panelu ma 80 par tylko w Grype (dopasowanie cpe-match), w tym 3 CRITICAL. Zwaliduj i zdecyduj.",
+      "hint": "Skąd python w obrazie?",
+      "solution": "Oficjalny obraz python kompiluje interpreter do /usr/local, więc nie ma go w bazie pakietów Debiana i Trivy go nie widzi jako pakietu systemu. Grype rozpoznaje binarkę po nazwie i wersji (CPE). Walidacja: docker run obraz python --version → 3.10.12; ogłoszenia Pythona, np. CVE-2025-4517 (tarfile), wskazują poprawkę w 3.10.18. Proces używa interpretera, więc kod jest obecny i załadowany; czy podatna funkcja (tarfile) jest wywoływana, zależy od aplikacji. Decyzja: prawdziwy pozytyw, aktualizacja do najnowszej wersji 3.10.x lub nowszej gałęzi, przebudowa obrazu. To przykład, że dopasowanie CPE nie oznacza automatycznie fałszywego alarmu."
+    },
+    {
+      "prompt": "Opisz, jak lab sprawdza „załadowanie” pakietu, i podaj dwie sytuacje, w których ta metoda się myli.",
+      "hint": "Mapy pamięci i moment pomiaru.",
+      "solution": "Lab czyta /proc/*/maps wszystkich procesów w kontenerze i porównuje listę plików z plikami pakietu (apk info -L, dpkg -L). Dla Pythona używa listy modułów z -X importtime. Pomyłki: 1) biblioteka ładowana dynamicznie później (dlopen przy rzadkiej funkcji, plugin, obsługa błędu) — w chwili pomiaru jej nie ma, więc FN; 2) program uruchamiany okresowo (cron, healthcheck z curl) — nie działa w chwili pomiaru. Odwrotnie: biblioteka załadowana nie znaczy, że podatna funkcja jest wywoływana z danymi z zewnątrz — to wymaga analizy kodu lub ruchu. Dlatego wynik obniża lub podnosi priorytet, ale nie zamyka zgłoszeń."
+    },
+    {
+      "prompt": "Policz efekt grupowania: 115 par (zasób, pakiet binarny) z poprawką to 67 par (zasób, pakiet źródłowy). O ile procent mniej zadań?",
+      "hint": "(a − b) / a.",
+      "solution": "(115 − 67) / 115 = 48 / 115 ≈ 42% mniej zadań. A jeśli naprawa to przebudowa obrazu na aktualnej bazie, zadania są trzy — po jednym na zasób. Wybór jednostki zadania zależy od tego, kto i jak naprawia: zespół platformy przebudowuje obraz, zespół aplikacji aktualizuje zależności Javy."
+    },
+    {
+      "prompt": "CRITICAL CVE-2023-45853 w zlib1g zgłosił tylko Trivy, bez poprawki w Debianie. Zwaliduj i zapisz decyzję.",
+      "hint": "Którego komponentu dotyczy?",
+      "solution": "CVE-2023-45853 dotyczy minizip (contrib zlib), nie samej biblioteki kompresji. W Debianie minizip trafia do osobnego pakietu binarnego libminizip1, a zlib1g go nie zawiera; dlatego dla zlib1g nie ma poprawki. Trivy dopasował po pakiecie źródłowym zlib. Walidacja: dpkg -L zlib1g (brak plików minizip), aplikacja nie używa libminizip. Decyzja: VEX not_affected z justification component_not_present, przegląd przy zmianie obrazu. To przykład, że wysoka waga nie przesądza o istotności."
+    },
+    {
+      "prompt": "Zaprojektuj format zgłoszenia jednej naprawy z listy (pola i przykład dla openssl we froncie).",
+      "hint": "Co, gdzie, dlaczego, jak sprawdzić.",
+      "solution": "Pola: zasób i właściciel; obraz i skrót; pakiet źródłowy i wersja; wersja docelowa; lista CVE (z aliasami); uzasadnienie priorytetu (załadowany, ekspozycja, zgodność skanerów, waga); działanie (przebudowa na nginx:…-alpine aktualnym lub apk upgrade openssl); weryfikacja (ponowny skan Trivy i Grype, test funkcji: strona główna 200, TLS działa); termin SLA; link do VEX dla odrzuconych pozycji tego pakietu. Przykład: front, openssl 3.1.4-r5 → 3.1.6-r0, 7 CVE, w tym CVE-2024-4741 (CRITICAL), biblioteka załadowana w nginx, internet."
+    },
+    {
+      "prompt": "Ułóż regułę bramki CI dla obrazów, która nie zablokuje zespołu szumem z tego labu.",
+      "hint": "Pewność, poprawka, użycie.",
+      "solution": "Blokuj, gdy: CVE CRITICAL lub HIGH, status fixed (jest poprawka), dopasowanie po danych dystrybucji albo zgodne w dwóch skanerach, komponent w warstwie końcowej obrazu. Nie blokuj, ale raportuj: brak poprawki, dopasowanie tylko CPE (do walidacji w 48 h), pakiety z VEX not_affected. Dodatkowo: osobna reguła zakazująca pakietów narzędzi budowania (linux-libc-dev, gcc, pip) w obrazie końcowym. Mierz: odsetek buildów zablokowanych i czas do odblokowania; jeśli blokad jest dużo, zespół zacznie je omijać."
+    },
+    {
+      "prompt": "Przygotuj kryteria odbioru procesu triage (8 punktów, mierzalne).",
+      "hint": "Dane, decyzje, czas.",
+      "solution": "1) Wyniki wszystkich skanerów importowane w jednym formacie, z datą i skrótem obrazu. 2) Deduplikacja po (zasób, pakiet, CVE) i aliasach; raport pokazuje liczbę przed i po. 3) Grupowanie po pakiecie źródłowym lub obrazie bazowym. 4) Każda pozycja ma pewność dopasowania (dystrybucja, oba skanery, CPE). 5) Walidacja runtime dla zasobów wystawionych do internetu, z datą pomiaru. 6) Każda odrzucona pozycja ma VEX z uzasadnieniem i terminem przeglądu. 7) Lista tygodniowa ≤ możliwości zespołu, każda pozycja z właścicielem i SLA. 8) Po naprawie ponowny skan; odsetek pozycji zamkniętych bez ponownego skanu = 0."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Raport ma 12 tysięcy CVE w jednym obrazie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nagłówki jądra w obrazie kontenera",
+        "B": "Komponent spoza menedżera pakietów",
+        "C": "Różne źródła danych i reguły dopasowania",
+        "D": "Dopasowanie po CPE wersji upstream"
+      },
+      "correct": "A",
+      "explanation": "Lab: cache.",
+      "code": "Prawie wszystkie w linux-libc-dev."
+    },
+    {
+      "question": "Raport ma 12 tysięcy CVE w jednym obrazie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "B": "Liczba wierszy na pakiet",
+        "C": "Dane dystrybucji i wersja gałęzi",
+        "D": "python --version i ogłoszenia Pythona"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: cache.",
+      "code": "Prawie wszystkie w linux-libc-dev."
+    },
+    {
+      "question": "Raport ma 12 tysięcy CVE w jednym obrazie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Obraz z poprawioną wersją, oba skanery bez trafienia",
+        "B": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "C": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "D": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: cache.",
+      "code": "Prawie wszystkie w linux-libc-dev."
+    },
+    {
+      "question": "Trivy i Grype podają inne liczby — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nagłówki jądra w obrazie kontenera",
+        "B": "Komponent spoza menedżera pakietów",
+        "C": "Różne źródła danych i reguły dopasowania",
+        "D": "Dopasowanie po CPE wersji upstream"
+      },
+      "correct": "C",
+      "explanation": "Lab: tabela.",
+      "code": "Różnica w setkach."
+    },
+    {
+      "question": "Trivy i Grype podają inne liczby — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba wierszy na pakiet",
+        "B": "Dane dystrybucji i wersja gałęzi",
+        "C": "python --version i ogłoszenia Pythona",
+        "D": "Porównanie po (pakiet, CVE) i typ dopasowania"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: tabela.",
+      "code": "Różnica w setkach."
+    },
+    {
+      "question": "Trivy i Grype podają inne liczby — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "B": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "C": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "D": "Obraz z poprawioną wersją, oba skanery bez trafienia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: tabela.",
+      "code": "Różnica w setkach."
+    },
+    {
+      "question": "Grype zgłasza CRITICAL w nginx bez poprawki — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dopasowanie po CPE wersji upstream",
+        "B": "Komponent spoza menedżera pakietów",
+        "C": "Różne źródła danych i reguły dopasowania",
+        "D": "Nagłówki jądra w obrazie kontenera"
+      },
+      "correct": "A",
+      "explanation": "CPE to hipoteza.",
+      "code": "Trivy milczy."
+    },
+    {
+      "question": "Grype zgłasza CRITICAL w nginx bez poprawki — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "python --version i ogłoszenia Pythona",
+        "B": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "C": "Dane dystrybucji i wersja gałęzi",
+        "D": "Liczba wierszy na pakiet"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CPE to hipoteza.",
+      "code": "Trivy milczy."
+    },
+    {
+      "question": "Grype zgłasza CRITICAL w nginx bez poprawki — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "Obraz z poprawioną wersją, oba skanery bez trafienia",
+        "C": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "D": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CPE to hipoteza.",
+      "code": "Trivy milczy."
+    },
+    {
+      "question": "Binarka pythona widoczna tylko w Grype — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nagłówki jądra w obrazie kontenera",
+        "B": "Komponent spoza menedżera pakietów",
+        "C": "Dopasowanie po CPE wersji upstream",
+        "D": "Różne źródła danych i reguły dopasowania"
+      },
+      "correct": "B",
+      "explanation": "Prawdziwy pozytyw.",
+      "code": "Python z /usr/local, nie z pakietu."
+    },
+    {
+      "question": "Binarka pythona widoczna tylko w Grype — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "B": "Liczba wierszy na pakiet",
+        "C": "python --version i ogłoszenia Pythona",
+        "D": "Dane dystrybucji i wersja gałęzi"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Prawdziwy pozytyw.",
+      "code": "Python z /usr/local, nie z pakietu."
+    },
+    {
+      "question": "Binarka pythona widoczna tylko w Grype — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "C": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "D": "Obraz z poprawioną wersją, oba skanery bez trafienia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Prawdziwy pozytyw.",
+      "code": "Python z /usr/local, nie z pakietu."
+    },
+    {
+      "question": "Lista 10 CVE, a naprawy są 4 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak grupowania po pakiecie źródłowym",
+        "B": "Różne źródła danych i reguły dopasowania",
+        "C": "Dopasowanie po CPE wersji upstream",
+        "D": "Nagłówki jądra w obrazie kontenera"
+      },
+      "correct": "A",
+      "explanation": "Naprawa, nie CVE.",
+      "code": "libssl3 i libcrypto3 osobno."
+    },
+    {
+      "question": "Lista 10 CVE, a naprawy są 4 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba wierszy na pakiet",
+        "B": "Dane dystrybucji i wersja gałęzi",
+        "C": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "D": "Pole źródła w skanerze"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Naprawa, nie CVE.",
+      "code": "libssl3 i libcrypto3 osobno."
+    },
+    {
+      "question": "Lista 10 CVE, a naprawy są 4 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "Jedno zadanie na pakiet źródłowy z listą CVE",
+        "C": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "D": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Naprawa, nie CVE.",
+      "code": "libssl3 i libcrypto3 osobno."
+    },
+    {
+      "question": "To samo zgłoszone jako CVE i DLA — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dopasowanie po CPE wersji upstream",
+        "B": "Różne źródła danych i reguły dopasowania",
+        "C": "Alias identyfikatora",
+        "D": "Nagłówki jądra w obrazie kontenera"
+      },
+      "correct": "C",
+      "explanation": "Normalizacja ID.",
+      "code": "Dwa wiersze, jedna poprawka."
+    },
+    {
+      "question": "To samo zgłoszone jako CVE i DLA — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dane dystrybucji i wersja gałęzi",
+        "B": "Liczba wierszy na pakiet",
+        "C": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "D": "Odnośniki w advisory"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Normalizacja ID.",
+      "code": "Dwa wiersze, jedna poprawka."
+    },
+    {
+      "question": "To samo zgłoszone jako CVE i DLA — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "B": "Jeden wpis z aliasami",
+        "C": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "D": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Normalizacja ID.",
+      "code": "Dwa wiersze, jedna poprawka."
+    },
+    {
+      "question": "CRITICAL w zlib dotyczy minizip — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne źródła danych i reguły dopasowania",
+        "B": "Dopasowanie po CPE wersji upstream",
+        "C": "Podatny komponent nieobecny w pakiecie",
+        "D": "Nagłówki jądra w obrazie kontenera"
+      },
+      "correct": "C",
+      "explanation": "Lab: tylko Trivy.",
+      "code": "Debian nie buduje minizip w zlib1g."
+    },
+    {
+      "question": "CRITICAL w zlib dotyczy minizip — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zawartość pakietu i tracker",
+        "B": "Dane dystrybucji i wersja gałęzi",
+        "C": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "D": "Liczba wierszy na pakiet"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: tylko Trivy.",
+      "code": "Debian nie buduje minizip w zlib1g."
+    },
+    {
+      "question": "CRITICAL w zlib dotyczy minizip — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "VEX component_not_present, przegląd za kwartał",
+        "C": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "D": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: tylko Trivy.",
+      "code": "Debian nie buduje minizip w zlib1g."
+    },
+    {
+      "question": "Zespół zamknął wszystkie niezaładowane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne źródła danych i reguły dopasowania",
+        "B": "Nagłówki jądra w obrazie kontenera",
+        "C": "Kod ładowany przy rzadkiej ścieżce",
+        "D": "Dopasowanie po CPE wersji upstream"
+      },
+      "correct": "C",
+      "explanation": "Brak dowodu ≠ dowód braku.",
+      "code": "Pomiar tylko po starcie."
+    },
+    {
+      "question": "Zespół zamknął wszystkie niezaładowane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pomiar po teście funkcjonalnym",
+        "B": "Dane dystrybucji i wersja gałęzi",
+        "C": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "D": "Liczba wierszy na pakiet"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Brak dowodu ≠ dowód braku.",
+      "code": "Pomiar tylko po starcie."
+    },
+    {
+      "question": "Zespół zamknął wszystkie niezaładowane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "C": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "D": "Niezaładowane jako niższy priorytet, nie zamknięte"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Brak dowodu ≠ dowód braku.",
+      "code": "Pomiar tylko po starcie."
+    },
+    {
+      "question": "Wagi z dwóch skanerów się różnią — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nagłówki jądra w obrazie kontenera",
+        "B": "Różne źródła oceny (dystrybucja, NVD)",
+        "C": "Dopasowanie po CPE wersji upstream",
+        "D": "Różne źródła danych i reguły dopasowania"
+      },
+      "correct": "B",
+      "explanation": "Lab: setki par.",
+      "code": "HIGH w jednym, MEDIUM w drugim."
+    },
+    {
+      "question": "Wagi z dwóch skanerów się różnią — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródło wagi w raporcie",
+        "B": "Dane dystrybucji i wersja gałęzi",
+        "C": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "D": "Liczba wierszy na pakiet"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: setki par.",
+      "code": "HIGH w jednym, MEDIUM w drugim."
+    },
+    {
+      "question": "Wagi z dwóch skanerów się różnią — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "C": "Reguła: wyższa waga do triage, ocena środowiskowa w 22/08",
+        "D": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: setki par.",
+      "code": "HIGH w jednym, MEDIUM w drugim."
+    },
+    {
+      "question": "Naprawiono pakiet, skaner nadal zgłasza — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dopasowanie po CPE wersji upstream",
+        "B": "Nagłówki jądra w obrazie kontenera",
+        "C": "Różne źródła danych i reguły dopasowania",
+        "D": "Poprawka w repozytorium, nie w obrazie"
+      },
+      "correct": "D",
+      "explanation": "Weryfikacja.",
+      "code": "Obraz nie przebudowany."
+    },
+    {
+      "question": "Naprawiono pakiet, skaner nadal zgłasza — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "B": "Liczba wierszy na pakiet",
+        "C": "Skrót obrazu w produkcji",
+        "D": "Dane dystrybucji i wersja gałęzi"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Weryfikacja.",
+      "code": "Obraz nie przebudowany."
+    },
+    {
+      "question": "Naprawiono pakiet, skaner nadal zgłasza — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "Nowy obraz wdrożony, ponowny skan bez trafienia",
+        "C": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "D": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Weryfikacja.",
+      "code": "Obraz nie przebudowany."
+    },
+    {
+      "question": "Właściciel odrzuca zgłoszenie bez powodu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak przypisania zasobu",
+        "B": "Nagłówki jądra w obrazie kontenera",
+        "C": "Różne źródła danych i reguły dopasowania",
+        "D": "Dopasowanie po CPE wersji upstream"
+      },
+      "correct": "A",
+      "explanation": "Triage potrzebuje właściciela.",
+      "code": "„To nie nasze”."
+    },
+    {
+      "question": "Właściciel odrzuca zgłoszenie bez powodu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "B": "Dane dystrybucji i wersja gałęzi",
+        "C": "Liczba wierszy na pakiet",
+        "D": "Inwentarz i etykiety obrazu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Triage potrzebuje właściciela.",
+      "code": "„To nie nasze”."
+    },
+    {
+      "question": "Właściciel odrzuca zgłoszenie bez powodu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "B": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "C": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "D": "Właściciel w metadanych, zgłoszenie przyjęte"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Triage potrzebuje właściciela.",
+      "code": "„To nie nasze”."
+    },
+    {
+      "question": "Agent runtime pokazuje inną listę niż skan obrazu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Uwzględnienie załadowania w pamięci",
+        "B": "Różne źródła danych i reguły dopasowania",
+        "C": "Nagłówki jądra w obrazie kontenera",
+        "D": "Dopasowanie po CPE wersji upstream"
+      },
+      "correct": "A",
+      "explanation": "Dwie perspektywy.",
+      "code": "Mniej pozycji."
+    },
+    {
+      "question": "Agent runtime pokazuje inną listę niż skan obrazu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba wierszy na pakiet",
+        "B": "Porównanie list",
+        "C": "Dane dystrybucji i wersja gałęzi",
+        "D": "Porównanie po (pakiet, CVE) i typ dopasowania"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dwie perspektywy.",
+      "code": "Mniej pozycji."
+    },
+    {
+      "question": "Agent runtime pokazuje inną listę niż skan obrazu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "B": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "C": "Obie listy w raporcie, priorytet z runtime",
+        "D": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dwie perspektywy.",
+      "code": "Mniej pozycji."
+    },
+    {
+      "question": "Każdy skan zgłasza te same zaakceptowane CVE — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nagłówki jądra w obrazie kontenera",
+        "B": "Decyzje trzymane poza skanerem",
+        "C": "Różne źródła danych i reguły dopasowania",
+        "D": "Dopasowanie po CPE wersji upstream"
+      },
+      "correct": "B",
+      "explanation": "Pamięć organizacji.",
+      "code": "Brak zapisu decyzji."
+    },
+    {
+      "question": "Każdy skan zgłasza te same zaakceptowane CVE — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dane dystrybucji i wersja gałęzi",
+        "B": "Liczba wierszy na pakiet",
+        "C": "Pliki VEX lub ignore z uzasadnieniem",
+        "D": "Porównanie po (pakiet, CVE) i typ dopasowania"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pamięć organizacji.",
+      "code": "Brak zapisu decyzji."
+    },
+    {
+      "question": "Każdy skan zgłasza te same zaakceptowane CVE — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "B": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "C": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "D": "VEX w repozytorium, skaner je czyta"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pamięć organizacji.",
+      "code": "Brak zapisu decyzji."
+    },
+    {
+      "question": "Glibc CVE-2023-4911 na szczycie listy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podatność lokalna o ograniczonym znaczeniu w tym kontekście",
+        "B": "Nagłówki jądra w obrazie kontenera",
+        "C": "Dopasowanie po CPE wersji upstream",
+        "D": "Różne źródła danych i reguły dopasowania"
+      },
+      "correct": "A",
+      "explanation": "Kontekst zmienia kolejność.",
+      "code": "Kontener bez programów setuid."
+    },
+    {
+      "question": "Glibc CVE-2023-4911 na szczycie listy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dane dystrybucji i wersja gałęzi",
+        "B": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "C": "Liczba wierszy na pakiet",
+        "D": "find / -perm -4000 w obrazie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontekst zmienia kolejność.",
+      "code": "Kontener bez programów setuid."
+    },
+    {
+      "question": "Glibc CVE-2023-4911 na szczycie listy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "B": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "C": "Poprawka w przebudowie, priorytet obniżony z opisem",
+        "D": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontekst zmienia kolejność.",
+      "code": "Kontener bez programów setuid."
+    },
+    {
+      "question": "Raport mówi „0 podatności” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nagłówki jądra w obrazie kontenera",
+        "B": "Nieobsługiwana lub nieznana dystrybucja",
+        "C": "Dopasowanie po CPE wersji upstream",
+        "D": "Różne źródła danych i reguły dopasowania"
+      },
+      "correct": "B",
+      "explanation": "Zero też do walidacji.",
+      "code": "Skaner nie rozpoznał systemu."
+    },
+    {
+      "question": "Raport mówi „0 podatności” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ostrzeżenia skanera w logu",
+        "B": "Dane dystrybucji i wersja gałęzi",
+        "C": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "D": "Liczba wierszy na pakiet"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zero też do walidacji.",
+      "code": "Skaner nie rozpoznał systemu."
+    },
+    {
+      "question": "Raport mówi „0 podatności” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "C": "Obsługiwany obraz bazowy, skan z wynikami",
+        "D": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zero też do walidacji.",
+      "code": "Skaner nie rozpoznał systemu."
+    },
+    {
+      "question": "W panelu jest pip i setuptools z CVE — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Narzędzia budowania w obrazie produkcyjnym",
+        "B": "Różne źródła danych i reguły dopasowania",
+        "C": "Nagłówki jądra w obrazie kontenera",
+        "D": "Dopasowanie po CPE wersji upstream"
+      },
+      "correct": "A",
+      "explanation": "Mniej narzędzi.",
+      "code": "Nie są importowane przez usługę."
+    },
+    {
+      "question": "W panelu jest pip i setuptools z CVE — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dane dystrybucji i wersja gałęzi",
+        "B": "python -X importtime",
+        "C": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "D": "Liczba wierszy na pakiet"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Mniej narzędzi.",
+      "code": "Nie są importowane przez usługę."
+    },
+    {
+      "question": "W panelu jest pip i setuptools z CVE — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "B": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "C": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "D": "Obraz wieloetapowy bez pip w warstwie końcowej"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Mniej narzędzi.",
+      "code": "Nie są importowane przez usługę."
+    },
+    {
+      "question": "Front wystawiony, panel tylko z VPN — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różna ekspozycja tego samego błędu",
+        "B": "Dopasowanie po CPE wersji upstream",
+        "C": "Nagłówki jądra w obrazie kontenera",
+        "D": "Różne źródła danych i reguły dopasowania"
+      },
+      "correct": "A",
+      "explanation": "Kontekst.",
+      "code": "Ta sama CVE w obu."
+    },
+    {
+      "question": "Front wystawiony, panel tylko z VPN — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "B": "Ścieżka sieciowa do usługi",
+        "C": "Dane dystrybucji i wersja gałęzi",
+        "D": "Liczba wierszy na pakiet"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontekst.",
+      "code": "Ta sama CVE w obu."
+    },
+    {
+      "question": "Front wystawiony, panel tylko z VPN — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "B": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "C": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "D": "Front wcześniej, panel w terminie SLA"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontekst.",
+      "code": "Ta sama CVE w obu."
+    },
+    {
+      "question": "Dwa obrazy z tej samej bazy, 300 zgłoszeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne źródła danych i reguły dopasowania",
+        "B": "Nagłówki jądra w obrazie kontenera",
+        "C": "Brak grupowania po obrazie bazowym",
+        "D": "Dopasowanie po CPE wersji upstream"
+      },
+      "correct": "C",
+      "explanation": "Naprawa u źródła.",
+      "code": "Każde osobno w Jira."
+    },
+    {
+      "question": "Dwa obrazy z tej samej bazy, 300 zgłoszeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Warstwy obrazu",
+        "B": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "C": "Liczba wierszy na pakiet",
+        "D": "Dane dystrybucji i wersja gałęzi"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Naprawa u źródła.",
+      "code": "Każde osobno w Jira."
+    },
+    {
+      "question": "Dwa obrazy z tej samej bazy, 300 zgłoszeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "C": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "D": "Jedno zadanie: przebudowa bazy, lista obrazów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Naprawa u źródła.",
+      "code": "Każde osobno w Jira."
+    },
+    {
+      "question": "Skaner zgłasza CVE w bibliotece testowej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne źródła danych i reguły dopasowania",
+        "B": "Dopasowanie po CPE wersji upstream",
+        "C": "Komponent nieobecny w artefakcie",
+        "D": "Nagłówki jądra w obrazie kontenera"
+      },
+      "correct": "C",
+      "explanation": "Artefakt, nie repozytorium.",
+      "code": "Scope test w pom.xml."
+    },
+    {
+      "question": "Skaner zgłasza CVE w bibliotece testowej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dane dystrybucji i wersja gałęzi",
+        "B": "dependency:tree i zawartość JAR",
+        "C": "Porównanie po (pakiet, CVE) i typ dopasowania",
+        "D": "Liczba wierszy na pakiet"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Artefakt, nie repozytorium.",
+      "code": "Scope test w pom.xml."
+    },
+    {
+      "question": "Skaner zgłasza CVE w bibliotece testowej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skan artefaktu, zgłoszenie odrzucone z powodem",
+        "B": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego",
+        "C": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "D": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Artefakt, nie repozytorium.",
+      "code": "Scope test w pom.xml."
+    },
+    {
+      "question": "Lista na tydzień ma 80 pozycji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nagłówki jądra w obrazie kontenera",
+        "B": "Dopasowanie po CPE wersji upstream",
+        "C": "Różne źródła danych i reguły dopasowania",
+        "D": "Brak ograniczenia do możliwości zespołu"
+      },
+      "correct": "D",
+      "explanation": "Priorytet to wybór.",
+      "code": "Nikt jej nie zrealizuje."
+    },
+    {
+      "question": "Lista na tydzień ma 80 pozycji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba wierszy na pakiet",
+        "B": "Liczba napraw na pakiet źródłowy",
+        "C": "Dane dystrybucji i wersja gałęzi",
+        "D": "Porównanie po (pakiet, CVE) i typ dopasowania"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Priorytet to wybór.",
+      "code": "Nikt jej nie zrealizuje."
+    },
+    {
+      "question": "Lista na tydzień ma 80 pozycji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Potwierdzone lub odrzucone z dowodem, aktualizacja do wspieranej wersji",
+        "B": "Zbiory wspólne i rozłączne opisane, decyzja dla każdej grupy",
+        "C": "10 napraw z uzasadnieniem, reszta w kolejce z terminami",
+        "D": "Pakiet usunięty z obrazu albo VEX not_affected, ponowny skan bez niego"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Priorytet to wybór.",
+      "code": "Nikt jej nie zrealizuje."
+    },
+    {
+      "question": "Ile surowych wierszy dały skanery w labie?",
+      "options": {
+        "A": "10",
+        "B": "228",
+        "C": "24 895",
+        "D": "26 476"
+      },
+      "correct": "D",
+      "explanation": "Sześć raportów."
+    },
+    {
+      "question": "Ile par pozostało po deduplikacji?",
+      "options": {
+        "A": "10",
+        "B": "26 476",
+        "C": "24 895",
+        "D": "120"
+      },
+      "correct": "C",
+      "explanation": "Zasób, pakiet, CVE."
+    },
+    {
+      "question": "Jaki pakiet dał najwięcej par?",
+      "options": {
+        "A": "nginx",
+        "B": "linux-libc-dev",
+        "C": "python",
+        "D": "openssl"
+      },
+      "correct": "B",
+      "explanation": "Nagłówki jądra."
+    },
+    {
+      "question": "Ile par dotyczyło pakietów załadowanych w pamięci?",
+      "options": {
+        "A": "228",
+        "B": "24 895",
+        "C": "0",
+        "D": "26 476"
+      },
+      "correct": "A",
+      "explanation": "/proc/*/maps."
+    },
+    {
+      "question": "Ile pozycji ma lista końcowa?",
+      "options": {
+        "A": "120",
+        "B": "1",
+        "C": "228",
+        "D": "10"
+      },
+      "correct": "D",
+      "explanation": "Pakiety źródłowe."
+    },
+    {
+      "question": "Ile par CRITICAL dotyczyło niezaładowanych pakietów?",
+      "options": {
+        "A": "95",
+        "B": "0",
+        "C": "120",
+        "D": "10"
+      },
+      "correct": "A",
+      "explanation": "Waga to nie wszystko."
+    },
+    {
+      "question": "Który skaner zobaczył binarkę pythona?",
+      "options": {
+        "A": "Żaden",
+        "B": "Oba",
+        "C": "Grype",
+        "D": "Trivy"
+      },
+      "correct": "C",
+      "explanation": "CPE."
+    },
+    {
+      "question": "Ile par Grype dał tylko z dopasowania CPE?",
+      "options": {
+        "A": "120",
+        "B": "231",
+        "C": "10",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "Do weryfikacji."
+    },
+    {
+      "question": "Co oznacza pakiet źródłowy?",
+      "options": {
+        "A": "Kod Javy",
+        "B": "Plik Dockerfile",
+        "C": "Repozytorium Git",
+        "D": "Jedną naprawę dla kilku pakietów binarnych"
+      },
+      "correct": "D",
+      "explanation": "openssl → libssl3, libcrypto3."
+    },
+    {
+      "question": "Co sprawdza /proc/PID/maps?",
+      "options": {
+        "A": "Pliki zmapowane w pamięci procesu",
+        "B": "Zmienne",
+        "C": "Porty",
+        "D": "Logi"
+      },
+      "correct": "A",
+      "explanation": "Biblioteki .so."
+    },
+    {
+      "question": "Do czego służy python -X importtime?",
+      "options": {
+        "A": "Test sieci",
+        "B": "Lista zaimportowanych modułów",
+        "C": "Profil CPU",
+        "D": "Wersja Pythona"
+      },
+      "correct": "B",
+      "explanation": "Walidacja."
+    },
+    {
+      "question": "Co zapisuje VEX not_affected?",
+      "options": {
+        "A": "Konfigurację",
+        "B": "Łatkę",
+        "C": "Decyzję, że CVE nie dotyczy produktu",
+        "D": "Hasło"
+      },
+      "correct": "C",
+      "explanation": "Z uzasadnieniem."
+    },
+    {
+      "question": "Jaki alias ma Debian dla ogłoszeń LTS?",
+      "options": {
+        "A": "GHSA",
+        "B": "ALAS",
+        "C": "DLA",
+        "D": "RHSA"
+      },
+      "correct": "C",
+      "explanation": "Debian LTS Advisory."
+    },
+    {
+      "question": "Co jest mniej pewne niż dane dystrybucji?",
+      "options": {
+        "A": "Status fixed",
+        "B": "Dopasowanie po CPE",
+        "C": "Changelog",
+        "D": "Wersja pakietu"
+      },
+      "correct": "B",
+      "explanation": "Nazwa i wersja."
+    },
+    {
+      "question": "Co zamyka wiele zgłoszeń w obrazie naraz?",
+      "options": {
+        "A": "Zmiana tagu",
+        "B": "Usunięcie skanera",
+        "C": "Ukrycie raportu",
+        "D": "Przebudowa na aktualnej bazie"
+      },
+      "correct": "D",
+      "explanation": "Naprawa u źródła."
+    },
+    {
+      "question": "Który wynik jest fałszywym negatywem?",
+      "options": {
+        "A": "Podatność, której skaner nie zgłosił",
+        "B": "Alias",
+        "C": "Zgłoszenie bez podatności",
+        "D": "Duplikat"
+      },
+      "correct": "A",
+      "explanation": "FN."
+    },
+    {
+      "question": "Kiedy „niezaładowany” nie wystarcza do zamknięcia?",
+      "options": {
+        "A": "Gdy kod ładuje się przy rzadkiej ścieżce",
+        "B": "Nigdy",
+        "C": "Zawsze",
+        "D": "Gdy jest LOW"
+      },
+      "correct": "A",
+      "explanation": "Pomiar to próbka."
+    },
+    {
+      "question": "Czym grupować wyniki z wielu obrazów?",
+      "options": {
+        "A": "Nazwą skanera",
+        "B": "Kolorem",
+        "C": "Obrazem bazowym i pakietem źródłowym",
+        "D": "Datą skanu"
+      },
+      "correct": "C",
+      "explanation": "Jedna naprawa."
+    },
+    {
+      "question": "Co jest walidacją znaleziska?",
+      "options": {
+        "A": "Usunięcie wiersza",
+        "B": "Potwierdzenie wersji, obecności i użycia",
+        "C": "Zmiana wagi",
+        "D": "Wysłanie e-mail"
+      },
+      "correct": "B",
+      "explanation": "Dowód."
+    },
+    {
+      "question": "Która domena CySA+ V4 obejmuje analizę wyników skanów?",
+      "options": {
+        "A": "D3",
+        "B": "D1",
+        "C": "D4",
+        "D": "D2 Vulnerability Management"
+      },
+      "correct": "D",
+      "explanation": "Zarządzanie podatnościami."
+    },
+    {
+      "question": "Czy podawać kierownictwu liczbę surowych wierszy?",
+      "options": {
+        "A": "Tylko w PDF",
+        "B": "Tak, jako KPI",
+        "C": "Tak, zawsze",
+        "D": "Nie, zależy od skanerów, nie od ryzyka"
+      },
+      "correct": "D",
+      "explanation": "Mylące.",
+      "code": "Na podstawie lejka zaproponuj, co raportować kierownictwu, a co zespołowi:\n\nsurowe wiersze z 6 skanów                   26 476         –\npo deduplikacji (zasób, pakiet, CVE)        24 895    12 377\nz dostępną poprawką                         22 198    11 191\npakiet załadowany w działającym procesie       228       166\n…i waga HIGH lub CRITICAL                      106        70"
+    },
+    {
+      "question": "Co jest dobrą jednostką pracy?",
+      "options": {
+        "A": "Naprawa pakietu źródłowego lub obrazu",
+        "B": "Pojedyncza CVE",
+        "C": "Skaner",
+        "D": "Wiersz raportu"
+      },
+      "correct": "A",
+      "explanation": "Zadanie.",
+      "code": "Na podstawie lejka zaproponuj, co raportować kierownictwu, a co zespołowi:\n\nsurowe wiersze z 6 skanów                   26 476         –\npo deduplikacji (zasób, pakiet, CVE)        24 895    12 377\nz dostępną poprawką                         22 198    11 191\npakiet załadowany w działającym procesie       228       166\n…i waga HIGH lub CRITICAL                      106        70"
+    },
+    {
+      "question": "Czyje jądro wykonuje kod w kontenerze?",
+      "options": {
+        "A": "Jądro w obrazie",
+        "B": "Jądro hosta",
+        "C": "Jądro z linux-libc-dev",
+        "D": "Żadne"
+      },
+      "correct": "B",
+      "explanation": "Kontenery dzielą jądro.",
+      "code": "W obrazie cache Trivy zgłosił 11 589 par dla linux-libc-dev, Grype 0. Kto ma rację i co zrobić?"
+    },
+    {
+      "question": "Jaka naprawa jest trwała?",
+      "options": {
+        "A": "Zmiana wagi",
+        "B": "Wyłączenie Trivy",
+        "C": "Usunięcie pakietu z obrazu",
+        "D": "Filtr w raporcie"
+      },
+      "correct": "C",
+      "explanation": "Źródło problemu.",
+      "code": "W obrazie cache Trivy zgłosił 11 589 par dla linux-libc-dev, Grype 0. Kto ma rację i co zrobić?"
+    },
+    {
+      "question": "Które kryterium było pierwsze?",
+      "options": {
+        "A": "Data CVE",
+        "B": "Pakiet załadowany w działającym procesie",
+        "C": "Nazwa",
+        "D": "Waga"
+      },
+      "correct": "B",
+      "explanation": "Użycie.",
+      "code": "Lista końcowa:\n\n#  zasób  pakiet źródłowy  wersja            przykładowa CVE   waga      poprawka           skaner  CVE w źródle\n1  front  openssl          3.1.4-r5          CVE-2024-4741     CRITICAL  3.1.6-r0           oba     7\n2  front  musl             1.2.4-r2          CVE-2025-26519    HIGH      1.2.4-r3           oba     3\n3  front  busybox          1.36.1-r5         CVE-2023-42363    MEDIUM    1.36.1-r7          oba     7\n4  panel  openssl          3.0.9-1           CVE-2024-4741     CRITICAL  3.0.14-1~deb12u1   oba     59\n5  cache  glibc            2.36-9            CVE-2023-4911     HIGH      2.36-9+deb12u3     oba     54\n6  panel  glibc            2.36-9+deb12u1    CVE-2023-4911     HIGH      2.36-9+deb12u3     oba     54\n7  panel  xz-utils         5.4.1-0.2         CVE-2025-31115    HIGH      5.4.1-1            oba     7\n8  panel  zlib             1:1.2.13.dfsg-1   CVE-2026-85091    HIGH      1:1.2.13.dfsg-1+de oba     3\n9  panel  bzip2            1.0.8-5+b1        CVE-2026-42250    MEDIUM    brak               oba     1\n10 panel  python           3.10.12           CVE-2025-4517     CRITICAL  3.10.18            grype   80\n\nUzasadnij pozycję 1 i ostatnią."
+    },
+    {
+      "question": "Co dojdzie w 22/08?",
+      "options": {
+        "A": "EPSS i KEV",
+        "B": "Kolor",
+        "C": "Rozmiar obrazu",
+        "D": "Nazwa skanera"
+      },
+      "correct": "A",
+      "explanation": "Prawdopodobieństwo i wykorzystanie.",
+      "code": "Lista końcowa:\n\n#  zasób  pakiet źródłowy  wersja            przykładowa CVE   waga      poprawka           skaner  CVE w źródle\n1  front  openssl          3.1.4-r5          CVE-2024-4741     CRITICAL  3.1.6-r0           oba     7\n2  front  musl             1.2.4-r2          CVE-2025-26519    HIGH      1.2.4-r3           oba     3\n3  front  busybox          1.36.1-r5         CVE-2023-42363    MEDIUM    1.36.1-r7          oba     7\n4  panel  openssl          3.0.9-1           CVE-2024-4741     CRITICAL  3.0.14-1~deb12u1   oba     59\n5  cache  glibc            2.36-9            CVE-2023-4911     HIGH      2.36-9+deb12u3     oba     54\n6  panel  glibc            2.36-9+deb12u1    CVE-2023-4911     HIGH      2.36-9+deb12u3     oba     54\n7  panel  xz-utils         5.4.1-0.2         CVE-2025-31115    HIGH      5.4.1-1            oba     7\n8  panel  zlib             1:1.2.13.dfsg-1   CVE-2026-85091    HIGH      1:1.2.13.dfsg-1+de oba     3\n9  panel  bzip2            1.0.8-5+b1        CVE-2026-42250    MEDIUM    brak               oba     1\n10 panel  python           3.10.12           CVE-2025-4517     CRITICAL  3.10.18            grype   80\n\nUzasadnij pozycję 1 i ostatnią."
+    },
+    {
+      "question": "Dlaczego Trivy nie widział binarki?",
+      "options": {
+        "A": "Grype go ukrył",
+        "B": "Trivy nie zna Pythona",
+        "C": "Obraz był pusty",
+        "D": "Python jest poza menedżerem pakietów"
+      },
+      "correct": "D",
+      "explanation": "/usr/local.",
+      "code": "Binarka pythona 3.10.12 w panelu ma 80 par tylko w Grype (dopasowanie cpe-match), w tym 3 CRITICAL. Zwaliduj i zdecyduj."
+    },
+    {
+      "question": "Jaki to wynik po walidacji?",
+      "options": {
+        "A": "Fałszywy pozytyw",
+        "B": "Fałszywy negatyw",
+        "C": "Prawdziwy pozytyw",
+        "D": "Duplikat"
+      },
+      "correct": "C",
+      "explanation": "Wersja potwierdzona.",
+      "code": "Binarka pythona 3.10.12 w panelu ma 80 par tylko w Grype (dopasowanie cpe-match), w tym 3 CRITICAL. Zwaliduj i zdecyduj."
+    },
+    {
+      "question": "Co porównuje lab?",
+      "options": {
+        "A": "Hasła z bazą",
+        "B": "Pliki pakietu z plikami w /proc/*/maps",
+        "C": "Porty z CVE",
+        "D": "Logi z wagą"
+      },
+      "correct": "B",
+      "explanation": "Pamięć procesów.",
+      "code": "Opisz, jak lab sprawdza „załadowanie” pakietu, i podaj dwie sytuacje, w których ta metoda się myli."
+    },
+    {
+      "question": "Kiedy metoda da FN?",
+      "options": {
+        "A": "Gdy pakiet jest duży",
+        "B": "Gdy jest Alpine",
+        "C": "Gdy biblioteka ładuje się później",
+        "D": "Nigdy"
+      },
+      "correct": "C",
+      "explanation": "Moment pomiaru.",
+      "code": "Opisz, jak lab sprawdza „załadowanie” pakietu, i podaj dwie sytuacje, w których ta metoda się myli."
+    },
+    {
+      "question": "Ile procent mniej zadań?",
+      "options": {
+        "A": "58%",
+        "B": "0%",
+        "C": "100%",
+        "D": "42%"
+      },
+      "correct": "D",
+      "explanation": "Różnica przez liczbę pakietów binarnych.",
+      "code": "Policz efekt grupowania: 115 par (zasób, pakiet binarny) z poprawką to 67 par (zasób, pakiet źródłowy). O ile procent mniej zadań?"
+    },
+    {
+      "question": "Ile zadań przy przebudowie każdego obrazu?",
+      "options": {
+        "A": "3",
+        "B": "115",
+        "C": "10",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Po jednym na zasób.",
+      "code": "Policz efekt grupowania: 115 par (zasób, pakiet binarny) z poprawką to 67 par (zasób, pakiet źródłowy). O ile procent mniej zadań?"
+    },
+    {
+      "question": "Którego komponentu dotyczy CVE?",
+      "options": {
+        "A": "libz.so",
+        "B": "minizip",
+        "C": "nginx",
+        "D": "glibc"
+      },
+      "correct": "B",
+      "explanation": "contrib zlib.",
+      "code": "CRITICAL CVE-2023-45853 w zlib1g zgłosił tylko Trivy, bez poprawki w Debianie. Zwaliduj i zapisz decyzję."
+    },
+    {
+      "question": "Jakie uzasadnienie VEX?",
+      "options": {
+        "A": "fixed",
+        "B": "will_not_fix",
+        "C": "affected",
+        "D": "component_not_present"
+      },
+      "correct": "D",
+      "explanation": "Brak komponentu.",
+      "code": "CRITICAL CVE-2023-45853 w zlib1g zgłosił tylko Trivy, bez poprawki w Debianie. Zwaliduj i zapisz decyzję."
+    },
+    {
+      "question": "Co dowodzi wykonania?",
+      "options": {
+        "A": "Komentarz",
+        "B": "Upływ terminu",
+        "C": "Ponowny skan i test funkcji",
+        "D": "Zamknięcie ticketu"
+      },
+      "correct": "C",
+      "explanation": "Weryfikacja.",
+      "code": "Zaprojektuj format zgłoszenia jednej naprawy z listy (pola i przykład dla openssl we froncie)."
+    },
+    {
+      "question": "Dlaczego podawać skrót obrazu?",
+      "options": {
+        "A": "Jednoznacznie wskazuje sprawdzaną wersję",
+        "B": "Dla skanera DNS",
+        "C": "Dla wyglądu",
+        "D": "Bez powodu"
+      },
+      "correct": "A",
+      "explanation": "Tag się zmienia.",
+      "code": "Zaprojektuj format zgłoszenia jednej naprawy z listy (pola i przykład dla openssl we froncie)."
+    },
+    {
+      "question": "Które trafienie nie powinno blokować?",
+      "options": {
+        "A": "HIGH z poprawką w obu skanerach",
+        "B": "KEV z poprawką",
+        "C": "CRITICAL z poprawką",
+        "D": "Tylko CPE bez potwierdzenia"
+      },
+      "correct": "D",
+      "explanation": "Do walidacji.",
+      "code": "Ułóż regułę bramki CI dla obrazów, która nie zablokuje zespołu szumem z tego labu."
+    },
+    {
+      "question": "Jaka reguła usuwa szum u źródła?",
+      "options": {
+        "A": "Filtr LOW",
+        "B": "Zakaz narzędzi budowania w obrazie końcowym",
+        "C": "Wyłączenie Trivy",
+        "D": "Większy timeout"
+      },
+      "correct": "B",
+      "explanation": "Mniej pakietów.",
+      "code": "Ułóż regułę bramki CI dla obrazów, która nie zablokuje zespołu szumem z tego labu."
+    },
+    {
+      "question": "Co musi mieć odrzucona pozycja?",
+      "options": {
+        "A": "Kolor",
+        "B": "Wagę LOW",
+        "C": "VEX z uzasadnieniem i terminem",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "Decyzja.",
+      "code": "Przygotuj kryteria odbioru procesu triage (8 punktów, mierzalne)."
+    },
+    {
+      "question": "Jaki odsetek zamknięć bez ponownego skanu jest akceptowalny?",
+      "options": {
+        "A": "0",
+        "B": "10%",
+        "C": "50%",
+        "D": "100%"
+      },
+      "correct": "A",
+      "explanation": "Dowód.",
+      "code": "Przygotuj kryteria odbioru procesu triage (8 punktów, mierzalne)."
+    }
+  ]
 }
