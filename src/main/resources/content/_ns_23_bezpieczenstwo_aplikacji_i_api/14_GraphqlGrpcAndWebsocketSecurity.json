@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Trzy protokoły, te same błędy w nowym przebraniu",
+      "body": "GraphQL, gRPC i WebSocket omijają część zabezpieczeń zbudowanych dla REST: jeden endpoint /graphql zamiast wielu ścieżek, binarne wywołania HTTP/2 zamiast JSON, długotrwałe połączenie zamiast pojedynczych żądań. Lab ma aplikację Spring Boot 3.4.4 z Spring for GraphQL i WebSocket oraz usługę grpc-java 1.86 na Netty. Wersja „działa” nie przechodzi 11 kontroli: introspekcja ujawnia schemat (15 typów), zapytanie o głębokości 18 zwraca 14318 B, pole email cudzego klienta jest widoczne, 51 prób hasła mieści się w jednym żądaniu dzięki aliasom (ostatnia trafia), WebSocket przyjmuje połączenie z obcej strony bez tokenu i oddaje cudze zamówienia, a gRPC działa bez TLS, bez tokenu, oddaje cudze zamówienie i przyjmuje 3 MB. Wersja zabezpieczona: limity głębokości i złożoności, autoryzacja pola, jedna próba logowania na żądanie, Origin i token przy handshake, autoryzacja każdej wiadomości, mTLS z CA labu, interceptor i limit 64 KiB — 11 z 11, funkcje działają.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Ryzyka specyficzne dla protokołów",
+      "body": "GraphQL: klient sam układa zapytanie — głębokie zagnieżdżenia i szerokie listy (DoS), aliasy i batching (wiele operacji w jednym żądaniu omija limity per żądanie), introspekcja (mapa całego API), autoryzacja musi być na poziomie pól i obiektów (resolverów), a nie endpointu; sugestie pól („Did you mean…”) też ujawniają schemat.\ngRPC: HTTP/2 + Protocol Buffers; często traktowany jako „wewnętrzny”, więc bez TLS i uwierzytelnienia; brak kontroli w interceptorach; duże wiadomości i strumienie (DoS); reflection service ujawnia usługi (odpowiednik introspekcji); błędy Status z opisami wewnętrznymi.\nWebSocket: uwierzytelnienie tylko przy handshake (HTTP Upgrade), potem długie połączenie; przeglądarka wysyła ciasteczka do ws:// z każdej strony — Cross-Site WebSocket Hijacking (CSWSH), jeśli serwer nie sprawdza Origin; autoryzacja każdej wiadomości/subskrypcji (STOMP destinations); limity wiadomości i liczby połączeń; ws:// bez TLS.\nWspólne: API1/API5 (autoryzacja obiektu i funkcji), API4 (zasoby), API8 (konfiguracja), A01, A02, A05.",
+      "code": null,
+      "image": "netsec/ns23-14-1.svg",
+      "imageAlt": "Te same błędy, nowe protokoły. GraphQL: zapytanie od klienta: głębokość, aliasy: autoryzacja pól. gRPC: „wewnętrzny”: bez TLS i tokenu: duże wiadomości. WebSocket: długie połączenie: CSWSH (Origin): autoryzacja wiadomości. Autoryzacja obiektu i limity zasobów obowiązują w każdym protokole."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Bufet, telefon wewnętrzny i otwarta linia",
+      "body": "GraphQL to bufet zamiast menu: klient sam nakłada — trzeba ograniczyć wielkość talerza (głębokość, złożoność) i liczbę dokładek w jednym podejściu (aliasy), a niektóre dania podawać tylko uprawnionym (autoryzacja pól). gRPC to wewnętrzna linia telefoniczna między działami — „przecież to wewnętrzne”, ale kabel biegnie przez wspólny korytarz: potrzebna identyfikacja obu stron (mTLS) i sprawdzenie, czy rozmówca ma prawo pytać o ten temat (interceptor). WebSocket to otwarta linia: raz zestawiona trwa godzinami, więc przy zestawieniu trzeba sprawdzić, kto dzwoni i skąd (token, Origin), a potem każdą prośbę osobno.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: 14 kontroli w trzech protokołach",
+      "body": "K0, W0, G0 to funkcje, które muszą działać w obu wersjach; pozostałe to kontrole bezpieczeństwa.\n\nid  kontrola                                                 przed                                     po\nK0  GraphQL: klient czyta własne zamówienia                  {\"data\":{\"customer\":{\"name\":\"Alice\",\"ord  {\"data\":{\"customer\":{\"name\":\"Alice\",\"orders\":[\nW0  WebSocket: klient subskrybuje własne zamówienia          połączono, odpowiedź: zamowienia 1: [10,  połączono, odpowiedź: zamowienia 1: [10, 11]\nG0  gRPC: klient z certyfikatem i tokenem czyta swoje zamów  OK: zamowienie 10 (2 B)                   OK: zamowienie 10 (2 B)\nQ1  introspekcja schematu wyłączona                          schemat ujawniony: 15 typów               odrzucona\nQ2  zapytanie o głębokości 18 odrzucone                      wykonane, 14318 B odpowiedzi              odrzucone: limit głębokości\nQ3  pole email cudzego klienta niedostępne                   zwrócono bob@example.test                 email = null\nQ4  51 prób hasła w jednym żądaniu (aliasy) zablokowane      sprawdzone hasła w jednym żądaniu: 51, t  sprawdzone hasła w jednym żądaniu: 1\nW1  WebSocket z obcego Origin bez tokenu odrzucony           połączono, odpowiedź: zamowienia 2: [12]  odrzucono: HTTP 401\nW2  subskrypcja cudzych zamówień odrzucona                   połączono, odpowiedź: zamowienia 2: [12]  połączono, odpowiedź: odmowa\nG1  gRPC bez TLS i bez tokenu odrzucone                      OK: zamowienie 12 (2 B)                   UNAVAILABLE: Network closed for unknown reason\nG2  TLS bez certyfikatu klienta odrzucony (mTLS)             OK: zamowienie 12 (2 B)                   UNAVAILABLE: ssl exception\nG3  certyfikat spoza CA labu odrzucony                       OK: zamowienie 12 (2 B)                   UNAVAILABLE: ssl exception\nG4  cudze zamówienie (user1 → 12) odrzucone                  OK: zamowienie 12 (2 B)                   PERMISSION_DENIED: nie Twoje zamówienie\nG5  wiadomość 3 MB odrzucona (limit)                         OK: zamowienie duze (3000000 B)           RESOURCE_EXHAUSTED: gRPC message exceeds maxim",
+      "code": null,
+      "image": "netsec/ns23-14-2.svg",
+      "imageAlt": "Lab: 11 kontroli przed i po. GraphQL przed: schemat: 15 typów: 18 poziomów, cudzy email: 51 haseł w 1 żądaniu. WS i gRPC przed: obcy Origin: połączono: gRPC bez TLS i tokenu: cudze zamówienia, 3 MB. Po zabezpieczeniu: 0 z 11 naruszeń: funkcje działają: K0, W0, G0: OK. Wersja „działa” przeszła testy funkcjonalne — i żadnej kontroli bezpieczeństwa."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "GraphQL: limity i autoryzacja pola",
+      "body": "Spring for GraphQL + instrumentacje graphql-java.",
+      "code": "@Bean MaxQueryDepthInstrumentation depth() { return new MaxQueryDepthInstrumentation(6); }\n@Bean MaxQueryComplexityInstrumentation complexity() { return new MaxQueryComplexityInstrumentation(60); }\n\n# application.properties (produkcja)\nspring.graphql.schema.introspection.enabled=false\n\n@SchemaMapping                                  // autoryzacja pola, nie tylko endpointu\npublic String email(Customer c, GraphQLContext ctx) {\n    String u = ctx.get(\"user\");\n    return (owner(c, u) || admin(u)) ? c.email() : null;\n}\n\n// aliasy: p0: login(…) p1: login(…) … p50: login(…) w jednym żądaniu\n// lab przed: sprawdzone hasła w jednym żądaniu: 51, trafione hasło p50\n// po (licznik w GraphQLContext, 1 próba na żądanie): sprawdzone hasła w jednym żądaniu: 1"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "gRPC: mTLS i interceptor",
+      "body": "grpc-java na Netty: certyfikat serwera i klienta od CA labu (keytool), wymagany certyfikat klienta, token sprawdzany w interceptorze, właściciel w usłudze, limit wiadomości.",
+      "code": "NettyServerBuilder.forPort(port)\n    .sslContext(GrpcSslContexts.configure(SslContextBuilder.forServer(serverKeys))\n        .trustManager(labCa).clientAuth(ClientAuth.REQUIRE).build())     // mTLS\n    .maxInboundMessageSize(64 * 1024)\n    .addService(ServerInterceptors.intercept(svc, (call, headers, next) -> {\n        String t = headers.get(AUTH);\n        if (t == null || !t.startsWith(\"Bearer \")) { call.close(Status.UNAUTHENTICATED, new Metadata()); return …; }\n        return Contexts.interceptCall(Context.current().withValue(USER, subject(t)), call, headers, next);\n    }));\n\n// lab po zabezpieczeniu:\n// bez TLS: UNAVAILABLE: Network closed for unknown reason\n// TLS bez certyfikatu klienta: UNAVAILABLE: ssl exception; obcy certyfikat: UNAVAILABLE: ssl exception\n// cudze zamówienie: PERMISSION_DENIED: nie Twoje zamówienie\n// 3 MB: RESOURCE_EXHAUSTED: gRPC message exceeds maximum size 65536: 3000000",
+      "image": "netsec/ns23-14-4.svg",
+      "imageAlt": "gRPC: warstwy ochrony. mTLS: certyfikat serwera: certyfikat klienta: CA organizacji. Interceptor: token Bearer: użytkownik w Context: UNAUTHENTICATED. Usługa: właściciel obiektu: PERMISSION_DENIED: limit 64 KiB, deadline. „Wewnętrzny” nie znaczy „zaufany” — SSRF i ruch boczny docierają do sieci wewnętrznej."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Zabezpieczanie GraphQL, gRPC i WebSocket",
+      "body": "GraphQL: 1) introspekcja i sugestie pól wyłączone w produkcji; 2) limit głębokości (5–10), złożoności/kosztu (koszt pól z listami × rozmiar strony), liczby aliasów i operacji w żądaniu; 3) autoryzacja w resolverach (obiekt, pole), DataLoader z filtrowaniem po użytkowniku; 4) limity czasu wykonania; 5) persisted queries (allow-lista zapytań) dla klientów własnych; 6) maskowanie błędów.\ngRPC: 1) TLS zawsze, mTLS między usługami (lub siatka usług — Istio/Linkerd); 2) interceptor uwierzytelnienia i autoryzacji metod; 3) właściciel obiektu w usłudze; 4) maxInboundMessageSize, deadline’y, limity strumieni; 5) reflection tylko w dev; 6) Status bez szczegółów wewnętrznych.\nWebSocket: 1) wss:// (TLS); 2) handshake: uwierzytelnienie (token/sesja) i dozwolone Origin; 3) autoryzacja każdej wiadomości/subskrypcji; 4) limity rozmiaru wiadomości, liczby połączeń na użytkownika, czasu bezczynności; 5) wygasanie sesji także dla otwartych połączeń; 6) walidacja treści wiadomości jak w REST.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Złożoność zapytań GraphQL",
+      "body": "Głębokość: liczba poziomów zagnieżdżenia (customer → orders → customer → …). Cykliczne relacje w schemacie (Customer.orders, Order.customer) pozwalają na dowolną głębokość — w labie 18 poziomów dało 14318 B odpowiedzi z kilkudziesięciu bajtów zapytania; przy listach rośnie wykładniczo.\nZłożoność (koszt): suma kosztów pól; pola z listami mnożone przez oczekiwany rozmiar (first/limit); MaxQueryComplexityInstrumentation liczy domyślnie 1 na pole — dla list lepiej własna FieldComplexityCalculator.\nAliasy: ta sama operacja wielokrotnie w jednym żądaniu (p0: login, p1: login…) — omija limity tempa liczone na żądanie HTTP (23/13); limit aliasów lub licznik operacji wrażliwych w kontekście.\nBatching: tablica wielu operacji w jednym żądaniu HTTP (niektóre serwery) — ten sam problem.\nPersisted queries: klient wysyła identyfikator zapytania zarejestrowanego przy budowie — serwer odrzuca zapytania spoza listy (najsilniejsza kontrola dla aplikacji własnych).\nIntrospekcja: w Spring Boot spring.graphql.schema.introspection.enabled; w labie ustawienie okazało się globalne dla JVM (graphql-java Introspection.enabledJvmWide) — testy obu wersji musiały działać w osobnych JVM.",
+      "code": null,
+      "image": "netsec/ns23-14-3.svg",
+      "imageAlt": "Złożoność zapytań GraphQL. Głębokość: cykle w schemacie: Customer → Order →: Customer → …. Koszt: pola × rozmiar list: własny kalkulator: limit first. Liczba operacji: aliasy, batching: licznik w kontekście: persisted queries. Limity per żądanie HTTP nie wystarczą — jedno żądanie mieści wiele operacji."
+    },
+    {
+      "type": "USAGE",
+      "heading": "WebSocket w Spring: CSWSH i STOMP",
+      "body": "Cross-Site WebSocket Hijacking: strona atakującego otwiera new WebSocket(\"wss://sklep.test/ws\") — przeglądarka dołącza ciasteczka sesji ofiary. Jeśli serwer nie sprawdza Origin i opiera się na ciasteczku, atakujący dostaje kanał z uprawnieniami ofiary (w labie: połączono, odpowiedź: zamowienia 2: [12]).\nObrona: setAllowedOrigins (dokładna lista) przy rejestracji handlera, uwierzytelnienie przy handshake (token w nagłówku/subprotokole lub sesja + sprawdzenie Origin), w labie: odrzucono: HTTP 401.\nSTOMP (spring-messaging): autoryzacja destination w Spring Security (AuthorizationManager<Message<?>> — messageMatchers dla /app/** i /topic/**), CSRF token w ramce CONNECT (domyślnie w Spring Security dla STOMP), @PreAuthorize na @MessageMapping, filtrowanie subskrypcji do /user/queue (wiadomości tylko dla danego użytkownika).\nLimity: WebSocketTransportRegistration (setMessageSizeLimit, setSendTimeLimit, setSendBufferSizeLimit), limit połączeń na użytkownika.\nEgzaminy: Security+ SY0-801 (API security, protocols), CySA+ (analiza ataków aplikacyjnych), OWASP API Security Top 10.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "„/graphql jest za uwierzytelnieniem, więc jest bezpiecznie”: autoryzacja endpointu nie chroni pól ani obiektów (Q3: email cudzego klienta).\nLimit tempa na żądanie HTTP przy GraphQL: 51 prób hasła w jednym żądaniu (Q4).\nWyłączona introspekcja jako jedyna ochrona: schemat da się odtworzyć z sugestii i zapytań klienta; limity i autoryzacja i tak są potrzebne.\nZastąpienie GraphQLContext w interceptorze (graphQLContext(Map)) zamiast dodania wartości — w labie usuwało ustawienia frameworka (pierwsza wersja testu: introspekcja „wyłączona” w obu trybach).\ngRPC „wewnętrzny”, więc bez TLS: każdy w sieci (lub przez SSRF — 23/07) wywołuje metody i podsłuchuje (G1).\nTLS bez wymaganego certyfikatu klienta: szyfruje, ale nie identyfikuje klienta (G2).\nZaufanie do każdego certyfikatu (InsecureTrustManagerFactory „do testów”) zostawione w kodzie.\nWebSocket z Origin „*” i uwierzytelnieniem ciasteczkiem: CSWSH.\nAutoryzacja tylko przy handshake: subskrypcja cudzych danych po zestawieniu połączenia (W2).\nDomyślne 4 MiB wiadomości gRPC i brak deadline’ów: zasoby serwera na łasce klienta (G5).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Spring for GraphQL: @SchemaMapping z autoryzacją lub @PreAuthorize na kontrolerach GraphQL (Spring Security z @EnableMethodSecurity), BatchMapping/DataLoader z filtrowaniem po użytkowniku, GraphQlSourceBuilderCustomizer do instrumentacji, spring.graphql.schema.introspection.enabled=false, maskowanie błędów przez DataFetcherExceptionResolver.\ngrpc-java: interceptory (ServerInterceptor) dla uwierzytelnienia; Spring gRPC (projekt spring-grpc) lub grpc-spring-boot-starter integrują Spring Security; mTLS przez GrpcSslContexts; deadline’y po stronie klienta (withDeadlineAfter) i maxInboundMessageSize po obu stronach; protoc-gen-validate/protovalidate do walidacji wiadomości.\nWebSocket: dla STOMP — @EnableWebSocketSecurity + AuthorizationManager<Message<?>>; dla surowego WebSocket — HandshakeInterceptor (jak w labie) i autoryzacja w handlerze; setAllowedOrigins zamiast setAllowedOriginPatterns(\"*\").\nTesty: GraphQlTester/HttpGraphQlTester, java.net.http.WebSocket z nagłówkiem Origin, grpc-testing (InProcessServer) dla interceptorów + test mTLS z certyfikatami z keytool jak w labie.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracje z wersji „działa”",
+      "body": "Każda odpowiada kontroli z labu.",
+      "code": "spring.graphql.schema.introspection.enabled=true          # Q1\n// brak MaxQueryDepth/Complexity                          # Q2\n@SchemaMapping String email(Customer c) { return c.email(); }        # Q3\n// limit prób logowania tylko na żądanie HTTP              # Q4\n\nregistry.addHandler(handler, \"/ws/orders\").setAllowedOriginPatterns(\"*\");   # W1\nif (msg.startsWith(\"sub:\")) send(ordersOf(msg.substring(4)));             # W2 bez sprawdzenia właściciela\n\nNettyServerBuilder.forPort(9090).addService(svc).build();   # G1–G3: bez TLS, bez mTLS\n// brak interceptora, brak sprawdzenia właściciela          # G4\n// domyślne 4 MiB, brak deadline                           # G5"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Wersja zabezpieczona z labu",
+      "body": "Limity, autoryzacja na właściwym poziomie, uwierzytelnienie kanału.",
+      "code": "spring.graphql.schema.introspection.enabled=false\n@Bean MaxQueryDepthInstrumentation(6); @Bean MaxQueryComplexityInstrumentation(60);\n@SchemaMapping String email(Customer c, GraphQLContext ctx) { return owner(c, ctx) ? c.email() : null; }\nif (ctx.computeIfAbsent(\"loginCount\", …).incrementAndGet() > 1) throw …;   // operacje wrażliwe: 1 na żądanie\n\nregistry.addHandler(handler, \"/ws/orders\").setAllowedOrigins(\"https://sklep.test\")\n        .addInterceptors(tokenHandshakeInterceptor);           // 401 bez tokenu\nif (!owner(id, session.getAttributes().get(\"user\"))) send(\"odmowa\");    // każda wiadomość\n\nNettyServerBuilder.forPort(9090)\n    .sslContext(…forServer(keys).trustManager(ca).clientAuth(REQUIRE)…)\n    .maxInboundMessageSize(64 * 1024)\n    .addService(ServerInterceptors.intercept(svc, authInterceptor));\n// klient: withDeadlineAfter(5, SECONDS)"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "GraphQL wymaga limitów głębokości, złożoności i aliasów, autoryzacji w resolverach (obiekt i pole) i wyłączonej introspekcji w produkcji; gRPC — TLS i mTLS, interceptora uwierzytelnienia, autoryzacji w usłudze, limitów wiadomości i deadline’ów; WebSocket — wss, uwierzytelnienia i sprawdzenia Origin przy handshake (CSWSH) oraz autoryzacji każdej wiadomości. W labie wersja „działa” oblała 11 z 11 kontroli (schemat 15 typów, 18 poziomów, cudzy email, 51 haseł w jednym żądaniu, CSWSH, cudze zamówienia przez WS i gRPC, gRPC bez TLS i 3 MB), zabezpieczona — 0, przy działających funkcjach. A01, A02, API1, API4, API8.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Konkurencja zna całe API — przygotuj analizę i test poprawki.\nIntrospekcja.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Q1.",
+      "solution": "Wniosek: Introspekcja włączona w produkcji.\nSprawdzenie: Zapytanie __schema.\nOdbiór: introspection.enabled=false + limity.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jedno zapytanie zabiera 100% CPU — przygotuj analizę i test poprawki.\nZagnieżdżenie 18 poziomów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Q2.",
+      "solution": "Wniosek: Brak limitu głębokości.\nSprawdzenie: Zapytania z cyklami.\nOdbiór: MaxQueryDepthInstrumentation.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "E-mail innego klienta w odpowiedzi — przygotuj analizę i test poprawki.\nPole email.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Q3.",
+      "solution": "Wniosek: Brak autoryzacji pola.\nSprawdzenie: Resolvery pól wrażliwych.\nOdbiór: Autoryzacja w @SchemaMapping.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zgadywanie hasła 50 razy w jednym żądaniu — przygotuj analizę i test poprawki.\nAliasy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Q4.",
+      "solution": "Wniosek: Limit tempa liczony na żądanie.\nSprawdzenie: Liczba operacji w zapytaniu.\nOdbiór: Licznik operacji w kontekście, limit aliasów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Strona atakującego otwiera WebSocket z sesją ofiary — przygotuj analizę i test poprawki.\nCSWSH.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: W1.",
+      "solution": "Wniosek: Brak sprawdzenia Origin.\nSprawdzenie: Nagłówek Origin przy handshake.\nOdbiór: setAllowedOrigins + token.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Subskrypcja cudzych zamówień — przygotuj analizę i test poprawki.\nsub:2.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: W2.",
+      "solution": "Wniosek: Autoryzacja tylko przy handshake.\nSprawdzenie: Obsługa wiadomości.\nOdbiór: Autoryzacja każdej subskrypcji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ruch gRPC widoczny w sieci — przygotuj analizę i test poprawki.\nBrak TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: G1.",
+      "solution": "Wniosek: gRPC „wewnętrzny” bez szyfrowania.\nSprawdzenie: Konfiguracja serwera.\nOdbiór: TLS zawsze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dowolny klient wywołuje usługę gRPC — przygotuj analizę i test poprawki.\nTLS bez certyfikatu klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: G2.",
+      "solution": "Wniosek: Brak mTLS.\nSprawdzenie: clientAuth.\nOdbiór: ClientAuth.REQUIRE.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Certyfikat z innego CA akceptowany — przygotuj analizę i test poprawki.\nZaufanie do wszystkiego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: G3.",
+      "solution": "Wniosek: Zły trust store.\nSprawdzenie: TrustManager.\nOdbiór: Tylko CA organizacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usługa gRPC zwraca cudze zamówienia — przygotuj analizę i test poprawki.\nBrak sprawdzenia właściciela.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: G4.",
+      "solution": "Wniosek: BOLA w gRPC.\nSprawdzenie: Logika usługi.\nOdbiór: Właściciel z kontekstu interceptora.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiadomość 3 MB przyjęta — przygotuj analizę i test poprawki.\nDomyślne 4 MiB.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: G5.",
+      "solution": "Wniosek: Brak limitu wiadomości.\nSprawdzenie: maxInboundMessageSize.\nOdbiór: 64 KiB lub według potrzeb.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Interceptor GraphQL wyłączył ustawienia frameworka — przygotuj analizę i test poprawki.\ngraphQLContext(Map).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: pułapka.",
+      "solution": "Wniosek: Zastąpienie kontekstu zamiast dodania.\nSprawdzenie: Kod interceptora.\nOdbiór: graphQLContext(c -> c.put(…)).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wywołanie gRPC wisi bez końca — przygotuj analizę i test poprawki.\nBrak deadline.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. A10.",
+      "solution": "Wniosek: Brak limitu czasu po stronie klienta.\nSprawdzenie: CallOptions.\nOdbiór: withDeadlineAfter.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "gRPC reflection w produkcji — przygotuj analizę i test poprawki.\ngrpcurl list.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Odpowiednik introspekcji.",
+      "solution": "Wniosek: Ujawnienie usług.\nSprawdzenie: ProtoReflectionService.\nOdbiór: Tylko w dev.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sesja wygasła, WebSocket nadal działa — przygotuj analizę i test poprawki.\nPołączenie od 8 godzin.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Długie połączenia.",
+      "solution": "Wniosek: Brak wygaszania otwartych połączeń.\nSprawdzenie: Czas życia połączeń.\nOdbiór: Zamknięcie przy wygaśnięciu sesji/tokenu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient GraphQL żąda 10 000 elementów listy — przygotuj analizę i test poprawki.\nfirst: 10000.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Złożoność.",
+      "solution": "Wniosek: Brak limitu kosztu list.\nSprawdzenie: Argumenty paginacji.\nOdbiór: Koszt pola × first, maksymalny first.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Komunikat błędu GraphQL ujawnia SQL — przygotuj analizę i test poprawki.\nWyjątek w resolverze.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 23/11.",
+      "solution": "Wniosek: Błędy bez maskowania.\nSprawdzenie: extensions w odpowiedzi.\nOdbiór: DataFetcherExceptionResolver z ogólnym komunikatem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "STOMP bez autoryzacji destination — przygotuj analizę i test poprawki.\n/topic/admin.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring.",
+      "solution": "Wniosek: Brak reguł dla wiadomości.\nSprawdzenie: Konfiguracja security dla wiadomości.\nOdbiór: AuthorizationManager<Message<?>>.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ws:// w produkcji — przygotuj analizę i test poprawki.\nBez TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. TLS.",
+      "solution": "Wniosek: Nieszyfrowany kanał.\nSprawdzenie: Schemat połączenia.\nOdbiór: wss:// i HSTS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy tylko dla REST — przygotuj analizę i test poprawki.\nGraphQL i gRPC pominięte.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Brak testów protokołów.\nSprawdzenie: Zestaw testów.\nOdbiór: Kontrole jak w labie dla każdego protokołu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zabezpiecz API GraphQL (limity głębokości i kosztu, autoryzacja pól) i usługę gRPC (mTLS + interceptor) — zadanie z planu. Podaj konfigurację i testy na podstawie labu.",
+      "hint": "Q1–Q4, G1–G5.",
+      "solution": "GraphQL: introspection.enabled=false, MaxQueryDepthInstrumentation(6), MaxQueryComplexityInstrumentation(60) (lub własny kalkulator z kosztem list), autoryzacja pola email w @SchemaMapping, licznik operacji wrażliwych w GraphQLContext (1 login na żądanie). gRPC: NettyServerBuilder z GrpcSslContexts (klucz serwera, trust = CA labu, ClientAuth.REQUIRE), maxInboundMessageSize 64 KiB, ServerInterceptor sprawdzający Bearer i ustawiający USER w Context, sprawdzenie właściciela w usłudze; klient z deadline. Testy jak ProtoAuditTest: K0/G0 działają; Q1–Q4 i G1–G5 odrzucone. Wynik labu po zabezpieczeniu: 0 naruszeń."
+    },
+    {
+      "prompt": "Oblicz złożoność zapytania { customer(id:1) { orders { customer { orders { customer { name } } } } } } przy koszcie 1 na pole i wyjaśnij, dlaczego dla list potrzebny jest własny kalkulator.",
+      "hint": "Policz pola; lista mnoży.",
+      "solution": "Pola: customer, orders, customer, orders, customer, name = 6 (przy koszcie 1) — mieści się w limicie 60, głębokość 6. Ale orders to lista: jeśli klient ma 100 zamówień, a każde zamówienie wraca do klienta z kolejnymi 100 zamówieniami, rzeczywista liczba wywołań resolverów to 1 + 100 + 100 + 100×100 + … — rośnie wykładniczo z poziomami list. Domyślny kalkulator (1 na pole) tego nie widzi. Własny FieldComplexityCalculator: koszt pola listy = (koszt dzieci) × (argument first lub domyślny rozmiar, np. 20), maksymalny first = 50; wtedy to zapytanie kosztuje ok. 20 × 20 × … i zostanie odrzucone przy rozsądnym limicie. Dodatkowo usunięcie zbędnych cykli w schemacie (Order.customer tylko jako id)."
+    },
+    {
+      "prompt": "Opisz atak CSWSH na kanał zamówień z labu i dwie niezależne kontrole, które go blokują.",
+      "hint": "Ciasteczka przy ws://, Origin, token.",
+      "solution": "Ofiara zalogowana w sklepie odwiedza stronę atakującego. Skrypt: new WebSocket(\"wss://sklep.test/ws/orders\"); przeglądarka wysyła ciasteczka sesji sklepu (ws nie podlega SOP jak fetch) i nagłówek Origin: https://evil.example. Serwer bez sprawdzenia Origin i z uwierzytelnieniem ciasteczkiem zestawia kanał jako ofiara; skrypt wysyła sub:<id ofiary> i odczytuje zamówienia (w labie W1: połączono, odpowiedź: zamowienia 2: [12]). Kontrole: 1) setAllowedOrigins(https://sklep.test) — handshake z obcego Origin odrzucony; 2) uwierzytelnienie tokenem w nagłówku/subprotokole (nie samym ciasteczkiem) — skrypt atakującego go nie zna; dodatkowo autoryzacja każdej subskrypcji (W2)."
+    },
+    {
+      "prompt": "Zaprojektuj limity dla usługi gRPC przyjmującej strumień zdarzeń z 200 kas sklepowych.",
+      "hint": "Rozmiar, strumienie, deadline, połączenia.",
+      "solution": "maxInboundMessageSize 64 KiB (zdarzenie kasy to kilka KB); maxConcurrentCallsPerConnection 10; flowControlWindow umiarkowany; maxConnectionAge 30 min z grace (rotacja połączeń, odnowienie certyfikatów); keepAliveTime i permitKeepAliveTime (ochrona przed zalewaniem pingami); limit zdarzeń na sekundę na kasę (identyfikacja z certyfikatu mTLS — CN kasy) w interceptorze; deadline po stronie kasy 5 s dla jednostkowych wywołań; walidacja wiadomości (protovalidate); metryki odrzuceń RESOURCE_EXHAUSTED per kasa → alert. mTLS z certyfikatami kas od wewnętrznego CA, krótki czas życia certyfikatów (np. 7 dni, automatyczne odnawianie)."
+    },
+    {
+      "prompt": "Zespół chce wyłączyć tylko introspekcję i uważa GraphQL za zabezpieczony. Wyjaśnij na wynikach labu, dlaczego to za mało.",
+      "hint": "Q2–Q4 nie zależą od introspekcji.",
+      "solution": "Introspekcja (Q1) ujawnia schemat, ale schemat da się poznać z kodu klienta (aplikacja web/mobile wysyła zapytania), z komunikatów „Did you mean…”, z dokumentacji i zgadywania nazw. Pozostałe ataki działają niezależnie: Q2 — zapytanie o głębokości 18 (wykonane, 14318 B odpowiedzi), Q3 — cudzy email (brak autoryzacji pola), Q4 — 51 prób hasła w jednym żądaniu. Zabezpieczenie to limity (głębokość, złożoność, aliasy, czas), autoryzacja w resolverach, limity operacji wrażliwych i najlepiej persisted queries; wyłączona introspekcja to tylko zmniejszenie powierzchni rozpoznania."
+    },
+    {
+      "prompt": "Wygeneruj PKI dla mTLS gRPC narzędziem keytool (CA, serwer, klient) — opisz kroki jak w labie i co sprawdzić.",
+      "hint": "genkeypair, certreq, gencert, importcert.",
+      "solution": "1) CA: keytool -genkeypair -alias ca -keyalg EC -groupname secp256r1 -dname \"CN=Lab gRPC CA\" -ext bc:c -keystore ca.p12; eksport ca.pem; trust.p12 z importcert ca.pem. 2) Serwer: genkeypair (CN=localhost) → certreq → gencert przez CA z -ext SAN=dns:localhost → import ca.pem i srv.pem do srv.p12. 3) Klient: jak serwer, z -ext EKU=clientAuth. 4) Klient obcy (test negatywny): samopodpisany. Sprawdzić: SAN serwera zgodny z nazwą, EKU (serverAuth/clientAuth), ważność (krótka), łańcuch w keystore (klucz + cert + CA). W produkcji: wewnętrzne CA (step-ca, Vault PKI — 17/08) z automatycznym odnawianiem lub siatka usług (SPIFFE/SPIRE) zamiast ręcznego keytool."
+    },
+    {
+      "prompt": "Opisz autoryzację wiadomości STOMP w Spring Security 6 dla kanałów /topic/orders.{id} i /app/orders.cancel.",
+      "hint": "AuthorizationManager<Message<?>>.",
+      "solution": "@EnableWebSocketSecurity; bean AuthorizationManager<Message<?>> z MessageMatcherDelegatingAuthorizationManager.builder(): .nullDestMatcher().authenticated() (CONNECT, HEARTBEAT), .simpSubscribeDestMatchers(\"/topic/orders.*\").access((auth, ctx) -> właściciel id z destination == użytkownik), .simpDestMatchers(\"/app/orders.cancel\").hasRole(\"CUSTOMER\"), .simpTypeMatchers(MESSAGE, SUBSCRIBE).denyAll() dla reszty, .anyMessage().denyAll(). CSRF dla STOMP domyślnie wymaga tokenu w ramce CONNECT — nie wyłączaj. Lepszy wzorzec dla danych użytkownika: subskrypcja /user/queue/orders (Spring kieruje wiadomości tylko do danego użytkownika). Test: subskrypcja /topic/orders.<cudze id> → ERROR frame."
+    },
+    {
+      "prompt": "Na podstawie pułapki z labu (introspekcja globalna dla JVM, kontekst GraphQL zastąpiony przez Map) sformułuj 3 zasady testowania konfiguracji bezpieczeństwa frameworków.",
+      "hint": "Izolacja, efekt, nie zakładać.",
+      "solution": "1) Testuj efekt, nie konfigurację: w labie właściwość introspection.enabled=true w trybie podatnym „nie działała”, bo interceptor zastępował GraphQLContext — tylko zapytanie __schema pokazało prawdziwy stan. 2) Izoluj testy wariantów konfiguracji: część ustawień jest globalna (statyczna) w JVM — tutaj introspekcja graphql-java; testy obu trybów w jednej JVM dawały fałszywy wynik; rozwiązanie: osobne JVM (surefire reuseForks=false) lub osobne moduły. 3) Każda kontrola ma test pozytywny i negatywny (K0/W0/G0 vs Q/W/G), by wykryć zarówno dziurę, jak i zablokowaną funkcję."
+    },
+    {
+      "prompt": "Zaprojektuj monitoring nadużyć dla GraphQL, gRPC i WebSocket.",
+      "hint": "Metryki odrzuceń, koszty, połączenia.",
+      "solution": "GraphQL: metryki graphql.request (Micrometer w Spring for GraphQL) z tagami outcome i errorType; licznik odrzuceń z instrumentacji (głębokość, złożoność), rozkład kosztu zapytań, liczba aliasów; alert przy wzroście odrzuceń z jednego klienta, zapytania __schema w produkcji (próby rozpoznania), wiele błędów autoryzacji pól. gRPC: grpc.server.calls z kodami (UNAUTHENTICATED, PERMISSION_DENIED, RESOURCE_EXHAUSTED) per metoda i klient (CN z mTLS), nieudane handshake TLS (obce certyfikaty), alert przy PERMISSION_DENIED seriami (BOLA). WebSocket: liczba otwartych połączeń per użytkownik, odrzucone handshake (Origin/401), odmowy subskrypcji, czas życia połączeń. Zdarzenia do SIEM w ECS (23/12)."
+    },
+    {
+      "prompt": "Napisz kryteria odbioru „GraphQL, gRPC i WebSocket” (8 punktów).",
+      "hint": "Kontrole labu + monitoring.",
+      "solution": "1) GraphQL: introspekcja i sugestie wyłączone w produkcji; limity głębokości, złożoności (z kosztem list), aliasów i czasu. 2) GraphQL: autoryzacja w resolverach (obiekty i pola wrażliwe), operacje wrażliwe limitowane per operacja, nie per żądanie; błędy maskowane. 3) gRPC: TLS zawsze, mTLS między usługami z CA organizacji. 4) gRPC: interceptor uwierzytelnienia, autoryzacja metod i obiektów, limity wiadomości, deadline’y, reflection tylko w dev. 5) WebSocket: wss, setAllowedOrigins z dokładną listą, uwierzytelnienie przy handshake (token). 6) WebSocket: autoryzacja każdej wiadomości/subskrypcji, limity rozmiaru i połączeń, zamykanie po wygaśnięciu sesji. 7) Testy jak ProtoAuditTest (pozytywne i negatywne, osobne JVM dla wariantów). 8) Metryki odrzuceń i alerty w SIEM."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Konkurencja zna całe API — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitu głębokości",
+        "B": "Limit tempa liczony na żądanie",
+        "C": "Introspekcja włączona w produkcji",
+        "D": "Brak autoryzacji pola"
+      },
+      "correct": "C",
+      "explanation": "Lab: Q1.",
+      "code": "Introspekcja."
+    },
+    {
+      "question": "Konkurencja zna całe API — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Resolvery pól wrażliwych",
+        "B": "Zapytanie __schema",
+        "C": "Zapytania z cyklami",
+        "D": "Liczba operacji w zapytaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Q1.",
+      "code": "Introspekcja."
+    },
+    {
+      "question": "Konkurencja zna całe API — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "introspection.enabled=false + limity",
+        "B": "MaxQueryDepthInstrumentation",
+        "C": "Licznik operacji w kontekście, limit aliasów",
+        "D": "Autoryzacja w @SchemaMapping"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Q1.",
+      "code": "Introspekcja."
+    },
+    {
+      "question": "Jedno zapytanie zabiera 100% CPU — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Limit tempa liczony na żądanie",
+        "B": "Introspekcja włączona w produkcji",
+        "C": "Brak autoryzacji pola",
+        "D": "Brak limitu głębokości"
+      },
+      "correct": "D",
+      "explanation": "Lab: Q2.",
+      "code": "Zagnieżdżenie 18 poziomów."
+    },
+    {
+      "question": "Jedno zapytanie zabiera 100% CPU — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytanie __schema",
+        "B": "Liczba operacji w zapytaniu",
+        "C": "Resolvery pól wrażliwych",
+        "D": "Zapytania z cyklami"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Q2.",
+      "code": "Zagnieżdżenie 18 poziomów."
+    },
+    {
+      "question": "Jedno zapytanie zabiera 100% CPU — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MaxQueryDepthInstrumentation",
+        "B": "Autoryzacja w @SchemaMapping",
+        "C": "introspection.enabled=false + limity",
+        "D": "Licznik operacji w kontekście, limit aliasów"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Q2.",
+      "code": "Zagnieżdżenie 18 poziomów."
+    },
+    {
+      "question": "E-mail innego klienta w odpowiedzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "Brak autoryzacji pola",
+        "C": "Brak limitu głębokości",
+        "D": "Limit tempa liczony na żądanie"
+      },
+      "correct": "B",
+      "explanation": "Lab: Q3.",
+      "code": "Pole email."
+    },
+    {
+      "question": "E-mail innego klienta w odpowiedzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba operacji w zapytaniu",
+        "B": "Zapytania z cyklami",
+        "C": "Resolvery pól wrażliwych",
+        "D": "Zapytanie __schema"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Q3.",
+      "code": "Pole email."
+    },
+    {
+      "question": "E-mail innego klienta w odpowiedzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Autoryzacja w @SchemaMapping",
+        "B": "MaxQueryDepthInstrumentation",
+        "C": "Licznik operacji w kontekście, limit aliasów",
+        "D": "introspection.enabled=false + limity"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Q3.",
+      "code": "Pole email."
+    },
+    {
+      "question": "Zgadywanie hasła 50 razy w jednym żądaniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "Brak autoryzacji pola",
+        "C": "Limit tempa liczony na żądanie",
+        "D": "Brak limitu głębokości"
+      },
+      "correct": "C",
+      "explanation": "Lab: Q4.",
+      "code": "Aliasy."
+    },
+    {
+      "question": "Zgadywanie hasła 50 razy w jednym żądaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytania z cyklami",
+        "B": "Liczba operacji w zapytaniu",
+        "C": "Resolvery pól wrażliwych",
+        "D": "Zapytanie __schema"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Q4.",
+      "code": "Aliasy."
+    },
+    {
+      "question": "Zgadywanie hasła 50 razy w jednym żądaniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Autoryzacja w @SchemaMapping",
+        "B": "MaxQueryDepthInstrumentation",
+        "C": "introspection.enabled=false + limity",
+        "D": "Licznik operacji w kontekście, limit aliasów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Q4.",
+      "code": "Aliasy."
+    },
+    {
+      "question": "Strona atakującego otwiera WebSocket z sesją ofiary — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "Brak sprawdzenia Origin",
+        "C": "Brak autoryzacji pola",
+        "D": "Brak limitu głębokości"
+      },
+      "correct": "B",
+      "explanation": "Lab: W1.",
+      "code": "CSWSH."
+    },
+    {
+      "question": "Strona atakującego otwiera WebSocket z sesją ofiary — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytanie __schema",
+        "B": "Resolvery pól wrażliwych",
+        "C": "Nagłówek Origin przy handshake",
+        "D": "Zapytania z cyklami"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: W1.",
+      "code": "CSWSH."
+    },
+    {
+      "question": "Strona atakującego otwiera WebSocket z sesją ofiary — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Autoryzacja w @SchemaMapping",
+        "B": "introspection.enabled=false + limity",
+        "C": "MaxQueryDepthInstrumentation",
+        "D": "setAllowedOrigins + token"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: W1.",
+      "code": "CSWSH."
+    },
+    {
+      "question": "Subskrypcja cudzych zamówień — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Autoryzacja tylko przy handshake",
+        "B": "Brak limitu głębokości",
+        "C": "Brak autoryzacji pola",
+        "D": "Introspekcja włączona w produkcji"
+      },
+      "correct": "A",
+      "explanation": "Lab: W2.",
+      "code": "sub:2."
+    },
+    {
+      "question": "Subskrypcja cudzych zamówień — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Obsługa wiadomości",
+        "B": "Resolvery pól wrażliwych",
+        "C": "Zapytania z cyklami",
+        "D": "Zapytanie __schema"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: W2.",
+      "code": "sub:2."
+    },
+    {
+      "question": "Subskrypcja cudzych zamówień — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "introspection.enabled=false + limity",
+        "B": "MaxQueryDepthInstrumentation",
+        "C": "Autoryzacja w @SchemaMapping",
+        "D": "Autoryzacja każdej subskrypcji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: W2.",
+      "code": "sub:2."
+    },
+    {
+      "question": "Ruch gRPC widoczny w sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "gRPC „wewnętrzny” bez szyfrowania",
+        "C": "Brak limitu głębokości",
+        "D": "Brak autoryzacji pola"
+      },
+      "correct": "B",
+      "explanation": "Lab: G1.",
+      "code": "Brak TLS."
+    },
+    {
+      "question": "Ruch gRPC widoczny w sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytania z cyklami",
+        "B": "Resolvery pól wrażliwych",
+        "C": "Konfiguracja serwera",
+        "D": "Zapytanie __schema"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: G1.",
+      "code": "Brak TLS."
+    },
+    {
+      "question": "Ruch gRPC widoczny w sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "TLS zawsze",
+        "B": "Autoryzacja w @SchemaMapping",
+        "C": "MaxQueryDepthInstrumentation",
+        "D": "introspection.enabled=false + limity"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: G1.",
+      "code": "Brak TLS."
+    },
+    {
+      "question": "Dowolny klient wywołuje usługę gRPC — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitu głębokości",
+        "B": "Introspekcja włączona w produkcji",
+        "C": "Brak mTLS",
+        "D": "Brak autoryzacji pola"
+      },
+      "correct": "C",
+      "explanation": "Lab: G2.",
+      "code": "TLS bez certyfikatu klienta."
+    },
+    {
+      "question": "Dowolny klient wywołuje usługę gRPC — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytanie __schema",
+        "B": "Resolvery pól wrażliwych",
+        "C": "Zapytania z cyklami",
+        "D": "clientAuth"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: G2.",
+      "code": "TLS bez certyfikatu klienta."
+    },
+    {
+      "question": "Dowolny klient wywołuje usługę gRPC — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MaxQueryDepthInstrumentation",
+        "B": "ClientAuth.REQUIRE",
+        "C": "Autoryzacja w @SchemaMapping",
+        "D": "introspection.enabled=false + limity"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: G2.",
+      "code": "TLS bez certyfikatu klienta."
+    },
+    {
+      "question": "Certyfikat z innego CA akceptowany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "Zły trust store",
+        "C": "Brak autoryzacji pola",
+        "D": "Brak limitu głębokości"
+      },
+      "correct": "B",
+      "explanation": "Lab: G3.",
+      "code": "Zaufanie do wszystkiego."
+    },
+    {
+      "question": "Certyfikat z innego CA akceptowany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "TrustManager",
+        "B": "Zapytanie __schema",
+        "C": "Zapytania z cyklami",
+        "D": "Resolvery pól wrażliwych"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: G3.",
+      "code": "Zaufanie do wszystkiego."
+    },
+    {
+      "question": "Certyfikat z innego CA akceptowany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Autoryzacja w @SchemaMapping",
+        "B": "introspection.enabled=false + limity",
+        "C": "MaxQueryDepthInstrumentation",
+        "D": "Tylko CA organizacji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: G3.",
+      "code": "Zaufanie do wszystkiego."
+    },
+    {
+      "question": "Usługa gRPC zwraca cudze zamówienia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "Brak autoryzacji pola",
+        "C": "BOLA w gRPC",
+        "D": "Brak limitu głębokości"
+      },
+      "correct": "C",
+      "explanation": "Lab: G4.",
+      "code": "Brak sprawdzenia właściciela."
+    },
+    {
+      "question": "Usługa gRPC zwraca cudze zamówienia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytanie __schema",
+        "B": "Resolvery pól wrażliwych",
+        "C": "Zapytania z cyklami",
+        "D": "Logika usługi"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: G4.",
+      "code": "Brak sprawdzenia właściciela."
+    },
+    {
+      "question": "Usługa gRPC zwraca cudze zamówienia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MaxQueryDepthInstrumentation",
+        "B": "introspection.enabled=false + limity",
+        "C": "Właściciel z kontekstu interceptora",
+        "D": "Autoryzacja w @SchemaMapping"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: G4.",
+      "code": "Brak sprawdzenia właściciela."
+    },
+    {
+      "question": "Wiadomość 3 MB przyjęta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "Brak limitu wiadomości",
+        "C": "Brak autoryzacji pola",
+        "D": "Brak limitu głębokości"
+      },
+      "correct": "B",
+      "explanation": "Lab: G5.",
+      "code": "Domyślne 4 MiB."
+    },
+    {
+      "question": "Wiadomość 3 MB przyjęta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "maxInboundMessageSize",
+        "B": "Zapytania z cyklami",
+        "C": "Zapytanie __schema",
+        "D": "Resolvery pól wrażliwych"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: G5.",
+      "code": "Domyślne 4 MiB."
+    },
+    {
+      "question": "Wiadomość 3 MB przyjęta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MaxQueryDepthInstrumentation",
+        "B": "64 KiB lub według potrzeb",
+        "C": "introspection.enabled=false + limity",
+        "D": "Autoryzacja w @SchemaMapping"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: G5.",
+      "code": "Domyślne 4 MiB."
+    },
+    {
+      "question": "Interceptor GraphQL wyłączył ustawienia frameworka — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak autoryzacji pola",
+        "B": "Introspekcja włączona w produkcji",
+        "C": "Brak limitu głębokości",
+        "D": "Zastąpienie kontekstu zamiast dodania"
+      },
+      "correct": "D",
+      "explanation": "Lab: pułapka.",
+      "code": "graphQLContext(Map)."
+    },
+    {
+      "question": "Interceptor GraphQL wyłączył ustawienia frameworka — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Resolvery pól wrażliwych",
+        "B": "Zapytania z cyklami",
+        "C": "Kod interceptora",
+        "D": "Zapytanie __schema"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: pułapka.",
+      "code": "graphQLContext(Map)."
+    },
+    {
+      "question": "Interceptor GraphQL wyłączył ustawienia frameworka — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "graphQLContext(c -> c.put(…))",
+        "B": "MaxQueryDepthInstrumentation",
+        "C": "Autoryzacja w @SchemaMapping",
+        "D": "introspection.enabled=false + limity"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: pułapka.",
+      "code": "graphQLContext(Map)."
+    },
+    {
+      "question": "Wywołanie gRPC wisi bez końca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitu czasu po stronie klienta",
+        "B": "Brak limitu głębokości",
+        "C": "Introspekcja włączona w produkcji",
+        "D": "Brak autoryzacji pola"
+      },
+      "correct": "A",
+      "explanation": "A10.",
+      "code": "Brak deadline."
+    },
+    {
+      "question": "Wywołanie gRPC wisi bez końca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytania z cyklami",
+        "B": "Zapytanie __schema",
+        "C": "Resolvery pól wrażliwych",
+        "D": "CallOptions"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. A10.",
+      "code": "Brak deadline."
+    },
+    {
+      "question": "Wywołanie gRPC wisi bez końca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "introspection.enabled=false + limity",
+        "B": "Autoryzacja w @SchemaMapping",
+        "C": "withDeadlineAfter",
+        "D": "MaxQueryDepthInstrumentation"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. A10.",
+      "code": "Brak deadline."
+    },
+    {
+      "question": "gRPC reflection w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak autoryzacji pola",
+        "B": "Ujawnienie usług",
+        "C": "Introspekcja włączona w produkcji",
+        "D": "Brak limitu głębokości"
+      },
+      "correct": "B",
+      "explanation": "Odpowiednik introspekcji.",
+      "code": "grpcurl list."
+    },
+    {
+      "question": "gRPC reflection w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytanie __schema",
+        "B": "Zapytania z cyklami",
+        "C": "ProtoReflectionService",
+        "D": "Resolvery pól wrażliwych"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Odpowiednik introspekcji.",
+      "code": "grpcurl list."
+    },
+    {
+      "question": "gRPC reflection w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "introspection.enabled=false + limity",
+        "B": "MaxQueryDepthInstrumentation",
+        "C": "Autoryzacja w @SchemaMapping",
+        "D": "Tylko w dev"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Odpowiednik introspekcji.",
+      "code": "grpcurl list."
+    },
+    {
+      "question": "Sesja wygasła, WebSocket nadal działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "Brak wygaszania otwartych połączeń",
+        "C": "Brak limitu głębokości",
+        "D": "Brak autoryzacji pola"
+      },
+      "correct": "B",
+      "explanation": "Długie połączenia.",
+      "code": "Połączenie od 8 godzin."
+    },
+    {
+      "question": "Sesja wygasła, WebSocket nadal działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czas życia połączeń",
+        "B": "Zapytanie __schema",
+        "C": "Resolvery pól wrażliwych",
+        "D": "Zapytania z cyklami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Długie połączenia.",
+      "code": "Połączenie od 8 godzin."
+    },
+    {
+      "question": "Sesja wygasła, WebSocket nadal działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zamknięcie przy wygaśnięciu sesji/tokenu",
+        "B": "Autoryzacja w @SchemaMapping",
+        "C": "introspection.enabled=false + limity",
+        "D": "MaxQueryDepthInstrumentation"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Długie połączenia.",
+      "code": "Połączenie od 8 godzin."
+    },
+    {
+      "question": "Klient GraphQL żąda 10 000 elementów listy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitu głębokości",
+        "B": "Brak autoryzacji pola",
+        "C": "Introspekcja włączona w produkcji",
+        "D": "Brak limitu kosztu list"
+      },
+      "correct": "D",
+      "explanation": "Złożoność.",
+      "code": "first: 10000."
+    },
+    {
+      "question": "Klient GraphQL żąda 10 000 elementów listy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Resolvery pól wrażliwych",
+        "B": "Argumenty paginacji",
+        "C": "Zapytania z cyklami",
+        "D": "Zapytanie __schema"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Złożoność.",
+      "code": "first: 10000."
+    },
+    {
+      "question": "Klient GraphQL żąda 10 000 elementów listy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MaxQueryDepthInstrumentation",
+        "B": "Autoryzacja w @SchemaMapping",
+        "C": "Koszt pola × first, maksymalny first",
+        "D": "introspection.enabled=false + limity"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Złożoność.",
+      "code": "first: 10000."
+    },
+    {
+      "question": "Komunikat błędu GraphQL ujawnia SQL — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "Brak limitu głębokości",
+        "C": "Błędy bez maskowania",
+        "D": "Brak autoryzacji pola"
+      },
+      "correct": "C",
+      "explanation": "23/11.",
+      "code": "Wyjątek w resolverze."
+    },
+    {
+      "question": "Komunikat błędu GraphQL ujawnia SQL — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytanie __schema",
+        "B": "Zapytania z cyklami",
+        "C": "Resolvery pól wrażliwych",
+        "D": "extensions w odpowiedzi"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 23/11.",
+      "code": "Wyjątek w resolverze."
+    },
+    {
+      "question": "Komunikat błędu GraphQL ujawnia SQL — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "introspection.enabled=false + limity",
+        "B": "DataFetcherExceptionResolver z ogólnym komunikatem",
+        "C": "MaxQueryDepthInstrumentation",
+        "D": "Autoryzacja w @SchemaMapping"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 23/11.",
+      "code": "Wyjątek w resolverze."
+    },
+    {
+      "question": "STOMP bez autoryzacji destination — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak reguł dla wiadomości",
+        "B": "Introspekcja włączona w produkcji",
+        "C": "Brak autoryzacji pola",
+        "D": "Brak limitu głębokości"
+      },
+      "correct": "A",
+      "explanation": "Spring.",
+      "code": "/topic/admin."
+    },
+    {
+      "question": "STOMP bez autoryzacji destination — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Resolvery pól wrażliwych",
+        "B": "Zapytanie __schema",
+        "C": "Konfiguracja security dla wiadomości",
+        "D": "Zapytania z cyklami"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring.",
+      "code": "/topic/admin."
+    },
+    {
+      "question": "STOMP bez autoryzacji destination — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "MaxQueryDepthInstrumentation",
+        "B": "AuthorizationManager<Message<?>>",
+        "C": "Autoryzacja w @SchemaMapping",
+        "D": "introspection.enabled=false + limity"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring.",
+      "code": "/topic/admin."
+    },
+    {
+      "question": "ws:// w produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Introspekcja włączona w produkcji",
+        "B": "Brak autoryzacji pola",
+        "C": "Brak limitu głębokości",
+        "D": "Nieszyfrowany kanał"
+      },
+      "correct": "D",
+      "explanation": "TLS.",
+      "code": "Bez TLS."
+    },
+    {
+      "question": "ws:// w produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Schemat połączenia",
+        "B": "Resolvery pól wrażliwych",
+        "C": "Zapytanie __schema",
+        "D": "Zapytania z cyklami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. TLS.",
+      "code": "Bez TLS."
+    },
+    {
+      "question": "ws:// w produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "wss:// i HSTS",
+        "B": "MaxQueryDepthInstrumentation",
+        "C": "Autoryzacja w @SchemaMapping",
+        "D": "introspection.enabled=false + limity"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. TLS.",
+      "code": "Bez TLS."
+    },
+    {
+      "question": "Testy tylko dla REST — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak autoryzacji pola",
+        "B": "Introspekcja włączona w produkcji",
+        "C": "Brak testów protokołów",
+        "D": "Brak limitu głębokości"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "GraphQL i gRPC pominięte."
+    },
+    {
+      "question": "Testy tylko dla REST — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zapytania z cyklami",
+        "B": "Zapytanie __schema",
+        "C": "Resolvery pól wrażliwych",
+        "D": "Zestaw testów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "GraphQL i gRPC pominięte."
+    },
+    {
+      "question": "Testy tylko dla REST — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Autoryzacja w @SchemaMapping",
+        "B": "Kontrole jak w labie dla każdego protokołu",
+        "C": "MaxQueryDepthInstrumentation",
+        "D": "introspection.enabled=false + limity"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "GraphQL i gRPC pominięte."
+    },
+    {
+      "question": "Ile typów ujawniła introspekcja w wersji „działa”?",
+      "options": {
+        "A": "1",
+        "B": "0",
+        "C": "100",
+        "D": "15"
+      },
+      "correct": "D",
+      "explanation": "Lab: Q1."
+    },
+    {
+      "question": "Ile prób hasła zmieściło się w jednym żądaniu GraphQL?",
+      "options": {
+        "A": "0",
+        "B": "51",
+        "C": "1",
+        "D": "5"
+      },
+      "correct": "B",
+      "explanation": "Lab: Q4."
+    },
+    {
+      "question": "Ile prób po zabezpieczeniu?",
+      "options": {
+        "A": "0",
+        "B": "5",
+        "C": "1",
+        "D": "51"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki limit głębokości w wersji zabezpieczonej?",
+      "options": {
+        "A": "6",
+        "B": "1",
+        "C": "18",
+        "D": "1000"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki limit złożoności?",
+      "options": {
+        "A": "6",
+        "B": "100000",
+        "C": "60",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki kod HTTP przy handshake WebSocket bez tokenu?",
+      "options": {
+        "A": "401",
+        "B": "500",
+        "C": "101",
+        "D": "200"
+      },
+      "correct": "A",
+      "explanation": "Lab: W1."
+    },
+    {
+      "question": "Co to CSWSH?",
+      "options": {
+        "A": "Błąd TLS",
+        "B": "Przejęcie WebSocket z obcej strony z ciasteczkami ofiary",
+        "C": "Atak na DNS",
+        "D": "XSS w JSON"
+      },
+      "correct": "B",
+      "explanation": "Origin."
+    },
+    {
+      "question": "Co sprawdzić przy handshake WebSocket?",
+      "options": {
+        "A": "Nic",
+        "B": "Tylko User-Agent",
+        "C": "Rozmiar okna",
+        "D": "Origin i uwierzytelnienie"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zwrócił gRPC przy TLS bez certyfikatu klienta?",
+      "options": {
+        "A": "PERMISSION_DENIED",
+        "B": "UNAVAILABLE: ssl exception",
+        "C": "RESOURCE_EXHAUSTED",
+        "D": "OK"
+      },
+      "correct": "B",
+      "explanation": "Lab: G2."
+    },
+    {
+      "question": "Jaki status przy cudzym zamówieniu w gRPC?",
+      "options": {
+        "A": "PERMISSION_DENIED",
+        "B": "UNAUTHENTICATED",
+        "C": "NOT_FOUND zawsze",
+        "D": "OK"
+      },
+      "correct": "A",
+      "explanation": "Lab: G4."
+    },
+    {
+      "question": "Jaki status przy przekroczeniu rozmiaru wiadomości?",
+      "options": {
+        "A": "OK",
+        "B": "DEADLINE_EXCEEDED",
+        "C": "RESOURCE_EXHAUSTED",
+        "D": "INTERNAL"
+      },
+      "correct": "C",
+      "explanation": "Lab: G5."
+    },
+    {
+      "question": "Jaki domyślny limit wiadomości gRPC w Javie?",
+      "options": {
+        "A": "64 KiB",
+        "B": "Bez limitu",
+        "C": "1 GiB",
+        "D": "4 MiB"
+      },
+      "correct": "D",
+      "explanation": "grpc-java."
+    },
+    {
+      "question": "Co oznacza ClientAuth.REQUIRE?",
+      "options": {
+        "A": "Nic",
+        "B": "Token wymagany",
+        "C": "Klient musi przedstawić certyfikat (mTLS)",
+        "D": "Klient bez TLS"
+      },
+      "correct": "C",
+      "explanation": "Netty."
+    },
+    {
+      "question": "Gdzie w gRPC sprawdzać token?",
+      "options": {
+        "A": "W protobuf",
+        "B": "W kliencie",
+        "C": "W DNS",
+        "D": "W ServerInterceptor"
+      },
+      "correct": "D",
+      "explanation": "grpc-java."
+    },
+    {
+      "question": "Czy autoryzacja endpointu /graphql chroni pola?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie — potrzebna autoryzacja w resolverach",
+        "C": "Tylko z introspekcją",
+        "D": "Tylko dla mutacji"
+      },
+      "correct": "B",
+      "explanation": "Lab: Q3."
+    },
+    {
+      "question": "Czym omija się limity tempa w GraphQL?",
+      "options": {
+        "A": "Aliasami i batchingiem",
+        "B": "Nagłówkiem Origin",
+        "C": "Kompresją",
+        "D": "HTTP/1.0"
+      },
+      "correct": "A",
+      "explanation": "Lab: Q4."
+    },
+    {
+      "question": "Co daje persisted queries?",
+      "options": {
+        "A": "Szyfrowanie",
+        "B": "Szybsze DNS",
+        "C": "Allow-listę zapytań — inne są odrzucane",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "GraphQL."
+    },
+    {
+      "question": "Dlaczego testy GraphQL musiały działać w osobnych JVM?",
+      "options": {
+        "A": "Nie musiały",
+        "B": "Bo Maven tak wymaga",
+        "C": "Dla szybkości",
+        "D": "Ustawienie introspekcji jest globalne dla JVM"
+      },
+      "correct": "D",
+      "explanation": "Lab: pułapka."
+    },
+    {
+      "question": "Którą właściwością wyłączyć introspekcję w Spring Boot?",
+      "options": {
+        "A": "server.introspection=off",
+        "B": "spring.graphql.schema.introspection.enabled=false",
+        "C": "spring.graphql.enabled=false",
+        "D": "graphql.debug=false"
+      },
+      "correct": "B",
+      "explanation": "Boot."
+    },
+    {
+      "question": "Jaka kategoria API Top 10 dotyczy zasobów (głębokość, rozmiar)?",
+      "options": {
+        "A": "API4",
+        "B": "API9",
+        "C": "API1",
+        "D": "API10"
+      },
+      "correct": "A",
+      "explanation": "2023."
+    },
+    {
+      "question": "Gdzie autoryzować pole email?",
+      "options": {
+        "A": "W CORS",
+        "B": "W resolverze @SchemaMapping",
+        "C": "W bazie",
+        "D": "Na endpoint /graphql"
+      },
+      "correct": "B",
+      "explanation": "Q3.",
+      "code": "Zabezpiecz API GraphQL (limity głębokości i kosztu, autoryzacja pól) i usługę gRPC (mTLS + interceptor) — zadanie z planu. Podaj konfigurację i testy na podstawie labu."
+    },
+    {
+      "question": "Co wymusza certyfikat klienta?",
+      "options": {
+        "A": "usePlaintext",
+        "B": "maxInboundMessageSize",
+        "C": "deadline",
+        "D": "ClientAuth.REQUIRE"
+      },
+      "correct": "D",
+      "explanation": "G2.",
+      "code": "Zabezpiecz API GraphQL (limity głębokości i kosztu, autoryzacja pól) i usługę gRPC (mTLS + interceptor) — zadanie z planu. Podaj konfigurację i testy na podstawie labu."
+    },
+    {
+      "question": "Ile pól ma zapytanie?",
+      "options": {
+        "A": "1",
+        "B": "3",
+        "C": "6",
+        "D": "36"
+      },
+      "correct": "C",
+      "explanation": "Policz.",
+      "code": "Oblicz złożoność zapytania { customer(id:1) { orders { customer { orders { customer { name } } } } } } przy koszcie 1 na pole i wyjaśnij, dlaczego dla list potrzebny jest własny kalkulator."
+    },
+    {
+      "question": "Dlaczego domyślny kalkulator nie wystarcza?",
+      "options": {
+        "A": "Nie uwzględnia mnożenia przez rozmiar list",
+        "B": "Jest za wolny",
+        "C": "Liczy za dużo",
+        "D": "Wystarcza"
+      },
+      "correct": "A",
+      "explanation": "Listy.",
+      "code": "Oblicz złożoność zapytania { customer(id:1) { orders { customer { orders { customer { name } } } } } } przy koszcie 1 na pole i wyjaśnij, dlaczego dla list potrzebny jest własny kalkulator."
+    },
+    {
+      "question": "Co przeglądarka dołącza do ws:// z obcej strony?",
+      "options": {
+        "A": "Hasło",
+        "B": "Token z localStorage",
+        "C": "Ciasteczka sesji ofiary",
+        "D": "Nic"
+      },
+      "correct": "C",
+      "explanation": "CSWSH.",
+      "code": "Opisz atak CSWSH na kanał zamówień z labu i dwie niezależne kontrole, które go blokują."
+    },
+    {
+      "question": "Która kontrola blokuje obcy Origin?",
+      "options": {
+        "A": "setAllowedOrigins z dokładną listą",
+        "B": "HSTS",
+        "C": "Brak",
+        "D": "setAllowedOriginPatterns(\"*\")"
+      },
+      "correct": "A",
+      "explanation": "Lab: W1.",
+      "code": "Opisz atak CSWSH na kanał zamówień z labu i dwie niezależne kontrole, które go blokują."
+    },
+    {
+      "question": "Skąd tożsamość kasy?",
+      "options": {
+        "A": "Z adresu IP",
+        "B": "Z certyfikatu mTLS",
+        "C": "Z treści wiadomości",
+        "D": "Z DNS"
+      },
+      "correct": "B",
+      "explanation": "mTLS.",
+      "code": "Zaprojektuj limity dla usługi gRPC przyjmującej strumień zdarzeń z 200 kas sklepowych."
+    },
+    {
+      "question": "Po co maxConnectionAge?",
+      "options": {
+        "A": "Szybkość",
+        "B": "Kompresja",
+        "C": "Nic",
+        "D": "Rotacja połączeń i certyfikatów"
+      },
+      "correct": "D",
+      "explanation": "Długie połączenia.",
+      "code": "Zaprojektuj limity dla usługi gRPC przyjmującej strumień zdarzeń z 200 kas sklepowych."
+    },
+    {
+      "question": "Czy wyłączona introspekcja chroni przed Q2?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko w Spring",
+        "C": "Częściowo",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Zespół chce wyłączyć tylko introspekcję i uważa GraphQL za zabezpieczony. Wyjaśnij na wynikach labu, dlaczego to za mało."
+    },
+    {
+      "question": "Skąd atakujący pozna schemat bez introspekcji?",
+      "options": {
+        "A": "Z DNS",
+        "B": "Z certyfikatu",
+        "C": "Z zapytań klienta i sugestii błędów",
+        "D": "Nie pozna"
+      },
+      "correct": "C",
+      "explanation": "Rozpoznanie.",
+      "code": "Zespół chce wyłączyć tylko introspekcję i uważa GraphQL za zabezpieczony. Wyjaśnij na wynikach labu, dlaczego to za mało."
+    },
+    {
+      "question": "Jakie rozszerzenie dla certyfikatu klienta?",
+      "options": {
+        "A": "EKU=clientAuth",
+        "B": "KU=keyCertSign",
+        "C": "SAN=dns:localhost",
+        "D": "bc:c"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Wygeneruj PKI dla mTLS gRPC narzędziem keytool (CA, serwer, klient) — opisz kroki jak w labie i co sprawdzić."
+    },
+    {
+      "question": "Co w produkcji zamiast keytool?",
+      "options": {
+        "A": "Certyfikaty na 10 lat",
+        "B": "Wewnętrzne CA z automatycznym odnawianiem / SPIFFE",
+        "C": "Samopodpisane",
+        "D": "Brak TLS"
+      },
+      "correct": "B",
+      "explanation": "17/08.",
+      "code": "Wygeneruj PKI dla mTLS gRPC narzędziem keytool (CA, serwer, klient) — opisz kroki jak w labie i co sprawdzić."
+    },
+    {
+      "question": "Jaka reguła na końcu?",
+      "options": {
+        "A": "authenticated dla wszystkiego",
+        "B": "Brak",
+        "C": "permitAll",
+        "D": "anyMessage().denyAll()"
+      },
+      "correct": "D",
+      "explanation": "Deny by default.",
+      "code": "Opisz autoryzację wiadomości STOMP w Spring Security 6 dla kanałów /topic/orders.{id} i /app/orders.cancel."
+    },
+    {
+      "question": "Jaki kanał dla danych użytkownika?",
+      "options": {
+        "A": "/user/queue/…",
+        "B": "/app/*",
+        "C": "/broadcast",
+        "D": "/topic/all"
+      },
+      "correct": "A",
+      "explanation": "Spring.",
+      "code": "Opisz autoryzację wiadomości STOMP w Spring Security 6 dla kanałów /topic/orders.{id} i /app/orders.cancel."
+    },
+    {
+      "question": "Dlaczego osobne JVM?",
+      "options": {
+        "A": "Wymóg Maven",
+        "B": "Bez powodu",
+        "C": "Niektóre ustawienia frameworków są globalne (statyczne)",
+        "D": "Dla szybkości"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Na podstawie pułapki z labu (introspekcja globalna dla JVM, kontekst GraphQL zastąpiony przez Map) sformułuj 3 zasady testowania konfiguracji bezpieczeństwa frameworków."
+    },
+    {
+      "question": "Co testować?",
+      "options": {
+        "A": "Logi startu",
+        "B": "Efekt (np. odpowiedź na __schema)",
+        "C": "Tylko wartość właściwości",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Zasada 1.",
+      "code": "Na podstawie pułapki z labu (introspekcja globalna dla JVM, kontekst GraphQL zastąpiony przez Map) sformułuj 3 zasady testowania konfiguracji bezpieczeństwa frameworków."
+    },
+    {
+      "question": "Co sygnalizuje zapytanie __schema w produkcji?",
+      "options": {
+        "A": "Normalny ruch",
+        "B": "Próbę rozpoznania API",
+        "C": "Nic",
+        "D": "Błąd serwera"
+      },
+      "correct": "B",
+      "explanation": "Detekcja.",
+      "code": "Zaprojektuj monitoring nadużyć dla GraphQL, gRPC i WebSocket."
+    },
+    {
+      "question": "Jaki kod gRPC seriami sugeruje BOLA?",
+      "options": {
+        "A": "PERMISSION_DENIED",
+        "B": "DEADLINE_EXCEEDED",
+        "C": "UNAVAILABLE",
+        "D": "OK"
+      },
+      "correct": "A",
+      "explanation": "Detekcja.",
+      "code": "Zaprojektuj monitoring nadużyć dla GraphQL, gRPC i WebSocket."
+    },
+    {
+      "question": "Gdzie limitować operacje wrażliwe w GraphQL?",
+      "options": {
+        "A": "Per dzień tygodnia",
+        "B": "Per żądanie HTTP",
+        "C": "Nigdzie",
+        "D": "Per operacja (np. licznik w kontekście)"
+      },
+      "correct": "D",
+      "explanation": "Kryterium 2.",
+      "code": "Napisz kryteria odbioru „GraphQL, gRPC i WebSocket” (8 punktów)."
+    },
+    {
+      "question": "Czy dopuszczalny gRPC bez TLS?",
+      "options": {
+        "A": "Tak, wewnętrznie",
+        "B": "Tylko w nocy",
+        "C": "Nie",
+        "D": "Tak, w chmurze"
+      },
+      "correct": "C",
+      "explanation": "Kryterium 3.",
+      "code": "Napisz kryteria odbioru „GraphQL, gRPC i WebSocket” (8 punktów)."
+    }
+  ]
 }
