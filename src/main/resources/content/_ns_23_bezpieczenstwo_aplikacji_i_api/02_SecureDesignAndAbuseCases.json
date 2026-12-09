@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Kod bez błędów, projekt z dziurą",
+      "body": "Proces „zamówienie z kuponem” ma prostą historyjkę: klient dodaje towar, wpisuje kod rabatowy, płaci, potwierdza. Lab implementuje go dwa razy za tym samym API HTTP (JDK, com.sun.net.httpserver, wątki wirtualne) i uruchamia 8 przypadków nadużyć jako testy. Wersja naiwna przechodzi zwykłe zamówienie, ale pozwala na wszystkie 8 nadużyć: kupon jednorazowy zadziałał 30 razy przy 30 równoległych żądaniach, ujemna ilość obniżyła sumę, cena przyszła z formularza, potwierdzenie przeszło bez płatności, przepełnienie int dało sumę -1924967296 gr, kod kuponu odgadnięto w 138 próbach. Wersja bezpieczna blokuje wszystkie 8, a zwykłe zamówienie nadal działa. Żadnego z tych błędów nie znajdzie skaner — to A06 Insecure Design.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Insecure design i przypadki nadużyć",
+      "body": "Insecure design (A06:2025): brak lub zła kontrola w projekcie — nawet idealna implementacja nie pomoże, bo wymagania nie przewidziały nadużycia. Błąd implementacji: projekt był dobry, kod go nie realizuje.\nUser story: „Jako klient chcę użyć kodu rabatowego, aby zapłacić mniej”.\nAbuse case (przypadek nadużycia): „Jako oszust chcę użyć tego samego kodu wiele razy / z wielu kont / bez zakupu”. Misuse case: błąd użytkownika z groźnym skutkiem.\nBłędy logiki biznesowej: pominięcie kroku, zmiana kolejności, wartości spoza zakresu (ujemne, zero, ogromne), wyścigi (TOCTOU — time of check to time of use), wielokrotne użycie jednorazowych rzeczy, zaufanie do danych klienta, automatyzacja procesów (API6:2023).\nModelowanie zagrożeń (STRIDE, PASTA, „co może pójść źle?”) to systematyczny sposób szukania takich przypadków na etapie projektu.",
+      "code": null,
+      "image": "netsec/ns23-02-1.svg",
+      "imageAlt": "User story i abuse case. User story: klient użyje kodu: i zapłaci mniej: kryteria akceptacji. Abuse case: oszust użyje kodu: wiele razy, równolegle: bez płatności. Kontrola i test: atomowe zużycie: maszyna stanów: test w CI. Każde nadużycie dostaje kontrolę po stronie serwera i test automatyczny."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Regulamin promocji w supermarkecie",
+      "body": "Projektant promocji pisze: „kupon 50 zł na zakupy”. Doświadczony kierownik sklepu dopisuje od razu: jeden kupon na paragon, nie łączy się z innymi, nie dotyczy zwrotów, ważny do daty, kasjer skreśla numer w systemie przed wydaniem rabatu, a nie po. Każde zdanie regulaminu to odpowiedź na nadużycie, które już kiedyś się zdarzyło. Przypadki nadużyć to dopisywanie tych zdań, zanim promocja ruszy, a nie po tym, jak ktoś wyniesie pół sklepu.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: 8 nadużyć, dwie implementacje",
+      "body": "Każdy wiersz to test w AbuseLab.java: wysyła żądania HTTP i sprawdza, czy sklep pozwolił na nadużycie. K0 to kontrola — zwykłe zamówienie z kuponem RABAT10.\n\nid  przypadek nadużycia                     wersja naiwna                                     wersja bezpieczna\nK0  zwykłe zamówienie (kontrola)            działa: suma 6800 gr                              działa: suma 6800 gr\nN1  kupon jednorazowy użyty równolegle      NADUŻYCIE: udanych użyć: 30 z 30                  zablokowane: udanych użyć: 1 z 30\nN2  ujemna ilość obniża sumę                NADUŻYCIE: dodanie: ok, suma 400 gr               zablokowane: dodanie: ilosc poza zakresem, suma 7900 gr\nN3  cena podana przez klienta               NADUŻYCIE: suma 1 gr (cena katalogowa 7900 gr)    zablokowane: suma 7900 gr (cena katalogowa 7900 gr)\nN4  potwierdzenie bez płatności             NADUŻYCIE: confirm: ok                            zablokowane: confirm: brak platnosci\nN5  dwa kupony na jedno zamówienie          NADUŻYCIE: RABAT10: ok, RABAT20: ok, suma 4900 g  zablokowane: RABAT10: ok, RABAT20: jeden kupon na zamowienie, suma 6900 gr\nN6  przepełnienie sumy (300 000 szt.)       NADUŻYCIE: dodanie: ok, suma: -1924967296 (oczek  zablokowane: dodanie: ilosc poza zakresem, suma: 0 (oczekiwane 2370000000 albo odmowa)\nN7  token resetu hasła użyty ponownie       NADUŻYCIE: 1: ok, 2: ok                           zablokowane: 1: ok, 2: zly\nN8  zgadywanie kodów kuponów                NADUŻYCIE: prób: 138, znaleziony LATO-0137        zablokowane: prób: 6, kod nieznaleziony",
+      "code": null,
+      "image": "netsec/ns23-02-2.svg",
+      "imageAlt": "Lab: 8 nadużyć. Wersja naiwna: zwykłe zamówienie: OK: nadużycia: 8 z 8: kupon: 30 użyć z 30. Wersja bezpieczna: zwykłe zamówienie: OK: nadużycia: 0 z 8: kupon: 1 użycie z 30. Różnica: serwer liczy cenę: stany i limity: atomowość, long. Testy „szczęśliwej ścieżki” nie odróżniają tych dwóch wersji."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Wyścig przy kuponie: sprawdź, potem zapisz",
+      "body": "Klasyczny TOCTOU. Między odczytem a zapisem jest zapytanie do bazy (w labie 5 ms) i 30 wątków wirtualnych zdąży sprawdzić „nieużyty”.",
+      "code": "// naiwnie\nInteger used = couponUses.get(code);\nif (used >= 1) return \"wykorzystany\";\nsleep(5);                               // zapytanie do bazy\ncouponUses.merge(code, 1, Integer::sum);\n// wynik w labie: udanych użyć: 30 z 30\n\n// atomowo w pamięci\nif (!singleUse.remove(code)) return \"wykorzystany\";   // remove zwraca true tylko raz\n// wynik w labie: udanych użyć: 1 z 30\n\n// atomowo w bazie (produkcyjnie)\n// UPDATE coupon SET used_by = ?, used_at = now() WHERE code = ? AND used_by IS NULL\n// → 1 wiersz = sukces, 0 = już użyty; albo UNIQUE(coupon_code) w tabeli redemption",
+      "image": "netsec/ns23-02-3.svg",
+      "imageAlt": "Wyścig TOCTOU. Sprawdź: 30 wątków czyta: „kupon wolny”: w tej samej chwili. Opóźnienie: zapytanie do bazy: 5 ms: okno wyścigu. Zapisz: 30 zapisów „użyty”: wynik: 30 rabatów: obrona: jeden atomowy krok. UPDATE … WHERE used_by IS NULL łączy sprawdzenie i zapis."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: wersja bezpieczna — kluczowe fragmenty",
+      "body": "Serwer jest jedynym źródłem prawdy o cenie, ilości, stanie i kuponie.",
+      "code": "Long price = CATALOG.get(item);                       // cena z katalogu, nie z formularza (N3)\nif (qty < 1 || qty > 99) return \"ilosc poza zakresem\";  // zakres (N2, N6)\n\nsum = Math.addExact(sum, Math.multiplyExact(price, (long) qty)); // long + kontrola przepełnienia (N6)\nreturn Math.max(sum, 0);                              // kupon nie tworzy kwoty ujemnej\n\nif (!o.coupons.isEmpty()) return \"jeden kupon na zamowienie\";    // N5\nif (couponAttempts.incrementAndGet() > 5) return \"limit prob\";   // N8\n\nif (!o.state.equals(\"PAID\")) return \"brak platnosci\";             // maszyna stanów (N4)\n\nLong exp = resetTokens.remove(token);                  // jednorazowy z terminem (N7)\nreturn exp != null && exp > now ? \"ok\" : \"zly\";"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak pisać przypadki nadużyć",
+      "body": "1. Weź user story i narysuj przepływ (kroki, dane, stany).\n2. Dla każdego kroku zapytaj: co, jeśli klient go pominie, powtórzy, wykona w innej kolejności, równolegle, automatycznie tysiąc razy?\n3. Dla każdego pola: wartości ujemne, zero, maksymalne, puste, cudze identyfikatory, pola, których klient nie powinien wysyłać (cena, rola).\n4. Dla każdego zasobu jednorazowego (kupon, token, link): jak zapewniasz jednorazowość przy współbieżności?\n5. Kto zyskuje na nadużyciu i ile to kosztuje firmę — to ustala priorytet.\n6. Zapisz przypadek obok historyjki (format: „Jako… chcę… aby…” + kontrola + test).\n7. Kontrola po stronie serwera; front tylko pomaga użytkownikowi.\n8. Test automatyczny dla każdego przypadku (jak w labie) i monitoring w produkcji (np. alert na wiele użyć kuponu z jednego adresu).\n9. Przegląd z osobą spoza zespołu (dział fraudów, obsługa klienta) — znają nadużycia, o których programiści nie myślą.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Wzorce bezpiecznego projektu",
+      "body": "Serwer autorytatywny: ceny, rabaty, uprawnienia i stan liczone po stronie serwera; dane z klienta to wyłącznie intencja.\nMaszyna stanów: dozwolone przejścia (NEW → PAID → CONFIRMED) sprawdzane przy każdej operacji.\nOperacje atomowe: warunek i zmiana w jednym kroku (UPDATE … WHERE, unikalny indeks, compareAndSet, SELECT … FOR UPDATE, @Version w JPA).\nIdempotencja: klucz idempotencji (Idempotency-Key) dla płatności i zamówień — powtórzone żądanie nie tworzy drugiej transakcji.\nLimity: na ilość, wartość, liczbę prób i tempo — na użytkownika, adres, urządzenie i globalnie (API4, API6).\nJednorazowe tokeny: losowe (SecureRandom, ≥ 128 bitów), z terminem, zużywane atomowo, unieważniane po zmianie hasła.\nBezpieczne typy: long/BigDecimal dla kwot, Math.*Exact, walidacja zakresów (Bean Validation @Min/@Max).\nDomyślnie odmowa: brak reguły = brak dostępu.",
+      "code": null,
+      "image": "netsec/ns23-02-4.svg",
+      "imageAlt": "Wzorce bezpiecznego projektu. Dane: serwer autorytatywny: zakresy i typy: long, multiplyExact. Przepływ: maszyna stanów: idempotencja: tokeny jednorazowe. Zasoby: operacje atomowe: limity prób i tempa: monitoring nadużyć. Domyślnie odmowa: brak reguły oznacza brak dostępu."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie to siedzi w standardach",
+      "body": "ASVS 5.0 V2 Validation and Business Logic: wymagania kolejności kroków, limitów, wartości realistycznych, ochrony przed automatyzacją i wyścigami.\nOWASP API6:2023 Unrestricted Access to Sensitive Business Flows: wykupienie towaru przez boty, masowe rejestracje, spam kuponami.\nOWASP Top 10:2025 A06 Insecure Design: modelowanie zagrożeń, wzorce, przypadki nadużyć w wymaganiach.\nOWASP SAMM (Design → Threat Assessment, Security Requirements): dojrzałość procesu.\nCWE: 840 (Business Logic Errors), 362 (Race Condition), 367 (TOCTOU), 190 (Integer Overflow), 602 (Client-Side Enforcement of Server-Side Security), 841 (Improper Enforcement of Behavioral Workflow), 799 (Improper Control of Interaction Frequency).\nEgzaminy: Security+ SY0-801 (secure design, race conditions, input validation), CSSLP (Secure Software Requirements i Design).",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Walidacja tylko na froncie: formularz pozwala na 1–99 sztuk, ale API przyjęło -3 i 300 000.\nPole „price” w żądaniu — nawet ukryte w formularzu, klient może je zmienić (N3: suma 1 gr (cena katalogowa 7900 gr)).\n„Sprawdzę, czy kupon jest wolny, potem go zapiszę” — wyścig. synchronized w jednej instancji nie pomoże przy kilku replikach aplikacji: atomowość musi być w bazie.\nint dla kwot w groszach: 300 000 × 7900 gr przekracza 2^31.\nTesty tylko „szczęśliwej ścieżki”: wersja naiwna przechodzi K0 bez zarzutu.\nLimit prób tylko na użytkownika: atakujący przełącza konta — potrzebny też limit na adres, urządzenie i globalny dla puli kodów.\nKody kuponów sekwencyjne (LATO-0137): wystarczy zgadywać po kolei; kody muszą być losowe i długie.\nBrak przypadków nadużyć w historyjce: tester nie wie, co sprawdzać, a kod review nie ma do czego się odnieść.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Kwoty: long w groszach albo BigDecimal z jawną skalą; nigdy double. Math.multiplyExact/addExact rzucają ArithmeticException zamiast cicho się zawinąć.\nJPA: @Version (optymistyczne blokowanie) dla agregatu zamówienia; dla kuponu jednorazowego — unikalny indeks w tabeli użyć kuponu i obsługa DataIntegrityViolationException.\nMaszyna stanów: enum ze zbiorem dozwolonych przejść albo Spring State Machine; przejście w jednej transakcji z warunkiem w WHERE.\nWalidacja: record z adnotacjami Bean Validation (@Min(1) @Max(99) int qty) + @Validated na kontrolerze; DTO bez pola price.\nRate limiting: Bucket4j z Redisem (współdzielony między replikami) albo limit na bramie API.\nTesty współbieżności: wątki wirtualne i ExecutorService.invokeAll jak w labie — 30 żądań naraz to kilka linii kodu i wykrywa TOCTOU w sekundę.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Historyjka bez przypadków nadużyć",
+      "body": "Typowy wpis w backlogu.",
+      "code": "Historyjka SKLEP-412: Kupon rabatowy\nJako klient chcę wpisać kod rabatowy w koszyku, aby zapłacić mniej.\nKryteria akceptacji:\n - pole „Kod rabatowy” w koszyku\n - poprawny kod obniża sumę o wartość kuponu\n - niepoprawny kod pokazuje komunikat\n\n# wynik implementacji zgodnej z tymi kryteriami: wersja naiwna z labu,\n# która przepuszcza wszystkie 8 nadużyć"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Historyjka z przypadkami nadużyć",
+      "body": "Te same funkcje plus kontrole i testy z labu.",
+      "code": "Historyjka SKLEP-412: Kupon rabatowy\n…kryteria jak wyżej, oraz przypadki nadużyć (każdy z testem):\nN1 kupon jednorazowy użyty równolegle → zużycie atomowe w bazie (UPDATE … WHERE used_by IS NULL)\nN2 ujemna ilość / N6 ogromna ilość → @Min(1) @Max(99), long + multiplyExact\nN3 cena z klienta → DTO bez pola price, cena z katalogu\nN4 potwierdzenie bez płatności → maszyna stanów NEW→PAID→CONFIRMED\nN5 łączenie kuponów → jeden kupon na zamówienie (constraint)\nN7 token resetu ponownie → jednorazowy, 15 min, zużycie atomowe\nN8 zgadywanie kodów → kody losowe 12+ znaków, limit 5 prób/użytkownik/h + na IP\nMonitoring: alert przy > 3 użyciach kuponów z jednego adresu w godzinie"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Insecure design to brak kontroli w projekcie; przypadki nadużyć dopisują ją do wymagań, zanim powstanie kod. Lab pokazał, że wersja przechodząca zwykłe zamówienie może pozwalać na 8 nadużyć, w tym 30-krotne użycie kuponu jednorazowego przy 30 równoległych żądaniach. Wzorce: serwer autorytatywny, maszyna stanów, operacje atomowe w bazie, idempotencja, limity, jednorazowe tokeny, bezpieczne typy liczbowe. Każdy przypadek nadużycia = test automatyczny + monitoring. Odniesienia: A06:2025, API6:2023, ASVS 5.0 V2, CWE-840/362/190/602/841.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Kupon jednorazowy wykorzystany 30 razy — przygotuj analizę i test poprawki.\nKampania kosztowała 10 razy więcej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: N1.",
+      "solution": "Wniosek: Wyścig sprawdź-potem-zapisz (TOCTOU).\nSprawdzenie: Test równoległy 30 żądań i logi użyć.\nOdbiór: Zużycie atomowe w bazie, test równoległy: 1 z 30.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zamówienie z sumą ujemną — przygotuj analizę i test poprawki.\nZwrot na kartę klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: N2.",
+      "solution": "Wniosek: Brak walidacji zakresu ilości.\nSprawdzenie: Żądania z qty ≤ 0.\nOdbiór: @Min(1) @Max(99), suma nie mniejsza niż 0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Koszulka za 1 grosz — przygotuj analizę i test poprawki.\nPole price w żądaniu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: N3.",
+      "solution": "Wniosek: Zaufanie do danych klienta.\nSprawdzenie: Porównanie ceny w zamówieniu z katalogiem.\nOdbiór: DTO bez ceny, cena z katalogu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zamówienia potwierdzone bez płatności — przygotuj analizę i test poprawki.\nMagazyn wysyła towar.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: N4.",
+      "solution": "Wniosek: Brak maszyny stanów.\nSprawdzenie: Kolejność wywołań API.\nOdbiór: Przejście do CONFIRMED tylko z PAID.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient łączy trzy kupony — przygotuj analizę i test poprawki.\nRabat większy niż cena.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: N5.",
+      "solution": "Wniosek: Brak reguły łączenia.\nSprawdzenie: Zamówienia z wieloma kuponami.\nOdbiór: Jeden kupon na zamówienie, constraint.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Suma zamówienia ujemna przy 300 000 sztuk — przygotuj analizę i test poprawki.\nint w groszach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: N6.",
+      "solution": "Wniosek: Przepełnienie liczby całkowitej.\nSprawdzenie: Testy wartości granicznych.\nOdbiór: long + multiplyExact + limit ilości.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Link resetu hasła działa wielokrotnie — przygotuj analizę i test poprawki.\nWyciek starego maila.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: N7.",
+      "solution": "Wniosek: Token wielokrotnego użytku bez terminu.\nSprawdzenie: Drugie użycie tokenu.\nOdbiór: Token jednorazowy, 15 min, unieważniany po zmianie hasła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Boty odgadują kody rabatowe — przygotuj analizę i test poprawki.\nKody LATO-0001…",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: N8.",
+      "solution": "Wniosek: Przewidywalne kody i brak limitu.\nSprawdzenie: Liczba prób na konto i IP.\nOdbiór: Kody losowe, limit prób, CAPTCHA po progu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Boty wykupują limitowaną edycję w minutę — przygotuj analizę i test poprawki.\nKlienci bez szans.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. API6:2023.",
+      "solution": "Wniosek: Brak ochrony procesu biznesowego (API6).\nSprawdzenie: Wzorzec ruchu, czas między krokami.\nOdbiór: Limit na klienta, kolejka, wykrywanie automatyzacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Podwójne obciążenie karty — przygotuj analizę i test poprawki.\nKlient kliknął dwa razy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Idempotencja.",
+      "solution": "Wniosek: Brak idempotencji.\nSprawdzenie: Klucz żądania w logach płatności.\nOdbiór: Idempotency-Key i unikalność transakcji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Program poleceń: klient poleca sam siebie — przygotuj analizę i test poprawki.\n100 kont.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Logika biznesowa.",
+      "solution": "Wniosek: Brak przypadku nadużycia w projekcie.\nSprawdzenie: Powiązania kont (urządzenie, karta, adres).\nOdbiór: Nagroda po pierwszym opłaconym zamówieniu poleconego, limity.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Synchronized działa lokalnie, w produkcji nie — przygotuj analizę i test poprawki.\n3 repliki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Skalowanie.",
+      "solution": "Wniosek: Blokada w pamięci jednej instancji.\nSprawdzenie: Test na dwóch instancjach.\nOdbiór: Atomowość w bazie lub rozproszona blokada.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zwrot towaru po użyciu kuponu — przygotuj analizę i test poprawki.\nKupon wraca do puli i rabat zostaje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Cały proces.",
+      "solution": "Wniosek: Brak przypadku nadużycia dla zwrotów.\nSprawdzenie: Przepływ zwrotu z kuponem.\nOdbiór: Zwrot pomniejszony o rabat, kupon nieodnawialny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana adresu dostawy po płatności — przygotuj analizę i test poprawki.\nPrzekierowanie paczek.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Maszyna stanów.",
+      "solution": "Wniosek: Brak blokady pól po zmianie stanu.\nSprawdzenie: Dozwolone pola w stanach.\nOdbiór: Adres zamrożony po PAID, zmiana tylko przez obsługę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ujemny napiwek w aplikacji gastronomicznej — przygotuj analizę i test poprawki.\nRabat zamiast napiwku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Wartości graniczne.",
+      "solution": "Wniosek: Brak walidacji znaku.\nSprawdzenie: Wartości ujemne w testach.\nOdbiór: Zakres ≥ 0 i maksimum.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Historyjka bez kryteriów nadużyć — przygotuj analizę i test poprawki.\nTester sprawdził tylko pole.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Proces.",
+      "solution": "Wniosek: Brak wymagań bezpieczeństwa.\nSprawdzenie: Backlog.\nOdbiór: Przypadki nadużyć z testami w każdej historyjce z pieniędzmi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rejestracja 10 000 kont w godzinę — przygotuj analizę i test poprawki.\nBonus powitalny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. API6.",
+      "solution": "Wniosek: Automatyzacja procesu.\nSprawdzenie: Tempo rejestracji i podobieństwo danych.\nOdbiór: Limity, weryfikacja, bonus po zakupie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rabat procentowy 150% — przygotuj analizę i test poprawki.\nBłąd konfiguracji promocji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Konfiguracja to też dane.",
+      "solution": "Wniosek: Brak walidacji reguł promocji.\nSprawdzenie: Walidator konfiguracji.\nOdbiór: Zakres 0–90%, dwuosobowa akceptacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ten sam token płatności użyty w dwóch zamówieniach — przygotuj analizę i test poprawki.\nWyścig.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Jednorazowość.",
+      "solution": "Wniosek: Brak powiązania tokenu z zamówieniem.\nSprawdzenie: Logi bramki płatności.\nOdbiór: Token związany z zamówieniem i jednorazowy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Front blokuje przycisk, API nie — przygotuj analizę i test poprawki.\nDwa kliknięcia w skrypcie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Front pomaga, serwer pilnuje.",
+      "solution": "Wniosek: Kontrola po stronie klienta (CWE-602).\nSprawdzenie: Bezpośrednie wywołania API.\nOdbiór: Każda kontrola po stronie serwera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dla procesu „zamówienie z kuponem” wypisz 8 przypadków nadużyć i kontrolę dla każdego (zadanie z planu rozdziału). Sprawdź swoją listę z wynikami labu.",
+      "hint": "Kroki, pola, zasoby jednorazowe, współbieżność, automatyzacja.",
+      "solution": "N1 kupon jednorazowy użyty równolegle — naiwnie: udanych użyć: 30 z 30; kontrola: udanych użyć: 1 z 30\nN2 ujemna ilość obniża sumę — naiwnie: dodanie: ok, suma 400 gr; kontrola: dodanie: ilosc poza zakresem, suma 7900 gr\nN3 cena podana przez klienta — naiwnie: suma 1 gr (cena katalogowa 7900 gr); kontrola: suma 7900 gr (cena katalogowa 7900 gr)\nN4 potwierdzenie bez płatności — naiwnie: confirm: ok; kontrola: confirm: brak platnosci\nN5 dwa kupony na jedno zamówienie — naiwnie: RABAT10: ok, RABAT20: ok, suma 4900 gr; kontrola: RABAT10: ok, RABAT20: jeden kupon na zamowienie, suma 6900 gr\nN6 przepełnienie sumy (300 000 szt.) — naiwnie: dodanie: ok, suma: -1924967296 (oczekiwane 2370000000 albo odmowa); kontrola: dodanie: ilosc poza zakresem, suma: 0 (oczekiwane 2370000000 albo odmowa)\nN7 token resetu hasła użyty ponownie — naiwnie: 1: ok, 2: ok; kontrola: 1: ok, 2: zly\nN8 zgadywanie kodów kuponów — naiwnie: prób: 138, znaleziony LATO-0137; kontrola: prób: 6, kod nieznaleziony"
+    },
+    {
+      "prompt": "Wersja bezpieczna w labie używa synchronized (o) i singleUse.remove(). Dlaczego to nie wystarczy w produkcji z 3 replikami aplikacji i jak to przenieść do bazy?",
+      "hint": "Pamięć jednej JVM.",
+      "solution": "synchronized i ConcurrentHashMap działają w jednej JVM; druga replika ma własną pamięć, więc ten sam kupon zostanie zużyty w każdej replice. Produkcyjnie: tabela coupon(code PK, used_by NULL, used_at) i UPDATE coupon SET used_by=?, used_at=now() WHERE code=? AND used_by IS NULL — liczba zmienionych wierszy 1 = sukces, 0 = już użyty. Alternatywa: tabela coupon_redemption z UNIQUE(code) i obsługa DataIntegrityViolationException. Agregat zamówienia z @Version (optymistyczne blokowanie). Test: dwie instancje aplikacji w testach integracyjnych (Testcontainers z PostgreSQL) i 30 równoległych żądań."
+    },
+    {
+      "prompt": "Oblicz: 300 000 × 7 900 gr w int (32 bity ze znakiem). Wyjaśnij wynik naiwnego sklepu (-1924967296).",
+      "hint": "2^32 = 4 294 967 296.",
+      "solution": "Prawdziwy wynik: 2 370 000 000 gr. Maksimum int: 2 147 483 647. Wynik przekracza zakres, więc zawija się modulo 2^32: 2 370 000 000 − 4 294 967 296 = −1 924 967 296. Dokładnie tyle pokazał lab. Obrona: long (zakres ok. 9,2 × 10^18), Math.multiplyExact rzucające wyjątek, limit ilości 1–99 i maksymalna wartość zamówienia. Uwaga: przepełnienie nie wymaga ujemnej ilości — wystarczy duża."
+    },
+    {
+      "prompt": "Zaprojektuj maszynę stanów zamówienia (NEW, PAID, CONFIRMED, SHIPPED, CANCELLED, RETURNED) z dozwolonymi przejściami i operacjami dozwolonymi w każdym stanie.",
+      "hint": "Co wolno zmieniać po płatności?",
+      "solution": "NEW → PAID (płatność potwierdzona przez bramkę, nie przez klienta), NEW → CANCELLED. PAID → CONFIRMED (system), PAID → CANCELLED (zwrot pełny). CONFIRMED → SHIPPED (magazyn). SHIPPED → RETURNED (zwrot w terminie). Operacje: dodawanie pozycji, kupon, adres — tylko w NEW; po PAID pola zamrożone (zmiana adresu tylko przez obsługę z weryfikacją). Implementacja: enum OrderState z Set<OrderState> next(); zmiana w transakcji UPDATE orders SET state=? WHERE id=? AND state=? (warunek na stan poprzedni). Test: każda niedozwolona para (stan, operacja) → 409."
+    },
+    {
+      "prompt": "Napisz test JUnit, który wykryje wyścig przy kuponie (jak N1 w labie), dla aplikacji Spring Boot.",
+      "hint": "Wątki wirtualne, invokeAll, liczenie sukcesów.",
+      "solution": "@SpringBootTest(webEnvironment=RANDOM_PORT) + TestRestTemplate lub WebTestClient. Przygotuj 30 koszyków (30 użytkowników). List<Callable<HttpStatusCode>> zadania = użytkownicy.map(u -> () -> client.post(\"/coupon?code=JEDNORAZOWY-50\").header(u).exchange().status()). try (var ex = Executors.newVirtualThreadPerTaskExecutor()) { wyniki = ex.invokeAll(zadania) }. assertThat(liczba 200).isEqualTo(1); assertThat(liczba 409).isEqualTo(29). Uruchom na PostgreSQL w Testcontainers (H2 może zachowywać się inaczej przy blokadach). Dodatkowo powtórz test 10 razy (@RepeatedTest), bo wyścigi są niedeterministyczne."
+    },
+    {
+      "prompt": "Zaprojektuj ochronę przed zgadywaniem kodów kuponów (N8) dla sklepu, w którym atakujący ma 500 kont i pulę adresów IP.",
+      "hint": "Entropia kodów + limity wielopoziomowe.",
+      "solution": "1) Kody losowe: 12 znaków z alfabetu 32 znaków = 60 bitów (SecureRandom), bez sekwencji. Przy 10 000 aktywnych kodów szansa trafienia na próbę ≈ 10^4/2^60 — znikoma. 2) Limit prób: 5/h na konto, 20/h na IP, globalny alarm przy wzroście błędnych prób o rząd wielkości. 3) Po przekroczeniu progu CAPTCHA lub opóźnienie. 4) Kupony imienne (powiązane z kontem) dla wysokich wartości. 5) Monitoring: wiele kont z jednym urządzeniem/kartą. W labie sekwencyjny kod padł w 138 próbach bez limitu."
+    },
+    {
+      "prompt": "Dla funkcji „program poleceń: 20 zł dla polecającego i poleconego” wypisz 6 przypadków nadużyć z kontrolami.",
+      "hint": "Samopolecenie, farmy kont, zwroty.",
+      "solution": "1) Polecanie samego siebie (drugie konto) → nagroda po pierwszym opłaconym zamówieniu poleconego, unikalność karty/urządzenia/adresu. 2) Farmy kont → limit nagród na polecającego (np. 10/miesiąc), weryfikacja telefonu. 3) Zamówienie i zwrot → nagroda po upływie okresu zwrotu. 4) Wyścig przy naliczaniu → unikalny indeks (polecony, kampania). 5) Kod polecający w spamie → limit tempa użycia kodu, możliwość blokady. 6) Nagroda wymieniana na gotówkę → tylko rabat na kolejne zamówienie. Każdy przypadek: test + metryka (np. odsetek poleceń z tym samym urządzeniem)."
+    },
+    {
+      "prompt": "Przekształć jeden przypadek nadużycia (N7 — token resetu) w wymagania ASVS-podobne i test akceptacyjny.",
+      "hint": "Losowość, termin, jednorazowość, unieważnienie.",
+      "solution": "Wymagania: 1) token losowy ≥ 128 bitów (SecureRandom), przechowywany jako skrót; 2) ważny maksymalnie 15–60 minut; 3) jednorazowy — zużycie atomowe; 4) unieważniany po zmianie hasła i po wygenerowaniu nowego tokenu; 5) odpowiedź na żądanie resetu nie zdradza, czy konto istnieje; 6) limit żądań resetu na konto i IP; 7) zdarzenie w logu bezpieczeństwa (23/12). Test: użyj tokenu → 200; użyj ponownie → 400; użyj po 16 min (zegar w teście: Clock wstrzykiwany) → 400; po zmianie hasła stary token → 400. W labie wersja naiwna przyjęła token dwa razy (1: ok, 2: ok)."
+    },
+    {
+      "prompt": "Opisz, jak wprowadzić przypadki nadużyć do procesu zespołu (Scrum/Kanban) bez spowalniania pracy.",
+      "hint": "Definition of Ready, szablon, przegląd.",
+      "solution": "1) Szablon historyjki z sekcją „Przypadki nadużyć” (obowiązkowa dla funkcji z pieniędzmi, kontami, danymi osobowymi). 2) Definition of Ready: przypadki wpisane i oszacowane. 3) 15-minutowa sesja „jak to oszukać?” na refinemencie z osobą z fraudów/bezpieczeństwa raz na sprint. 4) Biblioteka typowych nadużyć (z labu: wyścigi, wartości graniczne, pominięcie kroku, zaufanie klientowi) — lista kontrolna. 5) Definition of Done: test dla każdego przypadku. 6) Retrospektywa po incydencie: nowy przypadek trafia do biblioteki. Koszt: minuty na historyjkę; zysk: brak incydentów typu N1, które kosztują realne pieniądze."
+    },
+    {
+      "prompt": "Napisz kryteria odbioru dla funkcji „kupon rabatowy” (8 punktów) na podstawie labu.",
+      "hint": "K0 + N1–N8.",
+      "solution": "1) Zwykłe zamówienie z kuponem działa (K0). 2) 30 równoległych użyć kuponu jednorazowego → dokładnie 1 sukces, na PostgreSQL i 2 replikach. 3) Ilość 1–99, inne wartości → 400. 4) Cena zawsze z katalogu; pole price w żądaniu ignorowane lub odrzucane. 5) Potwierdzenie tylko po PAID; inne przejścia → 409. 6) Jeden kupon na zamówienie; suma nie mniejsza niż 0. 7) Tokeny jednorazowe z terminem. 8) Kody losowe, limit 5 prób/h na konto i 20/h na IP, alert przy anomalii. Wszystkie jako testy automatyczne w CI."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Kupon jednorazowy wykorzystany 30 razy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak maszyny stanów",
+        "B": "Brak walidacji zakresu ilości",
+        "C": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "D": "Zaufanie do danych klienta"
+      },
+      "correct": "C",
+      "explanation": "Lab: N1.",
+      "code": "Kampania kosztowała 10 razy więcej."
+    },
+    {
+      "question": "Kupon jednorazowy wykorzystany 30 razy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Żądania z qty ≤ 0",
+        "B": "Test równoległy 30 żądań i logi użyć",
+        "C": "Kolejność wywołań API",
+        "D": "Porównanie ceny w zamówieniu z katalogiem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: N1.",
+      "code": "Kampania kosztowała 10 razy więcej."
+    },
+    {
+      "question": "Kupon jednorazowy wykorzystany 30 razy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Przejście do CONFIRMED tylko z PAID",
+        "B": "DTO bez ceny, cena z katalogu",
+        "C": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "D": "Zużycie atomowe w bazie, test równoległy: 1 z 30"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: N1.",
+      "code": "Kampania kosztowała 10 razy więcej."
+    },
+    {
+      "question": "Zamówienie z sumą ujemną — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak walidacji zakresu ilości",
+        "B": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "C": "Zaufanie do danych klienta",
+        "D": "Brak maszyny stanów"
+      },
+      "correct": "A",
+      "explanation": "Lab: N2.",
+      "code": "Zwrot na kartę klienta."
+    },
+    {
+      "question": "Zamówienie z sumą ujemną — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test równoległy 30 żądań i logi użyć",
+        "B": "Kolejność wywołań API",
+        "C": "Porównanie ceny w zamówieniu z katalogiem",
+        "D": "Żądania z qty ≤ 0"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: N2.",
+      "code": "Zwrot na kartę klienta."
+    },
+    {
+      "question": "Zamówienie z sumą ujemną — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DTO bez ceny, cena z katalogu",
+        "B": "Przejście do CONFIRMED tylko z PAID",
+        "C": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "D": "Zużycie atomowe w bazie, test równoległy: 1 z 30"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: N2.",
+      "code": "Zwrot na kartę klienta."
+    },
+    {
+      "question": "Koszulka za 1 grosz — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "B": "Zaufanie do danych klienta",
+        "C": "Brak maszyny stanów",
+        "D": "Brak walidacji zakresu ilości"
+      },
+      "correct": "B",
+      "explanation": "Lab: N3.",
+      "code": "Pole price w żądaniu."
+    },
+    {
+      "question": "Koszulka za 1 grosz — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie ceny w zamówieniu z katalogiem",
+        "B": "Kolejność wywołań API",
+        "C": "Test równoległy 30 żądań i logi użyć",
+        "D": "Żądania z qty ≤ 0"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: N3.",
+      "code": "Pole price w żądaniu."
+    },
+    {
+      "question": "Koszulka za 1 grosz — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "B": "Przejście do CONFIRMED tylko z PAID",
+        "C": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "D": "DTO bez ceny, cena z katalogu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: N3.",
+      "code": "Pole price w żądaniu."
+    },
+    {
+      "question": "Zamówienia potwierdzone bez płatności — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "B": "Brak maszyny stanów",
+        "C": "Brak walidacji zakresu ilości",
+        "D": "Zaufanie do danych klienta"
+      },
+      "correct": "B",
+      "explanation": "Lab: N4.",
+      "code": "Magazyn wysyła towar."
+    },
+    {
+      "question": "Zamówienia potwierdzone bez płatności — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kolejność wywołań API",
+        "B": "Żądania z qty ≤ 0",
+        "C": "Porównanie ceny w zamówieniu z katalogiem",
+        "D": "Test równoległy 30 żądań i logi użyć"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: N4.",
+      "code": "Magazyn wysyła towar."
+    },
+    {
+      "question": "Zamówienia potwierdzone bez płatności — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DTO bez ceny, cena z katalogu",
+        "B": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "C": "Przejście do CONFIRMED tylko z PAID",
+        "D": "@Min(1) @Max(99), suma nie mniejsza niż 0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: N4.",
+      "code": "Magazyn wysyła towar."
+    },
+    {
+      "question": "Klient łączy trzy kupony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak walidacji zakresu ilości",
+        "B": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "C": "Zaufanie do danych klienta",
+        "D": "Brak reguły łączenia"
+      },
+      "correct": "D",
+      "explanation": "Lab: N5.",
+      "code": "Rabat większy niż cena."
+    },
+    {
+      "question": "Klient łączy trzy kupony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Żądania z qty ≤ 0",
+        "B": "Test równoległy 30 żądań i logi użyć",
+        "C": "Zamówienia z wieloma kuponami",
+        "D": "Porównanie ceny w zamówieniu z katalogiem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: N5.",
+      "code": "Rabat większy niż cena."
+    },
+    {
+      "question": "Klient łączy trzy kupony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Jeden kupon na zamówienie, constraint",
+        "B": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "C": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "D": "DTO bez ceny, cena z katalogu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: N5.",
+      "code": "Rabat większy niż cena."
+    },
+    {
+      "question": "Suma zamówienia ujemna przy 300 000 sztuk — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "B": "Przepełnienie liczby całkowitej",
+        "C": "Brak walidacji zakresu ilości",
+        "D": "Zaufanie do danych klienta"
+      },
+      "correct": "B",
+      "explanation": "Lab: N6.",
+      "code": "int w groszach."
+    },
+    {
+      "question": "Suma zamówienia ujemna przy 300 000 sztuk — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test równoległy 30 żądań i logi użyć",
+        "B": "Testy wartości granicznych",
+        "C": "Żądania z qty ≤ 0",
+        "D": "Porównanie ceny w zamówieniu z katalogiem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: N6.",
+      "code": "int w groszach."
+    },
+    {
+      "question": "Suma zamówienia ujemna przy 300 000 sztuk — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "B": "DTO bez ceny, cena z katalogu",
+        "C": "long + multiplyExact + limit ilości",
+        "D": "@Min(1) @Max(99), suma nie mniejsza niż 0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: N6.",
+      "code": "int w groszach."
+    },
+    {
+      "question": "Link resetu hasła działa wielokrotnie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Token wielokrotnego użytku bez terminu",
+        "B": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "C": "Brak walidacji zakresu ilości",
+        "D": "Zaufanie do danych klienta"
+      },
+      "correct": "A",
+      "explanation": "Lab: N7.",
+      "code": "Wyciek starego maila."
+    },
+    {
+      "question": "Link resetu hasła działa wielokrotnie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test równoległy 30 żądań i logi użyć",
+        "B": "Żądania z qty ≤ 0",
+        "C": "Porównanie ceny w zamówieniu z katalogiem",
+        "D": "Drugie użycie tokenu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: N7.",
+      "code": "Wyciek starego maila."
+    },
+    {
+      "question": "Link resetu hasła działa wielokrotnie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "B": "Token jednorazowy, 15 min, unieważniany po zmianie hasła",
+        "C": "DTO bez ceny, cena z katalogu",
+        "D": "@Min(1) @Max(99), suma nie mniejsza niż 0"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: N7.",
+      "code": "Wyciek starego maila."
+    },
+    {
+      "question": "Boty odgadują kody rabatowe — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "B": "Zaufanie do danych klienta",
+        "C": "Brak walidacji zakresu ilości",
+        "D": "Przewidywalne kody i brak limitu"
+      },
+      "correct": "D",
+      "explanation": "Lab: N8.",
+      "code": "Kody LATO-0001…"
+    },
+    {
+      "question": "Boty odgadują kody rabatowe — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba prób na konto i IP",
+        "B": "Porównanie ceny w zamówieniu z katalogiem",
+        "C": "Test równoległy 30 żądań i logi użyć",
+        "D": "Żądania z qty ≤ 0"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: N8.",
+      "code": "Kody LATO-0001…"
+    },
+    {
+      "question": "Boty odgadują kody rabatowe — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "B": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "C": "Kody losowe, limit prób, CAPTCHA po progu",
+        "D": "DTO bez ceny, cena z katalogu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: N8.",
+      "code": "Kody LATO-0001…"
+    },
+    {
+      "question": "Boty wykupują limitowaną edycję w minutę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ochrony procesu biznesowego (API6)",
+        "B": "Brak walidacji zakresu ilości",
+        "C": "Zaufanie do danych klienta",
+        "D": "Wyścig sprawdź-potem-zapisz (TOCTOU)"
+      },
+      "correct": "A",
+      "explanation": "API6:2023.",
+      "code": "Klienci bez szans."
+    },
+    {
+      "question": "Boty wykupują limitowaną edycję w minutę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test równoległy 30 żądań i logi użyć",
+        "B": "Porównanie ceny w zamówieniu z katalogiem",
+        "C": "Wzorzec ruchu, czas między krokami",
+        "D": "Żądania z qty ≤ 0"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. API6:2023.",
+      "code": "Klienci bez szans."
+    },
+    {
+      "question": "Boty wykupują limitowaną edycję w minutę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "B": "DTO bez ceny, cena z katalogu",
+        "C": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "D": "Limit na klienta, kolejka, wykrywanie automatyzacji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. API6:2023.",
+      "code": "Klienci bez szans."
+    },
+    {
+      "question": "Podwójne obciążenie karty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "B": "Brak idempotencji",
+        "C": "Brak walidacji zakresu ilości",
+        "D": "Zaufanie do danych klienta"
+      },
+      "correct": "B",
+      "explanation": "Idempotencja.",
+      "code": "Klient kliknął dwa razy."
+    },
+    {
+      "question": "Podwójne obciążenie karty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test równoległy 30 żądań i logi użyć",
+        "B": "Klucz żądania w logach płatności",
+        "C": "Porównanie ceny w zamówieniu z katalogiem",
+        "D": "Żądania z qty ≤ 0"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Idempotencja.",
+      "code": "Klient kliknął dwa razy."
+    },
+    {
+      "question": "Podwójne obciążenie karty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DTO bez ceny, cena z katalogu",
+        "B": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "C": "Idempotency-Key i unikalność transakcji",
+        "D": "@Min(1) @Max(99), suma nie mniejsza niż 0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Idempotencja.",
+      "code": "Klient kliknął dwa razy."
+    },
+    {
+      "question": "Program poleceń: klient poleca sam siebie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak przypadku nadużycia w projekcie",
+        "B": "Brak walidacji zakresu ilości",
+        "C": "Zaufanie do danych klienta",
+        "D": "Wyścig sprawdź-potem-zapisz (TOCTOU)"
+      },
+      "correct": "A",
+      "explanation": "Logika biznesowa.",
+      "code": "100 kont."
+    },
+    {
+      "question": "Program poleceń: klient poleca sam siebie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Żądania z qty ≤ 0",
+        "B": "Porównanie ceny w zamówieniu z katalogiem",
+        "C": "Test równoległy 30 żądań i logi użyć",
+        "D": "Powiązania kont (urządzenie, karta, adres)"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Logika biznesowa.",
+      "code": "100 kont."
+    },
+    {
+      "question": "Program poleceń: klient poleca sam siebie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "B": "Nagroda po pierwszym opłaconym zamówieniu poleconego, limity",
+        "C": "DTO bez ceny, cena z katalogu",
+        "D": "@Min(1) @Max(99), suma nie mniejsza niż 0"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Logika biznesowa.",
+      "code": "100 kont."
+    },
+    {
+      "question": "Synchronized działa lokalnie, w produkcji nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zaufanie do danych klienta",
+        "B": "Brak walidacji zakresu ilości",
+        "C": "Blokada w pamięci jednej instancji",
+        "D": "Wyścig sprawdź-potem-zapisz (TOCTOU)"
+      },
+      "correct": "C",
+      "explanation": "Skalowanie.",
+      "code": "3 repliki."
+    },
+    {
+      "question": "Synchronized działa lokalnie, w produkcji nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test na dwóch instancjach",
+        "B": "Porównanie ceny w zamówieniu z katalogiem",
+        "C": "Żądania z qty ≤ 0",
+        "D": "Test równoległy 30 żądań i logi użyć"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Skalowanie.",
+      "code": "3 repliki."
+    },
+    {
+      "question": "Synchronized działa lokalnie, w produkcji nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "DTO bez ceny, cena z katalogu",
+        "B": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "C": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "D": "Atomowość w bazie lub rozproszona blokada"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Skalowanie.",
+      "code": "3 repliki."
+    },
+    {
+      "question": "Zwrot towaru po użyciu kuponu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zaufanie do danych klienta",
+        "B": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "C": "Brak walidacji zakresu ilości",
+        "D": "Brak przypadku nadużycia dla zwrotów"
+      },
+      "correct": "D",
+      "explanation": "Cały proces.",
+      "code": "Kupon wraca do puli i rabat zostaje."
+    },
+    {
+      "question": "Zwrot towaru po użyciu kuponu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie ceny w zamówieniu z katalogiem",
+        "B": "Przepływ zwrotu z kuponem",
+        "C": "Żądania z qty ≤ 0",
+        "D": "Test równoległy 30 żądań i logi użyć"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Cały proces.",
+      "code": "Kupon wraca do puli i rabat zostaje."
+    },
+    {
+      "question": "Zwrot towaru po użyciu kuponu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zwrot pomniejszony o rabat, kupon nieodnawialny",
+        "B": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "C": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "D": "DTO bez ceny, cena z katalogu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Cały proces.",
+      "code": "Kupon wraca do puli i rabat zostaje."
+    },
+    {
+      "question": "Zmiana adresu dostawy po płatności — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak walidacji zakresu ilości",
+        "B": "Zaufanie do danych klienta",
+        "C": "Brak blokady pól po zmianie stanu",
+        "D": "Wyścig sprawdź-potem-zapisz (TOCTOU)"
+      },
+      "correct": "C",
+      "explanation": "Maszyna stanów.",
+      "code": "Przekierowanie paczek."
+    },
+    {
+      "question": "Zmiana adresu dostawy po płatności — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test równoległy 30 żądań i logi użyć",
+        "B": "Dozwolone pola w stanach",
+        "C": "Żądania z qty ≤ 0",
+        "D": "Porównanie ceny w zamówieniu z katalogiem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Maszyna stanów.",
+      "code": "Przekierowanie paczek."
+    },
+    {
+      "question": "Zmiana adresu dostawy po płatności — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "B": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "C": "Adres zamrożony po PAID, zmiana tylko przez obsługę",
+        "D": "DTO bez ceny, cena z katalogu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Maszyna stanów.",
+      "code": "Przekierowanie paczek."
+    },
+    {
+      "question": "Ujemny napiwek w aplikacji gastronomicznej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak walidacji znaku",
+        "B": "Brak walidacji zakresu ilości",
+        "C": "Zaufanie do danych klienta",
+        "D": "Wyścig sprawdź-potem-zapisz (TOCTOU)"
+      },
+      "correct": "A",
+      "explanation": "Wartości graniczne.",
+      "code": "Rabat zamiast napiwku."
+    },
+    {
+      "question": "Ujemny napiwek w aplikacji gastronomicznej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie ceny w zamówieniu z katalogiem",
+        "B": "Test równoległy 30 żądań i logi użyć",
+        "C": "Żądania z qty ≤ 0",
+        "D": "Wartości ujemne w testach"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Wartości graniczne.",
+      "code": "Rabat zamiast napiwku."
+    },
+    {
+      "question": "Ujemny napiwek w aplikacji gastronomicznej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zakres ≥ 0 i maksimum",
+        "B": "DTO bez ceny, cena z katalogu",
+        "C": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "D": "Zużycie atomowe w bazie, test równoległy: 1 z 30"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Wartości graniczne.",
+      "code": "Rabat zamiast napiwku."
+    },
+    {
+      "question": "Historyjka bez kryteriów nadużyć — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "B": "Brak wymagań bezpieczeństwa",
+        "C": "Zaufanie do danych klienta",
+        "D": "Brak walidacji zakresu ilości"
+      },
+      "correct": "B",
+      "explanation": "Proces.",
+      "code": "Tester sprawdził tylko pole."
+    },
+    {
+      "question": "Historyjka bez kryteriów nadużyć — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Żądania z qty ≤ 0",
+        "B": "Porównanie ceny w zamówieniu z katalogiem",
+        "C": "Test równoległy 30 żądań i logi użyć",
+        "D": "Backlog"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Proces.",
+      "code": "Tester sprawdził tylko pole."
+    },
+    {
+      "question": "Historyjka bez kryteriów nadużyć — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "B": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "C": "Przypadki nadużyć z testami w każdej historyjce z pieniędzmi",
+        "D": "DTO bez ceny, cena z katalogu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Proces.",
+      "code": "Tester sprawdził tylko pole."
+    },
+    {
+      "question": "Rejestracja 10 000 kont w godzinę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig sprawdź-potem-zapisz (TOCTOU)",
+        "B": "Brak walidacji zakresu ilości",
+        "C": "Automatyzacja procesu",
+        "D": "Zaufanie do danych klienta"
+      },
+      "correct": "C",
+      "explanation": "API6.",
+      "code": "Bonus powitalny."
+    },
+    {
+      "question": "Rejestracja 10 000 kont w godzinę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie ceny w zamówieniu z katalogiem",
+        "B": "Tempo rejestracji i podobieństwo danych",
+        "C": "Żądania z qty ≤ 0",
+        "D": "Test równoległy 30 żądań i logi użyć"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. API6.",
+      "code": "Bonus powitalny."
+    },
+    {
+      "question": "Rejestracja 10 000 kont w godzinę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "B": "DTO bez ceny, cena z katalogu",
+        "C": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "D": "Limity, weryfikacja, bonus po zakupie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. API6.",
+      "code": "Bonus powitalny."
+    },
+    {
+      "question": "Rabat procentowy 150% — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak walidacji reguł promocji",
+        "B": "Zaufanie do danych klienta",
+        "C": "Brak walidacji zakresu ilości",
+        "D": "Wyścig sprawdź-potem-zapisz (TOCTOU)"
+      },
+      "correct": "A",
+      "explanation": "Konfiguracja to też dane.",
+      "code": "Błąd konfiguracji promocji."
+    },
+    {
+      "question": "Rabat procentowy 150% — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Żądania z qty ≤ 0",
+        "B": "Test równoległy 30 żądań i logi użyć",
+        "C": "Porównanie ceny w zamówieniu z katalogiem",
+        "D": "Walidator konfiguracji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Konfiguracja to też dane.",
+      "code": "Błąd konfiguracji promocji."
+    },
+    {
+      "question": "Rabat procentowy 150% — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "B": "DTO bez ceny, cena z katalogu",
+        "C": "Zakres 0–90%, dwuosobowa akceptacja",
+        "D": "@Min(1) @Max(99), suma nie mniejsza niż 0"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Konfiguracja to też dane.",
+      "code": "Błąd konfiguracji promocji."
+    },
+    {
+      "question": "Ten sam token płatności użyty w dwóch zamówieniach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak walidacji zakresu ilości",
+        "B": "Brak powiązania tokenu z zamówieniem",
+        "C": "Zaufanie do danych klienta",
+        "D": "Wyścig sprawdź-potem-zapisz (TOCTOU)"
+      },
+      "correct": "B",
+      "explanation": "Jednorazowość.",
+      "code": "Wyścig."
+    },
+    {
+      "question": "Ten sam token płatności użyty w dwóch zamówieniach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi bramki płatności",
+        "B": "Porównanie ceny w zamówieniu z katalogiem",
+        "C": "Test równoległy 30 żądań i logi użyć",
+        "D": "Żądania z qty ≤ 0"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Jednorazowość.",
+      "code": "Wyścig."
+    },
+    {
+      "question": "Ten sam token płatności użyty w dwóch zamówieniach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Token związany z zamówieniem i jednorazowy",
+        "B": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "C": "DTO bez ceny, cena z katalogu",
+        "D": "@Min(1) @Max(99), suma nie mniejsza niż 0"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Jednorazowość.",
+      "code": "Wyścig."
+    },
+    {
+      "question": "Front blokuje przycisk, API nie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak walidacji zakresu ilości",
+        "B": "Zaufanie do danych klienta",
+        "C": "Kontrola po stronie klienta (CWE-602)",
+        "D": "Wyścig sprawdź-potem-zapisz (TOCTOU)"
+      },
+      "correct": "C",
+      "explanation": "Front pomaga, serwer pilnuje.",
+      "code": "Dwa kliknięcia w skrypcie."
+    },
+    {
+      "question": "Front blokuje przycisk, API nie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie ceny w zamówieniu z katalogiem",
+        "B": "Bezpośrednie wywołania API",
+        "C": "Test równoległy 30 żądań i logi użyć",
+        "D": "Żądania z qty ≤ 0"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Front pomaga, serwer pilnuje.",
+      "code": "Dwa kliknięcia w skrypcie."
+    },
+    {
+      "question": "Front blokuje przycisk, API nie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zużycie atomowe w bazie, test równoległy: 1 z 30",
+        "B": "@Min(1) @Max(99), suma nie mniejsza niż 0",
+        "C": "DTO bez ceny, cena z katalogu",
+        "D": "Każda kontrola po stronie serwera"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Front pomaga, serwer pilnuje.",
+      "code": "Dwa kliknięcia w skrypcie."
+    },
+    {
+      "question": "Ile razy zadziałał kupon jednorazowy w wersji naiwnej (30 żądań)?",
+      "options": {
+        "A": "15",
+        "B": "1",
+        "C": "30",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Lab: N1."
+    },
+    {
+      "question": "Ile razy w wersji bezpiecznej?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "0",
+        "D": "30"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile przypadków nadużyć zablokowała wersja bezpieczna?",
+      "options": {
+        "A": "0 z 8",
+        "B": "8 z 8",
+        "C": "7 z 8",
+        "D": "4 z 8"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy wersja naiwna przeszła zwykłe zamówienie?",
+      "options": {
+        "A": "Nie",
+        "B": "Tylko w testach",
+        "C": "Tylko bez kuponu",
+        "D": "Tak"
+      },
+      "correct": "D",
+      "explanation": "K0."
+    },
+    {
+      "question": "Co to jest TOCTOU?",
+      "options": {
+        "A": "Wyścig między sprawdzeniem a użyciem",
+        "B": "Błąd kryptografii",
+        "C": "Brak logów",
+        "D": "Atak XSS"
+      },
+      "correct": "A",
+      "explanation": "CWE-367."
+    },
+    {
+      "question": "Jaka kategoria Top 10:2025 obejmuje błędy projektu?",
+      "options": {
+        "A": "A05",
+        "B": "A02",
+        "C": "A09",
+        "D": "A06 Insecure Design"
+      },
+      "correct": "D",
+      "explanation": "Projekt."
+    },
+    {
+      "question": "Która kategoria API Top 10 dotyczy automatyzacji procesów biznesowych?",
+      "options": {
+        "A": "API9",
+        "B": "API6",
+        "C": "API2",
+        "D": "API1"
+      },
+      "correct": "B",
+      "explanation": "Sensitive Business Flows."
+    },
+    {
+      "question": "Który rozdział ASVS 5.0 dotyczy logiki biznesowej?",
+      "options": {
+        "A": "V12",
+        "B": "V17",
+        "C": "V2 Validation and Business Logic",
+        "D": "V11"
+      },
+      "correct": "C",
+      "explanation": "ASVS."
+    },
+    {
+      "question": "Jaki typ dla kwot w Javie?",
+      "options": {
+        "A": "float",
+        "B": "double",
+        "C": "int zawsze",
+        "D": "long w groszach lub BigDecimal"
+      },
+      "correct": "D",
+      "explanation": "Precyzja i zakres."
+    },
+    {
+      "question": "Co robi Math.multiplyExact przy przepełnieniu?",
+      "options": {
+        "A": "Zwraca MAX_VALUE",
+        "B": "Zwraca 0",
+        "C": "Rzuca ArithmeticException",
+        "D": "Zawija wartość"
+      },
+      "correct": "C",
+      "explanation": "Lab: N6."
+    },
+    {
+      "question": "Jak zapewnić jednorazowość kuponu przy wielu replikach?",
+      "options": {
+        "A": "synchronized",
+        "B": "Atomowy UPDATE z warunkiem lub unikalny indeks w bazie",
+        "C": "Walidacja na froncie",
+        "D": "static boolean"
+      },
+      "correct": "B",
+      "explanation": "Skalowanie."
+    },
+    {
+      "question": "Do czego służy Idempotency-Key?",
+      "options": {
+        "A": "Powtórzone żądanie nie tworzy drugiej operacji",
+        "B": "Ustawia CSP",
+        "C": "Szyfruje żądanie",
+        "D": "Loguje użytkownika"
+      },
+      "correct": "A",
+      "explanation": "Płatności."
+    },
+    {
+      "question": "Czym jest abuse case?",
+      "options": {
+        "A": "Błąd kompilacji",
+        "B": "Test wydajności",
+        "C": "Raport skanera",
+        "D": "Scenariusz, w którym ktoś celowo nadużywa funkcji"
+      },
+      "correct": "D",
+      "explanation": "Wymagania."
+    },
+    {
+      "question": "Ile prób zgadywania kodu potrzebowała wersja naiwna?",
+      "options": {
+        "A": "138",
+        "B": "200",
+        "C": "1",
+        "D": "6"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Po ilu próbach wersja bezpieczna zablokowała zgadywanie?",
+      "options": {
+        "A": "Po 200",
+        "B": "Nigdy",
+        "C": "Po 5 (szósta odrzucona)",
+        "D": "Po 1"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Które CWE opisuje egzekwowanie kontroli po stronie klienta?",
+      "options": {
+        "A": "CWE-311",
+        "B": "CWE-602",
+        "C": "CWE-89",
+        "D": "CWE-79"
+      },
+      "correct": "B",
+      "explanation": "Front ≠ serwer."
+    },
+    {
+      "question": "Które CWE opisuje złe wymuszanie przepływu (pominięcie kroku)?",
+      "options": {
+        "A": "CWE-327",
+        "B": "CWE-778",
+        "C": "CWE-22",
+        "D": "CWE-841"
+      },
+      "correct": "D",
+      "explanation": "Workflow."
+    },
+    {
+      "question": "Jakie adnotacje JPA chronią agregat przy współbieżności?",
+      "options": {
+        "A": "@Id",
+        "B": "@Version",
+        "C": "@Column",
+        "D": "@Transient"
+      },
+      "correct": "B",
+      "explanation": "Optymistyczne blokowanie."
+    },
+    {
+      "question": "Kto powinien uczestniczyć w przeglądzie przypadków nadużyć?",
+      "options": {
+        "A": "Także dział fraudów i obsługa klienta",
+        "B": "Nikt",
+        "C": "Tylko programiści",
+        "D": "Tylko prawnicy"
+      },
+      "correct": "A",
+      "explanation": "Znają nadużycia."
+    },
+    {
+      "question": "Kiedy pisać przypadki nadużyć?",
+      "options": {
+        "A": "Po incydencie",
+        "B": "Nigdy",
+        "C": "Razem z historyjką, przed implementacją",
+        "D": "Po pentescie"
+      },
+      "correct": "C",
+      "explanation": "Projekt."
+    },
+    {
+      "question": "Która kontrola blokuje N1?",
+      "options": {
+        "A": "TLS",
+        "B": "Atomowe zużycie kuponu",
+        "C": "Walidacja e-mail",
+        "D": "CSP"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Dla procesu „zamówienie z kuponem” wypisz 8 przypadków nadużyć i kontrolę dla każdego (zadanie z planu rozdziału). Sprawdź swoją listę z wynikami labu."
+    },
+    {
+      "question": "Która kontrola blokuje N4?",
+      "options": {
+        "A": "Limit prób",
+        "B": "Unikalny indeks",
+        "C": "HSTS",
+        "D": "Maszyna stanów"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Dla procesu „zamówienie z kuponem” wypisz 8 przypadków nadużyć i kontrolę dla każdego (zadanie z planu rozdziału). Sprawdź swoją listę z wynikami labu."
+    },
+    {
+      "question": "Ile wierszy zwraca UPDATE przy drugim użyciu?",
+      "options": {
+        "A": "0",
+        "B": "30",
+        "C": "1",
+        "D": "-1"
+      },
+      "correct": "A",
+      "explanation": "Warunek WHERE.",
+      "code": "Wersja bezpieczna w labie używa synchronized (o) i singleUse.remove(). Dlaczego to nie wystarczy w produkcji z 3 replikami aplikacji i jak to przenieść do bazy?"
+    },
+    {
+      "question": "Czym testować z prawdziwą bazą?",
+      "options": {
+        "A": "Mockito",
+        "B": "Ręcznie",
+        "C": "Testcontainers",
+        "D": "H2 w pamięci zawsze"
+      },
+      "correct": "C",
+      "explanation": "Integracja.",
+      "code": "Wersja bezpieczna w labie używa synchronized (o) i singleUse.remove(). Dlaczego to nie wystarczy w produkcji z 3 replikami aplikacji i jak to przenieść do bazy?"
+    },
+    {
+      "question": "Ile wynosi maksimum int?",
+      "options": {
+        "A": "2 147 483 647",
+        "B": "9 223 372 036 854 775 807",
+        "C": "65 535",
+        "D": "4 294 967 296"
+      },
+      "correct": "A",
+      "explanation": "2^31−1.",
+      "code": "Oblicz: 300 000 × 7 900 gr w int (32 bity ze znakiem). Wyjaśnij wynik naiwnego sklepu (-1924967296)."
+    },
+    {
+      "question": "Jaki wynik dał lab?",
+      "options": {
+        "A": "2147483647",
+        "B": "2370000000",
+        "C": "-1924967296",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Zawinięcie.",
+      "code": "Oblicz: 300 000 × 7 900 gr w int (32 bity ze znakiem). Wyjaśnij wynik naiwnego sklepu (-1924967296)."
+    },
+    {
+      "question": "Kto ustawia PAID?",
+      "options": {
+        "A": "Klient",
+        "B": "Magazyn",
+        "C": "Front",
+        "D": "System po potwierdzeniu bramki płatności"
+      },
+      "correct": "D",
+      "explanation": "Serwer autorytatywny.",
+      "code": "Zaprojektuj maszynę stanów zamówienia (NEW, PAID, CONFIRMED, SHIPPED, CANCELLED, RETURNED) z dozwolonymi przejściami i operacjami dozwolonymi w każdym stanie."
+    },
+    {
+      "question": "Jak zapisać przejście atomowo?",
+      "options": {
+        "A": "W ciasteczku",
+        "B": "UPDATE z warunkiem na stan poprzedni",
+        "C": "W localStorage",
+        "D": "Dwa osobne zapytania"
+      },
+      "correct": "B",
+      "explanation": "Atomowość.",
+      "code": "Zaprojektuj maszynę stanów zamówienia (NEW, PAID, CONFIRMED, SHIPPED, CANCELLED, RETURNED) z dozwolonymi przejściami i operacjami dozwolonymi w każdym stanie."
+    },
+    {
+      "question": "Ile odpowiedzi 200 oczekujemy?",
+      "options": {
+        "A": "29",
+        "B": "0",
+        "C": "1",
+        "D": "30"
+      },
+      "correct": "C",
+      "explanation": "Jednorazowość.",
+      "code": "Napisz test JUnit, który wykryje wyścig przy kuponie (jak N1 w labie), dla aplikacji Spring Boot."
+    },
+    {
+      "question": "Po co @RepeatedTest?",
+      "options": {
+        "A": "Dla raportu",
+        "B": "Wyścigi są niedeterministyczne",
+        "C": "Nie trzeba",
+        "D": "Dla szybkości"
+      },
+      "correct": "B",
+      "explanation": "Powtarzalność.",
+      "code": "Napisz test JUnit, który wykryje wyścig przy kuponie (jak N1 w labie), dla aplikacji Spring Boot."
+    },
+    {
+      "question": "Ile bitów ma kod 12 znaków z 32-znakowego alfabetu?",
+      "options": {
+        "A": "384",
+        "B": "32",
+        "C": "12",
+        "D": "60"
+      },
+      "correct": "D",
+      "explanation": "12 × 5.",
+      "code": "Zaprojektuj ochronę przed zgadywaniem kodów kuponów (N8) dla sklepu, w którym atakujący ma 500 kont i pulę adresów IP."
+    },
+    {
+      "question": "Co zamiast sekwencyjnych kodów?",
+      "options": {
+        "A": "Losowe z SecureRandom",
+        "B": "Nazwa klienta",
+        "C": "Kolejne numery",
+        "D": "Data"
+      },
+      "correct": "A",
+      "explanation": "Entropia.",
+      "code": "Zaprojektuj ochronę przed zgadywaniem kodów kuponów (N8) dla sklepu, w którym atakujący ma 500 kont i pulę adresów IP."
+    },
+    {
+      "question": "Kiedy wypłacić nagrodę?",
+      "options": {
+        "A": "Przy rejestracji",
+        "B": "Nigdy",
+        "C": "Od razu",
+        "D": "Po opłaconym zamówieniu i okresie zwrotu"
+      },
+      "correct": "D",
+      "explanation": "Koszt nadużycia.",
+      "code": "Dla funkcji „program poleceń: 20 zł dla polecającego i poleconego” wypisz 6 przypadków nadużyć z kontrolami."
+    },
+    {
+      "question": "Jak blokować samopolecenia?",
+      "options": {
+        "A": "Unikalność karty, urządzenia, adresu",
+        "B": "TLS 1.3",
+        "C": "HSTS",
+        "D": "CSP"
+      },
+      "correct": "A",
+      "explanation": "Powiązania kont.",
+      "code": "Dla funkcji „program poleceń: 20 zł dla polecającego i poleconego” wypisz 6 przypadków nadużyć z kontrolami."
+    },
+    {
+      "question": "Jak przechowywać token w bazie?",
+      "options": {
+        "A": "Jawnym tekstem",
+        "B": "Jako skrót (hash)",
+        "C": "W ciasteczku",
+        "D": "W logu"
+      },
+      "correct": "B",
+      "explanation": "Wyciek bazy.",
+      "code": "Przekształć jeden przypadek nadużycia (N7 — token resetu) w wymagania ASVS-podobne i test akceptacyjny."
+    },
+    {
+      "question": "Jak testować termin ważności?",
+      "options": {
+        "A": "Nie testować",
+        "B": "Thread.sleep 16 min",
+        "C": "Wstrzykiwanym Clock",
+        "D": "Ręcznie"
+      },
+      "correct": "C",
+      "explanation": "Deterministyczne testy.",
+      "code": "Przekształć jeden przypadek nadużycia (N7 — token resetu) w wymagania ASVS-podobne i test akceptacyjny."
+    },
+    {
+      "question": "Gdzie wpisać przypadki nadużyć?",
+      "options": {
+        "A": "Nigdzie",
+        "B": "W osobnym dokumencie rocznym",
+        "C": "W historyjce (sekcja i Definition of Ready)",
+        "D": "Tylko w pentescie"
+      },
+      "correct": "C",
+      "explanation": "Blisko wymagań.",
+      "code": "Opisz, jak wprowadzić przypadki nadużyć do procesu zespołu (Scrum/Kanban) bez spowalniania pracy."
+    },
+    {
+      "question": "Co trafia do Definition of Done?",
+      "options": {
+        "A": "Zrzut ekranu",
+        "B": "Test dla każdego przypadku",
+        "C": "Zgoda prawnika",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Weryfikacja.",
+      "code": "Opisz, jak wprowadzić przypadki nadużyć do procesu zespołu (Scrum/Kanban) bez spowalniania pracy."
+    },
+    {
+      "question": "Ile sukcesów przy 30 równoległych użyciach?",
+      "options": {
+        "A": "30",
+        "B": "5",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "D",
+      "explanation": "N1.",
+      "code": "Napisz kryteria odbioru dla funkcji „kupon rabatowy” (8 punktów) na podstawie labu."
+    },
+    {
+      "question": "Jaki kod dla niedozwolonego przejścia stanu?",
+      "options": {
+        "A": "409",
+        "B": "302",
+        "C": "200",
+        "D": "500"
+      },
+      "correct": "A",
+      "explanation": "Konflikt.",
+      "code": "Napisz kryteria odbioru dla funkcji „kupon rabatowy” (8 punktów) na podstawie labu."
+    }
+  ]
 }
