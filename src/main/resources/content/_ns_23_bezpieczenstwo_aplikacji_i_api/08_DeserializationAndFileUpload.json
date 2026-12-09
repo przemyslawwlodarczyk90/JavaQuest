@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Dane, które same się wykonują",
+      "body": "Deserializacja zamienia bajty z zewnątrz w obiekty w pamięci — i przy okazji wywołuje kod: readObject, settery, hashCode, konstruktory. Jeśli to klient wybiera klasę, wybiera też kod. Lab w JDK 25 pokazuje to bez żadnych exploitów z sieci: klasa z kodu aplikacji z efektem ubocznym w readObject zostawiła plik na dysku po zwykłym readObject(), a w Jacksonie z typowaniem domyślnym bez walidatora — po readValue(). Bomba z zagnieżdżonych HashSet o rozmiarze 1524 bajtów zajęła procesor na 5348 ms, a czas rośnie dwukrotnie z każdym poziomem. ObjectInputFilter (JEP 290/415) i allow-lista typów w Jacksonie zatrzymały wszystko, zwykłe zamówienie przeszło. Druga część to upload: nazwa ../../ nadpisała konfigurację, shell.jsp trafił do katalogu WWW, ZIP ze ścieżką ../../ podmienił stronę, bomba ZIP 194 kB rozpakowała się do 200 MB — wersja bezpieczna odrzuciła wszystkie cztery ataki.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Deserializacja niezaufanych danych",
+      "body": "CWE-502, A08:2025 Software or Data Integrity Failures.\nNatywna serializacja Javy (ObjectInputStream): strumień zawiera nazwy klas; JVM tworzy obiekty dowolnych klas Serializable z classpath i wywołuje ich readObject/readResolve. „Gadżety” to klasy z bibliotek (Commons Collections, Spring, Groovy…), których metody wywoływane przy deserializacji da się złożyć w łańcuch wykonujący kod (narzędzie ysoserial).\nPolimorficzny JSON/YAML: Jackson z enableDefaultTyping / activateDefaultTyping bez walidatora lub @JsonTypeInfo(use = Id.CLASS) pozwala klientowi wskazać klasę w polu typu; SnakeYAML z domyślnym konstruktorem tworzy dowolne obiekty (!!javax.script…) — 23/09.\nDoS: bomby deserializacyjne (zagnieżdżone kolekcje, ogromne tablice), nawet bez gadżetów.\nDotyczy też: RMI, JMX, sesji serializowanych w ciasteczkach, cache (Redis z JdkSerializationRedisSerializer), kolejek (ActiveMQ CVE-2023-46604 w KEV).",
+      "code": null,
+      "image": "netsec/ns23-08-1.svg",
+      "imageAlt": "Deserializacja wywołuje kod. Bajty z zewnątrz: nazwy klas: w strumieniu: lub pole @class. JVM / Jackson: tworzy obiekty: readObject, settery: hashCode, equals. Skutek: kod klas z classpath: DoS (bomba): efekty uboczne. Kto wybiera klasę, wybiera kod — dlatego allow-lista typów."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Paczka z instrukcją montażu",
+      "body": "Zamówiłeś krzesło. Serializacja to przesyłka z częściami i instrukcją montażu. Deserializacja bez kontroli to pracownik, który montuje cokolwiek opisze instrukcja w paczce — także „podłącz ten kabel do skrzynki elektrycznej”. ObjectInputFilter to kierownik magazynu, który przed otwarciem sprawdza etykietę: przyjmujemy tylko krzesła i śruby, najwyżej 5 poziomów pudełek w pudełkach, nie więcej niż 100 części. Najbezpieczniej w ogóle nie przyjmować instrukcji od nadawcy: dostajesz same części (JSON do konkretnej klasy DTO), a jak je złożyć, wiesz Ty.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: deserializacja i Jackson",
+      "body": "Filtr: DeserLab$Order;java.lang.String;!*;maxdepth=5;maxrefs=100;maxbytes=10000. „EFEKT UBOCZNY” = powstał plik znacznikowy z kodu klasy.\n\nzwykłe zamówienie                         bez filtra                      6 ms     kubek\nzwykłe zamówienie                         ObjectInputFilter               1 ms     kubek\nklasa z efektem w readObject              bez filtra                      3 ms     EFEKT UBOCZNY, zdeserializowano\nklasa z efektem w readObject              ObjectInputFilter               2 ms     odrzucone: filter status: REJECTED\nbomba HashSet głębokość 16 (954 B)        bez filtra                      18 ms    zdeserializowano\nbomba HashSet głębokość 20 (1182 B)       bez filtra                      105 ms   zdeserializowano\nbomba HashSet głębokość 23 (1353 B)       bez filtra                      799 ms   zdeserializowano\nbomba HashSet głębokość 26 (1524 B)       bez filtra                      5348 ms  zdeserializowano\nbomba HashSet głębokość 23 (1353 B)       ObjectInputFilter               0 ms     odrzucone: filter status: REJECTED\nJSON z typem Order                        typowanie bez walidatora        68 ms    Order\nJSON z typem TempFileCleaner              typowanie bez walidatora        3 ms     EFEKT UBOCZNY, TempFileCleaner\nJSON z typem Order                        allow-lista typów               1 ms     Order\nJSON z typem TempFileCleaner              allow-lista typów               2 ms     odrzucone: Could not resolve type id 'DeserLab$TempFile\nJSON z typem TempFileCleaner              konkretny typ DTO (Order.class  1 ms     kubek\n\nCzas bomby rośnie wykładniczo: głębokość 16 (954 B): 18 ms; głębokość 20 (1182 B): 105 ms; głębokość 23 (1353 B): 799 ms; głębokość 26 (1524 B): 5348 ms. Głębokość 100 (kilka kilobajtów) nie skończyłaby się nigdy.",
+      "code": null,
+      "image": "netsec/ns23-08-2.svg",
+      "imageAlt": "Lab: filtr i allow-lista. Bez ochrony: gadżet: efekt uboczny: Jackson: efekt uboczny: bomba 1,5 kB: 5348 ms. ObjectInputFilter: gadżet: REJECTED: bomba: REJECTED: zamówienie: OK. Jackson: allow-lista: odrzucony: DTO Order: OK: bez typów w JSON. Czas bomby rośnie ok. dwukrotnie z każdym poziomem zagnieżdżenia."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "ObjectInputFilter (JEP 290, JEP 415)",
+      "body": "Allow-lista klas i limity strukturalne — dla strumienia, globalnie lub przez fabrykę filtrów.",
+      "code": "// filtr dla jednego strumienia\nObjectInputFilter f = ObjectInputFilter.Config.createFilter(\n    \"DeserLab$Order;java.lang.String;!*;maxdepth=5;maxrefs=100;maxbytes=10000\");\ntry (ObjectInputStream in = new ObjectInputStream(input)) {\n    in.setObjectInputFilter(f);\n    Order o = (Order) in.readObject();\n}\n// wynik w labie: gadżet → InvalidClassException: filter status: REJECTED\n//                bomba  → InvalidClassException: filter status: REJECTED (0 ms)\n\n// globalnie (dla całej JVM, także bibliotek):\n// -Djdk.serialFilter=\"pl.sklep.dto.*;java.base/*;!*;maxdepth=20;maxbytes=1000000\"\n// JDK 17+: ObjectInputFilter.Config.setSerialFilterFactory(…) — filtr zależny od kontekstu"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Jackson: typowanie polimorficzne",
+      "body": "Typ w JSON ma sens tylko z allow-listą — a najczęściej nie jest potrzebny.",
+      "code": "// niebezpieczne: klient wybiera dowolną klasę\nmapper.activateDefaultTyping(LaissezFaireSubTypeValidator.instance, DefaultTyping.NON_FINAL);\nmapper.readValue(\"[\\\"DeserLab$TempFileCleaner\\\",{\\\"path\\\":\\\"…\\\"}]\", Object.class);\n// lab: EFEKT UBOCZNY, TempFileCleaner\n\n// allow-lista typów\nmapper.activateDefaultTyping(BasicPolymorphicTypeValidator.builder()\n    .allowIfSubType(Order.class).build(), DefaultTyping.NON_FINAL);\n// lab: odrzucone: Could not resolve type id 'DeserLab$TempFile\n\n// najlepiej: konkretny typ DTO, bez typów w JSON\nOrder o = mapper.readValue(json, Order.class);\n// albo @JsonTypeInfo(use = Id.NAME) + @JsonSubTypes z zamkniętą listą nazw (nie Id.CLASS)"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak usunąć ryzyko deserializacji z projektu",
+      "body": "1. Inwentarz: wyszukaj ObjectInputStream, readObject, XMLDecoder, XStream, enableDefaultTyping/activateDefaultTyping, @JsonTypeInfo(use = Id.CLASS/MINIMAL_CLASS), new Yaml() bez SafeConstructor, JdkSerializationRedisSerializer, RMI/JMX.\n2. Zamień natywną serializację na formaty danych (JSON, Protobuf) do konkretnych typów DTO.\n3. Tam, gdzie zostaje: ObjectInputFilter z allow-listą i limitami; globalny jdk.serialFilter jako siatka bezpieczeństwa.\n4. Jackson: bez typowania domyślnego; polimorfizm przez Id.NAME z zamkniętą listą @JsonSubTypes lub PolymorphicTypeValidator.\n5. Aktualizuj biblioteki z gadżetami (Commons Collections, Groovy, Spring) — choć bez punktu wejścia gadżety są nieszkodliwe.\n6. Integralność danych z zewnątrz: podpis (HMAC/JWS) dla danych, które wracają od klienta (np. stan w ciasteczku).\n7. Testy: strumień z klasą spoza listy → odrzucony; bomba → odrzucona szybko; zwykłe dane → działają.\n8. Detekcja: logi odrzuceń filtra (jdk.serialFilter loguje przez System.Logger) i alert.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Bezpieczny upload plików",
+      "body": "Nazwa: nigdy z klienta — własna (UUID), oryginalna tylko jako metadana po sanitizacji.\nLokalizacja: poza katalogiem serwowanym przez WWW i poza katalogiem aplikacji; najlepiej magazyn obiektów (S3) z osobną domeną do serwowania.\nTyp: allow-lista rozszerzeń + sprawdzenie sygnatury (magic bytes) — nagłówek Content-Type od klienta nic nie znaczy; dla obrazów — ponowne zakodowanie (usuwa wklejony kod i metadane EXIF z lokalizacją).\nRozmiar: limit na żądanie (spring.servlet.multipart.max-file-size, max-request-size) i na użytkownika.\nSerwowanie: Content-Disposition: attachment dla plików nie-obrazkowych, X-Content-Type-Options: nosniff, CSP sandbox dla podglądu, osobna domena (cookie isolation).\nArchiwa: normalizacja ścieżek wpisów (zip slip, CWE-22), limity liczby plików, rozmiaru po rozpakowaniu i współczynnika kompresji (bomba ZIP, CWE-409).\nSkanowanie AV / sandbox dla plików od użytkowników przekazywanych dalej (np. do pracowników).",
+      "code": null,
+      "image": "netsec/ns23-08-3.svg",
+      "imageAlt": "Bezpieczny upload. Wejście: limit rozmiaru: allow-lista rozszerzeń: magic bytes. Zapis: nazwa UUID: poza webroot: magazyn obiektów. Serwowanie: osobna domena: nosniff: attachment. Nazwa i Content-Type od klienta to tylko dane — nie decydują o niczym."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Lab: upload i archiwa",
+      "body": "Katalog „app/static/uploads” udaje katalog serwowany przez WWW, „data/uploads” — magazyn poza nim.\n\nprzesłany plik                                naiwnie                                        bezpiecznie\nzwykły obrazek avatar.png                     app/static/uploads/avatar.png                  data/uploads/<uuid>.png\nścieżka ../../config/application.properties   app/config/application.properties              odrzucone: niedozwolone rozszerzenie .properties\nskrypt shell.jsp                              app/static/uploads/shell.jsp                   odrzucone: niedozwolone rozszerzenie .jsp\nHTML udający obrazek foto.png                 app/static/uploads/foto.png                    odrzucone: treść nie jest plikiem .png\nplik 12 MB big.png                            app/static/uploads/big.png                     odrzucone: plik większy niż 5 MB\nZIP ze ścieżką ../../ (zip slip)              rozpakowano 2 plików, 0 MB, poza katalogiem:   odrzucone: ścieżka poza katalogiem: ../../app/static/in\nbomba ZIP 194 kB → 200 MB                     rozpakowano 1 plików, 200 MB                   odrzucone: rozpakowane dane > 20 MB (bomba ZIP)\n\nUwaga: bezpieczne rozpakowanie bomby przerwało się po 20 MB — częściowy plik trzeba usunąć (w kodzie produkcyjnym: rozpakowanie do katalogu tymczasowego i przeniesienie dopiero po sukcesie).",
+      "code": null,
+      "image": "netsec/ns23-08-4.svg",
+      "imageAlt": "Lab: upload i archiwa. Naiwnie: ../../ nadpisał config: shell.jsp w webroot: HTML jako PNG zapisany. Archiwa naiwnie: zip slip: podmiana strony: bomba: 194 kB → 200 MB: brak limitów. Bezpiecznie: 4 z 4 uploadów odrzucone: oba archiwa odrzucone: avatar.png: OK. Rozpakowanie do katalogu tymczasowego i przeniesienie dopiero po sukcesie."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "„Nie mamy gadżetów w classpath”: lab pokazał, że wystarczy jedna klasa aplikacji z efektem w readObject lub setterze; a bomba DoS działa na samych klasach JDK.\nFiltr z czarną listą (!org.apache.commons.collections.*): nowe gadżety pojawiają się co roku — tylko allow-lista.\nFiltr bez limitów: allow-lista HashSet przepuści bombę — potrzebne maxdepth, maxrefs, maxbytes.\n@JsonTypeInfo(use = Id.CLASS) „bo wygodnie”: to typowanie domyślne dla jednego pola.\nSprawdzanie Content-Type od klienta zamiast treści: foto.png z HTML przeszedł naiwnie i byłby serwowany jako strona (z nosniff wyłączonym).\nRozszerzenie z listy, ale nazwa od klienta: avatar.png.jsp, avatar.jsp%00.png, avatar.PNG — normalizuj i nadaj własną nazwę.\nKatalog uploadu w webroot z obsługą JSP/PHP: przesłany skrypt się wykona.\nRozpakowywanie bez normalizacji: ../../app/static/index.html (zip slip) podmienił stronę.\nLimit rozmiaru archiwum, a nie zawartości: 194 kB → 200 MB.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Spring Boot: Jackson w Spring MVC domyślnie nie używa typowania domyślnego — nie włączaj go; DTO jako record.\nSpring Session / cache w Redisie: GenericJackson2JsonRedisSerializer zapisuje typy (@class) — używaj go z allow-listą (PolymorphicTypeValidator) albo serializera dla konkretnego typu; unikaj JdkSerializationRedisSerializer dla danych, które ktoś może zmienić w Redisie.\nJMS/ActiveMQ: ActiveMQConnectionFactory.setTrustedPackages(…) zamiast setTrustAllPackages(true).\nMultipart: spring.servlet.multipart.max-file-size=5MB, max-request-size=6MB; MultipartFile.getOriginalFilename() tylko do metadanych po sanitizacji.\nSprawdzanie typu: Apache Tika (detekcja po treści) lub ręcznie magic bytes jak w labie; obrazy przekodowane przez ImageIO.\nZIP: java.util.zip z normalizacją i limitami (jak unzipSafe) — rozpakowanie do katalogu tymczasowego i atomowe przeniesienie.\nJEP 415 (JDK 17): fabryka filtrów kontekstowych — różne filtry dla różnych części aplikacji.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Typowe źródła problemów",
+      "body": "Fragmenty do zatrzymania w przeglądzie.",
+      "code": "Object o = new ObjectInputStream(request.getInputStream()).readObject();\n\nmapper.enableDefaultTyping();                               // przestarzałe i niebezpieczne\n@JsonTypeInfo(use = JsonTypeInfo.Id.CLASS) Object payload;\n\nnew Yaml().load(userYaml);                                  // SnakeYAML < 2.0: dowolne klasy\n\nfactory.setTrustAllPackages(true);                          // ActiveMQ\n\nPath p = uploadDir.resolve(file.getOriginalFilename());     // ../../, shell.jsp\nfile.transferTo(p);\n\nPath out = dest.resolve(entry.getName());                   // zip slip\nFiles.copy(zipIn, out);"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Te same miejsca poprawnie",
+      "body": "Konkretne typy, allow-listy, limity, własne nazwy.",
+      "code": "try (var in = new ObjectInputStream(input)) {\n    in.setObjectInputFilter(Config.createFilter(\"pl.sklep.dto.Order;java.lang.String;!*;maxdepth=5;maxbytes=10000\"));\n    …\n}\nOrder o = mapper.readValue(json, Order.class);              // bez typów w JSON\n@JsonTypeInfo(use = Id.NAME) @JsonSubTypes({@Type(value = Card.class, name = \"card\"), @Type(value = Blik.class, name = \"blik\")})\n\nnew Yaml(new SafeConstructor(new LoaderOptions())).load(userYaml);\n\nfactory.setTrustedPackages(List.of(\"pl.sklep.events\"));\n\nString ext = allowedExtension(file);                        // png, jpg, pdf + magic bytes\nPath p = storage.resolve(UUID.randomUUID() + \".\" + ext);    // poza webroot\n\nPath out = dest.resolve(entry.getName()).normalize();\nif (!out.startsWith(dest)) throw new SecurityException(\"zip slip\");\n// + limity: liczba wpisów, suma bajtów po rozpakowaniu"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Deserializacja wykonuje kod klas wskazanych w danych; obrona to brak natywnej serializacji dla danych z zewnątrz, a gdzie musi zostać — ObjectInputFilter z allow-listą i limitami (w labie zatrzymał klasę z efektem ubocznym i bombę, która bez filtra rosła wykładniczo do 5348 ms przy 1,5 kB). Jackson: konkretne DTO, bez typowania domyślnego; polimorfizm tylko z zamkniętą listą. Upload: własna nazwa, allow-lista rozszerzeń i magic bytes, limit rozmiaru, katalog poza webroot, serwowanie z nosniff i attachment; archiwa z normalizacją ścieżek i limitami. A08:2025 (CWE-502), A01 (CWE-22), CWE-434, CWE-409.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Plik pojawia się na serwerze po przetworzeniu wiadomości — przygotuj analizę i test poprawki.\nKolejka z serializacją Javy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: gadżet.",
+      "solution": "Wniosek: Kod wykonany w readObject klasy z classpath.\nSprawdzenie: Klasy w strumieniu, logi filtra.\nOdbiór: ObjectInputFilter z allow-listą, JSON do DTO.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "CPU 100% po małym żądaniu — przygotuj analizę i test poprawki.\n1,5 kB danych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: bomba.",
+      "solution": "Wniosek: Bomba deserializacyjna (SerialDOS).\nSprawdzenie: Głębokość i liczba referencji.\nOdbiór: Filtr maxdepth/maxrefs/maxbytes.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jackson tworzy klasę wskazaną przez klienta — przygotuj analizę i test poprawki.\nPole typu w JSON.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: J.",
+      "solution": "Wniosek: Typowanie domyślne bez walidatora.\nSprawdzenie: Konfiguracja ObjectMapper.\nOdbiór: Konkretny DTO lub PolymorphicTypeValidator.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ActiveMQ przejęty — przygotuj analizę i test poprawki.\nCVE-2023-46604 (KEV).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. KEV.",
+      "solution": "Wniosek: Deserializacja w protokole OpenWire.\nSprawdzenie: Wersja brokera i ruch 61616.\nOdbiór: Aktualizacja, port tylko z sieci aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cache w Redisie zmieniony przez atakującego — przygotuj analizę i test poprawki.\nJdkSerializationRedisSerializer.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring.",
+      "solution": "Wniosek: Deserializacja danych z magazynu, który ktoś może zmienić.\nSprawdzenie: Serializer i dostęp do Redisa.\nOdbiór: Serializer JSON dla typu, hasło i sieć dla Redisa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konfiguracja nadpisana przez upload — przygotuj analizę i test poprawki.\nNazwa ../../config/….",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: U.",
+      "solution": "Wniosek: Nazwa pliku od klienta (path traversal).\nSprawdzenie: Ścieżki zapisu.\nOdbiór: UUID jako nazwa, katalog poza aplikacją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "shell.jsp w katalogu uploadu — przygotuj analizę i test poprawki.\nSerwer wykonuje JSP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: U.",
+      "solution": "Wniosek: Upload skryptu do webroot.\nSprawdzenie: Rozszerzenia w katalogu uploadu.\nOdbiór: Allow-lista rozszerzeń, magazyn poza webroot.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "„Obrazek” otwiera się jako strona — przygotuj analizę i test poprawki.\nHTML w foto.png.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: U.",
+      "solution": "Wniosek: Brak sprawdzenia treści i nosniff.\nSprawdzenie: Magic bytes i nagłówki serwowania.\nOdbiór: Sygnatura pliku, nosniff, attachment.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dysk zapełniony po imporcie ZIP — przygotuj analizę i test poprawki.\n194 kB → 200 MB.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Z.",
+      "solution": "Wniosek: Bomba ZIP.\nSprawdzenie: Rozmiar po rozpakowaniu.\nOdbiór: Limit sumy bajtów i liczby wpisów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Strona główna podmieniona po imporcie — przygotuj analizę i test poprawki.\nWpis ../../app/static/index.html.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Z.",
+      "solution": "Wniosek: Zip slip.\nSprawdzenie: Ścieżki wpisów archiwum.\nOdbiór: normalize() + startsWith(dest).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Filtr z czarną listą obejdziony — przygotuj analizę i test poprawki.\nNowy gadżet.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Filtr.",
+      "solution": "Wniosek: Czarna lista zamiast allow-listy.\nSprawdzenie: Treść filtra.\nOdbiór: Allow-lista i !* na końcu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "YAML tworzy obiekty systemowe — przygotuj analizę i test poprawki.\n!!javax.script.ScriptEngineManager.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 23/09.",
+      "solution": "Wniosek: SnakeYAML bez SafeConstructor.\nSprawdzenie: Konfiguracja parsera.\nOdbiór: SafeConstructor / SnakeYAML 2.x.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Upload 2 GB blokuje serwer — przygotuj analizę i test poprawki.\nBrak limitu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DoS.",
+      "solution": "Wniosek: Brak limitów multipart.\nSprawdzenie: Właściwości Spring.\nOdbiór: max-file-size, max-request-size.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "avatar.png.jsp przechodzi walidację — przygotuj analizę i test poprawki.\nSprawdzanie „zawiera .png”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Nazwy.",
+      "solution": "Wniosek: Zła walidacja rozszerzenia.\nSprawdzenie: Ostatnie rozszerzenie i nazwa.\nOdbiór: Własna nazwa z rozszerzeniem z allow-listy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zdjęcia zdradzają lokalizację klientów — przygotuj analizę i test poprawki.\nEXIF z GPS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Prywatność.",
+      "solution": "Wniosek: Metadane w przesłanych obrazach.\nSprawdzenie: Metadane plików.\nOdbiór: Przekodowanie obrazów, usunięcie EXIF.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Stan formularza w ciasteczku jako obiekt Javy — przygotuj analizę i test poprawki.\nBase64 serializacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Integralność.",
+      "solution": "Wniosek: Deserializacja danych od klienta.\nSprawdzenie: Format ciasteczek.\nOdbiór: JSON z podpisem (JWS/HMAC) lub stan na serwerze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "JMX dostępny z sieci — przygotuj analizę i test poprawki.\nPort 9010.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 22/05.",
+      "solution": "Wniosek: Deserializacja w RMI/JMX.\nSprawdzenie: Otwarte porty JVM.\nOdbiór: JMX tylko lokalnie lub z uwierzytelnieniem i TLS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "ActiveMQ setTrustAllPackages(true) — przygotuj analizę i test poprawki.\nKonfiguracja.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JMS.",
+      "solution": "Wniosek: Brak allow-listy pakietów.\nSprawdzenie: Konfiguracja fabryki.\nOdbiór: setTrustedPackages z listą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Częściowy plik po przerwanym rozpakowaniu — przygotuj analizę i test poprawki.\n20 MB śmieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Z.",
+      "solution": "Wniosek: Brak sprzątania po błędzie.\nSprawdzenie: Katalog docelowy.\nOdbiór: Rozpakowanie do tymczasowego, przeniesienie po sukcesie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pliki od klientów trafiają do pracowników — przygotuj analizę i test poprawki.\nFaktury PDF.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Upload.",
+      "solution": "Wniosek: Brak skanowania i izolacji.\nSprawdzenie: Ścieżka plików.\nOdbiór: Skan AV, sandbox, podgląd w przeglądarce z CSP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wdroż ObjectInputFilter i bezpieczny upload z testami (zadanie z planu). Na podstawie labu podaj filtr, kod zapisu i listę testów.",
+      "hint": "Allow-lista + limity; UUID + magic bytes + poza webroot.",
+      "solution": "Filtr: \"pl.sklep.dto.Order;java.lang.String;!*;maxdepth=5;maxrefs=100;maxbytes=10000\" (lab: gadżet i bomba odrzucone, zamówienie działa). Globalnie: -Djdk.serialFilter z allow-listą pakietów aplikacji jako siatka. Upload: limit 5 MB, rozszerzenie z allow-listy (png, jpg, pdf), sygnatura pliku, nazwa UUID, katalog poza webroot, serwowanie z nosniff i attachment. Testy: (1) zwykłe zamówienie → OK, (2) klasa spoza listy → InvalidClassException, (3) bomba głębokości 23 → odrzucona w < 100 ms, (4) avatar.png → zapisany jako <uuid>.png, (5) ../../config → odrzucony, (6) shell.jsp → odrzucony, (7) HTML jako .png → odrzucony, (8) 12 MB → odrzucony, (9) zip slip i bomba ZIP → odrzucone."
+    },
+    {
+      "prompt": "Wyjaśnij na wynikach labu, dlaczego bomba HashSet jest groźna, choć nie wykonuje żadnego „obcego” kodu: głębokość 16 (954 B): 18 ms; głębokość 20 (1182 B): 105 ms; głębokość 23 (1353 B): 799 ms; głębokość 26 (1524 B): 5348 ms.",
+      "hint": "hashCode zagnieżdżonych zbiorów.",
+      "solution": "Przy deserializacji HashSet wstawia elementy i liczy ich hashCode; hashCode zbioru to suma hashCode elementów, a struktura ma na każdym poziomie dwa zbiory wskazujące na ten sam następny poziom. Liczba wywołań rośnie jak 2^głębokość: z każdym poziomem czas ×2 (w labie +3 poziomy ≈ ×8). 1,5 kB danych dało 5348 ms; 50 poziomów (ok. 3 kB) to ponad 10^7 razy dłużej — wątek zajęty na zawsze. Wystarczą klasy JDK, więc „brak gadżetów” nie chroni. Obrona: filtr z maxdepth (w labie odrzucił w 0 ms) albo brak natywnej deserializacji."
+    },
+    {
+      "prompt": "Zespół używa GenericJackson2JsonRedisSerializer w Spring Cache. Oceń ryzyko i zaproponuj konfigurację.",
+      "hint": "@class w JSON, kto może pisać do Redisa.",
+      "solution": "GenericJackson2JsonRedisSerializer zapisuje typ (@class) i przy odczycie tworzy wskazaną klasę — to typowanie domyślne. Jeśli atakujący może zapisać do Redisa (brak hasła, Redis wystawiony, SSRF do Redisa — 23/07), może wskazać klasę z efektem ubocznym. Konfiguracja: Jackson2JsonRedisSerializer<KonkretnyTyp> dla każdego cache albo ObjectMapper z PolymorphicTypeValidator (allowIfSubType dla pakietu DTO aplikacji) przekazany do serializera; Redis z hasłem (ACL), TLS i dostępny tylko z sieci aplikacji. Test: wpis z @class spoza pakietu → wyjątek przy odczycie, cache traktuje to jak brak wpisu."
+    },
+    {
+      "prompt": "Napisz bezpieczną metodę rozpakowania archiwum przesłanego przez użytkownika (limity, ścieżki, sprzątanie).",
+      "hint": "unzipSafe z labu + katalog tymczasowy.",
+      "solution": "Path tmp = Files.createTempDirectory(base, \"imp\"); try { for (entry : zip) { if (++n > 100) throw; Path out = tmp.resolve(entry.getName()).normalize(); if (!out.startsWith(tmp)) throw zip slip; if (entry.isDirectory()) {…} kopiowanie buforem z licznikiem sumy bajtów (limit 20 MB) i opcjonalnie współczynnika (bajty rozpakowane / skompresowane ≤ 100) } Files.move(tmp, dest, ATOMIC_MOVE) } catch (…) { usuń tmp rekurencyjnie; rzuć dalej }. Dodatkowo: odrzuć dowiązania symboliczne (archiwa tar), nie ufaj rozmiarowi z nagłówka wpisu (getSize może kłamać — liczy się licznik). Lab: naiwne rozpakowanie dało rozpakowano 2 plików, 0 MB, poza katalogiem: [app/static/index.html]…"
+    },
+    {
+      "prompt": "Przejrzyj miejsca deserializacji w typowej aplikacji Spring Boot i ułóż plan usunięcia ryzyka w 4 krokach (inwentarz, zamiana, filtry, testy).",
+      "hint": "Wyszukiwanie wzorców, priorytet wg źródła danych.",
+      "solution": "1) Inwentarz (Semgrep/grep): ObjectInputStream, readObject, XMLDecoder, XStream, enableDefaultTyping/activateDefaultTyping, Id.CLASS, new Yaml(), JdkSerializationRedisSerializer, setTrustAllPackages, RMI/JMX; dla każdego — skąd pochodzą dane (klient, kolejka, cache, plik). 2) Zamiana: dane od klientów i partnerów → JSON do DTO; cache → serializer typu; kolejki → JSON z typem w nagłówku z zamkniętej listy. 3) Filtry: jdk.serialFilter globalnie (allow-lista pakietów aplikacji + java.base, limity), ObjectInputFilter lokalnie tam, gdzie natywna serializacja zostaje; Jackson z PolymorphicTypeValidator. 4) Testy jak w labie: klasa spoza listy, bomba, zwykłe dane; reguła SAST blokująca nowe wystąpienia."
+    },
+    {
+      "prompt": "Zaprojektuj serwowanie plików przesłanych przez użytkowników tak, by HTML lub SVG ze skryptem nie wykonał się w domenie aplikacji.",
+      "hint": "Osobna domena, nagłówki, typy.",
+      "solution": "1) Magazyn obiektów (S3) i serwowanie z osobnej domeny (np. pliki.sklep-usercontent.pl) — ciasteczka i localStorage aplikacji niedostępne dla skryptów z tej domeny. 2) Content-Type ustalony przez serwer na podstawie wykrytego typu, nie od klienta; X-Content-Type-Options: nosniff. 3) Content-Disposition: attachment dla wszystkiego poza obrazami rastrowymi; SVG traktować jak aktywną treść (attachment lub przekodowanie do PNG). 4) CSP: default-src 'none'; sandbox dla domeny plików. 5) Linki podpisane z krótkim czasem ważności dla plików prywatnych. W labie foto.png z HTML przeszedł wersję naiwną — przy serwowaniu z domeny aplikacji i bez nosniff byłby zapisanym XSS (23/04)."
+    },
+    {
+      "prompt": "Na podstawie wyników J w labie zdecyduj, jak zaprojektować API płatności, które przyjmuje różne metody (karta, BLIK, przelew) w jednym endpoincie.",
+      "hint": "Id.NAME i zamknięta lista.",
+      "solution": "@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = \"metoda\") + @JsonSubTypes({@Type(value = Karta.class, name = \"karta\"), @Type(value = Blik.class, name = \"blik\"), @Type(value = Przelew.class, name = \"przelew\")}) na sealed interface Platnosc permits Karta, Blik, Przelew (rekordy). Nazwy są logiczne, nie nazwy klas; nieznana wartość → 400 (InvalidTypeIdException). Nie używaj Id.CLASS ani typowania domyślnego. W labie typowanie bez walidatora utworzyło klasę z efektem ubocznym, a allow-lista i konkretny typ — nie. Test: {\"metoda\":\"DeserLab$TempFileCleaner\"} → 400."
+    },
+    {
+      "prompt": "Opisz detekcję prób wykorzystania deserializacji i uploadu w logach (SOC).",
+      "hint": "Odrzucenia filtra, sygnatury, nazwy plików.",
+      "solution": "Deserializacja: logi odrzuceń ObjectInputFilter (System.Logger „jdk.event.security”, JFR jdk.Deserialization z klasami i statusem) — każda odrzucona klasa spoza listy z danych od klienta to alert wysoki; w ruchu: strumienie zaczynające się od AC ED 00 05 (base64 rO0AB) w parametrach i ciasteczkach; InvalidTypeIdException w Jacksonie. Upload: odrzucenia z powodem (rozszerzenie .jsp, ../ w nazwie, niezgodna sygnatura) — seria z jednego konta = sondowanie; rozpakowania przerwane limitem = bomba. Korelacja z użytkownikiem i IP; nie loguj zawartości plików."
+    },
+    {
+      "prompt": "Porównaj „naiwny” i „bezpieczny” upload z labu i przypisz każdy atak do CWE i kontroli.",
+      "hint": "Pięć wierszy U i dwa Z.",
+      "solution": "avatar.png — legalny (oba zapisują; bezpieczny pod UUID). ../../config/application.properties — CWE-22 path traversal; kontrola: własna nazwa, allow-lista rozszerzeń. shell.jsp — CWE-434 unrestricted upload; kontrola: allow-lista, katalog poza webroot. foto.png z HTML — CWE-434/CWE-79; kontrola: magic bytes, nosniff, attachment. big.png 12 MB — CWE-400; kontrola: limit rozmiaru. Zip slip — CWE-22; kontrola: normalize + startsWith. Bomba ZIP — CWE-409; kontrola: limit bajtów po rozpakowaniu i liczby wpisów. Wersja bezpieczna odrzuciła 4 z 4 złych uploadów i oba złe archiwa, przyjmując legalny obrazek."
+    },
+    {
+      "prompt": "Napisz kryteria odbioru „deserializacja i upload” (8 punktów).",
+      "hint": "Formaty, filtry, Jackson, upload, archiwa, testy.",
+      "solution": "1) Brak natywnej deserializacji danych z zewnątrz; wyjątki — z ObjectInputFilter (allow-lista + maxdepth/maxrefs/maxbytes). 2) Globalny jdk.serialFilter. 3) Jackson bez typowania domyślnego; polimorfizm tylko Id.NAME z zamkniętą listą. 4) YAML z SafeConstructor, ActiveMQ z trustedPackages, Redis z serializerem typu. 5) Upload: limit rozmiaru, allow-lista rozszerzeń + magic bytes, nazwa UUID, magazyn poza webroot. 6) Serwowanie: osobna domena, nosniff, attachment dla nie-obrazów. 7) Archiwa: normalizacja ścieżek, limity wpisów i bajtów, rozpakowanie do katalogu tymczasowego. 8) Testy z ładunkami z labu (gadżet, bomba, JSON z obcym typem, ../../, .jsp, HTML jako PNG, 12 MB, zip slip, bomba ZIP) w CI."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Plik pojawia się na serwerze po przetworzeniu wiadomości — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kod wykonany w readObject klasy z classpath",
+        "B": "Deserializacja w protokole OpenWire",
+        "C": "Bomba deserializacyjna (SerialDOS)",
+        "D": "Typowanie domyślne bez walidatora"
+      },
+      "correct": "A",
+      "explanation": "Lab: gadżet.",
+      "code": "Kolejka z serializacją Javy."
+    },
+    {
+      "question": "Plik pojawia się na serwerze po przetworzeniu wiadomości — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja ObjectMapper",
+        "B": "Wersja brokera i ruch 61616",
+        "C": "Głębokość i liczba referencji",
+        "D": "Klasy w strumieniu, logi filtra"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: gadżet.",
+      "code": "Kolejka z serializacją Javy."
+    },
+    {
+      "question": "Plik pojawia się na serwerze po przetworzeniu wiadomości — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konkretny DTO lub PolymorphicTypeValidator",
+        "B": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "C": "Aktualizacja, port tylko z sieci aplikacji",
+        "D": "Filtr maxdepth/maxrefs/maxbytes"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: gadżet.",
+      "code": "Kolejka z serializacją Javy."
+    },
+    {
+      "question": "CPU 100% po małym żądaniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Deserializacja w protokole OpenWire",
+        "B": "Typowanie domyślne bez walidatora",
+        "C": "Bomba deserializacyjna (SerialDOS)",
+        "D": "Kod wykonany w readObject klasy z classpath"
+      },
+      "correct": "C",
+      "explanation": "Lab: bomba.",
+      "code": "1,5 kB danych."
+    },
+    {
+      "question": "CPU 100% po małym żądaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Klasy w strumieniu, logi filtra",
+        "B": "Wersja brokera i ruch 61616",
+        "C": "Głębokość i liczba referencji",
+        "D": "Konfiguracja ObjectMapper"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: bomba.",
+      "code": "1,5 kB danych."
+    },
+    {
+      "question": "CPU 100% po małym żądaniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konkretny DTO lub PolymorphicTypeValidator",
+        "B": "Filtr maxdepth/maxrefs/maxbytes",
+        "C": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "D": "Aktualizacja, port tylko z sieci aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: bomba.",
+      "code": "1,5 kB danych."
+    },
+    {
+      "question": "Jackson tworzy klasę wskazaną przez klienta — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Typowanie domyślne bez walidatora",
+        "B": "Bomba deserializacyjna (SerialDOS)",
+        "C": "Kod wykonany w readObject klasy z classpath",
+        "D": "Deserializacja w protokole OpenWire"
+      },
+      "correct": "A",
+      "explanation": "Lab: J.",
+      "code": "Pole typu w JSON."
+    },
+    {
+      "question": "Jackson tworzy klasę wskazaną przez klienta — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Klasy w strumieniu, logi filtra",
+        "B": "Wersja brokera i ruch 61616",
+        "C": "Głębokość i liczba referencji",
+        "D": "Konfiguracja ObjectMapper"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: J.",
+      "code": "Pole typu w JSON."
+    },
+    {
+      "question": "Jackson tworzy klasę wskazaną przez klienta — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aktualizacja, port tylko z sieci aplikacji",
+        "B": "Filtr maxdepth/maxrefs/maxbytes",
+        "C": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "D": "Konkretny DTO lub PolymorphicTypeValidator"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: J.",
+      "code": "Pole typu w JSON."
+    },
+    {
+      "question": "ActiveMQ przejęty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Typowanie domyślne bez walidatora",
+        "B": "Deserializacja w protokole OpenWire",
+        "C": "Bomba deserializacyjna (SerialDOS)",
+        "D": "Kod wykonany w readObject klasy z classpath"
+      },
+      "correct": "B",
+      "explanation": "KEV.",
+      "code": "CVE-2023-46604 (KEV)."
+    },
+    {
+      "question": "ActiveMQ przejęty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Głębokość i liczba referencji",
+        "B": "Konfiguracja ObjectMapper",
+        "C": "Wersja brokera i ruch 61616",
+        "D": "Klasy w strumieniu, logi filtra"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. KEV.",
+      "code": "CVE-2023-46604 (KEV)."
+    },
+    {
+      "question": "ActiveMQ przejęty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Aktualizacja, port tylko z sieci aplikacji",
+        "B": "Konkretny DTO lub PolymorphicTypeValidator",
+        "C": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "D": "Filtr maxdepth/maxrefs/maxbytes"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. KEV.",
+      "code": "CVE-2023-46604 (KEV)."
+    },
+    {
+      "question": "Cache w Redisie zmieniony przez atakującego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Typowanie domyślne bez walidatora",
+        "B": "Kod wykonany w readObject klasy z classpath",
+        "C": "Bomba deserializacyjna (SerialDOS)",
+        "D": "Deserializacja danych z magazynu, który ktoś może zmienić"
+      },
+      "correct": "D",
+      "explanation": "Spring.",
+      "code": "JdkSerializationRedisSerializer."
+    },
+    {
+      "question": "Cache w Redisie zmieniony przez atakującego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja ObjectMapper",
+        "B": "Głębokość i liczba referencji",
+        "C": "Serializer i dostęp do Redisa",
+        "D": "Klasy w strumieniu, logi filtra"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring.",
+      "code": "JdkSerializationRedisSerializer."
+    },
+    {
+      "question": "Cache w Redisie zmieniony przez atakującego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "B": "Serializer JSON dla typu, hasło i sieć dla Redisa",
+        "C": "Konkretny DTO lub PolymorphicTypeValidator",
+        "D": "Filtr maxdepth/maxrefs/maxbytes"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring.",
+      "code": "JdkSerializationRedisSerializer."
+    },
+    {
+      "question": "Konfiguracja nadpisana przez upload — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nazwa pliku od klienta (path traversal)",
+        "B": "Typowanie domyślne bez walidatora",
+        "C": "Bomba deserializacyjna (SerialDOS)",
+        "D": "Kod wykonany w readObject klasy z classpath"
+      },
+      "correct": "A",
+      "explanation": "Lab: U.",
+      "code": "Nazwa ../../config/…."
+    },
+    {
+      "question": "Konfiguracja nadpisana przez upload — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Głębokość i liczba referencji",
+        "B": "Konfiguracja ObjectMapper",
+        "C": "Klasy w strumieniu, logi filtra",
+        "D": "Ścieżki zapisu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: U.",
+      "code": "Nazwa ../../config/…."
+    },
+    {
+      "question": "Konfiguracja nadpisana przez upload — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konkretny DTO lub PolymorphicTypeValidator",
+        "B": "UUID jako nazwa, katalog poza aplikacją",
+        "C": "Filtr maxdepth/maxrefs/maxbytes",
+        "D": "ObjectInputFilter z allow-listą, JSON do DTO"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: U.",
+      "code": "Nazwa ../../config/…."
+    },
+    {
+      "question": "shell.jsp w katalogu uploadu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Upload skryptu do webroot",
+        "B": "Typowanie domyślne bez walidatora",
+        "C": "Kod wykonany w readObject klasy z classpath",
+        "D": "Bomba deserializacyjna (SerialDOS)"
+      },
+      "correct": "A",
+      "explanation": "Lab: U.",
+      "code": "Serwer wykonuje JSP."
+    },
+    {
+      "question": "shell.jsp w katalogu uploadu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Głębokość i liczba referencji",
+        "B": "Klasy w strumieniu, logi filtra",
+        "C": "Rozszerzenia w katalogu uploadu",
+        "D": "Konfiguracja ObjectMapper"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: U.",
+      "code": "Serwer wykonuje JSP."
+    },
+    {
+      "question": "shell.jsp w katalogu uploadu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Allow-lista rozszerzeń, magazyn poza webroot",
+        "B": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "C": "Konkretny DTO lub PolymorphicTypeValidator",
+        "D": "Filtr maxdepth/maxrefs/maxbytes"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: U.",
+      "code": "Serwer wykonuje JSP."
+    },
+    {
+      "question": "„Obrazek” otwiera się jako strona — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bomba deserializacyjna (SerialDOS)",
+        "B": "Brak sprawdzenia treści i nosniff",
+        "C": "Kod wykonany w readObject klasy z classpath",
+        "D": "Typowanie domyślne bez walidatora"
+      },
+      "correct": "B",
+      "explanation": "Lab: U.",
+      "code": "HTML w foto.png."
+    },
+    {
+      "question": "„Obrazek” otwiera się jako strona — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Klasy w strumieniu, logi filtra",
+        "B": "Konfiguracja ObjectMapper",
+        "C": "Głębokość i liczba referencji",
+        "D": "Magic bytes i nagłówki serwowania"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: U.",
+      "code": "HTML w foto.png."
+    },
+    {
+      "question": "„Obrazek” otwiera się jako strona — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "B": "Filtr maxdepth/maxrefs/maxbytes",
+        "C": "Sygnatura pliku, nosniff, attachment",
+        "D": "Konkretny DTO lub PolymorphicTypeValidator"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: U.",
+      "code": "HTML w foto.png."
+    },
+    {
+      "question": "Dysk zapełniony po imporcie ZIP — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bomba deserializacyjna (SerialDOS)",
+        "B": "Bomba ZIP",
+        "C": "Typowanie domyślne bez walidatora",
+        "D": "Kod wykonany w readObject klasy z classpath"
+      },
+      "correct": "B",
+      "explanation": "Lab: Z.",
+      "code": "194 kB → 200 MB."
+    },
+    {
+      "question": "Dysk zapełniony po imporcie ZIP — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja ObjectMapper",
+        "B": "Głębokość i liczba referencji",
+        "C": "Klasy w strumieniu, logi filtra",
+        "D": "Rozmiar po rozpakowaniu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Z.",
+      "code": "194 kB → 200 MB."
+    },
+    {
+      "question": "Dysk zapełniony po imporcie ZIP — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit sumy bajtów i liczby wpisów",
+        "B": "Konkretny DTO lub PolymorphicTypeValidator",
+        "C": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "D": "Filtr maxdepth/maxrefs/maxbytes"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Z.",
+      "code": "194 kB → 200 MB."
+    },
+    {
+      "question": "Strona główna podmieniona po imporcie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bomba deserializacyjna (SerialDOS)",
+        "B": "Kod wykonany w readObject klasy z classpath",
+        "C": "Zip slip",
+        "D": "Typowanie domyślne bez walidatora"
+      },
+      "correct": "C",
+      "explanation": "Lab: Z.",
+      "code": "Wpis ../../app/static/index.html."
+    },
+    {
+      "question": "Strona główna podmieniona po imporcie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Głębokość i liczba referencji",
+        "B": "Ścieżki wpisów archiwum",
+        "C": "Konfiguracja ObjectMapper",
+        "D": "Klasy w strumieniu, logi filtra"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Z.",
+      "code": "Wpis ../../app/static/index.html."
+    },
+    {
+      "question": "Strona główna podmieniona po imporcie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "normalize() + startsWith(dest)",
+        "B": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "C": "Filtr maxdepth/maxrefs/maxbytes",
+        "D": "Konkretny DTO lub PolymorphicTypeValidator"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Z.",
+      "code": "Wpis ../../app/static/index.html."
+    },
+    {
+      "question": "Filtr z czarną listą obejdziony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Typowanie domyślne bez walidatora",
+        "B": "Bomba deserializacyjna (SerialDOS)",
+        "C": "Kod wykonany w readObject klasy z classpath",
+        "D": "Czarna lista zamiast allow-listy"
+      },
+      "correct": "D",
+      "explanation": "Filtr.",
+      "code": "Nowy gadżet."
+    },
+    {
+      "question": "Filtr z czarną listą obejdziony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Głębokość i liczba referencji",
+        "B": "Klasy w strumieniu, logi filtra",
+        "C": "Treść filtra",
+        "D": "Konfiguracja ObjectMapper"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Filtr.",
+      "code": "Nowy gadżet."
+    },
+    {
+      "question": "Filtr z czarną listą obejdziony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "B": "Konkretny DTO lub PolymorphicTypeValidator",
+        "C": "Filtr maxdepth/maxrefs/maxbytes",
+        "D": "Allow-lista i !* na końcu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Filtr.",
+      "code": "Nowy gadżet."
+    },
+    {
+      "question": "YAML tworzy obiekty systemowe — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kod wykonany w readObject klasy z classpath",
+        "B": "Bomba deserializacyjna (SerialDOS)",
+        "C": "SnakeYAML bez SafeConstructor",
+        "D": "Typowanie domyślne bez walidatora"
+      },
+      "correct": "C",
+      "explanation": "23/09.",
+      "code": "!!javax.script.ScriptEngineManager."
+    },
+    {
+      "question": "YAML tworzy obiekty systemowe — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja parsera",
+        "B": "Klasy w strumieniu, logi filtra",
+        "C": "Konfiguracja ObjectMapper",
+        "D": "Głębokość i liczba referencji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 23/09.",
+      "code": "!!javax.script.ScriptEngineManager."
+    },
+    {
+      "question": "YAML tworzy obiekty systemowe — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "B": "SafeConstructor / SnakeYAML 2.x",
+        "C": "Konkretny DTO lub PolymorphicTypeValidator",
+        "D": "Filtr maxdepth/maxrefs/maxbytes"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 23/09.",
+      "code": "!!javax.script.ScriptEngineManager."
+    },
+    {
+      "question": "Upload 2 GB blokuje serwer — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kod wykonany w readObject klasy z classpath",
+        "B": "Typowanie domyślne bez walidatora",
+        "C": "Bomba deserializacyjna (SerialDOS)",
+        "D": "Brak limitów multipart"
+      },
+      "correct": "D",
+      "explanation": "DoS.",
+      "code": "Brak limitu."
+    },
+    {
+      "question": "Upload 2 GB blokuje serwer — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Głębokość i liczba referencji",
+        "B": "Właściwości Spring",
+        "C": "Klasy w strumieniu, logi filtra",
+        "D": "Konfiguracja ObjectMapper"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DoS.",
+      "code": "Brak limitu."
+    },
+    {
+      "question": "Upload 2 GB blokuje serwer — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "B": "Filtr maxdepth/maxrefs/maxbytes",
+        "C": "max-file-size, max-request-size",
+        "D": "Konkretny DTO lub PolymorphicTypeValidator"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DoS.",
+      "code": "Brak limitu."
+    },
+    {
+      "question": "avatar.png.jsp przechodzi walidację — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zła walidacja rozszerzenia",
+        "B": "Typowanie domyślne bez walidatora",
+        "C": "Kod wykonany w readObject klasy z classpath",
+        "D": "Bomba deserializacyjna (SerialDOS)"
+      },
+      "correct": "A",
+      "explanation": "Nazwy.",
+      "code": "Sprawdzanie „zawiera .png”."
+    },
+    {
+      "question": "avatar.png.jsp przechodzi walidację — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja ObjectMapper",
+        "B": "Klasy w strumieniu, logi filtra",
+        "C": "Ostatnie rozszerzenie i nazwa",
+        "D": "Głębokość i liczba referencji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Nazwy.",
+      "code": "Sprawdzanie „zawiera .png”."
+    },
+    {
+      "question": "avatar.png.jsp przechodzi walidację — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konkretny DTO lub PolymorphicTypeValidator",
+        "B": "Filtr maxdepth/maxrefs/maxbytes",
+        "C": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "D": "Własna nazwa z rozszerzeniem z allow-listy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Nazwy.",
+      "code": "Sprawdzanie „zawiera .png”."
+    },
+    {
+      "question": "Zdjęcia zdradzają lokalizację klientów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Metadane w przesłanych obrazach",
+        "B": "Kod wykonany w readObject klasy z classpath",
+        "C": "Typowanie domyślne bez walidatora",
+        "D": "Bomba deserializacyjna (SerialDOS)"
+      },
+      "correct": "A",
+      "explanation": "Prywatność.",
+      "code": "EXIF z GPS."
+    },
+    {
+      "question": "Zdjęcia zdradzają lokalizację klientów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja ObjectMapper",
+        "B": "Metadane plików",
+        "C": "Głębokość i liczba referencji",
+        "D": "Klasy w strumieniu, logi filtra"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Prywatność.",
+      "code": "EXIF z GPS."
+    },
+    {
+      "question": "Zdjęcia zdradzają lokalizację klientów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "B": "Przekodowanie obrazów, usunięcie EXIF",
+        "C": "Filtr maxdepth/maxrefs/maxbytes",
+        "D": "Konkretny DTO lub PolymorphicTypeValidator"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Prywatność.",
+      "code": "EXIF z GPS."
+    },
+    {
+      "question": "Stan formularza w ciasteczku jako obiekt Javy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Deserializacja danych od klienta",
+        "B": "Bomba deserializacyjna (SerialDOS)",
+        "C": "Typowanie domyślne bez walidatora",
+        "D": "Kod wykonany w readObject klasy z classpath"
+      },
+      "correct": "A",
+      "explanation": "Integralność.",
+      "code": "Base64 serializacji."
+    },
+    {
+      "question": "Stan formularza w ciasteczku jako obiekt Javy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja ObjectMapper",
+        "B": "Klasy w strumieniu, logi filtra",
+        "C": "Format ciasteczek",
+        "D": "Głębokość i liczba referencji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Integralność.",
+      "code": "Base64 serializacji."
+    },
+    {
+      "question": "Stan formularza w ciasteczku jako obiekt Javy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konkretny DTO lub PolymorphicTypeValidator",
+        "B": "Filtr maxdepth/maxrefs/maxbytes",
+        "C": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "D": "JSON z podpisem (JWS/HMAC) lub stan na serwerze"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Integralność.",
+      "code": "Base64 serializacji."
+    },
+    {
+      "question": "JMX dostępny z sieci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Typowanie domyślne bez walidatora",
+        "B": "Deserializacja w RMI/JMX",
+        "C": "Kod wykonany w readObject klasy z classpath",
+        "D": "Bomba deserializacyjna (SerialDOS)"
+      },
+      "correct": "B",
+      "explanation": "22/05.",
+      "code": "Port 9010."
+    },
+    {
+      "question": "JMX dostępny z sieci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Otwarte porty JVM",
+        "B": "Konfiguracja ObjectMapper",
+        "C": "Głębokość i liczba referencji",
+        "D": "Klasy w strumieniu, logi filtra"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 22/05.",
+      "code": "Port 9010."
+    },
+    {
+      "question": "JMX dostępny z sieci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Filtr maxdepth/maxrefs/maxbytes",
+        "B": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "C": "JMX tylko lokalnie lub z uwierzytelnieniem i TLS",
+        "D": "Konkretny DTO lub PolymorphicTypeValidator"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 22/05.",
+      "code": "Port 9010."
+    },
+    {
+      "question": "ActiveMQ setTrustAllPackages(true) — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Bomba deserializacyjna (SerialDOS)",
+        "B": "Typowanie domyślne bez walidatora",
+        "C": "Kod wykonany w readObject klasy z classpath",
+        "D": "Brak allow-listy pakietów"
+      },
+      "correct": "D",
+      "explanation": "JMS.",
+      "code": "Konfiguracja."
+    },
+    {
+      "question": "ActiveMQ setTrustAllPackages(true) — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja fabryki",
+        "B": "Konfiguracja ObjectMapper",
+        "C": "Głębokość i liczba referencji",
+        "D": "Klasy w strumieniu, logi filtra"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JMS.",
+      "code": "Konfiguracja."
+    },
+    {
+      "question": "ActiveMQ setTrustAllPackages(true) — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "B": "setTrustedPackages z listą",
+        "C": "Filtr maxdepth/maxrefs/maxbytes",
+        "D": "Konkretny DTO lub PolymorphicTypeValidator"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JMS.",
+      "code": "Konfiguracja."
+    },
+    {
+      "question": "Częściowy plik po przerwanym rozpakowaniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kod wykonany w readObject klasy z classpath",
+        "B": "Typowanie domyślne bez walidatora",
+        "C": "Bomba deserializacyjna (SerialDOS)",
+        "D": "Brak sprzątania po błędzie"
+      },
+      "correct": "D",
+      "explanation": "Lab: Z.",
+      "code": "20 MB śmieci."
+    },
+    {
+      "question": "Częściowy plik po przerwanym rozpakowaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja ObjectMapper",
+        "B": "Klasy w strumieniu, logi filtra",
+        "C": "Katalog docelowy",
+        "D": "Głębokość i liczba referencji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Z.",
+      "code": "20 MB śmieci."
+    },
+    {
+      "question": "Częściowy plik po przerwanym rozpakowaniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konkretny DTO lub PolymorphicTypeValidator",
+        "B": "Filtr maxdepth/maxrefs/maxbytes",
+        "C": "Rozpakowanie do tymczasowego, przeniesienie po sukcesie",
+        "D": "ObjectInputFilter z allow-listą, JSON do DTO"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Z.",
+      "code": "20 MB śmieci."
+    },
+    {
+      "question": "Pliki od klientów trafiają do pracowników — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak skanowania i izolacji",
+        "B": "Typowanie domyślne bez walidatora",
+        "C": "Kod wykonany w readObject klasy z classpath",
+        "D": "Bomba deserializacyjna (SerialDOS)"
+      },
+      "correct": "A",
+      "explanation": "Upload.",
+      "code": "Faktury PDF."
+    },
+    {
+      "question": "Pliki od klientów trafiają do pracowników — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Klasy w strumieniu, logi filtra",
+        "B": "Ścieżka plików",
+        "C": "Konfiguracja ObjectMapper",
+        "D": "Głębokość i liczba referencji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Upload.",
+      "code": "Faktury PDF."
+    },
+    {
+      "question": "Pliki od klientów trafiają do pracowników — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Konkretny DTO lub PolymorphicTypeValidator",
+        "B": "ObjectInputFilter z allow-listą, JSON do DTO",
+        "C": "Filtr maxdepth/maxrefs/maxbytes",
+        "D": "Skan AV, sandbox, podgląd w przeglądarce z CSP"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Upload.",
+      "code": "Faktury PDF."
+    },
+    {
+      "question": "Czy klasa z readObject wykonała kod bez filtra?",
+      "options": {
+        "A": "Tylko z Jacksonem",
+        "B": "Tak",
+        "C": "Nie",
+        "D": "Tylko w JDK 8"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zrobił ObjectInputFilter z klasą spoza listy?",
+      "options": {
+        "A": "Zawiesił JVM",
+        "B": "Zmienił klasę",
+        "C": "Przepuścił",
+        "D": "Odrzucił (REJECTED)"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile ms trwała bomba głębokości 26 bez filtra?",
+      "options": {
+        "A": "18",
+        "B": "20000",
+        "C": "5348",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jak rośnie czas bomby HashSet z głębokością?",
+      "options": {
+        "A": "Około dwukrotnie na poziom",
+        "B": "Maleje",
+        "C": "Stały",
+        "D": "Liniowo"
+      },
+      "correct": "A",
+      "explanation": "SerialDOS."
+    },
+    {
+      "question": "Ile bajtów miała bomba głębokości 26?",
+      "options": {
+        "A": "100",
+        "B": "1524",
+        "C": "26",
+        "D": "1 000 000"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co oznacza !* na końcu filtra?",
+      "options": {
+        "A": "Brak limitu",
+        "B": "Komentarz",
+        "C": "Odrzuć wszystko, czego nie wymieniono",
+        "D": "Akceptuj wszystko"
+      },
+      "correct": "C",
+      "explanation": "Allow-lista."
+    },
+    {
+      "question": "Który parametr filtra ogranicza zagnieżdżenie?",
+      "options": {
+        "A": "maxdepth",
+        "B": "maxrefs",
+        "C": "maxbytes",
+        "D": "maxarray"
+      },
+      "correct": "A",
+      "explanation": "Limity."
+    },
+    {
+      "question": "Który JEP wprowadził filtry deserializacji?",
+      "options": {
+        "A": "JEP 444",
+        "B": "JEP 411",
+        "C": "JEP 400",
+        "D": "JEP 290"
+      },
+      "correct": "D",
+      "explanation": "JDK 9 / backport 8u121."
+    },
+    {
+      "question": "Co dodał JEP 415?",
+      "options": {
+        "A": "Wątki wirtualne",
+        "B": "Fabrykę filtrów kontekstowych",
+        "C": "Moduły",
+        "D": "Rekordy"
+      },
+      "correct": "B",
+      "explanation": "JDK 17."
+    },
+    {
+      "question": "Jak Jackson z allow-listą potraktował TempFileCleaner?",
+      "options": {
+        "A": "Utworzył obiekt",
+        "B": "Zignorował pole",
+        "C": "InvalidTypeIdException",
+        "D": "Zwrócił null"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co jest najbezpieczniejsze w Jacksonie?",
+      "options": {
+        "A": "Konkretny typ DTO bez typów w JSON",
+        "B": "Id.CLASS",
+        "C": "enableDefaultTyping",
+        "D": "LaissezFaire"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Gdzie trafił plik z nazwą ../../config/… w wersji naiwnej?",
+      "options": {
+        "A": "/tmp",
+        "B": "Nigdzie",
+        "C": "data/uploads",
+        "D": "app/config/application.properties"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Dlaczego foto.png odrzucono w wersji bezpiecznej?",
+      "options": {
+        "A": "Treść nie ma sygnatury PNG",
+        "B": "Złe rozszerzenie",
+        "C": "Zły Content-Type",
+        "D": "Za duży"
+      },
+      "correct": "A",
+      "explanation": "Magic bytes."
+    },
+    {
+      "question": "Jak nazywa się plik w wersji bezpiecznej?",
+      "options": {
+        "A": "Data",
+        "B": "Oryginalna nazwa",
+        "C": "UUID z rozszerzeniem z allow-listy",
+        "D": "Nazwa użytkownika"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Do ilu MB rozpakowała się bomba ZIP 194 kB?",
+      "options": {
+        "A": "2",
+        "B": "20",
+        "C": "2000",
+        "D": "200"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Przy jakim progu przerwało bezpieczne rozpakowanie?",
+      "options": {
+        "A": "200 MB",
+        "B": "20 MB",
+        "C": "Bez progu",
+        "D": "1 MB"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Które CWE opisuje deserializację niezaufanych danych?",
+      "options": {
+        "A": "CWE-434",
+        "B": "CWE-502",
+        "C": "CWE-22",
+        "D": "CWE-409"
+      },
+      "correct": "B",
+      "explanation": "CWE."
+    },
+    {
+      "question": "Które CWE opisuje bombę kompresji?",
+      "options": {
+        "A": "CWE-89",
+        "B": "CWE-502",
+        "C": "CWE-79",
+        "D": "CWE-409"
+      },
+      "correct": "D",
+      "explanation": "CWE."
+    },
+    {
+      "question": "Do której kategorii Top 10:2025 należy deserializacja?",
+      "options": {
+        "A": "A02",
+        "B": "A01",
+        "C": "A08 Software or Data Integrity Failures",
+        "D": "A05"
+      },
+      "correct": "C",
+      "explanation": "2025."
+    },
+    {
+      "question": "Co zamiast setTrustAllPackages(true) w ActiveMQ?",
+      "options": {
+        "A": "setTrustedPackages z listą",
+        "B": "Większy timeout",
+        "C": "Wyłączenie TLS",
+        "D": "Nic"
+      },
+      "correct": "A",
+      "explanation": "JMS."
+    },
+    {
+      "question": "Co musi zawierać filtr oprócz allow-listy?",
+      "options": {
+        "A": "Hasło",
+        "B": "Czarną listę",
+        "C": "Nic",
+        "D": "Limity maxdepth, maxrefs, maxbytes"
+      },
+      "correct": "D",
+      "explanation": "Bomba.",
+      "code": "Wdroż ObjectInputFilter i bezpieczny upload z testami (zadanie z planu). Na podstawie labu podaj filtr, kod zapisu i listę testów."
+    },
+    {
+      "question": "Gdzie zapisywać pliki?",
+      "options": {
+        "A": "W webroot",
+        "B": "Poza katalogiem serwowanym przez WWW",
+        "C": "W katalogu aplikacji",
+        "D": "W /tmp z nazwą klienta"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Wdroż ObjectInputFilter i bezpieczny upload z testami (zadanie z planu). Na podstawie labu podaj filtr, kod zapisu i listę testów."
+    },
+    {
+      "question": "Co powoduje wykładniczy czas?",
+      "options": {
+        "A": "Rozmiar pliku",
+        "B": "GC",
+        "C": "Wielokrotne liczenie hashCode zagnieżdżonych zbiorów",
+        "D": "Sieć"
+      },
+      "correct": "C",
+      "explanation": "Struktura.",
+      "code": "Wyjaśnij na wynikach labu, dlaczego bomba HashSet jest groźna, choć nie wykonuje żadnego „obcego” kodu: głębokość 16 (954 B): 18 ms; głębokość 20 (1182 B): 105 ms; głębokość 23 (1353 B): 799 ms; głębokość 26 (1524 B): 5348 ms."
+    },
+    {
+      "question": "Czy potrzebne są biblioteki z gadżetami?",
+      "options": {
+        "A": "Nie — wystarczą klasy JDK",
+        "B": "Tylko Spring",
+        "C": "Tylko Commons Collections",
+        "D": "Tak"
+      },
+      "correct": "A",
+      "explanation": "DoS.",
+      "code": "Wyjaśnij na wynikach labu, dlaczego bomba HashSet jest groźna, choć nie wykonuje żadnego „obcego” kodu: głębokość 16 (954 B): 18 ms; głębokość 20 (1182 B): 105 ms; głębokość 23 (1353 B): 799 ms; głębokość 26 (1524 B): 5348 ms."
+    },
+    {
+      "question": "Dlaczego to ryzyko?",
+      "options": {
+        "A": "Bo JSON jest duży",
+        "B": "Nie ma ryzyka",
+        "C": "Typ klasy z danych w Redisie",
+        "D": "Bo Redis jest wolny"
+      },
+      "correct": "C",
+      "explanation": "Typowanie.",
+      "code": "Zespół używa GenericJackson2JsonRedisSerializer w Spring Cache. Oceń ryzyko i zaproponuj konfigurację."
+    },
+    {
+      "question": "Jak ograniczyć?",
+      "options": {
+        "A": "PolymorphicTypeValidator lub serializer dla typu",
+        "B": "Większy TTL",
+        "C": "Nic",
+        "D": "Wyłączyć cache zawsze"
+      },
+      "correct": "A",
+      "explanation": "Allow-lista.",
+      "code": "Zespół używa GenericJackson2JsonRedisSerializer w Spring Cache. Oceń ryzyko i zaproponuj konfigurację."
+    },
+    {
+      "question": "Czy ufać entry.getSize()?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko dla ZIP64",
+        "C": "Tylko w JDK 25",
+        "D": "Nie — liczyć bajty podczas kopiowania"
+      },
+      "correct": "D",
+      "explanation": "Nagłówki kłamią.",
+      "code": "Napisz bezpieczną metodę rozpakowania archiwum przesłanego przez użytkownika (limity, ścieżki, sprzątanie)."
+    },
+    {
+      "question": "Co po błędzie w połowie?",
+      "options": {
+        "A": "Restart serwera",
+        "B": "Usunąć katalog tymczasowy",
+        "C": "Zostawić pliki",
+        "D": "Nic"
+      },
+      "correct": "B",
+      "explanation": "Sprzątanie.",
+      "code": "Napisz bezpieczną metodę rozpakowania archiwum przesłanego przez użytkownika (limity, ścieżki, sprzątanie)."
+    },
+    {
+      "question": "Co jest globalną siatką bezpieczeństwa?",
+      "options": {
+        "A": "CSP",
+        "B": "HSTS",
+        "C": "jdk.serialFilter",
+        "D": "WAF"
+      },
+      "correct": "C",
+      "explanation": "JVM.",
+      "code": "Przejrzyj miejsca deserializacji w typowej aplikacji Spring Boot i ułóż plan usunięcia ryzyka w 4 krokach (inwentarz, zamiana, filtry, testy)."
+    },
+    {
+      "question": "Od czego zależy priorytet?",
+      "options": {
+        "A": "Od źródła danych (kto może je zmienić)",
+        "B": "Od daty",
+        "C": "Od nazwy klasy",
+        "D": "Od rozmiaru JAR"
+      },
+      "correct": "A",
+      "explanation": "Zaufanie.",
+      "code": "Przejrzyj miejsca deserializacji w typowej aplikacji Spring Boot i ułóż plan usunięcia ryzyka w 4 krokach (inwentarz, zamiana, filtry, testy)."
+    },
+    {
+      "question": "Po co osobna domena dla plików?",
+      "options": {
+        "A": "Szybkość",
+        "B": "SEO",
+        "C": "Tańszy certyfikat",
+        "D": "Izolacja ciasteczek i kontekstu aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Origin.",
+      "code": "Zaprojektuj serwowanie plików przesłanych przez użytkowników tak, by HTML lub SVG ze skryptem nie wykonał się w domenie aplikacji."
+    },
+    {
+      "question": "Jak traktować SVG?",
+      "options": {
+        "A": "Ignorować",
+        "B": "Jak aktywną treść (attachment lub przekodowanie)",
+        "C": "Jak tekst",
+        "D": "Jak zwykły obrazek"
+      },
+      "correct": "B",
+      "explanation": "Skrypty w SVG.",
+      "code": "Zaprojektuj serwowanie plików przesłanych przez użytkowników tak, by HTML lub SVG ze skryptem nie wykonał się w domenie aplikacji."
+    },
+    {
+      "question": "Które Id użyć?",
+      "options": {
+        "A": "Id.MINIMAL_CLASS",
+        "B": "Typowanie domyślne",
+        "C": "Id.CLASS",
+        "D": "Id.NAME z @JsonSubTypes"
+      },
+      "correct": "D",
+      "explanation": "Zamknięta lista.",
+      "code": "Na podstawie wyników J w labie zdecyduj, jak zaprojektować API płatności, które przyjmuje różne metody (karta, BLIK, przelew) w jednym endpoincie."
+    },
+    {
+      "question": "Co dla nieznanej metody?",
+      "options": {
+        "A": "400",
+        "B": "200",
+        "C": "Utworzyć klasę",
+        "D": "500"
+      },
+      "correct": "A",
+      "explanation": "Walidacja.",
+      "code": "Na podstawie wyników J w labie zdecyduj, jak zaprojektować API płatności, które przyjmuje różne metody (karta, BLIK, przelew) w jednym endpoincie."
+    },
+    {
+      "question": "Jak rozpoznać serializację Javy w ruchu?",
+      "options": {
+        "A": "{",
+        "B": "<?xml",
+        "C": "Nagłówek AC ED 00 05 / rO0AB w base64",
+        "D": "PK"
+      },
+      "correct": "C",
+      "explanation": "Sygnatura.",
+      "code": "Opisz detekcję prób wykorzystania deserializacji i uploadu w logach (SOC)."
+    },
+    {
+      "question": "Które zdarzenie JFR?",
+      "options": {
+        "A": "jdk.CPULoad",
+        "B": "jdk.Deserialization",
+        "C": "jdk.ThreadStart",
+        "D": "jdk.GC"
+      },
+      "correct": "B",
+      "explanation": "JFR.",
+      "code": "Opisz detekcję prób wykorzystania deserializacji i uploadu w logach (SOC)."
+    },
+    {
+      "question": "Które CWE dla shell.jsp?",
+      "options": {
+        "A": "CWE-502",
+        "B": "CWE-352",
+        "C": "CWE-434",
+        "D": "CWE-89"
+      },
+      "correct": "C",
+      "explanation": "Upload.",
+      "code": "Porównaj „naiwny” i „bezpieczny” upload z labu i przypisz każdy atak do CWE i kontroli."
+    },
+    {
+      "question": "Które CWE dla zip slip?",
+      "options": {
+        "A": "CWE-409",
+        "B": "CWE-22",
+        "C": "CWE-79",
+        "D": "CWE-918"
+      },
+      "correct": "B",
+      "explanation": "Path traversal.",
+      "code": "Porównaj „naiwny” i „bezpieczny” upload z labu i przypisz każdy atak do CWE i kontroli."
+    },
+    {
+      "question": "Jak polimorfizm w JSON?",
+      "options": {
+        "A": "Id.NAME z zamkniętą listą",
+        "B": "Id.CLASS",
+        "C": "Typowanie domyślne",
+        "D": "Dowolnie"
+      },
+      "correct": "A",
+      "explanation": "Kryterium 3.",
+      "code": "Napisz kryteria odbioru „deserializacja i upload” (8 punktów)."
+    },
+    {
+      "question": "Gdzie rozpakowywać archiwa?",
+      "options": {
+        "A": "Bezpośrednio do celu",
+        "B": "Do /etc",
+        "C": "Do webroot",
+        "D": "Do katalogu tymczasowego, potem przenieść"
+      },
+      "correct": "D",
+      "explanation": "Kryterium 7.",
+      "code": "Napisz kryteria odbioru „deserializacja i upload” (8 punktów)."
+    }
+  ]
 }
