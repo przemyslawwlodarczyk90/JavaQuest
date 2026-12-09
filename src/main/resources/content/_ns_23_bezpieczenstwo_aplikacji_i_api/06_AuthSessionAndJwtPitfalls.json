@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Dwanaście punktów, jedenaście błędów",
+      "body": "Ta sama aplikacja (logowanie formularzem + API z tokenami JWT) w dwóch konfiguracjach Spring Boot 3.4.4. Testy uruchamiają prawdziwy serwer Tomcat i klient HTTP z ręcznie prowadzonymi ciasteczkami, sprawdzając 12 punktów checklisty. Konfiguracja „ze skrótami” (CSRF wyłączony, brak zmiany sesji po logowaniu, własne wylogowanie, brak limitu prób, JWT dekodowany bez weryfikacji) przechodzi 1 z 12 — tylko poprawny token jest przyjmowany, ale razem z nim token bez podpisu, wygasły, z obcym odbiorcą, wydawcą i kluczem. Żądanie przelewu bez tokenu CSRF przechodzi (HTTP 200: przelew 5000 zl od a…), stare ciasteczko działa po „wylogowaniu”. Konfiguracja na domyślnych mechanizmach Spring Security z walidacją JWT i blokadą konta: 12 z 12.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Sesja, ciasteczko, CSRF, JWT",
+      "body": "Sesja serwerowa: identyfikator (JSESSIONID) w ciasteczku, stan po stronie serwera. Unieważnienie = natychmiastowe.\nAtrybuty ciasteczka: HttpOnly (JavaScript nie odczyta — ogranicza skutki XSS), Secure (tylko HTTPS), SameSite (Lax: ciasteczko nie idzie z żądaniami POST z obcych stron; Strict: także z linków; None: zawsze, wymaga Secure), Path, Domain (bez Domain = tylko ten host), Max-Age.\nSession fixation: atakujący narzuca ofierze znany identyfikator sesji; obrona — nowy identyfikator po zalogowaniu (Spring: migrateSession domyślnie).\nCSRF (A01:2025, CWE-352): obca strona wysyła żądanie z przeglądarki ofiary, która automatycznie dołącza ciasteczka. Obrona: token CSRF (synchronizer token), SameSite, sprawdzanie Origin.\nJWT (RFC 7519): podpisany zestaw roszczeń (iss, sub, aud, exp, iat). Serwer musi zweryfikować podpis (algorytm ustalony po stronie serwera), wydawcę, odbiorcę i czas. Tokenu bez stanu nie da się łatwo unieważnić — krótki czas życia + refresh token.",
+      "code": null,
+      "image": "netsec/ns23-06-1.svg",
+      "imageAlt": "Sesja w przeglądarce. Logowanie: nowy identyfikator: (migrateSession): limit prób. Ciasteczko: HttpOnly, Secure: SameSite=Lax: bez Domain. Żądania i koniec: token CSRF w POST: POST /logout: unieważnia sesję. Każdy z tych punktów lab sprawdza na prawdziwym serwerze Tomcat."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Opaska na festiwalu i przepustka",
+      "body": "Sesja to opaska na rękę: organizator ma listę numerów i może jedną skreślić (wylogowanie). Jeśli ktoś przy bramie da Ci opaskę z numerem, który zna (session fixation), musisz dostać nową po weryfikacji biletu. JWT to przepustka podpisana przez organizatora: ochrona sprawdza podpis i datę, ale nie dzwoni do biura — dlatego przepustka musi być krótko ważna. Ochroniarz, który sprawdza tylko, czy na przepustce jest imię, a nie podpis i datę (dekodowanie bez weryfikacji), wpuści każdego z długopisem. CSRF to sytuacja, w której ktoś podsuwa Ci formularz „podpisz tu”, a bramka sprawdza tylko opaskę na Twojej ręce.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: checklista na działającym serwerze",
+      "body": "Wynik SessionAuditTest dla obu konfiguracji (Tomcat na losowym porcie, java.net.http.HttpClient).\n\nid  punkt checklisty                                      podatny                         poprawiony\nS1  ciasteczko sesji: HttpOnly, Secure, SameSite          BŁĄD JSESSIONID=…; Path=/       OK JSESSIONID=…; Path=/; Secure; HttpOnly; SameSi\nS2  nowy identyfikator sesji po zalogowaniu               BŁĄD ten sam identyfikator      OK identyfikator zmieniony\nS3  POST bez tokenu CSRF odrzucony                        BŁĄD HTTP 200: przelew 5000 zl  OK HTTP 403\nS4  stare ciasteczko po wylogowaniu nie działa            BŁĄD GET /me ze starym ciastec  OK GET /me ze starym ciasteczkiem: HTTP 302\nS5  blokada po 5 nieudanych próbach                       BŁĄD 6 nieudanych prób, potem   OK 6 nieudanych prób, potem poprawne hasło: konto\nJ0  poprawny token RS256 przyjęty                         OK HTTP 200                     OK HTTP 200\nJ1  alg none (bez podpisu) odrzucony                      BŁĄD HTTP 200                   OK HTTP 401\nJ2  token wygasły godzinę temu odrzucony                  BŁĄD HTTP 200                   OK HTTP 401\nJ3  inny odbiorca (aud) odrzucony                         BŁĄD HTTP 200                   OK HTTP 401\nJ4  inny wydawca (iss) odrzucony                          BŁĄD HTTP 200                   OK HTTP 401\nJ5  podpis obcym kluczem RSA odrzucony                    BŁĄD HTTP 200                   OK HTTP 401\nJ6  HS256 z kluczem publicznym jako sekretem odrzucony    BŁĄD HTTP 200                   OK HTTP 401",
+      "code": null,
+      "image": "netsec/ns23-06-2.svg",
+      "imageAlt": "Lab: checklista 12 punktów. Ze skrótami: OK: 1 z 12: CSRF: przelew 200: alg none: 200. Poprawiona: OK: 12 z 12: CSRF: 403: alg none: 401. Różnica: domyślne Spring Security: walidatory JWT: blokada konta. Najwięcej błędów wynikało z wyłączenia mechanizmów, które framework daje domyślnie."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Konfiguracja ze skrótami (podatna)",
+      "body": "Każda linia ma „dobry powód” — i każda otwiera dziurę.",
+      "code": "http.formLogin(Customizer.withDefaults())\n    .csrf(c -> c.disable())                                   // „bo przeszkadza w testach”\n    .sessionManagement(s -> s.sessionFixation(f -> f.none())); // „bo gubiło koszyk”\n\n@GetMapping(\"/logout-naive\")                                  // „wylogowanie” tylko w UI\npublic String logout() { return \"wylogowano\"; }\n\n// server.servlet.session.cookie.http-only=false               // „bo front czyta sesję”\n\n@Bean JwtDecoder jwtDecoder() {                                // „działa u mnie”\n    return token -> { JWT jwt = JWTParser.parse(token);         // bez podpisu, alg, iss, aud, exp\n                      return new Jwt(token, …, jwt.getJWTClaimsSet().getClaims()); };\n}"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Konfiguracja poprawiona",
+      "body": "Domyślne mechanizmy Spring Security + jawna walidacja tokenów.",
+      "code": "// sesja: CSRF i migracja sesji są domyślnie włączone — nie wyłączaj\nhttp.formLogin(Customizer.withDefaults());                       // POST /logout unieważnia sesję\n\n# application.properties\nserver.servlet.session.cookie.http-only=true\nserver.servlet.session.cookie.secure=true\nserver.servlet.session.cookie.same-site=lax\n\n// API: osobny łańcuch, bez sesji, bez ciasteczek → CSRF nie dotyczy\nhttp.securityMatcher(\"/api/**\").oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))\n    .sessionManagement(s -> s.sessionCreationPolicy(STATELESS));\n\nNimbusJwtDecoder d = NimbusJwtDecoder.withPublicKey(publicKey)   // lub withJwkSetUri(…)\n    .signatureAlgorithm(SignatureAlgorithm.RS256).build();       // algorytm ustala serwer\nd.setJwtValidator(new DelegatingOAuth2TokenValidator<>(\n    new JwtTimestampValidator(Duration.ofSeconds(30)),           // exp, nbf (30 s tolerancji)\n    new JwtIssuerValidator(ISS), audienceValidator(AUD)));\n// w Boot: spring.security.oauth2.resourceserver.jwt.issuer-uri + audiences",
+      "image": "netsec/ns23-06-4.svg",
+      "imageAlt": "Konfiguracja poprawiona. Łańcuch web: formLogin: CSRF i migracja: sesji: domyślne. Łańcuch API: /api/**, STATELESS: oauth2ResourceServer: CSRF: nie dotyczy. Właściwości: cookie http-only: secure, same-site: blokada 5 prób / 15 min. Dwa łańcuchy: sesja dla przeglądarki, token dla API."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Audyt SecurityFilterChain — checklista",
+      "body": "1. Ile jest łańcuchów i co obejmuje securityMatcher każdego? Kolejność @Order.\n2. Czy gdzieś jest csrf().disable()? Dopuszczalne tylko dla łańcucha bez ciasteczek (API z tokenem w nagłówku).\n3. Sesja: sessionFixation (domyślnie migrateSession), limit sesji (maximumSessions), timeout.\n4. Ciasteczka: HttpOnly, Secure, SameSite — sprawdź nagłówek Set-Cookie na działającym serwerze, nie tylko konfigurację.\n5. Wylogowanie: POST /logout z CSRF, invalidateHttpSession, deleteCookies; brak własnych „wylogowań” w UI.\n6. Logowanie: limit prób (blokada czasowa, opóźnienie, CAPTCHA), komunikaty bez rozróżniania „zły login/złe hasło”.\n7. JWT: weryfikacja podpisu z ustalonym algorytmem, iss, aud, exp z małą tolerancją, źródło kluczy (JWKS z wydawcy), krótki czas życia.\n8. Remember-me: jeśli jest — persistent token z rotacją, nie prosty hash.\n9. Nagłówki (23/04, 23/10) i reguły autoryzacji (23/05).\n10. Testy: każdy punkt jako test na działającym serwerze (jak w labie) w CI.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Typowe błędy z JWT",
+      "body": "alg none: token bez podpisu; biblioteka lub własny kod przyjmuje go, jeśli algorytm bierze z nagłówka tokenu.\nAlgorithm confusion (RS256 → HS256): serwer używa klucza publicznego RSA jako sekretu HMAC, gdy algorytm pochodzi z tokenu — atakujący podpisuje token kluczem publicznym (J6 w labie).\nBrak weryfikacji aud: token wydany dla innej aplikacji (panel, aplikacja mobilna) działa w API.\nBrak weryfikacji iss lub zaufanie do jku/x5u/kid z tokenu: klucz pobierany z adresu wskazanego przez atakującego.\nDługi czas życia i brak unieważnienia: wyciek tokenu = dostęp na dni. Rozwiązanie: 5–15 min dla access tokenu, refresh token z rotacją i wykrywaniem ponownego użycia, lista unieważnień dla krytycznych zdarzeń.\nSłaby sekret HS256 (np. „secret”): łamany offline — narzędzia sprawdzają słowniki w sekundy.\nToken w localStorage: dostępny dla XSS; alternatywa — ciasteczko HttpOnly (wtedy wraca problem CSRF) albo wzorzec BFF (backend for frontend).\nDane wrażliwe w treści JWT: podpis nie szyfruje — każdy odczyta roszczenia (base64url).",
+      "code": null,
+      "image": "netsec/ns23-06-3.svg",
+      "imageAlt": "Walidacja JWT. Podpis: algorytm z serwera: klucz z JWKS: nie z tokenu. Roszczenia: iss: wydawca: aud: to API: exp: ≤ 30 s tolerancji. Cykl życia: access 5–15 min: refresh z rotacją: unieważnianie. W labie dekoder bez weryfikacji przyjął 6 z 6 złych tokenów."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Uwierzytelnianie a egzaminy i standardy",
+      "body": "ASVS 5.0: V6 Authentication, V7 Session Management, V9 Self-contained Tokens, V10 OAuth and OIDC.\nOWASP Top 10:2025: A07 Authentication Failures (sesje, brute force, fixation), A01 (CSRF), A04 (słabe sekrety).\nAPI Security Top 10: API2 Broken Authentication.\nRFC 8725 (JWT Best Current Practices): ustalaj algorytm, weryfikuj iss/aud, nie ufaj nagłówkom kid/jku bez kontroli.\nNIST SP 800-63B: blokady i ograniczanie prób, MFA, czasy sesji.\nOAuth 2.1 / BCP for browser-based apps: dla SPA — BFF lub PKCE z krótkimi tokenami.\nEgzaminy: Security+ SY0-801 (session hijacking, CSRF, token-based auth, MFA), CySA+ (analiza ataków na uwierzytelnianie w logach).",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "csrf().disable() w całej aplikacji, bo „mamy REST”: jeśli przeglądarka wysyła ciasteczko sesji, CSRF dotyczy (lab: przelew bez tokenu przeszedł).\nSameSite=Lax jako jedyna obrona: chroni przed POST z obcych stron w nowych przeglądarkach, ale nie przed żądaniami GET zmieniającymi stan ani przed atakami z subdomen tej samej witryny.\nWylogowanie tylko w interfejsie (usunięcie danych w przeglądarce): sesja na serwerze żyje (lab: stare ciasteczko → HTTP 200).\nPołowiczna walidacja JWT: sprawdzony podpis, ale nie aud — token z innej aplikacji działa.\nAlgorytm z nagłówka tokenu: alg none i confusion; zawsze ustalaj algorytm po stronie serwera.\nBrak blokady prób: 6 nieudanych prób, potem poprawne hasło: zalogowano.\nBlokada konta na stałe: atakujący zablokuje wszystkich klientów (DoS) — blokada czasowa + powiadomienie + limit na IP.\nHttpOnly=false „bo front czyta sesję”: XSS kradnie sesję.\nTesty tylko z MockMvc: nie pokażą atrybutów ciasteczka ustawianych przez kontener — w labie użyto prawdziwego Tomcata.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Nie wyłączaj CSRF w łańcuchu z formLogin/sesją. Dla SPA z sesją: CookieCsrfTokenRepository.withHttpOnlyFalse() + nagłówek X-XSRF-TOKEN (Angular/axios robią to automatycznie) albo SPA-friendly konfiguracja z dokumentacji Spring Security 6.\nAPI z tokenami: osobny SecurityFilterChain (securityMatcher(\"/api/**\")), STATELESS, oauth2ResourceServer; w Boot wystarczy issuer-uri (JWKS i iss automatycznie) + spring.security.oauth2.resourceserver.jwt.audiences.\nNie pisz własnego dekodera JWT; JwtDecoders.fromIssuerLocation pobiera klucze z JWKS i obsługuje rotację.\nBlokada prób: zdarzenia AuthenticationFailureBadCredentialsEvent / AuthenticationSuccessEvent, licznik w Redisie (kilka replik), UserDetails.accountNonLocked — jak w labie.\nSpring Session (Redis/JDBC): sesje współdzielone między replikami, łatwe unieważnianie wszystkich sesji użytkownika po zmianie hasła.\nTesty: @SpringBootTest(webEnvironment=RANDOM_PORT) + HttpClient dla ciasteczek i CSRF; spring-security-test (jwt()) dla autoryzacji w MockMvc.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Typowe fragmenty do zatrzymania w PR",
+      "body": "Wszystkie pochodzą z prawdziwych projektów.",
+      "code": "http.csrf(AbstractHttpConfigurer::disable);                       // łańcuch z formLogin\n\nJwt jwt = JwtHelper.decode(token);                                // bez weryfikacji\nString user = new String(Base64.getUrlDecoder().decode(token.split(\"\\\\.\")[1])); // „parsowanie” JWT\n\nJwts.parser().setSigningKey(secret).parse(token);                 // alg z tokenu, brak aud/iss\nString secret = \"secret\";                                         // HS256 ze słownika\n\nresponse.addCookie(new Cookie(\"SESSION\", id));                    // bez HttpOnly, Secure, SameSite\n\nif (!passwordEncoder.matches(raw, user.hash())) return \"Złe hasło dla \" + login;  // enumeracja kont"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Te same miejsca poprawnie",
+      "body": "Mechanizmy frameworka, jawne walidatory, atrybuty ciasteczek.",
+      "code": "http.csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse()));   // SPA z sesją\n\n# application.yml (API)\nspring.security.oauth2.resourceserver.jwt:\n  issuer-uri: https://auth.sklep.test          # JWKS + walidacja iss\n  audiences: sklep-api\n\nResponseCookie c = ResponseCookie.from(\"SESSION\", id).httpOnly(true).secure(true)\n    .sameSite(\"Lax\").path(\"/\").maxAge(Duration.ofHours(8)).build();\n\n// jeden komunikat dla złego loginu i hasła + blokada czasowa po 5 próbach\nthrow new BadCredentialsException(\"Nieprawidłowy login lub hasło\");\n\n// test\nassertThat(setCookie).contains(\"HttpOnly\").contains(\"Secure\").contains(\"SameSite=Lax\");"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Sesje: nowy identyfikator po logowaniu, ciasteczko HttpOnly + Secure + SameSite, unieważnienie przy wylogowaniu, blokada czasowa po nieudanych próbach. CSRF: token w każdym żądaniu zmieniającym stan, gdy przeglądarka wysyła ciasteczka; wyłączenie tylko dla łańcucha bez ciasteczek. JWT: podpis z algorytmem ustalonym przez serwer, iss, aud, exp z małą tolerancją, krótki czas życia. W labie konfiguracja ze skrótami przeszła 1 z 12 punktów (m.in. przyjęła token alg none, wygasły i podpisany obcym kluczem), poprawna — 12 z 12. A07 i A01:2025, API2:2023, RFC 8725, ASVS V6, V7, V9.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Przelew wykonany z obcej strony — przygotuj analizę i test poprawki.\nFormularz na forum.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S3.",
+      "solution": "Wniosek: CSRF — brak tokenu przy sesji w ciasteczku.\nSprawdzenie: Konfiguracja csrf i SameSite.\nOdbiór: Token CSRF, SameSite=Lax, test POST bez tokenu → 403.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sesja przejęta po zalogowaniu ofiary — przygotuj analizę i test poprawki.\nLink z JSESSIONID.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S2.",
+      "solution": "Wniosek: Session fixation.\nSprawdzenie: Identyfikator przed i po logowaniu.\nOdbiór: migrateSession (domyślnie), test zmiany ID.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po wylogowaniu konto dalej dostępne — przygotuj analizę i test poprawki.\nKomputer w kawiarence.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S4.",
+      "solution": "Wniosek: Wylogowanie bez unieważnienia sesji.\nSprawdzenie: Stare ciasteczko po wylogowaniu.\nOdbiór: POST /logout z invalidateHttpSession.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skrypt czyta JSESSIONID — przygotuj analizę i test poprawki.\nXSS na stronie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S1.",
+      "solution": "Wniosek: Brak HttpOnly.\nSprawdzenie: Nagłówek Set-Cookie.\nOdbiór: HttpOnly + kodowanie wyjścia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Credential stuffing na logowaniu — przygotuj analizę i test poprawki.\nTysiące prób.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S5.",
+      "solution": "Wniosek: Brak limitu prób.\nSprawdzenie: Liczba nieudanych logowań na konto/IP.\nOdbiór: Blokada czasowa, limit na IP, MFA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "API przyjmuje token bez podpisu — przygotuj analizę i test poprawki.\nalg: none.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: J1.",
+      "solution": "Wniosek: Algorytm z tokenu, brak weryfikacji.\nSprawdzenie: Test z PlainJWT.\nOdbiór: Algorytm ustalony po stronie serwera.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wygasły token działa — przygotuj analizę i test poprawki.\nPracownik odszedł.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: J2.",
+      "solution": "Wniosek: Brak walidacji exp.\nSprawdzenie: Test z exp w przeszłości.\nOdbiór: JwtTimestampValidator, krótki czas życia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token z aplikacji mobilnej działa w panelu — przygotuj analizę i test poprawki.\nInny odbiorca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: J3.",
+      "solution": "Wniosek: Brak walidacji aud.\nSprawdzenie: Test z innym aud.\nOdbiór: Walidator odbiorcy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token od obcego wydawcy — przygotuj analizę i test poprawki.\nInny serwer autoryzacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: J4.",
+      "solution": "Wniosek: Brak walidacji iss.\nSprawdzenie: Test z innym iss.\nOdbiór: JwtIssuerValidator / issuer-uri.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token podpisany kluczem atakującego — przygotuj analizę i test poprawki.\nkid ten sam.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: J5.",
+      "solution": "Wniosek: Brak weryfikacji podpisu.\nSprawdzenie: Test z obcym kluczem.\nOdbiór: Klucze z JWKS wydawcy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "HS256 z kluczem publicznym — przygotuj analizę i test poprawki.\nAlgorithm confusion.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: J6.",
+      "solution": "Wniosek: Algorytm i klucz z tokenu.\nSprawdzenie: Test HS256.\nOdbiór: RS256 przypięty w dekoderze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sekret JWT „secret” — przygotuj analizę i test poprawki.\nŁamany offline.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. A04.",
+      "solution": "Wniosek: Słaby sekret HMAC.\nSprawdzenie: Długość i źródło sekretu.\nOdbiór: Klucze asymetryczne lub ≥ 256 bitów z menedżera sekretów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token w localStorage skradziony — przygotuj analizę i test poprawki.\nXSS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SPA.",
+      "solution": "Wniosek: Token dostępny dla skryptu.\nSprawdzenie: Miejsce przechowywania.\nOdbiór: BFF lub ciasteczko HttpOnly + CSRF.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Komunikat „złe hasło dla jan” — przygotuj analizę i test poprawki.\nEnumeracja kont.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. A07.",
+      "solution": "Wniosek: Rozróżnianie przyczyn błędu.\nSprawdzenie: Treść odpowiedzi logowania.\nOdbiór: Jeden komunikat dla obu przypadków.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Blokada stała po 5 próbach — przygotuj analizę i test poprawki.\nAtakujący blokuje klientów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Równowaga.",
+      "solution": "Wniosek: Blokada jako DoS.\nSprawdzenie: Czas blokady.\nOdbiór: Blokada czasowa + powiadomienie + limit IP.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "csrf().disable() „bo REST” — przygotuj analizę i test poprawki.\nSPA z sesją.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring Security 6.",
+      "solution": "Wniosek: CSRF dotyczy ciasteczek, nie stylu API.\nSprawdzenie: Czy przeglądarka wysyła ciasteczko.\nOdbiór: CookieCsrfTokenRepository + nagłówek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "GET /delete?id= zmienia stan — przygotuj analizę i test poprawki.\nLink w mailu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lax.",
+      "solution": "Wniosek: Zmiana stanu przez GET omija SameSite=Lax.\nSprawdzenie: Metody HTTP endpointów.\nOdbiór: Zmiany tylko POST/PUT/DELETE z tokenem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Refresh token bez rotacji — przygotuj analizę i test poprawki.\nWyciek = dostęp na miesiąc.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. OAuth.",
+      "solution": "Wniosek: Długo żyjący sekret.\nSprawdzenie: Polityka refresh tokenów.\nOdbiór: Rotacja z wykrywaniem ponownego użycia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po zmianie hasła stare sesje działają — przygotuj analizę i test poprawki.\nPrzejęte konto.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Sesje.",
+      "solution": "Wniosek: Brak unieważnienia sesji.\nSprawdzenie: Spring Session: sesje użytkownika.\nOdbiór: Unieważnienie wszystkich sesji po zmianie hasła.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Testy MockMvc zielone, ciasteczko bez Secure — przygotuj analizę i test poprawki.\nKontener ustawia atrybuty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Testy nie obejmują kontenera.\nSprawdzenie: Test na prawdziwym serwerze.\nOdbiór: RANDOM_PORT + HttpClient w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przeprowadź audyt konfiguracji SecurityFilterChain labu z checklistą i zaproponuj poprawki (zadanie z planu). Wyniki trybu podatnego:\nS1 ciasteczko sesji: HttpOnly, Secure, SameSite: BŁĄD (JSESSIONID=…; Path=/)\nS2 nowy identyfikator sesji po zalogowaniu: BŁĄD (ten sam identyfikator)\nS3 POST bez tokenu CSRF odrzucony: BŁĄD (HTTP 200: przelew 5000 zl od alice do PL61 1090 0000 0000 00)\nS4 stare ciasteczko po wylogowaniu nie działa: BŁĄD (GET /me ze starym ciasteczkiem: HTTP 200)\nS5 blokada po 5 nieudanych próbach: BŁĄD (6 nieudanych prób, potem poprawne hasło: zalogowano)\nJ0 poprawny token RS256 przyjęty: OK (HTTP 200)\nJ1 alg none (bez podpisu) odrzucony: BŁĄD (HTTP 200)\nJ2 token wygasły godzinę temu odrzucony: BŁĄD (HTTP 200)\nJ3 inny odbiorca (aud) odrzucony: BŁĄD (HTTP 200)\nJ4 inny wydawca (iss) odrzucony: BŁĄD (HTTP 200)\nJ5 podpis obcym kluczem RSA odrzucony: BŁĄD (HTTP 200)\nJ6 HS256 z kluczem publicznym jako sekretem odrzucony: BŁĄD (HTTP 200)",
+      "hint": "Dla każdego punktu: przyczyna w kodzie i poprawka.",
+      "solution": "S1: server.servlet.session.cookie.http-only=true, secure=true, same-site=lax. S2: usunąć sessionFixation().none() (domyślne migrateSession). S3: usunąć csrf().disable() z łańcucha z formLogin. S4: usunąć /logout-naive, używać POST /logout (unieważnia sesję, usuwa ciasteczko). S5: licznik nieudanych prób (zdarzenia Spring Security) i accountLocked na 15 min po 5 próbach + limit na IP. J1–J6: NimbusJwtDecoder z kluczem wydawcy (JWKS), algorytm RS256 przypięty, walidatory iss, aud, exp (30 s tolerancji). Wynik po poprawkach (lab): 12/12."
+    },
+    {
+      "prompt": "Aplikacja: SPA (React) + Spring Boot, logowanie sesją w ciasteczku. Zespół wyłączył CSRF, bo „React nie wysyła tokenu”. Zaprojektuj poprawną konfigurację.",
+      "hint": "CookieCsrfTokenRepository i nagłówek.",
+      "solution": "Sesja w ciasteczku = CSRF dotyczy. Konfiguracja: http.csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse()).csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())) — Spring wystawia ciasteczko XSRF-TOKEN, a klient (axios: xsrfCookieName/xsrfHeaderName, fetch: ręcznie) odsyła wartość w nagłówku X-XSRF-TOKEN. Ciasteczko sesji: HttpOnly, Secure, SameSite=Lax. Dodatkowo: zmiany stanu tylko POST/PUT/PATCH/DELETE, sprawdzanie nagłówka Origin dla krytycznych operacji. Test: POST bez nagłówka → 403, z nagłówkiem → 200 (jak S3 w labie)."
+    },
+    {
+      "prompt": "Dla każdego z tokenów J1–J6 z labu wyjaśnij, który walidator go odrzucił w wersji poprawionej.",
+      "hint": "Podpis, algorytm, czas, iss, aud.",
+      "solution": "J1 alg none — dekoder NimbusJwtDecoder z ustalonym RS256 nie przyjmuje tokenów niepodpisanych (brak podpisu = błąd parsowania JWS). J2 wygasły — JwtTimestampValidator (exp + 30 s). J3 inny aud — własny walidator odbiorcy. J4 inny iss — JwtIssuerValidator. J5 obcy klucz RSA — weryfikacja podpisu kluczem publicznym wydawcy (kid nie wystarcza). J6 HS256 — algorytm spoza dozwolonego RS256, więc odrzucony przed weryfikacją. W wersji ze skrótami każdy z nich dał HTTP 200, bo dekoder tylko parsował treść."
+    },
+    {
+      "prompt": "Zaprojektuj mechanizm blokady logowania odporny na credential stuffing z wielu IP i na DoS blokowania kont.",
+      "hint": "Konto, IP, globalnie, czas.",
+      "solution": "1) Licznik per konto: po 5 nieudanych — blokada 15 min (lab), rosnąca przy powtórzeniach; powiadomienie e-mail. 2) Licznik per IP i per sieć /24: po 20 nieudanych w 10 min — CAPTCHA lub opóźnienie. 3) Globalny wskaźnik nieudanych logowań: skok → tryb obronny (CAPTCHA dla wszystkich, alert SOC). 4) Sprawdzanie haseł z wycieków (k-anonimowość, HIBP) przy rejestracji i zmianie. 5) MFA dla kont wrażliwych. 6) Ochrona przed DoS: blokada czasowa zamiast stałej, możliwość odblokowania przez e-mail. 7) Stan w Redisie (wiele replik). 8) Logi: nieudane logowania z IP i User-Agent (23/12)."
+    },
+    {
+      "prompt": "Porównaj sesję serwerową i JWT dla aplikacji sklepu (web + aplikacja mobilna + API partnerów). Co wybrać i dlaczego?",
+      "hint": "Unieważnianie, skala, klienci.",
+      "solution": "Web (przeglądarka): sesja serwerowa (Spring Session w Redisie) z ciasteczkiem HttpOnly/Secure/SameSite — natychmiastowe unieważnienie, brak tokenów w JS; albo BFF trzymający tokeny po stronie serwera. Aplikacja mobilna: OAuth 2.1 z PKCE, krótki access token JWT (10 min) + refresh token z rotacją w bezpiecznym magazynie urządzenia. API partnerów: client credentials, tokeny JWT z aud = API, krótkie, ewentualnie mTLS (sender-constrained). Wszędzie ten sam serwer autoryzacji i walidacja iss/aud/exp. JWT nie jest „lepszą sesją” — to format dla rozproszonych usług; w przeglądarce sesja jest prostsza i łatwiej ją unieważnić."
+    },
+    {
+      "prompt": "Napisz test na działającym serwerze (Spring Boot, RANDOM_PORT), który sprawdzi atrybuty ciasteczka sesji i unieważnienie przy wylogowaniu.",
+      "hint": "HttpClient bez przekierowań, ręczne ciasteczka.",
+      "solution": "@SpringBootTest(webEnvironment=RANDOM_PORT) + @LocalServerPort. HttpClient.newBuilder().followRedirects(NEVER). 1) GET /login → token CSRF z HTML; POST /login (username, password, _csrf) → 302; z odpowiedzi Set-Cookie JSESSIONID → asercje contains(\"HttpOnly\"), contains(\"Secure\"), contains(\"SameSite=Lax\"). 2) Zapamiętaj ciasteczko; GET /logout → token; POST /logout z _csrf. 3) GET /me ze starym ciasteczkiem → 302 do /login (lab: HTTP 302). Dlaczego nie MockMvc: atrybuty ciasteczka sesji ustawia kontener servletów."
+    },
+    {
+      "prompt": "Sekret HS256 w aplikacji to „sklep2024”. Oceń ryzyko i zaplanuj migrację bez wylogowania wszystkich użytkowników na raz.",
+      "hint": "Łamanie offline, rotacja kluczy, kid.",
+      "solution": "Ryzyko: każdy, kto ma jeden token (np. własny), może offline zgadywać sekret słownikiem — „sklep2024” padnie w sekundy; potem podrobi token dowolnego użytkownika (także admina). Plan: 1) Natychmiast: nowy klucz (najlepiej RS256/ES256 z serwera autoryzacji; jeśli HS256 — 256 bitów losowych z menedżera sekretów), dekoder przyjmujący oba klucze rozróżnione po kid przez okres przejściowy = czas życia tokenów (np. 15 min). 2) Wydawanie tylko nowym kluczem. 3) Po upływie czasu życia — usunięcie starego klucza. 4) Unieważnienie refresh tokenów wydanych przed zmianą, jeśli istnieje podejrzenie nadużycia. 5) Przegląd logów pod kątem tokenów z nietypowymi roszczeniami (role, sub). 6) Test: token podpisany starym sekretem po okresie przejściowym → 401."
+    },
+    {
+      "prompt": "Na podstawie labu napisz regułę przeglądu kodu (Semgrep/ArchUnit lub checklista PR) wykrywającą 5 najgroźniejszych wzorców z tej lekcji.",
+      "hint": "csrf disable, sessionFixation none, własny dekoder, alg z tokenu, Cookie bez atrybutów.",
+      "solution": "1) .csrf(… disable …) w klasie z formLogin lub sessionManagement ≠ STATELESS → błąd. 2) sessionFixation(f -> f.none()) → błąd. 3) Implementacja JwtDecoder / użycie JWTParser.parse, JwtHelper.decode, Base64 dekodowania części tokenu poza testami → błąd. 4) Jwts.parser() bez requireAudience/requireIssuer lub z setSigningKey(String) krótszym niż 32 znaki → ostrzeżenie. 5) new Cookie( … ) bez setHttpOnly(true) i setSecure(true) albo ResponseCookie bez sameSite → ostrzeżenie. Uzupełnienie: test na działającym serwerze jak w labie (12 punktów) w CI — reguły statyczne łapią wzorce, test łapie efekt."
+    },
+    {
+      "prompt": "Opisz wykrywanie nadużyć sesji i tokenów w logach (SOC) dla aplikacji z labu.",
+      "hint": "Logowania, tokeny odrzucone, sesje.",
+      "solution": "Zdarzenia do logowania: nieudane logowanie (login, IP, UA), blokada konta, udane logowanie po serii nieudanych (możliwe odgadnięcie), wylogowanie, odrzucony token z przyczyną (zły podpis, wygasły, zły aud/iss — w wersji poprawionej każdy J1–J6 to wpis), CSRF odrzucony (403 InvalidCsrfTokenException). Reguły: wiele odrzuconych tokenów ze złym podpisem z jednego IP = próby fałszowania; token z alg none lub HS256 w systemie RS256 = atak (zero fałszywych alarmów); jedna sesja z dwóch krajów w kilka minut = przejęcie; seria 403 CSRF z jednej strony odsyłającej (Referer) = kampania CSRF. Nie loguj pełnych tokenów (to dane uwierzytelniające) — tylko jti/kid/przyczynę."
+    },
+    {
+      "prompt": "Napisz kryteria odbioru „sesje i tokeny” (8 punktów).",
+      "hint": "Checklista labu jako testy.",
+      "solution": "1) Ciasteczko sesji: HttpOnly, Secure, SameSite=Lax (test na działającym serwerze). 2) Nowy identyfikator sesji po logowaniu. 3) CSRF włączony w łańcuchach z ciasteczkami; POST bez tokenu → 403. 4) Wylogowanie POST unieważnia sesję; stare ciasteczko → 302 do logowania. 5) Blokada czasowa po 5 nieudanych próbach + limit na IP; jeden komunikat błędu. 6) JWT: algorytm przypięty, klucze z JWKS wydawcy, walidacja iss, aud, exp (≤ 60 s tolerancji); tokeny alg none, wygasłe, obce → 401. 7) Access token ≤ 15 min, refresh token z rotacją. 8) Zdarzenia uwierzytelniania i odrzuconych tokenów w logu (bez tokenów)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Przelew wykonany z obcej strony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Session fixation",
+        "B": "Brak HttpOnly",
+        "C": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "D": "Wylogowanie bez unieważnienia sesji"
+      },
+      "correct": "C",
+      "explanation": "Lab: S3.",
+      "code": "Formularz na forum."
+    },
+    {
+      "question": "Przelew wykonany z obcej strony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stare ciasteczko po wylogowaniu",
+        "B": "Identyfikator przed i po logowaniu",
+        "C": "Nagłówek Set-Cookie",
+        "D": "Konfiguracja csrf i SameSite"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S3.",
+      "code": "Formularz na forum."
+    },
+    {
+      "question": "Przelew wykonany z obcej strony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "migrateSession (domyślnie), test zmiany ID",
+        "B": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "C": "HttpOnly + kodowanie wyjścia",
+        "D": "POST /logout z invalidateHttpSession"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S3.",
+      "code": "Formularz na forum."
+    },
+    {
+      "question": "Sesja przejęta po zalogowaniu ofiary — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Session fixation",
+        "B": "Brak HttpOnly",
+        "C": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "D": "Wylogowanie bez unieważnienia sesji"
+      },
+      "correct": "A",
+      "explanation": "Lab: S2.",
+      "code": "Link z JSESSIONID."
+    },
+    {
+      "question": "Sesja przejęta po zalogowaniu ofiary — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja csrf i SameSite",
+        "B": "Identyfikator przed i po logowaniu",
+        "C": "Nagłówek Set-Cookie",
+        "D": "Stare ciasteczko po wylogowaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S2.",
+      "code": "Link z JSESSIONID."
+    },
+    {
+      "question": "Sesja przejęta po zalogowaniu ofiary — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "HttpOnly + kodowanie wyjścia",
+        "B": "POST /logout z invalidateHttpSession",
+        "C": "migrateSession (domyślnie), test zmiany ID",
+        "D": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S2.",
+      "code": "Link z JSESSIONID."
+    },
+    {
+      "question": "Po wylogowaniu konto dalej dostępne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak HttpOnly",
+        "B": "Session fixation",
+        "C": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "D": "Wylogowanie bez unieważnienia sesji"
+      },
+      "correct": "D",
+      "explanation": "Lab: S4.",
+      "code": "Komputer w kawiarence."
+    },
+    {
+      "question": "Po wylogowaniu konto dalej dostępne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stare ciasteczko po wylogowaniu",
+        "B": "Nagłówek Set-Cookie",
+        "C": "Identyfikator przed i po logowaniu",
+        "D": "Konfiguracja csrf i SameSite"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S4.",
+      "code": "Komputer w kawiarence."
+    },
+    {
+      "question": "Po wylogowaniu konto dalej dostępne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "HttpOnly + kodowanie wyjścia",
+        "B": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "C": "migrateSession (domyślnie), test zmiany ID",
+        "D": "POST /logout z invalidateHttpSession"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S4.",
+      "code": "Komputer w kawiarence."
+    },
+    {
+      "question": "Skrypt czyta JSESSIONID — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wylogowanie bez unieważnienia sesji",
+        "B": "Session fixation",
+        "C": "Brak HttpOnly",
+        "D": "CSRF — brak tokenu przy sesji w ciasteczku"
+      },
+      "correct": "C",
+      "explanation": "Lab: S1.",
+      "code": "XSS na stronie."
+    },
+    {
+      "question": "Skrypt czyta JSESSIONID — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stare ciasteczko po wylogowaniu",
+        "B": "Nagłówek Set-Cookie",
+        "C": "Identyfikator przed i po logowaniu",
+        "D": "Konfiguracja csrf i SameSite"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S1.",
+      "code": "XSS na stronie."
+    },
+    {
+      "question": "Skrypt czyta JSESSIONID — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "HttpOnly + kodowanie wyjścia",
+        "B": "migrateSession (domyślnie), test zmiany ID",
+        "C": "POST /logout z invalidateHttpSession",
+        "D": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S1.",
+      "code": "XSS na stronie."
+    },
+    {
+      "question": "Credential stuffing na logowaniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wylogowanie bez unieważnienia sesji",
+        "B": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "C": "Brak limitu prób",
+        "D": "Session fixation"
+      },
+      "correct": "C",
+      "explanation": "Lab: S5.",
+      "code": "Tysiące prób."
+    },
+    {
+      "question": "Credential stuffing na logowaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Identyfikator przed i po logowaniu",
+        "B": "Liczba nieudanych logowań na konto/IP",
+        "C": "Konfiguracja csrf i SameSite",
+        "D": "Stare ciasteczko po wylogowaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S5.",
+      "code": "Tysiące prób."
+    },
+    {
+      "question": "Credential stuffing na logowaniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Blokada czasowa, limit na IP, MFA",
+        "B": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "C": "migrateSession (domyślnie), test zmiany ID",
+        "D": "POST /logout z invalidateHttpSession"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S5.",
+      "code": "Tysiące prób."
+    },
+    {
+      "question": "API przyjmuje token bez podpisu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wylogowanie bez unieważnienia sesji",
+        "B": "Session fixation",
+        "C": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "D": "Algorytm z tokenu, brak weryfikacji"
+      },
+      "correct": "D",
+      "explanation": "Lab: J1.",
+      "code": "alg: none."
+    },
+    {
+      "question": "API przyjmuje token bez podpisu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja csrf i SameSite",
+        "B": "Stare ciasteczko po wylogowaniu",
+        "C": "Test z PlainJWT",
+        "D": "Identyfikator przed i po logowaniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: J1.",
+      "code": "alg: none."
+    },
+    {
+      "question": "API przyjmuje token bez podpisu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Algorytm ustalony po stronie serwera",
+        "B": "POST /logout z invalidateHttpSession",
+        "C": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "D": "migrateSession (domyślnie), test zmiany ID"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: J1.",
+      "code": "alg: none."
+    },
+    {
+      "question": "Wygasły token działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "B": "Brak walidacji exp",
+        "C": "Session fixation",
+        "D": "Wylogowanie bez unieważnienia sesji"
+      },
+      "correct": "B",
+      "explanation": "Lab: J2.",
+      "code": "Pracownik odszedł."
+    },
+    {
+      "question": "Wygasły token działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja csrf i SameSite",
+        "B": "Identyfikator przed i po logowaniu",
+        "C": "Stare ciasteczko po wylogowaniu",
+        "D": "Test z exp w przeszłości"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: J2.",
+      "code": "Pracownik odszedł."
+    },
+    {
+      "question": "Wygasły token działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "migrateSession (domyślnie), test zmiany ID",
+        "B": "POST /logout z invalidateHttpSession",
+        "C": "JwtTimestampValidator, krótki czas życia",
+        "D": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: J2.",
+      "code": "Pracownik odszedł."
+    },
+    {
+      "question": "Token z aplikacji mobilnej działa w panelu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "B": "Session fixation",
+        "C": "Wylogowanie bez unieważnienia sesji",
+        "D": "Brak walidacji aud"
+      },
+      "correct": "D",
+      "explanation": "Lab: J3.",
+      "code": "Inny odbiorca."
+    },
+    {
+      "question": "Token z aplikacji mobilnej działa w panelu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test z innym aud",
+        "B": "Identyfikator przed i po logowaniu",
+        "C": "Konfiguracja csrf i SameSite",
+        "D": "Stare ciasteczko po wylogowaniu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: J3.",
+      "code": "Inny odbiorca."
+    },
+    {
+      "question": "Token z aplikacji mobilnej działa w panelu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "B": "Walidator odbiorcy",
+        "C": "POST /logout z invalidateHttpSession",
+        "D": "migrateSession (domyślnie), test zmiany ID"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: J3.",
+      "code": "Inny odbiorca."
+    },
+    {
+      "question": "Token od obcego wydawcy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "B": "Session fixation",
+        "C": "Brak walidacji iss",
+        "D": "Wylogowanie bez unieważnienia sesji"
+      },
+      "correct": "C",
+      "explanation": "Lab: J4.",
+      "code": "Inny serwer autoryzacji."
+    },
+    {
+      "question": "Token od obcego wydawcy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Identyfikator przed i po logowaniu",
+        "B": "Test z innym iss",
+        "C": "Stare ciasteczko po wylogowaniu",
+        "D": "Konfiguracja csrf i SameSite"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: J4.",
+      "code": "Inny serwer autoryzacji."
+    },
+    {
+      "question": "Token od obcego wydawcy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "POST /logout z invalidateHttpSession",
+        "B": "migrateSession (domyślnie), test zmiany ID",
+        "C": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "D": "JwtIssuerValidator / issuer-uri"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: J4.",
+      "code": "Inny serwer autoryzacji."
+    },
+    {
+      "question": "Token podpisany kluczem atakującego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak weryfikacji podpisu",
+        "B": "Session fixation",
+        "C": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "D": "Wylogowanie bez unieważnienia sesji"
+      },
+      "correct": "A",
+      "explanation": "Lab: J5.",
+      "code": "kid ten sam."
+    },
+    {
+      "question": "Token podpisany kluczem atakującego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Identyfikator przed i po logowaniu",
+        "B": "Test z obcym kluczem",
+        "C": "Konfiguracja csrf i SameSite",
+        "D": "Stare ciasteczko po wylogowaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: J5.",
+      "code": "kid ten sam."
+    },
+    {
+      "question": "Token podpisany kluczem atakującego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "B": "POST /logout z invalidateHttpSession",
+        "C": "migrateSession (domyślnie), test zmiany ID",
+        "D": "Klucze z JWKS wydawcy"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: J5.",
+      "code": "kid ten sam."
+    },
+    {
+      "question": "HS256 z kluczem publicznym — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Algorytm i klucz z tokenu",
+        "B": "Wylogowanie bez unieważnienia sesji",
+        "C": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "D": "Session fixation"
+      },
+      "correct": "A",
+      "explanation": "Lab: J6.",
+      "code": "Algorithm confusion."
+    },
+    {
+      "question": "HS256 z kluczem publicznym — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stare ciasteczko po wylogowaniu",
+        "B": "Konfiguracja csrf i SameSite",
+        "C": "Test HS256",
+        "D": "Identyfikator przed i po logowaniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: J6.",
+      "code": "Algorithm confusion."
+    },
+    {
+      "question": "HS256 z kluczem publicznym — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "POST /logout z invalidateHttpSession",
+        "B": "RS256 przypięty w dekoderze",
+        "C": "migrateSession (domyślnie), test zmiany ID",
+        "D": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: J6.",
+      "code": "Algorithm confusion."
+    },
+    {
+      "question": "Sekret JWT „secret” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wylogowanie bez unieważnienia sesji",
+        "B": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "C": "Słaby sekret HMAC",
+        "D": "Session fixation"
+      },
+      "correct": "C",
+      "explanation": "A04.",
+      "code": "Łamany offline."
+    },
+    {
+      "question": "Sekret JWT „secret” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stare ciasteczko po wylogowaniu",
+        "B": "Konfiguracja csrf i SameSite",
+        "C": "Identyfikator przed i po logowaniu",
+        "D": "Długość i źródło sekretu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. A04.",
+      "code": "Łamany offline."
+    },
+    {
+      "question": "Sekret JWT „secret” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klucze asymetryczne lub ≥ 256 bitów z menedżera sekretów",
+        "B": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "C": "migrateSession (domyślnie), test zmiany ID",
+        "D": "POST /logout z invalidateHttpSession"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. A04.",
+      "code": "Łamany offline."
+    },
+    {
+      "question": "Token w localStorage skradziony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wylogowanie bez unieważnienia sesji",
+        "B": "Session fixation",
+        "C": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "D": "Token dostępny dla skryptu"
+      },
+      "correct": "D",
+      "explanation": "SPA.",
+      "code": "XSS."
+    },
+    {
+      "question": "Token w localStorage skradziony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja csrf i SameSite",
+        "B": "Miejsce przechowywania",
+        "C": "Stare ciasteczko po wylogowaniu",
+        "D": "Identyfikator przed i po logowaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SPA.",
+      "code": "XSS."
+    },
+    {
+      "question": "Token w localStorage skradziony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BFF lub ciasteczko HttpOnly + CSRF",
+        "B": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "C": "migrateSession (domyślnie), test zmiany ID",
+        "D": "POST /logout z invalidateHttpSession"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SPA.",
+      "code": "XSS."
+    },
+    {
+      "question": "Komunikat „złe hasło dla jan” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "B": "Wylogowanie bez unieważnienia sesji",
+        "C": "Rozróżnianie przyczyn błędu",
+        "D": "Session fixation"
+      },
+      "correct": "C",
+      "explanation": "A07.",
+      "code": "Enumeracja kont."
+    },
+    {
+      "question": "Komunikat „złe hasło dla jan” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Stare ciasteczko po wylogowaniu",
+        "B": "Treść odpowiedzi logowania",
+        "C": "Konfiguracja csrf i SameSite",
+        "D": "Identyfikator przed i po logowaniu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. A07.",
+      "code": "Enumeracja kont."
+    },
+    {
+      "question": "Komunikat „złe hasło dla jan” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "POST /logout z invalidateHttpSession",
+        "B": "migrateSession (domyślnie), test zmiany ID",
+        "C": "Jeden komunikat dla obu przypadków",
+        "D": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. A07.",
+      "code": "Enumeracja kont."
+    },
+    {
+      "question": "Blokada stała po 5 próbach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Session fixation",
+        "B": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "C": "Wylogowanie bez unieważnienia sesji",
+        "D": "Blokada jako DoS"
+      },
+      "correct": "D",
+      "explanation": "Równowaga.",
+      "code": "Atakujący blokuje klientów."
+    },
+    {
+      "question": "Blokada stała po 5 próbach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czas blokady",
+        "B": "Stare ciasteczko po wylogowaniu",
+        "C": "Identyfikator przed i po logowaniu",
+        "D": "Konfiguracja csrf i SameSite"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Równowaga.",
+      "code": "Atakujący blokuje klientów."
+    },
+    {
+      "question": "Blokada stała po 5 próbach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "POST /logout z invalidateHttpSession",
+        "B": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "C": "Blokada czasowa + powiadomienie + limit IP",
+        "D": "migrateSession (domyślnie), test zmiany ID"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Równowaga.",
+      "code": "Atakujący blokuje klientów."
+    },
+    {
+      "question": "csrf().disable() „bo REST” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wylogowanie bez unieważnienia sesji",
+        "B": "CSRF dotyczy ciasteczek, nie stylu API",
+        "C": "Session fixation",
+        "D": "CSRF — brak tokenu przy sesji w ciasteczku"
+      },
+      "correct": "B",
+      "explanation": "Spring Security 6.",
+      "code": "SPA z sesją."
+    },
+    {
+      "question": "csrf().disable() „bo REST” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Czy przeglądarka wysyła ciasteczko",
+        "B": "Identyfikator przed i po logowaniu",
+        "C": "Stare ciasteczko po wylogowaniu",
+        "D": "Konfiguracja csrf i SameSite"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring Security 6.",
+      "code": "SPA z sesją."
+    },
+    {
+      "question": "csrf().disable() „bo REST” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "POST /logout z invalidateHttpSession",
+        "B": "migrateSession (domyślnie), test zmiany ID",
+        "C": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "D": "CookieCsrfTokenRepository + nagłówek"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring Security 6.",
+      "code": "SPA z sesją."
+    },
+    {
+      "question": "GET /delete?id= zmienia stan — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Session fixation",
+        "B": "Zmiana stanu przez GET omija SameSite=Lax",
+        "C": "Wylogowanie bez unieważnienia sesji",
+        "D": "CSRF — brak tokenu przy sesji w ciasteczku"
+      },
+      "correct": "B",
+      "explanation": "Lax.",
+      "code": "Link w mailu."
+    },
+    {
+      "question": "GET /delete?id= zmienia stan — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Identyfikator przed i po logowaniu",
+        "B": "Konfiguracja csrf i SameSite",
+        "C": "Metody HTTP endpointów",
+        "D": "Stare ciasteczko po wylogowaniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lax.",
+      "code": "Link w mailu."
+    },
+    {
+      "question": "GET /delete?id= zmienia stan — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zmiany tylko POST/PUT/DELETE z tokenem",
+        "B": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "C": "migrateSession (domyślnie), test zmiany ID",
+        "D": "POST /logout z invalidateHttpSession"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lax.",
+      "code": "Link w mailu."
+    },
+    {
+      "question": "Refresh token bez rotacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Session fixation",
+        "B": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "C": "Wylogowanie bez unieważnienia sesji",
+        "D": "Długo żyjący sekret"
+      },
+      "correct": "D",
+      "explanation": "OAuth.",
+      "code": "Wyciek = dostęp na miesiąc."
+    },
+    {
+      "question": "Refresh token bez rotacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja csrf i SameSite",
+        "B": "Stare ciasteczko po wylogowaniu",
+        "C": "Polityka refresh tokenów",
+        "D": "Identyfikator przed i po logowaniu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. OAuth.",
+      "code": "Wyciek = dostęp na miesiąc."
+    },
+    {
+      "question": "Refresh token bez rotacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rotacja z wykrywaniem ponownego użycia",
+        "B": "migrateSession (domyślnie), test zmiany ID",
+        "C": "POST /logout z invalidateHttpSession",
+        "D": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. OAuth.",
+      "code": "Wyciek = dostęp na miesiąc."
+    },
+    {
+      "question": "Po zmianie hasła stare sesje działają — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "CSRF — brak tokenu przy sesji w ciasteczku",
+        "B": "Brak unieważnienia sesji",
+        "C": "Session fixation",
+        "D": "Wylogowanie bez unieważnienia sesji"
+      },
+      "correct": "B",
+      "explanation": "Sesje.",
+      "code": "Przejęte konto."
+    },
+    {
+      "question": "Po zmianie hasła stare sesje działają — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja csrf i SameSite",
+        "B": "Stare ciasteczko po wylogowaniu",
+        "C": "Identyfikator przed i po logowaniu",
+        "D": "Spring Session: sesje użytkownika"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Sesje.",
+      "code": "Przejęte konto."
+    },
+    {
+      "question": "Po zmianie hasła stare sesje działają — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "B": "POST /logout z invalidateHttpSession",
+        "C": "migrateSession (domyślnie), test zmiany ID",
+        "D": "Unieważnienie wszystkich sesji po zmianie hasła"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Sesje.",
+      "code": "Przejęte konto."
+    },
+    {
+      "question": "Testy MockMvc zielone, ciasteczko bez Secure — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Session fixation",
+        "B": "Wylogowanie bez unieważnienia sesji",
+        "C": "Testy nie obejmują kontenera",
+        "D": "CSRF — brak tokenu przy sesji w ciasteczku"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Kontener ustawia atrybuty."
+    },
+    {
+      "question": "Testy MockMvc zielone, ciasteczko bez Secure — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test na prawdziwym serwerze",
+        "B": "Stare ciasteczko po wylogowaniu",
+        "C": "Identyfikator przed i po logowaniu",
+        "D": "Konfiguracja csrf i SameSite"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "Kontener ustawia atrybuty."
+    },
+    {
+      "question": "Testy MockMvc zielone, ciasteczko bez Secure — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Token CSRF, SameSite=Lax, test POST bez tokenu → 403",
+        "B": "RANDOM_PORT + HttpClient w CI",
+        "C": "POST /logout z invalidateHttpSession",
+        "D": "migrateSession (domyślnie), test zmiany ID"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "Kontener ustawia atrybuty."
+    },
+    {
+      "question": "Ile punktów checklisty przeszła konfiguracja ze skrótami?",
+      "options": {
+        "A": "12",
+        "B": "0",
+        "C": "1",
+        "D": "6"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile punktów przeszła konfiguracja poprawiona?",
+      "options": {
+        "A": "11",
+        "B": "1",
+        "C": "6",
+        "D": "12"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki status miał POST bez tokenu CSRF w wersji poprawionej?",
+      "options": {
+        "A": "403",
+        "B": "401",
+        "C": "302",
+        "D": "200"
+      },
+      "correct": "A",
+      "explanation": "Lab: S3."
+    },
+    {
+      "question": "Co zwróciło /me ze starym ciasteczkiem po poprawnym wylogowaniu?",
+      "options": {
+        "A": "HTTP 200",
+        "B": "HTTP 302",
+        "C": "HTTP 418",
+        "D": "HTTP 500"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki status dla tokenu alg none w wersji poprawionej?",
+      "options": {
+        "A": "200",
+        "B": "401",
+        "C": "302",
+        "D": "403"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co robi migrateSession?",
+      "options": {
+        "A": "Szyfruje ciasteczko",
+        "B": "Wyłącza CSRF",
+        "C": "Usuwa sesję",
+        "D": "Tworzy nowy identyfikator sesji po logowaniu"
+      },
+      "correct": "D",
+      "explanation": "Fixation."
+    },
+    {
+      "question": "Co oznacza SameSite=Lax?",
+      "options": {
+        "A": "Ciasteczko nie idzie z POST z obcych stron",
+        "B": "Ciasteczko na zawsze",
+        "C": "JavaScript nie odczyta ciasteczka",
+        "D": "Ciasteczko tylko przez HTTPS"
+      },
+      "correct": "A",
+      "explanation": "Atrybut."
+    },
+    {
+      "question": "Co oznacza HttpOnly?",
+      "options": {
+        "A": "Brak wygaśnięcia",
+        "B": "Ciasteczko tylko dla GET",
+        "C": "JavaScript nie odczyta ciasteczka",
+        "D": "Tylko HTTP, bez HTTPS"
+      },
+      "correct": "C",
+      "explanation": "Atrybut."
+    },
+    {
+      "question": "Kiedy można wyłączyć CSRF?",
+      "options": {
+        "A": "Gdy jest HTTPS",
+        "B": "Gdy łańcuch nie używa ciasteczek (token w nagłówku)",
+        "C": "Nigdy w API",
+        "D": "Zawsze w REST"
+      },
+      "correct": "B",
+      "explanation": "Ciasteczka."
+    },
+    {
+      "question": "Czym jest algorithm confusion?",
+      "options": {
+        "A": "Weryfikacja HMAC kluczem publicznym RSA",
+        "B": "Zła strefa czasowa",
+        "C": "Za długi token",
+        "D": "Brak aud"
+      },
+      "correct": "A",
+      "explanation": "Lab: J6."
+    },
+    {
+      "question": "Kto powinien ustalać algorytm podpisu?",
+      "options": {
+        "A": "Klient",
+        "B": "Przeglądarka",
+        "C": "Serwer (konfiguracja dekodera)",
+        "D": "Nagłówek tokenu"
+      },
+      "correct": "C",
+      "explanation": "RFC 8725."
+    },
+    {
+      "question": "Które roszczenie wskazuje odbiorcę?",
+      "options": {
+        "A": "iss",
+        "B": "jti",
+        "C": "sub",
+        "D": "aud"
+      },
+      "correct": "D",
+      "explanation": "JWT."
+    },
+    {
+      "question": "Które RFC opisuje dobre praktyki JWT?",
+      "options": {
+        "A": "RFC 8725",
+        "B": "RFC 7231",
+        "C": "RFC 9116",
+        "D": "RFC 6265"
+      },
+      "correct": "A",
+      "explanation": "BCP."
+    },
+    {
+      "question": "Ile nieudanych prób przed blokadą w labie?",
+      "options": {
+        "A": "1",
+        "B": "Bez limitu",
+        "C": "100",
+        "D": "5"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Na jak długo blokada w labie?",
+      "options": {
+        "A": "Do restartu",
+        "B": "Na zawsze",
+        "C": "15 minut",
+        "D": "1 sekundę"
+      },
+      "correct": "C",
+      "explanation": "Czasowa."
+    },
+    {
+      "question": "Czy podpis JWT szyfruje roszczenia?",
+      "options": {
+        "A": "Tylko w RS256",
+        "B": "Nie — każdy odczyta treść",
+        "C": "Tak",
+        "D": "Tylko z aud"
+      },
+      "correct": "B",
+      "explanation": "base64url."
+    },
+    {
+      "question": "Jaki typowy czas życia access tokenu?",
+      "options": {
+        "A": "1 rok",
+        "B": "5–15 minut",
+        "C": "Bez wygaśnięcia",
+        "D": "30 dni"
+      },
+      "correct": "B",
+      "explanation": "Krótko."
+    },
+    {
+      "question": "Dlaczego testy MockMvc nie wystarczą dla ciasteczek?",
+      "options": {
+        "A": "Bo są wolne",
+        "B": "MockMvc nie obsługuje GET",
+        "C": "Wystarczą",
+        "D": "Atrybuty ustawia kontener (Tomcat)"
+      },
+      "correct": "D",
+      "explanation": "Lab: RANDOM_PORT."
+    },
+    {
+      "question": "Która kategoria Top 10:2025 obejmuje błędy sesji?",
+      "options": {
+        "A": "A07 Authentication Failures",
+        "B": "A09",
+        "C": "A03",
+        "D": "A05"
+      },
+      "correct": "A",
+      "explanation": "2025."
+    },
+    {
+      "question": "Który rozdział ASVS 5.0 dotyczy tokenów samowystarczalnych?",
+      "options": {
+        "A": "V5",
+        "B": "V17",
+        "C": "V9 Self-contained Tokens",
+        "D": "V2"
+      },
+      "correct": "C",
+      "explanation": "ASVS."
+    },
+    {
+      "question": "Co poprawia S2?",
+      "options": {
+        "A": "Blokada konta",
+        "B": "Wyłączenie CSRF",
+        "C": "Usunięcie sessionFixation().none()",
+        "D": "Dodanie HttpOnly"
+      },
+      "correct": "C",
+      "explanation": "Domyślne migrateSession.",
+      "code": "Przeprowadź audyt konfiguracji SecurityFilterChain labu z checklistą i zaproponuj poprawki (zadanie z planu). Wyniki trybu podatnego:\nS1 ciasteczko sesji: HttpOnly, Secure, SameSite: BŁĄD (JSESSIONID=…; Path=/)\nS2 nowy identyfikator sesji po zalogowaniu: BŁĄD (ten sam identyfikator)\nS3 POST bez tokenu CSRF odrzucony: BŁĄD (HTTP 200: przelew 5000 zl od alice do PL61 1090 0000 0000 00)\nS4 stare ciasteczko po wylogowaniu nie działa: BŁĄD (GET /me ze starym ciasteczkiem: HTTP 200)\nS5 blokada po 5 nieudanych próbach: BŁĄD (6 nieudanych prób, potem poprawne hasło: zalogowano)\nJ0 poprawny token RS256 przyjęty: OK (HTTP 200)\nJ1 alg none (bez podpisu) odrzucony: BŁĄD (HTTP 200)\nJ2 token wygasły godzinę temu odrzucony: BŁĄD (HTTP 200)\nJ3 inny odbiorca (aud) odrzucony: BŁĄD (HTTP 200)\nJ4 inny wydawca (iss) odrzucony: BŁĄD (HTTP 200)\nJ5 podpis obcym kluczem RSA odrzucony: BŁĄD (HTTP 200)\nJ6 HS256 z kluczem publicznym jako sekretem odrzucony: BŁĄD (HTTP 200)"
+    },
+    {
+      "question": "Co poprawia J1–J6?",
+      "options": {
+        "A": "Dłuższe tokeny",
+        "B": "Dekoder z kluczem wydawcy i walidatorami",
+        "C": "HS256 z sekretem secret",
+        "D": "Wyłączenie API"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Przeprowadź audyt konfiguracji SecurityFilterChain labu z checklistą i zaproponuj poprawki (zadanie z planu). Wyniki trybu podatnego:\nS1 ciasteczko sesji: HttpOnly, Secure, SameSite: BŁĄD (JSESSIONID=…; Path=/)\nS2 nowy identyfikator sesji po zalogowaniu: BŁĄD (ten sam identyfikator)\nS3 POST bez tokenu CSRF odrzucony: BŁĄD (HTTP 200: przelew 5000 zl od alice do PL61 1090 0000 0000 00)\nS4 stare ciasteczko po wylogowaniu nie działa: BŁĄD (GET /me ze starym ciasteczkiem: HTTP 200)\nS5 blokada po 5 nieudanych próbach: BŁĄD (6 nieudanych prób, potem poprawne hasło: zalogowano)\nJ0 poprawny token RS256 przyjęty: OK (HTTP 200)\nJ1 alg none (bez podpisu) odrzucony: BŁĄD (HTTP 200)\nJ2 token wygasły godzinę temu odrzucony: BŁĄD (HTTP 200)\nJ3 inny odbiorca (aud) odrzucony: BŁĄD (HTTP 200)\nJ4 inny wydawca (iss) odrzucony: BŁĄD (HTTP 200)\nJ5 podpis obcym kluczem RSA odrzucony: BŁĄD (HTTP 200)\nJ6 HS256 z kluczem publicznym jako sekretem odrzucony: BŁĄD (HTTP 200)"
+    },
+    {
+      "question": "Jak SPA przekazuje token CSRF?",
+      "options": {
+        "A": "Nie przekazuje",
+        "B": "W localStorage",
+        "C": "W URL",
+        "D": "Nagłówkiem X-XSRF-TOKEN z wartością z ciasteczka"
+      },
+      "correct": "D",
+      "explanation": "Wzorzec.",
+      "code": "Aplikacja: SPA (React) + Spring Boot, logowanie sesją w ciasteczku. Zespół wyłączył CSRF, bo „React nie wysyła tokenu”. Zaprojektuj poprawną konfigurację."
+    },
+    {
+      "question": "Czy ciasteczko XSRF-TOKEN jest HttpOnly?",
+      "options": {
+        "A": "Nie — skrypt musi je odczytać",
+        "B": "Nie istnieje",
+        "C": "Zależy od przeglądarki",
+        "D": "Tak"
+      },
+      "correct": "A",
+      "explanation": "withHttpOnlyFalse.",
+      "code": "Aplikacja: SPA (React) + Spring Boot, logowanie sesją w ciasteczku. Zespół wyłączył CSRF, bo „React nie wysyła tokenu”. Zaprojektuj poprawną konfigurację."
+    },
+    {
+      "question": "Co odrzuciło J2?",
+      "options": {
+        "A": "JwtTimestampValidator",
+        "B": "Walidator aud",
+        "C": "JwtIssuerValidator",
+        "D": "Nic"
+      },
+      "correct": "A",
+      "explanation": "exp.",
+      "code": "Dla każdego z tokenów J1–J6 z labu wyjaśnij, który walidator go odrzucił w wersji poprawionej."
+    },
+    {
+      "question": "Co odrzuciło J6?",
+      "options": {
+        "A": "Walidator aud",
+        "B": "Przypięty algorytm RS256",
+        "C": "Timestamp",
+        "D": "Issuer"
+      },
+      "correct": "B",
+      "explanation": "Confusion.",
+      "code": "Dla każdego z tokenów J1–J6 z labu wyjaśnij, który walidator go odrzucił w wersji poprawionej."
+    },
+    {
+      "question": "Dlaczego blokada czasowa, a nie stała?",
+      "options": {
+        "A": "Dla RODO",
+        "B": "Bez powodu",
+        "C": "Bo jest łatwiejsza",
+        "D": "By atakujący nie zablokował klientów na stałe"
+      },
+      "correct": "D",
+      "explanation": "DoS.",
+      "code": "Zaprojektuj mechanizm blokady logowania odporny na credential stuffing z wielu IP i na DoS blokowania kont."
+    },
+    {
+      "question": "Gdzie trzymać liczniki przy wielu replikach?",
+      "options": {
+        "A": "W ciasteczku",
+        "B": "W logu",
+        "C": "We wspólnym magazynie (Redis)",
+        "D": "W pamięci JVM"
+      },
+      "correct": "C",
+      "explanation": "Skalowanie.",
+      "code": "Zaprojektuj mechanizm blokady logowania odporny na credential stuffing z wielu IP i na DoS blokowania kont."
+    },
+    {
+      "question": "Co dla przeglądarki?",
+      "options": {
+        "A": "Brak uwierzytelnienia",
+        "B": "Hasło w ciasteczku",
+        "C": "Sesja serwerowa lub BFF",
+        "D": "JWT w localStorage"
+      },
+      "correct": "C",
+      "explanation": "Unieważnianie.",
+      "code": "Porównaj sesję serwerową i JWT dla aplikacji sklepu (web + aplikacja mobilna + API partnerów). Co wybrać i dlaczego?"
+    },
+    {
+      "question": "Co dla aplikacji mobilnej?",
+      "options": {
+        "A": "OAuth 2.1 z PKCE i krótkimi tokenami",
+        "B": "Klucz API w kodzie",
+        "C": "Basic auth",
+        "D": "Sesja bez wygaśnięcia"
+      },
+      "correct": "A",
+      "explanation": "Standard.",
+      "code": "Porównaj sesję serwerową i JWT dla aplikacji sklepu (web + aplikacja mobilna + API partnerów). Co wybrać i dlaczego?"
+    },
+    {
+      "question": "Dlaczego wyłączyć przekierowania w kliencie?",
+      "options": {
+        "A": "Bo Spring ich nie obsługuje",
+        "B": "Nie trzeba",
+        "C": "Dla szybkości",
+        "D": "By sprawdzać odpowiedzi 302 i Set-Cookie"
+      },
+      "correct": "D",
+      "explanation": "Asercje.",
+      "code": "Napisz test na działającym serwerze (Spring Boot, RANDOM_PORT), który sprawdzi atrybuty ciasteczka sesji i unieważnienie przy wylogowaniu."
+    },
+    {
+      "question": "Czego oczekujemy po wylogowaniu?",
+      "options": {
+        "A": "204",
+        "B": "302 do /login dla starego ciasteczka",
+        "C": "500",
+        "D": "200"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Napisz test na działającym serwerze (Spring Boot, RANDOM_PORT), który sprawdzi atrybuty ciasteczka sesji i unieważnienie przy wylogowaniu."
+    },
+    {
+      "question": "Dlaczego słaby sekret HS256 jest groźny?",
+      "options": {
+        "A": "Można go złamać offline z jednego tokenu",
+        "B": "Nie jest groźny",
+        "C": "Jest za długi",
+        "D": "Spowalnia serwer"
+      },
+      "correct": "A",
+      "explanation": "Offline.",
+      "code": "Sekret HS256 w aplikacji to „sklep2024”. Oceń ryzyko i zaplanuj migrację bez wylogowania wszystkich użytkowników na raz."
+    },
+    {
+      "question": "Jak przełączyć klucz bez masowego wylogowania?",
+      "options": {
+        "A": "Natychmiastowa zmiana",
+        "B": "Wyłączenie walidacji",
+        "C": "Nie zmieniać",
+        "D": "Okres przejściowy z dwoma kluczami po kid"
+      },
+      "correct": "D",
+      "explanation": "Rotacja.",
+      "code": "Sekret HS256 w aplikacji to „sklep2024”. Oceń ryzyko i zaplanuj migrację bez wylogowania wszystkich użytkowników na raz."
+    },
+    {
+      "question": "Co jest dozwolone przy csrf().disable()?",
+      "options": {
+        "A": "Nigdy, w żadnym łańcuchu",
+        "B": "Łańcuch STATELESS bez ciasteczek",
+        "C": "Zawsze",
+        "D": "Łańcuch z formLogin"
+      },
+      "correct": "B",
+      "explanation": "Kontekst.",
+      "code": "Na podstawie labu napisz regułę przeglądu kodu (Semgrep/ArchUnit lub checklista PR) wykrywającą 5 najgroźniejszych wzorców z tej lekcji."
+    },
+    {
+      "question": "Co uzupełnia reguły statyczne?",
+      "options": {
+        "A": "Nic",
+        "B": "Logi",
+        "C": "Test na działającym serwerze",
+        "D": "Ręczny przegląd raz w roku"
+      },
+      "correct": "C",
+      "explanation": "Efekt.",
+      "code": "Na podstawie labu napisz regułę przeglądu kodu (Semgrep/ArchUnit lub checklista PR) wykrywającą 5 najgroźniejszych wzorców z tej lekcji."
+    },
+    {
+      "question": "Czego nie logować?",
+      "options": {
+        "A": "Pełnych tokenów",
+        "B": "Przyczyny odrzucenia",
+        "C": "Adresu IP",
+        "D": "Czasu"
+      },
+      "correct": "A",
+      "explanation": "Dane uwierzytelniające.",
+      "code": "Opisz wykrywanie nadużyć sesji i tokenów w logach (SOC) dla aplikacji z labu."
+    },
+    {
+      "question": "Który sygnał ma prawie zero fałszywych alarmów?",
+      "options": {
+        "A": "Nieudane logowanie",
+        "B": "Długi User-Agent",
+        "C": "Wylogowanie",
+        "D": "Token alg none w systemie RS256"
+      },
+      "correct": "D",
+      "explanation": "Atak.",
+      "code": "Opisz wykrywanie nadużyć sesji i tokenów w logach (SOC) dla aplikacji z labu."
+    },
+    {
+      "question": "Jaki kod dla tokenu z obcym aud?",
+      "options": {
+        "A": "403",
+        "B": "401",
+        "C": "200",
+        "D": "302"
+      },
+      "correct": "B",
+      "explanation": "Kryterium 6.",
+      "code": "Napisz kryteria odbioru „sesje i tokeny” (8 punktów)."
+    },
+    {
+      "question": "Ile prób do blokady?",
+      "options": {
+        "A": "1",
+        "B": "50",
+        "C": "5",
+        "D": "Bez limitu"
+      },
+      "correct": "C",
+      "explanation": "Kryterium 5.",
+      "code": "Napisz kryteria odbioru „sesje i tokeny” (8 punktów)."
+    }
+  ]
 }
