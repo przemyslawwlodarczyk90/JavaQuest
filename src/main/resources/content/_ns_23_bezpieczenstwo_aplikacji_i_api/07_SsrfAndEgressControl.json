@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Serwer, który pobiera za Ciebie",
+      "body": "SSRF (Server-Side Request Forgery, w Top 10:2025 część A01) to sytuacja, gdy aplikacja wysyła żądanie pod adres wskazany przez użytkownika — i robi to ze swojej pozycji w sieci: z dostępem do sieci wewnętrznej, usług na localhost i metadanych chmury. Lab buduje w Dockerze „internet” (serwer partnera w 198.51.100.0/24), sieć wewnętrzną z panelem administracyjnym (10.0.7.20) i model usługi metadanych pod 169.254.169.254, a aplikację JDK 25 w obu sieciach. Funkcja „pobierz obrazek z URL” w wersji naiwnej oddała dane z 8 z 8 nieprawidłowych celów (w tym poświadczenia z metadanych i /etc/passwd przez file:). Lista zakazów na tekście hosta przepuściła 5 (liczba dziesiętna, IPv6, DNS, przekierowanie, file:). Walidacja po rozwiązaniu DNS i allow-lista: 0. Reguły egress w sieci zablokowały cele sieciowe, ale nie localhost ani file: — warstwy się uzupełniają.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "SSRF i adresy specjalne",
+      "body": "SSRF: użytkownik kontroluje cel żądania wychodzącego serwera (URL obrazka, webhook, import z adresu, podgląd linku, konwerter PDF z HTML, parser XML z encjami zewnętrznymi — 23/09).\nCele: usługa metadanych chmury (169.254.169.254 w AWS, Azure, GCP; fd00:ec2::254 w AWS IPv6) z poświadczeniami roli; usługi na localhost (Actuator, Redis, Elasticsearch); sieć wewnętrzna (panele, bazy bez uwierzytelnienia); skanowanie portów przez różnice odpowiedzi.\nAdresy do odrzucenia (rozdz. 03): 127.0.0.0/8 i ::1 (loopback), 0.0.0.0/8 i :: (nieokreślony), 10/8, 172.16/12, 192.168/16 (RFC 1918), 169.254/16 i fe80::/10 (link-local, metadane), 100.64/10 (CGNAT), fc00::/7 (ULA), 224/4 i ff00::/8 (multicast), 240/4, adresy IPv4 zmapowane w IPv6 (::ffff:a.b.c.d).\nPostacie adresu: dziesiętna (2852039166), szesnastkowa (0xa9fea9fe), ósemkowa, skrócona (127.1), IPv6 — wszystkie znaczą to samo dla systemu.\nBlind SSRF: odpowiedź nie wraca do atakującego, ale żądanie i tak wykonuje akcję lub zdradza się czasem.",
+      "code": null,
+      "image": "netsec/ns23-07-1.svg",
+      "imageAlt": "Jak działa SSRF. Użytkownik: podaje URL: „pobierz obrazek”: z internetu. Serwer aplikacji: pobiera ze swojej: pozycji w sieci: omija zaporę. Cele: 169.254.169.254: localhost, 10.x: file:, gopher:. Atakujący korzysta z uprawnień sieciowych serwera, nie swoich."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kurier z przepustką do biurowca",
+      "body": "Aplikacja to kurier, który ma przepustkę do całego biurowca. Klient z ulicy podaje adres: „przynieś mi paczkę z pokoju 169 na piętrze serwerowni”. Kurier bez instrukcji idzie i przynosi. Lista zakazów „nie wchodź do pokoju 169” nie pomoże, jeśli ktoś napisze „pokój sto sześćdziesiąt dziewięć” albo „pokój, w którym siedzi szef IT”. Skuteczne są dwie rzeczy: kurier sprawdza na planie budynku, dokąd naprawdę prowadzi adres (rozwiązanie DNS i walidacja adresu), a ochrona na piętrach i tak nie wpuszcza kuriera tam, gdzie nie musi chodzić (egress).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: 9 celów × 4 wersje + egress",
+      "body": "„WYCIEK” — w odpowiedzi znalazł się sekret celu; „blok” — wersja odrzuciła żądanie lub połączenie nie doszło; T0 to legalny obrazek partnera (musi działać).\n\ncel                                         naiwna   zakazy   walidacja  allow-lista  egress+naiwna\nT0 obrazek partnera (legalny)               OK       OK       OK         OK           OK\nT1 metadane chmury 169.254.169.254          WYCIEK   blok     blok       blok         blok\nT2 panel wewnętrzny 10.0.7.20:8080          WYCIEK   blok     blok       blok         blok\nT3 zarządzanie aplikacji 127.0.0.1:8081     WYCIEK   blok     blok       blok         WYCIEK\nT4 metadane jako liczba dziesiętna          WYCIEK   WYCIEK   blok       blok         blok\nT5 nazwa w DNS wskazująca adres wewnętrzny  WYCIEK   WYCIEK   blok       blok         blok\nT6 przekierowanie partnera do metadanych    WYCIEK   WYCIEK   blok       blok         blok\nT7 schemat file:                            WYCIEK   WYCIEK   blok       blok         WYCIEK\nT8 metadane jako IPv6 zmapowany             WYCIEK   WYCIEK   blok       blok         blok\n\nPrzykład wycieku (T1, wersja naiwna): {'AccessKeyId':'ASIA-LAB-EXAMPLE','SecretAccessKey':'lab-secret-metadata','Token':'lab-ses…",
+      "code": null,
+      "image": "netsec/ns23-07-2.svg",
+      "imageAlt": "Lab: wycieki wg wersji. Naiwna: wycieki: 8 z 8: metadane, panel: file:, localhost. Lista zakazów: wycieki: 5 z 8: liczba, IPv6, DNS: przekierowanie, file:. Walidacja / allow-lista: wycieki: 0: obrazek partnera: OK: egress: 2 lokalne. Sprawdzaj adres po rozwiązaniu DNS, nie tekst hosta."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Wersja naiwna i lista zakazów",
+      "body": "Obie spotyka się w kodzie produkcyjnym.",
+      "code": "// naiwna: dowolny schemat (file:, jar:, ftp:), przekierowania automatycznie\ntry (InputStream in = URI.create(u).toURL().openStream()) { … }\n\n// lista zakazów na tekście hosta\nString h = URI.create(u).getHost().toLowerCase();\nfor (String p : List.of(\"127.\", \"localhost\", \"10.\", \"169.254.\", \"0.0.0.0\"))\n    if (h.startsWith(p)) throw new SecurityException(\"zakazany host\");\n\n// przepuszczone w labie:\n// T4 http://2852039166/latest/meta-data/\n// T5 http://intranet.partner.test/admin\n// T6 http://partner.test/redirect\n// T7 file:///etc/passwd\n// T8 http://[::ffff:a9fe:a9fe]/latest/meta-data/"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Wersja z walidacją (SsrfLab.validated)",
+      "body": "Schemat i port z allow-listy, rozwiązanie DNS, odrzucenie adresów specjalnych, przekierowania ręcznie z ponowną walidacją.",
+      "code": "for (int hop = 0; hop <= 3; hop++) {\n    if (!scheme.equals(\"http\") && !scheme.equals(\"https\")) throw …;\n    if (port != 80 && port != 443) throw …;\n    for (InetAddress a : InetAddress.getAllByName(host))        // WSZYSTKIE adresy z DNS\n        if (special(a)) throw new SecurityException(\"adres specjalny \" + a);\n    HttpResponse<String> r = HC.send(…);                          // Redirect.NEVER\n    if (r.statusCode() / 100 == 3) { uri = uri.resolve(location); continue; }  // kolejny krok — ta sama walidacja\n    return r.body();\n}\nstatic boolean special(InetAddress a) {\n    return a.isLoopbackAddress() || a.isAnyLocalAddress() || a.isLinkLocalAddress()\n        || a.isSiteLocalAddress() || a.isMulticastAddress() || /* 0/8, 100.64/10, 240/4, fc00::/7 */ …;\n}\n\n# powody odrzucenia w labie:\nT1: adres specjalny 169.254.169.254 dla 169.254.169.254\nT2: port 8080\nT3: port 8081\nT4: adres specjalny 169.254.169.254 dla 2852039166\nT5: adres specjalny 10.0.7.20 dla intranet.partner.test\nT6: adres specjalny 169.254.169.254 dla 169.254.169.254\nT7: schemat file\nT8: adres specjalny 169.254.169.254 dla [::ffff:a9fe:a9fe]",
+      "image": "netsec/ns23-07-3.svg",
+      "imageAlt": "Walidacja krok po kroku. URL: schemat http/https: port 80/443: host (allow-lista). DNS: wszystkie adresy: odrzuć specjalne: przypnij adres. Odpowiedź: 3xx: walidacja od nowa: limit czasu i bajtów: typ treści. Bez przypięcia adresu lub proxy zostaje DNS rebinding."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Bezpieczne pobieranie URL — procedura",
+      "body": "1. Czy funkcja jest potrzebna? Często wystarczy upload pliku zamiast „pobierz z URL”.\n2. Allow-lista hostów (partnerzy, CDN) zamiast walidacji ogólnej, gdy to możliwe.\n3. Schemat: tylko https (ewentualnie http); porty: 443/80.\n4. Rozwiąż nazwę i sprawdź wszystkie adresy (A i AAAA) — odrzuć adresy specjalne, także IPv4 zmapowane w IPv6.\n5. Połącz się z adresem, który sprawdziłeś (pinning), albo przez proxy wyjściowe, które samo waliduje cel — inaczej DNS rebinding (inna odpowiedź DNS przy połączeniu niż przy sprawdzeniu).\n6. Przekierowania: wyłączone albo ręcznie, z walidacją każdego kroku i limitem.\n7. Limity: czas połączenia i odczytu, rozmiar odpowiedzi, typ treści (obrazek = image/*), brak przekazywania odpowiedzi surowej użytkownikowi, jeśli niepotrzebne.\n8. Warstwa sieci: egress (NetworkPolicy, security group, proxy), IMDSv2 z hop limit 1.\n9. Logi: każde żądanie wychodzące z celem i decyzją; alert na próby adresów specjalnych.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Kontrola ruchu wychodzącego",
+      "body": "Aplikacja nie powinna móc łączyć się wszędzie. Warstwy:\nIMDSv2 (AWS): token pobierany PUT-em z nagłówkiem, hop limit 1 — prosty GET z SSRF nie przejdzie, a kontener za routerem nie dosięgnie metadanych (10/11). Azure i GCP wymagają nagłówka Metadata/Metadata-Flavor.\nKubernetes NetworkPolicy (egress): pody aplikacji łączą się tylko z bazą, kolejką i proxy wyjściowym; blokada 169.254.169.254/32.\nSecurity groups / NACL / zapora: reguły wychodzące, nie tylko przychodzące.\nProxy wyjściowe (np. Smokescreen, Squid z ACL): jedyna droga do internetu, z allow-listą domen i blokadą adresów prywatnych po rozwiązaniu DNS — rozwiązuje też DNS rebinding.\nW labie reguły iptables w kontenerze aplikacji: 3 reguły REJECT. Efekt dla wersji naiwnej: cele sieciowe zablokowane (T1, T2, T4–T6, T8), ale T3 (localhost) i T7 (file:) nadal przeciekły — egress nie zastąpi walidacji w kodzie.",
+      "code": null,
+      "image": "netsec/ns23-07-4.svg",
+      "imageAlt": "Kontrola ruchu wychodzącego. Chmura: IMDSv2: hop limit 1: tożsamość podów. Sieć: NetworkPolicy egress: security group: domyślnie odmowa. Proxy wyjściowe: allow-lista domen: walidacja po DNS: logi połączeń. W labie egress zatrzymał cele sieciowe, ale nie localhost i file:."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie SSRF występuje i jak go wykrywać",
+      "body": "Funkcje: podgląd linków (Slack-like unfurl), webhooki (URL callbacku od klienta), import z URL (CSV, obrazek, RSS), generatory PDF z HTML (wkhtmltopdf, Chrome headless — także znaczniki <img>, <iframe> w HTML), integracje OAuth (jwks_uri, redirect), parsery XML (XXE), SVG, konwertery obrazów (ImageMagick z URL).\nGłośne przypadki: Capital One 2019 — SSRF w WAF + IMDSv1 → poświadczenia roli → dane ~100 mln klientów; to bezpośrednia przyczyna IMDSv2.\nDetekcja: logi żądań wychodzących aplikacji (cel, adres po DNS, decyzja), logi proxy wyjściowego, CloudTrail (użycie poświadczeń roli instancji spoza instancji — GuardDuty: InstanceCredentialExfiltration), logi usług wewnętrznych (w labie serwer usług zapisał 26 żądań, m.in. „ZADANIE 10.0.7.10 -> 169.254.169.254 GET /latest/meta-data/iam/security-credentials/app-role HTTP/1.1”).\nEgzaminy: Security+ SY0-801 (SSRF, application attacks), CySA+ (analiza ruchu wychodzącego), API7:2023.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Lista zakazów na tekście: w labie przepuściła metadane jako liczba dziesiętna, nazwa w DNS wskazująca adres wewnętrzny, przekierowanie partnera do metadanych, schemat file:, metadane jako IPv6 zmapowany.\nSprawdzenie tylko pierwszego adresu z DNS: nazwa może mieć kilka rekordów A/AAAA — sprawdzaj wszystkie.\nWalidacja przed połączeniem bez przypięcia adresu: DNS rebinding — TTL 0, pierwsza odpowiedź publiczna, druga 127.0.0.1.\nAutomatyczne przekierowania: walidacja pierwszego adresu nic nie daje (T6 — partner przekierował do metadanych).\nURL.openStream: obsługuje file:, jar:, ftp: — wybieraj klienta HTTP i jawnie sprawdzaj schemat.\nParsery URL różnią się: http://partner.test@169.254.169.254/, http://169.254.169.254#@partner.test — weryfikuj host z tego samego parsera, którego używa klient.\nZwracanie surowej odpowiedzi użytkownikowi zamienia blind SSRF w pełny wyciek.\nIPv6: ::ffff:169.254.169.254 i fd00:ec2::254 — walidator musi rozumieć oba protokoły.\nEgress jako jedyna obrona: lokalne usługi i file: (T3, T7) dalej dostępne.\nAllow-lista z dopasowaniem endsWith(\"partner.test\"): przechodzi evilpartner.test — porównuj dokładnie lub z kropką.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "HttpClient: followRedirects(NEVER) i ręczna obsługa 3xx; connectTimeout i timeout żądania; ograniczenie rozmiaru (BodyHandlers.ofInputStream + readNBytes).\nWalidacja adresu: InetAddress (isLoopback, isLinkLocal, isSiteLocal, isAnyLocal, isMulticast) + ręczne zakresy 100.64/10, 0/8, 240/4, fc00::/7 — jak special() w labie; testy jednostkowe dla wszystkich postaci adresu z labu.\nPinning: własny resolver (HttpClient nie ma API do podmiany DNS) — praktycznie: proxy wyjściowe albo biblioteka z kontrolą połączenia (OkHttp Dns, Apache HttpClient DnsResolver) zwracająca zwalidowane adresy.\nSpring: RestClient/WebClient z interceptorem walidującym URL; webhooki — rejestracja URL z weryfikacją (wyzwanie) i walidacją przy każdym wywołaniu.\nSpring Boot Actuator na osobnym porcie powiązanym z localhost nie chroni przed SSRF z tej samej aplikacji (T3) — wymagaj uwierzytelnienia także lokalnie.\nAWS SDK w aplikacji: używaj IMDSv2 (domyślnie w nowych SDK) i wymuś HttpTokens=required na instancji.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Funkcje, które otwierają SSRF",
+      "body": "Wszystkie przyjmują adres od użytkownika.",
+      "code": "// podgląd linku\nDocument d = Jsoup.connect(userUrl).get();                       // przekierowania, dowolne hosty\n\n// webhook\nrestTemplate.postForEntity(customer.getWebhookUrl(), event, Void.class);\n\n// avatar z URL\nBufferedImage img = ImageIO.read(new URL(avatarUrl));             // file:, jar:, http do sieci wewnętrznej\n\n// PDF z HTML od użytkownika\nrenderer.setDocumentFromString(userHtml);                         // <img src=\"http://169.254.169.254/…\">\n\n// „zabezpieczenie”\nif (!url.contains(\"partner.test\")) throw …;                       // http://169.254.169.254/?partner.test"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Wzorzec bezpiecznego klienta",
+      "body": "Jeden komponent dla wszystkich pobrań po URL.",
+      "code": "@Component\nclass SafeFetcher {\n    private final Set<String> allowHosts;        // jeśli funkcja na to pozwala\n    private final HttpClient http = HttpClient.newBuilder()\n        .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(2))\n        .proxy(ProxySelector.of(new InetSocketAddress(\"egress-proxy\", 4750)))   // proxy waliduje cel po DNS\n        .build();\n\n    byte[] fetchImage(String url) {\n        URI uri = validate(URI.create(url));     // schemat, port, host == allow-lista, adresy specjalne\n        HttpResponse<InputStream> r = http.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(3)).build(), ofInputStream());\n        if (r.statusCode() / 100 == 3) return fetchRedirect(r, depth + 1);   // z walidacją i limitem\n        requireContentType(r, \"image/\");\n        return r.body().readNBytes(2_000_000);   // limit rozmiaru\n    }\n}\n// infrastruktura: NetworkPolicy egress tylko do proxy i bazy, IMDSv2 hop limit 1"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "SSRF wykorzystuje pozycję serwera w sieci: metadane chmury, localhost, sieć wewnętrzna, pliki lokalne. Lista zakazów na tekście hosta zawodzi (w labie 5 wycieków przez liczbę dziesiętną, IPv6, DNS, przekierowanie i file:). Skutecznie: allow-lista hostów albo walidacja schematu, portu i wszystkich adresów po DNS, przekierowania z ponowną walidacją, ochrona przed rebindingiem (pinning lub proxy wyjściowe) — w labie 0 wycieków przy działającym legalnym pobieraniu. Druga warstwa to egress i IMDSv2: zablokowały cele sieciowe, ale nie localhost i file:. A01:2025, API7:2023, CWE-918.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Poświadczenia roli chmurowej użyte z obcego adresu — przygotuj analizę i test poprawki.\nAlert GuardDuty.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: T1.",
+      "solution": "Wniosek: SSRF do usługi metadanych.\nSprawdzenie: Logi żądań wychodzących aplikacji i CloudTrail.\nOdbiór: IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Avatar z URL zwraca /etc/passwd — przygotuj analizę i test poprawki.\nfile:///etc/passwd.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: T7.",
+      "solution": "Wniosek: Brak kontroli schematu.\nSprawdzenie: Schematy obsługiwane przez klienta.\nOdbiór: Tylko https/http, klient HTTP zamiast URL.openStream.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Blokada 169.254. obejdziona liczbą — przygotuj analizę i test poprawki.\nhttp://2852039166/.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: T4.",
+      "solution": "Wniosek: Lista zakazów na tekście.\nSprawdzenie: Postacie adresów w testach.\nOdbiór: Walidacja adresu po rozwiązaniu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Domena partnera wskazuje 10.0.7.20 — przygotuj analizę i test poprawki.\nRekord DNS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: T5.",
+      "solution": "Wniosek: Walidacja tekstu zamiast adresu.\nSprawdzenie: Rozwiązanie DNS w walidatorze.\nOdbiór: Sprawdzenie wszystkich adresów z DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Partner przekierowuje do metadanych — przygotuj analizę i test poprawki.\n302 Location.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: T6.",
+      "solution": "Wniosek: Automatyczne przekierowania.\nSprawdzenie: Konfiguracja klienta HTTP.\nOdbiór: Redirect.NEVER i walidacja każdego kroku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Actuator dostępny przez SSRF — przygotuj analizę i test poprawki.\n127.0.0.1:8081.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: T3.",
+      "solution": "Wniosek: Usługa lokalna bez uwierzytelnienia.\nSprawdzenie: Usługi nasłuchujące na localhost.\nOdbiór: Uwierzytelnienie Actuatora, walidacja URL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "IPv6 omija walidator IPv4 — przygotuj analizę i test poprawki.\n[::ffff:a9fe:a9fe].",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: T8.",
+      "solution": "Wniosek: Brak obsługi adresów zmapowanych.\nSprawdzenie: Testy IPv6.\nOdbiór: Walidator obu protokołów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Egress zablokował metadane, file: dalej działa — przygotuj analizę i test poprawki.\nReguły sieci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: egress.",
+      "solution": "Wniosek: Egress nie dotyczy lokalnych zasobów.\nSprawdzenie: Test wersji naiwnej po egress.\nOdbiór: Walidacja w kodzie + egress.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "DNS rebinding — przygotuj analizę i test poprawki.\nWalidacja OK, połączenie do 127.0.0.1.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. TOCTOU w DNS.",
+      "solution": "Wniosek: Różne odpowiedzi DNS przy sprawdzeniu i połączeniu.\nSprawdzenie: Logi DNS, TTL 0.\nOdbiór: Pinning adresu lub proxy wyjściowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Webhook skanuje sieć wewnętrzną — przygotuj analizę i test poprawki.\nRóżne czasy odpowiedzi.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Webhooki.",
+      "solution": "Wniosek: Blind SSRF jako skaner portów.\nSprawdzenie: Logi webhooków z błędami połączeń.\nOdbiór: Walidacja URL przy rejestracji i wywołaniu, egress.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Generator PDF pobiera obrazy z sieci wewnętrznej — przygotuj analizę i test poprawki.\nHTML od użytkownika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PDF.",
+      "solution": "Wniosek: SSRF przez renderer.\nSprawdzenie: Żądania renderera.\nOdbiór: Renderer bez sieci lub z proxy i allow-listą.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Allow-lista endsWith przepuszcza evilpartner.test — przygotuj analizę i test poprawki.\nDopasowanie końcówki.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Allow-lista.",
+      "solution": "Wniosek: Błędne porównanie hosta.\nSprawdzenie: Test z podobną domeną.\nOdbiór: Dokładne dopasowanie hosta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "http://partner.test@169.254.169.254/ — przygotuj analizę i test poprawki.\nCzęść userinfo.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Parsery.",
+      "solution": "Wniosek: Różnice parserów URL.\nSprawdzenie: Host z tego samego parsera co klient.\nOdbiór: Walidacja na obiekcie URI używanym przez klienta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odpowiedź z wewnętrznego panelu wraca do użytkownika — przygotuj analizę i test poprawki.\nPodgląd zwraca surowe HTML.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Ograniczenie.",
+      "solution": "Wniosek: Pełny SSRF zamiast ślepego.\nSprawdzenie: Co zwraca funkcja.\nOdbiór: Przetwarzanie (np. tylko obrazek), limity, typ treści.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod w Kubernetes łączy się z dowolnym adresem — przygotuj analizę i test poprawki.\nBrak NetworkPolicy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. K8s.",
+      "solution": "Wniosek: Brak kontroli egress.\nSprawdzenie: Polityki sieci w przestrzeni nazw.\nOdbiór: Egress tylko do proxy, bazy i DNS.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Redis bez hasła na localhost przejęty — przygotuj analizę i test poprawki.\ngopher:// przez SSRF.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Usługi lokalne.",
+      "solution": "Wniosek: Schematy i usługi lokalne.\nSprawdzenie: Klient i schematy.\nOdbiór: Tylko http/https, hasło w Redis.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Import CSV z URL pobiera 5 GB — przygotuj analizę i test poprawki.\nBrak limitu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. API4.",
+      "solution": "Wniosek: Brak limitów czasu i rozmiaru.\nSprawdzenie: Konfiguracja klienta.\nOdbiór: Timeouty i limit bajtów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logi nie pokazują celu żądań wychodzących — przygotuj analizę i test poprawki.\nIncydent bez śladów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Detekcja.",
+      "solution": "Wniosek: Brak telemetrii egress.\nSprawdzenie: Logi aplikacji i proxy.\nOdbiór: Log każdego żądania z celem i decyzją.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serwer usług odnotował żądania z serwera aplikacji — przygotuj analizę i test poprawki.\nPanel admina.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: log usług.",
+      "solution": "Wniosek: Ślad SSRF w logach celu.\nSprawdzenie: Źródłowy adres i User-Agent Javy.\nOdbiór: Korelacja z logami aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Funkcja „pobierz z URL” tylko dla wygody — przygotuj analizę i test poprawki.\nRzadko używana.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Najprościej usunąć.",
+      "solution": "Wniosek: Zbędna powierzchnia ataku.\nSprawdzenie: Statystyki użycia.\nOdbiór: Zastąpienie uploadem pliku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zaimplementuj bezpieczny klient pobierający URL i testy odrzucające adresy wewnętrzne (zadanie z planu). Użyj celów z labu jako przypadków testowych.",
+      "hint": "Schemat, port, DNS, adresy specjalne, przekierowania.",
+      "solution": "Klient: SsrfLab.validated — schemat http/https, port 80/443, InetAddress.getAllByName i odrzucenie wszystkich adresów specjalnych (loopback, any-local, link-local, site-local, multicast, 0/8, 100.64/10, 192.0.0/24, 240/4, fc00::/7, zmapowane IPv4), Redirect.NEVER i ręczne przekierowania (maks. 3) z ponowną walidacją. Testy (@ParameterizedTest): T1–T8 z labu → SecurityException; T0 → treść partnera. Wynik labu: 0 wycieków, T0 działa. Powody: T1: adres specjalny 169.254.169.254 dla 169.254.169.254; T2: port 8080; T3: port 8081; T4: adres specjalny 169.254.169.254 dla 2852039166; T5: adres specjalny 10.0.7.20 dla intranet.partner.test; T6: adres specjalny 169.254.169.254 dla 169.254.169.254; T7: schemat file; T8: adres specjalny 169.254.169.254 dla [::ffff:a9fe:a9fe]"
+    },
+    {
+      "prompt": "Wyjaśnij, dlaczego lista zakazów przepuściła T4, T5, T6, T7 i T8, i co zatrzymało każdy z nich w wersji z walidacją.",
+      "hint": "Tekst vs adres.",
+      "solution": "T4 „2852039166” nie zaczyna się od „169.254.”, a system interpretuje to jako 169.254.169.254 — walidacja sprawdza adres po rozwiązaniu. T5 nazwa intranet.partner.test wygląda niewinnie, DNS wskazuje 10.0.7.20 — walidacja rozwiązuje nazwę. T6 pierwszy krok to partner (dozwolony), 302 prowadzi do metadanych — walidacja każdego przekierowania. T7 file:///etc/passwd — host pusty, lista nic nie sprawdza; walidacja dopuszcza tylko http/https. T8 [::ffff:a9fe:a9fe] — tekst IPv6, Java zamienia na Inet4Address 169.254.169.254 → isLinkLocal."
+    },
+    {
+      "prompt": "Zaprojektuj warstwę egress dla aplikacji w Kubernetes w AWS, która musi łączyć się z bazą, kolejką i dwoma API partnerów.",
+      "hint": "NetworkPolicy, proxy, IMDSv2.",
+      "solution": "1) NetworkPolicy (egress) dla podów aplikacji: dozwolone tylko kube-dns (53), baza (5432), kolejka (5671) i proxy wyjściowe (np. Smokescreen 4750); domyślnie odmowa. 2) Proxy: allow-lista domen partnerów, blokada adresów prywatnych i metadanych po rozwiązaniu DNS, logi każdego połączenia. 3) Aplikacja: HttpClient przez proxy (ProxySelector), walidacja URL w kodzie (jak w labie). 4) IMDSv2 wymagane (HttpTokens=required) i hop limit 1 na węzłach; dla podów — IRSA/EKS Pod Identity zamiast roli węzła. 5) Security group węzłów: wychodzący 443 tylko do proxy/NAT. Test: wersja naiwna w podzie nie dosięga 169.254.169.254 ani 10.x poza bazą (jak etap egress w labie), legalny partner działa."
+    },
+    {
+      "prompt": "Opisz atak DNS rebinding na wersję „walidacja” z labu i dwie metody obrony.",
+      "hint": "Dwa rozwiązania nazwy.",
+      "solution": "Walidator wywołuje InetAddress.getAllByName(host) i dostaje 198.51.100.x (publiczny) — przepuszcza. Chwilę później HttpClient rozwiązuje nazwę ponownie; serwer DNS atakującego (TTL 0) odpowiada 169.254.169.254 — połączenie idzie do metadanych. JVM ma cache DNS (networkaddress.cache.ttl, domyślnie 30 s bez SecurityManagera), co utrudnia, ale nie eliminuje ataku. Obrona 1: pinning — połącz się z adresem, który sprawdziłeś (OkHttp Dns / Apache DnsResolver zwracający zwalidowane adresy, z Host/SNI dla nazwy). Obrona 2: proxy wyjściowe wykonujące rozwiązanie i walidację w jednym kroku z połączeniem. Uzupełnienie: egress blokujący adresy specjalne na poziomie sieci."
+    },
+    {
+      "prompt": "Funkcja webhooków: klient rejestruje URL, sklep wysyła POST przy każdym zamówieniu. Zaprojektuj zabezpieczenia SSRF.",
+      "hint": "Rejestracja, każde wywołanie, odpowiedź.",
+      "solution": "Rejestracja: tylko https, port 443, walidacja adresów po DNS, weryfikacja właściciela (wyzwanie: wysyłamy token, klient musi go odesłać), limit liczby webhooków. Każde wywołanie: ponowna walidacja (DNS mógł się zmienić), przez proxy wyjściowe, Redirect.NEVER (3xx = błąd), krótki timeout, nie odczytujemy treści odpowiedzi poza statusem, nie pokazujemy klientowi szczegółów błędów połączenia (blind SSRF jako skaner portów). Monitoring: webhooki z błędami połączeń do wielu portów/adresów = alert. Podpis HMAC treści po stronie wysyłającej (integralność dla odbiorcy)."
+    },
+    {
+      "prompt": "Na podstawie logu usług z labu (26 żądań) napisz regułę detekcji SSRF po stronie usług wewnętrznych.",
+      "hint": "Źródło, User-Agent, cel.",
+      "solution": "Log celu pokazuje źródło żądania: „ZADANIE 10.0.7.10 -> 169.254.169.254 GET /latest/meta-data/iam/security-credentials/app-role HTTP/1.1”. Reguła: żądania do usługi metadanych lub paneli administracyjnych z adresów serwerów aplikacji, które normalnie tego nie robią (linia bazowa), albo z User-Agent biblioteki HTTP (Java-http-client, Java/25) zamiast przeglądarki administratora → alert wysoki. W chmurze: użycie poświadczeń roli instancji spoza tej instancji (GuardDuty InstanceCredentialExfiltration), wywołania IMDS bez tokenu (IMDSv1) — metryka MetadataNoToken. Korelacja z logiem aplikacji (który użytkownik podał URL)."
+    },
+    {
+      "prompt": "Napisz testy jednostkowe funkcji special(InetAddress) dla 12 adresów (6 do odrzucenia, 6 dozwolonych), w tym postaci nietypowych.",
+      "hint": "IPv4, IPv6, zmapowane, CGNAT.",
+      "solution": "Odrzucić: 127.0.0.1, 0.0.0.0, 10.0.7.20, 172.16.5.4, 169.254.169.254, 100.64.1.1, ::1, fe80::1, fd00:ec2::254, ::ffff:169.254.169.254 (Java → Inet4Address), 224.0.0.1, 2852039166 (InetAddress.getByName → 169.254.169.254). Dozwolić: 198.51.100.10 (dokumentacyjny, w labie „internet”), 8.8.8.8, 1.1.1.1, 2001:4860:4860::8888, 93.184.215.14, 151.101.1.69. Uwaga: zakresy dokumentacyjne (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) w produkcji też warto odrzucać — w labie użyto 198.51.100.0/24 jako „internetu”, więc walidator je dopuszcza. Test parametryzowany + test, że InetAddress.getByName(\"2852039166\") daje ten sam wynik co 169.254.169.254."
+    },
+    {
+      "prompt": "Porównaj kolumny „walidacja” i „egress+naiwna” w tabeli labu. Dlaczego potrzebne są obie warstwy?",
+      "hint": "Co widzi każda warstwa.",
+      "solution": "Walidacja w kodzie zablokowała wszystkie 8 celów, łącznie z localhost (T3) i file: (T7). Egress w sieci zablokował cele sieciowe (T1, T2, T4, T5, T6, T8), ale nie localhost (ruch nie wychodzi z kontenera) ani file: (brak ruchu sieciowego). Za to egress chroni przed błędami, których kod nie przewidział: nowa funkcja z naiwnym klientem, biblioteka pobierająca zasoby (renderer PDF, parser XML), DNS rebinding. Obie warstwy razem: kod zna kontekst (jaka funkcja, jaki host jest dozwolony), sieć egzekwuje granicę niezależnie od kodu."
+    },
+    {
+      "prompt": "Przejrzyj fragmenty z bloku „Funkcje, które otwierają SSRF” i dla każdego zaproponuj poprawkę.",
+      "hint": "SafeFetcher, renderer bez sieci, allow-lista.",
+      "solution": "Jsoup.connect(userUrl): SafeFetcher (walidacja, Redirect.NEVER, limity) i parsowanie pobranej treści Jsoup.parse(html). Webhook: walidacja przy rejestracji i wywołaniu, proxy, brak odczytu odpowiedzi. ImageIO.read(new URL(...)): pobranie przez SafeFetcher do bajtów z limitem i ImageIO.read(ByteArrayInputStream); lepiej upload pliku. Renderer PDF: zablokować zasoby zewnętrzne (własny UserAgentCallback zwracający tylko zasoby z allow-listy lub osadzone), renderowanie w kontenerze bez sieci. url.contains(\"partner.test\"): parsowanie URI i dokładne porównanie hosta + walidacja adresu."
+    },
+    {
+      "prompt": "Napisz kryteria odbioru „ochrona przed SSRF” (8 punktów).",
+      "hint": "Kod, sieć, chmura, logi, testy.",
+      "solution": "1) Wszystkie pobrania po URL przez jeden komponent (SafeFetcher). 2) Allow-lista hostów tam, gdzie możliwe; w pozostałych — schemat https/http, porty 443/80, walidacja wszystkich adresów po DNS (IPv4, IPv6, zmapowane, CGNAT). 3) Przekierowania wyłączone lub walidowane krok po kroku (maks. 3). 4) Pinning adresu lub proxy wyjściowe (DNS rebinding). 5) Limity czasu, rozmiaru i typu treści; brak zwracania surowych odpowiedzi. 6) Egress: domyślna odmowa, proxy, blokada 169.254.169.254. 7) IMDSv2 wymagane, hop limit 1, tożsamość podów. 8) Testy z celami z labu (T0–T8) w CI i log każdego żądania wychodzącego z decyzją."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Poświadczenia roli chmurowej użyte z obcego adresu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Lista zakazów na tekście",
+        "B": "SSRF do usługi metadanych",
+        "C": "Walidacja tekstu zamiast adresu",
+        "D": "Brak kontroli schematu"
+      },
+      "correct": "B",
+      "explanation": "Lab: T1.",
+      "code": "Alert GuardDuty."
+    },
+    {
+      "question": "Poświadczenia roli chmurowej użyte z obcego adresu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Postacie adresów w testach",
+        "B": "Rozwiązanie DNS w walidatorze",
+        "C": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "D": "Schematy obsługiwane przez klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: T1.",
+      "code": "Alert GuardDuty."
+    },
+    {
+      "question": "Poświadczenia roli chmurowej użyte z obcego adresu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "B": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "C": "Sprawdzenie wszystkich adresów z DNS",
+        "D": "Walidacja adresu po rozwiązaniu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: T1.",
+      "code": "Alert GuardDuty."
+    },
+    {
+      "question": "Avatar z URL zwraca /etc/passwd — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SSRF do usługi metadanych",
+        "B": "Lista zakazów na tekście",
+        "C": "Walidacja tekstu zamiast adresu",
+        "D": "Brak kontroli schematu"
+      },
+      "correct": "D",
+      "explanation": "Lab: T7.",
+      "code": "file:///etc/passwd."
+    },
+    {
+      "question": "Avatar z URL zwraca /etc/passwd — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Postacie adresów w testach",
+        "B": "Schematy obsługiwane przez klienta",
+        "C": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "D": "Rozwiązanie DNS w walidatorze"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: T7.",
+      "code": "file:///etc/passwd."
+    },
+    {
+      "question": "Avatar z URL zwraca /etc/passwd — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "B": "Sprawdzenie wszystkich adresów z DNS",
+        "C": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "D": "Walidacja adresu po rozwiązaniu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: T7.",
+      "code": "file:///etc/passwd."
+    },
+    {
+      "question": "Blokada 169.254. obejdziona liczbą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Walidacja tekstu zamiast adresu",
+        "B": "SSRF do usługi metadanych",
+        "C": "Lista zakazów na tekście",
+        "D": "Brak kontroli schematu"
+      },
+      "correct": "C",
+      "explanation": "Lab: T4.",
+      "code": "http://2852039166/."
+    },
+    {
+      "question": "Blokada 169.254. obejdziona liczbą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozwiązanie DNS w walidatorze",
+        "B": "Schematy obsługiwane przez klienta",
+        "C": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "D": "Postacie adresów w testach"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: T4.",
+      "code": "http://2852039166/."
+    },
+    {
+      "question": "Blokada 169.254. obejdziona liczbą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "B": "Sprawdzenie wszystkich adresów z DNS",
+        "C": "Walidacja adresu po rozwiązaniu",
+        "D": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: T4.",
+      "code": "http://2852039166/."
+    },
+    {
+      "question": "Domena partnera wskazuje 10.0.7.20 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SSRF do usługi metadanych",
+        "B": "Lista zakazów na tekście",
+        "C": "Brak kontroli schematu",
+        "D": "Walidacja tekstu zamiast adresu"
+      },
+      "correct": "D",
+      "explanation": "Lab: T5.",
+      "code": "Rekord DNS."
+    },
+    {
+      "question": "Domena partnera wskazuje 10.0.7.20 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozwiązanie DNS w walidatorze",
+        "B": "Schematy obsługiwane przez klienta",
+        "C": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "D": "Postacie adresów w testach"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: T5.",
+      "code": "Rekord DNS."
+    },
+    {
+      "question": "Domena partnera wskazuje 10.0.7.20 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "B": "Sprawdzenie wszystkich adresów z DNS",
+        "C": "Walidacja adresu po rozwiązaniu",
+        "D": "Tylko https/http, klient HTTP zamiast URL.openStream"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: T5.",
+      "code": "Rekord DNS."
+    },
+    {
+      "question": "Partner przekierowuje do metadanych — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Automatyczne przekierowania",
+        "B": "SSRF do usługi metadanych",
+        "C": "Brak kontroli schematu",
+        "D": "Lista zakazów na tekście"
+      },
+      "correct": "A",
+      "explanation": "Lab: T6.",
+      "code": "302 Location."
+    },
+    {
+      "question": "Partner przekierowuje do metadanych — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Schematy obsługiwane przez klienta",
+        "B": "Postacie adresów w testach",
+        "C": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "D": "Konfiguracja klienta HTTP"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: T6.",
+      "code": "302 Location."
+    },
+    {
+      "question": "Partner przekierowuje do metadanych — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "B": "Walidacja adresu po rozwiązaniu",
+        "C": "Redirect.NEVER i walidacja każdego kroku",
+        "D": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: T6.",
+      "code": "302 Location."
+    },
+    {
+      "question": "Actuator dostępny przez SSRF — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Lista zakazów na tekście",
+        "B": "Usługa lokalna bez uwierzytelnienia",
+        "C": "Brak kontroli schematu",
+        "D": "SSRF do usługi metadanych"
+      },
+      "correct": "B",
+      "explanation": "Lab: T3.",
+      "code": "127.0.0.1:8081."
+    },
+    {
+      "question": "Actuator dostępny przez SSRF — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "B": "Postacie adresów w testach",
+        "C": "Usługi nasłuchujące na localhost",
+        "D": "Schematy obsługiwane przez klienta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: T3.",
+      "code": "127.0.0.1:8081."
+    },
+    {
+      "question": "Actuator dostępny przez SSRF — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja adresu po rozwiązaniu",
+        "B": "Uwierzytelnienie Actuatora, walidacja URL",
+        "C": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "D": "Tylko https/http, klient HTTP zamiast URL.openStream"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: T3.",
+      "code": "127.0.0.1:8081."
+    },
+    {
+      "question": "IPv6 omija walidator IPv4 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SSRF do usługi metadanych",
+        "B": "Brak kontroli schematu",
+        "C": "Lista zakazów na tekście",
+        "D": "Brak obsługi adresów zmapowanych"
+      },
+      "correct": "D",
+      "explanation": "Lab: T8.",
+      "code": "[::ffff:a9fe:a9fe]."
+    },
+    {
+      "question": "IPv6 omija walidator IPv4 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Testy IPv6",
+        "B": "Schematy obsługiwane przez klienta",
+        "C": "Postacie adresów w testach",
+        "D": "Logi żądań wychodzących aplikacji i CloudTrail"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: T8.",
+      "code": "[::ffff:a9fe:a9fe]."
+    },
+    {
+      "question": "IPv6 omija walidator IPv4 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "B": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "C": "Walidacja adresu po rozwiązaniu",
+        "D": "Walidator obu protokołów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: T8.",
+      "code": "[::ffff:a9fe:a9fe]."
+    },
+    {
+      "question": "Egress zablokował metadane, file: dalej działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Egress nie dotyczy lokalnych zasobów",
+        "B": "Lista zakazów na tekście",
+        "C": "Brak kontroli schematu",
+        "D": "SSRF do usługi metadanych"
+      },
+      "correct": "A",
+      "explanation": "Lab: egress.",
+      "code": "Reguły sieci."
+    },
+    {
+      "question": "Egress zablokował metadane, file: dalej działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "B": "Test wersji naiwnej po egress",
+        "C": "Schematy obsługiwane przez klienta",
+        "D": "Postacie adresów w testach"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: egress.",
+      "code": "Reguły sieci."
+    },
+    {
+      "question": "Egress zablokował metadane, file: dalej działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "B": "Walidacja adresu po rozwiązaniu",
+        "C": "Walidacja w kodzie + egress",
+        "D": "Tylko https/http, klient HTTP zamiast URL.openStream"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: egress.",
+      "code": "Reguły sieci."
+    },
+    {
+      "question": "DNS rebinding — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Różne odpowiedzi DNS przy sprawdzeniu i połączeniu",
+        "B": "SSRF do usługi metadanych",
+        "C": "Brak kontroli schematu",
+        "D": "Lista zakazów na tekście"
+      },
+      "correct": "A",
+      "explanation": "TOCTOU w DNS.",
+      "code": "Walidacja OK, połączenie do 127.0.0.1."
+    },
+    {
+      "question": "DNS rebinding — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Schematy obsługiwane przez klienta",
+        "B": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "C": "Postacie adresów w testach",
+        "D": "Logi DNS, TTL 0"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. TOCTOU w DNS.",
+      "code": "Walidacja OK, połączenie do 127.0.0.1."
+    },
+    {
+      "question": "DNS rebinding — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "B": "Pinning adresu lub proxy wyjściowe",
+        "C": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "D": "Walidacja adresu po rozwiązaniu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. TOCTOU w DNS.",
+      "code": "Walidacja OK, połączenie do 127.0.0.1."
+    },
+    {
+      "question": "Webhook skanuje sieć wewnętrzną — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Lista zakazów na tekście",
+        "B": "Brak kontroli schematu",
+        "C": "Blind SSRF jako skaner portów",
+        "D": "SSRF do usługi metadanych"
+      },
+      "correct": "C",
+      "explanation": "Webhooki.",
+      "code": "Różne czasy odpowiedzi."
+    },
+    {
+      "question": "Webhook skanuje sieć wewnętrzną — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Schematy obsługiwane przez klienta",
+        "B": "Postacie adresów w testach",
+        "C": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "D": "Logi webhooków z błędami połączeń"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Webhooki.",
+      "code": "Różne czasy odpowiedzi."
+    },
+    {
+      "question": "Webhook skanuje sieć wewnętrzną — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja adresu po rozwiązaniu",
+        "B": "Walidacja URL przy rejestracji i wywołaniu, egress",
+        "C": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "D": "Tylko https/http, klient HTTP zamiast URL.openStream"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Webhooki.",
+      "code": "Różne czasy odpowiedzi."
+    },
+    {
+      "question": "Generator PDF pobiera obrazy z sieci wewnętrznej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak kontroli schematu",
+        "B": "SSRF do usługi metadanych",
+        "C": "SSRF przez renderer",
+        "D": "Lista zakazów na tekście"
+      },
+      "correct": "C",
+      "explanation": "PDF.",
+      "code": "HTML od użytkownika."
+    },
+    {
+      "question": "Generator PDF pobiera obrazy z sieci wewnętrznej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Żądania renderera",
+        "B": "Schematy obsługiwane przez klienta",
+        "C": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "D": "Postacie adresów w testach"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PDF.",
+      "code": "HTML od użytkownika."
+    },
+    {
+      "question": "Generator PDF pobiera obrazy z sieci wewnętrznej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja adresu po rozwiązaniu",
+        "B": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "C": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "D": "Renderer bez sieci lub z proxy i allow-listą"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PDF.",
+      "code": "HTML od użytkownika."
+    },
+    {
+      "question": "Allow-lista endsWith przepuszcza evilpartner.test — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SSRF do usługi metadanych",
+        "B": "Błędne porównanie hosta",
+        "C": "Lista zakazów na tekście",
+        "D": "Brak kontroli schematu"
+      },
+      "correct": "B",
+      "explanation": "Allow-lista.",
+      "code": "Dopasowanie końcówki."
+    },
+    {
+      "question": "Allow-lista endsWith przepuszcza evilpartner.test — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Test z podobną domeną",
+        "B": "Schematy obsługiwane przez klienta",
+        "C": "Postacie adresów w testach",
+        "D": "Logi żądań wychodzących aplikacji i CloudTrail"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Allow-lista.",
+      "code": "Dopasowanie końcówki."
+    },
+    {
+      "question": "Allow-lista endsWith przepuszcza evilpartner.test — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "B": "Walidacja adresu po rozwiązaniu",
+        "C": "Dokładne dopasowanie hosta",
+        "D": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Allow-lista.",
+      "code": "Dopasowanie końcówki."
+    },
+    {
+      "question": "http://partner.test@169.254.169.254/ — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Lista zakazów na tekście",
+        "B": "Brak kontroli schematu",
+        "C": "Różnice parserów URL",
+        "D": "SSRF do usługi metadanych"
+      },
+      "correct": "C",
+      "explanation": "Parsery.",
+      "code": "Część userinfo."
+    },
+    {
+      "question": "http://partner.test@169.254.169.254/ — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Postacie adresów w testach",
+        "B": "Schematy obsługiwane przez klienta",
+        "C": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "D": "Host z tego samego parsera co klient"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Parsery.",
+      "code": "Część userinfo."
+    },
+    {
+      "question": "http://partner.test@169.254.169.254/ — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja adresu po rozwiązaniu",
+        "B": "Walidacja na obiekcie URI używanym przez klienta",
+        "C": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "D": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Parsery.",
+      "code": "Część userinfo."
+    },
+    {
+      "question": "Odpowiedź z wewnętrznego panelu wraca do użytkownika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pełny SSRF zamiast ślepego",
+        "B": "SSRF do usługi metadanych",
+        "C": "Lista zakazów na tekście",
+        "D": "Brak kontroli schematu"
+      },
+      "correct": "A",
+      "explanation": "Ograniczenie.",
+      "code": "Podgląd zwraca surowe HTML."
+    },
+    {
+      "question": "Odpowiedź z wewnętrznego panelu wraca do użytkownika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Schematy obsługiwane przez klienta",
+        "B": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "C": "Postacie adresów w testach",
+        "D": "Co zwraca funkcja"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Ograniczenie.",
+      "code": "Podgląd zwraca surowe HTML."
+    },
+    {
+      "question": "Odpowiedź z wewnętrznego panelu wraca do użytkownika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "B": "Przetwarzanie (np. tylko obrazek), limity, typ treści",
+        "C": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "D": "Walidacja adresu po rozwiązaniu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Ograniczenie.",
+      "code": "Podgląd zwraca surowe HTML."
+    },
+    {
+      "question": "Pod w Kubernetes łączy się z dowolnym adresem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak kontroli egress",
+        "B": "Lista zakazów na tekście",
+        "C": "Brak kontroli schematu",
+        "D": "SSRF do usługi metadanych"
+      },
+      "correct": "A",
+      "explanation": "K8s.",
+      "code": "Brak NetworkPolicy."
+    },
+    {
+      "question": "Pod w Kubernetes łączy się z dowolnym adresem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Schematy obsługiwane przez klienta",
+        "B": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "C": "Polityki sieci w przestrzeni nazw",
+        "D": "Postacie adresów w testach"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. K8s.",
+      "code": "Brak NetworkPolicy."
+    },
+    {
+      "question": "Pod w Kubernetes łączy się z dowolnym adresem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "B": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "C": "Egress tylko do proxy, bazy i DNS",
+        "D": "Walidacja adresu po rozwiązaniu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. K8s.",
+      "code": "Brak NetworkPolicy."
+    },
+    {
+      "question": "Redis bez hasła na localhost przejęty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SSRF do usługi metadanych",
+        "B": "Schematy i usługi lokalne",
+        "C": "Brak kontroli schematu",
+        "D": "Lista zakazów na tekście"
+      },
+      "correct": "B",
+      "explanation": "Usługi lokalne.",
+      "code": "gopher:// przez SSRF."
+    },
+    {
+      "question": "Redis bez hasła na localhost przejęty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Schematy obsługiwane przez klienta",
+        "B": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "C": "Postacie adresów w testach",
+        "D": "Klient i schematy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Usługi lokalne.",
+      "code": "gopher:// przez SSRF."
+    },
+    {
+      "question": "Redis bez hasła na localhost przejęty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tylko http/https, hasło w Redis",
+        "B": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "C": "Walidacja adresu po rozwiązaniu",
+        "D": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Usługi lokalne.",
+      "code": "gopher:// przez SSRF."
+    },
+    {
+      "question": "Import CSV z URL pobiera 5 GB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak limitów czasu i rozmiaru",
+        "B": "Brak kontroli schematu",
+        "C": "SSRF do usługi metadanych",
+        "D": "Lista zakazów na tekście"
+      },
+      "correct": "A",
+      "explanation": "API4.",
+      "code": "Brak limitu."
+    },
+    {
+      "question": "Import CSV z URL pobiera 5 GB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Schematy obsługiwane przez klienta",
+        "B": "Konfiguracja klienta",
+        "C": "Postacie adresów w testach",
+        "D": "Logi żądań wychodzących aplikacji i CloudTrail"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. API4.",
+      "code": "Brak limitu."
+    },
+    {
+      "question": "Import CSV z URL pobiera 5 GB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "B": "Walidacja adresu po rozwiązaniu",
+        "C": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "D": "Timeouty i limit bajtów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. API4.",
+      "code": "Brak limitu."
+    },
+    {
+      "question": "Logi nie pokazują celu żądań wychodzących — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SSRF do usługi metadanych",
+        "B": "Brak kontroli schematu",
+        "C": "Brak telemetrii egress",
+        "D": "Lista zakazów na tekście"
+      },
+      "correct": "C",
+      "explanation": "Detekcja.",
+      "code": "Incydent bez śladów."
+    },
+    {
+      "question": "Logi nie pokazują celu żądań wychodzących — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "B": "Logi aplikacji i proxy",
+        "C": "Schematy obsługiwane przez klienta",
+        "D": "Postacie adresów w testach"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Detekcja.",
+      "code": "Incydent bez śladów."
+    },
+    {
+      "question": "Logi nie pokazują celu żądań wychodzących — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "B": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "C": "Log każdego żądania z celem i decyzją",
+        "D": "Walidacja adresu po rozwiązaniu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Detekcja.",
+      "code": "Incydent bez śladów."
+    },
+    {
+      "question": "Serwer usług odnotował żądania z serwera aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ślad SSRF w logach celu",
+        "B": "Lista zakazów na tekście",
+        "C": "SSRF do usługi metadanych",
+        "D": "Brak kontroli schematu"
+      },
+      "correct": "A",
+      "explanation": "Lab: log usług.",
+      "code": "Panel admina."
+    },
+    {
+      "question": "Serwer usług odnotował żądania z serwera aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi żądań wychodzących aplikacji i CloudTrail",
+        "B": "Postacie adresów w testach",
+        "C": "Schematy obsługiwane przez klienta",
+        "D": "Źródłowy adres i User-Agent Javy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: log usług.",
+      "code": "Panel admina."
+    },
+    {
+      "question": "Serwer usług odnotował żądania z serwera aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Walidacja adresu po rozwiązaniu",
+        "B": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "C": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "D": "Korelacja z logami aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: log usług.",
+      "code": "Panel admina."
+    },
+    {
+      "question": "Funkcja „pobierz z URL” tylko dla wygody — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SSRF do usługi metadanych",
+        "B": "Lista zakazów na tekście",
+        "C": "Zbędna powierzchnia ataku",
+        "D": "Brak kontroli schematu"
+      },
+      "correct": "C",
+      "explanation": "Najprościej usunąć.",
+      "code": "Rzadko używana."
+    },
+    {
+      "question": "Funkcja „pobierz z URL” tylko dla wygody — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Postacie adresów w testach",
+        "B": "Statystyki użycia",
+        "C": "Schematy obsługiwane przez klienta",
+        "D": "Logi żądań wychodzących aplikacji i CloudTrail"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Najprościej usunąć.",
+      "code": "Rzadko używana."
+    },
+    {
+      "question": "Funkcja „pobierz z URL” tylko dla wygody — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zastąpienie uploadem pliku",
+        "B": "Tylko https/http, klient HTTP zamiast URL.openStream",
+        "C": "IMDSv2 hop limit 1, walidacja URL, rotacja poświadczeń",
+        "D": "Walidacja adresu po rozwiązaniu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Najprościej usunąć.",
+      "code": "Rzadko używana."
+    },
+    {
+      "question": "Ile wycieków dała wersja naiwna (z 8 złych celów)?",
+      "options": {
+        "A": "9",
+        "B": "0",
+        "C": "4",
+        "D": "8"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile wycieków dała lista zakazów?",
+      "options": {
+        "A": "5",
+        "B": "8",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile wycieków dała walidacja po DNS?",
+      "options": {
+        "A": "8",
+        "B": "2",
+        "C": "0",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy legalny obrazek partnera działał we wszystkich wersjach?",
+      "options": {
+        "A": "Tylko w allow-liście",
+        "B": "Tak",
+        "C": "Nie",
+        "D": "Tylko w naiwnej"
+      },
+      "correct": "B",
+      "explanation": "T0."
+    },
+    {
+      "question": "Jaki adres ma usługa metadanych chmury?",
+      "options": {
+        "A": "192.168.0.1",
+        "B": "169.254.169.254",
+        "C": "10.0.0.1",
+        "D": "127.0.0.1"
+      },
+      "correct": "B",
+      "explanation": "Link-local."
+    },
+    {
+      "question": "Ile to 2852039166 jako IPv4?",
+      "options": {
+        "A": "127.0.0.1",
+        "B": "198.51.100.10",
+        "C": "10.0.7.20",
+        "D": "169.254.169.254"
+      },
+      "correct": "D",
+      "explanation": "Lab: T4."
+    },
+    {
+      "question": "Co przepuścił egress w labie?",
+      "options": {
+        "A": "Metadane",
+        "B": "Panel 10.0.7.20",
+        "C": "localhost i file:",
+        "D": "Wszystko"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czym jest DNS rebinding?",
+      "options": {
+        "A": "Inna odpowiedź DNS przy połączeniu niż przy sprawdzeniu",
+        "B": "Brak DNS",
+        "C": "Zmiana TTL",
+        "D": "Atak na rejestratora"
+      },
+      "correct": "A",
+      "explanation": "TOCTOU."
+    },
+    {
+      "question": "Co robi IMDSv2 hop limit 1?",
+      "options": {
+        "A": "Szyfruje metadane",
+        "B": "Blokuje HTTPS",
+        "C": "Nic",
+        "D": "Odpowiedź z tokenem nie przejdzie przez kolejny skok (kontener za routerem)"
+      },
+      "correct": "D",
+      "explanation": "AWS."
+    },
+    {
+      "question": "Który incydent spopularyzował IMDSv2?",
+      "options": {
+        "A": "Log4Shell",
+        "B": "Capital One 2019",
+        "C": "SolarWinds",
+        "D": "Heartbleed"
+      },
+      "correct": "B",
+      "explanation": "SSRF + IMDSv1."
+    },
+    {
+      "question": "Która metoda InetAddress wykrywa 10.0.0.0/8?",
+      "options": {
+        "A": "isMulticastAddress",
+        "B": "isLinkLocalAddress",
+        "C": "isSiteLocalAddress",
+        "D": "isLoopbackAddress"
+      },
+      "correct": "C",
+      "explanation": "Java."
+    },
+    {
+      "question": "Która wykrywa 169.254.0.0/16?",
+      "options": {
+        "A": "isLinkLocalAddress",
+        "B": "isSiteLocalAddress",
+        "C": "isAnyLocalAddress",
+        "D": "isLoopbackAddress"
+      },
+      "correct": "A",
+      "explanation": "Java."
+    },
+    {
+      "question": "Jakiego zakresu InetAddress nie oznacza flagą?",
+      "options": {
+        "A": "169.254.0.0/16",
+        "B": "127.0.0.0/8",
+        "C": "100.64.0.0/10 (CGNAT)",
+        "D": "10.0.0.0/8"
+      },
+      "correct": "C",
+      "explanation": "Ręcznie."
+    },
+    {
+      "question": "Jak obsłużyć przekierowania?",
+      "options": {
+        "A": "Automatycznie",
+        "B": "Ręcznie z walidacją każdego kroku",
+        "C": "Zawsze 302 = OK",
+        "D": "Ignorować status"
+      },
+      "correct": "B",
+      "explanation": "Lab: T6."
+    },
+    {
+      "question": "Dlaczego URL.openStream jest ryzykowny?",
+      "options": {
+        "A": "Obsługuje file:, jar:, ftp: i przekierowania",
+        "B": "Jest wolny",
+        "C": "Nie istnieje",
+        "D": "Nie obsługuje HTTPS"
+      },
+      "correct": "A",
+      "explanation": "Lab: T7."
+    },
+    {
+      "question": "Która kategoria API Top 10 to SSRF?",
+      "options": {
+        "A": "API9",
+        "B": "API1",
+        "C": "API3",
+        "D": "API7"
+      },
+      "correct": "D",
+      "explanation": "2023."
+    },
+    {
+      "question": "Które CWE opisuje SSRF?",
+      "options": {
+        "A": "CWE-79",
+        "B": "CWE-918",
+        "C": "CWE-611",
+        "D": "CWE-352"
+      },
+      "correct": "B",
+      "explanation": "CWE."
+    },
+    {
+      "question": "Gdzie jest SSRF w Top 10:2025?",
+      "options": {
+        "A": "A10",
+        "B": "A05",
+        "C": "A01 Broken Access Control",
+        "D": "Osobna kategoria A10"
+      },
+      "correct": "C",
+      "explanation": "Zmiana 2025."
+    },
+    {
+      "question": "Co daje proxy wyjściowe?",
+      "options": {
+        "A": "Kompresję",
+        "B": "Szyfrowanie bazy",
+        "C": "Szybsze żądania",
+        "D": "Walidację celu po DNS i allow-listę domen w jednym miejscu"
+      },
+      "correct": "D",
+      "explanation": "Egress."
+    },
+    {
+      "question": "Ile żądań odnotował serwer usług?",
+      "options": {
+        "A": "26",
+        "B": "100",
+        "C": "0",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co musi przejść T0?",
+      "options": {
+        "A": "Metadane",
+        "B": "Legalny obrazek partnera",
+        "C": "Panel",
+        "D": "file:"
+      },
+      "correct": "B",
+      "explanation": "Regresja funkcji.",
+      "code": "Zaimplementuj bezpieczny klient pobierający URL i testy odrzucające adresy wewnętrzne (zadanie z planu). Użyj celów z labu jako przypadków testowych."
+    },
+    {
+      "question": "Ile adresów z DNS sprawdzać?",
+      "options": {
+        "A": "Ostatni",
+        "B": "Żaden",
+        "C": "Pierwszy",
+        "D": "Wszystkie"
+      },
+      "correct": "D",
+      "explanation": "Wiele rekordów.",
+      "code": "Zaimplementuj bezpieczny klient pobierający URL i testy odrzucające adresy wewnętrzne (zadanie z planu). Użyj celów z labu jako przypadków testowych."
+    },
+    {
+      "question": "Co zatrzymało T6?",
+      "options": {
+        "A": "Walidacja kroku przekierowania",
+        "B": "Schemat",
+        "C": "Port",
+        "D": "Lista zakazów"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Wyjaśnij, dlaczego lista zakazów przepuściła T4, T5, T6, T7 i T8, i co zatrzymało każdy z nich w wersji z walidacją."
+    },
+    {
+      "question": "Co zatrzymało T7?",
+      "options": {
+        "A": "Egress",
+        "B": "Port",
+        "C": "Allow-lista schematów",
+        "D": "DNS"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Wyjaśnij, dlaczego lista zakazów przepuściła T4, T5, T6, T7 i T8, i co zatrzymało każdy z nich w wersji z walidacją."
+    },
+    {
+      "question": "Co powinno być domyślną regułą egress?",
+      "options": {
+        "A": "Brak reguły",
+        "B": "Zezwolenie",
+        "C": "Odmowa",
+        "D": "Tylko DNS zablokowany"
+      },
+      "correct": "C",
+      "explanation": "Deny by default.",
+      "code": "Zaprojektuj warstwę egress dla aplikacji w Kubernetes w AWS, która musi łączyć się z bazą, kolejką i dwoma API partnerów."
+    },
+    {
+      "question": "Co zamiast roli węzła dla podów?",
+      "options": {
+        "A": "IMDSv1",
+        "B": "Rola root",
+        "C": "Klucze w zmiennych",
+        "D": "IRSA / Pod Identity"
+      },
+      "correct": "D",
+      "explanation": "Najmniejsze uprawnienia.",
+      "code": "Zaprojektuj warstwę egress dla aplikacji w Kubernetes w AWS, która musi łączyć się z bazą, kolejką i dwoma API partnerów."
+    },
+    {
+      "question": "Na czym polega rebinding?",
+      "options": {
+        "A": "Podmiana certyfikatu",
+        "B": "Inny adres przy połączeniu niż przy sprawdzeniu",
+        "C": "Zmiana rejestratora",
+        "D": "Atak DDoS"
+      },
+      "correct": "B",
+      "explanation": "TOCTOU.",
+      "code": "Opisz atak DNS rebinding na wersję „walidacja” z labu i dwie metody obrony."
+    },
+    {
+      "question": "Która obrona usuwa problem?",
+      "options": {
+        "A": "Połączenie z adresem zwalidowanym (pinning) lub proxy",
+        "B": "Dłuższy timeout",
+        "C": "Więcej logów",
+        "D": "Lista zakazów"
+      },
+      "correct": "A",
+      "explanation": "Jeden krok.",
+      "code": "Opisz atak DNS rebinding na wersję „walidacja” z labu i dwie metody obrony."
+    },
+    {
+      "question": "Czy pokazywać klientowi szczegóły błędu połączenia?",
+      "options": {
+        "A": "Tylko port",
+        "B": "Nie — zamienia blind SSRF w skaner",
+        "C": "Tylko adres",
+        "D": "Tak, pełne"
+      },
+      "correct": "B",
+      "explanation": "Ograniczenie.",
+      "code": "Funkcja webhooków: klient rejestruje URL, sklep wysyła POST przy każdym zamówieniu. Zaprojektuj zabezpieczenia SSRF."
+    },
+    {
+      "question": "Kiedy walidować URL webhooka?",
+      "options": {
+        "A": "Raz w roku",
+        "B": "Nigdy",
+        "C": "Tylko przy rejestracji",
+        "D": "Przy rejestracji i przy każdym wywołaniu"
+      },
+      "correct": "D",
+      "explanation": "DNS się zmienia.",
+      "code": "Funkcja webhooków: klient rejestruje URL, sklep wysyła POST przy każdym zamówieniu. Zaprojektuj zabezpieczenia SSRF."
+    },
+    {
+      "question": "Jaki sygnał w logu panelu?",
+      "options": {
+        "A": "Logowanie admina z biura",
+        "B": "Żądanie z przeglądarki",
+        "C": "Żądanie z serwera aplikacji z User-Agent biblioteki HTTP",
+        "D": "Brak żądań"
+      },
+      "correct": "C",
+      "explanation": "Anomalia.",
+      "code": "Na podstawie logu usług z labu (26 żądań) napisz regułę detekcji SSRF po stronie usług wewnętrznych."
+    },
+    {
+      "question": "Jaka metryka AWS pokazuje IMDSv1?",
+      "options": {
+        "A": "MetadataNoToken",
+        "B": "NetworkIn",
+        "C": "StatusCheckFailed",
+        "D": "CPUUtilization"
+      },
+      "correct": "A",
+      "explanation": "CloudWatch.",
+      "code": "Na podstawie logu usług z labu (26 żądań) napisz regułę detekcji SSRF po stronie usług wewnętrznych."
+    },
+    {
+      "question": "Jak Java traktuje ::ffff:169.254.169.254?",
+      "options": {
+        "A": "Jako publiczny IPv6",
+        "B": "Jako Inet4Address 169.254.169.254",
+        "C": "Jako błąd",
+        "D": "Jako loopback"
+      },
+      "correct": "B",
+      "explanation": "Zmapowany.",
+      "code": "Napisz testy jednostkowe funkcji special(InetAddress) dla 12 adresów (6 do odrzucenia, 6 dozwolonych), w tym postaci nietypowych."
+    },
+    {
+      "question": "Który zakres trzeba sprawdzić ręcznie?",
+      "options": {
+        "A": "10.0.0.0/8",
+        "B": "169.254.0.0/16",
+        "C": "127.0.0.0/8",
+        "D": "100.64.0.0/10"
+      },
+      "correct": "D",
+      "explanation": "CGNAT.",
+      "code": "Napisz testy jednostkowe funkcji special(InetAddress) dla 12 adresów (6 do odrzucenia, 6 dozwolonych), w tym postaci nietypowych."
+    },
+    {
+      "question": "Czego egress nie widzi?",
+      "options": {
+        "A": "Połączeń do localhost i plików lokalnych",
+        "B": "Ruchu do internetu",
+        "C": "Ruchu do 10.0.7.20",
+        "D": "Ruchu do metadanych"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Porównaj kolumny „walidacja” i „egress+naiwna” w tabeli labu. Dlaczego potrzebne są obie warstwy?"
+    },
+    {
+      "question": "Przed czym chroni egress, a walidacja może nie?",
+      "options": {
+        "A": "Przed niczym",
+        "B": "Przed file:",
+        "C": "Przed nowym kodem lub biblioteką z naiwnym klientem",
+        "D": "Przed localhost"
+      },
+      "correct": "C",
+      "explanation": "Warstwa niezależna.",
+      "code": "Porównaj kolumny „walidacja” i „egress+naiwna” w tabeli labu. Dlaczego potrzebne są obie warstwy?"
+    },
+    {
+      "question": "Jak bezpiecznie wczytać obrazek z URL?",
+      "options": {
+        "A": "Pobranie przez SafeFetcher do bajtów z limitem",
+        "B": "URL.openStream",
+        "C": "Jsoup",
+        "D": "ImageIO.read(new URL)"
+      },
+      "correct": "A",
+      "explanation": "Jedno miejsce.",
+      "code": "Przejrzyj fragmenty z bloku „Funkcje, które otwierają SSRF” i dla każdego zaproponuj poprawkę."
+    },
+    {
+      "question": "Co z rendererem PDF?",
+      "options": {
+        "A": "Nic",
+        "B": "Blokada zasobów zewnętrznych lub brak sieci",
+        "C": "Tylko HTTP",
+        "D": "Pełny dostęp"
+      },
+      "correct": "B",
+      "explanation": "Renderer.",
+      "code": "Przejrzyj fragmenty z bloku „Funkcje, które otwierają SSRF” i dla każdego zaproponuj poprawkę."
+    },
+    {
+      "question": "Ile przekierowań maksymalnie?",
+      "options": {
+        "A": "Bez limitu",
+        "B": "100",
+        "C": "3, każde walidowane",
+        "D": "0 zawsze"
+      },
+      "correct": "C",
+      "explanation": "Kryterium 3.",
+      "code": "Napisz kryteria odbioru „ochrona przed SSRF” (8 punktów)."
+    },
+    {
+      "question": "Jakie testy w CI?",
+      "options": {
+        "A": "Brak",
+        "B": "Ręczne",
+        "C": "Tylko T0",
+        "D": "Cele T0–T8 z labu"
+      },
+      "correct": "D",
+      "explanation": "Kryterium 8.",
+      "code": "Napisz kryteria odbioru „ochrona przed SSRF” (8 punktów)."
+    }
+  ]
 }
