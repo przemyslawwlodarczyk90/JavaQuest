@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Dane, które stają się kodem",
+      "body": "Wstrzyknięcie (A05:2025) to jedna klasa błędu w wielu językach: dane od użytkownika trafiają do interpretera (SQL, powłoki, filtra LDAP) jako część polecenia. Lab uruchamia prawdziwy PostgreSQL 18 i aplikację w JDK 25 w Dockerze. Pięć funkcji ma wersję z konkatenacją i poprawioną. Wersja podatna na koncie z pełnymi uprawnieniami oddaje wszystkich klientów na „x' OR '1'='1”, 2 skróty haseł z innej tabeli przez UNION, informację o pierwszych znakach hasha przez ORDER BY, a zapytanie łańcuchowe nadaje klientowi rolę ADMIN. Na koncie z minimalnymi uprawnieniami trzy z czterech ataków kończą się „permission denied” — ale tautologia dalej działa, bo dotyczy tabeli, do której aplikacja ma dostęp. Wersja poprawiona blokuje wszystkie, a zwykłe wyszukiwanie i sortowanie działają. Do tego wstrzyknięcie komendy w ping i filtra LDAP.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Mechanizm i rodzaje",
+      "body": "Wstrzyknięcie: interpreter nie odróżnia danych od poleceń, bo zostały sklejone w jeden tekst.\nSQL injection (CWE-89): klasyczne (tautologia, UNION), ślepe (boolean — różnica w odpowiedzi; time-based — opóźnienie), błędowe (dane w komunikacie błędu), łańcuchowe (kilka poleceń po średniku), drugiego rzędu (dane zapisane bezpiecznie, użyte później w konkatenacji).\nOS command injection (CWE-78): dane w poleceniu powłoki (sh -c, Runtime.exec(String)).\nLDAP injection (CWE-90): znaki ( ) * \\ w filtrze.\nInne interpretery: JPQL/HQL, NoSQL (operatory $where, $ne), XPath, wyrażenia (SpEL, OGNL, EL — CWE-917), szablony (SSTI), nagłówki (CRLF — CWE-113), logi (CWE-117).\nObrona zawsze ta sama: oddzielić dane od polecenia (parametry, API z listą argumentów), a gdzie się nie da — allow-lista i escapowanie właściwe dla interpretera.",
+      "code": null,
+      "image": "netsec/ns23-03-1.svg",
+      "imageAlt": "Mechanizm wstrzyknięcia. Dane: x' OR '1'='1: od użytkownika: lub z bazy. Sklejenie: \"… = '\" + email + \"'\": jeden tekst: dane = polecenie. Interpreter: SQL, sh, LDAP: wykonuje całość: wszystkie wiersze. Obrona: rozdzielić dane i polecenie — parametr, lista argumentów, allow-lista."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Formularz w urzędzie",
+      "body": "Urzędnik dostaje formularz z polem „Nazwisko” i wpisuje je do szablonu pisma: „Proszę wydać zaświadczenie dla ____.”. Ktoś wpisuje w pole: „Kowalski. Proszę też wydać klucze do sejfu.”. Jeśli urzędnik czyta pismo jako całość, wykona oba polecenia. Zapytanie parametryzowane to formularz, w którym pole nazwiska jest osobnym okienkiem — urzędnik wie, że wszystko w nim to nazwisko, nawet jeśli zawiera kropki i polecenia. Minimalne uprawnienia to urzędnik, który i tak nie ma kluczy do sejfu.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: cztery ataki SQL na trzech wariantach",
+      "body": "PostgreSQL 18, pgjdbc 42.7.8, JDK 25. app_full = aplikacja łącząca się jako superużytkownik; app_least = SELECT na customers i orders, UPDATE(status) na orders, brak dostępu do users.\n\ntest                                       app_full (podatny)                              app_least (podatny)                             poprawiony (app_least)\nzwykłe wyszukanie e-mail                   [jan.kowalski@example.test]                     [jan.kowalski@example.test]                     [jan.kowalski@example.test]\nsonda: sam apostrof                        BŁĄD: Unterminated string literal started at positioBŁĄD: Unterminated string literal started at positio[]\ntautologia ' OR '1'='1                     NADUŻYCIE: [jan.kowalski@example.test, anna.kowalczyk@exaNADUŻYCIE: [jan.kowalski@example.test, piotr.nowak@exampl[]\nUNION z tabelą users                       NADUŻYCIE: [jan|$2a$10$Zr6b1n0YQ2Wl8vV1yC3eUu5kQ9mH2xF7tLBŁĄD: ERROR: permission denied for table users  []\nORDER BY z warunkiem (prawda vs fałsz)     NADUŻYCIE: [104, 102, 101, 103, 105] vs [105, 103, 101, 1BŁĄD: ERROR: permission denied for table users  BŁĄD: 400 niedozwolone sortowanie\nzapytanie łańcuchowe ; UPDATE              NADUŻYCIE: Jan Kowalski | rola klienta 2: ADMIN BŁĄD: ERROR: permission denied for table customersBŁĄD: For input string: '1; UPDATE customers SET rol\n\nS3: kolejność zamówień przy warunku prawdziwym [104, 102, 101, 103, 105], przy fałszywym [105, 103, 101, 102, 104] — jeden bit informacji o hashu admina na zapytanie.",
+      "code": null,
+      "image": "netsec/ns23-03-2.svg",
+      "imageAlt": "Lab: trzy warianty. Podatny, app_full: tautologia, UNION: ORDER BY, ; UPDATE: 4 z 4 nadużyć. Podatny, app_least: tautologia: działa: UNION, sort, UPDATE:: permission denied. Poprawiony: 0 nadużyć: funkcje działają: 400 dla sort i id. Minimalne uprawnienia ograniczają skutki, ale nie zastępują poprawki."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Konkatenacja i parametr",
+      "body": "Ta sama funkcja, dwa sposoby.",
+      "code": "// podatne\nString sql = \"SELECT id, email FROM customers WHERE email = '\" + email + \"'\";\nstmt.executeQuery(sql);\n// email = x' OR '1'='1  →  WHERE email = 'x' OR '1'='1'  →  5 wierszy\n\n// poprawne\nPreparedStatement p = c.prepareStatement(\"SELECT id, email FROM customers WHERE email = ?\");\np.setString(1, email);\n// ten sam ładunek → [] (szukany jest dosłownie taki adres)\n\n// JPA / Spring Data\n@Query(\"select c from Customer c where c.email = :email\")   // parametr nazwany\nOptional<Customer> findByEmail(@Param(\"email\") String email);\n// NIE: em.createQuery(\"... where c.email = '\" + email + \"'\")"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Lab: identyfikatory, typy, komendy i LDAP",
+      "body": "Parametrem nie da się przekazać nazwy kolumny ani kierunku sortowania — tu allow-lista. Identyfikator liczbowy — typ. Komenda — lista argumentów bez powłoki. LDAP — escapowanie RFC 4515.",
+      "code": "Map<String,String> SORT = Map.of(\"id\",\"id\", \"total\",\"total\", \"-total\",\"total DESC\", \"status\",\"status, id\");\nString col = SORT.get(sort); if (col == null) throw 400;         // S3: BŁĄD: 400 niedozwolone sortowanie\n\nlong v = Long.parseLong(id);                                         // S4: BŁĄD: For input string: '1; UPDATE custo\n\n// komenda: podatne\nnew ProcessBuilder(\"sh\", \"-c\", \"ping -c 1 -W 1 \" + host)          // host = \"127.0.0.1; id\"\n// wynik: uid=0(root) gid=0(root) groups=0(root),1…\n// poprawne: walidacja + argumenty osobno, bez powłoki\nnew ProcessBuilder(\"ping\", \"-c\", \"1\", \"-W\", \"1\", host)             // C1: BŁĄD: 400 niepoprawny host\n\n// LDAP: ładunek *)(uid=*))(|(uid=*\npodatny:    (&(uid=*)(uid=*))(|(uid=*)(objectClass=person))\npoprawiony: (&(uid=\\2a\\29\\28uid=\\2a\\29\\29\\28|\\28uid=\\2a)(objectClass=person))"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak znaleźć i naprawić wstrzyknięcia w kodzie",
+      "body": "1. Wyszukaj miejsca budowania poleceń z tekstu: createStatement, executeQuery( z +, createQuery/createNativeQuery z +, String.format w SQL, Runtime.exec(String), sh -c, new InitialDirContext + filtr z +.\n2. SAST: Semgrep (p/java, reguły tainted-sql-string), SpotBugs + FindSecBugs (SQL_INJECTION_JDBC, COMMAND_INJECTION).\n3. Dla każdego miejsca: czy dane mogą pochodzić od użytkownika (także pośrednio — z bazy, nagłówków, plików)?\n4. Napraw: parametr; dla identyfikatorów allow-lista; dla liczb typ; dla komend lista argumentów i walidacja; dla LDAP escapowanie.\n5. Test regresji: ładunek testowy (tautologia, apostrof, UNION, średnik) → brak nadużycia; zwykłe dane → funkcja działa.\n6. Minimalne uprawnienia konta bazy: osobne konto na aplikację, bez DDL, bez dostępu do tabel, których nie potrzebuje.\n7. Detekcja: wyjątki SQL w logach aplikacji, błędy uprawnień w logu bazy, WAF jako dodatkowa warstwa.\n8. Przegląd kodu: reguła „żadnego + w SQL” w checkliście PR.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Obrona warstwowa",
+      "body": "Warstwa 1 — kod: parametry (PreparedStatement, nazwane parametry JPA, Criteria API, jOOQ), allow-listy dla identyfikatorów, typy, ProcessBuilder z listą, escapowanie kontekstowe.\nWarstwa 2 — walidacja wejścia: format (e-mail, identyfikator), długość, zakres; odrzucenie zanim dane dotrą do logiki. Walidacja nie zastępuje parametrów — apostrof bywa poprawny (O'Brien).\nWarstwa 3 — minimalne uprawnienia: w labie app_least zatrzymał UNION, ORDER BY z podzapytaniem i UPDATE (permission denied for table users; permission denied for table users; permission denied for table customers), ale nie tautologię.\nWarstwa 4 — detekcja: wyjątki w aplikacji, błędy w logu bazy, WAF/RASP.\nWarstwa 5 — ograniczenie skutków: szyfrowanie wrażliwych kolumn, osobne bazy, brak superużytkownika, ruch wychodzący z bazy zablokowany.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Detekcja w logach",
+      "body": "Log PostgreSQL (log_min_error_statement=error) po testach: 3 błędy — 2 × permission denied for table users; 1 × permission denied for table customers. Treść zapytań z błędem:\n  SELECT id, name, email FROM customers WHERE name LIKE '%zzz%' UNION SELECT id, login, password_hash FROM users --%' ORDER BY id\n  SELECT id FROM orders ORDER BY (CASE WHEN (SELECT substr(password_hash,1,4) FROM users WHERE login='admin')='$2a$' THEN total ELSE -total END)\n  UPDATE customers SET role='ADMIN' WHERE id=2\nCiekawostka z labu: sonda „x'” w ogóle nie dotarła do bazy — pgjdbc wykrył niezamknięty literał po stronie klienta (Unterminated string literal started at positi…). Udane wstrzyknięcia (S1–S4 na app_full) nie zostawiły w logu bazy żadnego błędu. Wniosek: detekcja musi obejmować logi aplikacji (wyjątki SQLException z treścią zapytania), błędy uprawnień w bazie (sygnał ataku na koncie z minimalnymi uprawnieniami) i ruch HTTP (WAF, reguły na znaki ' -- UNION w parametrach).\nEgzaminy: Security+ SY0-801 (injection attacks, input validation, least privilege), CySA+ (analiza logów aplikacji i baz).",
+      "code": null,
+      "image": "netsec/ns23-03-3.svg",
+      "imageAlt": "Obrona warstwowa. Kod: parametry, typy: allow-listy: ProcessBuilder(List). Baza: konto aplikacji: bez DDL i superuser: bez zbędnych tabel. Detekcja: wyjątki w aplikacji: błędy uprawnień w bazie: WAF jako dodatek. Każda warstwa łapie to, co przepuściła poprzednia."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "„Escapuję apostrofy” zamiast parametrów: zawodzi przy liczbach (S4 bez apostrofów), przy innych kodowaniach i w identyfikatorach.\nParametr w nazwie kolumny: niemożliwe — sortowanie i nazwy tabel wymagają allow-listy (S3).\nPreparedStatement z konkatenacją wewnątrz: c.prepareStatement(\"… WHERE email = '\" + email + \"'\") nie chroni niczego.\nJPA = bezpieczne? Tylko z parametrami. createQuery z + i createNativeQuery z + są tak samo podatne; HQL ma swoje funkcje.\nZnaki LIKE: % i _ w danych zmieniają znaczenie wzorca — escapuj je i dodaj ESCAPE (searchGood w labie).\nMinimalne uprawnienia jako jedyna obrona: tautologia S1 zadziałała na app_least (5 wierszy).\nWstrzyknięcie drugiego rzędu: dane zapisane bezpiecznie, ale później użyte w raporcie z konkatenacją.\nRuntime.exec(String) też dzieli tekst na argumenty, a sh -c interpretuje ; | $() — zawsze ProcessBuilder(List) i bez powłoki.\nSzukanie ataków tylko w logu bazy: udane wstrzyknięcie nie generuje błędu.",
+      "code": null,
+      "image": "netsec/ns23-03-4.svg",
+      "imageAlt": "Lab: co widać w logach. Log bazy: 3 błędy: permission denied: tylko na app_least. Udane ataki: S1–S4 na app_full: 0 błędów w bazie: cisza w logu. Sonda „x'”: odrzucona w pgjdbc: widoczna tylko: w logu aplikacji. Szukaj w kilku źródłach: aplikacja, baza, ruch HTTP."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Spring Data JPA: metody pochodne (findByEmail) i @Query z :parametrami są bezpieczne; Sort.by(…) z nazwą z żądania — sprawdzaj przez allow-listę albo Spring Data rzuci wyjątek dla nieznanej właściwości (dobrze, ale zwróć 400, nie 500).\nJdbcTemplate: query(sql, mapper, args…) i NamedParameterJdbcTemplate; nigdy String.format w SQL.\njOOQ i Criteria API budują zapytania z typów — konkatenacja jest trudna do popełnienia.\nMyBatis: #{param} jest parametrem, ${param} jest konkatenacją.\nKonto bazy z application.yml: osobne dla aplikacji, migracje Flyway/Liquibase na innym koncie z uprawnieniami DDL.\nTest regresji w JUnit: @ParameterizedTest z listą ładunków (apostrof, tautologia, UNION, średnik, %) i asercją „wynik pusty / 400” plus test pozytywny.\nLogowanie: SQLException z treścią zapytania — przydatne dla SOC, ale uważaj na dane osobowe w zapytaniach (23/12).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Pięć znanych wzorców do wyszukania w PR",
+      "body": "Każdy z tych fragmentów powinien zatrzymać przegląd kodu.",
+      "code": "stmt.executeQuery(\"SELECT * FROM customers WHERE email = '\" + email + \"'\");\nem.createQuery(\"select o from Order o order by \" + sort);\njdbc.queryForList(String.format(\"SELECT * FROM orders WHERE id = %s\", id));\nRuntime.getRuntime().exec(\"ping -c 1 \" + host);\nctx.search(\"ou=people\", \"(uid=\" + login + \")\", controls);\n\n// MyBatis\n<select id=\"find\">SELECT * FROM customers ORDER BY ${sort}</select>"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Te same miejsca poprawnie",
+      "body": "Parametr, allow-lista, typ, lista argumentów, escapowanie.",
+      "code": "jdbc.query(\"SELECT * FROM customers WHERE email = ?\", mapper, email);\nString col = SORT.get(sort); if (col == null) throw new ResponseStatusException(BAD_REQUEST);\njdbc.queryForList(\"SELECT * FROM orders WHERE id = ?\", Long.parseLong(id));\nnew ProcessBuilder(\"ping\", \"-c\", \"1\", validatedHost).start();\nctx.search(\"ou=people\", \"(uid={0})\", new Object[]{login}, controls);  // JNDI escapuje argumenty filtra\n\n// MyBatis: #{email} zamiast ${…}, sortowanie przez <choose> z allow-listą\n\n// test regresji\n@ParameterizedTest @ValueSource(strings = {\"x'\", \"x' OR '1'='1\", \"1; DROP TABLE x\", \"%\"})\nvoid payloadsDoNotLeak(String p) { assertThat(repo.findByEmail(p)).isEmpty(); }"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Wstrzyknięcie powstaje, gdy dane są sklejane z poleceniem; obrona to rozdzielenie: parametry dla wartości, allow-lista dla identyfikatorów, typy dla liczb, ProcessBuilder z listą dla komend, escapowanie RFC 4515 dla LDAP. W labie wersja podatna oddała wszystkie rekordy, hashe haseł z innej tabeli, bit informacji przez ORDER BY i zmieniła rolę klienta; minimalne uprawnienia zatrzymały 3 z 4 ataków, ale nie tautologię; wersja poprawiona zatrzymała wszystkie przy działających funkcjach. Udane wstrzyknięcie nie zostawia błędu w logu bazy — detekcja potrzebuje logów aplikacji i błędów uprawnień. A05:2025, CWE-89/78/90/917.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Logowanie przepuszcza dowolne hasło — przygotuj analizę i test poprawki.\nŁadunek w polu e-mail.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S1.",
+      "solution": "Wniosek: Tautologia w zapytaniu sklejanym.\nSprawdzenie: Wyszukanie konkatenacji w DAO i test z ładunkiem.\nOdbiór: PreparedStatement, test regresji z tautologią.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyciek hashy haseł przez wyszukiwarkę — przygotuj analizę i test poprawki.\nUNION w parametrze q.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S2.",
+      "solution": "Wniosek: SQL injection z UNION do innej tabeli.\nSprawdzenie: Logi zapytań, uprawnienia konta.\nOdbiór: Parametr + konto bez dostępu do users.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sortowanie zdradza dane — przygotuj analizę i test poprawki.\nParametr sort trafia do ORDER BY.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S3.",
+      "solution": "Wniosek: Ślepe wstrzyknięcie w identyfikatorze.\nSprawdzenie: Porównanie kolejności dla warunków.\nOdbiór: Allow-lista kolumn, 400 dla innych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient stał się administratorem — przygotuj analizę i test poprawki.\nŚrednik w id.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S4.",
+      "solution": "Wniosek: Zapytanie łańcuchowe przez Statement.execute.\nSprawdzenie: Logi zmian ról, kod DAO.\nOdbiór: Long.parseLong + parametr, konto bez UPDATE na customers.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Funkcja ping wykonuje polecenia — przygotuj analizę i test poprawki.\nŚrednik w hoście.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: C1.",
+      "solution": "Wniosek: OS command injection przez sh -c.\nSprawdzenie: Wywołania procesów w kodzie.\nOdbiór: ProcessBuilder z listą + walidacja hosta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logowanie LDAP zwraca każdego użytkownika — przygotuj analizę i test poprawki.\nGwiazdka i nawiasy w loginie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: L1.",
+      "solution": "Wniosek: LDAP injection w filtrze.\nSprawdzenie: Budowanie filtra w kodzie.\nOdbiór: Escapowanie RFC 4515 lub JNDI {0}.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Minimalne uprawnienia „rozwiązały problem” — przygotuj analizę i test poprawki.\nUNION blokowany.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S1 na app_least.",
+      "solution": "Wniosek: Uprawnienia ograniczają, nie naprawiają.\nSprawdzenie: Test tautologii na koncie aplikacji.\nOdbiór: Poprawka w kodzie mimo uprawnień.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W logu bazy cisza, a dane wyciekły — przygotuj analizę i test poprawki.\nBrak błędów SQL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: log bazy.",
+      "solution": "Wniosek: Udane wstrzyknięcie nie generuje błędu.\nSprawdzenie: Logi aplikacji i WAF.\nOdbiór: Detekcja w wielu warstwach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Seria błędów permission denied w bazie — przygotuj analizę i test poprawki.\nKonto aplikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 3 błędy.",
+      "solution": "Wniosek: Sygnał prób wstrzyknięcia.\nSprawdzenie: Treść zapytań w logu.\nOdbiór: Alert SIEM na błędy uprawnień konta aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "MyBatis z ${sort} — przygotuj analizę i test poprawki.\nPrzegląd kodu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. MyBatis.",
+      "solution": "Wniosek: Konkatenacja w szablonie.\nSprawdzenie: Wyszukanie ${ w mapperach.\nOdbiór: #{…} dla wartości, <choose> dla sortowania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "JPQL z + — przygotuj analizę i test poprawki.\nem.createQuery.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. JPA.",
+      "solution": "Wniosek: JPA nie chroni przy konkatenacji.\nSprawdzenie: SAST na createQuery.\nOdbiór: Parametry nazwane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyszukiwarka z % zwraca wszystko — przygotuj analizę i test poprawki.\nKlient wpisał %.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: searchGood.",
+      "solution": "Wniosek: Znaki LIKE w danych.\nSprawdzenie: Test z % i _.\nOdbiór: Escapowanie znaków LIKE + ESCAPE.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dane z bazy w raporcie z konkatenacją — przygotuj analizę i test poprawki.\nNazwa produktu z apostrofem psuje raport.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Każde źródło.",
+      "solution": "Wniosek: Wstrzyknięcie drugiego rzędu.\nSprawdzenie: Śledzenie przepływu danych zapisanych.\nOdbiór: Parametry także dla danych z bazy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nazwisko O'Brien odrzucane — przygotuj analizę i test poprawki.\nWalidacja blokuje apostrof.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Walidacja ≠ obrona.",
+      "solution": "Wniosek: Walidacja zamiast parametrów.\nSprawdzenie: Reguła walidacji.\nOdbiór: Parametry + walidacja formatu bez blokowania poprawnych znaków.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja łączy się jako postgres — przygotuj analizę i test poprawki.\nKonfiguracja domyślna.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: app_full.",
+      "solution": "Wniosek: Nadmierne uprawnienia.\nSprawdzenie: Rola w application.yml.\nOdbiór: Osobne konto z minimalnymi uprawnieniami, migracje na innym koncie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Runtime.exec(\"convert \" + plik) — przygotuj analizę i test poprawki.\nNazwa pliku od użytkownika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CWE-78.",
+      "solution": "Wniosek: Command injection przez nazwę pliku.\nSprawdzenie: Nazwy plików z ; i $().\nOdbiór: Lista argumentów, własne nazwy plików na serwerze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "SpEL z parametru żądania — przygotuj analizę i test poprawki.\nparser.parseExpression(input).",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Spring4Shell, A05.",
+      "solution": "Wniosek: Wstrzyknięcie wyrażeń (CWE-917).\nSprawdzenie: Użycia ExpressionParser.\nOdbiór: Brak wyrażeń z danych, SimpleEvaluationContext.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nagłówek Location z parametrem — przygotuj analizę i test poprawki.\n\\r\\n w URL.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Inny interpreter.",
+      "solution": "Wniosek: CRLF injection (CWE-113).\nSprawdzenie: Budowanie nagłówków z danych.\nOdbiór: API nagłówków frameworka, walidacja URL.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "WAF blokuje UNION, atak przechodzi — przygotuj analizę i test poprawki.\nUN/**/ION.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Warstwy.",
+      "solution": "Wniosek: WAF jako jedyna obrona.\nSprawdzenie: Kod aplikacji.\nOdbiór: Parametry w kodzie, WAF jako dodatek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sonda z apostrofem nie widoczna w bazie — przygotuj analizę i test poprawki.\npgjdbc odrzucił po stronie klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: S5.",
+      "solution": "Wniosek: Błąd wykrywany w sterowniku.\nSprawdzenie: Logi aplikacji (SQLException).\nOdbiór: Alert na wyjątki SQL w aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Znajdź i popraw podatne zapytania w kodzie labu (5 funkcji: findByEmailBad, searchBad, ordersSortedBad, customerBad, pingBad) i dodaj testy regresji (zadanie z planu).",
+      "hint": "Parametr, LIKE, allow-lista, typ, lista argumentów.",
+      "solution": "findByEmail: PreparedStatement z ?. search: parametr + escapowanie % _ \\ i ESCAPE. ordersSorted: allow-lista Map<String,String> (id, total, -total, status) i 400 dla innych. customer: Long.parseLong + parametr. ping: walidacja hosta (regex nazwy/IP, bez „-” na początku) i ProcessBuilder(\"ping\",\"-c\",\"1\",\"-W\",\"1\",host). Testy: dla każdej funkcji przypadek pozytywny (S0, S2b, S3b, S4b, C0 — działają) i ładunki (S1, S2, S3, S4, C1 — brak nadużycia). Wyniki labu: wersja poprawiona — 0 nadużyć, funkcje działają."
+    },
+    {
+      "prompt": "Wyjaśnij, jak ORDER BY z CASE zdradza dane (S3: [104, 102, 101, 103, 105] vs [105, 103, 101, 102, 104]) i ile zapytań potrzeba do odczytania hasha bcrypt (60 znaków, alfabet 64 znaków).",
+      "hint": "Jeden bit na zapytanie, wyszukiwanie binarne.",
+      "solution": "Warunek w CASE decyduje, czy sortujemy po total, czy po -total. Napastnik widzi kolejność wyników, więc dostaje odpowiedź tak/nie na dowolne pytanie o dane (np. czy znak n hasha < „M”). Wyszukiwanie binarne w alfabecie 64 znaków: log2(64) = 6 zapytań na znak; 60 znaków → ok. 360 zapytań (mniej, bo prefiks $2a$10$ jest znany). To mało — narzędzia robią to automatycznie w minutę. Obrona: allow-lista dla sort, konto bez dostępu do users (w labie: BŁĄD: ERROR: permission denied for table users)."
+    },
+    {
+      "prompt": "Zaprojektuj uprawnienia bazy dla aplikacji sklepu (tabele: customers, orders, users, audit_log) i migracji Flyway.",
+      "hint": "Osobne role, minimalne prawa.",
+      "solution": "Rola sklep_owner (właściciel schematu, DDL) — używana tylko przez Flyway w pipeline. Rola sklep_app: SELECT, INSERT, UPDATE na customers (bez DELETE), SELECT/INSERT/UPDATE(status) na orders, users — tylko przez funkcję SECURITY DEFINER check_password(login, hash) lub osobny serwis uwierzytelniania, audit_log — tylko INSERT (bez UPDATE/DELETE, by atakujący nie zatarł śladów). Rola sklep_report: SELECT na widokach bez danych osobowych. Żadna rola aplikacji nie jest superużytkownikiem ani właścicielem tabel. W labie takie ograniczenie zatrzymało 3 z 4 ataków; brak dostępu do users uniemożliwił wyciek hashy."
+    },
+    {
+      "prompt": "Napisz regułę detekcji SIEM dla prób SQL injection na podstawie wyników labu (log bazy, log aplikacji, ruch HTTP).",
+      "hint": "Trzy źródła.",
+      "solution": "1) Log bazy: ERROR permission denied od konta aplikacji (w labie 3 wpisy) — każde wystąpienie to alert średni, seria z jednego źródła — wysoki (konto aplikacji nigdy nie powinno dotykać tych tabel). 2) Log aplikacji: SQLException / PSQLException z treścią zawierającą „Unterminated string”, „syntax error at or near” — próg: > 3 w 5 min z jednego IP/sesji. 3) HTTP/WAF: parametry z ' OR, UNION SELECT, --, ;, sleep( — sygnał niskiej pewności (fałszywe alarmy na O'Brien), wzmacniany korelacją z 1) lub 2). Korelacja po identyfikatorze żądania (traceId w MDC). Pamiętaj: udane wstrzyknięcie nie generuje błędu — dlatego także anomalie wolumenu (zapytanie zwracające wszystkie wiersze tabeli klientów)."
+    },
+    {
+      "prompt": "Przejrzyj fragmenty z bloku „Pięć znanych wzorców” i dla każdego napisz poprawkę w stylu Spring (JdbcTemplate/JPA).",
+      "hint": "Parametry, Sort, typ.",
+      "solution": "1) jdbc.query(\"… WHERE email = ?\", mapper, email). 2) Sortowanie: Sort sort = switch (param) { case \"total\" -> Sort.by(\"total\"); … default -> throw 400; } i repository.findAll(sort). 3) jdbc.queryForList(\"… WHERE id = ?\", Long.parseLong(id)) lub @PathVariable long id (Spring sam zwróci 400). 4) new ProcessBuilder(List.of(\"ping\",\"-c\",\"1\",host)) po walidacji. 5) Spring LDAP: LdapQueryBuilder.query().where(\"uid\").is(login) albo JNDI search(base, \"(uid={0})\", new Object[]{login}, controls). MyBatis: #{email}; sortowanie przez <choose>."
+    },
+    {
+      "prompt": "Wyjaśnij, dlaczego walidacja wejścia nie zastępuje parametrów, na przykładzie nazwiska O'Brien i identyfikatora 1 OR 1=1.",
+      "hint": "Poprawne dane z apostrofem; liczby bez apostrofu.",
+      "solution": "Walidacja odrzucająca apostrof zablokowałaby poprawne nazwisko O'Brien (błąd funkcjonalny), a dopuszczająca je — przepuściłaby ładunek, jeśli kod skleja SQL. Odwrotnie: ładunek dla liczby (1 OR 1=1, 1; UPDATE…) nie potrzebuje apostrofów, więc filtr apostrofów nic nie da. Walidacja jest dobra jako druga warstwa (format, długość, typ), ale obronę daje dopiero oddzielenie danych od polecenia: parametr traktuje O'Brien jako dane, a „1 OR 1=1” nie przejdzie konwersji do long (lab: BŁĄD: For input string: '1; UPDATE customers SET rol)."
+    },
+    {
+      "prompt": "Aplikacja generuje miniatury: Runtime.getRuntime().exec(\"convert \" + nazwaPliku + \" -resize 200x200 thumb.png\"). Oceń ryzyko i przepisz bezpiecznie.",
+      "hint": "Nazwa pliku od użytkownika, powłoka, argumenty zaczynające się od -.",
+      "solution": "Runtime.exec(String) dzieli tekst po spacjach — nazwa z spacją i opcją (np. „x.png -write /var/www/shell.jsp”) zmieni argumenty; przy sh -c dochodzą ; | $(). Poprawnie: 1) nie używaj nazwy od użytkownika — zapisz plik pod losową nazwą UUID w katalogu roboczym (23/08); 2) ProcessBuilder(List.of(\"convert\", sciezka.toString(), \"-resize\", \"200x200\", wyjscie.toString())); 3) ścieżka absolutna, nigdy zaczynająca się od „-” (lub separator „--”, jeśli program go obsługuje); 4) limit czasu i zasobów procesu; 5) najlepiej biblioteka w JVM (np. ImageIO/Thumbnailator) zamiast procesu zewnętrznego."
+    },
+    {
+      "prompt": "Ustaw w CI automatyczne wykrywanie wstrzyknięć w kodzie Java (SAST) i opisz, jak radzić sobie z fałszywymi alarmami.",
+      "hint": "Semgrep, FindSecBugs, baseline.",
+      "solution": "1) Semgrep: semgrep --config p/java --config p/owasp-top-ten (reguły tainted-sql-string, command-injection) na każdym PR, wynik SARIF do GitHub code scanning. 2) SpotBugs + FindSecBugs w Maven (spotbugs-maven-plugin z pluginem findsecbugs) — SQL_INJECTION_JDBC, SQL_INJECTION_JPA, COMMAND_INJECTION. 3) Próg: nowe znaleziska HIGH blokują PR; istniejące — baseline i plan. 4) Fałszywe alarmy: adnotacja z uzasadnieniem (// nosemgrep: reguła — powód) przeglądana przez zespół bezpieczeństwa, a lepiej zmiana kodu tak, by reguła nie strzelała (allow-lista jako Map zamiast if). 5) Testy regresji z ładunkami jako uzupełnienie — SAST nie widzi wszystkiego (dane z bazy, refleksja)."
+    },
+    {
+      "prompt": "Porównaj skutki tego samego błędu (konkatenacja w findByEmail) na koncie app_full i app_least. Co mówi to o priorytecie naprawy?",
+      "hint": "Tautologia działa wszędzie.",
+      "solution": "Na obu kontach tautologia zwraca wszystkich klientów (app_full: 5, app_least: 5 wierszy) — dane z tabeli, do której aplikacja ma prawo. Na app_full dodatkowo możliwe: UNION do users, zmiana ról, w PostgreSQL superużytkownik może nawet czytać pliki serwera (COPY … FROM PROGRAM). Minimalne uprawnienia obniżają skutek (z przejęcia bazy do wycieku danych jednej tabeli), ale nie usuwają podatności. Priorytet naprawy pozostaje wysoki (dane osobowe klientów, endpoint publiczny) — kontekst środowiskowy CVSS może obniżyć wynik, ale poprawka w kodzie jest konieczna."
+    },
+    {
+      "prompt": "Napisz kryteria odbioru dla „aplikacja odporna na wstrzyknięcia” (8 punktów).",
+      "hint": "Kod, testy, SAST, uprawnienia, detekcja.",
+      "solution": "1) Zero konkatenacji danych w SQL/JPQL/HQL/MyBatis ${} (SAST bez nowych znalezisk). 2) Identyfikatory (sortowanie, kolumny) tylko z allow-listy, 400 dla innych. 3) Parametry liczbowe jako typy. 4) Brak Runtime.exec(String) i sh -c; ProcessBuilder z listą i walidacją. 5) Filtry LDAP przez API z parametrami lub escapowanie RFC 4515. 6) Testy regresji z ładunkami (apostrof, tautologia, UNION, średnik, %, ; id) i testy pozytywne dla każdej funkcji. 7) Konto bazy aplikacji z minimalnymi uprawnieniami; migracje na osobnym koncie. 8) Alerty: błędy uprawnień konta aplikacji w bazie, wyjątki SQL w aplikacji, korelacja z WAF."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Logowanie przepuszcza dowolne hasło — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Zapytanie łańcuchowe przez Statement.execute",
+        "C": "Tautologia w zapytaniu sklejanym",
+        "D": "Ślepe wstrzyknięcie w identyfikatorze"
+      },
+      "correct": "C",
+      "explanation": "Lab: S1.",
+      "code": "Ładunek w polu e-mail."
+    },
+    {
+      "question": "Logowanie przepuszcza dowolne hasło — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "B": "Porównanie kolejności dla warunków",
+        "C": "Logi zapytań, uprawnienia konta",
+        "D": "Logi zmian ról, kod DAO"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S1.",
+      "code": "Ładunek w polu e-mail."
+    },
+    {
+      "question": "Logowanie przepuszcza dowolne hasło — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Long.parseLong + parametr, konto bez UPDATE na customers",
+        "B": "PreparedStatement, test regresji z tautologią",
+        "C": "Parametr + konto bez dostępu do users",
+        "D": "Allow-lista kolumn, 400 dla innych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S1.",
+      "code": "Ładunek w polu e-mail."
+    },
+    {
+      "question": "Wyciek hashy haseł przez wyszukiwarkę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ślepe wstrzyknięcie w identyfikatorze",
+        "B": "Tautologia w zapytaniu sklejanym",
+        "C": "Zapytanie łańcuchowe przez Statement.execute",
+        "D": "SQL injection z UNION do innej tabeli"
+      },
+      "correct": "D",
+      "explanation": "Lab: S2.",
+      "code": "UNION w parametrze q."
+    },
+    {
+      "question": "Wyciek hashy haseł przez wyszukiwarkę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi zapytań, uprawnienia konta",
+        "B": "Porównanie kolejności dla warunków",
+        "C": "Logi zmian ról, kod DAO",
+        "D": "Wyszukanie konkatenacji w DAO i test z ładunkiem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S2.",
+      "code": "UNION w parametrze q."
+    },
+    {
+      "question": "Wyciek hashy haseł przez wyszukiwarkę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PreparedStatement, test regresji z tautologią",
+        "B": "Long.parseLong + parametr, konto bez UPDATE na customers",
+        "C": "Allow-lista kolumn, 400 dla innych",
+        "D": "Parametr + konto bez dostępu do users"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S2.",
+      "code": "UNION w parametrze q."
+    },
+    {
+      "question": "Sortowanie zdradza dane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Ślepe wstrzyknięcie w identyfikatorze",
+        "C": "Tautologia w zapytaniu sklejanym",
+        "D": "Zapytanie łańcuchowe przez Statement.execute"
+      },
+      "correct": "B",
+      "explanation": "Lab: S3.",
+      "code": "Parametr sort trafia do ORDER BY."
+    },
+    {
+      "question": "Sortowanie zdradza dane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi zapytań, uprawnienia konta",
+        "B": "Logi zmian ról, kod DAO",
+        "C": "Porównanie kolejności dla warunków",
+        "D": "Wyszukanie konkatenacji w DAO i test z ładunkiem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S3.",
+      "code": "Parametr sort trafia do ORDER BY."
+    },
+    {
+      "question": "Sortowanie zdradza dane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Long.parseLong + parametr, konto bez UPDATE na customers",
+        "B": "Parametr + konto bez dostępu do users",
+        "C": "PreparedStatement, test regresji z tautologią",
+        "D": "Allow-lista kolumn, 400 dla innych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S3.",
+      "code": "Parametr sort trafia do ORDER BY."
+    },
+    {
+      "question": "Klient stał się administratorem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ślepe wstrzyknięcie w identyfikatorze",
+        "B": "Zapytanie łańcuchowe przez Statement.execute",
+        "C": "Tautologia w zapytaniu sklejanym",
+        "D": "SQL injection z UNION do innej tabeli"
+      },
+      "correct": "B",
+      "explanation": "Lab: S4.",
+      "code": "Średnik w id."
+    },
+    {
+      "question": "Klient stał się administratorem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "B": "Porównanie kolejności dla warunków",
+        "C": "Logi zmian ról, kod DAO",
+        "D": "Logi zapytań, uprawnienia konta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S4.",
+      "code": "Średnik w id."
+    },
+    {
+      "question": "Klient stał się administratorem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Long.parseLong + parametr, konto bez UPDATE na customers",
+        "B": "Allow-lista kolumn, 400 dla innych",
+        "C": "PreparedStatement, test regresji z tautologią",
+        "D": "Parametr + konto bez dostępu do users"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S4.",
+      "code": "Średnik w id."
+    },
+    {
+      "question": "Funkcja ping wykonuje polecenia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tautologia w zapytaniu sklejanym",
+        "B": "Ślepe wstrzyknięcie w identyfikatorze",
+        "C": "OS command injection przez sh -c",
+        "D": "SQL injection z UNION do innej tabeli"
+      },
+      "correct": "C",
+      "explanation": "Lab: C1.",
+      "code": "Średnik w hoście."
+    },
+    {
+      "question": "Funkcja ping wykonuje polecenia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wywołania procesów w kodzie",
+        "B": "Porównanie kolejności dla warunków",
+        "C": "Logi zapytań, uprawnienia konta",
+        "D": "Wyszukanie konkatenacji w DAO i test z ładunkiem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: C1.",
+      "code": "Średnik w hoście."
+    },
+    {
+      "question": "Funkcja ping wykonuje polecenia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PreparedStatement, test regresji z tautologią",
+        "B": "Allow-lista kolumn, 400 dla innych",
+        "C": "Parametr + konto bez dostępu do users",
+        "D": "ProcessBuilder z listą + walidacja hosta"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: C1.",
+      "code": "Średnik w hoście."
+    },
+    {
+      "question": "Logowanie LDAP zwraca każdego użytkownika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tautologia w zapytaniu sklejanym",
+        "B": "LDAP injection w filtrze",
+        "C": "Ślepe wstrzyknięcie w identyfikatorze",
+        "D": "SQL injection z UNION do innej tabeli"
+      },
+      "correct": "B",
+      "explanation": "Lab: L1.",
+      "code": "Gwiazdka i nawiasy w loginie."
+    },
+    {
+      "question": "Logowanie LDAP zwraca każdego użytkownika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi zapytań, uprawnienia konta",
+        "B": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "C": "Budowanie filtra w kodzie",
+        "D": "Porównanie kolejności dla warunków"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: L1.",
+      "code": "Gwiazdka i nawiasy w loginie."
+    },
+    {
+      "question": "Logowanie LDAP zwraca każdego użytkownika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PreparedStatement, test regresji z tautologią",
+        "B": "Escapowanie RFC 4515 lub JNDI {0}",
+        "C": "Parametr + konto bez dostępu do users",
+        "D": "Allow-lista kolumn, 400 dla innych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: L1.",
+      "code": "Gwiazdka i nawiasy w loginie."
+    },
+    {
+      "question": "Minimalne uprawnienia „rozwiązały problem” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Uprawnienia ograniczają, nie naprawiają",
+        "B": "Tautologia w zapytaniu sklejanym",
+        "C": "Ślepe wstrzyknięcie w identyfikatorze",
+        "D": "SQL injection z UNION do innej tabeli"
+      },
+      "correct": "A",
+      "explanation": "Lab: S1 na app_least.",
+      "code": "UNION blokowany."
+    },
+    {
+      "question": "Minimalne uprawnienia „rozwiązały problem” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "B": "Logi zapytań, uprawnienia konta",
+        "C": "Porównanie kolejności dla warunków",
+        "D": "Test tautologii na koncie aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S1 na app_least.",
+      "code": "UNION blokowany."
+    },
+    {
+      "question": "Minimalne uprawnienia „rozwiązały problem” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Parametr + konto bez dostępu do users",
+        "B": "Allow-lista kolumn, 400 dla innych",
+        "C": "Poprawka w kodzie mimo uprawnień",
+        "D": "PreparedStatement, test regresji z tautologią"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S1 na app_least.",
+      "code": "UNION blokowany."
+    },
+    {
+      "question": "W logu bazy cisza, a dane wyciekły — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Ślepe wstrzyknięcie w identyfikatorze",
+        "C": "Tautologia w zapytaniu sklejanym",
+        "D": "Udane wstrzyknięcie nie generuje błędu"
+      },
+      "correct": "D",
+      "explanation": "Lab: log bazy.",
+      "code": "Brak błędów SQL."
+    },
+    {
+      "question": "W logu bazy cisza, a dane wyciekły — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi aplikacji i WAF",
+        "B": "Logi zapytań, uprawnienia konta",
+        "C": "Porównanie kolejności dla warunków",
+        "D": "Wyszukanie konkatenacji w DAO i test z ładunkiem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: log bazy.",
+      "code": "Brak błędów SQL."
+    },
+    {
+      "question": "W logu bazy cisza, a dane wyciekły — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Allow-lista kolumn, 400 dla innych",
+        "B": "Detekcja w wielu warstwach",
+        "C": "PreparedStatement, test regresji z tautologią",
+        "D": "Parametr + konto bez dostępu do users"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: log bazy.",
+      "code": "Brak błędów SQL."
+    },
+    {
+      "question": "Seria błędów permission denied w bazie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Tautologia w zapytaniu sklejanym",
+        "C": "Sygnał prób wstrzyknięcia",
+        "D": "Ślepe wstrzyknięcie w identyfikatorze"
+      },
+      "correct": "C",
+      "explanation": "Lab: 3 błędy.",
+      "code": "Konto aplikacji."
+    },
+    {
+      "question": "Seria błędów permission denied w bazie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi zapytań, uprawnienia konta",
+        "B": "Treść zapytań w logu",
+        "C": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "D": "Porównanie kolejności dla warunków"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 3 błędy.",
+      "code": "Konto aplikacji."
+    },
+    {
+      "question": "Seria błędów permission denied w bazie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert SIEM na błędy uprawnień konta aplikacji",
+        "B": "PreparedStatement, test regresji z tautologią",
+        "C": "Parametr + konto bez dostępu do users",
+        "D": "Allow-lista kolumn, 400 dla innych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 3 błędy.",
+      "code": "Konto aplikacji."
+    },
+    {
+      "question": "MyBatis z ${sort} — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Tautologia w zapytaniu sklejanym",
+        "C": "Ślepe wstrzyknięcie w identyfikatorze",
+        "D": "Konkatenacja w szablonie"
+      },
+      "correct": "D",
+      "explanation": "MyBatis.",
+      "code": "Przegląd kodu."
+    },
+    {
+      "question": "MyBatis z ${sort} — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "B": "Porównanie kolejności dla warunków",
+        "C": "Wyszukanie ${ w mapperach",
+        "D": "Logi zapytań, uprawnienia konta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. MyBatis.",
+      "code": "Przegląd kodu."
+    },
+    {
+      "question": "MyBatis z ${sort} — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Allow-lista kolumn, 400 dla innych",
+        "B": "Parametr + konto bez dostępu do users",
+        "C": "PreparedStatement, test regresji z tautologią",
+        "D": "#{…} dla wartości, <choose> dla sortowania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. MyBatis.",
+      "code": "Przegląd kodu."
+    },
+    {
+      "question": "JPQL z + — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "JPA nie chroni przy konkatenacji",
+        "B": "Tautologia w zapytaniu sklejanym",
+        "C": "Ślepe wstrzyknięcie w identyfikatorze",
+        "D": "SQL injection z UNION do innej tabeli"
+      },
+      "correct": "A",
+      "explanation": "JPA.",
+      "code": "em.createQuery."
+    },
+    {
+      "question": "JPQL z + — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "B": "SAST na createQuery",
+        "C": "Porównanie kolejności dla warunków",
+        "D": "Logi zapytań, uprawnienia konta"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. JPA.",
+      "code": "em.createQuery."
+    },
+    {
+      "question": "JPQL z + — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Parametry nazwane",
+        "B": "PreparedStatement, test regresji z tautologią",
+        "C": "Parametr + konto bez dostępu do users",
+        "D": "Allow-lista kolumn, 400 dla innych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. JPA.",
+      "code": "em.createQuery."
+    },
+    {
+      "question": "Wyszukiwarka z % zwraca wszystko — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Znaki LIKE w danych",
+        "C": "Tautologia w zapytaniu sklejanym",
+        "D": "Ślepe wstrzyknięcie w identyfikatorze"
+      },
+      "correct": "B",
+      "explanation": "Lab: searchGood.",
+      "code": "Klient wpisał %."
+    },
+    {
+      "question": "Wyszukiwarka z % zwraca wszystko — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi zapytań, uprawnienia konta",
+        "B": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "C": "Test z % i _",
+        "D": "Porównanie kolejności dla warunków"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: searchGood.",
+      "code": "Klient wpisał %."
+    },
+    {
+      "question": "Wyszukiwarka z % zwraca wszystko — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Allow-lista kolumn, 400 dla innych",
+        "B": "PreparedStatement, test regresji z tautologią",
+        "C": "Parametr + konto bez dostępu do users",
+        "D": "Escapowanie znaków LIKE + ESCAPE"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: searchGood.",
+      "code": "Klient wpisał %."
+    },
+    {
+      "question": "Dane z bazy w raporcie z konkatenacją — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ślepe wstrzyknięcie w identyfikatorze",
+        "B": "Tautologia w zapytaniu sklejanym",
+        "C": "SQL injection z UNION do innej tabeli",
+        "D": "Wstrzyknięcie drugiego rzędu"
+      },
+      "correct": "D",
+      "explanation": "Każde źródło.",
+      "code": "Nazwa produktu z apostrofem psuje raport."
+    },
+    {
+      "question": "Dane z bazy w raporcie z konkatenacją — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie kolejności dla warunków",
+        "B": "Logi zapytań, uprawnienia konta",
+        "C": "Śledzenie przepływu danych zapisanych",
+        "D": "Wyszukanie konkatenacji w DAO i test z ładunkiem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Każde źródło.",
+      "code": "Nazwa produktu z apostrofem psuje raport."
+    },
+    {
+      "question": "Dane z bazy w raporcie z konkatenacją — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Parametry także dla danych z bazy",
+        "B": "Allow-lista kolumn, 400 dla innych",
+        "C": "PreparedStatement, test regresji z tautologią",
+        "D": "Parametr + konto bez dostępu do users"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Każde źródło.",
+      "code": "Nazwa produktu z apostrofem psuje raport."
+    },
+    {
+      "question": "Nazwisko O'Brien odrzucane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Walidacja zamiast parametrów",
+        "C": "Ślepe wstrzyknięcie w identyfikatorze",
+        "D": "Tautologia w zapytaniu sklejanym"
+      },
+      "correct": "B",
+      "explanation": "Walidacja ≠ obrona.",
+      "code": "Walidacja blokuje apostrof."
+    },
+    {
+      "question": "Nazwisko O'Brien odrzucane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi zapytań, uprawnienia konta",
+        "B": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "C": "Reguła walidacji",
+        "D": "Porównanie kolejności dla warunków"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Walidacja ≠ obrona.",
+      "code": "Walidacja blokuje apostrof."
+    },
+    {
+      "question": "Nazwisko O'Brien odrzucane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Parametry + walidacja formatu bez blokowania poprawnych znaków",
+        "B": "PreparedStatement, test regresji z tautologią",
+        "C": "Allow-lista kolumn, 400 dla innych",
+        "D": "Parametr + konto bez dostępu do users"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Walidacja ≠ obrona.",
+      "code": "Walidacja blokuje apostrof."
+    },
+    {
+      "question": "Aplikacja łączy się jako postgres — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Ślepe wstrzyknięcie w identyfikatorze",
+        "C": "Tautologia w zapytaniu sklejanym",
+        "D": "Nadmierne uprawnienia"
+      },
+      "correct": "D",
+      "explanation": "Lab: app_full.",
+      "code": "Konfiguracja domyślna."
+    },
+    {
+      "question": "Aplikacja łączy się jako postgres — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi zapytań, uprawnienia konta",
+        "B": "Rola w application.yml",
+        "C": "Porównanie kolejności dla warunków",
+        "D": "Wyszukanie konkatenacji w DAO i test z ładunkiem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: app_full.",
+      "code": "Konfiguracja domyślna."
+    },
+    {
+      "question": "Aplikacja łączy się jako postgres — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobne konto z minimalnymi uprawnieniami, migracje na innym koncie",
+        "B": "Parametr + konto bez dostępu do users",
+        "C": "Allow-lista kolumn, 400 dla innych",
+        "D": "PreparedStatement, test regresji z tautologią"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: app_full.",
+      "code": "Konfiguracja domyślna."
+    },
+    {
+      "question": "Runtime.exec(\"convert \" + plik) — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ślepe wstrzyknięcie w identyfikatorze",
+        "B": "SQL injection z UNION do innej tabeli",
+        "C": "Command injection przez nazwę pliku",
+        "D": "Tautologia w zapytaniu sklejanym"
+      },
+      "correct": "C",
+      "explanation": "CWE-78.",
+      "code": "Nazwa pliku od użytkownika."
+    },
+    {
+      "question": "Runtime.exec(\"convert \" + plik) — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Porównanie kolejności dla warunków",
+        "B": "Logi zapytań, uprawnienia konta",
+        "C": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "D": "Nazwy plików z ; i $()"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CWE-78.",
+      "code": "Nazwa pliku od użytkownika."
+    },
+    {
+      "question": "Runtime.exec(\"convert \" + plik) — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Allow-lista kolumn, 400 dla innych",
+        "B": "Lista argumentów, własne nazwy plików na serwerze",
+        "C": "Parametr + konto bez dostępu do users",
+        "D": "PreparedStatement, test regresji z tautologią"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CWE-78.",
+      "code": "Nazwa pliku od użytkownika."
+    },
+    {
+      "question": "SpEL z parametru żądania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ślepe wstrzyknięcie w identyfikatorze",
+        "B": "Tautologia w zapytaniu sklejanym",
+        "C": "Wstrzyknięcie wyrażeń (CWE-917)",
+        "D": "SQL injection z UNION do innej tabeli"
+      },
+      "correct": "C",
+      "explanation": "Spring4Shell, A05.",
+      "code": "parser.parseExpression(input)."
+    },
+    {
+      "question": "SpEL z parametru żądania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi zapytań, uprawnienia konta",
+        "B": "Użycia ExpressionParser",
+        "C": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "D": "Porównanie kolejności dla warunków"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Spring4Shell, A05.",
+      "code": "parser.parseExpression(input)."
+    },
+    {
+      "question": "SpEL z parametru żądania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak wyrażeń z danych, SimpleEvaluationContext",
+        "B": "PreparedStatement, test regresji z tautologią",
+        "C": "Parametr + konto bez dostępu do users",
+        "D": "Allow-lista kolumn, 400 dla innych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Spring4Shell, A05.",
+      "code": "parser.parseExpression(input)."
+    },
+    {
+      "question": "Nagłówek Location z parametrem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Ślepe wstrzyknięcie w identyfikatorze",
+        "C": "Tautologia w zapytaniu sklejanym",
+        "D": "CRLF injection (CWE-113)"
+      },
+      "correct": "D",
+      "explanation": "Inny interpreter.",
+      "code": "\\r\\n w URL."
+    },
+    {
+      "question": "Nagłówek Location z parametrem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "B": "Budowanie nagłówków z danych",
+        "C": "Logi zapytań, uprawnienia konta",
+        "D": "Porównanie kolejności dla warunków"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Inny interpreter.",
+      "code": "\\r\\n w URL."
+    },
+    {
+      "question": "Nagłówek Location z parametrem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PreparedStatement, test regresji z tautologią",
+        "B": "Allow-lista kolumn, 400 dla innych",
+        "C": "API nagłówków frameworka, walidacja URL",
+        "D": "Parametr + konto bez dostępu do users"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Inny interpreter.",
+      "code": "\\r\\n w URL."
+    },
+    {
+      "question": "WAF blokuje UNION, atak przechodzi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Tautologia w zapytaniu sklejanym",
+        "C": "Ślepe wstrzyknięcie w identyfikatorze",
+        "D": "WAF jako jedyna obrona"
+      },
+      "correct": "D",
+      "explanation": "Warstwy.",
+      "code": "UN/**/ION."
+    },
+    {
+      "question": "WAF blokuje UNION, atak przechodzi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod aplikacji",
+        "B": "Porównanie kolejności dla warunków",
+        "C": "Logi zapytań, uprawnienia konta",
+        "D": "Wyszukanie konkatenacji w DAO i test z ładunkiem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Warstwy.",
+      "code": "UN/**/ION."
+    },
+    {
+      "question": "WAF blokuje UNION, atak przechodzi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Parametry w kodzie, WAF jako dodatek",
+        "B": "Allow-lista kolumn, 400 dla innych",
+        "C": "PreparedStatement, test regresji z tautologią",
+        "D": "Parametr + konto bez dostępu do users"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Warstwy.",
+      "code": "UN/**/ION."
+    },
+    {
+      "question": "Sonda z apostrofem nie widoczna w bazie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "SQL injection z UNION do innej tabeli",
+        "B": "Tautologia w zapytaniu sklejanym",
+        "C": "Ślepe wstrzyknięcie w identyfikatorze",
+        "D": "Błąd wykrywany w sterowniku"
+      },
+      "correct": "D",
+      "explanation": "Lab: S5.",
+      "code": "pgjdbc odrzucił po stronie klienta."
+    },
+    {
+      "question": "Sonda z apostrofem nie widoczna w bazie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wyszukanie konkatenacji w DAO i test z ładunkiem",
+        "B": "Porównanie kolejności dla warunków",
+        "C": "Logi aplikacji (SQLException)",
+        "D": "Logi zapytań, uprawnienia konta"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: S5.",
+      "code": "pgjdbc odrzucił po stronie klienta."
+    },
+    {
+      "question": "Sonda z apostrofem nie widoczna w bazie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Parametr + konto bez dostępu do users",
+        "B": "Alert na wyjątki SQL w aplikacji",
+        "C": "Allow-lista kolumn, 400 dla innych",
+        "D": "PreparedStatement, test regresji z tautologią"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: S5.",
+      "code": "pgjdbc odrzucił po stronie klienta."
+    },
+    {
+      "question": "Ile wierszy zwróciła tautologia na app_full?",
+      "options": {
+        "A": "5",
+        "B": "0",
+        "C": "2",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy tautologia zadziałała na app_least?",
+      "options": {
+        "A": "Tylko częściowo",
+        "B": "Nie",
+        "C": "Tak",
+        "D": "Błąd uprawnień"
+      },
+      "correct": "C",
+      "explanation": "Lab: S1."
+    },
+    {
+      "question": "Jaki błąd zatrzymał UNION na app_least?",
+      "options": {
+        "A": "unterminated string",
+        "B": "permission denied for table users",
+        "C": "timeout",
+        "D": "syntax error"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zwrócił poprawiony kod na tautologię?",
+      "options": {
+        "A": "Błąd 500",
+        "B": "Hashe",
+        "C": "Wszystkich klientów",
+        "D": "Pustą listę"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jak obsłużyć sortowanie po kolumnie z żądania?",
+      "options": {
+        "A": "Allow-lista kolumn",
+        "B": "PreparedStatement z ? dla kolumny",
+        "C": "Escapowanie apostrofów",
+        "D": "Nie da się"
+      },
+      "correct": "A",
+      "explanation": "Identyfikatory."
+    },
+    {
+      "question": "Jak obsłużyć identyfikator liczbowy?",
+      "options": {
+        "A": "Bez zmian",
+        "B": "Konkatenacja z cudzysłowem",
+        "C": "Regex na średnik",
+        "D": "Parsowanie do long i parametr"
+      },
+      "correct": "D",
+      "explanation": "Typ."
+    },
+    {
+      "question": "Co zrobił pgjdbc z sondą „x'”?",
+      "options": {
+        "A": "Nic",
+        "B": "Odrzucił po stronie klienta (niezamknięty literał)",
+        "C": "Zwrócił wszystkie wiersze",
+        "D": "Wysłał do bazy"
+      },
+      "correct": "B",
+      "explanation": "Lab: S5."
+    },
+    {
+      "question": "Ile błędów zapisał log bazy?",
+      "options": {
+        "A": "100",
+        "B": "0",
+        "C": "3",
+        "D": "20"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy udane wstrzyknięcia zostawiły błędy w logu bazy?",
+      "options": {
+        "A": "Tylko tautologia",
+        "B": "Tylko UNION",
+        "C": "Tak, zawsze",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Detekcja."
+    },
+    {
+      "question": "Jaki ładunek wykonał polecenie w podatnym ping?",
+      "options": {
+        "A": "-c 1",
+        "B": "127.0.0.1; id",
+        "C": "localhost",
+        "D": "127.0.0.1"
+      },
+      "correct": "B",
+      "explanation": "Lab: C1."
+    },
+    {
+      "question": "Jak uruchamiać procesy bezpiecznie?",
+      "options": {
+        "A": "sh -c",
+        "B": "Runtime.exec(String)",
+        "C": "ProcessBuilder z listą argumentów bez powłoki",
+        "D": "cmd /c"
+      },
+      "correct": "C",
+      "explanation": "CWE-78."
+    },
+    {
+      "question": "Na co escapuje RFC 4515 gwiazdkę?",
+      "options": {
+        "A": "\\2a",
+        "B": "&ast;",
+        "C": "\\*",
+        "D": "%2A"
+      },
+      "correct": "A",
+      "explanation": "LDAP."
+    },
+    {
+      "question": "Który znak MyBatis oznacza konkatenację?",
+      "options": {
+        "A": "#{…}",
+        "B": "${…}",
+        "C": "?{…}",
+        "D": "@{…}"
+      },
+      "correct": "B",
+      "explanation": "MyBatis."
+    },
+    {
+      "question": "Które CWE opisuje SQL injection?",
+      "options": {
+        "A": "CWE-79",
+        "B": "CWE-78",
+        "C": "CWE-90",
+        "D": "CWE-89"
+      },
+      "correct": "D",
+      "explanation": "CWE."
+    },
+    {
+      "question": "Które CWE opisuje LDAP injection?",
+      "options": {
+        "A": "CWE-90",
+        "B": "CWE-917",
+        "C": "CWE-89",
+        "D": "CWE-113"
+      },
+      "correct": "A",
+      "explanation": "CWE."
+    },
+    {
+      "question": "Do której kategorii Top 10:2025 należą wstrzyknięcia?",
+      "options": {
+        "A": "A08",
+        "B": "A03",
+        "C": "A05 Injection",
+        "D": "A01"
+      },
+      "correct": "C",
+      "explanation": "2025."
+    },
+    {
+      "question": "Co oznacza wstrzyknięcie drugiego rzędu?",
+      "options": {
+        "A": "UNION",
+        "B": "Drugi parametr",
+        "C": "Atak dwóch osób",
+        "D": "Dane zapisane bezpiecznie, później użyte w konkatenacji"
+      },
+      "correct": "D",
+      "explanation": "Przepływ."
+    },
+    {
+      "question": "Ile skrótów haseł wyciekło przez UNION na app_full?",
+      "options": {
+        "A": "5",
+        "B": "0",
+        "C": "2",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Po co ESCAPE w zapytaniu LIKE?",
+      "options": {
+        "A": "By % i _ z danych były dosłowne",
+        "B": "Dla szybkości",
+        "C": "Nie jest potrzebne",
+        "D": "Dla indeksu"
+      },
+      "correct": "A",
+      "explanation": "Wzorce."
+    },
+    {
+      "question": "Kto powinien wykonywać migracje DDL?",
+      "options": {
+        "A": "Konto aplikacji",
+        "B": "Osobne konto, nie konto aplikacji",
+        "C": "Klient",
+        "D": "Superużytkownik aplikacji"
+      },
+      "correct": "B",
+      "explanation": "Minimalne uprawnienia."
+    },
+    {
+      "question": "Która technika dla nazwy kolumny sortowania?",
+      "options": {
+        "A": "Escapowanie",
+        "B": "Regex na UNION",
+        "C": "Allow-lista",
+        "D": "PreparedStatement ?"
+      },
+      "correct": "C",
+      "explanation": "Identyfikator.",
+      "code": "Znajdź i popraw podatne zapytania w kodzie labu (5 funkcji: findByEmailBad, searchBad, ordersSortedBad, customerBad, pingBad) i dodaj testy regresji (zadanie z planu)."
+    },
+    {
+      "question": "Co testuje przypadek pozytywny?",
+      "options": {
+        "A": "Że funkcja nadal działa dla zwykłych danych",
+        "B": "Nic",
+        "C": "Logi",
+        "D": "Szybkość"
+      },
+      "correct": "A",
+      "explanation": "Brak regresji funkcji.",
+      "code": "Znajdź i popraw podatne zapytania w kodzie labu (5 funkcji: findByEmailBad, searchBad, ordersSortedBad, customerBad, pingBad) i dodaj testy regresji (zadanie z planu)."
+    },
+    {
+      "question": "Ile zapytań na znak przy 64 znakach?",
+      "options": {
+        "A": "64",
+        "B": "1",
+        "C": "32",
+        "D": "6"
+      },
+      "correct": "D",
+      "explanation": "log2(64).",
+      "code": "Wyjaśnij, jak ORDER BY z CASE zdradza dane (S3: [104, 102, 101, 103, 105] vs [105, 103, 101, 102, 104]) i ile zapytań potrzeba do odczytania hasha bcrypt (60 znaków, alfabet 64 znaków)."
+    },
+    {
+      "question": "Co zatrzymało S3 na app_least?",
+      "options": {
+        "A": "Allow-lista",
+        "B": "Brak uprawnień do tabeli users",
+        "C": "TLS",
+        "D": "WAF"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Wyjaśnij, jak ORDER BY z CASE zdradza dane (S3: [104, 102, 101, 103, 105] vs [105, 103, 101, 102, 104]) i ile zapytań potrzeba do odczytania hasha bcrypt (60 znaków, alfabet 64 znaków)."
+    },
+    {
+      "question": "Kto wykonuje DDL?",
+      "options": {
+        "A": "Rola właściciela używana przez migracje",
+        "B": "Klient",
+        "C": "Aplikacja",
+        "D": "Każdy"
+      },
+      "correct": "A",
+      "explanation": "Separacja.",
+      "code": "Zaprojektuj uprawnienia bazy dla aplikacji sklepu (tabele: customers, orders, users, audit_log) i migracji Flyway."
+    },
+    {
+      "question": "Jakie prawo do audit_log dla aplikacji?",
+      "options": {
+        "A": "ALL",
+        "B": "Tylko INSERT",
+        "C": "DELETE",
+        "D": "Brak"
+      },
+      "correct": "B",
+      "explanation": "Nie zacierać śladów.",
+      "code": "Zaprojektuj uprawnienia bazy dla aplikacji sklepu (tabele: customers, orders, users, audit_log) i migracji Flyway."
+    },
+    {
+      "question": "Który sygnał jest najmocniejszy?",
+      "options": {
+        "A": "Apostrof w parametrze",
+        "B": "Duża liczba żądań GET /",
+        "C": "Błąd uprawnień konta aplikacji w bazie",
+        "D": "Długi URL"
+      },
+      "correct": "C",
+      "explanation": "Konto aplikacji nie powinno tego robić.",
+      "code": "Napisz regułę detekcji SIEM dla prób SQL injection na podstawie wyników labu (log bazy, log aplikacji, ruch HTTP)."
+    },
+    {
+      "question": "Czym korelować zdarzenia?",
+      "options": {
+        "A": "Nie korelować",
+        "B": "Kolorem",
+        "C": "Nazwą tabeli",
+        "D": "traceId z MDC"
+      },
+      "correct": "D",
+      "explanation": "Śledzenie żądania.",
+      "code": "Napisz regułę detekcji SIEM dla prób SQL injection na podstawie wyników labu (log bazy, log aplikacji, ruch HTTP)."
+    },
+    {
+      "question": "Jak Spring obsłuży @PathVariable long id = „1;x”?",
+      "options": {
+        "A": "Zwróci 200",
+        "B": "Zwróci 400 (błąd konwersji)",
+        "C": "Zignoruje",
+        "D": "Wykona zapytanie"
+      },
+      "correct": "B",
+      "explanation": "Typ.",
+      "code": "Przejrzyj fragmenty z bloku „Pięć znanych wzorców” i dla każdego napisz poprawkę w stylu Spring (JdbcTemplate/JPA)."
+    },
+    {
+      "question": "Co w Spring LDAP zamiast sklejania filtra?",
+      "options": {
+        "A": "LdapQueryBuilder.where().is()",
+        "B": "Konkatenacja",
+        "C": "Regex",
+        "D": "String.format"
+      },
+      "correct": "A",
+      "explanation": "API.",
+      "code": "Przejrzyj fragmenty z bloku „Pięć znanych wzorców” i dla każdego napisz poprawkę w stylu Spring (JdbcTemplate/JPA)."
+    },
+    {
+      "question": "Co się stanie z O'Brien przy parametrze?",
+      "options": {
+        "A": "Wyciek danych",
+        "B": "Błąd SQL",
+        "C": "Zostanie wyszukane poprawnie jako dane",
+        "D": "Blokada"
+      },
+      "correct": "C",
+      "explanation": "Parametr.",
+      "code": "Wyjaśnij, dlaczego walidacja wejścia nie zastępuje parametrów, na przykładzie nazwiska O'Brien i identyfikatora 1 OR 1=1."
+    },
+    {
+      "question": "Czy ładunek liczbowy potrzebuje apostrofu?",
+      "options": {
+        "A": "Tylko w MySQL",
+        "B": "Zawsze dwóch",
+        "C": "Tak",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "S4.",
+      "code": "Wyjaśnij, dlaczego walidacja wejścia nie zastępuje parametrów, na przykładzie nazwiska O'Brien i identyfikatora 1 OR 1=1."
+    },
+    {
+      "question": "Skąd brać nazwę pliku dla procesu?",
+      "options": {
+        "A": "Z URL",
+        "B": "Z nagłówka",
+        "C": "Od użytkownika",
+        "D": "Własna losowa nazwa na serwerze"
+      },
+      "correct": "D",
+      "explanation": "Kontrola.",
+      "code": "Aplikacja generuje miniatury: Runtime.getRuntime().exec(\"convert \" + nazwaPliku + \" -resize 200x200 thumb.png\"). Oceń ryzyko i przepisz bezpiecznie."
+    },
+    {
+      "question": "Co jest najlepsze?",
+      "options": {
+        "A": "cmd",
+        "B": "sh -c",
+        "C": "Biblioteka w JVM zamiast procesu",
+        "D": "Runtime.exec(String)"
+      },
+      "correct": "C",
+      "explanation": "Brak interpretera.",
+      "code": "Aplikacja generuje miniatury: Runtime.getRuntime().exec(\"convert \" + nazwaPliku + \" -resize 200x200 thumb.png\"). Oceń ryzyko i przepisz bezpiecznie."
+    },
+    {
+      "question": "Gdzie trafiają wyniki SAST?",
+      "options": {
+        "A": "Do PR (np. SARIF w code scanning)",
+        "B": "Do maila raz w roku",
+        "C": "Do szuflady",
+        "D": "Nigdzie"
+      },
+      "correct": "A",
+      "explanation": "Szybka informacja.",
+      "code": "Ustaw w CI automatyczne wykrywanie wstrzyknięć w kodzie Java (SAST) i opisz, jak radzić sobie z fałszywymi alarmami."
+    },
+    {
+      "question": "Jak oznaczać fałszywe alarmy?",
+      "options": {
+        "A": "Wyłączyć narzędzie",
+        "B": "Adnotacja z uzasadnieniem i przeglądem",
+        "C": "Ignorować",
+        "D": "Usunąć regułę"
+      },
+      "correct": "B",
+      "explanation": "Kontrola.",
+      "code": "Ustaw w CI automatyczne wykrywanie wstrzyknięć w kodzie Java (SAST) i opisz, jak radzić sobie z fałszywymi alarmami."
+    },
+    {
+      "question": "Czy app_least chroni przed tautologią?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie",
+        "C": "Częściowo przez TLS",
+        "D": "Tylko w PostgreSQL 18"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Porównaj skutki tego samego błędu (konkatenacja w findByEmail) na koncie app_full i app_least. Co mówi to o priorytecie naprawy?"
+    },
+    {
+      "question": "Co może superużytkownik PostgreSQL?",
+      "options": {
+        "A": "Tylko DDL",
+        "B": "Tylko SELECT",
+        "C": "Nawet wykonywać programy (COPY FROM PROGRAM)",
+        "D": "Nic więcej"
+      },
+      "correct": "C",
+      "explanation": "Skutek.",
+      "code": "Porównaj skutki tego samego błędu (konkatenacja w findByEmail) na koncie app_full i app_least. Co mówi to o priorytecie naprawy?"
+    },
+    {
+      "question": "Jak traktować ${} w MyBatis?",
+      "options": {
+        "A": "Dowolnie",
+        "B": "Jako parametr",
+        "C": "Tylko w testach",
+        "D": "Jako konkatenację — zakazane dla danych"
+      },
+      "correct": "D",
+      "explanation": "Kryterium 1.",
+      "code": "Napisz kryteria odbioru dla „aplikacja odporna na wstrzyknięcia” (8 punktów)."
+    },
+    {
+      "question": "Jakie testy oprócz ładunków?",
+      "options": {
+        "A": "Pozytywne dla każdej funkcji",
+        "B": "Wydajnościowe",
+        "C": "Żadne",
+        "D": "Tylko UI"
+      },
+      "correct": "A",
+      "explanation": "Funkcja działa.",
+      "code": "Napisz kryteria odbioru dla „aplikacja odporna na wstrzyknięcia” (8 punktów)."
+    }
+  ]
 }
