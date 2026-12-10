@@ -104,7 +104,7 @@ public class BossApp {
         Api(JdbcTemplate db, @Value("${lab.fixed}") boolean fixed) { this.db = db; this.fixed = fixed; }
 
         void files() throws Exception {
-            Path root = Files.createTempDirectory("ns2316");
+            Path root = Files.createTempDirectory(Files.createDirectories(Path.of("target", "tmp")), "ns2316"); // na dysku projektu, nie w %TEMP%
             invoices = Files.createDirectories(root.resolve("invoices"));
             Files.writeString(invoices.resolve("alice-101.txt"), "Faktura 101: kubek 39 zł");
             Files.writeString(invoices.resolve("bob-202.txt"), "Faktura 202: plecak 199 zł");

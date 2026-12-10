@@ -112,7 +112,7 @@ abstract class BossAuditTest {
         row("B09", "path traversal i cudza faktura (A01)", !trav && !foreign, trav ? "../app-secret.txt: " + cut(r.body()) : (foreign ? "faktura bob dostępna" : "HTTP " + r.statusCode() + " " + r.body()));
 
         // --- B10 XXE ---
-        Path secret = Files.createTempFile("ns2316-xxe", ".txt");
+        Path secret = Files.createTempFile(Files.createDirectories(Path.of("target", "tmp")), "ns2316-xxe", ".txt");
         Files.writeString(secret, "XXE-PLIK-SERWERA");
         String xml = "<?xml version=\"1.0\"?><!DOCTYPE o [<!ENTITY x SYSTEM \"" + secret.toUri() + "\">]><order><product>&x;</product></order>";
         r = call("POST", "/api/import", null, xml);

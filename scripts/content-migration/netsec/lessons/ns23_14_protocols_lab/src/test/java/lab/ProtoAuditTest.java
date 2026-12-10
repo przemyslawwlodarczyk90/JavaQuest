@@ -60,7 +60,7 @@ abstract class ProtoAuditTest {
 
     /** PKI labu: CA, certyfikat serwera (SAN localhost), klient A od CA, klient B samopodpisany. */
     static Path pki() throws Exception {
-        Path d = Files.createTempDirectory("ns2314");
+        Path d = Files.createTempDirectory(Files.createDirectories(Path.of("target", "tmp")), "ns2314");
         String[] kp = {"-keyalg", "EC", "-groupname", "secp256r1", "-storetype", "PKCS12", "-storepass", "pw-lab", "-keypass", "pw-lab", "-validity", "30"};
         keytool(d, cat(new String[]{"-genkeypair", "-alias", "ca", "-dname", "CN=Lab gRPC CA", "-ext", "bc:c", "-keystore", "ca.p12"}, kp));
         keytool(d, "-exportcert", "-rfc", "-alias", "ca", "-keystore", "ca.p12", "-storepass", "pw-lab", "-file", "ca.pem");
