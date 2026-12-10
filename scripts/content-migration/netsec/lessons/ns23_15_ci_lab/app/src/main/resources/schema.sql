@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS orders (id INT PRIMARY KEY, email VARCHAR(100));
+MERGE INTO orders KEY(id) VALUES (1, 'a@b.pl');
