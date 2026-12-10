@@ -12,7 +12,7 @@ const vx=Object.fromEntries(A.vex_cdx.map(v=>[v.id,v]));
 const nk=Object.entries(A.na_komponent).map(([k,v])=>k+': '+v).join(', ');
 const used=Object.entries(E.aplikacja_uzywa).map(([j,c])=>j.replace('.jar','')+' → '+c.map(x=>x.split('.').pop()).join(', ')).join('\n');
 const ref=A.sbom.przyklad_ref;
-const cdxSnip=JSON.stringify({vulnerabilities:[vx['CVE-2022-42889'],vx['CVE-2022-1471']].map(v=>({id:v.id,analysis:v.analysis,affects:v.affects}))},null,1).replace(/\n\s*/g,'\n  ').slice(0,1400);
+const cdxSnip=JSON.stringify({vulnerabilities:[vx['CVE-2022-42889'],vx['CVE-2022-1471']].map(v=>({id:v.id,analysis:v.analysis,affects:v.affects}))},null,2);
 const ovSnip=JSON.stringify(A.openvex.slice(0,2).map(s=>({vulnerability:s.vulnerability.name,status:s.status,justification:s.justification||undefined,action_statement:s.action_statement})),null,2);
 const evilOut=E.uruchomienie[E.uruchomienie.length-1];
 const tab='CVE               komponent          stan VEX        uzasadnienie / dowód\n'+A.vex_cdx.map(v=>v.id.padEnd(18)+(A.kluczowe.find(k=>k.id===v.id)||{nazwa:''}).nazwa.padEnd(19)+v.analysis.state.padEnd(16)+(v.analysis.justification||'— (dowód uruchomienia)')).join('\n')+'\npozostałe '+st('in_triage')+'                           in_triage       brak analizy → aktualizacja';
