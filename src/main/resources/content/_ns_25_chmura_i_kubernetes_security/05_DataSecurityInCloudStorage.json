@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Dane wyciekają przez konfigurację, nie przez kryptografię",
+      "body": "Najczęstszy wyciek danych z chmury to nie złamane szyfrowanie, tylko bucket z danymi klientów dostępny dla każdego: „tymczasowy” eksport dla partnera z polityką Principal \"*\", obiekty z ACL public-read, kopia zapasowa udostępniona obcemu kontu z s3:*, link presigned ważny tydzień wysłany mailem. Lab buduje pięć bucketów sklepu na LocalStacku, ocenia dostęp publiczny i między kontami (logika S3 Block Public Access, ACL i polityk z ewaluatorem z 25/02) oraz skanuje zawartość detektorem danych wrażliwych w stylu Amazon Macie z polskimi identyfikatorami walidowanymi sumami kontrolnymi. Wynik: sklep-eksport-tmp — KRYTYCZNE (anonimowy odczyt, 1200 potwierdzonych PESEL, IBAN i numerów kart), sklep-backup — WYSOKIE (s3:* dla konta 444455556666). Do tego prawdziwe presigned URL (podpis SigV4 i wygasanie sprawdzane przez LocalStack) oraz szyfrowanie kopertowe KMS z crypto-shreddingiem.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Kontrola dostępu do S3 — warstwy",
+      "body": "Polityka bucketu (zasobowa, z Principal) i polityki IAM (25/02) — główny mechanizm. ACL (starszy mechanizm na buckecie i obiekcie; od 04.2023 nowe buckety mają Object Ownership = BucketOwnerEnforced, czyli ACL wyłączone). S3 Block Public Access (na koncie i buckecie, od 04.2023 domyślnie włączone dla nowych bucketów): BlockPublicAcls (odrzuca ustawianie publicznych ACL), IgnorePublicAcls (ignoruje istniejące publiczne ACL), BlockPublicPolicy (odrzuca PutBucketPolicy z dostępem publicznym), RestrictPublicBuckets (publiczna polityka działa tylko dla principali AWS z konta i usług). „Publiczna” polityka to Allow dla Principal \"*\" bez warunku zawężającego (aws:SourceVpce, aws:PrincipalOrgID, aws:SourceIp, aws:SourceArn…). Punkty dostępu (Access Points) z własną polityką i ograniczeniem do VPC, S3 Object Lambda, Access Grants (mapowanie tożsamości firmowych na prefiksy). Dostęp między kontami: polityka bucketu z ARN obcego konta + IAM po drugiej stronie; RCP może ograniczyć dostęp do principali z organizacji.",
+      "code": null,
+      "image": "netsec/ns25-05-1.svg",
+      "imageAlt": "Warstwy dostępu do S3. Uprawnienia: polityka bucketu: IAM principala: ACL (stare). Block Public Access: BlockPublicAcls: IgnorePublicAcls: BlockPublicPolicy, Restrict…. Udostępnianie: CloudFront OAC: presigned URL: punkty dostępu, replikacja. BPA zamyka dostęp publiczny niezależnie od polityk i ACL."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Archiwum z teczkami",
+      "body": "Bucket to archiwum, obiekty to teczki. Polityka bucketu to regulamin na drzwiach archiwum, ACL to karteczki „dostęp dla wszystkich” przyklejone do pojedynczych teczek — łatwo o nich zapomnieć. Block Public Access to zamek zamontowany przez zarząd budynku: nawet jeśli ktoś przyklei karteczkę albo wywiesi regulamin „wstęp wolny”, drzwi zostają zamknięte. Presigned URL to bilet jednorazowy na konkretną teczkę, z godziną ważności — ale kto ma bilet, ten wchodzi, nawet jeśli bilet znalazł na ulicy. Szyfrowanie KMS to sejf w teczce: klucz do sejfu trzyma osobny strażnik, który zapisuje każde otwarcie, a jeśli przestanie wydawać klucz — zawartość wszystkich sejfów staje się bezużyteczna.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: ocena pięciu bucketów",
+      "body": "bucket             BPA  pol.  ACL  anon. inne konta    TLS  wraż. ryzyko\nsklep-faktury      tak  nie   nie  nie   -             tak  2     NISKIE\nsklep-cdn          tak  nie   nie  nie   -             nie  0     NISKIE\nsklep-eksport-tmp  nie  tak   tak  tak   -             nie  1200  KRYTYCZNE\nsklep-backup       tak  nie   nie  nie   444455556666  nie  127   WYSOKIE\nsklep-logi         tak  nie   nie  nie   -             nie  47    ŚREDNIE\n\nDane wrażliwe (potwierdzone/kandydaci): sklep-faktury: NIP 1/1, IBAN_PL 1/1; sklep-eksport-tmp: PESEL 400/400, IBAN_PL 400/400, KARTA 400/400, EMAIL 400/400, TELEFON 400/400; sklep-backup: PESEL 43/43, IBAN_PL 42/42, KARTA 42/42, EMAIL 43/43, TELEFON 42/42; sklep-logi: PESEL 18/900, KARTA 29/300, EMAIL 600/600.\nPo naprawie sklep-eksport-tmp (BPA, usunięta polityka publiczna, ACL private, SSE-KMS, wymuszone TLS): sklep-faktury NISKIE, sklep-cdn NISKIE, sklep-eksport-tmp NISKIE, sklep-backup WYSOKIE, sklep-logi ŚREDNIE.",
+      "code": null,
+      "image": "netsec/ns25-05-2.svg",
+      "imageAlt": "Lab: pięć bucketów. KRYTYCZNE: sklep-eksport-tmp: anonimowy odczyt: 1200 danych wrażliwych. WYSOKIE: sklep-backup: s3:* dla konta DR: 127 danych. ŚREDNIE / NISKIE: logi: e-maile: faktury: KMS + TLS: cdn: tylko CloudFront. Ryzyko = ekspozycja × wrażliwość danych."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Polityki: zła, dobra, dla CloudFront",
+      "body": "Trzy wzorce z labu.",
+      "code": "// sklep-eksport-tmp — publiczna (lab: anonimowy odczyt, KRYTYCZNE)\n{\"Sid\":\"DlaPartnera\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::sklep-eksport-tmp/*\"}\n\n// sklep-cdn — tylko dystrybucja CloudFront (Origin Access Control), bez dostępu publicznego\n{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"cloudfront.amazonaws.com\"},\"Action\":\"s3:GetObject\",\n \"Resource\":\"arn:aws:s3:::sklep-cdn/*\",\"Condition\":{\"StringEquals\":{\"aws:SourceArn\":\"arn:aws:cloudfront::…:distribution/E2LAB2505\"}}}\n\n// każdy bucket z danymi — wymuszone TLS\n{\"Sid\":\"TylkoTLS\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:*\",\n \"Resource\":[\"arn:aws:s3:::sklep-faktury\",\"arn:aws:s3:::sklep-faktury/*\"],\"Condition\":{\"Bool\":{\"aws:SecureTransport\":\"false\"}}}\n\n// sklep-backup — s3:* dla obcego konta (lab: WYSOKIE); lepiej: tylko s3:PutObject, warunek s3:x-amz-acl=bucket-owner-full-control,\n// replikacja S3 zamiast dostępu, Object Lock"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Presigned URL i KMS w praktyce (lab)",
+      "body": "Presigned URL podpisuje SigV4 metodę, bucket, klucz, czas i nagłówki poświadczeniami twórcy; S3 sprawdza podpis i czas.",
+      "code": "url = s3.generate_presigned_url(\"get_object\", Params={\"Bucket\": b, \"Key\": \"eksport/klienci-2026-12.csv\"}, ExpiresIn=60)\n# parametry: X-Amz-Algorithm=AWS4-HMAC-SHA256 X-Amz-Credential=test/20261212/eu-central-1/s3/aws4_reque X-Amz-Date=20261212T190301Z X-Amz-Expires=60 X-Amz-SignedHeaders=host X-Amz-Signature=346742470107df6235e1d5e745ff94900b2f2391\nGET url                          → 200 47548 B\nGET ten sam podpis, inny klucz   → 403 SignatureDoesNotMatch\nGET po wygaśnięciu (ExpiresIn=2) → 403 AccessDenied\n\n# szyfrowanie kopertowe: klucz danych z KMS, dane AES-256-GCM po stronie klienta\ndk = kms.generate_data_key(KeyId=kid, KeySpec=\"AES_256\")   # Plaintext + CiphertextBlob\nct = AESGCM(dk[\"Plaintext\"]).encrypt(nonce, dane, b\"sklep-eksport\")   # 47384 → 47576 B\n# w obiekcie: szyfrogram + zaszyfrowany klucz danych (metadane); detektor w szyfrogramie: 0 trafień\nkms.decrypt(CiphertextBlob=…) → odszyfrowanie OK: true\nkms.disable_key(KeyId=kid); kms.decrypt(…) → DisabledException   # crypto-shredding\nkms.schedule_key_deletion(KeyId=kid, PendingWindowInDays=3) → ValidationException (minimum 7 dni)",
+      "image": "netsec/ns25-05-3.svg",
+      "imageAlt": "Presigned URL i KMS. Presigned: podpis SigV4: inny obiekt: 403: po czasie: 403. Koperta KMS: GenerateDataKey: AES-256-GCM: klucz danych zaszyfrowany. Crypto-shredding: DisableKey: Decrypt: błąd: usunięcie: min. 7 dni. Link działa dla każdego, kto go ma — tylko krótko."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Znajdź i napraw publiczne i nieszyfrowane zasoby",
+      "body": "1) Inwentaryzacja: S3 Storage Lens, aws s3api list-buckets, Security Hub (S3.1/S3.2/S3.3/S3.8 — BPA, publiczny odczyt/zapis), IAM Access Analyzer for S3 (dostęp publiczny i z innych kont).\n2) Klasyfikacja danych: Macie (automated sensitive data discovery, managed data identifiers, własne identyfikatory regex + słowa kluczowe) — wynik mnożony przez ekspozycję daje priorytet (lab: KRYTYCZNE = anonimowy odczyt + dane wrażliwe).\n3) Natychmiast: BPA na buckecie, usunięcie polityk z Principal \"*\", ACL → private, Object Ownership = BucketOwnerEnforced.\n4) Dla legalnych udostępnień: CloudFront z OAC (statyczne zasoby), presigned URL z krótkim czasem, punkty dostępu z ograniczeniem do VPC, replikacja zamiast dostępu dla innych kont.\n5) Szyfrowanie: domyślne SSE-S3 (od 01.2023 dla wszystkich nowych obiektów) → SSE-KMS z kluczem klienta dla danych wrażliwych (kontrola dostępu do klucza, logi użycia w CloudTrail), S3 Bucket Keys dla kosztów.\n6) Zapobieganie: BPA na poziomie konta i SCP zakazujące jego wyłączenia, reguła Config s3-bucket-level-public-access-prohibited z remediacją (25/04), Checkov w CI (24/09).\n7) Ocena wycieku: S3 server access logs / CloudTrail data events — kto pobrał obiekty w okresie ekspozycji; obowiązki zgłoszeń (RODO 72 h).",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Szyfrowanie w S3 i polityki kluczy KMS",
+      "body": "SSE-S3 (klucze zarządzane przez S3, AES-256) — domyślne, przezroczyste; chroni przed kradzieżą nośników, nie przed kimś z uprawnieniem s3:GetObject. SSE-KMS — klucz w KMS: odczyt wymaga s3:GetObject ORAZ kms:Decrypt na kluczu, każde użycie w CloudTrail; polityka klucza (zasobowa) decyduje, kto może go użyć — klucz zarządzany przez klienta (CMK) pozwala odciąć dostęp do danych jednym ruchem. DSSE-KMS — podwójne szyfrowanie (wymogi CNSSP 15). SSE-C — klucz dostarcza klient przy każdym żądaniu. Szyfrowanie po stronie klienta (lab: koperta — klucz danych z GenerateDataKey, AES-GCM w aplikacji; AWS Encryption SDK dla Javy robi to samo z ochroną przed błędami). Crypto-shredding: wyłączenie lub usunięcie klucza (okno 7–30 dni — lab: 3 dni odrzucone) czyni wszystkie dane nim zaszyfrowane nieczytelnymi, także kopie zapasowe. Polityka klucza: rozdzielenie administratorów klucza od użytkowników, kms:ViaService, kms:EncryptionContext, zakaz kms:ScheduleKeyDeletion poza rolą bezpieczeństwa.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Macie i wykrywanie danych wrażliwych — jak działa i gdzie się myli",
+      "body": "Macie używa managed data identifiers (np. numery kart z Luhnem, IBAN, paszporty, dane uwierzytelniające) i własnych (regex + słowa kluczowe w pobliżu + słowa wykluczające), próbkowania i automatycznego odkrywania. Lab robi to samo dla polskich danych: PESEL (suma kontrolna i data), NIP (wagi 6,5,7,2,3,4,5,6,7), IBAN PL (mod 97), karty (Luhn). Na prawdziwym eksporcie: PESEL 400/400, IBAN_PL 400/400, KARTA 400/400, EMAIL 400/400, TELEFON 400/400. Na logach z identyfikatorami zamówień i numerami paczek: PESEL 18/900, karty 29/300 — losowe liczby przechodzą sumę kontrolną z prawdopodobieństwem ok. 10% (Luhn) i kilku % (PESEL z datą), więc same sumy nie wystarczą. Macie dodaje słowa kluczowe w pobliżu („pesel”, „card”), a ty — kontekst (nazwa kolumny, typ pliku) i próg liczby trafień.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "„Tymczasowy” bucket z Principal \"*\" — żyje miesiącami (lab: eksport z 1200 danymi wrażliwymi).\nACL public-read na obiektach przy prywatnej polityce — polityka wygląda dobrze, a obiekty są publiczne (lab: ACL publiczne = tak); BucketOwnerEnforced wyłącza ACL.\nWyłączenie BPA „na chwilę” do testu.\ns3:* dla konta partnera lub DR — pozwala usunąć dane i zmienić politykę (lab: sklep-backup).\nPresigned URL na 7 dni w mailu — działa dla każdego, kto ma link; maksymalny czas w AWS to 7 dni dla SigV4 z kluczami IAM użytkownika, a link wygasa wcześniej, gdy wygasa sesja roli, która go podpisała.\nSSE-S3 jako „ochrona przed wyciekiem” — nie chroni przed kimś z uprawnieniem GetObject; dla danych wrażliwych SSE-KMS z polityką klucza.\nKlucz KMS z polityką „całe konto może wszystko” — rozdziel administrację i użycie.\nDane osobowe w logach aplikacji (lab: e-maile w logach dostępu) — logi trafiają do wielu systemów i osób.\nBrak logów dostępu do danych — po wycieku nie wiadomo, kto pobrał (25/03).\nDetektory bez kontekstu — fałszywe alarmy z identyfikatorów i numerów paczek (lab).",
+      "code": null,
+      "image": "netsec/ns25-05-4.svg",
+      "imageAlt": "Wykrywanie danych (jak Macie). Eksport: PESEL 400/400: IBAN 400/400: karty 400/400. Logi (szum): PESEL 18/900: karty 29/300: fałszywe alarmy. Wniosek: sumy kontrolne: + słowa kluczowe: + kontekst i progi. Suma kontrolna przepuszcza ok. 10% losowych liczb."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Generuj presigned URL w backendzie Spring Boot (S3Presigner z AWS SDK v2) na krótko (minuty), dla konkretnego klucza i z rolą aplikacji, a nie użytkownika; do wysyłki plików przez przeglądarkę — presigned PUT lub POST z warunkami (content-length-range, Content-Type). Nie loguj pełnych URL presigned (są poświadczeniem). Dla danych wrażliwych użyj SSE-KMS z kontekstem szyfrowania (kms:EncryptionContext z identyfikatorem najemcy) albo AWS Encryption SDK for Java (szyfrowanie kopertowe z wieloma kluczami, ochrona AAD — jak AESGCM z labu). W logach maskuj PESEL, IBAN i numery kart (Logback z maską, 17/06) — detektor z labu może być testem jednostkowym, że logi ich nie zawierają. Klasyfikuj dane w modelu (adnotacje @Wrazliwe), żeby eksporty i logi wiedziały, co pomijać.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Eksport dla partnera „na szybko”",
+      "body": "Konfiguracja, która dała KRYTYCZNE w labie.",
+      "code": "aws s3api put-public-access-block --bucket sklep-eksport-tmp --public-access-block-configuration \\\n  BlockPublicAcls=false,IgnorePublicAcls=false,BlockPublicPolicy=false,RestrictPublicBuckets=false\naws s3api put-bucket-policy --bucket sklep-eksport-tmp --policy '{\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::sklep-eksport-tmp/*\"}]}'\naws s3 cp klienci-2026-12.csv s3://sklep-eksport-tmp/eksport/ --acl public-read\n# mail do partnera: https://sklep-eksport-tmp.s3.eu-central-1.amazonaws.com/eksport/klienci-2026-12.csv\n# lab: 2 obiekty, anonimowy odczyt: tak, dane: PESEL 400/400, IBAN_PL 400/400, KARTA 400/400, EMAIL 400/400, TELEFON 400/400"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Ten sam eksport bezpiecznie",
+      "body": "Bez dostępu publicznego, z krótkim linkiem, szyfrowaniem i wygaszeniem.",
+      "code": "aws s3api put-public-access-block --bucket sklep-eksport-tmp --public-access-block-configuration \\\n  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true\naws s3api put-bucket-ownership-controls --bucket sklep-eksport-tmp --ownership-controls Rules=[{ObjectOwnership=BucketOwnerEnforced}]\naws s3api put-bucket-encryption --bucket sklep-eksport-tmp --server-side-encryption-configuration \\\n  '{\"Rules\":[{\"ApplyServerSideEncryptionByDefault\":{\"SSEAlgorithm\":\"aws:kms\",\"KMSMasterKeyID\":\"alias/eksport\"},\"BucketKeyEnabled\":true}]}'\n# polityka: tylko TLS; cykl życia: usuwanie eksport/ po 7 dniach\n# link dla partnera: presigned na 24 h, generowany na żądanie po zalogowaniu partnera (lub replikacja do jego konta)\n// Java (AWS SDK v2)\nPresignedGetObjectRequest p = presigner.presignGetObject(r -> r.signatureDuration(Duration.ofHours(24))\n    .getObjectRequest(g -> g.bucket(\"sklep-eksport-tmp\").key(\"eksport/klienci-2026-12.csv\")));\n# lab po naprawie: ryzyko NISKIE, anonimowy odczyt: nie, szyfrowanie: aws:kms"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Wycieki z S3 wynikają z konfiguracji: polityk z Principal \"*\", publicznych ACL, wyłączonego Block Public Access, zbyt szerokiego dostępu dla innych kont i długich presigned URL. BPA (cztery ustawienia, domyślnie włączone od 2023) i BucketOwnerEnforced zamykają publiczny dostęp niezależnie od polityk i ACL. W labie eksport z 1200 potwierdzonymi danymi wrażliwymi był anonimowo czytelny (KRYTYCZNE) i po naprawie spadł do NISKIE; kopia z s3:* dla obcego konta została WYSOKIE. Presigned URL: podpis SigV4 wiąże obiekt i czas (lab: inny klucz → SignatureDoesNotMatch, po czasie → AccessDenied), maks. 7 dni. SSE-KMS i szyfrowanie kopertowe dają kontrolę i audyt użycia klucza; wyłączenie klucza = crypto-shredding (lab: DisabledException). Wykrywanie danych (Macie) wymaga sum kontrolnych i kontekstu — same wzorce dają fałszywe alarmy.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Eksport klientów pobrany przez obcy adres — przygotuj analizę i test poprawki.\nPolityka Principal \"*\".",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: eksport-tmp.",
+      "solution": "Wniosek: Publiczny bucket z danymi.\nSprawdzenie: Polityka i BPA.\nOdbiór: BPA + presigned na krótko.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Polityka prywatna, a obiekty publiczne — przygotuj analizę i test poprawki.\nACL public-read.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Publiczne ACL obiektów.\nSprawdzenie: ACL obiektów.\nOdbiór: BucketOwnerEnforced + IgnorePublicAcls.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto DR usunęło dane produkcyjne — przygotuj analizę i test poprawki.\ns3:* dla obcego konta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: backup.",
+      "solution": "Wniosek: Nadmiarowy dostęp między kontami.\nSprawdzenie: Polityka bucketu.\nOdbiór: Replikacja i Object Lock zamiast s3:*.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Link do raportu działa tydzień po wysłaniu — przygotuj analizę i test poprawki.\nPresigned 7 dni.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: presigned.",
+      "solution": "Wniosek: Za długi presigned URL.\nSprawdzenie: ExpiresIn.\nOdbiór: Minuty/godziny, generowanie na żądanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmieniono klucz obiektu w URL presigned — przygotuj analizę i test poprawki.\nPróba dostępu do innego pliku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Podpis wiąże klucz obiektu.\nSprawdzenie: Odpowiedź S3.\nOdbiór: Oczekiwane: SignatureDoesNotMatch.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyciek mimo „szyfrowania” — przygotuj analizę i test poprawki.\nSSE-S3 i rola z GetObject.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: SSE-S3 nie chroni przed uprawnionym.\nSprawdzenie: Model zagrożeń.\nOdbiór: SSE-KMS z polityką klucza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Trzeba szybko odciąć dostęp do wszystkich kopii danych najemcy — przygotuj analizę i test poprawki.\nDane w wielu bucketach i backupach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: DisableKey.",
+      "solution": "Wniosek: Brak crypto-shreddingu.\nSprawdzenie: Klucze per najemca.\nOdbiór: Wyłączenie klucza KMS najemcy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ktoś zaplanował usunięcie klucza KMS — przygotuj analizę i test poprawki.\nScheduleKeyDeletion.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: min 7 dni.",
+      "solution": "Wniosek: Ryzyko utraty danych.\nSprawdzenie: Polityka klucza i alerty.\nOdbiór: Zakaz poza rolą bezpieczeństwa, alert, okno 30 dni.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Macie zgłasza PESEL-e w logach — przygotuj analizę i test poprawki.\nIdentyfikatory zamówień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: logi.",
+      "solution": "Wniosek: Fałszywe alarmy.\nSprawdzenie: Kontekst trafień.\nOdbiór: Słowa kluczowe, próg, wykluczenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PESEL-e klientów w logach dostępu — przygotuj analizę i test poprawki.\nLogowanie parametrów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java dev.",
+      "solution": "Wniosek: Dane osobowe w logach.\nSprawdzenie: Detektor w testach.\nOdbiór: Maskowanie w logach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Statyczne zasoby strony publiczne przez bucket — przygotuj analizę i test poprawki.\nWebsite hosting.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: cdn.",
+      "solution": "Wniosek: Niepotrzebna ekspozycja bucketu.\nSprawdzenie: Sposób publikacji.\nOdbiór: CloudFront z OAC, bucket prywatny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nie wiadomo, kto pobrał plik w okresie ekspozycji — przygotuj analizę i test poprawki.\nBrak logów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 25/03.",
+      "solution": "Wniosek: Brak data events/access logs.\nSprawdzenie: Logowanie S3.\nOdbiór: CloudTrail data events lub server access logs.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ktoś wyłączył BPA na koncie — przygotuj analizę i test poprawki.\nZmiana ustawień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 25/04.",
+      "solution": "Wniosek: Wyłączenie zabezpieczenia.\nSprawdzenie: Config/Security Hub S3.1.\nOdbiór: SCP zakazujące, remediacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dostęp HTTP bez TLS do bucketu — przygotuj analizę i test poprawki.\nBrak polityki TLS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Brak wymuszenia szyfrowania w tranzycie.\nSprawdzenie: Polityka bucketu.\nOdbiór: Deny aws:SecureTransport=false.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz KMS z polityką „całe konto” — przygotuj analizę i test poprawki.\nKażda rola może deszyfrować.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Brak rozdzielenia ról.\nSprawdzenie: Polityka klucza.\nOdbiór: Osobni administratorzy i użytkownicy, kms:ViaService.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Upload plików przez przeglądarkę z kluczami w JS — przygotuj analizę i test poprawki.\nKlucze w froncie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java dev.",
+      "solution": "Wniosek: Wyciek poświadczeń.\nSprawdzenie: Mechanizm uploadu.\nOdbiór: Presigned PUT/POST z warunkami.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Bucket z danymi dostępny z całego internetu przez punkt dostępu — przygotuj analizę i test poprawki.\nAccess Point bez VPC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Ekspozycja przez punkt dostępu.\nSprawdzenie: Konfiguracja punktu.\nOdbiór: Punkt dostępu z ograniczeniem do VPC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dane wrażliwe w szyfrogramie niewidoczne dla skanera — przygotuj analizę i test poprawki.\nSzyfrowanie po stronie klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 0 trafień w szyfrogramie.",
+      "solution": "Wniosek: Skaner nie widzi treści.\nSprawdzenie: Gdzie klasyfikować.\nOdbiór: Klasyfikacja przed szyfrowaniem lub w aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyciek z bucketu w obcym regionie — przygotuj analizę i test poprawki.\nBrak inwentaryzacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Nieznane zasoby.\nSprawdzenie: Storage Lens, Access Analyzer.\nOdbiór: Inwentaryzacja wszystkich regionów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "RODO: publiczny plik z PESEL-ami przez 3 miesiące — przygotuj analizę i test poprawki.\nIncydent naruszenia danych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Obowiązek zgłoszenia.\nSprawdzenie: Ocena ryzyka i logi.\nOdbiór: Zgłoszenie do UODO w 72 h, powiadomienie osób.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Znajdź publiczne i nieszyfrowane zasoby w koncie testowym, napraw i dodaj regułę Config zapobiegającą powtórce — zadanie z planu. Opisz wynik labu.",
+      "hint": "Ocena, naprawa, reguła.",
+      "solution": "Ocena (lab):\nsklep-faktury      tak  nie   nie  nie   -             tak  2     NISKIE\nsklep-cdn          tak  nie   nie  nie   -             nie  0     NISKIE\nsklep-eksport-tmp  nie  tak   tak  tak   -             nie  1200  KRYTYCZNE\nsklep-backup       tak  nie   nie  nie   444455556666  nie  127   WYSOKIE\nsklep-logi         tak  nie   nie  nie   -             nie  47    ŚREDNIE\nNaprawa sklep-eksport-tmp: BPA (4× true), usunięta polityka Principal \"*\", ACL obiektów → private, SSE-KMS, polityka TylkoTLS → ryzyko NISKIE. Do zrobienia: sklep-backup (zawężenie dostępu konta DR), sklep-logi (maskowanie danych w logach). Zapobieganie: BPA na koncie (s3control put-public-access-block), SCP zakazujące s3:PutAccountPublicAccessBlock poza rolą bezpieczeństwa, reguły Config s3-bucket-level-public-access-prohibited, s3-bucket-ssl-requests-only, s3-default-encryption-kms z remediacją AWS-ConfigureS3BucketPublicAccessBlock."
+    },
+    {
+      "prompt": "Wyjaśnij na przykładzie labu, dlaczego sama polityka bucketu nie mówi, czy obiekty są publiczne.",
+      "hint": "ACL, BPA, RestrictPublicBuckets.",
+      "solution": "Dostęp anonimowy wynika z: polityki bucketu (Allow dla \"*\"), ACL obiektów i bucketu (AllUsers), ustawień BPA na koncie i buckecie, punktów dostępu. sklep-eksport-tmp miał jednocześnie publiczną politykę (tak) i publiczne ACL (tak) — usunięcie samej polityki zostawiłoby obiekty publiczne przez ACL. Dlatego: IgnorePublicAcls/BlockPublicAcls, BucketOwnerEnforced, a do oceny — Access Analyzer for S3 lub ewaluacja wszystkich warstw (lab)."
+    },
+    {
+      "prompt": "Oblicz oczekiwaną liczbę fałszywych trafień „karty” w 10 000 losowych 16-cyfrowych liczb i porównaj z labem.",
+      "hint": "Luhn przepuszcza ok. 1/10.",
+      "solution": "Losowa liczba ma poprawną cyfrę kontrolną Luhna z prawdopodobieństwem 1/10 → ok. 1 000 fałszywych trafień na 10 000. Lab: 29/300 = 9.7%. Dla PESEL (suma kontrolna 1/10 i poprawny miesiąc/dzień) lab: 18/900 = 2.0%. Dlatego potrzebne są słowa kluczowe w pobliżu, kontekst kolumny i progi liczby trafień w obiekcie."
+    },
+    {
+      "prompt": "Zaprojektuj politykę klucza KMS dla danych klientów sklepu z rozdzieleniem ról.",
+      "hint": "Administratorzy, użytkownicy, ViaService, kontekst.",
+      "solution": "{\"Statement\":[\n {\"Sid\":\"Root\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::ACC:root\"},\"Action\":\"kms:*\",\"Resource\":\"*\"},   // wymagane, by IAM działał\n {\"Sid\":\"Admin\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::ACC:role/KluczeAdmin\"},\"Action\":[\"kms:Create*\",\"kms:Describe*\",\"kms:Enable*\",\"kms:List*\",\"kms:Put*\",\"kms:Update*\",\"kms:Revoke*\",\"kms:Disable*\",\"kms:Get*\",\"kms:TagResource\",\"kms:CancelKeyDeletion\"],\"Resource\":\"*\"},\n {\"Sid\":\"Aplikacja\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::ACC:role/sklep-app\"},\"Action\":[\"kms:Decrypt\",\"kms:GenerateDataKey\"],\"Resource\":\"*\",\n  \"Condition\":{\"StringEquals\":{\"kms:ViaService\":\"s3.eu-central-1.amazonaws.com\"},\"StringLike\":{\"kms:EncryptionContext:aws:s3:arn\":\"arn:aws:s3:::sklep-eksport-tmp/*\"}}},\n {\"Sid\":\"NieUsuwaj\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"kms:ScheduleKeyDeletion\",\"Resource\":\"*\",\"Condition\":{\"StringNotLike\":{\"aws:PrincipalArn\":\"arn:aws:iam::ACC:role/BezpieczenstwoAdmin\"}}}]}\nAdministratorzy nie deszyfrują, aplikacja nie zarządza; usuwanie tylko przez rolę bezpieczeństwa (i tak minimum 7 dni — lab)."
+    },
+    {
+      "prompt": "Opisz, jak bezpiecznie udostępniać pliki klientom sklepu (faktury PDF) z backendu Spring Boot.",
+      "hint": "Presigned, autoryzacja, czas, logi.",
+      "solution": "1) Klient loguje się do sklepu; backend sprawdza, czy faktura należy do niego (BOLA, 23/05). 2) Backend generuje presigned GET na 5–15 min dla dokładnego klucza (S3Presigner, rola aplikacji z s3:GetObject tylko na prefiksie faktur). 3) Odpowiedź 302 lub JSON z linkiem; nie loguj pełnego URL. 4) Bucket prywatny z BPA, SSE-KMS, TLS; nagłówek Content-Disposition w żądaniu presigned (response-content-disposition). 5) CloudTrail data events dla prefiksu faktur. Lab pokazał, że podpis wiąże obiekt (inny klucz → SignatureDoesNotMatch) i czas (po wygaśnięciu → AccessDenied), ale każdy, kto ma link w oknie ważności, pobierze plik — dlatego krótki czas."
+    },
+    {
+      "prompt": "Na podstawie D5/D6 z 25/03 i tej lekcji opisz dochodzenie po wykryciu publicznego bucketu z danymi klientów.",
+      "hint": "Okres ekspozycji, logi, zakres, zgłoszenie.",
+      "solution": "1) Ustal okres ekspozycji: CloudTrail (PutBucketPolicy, PutObjectAcl, PutPublicAccessBlock — kiedy otwarto), Config (historia konfiguracji). 2) Kto pobrał: CloudTrail data events (GetObject z userIdentity.type = AWSAccount i accountId = ANONYMOUS_PRINCIPAL) lub S3 server access logs (requester „-”), adresy, user agenty, liczba bajtów. 3) Co: Macie/detektor (lab: PESEL 400/400, IBAN_PL 400/400, KARTA 400/400, EMAIL 400/400, TELEFON 400/400). 4) Ogranicz (BPA, usunięcie polityk/ACL), zachowaj dowody (logi, kopia stanu). 5) Ocena ryzyka dla osób i zgłoszenie do UODO w 72 h od stwierdzenia naruszenia (RODO art. 33), powiadomienie osób przy wysokim ryzyku (art. 34). 6) Przyczyna i zapobieganie (BPA konta, SCP, Config, proces eksportów)."
+    },
+    {
+      "prompt": "Porównaj SSE-S3, SSE-KMS, DSSE-KMS i szyfrowanie po stronie klienta dla danych z PESEL-ami.",
+      "hint": "Przed czym chroni, kontrola, audyt, koszt.",
+      "solution": "SSE-S3: chroni przed dostępem do nośników u dostawcy, zero konfiguracji; nie ogranicza nikogo z s3:GetObject. SSE-KMS (klucz klienta): dodatkowa warstwa uprawnień (kms:Decrypt), audyt każdego użycia, możliwość odcięcia dostępu; koszt wywołań KMS (S3 Bucket Keys zmniejszają). DSSE-KMS: dwie warstwy szyfrowania (wymogi niektórych sektorów). Po stronie klienta (AWS Encryption SDK, lab: AES-GCM z kluczem danych KMS): dostawca i każdy z dostępem do S3 widzi tylko szyfrogram (lab: 0 trafień detektora w szyfrogramie), ale tracisz funkcje S3 na treści (S3 Select, Macie) i musisz zarządzać kluczami w aplikacji. Dla PESEL-i: co najmniej SSE-KMS z kluczem klienta i polityką; dla najwyższej poufności — po stronie klienta."
+    },
+    {
+      "prompt": "Napisz test jednostkowy (JUnit), który pilnuje, by logi aplikacji nie zawierały PESEL ani numerów kart.",
+      "hint": "Appender testowy, detektor z sumą kontrolną.",
+      "solution": "class LogiBezDanychTest { @RegisterExtension LogCaptor captor = …; @Test void logowanieZamowieniaNieUjawniaDanych() { serwis.zloz(zamowienieZPeselem(\"44051401458\"), kartaZLuhnem(\"4111111111111111\")); String logi = captor.getLogs().stream().collect(joining(\"\\n\")); assertThat(Detektory.pesele(logi)).isEmpty(); assertThat(Detektory.karty(logi)).isEmpty(); } } — Detektory.pesele: regex \\d{11} + suma kontrolna wag 1-3-7-9 + poprawna data (jak w labie), karty: regex 13–19 cyfr + Luhn. Test łapie regresję, gdy ktoś doda log.info(\"zamówienie {}\", zamowienie) z pełnym toString()."
+    },
+    {
+      "prompt": "Zaplanuj klasyfikację danych w S3 dla firmy (kategorie, tagi, kontrole).",
+      "hint": "Poziomy, tagi, mapowanie na kontrole.",
+      "solution": "Poziomy: publiczne (zasoby strony), wewnętrzne (logi bez danych osobowych), poufne (faktury, dane klientów), ściśle poufne (PESEL, dane płatnicze, zrzuty baz). Tag klasyfikacja na buckecie (i domyślnie na obiektach), właściciel. Kontrole per poziom: publiczne — tylko przez CloudFront OAC; wewnętrzne — BPA, SSE-S3; poufne — BPA, SSE-KMS, TLS, data events, Macie; ściśle poufne — dodatkowo klucz per system, Object Lock dla backupów, dostęp tylko przez punkty dostępu z VPC, brak dostępu dla innych kont poza replikacją. Egzekwowanie: Config (reguły zależne od tagu), SCP/RCP, ABAC (25/02) z tagiem klasyfikacji. Lab: detektor znalazł dane ściśle poufne w buckecie oznaczonym jako „tymczasowy”."
+    },
+    {
+      "prompt": "Dlaczego crypto-shredding jest przydatny przy RODO (prawo do usunięcia) i jakie ma ograniczenia?",
+      "hint": "Kopie zapasowe, klucze per osoba/najemca.",
+      "solution": "Dane osoby lub najemcy szyfrowane osobnym kluczem (koperta: klucz danych per najemca lub per rekord, zaszyfrowany kluczem KMS) — usunięcie/wyłączenie tego klucza czyni nieczytelnymi wszystkie kopie, także w backupach i replikach, których nie da się łatwo edytować (lab: DisableKey → DisabledException). Ograniczenia: dane, które wyciekły wcześniej w postaci jawnej (logi, eksporty, cache), pozostają; klucz KMS usuwa się z oknem 7–30 dni; liczba kluczy KMS (limity, koszt) — dlatego klucze danych per osoba trzyma się zaszyfrowane w bazie; trzeba udokumentować, że to traktujesz jako usunięcie (ocena prawna)."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Eksport klientów pobrany przez obcy adres — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy dostęp między kontami",
+        "B": "Za długi presigned URL",
+        "C": "Publiczny bucket z danymi",
+        "D": "Publiczne ACL obiektów"
+      },
+      "correct": "C",
+      "explanation": "Lab: eksport-tmp.",
+      "code": "Polityka Principal \"*\"."
+    },
+    {
+      "question": "Eksport klientów pobrany przez obcy adres — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ExpiresIn",
+        "B": "Polityka bucketu",
+        "C": "ACL obiektów",
+        "D": "Polityka i BPA"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: eksport-tmp.",
+      "code": "Polityka Principal \"*\"."
+    },
+    {
+      "question": "Eksport klientów pobrany przez obcy adres — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BPA + presigned na krótko",
+        "B": "Minuty/godziny, generowanie na żądanie",
+        "C": "Replikacja i Object Lock zamiast s3:*",
+        "D": "BucketOwnerEnforced + IgnorePublicAcls"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: eksport-tmp.",
+      "code": "Polityka Principal \"*\"."
+    },
+    {
+      "question": "Polityka prywatna, a obiekty publiczne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy dostęp między kontami",
+        "B": "Publiczne ACL obiektów",
+        "C": "Za długi presigned URL",
+        "D": "Publiczny bucket z danymi"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "ACL public-read."
+    },
+    {
+      "question": "Polityka prywatna, a obiekty publiczne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ACL obiektów",
+        "B": "Polityka i BPA",
+        "C": "ExpiresIn",
+        "D": "Polityka bucketu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "ACL public-read."
+    },
+    {
+      "question": "Polityka prywatna, a obiekty publiczne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minuty/godziny, generowanie na żądanie",
+        "B": "BPA + presigned na krótko",
+        "C": "Replikacja i Object Lock zamiast s3:*",
+        "D": "BucketOwnerEnforced + IgnorePublicAcls"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "ACL public-read."
+    },
+    {
+      "question": "Konto DR usunęło dane produkcyjne — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Za długi presigned URL",
+        "B": "Nadmiarowy dostęp między kontami",
+        "C": "Publiczne ACL obiektów",
+        "D": "Publiczny bucket z danymi"
+      },
+      "correct": "B",
+      "explanation": "Lab: backup.",
+      "code": "s3:* dla obcego konta."
+    },
+    {
+      "question": "Konto DR usunęło dane produkcyjne — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ACL obiektów",
+        "B": "Polityka i BPA",
+        "C": "Polityka bucketu",
+        "D": "ExpiresIn"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: backup.",
+      "code": "s3:* dla obcego konta."
+    },
+    {
+      "question": "Konto DR usunęło dane produkcyjne — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minuty/godziny, generowanie na żądanie",
+        "B": "BPA + presigned na krótko",
+        "C": "Replikacja i Object Lock zamiast s3:*",
+        "D": "BucketOwnerEnforced + IgnorePublicAcls"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: backup.",
+      "code": "s3:* dla obcego konta."
+    },
+    {
+      "question": "Link do raportu działa tydzień po wysłaniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Publiczne ACL obiektów",
+        "B": "Publiczny bucket z danymi",
+        "C": "Nadmiarowy dostęp między kontami",
+        "D": "Za długi presigned URL"
+      },
+      "correct": "D",
+      "explanation": "Lab: presigned.",
+      "code": "Presigned 7 dni."
+    },
+    {
+      "question": "Link do raportu działa tydzień po wysłaniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ExpiresIn",
+        "B": "Polityka i BPA",
+        "C": "Polityka bucketu",
+        "D": "ACL obiektów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: presigned.",
+      "code": "Presigned 7 dni."
+    },
+    {
+      "question": "Link do raportu działa tydzień po wysłaniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BPA + presigned na krótko",
+        "B": "Minuty/godziny, generowanie na żądanie",
+        "C": "Replikacja i Object Lock zamiast s3:*",
+        "D": "BucketOwnerEnforced + IgnorePublicAcls"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: presigned.",
+      "code": "Presigned 7 dni."
+    },
+    {
+      "question": "Zmieniono klucz obiektu w URL presigned — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy dostęp między kontami",
+        "B": "Publiczne ACL obiektów",
+        "C": "Podpis wiąże klucz obiektu",
+        "D": "Publiczny bucket z danymi"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Próba dostępu do innego pliku."
+    },
+    {
+      "question": "Zmieniono klucz obiektu w URL presigned — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Polityka i BPA",
+        "B": "Polityka bucketu",
+        "C": "ACL obiektów",
+        "D": "Odpowiedź S3"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "Próba dostępu do innego pliku."
+    },
+    {
+      "question": "Zmieniono klucz obiektu w URL presigned — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Oczekiwane: SignatureDoesNotMatch",
+        "B": "Replikacja i Object Lock zamiast s3:*",
+        "C": "BucketOwnerEnforced + IgnorePublicAcls",
+        "D": "BPA + presigned na krótko"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "Próba dostępu do innego pliku."
+    },
+    {
+      "question": "Wyciek mimo „szyfrowania” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy dostęp między kontami",
+        "B": "SSE-S3 nie chroni przed uprawnionym",
+        "C": "Publiczne ACL obiektów",
+        "D": "Publiczny bucket z danymi"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION.",
+      "code": "SSE-S3 i rola z GetObject."
+    },
+    {
+      "question": "Wyciek mimo „szyfrowania” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Polityka i BPA",
+        "B": "Model zagrożeń",
+        "C": "Polityka bucketu",
+        "D": "ACL obiektów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "SSE-S3 i rola z GetObject."
+    },
+    {
+      "question": "Wyciek mimo „szyfrowania” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BucketOwnerEnforced + IgnorePublicAcls",
+        "B": "BPA + presigned na krótko",
+        "C": "SSE-KMS z polityką klucza",
+        "D": "Replikacja i Object Lock zamiast s3:*"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "SSE-S3 i rola z GetObject."
+    },
+    {
+      "question": "Trzeba szybko odciąć dostęp do wszystkich kopii danych najemcy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak crypto-shreddingu",
+        "B": "Publiczny bucket z danymi",
+        "C": "Publiczne ACL obiektów",
+        "D": "Nadmiarowy dostęp między kontami"
+      },
+      "correct": "A",
+      "explanation": "Lab: DisableKey.",
+      "code": "Dane w wielu bucketach i backupach."
+    },
+    {
+      "question": "Trzeba szybko odciąć dostęp do wszystkich kopii danych najemcy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Polityka bucketu",
+        "B": "Polityka i BPA",
+        "C": "ACL obiektów",
+        "D": "Klucze per najemca"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: DisableKey.",
+      "code": "Dane w wielu bucketach i backupach."
+    },
+    {
+      "question": "Trzeba szybko odciąć dostęp do wszystkich kopii danych najemcy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyłączenie klucza KMS najemcy",
+        "B": "Replikacja i Object Lock zamiast s3:*",
+        "C": "BPA + presigned na krótko",
+        "D": "BucketOwnerEnforced + IgnorePublicAcls"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: DisableKey.",
+      "code": "Dane w wielu bucketach i backupach."
+    },
+    {
+      "question": "Ktoś zaplanował usunięcie klucza KMS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Publiczne ACL obiektów",
+        "B": "Ryzyko utraty danych",
+        "C": "Publiczny bucket z danymi",
+        "D": "Nadmiarowy dostęp między kontami"
+      },
+      "correct": "B",
+      "explanation": "Lab: min 7 dni.",
+      "code": "ScheduleKeyDeletion."
+    },
+    {
+      "question": "Ktoś zaplanował usunięcie klucza KMS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ACL obiektów",
+        "B": "Polityka i BPA",
+        "C": "Polityka klucza i alerty",
+        "D": "Polityka bucketu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: min 7 dni.",
+      "code": "ScheduleKeyDeletion."
+    },
+    {
+      "question": "Ktoś zaplanował usunięcie klucza KMS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Replikacja i Object Lock zamiast s3:*",
+        "B": "BucketOwnerEnforced + IgnorePublicAcls",
+        "C": "BPA + presigned na krótko",
+        "D": "Zakaz poza rolą bezpieczeństwa, alert, okno 30 dni"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: min 7 dni.",
+      "code": "ScheduleKeyDeletion."
+    },
+    {
+      "question": "Macie zgłasza PESEL-e w logach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Publiczne ACL obiektów",
+        "B": "Publiczny bucket z danymi",
+        "C": "Fałszywe alarmy",
+        "D": "Nadmiarowy dostęp między kontami"
+      },
+      "correct": "C",
+      "explanation": "Lab: logi.",
+      "code": "Identyfikatory zamówień."
+    },
+    {
+      "question": "Macie zgłasza PESEL-e w logach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ACL obiektów",
+        "B": "Polityka bucketu",
+        "C": "Polityka i BPA",
+        "D": "Kontekst trafień"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: logi.",
+      "code": "Identyfikatory zamówień."
+    },
+    {
+      "question": "Macie zgłasza PESEL-e w logach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Słowa kluczowe, próg, wykluczenia",
+        "B": "Replikacja i Object Lock zamiast s3:*",
+        "C": "BPA + presigned na krótko",
+        "D": "BucketOwnerEnforced + IgnorePublicAcls"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: logi.",
+      "code": "Identyfikatory zamówień."
+    },
+    {
+      "question": "PESEL-e klientów w logach dostępu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Publiczny bucket z danymi",
+        "B": "Dane osobowe w logach",
+        "C": "Nadmiarowy dostęp między kontami",
+        "D": "Publiczne ACL obiektów"
+      },
+      "correct": "B",
+      "explanation": "Java dev.",
+      "code": "Logowanie parametrów."
+    },
+    {
+      "question": "PESEL-e klientów w logach dostępu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Detektor w testach",
+        "B": "Polityka i BPA",
+        "C": "Polityka bucketu",
+        "D": "ACL obiektów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java dev.",
+      "code": "Logowanie parametrów."
+    },
+    {
+      "question": "PESEL-e klientów w logach dostępu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BucketOwnerEnforced + IgnorePublicAcls",
+        "B": "BPA + presigned na krótko",
+        "C": "Maskowanie w logach",
+        "D": "Replikacja i Object Lock zamiast s3:*"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java dev.",
+      "code": "Logowanie parametrów."
+    },
+    {
+      "question": "Statyczne zasoby strony publiczne przez bucket — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy dostęp między kontami",
+        "B": "Niepotrzebna ekspozycja bucketu",
+        "C": "Publiczne ACL obiektów",
+        "D": "Publiczny bucket z danymi"
+      },
+      "correct": "B",
+      "explanation": "Lab: cdn.",
+      "code": "Website hosting."
+    },
+    {
+      "question": "Statyczne zasoby strony publiczne przez bucket — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Polityka i BPA",
+        "B": "ACL obiektów",
+        "C": "Polityka bucketu",
+        "D": "Sposób publikacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: cdn.",
+      "code": "Website hosting."
+    },
+    {
+      "question": "Statyczne zasoby strony publiczne przez bucket — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BucketOwnerEnforced + IgnorePublicAcls",
+        "B": "Replikacja i Object Lock zamiast s3:*",
+        "C": "CloudFront z OAC, bucket prywatny",
+        "D": "BPA + presigned na krótko"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: cdn.",
+      "code": "Website hosting."
+    },
+    {
+      "question": "Nie wiadomo, kto pobrał plik w okresie ekspozycji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Publiczne ACL obiektów",
+        "B": "Publiczny bucket z danymi",
+        "C": "Nadmiarowy dostęp między kontami",
+        "D": "Brak data events/access logs"
+      },
+      "correct": "D",
+      "explanation": "25/03.",
+      "code": "Brak logów."
+    },
+    {
+      "question": "Nie wiadomo, kto pobrał plik w okresie ekspozycji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logowanie S3",
+        "B": "Polityka bucketu",
+        "C": "ACL obiektów",
+        "D": "Polityka i BPA"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 25/03.",
+      "code": "Brak logów."
+    },
+    {
+      "question": "Nie wiadomo, kto pobrał plik w okresie ekspozycji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Replikacja i Object Lock zamiast s3:*",
+        "B": "CloudTrail data events lub server access logs",
+        "C": "BucketOwnerEnforced + IgnorePublicAcls",
+        "D": "BPA + presigned na krótko"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 25/03.",
+      "code": "Brak logów."
+    },
+    {
+      "question": "Ktoś wyłączył BPA na koncie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Publiczny bucket z danymi",
+        "B": "Wyłączenie zabezpieczenia",
+        "C": "Publiczne ACL obiektów",
+        "D": "Nadmiarowy dostęp między kontami"
+      },
+      "correct": "B",
+      "explanation": "25/04.",
+      "code": "Zmiana ustawień."
+    },
+    {
+      "question": "Ktoś wyłączył BPA na koncie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Polityka bucketu",
+        "B": "Polityka i BPA",
+        "C": "Config/Security Hub S3.1",
+        "D": "ACL obiektów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 25/04.",
+      "code": "Zmiana ustawień."
+    },
+    {
+      "question": "Ktoś wyłączył BPA na koncie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "SCP zakazujące, remediacja",
+        "B": "Replikacja i Object Lock zamiast s3:*",
+        "C": "BPA + presigned na krótko",
+        "D": "BucketOwnerEnforced + IgnorePublicAcls"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 25/04.",
+      "code": "Zmiana ustawień."
+    },
+    {
+      "question": "Dostęp HTTP bez TLS do bucketu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Publiczne ACL obiektów",
+        "B": "Publiczny bucket z danymi",
+        "C": "Nadmiarowy dostęp między kontami",
+        "D": "Brak wymuszenia szyfrowania w tranzycie"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Brak polityki TLS."
+    },
+    {
+      "question": "Dostęp HTTP bez TLS do bucketu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Polityka i BPA",
+        "B": "Polityka bucketu",
+        "C": "ACL obiektów",
+        "D": "ExpiresIn"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "Brak polityki TLS."
+    },
+    {
+      "question": "Dostęp HTTP bez TLS do bucketu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BPA + presigned na krótko",
+        "B": "BucketOwnerEnforced + IgnorePublicAcls",
+        "C": "Replikacja i Object Lock zamiast s3:*",
+        "D": "Deny aws:SecureTransport=false"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "Brak polityki TLS."
+    },
+    {
+      "question": "Klucz KMS z polityką „całe konto” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak rozdzielenia ról",
+        "B": "Nadmiarowy dostęp między kontami",
+        "C": "Publiczne ACL obiektów",
+        "D": "Publiczny bucket z danymi"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION.",
+      "code": "Każda rola może deszyfrować."
+    },
+    {
+      "question": "Klucz KMS z polityką „całe konto” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ACL obiektów",
+        "B": "Polityka bucketu",
+        "C": "Polityka klucza",
+        "D": "Polityka i BPA"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Każda rola może deszyfrować."
+    },
+    {
+      "question": "Klucz KMS z polityką „całe konto” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Replikacja i Object Lock zamiast s3:*",
+        "B": "BPA + presigned na krótko",
+        "C": "Osobni administratorzy i użytkownicy, kms:ViaService",
+        "D": "BucketOwnerEnforced + IgnorePublicAcls"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Każda rola może deszyfrować."
+    },
+    {
+      "question": "Upload plików przez przeglądarkę z kluczami w JS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Publiczny bucket z danymi",
+        "B": "Nadmiarowy dostęp między kontami",
+        "C": "Publiczne ACL obiektów",
+        "D": "Wyciek poświadczeń"
+      },
+      "correct": "D",
+      "explanation": "Java dev.",
+      "code": "Klucze w froncie."
+    },
+    {
+      "question": "Upload plików przez przeglądarkę z kluczami w JS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Mechanizm uploadu",
+        "B": "Polityka bucketu",
+        "C": "ACL obiektów",
+        "D": "Polityka i BPA"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java dev.",
+      "code": "Klucze w froncie."
+    },
+    {
+      "question": "Upload plików przez przeglądarkę z kluczami w JS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Replikacja i Object Lock zamiast s3:*",
+        "B": "Presigned PUT/POST z warunkami",
+        "C": "BPA + presigned na krótko",
+        "D": "BucketOwnerEnforced + IgnorePublicAcls"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java dev.",
+      "code": "Klucze w froncie."
+    },
+    {
+      "question": "Bucket z danymi dostępny z całego internetu przez punkt dostępu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy dostęp między kontami",
+        "B": "Ekspozycja przez punkt dostępu",
+        "C": "Publiczny bucket z danymi",
+        "D": "Publiczne ACL obiektów"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION.",
+      "code": "Access Point bez VPC."
+    },
+    {
+      "question": "Bucket z danymi dostępny z całego internetu przez punkt dostępu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "ACL obiektów",
+        "B": "Polityka i BPA",
+        "C": "Polityka bucketu",
+        "D": "Konfiguracja punktu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Access Point bez VPC."
+    },
+    {
+      "question": "Bucket z danymi dostępny z całego internetu przez punkt dostępu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BucketOwnerEnforced + IgnorePublicAcls",
+        "B": "BPA + presigned na krótko",
+        "C": "Punkt dostępu z ograniczeniem do VPC",
+        "D": "Replikacja i Object Lock zamiast s3:*"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Access Point bez VPC."
+    },
+    {
+      "question": "Dane wrażliwe w szyfrogramie niewidoczne dla skanera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skaner nie widzi treści",
+        "B": "Publiczny bucket z danymi",
+        "C": "Publiczne ACL obiektów",
+        "D": "Nadmiarowy dostęp między kontami"
+      },
+      "correct": "A",
+      "explanation": "Lab: 0 trafień w szyfrogramie.",
+      "code": "Szyfrowanie po stronie klienta."
+    },
+    {
+      "question": "Dane wrażliwe w szyfrogramie niewidoczne dla skanera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Polityka bucketu",
+        "B": "Polityka i BPA",
+        "C": "Gdzie klasyfikować",
+        "D": "ACL obiektów"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 0 trafień w szyfrogramie.",
+      "code": "Szyfrowanie po stronie klienta."
+    },
+    {
+      "question": "Dane wrażliwe w szyfrogramie niewidoczne dla skanera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BPA + presigned na krótko",
+        "B": "Replikacja i Object Lock zamiast s3:*",
+        "C": "BucketOwnerEnforced + IgnorePublicAcls",
+        "D": "Klasyfikacja przed szyfrowaniem lub w aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 0 trafień w szyfrogramie.",
+      "code": "Szyfrowanie po stronie klienta."
+    },
+    {
+      "question": "Wyciek z bucketu w obcym regionie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy dostęp między kontami",
+        "B": "Nieznane zasoby",
+        "C": "Publiczny bucket z danymi",
+        "D": "Publiczne ACL obiektów"
+      },
+      "correct": "B",
+      "explanation": "STEP_BY_STEP.",
+      "code": "Brak inwentaryzacji."
+    },
+    {
+      "question": "Wyciek z bucketu w obcym regionie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Storage Lens, Access Analyzer",
+        "B": "ACL obiektów",
+        "C": "Polityka i BPA",
+        "D": "Polityka bucketu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "Brak inwentaryzacji."
+    },
+    {
+      "question": "Wyciek z bucketu w obcym regionie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BucketOwnerEnforced + IgnorePublicAcls",
+        "B": "BPA + presigned na krótko",
+        "C": "Replikacja i Object Lock zamiast s3:*",
+        "D": "Inwentaryzacja wszystkich regionów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "Brak inwentaryzacji."
+    },
+    {
+      "question": "RODO: publiczny plik z PESEL-ami przez 3 miesiące — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy dostęp między kontami",
+        "B": "Publiczne ACL obiektów",
+        "C": "Obowiązek zgłoszenia",
+        "D": "Publiczny bucket z danymi"
+      },
+      "correct": "C",
+      "explanation": "STEP_BY_STEP.",
+      "code": "Incydent naruszenia danych."
+    },
+    {
+      "question": "RODO: publiczny plik z PESEL-ami przez 3 miesiące — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ocena ryzyka i logi",
+        "B": "Polityka bucketu",
+        "C": "Polityka i BPA",
+        "D": "ACL obiektów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "Incydent naruszenia danych."
+    },
+    {
+      "question": "RODO: publiczny plik z PESEL-ami przez 3 miesiące — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "BucketOwnerEnforced + IgnorePublicAcls",
+        "B": "Zgłoszenie do UODO w 72 h, powiadomienie osób",
+        "C": "Replikacja i Object Lock zamiast s3:*",
+        "D": "BPA + presigned na krótko"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "Incydent naruszenia danych."
+    },
+    {
+      "question": "Ile potwierdzonych danych wrażliwych było w sklep-eksport-tmp?",
+      "options": {
+        "A": "400",
+        "B": "127",
+        "C": "0",
+        "D": "1200"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakie ryzyko miał sklep-eksport-tmp przed naprawą?",
+      "options": {
+        "A": "WYSOKIE",
+        "B": "ŚREDNIE",
+        "C": "KRYTYCZNE",
+        "D": "NISKIE"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakie ryzyko zostało dla sklep-backup?",
+      "options": {
+        "A": "WYSOKIE",
+        "B": "KRYTYCZNE",
+        "C": "BRAK",
+        "D": "NISKIE"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Któremu kontu sklep-backup dawał s3:*?",
+      "options": {
+        "A": "000000000000",
+        "B": "444455556666",
+        "C": "Wszystkim",
+        "D": "111122223333"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zwrócił S3 dla podpisu z innym kluczem obiektu?",
+      "options": {
+        "A": "SignatureDoesNotMatch",
+        "B": "NoSuchKey",
+        "C": "AccessDenied",
+        "D": "200"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zwrócił S3 po wygaśnięciu linku?",
+      "options": {
+        "A": "ExpiredToken",
+        "B": "SignatureDoesNotMatch",
+        "C": "200",
+        "D": "AccessDenied"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki maksymalny czas ważności presigned URL (SigV4) w AWS?",
+      "options": {
+        "A": "30 dni",
+        "B": "1 godzina",
+        "C": "7 dni",
+        "D": "Bez limitu"
+      },
+      "correct": "C",
+      "explanation": "AWS."
+    },
+    {
+      "question": "Co się stało z Decrypt po DisableKey?",
+      "options": {
+        "A": "AccessDenied",
+        "B": "DisabledException",
+        "C": "Odszyfrowano",
+        "D": "NotFoundException"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakie minimalne okno usunięcia klucza KMS?",
+      "options": {
+        "A": "3 dni",
+        "B": "7 dni",
+        "C": "30 dni",
+        "D": "1 dzień"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile „PESEL-i” z 900 kandydatów w logach przeszło walidację?",
+      "options": {
+        "A": "0",
+        "B": "900",
+        "C": "18",
+        "D": "400"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile „kart” z 300 kandydatów w logach przeszło Luhna?",
+      "options": {
+        "A": "29",
+        "B": "0",
+        "C": "300",
+        "D": "150"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakim algorytmem waliduje się numery kart?",
+      "options": {
+        "A": "SHA-1",
+        "B": "mod 97",
+        "C": "CRC32",
+        "D": "Luhn"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakim algorytmem waliduje się IBAN?",
+      "options": {
+        "A": "MD5",
+        "B": "wagi 1-3-7-9",
+        "C": "mod 97",
+        "D": "Luhn"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Które ustawienie BPA ignoruje istniejące publiczne ACL?",
+      "options": {
+        "A": "BlockPublicPolicy",
+        "B": "BlockPublicAcls",
+        "C": "RestrictPublicBuckets",
+        "D": "IgnorePublicAcls"
+      },
+      "correct": "D",
+      "explanation": "BPA."
+    },
+    {
+      "question": "Które ustawienie BPA odrzuca wgranie publicznej polityki?",
+      "options": {
+        "A": "RestrictPublicBuckets",
+        "B": "BlockPublicPolicy",
+        "C": "IgnorePublicAcls",
+        "D": "BlockPublicAcls"
+      },
+      "correct": "B",
+      "explanation": "BPA."
+    },
+    {
+      "question": "Co wyłącza ACL w buckecie?",
+      "options": {
+        "A": "Object Ownership = BucketOwnerEnforced",
+        "B": "BPA",
+        "C": "Versioning",
+        "D": "SSE-KMS"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Jak udostępnić statyczne zasoby bez publicznego bucketu?",
+      "options": {
+        "A": "Presigned na rok",
+        "B": "CloudFront z Origin Access Control",
+        "C": "ACL public-read",
+        "D": "Principal \"*\""
+      },
+      "correct": "B",
+      "explanation": "Lab: cdn."
+    },
+    {
+      "question": "Która usługa AWS wykrywa dane wrażliwe w S3?",
+      "options": {
+        "A": "Inspector",
+        "B": "GuardDuty",
+        "C": "Macie",
+        "D": "Config"
+      },
+      "correct": "C",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Co jest wymagane do odczytu obiektu SSE-KMS?",
+      "options": {
+        "A": "s3:GetObject i kms:Decrypt",
+        "B": "Tylko kms:Decrypt",
+        "C": "Hasło",
+        "D": "Tylko s3:GetObject"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Jaki warunek polityki wymusza TLS?",
+      "options": {
+        "A": "aws:SourceIp",
+        "B": "aws:RequestedRegion",
+        "C": "s3:prefix",
+        "D": "aws:SecureTransport = false → Deny"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile bucketów miało ryzyko KRYTYCZNE przed naprawą?",
+      "options": {
+        "A": "5",
+        "B": "0",
+        "C": "3",
+        "D": "1"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Znajdź publiczne i nieszyfrowane zasoby w koncie testowym, napraw i dodaj regułę Config zapobiegającą powtórce — zadanie z planu. Opisz wynik labu."
+    },
+    {
+      "question": "Która reguła Config wykryje brak wymuszenia TLS?",
+      "options": {
+        "A": "s3-bucket-ssl-requests-only",
+        "B": "encrypted-volumes",
+        "C": "restricted-ssh",
+        "D": "iam-password-policy"
+      },
+      "correct": "A",
+      "explanation": "Config.",
+      "code": "Znajdź publiczne i nieszyfrowane zasoby w koncie testowym, napraw i dodaj regułę Config zapobiegającą powtórce — zadanie z planu. Opisz wynik labu."
+    },
+    {
+      "question": "Co jeszcze poza polityką daje dostęp publiczny?",
+      "options": {
+        "A": "Tagi",
+        "B": "ACL obiektów/bucketu",
+        "C": "Lifecycle",
+        "D": "Wersjonowanie"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Wyjaśnij na przykładzie labu, dlaczego sama polityka bucketu nie mówi, czy obiekty są publiczne."
+    },
+    {
+      "question": "Które ustawienie neutralizuje istniejące publiczne ACL?",
+      "options": {
+        "A": "BlockPublicPolicy",
+        "B": "Versioning",
+        "C": "IgnorePublicAcls",
+        "D": "SSE-KMS"
+      },
+      "correct": "C",
+      "explanation": "BPA.",
+      "code": "Wyjaśnij na przykładzie labu, dlaczego sama polityka bucketu nie mówi, czy obiekty są publiczne."
+    },
+    {
+      "question": "Ile fałszywych na 10 000?",
+      "options": {
+        "A": "0",
+        "B": "ok. 10",
+        "C": "ok. 1000",
+        "D": "ok. 5000"
+      },
+      "correct": "C",
+      "explanation": "Obliczenie.",
+      "code": "Oblicz oczekiwaną liczbę fałszywych trafień „karty” w 10 000 losowych 16-cyfrowych liczb i porównaj z labem."
+    },
+    {
+      "question": "Procent w labie dla kart?",
+      "options": {
+        "A": "9.7",
+        "B": "50.0",
+        "C": "2.0",
+        "D": "0.0"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Oblicz oczekiwaną liczbę fałszywych trafień „karty” w 10 000 losowych 16-cyfrowych liczb i porównaj z labem."
+    },
+    {
+      "question": "Czy administrator klucza może deszyfrować?",
+      "options": {
+        "A": "Tylko root",
+        "B": "Tylko w nocy",
+        "C": "Tak, zawsze",
+        "D": "Nie — rozdzielenie ról"
+      },
+      "correct": "D",
+      "explanation": "KMS.",
+      "code": "Zaprojektuj politykę klucza KMS dla danych klientów sklepu z rozdzieleniem ról."
+    },
+    {
+      "question": "Co ogranicza użycie klucza do S3?",
+      "options": {
+        "A": "s3:prefix",
+        "B": "kms:ViaService",
+        "C": "aws:SourceIp",
+        "D": "aws:TagKeys"
+      },
+      "correct": "B",
+      "explanation": "KMS.",
+      "code": "Zaprojektuj politykę klucza KMS dla danych klientów sklepu z rozdzieleniem ról."
+    },
+    {
+      "question": "Gdzie sprawdzić, czy faktura należy do klienta?",
+      "options": {
+        "A": "W przeglądarce",
+        "B": "W backendzie przed wygenerowaniem linku",
+        "C": "W S3",
+        "D": "Nie trzeba"
+      },
+      "correct": "B",
+      "explanation": "Java.",
+      "code": "Opisz, jak bezpiecznie udostępniać pliki klientom sklepu (faktury PDF) z backendu Spring Boot."
+    },
+    {
+      "question": "Jaki czas ważności linku?",
+      "options": {
+        "A": "Rok",
+        "B": "7 dni",
+        "C": "Bez limitu",
+        "D": "Minuty"
+      },
+      "correct": "D",
+      "explanation": "Java.",
+      "code": "Opisz, jak bezpiecznie udostępniać pliki klientom sklepu (faktury PDF) z backendu Spring Boot."
+    },
+    {
+      "question": "Jak w CloudTrail wygląda anonimowy dostęp do S3?",
+      "options": {
+        "A": "AssumedRole",
+        "B": "AWSService",
+        "C": "userIdentity.accountId = ANONYMOUS_PRINCIPAL",
+        "D": "Root"
+      },
+      "correct": "C",
+      "explanation": "Dochodzenie.",
+      "code": "Na podstawie D5/D6 z 25/03 i tej lekcji opisz dochodzenie po wykryciu publicznego bucketu z danymi klientów."
+    },
+    {
+      "question": "Termin zgłoszenia do UODO?",
+      "options": {
+        "A": "72 godziny",
+        "B": "24 godziny",
+        "C": "30 dni",
+        "D": "14 dni"
+      },
+      "correct": "A",
+      "explanation": "RODO.",
+      "code": "Na podstawie D5/D6 z 25/03 i tej lekcji opisz dochodzenie po wykryciu publicznego bucketu z danymi klientów."
+    },
+    {
+      "question": "Które daje audyt każdego użycia klucza?",
+      "options": {
+        "A": "Brak szyfrowania",
+        "B": "SSE-KMS",
+        "C": "ACL",
+        "D": "SSE-S3"
+      },
+      "correct": "B",
+      "explanation": "Porównanie.",
+      "code": "Porównaj SSE-S3, SSE-KMS, DSSE-KMS i szyfrowanie po stronie klienta dla danych z PESEL-ami."
+    },
+    {
+      "question": "Czego Macie nie zeskanuje?",
+      "options": {
+        "A": "Danych zaszyfrowanych po stronie klienta",
+        "B": "SSE-KMS",
+        "C": "Plików CSV",
+        "D": "SSE-S3"
+      },
+      "correct": "A",
+      "explanation": "Porównanie.",
+      "code": "Porównaj SSE-S3, SSE-KMS, DSSE-KMS i szyfrowanie po stronie klienta dla danych z PESEL-ami."
+    },
+    {
+      "question": "Dlaczego walidować sumę kontrolną w teście?",
+      "options": {
+        "A": "Wymóg JUnit",
+        "B": "Nie trzeba",
+        "C": "Mniej fałszywych alarmów od zwykłych liczb",
+        "D": "Szybkość"
+      },
+      "correct": "C",
+      "explanation": "Test.",
+      "code": "Napisz test jednostkowy (JUnit), który pilnuje, by logi aplikacji nie zawierały PESEL ani numerów kart."
+    },
+    {
+      "question": "Co najczęściej wprowadza dane do logów?",
+      "options": {
+        "A": "Kompilator",
+        "B": "Garbage collector",
+        "C": "Maven",
+        "D": "toString() całych obiektów w logach"
+      },
+      "correct": "D",
+      "explanation": "Test.",
+      "code": "Napisz test jednostkowy (JUnit), który pilnuje, by logi aplikacji nie zawierały PESEL ani numerów kart."
+    },
+    {
+      "question": "Gdzie zapisać klasyfikację?",
+      "options": {
+        "A": "W README",
+        "B": "W nazwie pracownika",
+        "C": "W tagach bucketu/obiektów",
+        "D": "Nigdzie"
+      },
+      "correct": "C",
+      "explanation": "Klasyfikacja.",
+      "code": "Zaplanuj klasyfikację danych w S3 dla firmy (kategorie, tagi, kontrole)."
+    },
+    {
+      "question": "Jak udostępniać dane publiczne?",
+      "options": {
+        "A": "ACL public-read",
+        "B": "Principal \"*\" na bucket",
+        "C": "Presigned na rok",
+        "D": "CloudFront z OAC"
+      },
+      "correct": "D",
+      "explanation": "Klasyfikacja.",
+      "code": "Zaplanuj klasyfikację danych w S3 dla firmy (kategorie, tagi, kontrole)."
+    },
+    {
+      "question": "Co czyni crypto-shredding?",
+      "options": {
+        "A": "Usunięcie klucza czyni dane nieczytelnymi wszędzie",
+        "B": "Kasuje pliki z dysków",
+        "C": "Kompresuje dane",
+        "D": "Przenosi dane do innego regionu"
+      },
+      "correct": "A",
+      "explanation": "RODO.",
+      "code": "Dlaczego crypto-shredding jest przydatny przy RODO (prawo do usunięcia) i jakie ma ograniczenia?"
+    },
+    {
+      "question": "Czego nie obejmie?",
+      "options": {
+        "A": "Replik",
+        "B": "Kopii jawnych, które już wyciekły",
+        "C": "Backupów zaszyfrowanych",
+        "D": "Snapshotów zaszyfrowanych"
+      },
+      "correct": "B",
+      "explanation": "RODO.",
+      "code": "Dlaczego crypto-shredding jest przydatny przy RODO (prawo do usunięcia) i jakie ma ograniczenia?"
+    }
+  ]
 }
