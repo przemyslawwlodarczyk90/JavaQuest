@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "W Kubernetes „może tworzyć pody” znaczy „może być kimkolwiek w tej przestrzeni”",
+      "body": "RBAC w Kubernetes wygląda niewinnie: role z czasownikami (get, list, create) na zasobach. Ale kilka uprawnień jest równoważnych przejęciu klastra: odczyt sekretów, tworzenie podów (pod może użyć dowolnego konta usługi z przestrzeni i jego tokenu), exec, wiązanie ról, podszywanie się, proxy do kubeletów. Lab (v1.35.0+k3s1 w jednym kontenerze) ma przestrzeń „sklep” z uprawnieniami narosłymi przez lata. Audyt kubectl auth can-i dla 12 ryzykownych uprawnień × 5 podmiotów: 18 trafień. Potem prawdziwa eskalacja: deweloperka z prawem do debugowania (create pods, exec) uruchomiła pod z kontem starego operatora, odczytała jego token i tym tokenem czytała sekrety całego klastra (w tym klucz płatności), a can-i * * odpowiedziało „yes”. Po poprawkach (zawężone role, usunięty cluster-admin, ValidatingAdmissionPolicy) — 1 trafień, a eskalacja zatrzymana na dwóch warstwach.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "RBAC: role, wiązania i konta usług",
+      "body": "Role (w przestrzeni) i ClusterRole (w klastrze lub szablon dla wielu przestrzeni) zawierają reguły: apiGroups, resources (także podzasoby: pods/exec, pods/log, serviceaccounts/token, nodes/proxy), verbs, opcjonalnie resourceNames. RoleBinding wiąże rolę z podmiotem w przestrzeni, ClusterRoleBinding — w całym klastrze. Podmioty: User i Group (z uwierzytelnienia: certyfikaty, OIDC, webhook — Kubernetes nie ma obiektu użytkownika), ServiceAccount (tożsamość podów i automatów). RBAC jest wyłącznie zezwalający (brak Deny). Wbudowane role: cluster-admin, admin, edit, view (edit pozwala czytać sekrety i uruchamiać pody — czyli działać jako każde konto usługi w przestrzeni). Agregacja ClusterRole (aggregationRule) dokłada reguły z etykietami. Specjalne czasowniki: escalate (tworzenie ról z uprawnieniami, których się nie ma), bind (wiązanie takich ról), impersonate (--as).",
+      "code": null,
+      "image": "netsec/ns25-06-1.svg",
+      "imageAlt": "RBAC w Kubernetes. Reguły: Role / ClusterRole: zasoby + podzasoby: czasowniki. Wiązania: RoleBinding: ClusterRoleBinding: tylko Allow. Podmioty: User, Group: ServiceAccount: tożsamość podów. Ryzykowne: secrets, create pods, exec, bind, escalate, impersonate."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Klucze w hotelu",
+      "body": "Konto usługi to karta pokojowa, którą hotel wydaje automatycznie każdemu „gościowi” (podowi). Uprawnienie create pods to możliwość zameldowania gościa pod dowolnym nazwiskiem z listy hotelu — także pod nazwiskiem dyrektora z kartą-masterem (stary operator z cluster-admin). Exec to wejście do pokoju gościa i zabranie jego karty z szafki. Token powiązany z podem to karta, która przestaje działać, gdy gość się wymelduje (lab: po usunięciu poda — Unauthorized). Stary token z Secretu to karta bez daty ważności, wydrukowana kiedyś i zapomniana w szufladzie — działa zawsze. Pod Security Admission to portier, który nie wpuszcza gości z łomem (privileged), a ValidatingAdmissionPolicy — recepcjonista, który nie zamelduje nikogo na nazwisko dyrektora.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: audyt can-i przed poprawkami",
+      "body": "12 ryzykownych uprawnień × 5 podmiotów (odpowiedź API servera):\n\nuprawnienie                       ci-deploye monitoring stary-oper sklep-app  dev-anna   \nodczyt sekretów w sklep           -          TAK        TAK        -          -          \nlista sekretów w całym klastrze   -          TAK        TAK        -          -          \nsekrety kube-system               -          TAK        TAK        -          -          \ntworzenie podów w sklep           -          -          TAK        -          TAK        \nexec do podów                     -          -          TAK        -          TAK        \nwdrażanie Deploymentów            TAK        -          TAK        -          -          \ntokeny kont usług                 -          -          TAK        -          -          \nwiązania ról w klastrze           -          -          TAK        -          -          \nescalate/bind ról                 -          -          TAK        -          -          \npodszywanie się (impersonate)     -          -          TAK        -          -          \nproxy do kubeletów (nodes/proxy)  -          -          TAK        -          -          \nwszystko (*)                      -          -          TAK        -          -          \n\nPo poprawkach: ci-deployer 1, monitoring 0, stary-operator 0, sklep-app 0, dev-anna 0 (zostaje tylko wdrażanie Deploymentów przez CI).",
+      "code": null,
+      "image": "netsec/ns25-06-2.svg",
+      "imageAlt": "Lab: audyt can-i (12 × 5). Przed: 18: stary-operator 12: monitoring 3: dev-anna 2. Poprawki: bez cluster-admin: bez secrets i exec: VAP na konta usług. Po: 1: ci-deployer: Deploymenty: sklep-app: 0: token w podzie: brak. kubectl auth can-i z --subresource dla exec, token, proxy."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Uprawnienia „narosłe przez lata” (rbac.yaml)",
+      "body": "Każdy obiekt miał uzasadnienie w swoim czasie — razem dają ścieżkę przejęcia klastra.",
+      "code": "# Lab 25/06 — uprawnienia w przestrzeni „sklep” w stanie „narosłym przez lata” (NIE kopiuj)\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: sklep\n  labels:\n    pod-security.kubernetes.io/enforce: baseline\n    pod-security.kubernetes.io/warn: restricted\n    pod-security.kubernetes.io/audit: restricted\n---\napiVersion: v1\nkind: ServiceAccount\nmetadata: {name: sklep-app, namespace: sklep}\nautomountServiceAccountToken: false\n---\napiVersion: v1\nkind: ServiceAccount\nmetadata: {name: ci-deployer, namespace: sklep}\n---\napiVersion: v1\nkind: ServiceAccount\nmetadata: {name: monitoring, namespace: sklep}\n---\napiVersion: v1\nkind: ServiceAccount\nmetadata: {name: stary-operator, namespace: sklep}\n---\n# CI wdraża tylko Deploymenty w swojej przestrzeni\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: wdrazanie, namespace: sklep}\nrules:\n  - apiGroups: [apps]\n    resources: [deployments]\n    verbs: [get, list, watch, create, update, patch]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata: {name: ci-wdrazanie, namespace: sklep}\nroleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: wdrazanie}\nsubjects: [{kind: ServiceAccount, name: ci-deployer, namespace: sklep}]\n---\n# monitoring „potrzebował wszystkiego do odczytu” — także sekretów w całym klastrze\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata: {name: monitoring-odczyt}\nrules:\n  - apiGroups: [\"\"]\n    resources: [pods, nodes, services, endpoints, secrets, configmaps]\n    verbs: [get, list, watch]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata: {name: monitoring-odczyt}\nroleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: monitoring-odczyt}\nsubjects: [{kind: ServiceAccount, name: monitoring, namespace: sklep}]\n---\n# operator z dawnego projektu — cluster-admin „tymczasowo”\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata: {name: stary-operator-admin}\nroleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}\nsubjects: [{kind: ServiceAccount, name: stary-operator, namespace: sklep}]\n---\n# deweloperka: debugowanie podów w przestrzeni sklep\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: debug, namespace: sklep}\nrules:\n  - apiGroups: [\"\"]\n    resources: [pods, pods/log]\n    verbs: [get, list, watch, create, delete]\n  - apiGroups: [\"\"]\n    resources: [pods/exec]\n    verbs: [create, get]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata: {name: anna-debug, namespace: sklep}\nroleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: debug}\nsubjects: [{kind: User, name: dev-anna, apiGroup: rbac.authorization.k8s.io}]\n---\napiVersion: v1\nkind: Secret\nmetadata: {name: platnosci, namespace: sklep}\ntype: Opaque\nstringData: {api-key: \"fikcyjny-klucz-lab-2506\"}\n"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Eskalacja krok po kroku (lab)",
+      "body": "Wszystko poniżej wykonano jako użytkownik dev-anna (rola debug: create/delete pods, pods/exec) — bez exploita.",
+      "code": "kubectl apply --as=dev-anna -f - <<EOF\napiVersion: v1\nkind: Pod\nmetadata: {name: debug-anna, namespace: sklep}\nspec:\n  serviceAccountName: stary-operator      # dowolne konto usługi z przestrzeni\n  containers: [{name: c, image: busybox:1.37, command: [sleep, \"3600\"]}]\nEOF\n# → pod/debug-anna created (PSA baseline przepuszcza; restricted tylko ostrzega)\nkubectl exec --as=dev-anna -n sklep debug-anna -- cat /var/run/secrets/kubernetes.io/serviceaccount/token\n# token JWT: sub=system:serviceaccount:sklep:stary-operator, pod=debug-anna, ważny 365 dni\nkubectl --token=$TOKEN get secrets --all-namespaces   # → 3 sekrety, w tym sklep/platnosci: true\nkubectl --token=$TOKEN auth can-i '*' '*'         # → yes\nkubectl delete pod debug-anna -n sklep\nkubectl --token=$TOKEN get namespaces                # → error: You must be logged in to the server (Unauthorized)",
+      "image": "netsec/ns25-06-3.svg",
+      "imageAlt": "Eskalacja bez exploita. 1. create pods: konto stary-operator: PSA: tylko ostrzeżenie: pod działa. 2. exec: cat token: JWT konta: cluster-admin. 3. użycie: get secrets -A: can-i * * = yes: po usunięciu poda: 401. Kto tworzy pody, ten ma tożsamość kont usług w przestrzeni."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Audyt RBAC krok po kroku",
+      "body": "1) Kto ma cluster-admin: kubectl get clusterrolebindings -o json | jq … (lab: stary-operator).\n2) Dla każdego konta usługi i grupy użytkowników: kubectl auth can-i --list --as=… -n … oraz punktowo ryzykowne uprawnienia z podzasobami: can-i create pods --subresource=exec, can-i create serviceaccounts --subresource=token, can-i get nodes --subresource=proxy (uwaga: „pods/exec” bez --subresource kubectl traktuje jako nazwę poda!).\n3) Narzędzia: rbac-tool (who-can, policy-rules, viz), KubiScan, rakkess (macierz dostępu), kubectl-who-can, Kubescape/Trivy k8s (kontrole RBAC).\n4) Szukaj: secrets get/list (zwłaszcza w kube-system i cluster-wide), create pods/deployments/jobs (tożsamość kont usług), pods/exec i attach, escalate, bind, impersonate, nodes/proxy, create serviceaccounts/token, certificatesigningrequests/approval, mutating/validatingwebhookconfigurations, * na *.\n5) Konta usług: automountServiceAccountToken: false domyślnie, osobne konto per aplikacja, brak wiązań dla kont aplikacji, które nie wołają API.\n6) Usuń stare tokeny z Secretów typu kubernetes.io/service-account-token; LegacyServiceAccountTokenCleanUp (1.30+) czyści nieużywane.\n7) Polityki wejściowe: kto może używać których kont usług (lab: ValidatingAdmissionPolicy), PSA restricted.\n8) Logi audytu API (25/07): kto i kiedy użył exec, odczytał sekrety, utworzył wiązanie.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Tokeny kont usług: powiązane i stare",
+      "body": "Od Kubernetes 1.22 pody dostają tokeny projektowane (TokenRequest API): JWT z audience, czasem życia i powiązaniem z obiektem (pod, node) — po usunięciu poda token jest odrzucany (lab: error: You must be logged in to the server (Unauthorized)). Kubelet odnawia token w podzie co ok. 80% życia. Uwaga: przy --service-account-extend-token-expiration (domyślnie włączone) tokeny montowane w podach mają rozszerzone życie dla zgodności — w labie 365 dni (apiserver ostrzega o ich użyciu po godzinie). kubectl create token daje krótkie tokeny z wybranym audience (lab: aud=[\"sklep-api\"], 600 s). Stare tokeny z Secretu typu kubernetes.io/service-account-token: bez exp i bez powiązania — działają, dopóki istnieje Secret (lab: ma exp: false, dostęp do 2 sekretów kube-system). Od 1.24 nie są tworzone automatycznie; usuwaj istniejące.",
+      "code": null,
+      "image": "netsec/ns25-06-4.svg",
+      "imageAlt": "Tokeny kont usług. W podzie: projektowany, z podem: 365 dni (rozszerzony): po usunięciu poda: 401. create token: audience sklep-api: 600 s: do automatów. Stary Secret: bez exp i aud: działa zawsze: usuń. TokenRequest z krótkim czasem; stare Secrety do usunięcia."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Pod Security Admission: tryby enforce, warn, audit",
+      "body": "Etykiety przestrzeni pod-security.kubernetes.io/{enforce,warn,audit}=privileged|baseline|restricted (z opcjonalną wersją). Lab: enforce=baseline, warn i audit=restricted. Pod privileged → odrzucony („violates PodSecurity \"baseline:latest\": privileged (container \"c\" must not set securityContext.privileged=true…”). Pod bez securityContext → przyjęty z ostrzeżeniem: „would violate PodSecurity \"restricted:latest\": allowPrivilegeEscalation != false (container \"c\" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container \"c\" must set securityContext.capabilities.drop=[\"…”. Pod z runAsNonRoot, drop ALL, seccomp RuntimeDefault → bez uwag. Strategia wdrożenia: najpierw warn/audit=restricted (ostrzeżenia w kubectl i adnotacje w logu audytu), naprawa manifestów, potem enforce=restricted. PSA nie dotyczy RBAC — pod z kontem cluster-admin może być w pełni „restricted”; dlatego potrzebna osobna polityka na konta usług (lab: VAP).",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Rola edit/admin dla deweloperów „do debugowania” — create pods + exec = tożsamość każdego konta usługi w przestrzeni (lab).\ncluster-admin dla operatora/narzędzia „tymczasowo” — zostaje latami (lab: stary-operator: 12/12).\nOdczyt sekretów w całym klastrze dla monitoringu — list secrets to odczyt wszystkich haseł i tokenów (lab: monitoring).\nautomountServiceAccountToken domyślnie true — każdy pod ma token, nawet aplikacja, która nie woła API.\nkubectl auth can-i create pods/exec — testuje pod o nazwie „exec”; podzasoby przez --subresource.\nStare tokeny w Secretach — bez wygaśnięcia.\nWiązanie do grupy system:authenticated lub system:serviceaccounts — dotyczy wszystkich.\nescalate/bind/impersonate rozdane „bo operator tego potrzebuje”.\nPSA bez polityki kont usług — restricted pod z tokenem cluster-admin jest „zgodny”.\nBrak logów audytu API — eskalacji z labu nie da się potem odtworzyć (25/07).",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Aplikacja Spring Boot, która nie woła API Kubernetes, nie potrzebuje tokenu: automountServiceAccountToken: false i własne konto usługi bez wiązań (lab: sklep-app, token w podzie: false). Jeśli używa Spring Cloud Kubernetes (ConfigMap, discovery) — Role tylko get/list/watch na configmaps/endpoints/services w swojej przestrzeni, nigdy secrets przez API (sekrety jako wolumen lub zmienne). Operatory pisane w Javie (Fabric8, Java Operator SDK) dostają ClusterRole — ograniczaj do własnych CRD i potrzebnych zasobów, bez * i bez secrets cluster-wide. Do debugowania produkcji zamiast exec: kubectl debug z obrazem diagnostycznym przez proces z akceptacją i logami, JFR/jcmd przez port-forward z osobną rolą, logi i metryki zamiast powłoki.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Typowe wiązania, które dały 18 trafień",
+      "body": "Fragmenty, które audyt wskazał jako najgroźniejsze.",
+      "code": "# cluster-admin dla konta usługi w przestrzeni aplikacji\nkind: ClusterRoleBinding\nroleRef: {kind: ClusterRole, name: cluster-admin}\nsubjects: [{kind: ServiceAccount, name: stary-operator, namespace: sklep}]\n\n# odczyt sekretów w całym klastrze dla monitoringu\nkind: ClusterRole\nrules: [{apiGroups: [\"\"], resources: [pods, nodes, services, endpoints, secrets, configmaps], verbs: [get, list, watch]}]\n\n# debugowanie = tworzenie podów + exec\nkind: Role\nrules:\n- {apiGroups: [\"\"], resources: [pods, pods/log], verbs: [get, list, watch, create, delete]}\n- {apiGroups: [\"\"], resources: [pods/exec], verbs: [create, get]}\n\n# stary token bez wygaśnięcia\nkind: Secret\ntype: kubernetes.io/service-account-token\nmetadata: {annotations: {kubernetes.io/service-account.name: stary-operator}}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Poprawki: VAP, zawężone role, konto aplikacji",
+      "body": "Wbudowana ValidatingAdmissionPolicy (CEL, GA od 1.30) — bez dodatkowych komponentów w klastrze. Wyniki po poprawkach: dev-anna tworzy pod → Forbidden (RBAC); administrator tworzy pod z kontem stary-operator → „konto usługi stary-operator nie jest dozwolone dla podów w tej przestrzeni”; pod sklep-app z automount → „pod z własnym kontem usługi musi mieć automountServiceAccountToken: false (token…”; poprawny pod sklep-app → pod/app-pod created.",
+      "code": "# Lab 25/06 — poprawki: polityka wejściowa (wbudowana ValidatingAdmissionPolicy, CEL) blokująca uruchamianie podów\n# z kontami usług spoza listy dozwolonych oraz z kontami powiązanymi z uprawnieniami administracyjnymi\napiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata: {name: dozwolone-konta-uslug}\nspec:\n  failurePolicy: Fail\n  matchConstraints:\n    resourceRules:\n      - apiGroups: [\"\"]\n        apiVersions: [v1]\n        operations: [CREATE, UPDATE]\n        resources: [pods]\n  validations:\n    - expression: \"object.spec.?serviceAccountName.orValue('default') in ['sklep-app', 'default']\"\n      messageExpression: \"'konto usługi ' + object.spec.?serviceAccountName.orValue('default') + ' nie jest dozwolone dla podów w tej przestrzeni'\"\n    - expression: \"!object.spec.?automountServiceAccountToken.orValue(true) || object.spec.?serviceAccountName.orValue('default') == 'default'\"\n      message: \"pod z własnym kontem usługi musi mieć automountServiceAccountToken: false (token montuj jawnie, jeśli potrzebny)\"\n---\napiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata: {name: dozwolone-konta-uslug-sklep}\nspec:\n  policyName: dozwolone-konta-uslug\n  validationActions: [Deny]\n  matchResources:\n    namespaceSelector:\n      matchLabels: {kubernetes.io/metadata.name: sklep}\n---\n# monitoring: bez sekretów\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata: {name: monitoring-odczyt}\nrules:\n  - apiGroups: [\"\"]\n    resources: [pods, nodes, services, endpoints]\n    verbs: [get, list, watch]\n---\n# debug bez tworzenia podów i exec — logi i odczyt; do awarii: kubectl debug przez osobny proces z akceptacją\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: debug, namespace: sklep}\nrules:\n  - apiGroups: [\"\"]\n    resources: [pods, pods/log]\n    verbs: [get, list, watch]\n"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "RBAC w Kubernetes jest tylko zezwalający; ryzykowne uprawnienia to odczyt sekretów, tworzenie podów (dowolne konto usługi z przestrzeni), exec, escalate/bind/impersonate, nodes/proxy, tworzenie tokenów i cluster-admin. W labie deweloperka z rolą „debug” przejęła klaster bez exploita: pod z kontem cluster-admin, token przez exec, odczyt sekretów, can-i * * = yes. Tokeny projektowane są powiązane z podem (po usunięciu poda: Unauthorized), stare tokeny z Secretów nie wygasają. Audyt: kubectl auth can-i z --subresource, rbac-tool, KubiScan, Kubescape; 18 → 1 trafień po poprawkach. Obrona warstwowa: minimalne role, brak cluster-admin dla kont w przestrzeniach aplikacji, automountServiceAccountToken: false, PSA (enforce/warn/audit), ValidatingAdmissionPolicy kontrolująca konta usług podów i logi audytu API.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Deweloperka odczytała sekrety całego klastra — przygotuj analizę i test poprawki.\nRola debug z create pods i exec.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: eskalacja.",
+      "solution": "Wniosek: Eskalacja przez konto usługi w podzie.\nSprawdzenie: can-i create pods + konta usług z wiązaniami.\nOdbiór: Brak create pods/exec dla ludzi, VAP na konta usług.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto operatora z cluster-admin w przestrzeni aplikacji — przygotuj analizę i test poprawki.\nClusterRoleBinding.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: stary-operator.",
+      "solution": "Wniosek: Nadmiarowe uprawnienia konta usługi.\nSprawdzenie: Audyt clusterrolebindings.\nOdbiór: Minimalna ClusterRole operatora.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Monitoring czyta wszystkie sekrety — przygotuj analizę i test poprawki.\nClusterRole z secrets.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: monitoring.",
+      "solution": "Wniosek: Nadmiarowy odczyt.\nSprawdzenie: can-i list secrets -A.\nOdbiór: Usunięcie secrets z roli.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token konta usługi działa po usunięciu poda — przygotuj analizę i test poprawki.\nStary token z Secretu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: stary token.",
+      "solution": "Wniosek: Token bez wygaśnięcia i powiązania.\nSprawdzenie: Typ tokenu (claims).\nOdbiór: Usunięcie Secretów service-account-token.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Token z usuniętego poda odrzucony — przygotuj analizę i test poprawki.\nUnauthorized.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Token powiązany z podem.\nSprawdzenie: Claims kubernetes.io.pod.\nOdbiór: Oczekiwane — tokeny projektowane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Audyt can-i pokazał „yes” dla pods/exec u wszystkich — przygotuj analizę i test poprawki.\nkubectl auth can-i create pods/exec.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: pułapka.",
+      "solution": "Wniosek: Błędne zapytanie (nazwa zamiast podzasobu).\nSprawdzenie: Składnia can-i.\nOdbiór: --subresource=exec.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod privileged odrzucony w przestrzeni — przygotuj analizę i test poprawki.\nPSA enforce=baseline.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab PSA.",
+      "solution": "Wniosek: Polityka Pod Security działa.\nSprawdzenie: Etykiety przestrzeni.\nOdbiór: Oczekiwane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod bez securityContext przyjęty z ostrzeżeniem — przygotuj analizę i test poprawki.\nwarn=restricted.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab PSA.",
+      "solution": "Wniosek: Tryb ostrzegania.\nSprawdzenie: Ostrzeżenia kubectl i log audytu.\nOdbiór: Naprawa manifestu, potem enforce=restricted.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Restricted pod z tokenem cluster-admin — przygotuj analizę i test poprawki.\nPSA zgodny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. USAGE.",
+      "solution": "Wniosek: PSA nie kontroluje RBAC.\nSprawdzenie: Konto usługi poda.\nOdbiór: VAP na dozwolone konta usług.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Aplikacja Spring Boot ma token API w podzie — przygotuj analizę i test poprawki.\nautomount domyślnie true.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: sklep-app.",
+      "solution": "Wniosek: Zbędny token.\nSprawdzenie: Pliki w /var/run/secrets.\nOdbiór: automountServiceAccountToken: false.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ktoś utworzył ClusterRoleBinding do cluster-admin — przygotuj analizę i test poprawki.\nUprawnienie bind/escalate.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Eskalacja przez wiązania.\nSprawdzenie: Kto ma bind/escalate.\nOdbiór: Usunięcie, alert w logu audytu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Narzędzie CI może podszywać się pod użytkowników — przygotuj analizę i test poprawki.\nimpersonate.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Eskalacja przez impersonate.\nSprawdzenie: Role CI.\nOdbiór: Usunięcie impersonate.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Operator czyta logi kubeletów przez nodes/proxy — przygotuj analizę i test poprawki.\nnodes/proxy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Dostęp do API kubeleta (exec na węzłach).\nSprawdzenie: can-i --subresource=proxy.\nOdbiór: Usunięcie nodes/proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wiązanie do grupy system:authenticated — przygotuj analizę i test poprawki.\nKażdy zalogowany.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Uprawnienia dla wszystkich.\nSprawdzenie: Podmioty w wiązaniach.\nOdbiór: Konkretne grupy i konta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rola edit dla zespołu deweloperów — przygotuj analizę i test poprawki.\nWbudowana rola.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: edit = sekrety + pody.\nSprawdzenie: Zawartość ról wbudowanych.\nOdbiór: Własna rola bez secrets/create pods.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zespół potrzebuje debugowania produkcji — przygotuj analizę i test poprawki.\nProśba o exec.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java dev.",
+      "solution": "Wniosek: Potrzeba dostępu awaryjnego.\nSprawdzenie: Proces break-glass.\nOdbiór: kubectl debug z akceptacją i logami, czasowe wiązanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "VAP odrzucił pod z kontem stary-operator — przygotuj analizę i test poprawki.\nLista dozwolonych kont.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: po poprawkach.",
+      "solution": "Wniosek: Polityka wejściowa działa.\nSprawdzenie: Komunikat odmowy.\nOdbiór: Oczekiwane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "VAP odrzucił pod aplikacji z automount — przygotuj analizę i test poprawki.\nReguła automount.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Wymuszenie braku tokenu.\nSprawdzenie: Spec poda.\nOdbiór: automountServiceAccountToken: false.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nikt nie wie, kto wykonał exec do poda z danymi — przygotuj analizę i test poprawki.\nBrak logów audytu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 25/07.",
+      "solution": "Wniosek: Brak śladu.\nSprawdzenie: Polityka audytu API.\nOdbiór: Audit policy z pods/exec na poziomie Metadata/Request.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Operator w Javie ma ClusterRole z * — przygotuj analizę i test poprawki.\nFabric8 „żeby działało”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java dev.",
+      "solution": "Wniosek: Nadmiarowe uprawnienia operatora.\nSprawdzenie: Reguły ClusterRole.\nOdbiór: Tylko własne CRD i potrzebne zasoby.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przygotuj namespace w trybie restricted, poprawiony deployment Spring Boot spełniający wymagania i politykę blokującą ryzykowne konta usług / obrazy bez podpisu — zadanie z planu. Opisz, co z tego pokazał lab.",
+      "hint": "PSA, securityContext, VAP, podpis.",
+      "solution": "Lab: przestrzeń z enforce=baseline i warn/audit=restricted (krok przejściowy) — privileged odrzucony, pod bez securityContext z ostrzeżeniem, pod z runAsNonRoot/runAsUser 65532/allowPrivilegeEscalation false/drop ALL/seccomp RuntimeDefault bez uwag. Deployment aplikacji: konto sklep-app bez wiązań, automountServiceAccountToken: false (VAP to wymusza), readOnlyRootFilesystem z emptyDir /tmp (22/04). Polityka kont usług: ValidatingAdmissionPolicy (lab: odmowa dla stary-operator). Podpis obrazów: Kyverno ImageValidatingPolicy z kluczem cosign (24/08) — w klastrze jako admission webhook. Docelowo enforce=restricted."
+    },
+    {
+      "prompt": "Wyjaśnij, dlaczego uprawnienie create pods w przestrzeni jest równoważne uprawnieniom każdego konta usługi w tej przestrzeni. Pokaż na danych z labu.",
+      "hint": "serviceAccountName, token, exec.",
+      "solution": "Pod może wskazać serviceAccountName dowolnego konta z przestrzeni; kubelet zamontuje token tego konta. Kto tworzy pod, kontroluje jego polecenie — może wypisać token do logu, wysłać go na zewnątrz albo (z exec) odczytać. Lab: dev-anna (create pods + exec) → pod z kontem stary-operator → token (sub=system:serviceaccount:sklep:stary-operator) → get secrets -A (3 sekrety) i can-i * * = yes. Nawet bez exec wystarczy polecenie w podzie (curl z tokenem do API). Dlatego: kto ma create pods/deployments/jobs/cronjobs, ma też uprawnienia wszystkich kont usług w przestrzeni — trzymaj konta z wysokimi uprawnieniami w osobnych przestrzeniach i blokuj ich użycie polityką."
+    },
+    {
+      "prompt": "Porównaj tokeny z labu: montowany w podzie, z kubectl create token i stary z Secretu.",
+      "hint": "exp, aud, powiązanie.",
+      "solution": "Montowany w podzie: sub=system:serviceaccount:sklep:stary-operator, aud=[\"https://kubernetes.default.svc.cluster.local\",\"k3s\"], ważny 365 dni (rozszerzony dla zgodności), powiązany z podem debug-anna — po usunięciu poda odrzucony. kubectl create token sklep-app --duration=10m --audience=sklep-api: aud=[\"sklep-api\"], 600 s. Stary z Secretu: claims iss, kubernetes.io/serviceaccount/namespace, kubernetes.io/serviceaccount/secret.name, kubernetes.io/serviceaccount/service-account.name, kubernetes.io/serviceaccount/service-account.uid, sub — brak exp i aud, brak powiązania; działał i dawał dostęp do 2 sekretów kube-system. Wniosek: używaj TokenRequest z krótkim czasem i audience, usuń stare Secrety, dla zewnętrznych systemów — federacja OIDC zamiast tokenów kont usług."
+    },
+    {
+      "prompt": "Policz, ile trafień na podmiot zniknęło po poprawkach i które zostało.",
+      "hint": "Przed − po.",
+      "solution": "ci-deployer: 1 → 1; monitoring: 3 → 0; stary-operator: 12 → 0; sklep-app: 0 → 0; dev-anna: 2 → 0. Razem 18 → 1. Zostało wdrażanie Deploymentów przez CI — świadomie, ale uwaga: tworzenie Deploymentów to też tworzenie podów (z dowolnym kontem usługi w przestrzeni) — dlatego VAP sprawdza konta usług na poziomie podów (tworzonych przez ReplicaSet), a pipeline wdraża tylko z zatwierdzonych manifestów (24/12)."
+    },
+    {
+      "prompt": "Napisz ValidatingAdmissionPolicy, która zabrania podów z hostPath i z kontami usług z sufiksem „-admin” w całym klastrze poza kube-system.",
+      "hint": "CEL, matchResources z namespaceSelector.",
+      "solution": "apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata: {name: bez-hostpath-i-adminow}\nspec:\n  failurePolicy: Fail\n  matchConstraints:\n    resourceRules: [{apiGroups: [\"\"], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}]\n  validations:\n  - expression: \"object.spec.?volumes.orValue([]).all(v, !has(v.hostPath))\"\n    message: \"hostPath zabroniony\"\n  - expression: \"!object.spec.?serviceAccountName.orValue('default').endsWith('-admin')\"\n    message: \"konta *-admin nie mogą być używane przez pody\"\n---\nkind: ValidatingAdmissionPolicyBinding\nspec:\n  policyName: bez-hostpath-i-adminow\n  validationActions: [Deny]\n  matchResources:\n    namespaceSelector:\n      matchExpressions: [{key: kubernetes.io/metadata.name, operator: NotIn, values: [kube-system]}]\nTest jak w labie: kubectl apply poda z hostPath → „denied request: hostPath zabroniony”."
+    },
+    {
+      "prompt": "Zaprojektuj role dla zespołu Java: deweloperzy, CI, dyżur produkcyjny, operator aplikacji.",
+      "hint": "Minimalne uprawnienia, break-glass.",
+      "solution": "Deweloperzy (prod): view bez sekretów — własna rola get/list/watch na pods, pods/log, deployments, services, events, configmaps; brak exec, create pods, secrets. CI: Deploymenty, Services, ConfigMapy w swojej przestrzeni (jak lab), bez secrets get (sekrety przez External Secrets). Dyżur: rola debug czasowa (break-glass): pods/exec i kubectl debug przyznawane na 2 h przez proces z akceptacją (np. Teleport, rbac-manager, wiązanie z TTL przez automat), z alertem i logiem audytu. Operator aplikacji (Java Operator SDK): ClusterRole tylko na swoje CRD + get/list/watch potrzebnych zasobów, create na Deploymenty w zarządzanych przestrzeniach, bez secrets cluster-wide, bez escalate/bind. Kontrola: audyt can-i w CI repozytorium manifestów (lab jako test)."
+    },
+    {
+      "prompt": "Jak wykryć eskalację z labu w logach audytu API (zapowiedź 25/07)?",
+      "hint": "Zdarzenia create pod, exec, użycie tokenu.",
+      "solution": "Sekwencja w logu audytu: 1) create pods w sklep przez user=dev-anna z spec.serviceAccountName=stary-operator (poziom Request pokaże spec); 2) create pods/exec przez dev-anna do tego poda (subresource exec); 3) chwilę później żądania user=system:serviceaccount:sklep:stary-operator z adresu IP spoza puli podów lub z user-agentem kubectl — list secrets na poziomie klastra. Reguły: pod tworzony przez człowieka z kontem usługi o podwyższonych uprawnieniach; exec do poda z kontem uprzywilejowanym; konto usługi używane spoza swojego poda (adres źródłowy ≠ IP poda); list secrets cluster-wide przez konto aplikacji. Falco k8saudit ma gotowe reguły (Attach/Exec Pod, Create Privileged Pod, K8s Secret Get)."
+    },
+    {
+      "prompt": "Opisz kontrolę RBAC dla Spring Cloud Kubernetes (odczyt ConfigMap i discovery).",
+      "hint": "Role, przestrzeń, sekrety.",
+      "solution": "Role w przestrzeni aplikacji: apiGroups [\"\"], resources [configmaps, pods, services, endpoints], verbs [get, list, watch]; apiGroups [discovery.k8s.io] endpointslices get/list/watch; RoleBinding do konta usługi aplikacji; automountServiceAccountToken: true tylko w tym przypadku (aplikacja woła API), najlepiej token projektowany przez wolumen z krótkim expirationSeconds. Nie dawaj secrets get — sekrety montuj jako wolumen/zmienne (spring.config.import=kubernetes:… tylko dla ConfigMap). Test: kubectl auth can-i get secrets --as=system:serviceaccount:sklep:sklep-app → no. VAP z labu trzeba wtedy rozszerzyć o wyjątek dla tej aplikacji (automount true z jawnym wolumenem tokenu)."
+    },
+    {
+      "prompt": "Dlaczego PSA nie wystarczy i co jeszcze sprawdzać na wejściu?",
+      "hint": "Konta usług, obrazy, zasoby, hostPath.",
+      "solution": "PSA ocenia tylko pola bezpieczeństwa poda (privileged, hostPath, capabilities, runAsNonRoot, seccomp…) w trzech profilach. Nie sprawdza: którego konta usługi używa pod (lab: restricted pod z cluster-admin byłby zgodny), skąd pochodzi obraz i czy jest podpisany, czy obraz jest po digeście, limitów zasobów, etykiet i właścicieli, Ingressów i Services typu LoadBalancer/NodePort, wartości adnotacji. To zadanie ValidatingAdmissionPolicy (lab), Kyverno/Gatekeeper (24/09) i ImageValidatingPolicy (24/08)."
+    },
+    {
+      "prompt": "Przygotuj checklistę przeglądu RBAC klastra (8 punktów) dla audytu CKS/kwartalnego.",
+      "hint": "cluster-admin, sekrety, pody, tokeny, grupy, narzędzia.",
+      "solution": "1) Lista wiązań do cluster-admin i ról z * — uzasadnienie lub usunięcie (lab: stary-operator). 2) Kto może get/list secrets w kube-system i cluster-wide (lab: monitoring). 3) Kto może create pods/deployments/jobs w przestrzeniach z uprzywilejowanymi kontami usług + polityka użycia kont (lab: VAP). 4) pods/exec, attach, portforward — tylko break-glass. 5) escalate, bind, impersonate, nodes/proxy, serviceaccounts/token, CSR approve, webhooki — tylko komponenty platformy. 6) Wiązania do grup system:authenticated/system:serviceaccounts. 7) Stare Secrety service-account-token i automount w podach aplikacji. 8) Logi audytu API włączone, z alertami na exec, secrets, wiązania. Narzędzia: kubectl auth can-i --subresource, rbac-tool, Kubescape (kontrole C-0035, C-0015…), Trivy k8s."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Deweloperka odczytała sekrety całego klastra — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Token bez wygaśnięcia i powiązania",
+        "B": "Eskalacja przez konto usługi w podzie",
+        "C": "Nadmiarowy odczyt",
+        "D": "Nadmiarowe uprawnienia konta usługi"
+      },
+      "correct": "B",
+      "explanation": "Lab: eskalacja.",
+      "code": "Rola debug z create pods i exec."
+    },
+    {
+      "question": "Deweloperka odczytała sekrety całego klastra — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Audyt clusterrolebindings",
+        "B": "Typ tokenu (claims)",
+        "C": "can-i create pods + konta usług z wiązaniami",
+        "D": "can-i list secrets -A"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: eskalacja.",
+      "code": "Rola debug z create pods i exec."
+    },
+    {
+      "question": "Deweloperka odczytała sekrety całego klastra — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "B": "Minimalna ClusterRole operatora",
+        "C": "Usunięcie Secretów service-account-token",
+        "D": "Usunięcie secrets z roli"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: eskalacja.",
+      "code": "Rola debug z create pods i exec."
+    },
+    {
+      "question": "Konto operatora z cluster-admin w przestrzeni aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez konto usługi w podzie",
+        "B": "Nadmiarowy odczyt",
+        "C": "Token bez wygaśnięcia i powiązania",
+        "D": "Nadmiarowe uprawnienia konta usługi"
+      },
+      "correct": "D",
+      "explanation": "Lab: stary-operator.",
+      "code": "ClusterRoleBinding."
+    },
+    {
+      "question": "Konto operatora z cluster-admin w przestrzeni aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Typ tokenu (claims)",
+        "B": "can-i create pods + konta usług z wiązaniami",
+        "C": "can-i list secrets -A",
+        "D": "Audyt clusterrolebindings"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: stary-operator.",
+      "code": "ClusterRoleBinding."
+    },
+    {
+      "question": "Konto operatora z cluster-admin w przestrzeni aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ClusterRole operatora",
+        "B": "Usunięcie Secretów service-account-token",
+        "C": "Usunięcie secrets z roli",
+        "D": "Brak create pods/exec dla ludzi, VAP na konta usług"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: stary-operator.",
+      "code": "ClusterRoleBinding."
+    },
+    {
+      "question": "Monitoring czyta wszystkie sekrety — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowe uprawnienia konta usługi",
+        "B": "Nadmiarowy odczyt",
+        "C": "Token bez wygaśnięcia i powiązania",
+        "D": "Eskalacja przez konto usługi w podzie"
+      },
+      "correct": "B",
+      "explanation": "Lab: monitoring.",
+      "code": "ClusterRole z secrets."
+    },
+    {
+      "question": "Monitoring czyta wszystkie sekrety — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Audyt clusterrolebindings",
+        "B": "can-i create pods + konta usług z wiązaniami",
+        "C": "can-i list secrets -A",
+        "D": "Typ tokenu (claims)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: monitoring.",
+      "code": "ClusterRole z secrets."
+    },
+    {
+      "question": "Monitoring czyta wszystkie sekrety — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie Secretów service-account-token",
+        "B": "Minimalna ClusterRole operatora",
+        "C": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "D": "Usunięcie secrets z roli"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: monitoring.",
+      "code": "ClusterRole z secrets."
+    },
+    {
+      "question": "Token konta usługi działa po usunięciu poda — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Token bez wygaśnięcia i powiązania",
+        "B": "Nadmiarowy odczyt",
+        "C": "Eskalacja przez konto usługi w podzie",
+        "D": "Nadmiarowe uprawnienia konta usługi"
+      },
+      "correct": "A",
+      "explanation": "Lab: stary token.",
+      "code": "Stary token z Secretu."
+    },
+    {
+      "question": "Token konta usługi działa po usunięciu poda — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Audyt clusterrolebindings",
+        "B": "can-i create pods + konta usług z wiązaniami",
+        "C": "Typ tokenu (claims)",
+        "D": "can-i list secrets -A"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: stary token.",
+      "code": "Stary token z Secretu."
+    },
+    {
+      "question": "Token konta usługi działa po usunięciu poda — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ClusterRole operatora",
+        "B": "Usunięcie Secretów service-account-token",
+        "C": "Usunięcie secrets z roli",
+        "D": "Brak create pods/exec dla ludzi, VAP na konta usług"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: stary token.",
+      "code": "Stary token z Secretu."
+    },
+    {
+      "question": "Token z usuniętego poda odrzucony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowe uprawnienia konta usługi",
+        "B": "Eskalacja przez konto usługi w podzie",
+        "C": "Token powiązany z podem",
+        "D": "Nadmiarowy odczyt"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Unauthorized."
+    },
+    {
+      "question": "Token z usuniętego poda odrzucony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "can-i create pods + konta usług z wiązaniami",
+        "B": "can-i list secrets -A",
+        "C": "Audyt clusterrolebindings",
+        "D": "Claims kubernetes.io.pod"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "Unauthorized."
+    },
+    {
+      "question": "Token z usuniętego poda odrzucony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "B": "Oczekiwane — tokeny projektowane",
+        "C": "Usunięcie secrets z roli",
+        "D": "Minimalna ClusterRole operatora"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "Unauthorized."
+    },
+    {
+      "question": "Audyt can-i pokazał „yes” dla pods/exec u wszystkich — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Błędne zapytanie (nazwa zamiast podzasobu)",
+        "B": "Nadmiarowe uprawnienia konta usługi",
+        "C": "Eskalacja przez konto usługi w podzie",
+        "D": "Nadmiarowy odczyt"
+      },
+      "correct": "A",
+      "explanation": "Lab: pułapka.",
+      "code": "kubectl auth can-i create pods/exec."
+    },
+    {
+      "question": "Audyt can-i pokazał „yes” dla pods/exec u wszystkich — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Audyt clusterrolebindings",
+        "B": "can-i list secrets -A",
+        "C": "Składnia can-i",
+        "D": "can-i create pods + konta usług z wiązaniami"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: pułapka.",
+      "code": "kubectl auth can-i create pods/exec."
+    },
+    {
+      "question": "Audyt can-i pokazał „yes” dla pods/exec u wszystkich — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ClusterRole operatora",
+        "B": "Usunięcie secrets z roli",
+        "C": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "D": "--subresource=exec"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: pułapka.",
+      "code": "kubectl auth can-i create pods/exec."
+    },
+    {
+      "question": "Pod privileged odrzucony w przestrzeni — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez konto usługi w podzie",
+        "B": "Polityka Pod Security działa",
+        "C": "Nadmiarowe uprawnienia konta usługi",
+        "D": "Nadmiarowy odczyt"
+      },
+      "correct": "B",
+      "explanation": "Lab PSA.",
+      "code": "PSA enforce=baseline."
+    },
+    {
+      "question": "Pod privileged odrzucony w przestrzeni — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Etykiety przestrzeni",
+        "B": "can-i create pods + konta usług z wiązaniami",
+        "C": "Audyt clusterrolebindings",
+        "D": "can-i list secrets -A"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab PSA.",
+      "code": "PSA enforce=baseline."
+    },
+    {
+      "question": "Pod privileged odrzucony w przestrzeni — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ClusterRole operatora",
+        "B": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "C": "Oczekiwane",
+        "D": "Usunięcie secrets z roli"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab PSA.",
+      "code": "PSA enforce=baseline."
+    },
+    {
+      "question": "Pod bez securityContext przyjęty z ostrzeżeniem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowe uprawnienia konta usługi",
+        "B": "Eskalacja przez konto usługi w podzie",
+        "C": "Nadmiarowy odczyt",
+        "D": "Tryb ostrzegania"
+      },
+      "correct": "D",
+      "explanation": "Lab PSA.",
+      "code": "warn=restricted."
+    },
+    {
+      "question": "Pod bez securityContext przyjęty z ostrzeżeniem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Audyt clusterrolebindings",
+        "B": "Ostrzeżenia kubectl i log audytu",
+        "C": "can-i list secrets -A",
+        "D": "can-i create pods + konta usług z wiązaniami"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab PSA.",
+      "code": "warn=restricted."
+    },
+    {
+      "question": "Pod bez securityContext przyjęty z ostrzeżeniem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Naprawa manifestu, potem enforce=restricted",
+        "B": "Usunięcie secrets z roli",
+        "C": "Minimalna ClusterRole operatora",
+        "D": "Brak create pods/exec dla ludzi, VAP na konta usług"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab PSA.",
+      "code": "warn=restricted."
+    },
+    {
+      "question": "Restricted pod z tokenem cluster-admin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowe uprawnienia konta usługi",
+        "B": "PSA nie kontroluje RBAC",
+        "C": "Nadmiarowy odczyt",
+        "D": "Eskalacja przez konto usługi w podzie"
+      },
+      "correct": "B",
+      "explanation": "USAGE.",
+      "code": "PSA zgodny."
+    },
+    {
+      "question": "Restricted pod z tokenem cluster-admin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konto usługi poda",
+        "B": "Audyt clusterrolebindings",
+        "C": "can-i create pods + konta usług z wiązaniami",
+        "D": "can-i list secrets -A"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. USAGE.",
+      "code": "PSA zgodny."
+    },
+    {
+      "question": "Restricted pod z tokenem cluster-admin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "B": "Minimalna ClusterRole operatora",
+        "C": "VAP na dozwolone konta usług",
+        "D": "Usunięcie secrets z roli"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. USAGE.",
+      "code": "PSA zgodny."
+    },
+    {
+      "question": "Aplikacja Spring Boot ma token API w podzie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez konto usługi w podzie",
+        "B": "Nadmiarowe uprawnienia konta usługi",
+        "C": "Nadmiarowy odczyt",
+        "D": "Zbędny token"
+      },
+      "correct": "D",
+      "explanation": "Lab: sklep-app.",
+      "code": "automount domyślnie true."
+    },
+    {
+      "question": "Aplikacja Spring Boot ma token API w podzie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "can-i create pods + konta usług z wiązaniami",
+        "B": "Pliki w /var/run/secrets",
+        "C": "Audyt clusterrolebindings",
+        "D": "can-i list secrets -A"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: sklep-app.",
+      "code": "automount domyślnie true."
+    },
+    {
+      "question": "Aplikacja Spring Boot ma token API w podzie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie secrets z roli",
+        "B": "Minimalna ClusterRole operatora",
+        "C": "automountServiceAccountToken: false",
+        "D": "Brak create pods/exec dla ludzi, VAP na konta usług"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: sklep-app.",
+      "code": "automount domyślnie true."
+    },
+    {
+      "question": "Ktoś utworzył ClusterRoleBinding do cluster-admin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez wiązania",
+        "B": "Eskalacja przez konto usługi w podzie",
+        "C": "Nadmiarowe uprawnienia konta usługi",
+        "D": "Nadmiarowy odczyt"
+      },
+      "correct": "A",
+      "explanation": "Pułapka.",
+      "code": "Uprawnienie bind/escalate."
+    },
+    {
+      "question": "Ktoś utworzył ClusterRoleBinding do cluster-admin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "can-i create pods + konta usług z wiązaniami",
+        "B": "can-i list secrets -A",
+        "C": "Audyt clusterrolebindings",
+        "D": "Kto ma bind/escalate"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Uprawnienie bind/escalate."
+    },
+    {
+      "question": "Ktoś utworzył ClusterRoleBinding do cluster-admin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie secrets z roli",
+        "B": "Minimalna ClusterRole operatora",
+        "C": "Usunięcie, alert w logu audytu",
+        "D": "Brak create pods/exec dla ludzi, VAP na konta usług"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Uprawnienie bind/escalate."
+    },
+    {
+      "question": "Narzędzie CI może podszywać się pod użytkowników — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy odczyt",
+        "B": "Eskalacja przez konto usługi w podzie",
+        "C": "Nadmiarowe uprawnienia konta usługi",
+        "D": "Eskalacja przez impersonate"
+      },
+      "correct": "D",
+      "explanation": "STEP_BY_STEP.",
+      "code": "impersonate."
+    },
+    {
+      "question": "Narzędzie CI może podszywać się pod użytkowników — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "can-i create pods + konta usług z wiązaniami",
+        "B": "Role CI",
+        "C": "Audyt clusterrolebindings",
+        "D": "can-i list secrets -A"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "impersonate."
+    },
+    {
+      "question": "Narzędzie CI może podszywać się pod użytkowników — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie impersonate",
+        "B": "Usunięcie secrets z roli",
+        "C": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "D": "Minimalna ClusterRole operatora"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "impersonate."
+    },
+    {
+      "question": "Operator czyta logi kubeletów przez nodes/proxy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez konto usługi w podzie",
+        "B": "Nadmiarowe uprawnienia konta usługi",
+        "C": "Dostęp do API kubeleta (exec na węzłach)",
+        "D": "Nadmiarowy odczyt"
+      },
+      "correct": "C",
+      "explanation": "STEP_BY_STEP.",
+      "code": "nodes/proxy."
+    },
+    {
+      "question": "Operator czyta logi kubeletów przez nodes/proxy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Audyt clusterrolebindings",
+        "B": "can-i list secrets -A",
+        "C": "can-i create pods + konta usług z wiązaniami",
+        "D": "can-i --subresource=proxy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "nodes/proxy."
+    },
+    {
+      "question": "Operator czyta logi kubeletów przez nodes/proxy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie nodes/proxy",
+        "B": "Usunięcie secrets z roli",
+        "C": "Minimalna ClusterRole operatora",
+        "D": "Brak create pods/exec dla ludzi, VAP na konta usług"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "nodes/proxy."
+    },
+    {
+      "question": "Wiązanie do grupy system:authenticated — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez konto usługi w podzie",
+        "B": "Uprawnienia dla wszystkich",
+        "C": "Nadmiarowe uprawnienia konta usługi",
+        "D": "Nadmiarowy odczyt"
+      },
+      "correct": "B",
+      "explanation": "Pułapka.",
+      "code": "Każdy zalogowany."
+    },
+    {
+      "question": "Wiązanie do grupy system:authenticated — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "can-i list secrets -A",
+        "B": "Audyt clusterrolebindings",
+        "C": "can-i create pods + konta usług z wiązaniami",
+        "D": "Podmioty w wiązaniach"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Każdy zalogowany."
+    },
+    {
+      "question": "Wiązanie do grupy system:authenticated — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "B": "Minimalna ClusterRole operatora",
+        "C": "Konkretne grupy i konta",
+        "D": "Usunięcie secrets z roli"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Każdy zalogowany."
+    },
+    {
+      "question": "Rola edit dla zespołu deweloperów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez konto usługi w podzie",
+        "B": "edit = sekrety + pody",
+        "C": "Nadmiarowy odczyt",
+        "D": "Nadmiarowe uprawnienia konta usługi"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION.",
+      "code": "Wbudowana rola."
+    },
+    {
+      "question": "Rola edit dla zespołu deweloperów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zawartość ról wbudowanych",
+        "B": "Audyt clusterrolebindings",
+        "C": "can-i create pods + konta usług z wiązaniami",
+        "D": "can-i list secrets -A"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Wbudowana rola."
+    },
+    {
+      "question": "Rola edit dla zespołu deweloperów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Własna rola bez secrets/create pods",
+        "B": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "C": "Usunięcie secrets z roli",
+        "D": "Minimalna ClusterRole operatora"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Wbudowana rola."
+    },
+    {
+      "question": "Zespół potrzebuje debugowania produkcji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowe uprawnienia konta usługi",
+        "B": "Eskalacja przez konto usługi w podzie",
+        "C": "Potrzeba dostępu awaryjnego",
+        "D": "Nadmiarowy odczyt"
+      },
+      "correct": "C",
+      "explanation": "Java dev.",
+      "code": "Prośba o exec."
+    },
+    {
+      "question": "Zespół potrzebuje debugowania produkcji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "can-i create pods + konta usług z wiązaniami",
+        "B": "Proces break-glass",
+        "C": "can-i list secrets -A",
+        "D": "Audyt clusterrolebindings"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java dev.",
+      "code": "Prośba o exec."
+    },
+    {
+      "question": "Zespół potrzebuje debugowania produkcji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ClusterRole operatora",
+        "B": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "C": "Usunięcie secrets z roli",
+        "D": "kubectl debug z akceptacją i logami, czasowe wiązanie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java dev.",
+      "code": "Prośba o exec."
+    },
+    {
+      "question": "VAP odrzucił pod z kontem stary-operator — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy odczyt",
+        "B": "Polityka wejściowa działa",
+        "C": "Nadmiarowe uprawnienia konta usługi",
+        "D": "Eskalacja przez konto usługi w podzie"
+      },
+      "correct": "B",
+      "explanation": "Lab: po poprawkach.",
+      "code": "Lista dozwolonych kont."
+    },
+    {
+      "question": "VAP odrzucił pod z kontem stary-operator — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Komunikat odmowy",
+        "B": "can-i list secrets -A",
+        "C": "Audyt clusterrolebindings",
+        "D": "can-i create pods + konta usług z wiązaniami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: po poprawkach.",
+      "code": "Lista dozwolonych kont."
+    },
+    {
+      "question": "VAP odrzucił pod z kontem stary-operator — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ClusterRole operatora",
+        "B": "Usunięcie secrets z roli",
+        "C": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "D": "Oczekiwane"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: po poprawkach.",
+      "code": "Lista dozwolonych kont."
+    },
+    {
+      "question": "VAP odrzucił pod aplikacji z automount — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowe uprawnienia konta usługi",
+        "B": "Nadmiarowy odczyt",
+        "C": "Wymuszenie braku tokenu",
+        "D": "Eskalacja przez konto usługi w podzie"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Reguła automount."
+    },
+    {
+      "question": "VAP odrzucił pod aplikacji z automount — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Spec poda",
+        "B": "Audyt clusterrolebindings",
+        "C": "can-i create pods + konta usług z wiązaniami",
+        "D": "can-i list secrets -A"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "Reguła automount."
+    },
+    {
+      "question": "VAP odrzucił pod aplikacji z automount — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie secrets z roli",
+        "B": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "C": "automountServiceAccountToken: false",
+        "D": "Minimalna ClusterRole operatora"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "Reguła automount."
+    },
+    {
+      "question": "Nikt nie wie, kto wykonał exec do poda z danymi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Eskalacja przez konto usługi w podzie",
+        "B": "Brak śladu",
+        "C": "Nadmiarowe uprawnienia konta usługi",
+        "D": "Nadmiarowy odczyt"
+      },
+      "correct": "B",
+      "explanation": "25/07.",
+      "code": "Brak logów audytu."
+    },
+    {
+      "question": "Nikt nie wie, kto wykonał exec do poda z danymi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "can-i list secrets -A",
+        "B": "can-i create pods + konta usług z wiązaniami",
+        "C": "Audyt clusterrolebindings",
+        "D": "Polityka audytu API"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 25/07.",
+      "code": "Brak logów audytu."
+    },
+    {
+      "question": "Nikt nie wie, kto wykonał exec do poda z danymi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Minimalna ClusterRole operatora",
+        "B": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "C": "Usunięcie secrets z roli",
+        "D": "Audit policy z pods/exec na poziomie Metadata/Request"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 25/07.",
+      "code": "Brak logów audytu."
+    },
+    {
+      "question": "Operator w Javie ma ClusterRole z * — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy odczyt",
+        "B": "Nadmiarowe uprawnienia operatora",
+        "C": "Nadmiarowe uprawnienia konta usługi",
+        "D": "Eskalacja przez konto usługi w podzie"
+      },
+      "correct": "B",
+      "explanation": "Java dev.",
+      "code": "Fabric8 „żeby działało”."
+    },
+    {
+      "question": "Operator w Javie ma ClusterRole z * — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguły ClusterRole",
+        "B": "can-i list secrets -A",
+        "C": "Audyt clusterrolebindings",
+        "D": "can-i create pods + konta usług z wiązaniami"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java dev.",
+      "code": "Fabric8 „żeby działało”."
+    },
+    {
+      "question": "Operator w Javie ma ClusterRole z * — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięcie secrets z roli",
+        "B": "Brak create pods/exec dla ludzi, VAP na konta usług",
+        "C": "Tylko własne CRD i potrzebne zasoby",
+        "D": "Minimalna ClusterRole operatora"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java dev.",
+      "code": "Fabric8 „żeby działało”."
+    },
+    {
+      "question": "Ile trafień ryzykownych uprawnień dał audyt przed poprawkami?",
+      "options": {
+        "A": "1",
+        "B": "5",
+        "C": "60",
+        "D": "18"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile po poprawkach?",
+      "options": {
+        "A": "12",
+        "B": "18",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile z 12 ryzykownych uprawnień miał stary-operator?",
+      "options": {
+        "A": "12",
+        "B": "3",
+        "C": "6",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakie ryzykowne uprawnienia miała dev-anna?",
+      "options": {
+        "A": "cluster-admin",
+        "B": "tworzenie podów i exec",
+        "C": "żadne",
+        "D": "tylko odczyt logów"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zwrócił token z usuniętego poda?",
+      "options": {
+        "A": "Unauthorized",
+        "B": "Timeout",
+        "C": "Forbidden",
+        "D": "200 OK"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy stary token z Secretu ma claim exp?",
+      "options": {
+        "A": "Tak, 1 h",
+        "B": "Tak, 1 rok",
+        "C": "Nie",
+        "D": "Tak, 10 min"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile dni ważności miał token montowany w podzie w k3s (rozszerzony)?",
+      "options": {
+        "A": "1",
+        "B": "365",
+        "C": "7",
+        "D": "30"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakie życie miał token z kubectl create token --duration=10m?",
+      "options": {
+        "A": "1 rok",
+        "B": "bez wygaśnięcia",
+        "C": "3600 s",
+        "D": "600 s"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zrobiło PSA enforce=baseline z podem privileged?",
+      "options": {
+        "A": "Przyjęło z ostrzeżeniem",
+        "B": "Przyjęło bez uwag",
+        "C": "Zmieniło na restricted",
+        "D": "Odrzuciło"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zrobiło warn=restricted z podem bez securityContext?",
+      "options": {
+        "A": "Odrzuciło",
+        "B": "Przyjęło z ostrzeżeniem",
+        "C": "Usunęło",
+        "D": "Nic nie wypisało"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jak poprawnie zapytać can-i o exec?",
+      "options": {
+        "A": "kubectl auth can-i create pods --subresource=exec",
+        "B": "kubectl auth can-i exec pods",
+        "C": "kubectl exec --dry-run",
+        "D": "kubectl auth can-i create pods/exec"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki mechanizm wbudowany w K8s użyto do blokady kont usług?",
+      "options": {
+        "A": "Kyverno",
+        "B": "PodSecurityPolicy",
+        "C": "ValidatingAdmissionPolicy (CEL)",
+        "D": "OPA Gatekeeper"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Od której wersji VAP jest GA?",
+      "options": {
+        "A": "1.30",
+        "B": "1.22",
+        "C": "1.25",
+        "D": "1.35"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Czy RBAC ma reguły Deny?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko ClusterRole",
+        "C": "Tylko w 1.35",
+        "D": "Nie, tylko zezwalające"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Która wbudowana rola pozwala czytać sekrety i tworzyć pody w przestrzeni?",
+      "options": {
+        "A": "view",
+        "B": "edit",
+        "C": "system:discovery",
+        "D": "system:basic-user"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Jaki czasownik pozwala tworzyć role z uprawnieniami, których się nie ma?",
+      "options": {
+        "A": "patch",
+        "B": "impersonate",
+        "C": "escalate",
+        "D": "bind"
+      },
+      "correct": "C",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza automountServiceAccountToken: false?",
+      "options": {
+        "A": "Pod nie ma konta usługi",
+        "B": "Brak sekretów",
+        "C": "Brak sieci",
+        "D": "Token nie jest montowany w podzie"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy pod aplikacji po poprawkach miał token?",
+      "options": {
+        "A": "Nie",
+        "B": "Tylko w nocy",
+        "C": "Tak",
+        "D": "Tylko odczyt"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Od której wersji K8s nie tworzy automatycznie Secretów z tokenami?",
+      "options": {
+        "A": "1.18",
+        "B": "1.24",
+        "C": "1.30",
+        "D": "1.35"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Które narzędzie pokazuje „kto może” wykonać akcję?",
+      "options": {
+        "A": "kubectl top",
+        "B": "crictl",
+        "C": "rbac-tool who-can",
+        "D": "etcdctl"
+      },
+      "correct": "C",
+      "explanation": "STEP_BY_STEP."
+    },
+    {
+      "question": "Jakie etykiety ustawić docelowo?",
+      "options": {
+        "A": "pod-security.kubernetes.io/enforce=restricted",
+        "B": "enforce=privileged",
+        "C": "brak etykiet",
+        "D": "warn=baseline"
+      },
+      "correct": "A",
+      "explanation": "PSA.",
+      "code": "Przygotuj namespace w trybie restricted, poprawiony deployment Spring Boot spełniający wymagania i politykę blokującą ryzykowne konta usług / obrazy bez podpisu — zadanie z planu. Opisz, co z tego pokazał lab."
+    },
+    {
+      "question": "Co weryfikuje podpis obrazu?",
+      "options": {
+        "A": "PSA",
+        "B": "RBAC",
+        "C": "NetworkPolicy",
+        "D": "Kyverno ImageValidatingPolicy / policy-controller"
+      },
+      "correct": "D",
+      "explanation": "24/08.",
+      "code": "Przygotuj namespace w trybie restricted, poprawiony deployment Spring Boot spełniający wymagania i politykę blokującą ryzykowne konta usług / obrazy bez podpisu — zadanie z planu. Opisz, co z tego pokazał lab."
+    },
+    {
+      "question": "Czy bez exec da się użyć tokenu?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak — polecenie w podzie może go wysłać/użyć",
+        "C": "Tylko jako root",
+        "D": "Tylko z SSH"
+      },
+      "correct": "B",
+      "explanation": "Eskalacja.",
+      "code": "Wyjaśnij, dlaczego uprawnienie create pods w przestrzeni jest równoważne uprawnieniom każdego konta usługi w tej przestrzeni. Pokaż na danych z labu."
+    },
+    {
+      "question": "Gdzie trzymać konta z dużymi uprawnieniami?",
+      "options": {
+        "A": "W default",
+        "B": "W kube-public",
+        "C": "W osobnych przestrzeniach, z polityką użycia",
+        "D": "W przestrzeni aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Eskalacja.",
+      "code": "Wyjaśnij, dlaczego uprawnienie create pods w przestrzeni jest równoważne uprawnieniom każdego konta usługi w tej przestrzeni. Pokaż na danych z labu."
+    },
+    {
+      "question": "Który token nie wygasa?",
+      "options": {
+        "A": "Z create token",
+        "B": "Żaden",
+        "C": "Montowany w podzie",
+        "D": "Stary z Secretu"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Porównaj tokeny z labu: montowany w podzie, z kubectl create token i stary z Secretu."
+    },
+    {
+      "question": "Co ogranicza audience?",
+      "options": {
+        "A": "Czas życia",
+        "B": "Do jakiego odbiorcy token jest ważny",
+        "C": "Rozmiar",
+        "D": "Namespace"
+      },
+      "correct": "B",
+      "explanation": "Tokeny.",
+      "code": "Porównaj tokeny z labu: montowany w podzie, z kubectl create token i stary z Secretu."
+    },
+    {
+      "question": "Ile trafień zniknęło łącznie?",
+      "options": {
+        "A": "18",
+        "B": "1",
+        "C": "17",
+        "D": "12"
+      },
+      "correct": "C",
+      "explanation": "Obliczenie.",
+      "code": "Policz, ile trafień na podmiot zniknęło po poprawkach i które zostało."
+    },
+    {
+      "question": "Dlaczego wdrażanie Deploymentów też jest ryzykowne?",
+      "options": {
+        "A": "Deployment tworzy pody z wybranym kontem usługi",
+        "B": "Nie jest",
+        "C": "Bo jest wolne",
+        "D": "Bo zużywa CPU"
+      },
+      "correct": "A",
+      "explanation": "Analiza.",
+      "code": "Policz, ile trafień na podmiot zniknęło po poprawkach i które zostało."
+    },
+    {
+      "question": "Jaki język wyrażeń ma VAP?",
+      "options": {
+        "A": "Groovy",
+        "B": "CEL",
+        "C": "Rego",
+        "D": "JavaScript"
+      },
+      "correct": "B",
+      "explanation": "VAP.",
+      "code": "Napisz ValidatingAdmissionPolicy, która zabrania podów z hostPath i z kontami usług z sufiksem „-admin” w całym klastrze poza kube-system."
+    },
+    {
+      "question": "Gdzie wyklucza się kube-system?",
+      "options": {
+        "A": "W bindingu (namespaceSelector)",
+        "B": "Nie da się",
+        "C": "W RBAC",
+        "D": "W PSA"
+      },
+      "correct": "A",
+      "explanation": "VAP.",
+      "code": "Napisz ValidatingAdmissionPolicy, która zabrania podów z hostPath i z kontami usług z sufiksem „-admin” w całym klastrze poza kube-system."
+    },
+    {
+      "question": "Jak dać exec na awarię?",
+      "options": {
+        "A": "Na stałe wszystkim",
+        "B": "Przez wspólne konto",
+        "C": "Czasowo przez proces break-glass z logami",
+        "D": "Nie dawać nigdy, nawet w awarii"
+      },
+      "correct": "C",
+      "explanation": "Role.",
+      "code": "Zaprojektuj role dla zespołu Java: deweloperzy, CI, dyżur produkcyjny, operator aplikacji."
+    },
+    {
+      "question": "Skąd CI bierze sekrety?",
+      "options": {
+        "A": "Z cluster-admin",
+        "B": "Z logów",
+        "C": "Z repozytorium",
+        "D": "External Secrets / menedżer sekretów, nie przez get secrets"
+      },
+      "correct": "D",
+      "explanation": "Role.",
+      "code": "Zaprojektuj role dla zespołu Java: deweloperzy, CI, dyżur produkcyjny, operator aplikacji."
+    },
+    {
+      "question": "Który podzasób oznacza exec w logu?",
+      "options": {
+        "A": "pods/binding",
+        "B": "pods/status",
+        "C": "pods/exec (subresource exec)",
+        "D": "pods/log"
+      },
+      "correct": "C",
+      "explanation": "Audyt.",
+      "code": "Jak wykryć eskalację z labu w logach audytu API (zapowiedź 25/07)?"
+    },
+    {
+      "question": "Jak wykryć użycie tokenu poza podem?",
+      "options": {
+        "A": "Adres źródłowy żądania ≠ IP poda",
+        "B": "Nie da się",
+        "C": "Po rozmiarze",
+        "D": "Po kolorze"
+      },
+      "correct": "A",
+      "explanation": "Audyt.",
+      "code": "Jak wykryć eskalację z labu w logach audytu API (zapowiedź 25/07)?"
+    },
+    {
+      "question": "Czy aplikacja potrzebuje get secrets?",
+      "options": {
+        "A": "Tylko cluster-wide",
+        "B": "Tak, zawsze",
+        "C": "Tylko w dev",
+        "D": "Nie — sekrety jako wolumen/zmienne"
+      },
+      "correct": "D",
+      "explanation": "Spring.",
+      "code": "Opisz kontrolę RBAC dla Spring Cloud Kubernetes (odczyt ConfigMap i discovery)."
+    },
+    {
+      "question": "Jaki zakres Role?",
+      "options": {
+        "A": "Wszystkie przestrzenie",
+        "B": "Przestrzeń aplikacji",
+        "C": "Cały klaster",
+        "D": "kube-system"
+      },
+      "correct": "B",
+      "explanation": "Spring.",
+      "code": "Opisz kontrolę RBAC dla Spring Cloud Kubernetes (odczyt ConfigMap i discovery)."
+    },
+    {
+      "question": "Czy PSA sprawdza konto usługi poda?",
+      "options": {
+        "A": "Tak",
+        "B": "Tylko w restricted",
+        "C": "Tylko w baseline",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "PSA.",
+      "code": "Dlaczego PSA nie wystarczy i co jeszcze sprawdzać na wejściu?"
+    },
+    {
+      "question": "Co sprawdzi podpis obrazu?",
+      "options": {
+        "A": "Kyverno ImageValidatingPolicy",
+        "B": "HPA",
+        "C": "RBAC",
+        "D": "PSA"
+      },
+      "correct": "A",
+      "explanation": "PSA.",
+      "code": "Dlaczego PSA nie wystarczy i co jeszcze sprawdzać na wejściu?"
+    },
+    {
+      "question": "Czy wiązanie do system:authenticated jest bezpieczne?",
+      "options": {
+        "A": "Zawsze",
+        "B": "Tylko w dev",
+        "C": "Rzadko — dotyczy wszystkich zalogowanych",
+        "D": "Nigdy nie ma znaczenia"
+      },
+      "correct": "C",
+      "explanation": "Checklista.",
+      "code": "Przygotuj checklistę przeglądu RBAC klastra (8 punktów) dla audytu CKS/kwartalnego."
+    },
+    {
+      "question": "Jakie narzędzie ma kontrole RBAC (np. C-0035)?",
+      "options": {
+        "A": "Helm",
+        "B": "Kubescape",
+        "C": "Flux",
+        "D": "Kustomize"
+      },
+      "correct": "B",
+      "explanation": "Checklista.",
+      "code": "Przygotuj checklistę przeglądu RBAC klastra (8 punktów) dla audytu CKS/kwartalnego."
+    }
+  ]
 }
