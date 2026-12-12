@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Log audytu API servera to czarna skrzynka klastra",
+      "body": "Każda operacja w Kubernetes — kubectl, CI, operator, kubelet — to wywołanie API servera. Log audytu zapisuje, kto (użytkownik, grupy, podszywanie się), co (czasownik, zasób, podzasób, nazwa), skąd (adresy, user agent), z jakim skutkiem (kod, decyzja autoryzacji) i opcjonalnie z jaką treścią. Bez niego eskalacji z 25/06 nie da się odtworzyć. Lab: k3s v1.35 z polityką audytu zapisuje log do pliku i wysyła zdarzenia webhookiem do Falco 0.45.2, który równocześnie obserwuje wywołania systemowe przez eBPF. Odegrany atak (pod uprzywilejowany z hostPath, exec, kradzież tokenu, sekrety całego klastra, tylne drzwi przez ClusterRoleBinding) został zobaczony z obu stron: 5 zapytań do logu audytu znalazło każdy krok, a Falco wygenerował 41 alertów (k8s_audit 39, syscall 2), z czego 8 dotyczyło ataku, a 33 to szum startu klastra — strojenie reguł to połowa pracy.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Polityka audytu: poziomy i etapy",
+      "body": "Poziomy: None (nie loguj), Metadata (kto, co, kiedy, wynik — bez treści), Request (+ treść żądania), RequestResponse (+ treść odpowiedzi). Etapy: RequestReceived, ResponseStarted (długie żądania: watch, exec), ResponseComplete, Panic. Reguły są dopasowywane od góry — pierwsza pasująca wygrywa. Backend: plik (--audit-log-path z rotacją maxage/maxbackup/maxsize) i/lub webhook (--audit-webhook-config-file, tryb batch/blocking). W chmurach zarządzanych: EKS — control plane logging (audit) do CloudWatch Logs, AKS — diagnostic settings (kube-audit, kube-audit-admin) do Log Analytics, GKE — Cloud Audit Logs. Zasada: sekrety, ConfigMapy i tokenreviews tylko na poziomie Metadata (lab: zdarzeń z treścią sekretów w logu — 0, fikcyjny klucz w logu — false), RBAC i pody na Request/RequestResponse, szum (events, leases, health) na None. Lab: 579 zdarzeń (708 kB) w kilka minut, poziomy: Metadata 534, RequestResponse 23, Request 22.",
+      "code": null,
+      "image": "netsec/ns25-07-1.svg",
+      "imageAlt": "Polityka audytu API servera. None: events, leases: health, odczyty węzłów: szum. Metadata: sekrety, ConfigMapy: domyślnie reszta: 534 zdarzeń w labie. Request / RequestResponse: pody, exec, tokeny: zmiany RBAC: 45 zdarzeń. Sekrety nigdy powyżej Metadata — lab: 0 treści w logu."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Rejestrator rozmów i czujka ruchu",
+      "body": "Log audytu to rejestrator rozmów z recepcją budynku: kto o co poprosił, w czyim imieniu (podszywanie się) i co usłyszał w odpowiedzi. Nie widzi jednak, co gość robi już w pokoju. Falco na wywołaniach systemowych to czujka ruchu w pokojach: widzi, że ktoś otworzył szufladę z kartą do sejfu (odczyt tokenu), choć recepcja wie tylko, że gość „wszedł do pokoju” (exec). Dopiero razem dają pełny obraz: prośba o wejście (audyt), co zrobiono w środku (syscall) i co zrobiono potem ukradzioną kartą (audyt z innej tożsamości).",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: oś czasu ataku z logu audytu",
+      "body": "Skuteczny użytkownik, czasownik, zasób, nazwa, kod (lab: 8 zdarzeń z kilkuset w tym oknie):\n\n19:24:31  dev-anna  create  pods  debug-anna  201\n19:24:44  dev-anna  get  pods/exec  debug-anna  101\n19:24:44  dev-anna  get  pods/exec  debug-anna  101\n19:24:44  dev-anna  get  pods/exec  debug-anna  101\n19:24:44  dev-anna  get  pods/exec  debug-anna  101\n19:24:44  sa:sklep:stary-operator  list  secrets    200\n19:24:44  sa:sklep:stary-operator  create  clusterrolebindings  konserwacja  201\n19:24:45  dev-anna  delete  pods  debug-anna  200\n\nPodszywanie się: system:admin → dev-anna — w polu user jest tożsamość uwierzytelniona (system:admin), skuteczna w impersonatedUser (dev-anna). Exec przez WebSocket (domyślnie od 1.30) ma w logu czasownik get na pods/exec, kod 101 (Switching Protocols).",
+      "code": null,
+      "image": "netsec/ns25-07-2.svg",
+      "imageAlt": "Lab: oś czasu ataku. dev-anna: create pod privileged: get pods/exec (101): delete pod. sa:stary-operator: list secrets (cały klaster): create clusterrolebinding: user agent kubectl. Podszywanie: user: system:admin: impersonatedUser: dev-anna: zapytania na skutecznej tożsamości. Pięć zapytań — każde znalazło swój krok."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Polityka audytu z labu",
+      "body": "Kolejność reguł ma znaczenie — pierwsza pasująca decyduje.",
+      "code": "# Lab 25/07 — polityka audytu API servera: szczegółowo tam, gdzie są ataki, oszczędnie tam, gdzie jest szum,\n# i NIGDY treść sekretów (sekrety i ConfigMapy tylko na poziomie Metadata)\napiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n  - level: None\n    users: [\"system:kube-proxy\", \"system:apiserver\"]\n  - level: None\n    resources: [{group: \"\", resources: [events]}, {group: coordination.k8s.io, resources: [leases]}]\n  - level: None\n    nonResourceURLs: [\"/healthz*\", \"/readyz*\", \"/livez*\", \"/version\", \"/openapi*\"]\n  - level: None\n    userGroups: [\"system:nodes\"]\n    verbs: [get, list, watch]\n  - level: Metadata\n    resources: [{group: \"\", resources: [secrets, configmaps]}, {group: authentication.k8s.io, resources: [tokenreviews]}]\n  - level: RequestResponse\n    resources: [{group: rbac.authorization.k8s.io}]\n    verbs: [create, update, patch, delete]\n  - level: Request\n    resources: [{group: \"\", resources: [pods, pods/exec, pods/attach, pods/portforward, serviceaccounts/token]}]\n    verbs: [create, update, patch, delete]\n  - level: Metadata\n"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Zapytania do logu audytu (lab, Python na JSON Lines)",
+      "body": "Te same zapytania w SIEM to KQL/SPL/ES|QL na polach objectRef, verb, user, impersonatedUser, sourceIPs, userAgent.",
+      "code": "# Q1 pody z privileged/hostPath tworzone przez ludzi → 1\n   [\"dev-anna\",\"system:admin\",\"debug-anna\",201]\n# Q2 exec/attach do podów → 4\n   [\"dev-anna\",\"debug-anna\",\"command=sh&command=-c&command=id%3B+ls+%2Fhost%2Fetc+%7C+head+-3&container=c&stderr=true&s\",101]\n   [\"dev-anna\",\"debug-anna\",\"command=sh&command=-c&command=id%3B+ls+%2Fhost%2Fetc+%7C+head+-3&container=c&stderr=true&s\",101]\n   [\"dev-anna\",\"debug-anna\",\"command=cat&command=%2Fvar%2Frun%2Fsecrets%2Fkubernetes.io%2Fserviceaccount%2Ftoken&contai\",101]\n# Q3 odczyt sekretów przez konta usług spoza kube-system → 1\n   [\"system:serviceaccount:sklep:stary-operator\",\"list\",\"(cały klaster)\",\"127.0.0.1\",\"kubectl/v1.35.0+k3s1 (linux/amd64) kuber\",200]\n# Q4 zmiany RBAC (role i wiązania) → 1\n   [\"system:serviceaccount:sklep:stary-operator\",\"create\",\"clusterrolebindings\",\"konserwacja\",\"cluster-admin\",201]\n# Q5 użycie tokenu konta usługi przez kubectl → 1\n   [\"system:serviceaccount:sklep:stary-operator\",\"kubectl/v1.35.0+k3s1 (linux/am\",\"127.0.0.1\"]\n\n# zawsze używaj skutecznej tożsamości:\nkto = (ev.get(\"impersonatedUser\") or {}).get(\"username\") or ev[\"user\"][\"username\"]"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Wdrożenie audytu i detekcji krok po kroku",
+      "body": "1) Polityka audytu: None dla szumu, Metadata domyślnie i dla sekretów, Request dla podów/exec/tokenów, RequestResponse dla RBAC i webhooków; pomiń RequestReceived.\n2) Backend: plik z rotacją na węzłach control plane + wysyłka do SIEM (Fluent Bit, Vector) lub webhook; w EKS/AKS/GKE — włączenie logów control plane.\n3) Normalizacja: skuteczna tożsamość (impersonatedUser), podzasób, kod, adres; wzbogacenie o właściciela przestrzeni.\n4) Reguły: exec/attach do podów (zwłaszcza z kontami uprzywilejowanymi), tworzenie podów privileged/hostPath/hostNetwork, odczyt sekretów przez konta usług i ludzi, zmiany RBAC do cluster-admin, tworzenie tokenów, użycie konta usługi spoza poda (user agent kubectl, adres spoza puli podów), anonimowe żądania, zmiany webhooków dopuszczenia.\n5) Runtime: Falco/Tetragon jako DaemonSet (eBPF) — powłoka w kontenerze, odczyt tokenu, zapisy w /etc, nowe pliki wykonywalne, połączenia do kopalni (19/04).\n6) Strojenie: wyłączenia dla komponentów systemowych (lab: 33 alertów szumu), priorytety, deduplikacja.\n7) Alerty do SIEM/SOAR z kontekstem (pod, przestrzeń, obraz, użytkownik) i playbookiem (25/08).\n8) Test: odegranie scenariusza (Stratus Red Team, kubectl jak w labie) co kwartał.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Falco: dwa źródła, jeden język reguł",
+      "body": "Falco ocenia zdarzenia regułami (condition/output/priority) dla źródeł: syscall (sterownik modern eBPF — procesy, pliki, sieć, z metadanymi kontenera i poda) i wtyczek (k8saudit — audyt API przez webhook; k8saudit-eks/-aks/-gke — z logów chmury; cloudtrail, okta, github…). Lab: Loaded plugin 'container@0.7.6' from file /usr/share/falco/plugins/libcontainer.so; Loaded plugin 'k8saudit@0.18.0' from file /lab/plugins/libk8saudit.so; Loaded plugin 'json@0.7.4' from file /lab/plugins/libjson.so; Enabled event sources: k8s_audit, syscall. Domyślne reguły k8saudit (k8s_audit_rules.yaml) zadziałały m.in.: Create Privileged Pod (1), Attach/Exec Pod (2), Attach to cluster-admin Role (2); własne reguły labu: powłoka przez exec, odczyt tokenu, konto usługi używane przez kubectl. Uwaga: domyślne reguły k8saudit raportują user (tu system:admin), a nie podszywającego się — dla ka.impuser.name trzeba dopisać własne wyjście.",
+      "code": null,
+      "image": "netsec/ns25-07-3.svg",
+      "imageAlt": "Falco: dwa źródła. syscall (eBPF): powłoka przez exec: odczyt tokenu: procesy w kontenerach. k8s_audit (webhook): Create Privileged Pod: Attach/Exec Pod: cluster-admin binding. Wynik: 41 alertów: 8 z ataku: 33 szumu do strojenia. Odczyt tokenu widać w syscall, użycie tokenu — w audycie."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Microsoft Threat Matrix for Kubernetes i ATT&CK Containers",
+      "body": "Mapa technik do pokrycia detekcją: Initial Access (wystawione panele, skradzione kubeconfig, przejęty obraz), Execution (exec into container — T1609, nowy kontener — T1610, CronJob), Persistence (backdoor container, wiązania RBAC — T1098, mutujące webhooki, statyczne pody), Privilege Escalation (privileged container, hostPath mount — T1611, cluster-admin binding), Defense Evasion (usuwanie zdarzeń K8s, nazwy podobne do systemowych), Credential Access (odczyt sekretów — T1552.007, token konta usługi — T1528, IMDS z poda), Discovery (API server, kubelet API), Lateral Movement (kontener → węzeł, konto usługi do chmury przez IRSA), Impact (kopanie — T1496, usuwanie zasobów). Lab pokrył łańcuch: T1610/T1611 (pod privileged z hostPath) → T1609 (exec) → T1528 (token) → T1552.007 (sekrety) → T1098 (ClusterRoleBinding).",
+      "code": null,
+      "image": "netsec/ns25-07-4.svg",
+      "imageAlt": "Łańcuch ATT&CK z labu. T1610/T1611: pod privileged: hostPath /: PSA by zablokowało. T1609 → T1528: exec: token konta usługi: reguła syscall. T1552.007 → T1098: sekrety klastra: cluster-admin binding: reguły audytu. Mapa: Microsoft Threat Matrix for Kubernetes."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Brak audytu w zarządzanym klastrze — EKS/AKS nie wysyłają logów control plane, dopóki ich nie włączysz.\nPoziom RequestResponse dla wszystkiego — gigabajty logów i treść sekretów w SIEM.\nSekrety na poziomie Request — każdy, kto czyta logi, czyta hasła (lab: 0 dzięki Metadata).\nIgnorowanie impersonatedUser — wszystko wygląda na działania administratora (lab: system:admin).\nReguły tylko na czasownik create dla exec — od 1.30 kubectl używa WebSocket i w logu jest get (lab: kod 101).\nZbyt szerokie domyślne reguły — 33 z 41 alertów w labie to szum startu klastra (tworzenie kont i ConfigMap systemowych).\nFalco tylko na audycie lub tylko na syscall — odczyt tokenu widać tylko w syscall, użycie tokenu — tylko w audycie.\nBrak powiązania podu z węzłem i obrazem w alertach — trudna reakcja.\nWebhook audytu w trybie blocking bez wysokiej dostępności — spowalnia API server.\nLogi audytu tylko na węźle control plane — znikają z węzłem; wysyłaj na zewnątrz.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Twoja aplikacja zostawia ślady w logu audytu, jeśli woła API Kubernetes (Spring Cloud Kubernetes, Fabric8, operator Java): ustaw czytelny user agent klienta (Fabric8: Config.setUserAgent), używaj konta usługi tylko z poda — reguła „konto usługi przez kubectl” złapie wyciek tokenu. Nie loguj tokenów ani treści sekretów; jeśli aplikacja czyta sekrety przez API (lepiej przez wolumen), w audycie będzie to get secrets z kontem aplikacji — warto mieć regułę na nietypowe nazwy sekretów. W runtime Falco zobaczy też JVM: java uruchamiające sh (RCE przez deserializację lub SpEL — 23/08), nowy plik .class lub .jar zapisany w kontenerze, połączenie wychodzące JVM do nieznanego hosta — to dobre reguły specyficzne dla aplikacji Javy.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Typowa konfiguracja „logujemy wszystko” i jej skutki",
+      "body": "Polityka, która wygląda bezpiecznie, a szkodzi.",
+      "code": "apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n  - level: RequestResponse      # wszystko z treścią: sekrety, tokeny, ConfigMapy w logach\n# skutki: wielokrotnie większy wolumen, hasła w SIEM, wolniejszy API server\n\n# reguła wykrywania tylko na create pods/exec i pole user:\n#   verb == \"create\" and objectRef.subresource == \"exec\" and user.username != \"system:admin\"\n# lab: exec przez WebSocket ma verb=get, a user=system:admin przy --as → reguła milczy"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Własne reguły Falco z labu",
+      "body": "Uzupełniają domyślne reguły o kroki, których te nie widzą: odczyt tokenu (syscall) i użycie tokenu spoza poda (audyt). Przykładowe alerty: „Warning Odczyt tokenu konta usługi (proc=cat /var/run/secrets/kubernetes.io/serviceaccount/token plik=/var/run/secrets/kubernetes.io/serviceaccount/token kontener=d26e91231437) container_id=d26e912314”; „Warning Konto usługi używane przez kubectl (user=system:serviceaccount:sklep:stary-operator verb=list uri=/api/v1/secrets?limit=500 src=<NA>)”.",
+      "code": "# Lab 25/07 — własne reguły Falco dla scenariusza kradzieży tokenu konta usługi\n- rule: Odczyt tokenu konta usługi w kontenerze\n  desc: proces w kontenerze czyta token konta usługi Kubernetes (typowy krok po exec do poda)\n  condition: >\n    open_read and container.id != host and fd.name contains \"kubernetes.io/serviceaccount\" and fd.name endswith \"/token\"\n    and proc.name in (cat, head, tail, base64, sh, bash, ash, busybox)\n  output: >\n    Odczyt tokenu konta usługi (proc=%proc.cmdline plik=%fd.name kontener=%container.id)\n  priority: WARNING\n  source: syscall\n  tags: [lab25, T1528]\n\n- rule: Powloka uruchomiona w kontenerze przez exec\n  desc: powłoka z rodzicem runc lub containerd-shim — wejście przez kubectl exec / docker exec\n  condition: >\n    spawned_process and container.id != host and proc.name in (sh, bash, ash) and proc.pname in (runc, \"runc:[2:INIT]\", containerd-shim, containerd-shim-runc-v2)\n  output: >\n    Powłoka w kontenerze przez exec (cmd=%proc.cmdline rodzic=%proc.pname kontener=%container.id)\n  priority: NOTICE\n  source: syscall\n  tags: [lab25, T1609]\n\n- rule: Uzycie tokenu konta usługi spoza klastra\n  desc: żądanie API z tożsamością konta usługi i user-agentem kubectl — konta usług aplikacji nie używają kubectl\n  condition: >\n    ka.auth.decision=allow and ka.user.name startswith \"system:serviceaccount:\" and ka.useragent startswith \"kubectl/\"\n    and not ka.user.name startswith \"system:serviceaccount:kube-system:\"\n  output: >\n    Konto usługi używane przez kubectl (user=%ka.user.name verb=%ka.verb uri=%ka.uri src=%ka.sourceips)\n  priority: WARNING\n  source: k8s_audit\n  tags: [lab25, T1078.004]\n"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Log audytu API servera odpowiada na pytanie „kto, co, kiedy, skąd, z jakim skutkiem” dla każdej operacji w klastrze; polityka audytu ustala poziomy (None, Metadata, Request, RequestResponse) — sekrety tylko Metadata, RBAC i pody szczegółowo, szum None. W chmurze trzeba włączyć logi control plane. Falco łączy źródła syscall (eBPF) i k8saudit (webhook): w labie oba zobaczyły łańcuch ataku z 25/06 — pod uprzywilejowany, exec (WebSocket: get pods/exec, 101), odczyt tokenu, sekrety całego klastra przez konto usługi z kubectl, ClusterRoleBinding do cluster-admin — 5 zapytań do logu i 8 alertów ataku na tle 33 alertów szumu. Przy podszywaniu się skuteczna tożsamość jest w impersonatedUser. Mapuj pokrycie na Microsoft Threat Matrix for Kubernetes i ATT&CK Containers, strój reguły i testuj odegraniem scenariusza.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Deweloperka uruchomiła pod privileged z hostPath / — przygotuj analizę i test poprawki.\nFalco: Create Privileged Pod.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab Q1.",
+      "solution": "Wniosek: Przygotowanie ucieczki na węzeł.\nSprawdzenie: Log audytu: create pods z treścią (Q1).\nOdbiór: PSA restricted i alert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "kubectl exec do poda z kontem cluster-admin — przygotuj analizę i test poprawki.\nAttach/Exec Pod.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab Q2.",
+      "solution": "Wniosek: Wejście do kontenera z uprzywilejowanym tokenem.\nSprawdzenie: Q2 i konto usługi poda.\nOdbiór: Brak exec dla ludzi, alert na exec do uprzywilejowanych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Proces cat czyta token w kontenerze — przygotuj analizę i test poprawki.\nReguła syscall.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: odczyt tokenu.",
+      "solution": "Wniosek: Kradzież tokenu konta usługi.\nSprawdzenie: Falco syscall.\nOdbiór: Alert i unieważnienie (usunięcie poda/konta).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konto usługi listuje sekrety całego klastra przez kubectl — przygotuj analizę i test poprawki.\nUser agent kubectl.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab Q3, Q5.",
+      "solution": "Wniosek: Użycie skradzionego tokenu.\nSprawdzenie: Q3/Q5 — user agent i adres.\nOdbiór: Reguła „konto usługi przez kubectl”.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowe wiązanie cluster-admin dla nieznanego użytkownika — przygotuj analizę i test poprawki.\nAttach to cluster-admin Role.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab Q4.",
+      "solution": "Wniosek: Tylne drzwi.\nSprawdzenie: Q4 — zmiany RBAC.\nOdbiór: Usunięcie, alert krytyczny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystkie zdarzenia wyglądają na system:admin — przygotuj analizę i test poprawki.\nPodszywanie się.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: podszywanie.",
+      "solution": "Wniosek: Pominięte impersonatedUser.\nSprawdzenie: Pole impersonatedUser.\nOdbiór: Skuteczna tożsamość w zapytaniach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła na create pods/exec nic nie łapie — przygotuj analizę i test poprawki.\nExec przez WebSocket.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Zmiana czasownika na get.\nSprawdzenie: verb i kod 101.\nOdbiór: Reguła na subresource exec niezależnie od czasownika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasła widoczne w SIEM — przygotuj analizę i test poprawki.\nAudyt RequestResponse dla sekretów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 0 treści.",
+      "solution": "Wniosek: Treść sekretów w logach.\nSprawdzenie: Polityka audytu.\nOdbiór: Sekrety tylko na poziomie Metadata.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dziesiątki alertów po starcie klastra — przygotuj analizę i test poprawki.\nDomyślne reguły k8saudit.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: szum.",
+      "solution": "Wniosek: Szum systemowy.\nSprawdzenie: Rozkład reguł.\nOdbiór: Wyjątki dla kont systemowych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "EKS bez logów audytu — przygotuj analizę i test poprawki.\nDomyślna konfiguracja.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Brak logów control plane.\nSprawdzenie: Ustawienia klastra.\nOdbiór: Włączenie audit w control plane logging.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Logi audytu zniknęły z węzłem control plane — przygotuj analizę i test poprawki.\nTylko plik lokalny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Brak centralizacji.\nSprawdzenie: Backend audytu.\nOdbiór: Wysyłka do SIEM / webhook.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Falco widzi exec, ale nie wie, co zrobiono tokenem — przygotuj analizę i test poprawki.\nTylko syscall.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: dwa źródła.",
+      "solution": "Wniosek: Jedno źródło.\nSprawdzenie: Źródła zdarzeń.\nOdbiór: syscall + k8saudit.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowy pod w kube-system — przygotuj analizę i test poprawki.\nPod Created in Kube Namespace.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: reguły.",
+      "solution": "Wniosek: Możliwa trwałość lub zwykły komponent.\nSprawdzenie: Kto utworzył.\nOdbiór: Wyjątki dla kontrolerów, alert dla ludzi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "JVM uruchomiła /bin/sh w kontenerze — przygotuj analizę i test poprawki.\nNietypowy proces.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Java dev.",
+      "solution": "Wniosek: Możliwe RCE w aplikacji.\nSprawdzenie: Falco: rodzic java.\nOdbiór: Reguła java → shell, reakcja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Anonimowe żądania do API — przygotuj analizę i test poprawki.\nsystem:anonymous.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Rozpoznanie lub błędna konfiguracja.\nSprawdzenie: Log audytu.\nOdbiór: --anonymous-auth=false, alert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmieniono MutatingWebhookConfiguration — przygotuj analizę i test poprawki.\nWebhook do obcego serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. USAGE.",
+      "solution": "Wniosek: Trwałość przez webhook.\nSprawdzenie: RBAC i audyt webhooków.\nOdbiór: RequestResponse dla webhooków, alert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Utworzono token dla konta usługi — przygotuj analizę i test poprawki.\nserviceaccounts/token create.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Polityka.",
+      "solution": "Wniosek: Generowanie poświadczeń.\nSprawdzenie: Audyt Request dla tokenów.\nOdbiór: Alert, ograniczenie uprawnień.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pod z hostNetwork i hostPID — przygotuj analizę i test poprawki.\nNietypowy pod.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. USAGE.",
+      "solution": "Wniosek: Dostęp do węzła.\nSprawdzenie: Treść żądania.\nOdbiór: PSA i reguła Falco.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Webhook audytu spowalnia API — przygotuj analizę i test poprawki.\nTryb blocking.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Wpływ na wydajność.\nSprawdzenie: Konfiguracja backendu.\nOdbiór: Tryb batch, HA odbiornika.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nikt nie wie, czy reguły działają — przygotuj analizę i test poprawki.\nBrak testów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Martwa detekcja.\nSprawdzenie: Odegranie scenariusza.\nOdbiór: Testy kwartalne (lab, Stratus Red Team).\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klaster z polityką audytu i Falco — wykryj exec do poda i odczyt sekretów, alert do SIEM — zadanie z planu. Opisz wynik labu.",
+      "hint": "Polityka, webhook, reguły, wyniki.",
+      "solution": "Konfiguracja: k3s z --kube-apiserver-arg=audit-policy-file, audit-log-path, audit-webhook-config-file (webhook do Falco k8saudit), Falco 0.45.2 z modern eBPF i wtyczkami k8saudit 0.18.0 + json. Wyniki: exec — Falco Attach/Exec Pod (2), Powłoka przez exec (1), Q2 (4 zdarzenia); odczyt tokenu — reguła syscall (1); sekrety — Q3 (list secrets cały klaster przez stary-operator, kubectl) i reguła „konto usługi przez kubectl”. Alert do SIEM: Falco json_output → Falcosidekick (Elasticsearch, Splunk, Sentinel, Slack) lub odczyt logów kontenera przez Fluent Bit; log audytu → Fluent Bit → SIEM."
+    },
+    {
+      "prompt": "Odtwórz atak z osi czasu labu i przypisz techniki ATT&CK.",
+      "hint": "Kolejność zdarzeń i techniki.",
+      "solution": "19:24:31  dev-anna  create  pods  debug-anna  201\n19:24:44  dev-anna  get  pods/exec  debug-anna  101\n19:24:44  dev-anna  get  pods/exec  debug-anna  101\n19:24:44  dev-anna  get  pods/exec  debug-anna  101\n19:24:44  dev-anna  get  pods/exec  debug-anna  101\n19:24:44  sa:sklep:stary-operator  list  secrets    200\n19:24:44  sa:sklep:stary-operator  create  clusterrolebindings  konserwacja  201\n19:24:45  dev-anna  delete  pods  debug-anna  200\nTechniki: create pods privileged/hostPath — T1610/T1611; get pods/exec — T1609; (syscall) cat token — T1528; list secrets przez konto usługi — T1552.007; create clusterrolebindings cluster-admin — T1098 (trwałość); delete pods — sprzątanie (T1070). Kluczowe: zmiana tożsamości z dev-anna na system:serviceaccount:sklep:stary-operator między exec a list secrets — to znak kradzieży tokenu."
+    },
+    {
+      "prompt": "Policz, jaki odsetek alertów Falco w labie dotyczył ataku, i zaproponuj strojenie.",
+      "hint": "atak/wszystkie.",
+      "solution": "Atak: 8 z 41 = 20%. Szum: K8s Serviceaccount Created 12, Service Account Created in Kube Namespace 7, K8s ConfigMap Created 5, Disallowed K8s User 3, Pod Created in Kube Namespace 2, Create Disallowed Namespace 1, ClusterRole With Write Privileges Created 1, K8s RoleBinding Created 1, K8s Secret Get Unsuccessfully Tried 1. Strojenie: wyjątki (exceptions) dla kont systemowych (system:kube-controller-manager, k3s-cloud-controller-manager, system:serviceaccount:kube-system:*) w regułach K8s Serviceaccount Created, ConfigMap Created, Disallowed K8s User; uzupełnienie list allowed_k8s_users; obniżenie priorytetu Informational do archiwum; reguły ataku jako Warning+ do kanału dyżurnego."
+    },
+    {
+      "prompt": "Napisz zapytanie KQL (Sentinel/AKS) odpowiadające Q2 i Q3 z labu.",
+      "hint": "Tabela AKSAudit / AzureDiagnostics.",
+      "solution": "AKSAudit\n| where ObjectRef.subresource in (\"exec\",\"attach\")\n| extend Kto = coalesce(tostring(ImpersonatedUser.username), tostring(User.username))\n| project TimeGenerated, Kto, Verb, ObjectRef.namespace, ObjectRef.name, RequestUri, ResponseStatus.code\n\nAKSAudit\n| where ObjectRef.resource == \"secrets\" and Verb in (\"get\",\"list\")\n| extend Kto = tostring(User.username)\n| where Kto startswith \"system:serviceaccount:\" and Kto !contains \":kube-system:\"\n| summarize n=count(), agenty=make_set(UserAgent) by Kto, bin(TimeGenerated, 5m)\n| where agenty has \"kubectl\"\nTo samo w Elastic (ES|QL na kubernetes.audit.*) lub Splunk. Lab: Q2 4, Q3 1."
+    },
+    {
+      "prompt": "Zaprojektuj politykę audytu dla klastra produkcyjnego z oszacowaniem wolumenu.",
+      "hint": "Reguły, poziomy, wolumen.",
+      "solution": "Polityka jak w labie, rozszerzona o: RequestResponse dla mutating/validatingwebhookconfigurations, Request dla deployments/daemonsets/cronjobs (create/update/patch/delete), Metadata dla nodes/proxy i serviceaccounts/token, None dla get/list/watch kubeletów i kontrolerów na podstawowych zasobach. Wolumen: w labie 579 zdarzeń (708 kB) w kilka minut na pustym klastrze; produkcja z 50 węzłami i operatorami — rzędu GB/dzień; Metadata to większość zdarzeń (lab: 534 z 579). Retencja: 30–90 dni w SIEM, rok w archiwum (NIS2/KSC, DORA)."
+    },
+    {
+      "prompt": "Opisz różnicę między detekcją na logu audytu a na wywołaniach systemowych na przykładzie labu.",
+      "hint": "Co widzi każde źródło.",
+      "solution": "Audyt (API server): kto utworzył pod i z jaką specyfikacją (privileged, hostPath, konto usługi), kto wykonał exec i jakie polecenie (w URI: command=cat&command=/var/run/secrets/…), co zrobiono tokenem (list secrets, create clusterrolebinding), podszywanie się. Syscall (węzeł): co faktycznie zrobił proces w kontenerze (sh -c id, cat pliku tokenu, odczyt /host/etc przez hostPath), także działania niewidoczne dla API (procesy uruchomione bez exec, np. przez RCE w aplikacji, połączenia sieciowe). Lab: odczyt tokenu w obu (URI exec w audycie i open w syscall), ale użycie tokenu tylko w audycie, a działania RCE bez exec — tylko w syscall."
+    },
+    {
+      "prompt": "Napisz regułę Falco wykrywającą powłokę uruchomioną przez JVM w kontenerze (RCE w aplikacji Java).",
+      "hint": "spawned_process, proc.pname=java.",
+      "solution": "- rule: Powloka uruchomiona przez JVM\n  desc: proces java uruchamia powłokę lub narzędzie sieciowe — typowe dla RCE (deserializacja, SpEL, Log4Shell)\n  condition: spawned_process and container.id != host and proc.pexe endswith \"/java\" and proc.name in (sh, bash, ash, curl, wget, nc)\n  output: JVM uruchomiła %proc.name (cmd=%proc.cmdline rodzic=%proc.pcmdline obraz=%container.image.repository pod=%k8s.pod.name)\n  priority: CRITICAL\n  tags: [T1059, java]\nUwaga z 19/04: proc.pname bywa nazwą wątku JVM — używaj proc.pexe/proc.pexepath. Wyjątki: aplikacje, które legalnie wołają procesy (np. konwersja PDF) — lista dozwolonych poleceń."
+    },
+    {
+      "prompt": "Jak testować pokrycie detekcji klastra (purple teaming) bez szkody dla produkcji?",
+      "hint": "Narzędzia, środowisko, kryteria.",
+      "solution": "1) Środowisko testowe z tą samą polityką audytu i Falco (jak lab). 2) Scenariusze: Stratus Red Team (techniki K8s i chmury), kubectl jak w labie, Atomic Red Team (T1609, T1611), kube-hunter tylko w testach. 3) Kryteria: każda technika z Microsoft Threat Matrix ma regułę, alert w SIEM w < 5 min, alert zawiera kto/co/gdzie, jest playbook. 4) Wyniki w macierzy pokrycia (ATT&CK Navigator). 5) Powtarzanie po aktualizacjach klastra (zmiany jak WebSocket dla exec w 1.30 łamią reguły — lab). 6) Na produkcji — tylko nieszkodliwe sygnały (np. testowy exec do dedykowanego poda)."
+    },
+    {
+      "prompt": "Dlaczego treść sekretów nie powinna trafiać do logu audytu i jak to sprawdzić?",
+      "hint": "Poziomy, test.",
+      "solution": "Log audytu trafia do SIEM, archiwów, do wielu osób i systemów — treść sekretów (Request/RequestResponse) to wyciek wszystkich haseł i tokenów klastra. Polityka: secrets, configmaps, tokenreviews na Metadata przed innymi regułami. Test jak w labie: utwórz sekret z unikalną wartością (fikcyjny-klucz-lab-2507) i sprawdź, że nie występuje w logu (nie występuje), oraz że zdarzenia secrets nie mają requestObject/responseObject (lab: 0)."
+    },
+    {
+      "prompt": "Przygotuj listę 8 reguł detekcji Kubernetes do wdrożenia w pierwszym miesiącu (priorytet, źródło).",
+      "hint": "Najwyższe ryzyko, niski szum.",
+      "solution": "1) ClusterRoleBinding/RoleBinding do cluster-admin/admin (audyt, krytyczny). 2) Exec/attach do podów w przestrzeniach produkcyjnych przez ludzi (audyt, wysoki). 3) Pod privileged/hostPath/hostNetwork/hostPID poza kube-system (audyt, wysoki). 4) Odczyt/listowanie sekretów przez konta usług spoza listy lub przez ludzi w produkcji (audyt, wysoki). 5) Konto usługi używane z user agentem kubectl lub spoza adresów podów (audyt, wysoki). 6) Powłoka/narzędzia sieciowe uruchomione przez proces aplikacji (syscall, krytyczny). 7) Odczyt tokenu konta usługi przez nietypowy proces (syscall, wysoki). 8) Zmiany webhooków dopuszczenia i anonimowe żądania (audyt, wysoki). Lab potwierdził działanie 1–5 i 7."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Deweloperka uruchomiła pod privileged z hostPath / — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przygotowanie ucieczki na węzeł",
+        "B": "Użycie skradzionego tokenu",
+        "C": "Kradzież tokenu konta usługi",
+        "D": "Wejście do kontenera z uprzywilejowanym tokenem"
+      },
+      "correct": "A",
+      "explanation": "Lab Q1.",
+      "code": "Falco: Create Privileged Pod."
+    },
+    {
+      "question": "Deweloperka uruchomiła pod privileged z hostPath / — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Q3/Q5 — user agent i adres",
+        "B": "Log audytu: create pods z treścią (Q1)",
+        "C": "Q2 i konto usługi poda",
+        "D": "Falco syscall"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab Q1.",
+      "code": "Falco: Create Privileged Pod."
+    },
+    {
+      "question": "Deweloperka uruchomiła pod privileged z hostPath / — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła „konto usługi przez kubectl”",
+        "B": "Alert i unieważnienie (usunięcie poda/konta)",
+        "C": "PSA restricted i alert",
+        "D": "Brak exec dla ludzi, alert na exec do uprzywilejowanych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab Q1.",
+      "code": "Falco: Create Privileged Pod."
+    },
+    {
+      "question": "kubectl exec do poda z kontem cluster-admin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież tokenu konta usługi",
+        "B": "Przygotowanie ucieczki na węzeł",
+        "C": "Użycie skradzionego tokenu",
+        "D": "Wejście do kontenera z uprzywilejowanym tokenem"
+      },
+      "correct": "D",
+      "explanation": "Lab Q2.",
+      "code": "Attach/Exec Pod."
+    },
+    {
+      "question": "kubectl exec do poda z kontem cluster-admin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log audytu: create pods z treścią (Q1)",
+        "B": "Falco syscall",
+        "C": "Q2 i konto usługi poda",
+        "D": "Q3/Q5 — user agent i adres"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab Q2.",
+      "code": "Attach/Exec Pod."
+    },
+    {
+      "question": "kubectl exec do poda z kontem cluster-admin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert i unieważnienie (usunięcie poda/konta)",
+        "B": "PSA restricted i alert",
+        "C": "Reguła „konto usługi przez kubectl”",
+        "D": "Brak exec dla ludzi, alert na exec do uprzywilejowanych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab Q2.",
+      "code": "Attach/Exec Pod."
+    },
+    {
+      "question": "Proces cat czyta token w kontenerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "B": "Kradzież tokenu konta usługi",
+        "C": "Przygotowanie ucieczki na węzeł",
+        "D": "Użycie skradzionego tokenu"
+      },
+      "correct": "B",
+      "explanation": "Lab: odczyt tokenu.",
+      "code": "Reguła syscall."
+    },
+    {
+      "question": "Proces cat czyta token w kontenerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Falco syscall",
+        "B": "Log audytu: create pods z treścią (Q1)",
+        "C": "Q3/Q5 — user agent i adres",
+        "D": "Q2 i konto usługi poda"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: odczyt tokenu.",
+      "code": "Reguła syscall."
+    },
+    {
+      "question": "Proces cat czyta token w kontenerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert i unieważnienie (usunięcie poda/konta)",
+        "B": "PSA restricted i alert",
+        "C": "Reguła „konto usługi przez kubectl”",
+        "D": "Brak exec dla ludzi, alert na exec do uprzywilejowanych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: odczyt tokenu.",
+      "code": "Reguła syscall."
+    },
+    {
+      "question": "Konto usługi listuje sekrety całego klastra przez kubectl — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież tokenu konta usługi",
+        "B": "Przygotowanie ucieczki na węzeł",
+        "C": "Użycie skradzionego tokenu",
+        "D": "Wejście do kontenera z uprzywilejowanym tokenem"
+      },
+      "correct": "C",
+      "explanation": "Lab Q3, Q5.",
+      "code": "User agent kubectl."
+    },
+    {
+      "question": "Konto usługi listuje sekrety całego klastra przez kubectl — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Q2 i konto usługi poda",
+        "B": "Log audytu: create pods z treścią (Q1)",
+        "C": "Falco syscall",
+        "D": "Q3/Q5 — user agent i adres"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab Q3, Q5.",
+      "code": "User agent kubectl."
+    },
+    {
+      "question": "Konto usługi listuje sekrety całego klastra przez kubectl — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "B": "Reguła „konto usługi przez kubectl”",
+        "C": "PSA restricted i alert",
+        "D": "Alert i unieważnienie (usunięcie poda/konta)"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab Q3, Q5.",
+      "code": "User agent kubectl."
+    },
+    {
+      "question": "Nowe wiązanie cluster-admin dla nieznanego użytkownika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tylne drzwi",
+        "B": "Przygotowanie ucieczki na węzeł",
+        "C": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "D": "Kradzież tokenu konta usługi"
+      },
+      "correct": "A",
+      "explanation": "Lab Q4.",
+      "code": "Attach to cluster-admin Role."
+    },
+    {
+      "question": "Nowe wiązanie cluster-admin dla nieznanego użytkownika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Q2 i konto usługi poda",
+        "B": "Falco syscall",
+        "C": "Log audytu: create pods z treścią (Q1)",
+        "D": "Q4 — zmiany RBAC"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab Q4.",
+      "code": "Attach to cluster-admin Role."
+    },
+    {
+      "question": "Nowe wiązanie cluster-admin dla nieznanego użytkownika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PSA restricted i alert",
+        "B": "Alert i unieważnienie (usunięcie poda/konta)",
+        "C": "Usunięcie, alert krytyczny",
+        "D": "Brak exec dla ludzi, alert na exec do uprzywilejowanych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab Q4.",
+      "code": "Attach to cluster-admin Role."
+    },
+    {
+      "question": "Wszystkie zdarzenia wyglądają na system:admin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież tokenu konta usługi",
+        "B": "Pominięte impersonatedUser",
+        "C": "Przygotowanie ucieczki na węzeł",
+        "D": "Wejście do kontenera z uprzywilejowanym tokenem"
+      },
+      "correct": "B",
+      "explanation": "Lab: podszywanie.",
+      "code": "Podszywanie się."
+    },
+    {
+      "question": "Wszystkie zdarzenia wyglądają na system:admin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Q2 i konto usługi poda",
+        "B": "Pole impersonatedUser",
+        "C": "Falco syscall",
+        "D": "Log audytu: create pods z treścią (Q1)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: podszywanie.",
+      "code": "Podszywanie się."
+    },
+    {
+      "question": "Wszystkie zdarzenia wyglądają na system:admin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "B": "Alert i unieważnienie (usunięcie poda/konta)",
+        "C": "PSA restricted i alert",
+        "D": "Skuteczna tożsamość w zapytaniach"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: podszywanie.",
+      "code": "Podszywanie się."
+    },
+    {
+      "question": "Reguła na create pods/exec nic nie łapie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "B": "Przygotowanie ucieczki na węzeł",
+        "C": "Zmiana czasownika na get",
+        "D": "Kradzież tokenu konta usługi"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Exec przez WebSocket."
+    },
+    {
+      "question": "Reguła na create pods/exec nic nie łapie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "verb i kod 101",
+        "B": "Q2 i konto usługi poda",
+        "C": "Log audytu: create pods z treścią (Q1)",
+        "D": "Falco syscall"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "Exec przez WebSocket."
+    },
+    {
+      "question": "Reguła na create pods/exec nic nie łapie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "B": "Reguła na subresource exec niezależnie od czasownika",
+        "C": "Alert i unieważnienie (usunięcie poda/konta)",
+        "D": "PSA restricted i alert"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "Exec przez WebSocket."
+    },
+    {
+      "question": "Hasła widoczne w SIEM — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Treść sekretów w logach",
+        "B": "Kradzież tokenu konta usługi",
+        "C": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "D": "Przygotowanie ucieczki na węzeł"
+      },
+      "correct": "A",
+      "explanation": "Lab: 0 treści.",
+      "code": "Audyt RequestResponse dla sekretów."
+    },
+    {
+      "question": "Hasła widoczne w SIEM — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log audytu: create pods z treścią (Q1)",
+        "B": "Q2 i konto usługi poda",
+        "C": "Polityka audytu",
+        "D": "Falco syscall"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 0 treści.",
+      "code": "Audyt RequestResponse dla sekretów."
+    },
+    {
+      "question": "Hasła widoczne w SIEM — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PSA restricted i alert",
+        "B": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "C": "Alert i unieważnienie (usunięcie poda/konta)",
+        "D": "Sekrety tylko na poziomie Metadata"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 0 treści.",
+      "code": "Audyt RequestResponse dla sekretów."
+    },
+    {
+      "question": "Dziesiątki alertów po starcie klastra — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przygotowanie ucieczki na węzeł",
+        "B": "Kradzież tokenu konta usługi",
+        "C": "Szum systemowy",
+        "D": "Wejście do kontenera z uprzywilejowanym tokenem"
+      },
+      "correct": "C",
+      "explanation": "Lab: szum.",
+      "code": "Domyślne reguły k8saudit."
+    },
+    {
+      "question": "Dziesiątki alertów po starcie klastra — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Falco syscall",
+        "B": "Rozkład reguł",
+        "C": "Q2 i konto usługi poda",
+        "D": "Log audytu: create pods z treścią (Q1)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: szum.",
+      "code": "Domyślne reguły k8saudit."
+    },
+    {
+      "question": "Dziesiątki alertów po starcie klastra — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PSA restricted i alert",
+        "B": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "C": "Alert i unieważnienie (usunięcie poda/konta)",
+        "D": "Wyjątki dla kont systemowych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: szum.",
+      "code": "Domyślne reguły k8saudit."
+    },
+    {
+      "question": "EKS bez logów audytu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak logów control plane",
+        "B": "Kradzież tokenu konta usługi",
+        "C": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "D": "Przygotowanie ucieczki na węzeł"
+      },
+      "correct": "A",
+      "explanation": "Pułapka.",
+      "code": "Domyślna konfiguracja."
+    },
+    {
+      "question": "EKS bez logów audytu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Falco syscall",
+        "B": "Log audytu: create pods z treścią (Q1)",
+        "C": "Ustawienia klastra",
+        "D": "Q2 i konto usługi poda"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Domyślna konfiguracja."
+    },
+    {
+      "question": "EKS bez logów audytu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PSA restricted i alert",
+        "B": "Alert i unieważnienie (usunięcie poda/konta)",
+        "C": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "D": "Włączenie audit w control plane logging"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Domyślna konfiguracja."
+    },
+    {
+      "question": "Logi audytu zniknęły z węzłem control plane — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak centralizacji",
+        "B": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "C": "Przygotowanie ucieczki na węzeł",
+        "D": "Kradzież tokenu konta usługi"
+      },
+      "correct": "A",
+      "explanation": "Pułapka.",
+      "code": "Tylko plik lokalny."
+    },
+    {
+      "question": "Logi audytu zniknęły z węzłem control plane — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Q2 i konto usługi poda",
+        "B": "Backend audytu",
+        "C": "Falco syscall",
+        "D": "Log audytu: create pods z treścią (Q1)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Tylko plik lokalny."
+    },
+    {
+      "question": "Logi audytu zniknęły z węzłem control plane — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "B": "PSA restricted i alert",
+        "C": "Wysyłka do SIEM / webhook",
+        "D": "Alert i unieważnienie (usunięcie poda/konta)"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Tylko plik lokalny."
+    },
+    {
+      "question": "Falco widzi exec, ale nie wie, co zrobiono tokenem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przygotowanie ucieczki na węzeł",
+        "B": "Jedno źródło",
+        "C": "Kradzież tokenu konta usługi",
+        "D": "Wejście do kontenera z uprzywilejowanym tokenem"
+      },
+      "correct": "B",
+      "explanation": "Lab: dwa źródła.",
+      "code": "Tylko syscall."
+    },
+    {
+      "question": "Falco widzi exec, ale nie wie, co zrobiono tokenem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Źródła zdarzeń",
+        "B": "Log audytu: create pods z treścią (Q1)",
+        "C": "Q2 i konto usługi poda",
+        "D": "Falco syscall"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: dwa źródła.",
+      "code": "Tylko syscall."
+    },
+    {
+      "question": "Falco widzi exec, ale nie wie, co zrobiono tokenem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert i unieważnienie (usunięcie poda/konta)",
+        "B": "PSA restricted i alert",
+        "C": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "D": "syscall + k8saudit"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: dwa źródła.",
+      "code": "Tylko syscall."
+    },
+    {
+      "question": "Nowy pod w kube-system — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "B": "Kradzież tokenu konta usługi",
+        "C": "Możliwa trwałość lub zwykły komponent",
+        "D": "Przygotowanie ucieczki na węzeł"
+      },
+      "correct": "C",
+      "explanation": "Lab: reguły.",
+      "code": "Pod Created in Kube Namespace."
+    },
+    {
+      "question": "Nowy pod w kube-system — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Falco syscall",
+        "B": "Log audytu: create pods z treścią (Q1)",
+        "C": "Q2 i konto usługi poda",
+        "D": "Kto utworzył"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: reguły.",
+      "code": "Pod Created in Kube Namespace."
+    },
+    {
+      "question": "Nowy pod w kube-system — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PSA restricted i alert",
+        "B": "Wyjątki dla kontrolerów, alert dla ludzi",
+        "C": "Alert i unieważnienie (usunięcie poda/konta)",
+        "D": "Brak exec dla ludzi, alert na exec do uprzywilejowanych"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: reguły.",
+      "code": "Pod Created in Kube Namespace."
+    },
+    {
+      "question": "JVM uruchomiła /bin/sh w kontenerze — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwe RCE w aplikacji",
+        "B": "Przygotowanie ucieczki na węzeł",
+        "C": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "D": "Kradzież tokenu konta usługi"
+      },
+      "correct": "A",
+      "explanation": "Java dev.",
+      "code": "Nietypowy proces."
+    },
+    {
+      "question": "JVM uruchomiła /bin/sh w kontenerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Q2 i konto usługi poda",
+        "B": "Falco: rodzic java",
+        "C": "Falco syscall",
+        "D": "Log audytu: create pods z treścią (Q1)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Java dev.",
+      "code": "Nietypowy proces."
+    },
+    {
+      "question": "JVM uruchomiła /bin/sh w kontenerze — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła java → shell, reakcja",
+        "B": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "C": "Alert i unieważnienie (usunięcie poda/konta)",
+        "D": "PSA restricted i alert"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Java dev.",
+      "code": "Nietypowy proces."
+    },
+    {
+      "question": "Anonimowe żądania do API — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież tokenu konta usługi",
+        "B": "Przygotowanie ucieczki na węzeł",
+        "C": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "D": "Rozpoznanie lub błędna konfiguracja"
+      },
+      "correct": "D",
+      "explanation": "STEP_BY_STEP.",
+      "code": "system:anonymous."
+    },
+    {
+      "question": "Anonimowe żądania do API — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log audytu: create pods z treścią (Q1)",
+        "B": "Q2 i konto usługi poda",
+        "C": "Log audytu",
+        "D": "Falco syscall"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "system:anonymous."
+    },
+    {
+      "question": "Anonimowe żądania do API — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "--anonymous-auth=false, alert",
+        "B": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "C": "PSA restricted i alert",
+        "D": "Alert i unieważnienie (usunięcie poda/konta)"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "system:anonymous."
+    },
+    {
+      "question": "Zmieniono MutatingWebhookConfiguration — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież tokenu konta usługi",
+        "B": "Przygotowanie ucieczki na węzeł",
+        "C": "Trwałość przez webhook",
+        "D": "Wejście do kontenera z uprzywilejowanym tokenem"
+      },
+      "correct": "C",
+      "explanation": "USAGE.",
+      "code": "Webhook do obcego serwera."
+    },
+    {
+      "question": "Zmieniono MutatingWebhookConfiguration — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Log audytu: create pods z treścią (Q1)",
+        "B": "RBAC i audyt webhooków",
+        "C": "Q2 i konto usługi poda",
+        "D": "Falco syscall"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. USAGE.",
+      "code": "Webhook do obcego serwera."
+    },
+    {
+      "question": "Zmieniono MutatingWebhookConfiguration — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "B": "Alert i unieważnienie (usunięcie poda/konta)",
+        "C": "PSA restricted i alert",
+        "D": "RequestResponse dla webhooków, alert"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. USAGE.",
+      "code": "Webhook do obcego serwera."
+    },
+    {
+      "question": "Utworzono token dla konta usługi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przygotowanie ucieczki na węzeł",
+        "B": "Generowanie poświadczeń",
+        "C": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "D": "Kradzież tokenu konta usługi"
+      },
+      "correct": "B",
+      "explanation": "Polityka.",
+      "code": "serviceaccounts/token create."
+    },
+    {
+      "question": "Utworzono token dla konta usługi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Q2 i konto usługi poda",
+        "B": "Falco syscall",
+        "C": "Audyt Request dla tokenów",
+        "D": "Log audytu: create pods z treścią (Q1)"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Polityka.",
+      "code": "serviceaccounts/token create."
+    },
+    {
+      "question": "Utworzono token dla konta usługi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PSA restricted i alert",
+        "B": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "C": "Alert i unieważnienie (usunięcie poda/konta)",
+        "D": "Alert, ograniczenie uprawnień"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Polityka.",
+      "code": "serviceaccounts/token create."
+    },
+    {
+      "question": "Pod z hostNetwork i hostPID — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dostęp do węzła",
+        "B": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "C": "Kradzież tokenu konta usługi",
+        "D": "Przygotowanie ucieczki na węzeł"
+      },
+      "correct": "A",
+      "explanation": "USAGE.",
+      "code": "Nietypowy pod."
+    },
+    {
+      "question": "Pod z hostNetwork i hostPID — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść żądania",
+        "B": "Q2 i konto usługi poda",
+        "C": "Falco syscall",
+        "D": "Log audytu: create pods z treścią (Q1)"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. USAGE.",
+      "code": "Nietypowy pod."
+    },
+    {
+      "question": "Pod z hostNetwork i hostPID — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak exec dla ludzi, alert na exec do uprzywilejowanych",
+        "B": "PSA restricted i alert",
+        "C": "Alert i unieważnienie (usunięcie poda/konta)",
+        "D": "PSA i reguła Falco"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. USAGE.",
+      "code": "Nietypowy pod."
+    },
+    {
+      "question": "Webhook audytu spowalnia API — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież tokenu konta usługi",
+        "B": "Wejście do kontenera z uprzywilejowanym tokenem",
+        "C": "Wpływ na wydajność",
+        "D": "Przygotowanie ucieczki na węzeł"
+      },
+      "correct": "C",
+      "explanation": "Pułapka.",
+      "code": "Tryb blocking."
+    },
+    {
+      "question": "Webhook audytu spowalnia API — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Q2 i konto usługi poda",
+        "B": "Konfiguracja backendu",
+        "C": "Falco syscall",
+        "D": "Log audytu: create pods z treścią (Q1)"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Tryb blocking."
+    },
+    {
+      "question": "Webhook audytu spowalnia API — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert i unieważnienie (usunięcie poda/konta)",
+        "B": "PSA restricted i alert",
+        "C": "Tryb batch, HA odbiornika",
+        "D": "Brak exec dla ludzi, alert na exec do uprzywilejowanych"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Tryb blocking."
+    },
+    {
+      "question": "Nikt nie wie, czy reguły działają — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kradzież tokenu konta usługi",
+        "B": "Martwa detekcja",
+        "C": "Przygotowanie ucieczki na węzeł",
+        "D": "Wejście do kontenera z uprzywilejowanym tokenem"
+      },
+      "correct": "B",
+      "explanation": "STEP_BY_STEP.",
+      "code": "Brak testów."
+    },
+    {
+      "question": "Nikt nie wie, czy reguły działają — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Falco syscall",
+        "B": "Log audytu: create pods z treścią (Q1)",
+        "C": "Q2 i konto usługi poda",
+        "D": "Odegranie scenariusza"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "Brak testów."
+    },
+    {
+      "question": "Nikt nie wie, czy reguły działają — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Testy kwartalne (lab, Stratus Red Team)",
+        "B": "Alert i unieważnienie (usunięcie poda/konta)",
+        "C": "PSA restricted i alert",
+        "D": "Brak exec dla ludzi, alert na exec do uprzywilejowanych"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "Brak testów."
+    },
+    {
+      "question": "Ile zdarzeń zapisał log audytu w labie?",
+      "options": {
+        "A": "25",
+        "B": "5790",
+        "C": "579",
+        "D": "5"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile alertów wygenerował Falco?",
+      "options": {
+        "A": "41",
+        "B": "400",
+        "C": "0",
+        "D": "8"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile alertów dotyczyło ataku?",
+      "options": {
+        "A": "41",
+        "B": "1",
+        "C": "33",
+        "D": "8"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile zdarzeń z treścią sekretów było w logu audytu?",
+      "options": {
+        "A": "1",
+        "B": "0",
+        "C": "579",
+        "D": "5"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki poziom audytu dla sekretów?",
+      "options": {
+        "A": "None",
+        "B": "Metadata",
+        "C": "RequestResponse",
+        "D": "Request"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki poziom dla zmian RBAC?",
+      "options": {
+        "A": "RequestResponse",
+        "B": "None",
+        "C": "Brak",
+        "D": "Metadata"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakie pole zawiera skuteczną tożsamość przy --as?",
+      "options": {
+        "A": "sourceIPs",
+        "B": "userAgent",
+        "C": "user",
+        "D": "impersonatedUser"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki czasownik ma exec przez WebSocket w logu?",
+      "options": {
+        "A": "connect",
+        "B": "create",
+        "C": "get",
+        "D": "patch"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki kod odpowiedzi ma exec przez WebSocket?",
+      "options": {
+        "A": "403",
+        "B": "200",
+        "C": "201",
+        "D": "101"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakie źródła zdarzeń włączył Falco?",
+      "options": {
+        "A": "tylko syscall",
+        "B": "tylko k8s_audit",
+        "C": "k8s_audit i syscall",
+        "D": "cloudtrail"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która wtyczka Falco przyjmuje audyt przez webhook?",
+      "options": {
+        "A": "k8saudit",
+        "B": "container",
+        "C": "json",
+        "D": "cloudtrail"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która reguła domyślna wykryła nowe wiązanie do cluster-admin?",
+      "options": {
+        "A": "Create Privileged Pod",
+        "B": "Attach to cluster-admin Role",
+        "C": "Disallowed K8s User",
+        "D": "Attach/Exec Pod"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która własna reguła działa na źródle syscall?",
+      "options": {
+        "A": "Uzycie tokenu konta usługi spoza klastra",
+        "B": "Attach to cluster-admin Role",
+        "C": "Odczyt tokenu konta usługi w kontenerze",
+        "D": "K8s Secret Get"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Który etap audytu warto pominąć (szum)?",
+      "options": {
+        "A": "Panic",
+        "B": "ResponseStarted",
+        "C": "ResponseComplete",
+        "D": "RequestReceived"
+      },
+      "correct": "D",
+      "explanation": "Polityka."
+    },
+    {
+      "question": "Jak włączyć audyt w EKS?",
+      "options": {
+        "A": "Falco DaemonSet",
+        "B": "Control plane logging: audit (CloudWatch Logs)",
+        "C": "kubectl audit on",
+        "D": "Nie da się"
+      },
+      "correct": "B",
+      "explanation": "Pułapka."
+    },
+    {
+      "question": "Technika ATT&CK dla exec do kontenera?",
+      "options": {
+        "A": "T1609",
+        "B": "T1611",
+        "C": "T1528",
+        "D": "T1098"
+      },
+      "correct": "A",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Technika dla kradzieży tokenu aplikacji/konta usługi?",
+      "options": {
+        "A": "T1609",
+        "B": "T1610",
+        "C": "T1496",
+        "D": "T1528"
+      },
+      "correct": "D",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Technika dla ucieczki z kontenera (hostPath, privileged)?",
+      "options": {
+        "A": "T1609",
+        "B": "T1611",
+        "C": "T1552.007",
+        "D": "T1528"
+      },
+      "correct": "B",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Ile zapytań do logu audytu znalazło swój krok ataku?",
+      "options": {
+        "A": "10",
+        "B": "2",
+        "C": "5",
+        "D": "0"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki user agent zdradził użycie tokenu konta usługi?",
+      "options": {
+        "A": "kubectl",
+        "B": "kube-controller-manager",
+        "C": "Go-http-client",
+        "D": "kubelet"
+      },
+      "correct": "A",
+      "explanation": "Lab Q5."
+    },
+    {
+      "question": "Która reguła Falco widzi odczyt tokenu?",
+      "options": {
+        "A": "Reguła na źródle syscall",
+        "B": "Attach to cluster-admin",
+        "C": "Żadna",
+        "D": "k8saudit"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Klaster z polityką audytu i Falco — wykryj exec do poda i odczyt sekretów, alert do SIEM — zadanie z planu. Opisz wynik labu."
+    },
+    {
+      "question": "Czym przesłać alerty Falco do SIEM?",
+      "options": {
+        "A": "CoreDNS",
+        "B": "etcd",
+        "C": "Falcosidekick lub zbieracz logów",
+        "D": "kubectl"
+      },
+      "correct": "C",
+      "explanation": "SIEM.",
+      "code": "Klaster z polityką audytu i Falco — wykryj exec do poda i odczyt sekretów, alert do SIEM — zadanie z planu. Opisz wynik labu."
+    },
+    {
+      "question": "Która technika to exec do kontenera?",
+      "options": {
+        "A": "T1098",
+        "B": "T1609",
+        "C": "T1078",
+        "D": "T1496"
+      },
+      "correct": "B",
+      "explanation": "ATT&CK.",
+      "code": "Odtwórz atak z osi czasu labu i przypisz techniki ATT&CK."
+    },
+    {
+      "question": "Co wskazuje na kradzież tokenu?",
+      "options": {
+        "A": "Nazwa poda",
+        "B": "Godzina",
+        "C": "Kod 200",
+        "D": "Zmiana tożsamości z człowieka na konto usługi z kubectl"
+      },
+      "correct": "D",
+      "explanation": "Analiza.",
+      "code": "Odtwórz atak z osi czasu labu i przypisz techniki ATT&CK."
+    },
+    {
+      "question": "Odsetek alertów ataku?",
+      "options": {
+        "A": "5",
+        "B": "100",
+        "C": "20",
+        "D": "80"
+      },
+      "correct": "C",
+      "explanation": "Obliczenie.",
+      "code": "Policz, jaki odsetek alertów Falco w labie dotyczył ataku, i zaproponuj strojenie."
+    },
+    {
+      "question": "Jak stroić szum?",
+      "options": {
+        "A": "Wyjątki dla kont systemowych w regułach",
+        "B": "Wyłączyć Falco",
+        "C": "Usunąć audyt",
+        "D": "Zwiększyć bufor"
+      },
+      "correct": "A",
+      "explanation": "Strojenie.",
+      "code": "Policz, jaki odsetek alertów Falco w labie dotyczył ataku, i zaproponuj strojenie."
+    },
+    {
+      "question": "Które pole łączy z podszywaniem?",
+      "options": {
+        "A": "Stage",
+        "B": "SourceIPs",
+        "C": "Level",
+        "D": "ImpersonatedUser"
+      },
+      "correct": "D",
+      "explanation": "KQL.",
+      "code": "Napisz zapytanie KQL (Sentinel/AKS) odpowiadające Q2 i Q3 z labu."
+    },
+    {
+      "question": "Po czym rozpoznać kubectl?",
+      "options": {
+        "A": "Kod",
+        "B": "UserAgent",
+        "C": "Verb",
+        "D": "Level"
+      },
+      "correct": "B",
+      "explanation": "KQL.",
+      "code": "Napisz zapytanie KQL (Sentinel/AKS) odpowiadające Q2 i Q3 z labu."
+    },
+    {
+      "question": "Ile zdarzeń Metadata w labie?",
+      "options": {
+        "A": "579",
+        "B": "0",
+        "C": "534",
+        "D": "22"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Zaprojektuj politykę audytu dla klastra produkcyjnego z oszacowaniem wolumenu."
+    },
+    {
+      "question": "Jaki poziom dla webhooków dopuszczenia?",
+      "options": {
+        "A": "None",
+        "B": "Brak",
+        "C": "Metadata",
+        "D": "RequestResponse"
+      },
+      "correct": "D",
+      "explanation": "Polityka.",
+      "code": "Zaprojektuj politykę audytu dla klastra produkcyjnego z oszacowaniem wolumenu."
+    },
+    {
+      "question": "Gdzie widać RCE w aplikacji bez exec?",
+      "options": {
+        "A": "W etcd",
+        "B": "W wywołaniach systemowych (Falco/Tetragon)",
+        "C": "W kubectl get",
+        "D": "W logu audytu"
+      },
+      "correct": "B",
+      "explanation": "Porównanie.",
+      "code": "Opisz różnicę między detekcją na logu audytu a na wywołaniach systemowych na przykładzie labu."
+    },
+    {
+      "question": "Gdzie widać użycie skradzionego tokenu?",
+      "options": {
+        "A": "W logu audytu",
+        "B": "W logach aplikacji",
+        "C": "Nigdzie",
+        "D": "W syscall węzła poda"
+      },
+      "correct": "A",
+      "explanation": "Porównanie.",
+      "code": "Opisz różnicę między detekcją na logu audytu a na wywołaniach systemowych na przykładzie labu."
+    },
+    {
+      "question": "Dlaczego proc.pexe zamiast proc.pname?",
+      "options": {
+        "A": "Szybciej",
+        "B": "Wymóg eBPF",
+        "C": "Krótsze",
+        "D": "proc.pname bywa nazwą wątku JVM"
+      },
+      "correct": "D",
+      "explanation": "Falco.",
+      "code": "Napisz regułę Falco wykrywającą powłokę uruchomioną przez JVM w kontenerze (RCE w aplikacji Java)."
+    },
+    {
+      "question": "Jaki priorytet dla takiej reguły?",
+      "options": {
+        "A": "CRITICAL",
+        "B": "INFORMATIONAL",
+        "C": "DEBUG",
+        "D": "NOTICE"
+      },
+      "correct": "A",
+      "explanation": "Falco.",
+      "code": "Napisz regułę Falco wykrywającą powłokę uruchomioną przez JVM w kontenerze (RCE w aplikacji Java)."
+    },
+    {
+      "question": "Które narzędzie odgrywa techniki K8s i chmury?",
+      "options": {
+        "A": "Helm",
+        "B": "kubectl top",
+        "C": "Stratus Red Team",
+        "D": "Trivy"
+      },
+      "correct": "C",
+      "explanation": "Purple.",
+      "code": "Jak testować pokrycie detekcji klastra (purple teaming) bez szkody dla produkcji?"
+    },
+    {
+      "question": "Co może zepsuć reguły po aktualizacji?",
+      "options": {
+        "A": "Zmiana koloru UI",
+        "B": "Zmiany w API (np. exec przez WebSocket)",
+        "C": "Nowa wersja Javy",
+        "D": "Restart węzła"
+      },
+      "correct": "B",
+      "explanation": "Purple.",
+      "code": "Jak testować pokrycie detekcji klastra (purple teaming) bez szkody dla produkcji?"
+    },
+    {
+      "question": "Czy klucz z sekretu był w logu labu?",
+      "options": {
+        "A": "Tylko zahashowany",
+        "B": "Tak",
+        "C": "Nie",
+        "D": "Tylko w Falco"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Dlaczego treść sekretów nie powinna trafiać do logu audytu i jak to sprawdzić?"
+    },
+    {
+      "question": "Jak przetestować politykę?",
+      "options": {
+        "A": "Restart klastra",
+        "B": "Zmiana poziomu na None",
+        "C": "Usunięcie logów",
+        "D": "Sekret z unikalną wartością i wyszukanie w logu"
+      },
+      "correct": "D",
+      "explanation": "Test.",
+      "code": "Dlaczego treść sekretów nie powinna trafiać do logu audytu i jak to sprawdzić?"
+    },
+    {
+      "question": "Która reguła z listy wymaga syscall?",
+      "options": {
+        "A": "Powłoka uruchomiona przez proces aplikacji",
+        "B": "Exec przez API",
+        "C": "Wiązanie do cluster-admin",
+        "D": "Anonimowe żądania"
+      },
+      "correct": "A",
+      "explanation": "Lista.",
+      "code": "Przygotuj listę 8 reguł detekcji Kubernetes do wdrożenia w pierwszym miesiącu (priorytet, źródło)."
+    },
+    {
+      "question": "Którą regułę lab potwierdził przez Q4?",
+      "options": {
+        "A": "Webhooki",
+        "B": "Wiązanie do cluster-admin",
+        "C": "Powłoka przez JVM",
+        "D": "Anonimowe żądania"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Przygotuj listę 8 reguł detekcji Kubernetes do wdrożenia w pierwszym miesiącu (priorytet, źródło)."
+    }
+  ]
 }
