@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Od znaleziska do reakcji w sekundach",
+      "body": "Usługi wykrywania w AWS (GuardDuty, Security Hub, Config, Inspector, Macie, Detective) produkują znaleziska — ale znalezisko, którego nikt nie przeczyta, nic nie zmienia. Atak kopiący kryptowaluty kosztuje tysiące dolarów na godzinę, a skradziony klucz jest używany w minutach. Dlatego w chmurze reakcję automatyzuje się: EventBridge kieruje znaleziska według typu i wagi do Lambdy lub Step Functions, które ograniczają szkody i zabezpieczają dowody, a człowiek dostaje zgłoszenie z już wykonanymi krokami. Lab (LocalStack 4.9, bez konta AWS): pięć znalezisk w formacie GuardDuty, reguła EventBridge z filtrem wagi, Lambda izolująca instancje, robiąca snapshoty, dezaktywująca klucz i przywracająca S3 Block Public Access. Cztery znaleziska obsłużone w 4.2 s od publikacji, skan niskiej wagi świadomie pominięty; reguły zgodności przed i po: 6 → 2 niezgodnych zasobów.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Usługi bezpieczeństwa AWS — kto co robi",
+      "body": "GuardDuty — wykrywanie zagrożeń z CloudTrail, VPC Flow Logs, DNS, a opcjonalnie: S3 Protection (data events), EKS Protection (audit logs), Runtime Monitoring (agent eBPF na EC2/EKS/ECS), Malware Protection (skan EBS/S3), RDS Protection (logowania), Lambda Protection; znaleziska typu ThreatPurpose:ResourceType/Threat.Detail (np. CryptoCurrency:EC2/BitcoinTool.B!DNS) z wagą 1–10 (Low 1–3.9, Medium 4–6.9, High 7–8.9, Critical 9–10). Extended Threat Detection łączy sygnały w sekwencje ataku. Security Hub — agregacja znalezisk (format ASFF/OCSF), standardy (AWS Foundational Security Best Practices, CIS AWS Foundations, NIST 800-53, PCI DSS) i automatyzacje. AWS Config — inwentarz i historia konfiguracji zasobów, reguły zgodności (managed i custom), remediacja przez dokumenty SSM, conformance packs. Detective — graf zachowań do dochodzeń. Inspector — podatności EC2, obrazów ECR, Lambd. Macie — dane wrażliwe w S3. Odpowiedniki: Microsoft Defender for Cloud (CSPM + CWPP), Google Security Command Center; kategoria rynku: CNAPP.",
+      "code": null,
+      "image": "netsec/ns25-04-1.svg",
+      "imageAlt": "Usługi bezpieczeństwa AWS. Wykrywanie: GuardDuty: Inspector, Macie: Detective. Konfiguracja: AWS Config: reguły + SSM: historia zmian. Agregacja: Security Hub: standardy CIS, FSBP: → EventBridge, SIEM. Razem CSPM/CNAPP; w Azure — Defender for Cloud."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Czujki, centrala alarmowa i ochrona",
+      "body": "GuardDuty to czujki ruchu i dymu w budynku. Security Hub to centrala alarmowa, która zbiera sygnały ze wszystkich czujek i pokazuje je na jednym panelu. Config to przegląd techniczny: czy drzwi przeciwpożarowe są zamknięte, czy gaśnice mają ważny przegląd. EventBridge z Lambdą to automatyka: dym w serwerowni → zamknięcie drzwi i odcięcie wentylacji, zanim przyjedzie ochrona — ale bez wyłączania kamer i bez sprzątania pokoju, bo to dowody. Człowiek przyjeżdża do sytuacji już opanowanej, z nagraniem i protokołem.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: pięć znalezisk i reakcja",
+      "body": "znalezisko          typ                                              waga  reguła  akcja\nf1-krypto          CryptoCurrency:EC2/BitcoinTool.B!DNS             8     tak     izolacja EC2\nf2-c2              Backdoor:EC2/C&CActivity.B!DNS                   8     tak     izolacja EC2\nf3-eksfiltracja    Exfiltration:IAMUser/AnomalousBehavior           8     tak     dezaktywacja klucza\nf4-bpa             Policy:S3/BucketBlockPublicAccessDisabled        2     tak     przywrócenie Block Public Access\nf5-skan            Recon:EC2/PortProbeUnprotectedPort               2     nie     brak (niska waga — tylko w Security Hub)\n\nStan po reakcji: instancje sklep-app-1: running, grupy kwarantanna-vpc-a7e5572468c34c288 (wejście 0, wyjście 0 reguł), tag incydent=f1-krypto; sklep-batch-1: running, grupy kwarantanna-vpc-a7e5572468c34c288 (wejście 0, wyjście 0 reguł), tag incydent=f2-c2. Snapshoty dowodowe: snap-db7506f9fc9a8ae40, snap-53659a291b6fde2fb. Klucz backup-skrypt: Inactive.",
+      "code": null,
+      "image": "netsec/ns25-04-2.svg",
+      "imageAlt": "Lab: znaleziska i reakcja. Waga 8: krypto, C&C: → izolacja + snapshot: eksfiltracja → klucz off. Waga 2: BPA wyłączony → przywrócony: skan portu: → tylko zgłoszenie. Wynik: 4 akcji w 4.2 s: instancje: running: 0 reguł sieci. Izolacja zamiast wyłączenia — pamięć to dowód."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Reguła EventBridge: wzorzec z filtrem wagi",
+      "body": "Waga ≥ 7 dla wszystkich typów ALBO wyłączony Block Public Access (niska waga, ale łatwa i bezpieczna automatyczna naprawa). API TestEventPattern potwierdziło dopasowanie: f1-krypto=true, f2-c2=true, f3-eksfiltracja=true, f4-bpa=true, f5-skan=false.",
+      "code": "{\n \"source\": [\n  \"aws.guardduty\"\n ],\n \"detail-type\": [\n  \"GuardDuty Finding\"\n ],\n \"$or\": [\n  {\n   \"detail\": {\n    \"severity\": [\n     {\n      \"numeric\": [\n       \">=\",\n       7\n      ]\n     }\n    ]\n   }\n  },\n  {\n   \"detail\": {\n    \"type\": [\n     {\n      \"prefix\": \"Policy:S3/BucketBlockPublicAccessDisabled\"\n     }\n    ]\n   }\n  }\n ]\n}\n\n# aws events put-rule --name guardduty-odpowiedz --event-pattern file://wzorzec.json\n# aws events put-targets --rule guardduty-odpowiedz --targets Id=izolacja,Arn=arn:aws:lambda:…:function:izolacja\n# w organizacji: GuardDuty z delegated admin w koncie security; reguła w tym koncie (znaleziska ze wszystkich kont)"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Funkcja odpowiedzi (Lambda)",
+      "body": "Izolacja, a nie wyłączenie: zatrzymanie instancji niszczy pamięć RAM (procesy, klucze, połączenia), która bywa najcenniejszym dowodem.",
+      "code": "\"\"\"Lab 25/04 — funkcja Lambda automatycznej odpowiedzi na znaleziska GuardDuty (wywoływana przez regułę EventBridge).\n\nTypy znalezisk i akcje (zgodnie z zaleceniami AWS dla GuardDuty, w wersji „ogranicz, zachowaj dowody, powiadom”):\n- EC2 (CryptoCurrency, Backdoor, Trojan, UnauthorizedAccess:EC2…): izolująca grupa bezpieczeństwa bez reguł, snapshot dysków,\n  tag z identyfikatorem znaleziska — NIE wyłączamy instancji (pamięć to dowód).\n- IAMUser z kluczem dostępowym (…/AnomalousBehavior, InstanceCredentialExfiltration dla użytkownika): dezaktywacja klucza.\n- Policy:S3/BucketBlockPublicAccessDisabled: przywrócenie S3 Block Public Access.\nKażda akcja jest zapisywana jako raport JSON do bucketu dowodów.\n\"\"\"\nimport datetime\nimport json\nimport os\n\nimport boto3\n\nKW = {\"endpoint_url\": os.environ.get(\"AWS_ENDPOINT_URL\")} if os.environ.get(\"AWS_ENDPOINT_URL\") else {}\nec2 = boto3.client(\"ec2\", **KW)\niam = boto3.client(\"iam\", **KW)\ns3 = boto3.client(\"s3\", **KW)\nRAPORTY = os.environ.get(\"BUCKET_RAPORTOW\", \"ns2504-dowody\")\n\n\ndef izoluj_ec2(f):\n    iid = f[\"resource\"][\"instanceDetails\"][\"instanceId\"]\n    inst = ec2.describe_instances(InstanceIds=[iid])[\"Reservations\"][0][\"Instances\"][0]\n    vpc = inst[\"VpcId\"]\n    stare = [g[\"GroupId\"] for g in inst.get(\"SecurityGroups\", [])]\n    nazwa = \"kwarantanna-\" + vpc\n    ist = ec2.describe_security_groups(Filters=[{\"Name\": \"group-name\", \"Values\": [nazwa]}, {\"Name\": \"vpc-id\", \"Values\": [vpc]}])[\"SecurityGroups\"]\n    if ist:\n        sg = ist[0][\"GroupId\"]\n    else:\n        sg = ec2.create_security_group(GroupName=nazwa, Description=\"Izolacja incydentu - brak ruchu\", VpcId=vpc)[\"GroupId\"]\n        # domyślna reguła wyjścia 0.0.0.0/0 — usuwamy, by grupa nie przepuszczała niczego\n        ec2.revoke_security_group_egress(GroupId=sg, IpPermissions=[{\"IpProtocol\": \"-1\", \"IpRanges\": [{\"CidrIp\": \"0.0.0.0/0\"}]}])\n    ec2.modify_instance_attribute(InstanceId=iid, Groups=[sg])\n    snaps = []\n    for bdm in inst.get(\"BlockDeviceMappings\", []):\n        vol = bdm[\"Ebs\"][\"VolumeId\"]\n        snaps.append(ec2.create_snapshot(VolumeId=vol, Description=f\"Dowód {f['id']} {iid}\")[\"SnapshotId\"])\n    ec2.create_tags(Resources=[iid], Tags=[{\"Key\": \"incydent\", \"Value\": f[\"id\"]}, {\"Key\": \"stan\", \"Value\": \"izolowana\"}])\n    return {\"akcja\": \"izolacja EC2\", \"instancja\": iid, \"stare_sg\": stare, \"nowa_sg\": sg, \"snapshoty\": snaps}\n\n\ndef dezaktywuj_klucz(f):\n    ak = f[\"resource\"][\"accessKeyDetails\"]\n    iam.update_access_key(UserName=ak[\"userName\"], AccessKeyId=ak[\"accessKeyId\"], Status=\"Inactive\")\n    return {\"akcja\": \"dezaktywacja klucza\", \"uzytkownik\": ak[\"userName\"], \"klucz\": ak[\"accessKeyId\"]}\n\n\ndef przywroc_bpa(f):\n    b = f[\"resource\"][\"s3BucketDetails\"][0][\"name\"]\n    s3.put_public_access_block(Bucket=b, PublicAccessBlockConfiguration={k: True for k in\n                               [\"BlockPublicAcls\", \"IgnorePublicAcls\", \"BlockPublicPolicy\", \"RestrictPublicBuckets\"]})\n    return {\"akcja\": \"przywrócenie Block Public Access\", \"bucket\": b}\n\n\ndef handler(event, context):\n    f = event[\"detail\"]\n    typ, rt = f[\"type\"], f[\"resource\"][\"resourceType\"]\n    if rt == \"Instance\":\n        wynik = izoluj_ec2(f)\n    elif rt == \"AccessKey\":\n        wynik = dezaktywuj_klucz(f)\n    elif rt == \"S3Bucket\" and typ.startswith(\"Policy:S3/BucketBlockPublicAccessDisabled\"):\n        wynik = przywroc_bpa(f)\n    else:\n        wynik = {\"akcja\": \"tylko powiadomienie\"}\n    wynik.update({\"znalezisko\": f[\"id\"], \"typ\": typ, \"waga\": f[\"severity\"],\n                  \"czas\": datetime.datetime.now(datetime.timezone.utc).isoformat()})\n    s3.put_object(Bucket=RAPORTY, Key=f\"odpowiedzi/{f['id']}.json\", Body=json.dumps(wynik).encode())\n    return wynik\n"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Budowa automatycznej odpowiedzi krok po kroku",
+      "body": "1) Włącz GuardDuty (organizacyjnie, delegated admin w koncie security), Security Hub ze standardami FSBP i CIS, Config z rejestratorem we wszystkich regionach.\n2) Sklasyfikuj typy znalezisk: automatyczna akcja (krypto, C&C, wyciek klucza IAM użytkownika, wyłączony BPA), półautomatyczna (zatwierdzenie w Slacku/Teams), tylko zgłoszenie.\n3) Reguły EventBridge po typie i wadze; testuj wzorce API TestEventPattern (lab) i create-sample-findings.\n4) Funkcje odpowiedzi idempotentne (ponowne zdarzenie nie psuje stanu — lab: grupa kwarantanny użyta drugi raz), z najmniejszymi uprawnieniami (tylko ec2:ModifyInstanceAttribute, CreateSnapshot, CreateTags, iam:UpdateAccessKey…), z logiem działań.\n5) Kolejność: zabezpiecz dowody (snapshot, tagi, ewentualnie zrzut pamięci przez SSM), ogranicz (izolacja, dezaktywacja), powiadom (SNS → dyżur, zgłoszenie w systemie incydentów).\n6) Wyjątki: zasoby krytyczne (np. instancje bazy) — tylko powiadomienie i decyzja człowieka.\n7) Remediacja konfiguracji przez Config: reguła + automatyczna remediacja SSM (AWS-ConfigureS3BucketPublicAccessBlock, AWS-DisablePublicAccessForSecurityGroup).\n8) Ćwiczenia: co kwartał create-sample-findings i sprawdzenie, czy cały łańcuch działa.",
+      "code": null,
+      "image": "netsec/ns25-04-3.svg",
+      "imageAlt": "Automatyczna odpowiedź. 1. Dowody: snapshot dysków: tagi, stan: (zrzut pamięci SSM). 2. Ograniczenie: grupa bez reguł: klucz nieaktywny: BPA przywrócony. 3. Raport: bucket dowodów: powiadomienie: zgłoszenie. Funkcja idempotentna, z minimalnymi uprawnieniami."
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "AWS Config: reguły i remediacja",
+      "body": "Config zapisuje konfigurację zasobów i jej historię (kto i kiedy zmienił Security Group — z CloudTrail). Reguły managed (ok. 400, np. restricted-ssh, encrypted-volumes, s3-bucket-level-public-access-prohibited, iam-user-unused-credentials-check) i custom (Lambda lub Guard DSL) oceniają zgodność przy zmianie lub okresowo. Conformance packs grupują reguły (np. dla CIS). Remediacja: dokument SSM uruchamiany ręcznie lub automatycznie. Lab ocenił zasoby tymi samymi kryteriami: przed — 6 niezgodnych, po reakcji na znaleziska — 2: restricted-ssh (sklep-web), encrypted-volumes (vol-272e5cdd370aefc63). To ważna lekcja: odpowiedź na incydent (izolacja instancji) nie naprawia przyczyny — grupa sklep-web nadal ma SSH z 0.0.0.0/0, a dysk bez szyfrowania wymaga kopii przez zaszyfrowany snapshot.",
+      "code": null,
+      "image": "netsec/ns25-04-4.svg",
+      "imageAlt": "Zgodność przed i po. Przed: 6 niezgodnych: SSH 0.0.0.0/0: BPA, klucz, dysk. Po reakcji: 2 niezgodne: SSH w sklep-web: dysk bez szyfrowania. Wniosek: reakcja ≠ naprawa: Config + SSM: zmiana w IaC. Incydent ograniczony, przyczyna nadal w konfiguracji."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Security Hub, standardy i CSPM",
+      "body": "Security Hub zbiera znaleziska z GuardDuty, Inspectora, Macie, Config, IAM Access Analyzer, Firewall Managera i narzędzi partnerów w jednym formacie, ocenia zgodność ze standardami (FSBP ok. 200+ kontroli, CIS AWS Foundations Benchmark v3, NIST SP 800-53 r5, PCI DSS v4) i liczy wynik bezpieczeństwa. Automatyzacje: reguły automatyzacji (zmiana wagi, wyciszenie znalezisk dla kont testowych), integracje z Jira/ServiceNow, eksport do SIEM. Nowsza generacja (Security Hub z korelacją i ekspozycjami) łączy znaleziska w ścieżki ataku. CSPM (Cloud Security Posture Management) to ocena konfiguracji jak w labie; CWPP — ochrona obciążeń (agenty, runtime); CNAPP łączy CSPM, CWPP, CIEM (uprawnienia), skan IaC i obrazów — rynek: Wiz, Prisma Cloud, Defender for Cloud, Orca. Wyniki zawsze trzeba skierować do właściciela zasobu — inaczej panel rośnie, a nic się nie zmienia.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Automatyczne wyłączanie/terminowanie instancji — niszczy dowody i może zatrzymać produkcję; izoluj (lab: stan running).\nGrupa izolująca z domyślną regułą wyjścia 0.0.0.0/0 — „izolowana” maszyna nadal łączy się z C&C; usuń regułę wyjścia (lab: 0 reguł).\nIstniejące połączenia — zmiana SG nie przerywa śledzonych połączeń natychmiast w każdym przypadku; dla pewności NACL podsieci kwarantanny.\nFunkcja odpowiedzi z AdministratorAccess — nowy cel dla atakującego.\nBrak idempotentności — dwa znaleziska dla tej samej instancji tworzą dwie grupy, wyścigi.\nAutomatyzacja bez wyjątków dla systemów krytycznych — izolacja bazy produkcyjnej bez zgody człowieka.\nWyciszanie znalezisk „bo dużo” zamiast strojenia (lista zaufanych IP, tłumienie dla kont testowych).\nGuardDuty tylko w jednym regionie — kopanie w innych regionach (25/03: 15 regionów).\nBrak testów łańcucha — reguła EventBridge z literówką w detail-type milczy miesiącami; create-sample-findings co kwartał.\nTraktowanie incydentu jako naprawy przyczyny — lab: SSH z 0.0.0.0/0 nadal otwarte po izolacji.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Funkcje odpowiedzi możesz pisać w Javie (AWS Lambda z Javą 21/25, SnapStart dla szybkiego startu, AWS SDK v2 z klientem UrlConnection lub CRT) — ale Python ma mniejszy zimny start i jest popularniejszy w zespołach bezpieczeństwa. Ważniejsze jest, by aplikacja współpracowała z reakcją: zakończy się poprawnie po odcięciu sieci (timeouty, 12/07), nie trzyma sekretów w pamięci dłużej niż potrzeba, ma health check, który pozwala ASG wymienić izolowaną instancję, a logi (z identyfikatorem instancji) trafiają do centralnego systemu, zanim izolacja odetnie wysyłkę. Inspector skanuje twoje obrazy ECR i Lambdy z Javą (zależności Maven w JAR-ach), a GuardDuty Runtime Monitoring widzi procesy JVM w kontenerach (np. nietypowe execve z java → sh, 19/04).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Reakcja „na szybko”",
+      "body": "Typowe pierwsze podejście — szybkie, ale niszczy dowody i nie izoluje.",
+      "code": "def handler(event, context):\n    f = event[\"detail\"]\n    if f[\"resource\"][\"resourceType\"] == \"Instance\":\n        ec2.terminate_instances(InstanceIds=[f[\"resource\"][\"instanceDetails\"][\"instanceId\"]])   # dowody utracone\n    # brak filtra wagi: każde znalezisko (także skan portu, waga 2) usuwa instancję\n    # rola funkcji: AdministratorAccess\n    # brak raportu, brak powiadomienia, brak wyjątków dla zasobów krytycznych\n\n# „izolacja” przez nową grupę z domyślnym wyjściem:\nsg = ec2.create_security_group(GroupName=\"izolacja\", …)   # egress 0.0.0.0/0 zostaje!"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Uprawnienia funkcji odpowiedzi i reguła Config z remediacją",
+      "body": "Najmniejsze uprawnienia (25/02) i naprawa przyczyny przez Config + SSM.",
+      "code": "{\"Version\":\"2012-10-17\",\"Statement\":[\n {\"Effect\":\"Allow\",\"Action\":[\"ec2:DescribeInstances\",\"ec2:DescribeSecurityGroups\",\"ec2:CreateSecurityGroup\",\n   \"ec2:RevokeSecurityGroupEgress\",\"ec2:ModifyInstanceAttribute\",\"ec2:CreateSnapshot\",\"ec2:CreateTags\"],\"Resource\":\"*\"},\n {\"Effect\":\"Allow\",\"Action\":\"iam:UpdateAccessKey\",\"Resource\":\"arn:aws:iam::*:user/*\"},\n {\"Effect\":\"Allow\",\"Action\":\"s3:PutBucketPublicAccessBlock\",\"Resource\":\"arn:aws:s3:::*\"},\n {\"Effect\":\"Allow\",\"Action\":\"s3:PutObject\",\"Resource\":\"arn:aws:s3:::ns2504-dowody/odpowiedzi/*\"},\n {\"Effect\":\"Deny\",\"Action\":[\"ec2:TerminateInstances\",\"ec2:DeleteSnapshot\"],\"Resource\":\"*\"}]}\n\n# Config: reguła + automatyczna remediacja\naws configservice put-config-rule --config-rule '{\"ConfigRuleName\":\"restricted-ssh\",\"Source\":{\"Owner\":\"AWS\",\"SourceIdentifier\":\"INCOMING_SSH_DISABLED\"}}'\naws configservice put-remediation-configurations --remediation-configurations '[{\"ConfigRuleName\":\"restricted-ssh\",\n  \"TargetType\":\"SSM_DOCUMENT\",\"TargetId\":\"AWS-DisableIncomingSSHOnPort22\",\"Automatic\":true,\n  \"Parameters\":{\"SecurityGroupIds\":{\"ResourceValue\":{\"Value\":\"RESOURCE_ID\"}},\"AutomationAssumeRole\":{\"StaticValue\":{\"Values\":[\"arn:aws:iam::…:role/remediacja\"]}}},\n  \"MaximumAutomaticAttempts\":3,\"RetryAttemptSeconds\":60}]'\n# lab, zgodność przed → po: 6 → 2 niezgodnych"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "GuardDuty wykrywa zagrożenia (CloudTrail, VPC Flow Logs, DNS, opcjonalnie S3, EKS, runtime, malware), Security Hub agreguje znaleziska i ocenia zgodność ze standardami, Config ocenia konfigurację i naprawia ją przez SSM, Detective pomaga w dochodzeniu; razem to CSPM/CNAPP (Defender for Cloud w Azure). Automatyczna odpowiedź: EventBridge filtruje po typie i wadze, Lambda zabezpiecza dowody (snapshot, tagi), ogranicza (izolacja grupą bez reguł, dezaktywacja klucza, przywrócenie BPA) i raportuje — bez wyłączania instancji. W labie 4 z 5 znalezisk obsłużone w 4.2 s, skan niskiej wagi pominięty, instancje działają odcięte od sieci; zgodność 6 → 2 — izolacja nie naprawia przyczyny (otwarte SSH, nieszyfrowany dysk), więc obok reakcji potrzebne są reguły Config z remediacją.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "GuardDuty: CryptoCurrency:EC2/BitcoinTool.B!DNS na instancji aplikacji — przygotuj analizę i test poprawki.\nWaga 8.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab f1.",
+      "solution": "Wniosek: Przejęta instancja kopiąca.\nSprawdzenie: Reguła EventBridge i stan instancji.\nOdbiór: Izolacja grupą bez reguł + snapshot, bez wyłączania.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "GuardDuty: Backdoor:EC2/C&CActivity.B!DNS — przygotuj analizę i test poprawki.\nWaga 8.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab f2.",
+      "solution": "Wniosek: Komunikacja z serwerem C&C.\nSprawdzenie: Ruch wyjściowy instancji.\nOdbiór: Usunięta reguła wyjścia w grupie kwarantanny.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Exfiltration:IAMUser/AnomalousBehavior dla klucza skryptu — przygotuj analizę i test poprawki.\nWaga 8.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab f3.",
+      "solution": "Wniosek: Nadużycie klucza dostępowego.\nSprawdzenie: CloudTrail dla klucza.\nOdbiór: Dezaktywacja klucza, analiza działań.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ktoś wyłączył Block Public Access — przygotuj analizę i test poprawki.\nPolicy:S3, waga 2.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab f4.",
+      "solution": "Wniosek: Ryzyko upublicznienia danych.\nSprawdzenie: Konfiguracja bucketu.\nOdbiór: Automatyczne przywrócenie BPA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skan portu 22 z internetu — przygotuj analizę i test poprawki.\nRecon:EC2/PortProbeUnprotectedPort, waga 2.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab f5.",
+      "solution": "Wniosek: Rozpoznanie, nie kompromitacja.\nSprawdzenie: Ekspozycja SG.\nOdbiór: Zgłoszenie i poprawa SG, bez izolacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Automat wyłączył instancję i zniknęły dowody — przygotuj analizę i test poprawki.\nterminate_instances.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_WRONG.",
+      "solution": "Wniosek: Zniszczenie dowodów.\nSprawdzenie: Kod funkcji odpowiedzi.\nOdbiór: Izolacja i snapshot zamiast wyłączenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Izolowana instancja nadal łączy się z C&C — przygotuj analizę i test poprawki.\nDomyślne wyjście w nowej SG.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Nieskuteczna izolacja.\nSprawdzenie: Reguły wyjścia grupy.\nOdbiór: Revoke egress 0.0.0.0/0.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Druga instancja z incydentem utworzyła drugą grupę kwarantanny — przygotuj analizę i test poprawki.\nBrak idempotentności.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: wspólna grupa.",
+      "solution": "Wniosek: Wyścig i bałagan w SG.\nSprawdzenie: Logika funkcji.\nOdbiór: Wyszukanie istniejącej grupy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Funkcja odpowiedzi z AdministratorAccess — przygotuj analizę i test poprawki.\nRola Lambdy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_RIGHT.",
+      "solution": "Wniosek: Nadmiarowe uprawnienia automatu.\nSprawdzenie: Polityka roli.\nOdbiór: Minimalne uprawnienia + Deny Terminate.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła EventBridge nigdy nie uruchomiła się — przygotuj analizę i test poprawki.\nLiterówka w detail-type.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Krok 8.",
+      "solution": "Wniosek: Martwa automatyzacja.\nSprawdzenie: TestEventPattern i sample findings.\nOdbiór: Testy kwartalne łańcucha.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po izolacji SSH z 0.0.0.0/0 nadal otwarte — przygotuj analizę i test poprawki.\nGrupa sklep-web.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: zgodność po.",
+      "solution": "Wniosek: Reakcja nie naprawiła przyczyny.\nSprawdzenie: Reguła Config restricted-ssh.\nOdbiór: Remediacja SSM i zmiana w IaC.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wolumen bez szyfrowania — przygotuj analizę i test poprawki.\nencrypted-volumes niezgodny.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Brak szyfrowania danych.\nSprawdzenie: Config.\nOdbiór: Domyślne szyfrowanie EBS i migracja przez zaszyfrowany snapshot.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "GuardDuty włączony tylko w eu-central-1 — przygotuj analizę i test poprawki.\nKopanie w us-east-1.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Brak pokrycia regionów.\nSprawdzenie: Konfiguracja detektorów.\nOdbiór: Organizacyjnie, wszystkie regiony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tysiące znalezisk Low w Security Hub — przygotuj analizę i test poprawki.\nNikt nie czyta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. USAGE.",
+      "solution": "Wniosek: Szum.\nSprawdzenie: Reguły automatyzacji Security Hub.\nOdbiór: Tłumienie dla kont testowych, kierowanie do właścicieli.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Automat izolował bazę produkcyjną — przygotuj analizę i test poprawki.\nBrak wyjątków.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Krok 6.",
+      "solution": "Wniosek: Przerwa w działaniu.\nSprawdzenie: Tagi krytyczności.\nOdbiór: Dla krytycznych tylko powiadomienie i decyzja człowieka.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nie wiadomo, kto zmienił Security Group — przygotuj analizę i test poprawki.\nBrak historii.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Brak Config/CloudTrail.\nSprawdzenie: Config timeline.\nOdbiór: Rejestrator Config we wszystkich regionach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kontener w EKS uruchomił koparkę — przygotuj analizę i test poprawki.\nBrak widoczności procesów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Brak ochrony runtime.\nSprawdzenie: GuardDuty Runtime Monitoring.\nOdbiór: Agent eBPF i znaleziska Runtime.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Złośliwy plik w buckecie z uploadami — przygotuj analizę i test poprawki.\nBrak skanu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Malware w danych.\nSprawdzenie: GuardDuty Malware Protection for S3.\nOdbiór: Skan i kwarantanna obiektów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dane osobowe w publicznym buckecie — przygotuj analizę i test poprawki.\nBrak klasyfikacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 25/05.",
+      "solution": "Wniosek: Ekspozycja danych wrażliwych.\nSprawdzenie: Macie.\nOdbiór: Skan Macie i BPA.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wynik Security Hub spada po wdrożeniu — przygotuj analizę i test poprawki.\nNowe niezgodności.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 24/09.",
+      "solution": "Wniosek: Regresja konfiguracji.\nSprawdzenie: Kontrole FSBP.\nOdbiór: Bramka w CI (Checkov) + Config.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Włącz usługi w koncie testowym, wygeneruj przykładowe znaleziska i zbuduj automatyczną odpowiedź (EventBridge + Lambda) — zadanie z planu. Opisz przebieg labu i jak zrobić to na prawdziwym koncie.",
+      "hint": "Wzorzec, funkcja, testy, wynik.",
+      "solution": "Lab: LocalStack (EC2, IAM, S3, EventBridge, Lambda); 5 znalezisk w formacie GuardDuty Finding; reguła {\"source\":[\"aws.guardduty\"],\"detail-type\":[\"GuardDuty Finding\"],\"$or\":[{\"detail\":{\"severity\":[{\"numeric\":[\">=\",7]}]}},{\"detail\":{\"type\":[{\"prefix\":\"Policy:S3/BucketBlockPublicAccessDisabled\"}]}}]}; funkcja izolacja.py. Wynik: f1-krypto → izolacja EC2; f2-c2 → izolacja EC2; f3-eksfiltracja → dezaktywacja klucza; f4-bpa → przywrócenie Block Public Access; f5-skan pominięty. Na koncie: aws guardduty create-detector --enable; aws securityhub enable-security-hub --enable-default-standards; Config z rejestratorem; aws guardduty create-sample-findings --detector-id … --finding-types CryptoCurrency:EC2/BitcoinTool.B!DNS; reguła EventBridge i Lambda jak w labie (najlepiej w koncie security z delegated admin); weryfikacja w CloudTrail działań funkcji."
+    },
+    {
+      "prompt": "Dlaczego reguła łączy „waga ≥ 7” z wyjątkiem dla BPA? Zaproponuj własną macierz akcji dla 6 typów znalezisk.",
+      "hint": "Ryzyko akcji vs ryzyko zagrożenia.",
+      "solution": "Waga mówi o zagrożeniu, ale o automatyzacji decyduje też ryzyko samej akcji: przywrócenie BPA jest tanie i bezpieczne (rzadko psuje cokolwiek), więc warto je robić także przy wadze 2; izolacja instancji jest kosztowna, więc tylko przy High. Macierz: CryptoCurrency:EC2 → izolacja + snapshot (auto); Backdoor:EC2/C&C → izolacja (auto); UnauthorizedAccess:IAMUser/InstanceCredentialExfiltration → unieważnienie sesji roli (AWSRevokeOlderSessions) po zatwierdzeniu; Exfiltration/CredentialAccess:IAMUser → dezaktywacja klucza użytkownika (auto); Policy:S3/BucketBlockPublicAccessDisabled → przywrócenie (auto); Recon:EC2/PortProbe → zgłoszenie do właściciela (bez akcji); dla zasobów z tagiem krytycznosc=wysoka — zawsze zatwierdzenie człowieka."
+    },
+    {
+      "prompt": "Ułóż kolejność kroków funkcji izolującej instancję i uzasadnij ją.",
+      "hint": "Dowody, ograniczenie, powiadomienie.",
+      "solution": "1) Zapisz stan (describe, tagi, grupy — do raportu i ewentualnego przywrócenia). 2) Snapshot wszystkich wolumenów (lab: 2 snapshoty). 3) Opcjonalnie zrzut pamięci przez SSM Run Command (np. AVML/LiME) do bucketu dowodów — zanim odetniesz sieć, bo potem SSM nie zadziała bez endpointów VPC. 4) Odłącz z ASG/target group (ASG nie zastąpi i nie zabije instancji; ruch nie trafia do niej). 5) Grupa kwarantanny bez reguł (wejście i wyjście). 6) Tag incydentu i stan. 7) Raport + powiadomienie. Dowody przed ograniczeniem, bo izolacja sieci może uniemożliwić zbieranie danych; ale nie zwlekaj — koparka kosztuje co minutę."
+    },
+    {
+      "prompt": "Oblicz koszt opóźnienia reakcji: koparka na 20 instancjach c5.4xlarge (0,68 USD/h) przez 1 h, 1 dzień i 1 tydzień — i porównaj z automatem z labu.",
+      "hint": "20 × 0,68 × godziny.",
+      "solution": "1 h: 20 × 0,68 = 13,6 USD; 1 doba: 326,4 USD; tydzień: 2 284,8 USD (bez transferu i bez instancji GPU, które kosztują kilkanaście razy więcej). Automat z labu zareagował po 4.2 s. Realnie: GuardDuty publikuje znalezisko kilka–kilkanaście minut po aktywności, EventBridge + Lambda dodają sekundy. Bez automatu — czas do reakcji dyżuru (godziny w nocy)."
+    },
+    {
+      "prompt": "Przeanalizuj wynik reguł zgodności przed i po: co naprawiła reakcja na incydent, a czego nie?",
+      "hint": "Tabela zgodności.",
+      "solution": "Przed:\nrestricted-ssh                            default                 OK\nrestricted-ssh                            sklep-web               NIE\nencrypted-volumes                         vol-272e5cdd370aefc63   NIE\nencrypted-volumes                         vol-68bad57775c09382d   OK\ns3-bucket-level-public-access-prohibited  sklep-eksport           NIE\ns3-bucket-level-public-access-prohibited  ns2504-dowody           OK\niam-user-unused-or-inactive-keys          LKIAQAAAAAAALPCTDXOQ    NIE\nec2-instance-no-open-ssh                  i-0bb5715149c3f9e8a     NIE\nec2-instance-no-open-ssh                  i-454f20b45dbad1933     NIE\nPo: niezgodne restricted-ssh sklep-web, encrypted-volumes vol-272e5cdd370aefc63. Reakcja naprawiła: BPA (znalezisko f4), klucz (f3), instancje nie mają już SG z SSH (f1, f2). Nie naprawiła: grupa sklep-web nadal pozwala na SSH z internetu (każda nowa instancja z nią będzie narażona), wolumen bez szyfrowania. To zadanie dla Config z remediacją i dla IaC (24/09)."
+    },
+    {
+      "prompt": "Zaprojektuj wdrożenie GuardDuty, Security Hub i Config w organizacji 12 kont.",
+      "hint": "Delegated admin, regiony, agregacja.",
+      "solution": "1) Konto security tooling jako delegated administrator GuardDuty, Security Hub, Config (aggregator), Detective, Inspector, Macie. 2) Auto-enable dla nowych kont i wszystkich regionów; plany ochrony: S3, EKS, Runtime Monitoring dla EKS/ECS/EC2, Malware Protection, RDS. 3) Security Hub: agregacja do regionu głównego, standardy FSBP i CIS, reguły automatyzacji (tłumienie dla sandboxów). 4) Config: rejestrator we wszystkich regionach (zasoby globalne tylko w jednym), conformance pack CIS, remediacje SSM dla bezpiecznych napraw. 5) EventBridge w koncie security → Lambda/Step Functions odpowiedzi + SNS → dyżur; integracja z systemem zgłoszeń. 6) Eksport do SIEM (Security Lake/OCSF). 7) SCP: zakaz wyłączania GuardDuty/Config/Security Hub w kontach członkowskich."
+    },
+    {
+      "prompt": "Porównaj GuardDuty i Microsoft Defender for Cloud z perspektywy zespołu, który ma obciążenia w obu chmurach.",
+      "hint": "Źródła, plany, integracja.",
+      "solution": "GuardDuty: wykrywanie zagrożeń dla AWS (logi, DNS, sieć, runtime, malware), osobno Security Hub (CSPM, standardy) i Config. Defender for Cloud: jednocześnie CSPM (Secure Score, rekomendacje, standardy, w tym dla AWS i GCP przez konektory) i CWPP (Defender for Servers, Containers, Storage, SQL, Key Vault, App Service, Resource Manager, DNS), integracja z Defender XDR i Sentinel (18/10). Wspólna praktyka: jeden SIEM (np. Sentinel z konektorem AWS lub Security Lake → SIEM), wspólne playbooki (izolacja, dezaktywacja tożsamości), wspólna klasyfikacja wag. Konektor AWS w Defender for Cloud ocenia konfigurację AWS, ale wykrywanie zagrożeń w AWS nadal najlepiej z GuardDuty."
+    },
+    {
+      "prompt": "Napisz test integracyjny (pseudo-JUnit) dla funkcji odpowiedzi z LocalStack/Testcontainers.",
+      "hint": "Przygotowanie, zdarzenie, asercje.",
+      "solution": "@Testcontainers class IzolacjaIT { @Container static LocalStackContainer ls = new LocalStackContainer(DockerImageName.parse(\"localstack/localstack:4.9\")).withServices(EC2, S3, IAM); @Test void izolujeInstancjeIZachowujeDowody() { var vpc = ec2.createVpc(…); var inst = ec2.runInstances(…sg z SSH…); handler.handleRequest(zdarzenieGuardDuty(\"CryptoCurrency:EC2/BitcoinTool.B!DNS\", 8.0, inst), ctx); var i = ec2.describeInstances(inst); assertThat(i.state()).isEqualTo(RUNNING); assertThat(grupy(i)).containsExactly(\"kwarantanna-\"+vpc); assertThat(regulyWyjscia(i)).isZero(); assertThat(snapshoty(\"Dowód\")).hasSize(1); handler.handleRequest(to samo zdarzenie); assertThat(grupyKwarantanny()).hasSize(1); /* idempotentność */ } } — dokładnie te asercje sprawdza lab."
+    },
+    {
+      "prompt": "Opisz, jak zabezpieczyć samą automatyzację odpowiedzi przed nadużyciem.",
+      "hint": "Kto może wywołać, co może zrobić, audyt.",
+      "solution": "1) Funkcja w koncie security, nie w kontach produkcyjnych; rola z minimalnymi uprawnieniami i jawnym Deny dla Terminate/DeleteSnapshot/iam:Delete*. 2) Wywołanie tylko przez regułę EventBridge (polityka zasobowa Lambdy z warunkiem aws:SourceArn reguły). 3) Walidacja zdarzenia: source aws.guardduty, konto w organizacji, znany detector. 4) Kod przez pipeline z przeglądem (24/07), podpisany. 5) Logi działań w CloudTrail i raport w buckecie z Object Lock. 6) Limit: maksymalna liczba izolacji na godzinę (ochrona przed zalewem fałszywych znalezisk lub atakiem na automat). 7) Alert, gdy funkcja się nie powiedzie (DLQ, metryki Errors)."
+    },
+    {
+      "prompt": "Jak Security Hub i Config wspierają audyt CIS/NIS2 w praktyce zespołu Java?",
+      "hint": "Standardy, dowody, właściciele.",
+      "solution": "Security Hub ocenia konta względem CIS AWS Foundations i FSBP — wynik (procent zgodnych kontroli) i lista niezgodnych zasobów z historią to dowód dla audytora (np. środki techniczne z NIS2/KSC art. 21: zarządzanie podatnościami, kontrola dostępu, logowanie). Config daje historię konfiguracji („SSH było otwarte od … do …”), conformance packs mapowane na ramy. Praktyka: każdy zasób ma tag właściciela (zespół), niezgodności trafiają automatycznie do backlogu zespołu (Jira), w CI blokujesz nowe niezgodności (Checkov/Kyverno — 24/09), a raz w kwartale eksportujesz raport zgodności. Zespół Java odpowiada za zasoby swojej usługi w Terraform — tam są poprawki."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "GuardDuty: CryptoCurrency:EC2/BitcoinTool.B!DNS na instancji aplikacji — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadużycie klucza dostępowego",
+        "B": "Ryzyko upublicznienia danych",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Komunikacja z serwerem C&C"
+      },
+      "correct": "C",
+      "explanation": "Lab f1.",
+      "code": "Waga 8."
+    },
+    {
+      "question": "GuardDuty: CryptoCurrency:EC2/BitcoinTool.B!DNS na instancji aplikacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ruch wyjściowy instancji",
+        "B": "Reguła EventBridge i stan instancji",
+        "C": "Konfiguracja bucketu",
+        "D": "CloudTrail dla klucza"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab f1.",
+      "code": "Waga 8."
+    },
+    {
+      "question": "GuardDuty: CryptoCurrency:EC2/BitcoinTool.B!DNS na instancji aplikacji — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Automatyczne przywrócenie BPA",
+        "B": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "C": "Dezaktywacja klucza, analiza działań",
+        "D": "Izolacja grupą bez reguł + snapshot, bez wyłączania"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab f1.",
+      "code": "Waga 8."
+    },
+    {
+      "question": "GuardDuty: Backdoor:EC2/C&CActivity.B!DNS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Komunikacja z serwerem C&C",
+        "B": "Nadużycie klucza dostępowego",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Ryzyko upublicznienia danych"
+      },
+      "correct": "A",
+      "explanation": "Lab f2.",
+      "code": "Waga 8."
+    },
+    {
+      "question": "GuardDuty: Backdoor:EC2/C&CActivity.B!DNS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ruch wyjściowy instancji",
+        "B": "CloudTrail dla klucza",
+        "C": "Reguła EventBridge i stan instancji",
+        "D": "Konfiguracja bucketu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab f2.",
+      "code": "Waga 8."
+    },
+    {
+      "question": "GuardDuty: Backdoor:EC2/C&CActivity.B!DNS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dezaktywacja klucza, analiza działań",
+        "B": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "C": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "D": "Automatyczne przywrócenie BPA"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab f2.",
+      "code": "Waga 8."
+    },
+    {
+      "question": "Exfiltration:IAMUser/AnomalousBehavior dla klucza skryptu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Komunikacja z serwerem C&C",
+        "B": "Ryzyko upublicznienia danych",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Nadużycie klucza dostępowego"
+      },
+      "correct": "D",
+      "explanation": "Lab f3.",
+      "code": "Waga 8."
+    },
+    {
+      "question": "Exfiltration:IAMUser/AnomalousBehavior dla klucza skryptu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja bucketu",
+        "B": "Ruch wyjściowy instancji",
+        "C": "CloudTrail dla klucza",
+        "D": "Reguła EventBridge i stan instancji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab f3.",
+      "code": "Waga 8."
+    },
+    {
+      "question": "Exfiltration:IAMUser/AnomalousBehavior dla klucza skryptu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Automatyczne przywrócenie BPA",
+        "B": "Dezaktywacja klucza, analiza działań",
+        "C": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "D": "Usunięta reguła wyjścia w grupie kwarantanny"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab f3.",
+      "code": "Waga 8."
+    },
+    {
+      "question": "Ktoś wyłączył Block Public Access — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przejęta instancja kopiąca",
+        "B": "Nadużycie klucza dostępowego",
+        "C": "Komunikacja z serwerem C&C",
+        "D": "Ryzyko upublicznienia danych"
+      },
+      "correct": "D",
+      "explanation": "Lab f4.",
+      "code": "Policy:S3, waga 2."
+    },
+    {
+      "question": "Ktoś wyłączył Block Public Access — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja bucketu",
+        "B": "Ruch wyjściowy instancji",
+        "C": "CloudTrail dla klucza",
+        "D": "Reguła EventBridge i stan instancji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab f4.",
+      "code": "Policy:S3, waga 2."
+    },
+    {
+      "question": "Ktoś wyłączył Block Public Access — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "B": "Dezaktywacja klucza, analiza działań",
+        "C": "Automatyczne przywrócenie BPA",
+        "D": "Izolacja grupą bez reguł + snapshot, bez wyłączania"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab f4.",
+      "code": "Policy:S3, waga 2."
+    },
+    {
+      "question": "Skan portu 22 z internetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Rozpoznanie, nie kompromitacja",
+        "B": "Komunikacja z serwerem C&C",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Nadużycie klucza dostępowego"
+      },
+      "correct": "A",
+      "explanation": "Lab f5.",
+      "code": "Recon:EC2/PortProbeUnprotectedPort, waga 2."
+    },
+    {
+      "question": "Skan portu 22 z internetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "CloudTrail dla klucza",
+        "B": "Ekspozycja SG",
+        "C": "Reguła EventBridge i stan instancji",
+        "D": "Ruch wyjściowy instancji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab f5.",
+      "code": "Recon:EC2/PortProbeUnprotectedPort, waga 2."
+    },
+    {
+      "question": "Skan portu 22 z internetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "B": "Dezaktywacja klucza, analiza działań",
+        "C": "Zgłoszenie i poprawa SG, bez izolacji",
+        "D": "Izolacja grupą bez reguł + snapshot, bez wyłączania"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab f5.",
+      "code": "Recon:EC2/PortProbeUnprotectedPort, waga 2."
+    },
+    {
+      "question": "Automat wyłączył instancję i zniknęły dowody — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadużycie klucza dostępowego",
+        "B": "Komunikacja z serwerem C&C",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Zniszczenie dowodów"
+      },
+      "correct": "D",
+      "explanation": "CODE_WRONG.",
+      "code": "terminate_instances."
+    },
+    {
+      "question": "Automat wyłączył instancję i zniknęły dowody — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "CloudTrail dla klucza",
+        "B": "Reguła EventBridge i stan instancji",
+        "C": "Kod funkcji odpowiedzi",
+        "D": "Ruch wyjściowy instancji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_WRONG.",
+      "code": "terminate_instances."
+    },
+    {
+      "question": "Automat wyłączył instancję i zniknęły dowody — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "B": "Izolacja i snapshot zamiast wyłączenia",
+        "C": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "D": "Dezaktywacja klucza, analiza działań"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_WRONG.",
+      "code": "terminate_instances."
+    },
+    {
+      "question": "Izolowana instancja nadal łączy się z C&C — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nieskuteczna izolacja",
+        "B": "Nadużycie klucza dostępowego",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Komunikacja z serwerem C&C"
+      },
+      "correct": "A",
+      "explanation": "Pułapka.",
+      "code": "Domyślne wyjście w nowej SG."
+    },
+    {
+      "question": "Izolowana instancja nadal łączy się z C&C — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ruch wyjściowy instancji",
+        "B": "Reguła EventBridge i stan instancji",
+        "C": "CloudTrail dla klucza",
+        "D": "Reguły wyjścia grupy"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Domyślne wyjście w nowej SG."
+    },
+    {
+      "question": "Izolowana instancja nadal łączy się z C&C — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dezaktywacja klucza, analiza działań",
+        "B": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "C": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "D": "Revoke egress 0.0.0.0/0"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Domyślne wyjście w nowej SG."
+    },
+    {
+      "question": "Druga instancja z incydentem utworzyła drugą grupę kwarantanny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wyścig i bałagan w SG",
+        "B": "Komunikacja z serwerem C&C",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Nadużycie klucza dostępowego"
+      },
+      "correct": "A",
+      "explanation": "Lab: wspólna grupa.",
+      "code": "Brak idempotentności."
+    },
+    {
+      "question": "Druga instancja z incydentem utworzyła drugą grupę kwarantanny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "CloudTrail dla klucza",
+        "B": "Reguła EventBridge i stan instancji",
+        "C": "Logika funkcji",
+        "D": "Ruch wyjściowy instancji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: wspólna grupa.",
+      "code": "Brak idempotentności."
+    },
+    {
+      "question": "Druga instancja z incydentem utworzyła drugą grupę kwarantanny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dezaktywacja klucza, analiza działań",
+        "B": "Wyszukanie istniejącej grupy",
+        "C": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "D": "Usunięta reguła wyjścia w grupie kwarantanny"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: wspólna grupa.",
+      "code": "Brak idempotentności."
+    },
+    {
+      "question": "Funkcja odpowiedzi z AdministratorAccess — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przejęta instancja kopiąca",
+        "B": "Nadużycie klucza dostępowego",
+        "C": "Nadmiarowe uprawnienia automatu",
+        "D": "Komunikacja z serwerem C&C"
+      },
+      "correct": "C",
+      "explanation": "CODE_RIGHT.",
+      "code": "Rola Lambdy."
+    },
+    {
+      "question": "Funkcja odpowiedzi z AdministratorAccess — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguła EventBridge i stan instancji",
+        "B": "CloudTrail dla klucza",
+        "C": "Ruch wyjściowy instancji",
+        "D": "Polityka roli"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_RIGHT.",
+      "code": "Rola Lambdy."
+    },
+    {
+      "question": "Funkcja odpowiedzi z AdministratorAccess — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "B": "Minimalne uprawnienia + Deny Terminate",
+        "C": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "D": "Dezaktywacja klucza, analiza działań"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_RIGHT.",
+      "code": "Rola Lambdy."
+    },
+    {
+      "question": "Reguła EventBridge nigdy nie uruchomiła się — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Martwa automatyzacja",
+        "B": "Przejęta instancja kopiąca",
+        "C": "Nadużycie klucza dostępowego",
+        "D": "Komunikacja z serwerem C&C"
+      },
+      "correct": "A",
+      "explanation": "Krok 8.",
+      "code": "Literówka w detail-type."
+    },
+    {
+      "question": "Reguła EventBridge nigdy nie uruchomiła się — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguła EventBridge i stan instancji",
+        "B": "TestEventPattern i sample findings",
+        "C": "Ruch wyjściowy instancji",
+        "D": "CloudTrail dla klucza"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Krok 8.",
+      "code": "Literówka w detail-type."
+    },
+    {
+      "question": "Reguła EventBridge nigdy nie uruchomiła się — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Testy kwartalne łańcucha",
+        "B": "Dezaktywacja klucza, analiza działań",
+        "C": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "D": "Usunięta reguła wyjścia w grupie kwarantanny"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Krok 8.",
+      "code": "Literówka w detail-type."
+    },
+    {
+      "question": "Po izolacji SSH z 0.0.0.0/0 nadal otwarte — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Komunikacja z serwerem C&C",
+        "B": "Przejęta instancja kopiąca",
+        "C": "Nadużycie klucza dostępowego",
+        "D": "Reakcja nie naprawiła przyczyny"
+      },
+      "correct": "D",
+      "explanation": "Lab: zgodność po.",
+      "code": "Grupa sklep-web."
+    },
+    {
+      "question": "Po izolacji SSH z 0.0.0.0/0 nadal otwarte — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguła EventBridge i stan instancji",
+        "B": "CloudTrail dla klucza",
+        "C": "Reguła Config restricted-ssh",
+        "D": "Ruch wyjściowy instancji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: zgodność po.",
+      "code": "Grupa sklep-web."
+    },
+    {
+      "question": "Po izolacji SSH z 0.0.0.0/0 nadal otwarte — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dezaktywacja klucza, analiza działań",
+        "B": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "C": "Remediacja SSM i zmiana w IaC",
+        "D": "Usunięta reguła wyjścia w grupie kwarantanny"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: zgodność po.",
+      "code": "Grupa sklep-web."
+    },
+    {
+      "question": "Wolumen bez szyfrowania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przejęta instancja kopiąca",
+        "B": "Brak szyfrowania danych",
+        "C": "Nadużycie klucza dostępowego",
+        "D": "Komunikacja z serwerem C&C"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "encrypted-volumes niezgodny."
+    },
+    {
+      "question": "Wolumen bez szyfrowania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Config",
+        "B": "Ruch wyjściowy instancji",
+        "C": "CloudTrail dla klucza",
+        "D": "Reguła EventBridge i stan instancji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "encrypted-volumes niezgodny."
+    },
+    {
+      "question": "Wolumen bez szyfrowania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "B": "Dezaktywacja klucza, analiza działań",
+        "C": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "D": "Domyślne szyfrowanie EBS i migracja przez zaszyfrowany snapshot"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "encrypted-volumes niezgodny."
+    },
+    {
+      "question": "GuardDuty włączony tylko w eu-central-1 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Komunikacja z serwerem C&C",
+        "B": "Brak pokrycia regionów",
+        "C": "Nadużycie klucza dostępowego",
+        "D": "Przejęta instancja kopiąca"
+      },
+      "correct": "B",
+      "explanation": "Pułapka.",
+      "code": "Kopanie w us-east-1."
+    },
+    {
+      "question": "GuardDuty włączony tylko w eu-central-1 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja detektorów",
+        "B": "Ruch wyjściowy instancji",
+        "C": "CloudTrail dla klucza",
+        "D": "Reguła EventBridge i stan instancji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Kopanie w us-east-1."
+    },
+    {
+      "question": "GuardDuty włączony tylko w eu-central-1 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "B": "Dezaktywacja klucza, analiza działań",
+        "C": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "D": "Organizacyjnie, wszystkie regiony"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Kopanie w us-east-1."
+    },
+    {
+      "question": "Tysiące znalezisk Low w Security Hub — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Komunikacja z serwerem C&C",
+        "B": "Przejęta instancja kopiąca",
+        "C": "Szum",
+        "D": "Nadużycie klucza dostępowego"
+      },
+      "correct": "C",
+      "explanation": "USAGE.",
+      "code": "Nikt nie czyta."
+    },
+    {
+      "question": "Tysiące znalezisk Low w Security Hub — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguła EventBridge i stan instancji",
+        "B": "Ruch wyjściowy instancji",
+        "C": "CloudTrail dla klucza",
+        "D": "Reguły automatyzacji Security Hub"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. USAGE.",
+      "code": "Nikt nie czyta."
+    },
+    {
+      "question": "Tysiące znalezisk Low w Security Hub — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dezaktywacja klucza, analiza działań",
+        "B": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "C": "Tłumienie dla kont testowych, kierowanie do właścicieli",
+        "D": "Izolacja grupą bez reguł + snapshot, bez wyłączania"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. USAGE.",
+      "code": "Nikt nie czyta."
+    },
+    {
+      "question": "Automat izolował bazę produkcyjną — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadużycie klucza dostępowego",
+        "B": "Przerwa w działaniu",
+        "C": "Komunikacja z serwerem C&C",
+        "D": "Przejęta instancja kopiąca"
+      },
+      "correct": "B",
+      "explanation": "Krok 6.",
+      "code": "Brak wyjątków."
+    },
+    {
+      "question": "Automat izolował bazę produkcyjną — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tagi krytyczności",
+        "B": "CloudTrail dla klucza",
+        "C": "Reguła EventBridge i stan instancji",
+        "D": "Ruch wyjściowy instancji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Krok 6.",
+      "code": "Brak wyjątków."
+    },
+    {
+      "question": "Automat izolował bazę produkcyjną — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "B": "Dla krytycznych tylko powiadomienie i decyzja człowieka",
+        "C": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "D": "Dezaktywacja klucza, analiza działań"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Krok 6.",
+      "code": "Brak wyjątków."
+    },
+    {
+      "question": "Nie wiadomo, kto zmienił Security Group — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Komunikacja z serwerem C&C",
+        "B": "Nadużycie klucza dostępowego",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Brak Config/CloudTrail"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION.",
+      "code": "Brak historii."
+    },
+    {
+      "question": "Nie wiadomo, kto zmienił Security Group — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguła EventBridge i stan instancji",
+        "B": "CloudTrail dla klucza",
+        "C": "Config timeline",
+        "D": "Ruch wyjściowy instancji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Brak historii."
+    },
+    {
+      "question": "Nie wiadomo, kto zmienił Security Group — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rejestrator Config we wszystkich regionach",
+        "B": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "C": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "D": "Dezaktywacja klucza, analiza działań"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Brak historii."
+    },
+    {
+      "question": "Kontener w EKS uruchomił koparkę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak ochrony runtime",
+        "B": "Przejęta instancja kopiąca",
+        "C": "Komunikacja z serwerem C&C",
+        "D": "Nadużycie klucza dostępowego"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION.",
+      "code": "Brak widoczności procesów."
+    },
+    {
+      "question": "Kontener w EKS uruchomił koparkę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Ruch wyjściowy instancji",
+        "B": "GuardDuty Runtime Monitoring",
+        "C": "Reguła EventBridge i stan instancji",
+        "D": "CloudTrail dla klucza"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Brak widoczności procesów."
+    },
+    {
+      "question": "Kontener w EKS uruchomił koparkę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "B": "Dezaktywacja klucza, analiza działań",
+        "C": "Agent eBPF i znaleziska Runtime",
+        "D": "Izolacja grupą bez reguł + snapshot, bez wyłączania"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Brak widoczności procesów."
+    },
+    {
+      "question": "Złośliwy plik w buckecie z uploadami — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Przejęta instancja kopiąca",
+        "B": "Komunikacja z serwerem C&C",
+        "C": "Nadużycie klucza dostępowego",
+        "D": "Malware w danych"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION.",
+      "code": "Brak skanu."
+    },
+    {
+      "question": "Złośliwy plik w buckecie z uploadami — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "CloudTrail dla klucza",
+        "B": "Reguła EventBridge i stan instancji",
+        "C": "Ruch wyjściowy instancji",
+        "D": "GuardDuty Malware Protection for S3"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Brak skanu."
+    },
+    {
+      "question": "Złośliwy plik w buckecie z uploadami — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "B": "Dezaktywacja klucza, analiza działań",
+        "C": "Skan i kwarantanna obiektów",
+        "D": "Izolacja grupą bez reguł + snapshot, bez wyłączania"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Brak skanu."
+    },
+    {
+      "question": "Dane osobowe w publicznym buckecie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ekspozycja danych wrażliwych",
+        "B": "Nadużycie klucza dostępowego",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Komunikacja z serwerem C&C"
+      },
+      "correct": "A",
+      "explanation": "25/05.",
+      "code": "Brak klasyfikacji."
+    },
+    {
+      "question": "Dane osobowe w publicznym buckecie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Reguła EventBridge i stan instancji",
+        "B": "Macie",
+        "C": "CloudTrail dla klucza",
+        "D": "Ruch wyjściowy instancji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 25/05.",
+      "code": "Brak klasyfikacji."
+    },
+    {
+      "question": "Dane osobowe w publicznym buckecie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skan Macie i BPA",
+        "B": "Usunięta reguła wyjścia w grupie kwarantanny",
+        "C": "Dezaktywacja klucza, analiza działań",
+        "D": "Izolacja grupą bez reguł + snapshot, bez wyłączania"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 25/05.",
+      "code": "Brak klasyfikacji."
+    },
+    {
+      "question": "Wynik Security Hub spada po wdrożeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadużycie klucza dostępowego",
+        "B": "Regresja konfiguracji",
+        "C": "Przejęta instancja kopiąca",
+        "D": "Komunikacja z serwerem C&C"
+      },
+      "correct": "B",
+      "explanation": "24/09.",
+      "code": "Nowe niezgodności."
+    },
+    {
+      "question": "Wynik Security Hub spada po wdrożeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "CloudTrail dla klucza",
+        "B": "Ruch wyjściowy instancji",
+        "C": "Reguła EventBridge i stan instancji",
+        "D": "Kontrole FSBP"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 24/09.",
+      "code": "Nowe niezgodności."
+    },
+    {
+      "question": "Wynik Security Hub spada po wdrożeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Izolacja grupą bez reguł + snapshot, bez wyłączania",
+        "B": "Dezaktywacja klucza, analiza działań",
+        "C": "Bramka w CI (Checkov) + Config",
+        "D": "Usunięta reguła wyjścia w grupie kwarantanny"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 24/09.",
+      "code": "Nowe niezgodności."
+    },
+    {
+      "question": "Ile znalezisk z 5 uruchomiło funkcję?",
+      "options": {
+        "A": "0",
+        "B": "4",
+        "C": "5",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Po ilu sekundach pojawiły się raporty?",
+      "options": {
+        "A": "4.2",
+        "B": "300",
+        "C": "0.1",
+        "D": "60"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Które znalezisko nie dopasowało wzorca?",
+      "options": {
+        "A": "Exfiltration:IAMUser/AnomalousBehavior",
+        "B": "CryptoCurrency:EC2/BitcoinTool.B!DNS",
+        "C": "Recon:EC2/PortProbeUnprotectedPort (waga 2)",
+        "D": "Policy:S3/BucketBlockPublicAccessDisabled"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "W jakim stanie zostały izolowane instancje?",
+      "options": {
+        "A": "stopped",
+        "B": "hibernated",
+        "C": "terminated",
+        "D": "running"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile reguł wyjścia miała grupa kwarantanny?",
+      "options": {
+        "A": "0",
+        "B": "2",
+        "C": "Wszystkie domyślne",
+        "D": "1"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki status miał klucz po reakcji?",
+      "options": {
+        "A": "Rotated",
+        "B": "Deleted",
+        "C": "Inactive",
+        "D": "Active"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile niezgodnych zasobów przed reakcją?",
+      "options": {
+        "A": "0",
+        "B": "6",
+        "C": "2",
+        "D": "20"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile po reakcji?",
+      "options": {
+        "A": "0",
+        "B": "12",
+        "C": "6",
+        "D": "2"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Od jakiej wagi GuardDuty to High?",
+      "options": {
+        "A": "9",
+        "B": "7",
+        "C": "4",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "GuardDuty."
+    },
+    {
+      "question": "Jaki zakres wag ma Critical?",
+      "options": {
+        "A": "1–3.9",
+        "B": "4–6.9",
+        "C": "7–8.9",
+        "D": "9–10"
+      },
+      "correct": "D",
+      "explanation": "GuardDuty."
+    },
+    {
+      "question": "Jak przetestować reguły bez prawdziwego ataku?",
+      "options": {
+        "A": "guardduty create-sample-findings + TestEventPattern",
+        "B": "Zgadywać",
+        "C": "Wyłączyć GuardDuty",
+        "D": "Czekać na atak"
+      },
+      "correct": "A",
+      "explanation": "Krok 8."
+    },
+    {
+      "question": "Dlaczego nie wyłączać przejętej instancji?",
+      "options": {
+        "A": "Bo AWS zabrania",
+        "B": "Bo to drogie",
+        "C": "Pamięć RAM to dowód",
+        "D": "Bo GuardDuty przestanie działać"
+      },
+      "correct": "C",
+      "explanation": "Pułapka."
+    },
+    {
+      "question": "Która usługa ocenia zgodność konfiguracji z regułami?",
+      "options": {
+        "A": "Macie",
+        "B": "Detective",
+        "C": "AWS Config",
+        "D": "GuardDuty"
+      },
+      "correct": "C",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Czym Config naprawia niezgodności?",
+      "options": {
+        "A": "Dokumentami SSM (remediacja)",
+        "B": "CloudFormation drift",
+        "C": "Ręcznie zawsze",
+        "D": "Lambdą GuardDuty"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Który standard Security Hub jest od AWS?",
+      "options": {
+        "A": "OWASP ASVS",
+        "B": "AWS Foundational Security Best Practices",
+        "C": "SOC 2",
+        "D": "ISO 9001"
+      },
+      "correct": "B",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Odpowiednik GuardDuty/Security Hub w Azure?",
+      "options": {
+        "A": "Azure Monitor",
+        "B": "Entra ID",
+        "C": "Azure Policy tylko",
+        "D": "Microsoft Defender for Cloud"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co łączy CSPM, CWPP, CIEM i skan IaC?",
+      "options": {
+        "A": "SIEM",
+        "B": "SOAR",
+        "C": "CNAPP",
+        "D": "EDR"
+      },
+      "correct": "C",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Która usługa szuka danych wrażliwych w S3?",
+      "options": {
+        "A": "Inspector",
+        "B": "Macie",
+        "C": "Detective",
+        "D": "Config"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Która opcja GuardDuty widzi procesy w kontenerach?",
+      "options": {
+        "A": "S3 Protection",
+        "B": "Malware Protection for S3",
+        "C": "RDS Protection",
+        "D": "Runtime Monitoring"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Jakiej akcji zabronić funkcji odpowiedzi?",
+      "options": {
+        "A": "ec2:TerminateInstances",
+        "B": "iam:UpdateAccessKey",
+        "C": "ec2:CreateTags",
+        "D": "ec2:CreateSnapshot"
+      },
+      "correct": "A",
+      "explanation": "CODE_RIGHT."
+    },
+    {
+      "question": "Ile znalezisk pominięto?",
+      "options": {
+        "A": "2",
+        "B": "1",
+        "C": "0",
+        "D": "5"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Włącz usługi w koncie testowym, wygeneruj przykładowe znaleziska i zbuduj automatyczną odpowiedź (EventBridge + Lambda) — zadanie z planu. Opisz przebieg labu i jak zrobić to na prawdziwym koncie."
+    },
+    {
+      "question": "Jak wygenerować znaleziska testowe w AWS?",
+      "options": {
+        "A": "Wyłączyć CloudTrail",
+        "B": "Uruchomić koparkę",
+        "C": "Nie da się",
+        "D": "guardduty create-sample-findings"
+      },
+      "correct": "D",
+      "explanation": "AWS.",
+      "code": "Włącz usługi w koncie testowym, wygeneruj przykładowe znaleziska i zbuduj automatyczną odpowiedź (EventBridge + Lambda) — zadanie z planu. Opisz przebieg labu i jak zrobić to na prawdziwym koncie."
+    },
+    {
+      "question": "Co oprócz wagi decyduje o automatyzacji?",
+      "options": {
+        "A": "Ryzyko samej akcji",
+        "B": "Kolor znaleziska",
+        "C": "Dzień tygodnia",
+        "D": "Region"
+      },
+      "correct": "A",
+      "explanation": "Macierz.",
+      "code": "Dlaczego reguła łączy „waga ≥ 7” z wyjątkiem dla BPA? Zaproponuj własną macierz akcji dla 6 typów znalezisk."
+    },
+    {
+      "question": "Jak unieważnić sesje roli?",
+      "options": {
+        "A": "Zmienić nazwę",
+        "B": "Usunąć rolę",
+        "C": "Polityka AWSRevokeOlderSessions (Revoke active sessions)",
+        "D": "Restart regionu"
+      },
+      "correct": "C",
+      "explanation": "IAM.",
+      "code": "Dlaczego reguła łączy „waga ≥ 7” z wyjątkiem dla BPA? Zaproponuj własną macierz akcji dla 6 typów znalezisk."
+    },
+    {
+      "question": "Co zrobić przed odcięciem sieci?",
+      "options": {
+        "A": "Zrzut pamięci przez SSM (jeśli planowany)",
+        "B": "Usunąć snapshoty",
+        "C": "Zmienić typ instancji",
+        "D": "Wyłączyć instancję"
+      },
+      "correct": "A",
+      "explanation": "Kolejność.",
+      "code": "Ułóż kolejność kroków funkcji izolującej instancję i uzasadnij ją."
+    },
+    {
+      "question": "Po co odłączać z ASG?",
+      "options": {
+        "A": "Nie trzeba",
+        "B": "By było taniej",
+        "C": "By ASG jej nie zastąpił i nie usunął",
+        "D": "By działał SSH"
+      },
+      "correct": "C",
+      "explanation": "Kolejność.",
+      "code": "Ułóż kolejność kroków funkcji izolującej instancję i uzasadnij ją."
+    },
+    {
+      "question": "Koszt doby?",
+      "options": {
+        "A": "68 USD",
+        "B": "326.4 USD",
+        "C": "2284.8 USD",
+        "D": "13.6 USD"
+      },
+      "correct": "B",
+      "explanation": "Obliczenie.",
+      "code": "Oblicz koszt opóźnienia reakcji: koparka na 20 instancjach c5.4xlarge (0,68 USD/h) przez 1 h, 1 dzień i 1 tydzień — i porównaj z automatem z labu."
+    },
+    {
+      "question": "Koszt tygodnia?",
+      "options": {
+        "A": "952 USD",
+        "B": "326.4 USD",
+        "C": "13.6 USD",
+        "D": "2284.8 USD"
+      },
+      "correct": "D",
+      "explanation": "Obliczenie.",
+      "code": "Oblicz koszt opóźnienia reakcji: koparka na 20 instancjach c5.4xlarge (0,68 USD/h) przez 1 h, 1 dzień i 1 tydzień — i porównaj z automatem z labu."
+    },
+    {
+      "question": "Ile niezgodności zostało?",
+      "options": {
+        "A": "5",
+        "B": "0",
+        "C": "6",
+        "D": "2"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Przeanalizuj wynik reguł zgodności przed i po: co naprawiła reakcja na incydent, a czego nie?"
+    },
+    {
+      "question": "Czym naprawić otwarte SSH na stałe?",
+      "options": {
+        "A": "Wyłączeniem GuardDuty",
+        "B": "Zmiana w IaC + reguła Config z remediacją",
+        "C": "Snapshotem",
+        "D": "Kolejną izolacją"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Przeanalizuj wynik reguł zgodności przed i po: co naprawiła reakcja na incydent, a czego nie?"
+    },
+    {
+      "question": "Gdzie administrować usługami?",
+      "options": {
+        "A": "Konto produkcyjne",
+        "B": "Konto zarządzające",
+        "C": "Delegated admin w koncie security",
+        "D": "Każde konto osobno"
+      },
+      "correct": "C",
+      "explanation": "Organizacja.",
+      "code": "Zaprojektuj wdrożenie GuardDuty, Security Hub i Config w organizacji 12 kont."
+    },
+    {
+      "question": "Czym zakazać wyłączania GuardDuty?",
+      "options": {
+        "A": "SCP",
+        "B": "README",
+        "C": "Budżetem",
+        "D": "Tagiem"
+      },
+      "correct": "A",
+      "explanation": "Organizacja.",
+      "code": "Zaprojektuj wdrożenie GuardDuty, Security Hub i Config w organizacji 12 kont."
+    },
+    {
+      "question": "Co Defender for Cloud łączy w jednym produkcie?",
+      "options": {
+        "A": "Tylko IAM",
+        "B": "Tylko SIEM",
+        "C": "Tylko backup",
+        "D": "CSPM i CWPP"
+      },
+      "correct": "D",
+      "explanation": "Porównanie.",
+      "code": "Porównaj GuardDuty i Microsoft Defender for Cloud z perspektywy zespołu, który ma obciążenia w obu chmurach."
+    },
+    {
+      "question": "Gdzie korelować sygnały z obu chmur?",
+      "options": {
+        "A": "Nigdzie",
+        "B": "W jednym SIEM",
+        "C": "W każdej chmurze osobno",
+        "D": "W Excelu"
+      },
+      "correct": "B",
+      "explanation": "Porównanie.",
+      "code": "Porównaj GuardDuty i Microsoft Defender for Cloud z perspektywy zespołu, który ma obciążenia w obu chmurach."
+    },
+    {
+      "question": "Co sprawdza idempotentność?",
+      "options": {
+        "A": "Drugie zdarzenie nie tworzy drugiej grupy",
+        "B": "Czas wykonania",
+        "C": "Liczbę regionów",
+        "D": "Rozmiar JAR"
+      },
+      "correct": "A",
+      "explanation": "Test.",
+      "code": "Napisz test integracyjny (pseudo-JUnit) dla funkcji odpowiedzi z LocalStack/Testcontainers."
+    },
+    {
+      "question": "Jaki stan instancji jest poprawny po izolacji?",
+      "options": {
+        "A": "stopped",
+        "B": "terminated",
+        "C": "running",
+        "D": "pending"
+      },
+      "correct": "C",
+      "explanation": "Test.",
+      "code": "Napisz test integracyjny (pseudo-JUnit) dla funkcji odpowiedzi z LocalStack/Testcontainers."
+    },
+    {
+      "question": "Jak ograniczyć, kto wywołuje Lambdę?",
+      "options": {
+        "A": "Tag funkcji",
+        "B": "Region",
+        "C": "Polityka zasobowa z aws:SourceArn reguły EventBridge",
+        "D": "Nazwa funkcji"
+      },
+      "correct": "C",
+      "explanation": "Bezpieczeństwo.",
+      "code": "Opisz, jak zabezpieczyć samą automatyzację odpowiedzi przed nadużyciem."
+    },
+    {
+      "question": "Po co limit izolacji na godzinę?",
+      "options": {
+        "A": "Oszczędność",
+        "B": "Nie ma sensu",
+        "C": "Wymóg Lambdy",
+        "D": "Ochrona przed zalewem fałszywych znalezisk"
+      },
+      "correct": "D",
+      "explanation": "Bezpieczeństwo.",
+      "code": "Opisz, jak zabezpieczyć samą automatyzację odpowiedzi przed nadużyciem."
+    },
+    {
+      "question": "Co daje historię konfiguracji zasobu?",
+      "options": {
+        "A": "AWS Config",
+        "B": "Macie",
+        "C": "GuardDuty",
+        "D": "Shield"
+      },
+      "correct": "A",
+      "explanation": "Audyt.",
+      "code": "Jak Security Hub i Config wspierają audyt CIS/NIS2 w praktyce zespołu Java?"
+    },
+    {
+      "question": "Gdzie naprawiać niezgodności na stałe?",
+      "options": {
+        "A": "W konsoli ręcznie",
+        "B": "W IaC zespołu (Terraform)",
+        "C": "W Security Hub",
+        "D": "W Excelu"
+      },
+      "correct": "B",
+      "explanation": "Audyt.",
+      "code": "Jak Security Hub i Config wspierają audyt CIS/NIS2 w praktyce zespołu Java?"
+    }
+  ]
 }
