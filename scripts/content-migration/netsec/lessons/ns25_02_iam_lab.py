@@ -62,7 +62,9 @@ def cond_ok(conds, ctx):
                     return False
                 continue
             if key not in ctx:
-                if if_exists or quant == "ForAllValues":
+                # brak klucza w kontekście: operatory zanegowane (…Not…) są wtedy spełnione (dokumentacja AWS),
+                # pozostałe — nie, chyba że …IfExists lub ForAllValues
+                if if_exists or quant == "ForAllValues" or "Not" in op:
                     continue
                 return False
             actual = [str(a) for a in as_list(ctx[key])]
@@ -191,6 +193,9 @@ def self_test():
                                                                 [allow_s3, P(S("Deny", "s3:*", Condition={"Bool": {"aws:SecureTransport": "false"}}))])[0], "Deny"),
         ("zmienna ${aws:PrincipalTag/zespol} w Resource", authorize(R("s3:GetObject", "arn:aws:s3:::dane/platnosci/x", **{"aws:PrincipalTag/zespol": "platnosci"}),
                                                                     [P(S("Allow", "s3:GetObject", "arn:aws:s3:::dane/${aws:PrincipalTag/zespol}/*"))])[0], "Allow"),
+        ("StringNotEquals przy braku klucza w kontekście → spełniony (Deny działa)",
+         authorize(R("s3:GetObject", f"arn:aws:s3:::{BUCKET}/a"), [allow_s3, P(S("Deny", "s3:GetObject", f"arn:aws:s3:::{BUCKET}/*",
+                   Condition={"StringNotEquals": {"aws:SourceVpce": "vpce-1"}}))])[0], "Deny"),
         ("brak tagu → zmienna nie pasuje", authorize(R("s3:GetObject", "arn:aws:s3:::dane/platnosci/x"),
                                                     [P(S("Allow", "s3:GetObject", "arn:aws:s3:::dane/${aws:PrincipalTag/zespol}/*"))])[0], "Deny"),
     ]
