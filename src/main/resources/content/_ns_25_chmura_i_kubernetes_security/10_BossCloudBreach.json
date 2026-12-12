@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Boss: jedno potknięcie, siedem kroków do wycieku",
+      "body": "Naruszenia w chmurze rzadko zaczynają się od exploita. Zaczynają się od zwykłego błędu — klucz w pliku konfiguracyjnym — i rozwijają przez legalne wywołania API, z których każde osobno wygląda niewinnie. Boss łączy cały rozdział: repozytorium z commitem zawierającym klucz CI (prawdziwy gitleaks 8.30.1 znalazł go w historii: aws-access-token, generic-api-key), CloudTrail (250 zdarzeń w 3 plikach .json.gz), log audytu EKS (6), znaleziska GuardDuty (3) i inwentarz danych. Zadanie: odtworzyć atak z logów, ograniczyć skutki, oszacować wyciek i przygotować raport. Wynik: 111 minut od commita do pierwszego użycia klucza z obcego adresu, pierwszy alert po 16 min, alert wysokiej wagi po 41 min, atakujący aktywny 47 min: 230 plików z S3, dwa sekrety z Kubernetes i snapshot bazy z 48213 rekordami udostępniony obcemu kontu. Każdy krok zatrzymałaby jedna z kontroli z lekcji 24–25.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Łańcuch ataku z labu",
+      "body": "1) Wyciek: application-ci.yml z kluczem CI w commicie 7a65b7365c42 (usunięty kolejnym commitem — ale historia zostaje).\n2) Rozpoznanie: GetCallerIdentity, ListAttachedUserPolicies, ListRoles (odmowa), ListBuckets, ListClusters, DescribeCluster.\n3) Eskalacja przez zaufanie: AssumeRole do eks-deployer (rola CI miała prawo ją przyjmować) — od teraz tożsamość ASIA…, a nie wyciekły klucz.\n4) Kubernetes: rola eks-deployer zmapowana w EKS → list/get sekretów w przestrzeni sklep (db-credentials, platnosci); próby utworzenia poda i listowania sekretów w całym klastrze odrzucone.\n5) Eksfiltracja S3: 230 × GetObject z bucketu eksportów (5.2 MB).\n6) Eksfiltracja bazy: CreateDBSnapshot i ModifyDBSnapshotAttribute restore → konto 999988887777 — cała baza bez ani jednego połączenia z RDS.\n7) Próba trwałości: CreateAccessKey (odmowa).\nTechniki ATT&CK: T1552.001 (poświadczenia w plikach), T1078.004, T1580/T1613 (rozpoznanie chmury i kontenerów), T1550 (użycie sesji roli), T1552.007 (sekrety K8s), T1530 (dane z magazynu chmurowego), T1537 (przeniesienie danych na konto w chmurze).",
+      "code": null,
+      "image": "netsec/ns25-10-1.svg",
+      "imageAlt": "Łańcuch ataku. Wejście: klucz w commicie: GetCallerIdentity: rozpoznanie. Eskalacja: AssumeRole: eks-deployer: sekrety K8s. Eksfiltracja: 230 × GetObject: snapshot bazy: → obce konto. Siedem kroków, żaden exploit — same legalne API."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Klucz pod wycieraczką i sejf w magazynie",
+      "body": "Commit z kluczem to klucz zostawiony pod wycieraczką — usunięcie go „następnym commitem” to schowanie klucza pod doniczką obok, bo historia gita pamięta. Złodziej nie wyważa drzwi: wchodzi kluczem, czyta tablicę z rozkładem budynku (rozpoznanie), bierze z recepcji identyfikator pracownika serwisu (AssumeRole), w pokoju serwisowym znajduje kopertę z kodami do sejfu (sekrety K8s), wynosi segregatory (S3), a na koniec zleca firmie kurierskiej kopię całego archiwum na swój adres (snapshot udostępniony obcemu kontu) — kurier jest legalny, zlecenie podpisane prawdziwym identyfikatorem. Alarmy dzwonią (GuardDuty), ale ktoś musi je usłyszeć.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: oś czasu z czterech źródeł",
+      "body": "Korelacja po kluczu dostępowym (adresy 10.24.8.40 i 203.0.113.77), sesji z AssumeRole (ASIAZ6HY…) i tożsamości w EKS (arn:aws:sts::222200000001:assumed-role/eks-deployer/ci):\n\n09:12  git               commit z kluczem w application-ci.yml\n11:03  CloudTrail        GetCallerIdentity\n11:03  CloudTrail        ListAttachedUserPolicies\n11:04  CloudTrail        ListRoles ✗ AccessDenied\n11:04  CloudTrail        ListBuckets\n11:05  CloudTrail        ListClusters\n11:05  CloudTrail        DescribeCluster\n11:06  CloudTrail        AssumeRole\n11:07  CloudTrail        CreateAccessKey ✗ AccessDenied\n11:09  EKS audit         list namespaces (klaster) → 200\n11:09  EKS audit         list secrets -n sklep → 200\n11:10  EKS audit         get secrets/db-credentials -n sklep → 200\n11:10  EKS audit         get secrets/platnosci -n sklep → 200\n11:11  EKS audit         create pods/debug -n sklep → 403\n11:12  EKS audit         list secrets (klaster) → 403\n11:19  GuardDuty         UnauthorizedAccess:IAMUser/MaliciousIPCaller.Custom (waga 5.0)\n11:21  CloudTrail (data) GetObject ×230 sklep-eksport (do 11:32)\n11:25  GuardDuty         CredentialAccess:Kubernetes/MaliciousIPCaller.Custom (waga 5.0)\n11:38  CloudTrail        CreateDBSnapshot\n11:44  GuardDuty         Exfiltration:S3/AnomalousBehavior (waga 8.0)\n11:50  CloudTrail        ModifyDBSnapshotAttribute",
+      "code": null,
+      "image": "netsec/ns25-10-2.svg",
+      "imageAlt": "Lab: metryki incydentu. Commit → użycie: 111 min: klucz w historii: gitleaks: 2 reguły. Wykrycie: MTTD 16 min: high po 41 min: bez reakcji. Wpływ: do 48213 osób: PESEL, adresy: 2 sekrety K8s. Alert średniej wagi bez procesu reakcji = stracone minuty."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Dowód 1: sekret w historii repozytorium",
+      "body": "Klucz był w drzewie tylko przez 95 minut, ale gitleaks w trybie git skanuje całą historię.",
+      "code": "gitleaks git sklep-backend --report-format json --report-path gitleaks.json --redact\n# aws-access-token  src/main/resources/application-ci.yml  commit 7a65b7365c42  2026-12-05T09:12:00Z\n# generic-api-key  src/main/resources/application-ci.yml  commit 7a65b7365c42  2026-12-05T09:12:00Z\n# w bieżącym drzewie: brak (plik usunięty) — w historii: jest\n# skutek: rotacja klucza obowiązkowa; usunięcie z historii (git filter-repo, 24/06) nie unieważnia kopii"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Dowód 2: zapytania łączące źródła",
+      "body": "Te same pytania w Athenie/SIEM; w labie — Python na plikach w natywnych formatach.",
+      "code": "-- klucz z więcej niż jednej sieci\nSELECT useridentity.accesskeyid, array_agg(DISTINCT sourceipaddress) FROM cloudtrail_logs GROUP BY 1 HAVING count(DISTINCT sourceipaddress) > 1;\n-- sesje wydane temu kluczowi (łańcuch tożsamości)\nSELECT json_extract_scalar(responseelements, '$.credentials.accessKeyId') FROM cloudtrail_logs\n WHERE eventname = 'AssumeRole' AND useridentity.accesskeyid = 'AKIA…';\n-- co zrobiła sesja: dane i udostępnienia\nSELECT eventname, count(*), sum(cast(json_extract_scalar(additionaleventdata, '$.bytesTransferredOut') AS bigint))\n FROM cloudtrail_logs WHERE useridentity.accesskeyid IN ('ASIA…') GROUP BY 1;\n-- EKS: te same sesje w audycie (user.extra.accessKeyId)\n-- wynik labu: GetObject 230 (5181596 B), CreateDBSnapshot, ModifyDBSnapshotAttribute → 999988887777\n-- sekrety K8s: db-credentials, platnosci; odmowy: ListRoles AccessDenied, CreateAccessKey AccessDenied, create pods 403, list secrets 403"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Ograniczenie i usunięcie skutków (kolejność)",
+      "body": "1) Ten sam moment: dezaktywacja klucza ci-sklep + Deny All; odwołanie sesji roli eks-deployer (Revoke active sessions — sesja ASIA… działa do wygaśnięcia); zmiana trust policy eks-deployer.\n2) Snapshot: ModifyDBSnapshotAttribute — usunięcie 999988887777 z restore, potem usunięcie snapshotu sklep-db-kopia-1205 (po zabezpieczeniu metadanych); zgłoszenie do AWS (konto atakującego mogło już skopiować snapshot — zakładamy, że tak).\n3) Sekrety: rotacja hasła bazy (db-credentials) i klucza operatora płatności (platnosci) — skoro zostały odczytane, uznajemy je za ujawnione; powiadomienie operatora płatności.\n4) Kubernetes: odebranie eks-deployer prawa get/list secrets (25/06), przegląd innych odczytów sekretów w audycie.\n5) S3: blokada dostępu spoza VPC do bucketu eksportów; przegląd innych bucketów dostępnych dla roli.\n6) Repozytorium: usunięcie pliku z historii (git filter-repo), wymuszenie push protection i gitleaks w pre-commit/CI (24/06); CI na OIDC (24/07).\n7) Monitoring wzmożony: alerty na każde użycie starych identyfikatorów, adres 203.0.113.77.\n8) Zamknięcie: raport, zgłoszenia, wnioski z właścicielami.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Ocena wycieku i obowiązki zgłoszeń",
+      "body": "Z inwentarza danych: eksport 230 plików × 120 rekordów = 27600 rekordów; snapshot bazy — cała tabela klienci (48213 osób) i zamówienia; kategorie: PESEL (faktury VAT RR), adres, e-mail, historia zamówień, imię i nazwisko, skróty haseł bcrypt, telefon. Skoro snapshot trafił do obcego konta, zakładamy ujawnienie wszystkich 48213 osób (ostrożna ocena: kopia całej bazy). Obecność numerów PESEL i adresów oznacza wysokie ryzyko dla osób → RODO: zgłoszenie do UODO w 72 h od stwierdzenia naruszenia (art. 33) i zawiadomienie osób (art. 34), z zaleceniami (zastrzeżenie PESEL, czujność na phishing). Skróty haseł bcrypt → wymuszenie zmiany haseł klientów. NIS2/KSC (jeśli podmiot ważny/kluczowy): wczesne ostrzeżenie 24 h, zgłoszenie 72 h, raport końcowy miesiąc. Umowy: operator płatności (klucz), partner logistyczny (eksport).",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "Co by zatrzymało każdy krok (ocena ewaluatorem z 25/02)",
+      "body": "Kontrole z poprzednich lekcji jako polityki ocenione na tych samych żądaniach co atak:\nAssumeRole z adresu atakującego → trust policy roli z aws:SourceIp runnerów CI (25/02): Deny\nGetObject z internetu → polityka bucketu z aws:SourceVpce (25/05): Deny\nUdostępnienie snapshotu obcemu kontu → SCP zakazująca udostępniania snapshotów (25/09): Deny\nCreateDBSnapshot przez rolę wdrożeniową → minimalna polityka eks-deployer (25/02): Deny\nGetObject eksportu przez rolę wdrożeniową → minimalna polityka eks-deployer (25/02): Deny\nPlus kontrole procesu: gitleaks w pre-commit i push protection (24/06) — klucz nie trafia do repo; OIDC zamiast kluczy CI (24/07) — nie ma czego ukraść; RBAC bez get secrets dla roli wdrożeniowej (25/06); automatyczna reakcja na GuardDuty waga ≥ 7 (25/04) — po 41 min, przed udostępnieniem snapshotu (krok 6 nastąpił 6 min po alercie high).",
+      "code": null,
+      "image": "netsec/ns25-10-3.svg",
+      "imageAlt": "Korelacja źródeł. git: commit 7a65b73: application-ci.yml: klucz AKIA…. CloudTrail: klucz → AssumeRole: sesja ASIA…: GetObject, snapshot. EKS + GuardDuty: user.extra.accessKeyId: get secrets: 3 alerty. Wspólny klucz: identyfikator sesji i adres źródłowy."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki w tym incydencie",
+      "body": "Usunięcie pliku kolejnym commitem traktowane jak naprawa — klucz nadal w historii i w klonach.\nDezaktywacja tylko wyciekłego klucza — sesja roli eks-deployer (ASIA…) działa dalej do wygaśnięcia.\nPominięcie EKS — sekrety z Kubernetes (hasło bazy, klucz płatności) wymagają osobnej rotacji.\nOcena wycieku tylko z S3 — snapshot bazy udostępniony obcemu kontu to cała baza bez jednego połączenia sieciowego.\nUsunięcie snapshotu przed analizą — znika dowód, co zawierał.\nAlerty średniej wagi (5.0) bez reakcji — pierwszy przyszedł po 16 min, ale nikt nie zareagował do alertu wysokiej wagi.\nRola CI z prawem przyjmowania roli z dostępem do danych i RDS — nadmiarowe zaufanie.\nBrak data events — bez nich lab nie policzyłby 230 plików.\nZgłoszenie do UODO po „dokładnej analizie” po tygodniu — 72 h liczy się od stwierdzenia naruszenia.\nRaport bez właścicieli działań — wnioski nie zostają wdrożone.",
+      "code": null,
+      "image": "netsec/ns25-10-4.svg",
+      "imageAlt": "Co zatrzymałoby każdy krok. Wejście: gitleaks, OIDC: trust policy + IP: → Deny. Dane: minimalna rola: bucket: SourceVpce: RBAC bez sekretów. Wyjście: SCP: snapshoty: KMS bez obcych kont: reakcja na GuardDuty. Obrona warstwowa — każda kontrola z labu zwróciła Deny."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Ten incydent zaczął się w repozytorium aplikacji Spring Boot: profil application-ci.yml z cloud.aws.credentials (Spring Cloud AWS). Spring Cloud AWS i AWS SDK for Java v2 nie potrzebują kluczy w konfiguracji — DefaultCredentialsProvider znajdzie rolę (OIDC w CI, IRSA w EKS, rola instancji). W aplikacji: brak sekretów w application*.yml (spring.config.import=aws-secretsmanager: lub External Secrets), hasło bazy przez IAM authentication do RDS albo rotowane w Secrets Manager, logowanie requestId i własnego user agenta (25/03) — ruch aplikacji (aws-sdk-java/… sklep/2.3.0 z VPC) odróżnił się w labie od ruchu atakującego (aws-cli z Kali). Testy: gitleaks jako krok mvn verify (exec-maven-plugin) lub pre-commit.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konfiguracja, która umożliwiła atak",
+      "body": "Każdy element osobno „działał”.",
+      "code": "# application-ci.yml (commit 7a65b7365c42)\ncloud.aws.credentials.access-key: AKIA…   # klucz użytkownika ci-sklep\n\n# trust policy eks-deployer: każdy, kto ma klucz ci-sklep, z dowolnego miejsca\n{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::…:user/ci-sklep\"},\"Action\":\"sts:AssumeRole\"}\n\n# polityka eks-deployer: s3:GetObject na sklep-eksport/*, rds:CreateDBSnapshot, rds:ModifyDBSnapshotAttribute\n# EKS: eks-deployer → grupa z prawem get/list secrets w przestrzeni sklep\n# bucket sklep-eksport bez warunku aws:SourceVpce\n# brak SCP na udostępnianie snapshotów; GuardDuty bez automatycznej reakcji"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Kontrole, które zatrzymałyby każdy krok (z labu)",
+      "body": "Ocenione ewaluatorem na żądaniach z dziennika ataku — każda zwraca Deny.",
+      "code": "krok                                        kontrola                                                  wynik\nAssumeRole z adresu atakującego             trust policy roli z aws:SourceIp runnerów CI (25/02)      Deny\nGetObject z internetu                       polityka bucketu z aws:SourceVpce (25/05)                 Deny\nUdostępnienie snapshotu obcemu kontu        SCP zakazująca udostępniania snapshotów (25/09)           Deny\nCreateDBSnapshot przez rolę wdrożeniową     minimalna polityka eks-deployer (25/02)                   Deny\nGetObject eksportu przez rolę wdrożeniową   minimalna polityka eks-deployer (25/02)                   Deny\n\n# trust policy z warunkiem sieci runnerów CI\n{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::…:user/ci-sklep\"},\"Action\":\"sts:AssumeRole\",\n \"Condition\":{\"IpAddress\":{\"aws:SourceIp\":[\"10.24.8.0/24\"]}}}\n# bucket: Deny s3:GetObject gdy aws:SourceVpce ≠ vpce-0sklep\n# SCP: Deny rds:ModifyDBSnapshotAttribute, ec2:ModifySnapshotAttribute poza OrgSecurityAdmin\n# a najlepiej: brak użytkownika ci-sklep — OIDC z GitHub Actions"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Naruszenie w chmurze to zwykle łańcuch legalnych wywołań: klucz z repozytorium → rozpoznanie → AssumeRole → sekrety w Kubernetes → GetObject → snapshot bazy udostępniony obcemu kontu. Odtworzenie wymaga korelacji źródeł po kluczu, sesji i tożsamości (CloudTrail z data events, audyt EKS, GuardDuty, historia gita). W labie: 111 min od commita do użycia, MTTD 16 min, 47 min aktywności, wyciek do 48213 osób z PESEL i adresami → zgłoszenie RODO w 72 h. Ograniczenie: klucz i sesje jednocześnie, cofnięcie udostępnienia snapshotu, rotacja sekretów K8s, blokady sieciowe. Każdy krok zatrzymałaby jedna kontrola: gitleaks/OIDC, warunki sieciowe w trust policy i polityce bucketu, minimalna rola, RBAC bez sekretów, SCP na udostępnianie snapshotów, automatyczna reakcja na GuardDuty — obrona warstwowa, bo pojedyncza kontrola kiedyś zawiedzie.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Klucz AWS w historii repozytorium, plik już usunięty — przygotuj analizę i test poprawki.\ngitleaks git.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: gitleaks.",
+      "solution": "Wniosek: Sekret w historii.\nSprawdzenie: Skan całej historii.\nOdbiór: Rotacja klucza + filter-repo + push protection.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pierwsze wywołanie obcego adresu to GetCallerIdentity — przygotuj analizę i test poprawki.\nCloudTrail.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: oś czasu.",
+      "solution": "Wniosek: Test skradzionego klucza.\nSprawdzenie: Adresy na klucz.\nOdbiór: Natychmiastowe ograniczenie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po dezaktywacji klucza nadal są wywołania — przygotuj analizę i test poprawki.\nTożsamość ASIA….",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: sesja.",
+      "solution": "Wniosek: Aktywna sesja roli.\nSprawdzenie: AssumeRole w dzienniku.\nOdbiór: Revoke active sessions.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rola wdrożeniowa czyta sekrety w EKS — przygotuj analizę i test poprawki.\nAudyt EKS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: db-credentials.",
+      "solution": "Wniosek: Nadmiarowy RBAC.\nSprawdzenie: Mapowanie roli w EKS i Role.\nOdbiór: Brak get/list secrets.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "230 pobrań z bucketu eksportów — przygotuj analizę i test poprawki.\nData events.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Eksfiltracja S3.\nSprawdzenie: GetObject per sesja.\nOdbiór: Warunek aws:SourceVpce.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Snapshot bazy udostępniony obcemu kontu — przygotuj analizę i test poprawki.\nModifyDBSnapshotAttribute.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Eksfiltracja całej bazy.\nSprawdzenie: Atrybut restore.\nOdbiór: Cofnięcie, SCP na udostępnianie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alert średniej wagi bez reakcji przez 25 min — przygotuj analizę i test poprawki.\nGuardDuty 5.0.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: MTTD.",
+      "solution": "Wniosek: Brak procesu dla Medium.\nSprawdzenie: Kolejka alertów.\nOdbiór: Reakcja na sekwencje alertów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasło bazy odczytane z Secretu K8s — przygotuj analizę i test poprawki.\nget secrets/db-credentials.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Ujawnione poświadczenia bazy.\nSprawdzenie: Lista odczytanych sekretów.\nOdbiór: Rotacja hasła i przegląd logowań do bazy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz API operatora płatności ujawniony — przygotuj analizę i test poprawki.\nget secrets/platnosci.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Ryzyko nadużyć płatności.\nSprawdzenie: Logi operatora.\nOdbiór: Rotacja i powiadomienie operatora.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Próba CreateAccessKey odrzucona — przygotuj analizę i test poprawki.\nAccessDenied.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Próba trwałości.\nSprawdzenie: Błędy w dzienniku.\nOdbiór: Traktować jako sygnał ataku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zespół ocenia wyciek tylko na 27 600 rekordów — przygotuj analizę i test poprawki.\nEksport z S3.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: ocena.",
+      "solution": "Wniosek: Pominięty snapshot bazy.\nSprawdzenie: Wszystkie kanały eksfiltracji.\nOdbiór: Ostrożna ocena: cała baza.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zgłoszenie do UODO planowane po tygodniu analizy — przygotuj analizę i test poprawki.\nPełna analiza.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RODO.",
+      "solution": "Wniosek: Przekroczenie 72 h.\nSprawdzenie: Termin od stwierdzenia.\nOdbiór: Zgłoszenie wstępne + uzupełnienia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Atakujący użył aws-cli z Kali — przygotuj analizę i test poprawki.\nUser agent.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Wskaźnik narzędzia.\nSprawdzenie: User agent i adres.\nOdbiór: Reguła na nietypowe agenty dla kluczy CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ruch aplikacji z tej samej roli — przygotuj analizę i test poprawki.\nDescribeCluster z VPC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Ruch legalny.\nSprawdzenie: User agent sklep/2.3.0 i adres VPC.\nOdbiór: Sufiks user agenta aplikacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rola CI przyjmuje rolę z dostępem do RDS — przygotuj analizę i test poprawki.\nŁańcuch zaufania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: kontrole.",
+      "solution": "Wniosek: Nadmiarowe zaufanie.\nSprawdzenie: Trust policy i polityki ról.\nOdbiór: Rozdzielenie ról, warunki sieciowe.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Snapshot usunięty przed analizą — przygotuj analizę i test poprawki.\nSprzątanie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Utrata dowodu.\nSprawdzenie: Kolejność działań.\nOdbiór: Najpierw metadane i dowody.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Brak data events dla bucketu — przygotuj analizę i test poprawki.\nTylko management.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 25/03.",
+      "solution": "Wniosek: Nieznany zakres.\nSprawdzenie: Konfiguracja trail.\nOdbiór: Data events dla bucketów z danymi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klucz CI istniał, bo pipeline był stary — przygotuj analizę i test poprawki.\nBrak OIDC.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 24/07.",
+      "solution": "Wniosek: Długowieczne poświadczenia.\nSprawdzenie: Mechanizm logowania CI.\nOdbiór: OIDC i role.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sekrety K8s nie zostały zrotowane po incydencie — przygotuj analizę i test poprawki.\nSkupienie na AWS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapka.",
+      "solution": "Wniosek: Pominięta płaszczyzna K8s.\nSprawdzenie: Lista sekretów z audytu.\nOdbiór: Rotacja wszystkich odczytanych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Raport bez właścicieli działań — przygotuj analizę i test poprawki.\nWnioski ogólne.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. SUMMARY.",
+      "solution": "Wniosek: Brak wdrożenia poprawek.\nSprawdzenie: Plan działań.\nOdbiór: Właściciel i termin dla każdej kontroli.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odtwórz atak z logów, ogranicz skutki, oszacuj wyciek danych i przygotuj raport z rekomendacjami — zadanie z planu.",
+      "hint": "Oś czasu, ograniczenie, wpływ, raport.",
+      "solution": "Oś czasu:\n09:12  git               commit z kluczem w application-ci.yml\n11:03  CloudTrail        GetCallerIdentity\n11:03  CloudTrail        ListAttachedUserPolicies\n11:04  CloudTrail        ListRoles ✗ AccessDenied\n11:04  CloudTrail        ListBuckets\n11:05  CloudTrail        ListClusters\n11:05  CloudTrail        DescribeCluster\n11:06  CloudTrail        AssumeRole\n11:07  CloudTrail        CreateAccessKey ✗ AccessDenied\n11:09  EKS audit         list namespaces (klaster) → 200\n11:09  EKS audit         list secrets -n sklep → 200\n11:10  EKS audit         get secrets/db-credentials -n sklep → 200\n11:10  EKS audit         get secrets/platnosci -n sklep → 200\n11:11  EKS audit         create pods/debug -n sklep → 403\n11:12  EKS audit         list secrets (klaster) → 403\n11:19  GuardDuty         UnauthorizedAccess:IAMUser/MaliciousIPCaller.Custom (waga 5.0)\n11:21  CloudTrail (data) GetObject ×230 sklep-eksport (do 11:32)\n11:25  GuardDuty         CredentialAccess:Kubernetes/MaliciousIPCaller.Custom (waga 5.0)\n11:38  CloudTrail        CreateDBSnapshot\n11:44  GuardDuty         Exfiltration:S3/AnomalousBehavior (waga 8.0)\n11:50  CloudTrail        ModifyDBSnapshotAttribute\nOgraniczenie: klucz ci-sklep Inactive + Deny All, Revoke sessions eks-deployer, cofnięcie restore snapshotu dla 999988887777, rotacja db-credentials i platnosci, blokada spoza VPC dla bucketu. Wpływ: 230 plików (5.2 MB, 27600 rekordów) + kopia bazy (48213 klientów) — kategorie: PESEL (faktury VAT RR), adres, e-mail, historia zamówień, imię i nazwisko, skróty haseł bcrypt, telefon → zgłoszenie UODO 72 h, zawiadomienie osób, wymuszenie zmiany haseł. Rekomendacje: trust policy roli z aws:SourceIp runnerów CI (25/02); polityka bucketu z aws:SourceVpce (25/05); SCP zakazująca udostępniania snapshotów (25/09); minimalna polityka eks-deployer (25/02); minimalna polityka eks-deployer (25/02); plus gitleaks/push protection, OIDC, RBAC bez sekretów, automatyczna reakcja na GuardDuty."
+    },
+    {
+      "prompt": "Oblicz metryki incydentu: czas od commita do użycia, MTTD, czas do alertu high i okno, w którym automatyczna reakcja zapobiegłaby udostępnieniu snapshotu.",
+      "hint": "Różnice czasów z osi.",
+      "solution": "Od commita do użycia: 111 min. MTTD (pierwszy alert): 16 min. Do alertu high (Exfiltration:S3/AnomalousBehavior): 41 min. Udostępnienie snapshotu nastąpiło 47 min po pierwszym użyciu, czyli 6 min po alercie high — automatyczna reakcja z 25/04 (sekundy) odebrałaby sesję przed tym krokiem. Gdyby reagować już na pierwszy alert Medium z adresu z listy zagrożeń — 31 min zapasu, przed GetObject i snapshotem."
+    },
+    {
+      "prompt": "Wyjaśnij, jak skorelować tożsamość atakującego między CloudTrail a audytem EKS.",
+      "hint": "accessKeyId sesji, ARN roli, user.extra.",
+      "solution": "CloudTrail: AssumeRole wywołane wyciekłym kluczem zwraca responseElements.credentials.accessKeyId (sesja ASIAZ6HY…). W EKS uwierzytelnienie przez IAM (aws-iam-authenticator / access entries) zapisuje w audycie user.username = arn:aws:sts::222200000001:assumed-role/eks-deployer/ci oraz user.extra.accessKeyId = ta sama sesja i user.extra.arn. Do tego wspólny adres źródłowy (203.0.113.77) i user agent. W SIEM: pole „tożsamość skuteczna” = accessKeyId sesji, łączone z AssumeRole, które ją wydało."
+    },
+    {
+      "prompt": "Napisz plan komunikacji dla tego incydentu (kto, kiedy, co).",
+      "hint": "Wewnętrznie, UODO, osoby, partnerzy, AWS.",
+      "solution": "T+0 (stwierdzenie): zespół IR, CISO, właściciel systemu, prawnik/IOD — kanał poza potencjalnie przejętymi systemami. T+24 h: wczesne ostrzeżenie CSIRT (jeśli NIS2/KSC). T+72 h: zgłoszenie do UODO (charakter naruszenia, kategorie i przybliżona liczba osób — do 48213, skutki, środki); uzupełnienia później. Bez zbędnej zwłoki: zawiadomienie osób (wysokie ryzyko: PESEL, adres) z zaleceniami (zastrzeżenie PESEL w mObywatel, zmiana hasła, ostrzeżenie przed phishingiem). Partnerzy: operator płatności (rotacja klucza), partner logistyczny (eksport). AWS: zgłoszenie nadużycia dotyczącego konta 999988887777. Komunikacja publiczna przygotowana z działem prawnym."
+    },
+    {
+      "prompt": "Uszereguj kontrole według tego, jak wcześnie przerwałyby łańcuch.",
+      "hint": "Od commita do snapshotu.",
+      "solution": "1) gitleaks pre-commit / push protection (24/06) — klucz nie trafia do repo. 2) Brak klucza w ogóle: OIDC dla CI (24/07). 3) Warunek sieciowy w trust policy eks-deployer (lab: AssumeRole → Deny) — atakujący ma klucz, ale nie przejmie roli. 4) Minimalna polityka eks-deployer (lab: GetObject i CreateDBSnapshot → Deny). 5) RBAC bez sekretów dla roli wdrożeniowej (25/06). 6) Polityka bucketu z aws:SourceVpce (lab → Deny). 7) SCP na udostępnianie snapshotów (lab → Deny). 8) Automatyczna reakcja na GuardDuty (25/04). Im wcześniej, tym mniej zależymy od wykrywania."
+    },
+    {
+      "prompt": "Dlaczego udostępnienie snapshotu jest tak groźne i jak je wykrywać?",
+      "hint": "Bez ruchu sieciowego, CloudTrail, Config.",
+      "solution": "Snapshot RDS/EBS to pełna kopia danych; ModifyDBSnapshotAttribute restore=[konto] pozwala obcemu kontu odtworzyć bazę u siebie — bez połączeń sieciowych z twoim VPC, bez logów bazy, bez wykrycia przez Macie/DLP. Wykrywanie: reguła EventBridge/SIEM na ModifyDBSnapshotAttribute, ModifyDBClusterSnapshotAttribute, ModifySnapshotAttribute, ModifyImageAttribute z valuesToAdd spoza listy kont organizacji (lab: 999988887777); Config rds-snapshots-public-prohibited (tylko publiczne!); Security Hub RDS.1. Zapobieganie: SCP (lab → Deny), szyfrowanie snapshotów kluczem KMS klienta z polityką niepozwalającą obcym kontom na użycie klucza — wtedy udostępniony snapshot jest bezużyteczny."
+    },
+    {
+      "prompt": "Przygotuj raport z incydentu dla zarządu (1 strona, 6 sekcji).",
+      "hint": "Podsumowanie, przebieg, wpływ, działania, koszty, decyzje.",
+      "solution": "1) Podsumowanie: 5.12.2026 klucz CI opublikowany w repozytorium został użyty przez nieznany podmiot; dane klientów skopiowane. 2) Przebieg: 111 min od publikacji do użycia; 47 min aktywności; wykrycie przez GuardDuty po 16 min (alert niskiego priorytetu nie uruchomił reakcji). 3) Wpływ: do 48213 klientów (imię, nazwisko, adres, e-mail, PESEL, skróty haseł); klucze płatności i hasło bazy ujawnione. 4) Działania: odebrane dostępy, cofnięte udostępnienie, rotacja sekretów, zgłoszenie do UODO i zawiadomienie klientów. 5) Koszty i ryzyka: obsługa klientów, możliwa kara RODO, utrata zaufania. 6) Decyzje do podjęcia: budżet na OIDC i automatyczną reakcję, zakaz kluczy dostępowych (SCP-05), przegląd uprawnień ról CI — terminy i właściciele."
+    },
+    {
+      "prompt": "Jakie dodatkowe źródła dowodów warto zebrać poza tymi w labie?",
+      "hint": "GitHub, RDS, VPC, KMS.",
+      "solution": "GitHub: audit log organizacji (kto i kiedy upublicznił repozytorium lub sklonował), secret scanning alerts; forki i klony. RDS: logi uwierzytelnienia (czy ktoś logował się hasłem z db-credentials), Performance Insights. KMS: CloudTrail Decrypt/CreateGrant (czy snapshot był szyfrowany i czy obce konto próbowało użyć klucza). VPC Flow Logs i Route 53 Resolver: połączenia z podów EKS po odczycie sekretów. Operator płatności: logi użycia klucza API. Access Analyzer: inne zasoby dostępne zewnętrznie. Retencja: zachowanie wszystkiego z Object Lock do zakończenia sprawy."
+    },
+    {
+      "prompt": "Zmapuj kroki ataku na ATT&CK i na kontrole z rozdziałów 24–25.",
+      "hint": "Technika → kontrola.",
+      "solution": "T1552.001 (klucz w pliku) → gitleaks, push protection (24/06), OIDC (24/07). T1078.004 (użycie klucza) → SCP-05 brak kluczy, warunki sieciowe, GuardDuty (25/04). T1580/T1613 (rozpoznanie) → minimalne uprawnienia (25/02). T1550 (AssumeRole) → trust policy z warunkami (lab). T1552.007 (sekrety K8s) → RBAC bez sekretów, audyt (25/06–07). T1530 (S3) → polityka bucketu z SourceVpce, data events, Macie (25/05). T1537 (snapshot do obcego konta) → SCP, KMS z polityką, alert (lab, 25/09). Persistence (T1098.001, odrzucone) → minimalne uprawnienia."
+    },
+    {
+      "prompt": "Zaprojektuj ćwiczenie tabletop na podstawie tego scenariusza dla zespołu Java i platformy.",
+      "hint": "Wstrzyknięcia, role, pytania, kryteria.",
+      "solution": "Uczestnicy: deweloperzy sklepu, platforma/DevOps, bezpieczeństwo, IOD, komunikacja. Wstrzyknięcia (co 10 min): 1) GuardDuty MaliciousIPCaller (waga 5) dla klucza ci-sklep — kto reaguje? 2) Audyt EKS: odczyt db-credentials — co rotujemy? 3) Exfiltration:S3/AnomalousBehavior — jak oceniamy zakres? 4) ModifyDBSnapshotAttribute → obce konto — co z RODO? 5) Dziennikarz pyta o wyciek. Kryteria: ograniczenie kluczy i sesji < 15 min, lista sekretów do rotacji < 30 min, decyzja o zgłoszeniu UODO < 24 h, właściciele działań. Wynik: luki w playbookach (np. brak procedury dla sesji ról), aktualizacja runbooków i reguł automatycznej reakcji."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Klucz AWS w historii repozytorium, plik już usunięty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test skradzionego klucza",
+        "B": "Aktywna sesja roli",
+        "C": "Sekret w historii",
+        "D": "Nadmiarowy RBAC"
+      },
+      "correct": "C",
+      "explanation": "Lab: gitleaks.",
+      "code": "gitleaks git."
+    },
+    {
+      "question": "Klucz AWS w historii repozytorium, plik już usunięty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "AssumeRole w dzienniku",
+        "B": "Mapowanie roli w EKS i Role",
+        "C": "Adresy na klucz",
+        "D": "Skan całej historii"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: gitleaks.",
+      "code": "gitleaks git."
+    },
+    {
+      "question": "Klucz AWS w historii repozytorium, plik już usunięty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Revoke active sessions",
+        "B": "Rotacja klucza + filter-repo + push protection",
+        "C": "Brak get/list secrets",
+        "D": "Natychmiastowe ograniczenie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: gitleaks.",
+      "code": "gitleaks git."
+    },
+    {
+      "question": "Pierwsze wywołanie obcego adresu to GetCallerIdentity — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test skradzionego klucza",
+        "B": "Sekret w historii",
+        "C": "Aktywna sesja roli",
+        "D": "Nadmiarowy RBAC"
+      },
+      "correct": "A",
+      "explanation": "Lab: oś czasu.",
+      "code": "CloudTrail."
+    },
+    {
+      "question": "Pierwsze wywołanie obcego adresu to GetCallerIdentity — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "AssumeRole w dzienniku",
+        "B": "Adresy na klucz",
+        "C": "Skan całej historii",
+        "D": "Mapowanie roli w EKS i Role"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: oś czasu.",
+      "code": "CloudTrail."
+    },
+    {
+      "question": "Pierwsze wywołanie obcego adresu to GetCallerIdentity — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Revoke active sessions",
+        "B": "Brak get/list secrets",
+        "C": "Natychmiastowe ograniczenie",
+        "D": "Rotacja klucza + filter-repo + push protection"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: oś czasu.",
+      "code": "CloudTrail."
+    },
+    {
+      "question": "Po dezaktywacji klucza nadal są wywołania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aktywna sesja roli",
+        "B": "Nadmiarowy RBAC",
+        "C": "Sekret w historii",
+        "D": "Test skradzionego klucza"
+      },
+      "correct": "A",
+      "explanation": "Lab: sesja.",
+      "code": "Tożsamość ASIA…."
+    },
+    {
+      "question": "Po dezaktywacji klucza nadal są wywołania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Adresy na klucz",
+        "B": "Mapowanie roli w EKS i Role",
+        "C": "Skan całej historii",
+        "D": "AssumeRole w dzienniku"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: sesja.",
+      "code": "Tożsamość ASIA…."
+    },
+    {
+      "question": "Po dezaktywacji klucza nadal są wywołania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Brak get/list secrets",
+        "B": "Natychmiastowe ograniczenie",
+        "C": "Revoke active sessions",
+        "D": "Rotacja klucza + filter-repo + push protection"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: sesja.",
+      "code": "Tożsamość ASIA…."
+    },
+    {
+      "question": "Rola wdrożeniowa czyta sekrety w EKS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowy RBAC",
+        "B": "Test skradzionego klucza",
+        "C": "Sekret w historii",
+        "D": "Aktywna sesja roli"
+      },
+      "correct": "A",
+      "explanation": "Lab: db-credentials.",
+      "code": "Audyt EKS."
+    },
+    {
+      "question": "Rola wdrożeniowa czyta sekrety w EKS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Adresy na klucz",
+        "B": "Skan całej historii",
+        "C": "AssumeRole w dzienniku",
+        "D": "Mapowanie roli w EKS i Role"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: db-credentials.",
+      "code": "Audyt EKS."
+    },
+    {
+      "question": "Rola wdrożeniowa czyta sekrety w EKS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rotacja klucza + filter-repo + push protection",
+        "B": "Brak get/list secrets",
+        "C": "Natychmiastowe ograniczenie",
+        "D": "Revoke active sessions"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: db-credentials.",
+      "code": "Audyt EKS."
+    },
+    {
+      "question": "230 pobrań z bucketu eksportów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aktywna sesja roli",
+        "B": "Test skradzionego klucza",
+        "C": "Sekret w historii",
+        "D": "Eksfiltracja S3"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Data events."
+    },
+    {
+      "question": "230 pobrań z bucketu eksportów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "GetObject per sesja",
+        "B": "Adresy na klucz",
+        "C": "Skan całej historii",
+        "D": "AssumeRole w dzienniku"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "Data events."
+    },
+    {
+      "question": "230 pobrań z bucketu eksportów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rotacja klucza + filter-repo + push protection",
+        "B": "Natychmiastowe ograniczenie",
+        "C": "Warunek aws:SourceVpce",
+        "D": "Revoke active sessions"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "Data events."
+    },
+    {
+      "question": "Snapshot bazy udostępniony obcemu kontu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test skradzionego klucza",
+        "B": "Eksfiltracja całej bazy",
+        "C": "Sekret w historii",
+        "D": "Aktywna sesja roli"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "ModifyDBSnapshotAttribute."
+    },
+    {
+      "question": "Snapshot bazy udostępniony obcemu kontu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "AssumeRole w dzienniku",
+        "B": "Skan całej historii",
+        "C": "Atrybut restore",
+        "D": "Adresy na klucz"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "ModifyDBSnapshotAttribute."
+    },
+    {
+      "question": "Snapshot bazy udostępniony obcemu kontu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Natychmiastowe ograniczenie",
+        "B": "Rotacja klucza + filter-repo + push protection",
+        "C": "Revoke active sessions",
+        "D": "Cofnięcie, SCP na udostępnianie"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "ModifyDBSnapshotAttribute."
+    },
+    {
+      "question": "Alert średniej wagi bez reakcji przez 25 min — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak procesu dla Medium",
+        "B": "Aktywna sesja roli",
+        "C": "Test skradzionego klucza",
+        "D": "Sekret w historii"
+      },
+      "correct": "A",
+      "explanation": "Lab: MTTD.",
+      "code": "GuardDuty 5.0."
+    },
+    {
+      "question": "Alert średniej wagi bez reakcji przez 25 min — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "AssumeRole w dzienniku",
+        "B": "Kolejka alertów",
+        "C": "Skan całej historii",
+        "D": "Adresy na klucz"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: MTTD.",
+      "code": "GuardDuty 5.0."
+    },
+    {
+      "question": "Alert średniej wagi bez reakcji przez 25 min — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Natychmiastowe ograniczenie",
+        "B": "Rotacja klucza + filter-repo + push protection",
+        "C": "Reakcja na sekwencje alertów",
+        "D": "Revoke active sessions"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: MTTD.",
+      "code": "GuardDuty 5.0."
+    },
+    {
+      "question": "Hasło bazy odczytane z Secretu K8s — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ujawnione poświadczenia bazy",
+        "B": "Aktywna sesja roli",
+        "C": "Test skradzionego klucza",
+        "D": "Sekret w historii"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "get secrets/db-credentials."
+    },
+    {
+      "question": "Hasło bazy odczytane z Secretu K8s — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "AssumeRole w dzienniku",
+        "B": "Skan całej historii",
+        "C": "Adresy na klucz",
+        "D": "Lista odczytanych sekretów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "get secrets/db-credentials."
+    },
+    {
+      "question": "Hasło bazy odczytane z Secretu K8s — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Natychmiastowe ograniczenie",
+        "B": "Rotacja hasła i przegląd logowań do bazy",
+        "C": "Revoke active sessions",
+        "D": "Rotacja klucza + filter-repo + push protection"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "get secrets/db-credentials."
+    },
+    {
+      "question": "Klucz API operatora płatności ujawniony — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Sekret w historii",
+        "B": "Test skradzionego klucza",
+        "C": "Ryzyko nadużyć płatności",
+        "D": "Aktywna sesja roli"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "get secrets/platnosci."
+    },
+    {
+      "question": "Klucz API operatora płatności ujawniony — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Logi operatora",
+        "B": "Skan całej historii",
+        "C": "Adresy na klucz",
+        "D": "AssumeRole w dzienniku"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "get secrets/platnosci."
+    },
+    {
+      "question": "Klucz API operatora płatności ujawniony — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Revoke active sessions",
+        "B": "Rotacja i powiadomienie operatora",
+        "C": "Natychmiastowe ograniczenie",
+        "D": "Rotacja klucza + filter-repo + push protection"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "get secrets/platnosci."
+    },
+    {
+      "question": "Próba CreateAccessKey odrzucona — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test skradzionego klucza",
+        "B": "Aktywna sesja roli",
+        "C": "Sekret w historii",
+        "D": "Próba trwałości"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "AccessDenied."
+    },
+    {
+      "question": "Próba CreateAccessKey odrzucona — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Adresy na klucz",
+        "B": "Skan całej historii",
+        "C": "Błędy w dzienniku",
+        "D": "AssumeRole w dzienniku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "AccessDenied."
+    },
+    {
+      "question": "Próba CreateAccessKey odrzucona — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Natychmiastowe ograniczenie",
+        "B": "Rotacja klucza + filter-repo + push protection",
+        "C": "Revoke active sessions",
+        "D": "Traktować jako sygnał ataku"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "AccessDenied."
+    },
+    {
+      "question": "Zespół ocenia wyciek tylko na 27 600 rekordów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pominięty snapshot bazy",
+        "B": "Aktywna sesja roli",
+        "C": "Sekret w historii",
+        "D": "Test skradzionego klucza"
+      },
+      "correct": "A",
+      "explanation": "Lab: ocena.",
+      "code": "Eksport z S3."
+    },
+    {
+      "question": "Zespół ocenia wyciek tylko na 27 600 rekordów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan całej historii",
+        "B": "Wszystkie kanały eksfiltracji",
+        "C": "Adresy na klucz",
+        "D": "AssumeRole w dzienniku"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: ocena.",
+      "code": "Eksport z S3."
+    },
+    {
+      "question": "Zespół ocenia wyciek tylko na 27 600 rekordów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ostrożna ocena: cała baza",
+        "B": "Revoke active sessions",
+        "C": "Rotacja klucza + filter-repo + push protection",
+        "D": "Natychmiastowe ograniczenie"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: ocena.",
+      "code": "Eksport z S3."
+    },
+    {
+      "question": "Zgłoszenie do UODO planowane po tygodniu analizy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test skradzionego klucza",
+        "B": "Przekroczenie 72 h",
+        "C": "Aktywna sesja roli",
+        "D": "Sekret w historii"
+      },
+      "correct": "B",
+      "explanation": "RODO.",
+      "code": "Pełna analiza."
+    },
+    {
+      "question": "Zgłoszenie do UODO planowane po tygodniu analizy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan całej historii",
+        "B": "AssumeRole w dzienniku",
+        "C": "Termin od stwierdzenia",
+        "D": "Adresy na klucz"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RODO.",
+      "code": "Pełna analiza."
+    },
+    {
+      "question": "Zgłoszenie do UODO planowane po tygodniu analizy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rotacja klucza + filter-repo + push protection",
+        "B": "Revoke active sessions",
+        "C": "Natychmiastowe ograniczenie",
+        "D": "Zgłoszenie wstępne + uzupełnienia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RODO.",
+      "code": "Pełna analiza."
+    },
+    {
+      "question": "Atakujący użył aws-cli z Kali — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Aktywna sesja roli",
+        "B": "Sekret w historii",
+        "C": "Test skradzionego klucza",
+        "D": "Wskaźnik narzędzia"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "User agent."
+    },
+    {
+      "question": "Atakujący użył aws-cli z Kali — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Adresy na klucz",
+        "B": "User agent i adres",
+        "C": "AssumeRole w dzienniku",
+        "D": "Skan całej historii"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "User agent."
+    },
+    {
+      "question": "Atakujący użył aws-cli z Kali — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Revoke active sessions",
+        "B": "Rotacja klucza + filter-repo + push protection",
+        "C": "Reguła na nietypowe agenty dla kluczy CI",
+        "D": "Natychmiastowe ograniczenie"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "User agent."
+    },
+    {
+      "question": "Ruch aplikacji z tej samej roli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ruch legalny",
+        "B": "Sekret w historii",
+        "C": "Test skradzionego klucza",
+        "D": "Aktywna sesja roli"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "DescribeCluster z VPC."
+    },
+    {
+      "question": "Ruch aplikacji z tej samej roli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "AssumeRole w dzienniku",
+        "B": "Adresy na klucz",
+        "C": "User agent sklep/2.3.0 i adres VPC",
+        "D": "Skan całej historii"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "DescribeCluster z VPC."
+    },
+    {
+      "question": "Ruch aplikacji z tej samej roli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Revoke active sessions",
+        "B": "Sufiks user agenta aplikacji",
+        "C": "Rotacja klucza + filter-repo + push protection",
+        "D": "Natychmiastowe ograniczenie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "DescribeCluster z VPC."
+    },
+    {
+      "question": "Rola CI przyjmuje rolę z dostępem do RDS — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nadmiarowe zaufanie",
+        "B": "Aktywna sesja roli",
+        "C": "Test skradzionego klucza",
+        "D": "Sekret w historii"
+      },
+      "correct": "A",
+      "explanation": "Lab: kontrole.",
+      "code": "Łańcuch zaufania."
+    },
+    {
+      "question": "Rola CI przyjmuje rolę z dostępem do RDS — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan całej historii",
+        "B": "Adresy na klucz",
+        "C": "AssumeRole w dzienniku",
+        "D": "Trust policy i polityki ról"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: kontrole.",
+      "code": "Łańcuch zaufania."
+    },
+    {
+      "question": "Rola CI przyjmuje rolę z dostępem do RDS — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rotacja klucza + filter-repo + push protection",
+        "B": "Rozdzielenie ról, warunki sieciowe",
+        "C": "Revoke active sessions",
+        "D": "Natychmiastowe ograniczenie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: kontrole.",
+      "code": "Łańcuch zaufania."
+    },
+    {
+      "question": "Snapshot usunięty przed analizą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Utrata dowodu",
+        "B": "Aktywna sesja roli",
+        "C": "Sekret w historii",
+        "D": "Test skradzionego klucza"
+      },
+      "correct": "A",
+      "explanation": "STEP_BY_STEP.",
+      "code": "Sprzątanie."
+    },
+    {
+      "question": "Snapshot usunięty przed analizą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan całej historii",
+        "B": "AssumeRole w dzienniku",
+        "C": "Kolejność działań",
+        "D": "Adresy na klucz"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "Sprzątanie."
+    },
+    {
+      "question": "Snapshot usunięty przed analizą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Natychmiastowe ograniczenie",
+        "B": "Rotacja klucza + filter-repo + push protection",
+        "C": "Revoke active sessions",
+        "D": "Najpierw metadane i dowody"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "Sprzątanie."
+    },
+    {
+      "question": "Brak data events dla bucketu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nieznany zakres",
+        "B": "Test skradzionego klucza",
+        "C": "Sekret w historii",
+        "D": "Aktywna sesja roli"
+      },
+      "correct": "A",
+      "explanation": "25/03.",
+      "code": "Tylko management."
+    },
+    {
+      "question": "Brak data events dla bucketu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "AssumeRole w dzienniku",
+        "B": "Adresy na klucz",
+        "C": "Skan całej historii",
+        "D": "Konfiguracja trail"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 25/03.",
+      "code": "Tylko management."
+    },
+    {
+      "question": "Brak data events dla bucketu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Revoke active sessions",
+        "B": "Data events dla bucketów z danymi",
+        "C": "Rotacja klucza + filter-repo + push protection",
+        "D": "Natychmiastowe ograniczenie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 25/03.",
+      "code": "Tylko management."
+    },
+    {
+      "question": "Klucz CI istniał, bo pipeline był stary — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test skradzionego klucza",
+        "B": "Sekret w historii",
+        "C": "Długowieczne poświadczenia",
+        "D": "Aktywna sesja roli"
+      },
+      "correct": "C",
+      "explanation": "24/07.",
+      "code": "Brak OIDC."
+    },
+    {
+      "question": "Klucz CI istniał, bo pipeline był stary — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Adresy na klucz",
+        "B": "Skan całej historii",
+        "C": "Mechanizm logowania CI",
+        "D": "AssumeRole w dzienniku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 24/07.",
+      "code": "Brak OIDC."
+    },
+    {
+      "question": "Klucz CI istniał, bo pipeline był stary — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Revoke active sessions",
+        "B": "OIDC i role",
+        "C": "Rotacja klucza + filter-repo + push protection",
+        "D": "Natychmiastowe ograniczenie"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 24/07.",
+      "code": "Brak OIDC."
+    },
+    {
+      "question": "Sekrety K8s nie zostały zrotowane po incydencie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test skradzionego klucza",
+        "B": "Aktywna sesja roli",
+        "C": "Sekret w historii",
+        "D": "Pominięta płaszczyzna K8s"
+      },
+      "correct": "D",
+      "explanation": "Pułapka.",
+      "code": "Skupienie na AWS."
+    },
+    {
+      "question": "Sekrety K8s nie zostały zrotowane po incydencie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista sekretów z audytu",
+        "B": "AssumeRole w dzienniku",
+        "C": "Adresy na klucz",
+        "D": "Skan całej historii"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapka.",
+      "code": "Skupienie na AWS."
+    },
+    {
+      "question": "Sekrety K8s nie zostały zrotowane po incydencie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rotacja wszystkich odczytanych",
+        "B": "Rotacja klucza + filter-repo + push protection",
+        "C": "Natychmiastowe ograniczenie",
+        "D": "Revoke active sessions"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapka.",
+      "code": "Skupienie na AWS."
+    },
+    {
+      "question": "Raport bez właścicieli działań — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Test skradzionego klucza",
+        "B": "Brak wdrożenia poprawek",
+        "C": "Sekret w historii",
+        "D": "Aktywna sesja roli"
+      },
+      "correct": "B",
+      "explanation": "SUMMARY.",
+      "code": "Wnioski ogólne."
+    },
+    {
+      "question": "Raport bez właścicieli działań — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Adresy na klucz",
+        "B": "AssumeRole w dzienniku",
+        "C": "Plan działań",
+        "D": "Skan całej historii"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. SUMMARY.",
+      "code": "Wnioski ogólne."
+    },
+    {
+      "question": "Raport bez właścicieli działań — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Rotacja klucza + filter-repo + push protection",
+        "B": "Revoke active sessions",
+        "C": "Natychmiastowe ograniczenie",
+        "D": "Właściciel i termin dla każdej kontroli"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. SUMMARY.",
+      "code": "Wnioski ogólne."
+    },
+    {
+      "question": "Ile minut minęło od commita do pierwszego użycia klucza?",
+      "options": {
+        "A": "111",
+        "B": "16",
+        "C": "1440",
+        "D": "5"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Po ilu minutach przyszedł pierwszy alert GuardDuty?",
+      "options": {
+        "A": "41",
+        "B": "111",
+        "C": "16",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Po ilu minutach alert wysokiej wagi?",
+      "options": {
+        "A": "16",
+        "B": "300",
+        "C": "0",
+        "D": "41"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile plików pobrano z S3?",
+      "options": {
+        "A": "2300",
+        "B": "230",
+        "C": "0",
+        "D": "23"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile MB pobrano z S3?",
+      "options": {
+        "A": "5181",
+        "B": "5.2",
+        "C": "52.0",
+        "D": "0.5"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Któremu kontu udostępniono snapshot?",
+      "options": {
+        "A": "000000000000",
+        "B": "222200000001",
+        "C": "111100000001",
+        "D": "999988887777"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile rekordów ma baza (klienci)?",
+      "options": {
+        "A": "27600",
+        "B": "402117",
+        "C": "48213",
+        "D": "230"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile rekordów było w eksporcie z S3?",
+      "options": {
+        "A": "27600",
+        "B": "48213",
+        "C": "230",
+        "D": "120"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Które sekrety K8s odczytano?",
+      "options": {
+        "A": "db-credentials, platnosci",
+        "B": "tylko kube-system",
+        "C": "wszystkie w klastrze",
+        "D": "żadne"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki reguły gitleaks wykryły klucz?",
+      "options": {
+        "A": "private-key",
+        "B": "github-pat",
+        "C": "aws-access-token, generic-api-key",
+        "D": "jwt"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy klucz był w bieżącym drzewie repozytorium?",
+      "options": {
+        "A": "Tak",
+        "B": "Nie — tylko w historii",
+        "C": "W obu gałęziach",
+        "D": "Tylko w tagu"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaka tożsamość działała w EKS?",
+      "options": {
+        "A": "Konto usługi poda",
+        "B": "Root",
+        "C": "Użytkownik ci-sklep",
+        "D": "Rola eks-deployer (sesja AssumeRole)"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która akcja przeniosła całą bazę do obcego konta?",
+      "options": {
+        "A": "CopyDBSnapshot w koncie firmy",
+        "B": "CreateDBSnapshot",
+        "C": "ModifyDBSnapshotAttribute (restore)",
+        "D": "DescribeDBInstances"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile kontroli z labu zwróciło Deny dla swojego kroku?",
+      "options": {
+        "A": "5",
+        "B": "1",
+        "C": "0",
+        "D": "10"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która kontrola zatrzymałaby AssumeRole z adresu atakującego?",
+      "options": {
+        "A": "Tag policy",
+        "B": "Object Lock",
+        "C": "BPA",
+        "D": "Warunek aws:SourceIp w trust policy"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która kontrola zatrzymałaby GetObject z internetu?",
+      "options": {
+        "A": "Macie",
+        "B": "Polityka bucketu z aws:SourceVpce",
+        "C": "SCP regionów",
+        "D": "MFA"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Termin zgłoszenia do UODO?",
+      "options": {
+        "A": "7 dni",
+        "B": "24 h od ataku",
+        "C": "Po zakończeniu analizy",
+        "D": "72 h od stwierdzenia naruszenia"
+      },
+      "correct": "D",
+      "explanation": "RODO."
+    },
+    {
+      "question": "Technika ATT&CK dla przeniesienia danych na konto w chmurze?",
+      "options": {
+        "A": "T1552.001",
+        "B": "T1537",
+        "C": "T1530",
+        "D": "T1078.004"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Technika dla danych z magazynu chmurowego?",
+      "options": {
+        "A": "T1530",
+        "B": "T1537",
+        "C": "T1609",
+        "D": "T1496"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Czym zastąpić klucz CI?",
+      "options": {
+        "A": "Kluczem w sekretach repo",
+        "B": "Nowym kluczem",
+        "C": "OIDC i role",
+        "D": "Kontem root"
+      },
+      "correct": "C",
+      "explanation": "Wnioski."
+    },
+    {
+      "question": "Ilu osób maksymalnie dotyczy wyciek?",
+      "options": {
+        "A": "0",
+        "B": "230",
+        "C": "27600",
+        "D": "48213"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Odtwórz atak z logów, ogranicz skutki, oszacuj wyciek danych i przygotuj raport z rekomendacjami — zadanie z planu."
+    },
+    {
+      "question": "Co ograniczyć jednocześnie z kluczem?",
+      "options": {
+        "A": "Tylko EKS",
+        "B": "Sesje roli eks-deployer",
+        "C": "Nic",
+        "D": "Tylko S3"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Odtwórz atak z logów, ogranicz skutki, oszacuj wyciek danych i przygotuj raport z rekomendacjami — zadanie z planu."
+    },
+    {
+      "question": "MTTD w minutach?",
+      "options": {
+        "A": "111",
+        "B": "0",
+        "C": "16",
+        "D": "41"
+      },
+      "correct": "C",
+      "explanation": "Obliczenie.",
+      "code": "Oblicz metryki incydentu: czas od commita do użycia, MTTD, czas do alertu high i okno, w którym automatyczna reakcja zapobiegłaby udostępnieniu snapshotu."
+    },
+    {
+      "question": "Ile minut po alercie high udostępniono snapshot?",
+      "options": {
+        "A": "6",
+        "B": "0",
+        "C": "47",
+        "D": "41"
+      },
+      "correct": "A",
+      "explanation": "Obliczenie.",
+      "code": "Oblicz metryki incydentu: czas od commita do użycia, MTTD, czas do alertu high i okno, w którym automatyczna reakcja zapobiegłaby udostępnieniu snapshotu."
+    },
+    {
+      "question": "Które pole audytu EKS łączy z CloudTrail?",
+      "options": {
+        "A": "objectRef.name",
+        "B": "verb",
+        "C": "user.extra.accessKeyId",
+        "D": "stage"
+      },
+      "correct": "C",
+      "explanation": "Korelacja.",
+      "code": "Wyjaśnij, jak skorelować tożsamość atakującego między CloudTrail a audytem EKS."
+    },
+    {
+      "question": "Skąd wziąć identyfikator sesji?",
+      "options": {
+        "A": "Z gitleaks",
+        "B": "Z GuardDuty title",
+        "C": "Z README",
+        "D": "responseElements AssumeRole w CloudTrail"
+      },
+      "correct": "D",
+      "explanation": "Korelacja.",
+      "code": "Wyjaśnij, jak skorelować tożsamość atakującego między CloudTrail a audytem EKS."
+    },
+    {
+      "question": "Kiedy zgłoszenie do UODO?",
+      "options": {
+        "A": "Nie trzeba",
+        "B": "W ciągu 72 h od stwierdzenia",
+        "C": "Po roku",
+        "D": "Po zakończeniu analizy"
+      },
+      "correct": "B",
+      "explanation": "Komunikacja.",
+      "code": "Napisz plan komunikacji dla tego incydentu (kto, kiedy, co)."
+    },
+    {
+      "question": "Co doradzić osobom?",
+      "options": {
+        "A": "Zastrzeżenie PESEL, zmiana hasła, czujność",
+        "B": "Zamknięcie konta bankowego zawsze",
+        "C": "Nic",
+        "D": "Zmianę adresu"
+      },
+      "correct": "A",
+      "explanation": "Komunikacja.",
+      "code": "Napisz plan komunikacji dla tego incydentu (kto, kiedy, co)."
+    },
+    {
+      "question": "Która kontrola przerwie łańcuch najwcześniej?",
+      "options": {
+        "A": "gitleaks pre-commit / push protection",
+        "B": "Polityka bucketu",
+        "C": "SCP na snapshoty",
+        "D": "GuardDuty"
+      },
+      "correct": "A",
+      "explanation": "Kolejność.",
+      "code": "Uszereguj kontrole według tego, jak wcześnie przerwałyby łańcuch."
+    },
+    {
+      "question": "Ile kontroli z labu dało Deny?",
+      "options": {
+        "A": "2",
+        "B": "0",
+        "C": "1",
+        "D": "5"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Uszereguj kontrole według tego, jak wcześnie przerwałyby łańcuch."
+    },
+    {
+      "question": "Czy Config rds-snapshots-public-prohibited wykryje udostępnienie konkretnemu kontu?",
+      "options": {
+        "A": "Tylko w UE",
+        "B": "Nie — tylko publiczne",
+        "C": "Tylko dla EBS",
+        "D": "Tak"
+      },
+      "correct": "B",
+      "explanation": "Snapshoty.",
+      "code": "Dlaczego udostępnienie snapshotu jest tak groźne i jak je wykrywać?"
+    },
+    {
+      "question": "Co czyni udostępniony snapshot bezużytecznym?",
+      "options": {
+        "A": "Tag",
+        "B": "Nazwa",
+        "C": "Szyfrowanie kluczem KMS bez dostępu dla obcych kont",
+        "D": "Rozmiar"
+      },
+      "correct": "C",
+      "explanation": "Snapshoty.",
+      "code": "Dlaczego udostępnienie snapshotu jest tak groźne i jak je wykrywać?"
+    },
+    {
+      "question": "Dlaczego alert nie uruchomił reakcji?",
+      "options": {
+        "A": "Za mało logów",
+        "B": "Brak GuardDuty",
+        "C": "Niska waga bez procesu reakcji",
+        "D": "Wyłączony CloudTrail"
+      },
+      "correct": "C",
+      "explanation": "Raport.",
+      "code": "Przygotuj raport z incydentu dla zarządu (1 strona, 6 sekcji)."
+    },
+    {
+      "question": "Jaka decyzja systemowa?",
+      "options": {
+        "A": "Usunięcie repozytorium",
+        "B": "Wyłączenie GuardDuty",
+        "C": "Zmiana chmury",
+        "D": "Zakaz kluczy dostępowych i OIDC dla CI"
+      },
+      "correct": "D",
+      "explanation": "Raport.",
+      "code": "Przygotuj raport z incydentu dla zarządu (1 strona, 6 sekcji)."
+    },
+    {
+      "question": "Gdzie sprawdzić, kto upublicznił repozytorium?",
+      "options": {
+        "A": "CloudTrail",
+        "B": "Audit log organizacji GitHub",
+        "C": "EKS audit",
+        "D": "GuardDuty"
+      },
+      "correct": "B",
+      "explanation": "Dowody.",
+      "code": "Jakie dodatkowe źródła dowodów warto zebrać poza tymi w labie?"
+    },
+    {
+      "question": "Co pokaże, czy obce konto próbowało użyć klucza KMS?",
+      "options": {
+        "A": "CloudTrail zdarzenia KMS",
+        "B": "VPC Flow Logs",
+        "C": "gitleaks",
+        "D": "Logi aplikacji"
+      },
+      "correct": "A",
+      "explanation": "Dowody.",
+      "code": "Jakie dodatkowe źródła dowodów warto zebrać poza tymi w labie?"
+    },
+    {
+      "question": "Kontrola dla T1537?",
+      "options": {
+        "A": "SCP na udostępnianie snapshotów i KMS",
+        "B": "gitleaks",
+        "C": "PSA",
+        "D": "RBAC"
+      },
+      "correct": "A",
+      "explanation": "Mapowanie.",
+      "code": "Zmapuj kroki ataku na ATT&CK i na kontrole z rozdziałów 24–25."
+    },
+    {
+      "question": "Kontrola dla T1552.001?",
+      "options": {
+        "A": "Object Lock",
+        "B": "gitleaks i push protection",
+        "C": "Macie",
+        "D": "SCP regionów"
+      },
+      "correct": "B",
+      "explanation": "Mapowanie.",
+      "code": "Zmapuj kroki ataku na ATT&CK i na kontrole z rozdziałów 24–25."
+    },
+    {
+      "question": "Jakie kryterium dla ograniczenia?",
+      "options": {
+        "A": "W tydzień",
+        "B": "Po analizie",
+        "C": "Klucze i sesje w < 15 min",
+        "D": "Brak"
+      },
+      "correct": "C",
+      "explanation": "Tabletop.",
+      "code": "Zaprojektuj ćwiczenie tabletop na podstawie tego scenariusza dla zespołu Java i platformy."
+    },
+    {
+      "question": "Kto decyduje o zgłoszeniu do UODO?",
+      "options": {
+        "A": "Deweloper",
+        "B": "AWS",
+        "C": "Atakujący",
+        "D": "Administrator danych z IOD i prawnikiem"
+      },
+      "correct": "D",
+      "explanation": "Tabletop.",
+      "code": "Zaprojektuj ćwiczenie tabletop na podstawie tego scenariusza dla zespołu Java i platformy."
+    }
+  ]
 }
