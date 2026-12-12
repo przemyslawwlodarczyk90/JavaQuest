@@ -62,7 +62,9 @@ def main():
             raise RuntimeError("pip: " + e[-1500:])
         ck_env = {**os.environ, "PYTHONPATH": py, "PYTHONIOENCODING": "utf-8", "BC_SKIP_MAPPING": "TRUE", "LOG_LEVEL": "ERROR"}
         checkov = [sys.executable, "-c", "import sys;from checkov.main import Checkov;sys.exit(Checkov().run())"]
-        tf_env = {**os.environ, "TF_PLUGIN_CACHE_DIR": os.path.join(work, "plugins"), "TF_IN_AUTOMATION": "1", "CHECKPOINT_DISABLE": "1"}
+        tf_env = {**os.environ, "TF_PLUGIN_CACHE_DIR": os.path.join(work, "plugins"), "TF_IN_AUTOMATION": "1", "CHECKPOINT_DISABLE": "1",
+                  # provider rozpakowuje się do TMP (ok. 170 MB na proces) — trzymaj to w katalogu roboczego labu
+                  "TMP": work, "TEMP": work}
         os.makedirs(tf_env["TF_PLUGIN_CACHE_DIR"])
         pol = os.path.join(LAB, "polityki", "terraform")
         for v in ["podatny", "naprawiony"]:
