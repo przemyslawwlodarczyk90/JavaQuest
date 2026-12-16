@@ -73,8 +73,8 @@ const facts=[
 ['Który mechanizm daje alert w czasie rzeczywistym na StopLogging?','EventBridge','Athena co miesiąc','Cost Explorer','S3 Inventory','CODE_RIGHT.'],
 ['Które logi pokażą zapytania DNS z VPC?','Route 53 Resolver query logs','VPC Flow Logs','ALB logs','CloudTrail management','DEFINITION.'],
 ['Odpowiednik CloudTrail w Azure?','Activity Log (+ logi Entra)','Defender XDR','Sentinel','Key Vault','DEFINITION.'],
-['Technika ATT&CK dla wyłączenia logów chmury?','T1562.008','T1496','T1078.004','T1098.001','Lab D2.'],
-['Technika ATT&CK dla kopania kryptowalut na cudzych zasobach?','T1496 Resource Hijacking','T1562.008','T1110','T1552.005','Lab D6.']
+['Technika ATT&CK dla wyłączenia logów chmury?','T1685.002','T1496','T1078.004','T1098.001','Lab D2.'],
+['Technika ATT&CK dla kopania kryptowalut na cudzych zasobach?','T1496 Resource Hijacking','T1685.002','T1110','T1552.005','Lab D6.']
 ];
 
 const drills=[

@@ -36,7 +36,7 @@ FROM cloudtrail_logs WHERE eventname = 'ConsoleLogin'
   AND json_extract_scalar(additionaleventdata, '$.MFAUsed') = 'No'
   AND timestamp >= '2026/12/01'
 GROUP BY 1, 2, 3, 4 ORDER BY n DESC"""),
-    ("D2", "Próby wyłączenia lub zmiany CloudTrail", "T1562.008 Impair Defenses: Disable Cloud Logs",
+    ("D2", "Próby wyłączenia lub zmiany CloudTrail", "T1685.002 Disable or Modify Cloud Log",
      """select eventTime, eventName, uType, coalesce(uName, '-') as kto, sourceIPAddress, coalesce(errorCode, 'OK') as wynik
         from ct where eventName in ('StopLogging', 'DeleteTrail', 'UpdateTrail', 'PutEventSelectors') order by eventTime""",
      """SELECT eventtime, eventname, useridentity.type, useridentity.arn, sourceipaddress, coalesce(errorcode, 'OK')
