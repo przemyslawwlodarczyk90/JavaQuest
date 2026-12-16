@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Tylko aplikacja wie, czyja to faktura",
+      "body": "Zapora widzi poprawne żądanie GET /faktury/5000 i odpowiedź z kodem 2xx. Aplikacja wie, że użytkownik u8 właśnie obejrzał cudzy dokument. Dlatego najlepsze sygnały o nadużyciach powstają w kodzie. Lab uruchamia prawdziwą usługę w Javie, wysyła do niej 1 604 żądania HTTP odtwarzające jeden dzień i sprawdza reguły na zapisanych zdarzeniach JSON. Wykryto enumerację zablokowaną, udaną i wolną, ukryte ładunki JNDI, niedozwoloną klasę, nocną zmianę roli, nadużycie kuponów i przejęcie konta. Najważniejszy przypadek nie zostawił ani jednego kodu 403: luka zwracała cudze faktury jak zwykły sukces.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Sygnały, które warto zapisywać",
+      "body": "Tożsamość: logowanie, błąd, nowe urządzenie, zmiana e-maila, hasła i MFA.\nAutoryzacja: odmowa wraz z użytkownikiem, obiektem i wymaganym prawem; osobno informacja, że odczytany obiekt należy do kogoś innego.\nDane: rodzaj obiektu, identyfikator, liczba rekordów, eksport.\nWejście: odrzucona klasa w deserializacji, podejrzany nagłówek, nagły wzrost błędów walidacji.\nAdministracja: zmiana roli, konfiguracji, wyłączenie kontroli, numer zgłoszenia.\nBiznes: kupon, zwrot, zmiana konta bankowego, nietypowa seria zakupów.\n\nBOLA (Broken Object Level Authorization) to brak sprawdzenia, czy użytkownik może sięgnąć po konkretny obiekt. Pierwsze miejsce w OWASP API Security Top 10 2023.",
+      "code": null,
+      "image": "netsec/ns27-09-1.svg",
+      "imageAlt": "Kto co widzi. Proxy i WAF: adres, ścieżka, kod: ładunek w nagłówku: nie zna właściciela. Aplikacja Java: użytkownik i obiekt: właściciel, rola: kolejność działań. Host: java uruchamia sh: nowe połączenie: nie zna klienta. Połącz źródła przez trace.id, instancję i czas."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Recepcja i pokoje hotelowe",
+      "body": "Kamera przy wejściu (zapora) widzi gościa z kartą. Recepcja wie, że karta gościa z pokoju 8 właśnie otworzyła pokój 12. Jeśli zamek odmawia, seria nieudanych prób na korytarzu od razu zwraca uwagę. Gorzej, gdy zamki są zepsute i każda karta otwiera każdy pokój: odmów nie ma, wszystko wygląda dobrze. Trzeba porównać właściciela karty z numerem pokoju. Sprzątaczka legalnie otwiera wiele pokoi, więc potrzebny jest jej grafik, a nie ogólna przepustka dla każdego w fartuchu.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Wyniki reguł na odtworzonym ruchu",
+      "body": "reguła                                 kogo wskazała    pierwszy alert (UTC)\nR1 seria odmów 403/404                 u7               09:41:30\nR2 wiele cudzych obiektów              u7, u8           09:41:30, 10:01:30\nR2b to samo w 6 godzin                 u7, u8, u9       09:41:30, 10:01:30, 11:31:00\nR3 JNDI po normalizacji                203.0.113.13     10:22:00\nR4 odrzucona klasa                     203.0.113.14     10:32:00\nR5 zmiana roli nocą bez zgłoszenia     admin            23:10:00\nR6 jeden portfel, wiele kont           karta-atak       11:32:00\nR7 przejęcie konta (sekwencja)         u60              11:54:00\n\nZdarzenia usługi:\n 1359  object_read\n  114  login\n   60  import\n   48  coupon_used\n    7  email_changed\n    7  purchase\n    3  suspicious_header\n    3  deserialization_rejected\n    2  role_changed\n    1  import_invalid\n\nW tym ruchu nie było fałszywych alarmów. To mały, przygotowany zbiór: w produkcji progi trzeba dobrać z historii. Konto support zostało wyłączone z reguł R2, choć obejrzało 40 cudzych faktur. Taki wyjątek jest zbyt szeroki na produkcję; lepiej powiązać odczyt z numerem zgłoszenia.",
+      "code": null
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Jedno zdarzenie, które pozwala wykryć udaną BOLA",
+      "body": "Usługa sama porównuje właściciela obiektu z użytkownikiem. Kod 204 oznacza sukces.",
+      "code": "{\n  \"ts\": \"2026-12-16T10:01:00Z\",\n  \"action\": \"object_read\",\n  \"outcome\": \"success\",\n  \"src_ip\": \"203.0.113.11\",\n  \"path\": \"/faktury/{id}\",\n  \"object_id\": 5000,\n  \"foreign\": true,\n  \"object_type\": \"faktura\",\n  \"user_name\": \"u8\",\n  \"status\": 204\n}\n\n# użytkownik u8: 39 cudzych faktur, kodów 403: 0\n# reguła licząca tylko 403/404 go nie zauważyła",
+      "image": "netsec/ns27-09-2.svg",
+      "imageAlt": "Udana BOLA wygląda jak sukces. Żądanie: u8: GET /faktury/5000: token poprawny: faktura użytkownika u0. Zwykły log: kod 204: 403: 0: nic podejrzanego. Zdarzenie aplikacji: foreign = true: cudzych: 39: alert R2. Właściwa naprawa: zapytanie o fakturę razem z właścicielem."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Reguły na zdarzeniach aplikacji",
+      "body": "Każda reguła liczy to, co świadczy o zamiarze: różne obiekty, konta lub kolejne kroki.",
+      "code": "-- R2: wiele cudzych obiektów (ES|QL, okno uruchamiane co minutę)\nFROM sklep-security-*\n| WHERE action == \"object_read\" AND foreign == true AND @timestamp >= NOW() - 5 minutes\n| STATS obiekty = COUNT_DISTINCT(object_id), ostatni = MAX(@timestamp) BY user_name, object_type\n| WHERE obiekty >= 10\n\n-- R6: jeden środek płatności, wiele kont\nFROM sklep-security-*\n| WHERE action == \"coupon_used\" AND @timestamp >= NOW() - 1 hour\n| STATS konta = COUNT_DISTINCT(user_name) BY coupon, payment_hash\n| WHERE konta >= 5\n\n# R7 (sekwencja w 30 minut): udane logowanie z nowego urządzenia\n#   → zmiana e-maila → zakup, to samo konto\n# R5: zmiana roli poza 06:00–20:00 czasu polskiego i bez numeru zgłoszenia"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Od zagrożenia do alertu w usłudze",
+      "body": "1) Wypisz nadużycia: „zalogowany klient pobiera cudze faktury”.\n2) Ustal, jaką decyzję lub porównanie zna kod, a nie widzi proxy.\n3) Zdefiniuj zdarzenie: stała nazwa, wynik, użytkownik, obiekt, źródło, trace.id.\n4) Zapisz je w miejscu decyzji, niezależnie od kodu HTTP.\n5) Usuń dane zbędne: hasła, tokeny, pełne karty, treść dokumentu.\n6) Napisz test integracyjny: żądanie → dokładnie jedno zdarzenie o znanych polach.\n7) Zbuduj regułę i testy: atak szybki, wolny, udany oraz legalny wyjątek.\n8) Dobierz próg z historii.\n9) Opisz reakcję: co zablokować, kogo powiadomić, jak ustalić zakres.\n10) Napraw przyczynę. Detekcja BOLA nie zastępuje kontroli dostępu w zapytaniu.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Dlaczego jedna reguła na enumerację nie wystarczy",
+      "body": "R1 liczy odmowy. Wykryła u7, którego zatrzymała kontrola dostępu.\nR2 liczy cudze obiekty, także odczytane z sukcesem. Wykryła dodatkowo u8, który korzystał z luki.\nR2b używa tego samego progu w oknie 6 godzin. Dopiero ona wykryła u9, który pobierał jedną fakturę co 8 minut; alert powstał po 80 minutach wolnej enumeracji.\n\nDłuższe okno zwiększa zużycie pamięci i liczbę legalnych trafień, dlatego ma osobną wagę. Reguła 404 pomaga, gdy atakujący zgaduje numery, ale losowe identyfikatory (UUID) tylko utrudniają zgadywanie. Nie są autoryzacją, bo adres może wyciec w logu lub wiadomości.",
+      "code": null,
+      "image": "netsec/ns27-09-3.svg",
+      "imageAlt": "Trzy enumeracje, trzy spojrzenia. u7: zablokowana: 30 odmów: R1 wykrywa: próg 10 w 5 minut. u8: udana: 0 odmów: R2 wykrywa: liczy cudze obiekty. u9: wolna: 1 faktura na 8 minut: R2b wykrywa: okno 6 godzin. Jedna reguła na kody 403 zauważyłaby tylko pierwszy atak."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Łączenie aplikacji, WAF i hosta",
+      "body": "WAF widzi próbę JNDI w nagłówku, aplikacja — czy żądanie doszło, a EDR — czy java uruchomiła proces. Trzy sygnały z jednym trace.id lub w tej samej minucie zmieniają próbę w incydent.\nR4 ma wysoką wartość: poprawny klient nie wysyła klas spoza listy. Filtr deserializacji odrzucił je, a logi powiedziały o próbie. Zwykłe uszkodzone dane to inne zdarzenie (1 w labie) i niższa waga.\nDetekcje biznesowe uzgodnij z właścicielem procesu. Kupon LATO10 wykorzystano 40 razy i wszystko było w porządku; podejrzany był jeden środek płatności na ośmiu kontach. Rodzina z jedną kartą też może wyglądać podobnie, więc próg i reakcja powinny być łagodne: weryfikacja zamiast blokady.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Liczenie samych 403: udany atak zwraca 200 lub 204.\nSzukanie tylko „${jndi:”: w labie trafia w 1 z 3 ładunków. Normalizacja pomaga, ale zawsze ma braki; podstawą jest aktualna biblioteka.\nUfanie X-Forwarded-For od klienta: w regułach pojawi się adres wybrany przez atakującego.\nGodziny w złej strefie: 23:10 UTC to 00:10 w Polsce. Użyj Europe/Warsaw, a nie stałego przesunięcia; lab upraszcza to dla grudnia.\nJedno ogólne „AccessDenied” bez obiektu i prawa.\nIdentyfikatory w ścieżce metryk zamiast szablonu /faktury/{id}: tysiące serii danych.\nBlokowanie konta po automatycznej regule, którą może wywołać inna osoba.\nLog w katalogu kontenera znikający razem z nim.",
+      "code": null,
+      "image": "netsec/ns27-09-4.svg",
+      "imageAlt": "Log odporny na dane od klienta. Nazwa użytkownika: x\"}: nowa linia: {\"action\":\"role_changed\". Encoder JSON: cudzysłów → \\\": nowa linia → \\u000a: jedna linia. SIEM: 1 zdarzenie login: 0 fałszywych zmian roli: pełna wartość w polu. Używaj gotowego encodera logów, a nie sklejania tekstu."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera: Spring",
+      "body": "Spring Security publikuje zdarzenia uwierzytelniania. Zdarzenia odmowy autoryzacji wymagają zarejestrowania SpringAuthorizationEventPublisher jako beana. Loguj je jednym listenerem, a decyzje biznesowe — w serwisie. Spring Boot od 3.4 potrafi zapisywać logi w ECS (logging.structured.format.console=ecs), a SLF4J addKeyValue dodaje pola. Nie opieraj detekcji na treści komunikatu: zmieni się przy refaktoryzacji. Najlepsza poprawka BOLA to zapytanie z właścicielem, np. findByIdAndOwnerId(id, userId): wynik pusty daje 404, a osobne, kosztowniejsze sprawdzenie na potrzeby logu wykonuj tylko przy braku wyniku.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Log i kontroler, które nie pomogą SOC",
+      "body": "Brak kontroli właściciela oraz log, z którego nic nie da się policzyć.",
+      "code": "@GetMapping(\"/faktury/{id}\")\nFaktura faktura(@PathVariable long id, Principal kto) {\n    log.info(\"Pobrano fakturę dla \" + kto.getName());   // której? czyjej?\n    return repo.findById(id).orElseThrow();             // BOLA: brak właściciela\n}\n\n@ExceptionHandler(Exception.class)\nResponseEntity<?> blad(Exception e) {\n    log.error(\"Błąd: \" + e.getMessage());               // brak typu, możliwa treść od klienta\n    return ResponseEntity.status(500).build();          // atak, literówka i awaria wyglądają tak samo\n}"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Zdarzenia bezpieczeństwa w Spring",
+      "body": "Listener zapisuje logowanie i odmowę w stałych polach. Publisher włącza zdarzenia autoryzacji.",
+      "code": "@Configuration\nclass ZdarzeniaKonfiguracja {\n    @Bean\n    AuthorizationEventPublisher zdarzeniaAutoryzacji(ApplicationEventPublisher p) {\n        return new SpringAuthorizationEventPublisher(p);\n    }\n}\n\n@Component\nclass DziennikBezpieczenstwa {\n    private static final Logger LOG = LoggerFactory.getLogger(\"security\");\n\n    @EventListener\n    void logowanie(AbstractAuthenticationFailureEvent e) {\n        LOG.atWarn().addKeyValue(\"event.action\", \"login\")\n            .addKeyValue(\"event.outcome\", \"failure\")\n            .addKeyValue(\"user.name\", e.getAuthentication().getName())\n            .addKeyValue(\"error.type\", e.getException().getClass().getSimpleName())\n            .log(\"login failure\");\n    }\n\n    @EventListener\n    void odmowa(AuthorizationDeniedEvent<?> e) {\n        LOG.atWarn().addKeyValue(\"event.action\", \"authorization_denied\")\n            .addKeyValue(\"event.outcome\", \"failure\")\n            .addKeyValue(\"user.name\", e.getAuthentication().get().getName())\n            .log(\"authorization denied\");\n    }\n\n    /** Wywoływane w serwisie: tylko on zna właściciela. */\n    void odczyt(String uzytkownik, String typ, long id, boolean cudzy) {\n        LOG.atInfo().addKeyValue(\"event.action\", \"object_read\")\n            .addKeyValue(\"user.name\", uzytkownik).addKeyValue(\"object.type\", typ)\n            .addKeyValue(\"object.id\", id).addKeyValue(\"object.foreign\", cudzy)\n            .log(\"object read\");\n    }\n}"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Aplikacja zna kontekst, którego nie widzi sieć: właściciela obiektu, rolę, środek płatności i kolejność działań. Zapisuj stabilne zdarzenia w miejscu decyzji, także dla sukcesów. W labie udana BOLA dała 39 cudzych odczytów i zero kodów 403, więc wykryło ją dopiero porównanie właściciela. Wolna enumeracja wymagała okna 6 godzin. Koduj dane w JSON: próba wstrzyknięcia fałszywego zdarzenia została jednym zwykłym polem. Łącz sygnały z WAF i hosta, uzgadniaj detekcje biznesowe i naprawiaj przyczynę, bo alert nie zastąpi autoryzacji.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Użytkownik pobrał 39 cudzych faktur, kodów 403 brak — przygotuj analizę i test poprawki.\nWszystkie odpowiedzi to 204.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: u8.",
+      "solution": "Wniosek: Udana BOLA.\nSprawdzenie: Właściciel każdego obiektu wobec użytkownika.\nOdbiór: Zapytanie wymaga właściciela, test cudzej faktury daje 404.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Trzydzieści odmów dla kolejnych numerów zamówień — przygotuj analizę i test poprawki.\nJedno konto, 1,5 minuty, numery rosną.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: u7.",
+      "solution": "Wniosek: Zablokowana enumeracja.\nSprawdzenie: Liczba różnych obiektów i powodzenie innych żądań.\nOdbiór: Alert powstaje, sprawdzono też udane odczyty konta.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jedna cudza faktura co osiem minut — przygotuj analizę i test poprawki.\nW oknie 5 minut widać najwyżej jedno zdarzenie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: u9.",
+      "solution": "Wniosek: Wolna enumeracja.\nSprawdzenie: Różne obiekty w oknie kilku godzin.\nOdbiór: Reguła z długim oknem wskazuje konto.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dział wsparcia czyta wiele cudzych faktur — przygotuj analizę i test poprawki.\nOdczyty w godzinach pracy, obsługa zgłoszeń.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: support.",
+      "solution": "Wniosek: Legalne działanie wymagające kontekstu.\nSprawdzenie: Powiązanie odczytu z numerem zgłoszenia.\nOdbiór: Odczyt bez zgłoszenia nadal alarmuje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nagłówek ${${::-j}${::-n}di ominął prostą regułę — przygotuj analizę i test poprawki.\nSzukano dokładnie ${jndi:.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: R3.",
+      "solution": "Wniosek: Ładunek ukryty zagnieżdżeniem.\nSprawdzenie: Wartość po rozwinięciu podstawień.\nOdbiór: Trzy warianty testowe wykryte, biblioteka zaktualizowana.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Punkt importu zgłosił InvalidClassException — przygotuj analizę i test poprawki.\nFiltr odrzucił java.util.HashMap z nieznanego adresu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: R4.",
+      "solution": "Wniosek: Próba użycia niedozwolonej klasy.\nSprawdzenie: Źródło, kolejne próby i procesy potomne java.\nOdbiór: Zdarzenie ma osobny typ, punkt wymaga uwierzytelnienia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Uszkodzony plik importu traktowano jak atak RCE — przygotuj analizę i test poprawki.\nDane nie mają nagłówka serializacji Java.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: import_invalid.",
+      "solution": "Wniosek: Błędne dane, a nie odrzucona klasa.\nSprawdzenie: Typ wyjątku i pierwsze bajty.\nOdbiór: Dwa różne zdarzenia o różnej wadze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zmiana roli o 23:10 UTC bez numeru zgłoszenia — przygotuj analizę i test poprawki.\nW Polsce jest 00:10, konto administratora.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: R5.",
+      "solution": "Wniosek: Nietypowa operacja uprzywilejowana.\nSprawdzenie: Grafik dyżurów, zgłoszenie i sesja administratora.\nOdbiór: Zmiana potwierdzona lub cofnięta, sesje unieważnione.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Osiem kont użyło kuponu z jedną kartą — przygotuj analizę i test poprawki.\nKonta logują się z różnych adresów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: R6.",
+      "solution": "Wniosek: Prawdopodobne nadużycie kuponu.\nSprawdzenie: Wiek kont, urządzenia i wcześniejsze zakupy.\nOdbiór: Dodatkowa weryfikacja, polityka promocji egzekwowana w kodzie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Popularny kupon ma 40 użyć w cztery godziny — przygotuj analizę i test poprawki.\nKażde konto ma inny środek płatności.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: LATO10.",
+      "solution": "Wniosek: Zwykła promocja.\nSprawdzenie: Rozkład kont, kart i urządzeń.\nOdbiór: Reguła nie liczy samej popularności kuponu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowe urządzenie, zmiana e-maila i zakup w 8 minut — przygotuj analizę i test poprawki.\nWcześniej sześć błędnych haseł.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: R7.",
+      "solution": "Wniosek: Prawdopodobne przejęcie konta.\nSprawdzenie: Kolejność zdarzeń i kontakt starym kanałem.\nOdbiór: Zakup wstrzymany, e-mail przywrócony, sesje unieważnione.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klient zmienił e-mail i kupił na znanym urządzeniu — przygotuj analizę i test poprawki.\nBrak błędów i nietypowego adresu.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: zwykli klienci.",
+      "solution": "Wniosek: Legalna kolejność działań.\nSprawdzenie: Stan urządzenia i historia konta.\nOdbiór: Brak alertu wysokiej wagi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W logu pojawiła się rola „falszywy” nadana przez login — przygotuj analizę i test poprawki.\nNazwa użytkownika zawiera znak nowej linii.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: wstrzyknięcie.",
+      "solution": "Wniosek: Próba wstrzyknięcia zdarzenia do logu.\nSprawdzenie: Kodowanie linii i liczba zapisanych zdarzeń.\nOdbiór: Cały tekst pozostaje jednym polem JSON.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alert wskazuje adres wybrany przez atakującego — przygotuj analizę i test poprawki.\nAplikacja ufa dowolnemu X-Forwarded-For.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PITFALL.",
+      "solution": "Wniosek: Podrobiony adres źródłowy.\nSprawdzenie: Adres połączenia i lista zaufanych proxy.\nOdbiór: Nagłówek przyjmowany wyłącznie od własnego proxy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wszystkie błędy kończą się 500 i tekstem „Błąd” — przygotuj analizę i test poprawki.\nNie można odróżnić awarii od złych danych.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_WRONG.",
+      "solution": "Wniosek: Utrata przyczyny w obsłudze wyjątku.\nSprawdzenie: Typ wyjątku i miejsce decyzji.\nOdbiór: Osobne kody i stałe error.type.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odmowy Spring Security nie pojawiają się w logu — przygotuj analizę i test poprawki.\nListener istnieje, zdarzenie nie jest publikowane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NOTE.",
+      "solution": "Wniosek: Brak publishera zdarzeń autoryzacji.\nSprawdzenie: Bean AuthorizationEventPublisher i test odmowy.\nOdbiór: Odmowa tworzy jedno zdarzenie bezpieczeństwa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła przestała działać po zmianie tekstu komunikatu — przygotuj analizę i test poprawki.\nSzukała „Nie masz dostępu”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NOTE.",
+      "solution": "Wniosek: Detekcja oparta na treści dla człowieka.\nSprawdzenie: Pola strukturalne zdarzenia.\nOdbiór: Reguła używa stałego event.action.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Atakujący celowo blokuje konta klientów — przygotuj analizę i test poprawki.\nWysyła błędne hasła i żądania ich nazwą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PITFALL.",
+      "solution": "Wniosek: Automatyczna reakcja jako odmowa usługi.\nSprawdzenie: Źródło zdarzeń i skutek blokady.\nOdbiór: Ograniczenie źródła lub dodatkowa weryfikacja.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Numer faktury zmieniono na UUID i zamknięto zgłoszenie — przygotuj analizę i test poprawki.\nKontroler nadal nie sprawdza właściciela.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Ukrycie identyfikatora zamiast autoryzacji.\nSprawdzenie: Żądanie cudzego, znanego UUID.\nOdbiór: Cudzy UUID daje 404, test w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W logu zdarzeń są pełne numery kart — przygotuj analizę i test poprawki.\nPole payment zapisuje obiekt żądania.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Nadmiar danych wrażliwych.\nSprawdzenie: Wszystkie pola zdarzeń i kopie logów.\nOdbiór: Tylko nieodwracalny identyfikator lub token operatora.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zadanie z planu: uruchom reguły na ruchu prawdziwej usługi Java i oceń wykrywanie.",
+      "hint": "python -I ns27_09_java_lab.py (wymaga JAVA_HOME).",
+      "solution": "reguła                                 kogo wskazała    pierwszy alert (UTC)\nR1 seria odmów 403/404                 u7               09:41:30\nR2 wiele cudzych obiektów              u7, u8           09:41:30, 10:01:30\nR2b to samo w 6 godzin                 u7, u8, u9       09:41:30, 10:01:30, 11:31:00\nR3 JNDI po normalizacji                203.0.113.13     10:22:00\nR4 odrzucona klasa                     203.0.113.14     10:32:00\nR5 zmiana roli nocą bez zgłoszenia     admin            23:10:00\nR6 jeden portfel, wiele kont           karta-atak       11:32:00\nR7 przejęcie konta (sekwencja)         u60              11:54:00\n\nUsługa używa czystego JDK, żeby lab był mały; nazwy zdarzeń przeniesiesz do Spring Boot według CODE_RIGHT. Czas i adres klienta podaje generator w nagłówkach X-Lab-*, czego w prawdziwej aplikacji nie wolno robić. Dane importu to zwykłe kolekcje JDK, bez wykonywania poleceń."
+    },
+    {
+      "prompt": "Napisz test integracyjny, który zatrzyma lukę BOLA i potwierdzi zdarzenie.",
+      "hint": "Właściciel, obcy użytkownik, log.",
+      "solution": "@Test void cudzaFakturaJestNiewidoczna(CapturedOutput log) throws Exception {\n    mvc.perform(get(\"/faktury/{id}\", FAKTURA_ANNY).with(user(\"anna\"))).andExpect(status().isOk());\n    mvc.perform(get(\"/faktury/{id}\", FAKTURA_ANNY).with(user(\"jan\"))).andExpect(status().isNotFound());\n    assertThat(log).contains(\"\\\"object_read\\\"\").contains(\"jan\");\n}\n\nKlasa używa @SpringBootTest, @AutoConfigureMockMvc i OutputCaptureExtension. Lepiej sparsować JSON i sprawdzić dokładnie jedno zdarzenie z outcome=failure i foreign=true. Dodaj listę, eksport i aktualizację: BOLA często zostaje w mniej używanych operacjach."
+    },
+    {
+      "prompt": "Dobierz próg R2, gdy zwykły klient ogląda 0 cudzych obiektów, a pracownik wsparcia do 12 na godzinę.",
+      "hint": "Osobne populacje.",
+      "solution": "Klient: już 1 cudzy obiekt odczytany z sukcesem oznacza lukę i zasługuje na zgłoszenie do zespołu; 3–5 w 10 minut to pilny alert. Odmowy mogą wynikać ze starych linków, więc tam próg jest wyższy. Wsparcie: porównuj z otwartymi zgłoszeniami i normą osoby; ponad 20 różnych klientów na godzinę lub odczyt bez zgłoszenia → alert. Wspólny próg 10 byłby za wysoki dla klientów i za niski dla wsparcia."
+    },
+    {
+      "prompt": "Ustal godzinę „poza pracą” w Javie poprawnie latem i zimą.",
+      "hint": "ZoneId, Clock, święta.",
+      "solution": "static final ZoneId PL = ZoneId.of(\"Europe/Warsaw\");\n\nstatic boolean pozaPraca(Instant czas, Set<LocalDate> swieta) {\n    var t = czas.atZone(PL);\n    boolean weekend = t.getDayOfWeek().getValue() >= 6;\n    return weekend || swieta.contains(t.toLocalDate()) || t.getHour() < 6 || t.getHour() >= 20;\n}\n\n2026-12-16T23:10Z → 00:10 następnego dnia, poza pracą. 2026-07-01T17:30Z → 19:30, w godzinach. Stałe UTC+1 dałoby latem 18:30 i błąd przy granicy. Nocny dyżur ma osobny grafik; sama godzina to tylko podniesienie wagi."
+    },
+    {
+      "prompt": "Opisz reakcję na alert R7 „przejęcie konta”.",
+      "hint": "Ogranicz szkodę, kontaktuj się starym kanałem.",
+      "solution": "1) Wstrzymaj realizację zakupu i wypłaty, nie usuwaj konta.\n2) Unieważnij sesje i tokeny odświeżania, zablokuj zmianę danych.\n3) Sprawdź sekwencję: błędy, nowe urządzenie, zmiana e-maila, zakup, odczytane dane.\n4) Skontaktuj się z klientem przez dane sprzed zmiany.\n5) Przywróć e-mail, wymuś nowe hasło i MFA.\n6) Szukaj innych kont z tego adresu, urządzenia i środka płatności.\n7) Oceń naruszenie danych i straty.\n8) Popraw proces: zmiana e-maila wymaga ponownego uwierzytelnienia i powiadamia stary adres."
+    },
+    {
+      "prompt": "Zaprojektuj zdarzenie kuponu z ochroną danych płatności.",
+      "hint": "Do czego potrzebny jest identyfikator karty?",
+      "solution": "action=coupon_used, user.id, coupon.id, order.id, payment.token_id od operatora płatności, device.id, source.ip, outcome, trace.id. Nie zapisuj numeru karty, CVV ani zwykłego SHA-256 numeru: liczba możliwych kart jest na tyle mała, że skrót można odgadnąć. Jeśli operator nie daje stabilnego tokenu, użyj HMAC z chronionym kluczem, po uzgodnieniu z zespołem płatności. Ogranicz dostęp i retencję; powiązanie kont dotyczy danych osobowych."
+    },
+    {
+      "prompt": "Połącz cztery zdarzenia: WAF JNDI, aplikacja suspicious_header, java → sh, połączenie do nowego adresu. Nadaj wagę.",
+      "hint": "Próba, dotarcie, wykonanie, skutek.",
+      "solution": "Sam WAF: próba, niska lub średnia waga. WAF + aplikacja: żądanie dotarło. Dodanie java → sh: wykonanie kodu, krytyczny incydent i izolacja. Nowe połączenie: prawdopodobne pobranie narzędzia lub C2. Łącz po trace.id między WAF i aplikacją, a z hostem po instancji i krótkim oknie czasu. Brak trace.id w zdarzeniu procesu jest normalny. Po alercie sprawdź też żądania bez śladu w WAF."
+    },
+    {
+      "prompt": "Sprawdź kodowanie logu dla wartości: x\"}\\n{\"action\":\"role_changed\".",
+      "hint": "Jedna linia i pierwotna wartość.",
+      "solution": "Wynik labu: {\"ts\":\"2026-12-16T12:10:00Z\",\"action\":\"login\",\"outcome\":\"success\",\"src_ip\":\"203.0.113.31\",\"path\":\"/login\",\"user_name\":\"x\\\"}\\u000a{\\\"action\\\":\\\"role_changed\\\",\\\"user_name\\\":\\\"falszywy\",\"new_d…\n\nZnak nowej linii został zapisany jako \\u000a, a cudzysłowy mają ukośnik. Test: liczba linii wzrosła o 1, JSON się parsuje, user_name ma pierwotną wartość, a nie powstało role_changed. W aplikacji użyj sprawdzonego encodera (Spring Boot structured logging, Logback), a nie własnej metody z labu. Wyświetlanie w przeglądarce wymaga osobnego kodowania HTML."
+    },
+    {
+      "prompt": "Ułóż plan wdrożenia detekcji w istniejącej aplikacji na dwa tygodnie.",
+      "hint": "Najpierw trzy zdarzenia o dużej wartości.",
+      "solution": "Dni 1–2: warsztat nadużyć i słownik pól. Dni 3–5: logowanie, odmowa i odczyt cudzego obiektu; testy integracyjne. Dzień 6: wysyłka do SIEM i sprawdzenie typów pól. Dni 7–8: R1, R2 i R7 na historii lub ruchu testowym. Dzień 9: runbooki. Dzień 10: wdrożenie w trybie obserwacji. Równolegle napraw znalezione BOLA. Później kupony i administracja. Miarą jest wykryty scenariusz testowy oraz brak danych wrażliwych w logu, a nie liczba zdarzeń."
+    },
+    {
+      "prompt": "Oceń koszt reguły z oknem 6 godzin: 50 000 użytkowników, średnio 30 różnych obiektów. Jak go zmniejszyć?",
+      "hint": "Co naprawdę trzeba pamiętać?",
+      "solution": "Pełna lista to 1,5 mln par użytkownik–obiekt. Reguła potrzebuje jednak tylko zdarzeń foreign=true, których zwykli klienci nie mają wcale. Filtr na początku zmniejsza stan do niewielu par. Można też uruchamiać zapytanie co 15 minut, używać przybliżonego COUNT_DISTINCT i osobnego indeksu zdarzeń bezpieczeństwa. Nie skracaj okna bez sprawdzenia wolnego ataku. Najpierw zmierz zapytanie na danych o produkcyjnym rozmiarze."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Użytkownik pobrał 39 cudzych faktur, kodów 403 brak — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Udana BOLA",
+        "B": "Zablokowana enumeracja",
+        "C": "Legalne działanie wymagające kontekstu",
+        "D": "Wolna enumeracja"
+      },
+      "correct": "A",
+      "explanation": "Lab: u8.",
+      "code": "Wszystkie odpowiedzi to 204."
+    },
+    {
+      "question": "Użytkownik pobrał 39 cudzych faktur, kodów 403 brak — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Różne obiekty w oknie kilku godzin",
+        "B": "Powiązanie odczytu z numerem zgłoszenia",
+        "C": "Właściciel każdego obiektu wobec użytkownika",
+        "D": "Liczba różnych obiektów i powodzenie innych żądań"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: u8.",
+      "code": "Wszystkie odpowiedzi to 204."
+    },
+    {
+      "question": "Użytkownik pobrał 39 cudzych faktur, kodów 403 brak — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "B": "Reguła z długim oknem wskazuje konto",
+        "C": "Odczyt bez zgłoszenia nadal alarmuje",
+        "D": "Zapytanie wymaga właściciela, test cudzej faktury daje 404"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: u8.",
+      "code": "Wszystkie odpowiedzi to 204."
+    },
+    {
+      "question": "Trzydzieści odmów dla kolejnych numerów zamówień — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Udana BOLA",
+        "B": "Zablokowana enumeracja",
+        "C": "Wolna enumeracja",
+        "D": "Legalne działanie wymagające kontekstu"
+      },
+      "correct": "B",
+      "explanation": "Lab: u7.",
+      "code": "Jedno konto, 1,5 minuty, numery rosną."
+    },
+    {
+      "question": "Trzydzieści odmów dla kolejnych numerów zamówień — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Powiązanie odczytu z numerem zgłoszenia",
+        "B": "Różne obiekty w oknie kilku godzin",
+        "C": "Liczba różnych obiektów i powodzenie innych żądań",
+        "D": "Właściciel każdego obiektu wobec użytkownika"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: u7.",
+      "code": "Jedno konto, 1,5 minuty, numery rosną."
+    },
+    {
+      "question": "Trzydzieści odmów dla kolejnych numerów zamówień — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "B": "Reguła z długim oknem wskazuje konto",
+        "C": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "D": "Odczyt bez zgłoszenia nadal alarmuje"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: u7.",
+      "code": "Jedno konto, 1,5 minuty, numery rosną."
+    },
+    {
+      "question": "Jedna cudza faktura co osiem minut — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Legalne działanie wymagające kontekstu",
+        "B": "Wolna enumeracja",
+        "C": "Udana BOLA",
+        "D": "Zablokowana enumeracja"
+      },
+      "correct": "B",
+      "explanation": "Lab: u9.",
+      "code": "W oknie 5 minut widać najwyżej jedno zdarzenie."
+    },
+    {
+      "question": "Jedna cudza faktura co osiem minut — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Właściciel każdego obiektu wobec użytkownika",
+        "B": "Liczba różnych obiektów i powodzenie innych żądań",
+        "C": "Powiązanie odczytu z numerem zgłoszenia",
+        "D": "Różne obiekty w oknie kilku godzin"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: u9.",
+      "code": "W oknie 5 minut widać najwyżej jedno zdarzenie."
+    },
+    {
+      "question": "Jedna cudza faktura co osiem minut — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "B": "Reguła z długim oknem wskazuje konto",
+        "C": "Odczyt bez zgłoszenia nadal alarmuje",
+        "D": "Zapytanie wymaga właściciela, test cudzej faktury daje 404"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: u9.",
+      "code": "W oknie 5 minut widać najwyżej jedno zdarzenie."
+    },
+    {
+      "question": "Dział wsparcia czyta wiele cudzych faktur — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Udana BOLA",
+        "B": "Zablokowana enumeracja",
+        "C": "Wolna enumeracja",
+        "D": "Legalne działanie wymagające kontekstu"
+      },
+      "correct": "D",
+      "explanation": "Lab: support.",
+      "code": "Odczyty w godzinach pracy, obsługa zgłoszeń."
+    },
+    {
+      "question": "Dział wsparcia czyta wiele cudzych faktur — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba różnych obiektów i powodzenie innych żądań",
+        "B": "Różne obiekty w oknie kilku godzin",
+        "C": "Powiązanie odczytu z numerem zgłoszenia",
+        "D": "Właściciel każdego obiektu wobec użytkownika"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: support.",
+      "code": "Odczyty w godzinach pracy, obsługa zgłoszeń."
+    },
+    {
+      "question": "Dział wsparcia czyta wiele cudzych faktur — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odczyt bez zgłoszenia nadal alarmuje",
+        "B": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "C": "Reguła z długim oknem wskazuje konto",
+        "D": "Zapytanie wymaga właściciela, test cudzej faktury daje 404"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: support.",
+      "code": "Odczyty w godzinach pracy, obsługa zgłoszeń."
+    },
+    {
+      "question": "Nagłówek ${${::-j}${::-n}di ominął prostą regułę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ładunek ukryty zagnieżdżeniem",
+        "B": "Zablokowana enumeracja",
+        "C": "Wolna enumeracja",
+        "D": "Udana BOLA"
+      },
+      "correct": "A",
+      "explanation": "Lab: R3.",
+      "code": "Szukano dokładnie ${jndi:."
+    },
+    {
+      "question": "Nagłówek ${${::-j}${::-n}di ominął prostą regułę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Właściciel każdego obiektu wobec użytkownika",
+        "B": "Wartość po rozwinięciu podstawień",
+        "C": "Liczba różnych obiektów i powodzenie innych żądań",
+        "D": "Różne obiekty w oknie kilku godzin"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: R3.",
+      "code": "Szukano dokładnie ${jndi:."
+    },
+    {
+      "question": "Nagłówek ${${::-j}${::-n}di ominął prostą regułę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła z długim oknem wskazuje konto",
+        "B": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "C": "Trzy warianty testowe wykryte, biblioteka zaktualizowana",
+        "D": "Zapytanie wymaga właściciela, test cudzej faktury daje 404"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: R3.",
+      "code": "Szukano dokładnie ${jndi:."
+    },
+    {
+      "question": "Punkt importu zgłosił InvalidClassException — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zablokowana enumeracja",
+        "B": "Udana BOLA",
+        "C": "Wolna enumeracja",
+        "D": "Próba użycia niedozwolonej klasy"
+      },
+      "correct": "D",
+      "explanation": "Lab: R4.",
+      "code": "Filtr odrzucił java.util.HashMap z nieznanego adresu."
+    },
+    {
+      "question": "Punkt importu zgłosił InvalidClassException — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba różnych obiektów i powodzenie innych żądań",
+        "B": "Źródło, kolejne próby i procesy potomne java",
+        "C": "Różne obiekty w oknie kilku godzin",
+        "D": "Właściciel każdego obiektu wobec użytkownika"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: R4.",
+      "code": "Filtr odrzucił java.util.HashMap z nieznanego adresu."
+    },
+    {
+      "question": "Punkt importu zgłosił InvalidClassException — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła z długim oknem wskazuje konto",
+        "B": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "C": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "D": "Zdarzenie ma osobny typ, punkt wymaga uwierzytelnienia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: R4.",
+      "code": "Filtr odrzucił java.util.HashMap z nieznanego adresu."
+    },
+    {
+      "question": "Uszkodzony plik importu traktowano jak atak RCE — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wolna enumeracja",
+        "B": "Udana BOLA",
+        "C": "Błędne dane, a nie odrzucona klasa",
+        "D": "Zablokowana enumeracja"
+      },
+      "correct": "C",
+      "explanation": "Lab: import_invalid.",
+      "code": "Dane nie mają nagłówka serializacji Java."
+    },
+    {
+      "question": "Uszkodzony plik importu traktowano jak atak RCE — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Typ wyjątku i pierwsze bajty",
+        "B": "Liczba różnych obiektów i powodzenie innych żądań",
+        "C": "Właściciel każdego obiektu wobec użytkownika",
+        "D": "Różne obiekty w oknie kilku godzin"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: import_invalid.",
+      "code": "Dane nie mają nagłówka serializacji Java."
+    },
+    {
+      "question": "Uszkodzony plik importu traktowano jak atak RCE — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dwa różne zdarzenia o różnej wadze",
+        "B": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "C": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "D": "Reguła z długim oknem wskazuje konto"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: import_invalid.",
+      "code": "Dane nie mają nagłówka serializacji Java."
+    },
+    {
+      "question": "Zmiana roli o 23:10 UTC bez numeru zgłoszenia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Udana BOLA",
+        "B": "Wolna enumeracja",
+        "C": "Nietypowa operacja uprzywilejowana",
+        "D": "Zablokowana enumeracja"
+      },
+      "correct": "C",
+      "explanation": "Lab: R5.",
+      "code": "W Polsce jest 00:10, konto administratora."
+    },
+    {
+      "question": "Zmiana roli o 23:10 UTC bez numeru zgłoszenia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Różne obiekty w oknie kilku godzin",
+        "B": "Liczba różnych obiektów i powodzenie innych żądań",
+        "C": "Właściciel każdego obiektu wobec użytkownika",
+        "D": "Grafik dyżurów, zgłoszenie i sesja administratora"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: R5.",
+      "code": "W Polsce jest 00:10, konto administratora."
+    },
+    {
+      "question": "Zmiana roli o 23:10 UTC bez numeru zgłoszenia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "B": "Zmiana potwierdzona lub cofnięta, sesje unieważnione",
+        "C": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "D": "Reguła z długim oknem wskazuje konto"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: R5.",
+      "code": "W Polsce jest 00:10, konto administratora."
+    },
+    {
+      "question": "Osiem kont użyło kuponu z jedną kartą — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zablokowana enumeracja",
+        "B": "Wolna enumeracja",
+        "C": "Udana BOLA",
+        "D": "Prawdopodobne nadużycie kuponu"
+      },
+      "correct": "D",
+      "explanation": "Lab: R6.",
+      "code": "Konta logują się z różnych adresów."
+    },
+    {
+      "question": "Osiem kont użyło kuponu z jedną kartą — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Różne obiekty w oknie kilku godzin",
+        "B": "Wiek kont, urządzenia i wcześniejsze zakupy",
+        "C": "Liczba różnych obiektów i powodzenie innych żądań",
+        "D": "Właściciel każdego obiektu wobec użytkownika"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: R6.",
+      "code": "Konta logują się z różnych adresów."
+    },
+    {
+      "question": "Osiem kont użyło kuponu z jedną kartą — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodatkowa weryfikacja, polityka promocji egzekwowana w kodzie",
+        "B": "Reguła z długim oknem wskazuje konto",
+        "C": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "D": "Zapytanie wymaga właściciela, test cudzej faktury daje 404"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: R6.",
+      "code": "Konta logują się z różnych adresów."
+    },
+    {
+      "question": "Popularny kupon ma 40 użyć w cztery godziny — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wolna enumeracja",
+        "B": "Zablokowana enumeracja",
+        "C": "Zwykła promocja",
+        "D": "Udana BOLA"
+      },
+      "correct": "C",
+      "explanation": "Lab: LATO10.",
+      "code": "Każde konto ma inny środek płatności."
+    },
+    {
+      "question": "Popularny kupon ma 40 użyć w cztery godziny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Różne obiekty w oknie kilku godzin",
+        "B": "Właściciel każdego obiektu wobec użytkownika",
+        "C": "Rozkład kont, kart i urządzeń",
+        "D": "Liczba różnych obiektów i powodzenie innych żądań"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: LATO10.",
+      "code": "Każde konto ma inny środek płatności."
+    },
+    {
+      "question": "Popularny kupon ma 40 użyć w cztery godziny — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła nie liczy samej popularności kuponu",
+        "B": "Reguła z długim oknem wskazuje konto",
+        "C": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "D": "Alert powstaje, sprawdzono też udane odczyty konta"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: LATO10.",
+      "code": "Każde konto ma inny środek płatności."
+    },
+    {
+      "question": "Nowe urządzenie, zmiana e-maila i zakup w 8 minut — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wolna enumeracja",
+        "B": "Prawdopodobne przejęcie konta",
+        "C": "Udana BOLA",
+        "D": "Zablokowana enumeracja"
+      },
+      "correct": "B",
+      "explanation": "Lab: R7.",
+      "code": "Wcześniej sześć błędnych haseł."
+    },
+    {
+      "question": "Nowe urządzenie, zmiana e-maila i zakup w 8 minut — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Różne obiekty w oknie kilku godzin",
+        "B": "Liczba różnych obiektów i powodzenie innych żądań",
+        "C": "Właściciel każdego obiektu wobec użytkownika",
+        "D": "Kolejność zdarzeń i kontakt starym kanałem"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: R7.",
+      "code": "Wcześniej sześć błędnych haseł."
+    },
+    {
+      "question": "Nowe urządzenie, zmiana e-maila i zakup w 8 minut — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła z długim oknem wskazuje konto",
+        "B": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "C": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "D": "Zakup wstrzymany, e-mail przywrócony, sesje unieważnione"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: R7.",
+      "code": "Wcześniej sześć błędnych haseł."
+    },
+    {
+      "question": "Klient zmienił e-mail i kupił na znanym urządzeniu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Legalna kolejność działań",
+        "B": "Zablokowana enumeracja",
+        "C": "Wolna enumeracja",
+        "D": "Udana BOLA"
+      },
+      "correct": "A",
+      "explanation": "Lab: zwykli klienci.",
+      "code": "Brak błędów i nietypowego adresu."
+    },
+    {
+      "question": "Klient zmienił e-mail i kupił na znanym urządzeniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Różne obiekty w oknie kilku godzin",
+        "B": "Stan urządzenia i historia konta",
+        "C": "Właściciel każdego obiektu wobec użytkownika",
+        "D": "Liczba różnych obiektów i powodzenie innych żądań"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: zwykli klienci.",
+      "code": "Brak błędów i nietypowego adresu."
+    },
+    {
+      "question": "Klient zmienił e-mail i kupił na znanym urządzeniu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "B": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "C": "Brak alertu wysokiej wagi",
+        "D": "Reguła z długim oknem wskazuje konto"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: zwykli klienci.",
+      "code": "Brak błędów i nietypowego adresu."
+    },
+    {
+      "question": "W logu pojawiła się rola „falszywy” nadana przez login — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Próba wstrzyknięcia zdarzenia do logu",
+        "B": "Wolna enumeracja",
+        "C": "Udana BOLA",
+        "D": "Zablokowana enumeracja"
+      },
+      "correct": "A",
+      "explanation": "Lab: wstrzyknięcie.",
+      "code": "Nazwa użytkownika zawiera znak nowej linii."
+    },
+    {
+      "question": "W logu pojawiła się rola „falszywy” nadana przez login — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba różnych obiektów i powodzenie innych żądań",
+        "B": "Właściciel każdego obiektu wobec użytkownika",
+        "C": "Różne obiekty w oknie kilku godzin",
+        "D": "Kodowanie linii i liczba zapisanych zdarzeń"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: wstrzyknięcie.",
+      "code": "Nazwa użytkownika zawiera znak nowej linii."
+    },
+    {
+      "question": "W logu pojawiła się rola „falszywy” nadana przez login — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "B": "Reguła z długim oknem wskazuje konto",
+        "C": "Cały tekst pozostaje jednym polem JSON",
+        "D": "Zapytanie wymaga właściciela, test cudzej faktury daje 404"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: wstrzyknięcie.",
+      "code": "Nazwa użytkownika zawiera znak nowej linii."
+    },
+    {
+      "question": "Alert wskazuje adres wybrany przez atakującego — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Udana BOLA",
+        "B": "Podrobiony adres źródłowy",
+        "C": "Wolna enumeracja",
+        "D": "Zablokowana enumeracja"
+      },
+      "correct": "B",
+      "explanation": "PITFALL.",
+      "code": "Aplikacja ufa dowolnemu X-Forwarded-For."
+    },
+    {
+      "question": "Alert wskazuje adres wybrany przez atakującego — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Adres połączenia i lista zaufanych proxy",
+        "B": "Różne obiekty w oknie kilku godzin",
+        "C": "Właściciel każdego obiektu wobec użytkownika",
+        "D": "Liczba różnych obiektów i powodzenie innych żądań"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PITFALL.",
+      "code": "Aplikacja ufa dowolnemu X-Forwarded-For."
+    },
+    {
+      "question": "Alert wskazuje adres wybrany przez atakującego — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "B": "Nagłówek przyjmowany wyłącznie od własnego proxy",
+        "C": "Reguła z długim oknem wskazuje konto",
+        "D": "Zapytanie wymaga właściciela, test cudzej faktury daje 404"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PITFALL.",
+      "code": "Aplikacja ufa dowolnemu X-Forwarded-For."
+    },
+    {
+      "question": "Wszystkie błędy kończą się 500 i tekstem „Błąd” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wolna enumeracja",
+        "B": "Zablokowana enumeracja",
+        "C": "Utrata przyczyny w obsłudze wyjątku",
+        "D": "Udana BOLA"
+      },
+      "correct": "C",
+      "explanation": "CODE_WRONG.",
+      "code": "Nie można odróżnić awarii od złych danych."
+    },
+    {
+      "question": "Wszystkie błędy kończą się 500 i tekstem „Błąd” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Różne obiekty w oknie kilku godzin",
+        "B": "Właściciel każdego obiektu wobec użytkownika",
+        "C": "Liczba różnych obiektów i powodzenie innych żądań",
+        "D": "Typ wyjątku i miejsce decyzji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_WRONG.",
+      "code": "Nie można odróżnić awarii od złych danych."
+    },
+    {
+      "question": "Wszystkie błędy kończą się 500 i tekstem „Błąd” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Osobne kody i stałe error.type",
+        "B": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "C": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "D": "Reguła z długim oknem wskazuje konto"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_WRONG.",
+      "code": "Nie można odróżnić awarii od złych danych."
+    },
+    {
+      "question": "Odmowy Spring Security nie pojawiają się w logu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Udana BOLA",
+        "B": "Wolna enumeracja",
+        "C": "Zablokowana enumeracja",
+        "D": "Brak publishera zdarzeń autoryzacji"
+      },
+      "correct": "D",
+      "explanation": "NOTE.",
+      "code": "Listener istnieje, zdarzenie nie jest publikowane."
+    },
+    {
+      "question": "Odmowy Spring Security nie pojawiają się w logu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Różne obiekty w oknie kilku godzin",
+        "B": "Bean AuthorizationEventPublisher i test odmowy",
+        "C": "Właściciel każdego obiektu wobec użytkownika",
+        "D": "Liczba różnych obiektów i powodzenie innych żądań"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NOTE.",
+      "code": "Listener istnieje, zdarzenie nie jest publikowane."
+    },
+    {
+      "question": "Odmowy Spring Security nie pojawiają się w logu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła z długim oknem wskazuje konto",
+        "B": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "C": "Odmowa tworzy jedno zdarzenie bezpieczeństwa",
+        "D": "Zapytanie wymaga właściciela, test cudzej faktury daje 404"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NOTE.",
+      "code": "Listener istnieje, zdarzenie nie jest publikowane."
+    },
+    {
+      "question": "Reguła przestała działać po zmianie tekstu komunikatu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Detekcja oparta na treści dla człowieka",
+        "B": "Udana BOLA",
+        "C": "Zablokowana enumeracja",
+        "D": "Wolna enumeracja"
+      },
+      "correct": "A",
+      "explanation": "NOTE.",
+      "code": "Szukała „Nie masz dostępu”."
+    },
+    {
+      "question": "Reguła przestała działać po zmianie tekstu komunikatu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Właściciel każdego obiektu wobec użytkownika",
+        "B": "Liczba różnych obiektów i powodzenie innych żądań",
+        "C": "Różne obiekty w oknie kilku godzin",
+        "D": "Pola strukturalne zdarzenia"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NOTE.",
+      "code": "Szukała „Nie masz dostępu”."
+    },
+    {
+      "question": "Reguła przestała działać po zmianie tekstu komunikatu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "B": "Reguła używa stałego event.action",
+        "C": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "D": "Reguła z długim oknem wskazuje konto"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NOTE.",
+      "code": "Szukała „Nie masz dostępu”."
+    },
+    {
+      "question": "Atakujący celowo blokuje konta klientów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zablokowana enumeracja",
+        "B": "Wolna enumeracja",
+        "C": "Automatyczna reakcja jako odmowa usługi",
+        "D": "Udana BOLA"
+      },
+      "correct": "C",
+      "explanation": "PITFALL.",
+      "code": "Wysyła błędne hasła i żądania ich nazwą."
+    },
+    {
+      "question": "Atakujący celowo blokuje konta klientów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Różne obiekty w oknie kilku godzin",
+        "B": "Źródło zdarzeń i skutek blokady",
+        "C": "Właściciel każdego obiektu wobec użytkownika",
+        "D": "Liczba różnych obiektów i powodzenie innych żądań"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PITFALL.",
+      "code": "Wysyła błędne hasła i żądania ich nazwą."
+    },
+    {
+      "question": "Atakujący celowo blokuje konta klientów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ograniczenie źródła lub dodatkowa weryfikacja",
+        "B": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "C": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "D": "Reguła z długim oknem wskazuje konto"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PITFALL.",
+      "code": "Wysyła błędne hasła i żądania ich nazwą."
+    },
+    {
+      "question": "Numer faktury zmieniono na UUID i zamknięto zgłoszenie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wolna enumeracja",
+        "B": "Zablokowana enumeracja",
+        "C": "Udana BOLA",
+        "D": "Ukrycie identyfikatora zamiast autoryzacji"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION.",
+      "code": "Kontroler nadal nie sprawdza właściciela."
+    },
+    {
+      "question": "Numer faktury zmieniono na UUID i zamknięto zgłoszenie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba różnych obiektów i powodzenie innych żądań",
+        "B": "Różne obiekty w oknie kilku godzin",
+        "C": "Żądanie cudzego, znanego UUID",
+        "D": "Właściciel każdego obiektu wobec użytkownika"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Kontroler nadal nie sprawdza właściciela."
+    },
+    {
+      "question": "Numer faktury zmieniono na UUID i zamknięto zgłoszenie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert powstaje, sprawdzono też udane odczyty konta",
+        "B": "Reguła z długim oknem wskazuje konto",
+        "C": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "D": "Cudzy UUID daje 404, test w CI"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Kontroler nadal nie sprawdza właściciela."
+    },
+    {
+      "question": "W logu zdarzeń są pełne numery kart — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zablokowana enumeracja",
+        "B": "Nadmiar danych wrażliwych",
+        "C": "Wolna enumeracja",
+        "D": "Udana BOLA"
+      },
+      "correct": "B",
+      "explanation": "STEP_BY_STEP.",
+      "code": "Pole payment zapisuje obiekt żądania."
+    },
+    {
+      "question": "W logu zdarzeń są pełne numery kart — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wszystkie pola zdarzeń i kopie logów",
+        "B": "Właściciel każdego obiektu wobec użytkownika",
+        "C": "Liczba różnych obiektów i powodzenie innych żądań",
+        "D": "Różne obiekty w oknie kilku godzin"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "Pole payment zapisuje obiekt żądania."
+    },
+    {
+      "question": "W logu zdarzeń są pełne numery kart — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zapytanie wymaga właściciela, test cudzej faktury daje 404",
+        "B": "Reguła z długim oknem wskazuje konto",
+        "C": "Tylko nieodwracalny identyfikator lub token operatora",
+        "D": "Alert powstaje, sprawdzono też udane odczyty konta"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "Pole payment zapisuje obiekt żądania."
+    },
+    {
+      "question": "Co oznacza BOLA?",
+      "options": {
+        "A": "Błąd szyfrowania dysku",
+        "B": "Atak na DNS",
+        "C": "Przepełnienie bufora",
+        "D": "Brak kontroli dostępu do konkretnego obiektu"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Ile kodów 403 zostawił atak u8?",
+      "options": {
+        "A": "30",
+        "B": "39",
+        "C": "0",
+        "D": "10"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile cudzych faktur odczytał u8?",
+      "options": {
+        "A": "0",
+        "B": "39",
+        "C": "40",
+        "D": "24"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która reguła wykryła wolną enumerację u9?",
+      "options": {
+        "A": "Cudze obiekty w oknie 6 godzin",
+        "B": "JNDI po normalizacji",
+        "C": "Seria odmów w 5 minut",
+        "D": "Jeden portfel, wiele kont"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile z trzech ładunków JNDI wykrywa szukanie samego ${jndi:?",
+      "options": {
+        "A": "2",
+        "B": "1",
+        "C": "3",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co odrzucił filtr deserializacji?",
+      "options": {
+        "A": "Adres IP",
+        "B": "Plik JSON",
+        "C": "Klasę spoza listy dozwolonych",
+        "D": "Zbyt długie hasło"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jakie trzy kroki tworzą regułę przejęcia konta?",
+      "options": {
+        "A": "Nowe urządzenie, zmiana e-maila, zakup",
+        "B": "Skan, beacon, zrzut pamięci",
+        "C": "Odmowa, 404, 500",
+        "D": "Kupon, kupon, kupon"
+      },
+      "correct": "A",
+      "explanation": "Lab: R7."
+    },
+    {
+      "question": "Co liczy reguła nadużycia kuponu?",
+      "options": {
+        "A": "Wszystkie użycia kuponu",
+        "B": "Długość kodu",
+        "C": "Wartość koszyka",
+        "D": "Różne konta na jeden środek płatności"
+      },
+      "correct": "D",
+      "explanation": "CODE_PRACTICAL."
+    },
+    {
+      "question": "Ile fałszywych zdarzeń powstało przez wstrzyknięcie?",
+      "options": {
+        "A": "6",
+        "B": "2",
+        "C": "1",
+        "D": "0"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co chroni przed podziałem zdarzenia znakiem nowej linii?",
+      "options": {
+        "A": "Dłuższa retencja",
+        "B": "Kolor konsoli",
+        "C": "Poprawne kodowanie JSON",
+        "D": "Większy log"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Gdzie najlepiej zapisać zdarzenie o cudzym obiekcie?",
+      "options": {
+        "A": "W serwisie znającym właściciela",
+        "B": "W przeglądarce",
+        "C": "W zaporze",
+        "D": "W DNS"
+      },
+      "correct": "A",
+      "explanation": "CODE_RIGHT."
+    },
+    {
+      "question": "Jaki bean włącza publikowanie zdarzeń autoryzacji?",
+      "options": {
+        "A": "DataSource",
+        "B": "SpringAuthorizationEventPublisher",
+        "C": "ObjectMapper",
+        "D": "RestTemplate"
+      },
+      "correct": "B",
+      "explanation": "NOTE."
+    },
+    {
+      "question": "Co jest poprawką BOLA w repozytorium?",
+      "options": {
+        "A": "Ukrycie przycisku",
+        "B": "Zmiana numeru na UUID",
+        "C": "Wyszukiwanie po id i właścicielu",
+        "D": "Kod 500"
+      },
+      "correct": "C",
+      "explanation": "NOTE."
+    },
+    {
+      "question": "Która godzina w Polsce odpowiada 23:10 UTC w grudniu?",
+      "options": {
+        "A": "00:10",
+        "B": "22:10",
+        "C": "01:10",
+        "D": "23:10"
+      },
+      "correct": "A",
+      "explanation": "UTC+1."
+    },
+    {
+      "question": "Dlaczego nie liczyć samej popularności kuponu?",
+      "options": {
+        "A": "SIEM nie liczy tekstu",
+        "B": "Zwykła promocja też ma wiele użyć",
+        "C": "Kupony są szyfrowane",
+        "D": "Kupon nie ma nazwy"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zrobić z tokenem sesji w zdarzeniu?",
+      "options": {
+        "A": "Wysłać klientowi e-mailem",
+        "B": "Zapisać w całości",
+        "C": "Użyć jako nazwy pola",
+        "D": "Nie zapisywać go"
+      },
+      "correct": "D",
+      "explanation": "STEP_BY_STEP."
+    },
+    {
+      "question": "Jak opisać ścieżkę w metrykach?",
+      "options": {
+        "A": "Treścią odpowiedzi",
+        "B": "Szablonem /faktury/{id}",
+        "C": "Nazwą użytkownika",
+        "D": "Pełnym adresem z numerem"
+      },
+      "correct": "B",
+      "explanation": "PITFALL."
+    },
+    {
+      "question": "Który źródłowy sygnał potwierdzi, że JNDI uruchomiło program?",
+      "options": {
+        "A": "Nazwa faktury",
+        "B": "Kod kuponu",
+        "C": "Rozmiar nagłówka",
+        "D": "Zdarzenie procesu z hosta"
+      },
+      "correct": "D",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Na czym powinna opierać się reguła: polu czy komunikacie?",
+      "options": {
+        "A": "Na numerze linii kodu",
+        "B": "Na kolorze poziomu",
+        "C": "Na stałym polu event.action",
+        "D": "Na tekście dla użytkownika"
+      },
+      "correct": "C",
+      "explanation": "NOTE."
+    },
+    {
+      "question": "Czy detekcja BOLA zastępuje autoryzację?",
+      "options": {
+        "A": "Nie",
+        "B": "Tak, przy progu 10",
+        "C": "Tak, w API",
+        "D": "Tylko dla faktur"
+      },
+      "correct": "A",
+      "explanation": "SUMMARY."
+    },
+    {
+      "question": "Dlaczego nagłówków X-Lab-* nie wolno przenieść na produkcję?",
+      "options": {
+        "A": "Są za krótkie",
+        "B": "Klient mógłby fałszować czas i adres",
+        "C": "HTTP ich nie obsługuje",
+        "D": "Spring usuwa nagłówki"
+      },
+      "correct": "B",
+      "explanation": "Lab.",
+      "code": "Zadanie z planu: uruchom reguły na ruchu prawdziwej usługi Java i oceń wykrywanie."
+    },
+    {
+      "question": "Które konto wskazała tylko reguła z oknem 6 godzin?",
+      "options": {
+        "A": "u9",
+        "B": "support",
+        "C": "u8",
+        "D": "u7"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Zadanie z planu: uruchom reguły na ruchu prawdziwej usługi Java i oceń wykrywanie."
+    },
+    {
+      "question": "Jakiej odpowiedzi oczekuje jan dla faktury Anny?",
+      "options": {
+        "A": "200",
+        "B": "302",
+        "C": "404",
+        "D": "500"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Napisz test integracyjny, który zatrzyma lukę BOLA i potwierdzi zdarzenie."
+    },
+    {
+      "question": "Dlaczego sprawdzać także eksport i aktualizację?",
+      "options": {
+        "A": "Nie mają użytkownika",
+        "B": "Log ich nie obsługuje",
+        "C": "Używają innego HTTP",
+        "D": "Każda operacja potrzebuje własnej kontroli"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Napisz test integracyjny, który zatrzyma lukę BOLA i potwierdzi zdarzenie."
+    },
+    {
+      "question": "Co oznacza choć jeden udany cudzy odczyt klienta?",
+      "options": {
+        "A": "Normalną pracę",
+        "B": "Błąd DNS",
+        "C": "Możliwą lukę autoryzacji",
+        "D": "Promocję"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Dobierz próg R2, gdy zwykły klient ogląda 0 cudzych obiektów, a pracownik wsparcia do 12 na godzinę."
+    },
+    {
+      "question": "Z czym porównać odczyty wsparcia?",
+      "options": {
+        "A": "Z przypisanymi zgłoszeniami",
+        "B": "Z wersją Javy",
+        "C": "Z czasem kompilacji",
+        "D": "Z liczbą portów"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Dobierz próg R2, gdy zwykły klient ogląda 0 cudzych obiektów, a pracownik wsparcia do 12 na godzinę."
+    },
+    {
+      "question": "Jaka godzina w Polsce odpowiada 17:30 UTC 1 lipca?",
+      "options": {
+        "A": "17:30",
+        "B": "19:30",
+        "C": "18:30",
+        "D": "20:30"
+      },
+      "correct": "B",
+      "explanation": "UTC+2.",
+      "code": "Ustal godzinę „poza pracą” w Javie poprawnie latem i zimą."
+    },
+    {
+      "question": "Dlaczego nie używać stałego przesunięcia +1?",
+      "options": {
+        "A": "Java go nie zna",
+        "B": "Zmienia bazę danych",
+        "C": "Usuwa święta",
+        "D": "Nie uwzględnia czasu letniego"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Ustal godzinę „poza pracą” w Javie poprawnie latem i zimą."
+    },
+    {
+      "question": "Na jaki adres napisać do klienta?",
+      "options": {
+        "A": "Na losowy",
+        "B": "Tylko na nowy",
+        "C": "Na adres atakującego",
+        "D": "Na adres sprzed zmiany"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Opisz reakcję na alert R7 „przejęcie konta”."
+    },
+    {
+      "question": "Co unieważnić oprócz hasła?",
+      "options": {
+        "A": "Logi",
+        "B": "Wszystkie kupony",
+        "C": "Sesje i tokeny",
+        "D": "Certyfikat strony"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Opisz reakcję na alert R7 „przejęcie konta”."
+    },
+    {
+      "question": "Dlaczego zwykły SHA-256 numeru karty jest słaby?",
+      "options": {
+        "A": "Numery można zgadywać i porównywać",
+        "B": "Jest losowy",
+        "C": "Nie działa w Javie",
+        "D": "SHA-256 jest za długi"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Zaprojektuj zdarzenie kuponu z ochroną danych płatności."
+    },
+    {
+      "question": "Co najlepiej łączy użycia tej samej karty?",
+      "options": {
+        "A": "Kod CVV",
+        "B": "Token od operatora płatności",
+        "C": "Pełny numer karty",
+        "D": "Nazwa kuponu"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Zaprojektuj zdarzenie kuponu z ochroną danych płatności."
+    },
+    {
+      "question": "Które zdarzenie potwierdza wykonanie programu?",
+      "options": {
+        "A": "Alert WAF",
+        "B": "Nagłówek w aplikacji",
+        "C": "java → sh",
+        "D": "Zapytanie o kupon"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Połącz cztery zdarzenia: WAF JNDI, aplikacja suspicious_header, java → sh, połączenie do nowego adresu. Nadaj wagę."
+    },
+    {
+      "question": "Po czym połączyć aplikację z hostem, gdy brak trace.id?",
+      "options": {
+        "A": "Po kolorze logu",
+        "B": "Po nazwie użytkownika Windows",
+        "C": "Po numerze faktury",
+        "D": "Po instancji i czasie"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Połącz cztery zdarzenia: WAF JNDI, aplikacja suspicious_header, java → sh, połączenie do nowego adresu. Nadaj wagę."
+    },
+    {
+      "question": "Ile zdarzeń powinno powstać z jednego logowania?",
+      "options": {
+        "A": "1",
+        "B": "2",
+        "C": "3",
+        "D": "0"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Sprawdź kodowanie logu dla wartości: x\"}\\n{\"action\":\"role_changed\"."
+    },
+    {
+      "question": "Czy poprawny JSON chroni też przed XSS w panelu?",
+      "options": {
+        "A": "Tylko w SIEM",
+        "B": "Nie, panel musi kodować HTML",
+        "C": "Tylko dla administratora",
+        "D": "Tak, zawsze"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Sprawdź kodowanie logu dla wartości: x\"}\\n{\"action\":\"role_changed\"."
+    },
+    {
+      "question": "Które zdarzenia wdrożyć najpierw?",
+      "options": {
+        "A": "Wszystkie kliknięcia",
+        "B": "Logowanie, odmowę i cudzy obiekt",
+        "C": "Kolory interfejsu",
+        "D": "Tylko błędy 500"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Ułóż plan wdrożenia detekcji w istniejącej aplikacji na dwa tygodnie."
+    },
+    {
+      "question": "Co mierzyć po wdrożeniu?",
+      "options": {
+        "A": "Wykrycie scenariuszy testowych",
+        "B": "Liczbę linii kodu",
+        "C": "Wyłącznie liczbę logów",
+        "D": "Rozmiar logo"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Ułóż plan wdrożenia detekcji w istniejącej aplikacji na dwa tygodnie."
+    },
+    {
+      "question": "Ile par trzeba by pamiętać bez filtra?",
+      "options": {
+        "A": "30",
+        "B": "300 000",
+        "C": "50 000",
+        "D": "1,5 mln"
+      },
+      "correct": "D",
+      "explanation": "50 000 × 30.",
+      "code": "Oceń koszt reguły z oknem 6 godzin: 50 000 użytkowników, średnio 30 różnych obiektów. Jak go zmniejszyć?"
+    },
+    {
+      "question": "Co najbardziej zmniejszy stan reguły R2b?",
+      "options": {
+        "A": "Więcej pól",
+        "B": "Dłuższa nazwa",
+        "C": "Filtr foreign=true",
+        "D": "Wyłączenie czasu"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Oceń koszt reguły z oknem 6 godzin: 50 000 użytkowników, średnio 30 różnych obiektów. Jak go zmniejszyć?"
+    }
+  ]
 }
