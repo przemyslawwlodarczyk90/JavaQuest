@@ -26,7 +26,7 @@ ATTACK = [
 PHASES = ["Initial Access (AiTM, ważne konto)", "Persistence (nowa metoda MFA)", "Persistence (zgoda OAuth)",
           "Discovery (przegląd zasobów)", "Collection / Exfiltration (eksport)", "Privilege Escalation (próba)",
           "Credential Access (sekrety w chmurze)", "Persistence (klucz dostępu w chmurze)",
-          "Stealth (użycie tokenu z innego miejsca)", "Detection (zgłoszenie)"]
+          "Lateral Movement (użycie tokenu z innego miejsca)", "Detection (zgłoszenie)"]
 
 BENIGN = [
     {"t": "2026-11-22T08:00", "src": "IdP", "event": "logowanie udane", "user": "user09", "ip": "198.51.100.10", "session": "s-9", "detail": "MFA push zatwierdzone"},
