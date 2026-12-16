@@ -42,7 +42,7 @@ class Firma:
             sh(f"ip -n inet addr add {ip}/32 dev lo; ip -n gw route add {ip}/32 via 10.99.0.2")
         with open("/tmp/dnsmasq.conf", "w") as f:
             f.write("interface=eth0\nbind-interfaces\nno-resolv\nno-hosts\nuser=root\npid-file=\nlog-queries\nlog-facility=/tmp/dnsmasq.log\ndhcp-range=10.28.1.100,10.28.1.199,1h\ndhcp-option=3,10.28.1.1\ndhcp-option=6,10.28.1.1\ndomain=firma.example\nlocal=/example/\n")
-            f.writelines(f"address=/{d}/{ip}\n" for d, ip in dns.items())
+            f.writelines(f"address=/{d}/{ip}\nhost-record={d},{ip}\n" for d, ip in dns.items())   # host-record: puste AAAA zamiast NXDOMAIN
             f.writelines(f"dhcp-host={m},10.28.1.{100 + i},{n}\n" for i, (n, m) in enumerate(hosty.items(), 1))
         with open("/tmp/udhcpc.sh", "w") as f:
             f.write('#!/bin/sh\n[ "$1" = bound ] || exit 0\nip addr add $ip/24 dev $interface\nip route add default via $router\n')
