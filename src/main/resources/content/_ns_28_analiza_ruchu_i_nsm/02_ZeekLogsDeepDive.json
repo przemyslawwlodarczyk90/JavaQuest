@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Dziennik sieci zamiast milionów pakietów",
+      "body": "Zeek czyta ruch i zapisuje, co się wydarzyło: kto się połączył, o jaką nazwę zapytał, jakie żądanie wysłał i jak skończyło się połączenie. W labie tydzień pracy 24 laptopów i trzech serwerów to 246 131 pakietów, a conn.log ma 7 272 wierszy. Masz znaleźć trzy rzeczy: długie połączenie, rzadką domenę i nietypowo duży transfer. Ruch jest syntetyczny, a duże transfery zapisano bez treści. Proste sortowanie wskazuje najpierw legalną replikację bazy i nocną kopię, dlatego do każdej liczby dodasz pytanie: ilu hostów to dotyczy i od kiedy?",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Najważniejsze logi i pola",
+      "body": "conn.log — jeden wiersz na połączenie: adresy, porty, duration, orig_bytes, resp_bytes, conn_state, history.\ndns.log — pytania, odpowiedzi i kody błędów.\nhttp.log — metody, hosty, ścieżki i User-Agent dla nieszyfrowanego HTTP.\nssl.log — wersja TLS, SNI (server_name) i wynik uzgodnienia.\nx509.log — certyfikaty, jeśli są widoczne.\nfiles.log — pliki rozpoznane w ruchu, ich typ i skróty.\nnotice.log — zdarzenia, które skrypt uznał za warte uwagi.\nweird.log — nietypowe zachowania protokołów.\n\norig to strona, która rozpoczęła połączenie, resp — strona odpowiadająca. uid łączy wpisy o tym samym połączeniu w różnych logach. Zeek opisuje ruch; sam z siebie nie mówi, czy coś jest atakiem.",
+      "code": null,
+      "image": "netsec/ns28-02-1.svg",
+      "imageAlt": "uid łączy wpisy jednego połączenia. conn.log: kto, z kim, jak długo: bajty w obu kierunkach: stan i history. ssl.log: to samo uid: SNI i wersja TLS: certyfikat, gdy widoczny. dns.log: inne uid: łącz po adresie i czasie: nazwa przed połączeniem. Do połączenia z Suricatą użyj Community ID."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Dziennik portiera",
+      "body": "Kamera nagrywa wszystko, ale szukanie w nagraniu trwa długo. Portier zapisuje: kto wszedł, do kogo, o której, z jak dużą paczką i jak wyszedł. Numer przepustki łączy wpis z windą i parkingiem. Z dziennika łatwo znaleźć osobę, która siedziała 31 godzin, albo wyniosła 400 kilogramów w nocy. Portier zapisze jednak pełny czas wizyty dopiero wtedy, gdy gość wyjdzie. To ważne: tak samo działa wpis w conn.log.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Połączenia dłuższe niż 4 godziny",
+      "body": "cel            nazwa (SNI)              połączeń  hostów    najdłuższe\n10.28.3.12     (wewnętrzny)                 1       1   158,4 h\n198.51.100.44  panel-wsparcia.example       1       1    31,0 h\n192.0.2.60     komunikator.example        120      24     9,0 h\n\nRazem 122 wpisy. Najdłuższy to replikacja bazy do 10.28.3.12. Komunikator daje 120 długich połączeń, lecz używają go wszystkie 24 laptopy. Wyróżnia się panel-wsparcia.example: jeden host, jeden adres, 31 godzin, także nocą. Ten laptop niedługo później próbował połączyć się z portem 445 na 45 adresach.",
+      "code": null,
+      "image": "netsec/ns28-02-2.svg",
+      "imageAlt": "Długie połączenia: co je odróżnia?. Replikacja bazy: 158,4 h: adres wewnętrzny: znany właściciel. Komunikator: do 9 h: 24 laptopy: godziny pracy. Nieznany panel: 31 h: jeden laptop: także w nocy. Sam czas trwania wskazałby najpierw replikację bazy."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "zeek-cut i sortowanie",
+      "body": "Domyślny format to kolumny rozdzielone tabulatorem. zeek-cut wybiera pola po nazwie, więc kolejność kolumn nie ma znaczenia.",
+      "code": "# analiza pliku; logi powstają w bieżącym katalogu\nzeek -C -r tydzien.pcap local\n\n# cztery najdłuższe połączenia\nzeek-cut -u ts id.orig_h id.resp_h id.resp_p duration orig_bytes \\\n  < conn.log | sort -t$'\\t' -k5 -rn | head -4\n\n12-07 00:10  10.28.2.12  10.28.3.12     5432   570229 s  1425700 B\n12-08 13:12  10.28.2.107 198.51.100.44  443    111610 s   231930 B\n12-08 08:06  10.28.2.110 192.0.2.60     443     32401 s    17279 B\n12-07 08:06  10.28.2.116 192.0.2.60     443     32401 s    15073 B\n\n# -C pomija sumy kontrolne; użyj, gdy pcap zebrano na hoście z offloadem"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Rzadkie domeny w jq",
+      "body": "Format JSON włącza LogAscii::use_json=T. Liczymy hosty i dni, a nie same zapytania.",
+      "code": "zeek -C -r tydzien.pcap LogAscii::use_json=T local\n\njq -s -r '\n  map(select(.query))\n  | group_by(.query)[]\n  | {q: .[0].query,\n     n: length,\n     hosty: (map(.\"id.orig_h\") | unique | length),\n     dni: (map(.ts / 86400 | floor) | unique | length)}\n  | select(.hosty == 1 and .dni > 1)\n  | [.q, .n, .dni] | @tsv' dns.log\n\n# wynik labu: 59 nazw, 18 używa jeden host, 2 z nich wracają:\n#   kx7-sync.example    lap-12     15 zapytań, 5 dni\n#   kopie.example       srv-kopie  7 zapytań, 7 dni"
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Przegląd tygodnia logów",
+      "body": "1) Sprawdź kompletność: capture_loss.log, przerwy w czasie i liczbę wpisów na dzień.\n2) Wypisz najdłuższe połączenia. Dodaj SNI i liczbę hostów łączących się z danym celem.\n3) Policz domeny widziane u jednego hosta. Osobno te, które wracają przez kilka dni.\n4) Zsumuj orig_bytes do adresów zewnętrznych na parę host–cel. Dodaj godzinę i liczbę dni.\n5) Pogrupuj stany S0 i REJ po źródle i porcie: to pokaże skanowanie.\n6) Dla podejrzanego wpisu weź uid i obejrzyj inne logi tego połączenia.\n7) Obejrzyj wszystkie działania hosta godzinę przed i po zdarzeniu.\n8) Sprawdź właściciela i legalne wyjaśnienie.\n9) Zapisz wynik, zakres danych i zapytanie. Powtarzalne pytanie zamień w detekcję.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "conn_state i history",
+      "body": "SF — połączenie otwarto i zamknięto prawidłowo: 7 214 wpisów.\nS0 — był SYN, nie było odpowiedzi: 40.\nREJ — próba odrzucona: 5.\nS1 — otwarte, bez widocznego zamknięcia: 2.\nOTH — Zeek nie widział początku: 11.\nRSTO, RSTR — przerwane przez stronę rozpoczynającą lub odpowiadającą.\n\nhistory zapisuje kolejność zdarzeń. Wielka litera dotyczy strony rozpoczynającej, mała — odpowiadającej: S to SYN, h to SYN-ACK, A to ACK, D to dane, F to FIN, R to RST, G to luka w danych. „ShADadGgFf” oznacza zwykłą sesję, w której zabrakło części treści. W labie to skutek celowego obcięcia pakietów.",
+      "code": null,
+      "image": "netsec/ns28-02-3.svg",
+      "imageAlt": "Trzy częste stany połączeń. SF: SYN → SYN-ACK → dane: zamknięcie FIN: zwykła sesja. S0: SYN bez odpowiedzi: 40 wpisów w labie: skan lub filtrowanie. REJ: SYN → RST: 5 wpisów w labie: port zamknięty. Laptop lap-07 próbował portu 445 na 45 hostach."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Duże transfery na zewnątrz",
+      "body": "host       nazwa                       wysłano   dni   początek\nsrv-kopie  kopie.example              2097,1 MB    7   pn 01:00\nlap-19     wymiana-plikow.example      420,0 MB    1   czw 02:39\nlap-07     panel-wsparcia.example        0,2 MB    1   wt 13:12\n\nNajwięcej wysyła serwer kopii, ale robi to co noc o 01:00 do tego samego celu. lap-19 jednorazowo wysłał 420 MB o 02:39 do adresu, którego nikt inny nie używa. Mediana wysyłki w jednym połączeniu TLS to 1,8 kB. Porównuj hosta z jego własną historią i z podobnymi hostami; jeden próg dla laptopa i serwera kopii nie ma sensu. Nazwa „wymiana plików” może też oznaczać zleconą wysyłkę, więc potrzebna jest rozmowa z właścicielem i dane z laptopa.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki Zeeka",
+      "body": "conn.log zapisuje połączenie po zakończeniu. Trwający tunel może być jeszcze niewidoczny; do kontroli na żywo służy skrypt odpytujący aktywne połączenia.\nts to początek, a wpis trafia do pliku z czasu zakończenia. Szukaj w logach kilku dni.\nLimit bezczynności: ogólny dla TCP to 5 minut. W labie sesja na porcie 9000 z ciszą co 10 minut dała 13 wpisów zamiast jednego. Takie samo SSH dało 1 wpis, bo Zeek rozpoznał protokół i stosuje limit 1 godziny.\nAdresy lokalne: domyślna lista Zeeka obejmuje też adresy dokumentacyjne, dlatego reguła labu najpierw milczała.\nPuste pole service: protokół nierozpoznany, a nie bezpieczny.\ncapture_loss: w labie 591 wpisów o brakach, bo obcięliśmy treść. W firmie oznaczałoby to przeciążony sensor.",
+      "code": null,
+      "image": "netsec/ns28-02-4.svg",
+      "imageAlt": "Kiedy powstaje wpis?. Połączenie trwa: brak wpisu w conn.log: sprawdzaj aktywne sesje: skrypt z odpytywaniem. Cisza ponad 5 minut: ogólny limit TCP: 13 wpisów zamiast 1: SSH ma limit 1 h. Koniec połączenia: wpis z czasem początku: szukaj w pliku z dnia: zakończenia. Brak wpisu nie dowodzi braku połączenia."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Długie połączenia są normalne dla puli JDBC, WebSocketów, gRPC, Kafki i replikacji. Zanim SOC uzna je za tunel, musi wiedzieć, że istnieją. Opisz w dokumentacji usługi: cele, porty, oczekiwany czas i rytm heartbeat. Gdy heartbeat jest rzadszy niż limit zapory, NAT lub sensora, połączenie może zostać zerwane albo podzielone w logach. Twoja aplikacja nie zobaczy uid Zeeka. Do połączenia danych użyj Community ID albo adresów, portów i czasu. Jeśli usługa wysyła duże pliki, niech robi to z osobnego konta i do stałej nazwy, wtedy profil ruchu jest czytelny.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Pytania, które wskazują niewłaściwy host",
+      "body": "Sam ranking nie zna kontekstu.",
+      "code": "# „najdłuższe = tunel”\nsort po duration | head -1\n#   → replikacja bazy 10.28.2.12 → 10.28.3.12\n\n# „najwięcej wysłanych bajtów = wyciek”\nsort po orig_bytes | head -1\n#   → srv-kopie, zwykła kopia nocna\n\n# „domena u jednego hosta = złośliwa”\nhosty == 1\n#   → 18 nazw, w tym 14 zwykłych jednorazowych wizyt\n\n# „brak wpisu w conn.log = brak połączenia”\n#   połączenie może nadal trwać"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Własny skrypt: długie i rzadkie",
+      "body": "Skrypt łączy czas połączenia z liczbą klientów danego adresu. Na danych labu zgłasza dokładnie jeden przypadek.",
+      "code": "@load base/frameworks/notice\nmodule Lab;\nexport {\n    redef enum Notice::Type += { Dlugie_Polaczenie };\n    const prog: interval = 12hr &redef;\n}\nredef Site::private_address_space_is_local = F;\nredef Site::local_nets += { 10.0.0.0/8 };\nglobal klienci: table[addr] of set[addr];\n\nevent new_connection(c: connection)\n    {\n    local r = c$id$resp_h;\n    if ( Site::is_local_addr(r) ) return;\n    if ( r !in klienci ) klienci[r] = set();\n    add klienci[r][c$id$orig_h];\n    }\n\nevent connection_state_remove(c: connection)\n    {\n    local r = c$id$resp_h;\n    if ( c$duration < prog || Site::is_local_addr(r) || |klienci[r]| != 1 )\n        return;\n    NOTICE([$note=Dlugie_Polaczenie, $conn=c,\n            $msg=fmt(\"%s -> %s trwa %.1f h\", c$id$orig_h, r, c$duration / 1hr)]);\n    }\n\n# notice.log:\n# 10.28.2.107 -> 198.51.100.44 trwa 31.0 h, jedyny klient tego adresu\n# wersja produkcyjna: ogranicz czas życia tabeli (&create_expire)"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Zeek zamienia pakiety w logi, które łączy uid. conn.log mówi o czasie, ilości i przebiegu połączenia, dns.log i ssl.log dodają nazwy. Ranking jest dopiero początkiem: najdłuższe połączenie i największy transfer w labie były legalne. Przypadki do sprawdzenia wskazały liczba hostów, powtarzalność i pora: tunel 31 h z lap-07, domena kx7-sync.example z lap-12 przez 5 dni i 420 MB z lap-19 w nocy. Pamiętaj, że wpis powstaje po zamknięciu połączenia, a limity bezczynności mogą podzielić jedną sesję na wiele.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Najdłuższe połączenie trwa 158 godzin — przygotuj analizę i test poprawki.\nSerwer bazy łączy się z 10.28.3.12 na porcie 5432.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: srv-baza.",
+      "solution": "Wniosek: Prawdopodobna replikacja.\nSprawdzenie: Konfiguracja bazy i właściciel drugiego adresu.\nOdbiór: Para hostów opisana jako oczekiwana.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jeden laptop utrzymuje połączenie przez 31 godzin — przygotuj analizę i test poprawki.\nNikt inny nie łączy się z tym adresem.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: lap-07.",
+      "solution": "Wniosek: Możliwy tunel lub zdalne wsparcie.\nSprawdzenie: SNI, proces na laptopie i zgoda na narzędzie.\nOdbiór: Nieznane narzędzie zatrzymane, host sprawdzony.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Laptop wysłał SYN do 45 hostów na port 445 — przygotuj analizę i test poprawki.\nWiększość wpisów ma S0, pięć REJ.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: skan.",
+      "solution": "Wniosek: Skan sieci wewnętrznej.\nSprawdzenie: Pogrupowane conn_state i oś czasu.\nOdbiór: Host odizolowany, udziały sprawdzone.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Domena występuje u jednego hosta przez pięć dni — przygotuj analizę i test poprawki.\nTrzy zapytania dziennie w stałych porach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: kx7-sync.example.",
+      "solution": "Wniosek: Powtarzalny kontakt z rzadkim celem.\nSprawdzenie: ssl.log, wiek domeny i proces.\nOdbiór: Ustalony program lub potwierdzony incydent.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "14 domen wystąpiło raz u jednej osoby — przygotuj analizę i test poprawki.\nNie wracają w kolejnych dniach.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: jednorazowe domeny.",
+      "solution": "Wniosek: Zwykły długi ogon przeglądania.\nSprawdzenie: Powtarzalność i dalsze działania hosta.\nOdbiór: Nie tworzą osobnych alertów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serwer kopii wysłał ponad 2 GB — przygotuj analizę i test poprawki.\nSiedem razy o 01:00 do jednej nazwy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: srv-kopie.",
+      "solution": "Wniosek: Legalna kopia nocna.\nSprawdzenie: Harmonogram i odbiorca kopii.\nOdbiór: Profil serwera obejmuje tę wysyłkę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Laptop wysłał 420 MB o 02:39 — przygotuj analizę i test poprawki.\nAdres jest nowy i używa go jeden host.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: lap-19.",
+      "solution": "Wniosek: Możliwa eksfiltracja.\nSprawdzenie: Pliki odczytane na hoście i zgoda na wysyłkę.\nOdbiór: Zachowane dowody i ustalony zakres danych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jedna sesja TCP ma 13 wpisów conn.log — przygotuj analizę i test poprawki.\nHeartbeat wysyłany jest co 10 minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: port 9000.",
+      "solution": "Wniosek: Podział przez limit bezczynności.\nSprawdzenie: Te same adresy i porty oraz stany S1, OTH, SF.\nOdbiór: Analiza scala wpisy po czwórce adresów i portów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sesja SSH z tą samą ciszą ma jeden wpis — przygotuj analizę i test poprawki.\nZeek rozpoznał protokół.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: SSH.",
+      "solution": "Wniosek: Dłuższy limit dla SSH.\nSprawdzenie: Skrypty bazowe i pole service.\nOdbiór: Różnica udokumentowana.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W conn.log nie ma połączenia, które pokazuje netstat — przygotuj analizę i test poprawki.\nTrwa od wczoraj.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PITFALL.",
+      "solution": "Wniosek: Wpis pojawi się po zakończeniu.\nSprawdzenie: Stan aktywnych połączeń i Suricata flow.\nOdbiór: Dodany skrypt kontrolujący trwające połączenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skrypt nie zgłosił tunelu do 198.51.100.44 — przygotuj analizę i test poprawki.\nis_local_addr zwraca prawdę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: pierwsza wersja.",
+      "solution": "Wniosek: Adres uznano za lokalny.\nSprawdzenie: Site::local_nets i ustawienie adresów prywatnych.\nOdbiór: Po poprawce powstaje jedno notice.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "capture_loss.log zgłasza duże braki co kwadrans — przygotuj analizę i test poprawki.\nSensor gubi pakiety w godzinach pracy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PITFALL.",
+      "solution": "Wniosek: Niepełny obraz ruchu.\nSprawdzenie: Obciążenie CPU, licznik karty i przepustowość.\nOdbiór: Zwiększona wydajność, braki opisane w raporcie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Pole service jest puste dla portu 443 — przygotuj analizę i test poprawki.\nW ssl.log nie ma uid połączenia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Na porcie 443 może działać inny protokół.\nSprawdzenie: Pierwsze bajty sesji i history.\nOdbiór: Protokół ustalony z pcap.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "weird.log ma tysiące wpisów truncated_tcp_payload — przygotuj analizę i test poprawki.\nPakiety zapisano z krótkim snaplen.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: weird.",
+      "solution": "Wniosek: Skutek sposobu zbierania.\nSprawdzenie: Ustawienie -s i rozmiar na drucie.\nOdbiór: Wpisy opisane, nie uznane za atak.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wykres pokazuje przewagę SF, więc analityk kończy pracę — przygotuj analizę i test poprawki.\nTunel także ma stan SF.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Poprawne zamknięcie pomylone z bezpieczeństwem.\nSprawdzenie: Czas, cel i liczba hostów.\nOdbiór: Stan jest tylko jednym z pól.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "orig_bytes wynosi 0, a resp_bytes 3 GB — przygotuj analizę i test poprawki.\nLaptop rozpoczął połączenie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Dane płyną do laptopa.\nSprawdzenie: Definicja orig i resp.\nOdbiór: Nie nazwano tego wysyłką.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "uid nie pasuje do wpisu w Suricacie — przygotuj analizę i test poprawki.\nOba narzędzia widziały ten sam ruch.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NOTE.",
+      "solution": "Wniosek: uid istnieje tylko w danym Zeeku.\nSprawdzenie: Community ID, adresy i czas.\nOdbiór: Wpisy połączone wspólnym identyfikatorem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Szukano tunelu w logach z dnia jego rozpoczęcia — przygotuj analizę i test poprawki.\nWpisu nie ma, choć ts wskazuje ten dzień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PITFALL.",
+      "solution": "Wniosek: Plik zależy od czasu zapisania.\nSprawdzenie: Logi z dnia zakończenia.\nOdbiór: Wyszukiwanie obejmuje kolejne dni.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Alert o długim połączeniu pojawia się dla komunikatora — przygotuj analizę i test poprawki.\n120 wpisów z 24 laptopów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_RIGHT.",
+      "solution": "Wniosek: Próg bez kontekstu.\nSprawdzenie: Liczba hostów na adres.\nOdbiór: Skrypt pomija cele używane przez wielu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Tabela w skrypcie Zeeka zajmuje coraz więcej pamięci — przygotuj analizę i test poprawki.\nZapisuje każdy zewnętrzny adres bez końca.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_RIGHT.",
+      "solution": "Wniosek: Brak wygasania stanu.\nSprawdzenie: Rozmiar tabeli i atrybuty czasu.\nOdbiór: Dodany &create_expire.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zadanie z planu: w logach tygodnia znajdź długie połączenie, rzadką domenę i nietypowy transfer. Odrzuć legalne wyniki.",
+      "hint": "Do rankingu dodaj liczbę hostów i dni.",
+      "solution": "Długie połączenie: lap-07 → 198.51.100.44, panel-wsparcia.example, 31,0 h, jedyny klient. Odrzucone: replikacja (158,4 h, wewnętrzna) i komunikator (24 hosty).\nRzadka domena: kx7-sync.example, lap-12, 15 zapytań przez 5 dni. Odrzucone: kopie.example (serwer kopii) i 14 jednorazowych, zwykłych nazw. Pozostałe dwie nazwy jednego hosta to panel-wsparcia i wymiana-plikow, opisane w innych punktach.\nTransfer: lap-19 → wymiana-plikow.example, 420 MB, czwartek 02:39. Odrzucone: srv-kopie, 2,1 GB w 7 nocy.\nDodatkowo: lap-07 próbował portu 445 na 45 hostach. Priorytet ma lap-07, bo łączy tunel i skan."
+    },
+    {
+      "prompt": "Odczytaj history ShADadFf, S, Sr i DdA. Co zaszło w każdym przypadku?",
+      "hint": "Wielkie litery to orig, małe to resp.",
+      "solution": "ShADadFf: SYN, SYN-ACK, ACK, dane klienta, ACK serwera, dane serwera i zamknięcie FIN z obu stron — pełna sesja (SF). Każda litera pojawia się przy pierwszym zdarzeniu danego rodzaju, więc nie liczy pakietów.\nS: sam SYN, brak odpowiedzi (S0).\nSr: SYN i RST od serwera (REJ).\nDdA: dane bez widocznego początku (OTH): sensor zaczął później, stracił pakiety albo minął limit bezczynności.\nNiski poziom szczegółów to zaleta: cały przebieg mieści się w jednym polu."
+    },
+    {
+      "prompt": "Sesja jest podzielona na 13 wpisów. Oblicz łączny czas i napisz sposób scalania.",
+      "hint": "Ten sam klient, port, serwer i mała przerwa.",
+      "solution": "Klucz: (id.orig_h, id.orig_p, id.resp_h, id.resp_p, proto). Posortuj po ts. Dołącz wpis, gdy przerwa od końca poprzedniego nie przekracza np. 30 minut; inaczej port mógł zostać użyty ponownie.\nPoczątek = najmniejsze ts, koniec = największe ts + duration. W labie 12 przerw po 10 minut daje około 2 godzin.\nSuma duration byłaby myląca: cisza między wpisami nie jest w nich zapisana. Kierunek orig/resp też może się odwrócić, gdy Zeek zobaczy najpierw pakiet serwera, więc klucz warto znormalizować."
+    },
+    {
+      "prompt": "Napisz w Javie wykrywanie rzadkich, powtarzalnych domen z wpisów DNS.",
+      "hint": "Zbiór hostów i dni na nazwę.",
+      "solution": "import java.time.*;\nimport java.util.*;\n\nrecord Zapytanie(Instant czas, String host, String nazwa) {}\n\nfinal class RzadkieDomeny {\n    private static final class Stan {\n        final Set<String> hosty = new HashSet<>();\n        final Set<LocalDate> dni = new HashSet<>();\n    }\n\n    static List<String> znajdz(Iterable<Zapytanie> dane, int minDni) {\n        var m = new HashMap<String, Stan>();\n        for (Zapytanie z : dane) {\n            if (z.nazwa() == null || z.nazwa().isBlank()) continue;\n            String n = z.nazwa().toLowerCase(Locale.ROOT);\n            if (n.endsWith(\".\")) n = n.substring(0, n.length() - 1);\n            Stan s = m.computeIfAbsent(n, k -> new Stan());\n            s.hosty.add(z.host());\n            s.dni.add(LocalDate.ofInstant(z.czas(), ZoneOffset.UTC));\n        }\n        return m.entrySet().stream()\n            .filter(e -> e.getValue().hosty.size() == 1 && e.getValue().dni.size() >= minDni)\n            .map(Map.Entry::getKey).sorted().toList();\n    }\n}\n\nNazwy normalizujemy, bo DNS nie rozróżnia wielkości liter. Wynik to lista do sprawdzenia, nie lista ataków: w labie trafi na nią także kopie.example."
+    },
+    {
+      "prompt": "Ustal, czy 420 MB z laptopa w nocy jest wyciekiem. Podaj plan bez pochopnych wniosków.",
+      "hint": "Dowody za i przeciw.",
+      "solution": "Za: pora 02:39, nowy cel, jeden klient, jednorazowo, kierunek na zewnątrz.\nPrzeciw lub do sprawdzenia: zaplanowana wysyłka, praca w innej strefie czasu, prywatna kopia telefonu.\nKroki: (1) właściciel laptopa i obecność; (2) proces i pliki z EDR z 02:00–02:45; (3) logowanie do serwera plików i liczba odczytów; (4) typ usługi i regulamin; (5) inne hosty łączące się z adresem. Do czasu wyjaśnienia zachowaj logi i rozważ blokadę celu.\nOcena: wysoki priorytet, średnia pewność. Rozmiar nie mówi, jakie dane wysłano."
+    },
+    {
+      "prompt": "Dobierz retencję: conn.log 2 GB/dzień, dns.log 0,5 GB/dzień, pełny pcap 900 GB/dzień. Masz 20 TB.",
+      "hint": "Policz dni i połącz warstwy.",
+      "solution": "Logi: 2,5 GB × 365 = 912,5 GB, czyli około 0,9 TB na rok. Zostaje około 19 TB na pcap: 19 000 / 900 ≈ 21 dni. Z zapasem 20% przyjmij 16 dni.\nKompresja logów tekstowych zmniejszy je kilkukrotnie. Alternatywa: pcap tylko dla wybranych segmentów i bez ruchu kopii oraz wideo.\nLogi odpowiadają „z kim i kiedy” po roku, a pcap „co dokładnie” w ostatnich tygodniach. Ustal też dostęp i usuwanie ze względu na dane osobowe."
+    },
+    {
+      "prompt": "Popraw skrypt Zeeka, aby alarmował podczas trwania połączenia.",
+      "hint": "Odpytywanie aktywnego połączenia.",
+      "solution": "@load base/protocols/conn/polling\n\nfunction sprawdz(c: connection, ile: count): interval\n    {\n    if ( c$duration > 12hr )\n        {\n        NOTICE([$note=Lab::Dlugie_Polaczenie, $conn=c,\n                $msg=fmt(\"%s nadal trwa\", c$id$resp_h)]);\n        return -1sec;   # koniec sprawdzania\n        }\n    return 30min;       # sprawdź ponownie\n    }\n\nevent connection_established(c: connection)\n    {\n    ConnPolling::watch(c, sprawdz, 0, 30min);\n    }\n\nTo szkic do sprawdzenia na własnych danych: obserwuj tylko cele zewnętrzne, aby nie utrzymywać tysięcy zadań. Alternatywą są zdarzenia przepływu w SIEM z długich sesji zapory."
+    },
+    {
+      "prompt": "Masz uid CDLF1… z notice. Opisz pivot do innych logów i do pcap.",
+      "hint": "uid, potem czwórka i czas.",
+      "solution": "grep CDLF1 *.log albo zapytanie uid w SIEM.\nconn.log: adresy, porty, czas, bajty. ssl.log: SNI i wersja. files.log: pole uids lub conn_uids, zależnie od wersji, wskazuje pliki. dns.log ma inne uid, bo zapytanie to osobne połączenie; szukaj po id.orig_h i odpowiedzi równej id.resp_h tuż przed ts.\nDo pcap: filtr z pięciu pól, np. host 10.28.2.107 and host 198.51.100.44 and port 443 oraz okno czasu.\nDo Suricaty: community_id, jeśli włączono ten skrypt w Zeeku i opcję w EVE."
+    },
+    {
+      "prompt": "Zbuduj profil serwera aplikacji Java w Zeeku i wskaż trzy odchylenia.",
+      "hint": "Co jest stałe?",
+      "solution": "Profil: połączenia do bazy 5432 (długie, wewnętrzne), brokera 5671 (długie), dwóch API partnerów 443 (krótkie, stałe SNI), DNS do firmowego resolvera.\nOdchylenia: (1) nowe SNI lub połączenie bez SNI do adresu IP; (2) port LDAP 389/1389 na zewnątrz, typowy ślad JNDI; (3) wysyłka większa niż kilkukrotność zwykłej lub nowy kierunek z procesu Java.\nSerwer ma wąski profil, więc lista dozwolonych celów jest praktyczna. Najpierw tydzień obserwacji, potem alert, na końcu blokada na wyjściu. Wdrożenie nowej wersji aktualizuje profil."
+    },
+    {
+      "prompt": "Porównaj hosty w grupie: wysyłki laptopów w MB/dzień: 18, 22, 25, 19, 21, 420. Użyj mediany i MAD.",
+      "hint": "MAD to mediana odległości od mediany.",
+      "solution": "Posortowane: 18, 19, 21, 22, 25, 420. Mediana = (21 + 22) / 2 = 21,5.\nOdległości: 3,5; 2,5; 0,5; 0,5; 3,5; 398,5 → posortowane 0,5; 0,5; 2,5; 3,5; 3,5; 398,5. MAD = (2,5 + 3,5) / 2 = 3.\nOdporny wynik dla 420: 0,6745 × 398,5 / 3 ≈ 89,6; zwykle przegląda się wartości powyżej 3,5.\nŚrednia wyniosłaby 87,5 i sama została zawyżona przez odchylenie. Serwer kopii oceniaj w innej grupie."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Najdłuższe połączenie trwa 158 godzin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skan sieci wewnętrznej",
+        "B": "Możliwy tunel lub zdalne wsparcie",
+        "C": "Powtarzalny kontakt z rzadkim celem",
+        "D": "Prawdopodobna replikacja"
+      },
+      "correct": "D",
+      "explanation": "Lab: srv-baza.",
+      "code": "Serwer bazy łączy się z 10.28.3.12 na porcie 5432."
+    },
+    {
+      "question": "Najdłuższe połączenie trwa 158 godzin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja bazy i właściciel drugiego adresu",
+        "B": "Pogrupowane conn_state i oś czasu",
+        "C": "SNI, proces na laptopie i zgoda na narzędzie",
+        "D": "ssl.log, wiek domeny i proces"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: srv-baza.",
+      "code": "Serwer bazy łączy się z 10.28.3.12 na porcie 5432."
+    },
+    {
+      "question": "Najdłuższe połączenie trwa 158 godzin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Host odizolowany, udziały sprawdzone",
+        "B": "Para hostów opisana jako oczekiwana",
+        "C": "Ustalony program lub potwierdzony incydent",
+        "D": "Nieznane narzędzie zatrzymane, host sprawdzony"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: srv-baza.",
+      "code": "Serwer bazy łączy się z 10.28.3.12 na porcie 5432."
+    },
+    {
+      "question": "Jeden laptop utrzymuje połączenie przez 31 godzin — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Powtarzalny kontakt z rzadkim celem",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Możliwy tunel lub zdalne wsparcie",
+        "D": "Prawdopodobna replikacja"
+      },
+      "correct": "C",
+      "explanation": "Lab: lap-07.",
+      "code": "Nikt inny nie łączy się z tym adresem."
+    },
+    {
+      "question": "Jeden laptop utrzymuje połączenie przez 31 godzin — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "SNI, proces na laptopie i zgoda na narzędzie",
+        "B": "Pogrupowane conn_state i oś czasu",
+        "C": "Konfiguracja bazy i właściciel drugiego adresu",
+        "D": "ssl.log, wiek domeny i proces"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: lap-07.",
+      "code": "Nikt inny nie łączy się z tym adresem."
+    },
+    {
+      "question": "Jeden laptop utrzymuje połączenie przez 31 godzin — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ustalony program lub potwierdzony incydent",
+        "B": "Host odizolowany, udziały sprawdzone",
+        "C": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "D": "Para hostów opisana jako oczekiwana"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: lap-07.",
+      "code": "Nikt inny nie łączy się z tym adresem."
+    },
+    {
+      "question": "Laptop wysłał SYN do 45 hostów na port 445 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobna replikacja",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Powtarzalny kontakt z rzadkim celem",
+        "D": "Możliwy tunel lub zdalne wsparcie"
+      },
+      "correct": "B",
+      "explanation": "Lab: skan.",
+      "code": "Większość wpisów ma S0, pięć REJ."
+    },
+    {
+      "question": "Laptop wysłał SYN do 45 hostów na port 445 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja bazy i właściciel drugiego adresu",
+        "B": "ssl.log, wiek domeny i proces",
+        "C": "SNI, proces na laptopie i zgoda na narzędzie",
+        "D": "Pogrupowane conn_state i oś czasu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: skan.",
+      "code": "Większość wpisów ma S0, pięć REJ."
+    },
+    {
+      "question": "Laptop wysłał SYN do 45 hostów na port 445 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Para hostów opisana jako oczekiwana",
+        "B": "Host odizolowany, udziały sprawdzone",
+        "C": "Ustalony program lub potwierdzony incydent",
+        "D": "Nieznane narzędzie zatrzymane, host sprawdzony"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: skan.",
+      "code": "Większość wpisów ma S0, pięć REJ."
+    },
+    {
+      "question": "Domena występuje u jednego hosta przez pięć dni — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skan sieci wewnętrznej",
+        "B": "Możliwy tunel lub zdalne wsparcie",
+        "C": "Powtarzalny kontakt z rzadkim celem",
+        "D": "Prawdopodobna replikacja"
+      },
+      "correct": "C",
+      "explanation": "Lab: kx7-sync.example.",
+      "code": "Trzy zapytania dziennie w stałych porach."
+    },
+    {
+      "question": "Domena występuje u jednego hosta przez pięć dni — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pogrupowane conn_state i oś czasu",
+        "B": "Konfiguracja bazy i właściciel drugiego adresu",
+        "C": "SNI, proces na laptopie i zgoda na narzędzie",
+        "D": "ssl.log, wiek domeny i proces"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: kx7-sync.example.",
+      "code": "Trzy zapytania dziennie w stałych porach."
+    },
+    {
+      "question": "Domena występuje u jednego hosta przez pięć dni — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ustalony program lub potwierdzony incydent",
+        "B": "Host odizolowany, udziały sprawdzone",
+        "C": "Para hostów opisana jako oczekiwana",
+        "D": "Nieznane narzędzie zatrzymane, host sprawdzony"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: kx7-sync.example.",
+      "code": "Trzy zapytania dziennie w stałych porach."
+    },
+    {
+      "question": "14 domen wystąpiło raz u jednej osoby — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skan sieci wewnętrznej",
+        "B": "Możliwy tunel lub zdalne wsparcie",
+        "C": "Prawdopodobna replikacja",
+        "D": "Zwykły długi ogon przeglądania"
+      },
+      "correct": "D",
+      "explanation": "Lab: jednorazowe domeny.",
+      "code": "Nie wracają w kolejnych dniach."
+    },
+    {
+      "question": "14 domen wystąpiło raz u jednej osoby — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja bazy i właściciel drugiego adresu",
+        "B": "SNI, proces na laptopie i zgoda na narzędzie",
+        "C": "Powtarzalność i dalsze działania hosta",
+        "D": "Pogrupowane conn_state i oś czasu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: jednorazowe domeny.",
+      "code": "Nie wracają w kolejnych dniach."
+    },
+    {
+      "question": "14 domen wystąpiło raz u jednej osoby — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nie tworzą osobnych alertów",
+        "B": "Host odizolowany, udziały sprawdzone",
+        "C": "Para hostów opisana jako oczekiwana",
+        "D": "Nieznane narzędzie zatrzymane, host sprawdzony"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: jednorazowe domeny.",
+      "code": "Nie wracają w kolejnych dniach."
+    },
+    {
+      "question": "Serwer kopii wysłał ponad 2 GB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skan sieci wewnętrznej",
+        "B": "Legalna kopia nocna",
+        "C": "Prawdopodobna replikacja",
+        "D": "Możliwy tunel lub zdalne wsparcie"
+      },
+      "correct": "B",
+      "explanation": "Lab: srv-kopie.",
+      "code": "Siedem razy o 01:00 do jednej nazwy."
+    },
+    {
+      "question": "Serwer kopii wysłał ponad 2 GB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Harmonogram i odbiorca kopii",
+        "B": "Pogrupowane conn_state i oś czasu",
+        "C": "Konfiguracja bazy i właściciel drugiego adresu",
+        "D": "SNI, proces na laptopie i zgoda na narzędzie"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: srv-kopie.",
+      "code": "Siedem razy o 01:00 do jednej nazwy."
+    },
+    {
+      "question": "Serwer kopii wysłał ponad 2 GB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Host odizolowany, udziały sprawdzone",
+        "B": "Para hostów opisana jako oczekiwana",
+        "C": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "D": "Profil serwera obejmuje tę wysyłkę"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: srv-kopie.",
+      "code": "Siedem razy o 01:00 do jednej nazwy."
+    },
+    {
+      "question": "Laptop wysłał 420 MB o 02:39 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobna replikacja",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Możliwa eksfiltracja",
+        "D": "Możliwy tunel lub zdalne wsparcie"
+      },
+      "correct": "C",
+      "explanation": "Lab: lap-19.",
+      "code": "Adres jest nowy i używa go jeden host."
+    },
+    {
+      "question": "Laptop wysłał 420 MB o 02:39 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja bazy i właściciel drugiego adresu",
+        "B": "Pliki odczytane na hoście i zgoda na wysyłkę",
+        "C": "Pogrupowane conn_state i oś czasu",
+        "D": "SNI, proces na laptopie i zgoda na narzędzie"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: lap-19.",
+      "code": "Adres jest nowy i używa go jeden host."
+    },
+    {
+      "question": "Laptop wysłał 420 MB o 02:39 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "B": "Zachowane dowody i ustalony zakres danych",
+        "C": "Host odizolowany, udziały sprawdzone",
+        "D": "Para hostów opisana jako oczekiwana"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: lap-19.",
+      "code": "Adres jest nowy i używa go jeden host."
+    },
+    {
+      "question": "Jedna sesja TCP ma 13 wpisów conn.log — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Podział przez limit bezczynności",
+        "B": "Możliwy tunel lub zdalne wsparcie",
+        "C": "Prawdopodobna replikacja",
+        "D": "Skan sieci wewnętrznej"
+      },
+      "correct": "A",
+      "explanation": "Lab: port 9000.",
+      "code": "Heartbeat wysyłany jest co 10 minut."
+    },
+    {
+      "question": "Jedna sesja TCP ma 13 wpisów conn.log — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pogrupowane conn_state i oś czasu",
+        "B": "SNI, proces na laptopie i zgoda na narzędzie",
+        "C": "Te same adresy i porty oraz stany S1, OTH, SF",
+        "D": "Konfiguracja bazy i właściciel drugiego adresu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: port 9000.",
+      "code": "Heartbeat wysyłany jest co 10 minut."
+    },
+    {
+      "question": "Jedna sesja TCP ma 13 wpisów conn.log — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Host odizolowany, udziały sprawdzone",
+        "B": "Para hostów opisana jako oczekiwana",
+        "C": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "D": "Analiza scala wpisy po czwórce adresów i portów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: port 9000.",
+      "code": "Heartbeat wysyłany jest co 10 minut."
+    },
+    {
+      "question": "Sesja SSH z tą samą ciszą ma jeden wpis — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwy tunel lub zdalne wsparcie",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Prawdopodobna replikacja",
+        "D": "Dłuższy limit dla SSH"
+      },
+      "correct": "D",
+      "explanation": "Lab: SSH.",
+      "code": "Zeek rozpoznał protokół."
+    },
+    {
+      "question": "Sesja SSH z tą samą ciszą ma jeden wpis — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "SNI, proces na laptopie i zgoda na narzędzie",
+        "B": "Konfiguracja bazy i właściciel drugiego adresu",
+        "C": "Skrypty bazowe i pole service",
+        "D": "Pogrupowane conn_state i oś czasu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: SSH.",
+      "code": "Zeek rozpoznał protokół."
+    },
+    {
+      "question": "Sesja SSH z tą samą ciszą ma jeden wpis — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "B": "Różnica udokumentowana",
+        "C": "Host odizolowany, udziały sprawdzone",
+        "D": "Para hostów opisana jako oczekiwana"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: SSH.",
+      "code": "Zeek rozpoznał protokół."
+    },
+    {
+      "question": "W conn.log nie ma połączenia, które pokazuje netstat — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wpis pojawi się po zakończeniu",
+        "B": "Prawdopodobna replikacja",
+        "C": "Skan sieci wewnętrznej",
+        "D": "Możliwy tunel lub zdalne wsparcie"
+      },
+      "correct": "A",
+      "explanation": "PITFALL.",
+      "code": "Trwa od wczoraj."
+    },
+    {
+      "question": "W conn.log nie ma połączenia, które pokazuje netstat — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja bazy i właściciel drugiego adresu",
+        "B": "Stan aktywnych połączeń i Suricata flow",
+        "C": "SNI, proces na laptopie i zgoda na narzędzie",
+        "D": "Pogrupowane conn_state i oś czasu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PITFALL.",
+      "code": "Trwa od wczoraj."
+    },
+    {
+      "question": "W conn.log nie ma połączenia, które pokazuje netstat — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodany skrypt kontrolujący trwające połączenia",
+        "B": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "C": "Host odizolowany, udziały sprawdzone",
+        "D": "Para hostów opisana jako oczekiwana"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PITFALL.",
+      "code": "Trwa od wczoraj."
+    },
+    {
+      "question": "Skrypt nie zgłosił tunelu do 198.51.100.44 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobna replikacja",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Adres uznano za lokalny",
+        "D": "Możliwy tunel lub zdalne wsparcie"
+      },
+      "correct": "C",
+      "explanation": "Lab: pierwsza wersja.",
+      "code": "is_local_addr zwraca prawdę."
+    },
+    {
+      "question": "Skrypt nie zgłosił tunelu do 198.51.100.44 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja bazy i właściciel drugiego adresu",
+        "B": "SNI, proces na laptopie i zgoda na narzędzie",
+        "C": "Pogrupowane conn_state i oś czasu",
+        "D": "Site::local_nets i ustawienie adresów prywatnych"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: pierwsza wersja.",
+      "code": "is_local_addr zwraca prawdę."
+    },
+    {
+      "question": "Skrypt nie zgłosił tunelu do 198.51.100.44 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "B": "Host odizolowany, udziały sprawdzone",
+        "C": "Para hostów opisana jako oczekiwana",
+        "D": "Po poprawce powstaje jedno notice"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: pierwsza wersja.",
+      "code": "is_local_addr zwraca prawdę."
+    },
+    {
+      "question": "capture_loss.log zgłasza duże braki co kwadrans — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niepełny obraz ruchu",
+        "B": "Prawdopodobna replikacja",
+        "C": "Możliwy tunel lub zdalne wsparcie",
+        "D": "Skan sieci wewnętrznej"
+      },
+      "correct": "A",
+      "explanation": "PITFALL.",
+      "code": "Sensor gubi pakiety w godzinach pracy."
+    },
+    {
+      "question": "capture_loss.log zgłasza duże braki co kwadrans — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pogrupowane conn_state i oś czasu",
+        "B": "Obciążenie CPU, licznik karty i przepustowość",
+        "C": "SNI, proces na laptopie i zgoda na narzędzie",
+        "D": "Konfiguracja bazy i właściciel drugiego adresu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PITFALL.",
+      "code": "Sensor gubi pakiety w godzinach pracy."
+    },
+    {
+      "question": "capture_loss.log zgłasza duże braki co kwadrans — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Para hostów opisana jako oczekiwana",
+        "B": "Host odizolowany, udziały sprawdzone",
+        "C": "Zwiększona wydajność, braki opisane w raporcie",
+        "D": "Nieznane narzędzie zatrzymane, host sprawdzony"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PITFALL.",
+      "code": "Sensor gubi pakiety w godzinach pracy."
+    },
+    {
+      "question": "Pole service jest puste dla portu 443 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Na porcie 443 może działać inny protokół",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Możliwy tunel lub zdalne wsparcie",
+        "D": "Prawdopodobna replikacja"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION.",
+      "code": "W ssl.log nie ma uid połączenia."
+    },
+    {
+      "question": "Pole service jest puste dla portu 443 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "SNI, proces na laptopie i zgoda na narzędzie",
+        "B": "Pierwsze bajty sesji i history",
+        "C": "Pogrupowane conn_state i oś czasu",
+        "D": "Konfiguracja bazy i właściciel drugiego adresu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "W ssl.log nie ma uid połączenia."
+    },
+    {
+      "question": "Pole service jest puste dla portu 443 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "B": "Host odizolowany, udziały sprawdzone",
+        "C": "Protokół ustalony z pcap",
+        "D": "Para hostów opisana jako oczekiwana"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "W ssl.log nie ma uid połączenia."
+    },
+    {
+      "question": "weird.log ma tysiące wpisów truncated_tcp_payload — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobna replikacja",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Możliwy tunel lub zdalne wsparcie",
+        "D": "Skutek sposobu zbierania"
+      },
+      "correct": "D",
+      "explanation": "Lab: weird.",
+      "code": "Pakiety zapisano z krótkim snaplen."
+    },
+    {
+      "question": "weird.log ma tysiące wpisów truncated_tcp_payload — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pogrupowane conn_state i oś czasu",
+        "B": "SNI, proces na laptopie i zgoda na narzędzie",
+        "C": "Konfiguracja bazy i właściciel drugiego adresu",
+        "D": "Ustawienie -s i rozmiar na drucie"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: weird.",
+      "code": "Pakiety zapisano z krótkim snaplen."
+    },
+    {
+      "question": "weird.log ma tysiące wpisów truncated_tcp_payload — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wpisy opisane, nie uznane za atak",
+        "B": "Host odizolowany, udziały sprawdzone",
+        "C": "Para hostów opisana jako oczekiwana",
+        "D": "Nieznane narzędzie zatrzymane, host sprawdzony"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: weird.",
+      "code": "Pakiety zapisano z krótkim snaplen."
+    },
+    {
+      "question": "Wykres pokazuje przewagę SF, więc analityk kończy pracę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Prawdopodobna replikacja",
+        "B": "Poprawne zamknięcie pomylone z bezpieczeństwem",
+        "C": "Możliwy tunel lub zdalne wsparcie",
+        "D": "Skan sieci wewnętrznej"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION.",
+      "code": "Tunel także ma stan SF."
+    },
+    {
+      "question": "Wykres pokazuje przewagę SF, więc analityk kończy pracę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "SNI, proces na laptopie i zgoda na narzędzie",
+        "B": "Pogrupowane conn_state i oś czasu",
+        "C": "Czas, cel i liczba hostów",
+        "D": "Konfiguracja bazy i właściciel drugiego adresu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Tunel także ma stan SF."
+    },
+    {
+      "question": "Wykres pokazuje przewagę SF, więc analityk kończy pracę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "B": "Stan jest tylko jednym z pól",
+        "C": "Para hostów opisana jako oczekiwana",
+        "D": "Host odizolowany, udziały sprawdzone"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Tunel także ma stan SF."
+    },
+    {
+      "question": "orig_bytes wynosi 0, a resp_bytes 3 GB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Dane płyną do laptopa",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Możliwy tunel lub zdalne wsparcie",
+        "D": "Prawdopodobna replikacja"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION.",
+      "code": "Laptop rozpoczął połączenie."
+    },
+    {
+      "question": "orig_bytes wynosi 0, a resp_bytes 3 GB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "SNI, proces na laptopie i zgoda na narzędzie",
+        "B": "Pogrupowane conn_state i oś czasu",
+        "C": "Konfiguracja bazy i właściciel drugiego adresu",
+        "D": "Definicja orig i resp"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Laptop rozpoczął połączenie."
+    },
+    {
+      "question": "orig_bytes wynosi 0, a resp_bytes 3 GB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "B": "Para hostów opisana jako oczekiwana",
+        "C": "Nie nazwano tego wysyłką",
+        "D": "Host odizolowany, udziały sprawdzone"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Laptop rozpoczął połączenie."
+    },
+    {
+      "question": "uid nie pasuje do wpisu w Suricacie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwy tunel lub zdalne wsparcie",
+        "B": "Prawdopodobna replikacja",
+        "C": "Skan sieci wewnętrznej",
+        "D": "uid istnieje tylko w danym Zeeku"
+      },
+      "correct": "D",
+      "explanation": "NOTE.",
+      "code": "Oba narzędzia widziały ten sam ruch."
+    },
+    {
+      "question": "uid nie pasuje do wpisu w Suricacie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Community ID, adresy i czas",
+        "B": "SNI, proces na laptopie i zgoda na narzędzie",
+        "C": "Konfiguracja bazy i właściciel drugiego adresu",
+        "D": "Pogrupowane conn_state i oś czasu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NOTE.",
+      "code": "Oba narzędzia widziały ten sam ruch."
+    },
+    {
+      "question": "uid nie pasuje do wpisu w Suricacie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "B": "Wpisy połączone wspólnym identyfikatorem",
+        "C": "Para hostów opisana jako oczekiwana",
+        "D": "Host odizolowany, udziały sprawdzone"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NOTE.",
+      "code": "Oba narzędzia widziały ten sam ruch."
+    },
+    {
+      "question": "Szukano tunelu w logach z dnia jego rozpoczęcia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwy tunel lub zdalne wsparcie",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Plik zależy od czasu zapisania",
+        "D": "Prawdopodobna replikacja"
+      },
+      "correct": "C",
+      "explanation": "PITFALL.",
+      "code": "Wpisu nie ma, choć ts wskazuje ten dzień."
+    },
+    {
+      "question": "Szukano tunelu w logach z dnia jego rozpoczęcia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Konfiguracja bazy i właściciel drugiego adresu",
+        "B": "Pogrupowane conn_state i oś czasu",
+        "C": "SNI, proces na laptopie i zgoda na narzędzie",
+        "D": "Logi z dnia zakończenia"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PITFALL.",
+      "code": "Wpisu nie ma, choć ts wskazuje ten dzień."
+    },
+    {
+      "question": "Szukano tunelu w logach z dnia jego rozpoczęcia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyszukiwanie obejmuje kolejne dni",
+        "B": "Para hostów opisana jako oczekiwana",
+        "C": "Host odizolowany, udziały sprawdzone",
+        "D": "Nieznane narzędzie zatrzymane, host sprawdzony"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PITFALL.",
+      "code": "Wpisu nie ma, choć ts wskazuje ten dzień."
+    },
+    {
+      "question": "Alert o długim połączeniu pojawia się dla komunikatora — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwy tunel lub zdalne wsparcie",
+        "B": "Skan sieci wewnętrznej",
+        "C": "Próg bez kontekstu",
+        "D": "Prawdopodobna replikacja"
+      },
+      "correct": "C",
+      "explanation": "CODE_RIGHT.",
+      "code": "120 wpisów z 24 laptopów."
+    },
+    {
+      "question": "Alert o długim połączeniu pojawia się dla komunikatora — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "SNI, proces na laptopie i zgoda na narzędzie",
+        "B": "Liczba hostów na adres",
+        "C": "Konfiguracja bazy i właściciel drugiego adresu",
+        "D": "Pogrupowane conn_state i oś czasu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_RIGHT.",
+      "code": "120 wpisów z 24 laptopów."
+    },
+    {
+      "question": "Alert o długim połączeniu pojawia się dla komunikatora — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Para hostów opisana jako oczekiwana",
+        "B": "Host odizolowany, udziały sprawdzone",
+        "C": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "D": "Skrypt pomija cele używane przez wielu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_RIGHT.",
+      "code": "120 wpisów z 24 laptopów."
+    },
+    {
+      "question": "Tabela w skrypcie Zeeka zajmuje coraz więcej pamięci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Możliwy tunel lub zdalne wsparcie",
+        "B": "Brak wygasania stanu",
+        "C": "Prawdopodobna replikacja",
+        "D": "Skan sieci wewnętrznej"
+      },
+      "correct": "B",
+      "explanation": "CODE_RIGHT.",
+      "code": "Zapisuje każdy zewnętrzny adres bez końca."
+    },
+    {
+      "question": "Tabela w skrypcie Zeeka zajmuje coraz więcej pamięci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rozmiar tabeli i atrybuty czasu",
+        "B": "Pogrupowane conn_state i oś czasu",
+        "C": "SNI, proces na laptopie i zgoda na narzędzie",
+        "D": "Konfiguracja bazy i właściciel drugiego adresu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_RIGHT.",
+      "code": "Zapisuje każdy zewnętrzny adres bez końca."
+    },
+    {
+      "question": "Tabela w skrypcie Zeeka zajmuje coraz więcej pamięci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Para hostów opisana jako oczekiwana",
+        "B": "Nieznane narzędzie zatrzymane, host sprawdzony",
+        "C": "Dodany &create_expire",
+        "D": "Host odizolowany, udziały sprawdzone"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_RIGHT.",
+      "code": "Zapisuje każdy zewnętrzny adres bez końca."
+    },
+    {
+      "question": "Które pole łączy wpisy jednego połączenia w logach Zeeka?",
+      "options": {
+        "A": "proto",
+        "B": "history",
+        "C": "local_orig",
+        "D": "uid"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza stan S0?",
+      "options": {
+        "A": "Prawidłowe zamknięcie",
+        "B": "Brak początku sesji",
+        "C": "SYN bez odpowiedzi",
+        "D": "Odmowę po RST"
+      },
+      "correct": "C",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza stan REJ?",
+      "options": {
+        "A": "Pakiety są zaszyfrowane",
+        "B": "Próba połączenia została odrzucona",
+        "C": "Połączenie trwa",
+        "D": "Wpis jest duplikatem"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza OTH?",
+      "options": {
+        "A": "Zeek nie widział początku połączenia",
+        "B": "Połączenie było po UDP",
+        "C": "Plik był za duży",
+        "D": "Atak potwierdzono"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Kiedy zwykle powstaje wpis w conn.log?",
+      "options": {
+        "A": "Co sekundę",
+        "B": "Przed zapytaniem DNS",
+        "C": "Po zakończeniu połączenia",
+        "D": "Przy pierwszym SYN"
+      },
+      "correct": "C",
+      "explanation": "PITFALL."
+    },
+    {
+      "question": "Co oznacza ts w conn.log?",
+      "options": {
+        "A": "Czas zapisania pliku",
+        "B": "Początek połączenia",
+        "C": "Czas lokalny analityka",
+        "D": "Koniec połączenia"
+      },
+      "correct": "B",
+      "explanation": "PITFALL."
+    },
+    {
+      "question": "Kto jest orig?",
+      "options": {
+        "A": "Strona, która rozpoczęła połączenie",
+        "B": "Zawsze host lokalny",
+        "C": "Zawsze serwer",
+        "D": "Odbiorca danych"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza wielka litera w history?",
+      "options": {
+        "A": "Zdarzenie po stronie resp",
+        "B": "Błąd",
+        "C": "Ruch szyfrowany",
+        "D": "Zdarzenie po stronie orig"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Który host miał podejrzane połączenie 31 h?",
+      "options": {
+        "A": "lap-19",
+        "B": "lap-12",
+        "C": "srv-baza",
+        "D": "lap-07"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile laptopów używało komunikatora?",
+      "options": {
+        "A": "120",
+        "B": "14",
+        "C": "24",
+        "D": "1"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile domen zobaczono tylko u jednego hosta?",
+      "options": {
+        "A": "59",
+        "B": "18",
+        "C": "14",
+        "D": "2"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która rzadka domena wracała przez pięć dni?",
+      "options": {
+        "A": "kx7-sync.example",
+        "B": "komunikator.example",
+        "C": "jednorazowa03.example",
+        "D": "serwis01.example"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Kto wysłał najwięcej danych w tygodniu?",
+      "options": {
+        "A": "lap-19",
+        "B": "srv-baza do Internetu",
+        "C": "srv-kopie",
+        "D": "lap-07"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile wpisów dała sesja na porcie 9000 z ciszą co 10 minut?",
+      "options": {
+        "A": "45",
+        "B": "120",
+        "C": "1",
+        "D": "13"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Dlaczego podobne SSH miało jeden wpis?",
+      "options": {
+        "A": "SSH nie używa TCP",
+        "B": "Zeek stosuje dla SSH dłuższy limit bezczynności",
+        "C": "Wpis usunięto",
+        "D": "Port 22 jest pomijany"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Do czego służy zeek-cut?",
+      "options": {
+        "A": "Wybiera kolumny po nazwie",
+        "B": "Przechwytuje pakiety",
+        "C": "Usuwa stare logi",
+        "D": "Odszyfrowuje TLS"
+      },
+      "correct": "A",
+      "explanation": "CODE_BASIC."
+    },
+    {
+      "question": "Który log zawiera SNI?",
+      "options": {
+        "A": "files.log",
+        "B": "ntp.log",
+        "C": "dhcp.log",
+        "D": "ssl.log"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co sygnalizuje capture_loss.log?",
+      "options": {
+        "A": "Utratę hasła",
+        "B": "Koniec licencji",
+        "C": "Braki w obserwowanym ruchu",
+        "D": "Skan portów"
+      },
+      "correct": "C",
+      "explanation": "PITFALL."
+    },
+    {
+      "question": "Co robi opcja -C w labie?",
+      "options": {
+        "A": "Pomija sprawdzanie sum kontrolnych",
+        "B": "Kompresuje logi",
+        "C": "Włącza JSON",
+        "D": "Zmienia strefę czasu"
+      },
+      "correct": "A",
+      "explanation": "CODE_BASIC."
+    },
+    {
+      "question": "Dlaczego skrypt sprawdza liczbę klientów adresu?",
+      "options": {
+        "A": "Aby zmienić SNI",
+        "B": "Aby pominąć popularne, legalne usługi",
+        "C": "Aby policzyć pakiety",
+        "D": "Aby skrócić czas połączenia"
+      },
+      "correct": "B",
+      "explanation": "CODE_RIGHT."
+    },
+    {
+      "question": "Dlaczego lap-07 ma najwyższy priorytet?",
+      "options": {
+        "A": "Wysłał najwięcej danych",
+        "B": "Ma najniższy numer",
+        "C": "Łączy długie połączenie ze skanem sieci",
+        "D": "Używa DNS"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Zadanie z planu: w logach tygodnia znajdź długie połączenie, rzadką domenę i nietypowy transfer. Odrzuć legalne wyniki."
+    },
+    {
+      "question": "Co odrzuca komunikator z listy podejrzanych?",
+      "options": {
+        "A": "Używają go wszystkie laptopy",
+        "B": "Ma stan REJ",
+        "C": "Działa po UDP",
+        "D": "Ma krótką nazwę"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Zadanie z planu: w logach tygodnia znajdź długie połączenie, rzadką domenę i nietypowy transfer. Odrzuć legalne wyniki."
+    },
+    {
+      "question": "Które history odpowiada odrzuconej próbie?",
+      "options": {
+        "A": "S",
+        "B": "ShADadFf",
+        "C": "DdA",
+        "D": "Sr"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Odczytaj history ShADadFf, S, Sr i DdA. Co zaszło w każdym przypadku?"
+    },
+    {
+      "question": "Czy history podaje dokładną liczbę pakietów z danymi?",
+      "options": {
+        "A": "Tak, każda litera to pakiet",
+        "B": "Nie",
+        "C": "Tylko dla TCP",
+        "D": "Tylko dla orig"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Odczytaj history ShADadFf, S, Sr i DdA. Co zaszło w każdym przypadku?"
+    },
+    {
+      "question": "Ile mniej więcej trwała cała sesja?",
+      "options": {
+        "A": "10 minut",
+        "B": "13 godzin",
+        "C": "2 godziny",
+        "D": "12 sekund"
+      },
+      "correct": "C",
+      "explanation": "12 × 10 min.",
+      "code": "Sesja jest podzielona na 13 wpisów. Oblicz łączny czas i napisz sposób scalania."
+    },
+    {
+      "question": "Po co limit przerwy przy scalaniu?",
+      "options": {
+        "A": "UDP ma SYN",
+        "B": "Port może zostać użyty ponownie",
+        "C": "DNS ma TTL",
+        "D": "uid jest wspólny"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Sesja jest podzielona na 13 wpisów. Oblicz łączny czas i napisz sposób scalania."
+    },
+    {
+      "question": "Dlaczego nazwy zamieniono na małe litery?",
+      "options": {
+        "A": "DNS nie rozróżnia wielkości liter",
+        "B": "Skraca TTL",
+        "C": "Wymaga tego HashSet",
+        "D": "To szyfruje dane"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Napisz w Javie wykrywanie rzadkich, powtarzalnych domen z wpisów DNS."
+    },
+    {
+      "question": "Która legalna nazwa też spełni warunek w labie?",
+      "options": {
+        "A": "komunikator.example",
+        "B": "serwis01.example",
+        "C": "żadna",
+        "D": "kopie.example"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Napisz w Javie wykrywanie rzadkich, powtarzalnych domen z wpisów DNS."
+    },
+    {
+      "question": "Czego nie wiemy z conn.log?",
+      "options": {
+        "A": "Ile bajtów wysłano",
+        "B": "Z jakiego adresu",
+        "C": "Kiedy zaczęto",
+        "D": "Jakie dane wysłano"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Ustal, czy 420 MB z laptopa w nocy jest wyciekiem. Podaj plan bez pochopnych wniosków."
+    },
+    {
+      "question": "Które źródło wskaże proces wysyłający dane?",
+      "options": {
+        "A": "EDR lub log systemowy",
+        "B": "TTL DNS",
+        "C": "ssl.log",
+        "D": "capture_loss.log"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Ustal, czy 420 MB z laptopa w nocy jest wyciekiem. Podaj plan bez pochopnych wniosków."
+    },
+    {
+      "question": "Ile miejsca zajmą logi przez rok?",
+      "options": {
+        "A": "ok. 20 TB",
+        "B": "ok. 0,9 TB",
+        "C": "ok. 9 TB",
+        "D": "ok. 90 GB"
+      },
+      "correct": "B",
+      "explanation": "2,5 × 365.",
+      "code": "Dobierz retencję: conn.log 2 GB/dzień, dns.log 0,5 GB/dzień, pełny pcap 900 GB/dzień. Masz 20 TB."
+    },
+    {
+      "question": "Na ile dni wystarczy ok. 19 TB na pcap?",
+      "options": {
+        "A": "ok. 2",
+        "B": "ok. 365",
+        "C": "ok. 21",
+        "D": "ok. 100"
+      },
+      "correct": "C",
+      "explanation": "19 000 / 900.",
+      "code": "Dobierz retencję: conn.log 2 GB/dzień, dns.log 0,5 GB/dzień, pełny pcap 900 GB/dzień. Masz 20 TB."
+    },
+    {
+      "question": "Co oznacza ujemny czas zwrócony przez funkcję?",
+      "options": {
+        "A": "Zerwij połączenie",
+        "B": "Koniec sprawdzania",
+        "C": "Błąd składni",
+        "D": "Powtórz natychmiast"
+      },
+      "correct": "B",
+      "explanation": "ConnPolling.",
+      "code": "Popraw skrypt Zeeka, aby alarmował podczas trwania połączenia."
+    },
+    {
+      "question": "Jaką wadę usuwa ta wersja?",
+      "options": {
+        "A": "Brak JSON",
+        "B": "Brak DNS",
+        "C": "Podwójne IP",
+        "D": "Czekanie na koniec połączenia"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Popraw skrypt Zeeka, aby alarmował podczas trwania połączenia."
+    },
+    {
+      "question": "Dlaczego zapytanie DNS ma inne uid?",
+      "options": {
+        "A": "To osobne połączenie",
+        "B": "uid jest błędne",
+        "C": "DNS nie ma adresu",
+        "D": "Jest w TLS"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Masz uid CDLF1… z notice. Opisz pivot do innych logów i do pcap."
+    },
+    {
+      "question": "Co łączy Zeeka z Suricatą?",
+      "options": {
+        "A": "TTL",
+        "B": "uid",
+        "C": "Community ID",
+        "D": "User-Agent"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Masz uid CDLF1… z notice. Opisz pivot do innych logów i do pcap."
+    },
+    {
+      "question": "Dlaczego serwer łatwiej opisać niż laptop?",
+      "options": {
+        "A": "Nie wysyła danych",
+        "B": "Nie ma DNS",
+        "C": "Ma mały, stały zbiór celów",
+        "D": "Nie używa TCP"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Zbuduj profil serwera aplikacji Java w Zeeku i wskaż trzy odchylenia."
+    },
+    {
+      "question": "Co może oznaczać nagły LDAP z aplikacji na zewnątrz?",
+      "options": {
+        "A": "Kompilację JIT",
+        "B": "Odświeżenie cache",
+        "C": "Zwykły zrzut sterty",
+        "D": "Ślad próby JNDI"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Zbuduj profil serwera aplikacji Java w Zeeku i wskaż trzy odchylenia."
+    },
+    {
+      "question": "Ile wynosi mediana?",
+      "options": {
+        "A": "21,5 MB",
+        "B": "87,5 MB",
+        "C": "420 MB",
+        "D": "3 MB"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Porównaj hosty w grupie: wysyłki laptopów w MB/dzień: 18, 22, 25, 19, 21, 420. Użyj mediany i MAD."
+    },
+    {
+      "question": "Dlaczego użyto mediany zamiast średniej?",
+      "options": {
+        "A": "Jest zawsze większa",
+        "B": "Jedna skrajna wartość mało ją zmienia",
+        "C": "Nie wymaga danych",
+        "D": "Odszyfrowuje ruch"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Porównaj hosty w grupie: wysyłki laptopów w MB/dzień: 18, 22, 25, 19, 21, 420. Użyj mediany i MAD."
+    }
+  ]
 }
