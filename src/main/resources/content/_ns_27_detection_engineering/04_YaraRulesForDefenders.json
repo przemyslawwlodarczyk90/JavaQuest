@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "YARA: opis wyglądu pliku, nie jego nazwy",
+      "body": "YARA to język reguł do rozpoznawania plików i fragmentów pamięci po treści. Reguła łączy ciągi znaków, wzorce bajtów i warunki. W tej lekcji budujesz regułę dla złośliwego pliku JAR. Próbki labu są nieszkodliwe: powstały lokalnie, groźnie wyglądająca metoda nigdy nie jest wywoływana, a lab żadnej próbki nie uruchamia. Reguły sprawdzono na 1 792 czystych bibliotekach z repozytorium Mavena (544 026 klas). Zbyt ogólna reguła trafiła w 1 160 z nich, a właściwa w zero. Najważniejsza pułapka dotyczy samego formatu: zawartość JAR-a jest skompresowana, więc skanowanie surowego pliku nie widzi tekstu ukrytego w klasach.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Budowa reguły YARA",
+      "body": "meta: opis, autor, data, źródło i technika; nie wpływa na wynik.\nstrings: wzorce z nazwą $x. Tekst w cudzysłowie, bajty w klamrach { CA FE BA BE } z ?? jako dowolnym bajtem oraz wyrażenia regularne /…/. Modyfikatory: nocase, ascii, wide (tekst UTF-16), fullword (całe słowo), base64 i xor.\ncondition: warunek logiczny, np. any of them, 2 of ($cron*), #a > 3 (liczba wystąpień), filesize < 2MB, uint32be(0) == 0xCAFEBABE (początek pliku).\nModuły dodają wiedzę o formacie: pe (programy Windows), elf (Linux), hash (skróty) i math (np. entropia). Wysoka entropia sugeruje kompresję lub szyfrowanie, ale każdy zwykły JAR jest skompresowany, więc sama niczego nie dowodzi.\nYARA-X to nowa implementacja w języku Rust, w dużej mierze zgodna z klasyczną YARA.",
+      "code": null,
+      "image": "netsec/ns27-04-1.svg",
+      "imageAlt": "Trzy części reguły YARA. meta: opis, autor, data: technika i źródło: nie wpływa na wynik. strings: tekst, bajty, regex: fullword, wide: base64, xor. condition: początek pliku: filesize < 2MB: any / 2 of ($x*). Dobra reguła łączy kilka cech. Pojedynczy popularny ciąg to szum."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Opis podejrzanego i zamknięta walizka",
+      "body": "Reguła to opis: „ma latarkę, łom i plan budynku”. Sama latarka niczego nie znaczy, ale trzy rzeczy razem już tak. Skrót pliku jest odciskiem palca: bezbłędny, lecz zmieni go zmiana jednego bajtu. JAR to walizka. Strażnik patrzący z zewnątrz widzi tylko naklejki, czyli nazwy plików, bo zawartość jest ściśnięta w środku. Musi walizkę otworzyć, a w niej może być następna. Powinien też mieć limit: walizka, która rozwija się do rozmiaru hali, to pułapka na strażnika.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Lab: która reguła przeżywa którą zmianę",
+      "body": "próbka (wpisy rozpakowane)           skrót      domena       nazwa        cron cron ukryty\noryginał                               tak         tak         tak         tak           —\nnowa domena i nazwa klasy                —           —           —         tak           —\nścieżka crona w Base64                   —           —           —           —         tak\nścieżka crona XOR 0x15                   —           —           —           —         tak\nścieżka jako tablica bajtów              —           —           —           —           —\noryginał bez kompresji                 tak         tak         tak         tak           —\noryginał w fat JAR                     tak         tak         tak         tak           —\n\nSkrót, domena i nazwa zawodzą po pierwszej zmianie. Reguła na zachowanie („cron”) działa mimo nowej domeny i nazwy. Base64 i prosty XOR ukrywają ścieżkę, lecz modyfikatory base64 i xor ją znajdują. Tablica bajtów omija wszystkie te reguły: kompilator zamienia ją na osobne instrukcje, więc ścieżka nie występuje w pliku jako ciągły tekst.",
+      "code": null,
+      "image": "netsec/ns27-04-2.svg",
+      "imageAlt": "Co przetrwa zmianę próbki. Skrót, domena, nazwa: oryginał: tak: nowa wersja: nie: krótka przydatność. Zestaw cech: nowa domena: tak: Base64: druga reguła: XOR: druga reguła. Tablica bajtów: brak ciągłego tekstu: 0 trafień reguł: wykrywaj zachowanie. Zapis do crona przez proces java widać w EDR niezależnie od ukrycia tekstu."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Reguła na zachowanie zapisane w klasie",
+      "body": "Trzy warunki naraz: klasa Java, uruchamianie procesów oraz cron z powłoką. Każdy osobno bywa legalny.",
+      "code": "rule klasa_trwalosc_przez_cron {\n    meta:\n        opis = \"Klasa Java łączy uruchamianie procesów z zapisem do crona\"\n        autor = \"zespół detekcji (lab JavaQuest)\"\n        data = \"2026-12-16\"\n        attack = \"T1053.003, T1059.004\"\n    strings:\n        $proc1 = \"java/lang/ProcessBuilder\" fullword\n        $proc2 = \"java/lang/Runtime\" fullword\n        $cron1 = \"/etc/cron.d/\"\n        $cron2 = \"/var/spool/cron/\"\n        $sh1 = \"/bin/sh\"\n        $sh2 = \"/bin/bash\"\n    condition:\n        uint32be(0) == 0xCAFEBABE and filesize < 2MB\n        and any of ($proc*) and any of ($cron*) and any of ($sh*)\n}\n\n// 0xCAFEBABE to początek pliku .class (tak zaczynają się też\n// programy Mach-O dla kilku architektur, dlatego warunków jest więcej)"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Skanowanie z rozpakowaniem i limitami",
+      "body": "Surowy JAR ujawnia tylko nazwy wpisów. Trzeba przeczytać wpisy, także zagnieżdżone, i ograniczyć rozmiar.",
+      "code": "def wpisy(dane, glebokosc=0, licznik=None):\n    licznik = licznik if licznik is not None else [0]\n    with zipfile.ZipFile(io.BytesIO(dane)) as z:\n        for i in z.infolist():\n            if i.is_dir(): continue\n            with z.open(i) as f:\n                t = f.read(MAX_WPIS + 1)      # nie ufaj rozmiarowi z nagłówka\n            licznik[0] += len(t)\n            if len(t) > MAX_WPIS or licznik[0] > MAX_RAZEM:\n                raise ValueError(\"limit rozmiaru\")\n            yield i.filename, t\n            if t[:4] == b\"PK\\x03\\x04\" and glebokosc < 3:\n                yield from wpisy(t, glebokosc + 1, licznik)\n\n# surowy oryginał:      jar_nazwa_klasy\n# po rozpakowaniu:      jar_adres_c2, jar_nazwa_klasy, klasa_skrot, klasa_trwalosc_przez_cron\n# czas dla 1 792 JAR-ów na komputerze labu: surowe 2,8 s, rozpakowane 59,2 s",
+      "image": "netsec/ns27-04-3.svg",
+      "imageAlt": "Co widać w pliku JAR. Surowy JAR: nazwy wpisów: treść skompresowana: 0 trafień w klasach. Rozpakowane wpisy: stałe w .class: także JAR w JAR: reguły działają. Limity skanera: rozmiar wpisu i sumy: głębokość: 3: limit czasu. Skaner tylko czyta bajty. Nie ładuje i nie uruchamia klas."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak napisać dobrą regułę",
+      "body": "1) Zbierz kilka próbek tej samej rodziny; jedna próbka uczy tylko samej siebie. Pracuj w odizolowanym środowisku i nie uruchamiaj ich.\n2) Wypisz cechy: javap -v -p pokaże stałe, wywołania i nazwy w klasie.\n3) Odrzuć to, co występuje w popularnych bibliotekach.\n4) Wybierz cechy związane z działaniem, które autorowi trudno zmienić.\n5) Dodaj tani warunek formatu i rozmiaru.\n6) Połącz kilka cech przez and albo „2 of”.\n7) Sprawdź na wszystkich próbkach i ich przeróbkach.\n8) Sprawdź na dużym zbiorze czystych plików, najlepiej własnych aplikacji i bibliotek.\n9) Przeczytaj ostrzeżenia kompilatora o wolnych wzorcach.\n10) Dodaj meta, testy i wersję w repozytorium; zaplanuj przegląd.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Fałszywe trafienia na 1 792 czystych JAR-ach",
+      "body": "reguła                         JAR-ów   odsetek\nProcessBuilder lub Runtime      1160    64,7%\nto samo z fullword               365    20,4%\ndomena z próbki                    0     0,0%\nnazwa klasy z próbki               0     0,0%\nproces + cron + powłoka            0     0,0%\nproces + ukryty cron               0     0,0%\n\nPierwszy wiersz ma ukryty błąd: ciąg java/lang/Runtime jest też początkiem java/lang/RuntimeException, który występuje prawie wszędzie. Modyfikator fullword wymaga, by przed ciągiem i po nim nie było litery ani cyfry, i zmniejszył liczbę trafień z 1 160 do 365. Reszta to biblioteki, które naprawdę używają tych klas. Zero trafień właściwej reguły nie dowodzi, że nigdy się nie pomyli: zbiór zawiera głównie biblioteki, a legalny instalator lub agent monitoringu może zapisywać zadania crona.",
+      "code": null,
+      "image": "netsec/ns27-04-4.svg",
+      "imageAlt": "Test na 1 792 czystych JAR-ach. Ogólna reguła: 1 160 trafień: Runtime pasuje też: do RuntimeException. Z fullword: 365 trafień: całe słowo: nadal zbyt ogólna. Zestaw cech: 0 trafień: proces + cron: + powłoka. Zbiór czystych plików znalazł błąd, którego nie pokazały próbki."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Gdzie używa się YARA",
+      "body": "Analiza malware i CTI: grupowanie próbek i wymiana reguł.\nReagowanie na incydenty: szukanie tej samej rodziny na wielu hostach, np. Velociraptorem.\nPotok plików: Strelka lub brama poczty rozpakowuje załączniki i skanuje każdy element.\nArtefakty firmy: kontrola plików przesyłanych przez użytkowników i repozytorium pakietów.\nPamięć procesu: klasa zaszyfrowana na dysku musi zostać odszyfrowana przed załadowaniem, więc bywa widoczna w pamięci. Skan pamięci JVM wymaga uprawnień, obciąża system i daje dane wrażliwe.\nYARA uzupełnia EDR i Sigmę: rozpoznaje wygląd, a nie to, co program faktycznie zrobił.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Skanowanie surowego JAR-a: w labie tylko nazwa klasy była widoczna, treść nie.\nPominięcie JAR-ów w środku fat JAR-a Spring Boot (BOOT-INF/lib).\nCiąg będący początkiem innego słowa: Runtime i RuntimeException.\nReguła na popularną bibliotekę zamiast na złośliwy kod.\nany of them przy ogólnych ciągach.\nWolne wzorce: /.*exec/ albo { 00 }; YARA-X w labie ostrzegła „slow pattern” dla pojedynczego bajtu.\nZłożenie warunków z różnych plików: reguła działa na jednym skanowanym pliku, więc proces w klasie A i cron w klasie B nie spełnią jej.\nBrak limitów rozpakowania: bomba ZIP zatrzyma skaner.\nWysyłanie firmowych plików do publicznych serwisów skanujących: mogą je zobaczyć inni.\nBrak trafienia uznany za dowód, że plik jest bezpieczny.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Stałe tekstowe w klasie trafiają do constant pool w zmodyfikowanym UTF-8, dlatego dla zwykłych liter ASCII wystarczy wzorzec ascii. Nazwy klas mają ukośniki: java/lang/ProcessBuilder. Refleksja z nazwą składaną w trakcie działania ukrywa te ślady, podobnie jak obfuskacja (17/06). Jeśli Twoja aplikacja przyjmuje pliki, skanowanie jest dodatkową warstwą: najpierw limit rozmiaru, sprawdzenie typu, losowa nazwa i przechowywanie poza katalogiem WWW, potem skan w osobnym procesie z limitem czasu. Nie ładuj ani nie uruchamiaj przesłanego JAR-a, żeby go sprawdzić. Dla zależności ważniejsze są podpisy, sumy kontrolne i SBOM (24/02–24/10).",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Reguła, która alarmuje na pół repozytorium",
+      "body": "Składnia jest poprawna, a wynik bezużyteczny.",
+      "code": "rule jar_zbyt_ogolna {\n    meta:\n        opis = \"PRZYKŁAD BŁĘDU: pojedyncze, popularne ciągi\"\n    strings:\n        $a = \"java/lang/ProcessBuilder\"\n        $b = \"java/lang/Runtime\"\n    condition:\n        any of them\n}\n\n// wynik: 1 160 z 1 792 czystych JAR-ów, m.in. antlr-2.7.7.jar, aopalliance-1.0.jar, logback-classic-1.4.14.jar\n\n// Błąd, który zatrzyma kompilator YARA-X:\nrule zla { strings: $a = \"abc\" $b = \"xyz\" condition: $a }\n// error[E022]: unused pattern `$b`"
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Druga reguła dla ukrytych ciągów i test w Pythonie",
+      "body": "Modyfikatory base64 i xor szukają zakodowanych postaci. Test sprawdza próbki oraz czysty zbiór.",
+      "code": "rule klasa_trwalosc_przez_cron_ukryta {\n    meta:\n        opis = \"Jak wyżej, ale ścieżka crona zapisana w Base64 lub XOR\"\n        autor = \"zespół detekcji (lab JavaQuest)\"\n        data = \"2026-12-16\"\n    strings:\n        $proc1 = \"java/lang/ProcessBuilder\" fullword\n        $proc2 = \"java/lang/Runtime\" fullword\n        $b64 = \"/etc/cron.d/\" base64\n        $xor = \"/etc/cron.d/\" xor(0x01-0xff)\n    condition:\n        uint32be(0) == 0xCAFEBABE and filesize < 2MB\n        and any of ($proc*) and ($b64 or $xor)\n}\n\n# test (pakiet yara-x)\nrules = yara_x.compile(open(\"reguly.yar\", encoding=\"utf-8\").read())\n\ndef trafienia(jar: bytes) -> set[str]:\n    wynik = {r.identifier for r in rules.scan(jar).matching_rules}\n    for _, tresc in wpisy(jar):\n        wynik |= {r.identifier for r in rules.scan(tresc).matching_rules}\n    return wynik\n\nassert \"klasa_trwalosc_przez_cron\" in trafienia(probka)\nassert \"klasa_trwalosc_przez_cron_ukryta\" in trafienia(probka_base64)\nfor p in czyste:\n    assert not trafienia(p.read_bytes()) & {\"klasa_trwalosc_przez_cron\",\n                                            \"klasa_trwalosc_przez_cron_ukryta\"}, p"
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "YARA rozpoznaje pliki po treści: wzorce w strings i logika w condition. JAR trzeba rozpakować rekurencyjnie i z limitami, bo w surowym pliku widać głównie nazwy wpisów. W labie skrót, domena i nazwa przestały działać po pierwszej zmianie, reguła na zestaw cech przetrwała ją, a modyfikatory base64 i xor wykryły dwa proste sposoby ukrycia. Tablica bajtów ominęła wszystko. Zbiór 1 792 czystych JAR-ów ujawnił, że ogólna reguła trafia w 64,7% bibliotek, a fullword usuwa większość pomyłek. Testuj na próbkach, ich przeróbkach i czystych plikach; brak trafienia nie oznacza bezpieczeństwa.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Reguła na domenę C2 nie trafia w JAR, choć domena jest w klasie — przygotuj analizę i test poprawki.\nSkaner czyta surowy plik JAR z kompresją DEFLATE.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: surowy i rozpakowany.",
+      "solution": "Wniosek: Tekst jest ukryty przez kompresję.\nSprawdzenie: Skan rozpakowanych wpisów tego samego pliku.\nOdbiór: Skaner rozpakowuje wpisy i znajduje próbkę testową.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Fat JAR aplikacji uznano za czysty — przygotuj analizę i test poprawki.\nZłośliwa biblioteka leży w BOOT-INF/lib.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: fat JAR.",
+      "solution": "Wniosek: Pominięto zagnieżdżone archiwum.\nSprawdzenie: Lista wpisów .jar i głębokość skanowania.\nOdbiór: Skan rekurencyjny wykrywa próbkę w fat JAR.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła trafia w aopalliance i setki innych bibliotek — przygotuj analizę i test poprawki.\nWzorzec to java/lang/Runtime bez modyfikatora.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 1160 → 365.",
+      "solution": "Wniosek: Ciąg jest początkiem RuntimeException.\nSprawdzenie: Dokładny tekst wokół trafienia.\nOdbiór: Dodany fullword i ponowny test na czystym zbiorze.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowa wersja próbki ominęła regułę na skrót — przygotuj analizę i test poprawki.\nZmieniono jeden tekst i przekompilowano klasę.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: nowa domena.",
+      "solution": "Wniosek: Skrót rozpoznaje tylko identyczny plik.\nSprawdzenie: Porównanie cech obu wersji.\nOdbiór: Reguła na zestaw cech wykrywa obie wersje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ścieżka crona znikła z klasy, a program nadal ją zapisuje — przygotuj analizę i test poprawki.\nW stałych jest długi tekst Base64.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: Base64.",
+      "solution": "Wniosek: Ciąg zakodowany w Base64.\nSprawdzenie: Dekodowanie stałych i modyfikator base64.\nOdbiór: Druga reguła wykrywa wariant Base64.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Żadna reguła nie trafia w wariant z tablicą bajtów — przygotuj analizę i test poprawki.\njavap pokazuje serię bipush i bastore.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: tablica bajtów.",
+      "solution": "Wniosek: Brak ciągłego tekstu w pliku.\nSprawdzenie: Kod bajtowy metody i zachowanie w piaskownicy.\nOdbiór: Wykrycie przeniesione na zachowanie: zapis do crona przez java.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skaner zużył całą pamięć na pliku 40 KB — przygotuj analizę i test poprawki.\nWpisy po rozpakowaniu mają dziesiątki gigabajtów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_PRACTICAL.",
+      "solution": "Wniosek: Bomba ZIP i brak limitów.\nSprawdzenie: Stosunek rozmiaru rozpakowanego do skompresowanego.\nOdbiór: Limit wpisu, sumy, głębokości i czasu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Skan dysku trwa całą noc po dodaniu jednej reguły — przygotuj analizę i test poprawki.\nReguła zawiera wzorzec { 00 } i /.*a/.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: slow pattern.",
+      "solution": "Wniosek: Wolny wzorzec bez stałego fragmentu.\nSprawdzenie: Ostrzeżenia kompilatora i czas każdej reguły.\nOdbiór: Wzorce mają dłuższe stałe fragmenty, limit czasu działa.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła wykryła legalnego agenta monitoringu — przygotuj analizę i test poprawki.\nAgent instaluje zadanie crona przez ProcessBuilder.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Legalny program o podobnych cechach.\nSprawdzenie: Podpis, źródło i skrót od dostawcy.\nOdbiór: Wyjątek dla zweryfikowanego skrótu lub podpisu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Program łączy cechy w dwóch klasach i omija regułę — przygotuj analizę i test poprawki.\nProcessBuilder jest w klasie A, ścieżka crona w B.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PITFALL.",
+      "solution": "Wniosek: Warunek dotyczy jednego skanowanego pliku.\nSprawdzenie: Trafienia częściowe dla wszystkich wpisów JAR.\nOdbiór: Skaner łączy częściowe wyniki na poziomie archiwum.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wysoka entropia zgłasza każdy JAR jako podejrzany — przygotuj analizę i test poprawki.\nReguła używa math.entropy na całym pliku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Kompresja też daje wysoką entropię.\nSprawdzenie: Entropia pojedynczych rozpakowanych wpisów.\nOdbiór: Entropia jest tylko jedną z kilku cech.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Analityk uruchomił próbkę na laptopie, żeby „zobaczyć” — przygotuj analizę i test poprawki.\nLaptop miał dostęp do sieci firmowej.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Niebezpieczna analiza dynamiczna.\nSprawdzenie: Dziennik procesów i połączeń laptopa.\nOdbiór: Analiza wyłącznie w odizolowanym środowisku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Firmowy JAR z kluczami trafił do publicznego skanera — przygotuj analizę i test poprawki.\nPlik wysłano automatycznie po trafieniu reguły.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. PITFALL.",
+      "solution": "Wniosek: Ujawnienie poufnych danych.\nSprawdzenie: Warunki serwisu i zawartość pliku.\nOdbiór: Najpierw skrót, wysyłka tylko za zgodą właściciela.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Plik z rozszerzeniem .png okazał się archiwum JAR — przygotuj analizę i test poprawki.\nPoczątek pliku to PK 03 04.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DEFINITION.",
+      "solution": "Wniosek: Typ ustalono po rozszerzeniu.\nSprawdzenie: Bajty początkowe i struktura pliku.\nOdbiór: Skaner wybiera tryb po zawartości.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Regułę z internetu wdrożono bez testu — przygotuj analizę i test poprawki.\nPierwszej nocy trafiła w 300 serwerów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Brak próby na czystym zbiorze.\nSprawdzenie: Trafienia na własnych aplikacjach i obrazach.\nOdbiór: Reguła przechodzi test czystych plików w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła na nazwę com/updater/Sync.class działa bez rozpakowania — przygotuj analizę i test poprawki.\nNazwy wpisów w ZIP nie są kompresowane.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: nazwa klasy.",
+      "solution": "Wniosek: Szybki, ale łatwy do ominięcia wskaźnik.\nSprawdzenie: Próbka po zmianie nazwy pakietu.\nOdbiór: Używana pomocniczo, z datą ważności.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kompilator odrzucił regułę z powodu $b — przygotuj analizę i test poprawki.\nWzorzec zdefiniowano, lecz nie użyto go w warunku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_WRONG.",
+      "solution": "Wniosek: Nieużyty wzorzec.\nSprawdzenie: Komunikat E022 i lista wzorców.\nOdbiór: Wzorzec użyty albo usunięty, kompilacja w CI.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Klasa jest zaszyfrowana na dysku, a działa w pamięci — przygotuj analizę i test poprawki.\nProgram ładujący odszyfrowuje ją przed defineClass.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. USAGE.",
+      "solution": "Wniosek: Treść widoczna dopiero w pamięci.\nSprawdzenie: Skan pamięci lub zrzut przejętego procesu.\nOdbiór: Dowód z pamięci zabezpieczony i powiązany z plikiem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Trafienie YARA uznano za dowód działania malware — przygotuj analizę i test poprawki.\nPlik leżał w archiwum i nigdy nie został uruchomiony.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. USAGE.",
+      "solution": "Wniosek: Obecność pliku pomylona z wykonaniem.\nSprawdzenie: Historia procesów i czasu dostępu na hoście.\nOdbiór: Raport oddziela znalezienie pliku od uruchomienia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Przesłany JAR uruchomiono przez ładowanie klas w celu sprawdzenia — przygotuj analizę i test poprawki.\nInicjalizator statyczny wykonał polecenie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. NOTE.",
+      "solution": "Wniosek: Kontrola uruchomiła obcy kod.\nSprawdzenie: Miejsca użycia URLClassLoader i Class.forName.\nOdbiór: Skan czyta bajty, nie ładuje klas.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zadanie z planu: napisz regułę YARA dla złośliwego JAR-a i sprawdź ją na czystych bibliotekach.",
+      "hint": "Format, trzy grupy cech, rozpakowanie.",
+      "solution": "Uruchom: python ns27_04_yara_lab.py --czyste <katalog ~/.m2/repository>\n\npróbka (wpisy rozpakowane)           skrót      domena       nazwa        cron cron ukryty\noryginał                               tak         tak         tak         tak           —\nnowa domena i nazwa klasy                —           —           —         tak           —\nścieżka crona w Base64                   —           —           —           —         tak\nścieżka crona XOR 0x15                   —           —           —           —         tak\nścieżka jako tablica bajtów              —           —           —           —           —\noryginał bez kompresji                 tak         tak         tak         tak           —\noryginał w fat JAR                     tak         tak         tak         tak           —\n\nCzysty zbiór: 1 792 JAR-ów, 544 026 klas, ok. 1 061 MB. Trafienia reguły „cron”: 0, reguły ukrytej: 0. Na Twoim komputerze liczby będą inne, bo zależą od zawartości repozytorium. Kryterium: wszystkie warianty oprócz jawnie opisanej luki wykryte i żadnych trafień w czystych plikach."
+    },
+    {
+      "prompt": "Przeczytaj stałe klasy przez javap i wybierz cechy do reguły.",
+      "hint": "javap -v -p -cp katalog org.metrics.Agent",
+      "solution": "javap pokaże m.in. stałe Utf8: java/lang/ProcessBuilder, /bin/sh, -c, /etc/cron.d/sync, domenę oraz nazwę klasy.\nOcena: ProcessBuilder — potrzebny, ale popularny; /etc/cron.d/ — mocny i związany z celem; /bin/sh — wspierający; domena — wskaźnik krótkotrwały; nazwa pakietu — łatwa do zmiany; -c — zbyt krótki.\nJavap tylko czyta plik i nie uruchamia klasy. Nie używaj do tego Class.forName, bo z inicjalizacją może wykonać kod statyczny."
+    },
+    {
+      "prompt": "Popraw regułę: strings $a = \"cmd\", $b = \"http\", condition any of them.",
+      "hint": "Cel, format, zestaw cech.",
+      "solution": "Oba ciągi są krótkie i powszechne. Najpierw określ cel, np. klasa pobierająca i uruchamiająca plik w Windows:\nrule klasa_pobierz_i_uruchom {\n  strings:\n    $net = \"java/net/URL\" fullword\n    $proc = \"java/lang/ProcessBuilder\" fullword\n    $s1 = \"cmd.exe\" nocase\n    $s2 = \"powershell\" nocase\n    $d = /https?:\\/\\/[a-z0-9.\\-]{4,60}\\/[a-z0-9_\\-]{1,40}\\.(exe|dll|ps1)/ nocase\n  condition:\n    uint32be(0) == 0xCAFEBABE and filesize < 2MB and $proc and ($net or $d) and any of ($s*)\n}\nPotem testy na próbkach i czystym zbiorze. Legalne instalatory mogą trafić, więc wynik to powód do analizy, a nie automatyczne usunięcie."
+    },
+    {
+      "prompt": "Reguła ma 0,1% fałszywych trafień, a skanujesz 2 000 000 plików, wśród których jest 10 złośliwych (wszystkie wykryte). Policz precyzję.",
+      "hint": "Liczba czystych × 0,001.",
+      "solution": "Fałszywe: ok. 1 999 990 × 0,001 ≈ 2000. Prawdziwe: 10. Precyzja 10 / 2010 ≈ 0,5%. Nawet mały odsetek pomyłek zalewa analityka przy dużej skali. Dlatego reguły do skanu całej floty muszą mieć pomyłki liczone w milionowych częściach, a ostrzejszych ogólnych reguł używaj w węższym zakresie: nowe pliki w /tmp, przesłane załączniki."
+    },
+    {
+      "prompt": "Wykryj wariant z tablicą bajtów. Dlaczego nie próbować coraz dłuższej reguły?",
+      "hint": "Kod bajtowy i inne warstwy.",
+      "solution": "W kodzie metody powtarza się schemat: dup, indeks, bipush wartość, bastore. Można napisać wzorzec bajtów z dziurami, ale zmiana sposobu ukrycia go ominie, a szyfrowanie jest jeszcze skuteczniejsze. Lepiej:\n1) Sigma z 27/01: proces java lub jego potomek zapisuje plik w /etc/cron.d.\n2) Uprawnienia: użytkownik aplikacji nie może pisać w /etc.\n3) Pamięć: odkodowana ścieżka pojawia się podczas działania.\n4) Heurystyka: klasa z ProcessBuilder i wieloma bastore jako słaby sygnał do analizy.\nWarstwy są trwalsze niż wyścig na wzorce."
+    },
+    {
+      "prompt": "Zaprojektuj skanowanie plików przesyłanych do aplikacji Spring Boot.",
+      "hint": "Kolejność, izolacja, decyzja przy błędzie.",
+      "solution": "1) Limit rozmiaru w proxy i multipart, uwierzytelnienie i limit liczby żądań.\n2) Zapis w kwarantannie pod losową nazwą, poza katalogiem publicznym.\n3) Typ po zawartości; tylko dozwolone formaty.\n4) Osobny proces skanera: brak sieci, mało pamięci, limit czasu, rozpakowanie z limitami.\n5) Wynik: czysty → przeniesienie, trafienie → kwarantanna i zdarzenie do SIEM, błąd lub przekroczenie czasu → odrzucenie, nie przepuszczenie.\n6) Zdarzenie ma skrót, nazwę reguły i użytkownika, bez treści pliku.\n7) Ponowny skan przechowywanych plików po aktualizacji reguł."
+    },
+    {
+      "prompt": "Porównaj skanowanie surowe i rozpakowane pod względem czasu i wyników.",
+      "hint": "Dane labu dla czystego zbioru.",
+      "solution": "Surowe: 2,8 s dla ok. 1 061 MB, ale w skompresowanej próbce widoczna była tylko nazwa klasy. Rozpakowane: 59,2 s razem z dekompresją w Pythonie, wszystkie reguły działają. To pomiar na jednym komputerze; proporcja zależy od dysku i narzędzia.\nOszczędności: wynik zapamiętany po skrócie pliku i wersji reguł, pomijanie zweryfikowanych bibliotek po skrócie, skan tylko nowych plików. Po zmianie reguł zapamiętane wyniki trzeba unieważnić."
+    },
+    {
+      "prompt": "Napisz w Javie bezpieczne czytanie wpisów JAR z limitem, bez ładowania klas.",
+      "hint": "ZipInputStream, licznik faktycznie odczytanych bajtów.",
+      "solution": "static void skanuj(InputStream in, int glebokosc, long[] razem, BiConsumer<String, byte[]> skaner) throws IOException {\n    var zip = new ZipInputStream(in);\n    for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {\n        if (e.isDirectory()) continue;\n        byte[] t = zip.readNBytes(MAX_WPIS + 1);          // rozmiar z nagłówka bywa fałszywy\n        razem[0] += t.length;\n        if (t.length > MAX_WPIS || razem[0] > MAX_RAZEM) throw new IOException(\"limit rozmiaru\");\n        skaner.accept(e.getName(), t);\n        boolean archiwum = t.length > 3 && t[0] == 'P' && t[1] == 'K' && t[2] == 3 && t[3] == 4;\n        if (archiwum) {\n            if (glebokosc >= MAX_GLEBOKOSC) throw new IOException(\"limit zagnieżdżenia\");\n            skanuj(new ByteArrayInputStream(t), glebokosc + 1, razem, skaner);\n        }\n    }\n}\nNazwy wpisu nie używaj jako ścieżki na dysku: ../../ prowadzi do ataku Zip Slip. Pamiętaj też, że strumień i katalog centralny ZIP mogą się różnić; dla plików wrogich porównaj oba widoki."
+    },
+    {
+      "prompt": "Oceń wartość czterech reguł po roku: skrót, domena, nazwa klasy i zestaw cech.",
+      "hint": "Trwałość, precyzja, koszt.",
+      "solution": "Skrót: precyzyjny, przydatny do ustalenia zasięgu konkretnego pliku; ma wartość historyczną.\nDomena: przydatna przez krótki czas i w logach DNS; po terminie sprawdzić i wycofać.\nNazwa klasy: tania, łatwa do obejścia; tylko pomocniczo.\nZestaw cech: najdłużej użyteczny, wymaga regularnego testu na nowych czystych plikach.\nZostaw wszystkie w historii repozytorium. Aktywność decyduje się na podstawie daty ważności, trafień i kosztu skanu."
+    },
+    {
+      "prompt": "Zbuduj potok CI dla reguł YARA.",
+      "hint": "Kompilacja, próbki, czyste pliki, wydajność.",
+      "solution": "1) Kompilacja YARA-X z ostrzeżeniami traktowanymi jak błędy; wyjątek wymaga opisu.\n2) Wymagane meta: opis, autor, data, źródło, TLP lub zasady udostępniania.\n3) Próbki nieszkodliwe budowane w CI, tak jak w labie. Prawdziwe próbki tylko w odizolowanym magazynie, z ograniczonym dostępem.\n4) Test na czystym zbiorze: biblioteki z cache, artefakty firmy, obrazy bazowe; oczekiwane 0 trafień.\n5) Limit czasu i porównanie z poprzednią wersją.\n6) Przegląd drugiej osoby, podpisana paczka reguł i stopniowe wdrożenie.\nWynik czystego testu opisuje użyty zbiór, dlatego zapisuj jego wersję."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Reguła na domenę C2 nie trafia w JAR, choć domena jest w klasie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciąg jest początkiem RuntimeException",
+        "B": "Tekst jest ukryty przez kompresję",
+        "C": "Pominięto zagnieżdżone archiwum",
+        "D": "Skrót rozpoznaje tylko identyczny plik"
+      },
+      "correct": "B",
+      "explanation": "Lab: surowy i rozpakowany.",
+      "code": "Skaner czyta surowy plik JAR z kompresją DEFLATE."
+    },
+    {
+      "question": "Reguła na domenę C2 nie trafia w JAR, choć domena jest w klasie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dokładny tekst wokół trafienia",
+        "B": "Porównanie cech obu wersji",
+        "C": "Lista wpisów .jar i głębokość skanowania",
+        "D": "Skan rozpakowanych wpisów tego samego pliku"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: surowy i rozpakowany.",
+      "code": "Skaner czyta surowy plik JAR z kompresją DEFLATE."
+    },
+    {
+      "question": "Reguła na domenę C2 nie trafia w JAR, choć domena jest w klasie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "B": "Reguła na zestaw cech wykrywa obie wersje",
+        "C": "Dodany fullword i ponowny test na czystym zbiorze",
+        "D": "Skan rekurencyjny wykrywa próbkę w fat JAR"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: surowy i rozpakowany.",
+      "code": "Skaner czyta surowy plik JAR z kompresją DEFLATE."
+    },
+    {
+      "question": "Fat JAR aplikacji uznano za czysty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tekst jest ukryty przez kompresję",
+        "B": "Skrót rozpoznaje tylko identyczny plik",
+        "C": "Pominięto zagnieżdżone archiwum",
+        "D": "Ciąg jest początkiem RuntimeException"
+      },
+      "correct": "C",
+      "explanation": "Lab: fat JAR.",
+      "code": "Złośliwa biblioteka leży w BOOT-INF/lib."
+    },
+    {
+      "question": "Fat JAR aplikacji uznano za czysty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan rozpakowanych wpisów tego samego pliku",
+        "B": "Porównanie cech obu wersji",
+        "C": "Lista wpisów .jar i głębokość skanowania",
+        "D": "Dokładny tekst wokół trafienia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: fat JAR.",
+      "code": "Złośliwa biblioteka leży w BOOT-INF/lib."
+    },
+    {
+      "question": "Fat JAR aplikacji uznano za czysty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "B": "Reguła na zestaw cech wykrywa obie wersje",
+        "C": "Dodany fullword i ponowny test na czystym zbiorze",
+        "D": "Skan rekurencyjny wykrywa próbkę w fat JAR"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: fat JAR.",
+      "code": "Złośliwa biblioteka leży w BOOT-INF/lib."
+    },
+    {
+      "question": "Reguła trafia w aopalliance i setki innych bibliotek — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pominięto zagnieżdżone archiwum",
+        "B": "Ciąg jest początkiem RuntimeException",
+        "C": "Skrót rozpoznaje tylko identyczny plik",
+        "D": "Tekst jest ukryty przez kompresję"
+      },
+      "correct": "B",
+      "explanation": "Lab: 1160 → 365.",
+      "code": "Wzorzec to java/lang/Runtime bez modyfikatora."
+    },
+    {
+      "question": "Reguła trafia w aopalliance i setki innych bibliotek — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dokładny tekst wokół trafienia",
+        "B": "Skan rozpakowanych wpisów tego samego pliku",
+        "C": "Porównanie cech obu wersji",
+        "D": "Lista wpisów .jar i głębokość skanowania"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 1160 → 365.",
+      "code": "Wzorzec to java/lang/Runtime bez modyfikatora."
+    },
+    {
+      "question": "Reguła trafia w aopalliance i setki innych bibliotek — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "B": "Reguła na zestaw cech wykrywa obie wersje",
+        "C": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "D": "Dodany fullword i ponowny test na czystym zbiorze"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 1160 → 365.",
+      "code": "Wzorzec to java/lang/Runtime bez modyfikatora."
+    },
+    {
+      "question": "Nowa wersja próbki ominęła regułę na skrót — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Skrót rozpoznaje tylko identyczny plik",
+        "B": "Pominięto zagnieżdżone archiwum",
+        "C": "Ciąg jest początkiem RuntimeException",
+        "D": "Tekst jest ukryty przez kompresję"
+      },
+      "correct": "A",
+      "explanation": "Lab: nowa domena.",
+      "code": "Zmieniono jeden tekst i przekompilowano klasę."
+    },
+    {
+      "question": "Nowa wersja próbki ominęła regułę na skrót — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista wpisów .jar i głębokość skanowania",
+        "B": "Dokładny tekst wokół trafienia",
+        "C": "Porównanie cech obu wersji",
+        "D": "Skan rozpakowanych wpisów tego samego pliku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: nowa domena.",
+      "code": "Zmieniono jeden tekst i przekompilowano klasę."
+    },
+    {
+      "question": "Nowa wersja próbki ominęła regułę na skrót — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodany fullword i ponowny test na czystym zbiorze",
+        "B": "Reguła na zestaw cech wykrywa obie wersje",
+        "C": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "D": "Skan rekurencyjny wykrywa próbkę w fat JAR"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: nowa domena.",
+      "code": "Zmieniono jeden tekst i przekompilowano klasę."
+    },
+    {
+      "question": "Ścieżka crona znikła z klasy, a program nadal ją zapisuje — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pominięto zagnieżdżone archiwum",
+        "B": "Ciąg jest początkiem RuntimeException",
+        "C": "Ciąg zakodowany w Base64",
+        "D": "Tekst jest ukryty przez kompresję"
+      },
+      "correct": "C",
+      "explanation": "Lab: Base64.",
+      "code": "W stałych jest długi tekst Base64."
+    },
+    {
+      "question": "Ścieżka crona znikła z klasy, a program nadal ją zapisuje — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan rozpakowanych wpisów tego samego pliku",
+        "B": "Lista wpisów .jar i głębokość skanowania",
+        "C": "Dokładny tekst wokół trafienia",
+        "D": "Dekodowanie stałych i modyfikator base64"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: Base64.",
+      "code": "W stałych jest długi tekst Base64."
+    },
+    {
+      "question": "Ścieżka crona znikła z klasy, a program nadal ją zapisuje — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Druga reguła wykrywa wariant Base64",
+        "B": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "C": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "D": "Dodany fullword i ponowny test na czystym zbiorze"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: Base64.",
+      "code": "W stałych jest długi tekst Base64."
+    },
+    {
+      "question": "Żadna reguła nie trafia w wariant z tablicą bajtów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tekst jest ukryty przez kompresję",
+        "B": "Brak ciągłego tekstu w pliku",
+        "C": "Pominięto zagnieżdżone archiwum",
+        "D": "Ciąg jest początkiem RuntimeException"
+      },
+      "correct": "B",
+      "explanation": "Lab: tablica bajtów.",
+      "code": "javap pokazuje serię bipush i bastore."
+    },
+    {
+      "question": "Żadna reguła nie trafia w wariant z tablicą bajtów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod bajtowy metody i zachowanie w piaskownicy",
+        "B": "Skan rozpakowanych wpisów tego samego pliku",
+        "C": "Dokładny tekst wokół trafienia",
+        "D": "Lista wpisów .jar i głębokość skanowania"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: tablica bajtów.",
+      "code": "javap pokazuje serię bipush i bastore."
+    },
+    {
+      "question": "Żadna reguła nie trafia w wariant z tablicą bajtów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodany fullword i ponowny test na czystym zbiorze",
+        "B": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "C": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "D": "Wykrycie przeniesione na zachowanie: zapis do crona przez java"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: tablica bajtów.",
+      "code": "javap pokazuje serię bipush i bastore."
+    },
+    {
+      "question": "Skaner zużył całą pamięć na pliku 40 KB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tekst jest ukryty przez kompresję",
+        "B": "Bomba ZIP i brak limitów",
+        "C": "Ciąg jest początkiem RuntimeException",
+        "D": "Pominięto zagnieżdżone archiwum"
+      },
+      "correct": "B",
+      "explanation": "CODE_PRACTICAL.",
+      "code": "Wpisy po rozpakowaniu mają dziesiątki gigabajtów."
+    },
+    {
+      "question": "Skaner zużył całą pamięć na pliku 40 KB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan rozpakowanych wpisów tego samego pliku",
+        "B": "Lista wpisów .jar i głębokość skanowania",
+        "C": "Stosunek rozmiaru rozpakowanego do skompresowanego",
+        "D": "Dokładny tekst wokół trafienia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_PRACTICAL.",
+      "code": "Wpisy po rozpakowaniu mają dziesiątki gigabajtów."
+    },
+    {
+      "question": "Skaner zużył całą pamięć na pliku 40 KB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Limit wpisu, sumy, głębokości i czasu",
+        "B": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "C": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "D": "Dodany fullword i ponowny test na czystym zbiorze"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_PRACTICAL.",
+      "code": "Wpisy po rozpakowaniu mają dziesiątki gigabajtów."
+    },
+    {
+      "question": "Skan dysku trwa całą noc po dodaniu jednej reguły — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciąg jest początkiem RuntimeException",
+        "B": "Wolny wzorzec bez stałego fragmentu",
+        "C": "Pominięto zagnieżdżone archiwum",
+        "D": "Tekst jest ukryty przez kompresję"
+      },
+      "correct": "B",
+      "explanation": "Lab: slow pattern.",
+      "code": "Reguła zawiera wzorzec { 00 } i /.*a/."
+    },
+    {
+      "question": "Skan dysku trwa całą noc po dodaniu jednej reguły — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan rozpakowanych wpisów tego samego pliku",
+        "B": "Lista wpisów .jar i głębokość skanowania",
+        "C": "Ostrzeżenia kompilatora i czas każdej reguły",
+        "D": "Dokładny tekst wokół trafienia"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: slow pattern.",
+      "code": "Reguła zawiera wzorzec { 00 } i /.*a/."
+    },
+    {
+      "question": "Skan dysku trwa całą noc po dodaniu jednej reguły — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodany fullword i ponowny test na czystym zbiorze",
+        "B": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "C": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "D": "Wzorce mają dłuższe stałe fragmenty, limit czasu działa"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: slow pattern.",
+      "code": "Reguła zawiera wzorzec { 00 } i /.*a/."
+    },
+    {
+      "question": "Reguła wykryła legalnego agenta monitoringu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Legalny program o podobnych cechach",
+        "B": "Pominięto zagnieżdżone archiwum",
+        "C": "Tekst jest ukryty przez kompresję",
+        "D": "Ciąg jest początkiem RuntimeException"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION.",
+      "code": "Agent instaluje zadanie crona przez ProcessBuilder."
+    },
+    {
+      "question": "Reguła wykryła legalnego agenta monitoringu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan rozpakowanych wpisów tego samego pliku",
+        "B": "Podpis, źródło i skrót od dostawcy",
+        "C": "Dokładny tekst wokół trafienia",
+        "D": "Lista wpisów .jar i głębokość skanowania"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Agent instaluje zadanie crona przez ProcessBuilder."
+    },
+    {
+      "question": "Reguła wykryła legalnego agenta monitoringu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "B": "Dodany fullword i ponowny test na czystym zbiorze",
+        "C": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "D": "Wyjątek dla zweryfikowanego skrótu lub podpisu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Agent instaluje zadanie crona przez ProcessBuilder."
+    },
+    {
+      "question": "Program łączy cechy w dwóch klasach i omija regułę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pominięto zagnieżdżone archiwum",
+        "B": "Ciąg jest początkiem RuntimeException",
+        "C": "Warunek dotyczy jednego skanowanego pliku",
+        "D": "Tekst jest ukryty przez kompresję"
+      },
+      "correct": "C",
+      "explanation": "PITFALL.",
+      "code": "ProcessBuilder jest w klasie A, ścieżka crona w B."
+    },
+    {
+      "question": "Program łączy cechy w dwóch klasach i omija regułę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista wpisów .jar i głębokość skanowania",
+        "B": "Dokładny tekst wokół trafienia",
+        "C": "Skan rozpakowanych wpisów tego samego pliku",
+        "D": "Trafienia częściowe dla wszystkich wpisów JAR"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PITFALL.",
+      "code": "ProcessBuilder jest w klasie A, ścieżka crona w B."
+    },
+    {
+      "question": "Program łączy cechy w dwóch klasach i omija regułę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "B": "Skaner łączy częściowe wyniki na poziomie archiwum",
+        "C": "Dodany fullword i ponowny test na czystym zbiorze",
+        "D": "Skan rekurencyjny wykrywa próbkę w fat JAR"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PITFALL.",
+      "code": "ProcessBuilder jest w klasie A, ścieżka crona w B."
+    },
+    {
+      "question": "Wysoka entropia zgłasza każdy JAR jako podejrzany — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciąg jest początkiem RuntimeException",
+        "B": "Pominięto zagnieżdżone archiwum",
+        "C": "Kompresja też daje wysoką entropię",
+        "D": "Tekst jest ukryty przez kompresję"
+      },
+      "correct": "C",
+      "explanation": "DEFINITION.",
+      "code": "Reguła używa math.entropy na całym pliku."
+    },
+    {
+      "question": "Wysoka entropia zgłasza każdy JAR jako podejrzany — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Entropia pojedynczych rozpakowanych wpisów",
+        "B": "Skan rozpakowanych wpisów tego samego pliku",
+        "C": "Lista wpisów .jar i głębokość skanowania",
+        "D": "Dokładny tekst wokół trafienia"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Reguła używa math.entropy na całym pliku."
+    },
+    {
+      "question": "Wysoka entropia zgłasza każdy JAR jako podejrzany — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "B": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "C": "Entropia jest tylko jedną z kilku cech",
+        "D": "Dodany fullword i ponowny test na czystym zbiorze"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Reguła używa math.entropy na całym pliku."
+    },
+    {
+      "question": "Analityk uruchomił próbkę na laptopie, żeby „zobaczyć” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pominięto zagnieżdżone archiwum",
+        "B": "Tekst jest ukryty przez kompresję",
+        "C": "Ciąg jest początkiem RuntimeException",
+        "D": "Niebezpieczna analiza dynamiczna"
+      },
+      "correct": "D",
+      "explanation": "STEP_BY_STEP.",
+      "code": "Laptop miał dostęp do sieci firmowej."
+    },
+    {
+      "question": "Analityk uruchomił próbkę na laptopie, żeby „zobaczyć” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dziennik procesów i połączeń laptopa",
+        "B": "Dokładny tekst wokół trafienia",
+        "C": "Lista wpisów .jar i głębokość skanowania",
+        "D": "Skan rozpakowanych wpisów tego samego pliku"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "Laptop miał dostęp do sieci firmowej."
+    },
+    {
+      "question": "Analityk uruchomił próbkę na laptopie, żeby „zobaczyć” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "B": "Analiza wyłącznie w odizolowanym środowisku",
+        "C": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "D": "Dodany fullword i ponowny test na czystym zbiorze"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "Laptop miał dostęp do sieci firmowej."
+    },
+    {
+      "question": "Firmowy JAR z kluczami trafił do publicznego skanera — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tekst jest ukryty przez kompresję",
+        "B": "Ciąg jest początkiem RuntimeException",
+        "C": "Ujawnienie poufnych danych",
+        "D": "Pominięto zagnieżdżone archiwum"
+      },
+      "correct": "C",
+      "explanation": "PITFALL.",
+      "code": "Plik wysłano automatycznie po trafieniu reguły."
+    },
+    {
+      "question": "Firmowy JAR z kluczami trafił do publicznego skanera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan rozpakowanych wpisów tego samego pliku",
+        "B": "Lista wpisów .jar i głębokość skanowania",
+        "C": "Dokładny tekst wokół trafienia",
+        "D": "Warunki serwisu i zawartość pliku"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. PITFALL.",
+      "code": "Plik wysłano automatycznie po trafieniu reguły."
+    },
+    {
+      "question": "Firmowy JAR z kluczami trafił do publicznego skanera — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Najpierw skrót, wysyłka tylko za zgodą właściciela",
+        "B": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "C": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "D": "Dodany fullword i ponowny test na czystym zbiorze"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. PITFALL.",
+      "code": "Plik wysłano automatycznie po trafieniu reguły."
+    },
+    {
+      "question": "Plik z rozszerzeniem .png okazał się archiwum JAR — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pominięto zagnieżdżone archiwum",
+        "B": "Typ ustalono po rozszerzeniu",
+        "C": "Ciąg jest początkiem RuntimeException",
+        "D": "Tekst jest ukryty przez kompresję"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION.",
+      "code": "Początek pliku to PK 03 04."
+    },
+    {
+      "question": "Plik z rozszerzeniem .png okazał się archiwum JAR — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Bajty początkowe i struktura pliku",
+        "B": "Lista wpisów .jar i głębokość skanowania",
+        "C": "Skan rozpakowanych wpisów tego samego pliku",
+        "D": "Dokładny tekst wokół trafienia"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DEFINITION.",
+      "code": "Początek pliku to PK 03 04."
+    },
+    {
+      "question": "Plik z rozszerzeniem .png okazał się archiwum JAR — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "B": "Dodany fullword i ponowny test na czystym zbiorze",
+        "C": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "D": "Skaner wybiera tryb po zawartości"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DEFINITION.",
+      "code": "Początek pliku to PK 03 04."
+    },
+    {
+      "question": "Regułę z internetu wdrożono bez testu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tekst jest ukryty przez kompresję",
+        "B": "Ciąg jest początkiem RuntimeException",
+        "C": "Brak próby na czystym zbiorze",
+        "D": "Pominięto zagnieżdżone archiwum"
+      },
+      "correct": "C",
+      "explanation": "STEP_BY_STEP.",
+      "code": "Pierwszej nocy trafiła w 300 serwerów."
+    },
+    {
+      "question": "Regułę z internetu wdrożono bez testu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan rozpakowanych wpisów tego samego pliku",
+        "B": "Trafienia na własnych aplikacjach i obrazach",
+        "C": "Lista wpisów .jar i głębokość skanowania",
+        "D": "Dokładny tekst wokół trafienia"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "Pierwszej nocy trafiła w 300 serwerów."
+    },
+    {
+      "question": "Regułę z internetu wdrożono bez testu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła przechodzi test czystych plików w CI",
+        "B": "Dodany fullword i ponowny test na czystym zbiorze",
+        "C": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "D": "Skaner rozpakowuje wpisy i znajduje próbkę testową"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "Pierwszej nocy trafiła w 300 serwerów."
+    },
+    {
+      "question": "Reguła na nazwę com/updater/Sync.class działa bez rozpakowania — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pominięto zagnieżdżone archiwum",
+        "B": "Tekst jest ukryty przez kompresję",
+        "C": "Szybki, ale łatwy do ominięcia wskaźnik",
+        "D": "Ciąg jest początkiem RuntimeException"
+      },
+      "correct": "C",
+      "explanation": "Lab: nazwa klasy.",
+      "code": "Nazwy wpisów w ZIP nie są kompresowane."
+    },
+    {
+      "question": "Reguła na nazwę com/updater/Sync.class działa bez rozpakowania — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan rozpakowanych wpisów tego samego pliku",
+        "B": "Próbka po zmianie nazwy pakietu",
+        "C": "Dokładny tekst wokół trafienia",
+        "D": "Lista wpisów .jar i głębokość skanowania"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: nazwa klasy.",
+      "code": "Nazwy wpisów w ZIP nie są kompresowane."
+    },
+    {
+      "question": "Reguła na nazwę com/updater/Sync.class działa bez rozpakowania — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "B": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "C": "Dodany fullword i ponowny test na czystym zbiorze",
+        "D": "Używana pomocniczo, z datą ważności"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: nazwa klasy.",
+      "code": "Nazwy wpisów w ZIP nie są kompresowane."
+    },
+    {
+      "question": "Kompilator odrzucił regułę z powodu $b — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tekst jest ukryty przez kompresję",
+        "B": "Nieużyty wzorzec",
+        "C": "Pominięto zagnieżdżone archiwum",
+        "D": "Ciąg jest początkiem RuntimeException"
+      },
+      "correct": "B",
+      "explanation": "CODE_WRONG.",
+      "code": "Wzorzec zdefiniowano, lecz nie użyto go w warunku."
+    },
+    {
+      "question": "Kompilator odrzucił regułę z powodu $b — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Dokładny tekst wokół trafienia",
+        "B": "Lista wpisów .jar i głębokość skanowania",
+        "C": "Skan rozpakowanych wpisów tego samego pliku",
+        "D": "Komunikat E022 i lista wzorców"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_WRONG.",
+      "code": "Wzorzec zdefiniowano, lecz nie użyto go w warunku."
+    },
+    {
+      "question": "Kompilator odrzucił regułę z powodu $b — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wzorzec użyty albo usunięty, kompilacja w CI",
+        "B": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "C": "Dodany fullword i ponowny test na czystym zbiorze",
+        "D": "Skaner rozpakowuje wpisy i znajduje próbkę testową"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_WRONG.",
+      "code": "Wzorzec zdefiniowano, lecz nie użyto go w warunku."
+    },
+    {
+      "question": "Klasa jest zaszyfrowana na dysku, a działa w pamięci — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciąg jest początkiem RuntimeException",
+        "B": "Tekst jest ukryty przez kompresję",
+        "C": "Treść widoczna dopiero w pamięci",
+        "D": "Pominięto zagnieżdżone archiwum"
+      },
+      "correct": "C",
+      "explanation": "USAGE.",
+      "code": "Program ładujący odszyfrowuje ją przed defineClass."
+    },
+    {
+      "question": "Klasa jest zaszyfrowana na dysku, a działa w pamięci — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Lista wpisów .jar i głębokość skanowania",
+        "B": "Dokładny tekst wokół trafienia",
+        "C": "Skan rozpakowanych wpisów tego samego pliku",
+        "D": "Skan pamięci lub zrzut przejętego procesu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. USAGE.",
+      "code": "Program ładujący odszyfrowuje ją przed defineClass."
+    },
+    {
+      "question": "Klasa jest zaszyfrowana na dysku, a działa w pamięci — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "B": "Dodany fullword i ponowny test na czystym zbiorze",
+        "C": "Dowód z pamięci zabezpieczony i powiązany z plikiem",
+        "D": "Skaner rozpakowuje wpisy i znajduje próbkę testową"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. USAGE.",
+      "code": "Program ładujący odszyfrowuje ją przed defineClass."
+    },
+    {
+      "question": "Trafienie YARA uznano za dowód działania malware — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Tekst jest ukryty przez kompresję",
+        "B": "Obecność pliku pomylona z wykonaniem",
+        "C": "Ciąg jest początkiem RuntimeException",
+        "D": "Pominięto zagnieżdżone archiwum"
+      },
+      "correct": "B",
+      "explanation": "USAGE.",
+      "code": "Plik leżał w archiwum i nigdy nie został uruchomiony."
+    },
+    {
+      "question": "Trafienie YARA uznano za dowód działania malware — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Historia procesów i czasu dostępu na hoście",
+        "B": "Dokładny tekst wokół trafienia",
+        "C": "Lista wpisów .jar i głębokość skanowania",
+        "D": "Skan rozpakowanych wpisów tego samego pliku"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. USAGE.",
+      "code": "Plik leżał w archiwum i nigdy nie został uruchomiony."
+    },
+    {
+      "question": "Trafienie YARA uznano za dowód działania malware — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Raport oddziela znalezienie pliku od uruchomienia",
+        "B": "Dodany fullword i ponowny test na czystym zbiorze",
+        "C": "Skaner rozpakowuje wpisy i znajduje próbkę testową",
+        "D": "Skan rekurencyjny wykrywa próbkę w fat JAR"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. USAGE.",
+      "code": "Plik leżał w archiwum i nigdy nie został uruchomiony."
+    },
+    {
+      "question": "Przesłany JAR uruchomiono przez ładowanie klas w celu sprawdzenia — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ciąg jest początkiem RuntimeException",
+        "B": "Tekst jest ukryty przez kompresję",
+        "C": "Pominięto zagnieżdżone archiwum",
+        "D": "Kontrola uruchomiła obcy kod"
+      },
+      "correct": "D",
+      "explanation": "NOTE.",
+      "code": "Inicjalizator statyczny wykonał polecenie."
+    },
+    {
+      "question": "Przesłany JAR uruchomiono przez ładowanie klas w celu sprawdzenia — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Skan rozpakowanych wpisów tego samego pliku",
+        "B": "Miejsca użycia URLClassLoader i Class.forName",
+        "C": "Lista wpisów .jar i głębokość skanowania",
+        "D": "Dokładny tekst wokół trafienia"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. NOTE.",
+      "code": "Inicjalizator statyczny wykonał polecenie."
+    },
+    {
+      "question": "Przesłany JAR uruchomiono przez ładowanie klas w celu sprawdzenia — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Skan rekurencyjny wykrywa próbkę w fat JAR",
+        "B": "Dodany fullword i ponowny test na czystym zbiorze",
+        "C": "Skan czyta bajty, nie ładuje klas",
+        "D": "Skaner rozpakowuje wpisy i znajduje próbkę testową"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. NOTE.",
+      "code": "Inicjalizator statyczny wykonał polecenie."
+    },
+    {
+      "question": "Co opisuje sekcja condition?",
+      "options": {
+        "A": "Listę hostów",
+        "B": "Autora i datę",
+        "C": "Sposób usunięcia pliku",
+        "D": "Kiedy reguła ma trafić"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Jakie bajty rozpoczynają plik .class?",
+      "options": {
+        "A": "50 4B 03 04",
+        "B": "4D 5A",
+        "C": "CA FE BA BE",
+        "D": "7F 45 4C 46"
+      },
+      "correct": "C",
+      "explanation": "CODE_BASIC."
+    },
+    {
+      "question": "Jakie bajty zwykle rozpoczynają plik JAR?",
+      "options": {
+        "A": "25 50 44 46",
+        "B": "50 4B 03 04",
+        "C": "4D 5A",
+        "D": "CA FE BA BE"
+      },
+      "correct": "B",
+      "explanation": "JAR to archiwum ZIP."
+    },
+    {
+      "question": "Co robi modyfikator fullword?",
+      "options": {
+        "A": "Wymaga całego słowa",
+        "B": "Odwraca warunek",
+        "C": "Szuka UTF-16",
+        "D": "Ignoruje wielkość liter"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co robi modyfikator wide?",
+      "options": {
+        "A": "Skanuje większe pliki",
+        "B": "Rozpakowuje archiwa",
+        "C": "Łączy kilka reguł",
+        "D": "Szuka tekstu zapisanego w UTF-16"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Ile czystych JAR-ów trafiła zbyt ogólna reguła?",
+      "options": {
+        "A": "0",
+        "B": "365",
+        "C": "1 160",
+        "D": "1 792"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile trafień zostało po dodaniu fullword?",
+      "options": {
+        "A": "0",
+        "B": "365",
+        "C": "1 160",
+        "D": "6"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile czystych JAR-ów trafiła reguła „proces + cron + powłoka”?",
+      "options": {
+        "A": "0",
+        "B": "365",
+        "C": "1",
+        "D": "68"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która reguła trafiła w surowy, skompresowany JAR?",
+      "options": {
+        "A": "Na nazwę klasy",
+        "B": "Na cron i powłokę",
+        "C": "Na domenę C2",
+        "D": "Na skrót klasy"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Który wariant ominął wszystkie celowane reguły?",
+      "options": {
+        "A": "XOR 0x15",
+        "B": "Fat JAR",
+        "C": "Tablica bajtów",
+        "D": "Base64"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Dlaczego java/lang/Runtime trafia prawie wszędzie?",
+      "options": {
+        "A": "To nagłówek ZIP",
+        "B": "Jest początkiem java/lang/RuntimeException",
+        "C": "Każdy program używa exec",
+        "D": "YARA ignoruje ukośniki"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaki moduł liczy skróty w YARA?",
+      "options": {
+        "A": "pe",
+        "B": "elf",
+        "C": "math",
+        "D": "hash"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza 2 of ($a*)?",
+      "options": {
+        "A": "Co najmniej dwa wzorce o nazwie na $a",
+        "B": "Dwa wystąpienia jednego wzorca",
+        "C": "Drugi wzorzec na liście",
+        "D": "Dokładnie dwa pliki"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza #a > 3?",
+      "options": {
+        "A": "Plik ma ponad 3 MB",
+        "B": "Wzorzec ma 3 znaki",
+        "C": "Wzorzec $a występuje więcej niż 3 razy",
+        "D": "Trafiły 3 reguły"
+      },
+      "correct": "C",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "W jakim języku napisano YARA-X?",
+      "options": {
+        "A": "Go",
+        "B": "Rust",
+        "C": "Python",
+        "D": "Java"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Czym różni się YARA od Sigmy?",
+      "options": {
+        "A": "To dwie nazwy jednego formatu",
+        "B": "Sigma skanuje pliki",
+        "C": "YARA działa tylko w chmurze",
+        "D": "YARA opisuje pliki i pamięć, Sigma logi"
+      },
+      "correct": "D",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Jakie polecenie JDK pokaże stałe w klasie?",
+      "options": {
+        "A": "javap -v",
+        "B": "jlink",
+        "C": "jstack",
+        "D": "jcmd"
+      },
+      "correct": "A",
+      "explanation": "STEP_BY_STEP."
+    },
+    {
+      "question": "Po co limity przy rozpakowaniu?",
+      "options": {
+        "A": "Przyspieszają kompilację reguł",
+        "B": "Zastępują skan",
+        "C": "Chronią przed bombą ZIP",
+        "D": "Zwiększają entropię"
+      },
+      "correct": "C",
+      "explanation": "CODE_PRACTICAL."
+    },
+    {
+      "question": "Co oznacza brak trafienia YARA?",
+      "options": {
+        "A": "Że skaner nie działa",
+        "B": "Że plik jest zaszyfrowany",
+        "C": "Że plik jest bezpieczny",
+        "D": "Że żadna reguła nie pasuje"
+      },
+      "correct": "D",
+      "explanation": "SUMMARY."
+    },
+    {
+      "question": "Gdzie Spring Boot umieszcza zależności w fat JAR?",
+      "options": {
+        "A": "target/classes",
+        "B": "BOOT-INF/lib",
+        "C": "WEB-INF/classes",
+        "D": "META-INF/maven"
+      },
+      "correct": "B",
+      "explanation": "PITFALL."
+    },
+    {
+      "question": "Która grupa cech odróżnia próbkę od zwykłej biblioteki?",
+      "options": {
+        "A": "Sam plik MANIFEST.MF",
+        "B": "Sam ProcessBuilder",
+        "C": "Proces, cron i powłoka razem",
+        "D": "Sama kompresja"
+      },
+      "correct": "C",
+      "explanation": "Lab.",
+      "code": "Zadanie z planu: napisz regułę YARA dla złośliwego JAR-a i sprawdź ją na czystych bibliotekach."
+    },
+    {
+      "question": "Od czego zależy liczba czystych plików w Twoim wyniku?",
+      "options": {
+        "A": "Od zawartości lokalnego repozytorium",
+        "B": "Od nazwy reguły",
+        "C": "Od wersji YARA",
+        "D": "Od strefy czasowej"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Zadanie z planu: napisz regułę YARA dla złośliwego JAR-a i sprawdź ją na czystych bibliotekach."
+    },
+    {
+      "question": "Która cecha jest najsilniejsza w połączeniu z innymi?",
+      "options": {
+        "A": "java/lang/Object",
+        "B": "Manifest-Version",
+        "C": "-c",
+        "D": "/etc/cron.d/"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Przeczytaj stałe klasy przez javap i wybierz cechy do reguły."
+    },
+    {
+      "question": "Dlaczego javap jest bezpieczniejszy niż Class.forName?",
+      "options": {
+        "A": "Szyfruje klasę",
+        "B": "Czyta klasę bez wykonywania jej kodu",
+        "C": "Działa tylko w chmurze",
+        "D": "Usuwa malware"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Przeczytaj stałe klasy przez javap i wybierz cechy do reguły."
+    },
+    {
+      "question": "Dlaczego \"cmd\" jest złym wzorcem?",
+      "options": {
+        "A": "Wymaga modułu pe",
+        "B": "Jest krótki i występuje w wielu plikach",
+        "C": "Jest za długi",
+        "D": "Działa tylko w Linuksie"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Popraw regułę: strings $a = \"cmd\", $b = \"http\", condition any of them."
+    },
+    {
+      "question": "Co zrobić z trafieniem na nieznanym instalatorze?",
+      "options": {
+        "A": "Przeanalizować pochodzenie i działanie",
+        "B": "Uruchomić na laptopie",
+        "C": "Zignorować regułę",
+        "D": "Od razu usunąć z serwerów"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Popraw regułę: strings $a = \"cmd\", $b = \"http\", condition any of them."
+    },
+    {
+      "question": "Ile powstanie fałszywych trafień?",
+      "options": {
+        "A": "10",
+        "B": "20 000",
+        "C": "200",
+        "D": "ok. 2000"
+      },
+      "correct": "D",
+      "explanation": "2 mln × 0,001.",
+      "code": "Reguła ma 0,1% fałszywych trafień, a skanujesz 2 000 000 plików, wśród których jest 10 złośliwych (wszystkie wykryte). Policz precyzję."
+    },
+    {
+      "question": "Ile wynosi precyzja?",
+      "options": {
+        "A": "ok. 10%",
+        "B": "ok. 99,9%",
+        "C": "ok. 0,5%",
+        "D": "ok. 50%"
+      },
+      "correct": "C",
+      "explanation": "10/2010.",
+      "code": "Reguła ma 0,1% fałszywych trafień, a skanujesz 2 000 000 plików, wśród których jest 10 złośliwych (wszystkie wykryte). Policz precyzję."
+    },
+    {
+      "question": "Która warstwa zatrzyma zapis niezależnie od ukrycia tekstu?",
+      "options": {
+        "A": "Dłuższa nazwa reguły",
+        "B": "Skrót pierwszej próbki",
+        "C": "Kompresja JAR",
+        "D": "Brak uprawnień do /etc/cron.d"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Wykryj wariant z tablicą bajtów. Dlaczego nie próbować coraz dłuższej reguły?"
+    },
+    {
+      "question": "Jaka instrukcja JVM zapisuje bajt do tablicy?",
+      "options": {
+        "A": "bastore",
+        "B": "return",
+        "C": "invokevirtual",
+        "D": "ldc"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Wykryj wariant z tablicą bajtów. Dlaczego nie próbować coraz dłuższej reguły?"
+    },
+    {
+      "question": "Co zrobić przy przekroczeniu czasu skanu?",
+      "options": {
+        "A": "Wyłączyć limit",
+        "B": "Uruchomić plik",
+        "C": "Odrzucić plik lub zostawić w kwarantannie",
+        "D": "Uznać za czysty"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Zaprojektuj skanowanie plików przesyłanych do aplikacji Spring Boot."
+    },
+    {
+      "question": "Dlaczego skaner działa w osobnym procesie?",
+      "options": {
+        "A": "Żeby zmienić język",
+        "B": "Żeby błąd lub atak nie przejął aplikacji",
+        "C": "Żeby zapisać hasło",
+        "D": "Żeby ominąć limit"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Zaprojektuj skanowanie plików przesyłanych do aplikacji Spring Boot."
+    },
+    {
+      "question": "Kiedy unieważnić zapamiętany wynik skanu?",
+      "options": {
+        "A": "Nigdy",
+        "B": "Co minutę",
+        "C": "Po zmianie nazwy hosta",
+        "D": "Po zmianie reguł"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Porównaj skanowanie surowe i rozpakowane pod względem czasu i wyników."
+    },
+    {
+      "question": "Czego nie pokaże skan surowego, skompresowanego JAR-a?",
+      "options": {
+        "A": "Tekstu wewnątrz klas",
+        "B": "Nazw wpisów",
+        "C": "Początku archiwum",
+        "D": "Rozmiaru pliku"
+      },
+      "correct": "A",
+      "explanation": "Lab.",
+      "code": "Porównaj skanowanie surowe i rozpakowane pod względem czasu i wyników."
+    },
+    {
+      "question": "Jak nazywa się atak przez ../ w nazwie wpisu?",
+      "options": {
+        "A": "Clickjacking",
+        "B": "Zip Slip",
+        "C": "Beaconing",
+        "D": "Kerberoasting"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Napisz w Javie bezpieczne czytanie wpisów JAR z limitem, bez ładowania klas."
+    },
+    {
+      "question": "Dlaczego liczyć bajty podczas czytania?",
+      "options": {
+        "A": "Java nie zna rozmiaru klas",
+        "B": "Przyspiesza to kompresję",
+        "C": "Nagłówek może podawać fałszywy rozmiar",
+        "D": "ZIP nie ma nagłówków"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Napisz w Javie bezpieczne czytanie wpisów JAR z limitem, bez ładowania klas."
+    },
+    {
+      "question": "Która reguła nadaje się do policzenia hostów z tym samym plikiem?",
+      "options": {
+        "A": "Na skrót",
+        "B": "Na rozmiar",
+        "C": "Na ProcessBuilder",
+        "D": "Na entropię"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Oceń wartość czterech reguł po roku: skrót, domena, nazwa klasy i zestaw cech."
+    },
+    {
+      "question": "Co ma mieć reguła na domenę?",
+      "options": {
+        "A": "Najwyższą wagę na zawsze",
+        "B": "Wyjątek dla wszystkich",
+        "C": "Datę ważności",
+        "D": "Moduł elf"
+      },
+      "correct": "C",
+      "explanation": "CODE_BASIC.",
+      "code": "Oceń wartość czterech reguł po roku: skrót, domena, nazwa klasy i zestaw cech."
+    },
+    {
+      "question": "Gdzie trzymać prawdziwe próbki malware?",
+      "options": {
+        "A": "W katalogu publicznym",
+        "B": "W odizolowanym magazynie z ograniczonym dostępem",
+        "C": "Na laptopach zespołu",
+        "D": "W zwykłym repozytorium kodu"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Zbuduj potok CI dla reguł YARA."
+    },
+    {
+      "question": "Co zrobić z ostrzeżeniem o wolnym wzorcu?",
+      "options": {
+        "A": "Ukryć log",
+        "B": "Skanować rzadziej bez sprawdzenia",
+        "C": "Usunąć limit czasu",
+        "D": "Poprawić wzorzec lub uzasadnić wyjątek"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Zbuduj potok CI dla reguł YARA."
+    }
+  ]
 }
