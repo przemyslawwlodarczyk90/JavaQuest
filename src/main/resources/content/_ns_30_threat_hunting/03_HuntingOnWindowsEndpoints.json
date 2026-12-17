@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "196 tysięcy zdarzeń i pięć pytań",
+      "body": "Dostajesz nagranie z czterech komputerów Windows: 196 081 zdarzeń z około pół godziny. To prawdziwe logi z laboratorium, w którym specjaliści odtworzyli techniki grupy APT29. Nagranie udostępnia projekt OTRF Security-Datasets. Niczego nie uruchamiasz — tylko czytasz dzienniki.\n\nZadasz pięć pytań i z każdego dostaniesz krótką listę. Razem pokażą drogę od pliku udającego dokument do przejęcia drugiego komputera. Zobaczysz też zero wyników, z których nic nie wynika, oraz ważne zdarzenie, którego zapytanie po polach by nie znalazło.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Jakich danych potrzebujesz",
+      "body": "Sysmon to darmowe narzędzie Microsoftu, które dopisuje szczegóły do dzienników:\n1 — start procesu: ścieżka, polecenie, rodzic, hash,\n3 — połączenie sieciowe,\n7 — załadowana biblioteka,\n10 — dostęp jednego procesu do drugiego,\n11 — utworzony plik,\n13 — zmiana w rejestrze,\n22 — zapytanie DNS.\n\nDziennik Windows: 4688 to start procesu, 4697 (Security) i 7045 (System) to nowa usługa.\n\nEDR daje podobne dane pod innymi nazwami. LOLBin (living off the land binary) to prawdziwy program systemu użyty przez napastnika, np. certutil, mshta, rundll32 albo regsvr32. Nie blokujesz go po nazwie — oceniasz polecenie i rodzica.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Kto otworzył drzwi?",
+      "body": "Na nagraniu widzisz listonosza w serwerowni. Strój ma prawdziwy i w budynku bywa codziennie. Dziwne jest miejsce oraz to, kto go wpuścił.\n\nTak samo czytasz procesy. powershell.exe jest zwyczajny, gdy uruchamia go administrator. Gdy uruchamia go wygaszacz ekranu albo control.exe, pytasz: kto go wpuścił? Drzewo procesów to właśnie odpowiedź na pytanie „kto kogo”.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Wynik pięciu huntów",
+      "body": "Hipoteza                        zebrane  do oceny  atak\n1. Procesy z nietypowych miejsc     447        10    10\n2. Nietypowy rodzic powłoki          25        13     6\n3. LOLBins                            7         7     6\n4. Odczyt pamięci LSASS             326         5     3\n5. Nowe usługi (wpisy)               28        10    10\n\nOdtworzona droga (UTC, 2 maja 2020 r.)\n02:55 SCRANTON  „dokument” .scr uruchamia cmd\n02:58 SCRANTON  sdclt → control → ukryty PowerShell\n03:04 SCRANTON  nowa usługa javamtsup\n03:05 SCRANTON  PowerShell otwiera LSASS\n03:09 NASHUA    zdalny PowerShell otwiera LSASS\n03:11 NASHUA    PsExec uruchamia python.exe z Temp\n03:16 NASHUA    Rar.exe pakuje pliki\n03:19 SCRANTON  po restarcie startuje javamtsup\n\npython.exe nawiązał 348 połączeń z adresem 192.168.0.4:8443.",
+      "code": null,
+      "image": "netsec/ns30-03-1.svg",
+      "imageAlt": "Droga napastnika z pięciu huntów. SCRANTON, start: .scr udaje dokument: control → PowerShell: 02:55–02:58. SCRANTON, dostęp: usługa javamtsup: odczyt LSASS: 03:04–03:05. NASHUA: PsExec i python: Rar, potem sdelete: 03:11–03:17. Nagranie kampanii odtworzonej w laboratorium: 4 komputery, 196 081 zdarzeń."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Hunt 1: nietypowe miejsca",
+      "body": "„Ktoś uruchomił program z katalogu, do którego może pisać zwykły użytkownik”. Wynik: 10 zdarzeń, wszystkie z ataku.",
+      "code": "// KQL, Microsoft Defender\nDeviceProcessEvents\n| where Timestamp > ago(30d)\n| where FolderPath has_any (@\"\\Temp\\\", @\"\\AppData\\\",\n                            @\"\\ProgramData\\\", @\"\\Downloads\\\")\n| summarize Hosty = dcount(DeviceId), Pierwszy = min(Timestamp)\n    by FolderPath, InitiatingProcessFileName, SHA256\n| order by Hosty asc\n\n// Wybrane wyniki z nagrania\n02:55:56 SCRANTON  explorer → C:\\ProgramData\\victim\\<U+202E>cod.3aka3.scr\n03:11:40 NASHUA    psexesvc → C:\\Windows\\Temp\\python.exe\n03:16:19 NASHUA    powershell → C:\\Windows\\Temp\\Rar.exe\n\n// U+202E odwraca kierunek wyświetlania. Nazwa kończy się\n// na .scr, lecz człowiek widzi nazwę zakończoną \"doc\".\n\n// Czego ten hunt nie znajdzie:\n// C:\\Windows\\System32\\javamtsup.exe — napastnik miał\n// uprawnienia administratora i zapisał tam własny plik.",
+      "image": "netsec/ns30-03-2.svg",
+      "imageAlt": "Nazwa pliku, która oszukuje wzrok. Prawdziwa nazwa: …cod.3aka3.scr: .scr = program: w środku jest U+202E. Na ekranie: koniec czytany od tyłu: widać „…3aka3.doc”: wygląda jak dokument. Wykrycie: szukaj znaku U+202E: sprawdź typ pliku: pokaż znak w panelu. Rozszerzenie .scr uruchamia się tak samo jak .exe."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Hunt 2: kto uruchomił powłokę?",
+      "body": "ES|QL w Elastic. Tu najważniejszy jest rodzic.",
+      "code": "FROM logs-windows.sysmon_operational-*\n| WHERE @timestamp > NOW() - 30 days AND event.code == \"1\"\n| EVAL proces = TO_LOWER(process.name),\n       rodzic = TO_LOWER(process.parent.name)\n| WHERE proces IN (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\",\n                   \"wscript.exe\", \"cscript.exe\")\n  AND NOT rodzic IN (\"explorer.exe\", \"cmd.exe\", \"powershell.exe\")\n| STATS hosty = COUNT_DISTINCT(host.name), razy = COUNT(*)\n    BY rodzic, proces\n| SORT hosty ASC, razy ASC\n| LIMIT 100\n\n// Wynik na nagraniu: 13 z 25 powłok\n//  2  SCRANTON <U+202E>cod.3aka3.scr → cmd.exe\n//  1  SCRANTON control.exe → powershell.exe\n//  1  NEWYORK  collectguestlogs.exe → cmd.exe\n//  1  NASHUA   python.exe → powershell.exe\n//  1  NASHUA   python.exe → cmd.exe\n//  3  SCRANTON windowsazureguestagent.exe → cmd.exe\n//  1  SCRANTON collectguestlogs.exe → cmd.exe\n//  1  SCRANTON hostui.exe → powershell.exe\n//  1  NASHUA   collectguestlogs.exe → cmd.exe\n//  1  UTICA    collectguestlogs.exe → cmd.exe\n\n// Azure (collectguestlogs, windowsazureguestagent): norma.\n// .scr, control, python, hostui: do sprawdzenia."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Przebieg huntu na stacjach",
+      "body": "1) Sprawdź, które komputery wysyłają zdarzenia 1, 10 i 7045.\n2) Porównaj liczbę zdarzeń 1 z liczbą rekordów, w których są pola Image i CommandLine.\n3) Zapisz hipotezę i zrób próbę kontrolną.\n4) Policz stos rodzic → proces.\n5) Odrzuć wyjaśnione programy firmy, podając pełną ścieżkę i rodzica.\n6) Od podejrzanego procesu idź w górę do źródła i w dół do skutków. Używaj ProcessGuid, bo numery PID się powtarzają.\n7) Sprawdź ten sam czas w sieci, usługach i logowaniach.\n8) Poszukaj tego samego wzorca na pozostałych komputerach.\n9) Zgłoś atak, zapisz kartę huntu i zbuduj detekcję.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Hunt 4: pamięć LSASS",
+      "body": "LSASS to proces Windows, który sprawdza logowanie i może przechowywać w pamięci dane uwierzytelniające. Napastnik próbuje go odczytać (T1003.001).\n\nSysmon 10 pokazuje, kto otworzył LSASS i z jakimi prawami. Samo otwarcie jest codzienne: w nagraniu 326 razy, głównie przez svchost z prawem 0x1000. To tylko ograniczone pytanie o proces.\n\nSzukaj bitu 0x10 (PROCESS_VM_READ), czyli czytania pamięci. Zostaje 5:\n03:05:16  SCRANTON powershell.exe   0x1f3fff\n03:05:16  SCRANTON powershell.exe   0x1fffff\n03:09:29  NASHUA   wsmprovhost.exe  0x1f3fff\n03:19:09  SCRANTON wininit.exe      0x1fffff\n03:19:09  SCRANTON csrss.exe        0x1fffff\n\nwininit i csrss działają tak przy starcie systemu. PowerShell i wsmprovhost (zdalny PowerShell) są podejrzane.\n\nOchrona: LSA Protection, Credential Guard, reguła ASR blokująca kradzież z LSASS i mniej administratorów na stacjach.",
+      "code": null,
+      "image": "netsec/ns30-03-3.svg",
+      "imageAlt": "LSASS: 326 dostępów, 3 podejrzane. Wszystkie: 326 zdarzeń Sysmon 10: zwykle prawo 0x1000: to nie odczyt pamięci. Bit 0x10: 5 zdarzeń: 2 ze startu systemu: 3 do zgłoszenia. Kto czytał?: PowerShell, 2 razy: wsmprovhost, 1 raz: dwa komputery. Liczy się prawo dostępu i proces, a nie sam kontakt z LSASS."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Hunty 3 i 5: LOLBins i usługi",
+      "body": "LOLBins: certutil 0, mshta 0, regsvr32 0, rundll32 7.\nPięć wywołań rundll32 dotyczy davclnt.dll i adresu http://192.168.0.4/webdav — ślad użycia udziału WebDAV. Jedno to zwykły składnik powłoki Windows. Ostatnie nie ma żadnych argumentów, a uruchomił je javamtsup.exe. rundll32 bez argumentów nie ma co uruchomić, więc to mocny sygnał.\n\nUsługi: 28 wpisów. 18 to usługi użytkownika tworzone przez Windows przy logowaniu, z losową końcówką, np. CDPUserSvc_13619b. Zostaje:\n 1  SCRANTON javamtsup\n        C:\\Windows\\System32\\javamtsup.exe\n 1  SCRANTON Java(TM) Virtual Machine Support Service\n        C:\\Windows\\System32\\javamtsup.exe\n 8  NASHUA   PSEXESVC\n        %SystemRoot%\\PSEXESVC.exe\n\nCztery instalacje PsExec dają osiem wpisów, bo każdą zapisały dwa dzienniki: 7045 i 4697. javamtsup udaje składnik Javy. Prawdziwa Java nie instaluje w System32 usługi o tej nazwie.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Zero wyników dla „Office uruchamia powłokę”: w nagraniu w ogóle nie było procesów Office. To nie test hipotezy.\nJedno z 447 zdarzeń startu procesu nie miało pól Image i CommandLine, tylko sam tekst. To właśnie ukryty PowerShell napastnika o 03:21:29. Zapytanie po polach go pomija.\nWyjątek dla całego C:\\Windows: napastnik z prawami administratora zapisuje tam pliki.\nSzukanie „mimikatz” zamiast dostępu do LSASS.\nUfanie nazwie pliku. Porównaj ją z OriginalFileName, podpisem i hashem.\nZłożenie drzewa po samym PID.\nHasła w wierszu poleceń: PsExec -p zapisał hasło w logach. Ogranicz dostęp do dziennika i zmień to hasło.\nWniosek „brak Sysmona = brak problemu”.",
+      "code": null,
+      "image": "netsec/ns30-03-4.svg",
+      "imageAlt": "Trzy powody, dla których nie widać ataku. Brak warunku: Office → powłoka: 0: Office nie działał: hipoteza bez testu. Zły wyjątek: całe C:\\Windows: Temp i javamtsup znikają: zawęź ścieżkę. Brak pól: 1 z 447 bez Image: był to PowerShell ataku: pilnuj parsera. Zanim napiszesz „nie znaleziono”, sprawdź dane."
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Na stacji programisty wiele dziwnych zachowań jest normalnych: idea64.exe uruchamia java.exe, java.exe uruchamia powershell.exe przez skrypt Gradle, a pliki powstają w Temp. Opisz te drzewa dla zespołu SOC. Wyjątek „programistom wolno wszystko” otworzy drogę napastnikowi.\n\nNie podawaj haseł w parametrach programu: java -Dhaslo=... trafi do zdarzenia 1. Użyj pliku o ograniczonym dostępie lub menedżera sekretów. Usłudze nadaj jasną nazwę, pełną ścieżkę i podpis. Gdy SOC zapyta o javamtsup, odpowiedź „nie my” powinna zająć minutę.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Zapytania, które wyglądają dobrze",
+      "body": "Każde ma inną ślepą plamę.",
+      "code": "// 1. Nazwa narzędzia\n| where ProcessCommandLine contains \"mimikatz\"\n// Nagranie: 0. LSASS otwarto z PowerShella.\n\n// 2. Cały system jako wyjątek\n| where not(FolderPath startswith @\"C:\\Windows\\\")\n// Gubi C:\\Windows\\Temp\\python.exe, javamtsup.exe i hostui.exe.\n\n// 3. Każdy dostęp do LSASS jest atakiem\nEventID == 10 and TargetImage endswith \"lsass.exe\"\n// 326 wyników, w tym setki z svchost.exe.\n\n// 4. Każdy rundll32 jest atakiem\n| where FileName =~ \"rundll32.exe\"\n// Na większej flocie: tysiące zwykłych uruchomień.\n\n// 5. \"0 wyników, hipoteza obalona\"\n// Nie sprawdzono, czy Office w ogóle działał."
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Trzy detekcje z pięciu huntów",
+      "body": "Warunki łączą zachowanie z kontekstem. Najpierw uruchom je w trybie obserwacji na swojej flocie.",
+      "code": "title: Odczyt LSASS przez interpreter lub zdalny PowerShell\nlogsource: {product: windows, category: process_access}\ndetection:\n  cel:\n    TargetImage|endswith: '\\lsass.exe'\n    SourceImage|endswith:\n      - '\\powershell.exe'\n      - '\\pwsh.exe'\n      - '\\wsmprovhost.exe'\n  prawa:\n    GrantedAccess: ['0x1010', '0x1410', '0x1f3fff', '0x1fffff']\n  condition: cel and prawa\n---\ntitle: rundll32 bez argumentów\nlogsource: {product: windows, category: process_creation}\ndetection:\n  wybor:\n    Image|endswith: '\\rundll32.exe'\n    CommandLine|endswith: ['rundll32.exe', 'rundll32.exe\"']\n  condition: wybor\n---\ntitle: Nowa usługa PsExec\nlogsource: {product: windows, service: system}\ndetection:\n  wybor:\n    EventID: 7045\n    ServiceName: PSEXESVC\n  condition: wybor\n\n# PsExec bywa używany legalnie: połącz alert z kontem,\n# zmianą i listą dozwolonych stacji administratorów."
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Na Windows zacznij od ścieżki procesu, rodzica i polecenia. LOLBin oceniaj po argumentach. W zdarzeniach LSASS sprawdź prawo odczytu 0x10. Nowe usługi pokażą trwały dostęp i PsExec. Jeden hunt daje punkt, a kilka źródeł tworzy oś czasu. Przed wnioskiem sprawdź pola i obecność danych. W następnej lekcji przejdziesz na Linuksa i poszukasz przejętego kontenera.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Nazwa pliku wygląda na dokument, a proces ma końcówkę .scr — przygotuj analizę i test poprawki.\nW nazwie jest znak U+202E.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: cod.3aka3.scr.",
+      "solution": "Wniosek: Ukryte rozszerzenie pliku wykonywalnego.\nSprawdzenie: Surowe znaki nazwy i typ pliku.\nOdbiór: Reguła wykrywa U+202E w nazwie procesu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "control.exe uruchomił ukryty PowerShell — przygotuj analizę i test poprawki.\nPrzed nim działał sdclt.exe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. T1548.002.",
+      "solution": "Wniosek: Nietypowe drzewo związane z obejściem UAC.\nSprawdzenie: Rejestr użytkownika i poziom uprawnień procesu.\nOdbiór: Drzewo sdclt → control → powłoka daje alert.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "collectguestlogs.exe uruchamia cmd na trzech hostach — przygotuj analizę i test poprawki.\nProgram należy do agenta Azure.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: hunt 2.",
+      "solution": "Wniosek: Znane działanie agenta chmury.\nSprawdzenie: Podpis, pełna ścieżka i dokumentacja.\nOdbiór: Wyjątek obejmuje dokładnego rodzica i ścieżkę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "rundll32.exe działa bez argumentów — przygotuj analizę i test poprawki.\nRodzicem jest javamtsup.exe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 03:19:14.",
+      "solution": "Wniosek: Systemowy program użyty jako osłona.\nSprawdzenie: Połączenia i pamięć procesu.\nOdbiór: Host odizolowany, pamięć zabezpieczona.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "svchost.exe otwiera LSASS z prawem 0x1000 — przygotuj analizę i test poprawki.\nDzieje się to setki razy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: hunt 4.",
+      "solution": "Wniosek: Zwykłe pytanie o informacje o procesie.\nSprawdzenie: Obecność bitu 0x10.\nOdbiór: Reguła nie alarmuje dla 0x1000.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PowerShell otwiera LSASS z prawem 0x1fffff — przygotuj analizę i test poprawki.\nUruchomił go zwykły użytkownik stacji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 03:05:16.",
+      "solution": "Wniosek: Możliwa kradzież danych logowania.\nSprawdzenie: Rodzic PowerShella i późniejsze logowania.\nOdbiór: Hasła i sesje zagrożonych kont wymieniono.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Powstała usługa javamtsup — przygotuj analizę i test poprawki.\nOpis mówi o wsparciu maszyny wirtualnej Java.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: hunt 5.",
+      "solution": "Wniosek: Trwały dostęp pod zaufaną nazwą.\nSprawdzenie: Plik, podpis, autor i czas instalacji.\nOdbiór: Usługa usunięta po zebraniu dowodów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Liczba usług wzrosła po zalogowaniu użytkownika — przygotuj analizę i test poprawki.\nMają tę samą końcówkę _13619b.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 18 wpisów.",
+      "solution": "Wniosek: Usługi użytkownika tworzone przez Windows.\nSprawdzenie: Nazwa bazowa i polecenie svchost.\nOdbiór: Końcówka jest normalizowana.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PSEXESVC pojawiło się na stacji księgowej — przygotuj analizę i test poprawki.\nAdministratorzy używają innego narzędzia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. T1569.002.",
+      "solution": "Wniosek: Zdalne wykonanie przez PsExec.\nSprawdzenie: Źródłowe konto, komputer i uruchomiony program.\nOdbiór: PsExec działa tylko z wyznaczonych stacji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "python.exe łączy się setki razy z jednym adresem — przygotuj analizę i test poprawki.\nLeży w C:\\Windows\\Temp.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 348 połączeń.",
+      "solution": "Wniosek: Kanał sterowania z programu w katalogu tymczasowym.\nSprawdzenie: Wcześniejszy proces i rytm połączeń.\nOdbiór: Adres zablokowany, hosty z tym samym plikiem znalezione.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hunt „Word → PowerShell” daje zero — przygotuj analizę i test poprawki.\nNa badanych hostach nie ma Office.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 0 procesów Office.",
+      "solution": "Wniosek: Brak warunków do sprawdzenia hipotezy.\nSprawdzenie: Liczba procesów winword.exe i excel.exe.\nOdbiór: Wynik opisano jako nieprzetestowany.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zdarzenie 1 nie ma pola Image — przygotuj analizę i test poprawki.\nTreść jest tylko w polu Message.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 1 z 447.",
+      "solution": "Wniosek: Błąd rozbioru zdarzenia przez kolektor.\nSprawdzenie: Porównanie liczby zdarzeń i wypełnionych pól.\nOdbiór: Parser obsługuje taki rekord, test go pilnuje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Wyjątek usuwa wszystko z C:\\Windows — przygotuj analizę i test poprawki.\nW Temp działał program napastnika.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_WRONG.",
+      "solution": "Wniosek: Katalog zapisywalny ukryty przez wyjątek.\nSprawdzenie: Pełne ścieżki odrzuconych wyników.\nOdbiór: Temp i nieznane pliki System32 są widoczne.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dwa procesy mają ten sam PID 4120 — przygotuj analizę i test poprawki.\nDrugi powstał godzinę później.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. STEP_BY_STEP.",
+      "solution": "Wniosek: Ponownie użyty numer procesu.\nSprawdzenie: ProcessGuid i czas startu.\nOdbiór: Drzewo łączy zdarzenia po identyfikatorze globalnym.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "certutil.exe pobiera plik z Internetu — przygotuj analizę i test poprawki.\nW firmie służy tylko do certyfikatów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. T1105.",
+      "solution": "Wniosek: LOLBin użyty do pobrania pliku.\nSprawdzenie: Adres, zapisany plik i rodzic.\nOdbiór: Wykryto parametry -urlcache lub -verifyctl z adresem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W dzienniku widać hasło po parametrze -p — przygotuj analizę i test poprawki.\nDziennik czyta 40 osób.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: PsExec.",
+      "solution": "Wniosek: Sekret ujawniony w wierszu polecenia.\nSprawdzenie: Wszystkie miejsca, do których trafił log.\nOdbiór: Hasło zmieniono, dostęp do logu ograniczono.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "sdelete64.exe usuwa archiwum z pulpitu — przygotuj analizę i test poprawki.\nMinutę wcześniej działał Rar.exe.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. T1070.004.",
+      "solution": "Wniosek: Zacieranie śladów po przygotowaniu danych.\nSprawdzenie: Kopia pliku, dziennik USN i transfer sieciowy.\nOdbiór: Oś czasu obejmuje pakowanie i kasowanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "rundll32 używa davclnt.dll i adresu 192.168.0.4 — przygotuj analizę i test poprawki.\nWywołanie pojawia się pięć razy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: hunt 3.",
+      "solution": "Wniosek: Dostęp do zasobu WebDAV.\nSprawdzenie: Serwer, pobrane pliki i proces inicjujący.\nOdbiór: Wewnętrzne serwery WebDAV mają listę dozwolonych.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nazwa programu to notepad.exe, OriginalFileName to PsExec — przygotuj analizę i test poprawki.\nPlik ma podpis Microsoft.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Masquerading.",
+      "solution": "Wniosek: Zmieniona nazwa znanego narzędzia.\nSprawdzenie: Metadane pliku i hash.\nOdbiór: Detekcja sprawdza nazwę oryginalną.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "EDR nie widzi dwóch komputerów — przygotuj analizę i test poprawki.\nHunt objął pozostałe 98.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pokrycie.",
+      "solution": "Wniosek: Ślepa plama w danych.\nSprawdzenie: Ostatni kontakt agenta z tych komputerów.\nOdbiór: Raport podaje 98/100 i plan naprawy.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hunt 2: oceń rodziców powłok (liczba, host, rodzic → proces).\n 2  SCRANTON <U+202E>cod.3aka3.scr → cmd.exe\n 1  SCRANTON control.exe → powershell.exe\n 1  NEWYORK  collectguestlogs.exe → cmd.exe\n 1  NASHUA   python.exe → powershell.exe\n 1  NASHUA   python.exe → cmd.exe\n 3  SCRANTON windowsazureguestagent.exe → cmd.exe\n 1  SCRANTON collectguestlogs.exe → cmd.exe\n 1  SCRANTON hostui.exe → powershell.exe\n 1  NASHUA   collectguestlogs.exe → cmd.exe\n 1  UTICA    collectguestlogs.exe → cmd.exe",
+      "hint": "Produkt, ścieżka i dalsze działania.",
+      "solution": "Norma: collectguestlogs.exe (4 uruchomienia) i windowsazureguestagent.exe (3). To składniki maszyn w Azure; potwierdź ścieżkę i podpis.\n\nAtak: .scr → cmd (2), control → powershell (1), python → powershell i cmd (2), hostui → powershell (1). Razem 6 z 13.\n\nWyjątki zapisz jako para rodzic + pełna ścieżka. Nie dopisuj cmd.exe do listy dozwolonych."
+    },
+    {
+      "prompt": "Hunt 4: wybierz podejrzane dostępy do LSASS.\n03:05:16  SCRANTON powershell.exe   0x1f3fff\n03:05:16  SCRANTON powershell.exe   0x1fffff\n03:09:29  NASHUA   wsmprovhost.exe  0x1f3fff\n03:19:09  SCRANTON wininit.exe      0x1fffff\n03:19:09  SCRANTON csrss.exe        0x1fffff",
+      "hint": "Proces i chwila startu systemu.",
+      "solution": "Podejrzane: dwa dostępy PowerShella na SCRANTON i jeden wsmprovhost na NASHUA. Cztery minuty różnicy oraz dwa hosty sugerują, że napastnik przeszedł dalej.\n\nwininit i csrss o 03:19:09 występują podczas restartu: w tej samej minucie widać start smss, wininit, services i lsass. To norma.\n\nDalej: rodzic PowerShella, logowania z przejętych kont i użycie WinRM (port 5985) ze SCRANTON do NASHUA. Nagranie zawiera cztery takie połączenia."
+    },
+    {
+      "prompt": "Sprawdź prawa 0x1000, 0x1010, 0x1410 i 0x1fffff. Które zawierają odczyt pamięci 0x10?",
+      "hint": "(wartość & 0x10) != 0.",
+      "solution": "0x1000 & 0x10 = 0 → nie.\n0x1010 & 0x10 = 0x10 → tak.\n0x1410 & 0x10 = 0x10 → tak.\n0x1fffff & 0x10 = 0x10 → tak.\n\nW Javie:\nstatic boolean czyta(String g) {\n    return (Long.decode(g) & 0x10L) != 0;\n}\n\nWarunek na bit jest szerszy niż lista czterech znanych wartości. Część systemów zapytań go nie obsługuje, wtedy użyj listy i dopisz ograniczenie."
+    },
+    {
+      "prompt": "Ułóż oś: Rar.exe 03:16:19; .scr 02:55:56; PSEXESVC 03:11:39; LSASS na SCRANTON 03:05:16; javamtsup instalacja 03:04:15; sdelete archiwum 03:17:41. Kiedy najwcześniej można było zatrzymać atak?",
+      "hint": "Pierwszy mocny sygnał.",
+      "solution": "02:55:56 .scr → 03:04:15 usługa → 03:05:16 LSASS → 03:11:39 PsExec na NASHUA → 03:16:19 archiwum → 03:17:41 kasowanie.\n\nNajwcześniej: start .scr ze znakiem U+202E, około 16 minut przed PsExec na drugim komputerze. Kolejna szansa to usługa, potem LSASS.\n\nBlokada uruchamiania .scr z katalogów użytkownika, np. przez App Control, mogła zatrzymać pierwszy krok. Detekcja po Rar.exe byłaby późna."
+    },
+    {
+      "prompt": "Napisz hunt KQL dla Office → powłoka i podaj, co sprawdzisz przed ogłoszeniem zera.",
+      "hint": "Najpierw obecność Office.",
+      "solution": "let office = dynamic([\"winword.exe\",\"excel.exe\",\"powerpnt.exe\",\"outlook.exe\"]);\nlet powloki = dynamic([\"cmd.exe\",\"powershell.exe\",\"pwsh.exe\",\"wscript.exe\",\"cscript.exe\",\"mshta.exe\"]);\nDeviceProcessEvents\n| where Timestamp > ago(30d)\n| where InitiatingProcessFileName in~ (office) and FileName in~ (powloki)\n| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine\n\nPrzed wnioskiem:\nDeviceProcessEvents\n| where Timestamp > ago(30d) and FileName in~ (\"winword.exe\",\"excel.exe\")\n| summarize Uruchomienia=count(), Hosty=dcount(DeviceId)\n\nGdy drugie zapytanie daje 0, hipoteza nie została sprawdzona."
+    },
+    {
+      "prompt": "28 wpisów o usługach. Zredukuj listę:\n18 wpisów z końcówką _13619b, 8 wpisów PSEXESVC, 2 wpisy javamtsup.",
+      "hint": "Normalizacja i dwa dzienniki.",
+      "solution": "1) Zamień _13619b na _{ID}: 18 znanych usług użytkownika Windows.\n2) Połącz 7045 i 4697 tego samego hosta, pliku i czasu: 8 → 4 instalacje PsExec, 2 → 1 instalacja javamtsup.\n3) Do oceny zostają dwa tematy: PsExec na NASHUA oraz javamtsup na SCRANTON.\n\nNie odrzucaj wszystkiego, co kończy się na _13619b: napastnik może nadać taką nazwę. Wymagaj też svchost.exe lub znanego pliku systemowego."
+    },
+    {
+      "prompt": "SOC widzi: java.exe → powershell.exe na laptopie programisty. Jak odróżnić Gradle od nadużycia?",
+      "hint": "Przodkowie, katalog i polecenie.",
+      "solution": "Gradle: rodzic java.exe ma GradleWrapperMain lub GradleDaemon w poleceniu, katalog projektu, a PowerShell wykonuje skrypt z repozytorium. Przodkiem bywa idea64.exe albo terminal.\n\nPodejrzane: nieznany JAR z Downloads lub Temp, ukryte okno, kod Base64, połączenie z nowym adresem. Na serwerze aplikacji java.exe → powershell.exe jest znacznie dziwniejsze niż na laptopie programisty.\n\nZapytaj właściciela inną drogą i sprawdź zadanie w repozytorium."
+    },
+    {
+      "prompt": "Znajdź w Javie nazwy plików ze znakami sterującymi kierunkiem tekstu.",
+      "hint": "U+202A–U+202E i U+2066–U+2069.",
+      "solution": "private static final Pattern KIERUNEK =\n    Pattern.compile(\"[\\\\u202A-\\\\u202E\\\\u2066-\\\\u2069]\");\n\nstatic boolean podejrzana(String nazwa) {\n    return KIERUNEK.matcher(nazwa).find();\n}\n\nTesty: \"raport.pdf\" → false; \"umowa\\u202Ecod.scr\" → true.\nWyświetlając nazwę w panelu, zamień znak na <U+202E>, inaczej oszuka też analityka. Polskie litery i arabskie nazwy plików nie wymagają tych znaków, ale legalne użycie jest możliwe, więc w ogólnym systemie zacznij od ostrzeżenia. Ten sam test warto mieć dla kodu źródłowego (atak Trojan Source)."
+    },
+    {
+      "prompt": "Zdarzenie bez pola Image: Message zawiera „Image: C:\\Windows\\...\\powershell.exe”. Zaprojektuj trwałą poprawkę.",
+      "hint": "Wykryj, rozbierz, zmierz.",
+      "solution": "1) Monitor: liczba EventID 1 minus liczba rekordów z Image; oczekiwane 0.\n2) Zachowaj surową treść zdarzenia.\n3) Rozbieraj XML zdarzenia, a nie przetłumaczony tekst Message. Jeśli dostępny jest tylko Message, użyj awaryjnego parsera „pole: wartość”.\n4) Dodaj ten rekord do testów kolektora.\n5) Hunt uruchom ponownie także na starych rekordach.\n\nW nagraniu ten jeden rekord był ukrytym PowerShellem z zakodowaną treścią. Nie wiadomo, dlaczego parser go pominął; bardzo długie polecenie to tylko możliwa przyczyna."
+    },
+    {
+      "prompt": "Napisz krótką kartę huntu 5 dla szefa i wskazanie dla zespołu naprawczego.",
+      "hint": "Wynik, zakres, działanie.",
+      "solution": "WNIOSEK: potwierdzono trwały dostęp na SCRANTON (usługa javamtsup) i zdalne uruchomienia na NASHUA (PsExec, 4 razy).\nZAKRES: 4 hosty, ok. 30 minut nagrania, zdarzenia 7045 i 4697; 28 wpisów, 18 zwykłych.\nPILNE: odizoluj oba hosty, zabezpiecz pamięć i pliki, wymień hasło konta pbeesly oraz innych kont używanych na tych komputerach.\nKOLEJNOŚĆ: najpierw dowody i odcięcie dostępu, potem usunięcie usługi. Odbuduj hosty z zaufanego obrazu.\nDETEKCJA: PSEXESVC poza listą stacji administracyjnych; nowa automatyczna usługa z niepodpisanym plikiem.\nNIE WIEMY: co działo się przed początkiem nagrania."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Nazwa pliku wygląda na dokument, a proces ma końcówkę .scr — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte rozszerzenie pliku wykonywalnego",
+        "B": "Nietypowe drzewo związane z obejściem UAC",
+        "C": "Systemowy program użyty jako osłona",
+        "D": "Znane działanie agenta chmury"
+      },
+      "correct": "A",
+      "explanation": "Lab: cod.3aka3.scr.",
+      "code": "W nazwie jest znak U+202E."
+    },
+    {
+      "question": "Nazwa pliku wygląda na dokument, a proces ma końcówkę .scr — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączenia i pamięć procesu",
+        "B": "Surowe znaki nazwy i typ pliku",
+        "C": "Rejestr użytkownika i poziom uprawnień procesu",
+        "D": "Podpis, pełna ścieżka i dokumentacja"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: cod.3aka3.scr.",
+      "code": "W nazwie jest znak U+202E."
+    },
+    {
+      "question": "Nazwa pliku wygląda na dokument, a proces ma końcówkę .scr — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "B": "Drzewo sdclt → control → powłoka daje alert",
+        "C": "Reguła wykrywa U+202E w nazwie procesu",
+        "D": "Host odizolowany, pamięć zabezpieczona"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: cod.3aka3.scr.",
+      "code": "W nazwie jest znak U+202E."
+    },
+    {
+      "question": "control.exe uruchomił ukryty PowerShell — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte rozszerzenie pliku wykonywalnego",
+        "B": "Systemowy program użyty jako osłona",
+        "C": "Znane działanie agenta chmury",
+        "D": "Nietypowe drzewo związane z obejściem UAC"
+      },
+      "correct": "D",
+      "explanation": "T1548.002.",
+      "code": "Przed nim działał sdclt.exe."
+    },
+    {
+      "question": "control.exe uruchomił ukryty PowerShell — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rejestr użytkownika i poziom uprawnień procesu",
+        "B": "Podpis, pełna ścieżka i dokumentacja",
+        "C": "Połączenia i pamięć procesu",
+        "D": "Surowe znaki nazwy i typ pliku"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. T1548.002.",
+      "code": "Przed nim działał sdclt.exe."
+    },
+    {
+      "question": "control.exe uruchomił ukryty PowerShell — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła wykrywa U+202E w nazwie procesu",
+        "B": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "C": "Host odizolowany, pamięć zabezpieczona",
+        "D": "Drzewo sdclt → control → powłoka daje alert"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. T1548.002.",
+      "code": "Przed nim działał sdclt.exe."
+    },
+    {
+      "question": "collectguestlogs.exe uruchamia cmd na trzech hostach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Systemowy program użyty jako osłona",
+        "B": "Znane działanie agenta chmury",
+        "C": "Ukryte rozszerzenie pliku wykonywalnego",
+        "D": "Nietypowe drzewo związane z obejściem UAC"
+      },
+      "correct": "B",
+      "explanation": "Lab: hunt 2.",
+      "code": "Program należy do agenta Azure."
+    },
+    {
+      "question": "collectguestlogs.exe uruchamia cmd na trzech hostach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Połączenia i pamięć procesu",
+        "B": "Rejestr użytkownika i poziom uprawnień procesu",
+        "C": "Podpis, pełna ścieżka i dokumentacja",
+        "D": "Surowe znaki nazwy i typ pliku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: hunt 2.",
+      "code": "Program należy do agenta Azure."
+    },
+    {
+      "question": "collectguestlogs.exe uruchamia cmd na trzech hostach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drzewo sdclt → control → powłoka daje alert",
+        "B": "Host odizolowany, pamięć zabezpieczona",
+        "C": "Reguła wykrywa U+202E w nazwie procesu",
+        "D": "Wyjątek obejmuje dokładnego rodzica i ścieżkę"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: hunt 2.",
+      "code": "Program należy do agenta Azure."
+    },
+    {
+      "question": "rundll32.exe działa bez argumentów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte rozszerzenie pliku wykonywalnego",
+        "B": "Systemowy program użyty jako osłona",
+        "C": "Nietypowe drzewo związane z obejściem UAC",
+        "D": "Znane działanie agenta chmury"
+      },
+      "correct": "B",
+      "explanation": "Lab: 03:19:14.",
+      "code": "Rodzicem jest javamtsup.exe."
+    },
+    {
+      "question": "rundll32.exe działa bez argumentów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rejestr użytkownika i poziom uprawnień procesu",
+        "B": "Podpis, pełna ścieżka i dokumentacja",
+        "C": "Połączenia i pamięć procesu",
+        "D": "Surowe znaki nazwy i typ pliku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 03:19:14.",
+      "code": "Rodzicem jest javamtsup.exe."
+    },
+    {
+      "question": "rundll32.exe działa bez argumentów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Host odizolowany, pamięć zabezpieczona",
+        "B": "Reguła wykrywa U+202E w nazwie procesu",
+        "C": "Drzewo sdclt → control → powłoka daje alert",
+        "D": "Wyjątek obejmuje dokładnego rodzica i ścieżkę"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 03:19:14.",
+      "code": "Rodzicem jest javamtsup.exe."
+    },
+    {
+      "question": "svchost.exe otwiera LSASS z prawem 0x1000 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte rozszerzenie pliku wykonywalnego",
+        "B": "Zwykłe pytanie o informacje o procesie",
+        "C": "Nietypowe drzewo związane z obejściem UAC",
+        "D": "Znane działanie agenta chmury"
+      },
+      "correct": "B",
+      "explanation": "Lab: hunt 4.",
+      "code": "Dzieje się to setki razy."
+    },
+    {
+      "question": "svchost.exe otwiera LSASS z prawem 0x1000 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Surowe znaki nazwy i typ pliku",
+        "B": "Rejestr użytkownika i poziom uprawnień procesu",
+        "C": "Obecność bitu 0x10",
+        "D": "Podpis, pełna ścieżka i dokumentacja"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: hunt 4.",
+      "code": "Dzieje się to setki razy."
+    },
+    {
+      "question": "svchost.exe otwiera LSASS z prawem 0x1000 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła nie alarmuje dla 0x1000",
+        "B": "Reguła wykrywa U+202E w nazwie procesu",
+        "C": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "D": "Drzewo sdclt → control → powłoka daje alert"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: hunt 4.",
+      "code": "Dzieje się to setki razy."
+    },
+    {
+      "question": "PowerShell otwiera LSASS z prawem 0x1fffff — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte rozszerzenie pliku wykonywalnego",
+        "B": "Nietypowe drzewo związane z obejściem UAC",
+        "C": "Znane działanie agenta chmury",
+        "D": "Możliwa kradzież danych logowania"
+      },
+      "correct": "D",
+      "explanation": "Lab: 03:05:16.",
+      "code": "Uruchomił go zwykły użytkownik stacji."
+    },
+    {
+      "question": "PowerShell otwiera LSASS z prawem 0x1fffff — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rodzic PowerShella i późniejsze logowania",
+        "B": "Podpis, pełna ścieżka i dokumentacja",
+        "C": "Rejestr użytkownika i poziom uprawnień procesu",
+        "D": "Surowe znaki nazwy i typ pliku"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 03:05:16.",
+      "code": "Uruchomił go zwykły użytkownik stacji."
+    },
+    {
+      "question": "PowerShell otwiera LSASS z prawem 0x1fffff — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła wykrywa U+202E w nazwie procesu",
+        "B": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "C": "Hasła i sesje zagrożonych kont wymieniono",
+        "D": "Drzewo sdclt → control → powłoka daje alert"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 03:05:16.",
+      "code": "Uruchomił go zwykły użytkownik stacji."
+    },
+    {
+      "question": "Powstała usługa javamtsup — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Znane działanie agenta chmury",
+        "B": "Ukryte rozszerzenie pliku wykonywalnego",
+        "C": "Nietypowe drzewo związane z obejściem UAC",
+        "D": "Trwały dostęp pod zaufaną nazwą"
+      },
+      "correct": "D",
+      "explanation": "Lab: hunt 5.",
+      "code": "Opis mówi o wsparciu maszyny wirtualnej Java."
+    },
+    {
+      "question": "Powstała usługa javamtsup — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Surowe znaki nazwy i typ pliku",
+        "B": "Plik, podpis, autor i czas instalacji",
+        "C": "Podpis, pełna ścieżka i dokumentacja",
+        "D": "Rejestr użytkownika i poziom uprawnień procesu"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: hunt 5.",
+      "code": "Opis mówi o wsparciu maszyny wirtualnej Java."
+    },
+    {
+      "question": "Powstała usługa javamtsup — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drzewo sdclt → control → powłoka daje alert",
+        "B": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "C": "Reguła wykrywa U+202E w nazwie procesu",
+        "D": "Usługa usunięta po zebraniu dowodów"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: hunt 5.",
+      "code": "Opis mówi o wsparciu maszyny wirtualnej Java."
+    },
+    {
+      "question": "Liczba usług wzrosła po zalogowaniu użytkownika — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nietypowe drzewo związane z obejściem UAC",
+        "B": "Usługi użytkownika tworzone przez Windows",
+        "C": "Znane działanie agenta chmury",
+        "D": "Ukryte rozszerzenie pliku wykonywalnego"
+      },
+      "correct": "B",
+      "explanation": "Lab: 18 wpisów.",
+      "code": "Mają tę samą końcówkę _13619b."
+    },
+    {
+      "question": "Liczba usług wzrosła po zalogowaniu użytkownika — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Nazwa bazowa i polecenie svchost",
+        "B": "Rejestr użytkownika i poziom uprawnień procesu",
+        "C": "Surowe znaki nazwy i typ pliku",
+        "D": "Podpis, pełna ścieżka i dokumentacja"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 18 wpisów.",
+      "code": "Mają tę samą końcówkę _13619b."
+    },
+    {
+      "question": "Liczba usług wzrosła po zalogowaniu użytkownika — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "B": "Drzewo sdclt → control → powłoka daje alert",
+        "C": "Końcówka jest normalizowana",
+        "D": "Reguła wykrywa U+202E w nazwie procesu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 18 wpisów.",
+      "code": "Mają tę samą końcówkę _13619b."
+    },
+    {
+      "question": "PSEXESVC pojawiło się na stacji księgowej — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Nietypowe drzewo związane z obejściem UAC",
+        "B": "Zdalne wykonanie przez PsExec",
+        "C": "Ukryte rozszerzenie pliku wykonywalnego",
+        "D": "Znane działanie agenta chmury"
+      },
+      "correct": "B",
+      "explanation": "T1569.002.",
+      "code": "Administratorzy używają innego narzędzia."
+    },
+    {
+      "question": "PSEXESVC pojawiło się na stacji księgowej — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rejestr użytkownika i poziom uprawnień procesu",
+        "B": "Podpis, pełna ścieżka i dokumentacja",
+        "C": "Źródłowe konto, komputer i uruchomiony program",
+        "D": "Surowe znaki nazwy i typ pliku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. T1569.002.",
+      "code": "Administratorzy używają innego narzędzia."
+    },
+    {
+      "question": "PSEXESVC pojawiło się na stacji księgowej — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła wykrywa U+202E w nazwie procesu",
+        "B": "Drzewo sdclt → control → powłoka daje alert",
+        "C": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "D": "PsExec działa tylko z wyznaczonych stacji"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. T1569.002.",
+      "code": "Administratorzy używają innego narzędzia."
+    },
+    {
+      "question": "python.exe łączy się setki razy z jednym adresem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Kanał sterowania z programu w katalogu tymczasowym",
+        "B": "Nietypowe drzewo związane z obejściem UAC",
+        "C": "Znane działanie agenta chmury",
+        "D": "Ukryte rozszerzenie pliku wykonywalnego"
+      },
+      "correct": "A",
+      "explanation": "Lab: 348 połączeń.",
+      "code": "Leży w C:\\Windows\\Temp."
+    },
+    {
+      "question": "python.exe łączy się setki razy z jednym adresem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wcześniejszy proces i rytm połączeń",
+        "B": "Podpis, pełna ścieżka i dokumentacja",
+        "C": "Surowe znaki nazwy i typ pliku",
+        "D": "Rejestr użytkownika i poziom uprawnień procesu"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 348 połączeń.",
+      "code": "Leży w C:\\Windows\\Temp."
+    },
+    {
+      "question": "python.exe łączy się setki razy z jednym adresem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła wykrywa U+202E w nazwie procesu",
+        "B": "Adres zablokowany, hosty z tym samym plikiem znalezione",
+        "C": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "D": "Drzewo sdclt → control → powłoka daje alert"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 348 połączeń.",
+      "code": "Leży w C:\\Windows\\Temp."
+    },
+    {
+      "question": "Hunt „Word → PowerShell” daje zero — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte rozszerzenie pliku wykonywalnego",
+        "B": "Nietypowe drzewo związane z obejściem UAC",
+        "C": "Brak warunków do sprawdzenia hipotezy",
+        "D": "Znane działanie agenta chmury"
+      },
+      "correct": "C",
+      "explanation": "Lab: 0 procesów Office.",
+      "code": "Na badanych hostach nie ma Office."
+    },
+    {
+      "question": "Hunt „Word → PowerShell” daje zero — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Podpis, pełna ścieżka i dokumentacja",
+        "B": "Rejestr użytkownika i poziom uprawnień procesu",
+        "C": "Surowe znaki nazwy i typ pliku",
+        "D": "Liczba procesów winword.exe i excel.exe"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 0 procesów Office.",
+      "code": "Na badanych hostach nie ma Office."
+    },
+    {
+      "question": "Hunt „Word → PowerShell” daje zero — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wynik opisano jako nieprzetestowany",
+        "B": "Reguła wykrywa U+202E w nazwie procesu",
+        "C": "Drzewo sdclt → control → powłoka daje alert",
+        "D": "Wyjątek obejmuje dokładnego rodzica i ścieżkę"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 0 procesów Office.",
+      "code": "Na badanych hostach nie ma Office."
+    },
+    {
+      "question": "Zdarzenie 1 nie ma pola Image — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Znane działanie agenta chmury",
+        "B": "Błąd rozbioru zdarzenia przez kolektor",
+        "C": "Nietypowe drzewo związane z obejściem UAC",
+        "D": "Ukryte rozszerzenie pliku wykonywalnego"
+      },
+      "correct": "B",
+      "explanation": "Lab: 1 z 447.",
+      "code": "Treść jest tylko w polu Message."
+    },
+    {
+      "question": "Zdarzenie 1 nie ma pola Image — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rejestr użytkownika i poziom uprawnień procesu",
+        "B": "Surowe znaki nazwy i typ pliku",
+        "C": "Porównanie liczby zdarzeń i wypełnionych pól",
+        "D": "Podpis, pełna ścieżka i dokumentacja"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 1 z 447.",
+      "code": "Treść jest tylko w polu Message."
+    },
+    {
+      "question": "Zdarzenie 1 nie ma pola Image — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "B": "Reguła wykrywa U+202E w nazwie procesu",
+        "C": "Drzewo sdclt → control → powłoka daje alert",
+        "D": "Parser obsługuje taki rekord, test go pilnuje"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 1 z 447.",
+      "code": "Treść jest tylko w polu Message."
+    },
+    {
+      "question": "Wyjątek usuwa wszystko z C:\\Windows — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte rozszerzenie pliku wykonywalnego",
+        "B": "Katalog zapisywalny ukryty przez wyjątek",
+        "C": "Znane działanie agenta chmury",
+        "D": "Nietypowe drzewo związane z obejściem UAC"
+      },
+      "correct": "B",
+      "explanation": "CODE_WRONG.",
+      "code": "W Temp działał program napastnika."
+    },
+    {
+      "question": "Wyjątek usuwa wszystko z C:\\Windows — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Podpis, pełna ścieżka i dokumentacja",
+        "B": "Rejestr użytkownika i poziom uprawnień procesu",
+        "C": "Surowe znaki nazwy i typ pliku",
+        "D": "Pełne ścieżki odrzuconych wyników"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_WRONG.",
+      "code": "W Temp działał program napastnika."
+    },
+    {
+      "question": "Wyjątek usuwa wszystko z C:\\Windows — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Reguła wykrywa U+202E w nazwie procesu",
+        "B": "Drzewo sdclt → control → powłoka daje alert",
+        "C": "Temp i nieznane pliki System32 są widoczne",
+        "D": "Wyjątek obejmuje dokładnego rodzica i ścieżkę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_WRONG.",
+      "code": "W Temp działał program napastnika."
+    },
+    {
+      "question": "Dwa procesy mają ten sam PID 4120 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponownie użyty numer procesu",
+        "B": "Znane działanie agenta chmury",
+        "C": "Ukryte rozszerzenie pliku wykonywalnego",
+        "D": "Nietypowe drzewo związane z obejściem UAC"
+      },
+      "correct": "A",
+      "explanation": "STEP_BY_STEP.",
+      "code": "Drugi powstał godzinę później."
+    },
+    {
+      "question": "Dwa procesy mają ten sam PID 4120 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Podpis, pełna ścieżka i dokumentacja",
+        "B": "Surowe znaki nazwy i typ pliku",
+        "C": "Rejestr użytkownika i poziom uprawnień procesu",
+        "D": "ProcessGuid i czas startu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. STEP_BY_STEP.",
+      "code": "Drugi powstał godzinę później."
+    },
+    {
+      "question": "Dwa procesy mają ten sam PID 4120 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drzewo sdclt → control → powłoka daje alert",
+        "B": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "C": "Drzewo łączy zdarzenia po identyfikatorze globalnym",
+        "D": "Reguła wykrywa U+202E w nazwie procesu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. STEP_BY_STEP.",
+      "code": "Drugi powstał godzinę później."
+    },
+    {
+      "question": "certutil.exe pobiera plik z Internetu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte rozszerzenie pliku wykonywalnego",
+        "B": "LOLBin użyty do pobrania pliku",
+        "C": "Nietypowe drzewo związane z obejściem UAC",
+        "D": "Znane działanie agenta chmury"
+      },
+      "correct": "B",
+      "explanation": "T1105.",
+      "code": "W firmie służy tylko do certyfikatów."
+    },
+    {
+      "question": "certutil.exe pobiera plik z Internetu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Adres, zapisany plik i rodzic",
+        "B": "Rejestr użytkownika i poziom uprawnień procesu",
+        "C": "Surowe znaki nazwy i typ pliku",
+        "D": "Podpis, pełna ścieżka i dokumentacja"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. T1105.",
+      "code": "W firmie służy tylko do certyfikatów."
+    },
+    {
+      "question": "certutil.exe pobiera plik z Internetu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wykryto parametry -urlcache lub -verifyctl z adresem",
+        "B": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "C": "Reguła wykrywa U+202E w nazwie procesu",
+        "D": "Drzewo sdclt → control → powłoka daje alert"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. T1105.",
+      "code": "W firmie służy tylko do certyfikatów."
+    },
+    {
+      "question": "W dzienniku widać hasło po parametrze -p — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Znane działanie agenta chmury",
+        "B": "Ukryte rozszerzenie pliku wykonywalnego",
+        "C": "Nietypowe drzewo związane z obejściem UAC",
+        "D": "Sekret ujawniony w wierszu polecenia"
+      },
+      "correct": "D",
+      "explanation": "Lab: PsExec.",
+      "code": "Dziennik czyta 40 osób."
+    },
+    {
+      "question": "W dzienniku widać hasło po parametrze -p — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Surowe znaki nazwy i typ pliku",
+        "B": "Rejestr użytkownika i poziom uprawnień procesu",
+        "C": "Wszystkie miejsca, do których trafił log",
+        "D": "Podpis, pełna ścieżka i dokumentacja"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: PsExec.",
+      "code": "Dziennik czyta 40 osób."
+    },
+    {
+      "question": "W dzienniku widać hasło po parametrze -p — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drzewo sdclt → control → powłoka daje alert",
+        "B": "Hasło zmieniono, dostęp do logu ograniczono",
+        "C": "Reguła wykrywa U+202E w nazwie procesu",
+        "D": "Wyjątek obejmuje dokładnego rodzica i ścieżkę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: PsExec.",
+      "code": "Dziennik czyta 40 osób."
+    },
+    {
+      "question": "sdelete64.exe usuwa archiwum z pulpitu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Znane działanie agenta chmury",
+        "B": "Nietypowe drzewo związane z obejściem UAC",
+        "C": "Ukryte rozszerzenie pliku wykonywalnego",
+        "D": "Zacieranie śladów po przygotowaniu danych"
+      },
+      "correct": "D",
+      "explanation": "T1070.004.",
+      "code": "Minutę wcześniej działał Rar.exe."
+    },
+    {
+      "question": "sdelete64.exe usuwa archiwum z pulpitu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kopia pliku, dziennik USN i transfer sieciowy",
+        "B": "Rejestr użytkownika i poziom uprawnień procesu",
+        "C": "Surowe znaki nazwy i typ pliku",
+        "D": "Podpis, pełna ścieżka i dokumentacja"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. T1070.004.",
+      "code": "Minutę wcześniej działał Rar.exe."
+    },
+    {
+      "question": "sdelete64.exe usuwa archiwum z pulpitu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drzewo sdclt → control → powłoka daje alert",
+        "B": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "C": "Oś czasu obejmuje pakowanie i kasowanie",
+        "D": "Reguła wykrywa U+202E w nazwie procesu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. T1070.004.",
+      "code": "Minutę wcześniej działał Rar.exe."
+    },
+    {
+      "question": "rundll32 używa davclnt.dll i adresu 192.168.0.4 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Znane działanie agenta chmury",
+        "B": "Dostęp do zasobu WebDAV",
+        "C": "Ukryte rozszerzenie pliku wykonywalnego",
+        "D": "Nietypowe drzewo związane z obejściem UAC"
+      },
+      "correct": "B",
+      "explanation": "Lab: hunt 3.",
+      "code": "Wywołanie pojawia się pięć razy."
+    },
+    {
+      "question": "rundll32 używa davclnt.dll i adresu 192.168.0.4 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Rejestr użytkownika i poziom uprawnień procesu",
+        "B": "Serwer, pobrane pliki i proces inicjujący",
+        "C": "Surowe znaki nazwy i typ pliku",
+        "D": "Podpis, pełna ścieżka i dokumentacja"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: hunt 3.",
+      "code": "Wywołanie pojawia się pięć razy."
+    },
+    {
+      "question": "rundll32 używa davclnt.dll i adresu 192.168.0.4 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "B": "Reguła wykrywa U+202E w nazwie procesu",
+        "C": "Drzewo sdclt → control → powłoka daje alert",
+        "D": "Wewnętrzne serwery WebDAV mają listę dozwolonych"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: hunt 3.",
+      "code": "Wywołanie pojawia się pięć razy."
+    },
+    {
+      "question": "Nazwa programu to notepad.exe, OriginalFileName to PsExec — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ukryte rozszerzenie pliku wykonywalnego",
+        "B": "Nietypowe drzewo związane z obejściem UAC",
+        "C": "Zmieniona nazwa znanego narzędzia",
+        "D": "Znane działanie agenta chmury"
+      },
+      "correct": "C",
+      "explanation": "Masquerading.",
+      "code": "Plik ma podpis Microsoft."
+    },
+    {
+      "question": "Nazwa programu to notepad.exe, OriginalFileName to PsExec — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Metadane pliku i hash",
+        "B": "Podpis, pełna ścieżka i dokumentacja",
+        "C": "Rejestr użytkownika i poziom uprawnień procesu",
+        "D": "Surowe znaki nazwy i typ pliku"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Masquerading.",
+      "code": "Plik ma podpis Microsoft."
+    },
+    {
+      "question": "Nazwa programu to notepad.exe, OriginalFileName to PsExec — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Detekcja sprawdza nazwę oryginalną",
+        "B": "Drzewo sdclt → control → powłoka daje alert",
+        "C": "Reguła wykrywa U+202E w nazwie procesu",
+        "D": "Wyjątek obejmuje dokładnego rodzica i ścieżkę"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Masquerading.",
+      "code": "Plik ma podpis Microsoft."
+    },
+    {
+      "question": "EDR nie widzi dwóch komputerów — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Znane działanie agenta chmury",
+        "B": "Ślepa plama w danych",
+        "C": "Ukryte rozszerzenie pliku wykonywalnego",
+        "D": "Nietypowe drzewo związane z obejściem UAC"
+      },
+      "correct": "B",
+      "explanation": "Pokrycie.",
+      "code": "Hunt objął pozostałe 98."
+    },
+    {
+      "question": "EDR nie widzi dwóch komputerów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Surowe znaki nazwy i typ pliku",
+        "B": "Podpis, pełna ścieżka i dokumentacja",
+        "C": "Rejestr użytkownika i poziom uprawnień procesu",
+        "D": "Ostatni kontakt agenta z tych komputerów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pokrycie.",
+      "code": "Hunt objął pozostałe 98."
+    },
+    {
+      "question": "EDR nie widzi dwóch komputerów — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Drzewo sdclt → control → powłoka daje alert",
+        "B": "Wyjątek obejmuje dokładnego rodzica i ścieżkę",
+        "C": "Raport podaje 98/100 i plan naprawy",
+        "D": "Reguła wykrywa U+202E w nazwie procesu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pokrycie.",
+      "code": "Hunt objął pozostałe 98."
+    },
+    {
+      "question": "Które zdarzenie Sysmon opisuje start procesu?",
+      "options": {
+        "A": "22",
+        "B": "3",
+        "C": "10",
+        "D": "1"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Które zdarzenie Sysmon opisuje dostęp procesu do innego procesu?",
+      "options": {
+        "A": "11",
+        "B": "10",
+        "C": "22",
+        "D": "1"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Które zdarzenie dziennika System oznacza instalację usługi?",
+      "options": {
+        "A": "7045",
+        "B": "4688",
+        "C": "4624",
+        "D": "10"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Czym jest LOLBin?",
+      "options": {
+        "A": "Plikiem z samymi zerami",
+        "B": "Rodzajem zapory",
+        "C": "Prawdziwym programem systemu użytym przez napastnika",
+        "D": "Każdym plikiem bez podpisu"
+      },
+      "correct": "C",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza bit 0x10 w GrantedAccess?",
+      "options": {
+        "A": "Brak dostępu",
+        "B": "Połączenie TCP",
+        "C": "Prawo odczytu pamięci procesu",
+        "D": "Prawo restartu Windows"
+      },
+      "correct": "C",
+      "explanation": "PROCESS_VM_READ."
+    },
+    {
+      "question": "Ile dostępów do LSASS zostało po sprawdzeniu bitu 0x10?",
+      "options": {
+        "A": "5",
+        "B": "18",
+        "C": "326",
+        "D": "216"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Które dwa z tych dostępów były zwykłym startem systemu?",
+      "options": {
+        "A": "rar.exe i cmd.exe",
+        "B": "wininit.exe i csrss.exe",
+        "C": "psexesvc.exe i hostui.exe",
+        "D": "powershell.exe i python.exe"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co robi znak U+202E w nazwie pliku?",
+      "options": {
+        "A": "Dodaje podpis",
+        "B": "Ukrywa proces przed Sysmonem",
+        "C": "Szyfruje plik",
+        "D": "Odwraca kierunek wyświetlania tekstu"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co w Windows oznacza rozszerzenie .scr?",
+      "options": {
+        "A": "Plik dziennika",
+        "B": "Bezpieczny skan",
+        "C": "Program wykonywalny używany jako wygaszacz ekranu",
+        "D": "Dokument tekstowy"
+      },
+      "correct": "C",
+      "explanation": "Hunt 1."
+    },
+    {
+      "question": "Którego pliku napastnika nie znalazł hunt po nietypowych katalogach?",
+      "options": {
+        "A": "javamtsup.exe w System32",
+        "B": "Rar.exe w Temp",
+        "C": "cod.3aka3.scr",
+        "D": "python.exe w Temp"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Dlaczego 4 instalacje PsExec dały 8 wpisów?",
+      "options": {
+        "A": "Każda działała na 8 hostach",
+        "B": "Zapisały je dwa dzienniki",
+        "C": "Sysmon mnoży przez dwa",
+        "D": "Były dwie kopie Windows"
+      },
+      "correct": "B",
+      "explanation": "7045 i 4697."
+    },
+    {
+      "question": "Ile procesów Office było w nagraniu?",
+      "options": {
+        "A": "447",
+        "B": "7",
+        "C": "25",
+        "D": "0"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co oznacza wsmprovhost.exe na komputerze?",
+      "options": {
+        "A": "Instalator Javy",
+        "B": "Obsługę zdalnej sesji PowerShell",
+        "C": "Pulpit zdalny Linux",
+        "D": "Przeglądarkę"
+      },
+      "correct": "B",
+      "explanation": "WinRM."
+    },
+    {
+      "question": "Po czym najlepiej łączyć procesy w drzewo Sysmon?",
+      "options": {
+        "A": "Po samym PID",
+        "B": "Po kolorze ikony",
+        "C": "Po ProcessGuid",
+        "D": "Po długości polecenia"
+      },
+      "correct": "C",
+      "explanation": "STEP_BY_STEP."
+    },
+    {
+      "question": "Co pomaga wykryć program o zmienionej nazwie?",
+      "options": {
+        "A": "Adres MAC",
+        "B": "Rozmiar ekranu",
+        "C": "Kolejność liter",
+        "D": "Porównanie Image z OriginalFileName"
+      },
+      "correct": "D",
+      "explanation": "PITFALL."
+    },
+    {
+      "question": "Jaki rodzic cmd.exe był w nagraniu normalny?",
+      "options": {
+        "A": "collectguestlogs.exe",
+        "B": "cod.3aka3.scr",
+        "C": "hostui.exe",
+        "D": "python.exe z Temp"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Która ochrona uruchamia LSASS jako proces chroniony?",
+      "options": {
+        "A": "SmartScreen",
+        "B": "LSA Protection",
+        "C": "DNSSEC",
+        "D": "BitLocker"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza „sdclt → control → powershell”?",
+      "options": {
+        "A": "Zwykłą aktualizację Javy",
+        "B": "Start karty sieciowej",
+        "C": "Możliwe obejście kontroli konta użytkownika",
+        "D": "Kopię SQL"
+      },
+      "correct": "C",
+      "explanation": "Hunt 2."
+    },
+    {
+      "question": "Dlaczego nie wolno zamknąć huntu po jednym polu Image?",
+      "options": {
+        "A": "Niektóre zdarzenia mogą nie mieć rozebranych pól",
+        "B": "Image jest zawsze zaszyfrowane",
+        "C": "Windows usuwa ścieżki",
+        "D": "KQL nie obsługuje tekstu"
+      },
+      "correct": "A",
+      "explanation": "Lab: 1 z 447."
+    },
+    {
+      "question": "Co zrobić z hasłem znalezionym w logu polecenia?",
+      "options": {
+        "A": "Zostawić, bo log jest wewnętrzny",
+        "B": "Wkleić do raportu",
+        "C": "Wysłać na czat zespołu",
+        "D": "Zmienić je i ograniczyć dostęp do logu"
+      },
+      "correct": "D",
+      "explanation": "PITFALL."
+    },
+    {
+      "question": "Ile z 13 uruchomień należało do ataku?",
+      "options": {
+        "A": "0",
+        "B": "6",
+        "C": "7",
+        "D": "13"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Hunt 2: oceń rodziców powłok (liczba, host, rodzic → proces).\n 2  SCRANTON <U+202E>cod.3aka3.scr → cmd.exe\n 1  SCRANTON control.exe → powershell.exe\n 1  NEWYORK  collectguestlogs.exe → cmd.exe\n 1  NASHUA   python.exe → powershell.exe\n 1  NASHUA   python.exe → cmd.exe\n 3  SCRANTON windowsazureguestagent.exe → cmd.exe\n 1  SCRANTON collectguestlogs.exe → cmd.exe\n 1  SCRANTON hostui.exe → powershell.exe\n 1  NASHUA   collectguestlogs.exe → cmd.exe\n 1  UTICA    collectguestlogs.exe → cmd.exe"
+    },
+    {
+      "question": "Jak zapisać wyjątek dla Azure?",
+      "options": {
+        "A": "Cały katalog C:\\",
+        "B": "Każdy proces SYSTEM",
+        "C": "Cały cmd.exe",
+        "D": "Dokładny rodzic, ścieżka i podpis"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Hunt 2: oceń rodziców powłok (liczba, host, rodzic → proces).\n 2  SCRANTON <U+202E>cod.3aka3.scr → cmd.exe\n 1  SCRANTON control.exe → powershell.exe\n 1  NEWYORK  collectguestlogs.exe → cmd.exe\n 1  NASHUA   python.exe → powershell.exe\n 1  NASHUA   python.exe → cmd.exe\n 3  SCRANTON windowsazureguestagent.exe → cmd.exe\n 1  SCRANTON collectguestlogs.exe → cmd.exe\n 1  SCRANTON hostui.exe → powershell.exe\n 1  NASHUA   collectguestlogs.exe → cmd.exe\n 1  UTICA    collectguestlogs.exe → cmd.exe"
+    },
+    {
+      "question": "Co wyjaśnia wininit.exe o 03:19?",
+      "options": {
+        "A": "Start systemu",
+        "B": "Kradzież hasła",
+        "C": "Instalacja Office",
+        "D": "Ruch WebDAV"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Hunt 4: wybierz podejrzane dostępy do LSASS.\n03:05:16  SCRANTON powershell.exe   0x1f3fff\n03:05:16  SCRANTON powershell.exe   0x1fffff\n03:09:29  NASHUA   wsmprovhost.exe  0x1f3fff\n03:19:09  SCRANTON wininit.exe      0x1fffff\n03:19:09  SCRANTON csrss.exe        0x1fffff"
+    },
+    {
+      "question": "Który port wspiera hipotezę o zdalnym PowerShellu?",
+      "options": {
+        "A": "123",
+        "B": "25",
+        "C": "5985",
+        "D": "3306"
+      },
+      "correct": "C",
+      "explanation": "WinRM przez HTTP.",
+      "code": "Hunt 4: wybierz podejrzane dostępy do LSASS.\n03:05:16  SCRANTON powershell.exe   0x1f3fff\n03:05:16  SCRANTON powershell.exe   0x1fffff\n03:09:29  NASHUA   wsmprovhost.exe  0x1f3fff\n03:19:09  SCRANTON wininit.exe      0x1fffff\n03:19:09  SCRANTON csrss.exe        0x1fffff"
+    },
+    {
+      "question": "Która wartość nie zawiera odczytu pamięci?",
+      "options": {
+        "A": "0x1000",
+        "B": "0x1410",
+        "C": "0x1010",
+        "D": "0x1fffff"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Sprawdź prawa 0x1000, 0x1010, 0x1410 i 0x1fffff. Które zawierają odczyt pamięci 0x10?"
+    },
+    {
+      "question": "Jaki operator Javy sprawdza bit?",
+      "options": {
+        "A": "+",
+        "B": "||",
+        "C": "&",
+        "D": "?"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Sprawdź prawa 0x1000, 0x1010, 0x1410 i 0x1fffff. Które zawierają odczyt pamięci 0x10?"
+    },
+    {
+      "question": "Co jest najwcześniejszym mocnym sygnałem?",
+      "options": {
+        "A": "Rar.exe",
+        "B": "Uruchomienie .scr z ukrytym znakiem",
+        "C": "PSEXESVC",
+        "D": "sdelete"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Ułóż oś: Rar.exe 03:16:19; .scr 02:55:56; PSEXESVC 03:11:39; LSASS na SCRANTON 03:05:16; javamtsup instalacja 03:04:15; sdelete archiwum 03:17:41. Kiedy najwcześniej można było zatrzymać atak?"
+    },
+    {
+      "question": "Ile minut minęło od .scr do PsExec na NASHUA?",
+      "options": {
+        "A": "60",
+        "B": "5",
+        "C": "22",
+        "D": "Około 16"
+      },
+      "correct": "D",
+      "explanation": "02:55 → 03:11.",
+      "code": "Ułóż oś: Rar.exe 03:16:19; .scr 02:55:56; PSEXESVC 03:11:39; LSASS na SCRANTON 03:05:16; javamtsup instalacja 03:04:15; sdelete archiwum 03:17:41. Kiedy najwcześniej można było zatrzymać atak?"
+    },
+    {
+      "question": "Co oznacza zero uruchomień Office w danych?",
+      "options": {
+        "A": "Hipotezy nie sprawdzono",
+        "B": "Office jest bezpieczny",
+        "C": "Nie ma PowerShella",
+        "D": "Atak trwa"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Napisz hunt KQL dla Office → powłoka i podaj, co sprawdzisz przed ogłoszeniem zera."
+    },
+    {
+      "question": "Co robi in~ w KQL?",
+      "options": {
+        "A": "Szuka tylko liczb",
+        "B": "Porównuje listę bez rozróżniania wielkości liter",
+        "C": "Usuwa wiersze",
+        "D": "Łączy dwie bazy"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Napisz hunt KQL dla Office → powłoka i podaj, co sprawdzisz przed ogłoszeniem zera."
+    },
+    {
+      "question": "Ile instalacji PsExec faktycznie było?",
+      "options": {
+        "A": "8",
+        "B": "2",
+        "C": "4",
+        "D": "28"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "28 wpisów o usługach. Zredukuj listę:\n18 wpisów z końcówką _13619b, 8 wpisów PSEXESVC, 2 wpisy javamtsup."
+    },
+    {
+      "question": "Dlaczego sama końcówka nie wystarcza do wyjątku?",
+      "options": {
+        "A": "Jest zbyt krótka dla SQL",
+        "B": "Windows jej nie zapisuje",
+        "C": "Zmienia adres IP",
+        "D": "Napastnik może ją skopiować"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "28 wpisów o usługach. Zredukuj listę:\n18 wpisów z końcówką _13619b, 8 wpisów PSEXESVC, 2 wpisy javamtsup."
+    },
+    {
+      "question": "Co wspiera niegroźne wyjaśnienie?",
+      "options": {
+        "A": "GradleDaemon i skrypt z repozytorium",
+        "B": "Nieznany adres",
+        "C": "Ukryte okno",
+        "D": "JAR z Downloads"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "SOC widzi: java.exe → powershell.exe na laptopie programisty. Jak odróżnić Gradle od nadużycia?"
+    },
+    {
+      "question": "Gdzie to drzewo jest dziwniejsze?",
+      "options": {
+        "A": "W IntelliJ",
+        "B": "Na serwerze aplikacji",
+        "C": "Na maszynie budującej",
+        "D": "Na laptopie programisty"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "SOC widzi: java.exe → powershell.exe na laptopie programisty. Jak odróżnić Gradle od nadużycia?"
+    },
+    {
+      "question": "Dlaczego panel powinien pokazać <U+202E> jako tekst?",
+      "options": {
+        "A": "To polska litera",
+        "B": "Java go nie czyta",
+        "C": "Analityk inaczej zobaczy mylącą nazwę",
+        "D": "Znak zajmuje dużo miejsca"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Znajdź w Javie nazwy plików ze znakami sterującymi kierunkiem tekstu."
+    },
+    {
+      "question": "Czy polskie litery są znakami z tego wzorca?",
+      "options": {
+        "A": "Tak, wszystkie",
+        "B": "Tylko „ł”",
+        "C": "Tylko wielkie",
+        "D": "Nie"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Znajdź w Javie nazwy plików ze znakami sterującymi kierunkiem tekstu."
+    },
+    {
+      "question": "Jaki miernik wykryje problem?",
+      "options": {
+        "A": "Zdarzenia 1 bez wypełnionego Image",
+        "B": "Średnia długość nazwy",
+        "C": "Wolne miejsce RAM",
+        "D": "Liczba analityków"
+      },
+      "correct": "A",
+      "explanation": "Drill.",
+      "code": "Zdarzenie bez pola Image: Message zawiera „Image: C:\\Windows\\...\\powershell.exe”. Zaprojektuj trwałą poprawkę."
+    },
+    {
+      "question": "Co powinno zostać zachowane?",
+      "options": {
+        "A": "Tylko wykres",
+        "B": "Sama liczba",
+        "C": "Surowa treść zdarzenia",
+        "D": "Nazwa pulpitu"
+      },
+      "correct": "C",
+      "explanation": "Drill.",
+      "code": "Zdarzenie bez pola Image: Message zawiera „Image: C:\\Windows\\...\\powershell.exe”. Zaprojektuj trwałą poprawkę."
+    },
+    {
+      "question": "Dlaczego nie zaczynać od usunięcia usługi?",
+      "options": {
+        "A": "PsExec jest wirusem",
+        "B": "Raport jest dłuższy",
+        "C": "Usługi nie da się usunąć",
+        "D": "Najpierw trzeba zabezpieczyć dowody i odciąć dostęp"
+      },
+      "correct": "D",
+      "explanation": "Drill.",
+      "code": "Napisz krótką kartę huntu 5 dla szefa i wskazanie dla zespołu naprawczego."
+    },
+    {
+      "question": "Jakie ograniczenie trzeba podać?",
+      "options": {
+        "A": "Windows ma okna",
+        "B": "Nagranie obejmuje tylko około 30 minut",
+        "C": "Java jest obiektowa",
+        "D": "Adres jest IPv4"
+      },
+      "correct": "B",
+      "explanation": "Drill.",
+      "code": "Napisz krótką kartę huntu 5 dla szefa i wskazanie dla zespołu naprawczego."
+    }
+  ]
 }
