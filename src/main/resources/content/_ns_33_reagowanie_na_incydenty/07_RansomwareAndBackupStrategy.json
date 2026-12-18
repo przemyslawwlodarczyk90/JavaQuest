@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Oszust skasował tabelę i wszystkie kopie na serwerze",
+      "body": "Baza testowa ma 23 000 zamówień. Ostatnie 3 000 powstało po pełnej kopii. Oszust usuwa tabelę, a potem katalog z archiwum na serwerze.\n\nKopia nadal istnieje, ponieważ osobny proces przeniósł pliki do miejsca, którego baza nawet nie widzi. Odtworzysz prawdziwy PostgreSQL 16 do chwili tuż przed usunięciem tabeli.\n\nZmierzysz czas i straty. Zobaczysz też, że odtworzenie „do najnowszego stanu” wiernie odtworzy także DROP TABLE.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Kopia, replika i odtworzenie do chwili",
+      "body": "Kopia pełna: stan bazy z jednego momentu.\nWAL (Write-Ahead Log): dziennik zmian PostgreSQL zapisywany przed danymi.\nPITR (Point-in-Time Recovery): pełna kopia + WAL → stan z wybranej chwili.\nReplika: ciągle powtarza zmiany. Powtórzy też DROP TABLE, więc nie zastępuje kopii.\nRPO: ile czasu danych możesz stracić.\nRTO: ile czasu możesz odtwarzać usługę.\nKopia niezmienna: do ustalonej daty nie da się jej zmienić ani skasować.\n\nRAID chroni przed awarią dysku. Nie chroni przed usunięciem tabeli.",
+      "code": null,
+      "image": "netsec/ns33-07-1.svg",
+      "imageAlt": "Pełna kopia i dziennik zmian. 20 000 zamówień: pełna kopia: stan początkowy: potem 3 000 w WAL. DROP TABLE: zmiana też w WAL: wybierz chwilę przed: 23 000 wierszy. Do samego końca: DROP wykona się znowu: tabeli nie ma: za nowy punkt. PITR łączy kopię bazową z WAL do dobrej chwili."
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Zdjęcie i kamera",
+      "body": "Pełna kopia to zdjęcie pokoju z poniedziałku. WAL to nagranie z kamery od poniedziałku.\n\nJeśli ktoś stłucze wazon w środę o 10:05, bierzesz zdjęcie i odtwarzasz nagranie do 10:04:59. Gdy przewiniesz do samego końca, wazon znów się stłucze.\n\nGdyby zdjęcie i kamera leżały w tym samym pokoju, włamywacz mógłby zabrać oba. Dlatego nagranie trafia do sejfu poza domem.",
+      "code": null
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Co przetrwało w labie?",
+      "body": "miejsce                      po ataku\ntabela w bazie               usunięta\npliki na serwerze bazy       0\npliki i katalogi w sejfie    6\ndostęp serwera do sejfu      brak\n\nodtworzenie do chwili sprzed ataku:\n  23 000 wierszy, suma 9 620 200, 4,5 s\n\nodtworzenie do końca dziennika:\n  tabeli nie ma, 2,5 s\n\nSama pełna kopia dałaby 20 000 wierszy. WAL odzyskał pozostałe 3 000.",
+      "code": null,
+      "image": "netsec/ns33-07-2.svg",
+      "imageAlt": "Oszust nie widzi sejfu. Serwer bazy: tabela usunięta: lokalne pliki: 0: pełne prawa na serwerze. Osobny proces: czyta lokalne: zapisuje w sejfie: nie działa w bazie. Odtworzenie: sejf tylko do odczytu: 6 elementów: 23 000 wierszy. Izolacja w labie nie jest pełną blokadą WORM."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Archiwizacja WAL",
+      "body": "Najważniejsze ustawienia PostgreSQL 16 z labu.",
+      "code": "# postgresql.conf\nwal_level = replica\narchive_mode = on\narchive_command = 'test ! -f /archiwum/%f && cp %p /archiwum/%f'\narchive_timeout = 300        # najwyżej 5 min na zmianę segmentu\n\n# %p — ścieżka pliku, %f — jego nazwa\n# test ! -f: nie nadpisuj istniejącego pliku\n\n-- pełna kopia\npg_basebackup -D /archiwum/.baza -X none -c fast \\\n  && mv /archiwum/.baza /archiwum/baza\n\n-- kontrola archiwum\nSELECT archived_count, last_archived_wal,\n       last_archived_time, failed_count, last_failed_time\nFROM pg_stat_archiver;\n\n-- W produkcji użyj sprawdzonego narzędzia,\n-- np. pgBackRest, WAL-G lub Barman. Proste cp\n-- nie gwarantuje trwałego zapisu na zdalnym dysku."
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Odtworzenie sprzed DROP TABLE",
+      "body": "Lab: ns33_07_backup_lab.py. Nowa baza czyta sejf tylko do odczytu.",
+      "code": "mkdir /dane\ncp -a /sejf/baza/. /dane/\nchown -R postgres /dane && chmod 700 /dane\ntouch /dane/recovery.signal\n\n# /dane/postgresql.auto.conf\nrestore_command = 'cp /sejf/%f %p'\nrecovery_target_time = '2026-12-18 20:27:13.64+01'\nrecovery_target_action = 'promote'\n\npostgres -D /dane\n\n# po starcie:\nSELECT pg_is_in_recovery();      -- f\nSELECT count(*), sum(kwota) FROM zamowienia;\n-- 23000 | 9620200\n\n# Pierwsza próba labu zakończyła się błędem:\n#   Permission denied\n# Pliki WAL istniały, ale kopia zmieniła właściciela.\n# cp -a zachował prawa. Takie błędy wykrywa test,\n# nie zielona ikona kopii."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Strategia 3-2-1-1-0 w praktyce",
+      "body": "1) Spisz dane, ich właściciela, RPO i RTO.\n2) Wybierz pełne kopie i ciągły WAL albo inny dziennik zmian.\n3) Wysyłaj kopie na drugi rodzaj magazynu i do innej lokalizacji.\n4) Użyj osobnego konta oraz prawa tylko do dodawania.\n5) Włącz niezmienność lub trzymaj okresową kopię offline.\n6) Monitoruj wiek ostatniego WAL i liczbę błędów.\n7) Co tydzień odtwarzaj na czystym serwerze do losowej chwili.\n8) Porównaj wiersze, sumy i ważne operacje.\n9) Zmierz cały RTO razem z decyzją, siecią i aplikacją.\n10) Raz na kwartał przećwicz utratę głównego konta administratora.\n11) Usuwaj stare kopie według zatwierdzonej retencji.",
+      "code": null,
+      "image": "netsec/ns33-07-3.svg",
+      "imageAlt": "Kopia 3-2-1-1-0. 3 i 2: trzy kopie danych: dwa rodzaje nośnika: replika nie wystarcza. 1 i 1: jedna poza siedzibą: jedna niezmienna: osobna kontrola. 0: zero błędów testu: liczba i suma: pomiar RPO i RTO. Test musi obejmować klucze, rozszerzenia i działanie aplikacji."
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Niezmienność nie jest zwykłym prawem zapisu",
+      "body": "Wersjonowanie: zachowuje poprzednią wersję obiektu. Administrator może ją czasem usunąć.\nWORM (Write Once Read Many): po zapisie danych nie można zmienić przez ustalony okres.\nObject Lock w trybie zgodności: blokada obowiązuje do daty także zwykłego administratora konta.\nTryb zarządzania: wybrane osoby z prawem obejścia mogą skrócić blokadę.\nKopia offline: po zapisie jest odłączona od sieci.\n\nW labie odizolowany wolumen nie jest pełnym WORM: administrator hosta Docker mógłby go usunąć. Pokazuje rozdzielenie dostępu, a nie gwarancję produkcyjną.",
+      "code": null
+    },
+    {
+      "type": "USAGE",
+      "heading": "RPO i RTO licz uczciwie",
+      "body": "W labie koniec WAL był dostępny, więc w teście utracono zero zatwierdzonych wierszy do wybranej chwili. To nie oznacza, że każda awaria ma RPO zero.\n\nOstatni niewysłany segment WAL może być tylko na zajętym serwerze. archive_timeout ogranicza czas do zmiany segmentu, ale wysyłka też trwa i może się psuć.\n\nBaza była gotowa po 4,5 s. Prawdziwe RTO obejmuje:\nwykrycie + decyzję + pobranie kopii + odtworzenie + zmianę sekretów + testy + przełączenie aplikacji.\n\nPodawaj najgorszy wynik z prób, rozmiar danych i sprzęt. Nie przenoś 4,5 sekundy z małego labu do obietnicy dla klienta.",
+      "code": null,
+      "image": "netsec/ns33-07-4.svg",
+      "imageAlt": "RTO to cały proces. Przed kopią: wykrycie: decyzja: wybór punktu. Odzyskanie: pobranie kopii: baza i sekrety: testy danych. Powrót klienta: DNS i aplikacja: test transakcji: zgoda właściciela. Czas samego uruchomienia PostgreSQL nie jest pełnym RTO."
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Replika nazywana kopią zapasową.\nKopia i archiwum na tym samym wolumenie.\nPrawo administratora bazy do kasowania magazynu kopii.\nMonitoring mówi „kopia istnieje”, ale nikt jej nie odtwarza.\narchive_command kończy się błędem, a pg_wal rośnie do zapełnienia dysku.\nOdtworzenie do końca po DROP TABLE.\nBrak synchronizacji czasu i strefy w recovery_target_time.\nSzyfrowana kopia bez dostępnego klucza.\nJeden udany test małej bazy jako obietnica dla 5 TB.\nUsunięcie kopii przed sprawdzeniem wymagań prawnych lub dowodowych.\nObject Lock ustawiony dopiero po powstaniu niechronionych obiektów.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Dodaj do systemu kontrolę, którą rozumie biznes: liczbę zamówień, sumę płatności, najnowszy zatwierdzony identyfikator i brak duplikatów. Samo „PostgreSQL odpowiada” to za mało.\n\nMigracje testuj na odtworzonej kopii. Usunięcie kolumny wdrażaj etapami: stary program musi działać także po awaryjnym powrocie.\n\nTest może uruchomić Testcontainers, wczytać małą kopię i policzyć dane. Pełne RTO mierz osobno na danych o realnym rozmiarze.\n\nNie dawaj aplikacji danych dostępu do sejfu kopii. Aplikacja potrzebuje bazy, a nie prawa do kasowania jej historii.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Zadanie kopii z jednym kontem i bez odtworzenia",
+      "body": "Zielony status ukrywa pięć problemów.",
+      "code": "#!/bin/bash\n# cron na serwerze bazy, konto superadmin\npg_dump sklep > /dane/kopie/sklep.sql\naws s3 cp /dane/kopie/sklep.sql s3://kopie/najnowsza.sql\nrm /dane/kopie/sklep.sql\necho \"KOPIA OK\"\n\n# 1. Nazwa „najnowsza” nadpisuje historię.\n# 2. To samo konto może skasować bucket.\n# 3. Brak WAL: tracisz zmiany od pg_dump.\n# 4. echo działa też po części błędów bez set -e.\n# 5. Nikt nie odtworzył i nie policzył danych.\n\n# Replikacja tego bucketu w czasie rzeczywistym\n# może skopiować również usunięcie."
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Kontrola kopii po stronie aplikacji",
+      "body": "Program sprawdza kryteria odtworzenia, a nie plik.",
+      "code": "record Kontrola(String tabela, long wiersze, BigDecimal suma,\n                Instant najnowszy, Duration rto) {}\n\nstatic void sprawdz(Kontrola oczekiwane, Kontrola wynik,\n                    Duration maxRto, Duration maxLuka) {\n    if (wynik.wiersze() != oczekiwane.wiersze()\n        || wynik.suma().compareTo(oczekiwane.suma()) != 0)\n        throw new AssertionError(\"dane niezgodne\");\n    if (Duration.between(wynik.najnowszy(),\n            oczekiwane.najnowszy()).compareTo(maxLuka) > 0)\n        throw new AssertionError(\"przekroczone RPO\");\n    if (wynik.rto().compareTo(maxRto) > 0)\n        throw new AssertionError(\"przekroczone RTO\");\n}\n\n// Cotygodniowy test:\n// - nowe, odizolowane konto i serwer\n// - losowy punkt z ostatnich 7 dni\n// - klucz deszyfrujący z procedury awaryjnej\n// - właściciel danych sprawdza przykładową transakcję\n//\n// Magazyn: rola bazy ma PutObject,\n// bez DeleteObject, DeleteObjectVersion\n// i bez obejścia Object Lock."
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Replika nie zastępuje kopii. Pełna kopia i WAL pozwalają odtworzyć chwilę przed atakiem, jeśli oba przetrwają. W labie zajęty serwer skasował lokalne pliki, ale nie widział sejfu; odzyskano 23 000 wierszy. Odtworzenie do końca odtworzyło też usunięcie tabeli. Niezmienność, osobne konto i regularny test są równie ważne jak samo zadanie kopii. W następnej lekcji zbadasz możliwy wyciek danych przez osobę z uczciwie przyznanym dostępem.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "DROP TABLE pojawił się też na replice — przygotuj analizę i test poprawki.\nReplika działa poprawnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Replika nie jest kopią.",
+      "solution": "Wniosek: Replikacja powtórzyła usunięcie.\nSprawdzenie: WAL i punkt przed poleceniem.\nOdbiór: PITR odtworzył tabelę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Lokalny katalog archiwum jest pusty — przygotuj analizę i test poprawki.\nSejf ma sześć elementów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab.",
+      "solution": "Wniosek: Atak objął tylko dostęp serwera bazy.\nSprawdzenie: Uprawnienia kuriera i lista obiektów.\nOdbiór: Odtworzenie używa nienaruszonego sejfu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Odtworzenie do końca nie ma tabeli — przygotuj analizę i test poprawki.\nDziennik zawiera późniejszy DROP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: do_konca.",
+      "solution": "Wniosek: Wybrano zły punkt odtworzenia.\nSprawdzenie: Godzina ostatniej dobrej transakcji.\nOdbiór: Cel czasu jest przed usunięciem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kopia bazowa ma 20 000 wierszy — przygotuj analizę i test poprawki.\nPrzed atakiem było 23 000.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: do_chwili.",
+      "solution": "Wniosek: Brak nowszych zmian z WAL.\nSprawdzenie: Archiwum od backup_label do celu.\nOdbiór: PITR daje 23 000 i właściwą sumę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "PostgreSQL zgłasza Permission denied — przygotuj analizę i test poprawki.\nPlik WAL istnieje w sejfie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: pierwsza próba.",
+      "solution": "Wniosek: Utracony właściciel lub prawo pliku.\nSprawdzenie: Użytkownik procesu i tryb kopii.\nOdbiór: Pełny test odtworzenia kończy się sukcesem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "pg_wal rośnie o kilka GB — przygotuj analizę i test poprawki.\nfailed_count także rośnie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Archiwizacja WAL nie działa.\nSprawdzenie: archive_command, uprawnienia i magazyn.\nOdbiór: Alarm powstaje przed zapełnieniem dysku.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usunięto wszystkie kopie w buckecie — przygotuj analizę i test poprawki.\nUżyto konta serwera bazy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Object Lock.",
+      "solution": "Wniosek: Za szerokie prawo i brak niezmienności.\nSprawdzenie: DeleteObjectVersion i blokada obiektów.\nOdbiór: Rola bazy nie może usuwać wersji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Object Lock działa, lecz kopii nie można odczytać — przygotuj analizę i test poprawki.\nKlucz KMS usunięto.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Szyfrowanie.",
+      "solution": "Wniosek: Niedostępny klucz szyfrowania.\nSprawdzenie: Termin usunięcia klucza i drugi dostęp.\nOdbiór: Test odtworzenia odczytuje dane.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Test trwa 4,5 sekundy — przygotuj analizę i test poprawki.\nProdukcyjna baza ma 5 TB.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: RTO.",
+      "solution": "Wniosek: Mały test nie określa produkcyjnego RTO.\nSprawdzenie: Próba na podobnym rozmiarze i sieci.\nOdbiór: RTO podaje rzeczywisty zakres.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ostatni WAL ma godzinę — przygotuj analizę i test poprawki.\nRPO firmy wynosi 5 minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. RPO.",
+      "solution": "Wniosek: Kopia nie spełnia celu utraty danych.\nSprawdzenie: Wiek ostatniego trwałego WAL.\nOdbiór: Alarm pojawia się po 5 minutach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Baza odtworzona, ale aplikacja nie działa — przygotuj analizę i test poprawki.\nNie ma nowego sekretu i rekordu DNS.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. USAGE.",
+      "solution": "Wniosek: Mierzono tylko część procesu.\nSprawdzenie: Cały scenariusz klienta.\nOdbiór: Pełne RTO obejmuje transakcję.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kopie są offline, najnowsza ma 35 dni — przygotuj analizę i test poprawki.\nFirma oczekuje RPO jednego dnia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kopia offline.",
+      "solution": "Wniosek: Brak świeżego źródła do odtworzenia.\nSprawdzenie: Częstotliwość i dodatkowa kopia online.\nOdbiór: Dwie warstwy spełniają różne cele.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "pg_dump ma zero błędów, plik jest pusty — przygotuj analizę i test poprawki.\nSkrypt sprawdza tylko obecność pliku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_WRONG.",
+      "solution": "Wniosek: Za słabe kryterium zadania.\nSprawdzenie: Rozmiar, pg_restore --list i zapytania.\nOdbiór: Pusta kopia kończy test błędem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Usunięcie nie jest możliwe przez 10 lat — przygotuj analizę i test poprawki.\nPrzepisy wymagają usunięcia po roku.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Niezmienność.",
+      "solution": "Wniosek: Źle wybrana retencja WORM.\nSprawdzenie: Cel, wymagania i okres blokady.\nOdbiór: Okres zatwierdzono przed zapisem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kopie są w drugim regionie — przygotuj analizę i test poprawki.\nTo samo konto może usunąć oba regiony.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. 3-2-1-1-0.",
+      "solution": "Wniosek: Osobna lokalizacja bez osobnej kontroli.\nSprawdzenie: Tożsamości i polityki obu miejsc.\nOdbiór: Drugie konto ma niezależnych administratorów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Hasło do kopii zna jedna osoba — przygotuj analizę i test poprawki.\nJest na urlopie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dostęp.",
+      "solution": "Wniosek: Brak awaryjnego dostępu do odtworzenia.\nSprawdzenie: Procedura i druga osoba.\nOdbiór: Próba działa bez tej osoby.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zegar serwera różni się o 12 minut — przygotuj analizę i test poprawki.\nPITR zatrzymuje się przed dużą partią zamówień.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. recovery_target_time.",
+      "solution": "Wniosek: Niepewny punkt czasu.\nSprawdzenie: UTC, zegar i identyfikator transakcji.\nOdbiór: Punkt potwierdzono danymi, nie samym zegarem.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Kopia ma ransomware w plikach — przygotuj analizę i test poprawki.\nSkan podał „brak wirusa”.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Czystość danych.",
+      "solution": "Wniosek: Znane dane mogą być zaszyfrowane bez wykrytego pliku.\nSprawdzenie: Zmiana treści, entropia i starsze wersje.\nOdbiór: Odtworzono ostatnią wersję sprzed zmian.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Cotygodniowy test nie ma produkcyjnych rozszerzeń — przygotuj analizę i test poprawki.\nBaza startuje, zapytanie klienta nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Aplikacja.",
+      "solution": "Wniosek: Niepełne środowisko odtworzenia.\nSprawdzenie: Wersje rozszerzeń i aplikacji.\nOdbiór: Testuje się ważne operacje.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Firma ma 40 kopii i żadnej próby — przygotuj analizę i test poprawki.\nKażda ma status ukończony.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Zasada zero.",
+      "solution": "Wniosek: Nieudowodniona zdolność odzyskania.\nSprawdzenie: Odtworzenie losowego punktu.\nOdbiór: Wynik ma dane, RPO, RTO i datę.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Porównaj trzy wyniki: sama kopia 20 000, PITR przed DROP 23 000, do końca 0. Wyjaśnij każdy.",
+      "hint": "Pełny stan i kolejność zmian w WAL.",
+      "solution": "Kopia powstała po 20 000 zamówień. WAL zawiera następne 3 000 INSERT oraz późniejszy DROP TABLE.\n\nPITR do chwili przed DROP używa tych 3 000. Odtworzenie do końca wykonuje również DROP, więc tabeli nie ma. Dlatego „najnowszy” nie zawsze znaczy „najlepszy”."
+    },
+    {
+      "prompt": "Firma tworzy pełną kopię o 01:00, a WAL wysyła co 5 minut. Atak jest o 14:17, ostatni wysłany segment kończy się o 14:15. Jaka jest strata?",
+      "hint": "Pełna kopia nie wyznacza końca WAL.",
+      "solution": "Jeśli archiwum jest kompletne i pozwala odczytać dane do 14:15, możliwa strata to 2 minuty.\n\nNie 13 godzin 17 minut od pełnej kopii. Sprawdź jednak ostatnie zatwierdzone transakcje oraz czy częściowy segment jest bezpiecznie dostępny. RPO 5 minut byłoby w tym teście spełnione."
+    },
+    {
+      "prompt": "Policz pełne RTO: wykrycie 12 min, decyzja 8, pobranie kopii 30, odtworzenie 90, sekrety 15, testy 25. Cel 3 godziny.",
+      "hint": "Zsumuj wszystko, co widzi klient.",
+      "solution": "12 + 8 + 30 + 90 + 15 + 25 = 180 minut. Wynik dokładnie 3 godziny, bez zapasu.\n\nJedno opóźnienie przekroczy cel. Przyspiesz największy krok, uruchom część równolegle lub ustal niezależne odtwarzanie. Nie skracaj testów do zera."
+    },
+    {
+      "prompt": "Zaprojektuj uprawnienia: baza zapisuje kopie, operator czyta, nikt nie usuwa ich przed 30 dniami.",
+      "hint": "Oddziel zapis, odczyt i zarządzanie blokadą.",
+      "solution": "Rola bazy: PutObject na nową nazwę oraz opcjonalnie przerwanie własnego multipart upload; bez DeleteObject, DeleteObjectVersion i BypassGovernanceRetention.\nRola operatora odtworzenia: GetObject i lista w wybranym prefiksie, dostęp czasowy.\nObject Lock: tryb zgodny z wymaganiem, 30 dni.\nOsobne konto i druga osoba zarządzają polityką.\n\nSprawdź także PutBucketPolicy i usunięcie klucza KMS: samo odmówienie DeleteObject nie wystarcza. Najpierw wykonaj test w nieprodukcyjnym buckecie."
+    },
+    {
+      "prompt": "Napisz zapytanie, które wykrywa awarię archiwizacji PostgreSQL. Jakie progi ustawisz?",
+      "hint": "pg_stat_archiver oraz rozmiar pg_wal.",
+      "solution": "SELECT archived_count, failed_count,\n       last_archived_wal, last_archived_time,\n       last_failed_wal, last_failed_time,\n       now() - last_archived_time AS wiek\nFROM pg_stat_archiver;\n\nAlarm: wiek > 5 minut przy RPO 5 minut; nowy błąd od ostatniego pomiaru; pg_wal rośnie ponad zatwierdzony limit. Pusta baza może nie tworzyć zmian, więc połącz wiek archiwum z bieżącym LSN i regularnym testowym wpisem."
+    },
+    {
+      "prompt": "Napisz test Java, który po odtworzeniu sprawdza 23 000 wierszy i sumę 9 620 200. Dodaj jeden test, który złapie duplikaty.",
+      "hint": "Jedno zapytanie agregujące.",
+      "solution": "try (var rs = st.executeQuery(\"\"\"\n    SELECT COUNT(*), COALESCE(SUM(kwota), 0),\n           COUNT(DISTINCT id)\n    FROM zamowienia\"\"\")) {\n    rs.next();\n    assertEquals(23_000, rs.getLong(1));\n    assertEquals(9_620_200, rs.getLong(2));\n    assertEquals(23_000, rs.getLong(3));\n}\n\nW labie id jest kluczem głównym, więc COUNT(DISTINCT) musi być równy COUNT. Dla złożonego importu użyj także identyfikatora operatora i różnicy zbiorów. Dodaj kilka znanych ID z początku i końca."
+    },
+    {
+      "prompt": "Porównaj tryb Object Lock governance i compliance dla kopii. Który wybrać?",
+      "hint": "Obejście przez uprawnioną osobę.",
+      "solution": "Governance: osoba z prawem BypassGovernanceRetention może skrócić ochronę. Daje elastyczność, ale przejęte konto z tym prawem stanowi ryzyko.\nCompliance: do daty nie można skrócić blokady zwykłym uprawnieniem konta. Daje mocniejszą ochronę, ale błędnie ustawiony okres i dane są trudne do naprawy.\n\nWybór zależy od wymagań, prawa i dojrzałości procesu. Zacznij od krótkiego okresu testowego. Skonsultuj przechowywanie danych osobowych."
+    },
+    {
+      "prompt": "Na serwerze bazy wykryto ransomware o 03:00. Jakie trzy kopie zachowasz i jak znajdziesz punkt odtworzenia?",
+      "hint": "Nie nadpisuj ostatniej; szukaj pierwszej zmiany.",
+      "solution": "1) Zatrzymaj dalszą synchronizację i chroń niezmienny sejf.\n2) Zachowaj ostatnią kopię po ataku jako dowód, ostatnią prawdopodobnie czystą oraz starszą czytelną.\n3) W EDR i logach ustal pierwszy zapis zaszyfrowanych plików, a w WAL ostatnią dobrą transakcję.\n4) Odtwórz punkt testowo, sprawdź dane i aplikację.\n5) Jeśli początek jest niepewny, przygotuj drugi wcześniejszy punkt.\n\nNie kasuj zajętej kopii od razu: może pomóc ustalić zakres."
+    },
+    {
+      "prompt": "Budżet wystarcza na jedną poprawkę: drugi nośnik w tej samej szafie albo osobne, niezmienne konto poza siedzibą. Co wybrać?",
+      "hint": "Rozważ pożar i przejęcie administratora.",
+      "solution": "Osobne, niezmienne konto poza siedzibą usuwa dwa wspólne zagrożenia: fizyczną utratę szafy i przejęcie lokalnego administratora. Zwiększa też koszt i wymaga łącza oraz zarządzania kluczami.\n\nDrugi nośnik pomaga przy awarii pierwszego, ale nie przy pożarze lub kasowaniu tym samym kontem. Decyzję oprzyj na obecnych kopiach i RTO. Najpierw upewnij się, że odtworzenie z wybranego miejsca działa."
+    },
+    {
+      "prompt": "Ułóż raport z cotygodniowego testu kopii. Co zobaczy właściciel danych?",
+      "hint": "Wynik, punkt, strata, czas, wyjątki.",
+      "solution": "Punkt: 18.12.2026 13:00 UTC. Źródło: kopia z 01:00 i WAL do 13:04.\nWynik: 23 000 wierszy, suma zgodna, zamówienie testowe odczytane.\nRPO próby: 0 minut względem wybranego punktu; najstarszy brak WAL: 4 minuty.\nRTO: 38 minut; decyzja 5, pobranie 8, baza 17, testy 8.\nWyjątek: jedno rozszerzenie wymagało ręcznej instalacji; Celina, termin 22.12.\nDecyzja: test zaliczony z poprawką; powtórzenie następnego dnia.\n\nNie wpisuj tylko zielonego „SUCCESS”."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "DROP TABLE pojawił się też na replice — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak nowszych zmian z WAL",
+        "B": "Wybrano zły punkt odtworzenia",
+        "C": "Replikacja powtórzyła usunięcie",
+        "D": "Atak objął tylko dostęp serwera bazy"
+      },
+      "correct": "C",
+      "explanation": "Replika nie jest kopią.",
+      "code": "Replika działa poprawnie."
+    },
+    {
+      "question": "DROP TABLE pojawił się też na replice — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "WAL i punkt przed poleceniem",
+        "B": "Uprawnienia kuriera i lista obiektów",
+        "C": "Archiwum od backup_label do celu",
+        "D": "Godzina ostatniej dobrej transakcji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Replika nie jest kopią.",
+      "code": "Replika działa poprawnie."
+    },
+    {
+      "question": "DROP TABLE pojawił się też na replice — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PITR daje 23 000 i właściwą sumę",
+        "B": "PITR odtworzył tabelę",
+        "C": "Cel czasu jest przed usunięciem",
+        "D": "Odtworzenie używa nienaruszonego sejfu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Replika nie jest kopią.",
+      "code": "Replika działa poprawnie."
+    },
+    {
+      "question": "Lokalny katalog archiwum jest pusty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Replikacja powtórzyła usunięcie",
+        "B": "Brak nowszych zmian z WAL",
+        "C": "Wybrano zły punkt odtworzenia",
+        "D": "Atak objął tylko dostęp serwera bazy"
+      },
+      "correct": "D",
+      "explanation": "Lab.",
+      "code": "Sejf ma sześć elementów."
+    },
+    {
+      "question": "Lokalny katalog archiwum jest pusty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "WAL i punkt przed poleceniem",
+        "B": "Godzina ostatniej dobrej transakcji",
+        "C": "Uprawnienia kuriera i lista obiektów",
+        "D": "Archiwum od backup_label do celu"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab.",
+      "code": "Sejf ma sześć elementów."
+    },
+    {
+      "question": "Lokalny katalog archiwum jest pusty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Cel czasu jest przed usunięciem",
+        "B": "PITR daje 23 000 i właściwą sumę",
+        "C": "PITR odtworzył tabelę",
+        "D": "Odtworzenie używa nienaruszonego sejfu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab.",
+      "code": "Sejf ma sześć elementów."
+    },
+    {
+      "question": "Odtworzenie do końca nie ma tabeli — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak nowszych zmian z WAL",
+        "B": "Wybrano zły punkt odtworzenia",
+        "C": "Replikacja powtórzyła usunięcie",
+        "D": "Atak objął tylko dostęp serwera bazy"
+      },
+      "correct": "B",
+      "explanation": "Lab: do_konca.",
+      "code": "Dziennik zawiera późniejszy DROP."
+    },
+    {
+      "question": "Odtworzenie do końca nie ma tabeli — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Godzina ostatniej dobrej transakcji",
+        "B": "Uprawnienia kuriera i lista obiektów",
+        "C": "Archiwum od backup_label do celu",
+        "D": "WAL i punkt przed poleceniem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: do_konca.",
+      "code": "Dziennik zawiera późniejszy DROP."
+    },
+    {
+      "question": "Odtworzenie do końca nie ma tabeli — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odtworzenie używa nienaruszonego sejfu",
+        "B": "PITR odtworzył tabelę",
+        "C": "Cel czasu jest przed usunięciem",
+        "D": "PITR daje 23 000 i właściwą sumę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: do_konca.",
+      "code": "Dziennik zawiera późniejszy DROP."
+    },
+    {
+      "question": "Kopia bazowa ma 20 000 wierszy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak objął tylko dostęp serwera bazy",
+        "B": "Replikacja powtórzyła usunięcie",
+        "C": "Wybrano zły punkt odtworzenia",
+        "D": "Brak nowszych zmian z WAL"
+      },
+      "correct": "D",
+      "explanation": "Lab: do_chwili.",
+      "code": "Przed atakiem było 23 000."
+    },
+    {
+      "question": "Kopia bazowa ma 20 000 wierszy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Godzina ostatniej dobrej transakcji",
+        "B": "Archiwum od backup_label do celu",
+        "C": "WAL i punkt przed poleceniem",
+        "D": "Uprawnienia kuriera i lista obiektów"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: do_chwili.",
+      "code": "Przed atakiem było 23 000."
+    },
+    {
+      "question": "Kopia bazowa ma 20 000 wierszy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PITR daje 23 000 i właściwą sumę",
+        "B": "Odtworzenie używa nienaruszonego sejfu",
+        "C": "PITR odtworzył tabelę",
+        "D": "Cel czasu jest przed usunięciem"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: do_chwili.",
+      "code": "Przed atakiem było 23 000."
+    },
+    {
+      "question": "PostgreSQL zgłasza Permission denied — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Utracony właściciel lub prawo pliku",
+        "B": "Atak objął tylko dostęp serwera bazy",
+        "C": "Replikacja powtórzyła usunięcie",
+        "D": "Wybrano zły punkt odtworzenia"
+      },
+      "correct": "A",
+      "explanation": "Lab: pierwsza próba.",
+      "code": "Plik WAL istnieje w sejfie."
+    },
+    {
+      "question": "PostgreSQL zgłasza Permission denied — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia kuriera i lista obiektów",
+        "B": "Użytkownik procesu i tryb kopii",
+        "C": "Godzina ostatniej dobrej transakcji",
+        "D": "WAL i punkt przed poleceniem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: pierwsza próba.",
+      "code": "Plik WAL istnieje w sejfie."
+    },
+    {
+      "question": "PostgreSQL zgłasza Permission denied — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PITR odtworzył tabelę",
+        "B": "Cel czasu jest przed usunięciem",
+        "C": "Pełny test odtworzenia kończy się sukcesem",
+        "D": "Odtworzenie używa nienaruszonego sejfu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: pierwsza próba.",
+      "code": "Plik WAL istnieje w sejfie."
+    },
+    {
+      "question": "pg_wal rośnie o kilka GB — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wybrano zły punkt odtworzenia",
+        "B": "Atak objął tylko dostęp serwera bazy",
+        "C": "Replikacja powtórzyła usunięcie",
+        "D": "Archiwizacja WAL nie działa"
+      },
+      "correct": "D",
+      "explanation": "Pułapki.",
+      "code": "failed_count także rośnie."
+    },
+    {
+      "question": "pg_wal rośnie o kilka GB — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia kuriera i lista obiektów",
+        "B": "archive_command, uprawnienia i magazyn",
+        "C": "Godzina ostatniej dobrej transakcji",
+        "D": "WAL i punkt przed poleceniem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "failed_count także rośnie."
+    },
+    {
+      "question": "pg_wal rośnie o kilka GB — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Cel czasu jest przed usunięciem",
+        "B": "Odtworzenie używa nienaruszonego sejfu",
+        "C": "Alarm powstaje przed zapełnieniem dysku",
+        "D": "PITR odtworzył tabelę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "failed_count także rośnie."
+    },
+    {
+      "question": "Usunięto wszystkie kopie w buckecie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Za szerokie prawo i brak niezmienności",
+        "B": "Wybrano zły punkt odtworzenia",
+        "C": "Replikacja powtórzyła usunięcie",
+        "D": "Atak objął tylko dostęp serwera bazy"
+      },
+      "correct": "A",
+      "explanation": "Object Lock.",
+      "code": "Użyto konta serwera bazy."
+    },
+    {
+      "question": "Usunięto wszystkie kopie w buckecie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia kuriera i lista obiektów",
+        "B": "Godzina ostatniej dobrej transakcji",
+        "C": "WAL i punkt przed poleceniem",
+        "D": "DeleteObjectVersion i blokada obiektów"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Object Lock.",
+      "code": "Użyto konta serwera bazy."
+    },
+    {
+      "question": "Usunięto wszystkie kopie w buckecie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PITR odtworzył tabelę",
+        "B": "Odtworzenie używa nienaruszonego sejfu",
+        "C": "Rola bazy nie może usuwać wersji",
+        "D": "Cel czasu jest przed usunięciem"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Object Lock.",
+      "code": "Użyto konta serwera bazy."
+    },
+    {
+      "question": "Object Lock działa, lecz kopii nie można odczytać — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wybrano zły punkt odtworzenia",
+        "B": "Replikacja powtórzyła usunięcie",
+        "C": "Atak objął tylko dostęp serwera bazy",
+        "D": "Niedostępny klucz szyfrowania"
+      },
+      "correct": "D",
+      "explanation": "Szyfrowanie.",
+      "code": "Klucz KMS usunięto."
+    },
+    {
+      "question": "Object Lock działa, lecz kopii nie można odczytać — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Termin usunięcia klucza i drugi dostęp",
+        "B": "WAL i punkt przed poleceniem",
+        "C": "Godzina ostatniej dobrej transakcji",
+        "D": "Uprawnienia kuriera i lista obiektów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Szyfrowanie.",
+      "code": "Klucz KMS usunięto."
+    },
+    {
+      "question": "Object Lock działa, lecz kopii nie można odczytać — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PITR odtworzył tabelę",
+        "B": "Test odtworzenia odczytuje dane",
+        "C": "Odtworzenie używa nienaruszonego sejfu",
+        "D": "Cel czasu jest przed usunięciem"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Szyfrowanie.",
+      "code": "Klucz KMS usunięto."
+    },
+    {
+      "question": "Test trwa 4,5 sekundy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Mały test nie określa produkcyjnego RTO",
+        "B": "Atak objął tylko dostęp serwera bazy",
+        "C": "Wybrano zły punkt odtworzenia",
+        "D": "Replikacja powtórzyła usunięcie"
+      },
+      "correct": "A",
+      "explanation": "Lab: RTO.",
+      "code": "Produkcyjna baza ma 5 TB."
+    },
+    {
+      "question": "Test trwa 4,5 sekundy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia kuriera i lista obiektów",
+        "B": "Godzina ostatniej dobrej transakcji",
+        "C": "WAL i punkt przed poleceniem",
+        "D": "Próba na podobnym rozmiarze i sieci"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: RTO.",
+      "code": "Produkcyjna baza ma 5 TB."
+    },
+    {
+      "question": "Test trwa 4,5 sekundy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Cel czasu jest przed usunięciem",
+        "B": "RTO podaje rzeczywisty zakres",
+        "C": "Odtworzenie używa nienaruszonego sejfu",
+        "D": "PITR odtworzył tabelę"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: RTO.",
+      "code": "Produkcyjna baza ma 5 TB."
+    },
+    {
+      "question": "Ostatni WAL ma godzinę — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Replikacja powtórzyła usunięcie",
+        "B": "Atak objął tylko dostęp serwera bazy",
+        "C": "Kopia nie spełnia celu utraty danych",
+        "D": "Wybrano zły punkt odtworzenia"
+      },
+      "correct": "C",
+      "explanation": "RPO.",
+      "code": "RPO firmy wynosi 5 minut."
+    },
+    {
+      "question": "Ostatni WAL ma godzinę — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wiek ostatniego trwałego WAL",
+        "B": "WAL i punkt przed poleceniem",
+        "C": "Godzina ostatniej dobrej transakcji",
+        "D": "Uprawnienia kuriera i lista obiektów"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. RPO.",
+      "code": "RPO firmy wynosi 5 minut."
+    },
+    {
+      "question": "Ostatni WAL ma godzinę — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odtworzenie używa nienaruszonego sejfu",
+        "B": "PITR odtworzył tabelę",
+        "C": "Alarm pojawia się po 5 minutach",
+        "D": "Cel czasu jest przed usunięciem"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. RPO.",
+      "code": "RPO firmy wynosi 5 minut."
+    },
+    {
+      "question": "Baza odtworzona, ale aplikacja nie działa — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak objął tylko dostęp serwera bazy",
+        "B": "Wybrano zły punkt odtworzenia",
+        "C": "Replikacja powtórzyła usunięcie",
+        "D": "Mierzono tylko część procesu"
+      },
+      "correct": "D",
+      "explanation": "USAGE.",
+      "code": "Nie ma nowego sekretu i rekordu DNS."
+    },
+    {
+      "question": "Baza odtworzona, ale aplikacja nie działa — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Godzina ostatniej dobrej transakcji",
+        "B": "Cały scenariusz klienta",
+        "C": "Uprawnienia kuriera i lista obiektów",
+        "D": "WAL i punkt przed poleceniem"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. USAGE.",
+      "code": "Nie ma nowego sekretu i rekordu DNS."
+    },
+    {
+      "question": "Baza odtworzona, ale aplikacja nie działa — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pełne RTO obejmuje transakcję",
+        "B": "PITR odtworzył tabelę",
+        "C": "Cel czasu jest przed usunięciem",
+        "D": "Odtworzenie używa nienaruszonego sejfu"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. USAGE.",
+      "code": "Nie ma nowego sekretu i rekordu DNS."
+    },
+    {
+      "question": "Kopie są offline, najnowsza ma 35 dni — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wybrano zły punkt odtworzenia",
+        "B": "Brak świeżego źródła do odtworzenia",
+        "C": "Atak objął tylko dostęp serwera bazy",
+        "D": "Replikacja powtórzyła usunięcie"
+      },
+      "correct": "B",
+      "explanation": "Kopia offline.",
+      "code": "Firma oczekuje RPO jednego dnia."
+    },
+    {
+      "question": "Kopie są offline, najnowsza ma 35 dni — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Godzina ostatniej dobrej transakcji",
+        "B": "Uprawnienia kuriera i lista obiektów",
+        "C": "Częstotliwość i dodatkowa kopia online",
+        "D": "WAL i punkt przed poleceniem"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kopia offline.",
+      "code": "Firma oczekuje RPO jednego dnia."
+    },
+    {
+      "question": "Kopie są offline, najnowsza ma 35 dni — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odtworzenie używa nienaruszonego sejfu",
+        "B": "PITR odtworzył tabelę",
+        "C": "Cel czasu jest przed usunięciem",
+        "D": "Dwie warstwy spełniają różne cele"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kopia offline.",
+      "code": "Firma oczekuje RPO jednego dnia."
+    },
+    {
+      "question": "pg_dump ma zero błędów, plik jest pusty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Replikacja powtórzyła usunięcie",
+        "B": "Wybrano zły punkt odtworzenia",
+        "C": "Za słabe kryterium zadania",
+        "D": "Atak objął tylko dostęp serwera bazy"
+      },
+      "correct": "C",
+      "explanation": "CODE_WRONG.",
+      "code": "Skrypt sprawdza tylko obecność pliku."
+    },
+    {
+      "question": "pg_dump ma zero błędów, plik jest pusty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "WAL i punkt przed poleceniem",
+        "B": "Rozmiar, pg_restore --list i zapytania",
+        "C": "Uprawnienia kuriera i lista obiektów",
+        "D": "Godzina ostatniej dobrej transakcji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_WRONG.",
+      "code": "Skrypt sprawdza tylko obecność pliku."
+    },
+    {
+      "question": "pg_dump ma zero błędów, plik jest pusty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Pusta kopia kończy test błędem",
+        "B": "PITR odtworzył tabelę",
+        "C": "Odtworzenie używa nienaruszonego sejfu",
+        "D": "Cel czasu jest przed usunięciem"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_WRONG.",
+      "code": "Skrypt sprawdza tylko obecność pliku."
+    },
+    {
+      "question": "Usunięcie nie jest możliwe przez 10 lat — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wybrano zły punkt odtworzenia",
+        "B": "Atak objął tylko dostęp serwera bazy",
+        "C": "Replikacja powtórzyła usunięcie",
+        "D": "Źle wybrana retencja WORM"
+      },
+      "correct": "D",
+      "explanation": "Niezmienność.",
+      "code": "Przepisy wymagają usunięcia po roku."
+    },
+    {
+      "question": "Usunięcie nie jest możliwe przez 10 lat — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia kuriera i lista obiektów",
+        "B": "WAL i punkt przed poleceniem",
+        "C": "Cel, wymagania i okres blokady",
+        "D": "Godzina ostatniej dobrej transakcji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Niezmienność.",
+      "code": "Przepisy wymagają usunięcia po roku."
+    },
+    {
+      "question": "Usunięcie nie jest możliwe przez 10 lat — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odtworzenie używa nienaruszonego sejfu",
+        "B": "Okres zatwierdzono przed zapisem",
+        "C": "PITR odtworzył tabelę",
+        "D": "Cel czasu jest przed usunięciem"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Niezmienność.",
+      "code": "Przepisy wymagają usunięcia po roku."
+    },
+    {
+      "question": "Kopie są w drugim regionie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak objął tylko dostęp serwera bazy",
+        "B": "Replikacja powtórzyła usunięcie",
+        "C": "Wybrano zły punkt odtworzenia",
+        "D": "Osobna lokalizacja bez osobnej kontroli"
+      },
+      "correct": "D",
+      "explanation": "3-2-1-1-0.",
+      "code": "To samo konto może usunąć oba regiony."
+    },
+    {
+      "question": "Kopie są w drugim regionie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Tożsamości i polityki obu miejsc",
+        "B": "Uprawnienia kuriera i lista obiektów",
+        "C": "Godzina ostatniej dobrej transakcji",
+        "D": "WAL i punkt przed poleceniem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. 3-2-1-1-0.",
+      "code": "To samo konto może usunąć oba regiony."
+    },
+    {
+      "question": "Kopie są w drugim regionie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Odtworzenie używa nienaruszonego sejfu",
+        "B": "Cel czasu jest przed usunięciem",
+        "C": "Drugie konto ma niezależnych administratorów",
+        "D": "PITR odtworzył tabelę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. 3-2-1-1-0.",
+      "code": "To samo konto może usunąć oba regiony."
+    },
+    {
+      "question": "Hasło do kopii zna jedna osoba — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Brak awaryjnego dostępu do odtworzenia",
+        "B": "Replikacja powtórzyła usunięcie",
+        "C": "Wybrano zły punkt odtworzenia",
+        "D": "Atak objął tylko dostęp serwera bazy"
+      },
+      "correct": "A",
+      "explanation": "Dostęp.",
+      "code": "Jest na urlopie."
+    },
+    {
+      "question": "Hasło do kopii zna jedna osoba — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia kuriera i lista obiektów",
+        "B": "Procedura i druga osoba",
+        "C": "WAL i punkt przed poleceniem",
+        "D": "Godzina ostatniej dobrej transakcji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dostęp.",
+      "code": "Jest na urlopie."
+    },
+    {
+      "question": "Hasło do kopii zna jedna osoba — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Cel czasu jest przed usunięciem",
+        "B": "Odtworzenie używa nienaruszonego sejfu",
+        "C": "PITR odtworzył tabelę",
+        "D": "Próba działa bez tej osoby"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dostęp.",
+      "code": "Jest na urlopie."
+    },
+    {
+      "question": "Zegar serwera różni się o 12 minut — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Niepewny punkt czasu",
+        "B": "Atak objął tylko dostęp serwera bazy",
+        "C": "Wybrano zły punkt odtworzenia",
+        "D": "Replikacja powtórzyła usunięcie"
+      },
+      "correct": "A",
+      "explanation": "recovery_target_time.",
+      "code": "PITR zatrzymuje się przed dużą partią zamówień."
+    },
+    {
+      "question": "Zegar serwera różni się o 12 minut — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia kuriera i lista obiektów",
+        "B": "WAL i punkt przed poleceniem",
+        "C": "Godzina ostatniej dobrej transakcji",
+        "D": "UTC, zegar i identyfikator transakcji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. recovery_target_time.",
+      "code": "PITR zatrzymuje się przed dużą partią zamówień."
+    },
+    {
+      "question": "Zegar serwera różni się o 12 minut — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PITR odtworzył tabelę",
+        "B": "Cel czasu jest przed usunięciem",
+        "C": "Punkt potwierdzono danymi, nie samym zegarem",
+        "D": "Odtworzenie używa nienaruszonego sejfu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. recovery_target_time.",
+      "code": "PITR zatrzymuje się przed dużą partią zamówień."
+    },
+    {
+      "question": "Kopia ma ransomware w plikach — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Wybrano zły punkt odtworzenia",
+        "B": "Znane dane mogą być zaszyfrowane bez wykrytego pliku",
+        "C": "Replikacja powtórzyła usunięcie",
+        "D": "Atak objął tylko dostęp serwera bazy"
+      },
+      "correct": "B",
+      "explanation": "Czystość danych.",
+      "code": "Skan podał „brak wirusa”."
+    },
+    {
+      "question": "Kopia ma ransomware w plikach — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Zmiana treści, entropia i starsze wersje",
+        "B": "Uprawnienia kuriera i lista obiektów",
+        "C": "Godzina ostatniej dobrej transakcji",
+        "D": "WAL i punkt przed poleceniem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Czystość danych.",
+      "code": "Skan podał „brak wirusa”."
+    },
+    {
+      "question": "Kopia ma ransomware w plikach — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Cel czasu jest przed usunięciem",
+        "B": "Odtworzono ostatnią wersję sprzed zmian",
+        "C": "PITR odtworzył tabelę",
+        "D": "Odtworzenie używa nienaruszonego sejfu"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Czystość danych.",
+      "code": "Skan podał „brak wirusa”."
+    },
+    {
+      "question": "Cotygodniowy test nie ma produkcyjnych rozszerzeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Atak objął tylko dostęp serwera bazy",
+        "B": "Wybrano zły punkt odtworzenia",
+        "C": "Niepełne środowisko odtworzenia",
+        "D": "Replikacja powtórzyła usunięcie"
+      },
+      "correct": "C",
+      "explanation": "Aplikacja.",
+      "code": "Baza startuje, zapytanie klienta nie."
+    },
+    {
+      "question": "Cotygodniowy test nie ma produkcyjnych rozszerzeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Uprawnienia kuriera i lista obiektów",
+        "B": "Godzina ostatniej dobrej transakcji",
+        "C": "WAL i punkt przed poleceniem",
+        "D": "Wersje rozszerzeń i aplikacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Aplikacja.",
+      "code": "Baza startuje, zapytanie klienta nie."
+    },
+    {
+      "question": "Cotygodniowy test nie ma produkcyjnych rozszerzeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Cel czasu jest przed usunięciem",
+        "B": "Odtworzenie używa nienaruszonego sejfu",
+        "C": "Testuje się ważne operacje",
+        "D": "PITR odtworzył tabelę"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Aplikacja.",
+      "code": "Baza startuje, zapytanie klienta nie."
+    },
+    {
+      "question": "Firma ma 40 kopii i żadnej próby — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Replikacja powtórzyła usunięcie",
+        "B": "Nieudowodniona zdolność odzyskania",
+        "C": "Wybrano zły punkt odtworzenia",
+        "D": "Atak objął tylko dostęp serwera bazy"
+      },
+      "correct": "B",
+      "explanation": "Zasada zero.",
+      "code": "Każda ma status ukończony."
+    },
+    {
+      "question": "Firma ma 40 kopii i żadnej próby — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Odtworzenie losowego punktu",
+        "B": "Godzina ostatniej dobrej transakcji",
+        "C": "Uprawnienia kuriera i lista obiektów",
+        "D": "WAL i punkt przed poleceniem"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Zasada zero.",
+      "code": "Każda ma status ukończony."
+    },
+    {
+      "question": "Firma ma 40 kopii i żadnej próby — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "PITR odtworzył tabelę",
+        "B": "Cel czasu jest przed usunięciem",
+        "C": "Odtworzenie używa nienaruszonego sejfu",
+        "D": "Wynik ma dane, RPO, RTO i datę"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Zasada zero.",
+      "code": "Każda ma status ukończony."
+    },
+    {
+      "question": "Ile wierszy odzyskał PITR?",
+      "options": {
+        "A": "20 000",
+        "B": "23 000",
+        "C": "3 000",
+        "D": "0"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile wierszy miała sama pełna kopia?",
+      "options": {
+        "A": "9 620 200",
+        "B": "23 000",
+        "C": "20 000",
+        "D": "6"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co zrobiło odtworzenie do końca WAL?",
+      "options": {
+        "A": "Zmieniło hasło",
+        "B": "Dodało 3 000 wierszy",
+        "C": "Usunęło sejf",
+        "D": "Odtworzyło także usunięcie tabeli"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czym jest WAL?",
+      "options": {
+        "A": "Dziennikiem zmian PostgreSQL",
+        "B": "Zaporą WWW",
+        "C": "Hasłem kopii",
+        "D": "Rodzajem RAID"
+      },
+      "correct": "A",
+      "explanation": "Write-Ahead Log."
+    },
+    {
+      "question": "Co oznacza PITR?",
+      "options": {
+        "A": "Próba hasła",
+        "B": "Pełny import CSV",
+        "C": "Przywrócenie routera",
+        "D": "Odtworzenie do wybranej chwili"
+      },
+      "correct": "D",
+      "explanation": "Point-in-Time Recovery."
+    },
+    {
+      "question": "Dlaczego replika nie zastępuje kopii?",
+      "options": {
+        "A": "Nie ma WAL",
+        "B": "Jest zawsze offline",
+        "C": "Powtarza także błędne i wrogie zmiany",
+        "D": "Nie umie SELECT"
+      },
+      "correct": "C",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co mierzy RPO?",
+      "options": {
+        "A": "Dopuszczalną utratę danych w czasie",
+        "B": "Czas odtwarzania usługi",
+        "C": "Liczbę kopii",
+        "D": "Prędkość CPU"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co mierzy RTO?",
+      "options": {
+        "A": "Liczbę wierszy",
+        "B": "Dopuszczalny czas przywrócenia usługi",
+        "C": "Wiek klucza",
+        "D": "Rozmiar tabeli"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Dlaczego lokalny atakujący nie skasował sejfu?",
+      "options": {
+        "A": "rm nie działa",
+        "B": "PostgreSQL chroni każdy dysk",
+        "C": "Serwer bazy nie miał do niego dostępu",
+        "D": "Pliki były ukryte w DNS"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czy odizolowany wolumen w labie był pełnym WORM?",
+      "options": {
+        "A": "Tylko po restarcie",
+        "B": "Nie",
+        "C": "Nie zawierał plików",
+        "D": "Tak"
+      },
+      "correct": "B",
+      "explanation": "Administrator Docker mógłby go usunąć."
+    },
+    {
+      "question": "Co oznacza %p w archive_command?",
+      "options": {
+        "A": "Ścieżkę pliku WAL do skopiowania",
+        "B": "Hasło administratora",
+        "C": "Procent dysku",
+        "D": "Numer portu"
+      },
+      "correct": "A",
+      "explanation": "%f to nazwa pliku."
+    },
+    {
+      "question": "Co oznacza %f?",
+      "options": {
+        "A": "Pełny rekord DNS",
+        "B": "Fazę incydentu",
+        "C": "Funkcję Java",
+        "D": "Nazwę pliku WAL"
+      },
+      "correct": "D",
+      "explanation": "CODE_BASIC."
+    },
+    {
+      "question": "Dlaczego test ! -f jest w poleceniu?",
+      "options": {
+        "A": "Usuwa starą kopię",
+        "B": "Zapobiega nadpisaniu istniejącego pliku",
+        "C": "Sprawdza HTTP",
+        "D": "Wybiera strefę"
+      },
+      "correct": "B",
+      "explanation": "Integralność archiwum."
+    },
+    {
+      "question": "Jaki problem wykryła pierwsza próba labu?",
+      "options": {
+        "A": "Brak tabeli systemowej",
+        "B": "Pusty DNS",
+        "C": "Brak prawa odczytu pliku WAL",
+        "D": "Zły kod QR"
+      },
+      "correct": "C",
+      "explanation": "Test odtworzenia."
+    },
+    {
+      "question": "Co robi recovery_target_action = promote?",
+      "options": {
+        "A": "Wysyła ją do klienta",
+        "B": "Kasuje kopię",
+        "C": "Włącza Object Lock",
+        "D": "Uruchamia odtworzoną bazę do zapisu po osiągnięciu celu"
+      },
+      "correct": "D",
+      "explanation": "Po PITR."
+    },
+    {
+      "question": "Co oznacza pierwsza cyfra 3 w 3-2-1-1-0?",
+      "options": {
+        "A": "Trzy kopie danych",
+        "B": "Trzech administratorów",
+        "C": "Trzy pliki WAL",
+        "D": "Trzy regiony obowiązkowe"
+      },
+      "correct": "A",
+      "explanation": "Strategia."
+    },
+    {
+      "question": "Co oznacza ostatnie 0?",
+      "options": {
+        "A": "RTO zero",
+        "B": "Brak kopii",
+        "C": "Zero kosztów",
+        "D": "Zero błędów po sprawdzeniu odtworzenia"
+      },
+      "correct": "D",
+      "explanation": "Strategia."
+    },
+    {
+      "question": "Dlaczego 4,5 s nie jest obietnicą produkcji?",
+      "options": {
+        "A": "Lab miał małą bazę i pominął część procesu",
+        "B": "Nie odzyskano danych",
+        "C": "PostgreSQL nie mierzy czasu",
+        "D": "WAL jest zawsze szybszy"
+      },
+      "correct": "A",
+      "explanation": "RTO."
+    },
+    {
+      "question": "Co monitorować obok wieku kopii?",
+      "options": {
+        "A": "Kolor alarmu",
+        "B": "Błędy archiwizacji i wiek ostatniego WAL",
+        "C": "Tylko nazwę bucketu",
+        "D": "Wiek programisty"
+      },
+      "correct": "B",
+      "explanation": "pg_stat_archiver."
+    },
+    {
+      "question": "Co powinno mieć inne konto niż baza?",
+      "options": {
+        "A": "Każdy klient",
+        "B": "Każda tabela",
+        "C": "Magazyn niezmiennych kopii",
+        "D": "CSS aplikacji"
+      },
+      "correct": "C",
+      "explanation": "Oddzielna kontrola."
+    },
+    {
+      "question": "Skąd wzięło się 3 000 dodatkowych wierszy?",
+      "options": {
+        "A": "Z drugiego importu",
+        "B": "Z pliku DNS",
+        "C": "Z repliki po DROP",
+        "D": "Z WAL po pełnej kopii"
+      },
+      "correct": "D",
+      "explanation": "20 000 + 3 000.",
+      "code": "Porównaj trzy wyniki: sama kopia 20 000, PITR przed DROP 23 000, do końca 0. Wyjaśnij każdy."
+    },
+    {
+      "question": "Co zrobił późniejszy WAL?",
+      "options": {
+        "A": "Dodał klucz",
+        "B": "Ukrył DROP",
+        "C": "Odtworzył DROP TABLE",
+        "D": "Zmienił kwotę"
+      },
+      "correct": "C",
+      "explanation": "Do końca.",
+      "code": "Porównaj trzy wyniki: sama kopia 20 000, PITR przed DROP 23 000, do końca 0. Wyjaśnij każdy."
+    },
+    {
+      "question": "Jaka jest przybliżona utrata danych?",
+      "options": {
+        "A": "2 minuty",
+        "B": "5 godzin",
+        "C": "13 h 17 min",
+        "D": "Zero na pewno"
+      },
+      "correct": "A",
+      "explanation": "14:15 do 14:17.",
+      "code": "Firma tworzy pełną kopię o 01:00, a WAL wysyła co 5 minut. Atak jest o 14:17, ostatni wysłany segment kończy się o 14:15. Jaka jest strata?"
+    },
+    {
+      "question": "Czy wynik spełnia RPO 5 minut?",
+      "options": {
+        "A": "Nie da się policzyć",
+        "B": "Tak",
+        "C": "Tylko bez WAL",
+        "D": "Nie"
+      },
+      "correct": "B",
+      "explanation": "2 < 5.",
+      "code": "Firma tworzy pełną kopię o 01:00, a WAL wysyła co 5 minut. Atak jest o 14:17, ostatni wysłany segment kończy się o 14:15. Jaka jest strata?"
+    },
+    {
+      "question": "Ile wynosi RTO w tej próbie?",
+      "options": {
+        "A": "25 minut",
+        "B": "128 minut",
+        "C": "180 minut",
+        "D": "90 minut"
+      },
+      "correct": "C",
+      "explanation": "Suma.",
+      "code": "Policz pełne RTO: wykrycie 12 min, decyzja 8, pobranie kopii 30, odtworzenie 90, sekrety 15, testy 25. Cel 3 godziny."
+    },
+    {
+      "question": "Ile zapasu zostało do celu?",
+      "options": {
+        "A": "0 minut",
+        "B": "90 minut",
+        "C": "3 godziny",
+        "D": "30 minut"
+      },
+      "correct": "A",
+      "explanation": "180 = 180.",
+      "code": "Policz pełne RTO: wykrycie 12 min, decyzja 8, pobranie kopii 30, odtworzenie 90, sekrety 15, testy 25. Cel 3 godziny."
+    },
+    {
+      "question": "Której operacji nie potrzebuje rola bazy?",
+      "options": {
+        "A": "PutObject",
+        "B": "Dostępu do własnej bazy",
+        "C": "Zapisu nowej nazwy",
+        "D": "DeleteObjectVersion"
+      },
+      "correct": "D",
+      "explanation": "Najmniejsze prawo.",
+      "code": "Zaprojektuj uprawnienia: baza zapisuje kopie, operator czyta, nikt nie usuwa ich przed 30 dniami."
+    },
+    {
+      "question": "Co poza obiektem może uniemożliwić odczyt?",
+      "options": {
+        "A": "Długi temat",
+        "B": "Usunięcie klucza KMS",
+        "C": "Nowy klient",
+        "D": "Zmiana ikony"
+      },
+      "correct": "B",
+      "explanation": "Szyfrowanie.",
+      "code": "Zaprojektuj uprawnienia: baza zapisuje kopie, operator czyta, nikt nie usuwa ich przed 30 dniami."
+    },
+    {
+      "question": "Dlaczego sam failed_count > 0 nie wystarcza?",
+      "options": {
+        "A": "Nie jest liczbą",
+        "B": "Oznacza sukces",
+        "C": "Zawsze jest zero",
+        "D": "Błąd mógł już zostać naprawiony"
+      },
+      "correct": "D",
+      "explanation": "Porównuj przyrost.",
+      "code": "Napisz zapytanie, które wykrywa awarię archiwizacji PostgreSQL. Jakie progi ustawisz?"
+    },
+    {
+      "question": "Co może się stać, gdy WAL nie wychodzi?",
+      "options": {
+        "A": "Zapełni się dysk",
+        "B": "Zniknie klucz publiczny",
+        "C": "DNS przyspieszy",
+        "D": "Replika stanie się kopią"
+      },
+      "correct": "A",
+      "explanation": "pg_wal.",
+      "code": "Napisz zapytanie, które wykrywa awarię archiwizacji PostgreSQL. Jakie progi ustawisz?"
+    },
+    {
+      "question": "Co wykrywa COUNT(DISTINCT id)?",
+      "options": {
+        "A": "Brak HTTPS",
+        "B": "Powtórzone identyfikatory",
+        "C": "Wiek WAL",
+        "D": "Stary PostgreSQL"
+      },
+      "correct": "B",
+      "explanation": "Duplikaty.",
+      "code": "Napisz test Java, który po odtworzeniu sprawdza 23 000 wierszy i sumę 9 620 200. Dodaj jeden test, który złapie duplikaty."
+    },
+    {
+      "question": "Ile testów nie powinno opierać się tylko na wartości 9 620 200?",
+      "options": {
+        "A": "Żaden test nie jest potrzebny",
+        "B": "Zero",
+        "C": "Więcej niż jeden",
+        "D": "Tylko wygląd"
+      },
+      "correct": "C",
+      "explanation": "Dane mogą się przypadkiem zsumować.",
+      "code": "Napisz test Java, który po odtworzeniu sprawdza 23 000 wierszy i sumę 9 620 200. Dodaj jeden test, który złapie duplikaty."
+    },
+    {
+      "question": "Który tryb może mieć uprawnione obejście?",
+      "options": {
+        "A": "Compliance",
+        "B": "Governance",
+        "C": "Oba bez różnicy",
+        "D": "Żaden"
+      },
+      "correct": "B",
+      "explanation": "BypassGovernanceRetention.",
+      "code": "Porównaj tryb Object Lock governance i compliance dla kopii. Który wybrać?"
+    },
+    {
+      "question": "Dlaczego nie włączać 10-letniego compliance dla testu?",
+      "options": {
+        "A": "Błędu nie da się po prostu cofnąć",
+        "B": "Usuwa dane po sekundzie",
+        "C": "Nie obsługuje plików",
+        "D": "Jest za szybki"
+      },
+      "correct": "A",
+      "explanation": "Retencja.",
+      "code": "Porównaj tryb Object Lock governance i compliance dla kopii. Który wybrać?"
+    },
+    {
+      "question": "Po co zachować kopię po ataku?",
+      "options": {
+        "A": "Jako domyślną do produkcji",
+        "B": "Aby zwiększyć RPO",
+        "C": "Jako dowód i źródło zakresu",
+        "D": "Do publikacji"
+      },
+      "correct": "C",
+      "explanation": "Dochodzenie.",
+      "code": "Na serwerze bazy wykryto ransomware o 03:00. Jakie trzy kopie zachowasz i jak znajdziesz punkt odtworzenia?"
+    },
+    {
+      "question": "Jak potwierdzisz punkt 02:55?",
+      "options": {
+        "A": "Nazwą kopii",
+        "B": "Rozmiarem pliku",
+        "C": "Samym przeczuciem",
+        "D": "Odtworzeniem i testami danych"
+      },
+      "correct": "D",
+      "explanation": "Walidacja.",
+      "code": "Na serwerze bazy wykryto ransomware o 03:00. Jakie trzy kopie zachowasz i jak znajdziesz punkt odtworzenia?"
+    },
+    {
+      "question": "Jakie zagrożenie wspólne usuwa osobne konto?",
+      "options": {
+        "A": "Przejęcie lokalnego administratora",
+        "B": "Brak indeksu",
+        "C": "Błąd CSS",
+        "D": "Wszystkie CVE"
+      },
+      "correct": "A",
+      "explanation": "Niezależna kontrola.",
+      "code": "Budżet wystarcza na jedną poprawkę: drugi nośnik w tej samej szafie albo osobne, niezmienne konto poza siedzibą. Co wybrać?"
+    },
+    {
+      "question": "Co nadal trzeba sprawdzić?",
+      "options": {
+        "A": "Kolor szafy",
+        "B": "Liczbę liter",
+        "C": "Tylko cenę",
+        "D": "Czas i poprawność odtworzenia"
+      },
+      "correct": "D",
+      "explanation": "RTO.",
+      "code": "Budżet wystarcza na jedną poprawkę: drugi nośnik w tej samej szafie albo osobne, niezmienne konto poza siedzibą. Co wybrać?"
+    },
+    {
+      "question": "Jak długo trwało RTO w przykładzie?",
+      "options": {
+        "A": "17 minut",
+        "B": "38 minut",
+        "C": "4 minuty",
+        "D": "13 godzin"
+      },
+      "correct": "B",
+      "explanation": "5 + 8 + 17 + 8.",
+      "code": "Ułóż raport z cotygodniowego testu kopii. Co zobaczy właściciel danych?"
+    },
+    {
+      "question": "Co robi ręczna instalacja rozszerzenia?",
+      "options": {
+        "A": "Zmienia RPO na 1 rok",
+        "B": "Unieważnia wszystkie dane",
+        "C": "Tworzy wyjątek do naprawy i ponownego testu",
+        "D": "Nic nie znaczy"
+      },
+      "correct": "C",
+      "explanation": "Powtarzalność.",
+      "code": "Ułóż raport z cotygodniowego testu kopii. Co zobaczy właściciel danych?"
+    }
+  ]
 }
