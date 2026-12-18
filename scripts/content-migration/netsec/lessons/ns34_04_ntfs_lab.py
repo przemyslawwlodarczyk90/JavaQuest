@@ -25,8 +25,22 @@ def pobierz():
             (KAT / n).write_bytes(urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'curl-lab'}), timeout=60).read())
 
 
-def mft():
-    b = (KAT / 'mft_xw').read_bytes()
+# rekordy $MFT tego samego serwera; pobieramy tylko po 1024 bajty z pliku 89 MB
+MUZEUM = 'https://raw.githubusercontent.com/AndrewRathbun/DFIRArtifactMuseum/main/Windows/NTFSArtifacts/MFT/Win2012R2/StolenSzechuan/%24MFT'
+
+
+def rekord(nr):
+    p = KAT / f'szech_mft_{nr}'
+    if not p.exists():
+        z = urllib.request.Request(MUZEUM, headers={'User-Agent': 'curl-lab', 'Range': f'bytes={nr * 1024}-{nr * 1024 + 1023}'})
+        p.write_bytes(urllib.request.urlopen(z, timeout=60).read(1024))
+    b = p.read_bytes()
+    x = next(mft(b))
+    return {'nr': nr, 'sekwencja': struct.unpack_from('<H', b, 16)[0], 'nazwa': x['nazwa'], 'si': czas(x['si'][0]), 'fn': czas(x['fn'][0]), 'tresc': (x['wewnatrz'] or b'')[:40].decode('latin-1') if x['nazwa'].endswith('.txt') and not x['nazwa'].startswith('$I') else None}
+
+
+def mft(b=None):
+    b = (KAT / 'mft_xw').read_bytes() if b is None else b
     for i in range(0, len(b) - 1023, 1024):
         r = bytearray(b[i:i + 1024])
         if r[:4] != b'FILE':
@@ -103,9 +117,10 @@ def main():
     W['usn'] = {'wpisow': len(V), 'pierwszy': V[0][0][:19], 'ostatni': V[-1][0][:19]}
     for klucz, nazwa in (('program', 'coreupdater.exe'), ('zip', 'Secret.zip'), ('beth', 'Beth_Secret.txt')):
         nr = [(x[1], x[2]) for x in V if x[4] == nazwa][-1]
-        W['usn'][klucz] = {'nr': nr[0], 'historia': historia(V, *nr)}
+        W['usn'][klucz] = {'nr': nr[0], 'sekwencja': nr[1], 'historia': historia(V, *nr)}
     nr = next(x[1] for x in V if x[4] == 'SECRET_beth.txt')
     W['usn']['secret_beth'] = {'nr': nr, 'historia': historia(V, nr)[-6:]}
+    W['serwer'] = [rekord(n) for n in (87111, 87102, 73635)]
     from regipy.registry import RegistryHive
     h, U = RegistryHive(str(KAT / 'system.hve')), []
     K = '\\ControlSet001\\Enum\\USBSTOR'
