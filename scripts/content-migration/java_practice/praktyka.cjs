@@ -74,8 +74,8 @@ function zapisz(plik,dodatki,{przed}={}) {
  // nadmiar pytań ucinamy z końca, dzięki temu nie trzeba liczyć ich ręcznie
  if(l.quiz.length+nowe.length>100)nowe.length=100-l.quiz.length;
  const E=l.exercises.length+dodatki.ex.length,Q=l.quiz.length+nowe.length;
- if(E!==30||Q!==100)throw Error(`${plik}: zadań ${E} (dodane ${dodatki.ex.length}), pytań ${Q} (dodane ${nowe.length})`);
  const kodow=uruchom(dodatki,przed)+uruchomPowloke(dodatki),ile={A:0,B:0,C:0,D:0};
+ if(E!==30||Q!==100)throw Error(`${plik}: zadań ${E} (dodane ${dodatki.ex.length}), pytań ${Q} (dodane ${nowe.length})`);
  l.quiz.forEach(x=>ile[x.correct]++);
  let s=[...plik].reduce((a,c)=>(a*31+c.charCodeAt(0))%2147483647,7);const los=()=>(s=s*48271%2147483647)/2147483647;
  for(const x of nowe){
