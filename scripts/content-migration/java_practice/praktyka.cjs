@@ -27,12 +27,18 @@ function uruchomPowloke(dodatki) {
  const d=fs.mkdtempSync(path.join(process.env.LAB_TMP||os.tmpdir(),'prak-')),w=(f,t)=>fs.writeFileSync(path.join(d,f),t);
  const bledy=[];
  try{
-  [...zad,...pyt].forEach((x,i)=>{
-   w(`p${i}.sh`,`${POWLOKA}${x.powloka}`);
-   w(`s${i}.sh`,`. "$LAB/p${i}.sh" >"$LAB/przyg${i}.txt" 2>&1\n${x.kod}\n`+(x.testy!==undefined?`{ set -e\n${x.testy}\n}\necho WSZYSTKO_OK\n`:''));
-  });
+  // jednakowe przygotowania wykonujemy raz (katalog b<nr>), a każda próba dostaje własną kopię
+  const baz=[...new Set([...zad,...pyt].map(x=>x.powloka))];
+  w('wspolne.sh',POWLOKA);
+  baz.forEach((b,k)=>w(`p${k}.sh`,`. "$LAB/wspolne.sh"\n${b}\n:\npwd > "$LAB/pwd${k}"`));
+  [...zad,...pyt].forEach((x,i)=>w(`s${i}.sh`,`. "$LAB/wspolne.sh"\n${x.kod}\n`+(x.testy!==undefined?`{ set -e\n${x.testy}\n}\necho WSZYSTKO_OK\n`:'')));
   w('gitconfig','[user]\n\tname = Ala\n\temail = ala@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[advice]\n\tdetachedHead = false\n[protocol "file"]\n\tallow = always\n');
-  w('start.sh',`export LAB="$PWD"\nfor i in $(seq 0 ${n-1}); do (mkdir r$i h$i; export HOME="$LAB/h$i"; cd r$i; bash "$LAB/s$i.sh" >"$LAB/w$i.txt" 2>&1 </dev/null) & while [ $(jobs -rp | wc -l) -ge 6 ]; do wait -n; done; done; wait\n`);
+  w('start.sh',`export LAB="$PWD"
+czekaj(){ while [ $(jobs -rp | wc -l) -ge 6 ]; do wait -n; done; }
+for k in $(seq 0 ${baz.length-1}); do (mkdir b$k g$k; export HOME="$LAB/g$k"; cd b$k; bash "$LAB/p$k.sh" >"$LAB/przyg$k.txt" 2>&1 </dev/null) & czekaj; done; wait
+i=0; for k in ${[...zad,...pyt].map(x=>baz.indexOf(x.powloka)).join(' ')}; do (cp -r b$k r$i; cp -r g$k h$i; export HOME="$LAB/h$i"
+ for f in r$i/*/.git/config r$i/*/.git/worktrees/*/gitdir r$i/*/.git; do [ -f "$f" ] && sed -i "s#/b$k/#/r$i/#" "$f"; done
+ g=$(cat pwd$k); cd "r$i\${g#"$LAB/b$k"}"; [ -f .git/index ] && git update-index -q --refresh >/dev/null 2>&1; bash "$LAB/s$i.sh" >"$LAB/w$i.txt" 2>&1 </dev/null) & i=$((i+1)); czekaj; done; wait\n`);
   execFileSync(process.env.BASH_EXE||'C:/Program Files/Git/bin/bash.exe',['start.sh'],{cwd:d,stdio:'pipe',timeout:280000});
   [...zad,...pyt].forEach((x,i)=>{
    const t=fs.readFileSync(path.join(d,`w${i}.txt`),'utf8').replace(/\r/g,'').trim();
