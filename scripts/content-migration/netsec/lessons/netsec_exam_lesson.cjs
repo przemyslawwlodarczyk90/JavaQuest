@@ -14,7 +14,8 @@ function makeExam({out,prefix,seed,theory,domains,tasks,diagrams}) {
   });
  });
  all.map(x=>[rnd(),x]).sort((x,y)=>x[0]-y[0]).forEach(([,x])=>add(...x));
- tasks.forEach(([p,h,s])=>ex(p,h,s));
+ // zadanie: [treść, wskazówka, rozwiązanie] albo {prompt,hint,solution}
+ tasks.forEach(t=>Array.isArray(t)?ex(...t):ex(t.prompt,t.hint,t.solution));
  const images=drawDiagrams(theory,prefix,diagrams);
  const previous=JSON.parse(fs.readFileSync(out,'utf8'));
  if(Object.values(previous).some(x=>x.length)&&JSON.stringify(previous)!==JSON.stringify({theory,exercises,quiz}))throw Error('Refusing to overwrite different lesson: '+out);
