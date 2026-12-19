@@ -1,0 +1,64 @@
+// Dopisuje zadania i pytania do lekcji Javy (do 30 zadań i 100 pytań). Istniejących pozycji nie zmienia.
+// Kod z pytań „co wypisze” i z rozwiązań jest naprawdę kompilowany i uruchamiany; różnica zatrzymuje zapis.
+//
+//  zapisz('_32_.../01_X.json', {
+//    ex: [[treść, wskazówka, rozwiązanie], java(treść, wskazówka, kodMetod, opis, testy)],
+//    q:  [[pytanie, poprawna, błędna, błędna, błędna, wyjaśnienie], druk(kod, wynik, błędna, błędna, błędna, wyjaśnienie)] })
+// testy: instrukcje Javy; jest(otrzymane, oczekiwane) rzuca błąd przy różnicy. Pola na początku druku: { } wystarczą.
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const BAZA='src/main/resources/content/';
+const java=(tresc,wskazowka,kod,opis,testy)=>({tresc,wskazowka,kod,opis,testy});
+const druk=(kod,wynik,a,b,c,e,pytanie='Co wypisze ten kod?')=>({pytanie,kod,wynik,zle:[a,b,c],e});
+const IMPORTY='import java.util.*;import java.util.function.*;import java.util.stream.*;import java.util.concurrent.*;import java.util.concurrent.atomic.*;import java.time.*;import java.math.*;import java.nio.charset.StandardCharsets;\n';
+function uruchom(dodatki,przed) {
+ const ex=dodatki.ex.filter(e=>e.kod),q=dodatki.q.filter(x=>x.kod);
+ if(!ex.length&&!q.length)return 0;
+ const k=[IMPORTY+(przed||'')+'public class Proba {\nstatic void jest(Object a,Object b){if(!Objects.deepEquals(a,b))throw new AssertionError("jest "+(a instanceof Object[] x?Arrays.deepToString(x):a instanceof int[] y?Arrays.toString(y):a)+", miało być "+(b instanceof Object[] x?Arrays.deepToString(x):b instanceof int[] y?Arrays.toString(y):b));}\ninterface P{void r()throws Throwable;}\nstatic void rzuca(Class<?> c,P p){try{p.r();}catch(Throwable t){if(c.isInstance(t))return;throw new AssertionError("inny wyjątek: "+t);}throw new AssertionError("brak wyjątku");}'];
+ ex.forEach((e,i)=>k.push(`static class E${i}{\n${e.kod}\nstatic void test()throws Throwable{\n${e.testy}\n}}`));
+ // deklaracje typów i metod w druku oddzielamy wierszem „---”; przed nim ciało klasy, po nim instrukcje
+ q.forEach((x,i)=>{const [a,b]=x.kod.includes('\n---\n')?x.kod.split('\n---\n'):['',x.kod];k.push(`static class Q${i}{\n${a}\nstatic void r()throws Throwable{\n${b}\n}}`);});
+ k.push('public static void main(String[] z)throws Throwable{var stary=System.out;int zle=0;');
+ ex.forEach((e,i)=>k.push(`try{E${i}.test();}catch(Throwable t){zle++;stary.println("ZADANIE ${i}: "+t);}`));
+ q.forEach((x,i)=>k.push(`{var b=new java.io.ByteArrayOutputStream();System.setOut(new java.io.PrintStream(b,true,StandardCharsets.UTF_8));String w;try{Q${i}.r();w="";}catch(Throwable t){w=t.getClass().getSimpleName();}System.setOut(stary);w=(b.toString(StandardCharsets.UTF_8).strip()+(w.isEmpty()?"":"\\n"+w)).strip().replace("\\r","").replace("\\n"," ⏎ ");if(!w.equals(${JSON.stringify(x.wynik)})){zle++;stary.println("PYTANIE ${i}: wypisało ["+w+"]");}}`));
+ k.push('if(zle>0)System.exit(1);}}');
+ const d=fs.mkdtempSync(path.join(process.env.LAB_TMP||os.tmpdir(),'prak-'));
+ try{
+  fs.writeFileSync(path.join(d,'Proba.java'),k.join('\n'));
+  const j=process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin','java'):'java';
+  try{execFileSync(j,['-Dstdout.encoding=UTF-8','-Dstderr.encoding=UTF-8','-Xss2m','Proba.java'],{cwd:d,encoding:'utf8',stdio:'pipe'});}
+  catch(e){const s=(e.stdout||'')+(e.stderr||'');throw Error('Próba kodu:\n'+s.split('\n').filter(l=>!/^\s+at /.test(l)).slice(0,60).join('\n'));}
+ }finally{fs.rmSync(d,{recursive:true,force:true});}
+ return ex.length+q.length;
+}
+function zapisz(plik,dodatki,{przed}={}) {
+ const p=BAZA+plik,l=JSON.parse(fs.readFileSync(p,'utf8')),norm=s=>s.toLowerCase().replace(/\s+/g,' ').trim();
+ const nowe=dodatki.q.map(x=>Array.isArray(x)?{pytanie:x[0],wynik:String(x[1]),zle:x.slice(2,5).map(String),e:x[5],kod2:x[6]}:x);
+ // ponowne uruchomienie: odetnij pozycje dodane przez ten generator
+ const klucz=x=>norm((x.question??x.pytanie)+((x.code??x.kod2??x.kod?.replace('\n---\n','\n\n'))||'')),znane=new Set(nowe.map(klucz)),znaneE=new Set(dodatki.ex.map(e=>norm(Array.isArray(e)?e[0]:e.tresc)));
+ l.quiz=l.quiz.filter(x=>!znane.has(klucz(x)));l.exercises=l.exercises.filter(x=>!znaneE.has(norm(x.prompt)));
+ if(znane.size!==nowe.length)throw Error('powtórzone pytanie: '+nowe.map(klucz).filter((x,i,a)=>a.indexOf(x)!==i).join(' || ').slice(0,300));
+ const E=l.exercises.length+dodatki.ex.length,Q=l.quiz.length+nowe.length;
+ if(E!==30||Q!==100)throw Error(`${plik}: zadań ${E} (dodane ${dodatki.ex.length}), pytań ${Q} (dodane ${nowe.length})`);
+ const kodow=uruchom(dodatki,przed),ile={A:0,B:0,C:0,D:0};
+ l.quiz.forEach(x=>ile[x.correct]++);
+ let s=[...plik].reduce((a,c)=>(a*31+c.charCodeAt(0))%2147483647,7);const los=()=>(s=s*48271%2147483647)/2147483647;
+ for(const x of nowe){
+  if(new Set([x.wynik,...x.zle]).size!==4||!x.e)throw Error('złe opcje: '+x.pytanie+' '+[x.wynik,...x.zle]+' '+x.e);
+  const min=Math.min(...Object.values(ile)),m=Object.keys(ile).filter(k=>ile[k]===min),lit=m[Math.floor(los()*m.length)];
+  const z=x.zle.map(v=>[los(),v]).sort((a,b)=>a[0]-b[0]).map(v=>v[1]),options={};
+  for(const k of 'ABCD')options[k]=k===lit?x.wynik:z.shift();
+  ile[lit]++;
+  const kod=x.kod2||x.kod?.replace('\n---\n','\n\n');
+  l.quiz.push({question:x.pytanie,...(kod?{code:kod}:{}),options,correct:lit,explanation:x.e});
+ }
+ for(const e of dodatki.ex){
+  const [prompt,hint,solution]=Array.isArray(e)?e:[e.tresc,e.wskazowka,'```java\n'+e.kod.trim()+'\n```\n'+e.opis];
+  if(!prompt||!hint||!solution)throw Error('niepełne zadanie: '+prompt);
+  l.exercises.push({prompt,hint,solution});
+ }
+ const t=JSON.stringify(dodatki);if(/[\u0400-\u04ff\ufffd]/.test(t)||/undefined|NaN\b/.test(t.replace(/Double\.NaN|isNaN|"NaN"|NaN/g,'')))throw Error('podejrzane znaki');
+ fs.writeFileSync(p,JSON.stringify(l,null,2)+'\n');
+ console.log(`OK ${plik}: zadań ${l.exercises.length}, pytań ${l.quiz.length}, sprawdzonych kodów ${kodow}, odpowiedzi ${Object.values(ile).join('/')}`);
+}
+module.exports={zapisz,java,druk};
