@@ -10,9 +10,42 @@ const {execFileSync}=require('node:child_process');
 const BAZA='src/main/resources/content/';
 const java=(tresc,wskazowka,kod,opis,testy)=>({tresc,wskazowka,kod,opis,testy});
 const druk=(kod,wynik,a,b,c,e,pytanie='Co wypisze ten kod?')=>({pytanie,kod,wynik,zle:[a,b,c],e});
+// sh: polecenia powłoki z pytania są wykonywane w pustym katalogu po niewidocznym przygotowaniu; porównujemy stdout i stderr
+const sh=(przygotuj,kod,wynik,a,b,c,e,pytanie='Co wypiszą te polecenia?')=>({powloka:przygotuj,pytanie,kod,wynik,zle:[a,b,c],e});
+// bash: rozwiązanie zadania jest wykonywane po przygotowaniu, potem testy (każdy wiersz musi się udać)
+const bash=(tresc,wskazowka,kod,opis,przygotuj,testy)=>({powloka:przygotuj,tresc,wskazowka,kod,opis,testy});
+const POWLOKA=String.raw`export GIT_CONFIG_NOSYSTEM=1 GIT_EDITOR=true GIT_PAGER=cat LC_ALL=C GIT_TERMINAL_PROMPT=0
+export GIT_AUTHOR_DATE='2026-01-10T10:00:00 +0100' GIT_COMMITTER_DATE='2026-01-10T10:00:00 +0100'
+cp "$LAB/gitconfig" "$HOME/.gitconfig"
+# c NAZWA [plik] [treść]: commit o podanym opisie; domyślnie nowy plik NAZWA.txt
+c(){ local p=\${2:-$1.txt}; printf '%s\n' "\${3:-$1}" >> "$p"; git add "$p"; git commit -qm "$1"; }
+jest(){ [ "$1" = "$2" ] || { echo "jest [$1], miało być [$2]"; exit 1; }; }
+`.replace(/\\\$/g,'$$');
+function uruchomPowloke(dodatki) {
+ const zad=dodatki.ex.filter(e=>e.powloka!==undefined),pyt=dodatki.q.filter(x=>x.powloka!==undefined),n=zad.length+pyt.length;
+ if(!n)return 0;
+ const d=fs.mkdtempSync(path.join(process.env.LAB_TMP||os.tmpdir(),'prak-')),w=(f,t)=>fs.writeFileSync(path.join(d,f),t);
+ const bledy=[];
+ try{
+  [...zad,...pyt].forEach((x,i)=>{
+   w(`p${i}.sh`,`${POWLOKA}${x.powloka}`);
+   w(`s${i}.sh`,`. "$LAB/p${i}.sh" >"$LAB/przyg${i}.txt" 2>&1\n${x.kod}\n`+(x.testy!==undefined?`{ set -e\n${x.testy}\n}\necho WSZYSTKO_OK\n`:''));
+  });
+  w('gitconfig','[user]\n\tname = Ala\n\temail = ala@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[advice]\n\tdetachedHead = false\n[protocol "file"]\n\tallow = always\n');
+  w('start.sh',`export LAB="$PWD"\nfor i in $(seq 0 ${n-1}); do (mkdir r$i h$i; export HOME="$LAB/h$i"; cd r$i; bash "$LAB/s$i.sh" >"$LAB/w$i.txt" 2>&1 </dev/null) & while [ $(jobs -rp | wc -l) -ge 6 ]; do wait -n; done; done; wait\n`);
+  execFileSync(process.env.BASH_EXE||'C:/Program Files/Git/bin/bash.exe',['start.sh'],{cwd:d,stdio:'pipe',timeout:280000});
+  [...zad,...pyt].forEach((x,i)=>{
+   const t=fs.readFileSync(path.join(d,`w${i}.txt`),'utf8').replace(/\r/g,'').trim();
+   if(x.testy!==undefined){if(!t.endsWith('WSZYSTKO_OK'))bledy.push(`ZADANIE ${x.tresc.slice(0,60)}: ${t.slice(-500)}`);}
+   else{const g=t.split('\n').map(l=>l.trim()).join(' ⏎ ');if(g!==x.wynik)bledy.push(`PYTANIE ${JSON.stringify(x.kod).slice(0,90)}: [${g}]`);}
+  });
+ }finally{fs.rmSync(d,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+ if(bledy.length)throw Error('Próba powłoki:\n'+bledy.join('\n'));
+ return n;
+}
 const IMPORTY='import java.util.*;import java.util.function.*;import java.util.stream.*;import java.util.concurrent.*;import java.util.concurrent.atomic.*;import java.time.*;import java.math.*;import java.nio.charset.StandardCharsets;\n';
 function uruchom(dodatki,przed) {
- const ex=dodatki.ex.filter(e=>e.kod),q=dodatki.q.filter(x=>x.kod);
+ const ex=dodatki.ex.filter(e=>e.kod&&e.powloka===undefined),q=dodatki.q.filter(x=>x.kod&&x.powloka===undefined);
  if(!ex.length&&!q.length)return 0;
  const k=[IMPORTY+(przed||'')+'public class Proba {\nstatic void jest(Object a,Object b){if(!Objects.deepEquals(a,b))throw new AssertionError("jest "+(a instanceof Object[] x?Arrays.deepToString(x):a instanceof int[] y?Arrays.toString(y):a)+", miało być "+(b instanceof Object[] x?Arrays.deepToString(x):b instanceof int[] y?Arrays.toString(y):b));}\ninterface P{void r()throws Throwable;}\nstatic void rzuca(Class<?> c,P p){try{p.r();}catch(Throwable t){if(c.isInstance(t))return;throw new AssertionError("inny wyjątek: "+t);}throw new AssertionError("brak wyjątku");}'];
  ex.forEach((e,i)=>k.push(`static class E${i}{\n${e.kod}\nstatic void test()throws Throwable{\n${e.testy}\n}}`));
@@ -42,20 +75,20 @@ function zapisz(plik,dodatki,{przed}={}) {
  if(l.quiz.length+nowe.length>100)nowe.length=100-l.quiz.length;
  const E=l.exercises.length+dodatki.ex.length,Q=l.quiz.length+nowe.length;
  if(E!==30||Q!==100)throw Error(`${plik}: zadań ${E} (dodane ${dodatki.ex.length}), pytań ${Q} (dodane ${nowe.length})`);
- const kodow=uruchom(dodatki,przed),ile={A:0,B:0,C:0,D:0};
+ const kodow=uruchom(dodatki,przed)+uruchomPowloke(dodatki),ile={A:0,B:0,C:0,D:0};
  l.quiz.forEach(x=>ile[x.correct]++);
  let s=[...plik].reduce((a,c)=>(a*31+c.charCodeAt(0))%2147483647,7);const los=()=>(s=s*48271%2147483647)/2147483647;
  for(const x of nowe){
-  if(new Set([x.wynik,...x.zle]).size!==4||!x.e)throw Error('złe opcje: '+x.pytanie+' '+[x.wynik,...x.zle]+' '+x.e);
+  if(new Set([x.wynik,...x.zle]).size!==4||!x.e||[x.wynik,...x.zle].some(o=>!o.trim()))throw Error('złe opcje: '+x.pytanie+' '+[x.wynik,...x.zle]+' '+x.e);
   const min=Math.min(...Object.values(ile)),m=Object.keys(ile).filter(k=>ile[k]===min),lit=m[Math.floor(los()*m.length)];
   const z=x.zle.map(v=>[los(),v]).sort((a,b)=>a[0]-b[0]).map(v=>v[1]),options={};
   for(const k of 'ABCD')options[k]=k===lit?x.wynik:z.shift();
   ile[lit]++;
-  const kod=x.kod2||x.kod?.replace('\n---\n','\n\n');
+  const kod=x.kod2||(x.powloka===undefined?x.kod?.replace('\n---\n','\n\n'):x.kod);
   l.quiz.push({question:x.pytanie,...(kod?{code:kod}:{}),options,correct:lit,explanation:x.e});
  }
  for(const e of dodatki.ex){
-  const [prompt,hint,solution]=Array.isArray(e)?e:[e.tresc,e.wskazowka,'```java\n'+e.kod.trim()+'\n```\n'+e.opis];
+  const [prompt,hint,solution]=Array.isArray(e)?e:[e.tresc,e.wskazowka,'```'+(e.powloka===undefined?'java':'bash')+'\n'+e.kod.trim()+'\n```\n'+e.opis];
   if(!prompt||!hint||!solution)throw Error('niepełne zadanie: '+prompt);
   l.exercises.push({prompt,hint,solution});
  }
@@ -63,4 +96,4 @@ function zapisz(plik,dodatki,{przed}={}) {
  fs.writeFileSync(p,JSON.stringify(l,null,2)+'\n');
  console.log(`OK ${plik}: zadań ${l.exercises.length}, pytań ${l.quiz.length}, sprawdzonych kodów ${kodow}, odpowiedzi ${Object.values(ile).join('/')}`);
 }
-module.exports={zapisz,java,druk};
+module.exports={zapisz,java,druk,sh,bash};
