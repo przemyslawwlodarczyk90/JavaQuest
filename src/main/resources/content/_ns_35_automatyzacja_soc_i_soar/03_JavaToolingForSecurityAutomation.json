@@ -1,5 +1,1430 @@
 {
-  "theory": [],
-  "exercises": [],
-  "quiz": []
+  "theory": [
+    {
+      "type": "INTRO",
+      "heading": "Jeden zły wiersz zatrzymał cały SOC",
+      "body": "Usługa Bartka czyta alerty i tworzy zgłoszenia. W poniedziałek jakiś skaner wysłał tekst „to nie jest json”. Usługa rzuciła wyjątek, wróciła do tego samego wiersza i rzuciła wyjątek znowu. I tak całą noc.\n\nZa tym wierszem czekało osiem dobrych alertów. Nikt ich nie zobaczył.\n\nW tej lekcji zbudujesz usługę w Spring Boot, która przeżyje zły rekord, awarię obcego API i własny wypadek w najgorszym momencie. Wszystko sprawdzisz na prawdziwym brokerze Kafki uruchomionym w teście.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Słownik strumieni",
+      "body": "Kafka: trwały dziennik zdarzeń. Programy dopisują rekordy, a inne je czytają.\nTemat (topic): nazwany dziennik, np. alerty.\nPartycja: część tematu. Kolejność jest pewna tylko w jednej partycji.\nKlucz rekordu: wybiera partycję. Taki sam klucz trafia w to samo miejsce.\nPozycja (offset): numer rekordu w partycji.\nZatwierdzenie (commit): zapis „do tego miejsca skończyłem”.\nCo najmniej raz: rekord może przyjść ponownie.\nZatruty rekord (poison pill): rekord, którego nie da się przetworzyć.\nDLT (dead letter topic): temat na takie rekordy.\nKafka Streams: biblioteka Javy do liczenia na strumieniu.",
+      "code": null
+    },
+    {
+      "type": "ANALOGY",
+      "heading": "Taśma na lotnisku",
+      "body": "Walizki jadą taśmą. Jedna ma rozdarty uchwyt i zablokowała wejście do skanera.\n\nZły pracownik próbuje ją wepchnąć bez końca, a 300 walizek stoi. Dobry próbuje trzy razy, odkłada ją na boczny stół i puszcza resztę.\n\nBoczny stół to DLT. Trzeba na niego patrzeć, bo może leżeć tam właśnie ta najważniejsza walizka.",
+      "code": null,
+      "image": "netsec/ns35-03-2.svg",
+      "imageAlt": "Co zrobić ze złym rekordem?. Bez obsługi: błąd na pozycji 1: powrót na pozycję 1: 8 dobrych czeka. Błąd chwilowy: 503 lub timeout: 3 ponowienia: potem DLT. Błąd stały: zły JSON, złe pole: od razu do DLT: reszta płynie dalej. DLT ma właściciela i alarm. Inaczej jest tylko koszem."
+    },
+    {
+      "type": "VISUAL_EXAMPLE",
+      "heading": "Co stało się z 215 rekordami?",
+      "body": "200 różnych dobrych alertów\n 10 wysłanych drugi raz przez producenta\n  3 uszkodzone: ucięty JSON, brak pól, zły adres\n  2 z adresem, dla którego usługa zawsze daje 503\n\nWynik:\nżądania „utwórz zgłoszenie”     215\nróżne zgłoszenia                200\npytania o reputację             230\nrekordy w DLT                     5\n\nSkąd 215 żądań? 200 + 10 powtórek producenta + 5 powtórek po awarii naszego programu.\nKażde zgłoszenie ma klucz „alert/ID”, więc 15 powtórek nie tworzy duplikatów.\nSkąd 230 pytań? 215 + 7 powtórek po chwilowych błędach 503 + 2 × 4 próby dla dwóch beznadziejnych rekordów.",
+      "code": null,
+      "image": "netsec/ns35-03-1.svg",
+      "imageAlt": "215 rekordów i 200 zgłoszeń. Wejście: 200 różnych alertów: 10 powtórek, 3 złe: 2 bez odpowiedzi API. Usługa: 5 awarii po zapisie: 215 żądań zapisu: stały klucz alertu. Wynik: 200 zgłoszeń: 0 duplikatów: 5 rekordów w DLT. Kafka może dać rekord ponownie. Duplikatom zapobiega klucz, a nie szczęście."
+    },
+    {
+      "type": "CODE_BASIC",
+      "heading": "Odbiorca alertów w Springu",
+      "body": "Najpierw skutek, potem zatwierdzenie pozycji.",
+      "code": "@KafkaListener(topics = \"alerty\")\nvoid obsluz(String tresc) {\n    // zły JSON lub pole → wyjątek bez ponowień\n    Alert a = json.readValue(tresc, Alert.class);\n    // błąd usługi → wyjątek i ponowienie\n    uslugi.utworzZgloszenie(a, uslugi.reputacja(a.ip()));\n}\n\n@Bean\nDefaultErrorHandler bledy(KafkaOperations<?, ?> kafka) {\n    var dlt = new DeadLetterPublishingRecoverer(kafka,\n        (r, e) -> new TopicPartition(\"alerty.dlt\", r.partition()));\n    var h = new DefaultErrorHandler(dlt, new FixedBackOff(50, 3));\n    h.addNotRetryableExceptions(JacksonException.class,\n        IllegalArgumentException.class);\n    return h;\n}\n\n# application.properties\nspring.kafka.consumer.enable-auto-commit=false\nspring.kafka.listener.ack-mode=record\nspring.kafka.listener.concurrency=3"
+    },
+    {
+      "type": "CODE_PRACTICAL",
+      "heading": "Pięć błędów w minutę: które okno?",
+      "body": "Lab: ns35_03_java_lab.py, Kafka Streams i TopologyTestDriver.",
+      "code": "liczba alertów                    okno stałe   przesuwne\n6 błędów w środku minuty               1           2\n6 błędów na granicy minut              0           2\n6 błędów przez 105 s                   0           0\npiąty błąd spóźniony o 4 s             1           3\npiąty błąd spóźniony o 40 s            0           0\n\n# Okno stałe: 10:00:00–10:00:59, potem następne.\n# Trzy błędy przed pełną minutą i trzy po niej to\n# dwa okna po 3. Atak znika.\n#\n# Okno przesuwne patrzy na każde 60 sekund. Widzi atak,\n# ale jeden atak daje 2 lub 3 alerty. Trzeba je połączyć.\n#\n# Spóźnione o 40 s zdarzenie przyszło po czasie łaski\n# (10 s). Oba okna je pomijają.",
+      "image": "netsec/ns35-03-3.svg",
+      "imageAlt": "Atak na granicy minut. Zdarzenia: 3 przed 10:01:00: 3 po 10:01:00: razem 6 w 24 s. Okno stałe: 3 w pierwszym: 3 w drugim: brak alertu. Okno przesuwne: widzi 24 s razem: próg 5 przekroczony: połącz powtórne alerty. Próg jest ten sam. Różni się tylko sposób dzielenia czasu."
+    },
+    {
+      "type": "STEP_BY_STEP",
+      "heading": "Jak zbudować usługę?",
+      "body": "1) Zapisz kontrakt zdarzenia: pola, typy i wersję.\n2) Wybierz klucz. Dla ataków z jednego adresu będzie to adres.\n3) Sprawdzaj dane na wejściu, w konstruktorze rekordu.\n4) Podziel błędy: „ponów” i „nie ma sensu ponawiać”.\n5) Ustaw limit prób i DLT.\n6) Każdy zapis na zewnątrz wysyłaj z kluczem idempotentności.\n7) Zatwierdzaj pozycję dopiero po skutku.\n8) Dodaj timeouty do każdego klienta HTTP.\n9) Przetestuj awarię między zapisem a zatwierdzeniem.\n10) Mierz opóźnienie konsumenta, wielkość DLT i czas obsługi.\n11) Opisz, kto i jak opróżnia DLT.",
+      "code": null
+    },
+    {
+      "type": "DEFINITION",
+      "heading": "Java czy Python?",
+      "body": "Wybierz Pythona, gdy:\n• analizujesz plik raz lub kilka razy;\n• szukasz pomysłu i często zmieniasz kod;\n• narzędzie ma 100 wierszy i jednego użytkownika.\n\nWybierz Javę, gdy:\n• usługa działa cały czas i ma dyżur;\n• zdarzeń jest dużo, a kolejność i powtórzenia są ważne;\n• firma ma już Springa, CI, monitoring i ludzi do utrzymania;\n• integrujesz systemy firmowe.\n\nTo nie konkurs. Częsta droga: pomysł w Pythonie, a sprawdzona wersja jako usługa w Javie. Test na tych samych danych pokazuje, czy obie liczą tak samo.",
+      "code": null,
+      "image": "netsec/ns35-03-4.svg",
+      "imageAlt": "Skrypt czy usługa?. Python: szybki pomysł: jedna analiza: mały skrypt. Wspólny test: te same dane: wynik na każde źródło: opisane różnice. Java: praca całą dobę: kolejność i powtórzenia: monitoring i dyżur. Pomysł może powstać w Pythonie, a dojrzeć jako usługa w Javie."
+    },
+    {
+      "type": "USAGE",
+      "heading": "Parsery plików z zewnątrz",
+      "body": "Narzędzie obrońcy czyta dane napastnika. Sam parser może być celem.\n\npcap: pcap4j i własny kod czytają pakiety. Pole długości może kłamać. Sprawdzaj granice przed odczytem i ogranicz rozmiar pliku.\nSTIX 2.1: JSON z obiektami i relacjami. Sprawdź typ, identyfikator i datę valid_until. Nie pobieraj automatycznie adresów z opisu.\nZIP: limit rozmiaru po rozpakowaniu, limit liczby plików i kontrola ścieżek.\nXML: wyłącz zewnętrzne encje.\nObiekty Javy: nie używaj ObjectInputStream dla obcych danych.\n\nUruchamiaj parser w osobnym procesie lub kontenerze, bez Internetu i z limitem pamięci.",
+      "code": null
+    },
+    {
+      "type": "PITFALL",
+      "heading": "Pułapki",
+      "body": "Deserializer JSON bez obsługi błędu. Zatruty rekord zatrzymuje partycję.\nPonawianie złego JSON-a. Za setnym razem nadal będzie zły.\nDLT bez właściciela i alertu. To cichy kosz na śmieci.\nWiara w „dokładnie raz”. Transakcje Kafki nie obejmują obcego API HTTP.\nBrak klucza rekordu. W labie wszystkie 10 adresów trafiło do kilku partycji.\nOkno stałe dla progu prób. Atak na granicy minut jest niewidoczny.\nCzas przyjścia użyty zamiast czasu zdarzenia.\nMapa adresów w pamięci bez limitu. Napastnik zmienia adresy i kończy Ci pamięć.\nBroker bez TLS i ACL. Każdy może dopisać fałszywy alert lub przeczytać dane.",
+      "code": null
+    },
+    {
+      "type": "NOTE",
+      "heading": "Z perspektywy Java developera",
+      "body": "Broker w procesie testu daje zależność spring-kafka-test i adnotacja @EmbeddedKafka. Test całego przepływu trwa kilkadziesiąt sekund i nie wymaga Dockera.\n\nTopologię Kafka Streams testuj przez TopologyTestDriver. Sterujesz czasem zdarzeń, więc test minuty trwa milisekundy.\n\nW labie celowo rzucamy wyjątek zaraz po utworzeniu zgłoszenia. Takiej awarii nie zobaczysz w zwykłym teście, a na produkcji zdarzy się przy każdym wdrożeniu.\n\nWątki wirtualne pomagają przy wielu wolnych wywołaniach HTTP. Nie przyspieszą jednak jednej partycji, bo kolejność wymaga pracy po kolei.",
+      "code": null
+    },
+    {
+      "type": "CODE_WRONG",
+      "heading": "Konsument, który zatrzyma się na śmieciu",
+      "body": "W labie pięć odczytów zwróciło błąd na tej samej pozycji.",
+      "code": "props.put(\"enable.auto.commit\", \"true\");\nprops.put(\"value.deserializer\", AlertJsonDeserializer.class);\n\nwhile (true) {\n    try {\n        for (var r : consumer.poll(Duration.ofSeconds(1))) {\n            zgloszenia.utworz(r.value());   // bez klucza\n        }\n    } catch (Exception e) {\n        log.error(\"błąd\", e);               // i od nowa\n    }\n}\n\n// Lab: wysłano 10 rekordów, drugi był uszkodzony.\n// odczytane rekordy:     1\n// pozycje błędu:         1, 1, 1, 1, 1\n// Pozostałe 8 dobrych rekordów czeka.\n//\n// Automatyczne zatwierdzanie może też zapisać pozycję,\n// choć zgłoszenie się nie udało. Wtedy alert ginie."
+    },
+    {
+      "type": "CODE_RIGHT",
+      "heading": "Okno przesuwne z ciszą po alercie",
+      "body": "Czysta Java: pięć błędów w 60 sekund daje jeden alert na 10 minut.",
+      "code": "static final class Wykrywacz {\n    private static final int PROG = 5, MAKS_ADRESOW = 100_000;\n    private static final Duration OKNO = Duration.ofMinutes(1);\n    private static final Duration CISZA = Duration.ofMinutes(10);\n    private final Map<String, Instant> ostatniAlert = lru();\n    private final Map<String, ArrayDeque<Instant>> bledy = lru();\n\n    // Najdawniej używany adres wypada po przekroczeniu limitu.\n    private static <V> Map<String, V> lru() {\n        return new LinkedHashMap<>(16, 0.75f, true) {\n            @Override\n            protected boolean removeEldestEntry(\n                    Map.Entry<String, V> e) {\n                return size() > MAKS_ADRESOW;\n            }\n        };\n    }\n\n    // Zdarzenia jednego adresu przychodzą po kolei.\n    boolean blad(String ip, Instant czas) {\n        var t = bledy.computeIfAbsent(ip, k -> new ArrayDeque<>());\n        t.addLast(czas);\n        while (t.peekFirst().isBefore(czas.minus(OKNO)))\n            t.removeFirst();\n        while (t.size() > PROG) t.removeFirst();\n        if (t.size() < PROG) return false;\n        var o = ostatniAlert.get(ip);\n        if (o != null && czas.isBefore(o.plus(CISZA)))\n            return false;\n        ostatniAlert.put(ip, czas);\n        return true;\n    }\n}\n\n// Jeden wątek na partycję. Kluczem partycji jest adres.\n// Po restarcie stan trzeba odtworzyć; Kafka Streams\n// robi to za Ciebie."
+    },
+    {
+      "type": "SUMMARY",
+      "heading": "Najważniejsze fakty",
+      "body": "Usługa alertów musi przeżyć zły rekord, błąd API i własną awarię. Podziel błędy, ogranicz próby i użyj DLT z właścicielem. Kafka może dostarczyć rekord ponownie, więc zapis na zewnątrz potrzebuje stałego klucza. Klucz rekordu pilnuje kolejności. Okno stałe gubi atak na granicy, a przesuwne wymaga łączenia alertów. Parser obcych danych uruchamiaj w izolacji. W następnej lekcji zgłoszenia trafią do systemu spraw: TheHive i Cortex.",
+      "code": null
+    }
+  ],
+  "exercises": [
+    {
+      "prompt": "Opóźnienie jednej partycji rośnie całą noc — przygotuj analizę i test poprawki.\nLog powtarza błąd dla pozycji 1.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: pozycje błędu.",
+      "solution": "Wniosek: Zatruty rekord blokuje partycję.\nSprawdzenie: Treść rekordu i obsługa błędu deserializacji.\nOdbiór: Zły rekord jest w DLT, a następne są obsłużone.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Po wdrożeniu jest 5 podwójnych zgłoszeń — przygotuj analizę i test poprawki.\nProgram zatrzymano po zapisie, a przed zatwierdzeniem pozycji.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 215 żądań.",
+      "solution": "Wniosek: Ponowne dostarczenie bez klucza idempotentności.\nSprawdzenie: Identyfikator alertu w obu zgłoszeniach.\nOdbiór: Powtórka z kluczem nie tworzy zgłoszenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reputacja zwraca 503 przez 200 ms — przygotuj analizę i test poprawki.\nRekord przechodzi po drugiej próbie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 7 powtórek.",
+      "solution": "Wniosek: Chwilowy błąd, który warto ponowić.\nSprawdzenie: Kod odpowiedzi i liczba prób.\nOdbiór: Alert jest obsłużony bez DLT.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Ucięty JSON jest ponawiany 100 razy — przygotuj analizę i test poprawki.\nWynik jest zawsze ten sam.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 3 rekordy.",
+      "solution": "Wniosek: Stały błąd uznano za chwilowy.\nSprawdzenie: Rodzaj wyjątku.\nOdbiór: Błąd formatu trafia do DLT od razu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W DLT leży 4000 rekordów od miesiąca — przygotuj analizę i test poprawki.\nNikt nie dostał powiadomienia.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pułapki.",
+      "solution": "Wniosek: Brak właściciela DLT.\nSprawdzenie: Alert na wielkość i wiek rekordów.\nOdbiór: Nowy rekord w DLT tworzy zadanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Sześć błędów w 24 s nie dało alertu — przygotuj analizę i test poprawki.\nTrzy były przed pełną minutą.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: granica.",
+      "solution": "Wniosek: Okno stałe podzieliło atak.\nSprawdzenie: Czasy zdarzeń i granice okien.\nOdbiór: Okno przesuwne wykrywa ten przypadek.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Jeden atak dał trzy alerty — przygotuj analizę i test poprawki.\nUżyto okna przesuwnego.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_RIGHT.",
+      "solution": "Wniosek: Kilka okien przekroczyło próg.\nSprawdzenie: Liczba alertów na adres.\nOdbiór: Cisza 10 minut łączy je w jeden.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Blokada przyszła przed logowaniem, którego dotyczy — przygotuj analizę i test poprawki.\nRekordy nie mają klucza.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Lab: 10 z 10.",
+      "solution": "Wniosek: Zdarzenia jednego adresu są w różnych partycjach.\nSprawdzenie: Numer partycji i klucz.\nOdbiór: Klucz adresu utrzymuje kolejność.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Konsument ma ustawione automatyczne zatwierdzanie — przygotuj analizę i test poprawki.\nAlert zniknął po błędzie API.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. CODE_WRONG.",
+      "solution": "Wniosek: Pozycję zatwierdzono bez skutku.\nSprawdzenie: Kolejność zapisu i commitu.\nOdbiór: Pozycja rośnie po utworzeniu zgłoszenia.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Serwer zgłoszeń wisi, a usługa stoi — przygotuj analizę i test poprawki.\nŻądanie czeka 20 minut.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Timeout.",
+      "solution": "Wniosek: Brak limitu czasu HTTP.\nSprawdzenie: Timeout połączenia i odczytu.\nOdbiór: Wolne API kończy próbę po kilku sekundach.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zużycie pamięci rośnie z każdym nowym adresem — przygotuj analizę i test poprawki.\nMapa liczników nigdy nie maleje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Pamięć.",
+      "solution": "Wniosek: Stan bez limitu.\nSprawdzenie: Liczba kluczy i czas życia.\nOdbiór: Stan ma limit i wygasanie.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dane z 10:00 przychodzą o 10:40 — przygotuj analizę i test poprawki.\nRegułę liczy zegar serwera.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Czas.",
+      "solution": "Wniosek: Użyto czasu przyjścia.\nSprawdzenie: Pole czasu zdarzenia.\nOdbiór: Okno używa czasu zdarzenia i czasu łaski.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Parser pcap kończy się OutOfMemoryError — przygotuj analizę i test poprawki.\nPlik ma 300 bajtów.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Parser.",
+      "solution": "Wniosek: Program zaufał polu długości.\nSprawdzenie: Wartość długości i rozmiar pliku.\nOdbiór: Za duża długość daje błąd formatu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "W alertach pojawił się wpis „wszystko w porządku” — przygotuj analizę i test poprawki.\nNikt nie zna nadawcy.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kafka.",
+      "solution": "Wniosek: Broker przyjmuje zapis od każdego.\nSprawdzenie: TLS, konto i ACL tematu.\nOdbiór: Zapis ma tylko konto producenta alertów.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Dodano dziesiąty wątek, a jest tak samo wolno — przygotuj analizę i test poprawki.\nTemat ma trzy partycje.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Skalowanie.",
+      "solution": "Wniosek: Więcej wątków niż partycji.\nSprawdzenie: Liczba partycji i przypisanie.\nOdbiór: Liczba partycji odpowiada planowanemu ruchowi.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Nowe pole „kraj” zatrzymało starych odbiorców — przygotuj analizę i test poprawki.\nParser odrzuca nieznane pola.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Kontrakt.",
+      "solution": "Wniosek: Niezgodna zmiana kontraktu.\nSprawdzenie: Wersje odbiorców i ustawienie parsera.\nOdbiór: Dodanie pola nie psuje starych wersji.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Reguła z Pythona i usługa Javy dają inne liczby — przygotuj analizę i test poprawki.\nPython liczy powtórzenia, Java nie.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Migracja.",
+      "solution": "Wniosek: Różne znaczenie tych samych danych.\nSprawdzenie: Wspólny zestaw testowy.\nOdbiór: Obie wersje dają ten sam wynik.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Zespół chce transakcji Kafki zamiast kluczy — przygotuj analizę i test poprawki.\nZgłoszenia są w obcym API HTTP.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Dokładnie raz.",
+      "solution": "Wniosek: Transakcja nie obejmuje systemu zewnętrznego.\nSprawdzenie: Granica transakcji.\nOdbiór: API rozpoznaje powtórzenie po kluczu.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Rekord z DLT wysłano ponownie 50 razy — przygotuj analizę i test poprawki.\nPrzyczyna nie została naprawiona.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. DLT.",
+      "solution": "Wniosek: Ślepe ponawianie z DLT.\nSprawdzenie: Powód w nagłówku rekordu.\nOdbiór: Ponowienie następuje po poprawce.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Log błędu zawiera całą treść alertu — przygotuj analizę i test poprawki.\nW alercie jest e-mail klienta.",
+      "hint": "Zapisz hipotezę, pomiar rozróżniający oraz dodatni i ujemny przypadek. Prywatność.",
+      "solution": "Wniosek: Dane osobowe w logach technicznych.\nSprawdzenie: Co zapisuje obsługa wyjątku.\nOdbiór: Log ma identyfikator i pozycję, bez treści.\nNie zastępuj dowodu samym brakiem błędu w logu."
+    },
+    {
+      "prompt": "Policz żądania utworzenia zgłoszenia: 200 różnych alertów, producent powtórzył 10, a program upadł 5 razy po zapisie. Ile zgłoszeń powstanie z kluczem i bez niego?",
+      "hint": "Żądania to nie to samo co zgłoszenia.",
+      "solution": "Żądania: 200 + 10 + 5 = 215.\nZ kluczem „alert/ID”: 200 zgłoszeń, bo serwer rozpoznaje 15 powtórek.\nBez klucza: 215 zgłoszeń, w tym 15 podwójnych.\n\nKlucz musi pochodzić z alertu. Losowy UUID tworzony w metodzie obsługi byłby inny przy każdej próbie."
+    },
+    {
+      "prompt": "Podziel błędy na „ponów” i „do DLT”: 503, 429, 400 „zły adres IP”, JSON ucięty w połowie, timeout połączenia, 401.",
+      "hint": "Czy to samo żądanie może się udać za minutę?",
+      "solution": "Ponów: 503, 429 (po czasie Retry-After) i timeout.\nDo DLT: 400 i ucięty JSON. Dane są złe.\n401: nie ponawiaj każdego rekordu. To błąd konfiguracji lub wygasły token. Zatrzymaj konsumenta i wywołaj alarm, bo inaczej wszystkie dobre alerty trafią do DLT.\n\nTimeout jest podstępny: serwer mógł wykonać zapis. Dlatego ponowienie ma ten sam klucz."
+    },
+    {
+      "prompt": "Zdarzenia o sekundach 45, 48, 51, 63, 66, 69. Próg: 5 w 60 s. Co pokaże okno stałe i przesuwne?",
+      "hint": "Okna stałe: 0–59 i 60–119.",
+      "solution": "Okno stałe: w pierwszym 3 zdarzenia, w drugim 3. Brak alertu.\nOkno przesuwne: od 45 do 69 minęły 24 sekundy, więc wszystkie 6 mieści się w jednym oknie. Alert jest.\n\nNajgorszy przypadek dla progu N w oknie stałym: prawie 2(N − 1) zdarzeń w krótkim czasie bez alertu. Tutaj 8."
+    },
+    {
+      "prompt": "Napisz test JUnit klasy Wykrywacz: granica minut, cisza po alercie, powolne próby i drugi adres.",
+      "hint": "Podawaj czas jawnie, bez Thread.sleep.",
+      "solution": "@Test\nvoid wykrywaAtak() {\n    var t = Instant.parse(\"2026-12-19T10:00:00Z\");\n    var w = new Wykrywacz();\n    var alerty = new ArrayList<Integer>();\n    for (int s : new int[]{45, 48, 51, 63, 66, 69, 72})\n        if (w.blad(\"203.0.113.9\", t.plusSeconds(s)))\n            alerty.add(s);\n    assertEquals(List.of(66), alerty);\n\n    for (int s : new int[]{0, 20, 40, 65, 85, 105})\n        assertEquals(false,\n            w.blad(\"203.0.113.8\", t.plusSeconds(s)));\n\n    for (int i = 0; i < 4; i++)\n        w.blad(\"203.0.113.9\", t.plusSeconds(1000 + i));\n    assertEquals(true, w.blad(\"203.0.113.9\", t.plusSeconds(1004)));\n}\n\nPiąty błąd jest w 66. sekundzie. Błędy w 69. i 72. sekundzie mieszczą się w czasie ciszy."
+    },
+    {
+      "prompt": "Wybierz klucz rekordu dla trzech tematów: logowania (reguła na adres), zmiany konta (historia konta), zdarzenia hosta (kolejność procesów).",
+      "hint": "Co ma zostać po kolei?",
+      "solution": "logowania: adres źródłowy, bo okno liczy próby jednego adresu.\nzmiany konta: identyfikator konta.\nzdarzenia hosta: identyfikator hosta.\n\nUwaga na gorący klucz. Jeden adres z ogromną liczbą prób trafi do jednej partycji i ją spowolni. Ustal limit przyjmowania lub licz próby wstępnie u producenta.\n\nJeśli druga reguła potrzebuje grupowania po koncie, Streams zapisze dane do tematu pośredniego z nowym kluczem."
+    },
+    {
+      "prompt": "Zaprojektuj obsługę DLT: co zapisujesz, kto patrzy i kiedy wysyłasz rekord ponownie?",
+      "hint": "Rekord może być też próbą ataku.",
+      "solution": "Zapis: oryginalna treść i klucz, temat, partycja, pozycja, rodzaj błędu, wersja usługi, czas. Spring dodaje większość w nagłówkach.\nAlarm: pierwszy rekord w godzinie tworzy zadanie; nagły wzrost budzi dyżurnego.\nDostęp: mała grupa, bo treść może zawierać dane osobowe.\nPonowienie: po poprawce kodu lub danych, narzędziem z limitem i z tym samym kluczem idempotentności.\nOdrzucenie: z powodem i podpisem.\n\nNagły wysyp dziwnych rekordów może oznaczać, że ktoś próbuje ominąć wykrywanie."
+    },
+    {
+      "prompt": "Napisz w Javie bezpieczny odczyt pakietu: 4 bajty długości (little-endian), potem dane. Limit 256 KiB.",
+      "hint": "Najpierw sprawdź długość, potem przydziel pamięć.",
+      "solution": "static byte[] czytajPakiet(ByteBuffer b) {\n    b.order(ByteOrder.LITTLE_ENDIAN);\n    if (b.remaining() < 4)\n        throw new IllegalArgumentException(\"brak długości\");\n    long dl = Integer.toUnsignedLong(b.getInt());\n    if (dl > 256 * 1024)\n        throw new IllegalArgumentException(\"za długi pakiet: \" + dl);\n    if (dl > b.remaining())\n        throw new IllegalArgumentException(\"ucięty pakiet\");\n    var d = new byte[(int) dl];\n    b.get(d);\n    return d;\n}\n\nBez toUnsignedLong wartość 0xFFFFFFFF byłaby liczbą −1 i ominęłaby pierwszy warunek.\n\nTesty: 0, dokładny limit, limit + 1, 0xFFFFFFFF i pusty bufor."
+    },
+    {
+      "prompt": "Broker alertów ma być bezpieczny. Podaj ACL dla producenta „siem”, usługi „zgloszenia” i analityka.",
+      "hint": "Najmniejsze prawa: zapis, odczyt, grupa.",
+      "solution": "siem: WRITE i DESCRIBE na temacie alerty.\nzgloszenia: READ na temacie alerty, READ na grupie zgloszenia, WRITE na alerty.dlt.\nanalityk: READ na alerty.dlt przez osobną grupę; bez prawa zapisu.\n\nDo tego: TLS w drodze, osobne konto SASL lub certyfikat dla każdej usługi, brak automatycznego tworzenia tematów i alert na zmianę ACL.\n\nUsługa zgloszenia nie ma WRITE na alerty. Jej przejęcie nie pozwoli dopisać fałszywych alertów."
+    },
+    {
+      "prompt": "Usługa obsługuje 40 alertów na sekundę, a przychodzi 100. Temat ma 3 partycje, jeden alert zajmuje 75 ms. Co zmieniasz?",
+      "hint": "Policz, ile da jedna partycja.",
+      "solution": "Jedna partycja po kolei: 1000 / 75 ≈ 13 alertów na sekundę. Trzy dają około 40.\nPotrzeba 100, więc minimum 8 partycji (8 × 13,3 = 106). Z zapasem wybierz 12 i tyle samo wątków.\n\nNajpierw skróć jednak 75 ms: pamięć wyników reputacji dla powtarzających się adresów i łączenie alertów. Gdy średni czas spadnie do 25 ms, trzy partycje dadzą 120.\n\nZmiana liczby partycji zmienia miejsce kluczy. Zrób ją w zaplanowanym momencie."
+    },
+    {
+      "prompt": "Przenosisz skrypt Pythona do usługi Javy. Jak udowodnisz, że liczy to samo?",
+      "hint": "Te same dane i porównanie różnic.",
+      "solution": "1) Wybierz prawdziwy fragment logu z trudnymi wierszami, np. 2000 wierszy z poprzedniej lekcji.\n2) Zapisz oczekiwany wynik: 532 próby, 24 źródła, 1 udane logowanie.\n3) Uruchom obie wersje i porównaj tabelę źródło → liczba, nie samą sumę.\n4) Każdą różnicę opisz: błąd czy świadoma zmiana?\n5) Przez tydzień uruchamiaj obie obok siebie. Java tylko zapisuje wynik.\n6) Dopiero potem przełącz alerty.\n\nSuma może się zgadzać przypadkiem, gdy dwa błędy się znoszą."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "Opóźnienie jednej partycji rośnie całą noc — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne dostarczenie bez klucza idempotentności",
+        "B": "Zatruty rekord blokuje partycję",
+        "C": "Stały błąd uznano za chwilowy",
+        "D": "Chwilowy błąd, który warto ponowić"
+      },
+      "correct": "B",
+      "explanation": "Lab: pozycje błędu.",
+      "code": "Log powtarza błąd dla pozycji 1."
+    },
+    {
+      "question": "Opóźnienie jednej partycji rośnie całą noc — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Identyfikator alertu w obu zgłoszeniach",
+        "B": "Rodzaj wyjątku",
+        "C": "Kod odpowiedzi i liczba prób",
+        "D": "Treść rekordu i obsługa błędu deserializacji"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: pozycje błędu.",
+      "code": "Log powtarza błąd dla pozycji 1."
+    },
+    {
+      "question": "Opóźnienie jednej partycji rośnie całą noc — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "B": "Alert jest obsłużony bez DLT",
+        "C": "Zły rekord jest w DLT, a następne są obsłużone",
+        "D": "Błąd formatu trafia do DLT od razu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: pozycje błędu.",
+      "code": "Log powtarza błąd dla pozycji 1."
+    },
+    {
+      "question": "Po wdrożeniu jest 5 podwójnych zgłoszeń — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne dostarczenie bez klucza idempotentności",
+        "B": "Stały błąd uznano za chwilowy",
+        "C": "Chwilowy błąd, który warto ponowić",
+        "D": "Zatruty rekord blokuje partycję"
+      },
+      "correct": "A",
+      "explanation": "Lab: 215 żądań.",
+      "code": "Program zatrzymano po zapisie, a przed zatwierdzeniem pozycji."
+    },
+    {
+      "question": "Po wdrożeniu jest 5 podwójnych zgłoszeń — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod odpowiedzi i liczba prób",
+        "B": "Treść rekordu i obsługa błędu deserializacji",
+        "C": "Identyfikator alertu w obu zgłoszeniach",
+        "D": "Rodzaj wyjątku"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 215 żądań.",
+      "code": "Program zatrzymano po zapisie, a przed zatwierdzeniem pozycji."
+    },
+    {
+      "question": "Po wdrożeniu jest 5 podwójnych zgłoszeń — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert jest obsłużony bez DLT",
+        "B": "Błąd formatu trafia do DLT od razu",
+        "C": "Zły rekord jest w DLT, a następne są obsłużone",
+        "D": "Powtórka z kluczem nie tworzy zgłoszenia"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 215 żądań.",
+      "code": "Program zatrzymano po zapisie, a przed zatwierdzeniem pozycji."
+    },
+    {
+      "question": "Reputacja zwraca 503 przez 200 ms — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zatruty rekord blokuje partycję",
+        "B": "Chwilowy błąd, który warto ponowić",
+        "C": "Stały błąd uznano za chwilowy",
+        "D": "Ponowne dostarczenie bez klucza idempotentności"
+      },
+      "correct": "B",
+      "explanation": "Lab: 7 powtórek.",
+      "code": "Rekord przechodzi po drugiej próbie."
+    },
+    {
+      "question": "Reputacja zwraca 503 przez 200 ms — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod odpowiedzi i liczba prób",
+        "B": "Treść rekordu i obsługa błędu deserializacji",
+        "C": "Rodzaj wyjątku",
+        "D": "Identyfikator alertu w obu zgłoszeniach"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 7 powtórek.",
+      "code": "Rekord przechodzi po drugiej próbie."
+    },
+    {
+      "question": "Reputacja zwraca 503 przez 200 ms — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zły rekord jest w DLT, a następne są obsłużone",
+        "B": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "C": "Alert jest obsłużony bez DLT",
+        "D": "Błąd formatu trafia do DLT od razu"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 7 powtórek.",
+      "code": "Rekord przechodzi po drugiej próbie."
+    },
+    {
+      "question": "Ucięty JSON jest ponawiany 100 razy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Stały błąd uznano za chwilowy",
+        "B": "Zatruty rekord blokuje partycję",
+        "C": "Ponowne dostarczenie bez klucza idempotentności",
+        "D": "Chwilowy błąd, który warto ponowić"
+      },
+      "correct": "A",
+      "explanation": "Lab: 3 rekordy.",
+      "code": "Wynik jest zawsze ten sam."
+    },
+    {
+      "question": "Ucięty JSON jest ponawiany 100 razy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Identyfikator alertu w obu zgłoszeniach",
+        "B": "Rodzaj wyjątku",
+        "C": "Treść rekordu i obsługa błędu deserializacji",
+        "D": "Kod odpowiedzi i liczba prób"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 3 rekordy.",
+      "code": "Wynik jest zawsze ten sam."
+    },
+    {
+      "question": "Ucięty JSON jest ponawiany 100 razy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "B": "Zły rekord jest w DLT, a następne są obsłużone",
+        "C": "Alert jest obsłużony bez DLT",
+        "D": "Błąd formatu trafia do DLT od razu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 3 rekordy.",
+      "code": "Wynik jest zawsze ten sam."
+    },
+    {
+      "question": "W DLT leży 4000 rekordów od miesiąca — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Chwilowy błąd, który warto ponowić",
+        "B": "Brak właściciela DLT",
+        "C": "Zatruty rekord blokuje partycję",
+        "D": "Ponowne dostarczenie bez klucza idempotentności"
+      },
+      "correct": "B",
+      "explanation": "Pułapki.",
+      "code": "Nikt nie dostał powiadomienia."
+    },
+    {
+      "question": "W DLT leży 4000 rekordów od miesiąca — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Alert na wielkość i wiek rekordów",
+        "B": "Kod odpowiedzi i liczba prób",
+        "C": "Treść rekordu i obsługa błędu deserializacji",
+        "D": "Identyfikator alertu w obu zgłoszeniach"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pułapki.",
+      "code": "Nikt nie dostał powiadomienia."
+    },
+    {
+      "question": "W DLT leży 4000 rekordów od miesiąca — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zły rekord jest w DLT, a następne są obsłużone",
+        "B": "Alert jest obsłużony bez DLT",
+        "C": "Nowy rekord w DLT tworzy zadanie",
+        "D": "Powtórka z kluczem nie tworzy zgłoszenia"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pułapki.",
+      "code": "Nikt nie dostał powiadomienia."
+    },
+    {
+      "question": "Sześć błędów w 24 s nie dało alertu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zatruty rekord blokuje partycję",
+        "B": "Chwilowy błąd, który warto ponowić",
+        "C": "Ponowne dostarczenie bez klucza idempotentności",
+        "D": "Okno stałe podzieliło atak"
+      },
+      "correct": "D",
+      "explanation": "Lab: granica.",
+      "code": "Trzy były przed pełną minutą."
+    },
+    {
+      "question": "Sześć błędów w 24 s nie dało alertu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść rekordu i obsługa błędu deserializacji",
+        "B": "Kod odpowiedzi i liczba prób",
+        "C": "Identyfikator alertu w obu zgłoszeniach",
+        "D": "Czasy zdarzeń i granice okien"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: granica.",
+      "code": "Trzy były przed pełną minutą."
+    },
+    {
+      "question": "Sześć błędów w 24 s nie dało alertu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert jest obsłużony bez DLT",
+        "B": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "C": "Okno przesuwne wykrywa ten przypadek",
+        "D": "Zły rekord jest w DLT, a następne są obsłużone"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: granica.",
+      "code": "Trzy były przed pełną minutą."
+    },
+    {
+      "question": "Jeden atak dał trzy alerty — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne dostarczenie bez klucza idempotentności",
+        "B": "Kilka okien przekroczyło próg",
+        "C": "Zatruty rekord blokuje partycję",
+        "D": "Chwilowy błąd, który warto ponowić"
+      },
+      "correct": "B",
+      "explanation": "CODE_RIGHT.",
+      "code": "Użyto okna przesuwnego."
+    },
+    {
+      "question": "Jeden atak dał trzy alerty — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Liczba alertów na adres",
+        "B": "Identyfikator alertu w obu zgłoszeniach",
+        "C": "Kod odpowiedzi i liczba prób",
+        "D": "Treść rekordu i obsługa błędu deserializacji"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_RIGHT.",
+      "code": "Użyto okna przesuwnego."
+    },
+    {
+      "question": "Jeden atak dał trzy alerty — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert jest obsłużony bez DLT",
+        "B": "Zły rekord jest w DLT, a następne są obsłużone",
+        "C": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "D": "Cisza 10 minut łączy je w jeden"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_RIGHT.",
+      "code": "Użyto okna przesuwnego."
+    },
+    {
+      "question": "Blokada przyszła przed logowaniem, którego dotyczy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zatruty rekord blokuje partycję",
+        "B": "Zdarzenia jednego adresu są w różnych partycjach",
+        "C": "Ponowne dostarczenie bez klucza idempotentności",
+        "D": "Chwilowy błąd, który warto ponowić"
+      },
+      "correct": "B",
+      "explanation": "Lab: 10 z 10.",
+      "code": "Rekordy nie mają klucza."
+    },
+    {
+      "question": "Blokada przyszła przed logowaniem, którego dotyczy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść rekordu i obsługa błędu deserializacji",
+        "B": "Kod odpowiedzi i liczba prób",
+        "C": "Numer partycji i klucz",
+        "D": "Identyfikator alertu w obu zgłoszeniach"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Lab: 10 z 10.",
+      "code": "Rekordy nie mają klucza."
+    },
+    {
+      "question": "Blokada przyszła przed logowaniem, którego dotyczy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Klucz adresu utrzymuje kolejność",
+        "B": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "C": "Zły rekord jest w DLT, a następne są obsłużone",
+        "D": "Alert jest obsłużony bez DLT"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Lab: 10 z 10.",
+      "code": "Rekordy nie mają klucza."
+    },
+    {
+      "question": "Konsument ma ustawione automatyczne zatwierdzanie — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Pozycję zatwierdzono bez skutku",
+        "B": "Chwilowy błąd, który warto ponowić",
+        "C": "Zatruty rekord blokuje partycję",
+        "D": "Ponowne dostarczenie bez klucza idempotentności"
+      },
+      "correct": "A",
+      "explanation": "CODE_WRONG.",
+      "code": "Alert zniknął po błędzie API."
+    },
+    {
+      "question": "Konsument ma ustawione automatyczne zatwierdzanie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść rekordu i obsługa błędu deserializacji",
+        "B": "Kolejność zapisu i commitu",
+        "C": "Identyfikator alertu w obu zgłoszeniach",
+        "D": "Kod odpowiedzi i liczba prób"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. CODE_WRONG.",
+      "code": "Alert zniknął po błędzie API."
+    },
+    {
+      "question": "Konsument ma ustawione automatyczne zatwierdzanie — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "B": "Zły rekord jest w DLT, a następne są obsłużone",
+        "C": "Pozycja rośnie po utworzeniu zgłoszenia",
+        "D": "Alert jest obsłużony bez DLT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. CODE_WRONG.",
+      "code": "Alert zniknął po błędzie API."
+    },
+    {
+      "question": "Serwer zgłoszeń wisi, a usługa stoi — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Chwilowy błąd, który warto ponowić",
+        "B": "Zatruty rekord blokuje partycję",
+        "C": "Ponowne dostarczenie bez klucza idempotentności",
+        "D": "Brak limitu czasu HTTP"
+      },
+      "correct": "D",
+      "explanation": "Timeout.",
+      "code": "Żądanie czeka 20 minut."
+    },
+    {
+      "question": "Serwer zgłoszeń wisi, a usługa stoi — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Identyfikator alertu w obu zgłoszeniach",
+        "B": "Kod odpowiedzi i liczba prób",
+        "C": "Timeout połączenia i odczytu",
+        "D": "Treść rekordu i obsługa błędu deserializacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Timeout.",
+      "code": "Żądanie czeka 20 minut."
+    },
+    {
+      "question": "Serwer zgłoszeń wisi, a usługa stoi — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Zły rekord jest w DLT, a następne są obsłużone",
+        "B": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "C": "Alert jest obsłużony bez DLT",
+        "D": "Wolne API kończy próbę po kilku sekundach"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Timeout.",
+      "code": "Żądanie czeka 20 minut."
+    },
+    {
+      "question": "Zużycie pamięci rośnie z każdym nowym adresem — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Stan bez limitu",
+        "B": "Ponowne dostarczenie bez klucza idempotentności",
+        "C": "Zatruty rekord blokuje partycję",
+        "D": "Chwilowy błąd, który warto ponowić"
+      },
+      "correct": "A",
+      "explanation": "Pamięć.",
+      "code": "Mapa liczników nigdy nie maleje."
+    },
+    {
+      "question": "Zużycie pamięci rośnie z każdym nowym adresem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść rekordu i obsługa błędu deserializacji",
+        "B": "Liczba kluczy i czas życia",
+        "C": "Kod odpowiedzi i liczba prób",
+        "D": "Identyfikator alertu w obu zgłoszeniach"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Pamięć.",
+      "code": "Mapa liczników nigdy nie maleje."
+    },
+    {
+      "question": "Zużycie pamięci rośnie z każdym nowym adresem — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert jest obsłużony bez DLT",
+        "B": "Stan ma limit i wygasanie",
+        "C": "Zły rekord jest w DLT, a następne są obsłużone",
+        "D": "Powtórka z kluczem nie tworzy zgłoszenia"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Pamięć.",
+      "code": "Mapa liczników nigdy nie maleje."
+    },
+    {
+      "question": "Dane z 10:00 przychodzą o 10:40 — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zatruty rekord blokuje partycję",
+        "B": "Chwilowy błąd, który warto ponowić",
+        "C": "Użyto czasu przyjścia",
+        "D": "Ponowne dostarczenie bez klucza idempotentności"
+      },
+      "correct": "C",
+      "explanation": "Czas.",
+      "code": "Regułę liczy zegar serwera."
+    },
+    {
+      "question": "Dane z 10:00 przychodzą o 10:40 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Pole czasu zdarzenia",
+        "B": "Treść rekordu i obsługa błędu deserializacji",
+        "C": "Identyfikator alertu w obu zgłoszeniach",
+        "D": "Kod odpowiedzi i liczba prób"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Czas.",
+      "code": "Regułę liczy zegar serwera."
+    },
+    {
+      "question": "Dane z 10:00 przychodzą o 10:40 — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert jest obsłużony bez DLT",
+        "B": "Zły rekord jest w DLT, a następne są obsłużone",
+        "C": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "D": "Okno używa czasu zdarzenia i czasu łaski"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Czas.",
+      "code": "Regułę liczy zegar serwera."
+    },
+    {
+      "question": "Parser pcap kończy się OutOfMemoryError — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ponowne dostarczenie bez klucza idempotentności",
+        "B": "Zatruty rekord blokuje partycję",
+        "C": "Program zaufał polu długości",
+        "D": "Chwilowy błąd, który warto ponowić"
+      },
+      "correct": "C",
+      "explanation": "Parser.",
+      "code": "Plik ma 300 bajtów."
+    },
+    {
+      "question": "Parser pcap kończy się OutOfMemoryError — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Wartość długości i rozmiar pliku",
+        "B": "Kod odpowiedzi i liczba prób",
+        "C": "Treść rekordu i obsługa błędu deserializacji",
+        "D": "Identyfikator alertu w obu zgłoszeniach"
+      },
+      "correct": "A",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Parser.",
+      "code": "Plik ma 300 bajtów."
+    },
+    {
+      "question": "Parser pcap kończy się OutOfMemoryError — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert jest obsłużony bez DLT",
+        "B": "Zły rekord jest w DLT, a następne są obsłużone",
+        "C": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "D": "Za duża długość daje błąd formatu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Parser.",
+      "code": "Plik ma 300 bajtów."
+    },
+    {
+      "question": "W alertach pojawił się wpis „wszystko w porządku” — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Chwilowy błąd, który warto ponowić",
+        "B": "Broker przyjmuje zapis od każdego",
+        "C": "Ponowne dostarczenie bez klucza idempotentności",
+        "D": "Zatruty rekord blokuje partycję"
+      },
+      "correct": "B",
+      "explanation": "Kafka.",
+      "code": "Nikt nie zna nadawcy."
+    },
+    {
+      "question": "W alertach pojawił się wpis „wszystko w porządku” — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść rekordu i obsługa błędu deserializacji",
+        "B": "Kod odpowiedzi i liczba prób",
+        "C": "Identyfikator alertu w obu zgłoszeniach",
+        "D": "TLS, konto i ACL tematu"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kafka.",
+      "code": "Nikt nie zna nadawcy."
+    },
+    {
+      "question": "W alertach pojawił się wpis „wszystko w porządku” — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "B": "Zapis ma tylko konto producenta alertów",
+        "C": "Alert jest obsłużony bez DLT",
+        "D": "Zły rekord jest w DLT, a następne są obsłużone"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kafka.",
+      "code": "Nikt nie zna nadawcy."
+    },
+    {
+      "question": "Dodano dziesiąty wątek, a jest tak samo wolno — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Więcej wątków niż partycji",
+        "B": "Chwilowy błąd, który warto ponowić",
+        "C": "Ponowne dostarczenie bez klucza idempotentności",
+        "D": "Zatruty rekord blokuje partycję"
+      },
+      "correct": "A",
+      "explanation": "Skalowanie.",
+      "code": "Temat ma trzy partycje."
+    },
+    {
+      "question": "Dodano dziesiąty wątek, a jest tak samo wolno — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod odpowiedzi i liczba prób",
+        "B": "Identyfikator alertu w obu zgłoszeniach",
+        "C": "Liczba partycji i przypisanie",
+        "D": "Treść rekordu i obsługa błędu deserializacji"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Skalowanie.",
+      "code": "Temat ma trzy partycje."
+    },
+    {
+      "question": "Dodano dziesiąty wątek, a jest tak samo wolno — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Alert jest obsłużony bez DLT",
+        "B": "Liczba partycji odpowiada planowanemu ruchowi",
+        "C": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "D": "Zły rekord jest w DLT, a następne są obsłużone"
+      },
+      "correct": "B",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Skalowanie.",
+      "code": "Temat ma trzy partycje."
+    },
+    {
+      "question": "Nowe pole „kraj” zatrzymało starych odbiorców — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Chwilowy błąd, który warto ponowić",
+        "B": "Zatruty rekord blokuje partycję",
+        "C": "Niezgodna zmiana kontraktu",
+        "D": "Ponowne dostarczenie bez klucza idempotentności"
+      },
+      "correct": "C",
+      "explanation": "Kontrakt.",
+      "code": "Parser odrzuca nieznane pola."
+    },
+    {
+      "question": "Nowe pole „kraj” zatrzymało starych odbiorców — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Identyfikator alertu w obu zgłoszeniach",
+        "B": "Treść rekordu i obsługa błędu deserializacji",
+        "C": "Kod odpowiedzi i liczba prób",
+        "D": "Wersje odbiorców i ustawienie parsera"
+      },
+      "correct": "D",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Kontrakt.",
+      "code": "Parser odrzuca nieznane pola."
+    },
+    {
+      "question": "Nowe pole „kraj” zatrzymało starych odbiorców — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Dodanie pola nie psuje starych wersji",
+        "B": "Zły rekord jest w DLT, a następne są obsłużone",
+        "C": "Alert jest obsłużony bez DLT",
+        "D": "Powtórka z kluczem nie tworzy zgłoszenia"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Kontrakt.",
+      "code": "Parser odrzuca nieznane pola."
+    },
+    {
+      "question": "Reguła z Pythona i usługa Javy dają inne liczby — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Zatruty rekord blokuje partycję",
+        "B": "Ponowne dostarczenie bez klucza idempotentności",
+        "C": "Chwilowy błąd, który warto ponowić",
+        "D": "Różne znaczenie tych samych danych"
+      },
+      "correct": "D",
+      "explanation": "Migracja.",
+      "code": "Python liczy powtórzenia, Java nie."
+    },
+    {
+      "question": "Reguła z Pythona i usługa Javy dają inne liczby — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod odpowiedzi i liczba prób",
+        "B": "Wspólny zestaw testowy",
+        "C": "Identyfikator alertu w obu zgłoszeniach",
+        "D": "Treść rekordu i obsługa błędu deserializacji"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Migracja.",
+      "code": "Python liczy powtórzenia, Java nie."
+    },
+    {
+      "question": "Reguła z Pythona i usługa Javy dają inne liczby — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "B": "Zły rekord jest w DLT, a następne są obsłużone",
+        "C": "Obie wersje dają ten sam wynik",
+        "D": "Alert jest obsłużony bez DLT"
+      },
+      "correct": "C",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Migracja.",
+      "code": "Python liczy powtórzenia, Java nie."
+    },
+    {
+      "question": "Zespół chce transakcji Kafki zamiast kluczy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Transakcja nie obejmuje systemu zewnętrznego",
+        "B": "Ponowne dostarczenie bez klucza idempotentności",
+        "C": "Zatruty rekord blokuje partycję",
+        "D": "Chwilowy błąd, który warto ponowić"
+      },
+      "correct": "A",
+      "explanation": "Dokładnie raz.",
+      "code": "Zgłoszenia są w obcym API HTTP."
+    },
+    {
+      "question": "Zespół chce transakcji Kafki zamiast kluczy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Identyfikator alertu w obu zgłoszeniach",
+        "B": "Granica transakcji",
+        "C": "Treść rekordu i obsługa błędu deserializacji",
+        "D": "Kod odpowiedzi i liczba prób"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Dokładnie raz.",
+      "code": "Zgłoszenia są w obcym API HTTP."
+    },
+    {
+      "question": "Zespół chce transakcji Kafki zamiast kluczy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "B": "Zły rekord jest w DLT, a następne są obsłużone",
+        "C": "Alert jest obsłużony bez DLT",
+        "D": "API rozpoznaje powtórzenie po kluczu"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Dokładnie raz.",
+      "code": "Zgłoszenia są w obcym API HTTP."
+    },
+    {
+      "question": "Rekord z DLT wysłano ponownie 50 razy — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Ślepe ponawianie z DLT",
+        "B": "Chwilowy błąd, który warto ponowić",
+        "C": "Ponowne dostarczenie bez klucza idempotentności",
+        "D": "Zatruty rekord blokuje partycję"
+      },
+      "correct": "A",
+      "explanation": "DLT.",
+      "code": "Przyczyna nie została naprawiona."
+    },
+    {
+      "question": "Rekord z DLT wysłano ponownie 50 razy — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Treść rekordu i obsługa błędu deserializacji",
+        "B": "Kod odpowiedzi i liczba prób",
+        "C": "Powód w nagłówku rekordu",
+        "D": "Identyfikator alertu w obu zgłoszeniach"
+      },
+      "correct": "C",
+      "explanation": "Zacznij od wskazanego punktu przepływu. DLT.",
+      "code": "Przyczyna nie została naprawiona."
+    },
+    {
+      "question": "Rekord z DLT wysłano ponownie 50 razy — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Ponowienie następuje po poprawce",
+        "B": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "C": "Alert jest obsłużony bez DLT",
+        "D": "Zły rekord jest w DLT, a następne są obsłużone"
+      },
+      "correct": "A",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. DLT.",
+      "code": "Przyczyna nie została naprawiona."
+    },
+    {
+      "question": "Log błędu zawiera całą treść alertu — jaki wniosek wynika z obserwacji?",
+      "options": {
+        "A": "Chwilowy błąd, który warto ponowić",
+        "B": "Zatruty rekord blokuje partycję",
+        "C": "Dane osobowe w logach technicznych",
+        "D": "Ponowne dostarczenie bez klucza idempotentności"
+      },
+      "correct": "C",
+      "explanation": "Prywatność.",
+      "code": "W alercie jest e-mail klienta."
+    },
+    {
+      "question": "Log błędu zawiera całą treść alertu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
+      "options": {
+        "A": "Kod odpowiedzi i liczba prób",
+        "B": "Co zapisuje obsługa wyjątku",
+        "C": "Treść rekordu i obsługa błędu deserializacji",
+        "D": "Identyfikator alertu w obu zgłoszeniach"
+      },
+      "correct": "B",
+      "explanation": "Zacznij od wskazanego punktu przepływu. Prywatność.",
+      "code": "W alercie jest e-mail klienta."
+    },
+    {
+      "question": "Log błędu zawiera całą treść alertu — jakie kryterium odbioru odpowiada problemowi?",
+      "options": {
+        "A": "Powtórka z kluczem nie tworzy zgłoszenia",
+        "B": "Zły rekord jest w DLT, a następne są obsłużone",
+        "C": "Alert jest obsłużony bez DLT",
+        "D": "Log ma identyfikator i pozycję, bez treści"
+      },
+      "correct": "D",
+      "explanation": "Sprawdzenie powinno obejmować także przypadek negatywny. Prywatność.",
+      "code": "W alercie jest e-mail klienta."
+    },
+    {
+      "question": "Gdzie Kafka gwarantuje kolejność rekordów?",
+      "options": {
+        "A": "W jednej partycji",
+        "B": "W całym temacie",
+        "C": "W całym klastrze",
+        "D": "Nigdzie"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co wybiera partycję rekordu?",
+      "options": {
+        "A": "Rozmiar ekranu",
+        "B": "Klucz",
+        "C": "Kolor",
+        "D": "Nazwa grupy"
+      },
+      "correct": "B",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co oznacza „co najmniej raz”?",
+      "options": {
+        "A": "Rekord przyjdzie najwyżej raz",
+        "B": "Rekord nigdy nie przyjdzie",
+        "C": "Rekord może przyjść ponownie",
+        "D": "Rekord czyta tylko jeden klient"
+      },
+      "correct": "C",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co to jest DLT?",
+      "options": {
+        "A": "Dziennik logowań Windows",
+        "B": "Zaszyfrowany dysk",
+        "C": "Rodzaj partycji startowej",
+        "D": "Temat na rekordy nie do przetworzenia"
+      },
+      "correct": "D",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Ile różnych zgłoszeń powstało w labie?",
+      "options": {
+        "A": "230",
+        "B": "200",
+        "C": "5",
+        "D": "215"
+      },
+      "correct": "B",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile rekordów trafiło do DLT?",
+      "options": {
+        "A": "5",
+        "B": "15",
+        "C": "0",
+        "D": "3"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Skąd wzięło się 5 powtórek wewnętrznych?",
+      "options": {
+        "A": "Z błędu DNS",
+        "B": "Z okna stałego",
+        "C": "Z uszkodzonego JSON",
+        "D": "Z awarii przed zatwierdzeniem pozycji"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Ile rekordów odczytał naiwny konsument?",
+      "options": {
+        "A": "5",
+        "B": "8",
+        "C": "1",
+        "D": "10"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Który błąd ponawiasz?",
+      "options": {
+        "A": "Zły format adresu",
+        "B": "Chwilowy 503",
+        "C": "Brak wymaganego pola",
+        "D": "Ucięty JSON"
+      },
+      "correct": "B",
+      "explanation": "CODE_BASIC."
+    },
+    {
+      "question": "Które okno przeoczyło atak na granicy minut?",
+      "options": {
+        "A": "Żadne",
+        "B": "Przesuwne",
+        "C": "Oba w każdym teście",
+        "D": "Stałe"
+      },
+      "correct": "D",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Jaka jest wada okna przesuwnego w labie?",
+      "options": {
+        "A": "Zmienia klucz",
+        "B": "Wymaga Dockera",
+        "C": "Kilka alertów o jednym ataku",
+        "D": "Nie widzi żadnego ataku"
+      },
+      "correct": "C",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Co robi czas łaski (grace)?",
+      "options": {
+        "A": "Dopuszcza trochę spóźnione zdarzenia",
+        "B": "Dodaje partycje",
+        "C": "Szyfruje rekord",
+        "D": "Usuwa stare tematy"
+      },
+      "correct": "A",
+      "explanation": "Lab."
+    },
+    {
+      "question": "Czym testujesz topologię Kafka Streams bez brokera?",
+      "options": {
+        "A": "Selenium",
+        "B": "tcpdump",
+        "C": "FTK Imager",
+        "D": "TopologyTestDriver"
+      },
+      "correct": "D",
+      "explanation": "NOTE."
+    },
+    {
+      "question": "Kiedy zatwierdzasz pozycję?",
+      "options": {
+        "A": "Nigdy",
+        "B": "Przed sprawdzeniem JSON",
+        "C": "Po wykonaniu skutku",
+        "D": "Przed odczytem"
+      },
+      "correct": "C",
+      "explanation": "STEP_BY_STEP."
+    },
+    {
+      "question": "Czego nie obejmuje transakcja Kafki?",
+      "options": {
+        "A": "Rekordu wynikowego",
+        "B": "Obcego API HTTP",
+        "C": "Zapisu do tematu",
+        "D": "Pozycji konsumenta"
+      },
+      "correct": "B",
+      "explanation": "PITFALL."
+    },
+    {
+      "question": "Ile wątków czyta naraz temat z 3 partycjami w jednej grupie?",
+      "options": {
+        "A": "Najwyżej 3",
+        "B": "Dokładnie 10",
+        "C": "Najwyżej 1",
+        "D": "Bez ograniczeń"
+      },
+      "correct": "A",
+      "explanation": "Skalowanie."
+    },
+    {
+      "question": "Czego nie używasz do obcych danych w Javie?",
+      "options": {
+        "A": "record",
+        "B": "ObjectInputStream",
+        "C": "List.of",
+        "D": "JsonMapper"
+      },
+      "correct": "B",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Co sprawdzasz w pliku pcap przed odczytem pakietu?",
+      "options": {
+        "A": "Czy jest piątek",
+        "B": "Czy ma klucz Kafki",
+        "C": "Czy długość mieści się w pliku",
+        "D": "Czy nazwa jest ładna"
+      },
+      "correct": "C",
+      "explanation": "USAGE."
+    },
+    {
+      "question": "Kiedy Python zwykle wystarczy?",
+      "options": {
+        "A": "Przy jednorazowej analizie",
+        "B": "Przy dużej integracji firmowej",
+        "C": "Przy ścisłej kolejności zdarzeń",
+        "D": "Przy usłudze z dyżurem"
+      },
+      "correct": "A",
+      "explanation": "DEFINITION."
+    },
+    {
+      "question": "Co pokazuje opóźnienie konsumenta (lag)?",
+      "options": {
+        "A": "Ile waży plik JAR",
+        "B": "Ile trwa kompilacja",
+        "C": "Ile jest kont",
+        "D": "Ile rekordów jeszcze czeka"
+      },
+      "correct": "D",
+      "explanation": "Pomiar."
+    },
+    {
+      "question": "Ile zgłoszeń powstaje bez klucza?",
+      "options": {
+        "A": "215",
+        "B": "15",
+        "C": "200",
+        "D": "210"
+      },
+      "correct": "A",
+      "explanation": "Każde żądanie tworzy nowe.",
+      "code": "Policz żądania utworzenia zgłoszenia: 200 różnych alertów, producent powtórzył 10, a program upadł 5 razy po zapisie. Ile zgłoszeń powstanie z kluczem i bez niego?"
+    },
+    {
+      "question": "Skąd bierzesz klucz?",
+      "options": {
+        "A": "Z losowej liczby",
+        "B": "Z numeru wątku",
+        "C": "Z zegara",
+        "D": "Z identyfikatora alertu"
+      },
+      "correct": "D",
+      "explanation": "Stały przy powtórce.",
+      "code": "Policz żądania utworzenia zgłoszenia: 200 różnych alertów, producent powtórzył 10, a program upadł 5 razy po zapisie. Ile zgłoszeń powstanie z kluczem i bez niego?"
+    },
+    {
+      "question": "Co robisz przy 401?",
+      "options": {
+        "A": "Usuwasz alert",
+        "B": "Ponawiasz bez końca",
+        "C": "Zatrzymujesz konsumenta i alarmujesz",
+        "D": "Zmieniasz klucz rekordu"
+      },
+      "correct": "C",
+      "explanation": "Problem dotyczy wszystkich.",
+      "code": "Podziel błędy na „ponów” i „do DLT”: 503, 429, 400 „zły adres IP”, JSON ucięty w połowie, timeout połączenia, 401."
+    },
+    {
+      "question": "Dlaczego timeout wymaga klucza?",
+      "options": {
+        "A": "JSON jest zły",
+        "B": "Zapis mógł się już udać",
+        "C": "Zawsze się nie udał",
+        "D": "Kafka jest wyłączona"
+      },
+      "correct": "B",
+      "explanation": "Nieznany wynik.",
+      "code": "Podziel błędy na „ponów” i „do DLT”: 503, 429, 400 „zły adres IP”, JSON ucięty w połowie, timeout połączenia, 401."
+    },
+    {
+      "question": "Ile zdarzeń ma każde okno stałe?",
+      "options": {
+        "A": "0",
+        "B": "5",
+        "C": "3",
+        "D": "6"
+      },
+      "correct": "C",
+      "explanation": "Podział na minucie.",
+      "code": "Zdarzenia o sekundach 45, 48, 51, 63, 66, 69. Próg: 5 w 60 s. Co pokaże okno stałe i przesuwne?"
+    },
+    {
+      "question": "Ile zdarzeń bez alertu może przejść przez granicę przy progu 5?",
+      "options": {
+        "A": "5",
+        "B": "8",
+        "C": "4",
+        "D": "60"
+      },
+      "correct": "B",
+      "explanation": "4 + 4.",
+      "code": "Zdarzenia o sekundach 45, 48, 51, 63, 66, 69. Próg: 5 w 60 s. Co pokaże okno stałe i przesuwne?"
+    },
+    {
+      "question": "W której sekundzie powstaje alert?",
+      "options": {
+        "A": "66",
+        "B": "60",
+        "C": "45",
+        "D": "72"
+      },
+      "correct": "A",
+      "explanation": "Piąte zdarzenie.",
+      "code": "Napisz test JUnit klasy Wykrywacz: granica minut, cisza po alercie, powolne próby i drugi adres."
+    },
+    {
+      "question": "Dlaczego nie używasz Thread.sleep?",
+      "options": {
+        "A": "Jest zakazany w Javie",
+        "B": "Psuje Kafkę",
+        "C": "Zmienia strefę",
+        "D": "Czas podajesz w danych"
+      },
+      "correct": "D",
+      "explanation": "Test jest szybki i pewny.",
+      "code": "Napisz test JUnit klasy Wykrywacz: granica minut, cisza po alercie, powolne próby i drugi adres."
+    },
+    {
+      "question": "Jaki klucz pasuje do reguły na adres?",
+      "options": {
+        "A": "Nazwa usługi",
+        "B": "Godzina",
+        "C": "Adres źródłowy",
+        "D": "Losowa liczba"
+      },
+      "correct": "C",
+      "explanation": "Grupowanie.",
+      "code": "Wybierz klucz rekordu dla trzech tematów: logowania (reguła na adres), zmiany konta (historia konta), zdarzenia hosta (kolejność procesów)."
+    },
+    {
+      "question": "Czym grozi gorący klucz?",
+      "options": {
+        "A": "Przeciążeniem jednej partycji",
+        "B": "Zmianą hasła",
+        "C": "Błędem kompilacji",
+        "D": "Utratą TLS"
+      },
+      "correct": "A",
+      "explanation": "Nierówny ruch.",
+      "code": "Wybierz klucz rekordu dla trzech tematów: logowania (reguła na adres), zmiany konta (historia konta), zdarzenia hosta (kolejność procesów)."
+    },
+    {
+      "question": "Kiedy wysyłasz rekord ponownie?",
+      "options": {
+        "A": "Nigdy",
+        "B": "Po usunięciu przyczyny",
+        "C": "Przed odczytem błędu",
+        "D": "Co sekundę"
+      },
+      "correct": "B",
+      "explanation": "DLT nie jest pętlą.",
+      "code": "Zaprojektuj obsługę DLT: co zapisujesz, kto patrzy i kiedy wysyłasz rekord ponownie?"
+    },
+    {
+      "question": "Co może oznaczać wysyp dziwnych rekordów?",
+      "options": {
+        "A": "Mniejszy dysk",
+        "B": "Nową Javę",
+        "C": "Szybszy Internet",
+        "D": "Próbę ominięcia wykrywania"
+      },
+      "correct": "D",
+      "explanation": "Dane wrogie.",
+      "code": "Zaprojektuj obsługę DLT: co zapisujesz, kto patrzy i kiedy wysyłasz rekord ponownie?"
+    },
+    {
+      "question": "Po co toUnsignedLong?",
+      "options": {
+        "A": "Długość bez znaku nie stanie się ujemna",
+        "B": "Zmienia kolejność",
+        "C": "Szyfruje bufor",
+        "D": "Przyspiesza dysk"
+      },
+      "correct": "A",
+      "explanation": "0xFFFFFFFF.",
+      "code": "Napisz w Javie bezpieczny odczyt pakietu: 4 bajty długości (little-endian), potem dane. Limit 256 KiB."
+    },
+    {
+      "question": "Kiedy przydzielasz tablicę?",
+      "options": {
+        "A": "Po zamknięciu pliku",
+        "B": "Przed odczytem",
+        "C": "Po sprawdzeniu długości",
+        "D": "Zawsze 4 GB"
+      },
+      "correct": "C",
+      "explanation": "Ochrona pamięci.",
+      "code": "Napisz w Javie bezpieczny odczyt pakietu: 4 bajty długości (little-endian), potem dane. Limit 256 KiB."
+    },
+    {
+      "question": "Czego nie ma usługa zgloszenia?",
+      "options": {
+        "A": "Odczytu alertów",
+        "B": "Prawa zapisu do tematu alerty",
+        "C": "Własnej grupy",
+        "D": "Zapisu do DLT"
+      },
+      "correct": "B",
+      "explanation": "Najmniejsze prawa.",
+      "code": "Broker alertów ma być bezpieczny. Podaj ACL dla producenta „siem”, usługi „zgloszenia” i analityka."
+    },
+    {
+      "question": "Co chroni dane w drodze?",
+      "options": {
+        "A": "DLT",
+        "B": "ACL",
+        "C": "Offset",
+        "D": "TLS"
+      },
+      "correct": "D",
+      "explanation": "Transport.",
+      "code": "Broker alertów ma być bezpieczny. Podaj ACL dla producenta „siem”, usługi „zgloszenia” i analityka."
+    },
+    {
+      "question": "Ile alertów na sekundę daje jedna partycja?",
+      "options": {
+        "A": "3",
+        "B": "Około 13",
+        "C": "100",
+        "D": "75"
+      },
+      "correct": "B",
+      "explanation": "1000 ms / 75 ms.",
+      "code": "Usługa obsługuje 40 alertów na sekundę, a przychodzi 100. Temat ma 3 partycje, jeden alert zajmuje 75 ms. Co zmieniasz?"
+    },
+    {
+      "question": "Co warto zrobić przed dodaniem partycji?",
+      "options": {
+        "A": "Skrócić czas obsługi",
+        "B": "Usunąć klucze",
+        "C": "Dodać sleep",
+        "D": "Wyłączyć DLT"
+      },
+      "correct": "A",
+      "explanation": "Pamięć wyników.",
+      "code": "Usługa obsługuje 40 alertów na sekundę, a przychodzi 100. Temat ma 3 partycje, jeden alert zajmuje 75 ms. Co zmieniasz?"
+    },
+    {
+      "question": "Co porównujesz oprócz sumy?",
+      "options": {
+        "A": "Czas kompilacji",
+        "B": "Kolor logów",
+        "C": "Liczbę dla każdego źródła",
+        "D": "Rozmiar JAR"
+      },
+      "correct": "C",
+      "explanation": "Dwa błędy mogą się znieść.",
+      "code": "Przenosisz skrypt Pythona do usługi Javy. Jak udowodnisz, że liczy to samo?"
+    },
+    {
+      "question": "Co robi nowa wersja przez tydzień próby?",
+      "options": {
+        "A": "Usuwa skrypt",
+        "B": "Zmienia hasła",
+        "C": "Blokuje adresy",
+        "D": "Liczy bez wysyłania alertów"
+      },
+      "correct": "D",
+      "explanation": "Praca obok siebie.",
+      "code": "Przenosisz skrypt Pythona do usługi Javy. Jak udowodnisz, że liczy to samo?"
+    }
+  ]
 }
