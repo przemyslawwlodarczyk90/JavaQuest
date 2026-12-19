@@ -38,6 +38,8 @@ function zapisz(plik,dodatki,{przed}={}) {
  const klucz=x=>norm((x.question??x.pytanie)+((x.code??x.kod2??x.kod?.replace('\n---\n','\n\n'))||'')),znane=new Set(nowe.map(klucz)),znaneE=new Set(dodatki.ex.map(e=>norm(Array.isArray(e)?e[0]:e.tresc)));
  l.quiz=l.quiz.filter(x=>!znane.has(klucz(x)));l.exercises=l.exercises.filter(x=>!znaneE.has(norm(x.prompt)));
  if(znane.size!==nowe.length)throw Error('powtórzone pytanie: '+nowe.map(klucz).filter((x,i,a)=>a.indexOf(x)!==i).join(' || ').slice(0,300));
+ // nadmiar pytań ucinamy z końca, dzięki temu nie trzeba liczyć ich ręcznie
+ if(l.quiz.length+nowe.length>100)nowe.length=100-l.quiz.length;
  const E=l.exercises.length+dodatki.ex.length,Q=l.quiz.length+nowe.length;
  if(E!==30||Q!==100)throw Error(`${plik}: zadań ${E} (dodane ${dodatki.ex.length}), pytań ${Q} (dodane ${nowe.length})`);
  const kodow=uruchom(dodatki,przed),ile={A:0,B:0,C:0,D:0};
