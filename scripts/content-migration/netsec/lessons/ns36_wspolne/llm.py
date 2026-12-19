@@ -20,11 +20,11 @@ def zapytaj(port, sciezka, dane=None):
         return json.loads(r.read())
 
 
-def start(czat=True, osadzenia=False):
+def start(czat=True, osadzenia=False, dodatkowe=()):
     exe = str(LLM / 'bin' / ('llama-server.exe' if os.name == 'nt' else 'llama-server'))
     P = []
     if czat:
-        P.append((CZAT, ['-m', str(LLM / 'Qwen3-4B-Q4_K_M.gguf'), '-c', '4096', '-ngl', '99', '--jinja']))
+        P.append((CZAT, ['-m', str(LLM / 'Qwen3-4B-Q4_K_M.gguf'), '-c', '4096', '-ngl', '99', '--jinja', *dodatkowe]))
     if osadzenia:
         P.append((OSADZ, ['-m', str(LLM / 'emb.gguf'), '-c', '2048', '-ngl', '0', '--embedding', '--pooling', 'last']))
     for port, a in P:
