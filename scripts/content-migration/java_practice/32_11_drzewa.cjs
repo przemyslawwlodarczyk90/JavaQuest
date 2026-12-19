@@ -30,7 +30,7 @@ d('System.out.println(in(bst(5, 2, 8, 1)));','1 2 5 8','5 2 1 8','1 2 8 5','5 2 
 d('TreeNode k = bst(5, 2, 8, 1);\nSystem.out.println(k.lewe.lewe.wartosc);','1','2','5','NullPointerException','1 < 5 i 1 < 2.'),
 d('TreeNode k = bst(5, 2, 8);\nSystem.out.println(k.prawe.lewe == null);','true','false','null','NullPointerException','8 jest liściem.'),
 d('TreeNode k = bst(1, 2, 3);\nSystem.out.println(k.prawe.prawe.wartosc + " " + (k.lewe == null));','3 true','2 true','3 false','1 false','Posortowane dane tworzą linię w prawo.'),
-d('TreeNode k = bst(5, 5, 5);\nSystem.out.println(in(k));','5','5 5 5','','0','To wstawianie pomija powtórzenia.'),
+d('TreeNode k = bst(5, 5, 5);\nSystem.out.println(in(k));','5','5 5 5','null','0','To wstawianie pomija powtórzenia.'),
 d('TreeNode k = bst(4, 2, 6, 5, 7);\nwhile (k.lewe != null) k = k.lewe;\nSystem.out.println(k.wartosc);','2','4','5','7','Najmniejszy leży skrajnie po lewej.'),
 d('TreeNode k = bst(4, 2, 6, 5, 7);\nint kroki = 0;\nwhile (k.wartosc != 5) { k = 5 < k.wartosc ? k.lewe : k.prawe; kroki++; }\nSystem.out.println(kroki);','2','3','1','5','4 → 6 → 5.'),
 d('TreeNode k = new TreeNode(1, new TreeNode(2), new TreeNode(3));\nTreeNode x = k.lewe; k.lewe = k.prawe; k.prawe = x;\nSystem.out.println(in(k));','3 1 2','2 1 3','1 2 3','3 2 1','Zamieniono dzieci.'),
