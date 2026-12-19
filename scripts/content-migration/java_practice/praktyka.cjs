@@ -21,24 +21,26 @@ cp "$LAB/gitconfig" "$HOME/.gitconfig"
 c(){ local p=\${2:-$1.txt}; printf '%s\n' "\${3:-$1}" >> "$p"; git add "$p"; git commit -qm "$1"; }
 jest(){ [ "$1" = "$2" ] || { echo "jest [$1], miało być [$2]"; exit 1; }; }
 `.replace(/\\\$/g,'$$');
-function uruchomPowloke(dodatki) {
+// docker=true: przygotowanie wykonujemy osobno dla każdej próby (sprząta skrypt uruchamiający)
+function uruchomPowloke(dodatki,docker) {
  const zad=dodatki.ex.filter(e=>e.powloka!==undefined),pyt=dodatki.q.filter(x=>x.powloka!==undefined),n=zad.length+pyt.length;
  if(!n)return 0;
  const d=fs.mkdtempSync(path.join(process.env.LAB_TMP||os.tmpdir(),'prak-')),w=(f,t)=>fs.writeFileSync(path.join(d,f),t);
  const bledy=[];
  try{
   // jednakowe przygotowania wykonujemy raz (katalog b<nr>), a każda próba dostaje własną kopię
-  const baz=[...new Set([...zad,...pyt].map(x=>x.powloka))];
-  w('wspolne.sh',POWLOKA);
+  const baz=docker?['']:[...new Set([...zad,...pyt].map(x=>x.powloka))];
+  w('wspolne.sh',POWLOKA+(docker?'export MSYS_NO_PATHCONV=1 BUILDKIT_PROGRESS=quiet\n':''));
   baz.forEach((b,k)=>w(`p${k}.sh`,`. "$LAB/wspolne.sh"\n${b}\n:\npwd > "$LAB/pwd${k}"`));
-  [...zad,...pyt].forEach((x,i)=>w(`s${i}.sh`,`. "$LAB/wspolne.sh"\n${x.kod}\n`+(x.testy!==undefined?`{ set -e\n${x.testy}\n}\necho WSZYSTKO_OK\n`:'')));
+  [...zad,...pyt].forEach((x,i)=>w(`s${i}.sh`,`. "$LAB/wspolne.sh"\n${docker&&x.powloka?`{\n${x.powloka}\n} >/dev/null 2>&1\n`:''}${x.kod}\n`+(x.testy!==undefined?`{ set -e\n${x.testy}\n}\necho WSZYSTKO_OK\n`:'')));
   w('gitconfig','[user]\n\tname = Ala\n\temail = ala@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[advice]\n\tdetachedHead = false\n[protocol "file"]\n\tallow = always\n');
   w('start.sh',`export LAB="$PWD"
 czekaj(){ while [ $(jobs -rp | wc -l) -ge 6 ]; do wait -n; done; }
 for k in $(seq 0 ${baz.length-1}); do (mkdir b$k g$k; export HOME="$LAB/g$k"; cd b$k; bash "$LAB/p$k.sh" >"$LAB/przyg$k.txt" 2>&1 </dev/null) & czekaj; done; wait
-i=0; for k in ${[...zad,...pyt].map(x=>baz.indexOf(x.powloka)).join(' ')}; do (cp -r b$k r$i; cp -r g$k h$i; export HOME="$LAB/h$i"
+i=0; for k in ${[...zad,...pyt].map(x=>docker?0:baz.indexOf(x.powloka)).join(' ')}; do (cp -r b$k r$i; cp -r g$k h$i; export HOME="$LAB/h$i"
  for f in r$i/*/.git/config r$i/*/.git/worktrees/*/gitdir r$i/*/.git; do [ -f "$f" ] && sed -i "s#/b$k/#/r$i/#" "$f"; done
- g=$(cat pwd$k); cd "r$i\${g#"$LAB/b$k"}"; [ -f .git/index ] && git update-index -q --refresh >/dev/null 2>&1; bash "$LAB/s$i.sh" >"$LAB/w$i.txt" 2>&1 </dev/null) & i=$((i+1)); czekaj; done; wait\n`);
+ g=$(cat pwd$k); cd "r$i\${g#"$LAB/b$k"}"; [ -f .git/index ] && git update-index -q --refresh >/dev/null 2>&1; bash "$LAB/s$i.sh" >"$LAB/w$i.txt" 2>&1 </dev/null) & i=$((i+1)); czekaj; done; wait
+`);
   execFileSync(process.env.BASH_EXE||'C:/Program Files/Git/bin/bash.exe',['start.sh'],{cwd:d,stdio:'pipe',timeout:280000});
   [...zad,...pyt].forEach((x,i)=>{
    const t=fs.readFileSync(path.join(d,`w${i}.txt`),'utf8').replace(/\r/g,'').trim();
@@ -70,7 +72,7 @@ function uruchom(dodatki,przed) {
  }finally{fs.rmSync(d,{recursive:true,force:true});}
  return ex.length+q.length;
 }
-function zapisz(plik,dodatki,{przed}={}) {
+function zapisz(plik,dodatki,{przed,docker}={}) {
  const p=BAZA+plik,l=JSON.parse(fs.readFileSync(p,'utf8')),norm=s=>s.toLowerCase().replace(/\s+/g,' ').trim();
  const nowe=dodatki.q.map(x=>Array.isArray(x)?{pytanie:x[0],wynik:String(x[1]),zle:x.slice(2,5).map(String),e:x[5],kod2:x[6]}:x);
  // ponowne uruchomienie: odetnij pozycje dodane przez ten generator
@@ -80,7 +82,7 @@ function zapisz(plik,dodatki,{przed}={}) {
  // nadmiar pytań ucinamy z końca, dzięki temu nie trzeba liczyć ich ręcznie
  if(l.quiz.length+nowe.length>100)nowe.length=100-l.quiz.length;
  const E=l.exercises.length+dodatki.ex.length,Q=l.quiz.length+nowe.length;
- const kodow=uruchom(dodatki,przed)+uruchomPowloke(dodatki),ile={A:0,B:0,C:0,D:0};
+ const kodow=uruchom(dodatki,przed)+uruchomPowloke(dodatki,docker),ile={A:0,B:0,C:0,D:0};
  if(E!==30||Q!==100)throw Error(`${plik}: zadań ${E} (dodane ${dodatki.ex.length}), pytań ${Q} (dodane ${nowe.length})`);
  l.quiz.forEach(x=>ile[x.correct]++);
  let s=[...plik].reduce((a,c)=>(a*31+c.charCodeAt(0))%2147483647,7);const los=()=>(s=s*48271%2147483647)/2147483647;
