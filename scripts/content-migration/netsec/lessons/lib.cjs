@@ -2,6 +2,7 @@
 // Lekcja: 14 blokow teorii, 30 zadan, 100 pytan; ilustracje SVG w frontend/public/lesson-assets/netsec/.
 const fs = require('fs');
 const path = require('path');
+const { ulepsz } = require('./quiz_quality.cjs');
 
 const LET = ['A', 'B', 'C', 'D'];
 
@@ -48,6 +49,7 @@ function writeLesson(out, theory, exercises, quiz) {
     if (b.code === undefined) b.code = null;
     if (b.image && !b.imageAlt) throw new Error('brak imageAlt: ' + b.image);
   }
+  ulepsz({ theory, exercises, quiz });
   const counts = {}; quiz.forEach((x) => { counts[x.correct] = (counts[x.correct] || 0) + 1; });
   fs.writeFileSync(out, JSON.stringify({ theory, exercises, quiz }, null, 2) + '\n');
   console.log('theory', theory.length, 'exercises', exercises.length, 'quiz', quiz.length, 'odpowiedzi', JSON.stringify(counts));

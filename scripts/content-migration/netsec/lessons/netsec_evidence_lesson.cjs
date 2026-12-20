@@ -1,6 +1,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {quizBuilder,exerciseBuilder,writeLesson,C,svg,text,box,line,writeSvgs}=require('./lib.cjs');
+const {ulepsz}=require('./quiz_quality.cjs');
 function drawDiagrams(theory,prefix,diagrams) {
  const images={};
  for(const [index,title,panels,note] of diagrams){
@@ -43,6 +44,7 @@ function makeLesson({out,prefix,seed,theory,cases,facts,drills,diagrams}) {
  const images=drawDiagrams(theory,prefix,diagrams);
  const previous=JSON.parse(fs.readFileSync(out,'utf8'));
  const next={theory,exercises,quiz};
+ ulepsz(next);
  if(Object.values(previous).some(x=>x.length)&&JSON.stringify(previous)!==JSON.stringify(next))throw Error('Refusing to overwrite different lesson: '+out);
  writeLesson(out,theory,exercises,quiz);
  writeSvgs('frontend/public/lesson-assets/netsec',images);
