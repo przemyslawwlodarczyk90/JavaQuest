@@ -61,7 +61,7 @@ const facts=[
 ['Co zdradza baner SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10?','Wersję OpenSSH i dystrybucję systemu','Hasło','Klucz hosta','Nic','Rozpoznanie.'],
 ['Czym jest JA4?','Odciskiem klienta TLS z parametrów ClientHello','Wersją TLS','Algorytmem szyfru','Formatem pcap','Następca JA3.'],
 ['Co ukrywa ECH?','SNI i inne pola ClientHello','Adres IP serwera','Rozmiar pakietów','Port','Encrypted Client Hello.'],
-['Dlaczego sumy kontrolne bywają „błędne” w przechwyceniu na nadawcy?','Checksum offload — kartę liczy sumę po przechwyceniu','Atak','Błąd TCP','Uszkodzony kabel','Artefakt.'],
+['Dlaczego sumy kontrolne bywają „błędne” w przechwyceniu na nadawcy?','Checksum offload — karta liczy sumę po przechwyceniu','Atak','Błąd TCP','Uszkodzony kabel','Artefakt.'],
 ['Co zrobić z poświadczeniami znalezionymi w jawnym ruchu?','Uznać za ujawnione i zrotować','Nic','Zaszyfrować zrzut i zapomnieć','Zmienić port','Rotacja.'],
 ['Którego filtra Wiresharka użyć do haseł FTP?','ftp.request.command == "PASS"','tcp.port == 22','tls.handshake','dns.qry.name','Filtr wyświetlania.'],
 ['Jaki bezpieczny zamiennik zaproponowano dla Redisa bez hasła?','TLS, ACL/requirepass i dostęp tylko z sieci wewnętrznej','Port 6380 bez zmian','Telnet','FTP','Laboratorium.'],
