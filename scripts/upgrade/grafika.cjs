@@ -1,0 +1,89 @@
+// Wzorce grafik do wyjasnien i teorii we wszystkich torach. Kolory i czcionki jak w torze Sieci (lib.cjs).
+// Kazda funkcja zwraca gotowy SVG. Szerokosc 900, tekst nie mniejszy niz 13, sens nie zalezy od samego koloru.
+const { C, svg, text, box, line } = require('../content-migration/netsec/lessons/lib.cjs');
+const W = 900;
+const TONES = { net: [C.net, C.netFill], host: [C.host, C.hostFill], ok: [C.ok, C.okFill], no: [C.no, C.noFill], vio: [C.vio, C.vioFill], brak: [C.line, C.card] };
+const tone = (t) => TONES[t || 'brak'] || (() => { throw Error('Nieznany kolor: ' + t); })();
+const head = (s) => text(30, 36, s, { size: 19, bold: true });
+const foot = (h, s) => text(30, h - 18, s, { size: 15, bold: true });
+// Napis, ktory nie miesci sie w polu, jest bledem autora, a nie czyms do przyciecia.
+const fit = (s, width, size, mono) => {
+  if (String(s).length * size * (mono ? 0.6 : 0.56) > width) throw Error(`Za długi napis (${width} px): ${s}`);
+  return s;
+};
+
+// Zakres wartosci i punkty na nim: podsieci, indeksy tablicy, przedzialy.
+// parts: [{ label, sub, tone }], marks: [{ part, at: 0..1, label, tone }]
+function skala({ title, alt, parts, marks = [], note }) {
+  const H = 270, w = (W - 60) / parts.length;
+  let b = head(title);
+  parts.forEach((p, i) => {
+    const [col, fill] = tone(p.tone), x = 30 + i * w;
+    b += box(x, 112, w - 4, 70, fill, col, 6)
+      + text(x + w / 2, 142, fit(p.label, w - 16, 15, true), { anchor: 'middle', size: 15, bold: true, mono: true })
+      + text(x + w / 2, 166, fit(p.sub || '', w - 16, 13), { anchor: 'middle', size: 13, fill: C.muted });
+  });
+  for (const m of marks) {
+    const x = 30 + (m.part + m.at) * w, [col] = tone(m.tone);
+    const anchor = x < 150 ? 'start' : x > W - 150 ? 'end' : 'middle';
+    b += text(x, 80, m.label, { anchor, size: 14, bold: true, fill: col }) + line(x, 88, x, 110, { color: col, arrow: true });
+  }
+  return svg(W, H, alt, b + foot(H, note));
+}
+
+// Kroki w czasie dla kilku uczestnikow: watki, klient i serwer, transakcje.
+// steps: [{ who: indeks, text, tone }]; kazdy krok to osobna kolumna.
+function osCzasu({ title, alt, actors, steps, note }) {
+  const H = 110 + actors.length * 74 + 40, x0 = 150, w = (W - x0 - 30) / steps.length;
+  let b = head(title);
+  actors.forEach((a, r) => {
+    const y = 70 + r * 74;
+    b += text(30, y + 32, a, { size: 15, bold: true }) + line(x0, y + 27, W - 30, y + 27, { color: C.line });
+  });
+  steps.forEach((s, i) => {
+    const [col, fill] = tone(s.tone), y = 70 + s.who * 74, x = x0 + i * w;
+    b += box(x + 3, y, w - 6, 54, fill, col, 8)
+      + text(x + 12, y + 20, String(i + 1), { size: 13, bold: true, fill: col })
+      + text(x + w / 2, y + 38, fit(s.text, w - 12, 13, true), { anchor: 'middle', size: 13, mono: true, bold: true });
+  });
+  return svg(W, H, alt, b + foot(H, note));
+}
+
+// Zmienne po lewej, obiekty na stercie po prawej, strzalki referencji.
+// vars: [{ name, to: indeks obiektu }], objects: [{ name, lines: [..], tone, to: indeks }]
+function pamiec({ title, alt, vars, objects, note }) {
+  const cols = Math.max(...objects.map((o) => o.col || 0)) + 1;
+  const place = objects.map((o) => ({ x: 270 + (o.col || 0) * (600 / cols), y: 76 + (o.row || 0) * 100, w: 600 / cols - 70, h: 78 }));
+  const H = Math.max(...place.map((p) => p.y + p.h)) + 62;
+  let b = head(title) + text(30, 66, 'zmienne', { size: 13, fill: C.muted }) + text(270, 66, 'obiekty na stercie', { size: 13, fill: C.muted });
+  const target = (i, fromY) => { const p = place[i], mid = p.y + p.h / 2; return [p.x - 3, mid + Math.max(-20, Math.min(20, (fromY - mid) / 4))]; };
+  vars.forEach((v) => {
+    const y = place[v.to].y + 20;
+    b += box(30, y, 130, 38, C.card, C.ink, 6) + text(95, y + 25, fit(v.name, 122, 15, true), { anchor: 'middle', size: 15, bold: true, mono: true });
+    b += line(162, y + 19, ...target(v.to, y + 19), { arrow: true });
+  });
+  objects.forEach((o, i) => {
+    const p = place[i], [col, fill] = tone(o.tone);
+    b += box(p.x, p.y, p.w, p.h, fill, col, 8) + text(p.x + 12, p.y + 24, fit(o.name, p.w - 20, 14, true), { size: 14, bold: true, mono: true, fill: col });
+    o.lines.forEach((l, k) => { b += text(p.x + 12, p.y + 46 + k * 20, fit(l, p.w - 20, 14, true), { size: 14, mono: true }); });
+    if (o.to !== undefined) { const y = p.y + p.h / 2; b += line(p.x + p.w + 2, y, ...target(o.to, y), { arrow: true }); }
+  });
+  return svg(W, H, alt, b + foot(H, note));
+}
+
+// Zapis rozlozony na czesci: prawa pliku, polecenie, maska, wyrazenie regularne.
+// parts: [{ code, name, desc, tone }]
+function rozbior({ title, alt, parts, note }) {
+  const H = 250, w = (W - 60) / parts.length;
+  let b = head(title);
+  parts.forEach((p, i) => {
+    const [col, fill] = tone(p.tone), x = 30 + i * w, m = x + w / 2 - 4;
+    b += box(x, 62, w - 8, 56, fill, col, 8) + text(m, 98, fit(p.code, w - 16, 24, true), { anchor: 'middle', size: 24, bold: true, mono: true })
+      + line(m, 120, m, 138, { color: col })
+      + text(m, 160, fit(p.name, w - 12, 15), { anchor: 'middle', size: 15, bold: true, fill: col })
+      + text(m, 182, fit(p.desc, w - 12, 14), { anchor: 'middle', size: 14 });
+  });
+  return svg(W, H, alt, b + foot(H, note));
+}
+
+module.exports = { skala, osCzasu, pamiec, rozbior };
