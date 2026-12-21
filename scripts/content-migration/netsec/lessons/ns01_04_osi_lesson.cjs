@@ -152,7 +152,7 @@ W Javie: -Djavax.net.debug=ssl:handshake (L6), logi HttpClient (jdk.httpclient.H
 - **L2** — 802.1X i NAC, port security, DHCP snooping, Dynamic ARP Inspection, osobne VLAN-y. Ataki: ARP spoofing, MAC flooding, VLAN hopping, rogue DHCP.
 - **L3** — ACL, uRPF przeciw podszywaniu adresów, segmentacja, filtrowanie ICMP z głową, RPKI. Ataki: IP spoofing, ICMP flood, przejęcie tras.
 - **L4** — firewall stanowy, SYN cookies, limity połączeń, ochrona DDoS. Ataki: SYN flood, skanowanie portów.
-- **L5–6** — TLS 1.3, HSTS, poprawna walidacja certyfikatów, ochrona tokenów i sesji. Ataki: downgrade, SSL stripping, przejęcie sesji.
+- **L5–6** — TLS 1.3, poprawna walidacja certyfikatów, ochrona tokenów i sesji, a do wymuszenia TLS także HSTS (sam jest nagłówkiem HTTP, czyli L7). Ataki: downgrade, SSL stripping, przejęcie sesji.
 - **L7** — walidacja wejścia, autoryzacja, WAF, rate limiting, MFA, logowanie zdarzeń bezpieczeństwa. Ataki: wstrzyknięcia, XSS, BOLA, credential stuffing.
 
 Dla developera Javy najważniejsze są warstwy 5–7 — to twój kod. Dla analityka SOC wszystkie: alert z IDS (L3/L4), log WAF (L7) i log uwierzytelnienia (L7) to fragmenty tej samej historii ataku.` },
@@ -287,7 +287,7 @@ const sym = [
 for (const [s, n, why] of sym) add(`Komunikat lub objaw „${s}” wskazuje najpierw na warstwę:`, L(n), others(n), `${L(n)}: ${why}.`);
 const atk = [['ARP spoofing', 2], ['MAC flooding', 2], ['VLAN hopping', 2], ['SYN flood', 4], ['skanowanie portów TCP', 4], ['IP spoofing', 3], ['SQL injection', 7], ['cross-site scripting (XSS)', 7], ['SSL stripping', 6], ['podsłuch przez podpięcie się do kabla', 1]];
 for (const [a, n] of atk) add(`Na którą warstwę OSI jest wymierzony atak: ${a}?`, L(n), others(n), `${a}: ${L(n)}.`);
-const ctl = [['Dynamic ARP Inspection', 2], ['802.1X na portach przełącznika', 2], ['lista ACL filtrująca po adresach IP', 3], ['SYN cookies', 4], ['HSTS', 6], ['Web Application Firewall', 7], ['zamknięta szafa rack i wyłączone nieużywane gniazda', 1]];
+const ctl = [['Dynamic ARP Inspection', 2], ['802.1X na portach przełącznika', 2], ['lista ACL filtrująca po adresach IP', 3], ['SYN cookies', 4], ['HSTS', 7], ['Web Application Firewall', 7], ['zamknięta szafa rack i wyłączone nieużywane gniazda', 1]];
 for (const [c, n] of ctl) add(`Na której warstwie działa zabezpieczenie: ${c}?`, L(n), others(n), `${c}: ${L(n)}.`);
 const tools = [['ethtool eth0', 1], ['ip neigh', 2], ['ip route get 10.0.0.5', 3], ['nc -zv host 5432', 4], ['openssl s_client -connect host:443', 6], ['curl -v https://host/health', 7]];
 for (const [t, n] of tools) add(`Którą warstwę sprawdza przede wszystkim polecenie „${t}”?`, L(n), others(n), `${t} — ${L(n)}.`);
