@@ -263,7 +263,7 @@ for (const ip of ['10.20.30.40', '172.31.0.1', '192.168.100.7', '224.0.0.251', '
   const k = ipClass(ip); const row = CLASSES.find((c) => c[0] === k);
   ex(`Do której historycznej klasy należy adres ${ip} i jaką maskę domyślną przypisałby mu system klasowy? Czy dziś ta maska obowiązuje?`,
     'Pierwszy oktet: 0–127 A, 128–191 B, 192–223 C, 224–239 D, 240–255 E.',
-    `Klasa ${k} (pierwszy oktet ${ip.split('.')[0]}, zakres ${row[2]}), maska klasowa ${row[3]}${k === 'D' ? ' — to adres multicast' : k === 'E' ? ' — zakres zarezerwowany' : ''}. Dziś maska jest podawana jawnie (CIDR) i nie wynika z klasy${ip.startsWith('127') ? '; 127.0.0.0/8 to pętla zwrotna' : ''}.`);
+    `Klasa ${k} (pierwszy oktet ${ip.split('.')[0]}, zakres ${row[2]}), ${row[3] === '—' ? 'bez maski klasowej' : `maska klasowa ${row[3]}`}${k === 'D' ? ' — to adres multicast' : k === 'E' ? ' — zakres zarezerwowany' : ''}. Dziś maska jest podawana jawnie (CIDR) i nie wynika z klasy${ip.startsWith('127') ? '; 127.0.0.0/8 to pętla zwrotna' : ''}.`);
 }
 const more = [
   ['Przechwyć tcpdumpem jeden pakiet HTTPS ze swojego komputera (tcpdump -ni any -c1 -XX "tcp port 443"), zdekoduj ręcznie nagłówek IP z hexdumpu, a potem porównaj z dekodowaniem Wiresharka.', 'Pamiętaj o nagłówku Ethernet/SLL przed IP.', 'Na interfejsie fizycznym IP zaczyna się po 14 B Ethernetu (EtherType 0x0800); na „any” — po 16 B nagłówka Linux cooked (SLL). Dekodujesz: 45 → IPv4/20 B, długość, ID, DF zwykle ustawione dla TCP, TTL 64 (Linux) lub 128 (Windows), protokół 6, adresy. Suma kontrolna wychodzącego pakietu może być „incorrect” przez offload — to normalne.'],
