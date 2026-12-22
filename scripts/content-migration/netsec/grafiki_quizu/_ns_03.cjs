@@ -229,4 +229,120 @@ module.exports = {
       rows: [{ name: 'klient A: 100.64.1.7', desc: 'serwer widzi 203.0.113.5, port 40001', tag: 'ten sam adres', tone: 'net' }, { name: 'klient B: 100.64.9.3', desc: 'serwer widzi 203.0.113.5, port 40002', tag: 'ten sam adres', tone: 'host' }, { name: 'sam adres w logu', desc: 'pasuje do setek osób', tag: 'za mało', tone: 'no' }, { name: 'adres, port i czas', desc: 'operator wskaże jednego klienta', tag: 'wystarczy', tone: 'ok' }],
       note: 'Blokada adresu zatrzyma wszystkich. Limituj raczej konto.' }] },
   ],
+  '07': [
+    { plik: 'router', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], svg: ['warstwy', {
+      title: 'Która trasa z tablicy routera?',
+      alt: 'Każda trasa obejmuje pewien zakres adresów; gdy pasuje kilka, wygrywa ta z najdłuższym prefiksem.',
+      rows: [{ name: '10.20.30.128/25', desc: '10.20.30.128 – 10.20.30.255', tag: 'eth4', tone: 'ok' }, { name: '10.20.30.0/24', desc: 'reszta 10.20.30.x: od 0 do 127', tag: 'eth3', tone: 'net' }, { name: '10.20.0.0/16', desc: 'reszta 10.20.x.x', tag: 'eth2', tone: 'host' }, { name: '10.0.0.0/8', desc: 'reszta 10.x.x.x', tag: 'eth1', tone: 'vio' }, { name: '192.168.50.0/24', desc: 'dwie trasy: wygrywa metryka 10, nie 30', tag: 'eth5', tone: 'ok' }, { name: '192.168.0.0/16', desc: 'reszta 192.168.x.x', tag: 'eth1', tone: 'host' }, { name: 'default (/0)', desc: 'wszystko inne, np. 11.0.0.1', tag: 'wan0', tone: 'brak' }],
+      note: 'Sprawdzaj od najdłuższego prefiksu do najkrótszego.' }] },
+    { plik: 'laptop', pytania: [13, 14, 15, 16, 17, 18, 19, 20], svg: ['warstwy', {
+      title: 'Laptop z Dockerem i VPN',
+      alt: 'Trasa VPN 172.16.0.0/12 jest szersza niż sieci Dockera /16, więc im nie przeszkadza.',
+      rows: [{ name: '10.8.0.0/24', desc: 'brama i klienci VPN, bez „via”', tag: 'tun0', tone: 'ok' }, { name: '192.168.1.0/24', desc: 'sieć domowa', tag: 'wlan0', tone: 'net' }, { name: '172.17.0.0/16', desc: 'domyślna sieć Dockera', tag: 'docker0', tone: 'host' }, { name: '172.18.0.0/16', desc: 'sieć z Compose', tag: 'br-3f1c', tone: 'host' }, { name: '172.16.0.0/12', desc: 'firma: reszta 172.16 – 172.31', tag: 'tun0', tone: 'ok' }, { name: '10.0.0.0/8', desc: 'firma: reszta 10.x', tag: 'tun0', tone: 'ok' }, { name: 'default (/0)', desc: 'Internet, także 192.168.2.x', tag: 'wlan0', tone: 'brak' }],
+      note: 'Sprawdzaj od góry. Pierwsza trasa, w której jest adres, wygrywa.' }] },
+    { plik: 'konflikt', pytania: [21, 22, 23, 24, 25, 26, 57, 58, 59], svg: ['warstwy', {
+      title: 'VPN zabiera połowę sieci Dockera',
+      alt: 'Trasa VPN /17 jest dłuższa niż /16 Dockera, więc adresy 172.18.0.0–172.18.127.255 trafiają do tunelu.',
+      rows: [{ name: '172.18.0.0/17', desc: '172.18.0.0 – 172.18.127.255', tag: 'tunel VPN', tone: 'no' }, { name: '172.18.0.0/16', desc: 'zostaje 172.18.128.0 – 172.18.255.255', tag: 'Docker', tone: 'host' }, { name: '172.17.0.0/16', desc: 'bez konfliktu', tag: 'Docker', tone: 'host' }, { name: '0.0.0.0/1', desc: 'reszta adresów 0 – 127', tag: 'tunel VPN', tone: 'vio' }, { name: '128.0.0.0/1', desc: 'reszta adresów 128 – 255', tag: 'tunel VPN', tone: 'vio' }, { name: 'default (/0)', desc: 'nieużywana, bo /1 jest dłuższe', tag: 'wlan0', tone: 'brak' }],
+      note: 'Trwała naprawa: inne adresy dla Dockera, a nie inna metryka.' }] },
+    { plik: 'przyklad', pytania: [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42], svg: ['warstwy', {
+      title: 'Trasy jedna w drugiej',
+      alt: 'Im dłuższy prefiks, tym mniejszy zakres; wygrywa najmniejszy zakres, w którym mieści się adres.',
+      rows: [{ name: '10.75.168.0/23', desc: '168.0 – 169.255, metryka 900', tag: 'sprawdź 1.', tone: 'ok' }, { name: '10.75.168.0/21', desc: '168.0 – 175.255, metryka 500', tag: 'sprawdź 2.', tone: 'net' }, { name: '10.75.160.0/19', desc: '160.0 – 191.255, metryka 10', tag: 'sprawdź 3.', tone: 'host' }, { name: 'default (/0)', desc: 'każdy adres', tag: 'na końcu', tone: 'brak' }],
+      note: '10.75.168.1 → /23, 10.75.175.9 → /21, 10.75.190.1 → /19, 10.76.0.5 → default.' }] },
+    { plik: 'kolejnosc', pytania: [43, 44, 45, 48, 88, 91, 92, 95], svg: ['przeplyw', {
+      title: 'Co po kolei decyduje o trasie?',
+      alt: 'Najpierw liczy się najdłuższy prefiks, metryka rozstrzyga tylko remis, a przy pełnym remisie ruch dzieli się na kilka tras.',
+      steps: [{ code: '1. pasuje?', lines: ['adres mieści się', 'w prefiksie'], tone: 'brak' }, { code: '2. prefiks', lines: ['najdłuższy', 'wygrywa'], tone: 'ok' }, { code: '3. metryka', lines: ['tylko przy remisie,', 'niższa wygrywa'], tone: 'net' }, { code: '4. ECMP', lines: ['pełny remis:', 'podział ruchu'], tone: 'vio' }],
+      note: '/24 z metryką 1000 wygra z /16 z metryką 1.' }] },
+    { plik: 'wpis', pytania: [46, 49, 50, 51, 52, 72, 86], svg: ['warstwy', {
+      title: 'Jak czytać wpis z ip route?',
+      alt: 'Najważniejsze jest via: gdy jest, host pyta przez ARP o bramę, a gdy go nie ma, pyta o sam cel.',
+      rows: [{ name: 'via 10.8.0.1', desc: 'idź przez bramę; ARP pyta o bramę', tag: 'brama', tone: 'net' }, { name: 'brak via, scope link', desc: 'sieć tuż za kartą; ARP pyta o cel', tag: 'bez bramy', tone: 'ok' }, { name: 'proto kernel', desc: 'jądro dodało ją po nadaniu adresu', tag: 'skąd', tone: 'brak' }, { name: 'src 172.17.0.1', desc: 'ten adres będzie nadawcą', tag: 'nadawca', tone: 'vio' }, { name: 'linkdown', desc: 'karta nie ma teraz łącza', tag: 'uwaga', tone: 'no' }],
+      note: 'Jeden konkretny cel sprawdzisz przez ip route get.' }] },
+    { plik: 'split-full', pytania: [53, 54, 55, 56, 85, 87], svg: ['warstwy', {
+      title: 'Split tunnel czy full tunnel?',
+      alt: 'W split tunnel tunelem idzie tylko ruch do firmy, a w full tunnel dwie trasy /1 przejmują cały Internet.',
+      rows: [{ name: 'Split: 10.0.0.0/8', desc: 'tylko sieci firmy', tag: 'tunel', tone: 'ok' }, { name: 'Split: default', desc: 'Internet zwykłą drogą, bez filtrów firmy', tag: 'Wi-Fi', tone: 'host' }, { name: 'Full: dwie trasy /1', desc: 'cały IPv4, stara default zostaje', tag: 'tunel', tone: 'ok' }, { name: 'Full: serwer VPN /32', desc: 'sam tunel musi iść poza tunelem', tag: 'Wi-Fi', tone: 'net' }, { name: 'IPv6 bez trasy VPN', desc: 'wyciek poza tunel', tag: 'Wi-Fi', tone: 'no' }],
+      note: 'Trasy /1 bez firmowego VPN to sygnał alarmowy.' }] },
+    { plik: 'tabele', pytania: [60, 61, 62, 93, 94], svg: ['przeplyw', {
+      title: 'Najpierw reguła, potem tabela',
+      alt: 'Reguły ip rule wskazują tabelę, więc samo ip route, które pokazuje tylko main, może nie mówić całej prawdy.',
+      steps: [{ code: 'ip rule', lines: ['która tabela', 'dla pakietu?'], tone: 'net' }, { code: 'local', lines: ['własne adresy', 'hosta'], tone: 'brak' }, { code: '51820', lines: ['tabela VPN:', 'trasa przez wg0'], tone: 'ok' }, { code: 'main', lines: ['tylko tu zagląda', 'samo ip route'], tone: 'host' }],
+      note: 'Wszystko pokaże ip route show table all.' }] },
+    { plik: 'objawy', pytania: [47, 65, 75, 81, 82, 97, 98], svg: ['warstwy', {
+      title: 'Komunikat mówi, gdzie szukać',
+      alt: 'Natychmiastowy błąd oznacza brak trasy, a błąd po kilku sekundach oznacza, że następny skok nie odpowiada na ARP.',
+      rows: [{ name: 'Network unreachable', desc: 'od razu: żadna trasa nie pasuje', tag: 'brak trasy', tone: 'no' }, { name: 'Host Unreachable', desc: 'po chwili: trasa jest, sąsiad milczy', tag: 'brak ARP', tone: 'host' }, { name: 'invalid gateway', desc: 'brama poza siecią karty', tag: 'zły adres', tone: 'vio' }, { name: 'File exists', desc: 'taka trasa już jest: użyj replace', tag: 'powtórka', tone: 'net' }, { name: 'tylko z włączonym VPN', desc: 'porównaj ip route get z VPN i bez', tag: 'trasy VPN', tone: 'host' }],
+      note: 'W Windows zamiast ip route get użyj Find-NetRoute.' }] },
+    { plik: 'powrot', pytania: [66, 67], svg: ['osCzasu', {
+      title: 'Odpowiedź sama szuka drogi',
+      alt: 'Pytanie i odpowiedź mają osobne decyzje o trasie, więc odpowiedź może wyjść inną kartą i zostać odrzucona.',
+      actors: ['Klient', 'Serwer: eth1', 'Serwer: eth0'],
+      steps: [{ who: 0, text: 'wysyła pytanie', tone: 'net' }, { who: 1, text: 'odbiera je', tone: 'ok' }, { who: 2, text: 'odpowiada tędy', tone: 'no' }],
+      note: 'Naprawa: ip rule add from <adres eth1> table <n>.' }] },
+    { plik: 'ecmp', pytania: [63, 64, 76], svg: ['warstwy', {
+      title: 'ECMP dzieli połączenia, nie pakiety',
+      alt: 'Pakiety jednego połączenia idą jedną drogą, a różne połączenia mogą iść różnymi drogami.',
+      rows: [{ name: 'połączenie A', desc: 'wszystkie pakiety', tag: 'droga 1', tone: 'net' }, { name: 'połączenie B', desc: 'wszystkie pakiety', tag: 'droga 2', tone: 'ok' }, { name: 'połączenie C', desc: 'skrót wypadł jak dla A', tag: 'droga 1', tone: 'net' }, { name: 'zmiana liczby dróg', desc: 'część połączeń przeskakuje', tag: 'ryzyko', tone: 'no' }],
+      note: 'Dwa łącza do Internetu mają różne adresy, więc przeskok zrywa sesję.' }] },
+    { plik: 'vpc', pytania: [70, 71, 89, 90], svg: ['warstwy', {
+      title: 'O podsieci w AWS decyduje jej tablica',
+      alt: 'Podsieć jest publiczna, gdy trasa domyślna prowadzi do Internet Gateway, a prywatna, gdy do NAT Gateway albo jej nie ma.',
+      rows: [{ name: 'CIDR sieci VPC', desc: 'ruch wewnątrz, zawsze obecna', tag: 'local', tone: 'net' }, { name: '0.0.0.0/0 → IGW', desc: 'ruch w obie strony', tag: 'publiczna', tone: 'host' }, { name: '0.0.0.0/0 → NAT', desc: 'tylko połączenia na zewnątrz', tag: 'prywatna', tone: 'ok' }, { name: 'adresy S3 → endpoint', desc: 'bez Internetu i bez NAT', tag: 'prywatna', tone: 'ok' }],
+      note: 'Tu też wygrywa najdłuższy prefiks.' }] },
+  ],
+  '08': [
+    { plik: 'dystans', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 46, 47, 52, 53], svg: ['warstwy', {
+      title: 'Komu router ufa bardziej?',
+      alt: 'Im niższy dystans administracyjny, tym większe zaufanie do źródła trasy.',
+      rows: [{ name: 'connected', desc: 'sieć na własnej karcie', tag: '0', tone: 'ok' }, { name: 'static', desc: 'wpis administratora', tag: '1', tone: 'ok' }, { name: 'eBGP', desc: 'od innej firmy, np. operatora', tag: '20', tone: 'net' }, { name: 'EIGRP własny', desc: 'trasa zewnętrzna EIGRP ma 170', tag: '90', tone: 'net' }, { name: 'OSPF', desc: 'IS-IS tuż za nim: 115', tag: '110', tone: 'host' }, { name: 'RIP', desc: 'zna tylko liczbę routerów', tag: '120', tone: 'host' }, { name: 'iBGP', desc: 'BGP wewnątrz firmy', tag: '200', tone: 'vio' }, { name: 'nieosiągalna', desc: 'nigdy nieużywana', tag: '255', tone: 'no' }],
+      note: 'Metryki porównuje się tylko w obrębie jednego protokołu.' }] },
+    { plik: 'kolejnosc', pytania: [45, 94], svg: ['przeplyw', {
+      title: 'Prefiks, dystans, metryka',
+      alt: 'Dystans porównuje się tylko dla tej samej sieci, więc /24 z OSPF wygrywa z /16 wpisanym ręcznie.',
+      steps: [{ code: '10.9.5.7', lines: ['cel', 'pakietu'], tone: 'brak' }, { code: '1. prefiks', lines: ['/24 wygrywa', 'z /16'], tone: 'ok' }, { code: '2. dystans', lines: ['ta sama sieć,', 'różne źródła'], tone: 'net' }, { code: '3. metryka', lines: ['ta sama sieć,', 'jeden protokół'], tone: 'vio' }],
+      note: 'Tu wybór kończy się na kroku 1, więc AD nie ma znaczenia.' }] },
+    { plik: 'zapas', pytania: [31, 32, 33, 34, 35, 36, 37, 38, 48, 54, 61, 95, 100], svg: ['warstwy', {
+      title: 'Jaki dystans dla trasy zapasowej?',
+      alt: 'Zapasowy statyk musi mieć dystans większy niż trasa główna, bo inaczej wygra z nią albo będzie działał razem z nią.',
+      rows: [{ name: 'mniejszy niż główna', desc: 'zapas wygrywa zawsze, np. drogie LTE', tag: 'źle', tone: 'no' }, { name: 'taki sam', desc: 'obie działają naraz (dwa statyki)', tag: 'podział ruchu', tone: 'host' }, { name: 'większy', desc: 'czeka, aż główna zniknie', tag: 'dobrze', tone: 'ok' }, { name: '255', desc: 'nie wejdzie nigdy', tag: 'źle', tone: 'no' }, { name: 'Linux', desc: 'zamiast dystansu wyższa metryka', tag: 'to samo', tone: 'net' }],
+      note: 'Dla static 2+, eBGP 21+, EIGRP 91+, OSPF 111+, RIP 121+, iBGP 201+.' }] },
+    { plik: 'awaria', pytania: [39, 40, 41, 42, 43, 44], svg: ['warstwy', {
+      title: 'Kto wchodzi po awarii?',
+      alt: 'Po awarii interfejsu odpadają jego trasy i wygrywa następne źródło w kolejności dystansu.',
+      rows: [{ name: '10.50.0.0/16', desc: 'static (1) przez Gi0/2, potem OSPF (110) przez Gi0/1', tag: '2 źródła', tone: 'net' }, { name: '10.60.0.0/16', desc: 'OSPF (110) przez Gi0/1, potem static (130) przez Gi0/2', tag: '2 źródła', tone: 'ok' }, { name: '0.0.0.0/0', desc: 'eBGP (20) przez Gi0/0, potem static (210) przez Gi0/3', tag: '2 źródła', tone: 'vio' }, { name: '10.70.0.0/16', desc: 'RIP (120) przez Gi0/4, potem iBGP (200) przez Gi0/5', tag: '2 źródła', tone: 'host' }, { name: 'padły oba interfejsy', desc: 'nie ma już kandydata', tag: 'brak trasy', tone: 'no' }],
+      note: 'W zapisie [110/20] pierwsza liczba to dystans, druga to metryka.' }] },
+    { plik: 'za-sasiadem', pytania: [49, 50, 51, 96], svg: ['przeplyw', {
+      title: 'Statyk nie widzi awarii za sąsiadem',
+      alt: 'Łącze do sąsiada działa, więc trasa zostaje, choć pakiety giną dalej; wykryje to dopiero sonda IP SLA.',
+      steps: [{ code: 'Twój router', lines: ['łącze sprawne,', 'trasa zostaje'], tone: 'net' }, { code: 'sąsiad', lines: ['odbiera pakiety,', 'sam działa'], tone: 'ok' }, { code: 'awaria', lines: ['tu pakiety', 'przepadają'], tone: 'no' }, { code: 'cel sondy', lines: ['brak odpowiedzi:', 'usuń trasę'], tone: 'host' }],
+      note: 'Sondę wysyłaj zawsze głównym łączem, przez trasę /32.' }] },
+    { plik: 'nastepny-skok', pytania: [55, 56, 57, 58, 59, 60, 97, 98], svg: ['warstwy', {
+      title: 'Trzy sposoby zapisania trasy',
+      alt: 'Trasa może podawać następny skok, sam interfejs albo jedno i drugie; dla adresów fe80 potrzebne są oba.',
+      rows: [{ name: 'tylko następny skok', desc: 'router sam szuka, którą kartą', tag: 'zwykle dobre', tone: 'ok' }, { name: 'tylko interfejs', desc: 'na Ethernecie ARP o każdy cel', tag: 'łącza P2P', tone: 'host' }, { name: 'interfejs i skok', desc: 'nie trzeba szukać, konieczne przy fe80', tag: 'pełna', tone: 'net' }, { name: 'skok nieosiągalny', desc: 'trasa nie wejdzie do tablicy', tag: 'nie działa', tone: 'no' }],
+      note: 'Trasa domyślna to 0.0.0.0/0, a do jednego hosta /32.' }] },
+    { plik: 'rib-fib', pytania: [62, 63, 64, 65, 66], svg: ['przeplyw', {
+      title: 'Od wielu źródeł do jednej tablicy',
+      alt: 'RIB zbiera trasy i wybiera zwycięzcę ze znakiem >, a FIB z gwiazdką to trasy naprawdę używane.',
+      steps: [{ code: 'źródła', lines: ['statyki, OSPF,', 'BGP, własne sieci'], tone: 'brak' }, { code: 'RIB', lines: ['wszystkie znane', 'trasy'], tone: 'net' }, { code: 'znak >', lines: ['najlepsza', 'dla tej sieci'], tone: 'host' }, { code: 'znak *', lines: ['FIB: tędy idą', 'pakiety'], tone: 'ok' }],
+      note: 'Linia z samym S to zapas, który czeka.' }] },
+    { plik: 'blackhole', pytania: [67, 68, 69, 70, 80, 99], svg: ['warstwy', {
+      title: 'Po co trasa donikąd?',
+      alt: 'Trasa do Null0 wyrzuca pakiety, które nie pasują do żadnej dokładniejszej trasy.',
+      rows: [{ name: '10.0.1.0/24', desc: 'istniejąca podsieć, dłuższy prefiks', tag: 'dochodzi', tone: 'ok' }, { name: '10.0.0.0/16 → Null0', desc: 'reszta ogłaszanego zakresu', tag: 'odrzucone', tone: 'no' }, { name: 'bez Null0', desc: 'wraca do operatora i krąży', tag: 'pętla', tone: 'host' }, { name: 'atak DDoS', desc: 'adres ofiary /32, community 65535:666', tag: 'RTBH', tone: 'vio' }],
+      note: 'W Linuksie: blackhole milczy, unreachable odsyła błąd.' }] },
+    { plik: 'vlany', pytania: [71, 72, 73, 74, 75, 76, 77, 78, 79], svg: ['warstwy', {
+      title: 'Dwa sposoby na ruch między VLAN-ami',
+      alt: 'Router na jednym kablu przesyła każdy pakiet dwa razy, a przełącznik L3 kieruje ruch wewnątrz siebie.',
+      rows: [{ name: 'Router-on-a-stick', desc: 'jeden trunk, podinterfejs dla każdego VLAN-u', tag: '2 razy kabel', tone: 'host' }, { name: 'Gi0/0.10', desc: 'encapsulation dot1Q 10 i adres bramy', tag: 'VLAN 10', tone: 'brak' }, { name: 'Przełącznik L3', desc: 'ip routing i interface Vlan10', tag: 'w układzie', tone: 'ok' }, { name: 'SVI', desc: 'potrzebuje czynnego portu w VLAN-ie', tag: 'brama', tone: 'net' }, { name: 'Routed port', desc: 'no switchport: port z własnym adresem', tag: 'do routera', tone: 'vio' }],
+      note: 'Komputery nie widzą różnicy: brama to dla nich zwykły adres.' }] },
+    { plik: 'petla', pytania: [82, 83, 84], svg: ['osCzasu', {
+      title: 'Pętla routingu',
+      alt: 'Dwa routery odsyłają sobie pakiet, aż TTL spadnie do zera, więc w traceroute ich adresy się powtarzają.',
+      actors: ['Router A', 'Router B'],
+      steps: [{ who: 0, text: 'TTL 4: do B', tone: 'net' }, { who: 1, text: 'TTL 3: do A', tone: 'host' }, { who: 0, text: 'TTL 2: do B', tone: 'net' }, { who: 1, text: 'TTL 1: odrzuca', tone: 'no' }],
+      note: 'traceroute: A, B, A, B… Popraw trasę na jednym z routerów.' }] },
+  ],
 };

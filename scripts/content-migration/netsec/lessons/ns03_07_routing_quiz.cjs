@@ -51,7 +51,7 @@ module.exports = function buildQuiz() {
     ['Co oznacza brak „via” w trasie Linuksa?', 'Sieć podłączona bezpośrednio — ARP o sam cel', ['Brak trasy', 'Trasę przez VPN', 'Błąd konfiguracji'], 'scope link.'],
     ['O jaki adres host wysyła ARP, gdy trasa ma „via 10.8.0.1”?', 'O adres bramy 10.8.0.1', ['O adres docelowy', 'O 255.255.255.255', 'O adres serwera DNS'], 'Następny skok.'],
     ['Co oznacza „proto kernel” przy trasie?', 'Trasa utworzona automatycznie z adresu interfejsu', ['Trasa z DHCP', 'Trasa z BGP', 'Trasa dodana ręcznie'], 'Connected.'],
-    ['Co oznacza flaga „linkdown” przy trasie?', 'Interfejs nie ma łącza, trasa jest pomijana', ['Trasa jest zablokowana przez firewall', 'Trasa jest preferowana', 'Trasa do sieci zdalnej'], 'Np. pusty most docker0.'],
+    ['Co oznacza flaga „linkdown” przy trasie?', 'Interfejs nie ma teraz łącza (np. most bez kontenerów)', ['Trasa jest zablokowana przez firewall', 'Trasa jest preferowana', 'Trasa do sieci zdalnej'], 'Np. pusty most docker0.'],
     ['Dlaczego VPN full tunnel często dodaje 0.0.0.0/1 i 128.0.0.0/1?', 'Bo są dłuższe niż /0 i przykrywają trasę domyślną bez jej usuwania', ['Bo /0 jest zabronione', 'Bo tak działa NAT', 'Aby podwoić przepustowość'], 'Łatwe przywrócenie.'],
     ['Po co VPN dodaje trasę /32 do serwera VPN przez starą bramę?', 'Aby pakiety tunelu nie trafiały same do tunelu', ['Aby przyspieszyć DNS', 'Aby zablokować serwer', 'Aby włączyć IPv6'], 'Unikanie pętli.'],
     ['Czym jest split tunnel?', 'VPN przejmuje tylko trasy do sieci firmy, reszta ruchu idzie lokalnie', ['VPN dzieli pakiety na pół', 'Dwa tunele jednocześnie', 'VPN tylko dla IPv6'], 'Full tunnel = cały ruch.'],
