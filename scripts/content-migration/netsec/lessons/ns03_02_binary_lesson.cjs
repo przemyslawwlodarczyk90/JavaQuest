@@ -144,7 +144,7 @@ public class IpBits {
 2. **Ustaw je jedna pod drugą**, wyrównane do prawej — tak jak przy dodawaniu pisemnym.
 3. **Dla każdej kolumny** zapisz \`1\` tylko gdy oba bity to \`1\`: \`0&1=0, 0&1=0, 1&1=1, 0&1=0, 0&1=0, 1&0=0, 0&0=0, 1&0=0\`.
 4. **Wynik:** \`00100000\` = **32**.
-5. **Zinterpretuj:** 248 to oktet maski (5 jedynek). Jedynki „przepuściły” trzy najstarsze bity liczby 37, zera wyzerowały pozostałe. Tak powstaje *adres sieci* — dokładnie to zrobisz w następnej lekcji dla całych adresów.
+5. **Zinterpretuj:** 248 to oktet maski (5 jedynek). Jedynki „przepuściły” pięć najstarszych bitów liczby 37, zera wyzerowały pozostałe. Tak powstaje *adres sieci* — dokładnie to zrobisz w następnej lekcji dla całych adresów.
 
 Pokrewne operacje, które spotkasz w sieciach:
 - **OR** — \`1\`, gdy którykolwiek bit to \`1\` → ustawianie bitów hosta na 1 daje *broadcast*.
@@ -268,7 +268,7 @@ for (const [a, m] of [[37, 248], [200, 192], [130, 224], [77, 240]]) {
 }
 ex('Zamień na hex: 192, 168, 255, 10. Następnie zamień 0xAC i 0x7F na dziesiętny.', 'Podziel bajt na dwa nibble po 4 bity; każdy nibble to jedna cyfra 0–F.',
   [192, 168, 255, 10].map((v) => `${v} = ${bin8(v).slice(0, 4)} ${bin8(v).slice(4)} = 0x${hex2(v)}`).join('\n') + '\n0xAC = 10·16 + 12 = 172\n0x7F = 7·16 + 15 = 127');
-ex('Adres MAC kontenera Dockera to 02:42:ac:11:00:03. Ostatnie 4 bajty Docker generuje z adresu IP kontenera. Jaki to adres IP?',
+ex('Adres MAC kontenera Dockera to 02:42:ac:11:00:03. Starsze wersje Dockera tworzyły ostatnie 4 bajty z adresu IP kontenera (nowe, np. 29, losują cały MAC). Jaki to adres IP?',
   'Zamień każdy bajt hex na dziesiętny.', '0xac = 172, 0x11 = 17, 0x00 = 0, 0x03 = 3 → 172.17.0.3 (domyślna sieć bridge 172.17.0.0/16).');
 ex('Ile różnych wartości można zapisać na 12 bitach i gdzie w sieciach spotkasz pole 12-bitowe?', '2^12.',
   '2^12 = 4 096 wartości (0–4 095). To pole VLAN ID w tagu 802.1Q; wartości 0 i 4 095 są zarezerwowane, więc użytecznych VLAN-ów jest 4 094.');
