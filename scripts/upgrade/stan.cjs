@@ -25,6 +25,7 @@ function measure(id) {
   const m = {
     zadania: (lesson.exercises || []).length,
     pytania: quiz.length,
+    powtorzone: quiz.length - new Set(quiz.map((q) => q.question + '\0' + (q.code || ''))).size,
     krotkie: quiz.filter((q) => (q.explanation || '').length < 35).length,
     znaki: (words.match(/[ąćęłńóśźż]/gi) || []).length / (words.length || 1) * 100,
     litera: quiz.length ? Math.max(...Object.values(letters)) / n * 100 : 0,
