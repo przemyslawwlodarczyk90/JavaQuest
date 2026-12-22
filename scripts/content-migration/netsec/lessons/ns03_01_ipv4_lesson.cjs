@@ -173,7 +173,7 @@ ip.src == 192.168.1.10 && ip.proto == 17    # UDP z danego hosta
 - **QoS i DSCP** — wideokonferencje, VoIP, ruch sterujący w Kubernetes; aplikacja może oznaczać ruch (\`IP_TOS\`), ale chmura i Internet zwykle zerują DSCP.
 - **Kontenery i tunele** — overlay (VXLAN, IPsec, WireGuard) dokleja kolejny nagłówek IP: Protocol 50 (ESP), 17 (VXLAN po UDP), 4 (IP-in-IP) — w capture widzisz „pakiet w pakiecie”.
 - **Logi load balancerów** — adres źródłowy po NAT/proxy to adres balansera; prawdziwy adres klienta jest w nagłówku HTTP \`X-Forwarded-For\` lub w protokole PROXY — a nie w nagłówku IP.
-- **Parsowanie ruchu w Javie** — biblioteki pcap4j, Netty (\`EpollDatagramChannel\` z surowymi pakietami), testy protokołów.
+- **Parsowanie ruchu w Javie** — biblioteka pcap4j (surowe pakiety; zwykłe gniazda Javy nagłówka IP nie pokazują), testy protokołów.
 
 **Blue team:**
 - **Spoofing** — adres źródłowy nie jest uwierzytelniony; ataki odbite/wzmocnione (DNS, NTP, memcached) podszywają się pod adres ofiary. Obrona: **BCP 38 / RFC 2827** (filtrowanie ruchu wychodzącego z nieswoich adresów), uRPF na routerach.
