@@ -63,11 +63,12 @@ Odpowiedzią jest **RPKI (Resource Public Key Infrastructure)**: kryptograficzny
     code:
 `# Walidator w kontenerze (RTR na 3323, HTTP/metryki na 8323)
 docker run -d --name routinator --restart unless-stopped -p 3323:3323 -p 8323:8323 nlnetlabs/routinator
-docker exec routinator routinator validate --asn 13335 --prefix 1.1.1.0/24    # jaki stan ma ta para?
+# Pierwsze pobranie wszystkich repozytoriów trwa kilka minut, dopiero potem są wyniki
+curl -s http://localhost:8323/api/v1/validity/AS13335/1.1.1.0/24              # jaki stan ma ta para?
 curl -s http://localhost:8323/status | head                                  # świeżość danych, liczba VRP
 curl -s http://localhost:8323/metrics | grep -i "vrps_total"                  # do Prometheusa → alert przy spadku
 
-! FRR (bgpd z -M rpki)
+! FRR (bgpd z -M rpki). Komentarze na końcu wierszy usuń przed wklejeniem: sed -E 's/[[:space:]]+!.*//' plik.conf
 rpki
  rpki cache tcp 192.0.2.53 3323 preference 1          ! walidator 1
  rpki cache tcp 192.0.2.54 3323 preference 2          ! walidator 2 (inna implementacja)
@@ -144,7 +145,7 @@ vtysh -c "show bgp ipv4 unicast 1.1.1.0/24"           # stan walidacji przy ści
 `Firma „wdrożyła RPKI” — ROA istnieje, router ma rpki — ale każdy element ma dziurę.`,
     code:
 `# ROA w portalu RIR
-Prefiks 198.51.100.0/22   maxLength 24   AS64500      # ogłaszany jest tylko /22 → osiem /24 do przejęcia (forged origin)
+Prefiks 198.51.100.0/22   maxLength 24   AS64500      # ogłaszany jest tylko /22 → dwa /23 i cztery /24 do przejęcia (forged origin)
 # brak ROA dla AS dostawcy DDoS (AS64520), który ogłasza /24 w razie ataku → w kryzysie ruch znika
 
 ! FRR
@@ -220,7 +221,7 @@ const more = [
   ['Ułóż szablon zgłoszenia incydentu BGP do NOC operatora, który ogłasza Twój prefiks.', 'Fakty, czas UTC, dowody.', 'Temat: „Unauthorized announcement of 198.51.100.0/24 (AS64500) from AS64666”. Treść: czas pierwszej obserwacji (UTC); prefiks; prawowity origin AS i link do ROA (stan Valid dla AS64500, Invalid dla AS64666); obserwowane AS_PATH z co najmniej dwóch kolektorów (RIPE RIS, RouteViews) z linkami; wpływ (niedostępność usługi X z sieci Y); prośba: wycofanie ogłoszenia i sprawdzenie filtrów na sesji klienta; kontakt 24/7. Bez oskarżeń o intencję. Kontakty NOC: PeeringDB, whois (abuse-c), grupy operatorskie.'],
   ['Dlaczego NotFound jest akceptowany przez routery, a nie odrzucany jak Invalid?', 'Pokrycie ROA nie jest pełne.', 'Duża część przestrzeni adresowej nadal nie ma ROA (pokrycie wynosi ok. połowy prefiksów i rośnie). Odrzucanie NotFound odcięłoby ogromną część Internetu. NotFound oznacza tylko „właściciel nie złożył deklaracji” — nie ma podstaw, by uznać trasę za fałszywą. Invalid oznacza sprzeczność z deklaracją właściciela, dlatego jest odrzucany.'],
   ['Wymień trzy kontrole prewencyjne i dwie wykrywające dla bezpieczeństwa routingu w firmie z własnym AS (terminologia Security+).', 'Prewencja vs detekcja.', 'Prewencyjne: ROA z minimalnym maxLength (i ROA AS0), ROV „deny Invalid” na routerach brzegowych, filtry prefiksów i max-prefix na sesjach, TCP-AO i GTSM, ACL na port 179. Wykrywające: monitoring ogłoszeń (BGPalerter/RIS Live, bgp.tools), logowanie zmian sesji BGP i metryk walidatora do SIEM, sondy syntetyczne usług z wielu regionów. Korygujące: procedura reakcji (ogłoszenie bardziej szczegółowych prefiksów, eskalacja do NOC).'],
-  ['Policz: ile prefiksów /24 może zostać przejętych metodą forged-origin przy ROA 10.0.0.0/16 (dla przykładu) z maxLength 24, jeśli firma ogłasza tylko /16?', '2^(24−16).', `Wszystkie ${2 ** (24 - 16)} prefiksy /24 (oraz /17–/23) są „dozwolone” przez ROA, a nie są ogłaszane — każdy z nich atakujący może ogłosić z doklejonym prawdziwym AS i dostanie Valid; bardziej szczegółowy prefiks wygra longest prefix match. Przy maxLength 16 wszystkie byłyby Invalid.`],
+  ['Policz: ile prefiksów /24 może zostać przejętych metodą forged-origin przy ROA 10.0.0.0/16 (dla przykładu) z maxLength 24, jeśli firma ogłasza tylko /16?', '2^(24−16).', `Wszystkie ${2 ** (24 - 16)} prefiksów /24 (oraz /17–/23) są „dozwolone” przez ROA, a nie są ogłaszane — każdy z nich atakujący może ogłosić z doklejonym prawdziwym AS i dostanie Valid; bardziej szczegółowy prefiks wygra longest prefix match. Przy maxLength 16 wszystkie byłyby Invalid.`],
   ['Jak ograniczyć ryzyko, że Twoja aplikacja (frontend) wczyta podmieniony skrypt z CDN po przejęciu prefiksu serwera, z którego go pobiera (jak KlaySwap)?', 'SRI, self-hosting, CSP.', 'Subresource Integrity: <script src=... integrity="sha384-..." crossorigin> — przeglądarka odrzuci zmieniony plik. Hostowanie krytycznych bibliotek u siebie (z weryfikacją sum w buildzie, lockfile). Content-Security-Policy ograniczająca źródła skryptów. TLS z HSTS (podmiana wymagałaby też certyfikatu). Monitoring integralności zasobów i alerty z raportów CSP.'],
   ['Czym różni się IRR od RPKI i dlaczego operatorzy używają obu?', 'Kryptografia vs zasięg i historia.', 'IRR (RIPE DB, RADB, inne) to bazy obiektów route/route6 i as-set utrzymywane przez właścicieli i operatorów; część baz nie weryfikuje uprawnień (można w nich zarejestrować cudzy prefiks), dane bywają nieaktualne. RPKI jest kryptograficznie powiązane z przydziałem RIR — mocniejszy dowód, ale opisuje tylko origin. Operatorzy budują filtry prefiksów dla klientów z IRR (bgpq4 z as-set), uzupełniając je ROV — IRR daje listę „co klient może ogłaszać”, RPKI weryfikuje „kto jest właścicielem”.'],
 ];

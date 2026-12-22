@@ -779,4 +779,56 @@ module.exports = {
       steps: [{ code: '1.1.1.1', lines: ['ogłaszany', 'z wielu miast'], tone: 'net' }, { code: 'Warszawa', lines: ['trafia do', 'bliskiego'], tone: 'ok' }, { code: 'zmiana trasy', lines: ['inny węzeł,', 'nie zna Cię'], tone: 'host' }, { code: 'RST', lines: ['połącz się', 'od nowa'], tone: 'no' }],
       note: 'Skąd widać Twój prefiks, sprawdzisz w looking glass.' }] },
   ],
+  '17': [
+    { plik: 'algorytm', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 47, 58, 78], svg: ['przeplyw', {
+      title: 'Dwa pytania ROV',
+      alt: 'Najpierw router pyta, czy jakaś ROA obejmuje trasę, a potem, czy któraś pasuje.',
+      steps: [{ code: 'obejmuje?', lines: ['żadna ROA:', 'NotFound'], tone: 'brak' }, { code: 'AS zgodny?', lines: ['inny albo AS0:', 'Invalid'], tone: 'no' }, { code: 'długość?', lines: ['ponad maxLength:', 'Invalid'], tone: 'no' }, { code: 'pasuje', lines: ['wystarczy', 'jedna ROA: Valid'], tone: 'ok' }],
+      note: 'Krótszy prefiks niż w ROA (np. /16 przy /24) to NotFound.' }] },
+    { plik: 'origin', pytania: [41, 42, 43, 44, 45, 73, 74], svg: ['przeplyw', {
+      title: 'Który AS sprawdza ROV?',
+      alt: 'ROV porównuje z ROA tylko ostatni numer z listy AS_PATH.',
+      steps: [{ code: '174', lines: ['sąsiad:', 'nie sprawdza'], tone: 'brak' }, { code: '3356', lines: ['pośrednik:', 'nie sprawdza'], tone: 'brak' }, { code: '64500', lines: ['właściciel:', 'porównaj z ROA'], tone: 'ok' }],
+      note: 'ORIGIN (IGP, EGP, INCOMPLETE) to zupełnie inny atrybut.' }] },
+    { plik: 'droga', pytania: [48, 49, 50, 51, 52, 53, 54, 92, 94, 99], svg: ['przeplyw', {
+      title: 'Od ROA do routera',
+      alt: 'Walidator sprawdza podpisy, a router dostaje tylko gotową listę.',
+      steps: [{ code: 'ROA', lines: ['właściciel tworzy', 'w portalu RIR'], tone: 'net' }, { code: 'walidator', lines: ['sprawdza', 'podpisy'], tone: 'host' }, { code: 'RTR', lines: ['lista VRP,', 'port 3323'], tone: 'vio' }, { code: 'router', lines: ['porównuje', 'trasy z listą'], tone: 'ok' }],
+      note: 'show rpki cache-connection pokazuje, czy router ma walidator.' }] },
+    { plik: 'maxlength', pytania: [55, 56, 57, 96, 100], svg: ['warstwy', {
+      title: 'Na co pozwala ROA?',
+      alt: 'Im więcej pozwala ROA, tym więcej miejsca ma oszust.',
+      rows: [{ name: '/16, bez maxLength', desc: 'wolno ogłosić tylko /16', tag: 'bezpiecznie', tone: 'ok' }, { name: '/16, maxLength 24', desc: 'także 256 sieci /24, których nikt nie używa', tag: 'furtka', tone: 'no' }, { name: 'AS0', desc: 'nikt nie może ogłaszać', tag: 'pusty blok', tone: 'net' }],
+      note: 'ROA ma odpowiadać temu, co naprawdę ogłaszasz.' }] },
+    { plik: 'granice', pytania: [60, 61, 62, 63, 64, 65, 66, 97], svg: ['warstwy', {
+      title: 'Czego ROV nie zatrzyma?',
+      alt: 'ROV zna właściciela, ale nie wie, czy droga do niego jest prawdziwa.',
+      rows: [{ name: 'obcy właściciel', desc: 'ostatni AS inny niż w ROA', tag: 'ROV: Invalid', tone: 'ok' }, { name: 'podrobiony koniec', desc: 'oszust dopisuje prawdziwy AS na końcu', tag: 'ROV: Valid', tone: 'no' }, { name: 'route leak', desc: 'prawdziwa trasa, zła droga', tag: 'ROV: Valid', tone: 'no' }, { name: 'co pomaga', desc: 'filtry, peerlock, role BGP', tag: 'ASPA', tone: 'net' }],
+      note: 'Samo obniżenie LOCAL_PREF nie zatrzyma dłuższego prefiksu.' }] },
+    { plik: 'incydenty', pytania: [67, 68, 69, 70], svg: ['warstwy', {
+      title: 'Cztery znane awarie',
+      alt: 'Trzy razy winna była cudza trasa, raz własny błąd.',
+      rows: [{ name: 'YouTube 2008', desc: 'obcy operator ogłosił dokładniejszy /24', tag: 'hijack', tone: 'no' }, { name: 'Route 53, 2018', desc: 'fałszywy DNS, kradzież kryptowalut', tag: 'hijack', tone: 'no' }, { name: 'KlaySwap 2022', desc: 'podmieniony skrypt JavaScript', tag: 'hijack', tone: 'no' }, { name: 'Facebook 2021', desc: 'wycofane własne trasy do DNS', tag: 'własny błąd', tone: 'host' }],
+      note: 'Skutek widać w aplikacji, choć jej kod się nie zmienił.' }] },
+    { plik: 'migracja', pytania: [75, 76, 77, 90], svg: ['przeplyw', {
+      title: 'Zmiana operatora bez przerwy',
+      alt: 'Nowa ROA musi istnieć, zanim nowy AS ogłosi prefiks.',
+      steps: [{ code: '1. dodaj', lines: ['ROA dla', 'nowego AS'], tone: 'net' }, { code: '2. potwierdź', lines: ['walidator', 'pokazuje Valid'], tone: 'host' }, { code: '3. przełącz', lines: ['ogłasza', 'nowy AS'], tone: 'ok' }, { code: '4. usuń', lines: ['starą ROA', 'na końcu'], tone: 'brak' }],
+      note: 'Tak samo przy chmurze i ochronie DDoS. Zła ROA: awaria u części sieci.' }] },
+    { plik: 'wygasniecie', pytania: [59, 71, 72, 93, 95], svg: ['przeplyw', {
+      title: 'Gdy walidator milknie',
+      alt: 'Bez świeżej listy ochrona znika, a ruch działa dalej, więc nikt nie widzi problemu.',
+      steps: [{ code: 'walidator', lines: ['przestaje', 'działać'], tone: 'no' }, { code: 'stara lista', lines: ['działa jeszcze', 'jakiś czas'], tone: 'host' }, { code: 'NotFound', lines: ['lista znika,', 'fałszywe wchodzą'], tone: 'no' }, { code: 'drugi', lines: ['inny program', 'i alarm'], tone: 'ok' }],
+      note: 'Reguła: deny dla Invalid, Valid i NotFound przechodzą.' }] },
+    { plik: 'aplikacja', pytania: [85, 86, 87, 88, 89], svg: ['warstwy', {
+      title: 'Co chroni aplikację?',
+      alt: 'Gdy trasa zawiedzie, aplikację bronią warstwy powyżej.',
+      rows: [{ name: 'TLS', desc: 'obcy serwer nie ma certyfikatu', tag: 'handshake pada', tone: 'ok' }, { name: 'CAA', desc: 'kto może wydać certyfikat', tag: 'rekord DNS', tone: 'net' }, { name: 'wiele punktów', desc: 'CA sprawdza domenę z kilku sieci', tag: 'trudniej oszukać', tone: 'net' }, { name: 'integrity', desc: 'przeglądarka liczy hash skryptu', tag: 'stop podmianie', tone: 'vio' }, { name: 'dostępność', desc: 'pakiety i tak idą do obcego', tag: 'TLS nie pomoże', tone: 'no' }],
+      note: 'Nigdy nie wyłączaj sprawdzania certyfikatu.' }] },
+    { plik: 'kontrole', pytania: [79, 80, 81, 82, 83, 84, 91, 98], svg: ['warstwy', {
+      title: 'Zapobiega czy wykrywa?',
+      alt: 'Część narzędzi zatrzymuje problem, a część tylko o nim mówi.',
+      rows: [{ name: 'ROV', desc: 'odrzuca trasy niezgodne z ROA', tag: 'zapobiega', tone: 'ok' }, { name: 'filtry z IRR', desc: 'co klient może ogłaszać', tag: 'zapobiega', tone: 'ok' }, { name: 'TCP-AO', desc: 'chroni sesję między routerami', tag: 'zapobiega', tone: 'ok' }, { name: 'BCP 38', desc: 'odrzuca fałszywe adresy źródłowe', tag: 'zapobiega', tone: 'ok' }, { name: 'BGPalerter', desc: 'alarm o obcym ogłoszeniu', tag: 'wykrywa', tone: 'host' }, { name: 'RIPEstat', desc: 'sprawdzasz ręcznie stan prefiksu', tag: 'wykrywa', tone: 'host' }],
+      note: 'MANRS to zbiór zasad, a nie program.' }] },
+  ],
 };
