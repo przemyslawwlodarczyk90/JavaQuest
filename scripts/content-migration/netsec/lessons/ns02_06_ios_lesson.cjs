@@ -15,7 +15,7 @@ const MODES = {
 };
 const cmdMode = [
   ['enable', 'user'], ['show running-config', 'priv'], ['copy running-config startup-config', 'priv'], ['reload in 10', 'priv'], ['debug ip packet', 'priv'],
-  ['hostname SW1', 'conf'], ['enable secret algorithm-type scrypt secret …', 'conf'], ['ip domain-name lab.local', 'conf'], ['crypto key generate rsa modulus 3072', 'conf'], ['banner motd #Tylko autoryzowany dostęp#', 'conf'], ['service password-encryption', 'conf'], ['username admin privilege 15 algorithm-type scrypt secret …', 'conf'],
+  ['hostname SW1', 'conf'], ['enable algorithm-type scrypt secret …', 'conf'], ['ip domain-name lab.local', 'conf'], ['crypto key generate rsa modulus 3072', 'conf'], ['banner motd #Tylko autoryzowany dostęp#', 'conf'], ['service password-encryption', 'conf'], ['username admin privilege 15 algorithm-type scrypt secret …', 'conf'],
   ['switchport mode access', 'intf'], ['shutdown', 'intf'], ['description uplink do SW2', 'intf'], ['ip address 10.99.0.2 255.255.255.0', 'intf'],
   ['transport input ssh', 'line'], ['login local', 'line'], ['exec-timeout 5 0', 'line'], ['access-class MGMT-ONLY in', 'line'],
   ['name SERVERS', 'vlan'],
@@ -25,7 +25,7 @@ const ifState = [
   ['up', 'up', 'interfejs działa (L1 i L2 w porządku)'],
   ['administratively down', 'down', 'interfejs wyłączony poleceniem shutdown'],
   ['down', 'down', 'brak sygnału w warstwie 1 (kabel, drugi koniec wyłączony, SFP)'],
-  ['up', 'down', 'warstwa 1 działa, ale warstwa 2 nie (np. niezgodna enkapsulacja, keepalive, err-disabled po drugiej stronie)'],
+  ['up', 'down', 'warstwa 1 działa, ale warstwa 2 nie (np. niezgodna enkapsulacja, brak keepalive)'],
 ];
 // Typy hasel w konfiguracji IOS
 const pwTypes = [
@@ -45,7 +45,7 @@ const theory = [
 - rozmawiasz z zespołem sieciowym konkretnie („port Gi1/0/12 jest w VLAN 10, a serwer oczekuje 20”), zamiast pisać „sieć nie działa”,
 - rozumiesz zrzuty konfiguracji w zgłoszeniach, audytach i raportach z testów bezpieczeństwa,
 - automatyzujesz sieć z Javy lub Pythona (Netmiko, NETCONF, Ansible — rozdział 14) — a do tego trzeba znać polecenia, które skrypt wysyła,
-- zdajesz **CCNA 200-301** (CLI to ok. 20–25% egzaminu w ćwiczeniach praktycznych) i rozumiesz pytania Network+ o konfigurację przełączników.
+- zdajesz **CCNA 200-301** (w zadaniach praktycznych konfigurujesz urządzenia z CLI) i rozumiesz pytania Network+ o konfigurację przełączników.
 
 W tej lekcji poznasz: tryby pracy IOS i nawigację, różnicę między **running-config** a **startup-config**, najważniejsze polecenia \`show\`, podstawową konfigurację bezpieczeństwa (hostname, \`enable secret\`, użytkownicy lokalni, **SSH zamiast Telnetu**, bannery, timeouty), zapisywanie i kopie konfiguracji, odpowiedniki w Arista EOS i Junos oraz emulatory, w których zbudujesz własny lab: Packet Tracer, Cisco Modeling Labs, GNS3 i **Containerlab**.
 

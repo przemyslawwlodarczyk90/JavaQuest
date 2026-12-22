@@ -224,4 +224,51 @@ module.exports = {
       rows: [{ name: 'STP 802.1D', desc: '(20 s) + 15 s słucha + 15 s uczy się', tag: '30–50 s', tone: 'no' }, { name: 'RSTP 802.1w', desc: 'przełączniki uzgadniają zmianę', tag: 'ok. 1–2 s', tone: 'ok' }, { name: 'PortFast', desc: 'port komputera, bez czekania', tag: 'od razu', tone: 'ok' }, { name: 'BPDU Guard', desc: 'każde BPDU na porcie komputera', tag: 'wyłącza port', tone: 'host' }, { name: 'Root Guard', desc: 'tylko BPDU lepsze niż od roota', tag: 'blokuje port', tone: 'vio' }],
       note: 'PortFast ustawiaj razem z BPDU Guard, tylko na portach komputerów.' }] },
   ],
+  '06': [
+    { plik: 'tryby', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 66, 67, 68, 69, 88], svg: ['warstwy', {
+      title: 'Znak zachęty mówi, co możesz teraz zrobić',
+      alt: 'Znak > to podgląd, # pełne uprawnienia, (config)# ustawienia urządzenia, a dopiski -if, -line i -vlan ustawienia portu, logowania i VLAN-u.',
+      rows: [{ name: 'SW1>', desc: 'podgląd · wyżej: enable', tag: 'User EXEC', tone: 'brak' }, { name: 'SW1#', desc: 'show, copy, reload, debug', tag: 'Privileged EXEC', tone: 'net' }, { name: 'SW1(config)#', desc: 'hostname, username, banner, ip domain-name', tag: 'całe urządzenie', tone: 'host' }, { name: 'SW1(config-if)#', desc: 'shutdown, ip address, switchport', tag: 'jeden interfejs', tone: 'ok' }, { name: 'SW1(config-line)#', desc: 'transport input, login local, exec-timeout', tag: 'logowanie', tone: 'vio' }, { name: 'SW1(config-vlan)#', desc: 'name', tag: 'jeden VLAN', tone: 'vio' }],
+      note: 'exit cofa o jeden poziom, end wraca od razu do SW1#.' }] },
+    { plik: 'status-protocol', pytania: [29, 30, 31, 32], svg: ['warstwy', {
+      title: 'Dwa słowa stanu: najpierw kabel, potem warstwa 2',
+      alt: 'Up up oznacza działający port, administratively down wyłączenie przez człowieka, down down brak sygnału, a up down problem warstwy 2.',
+      rows: [{ name: 'up / up', desc: 'sygnał jest i warstwa 2 działa', tag: 'działa', tone: 'ok' }, { name: 'admin. down / down', desc: 'ktoś wpisał shutdown', tag: 'no shutdown', tone: 'host' }, { name: 'down / down', desc: 'brak sygnału: kabel, SFP, druga strona', tag: 'sprawdź kabel', tone: 'no' }, { name: 'up / down', desc: 'sygnał jest, ale strony się nie dogadują', tag: 'sprawdź L2', tone: 'vio' }],
+      note: '„administratively” znaczy: zrobił to człowiek.' }] },
+    { plik: 'typy-hasel', pytania: [33, 34, 35, 36, 37, 38, 73, 74], svg: ['warstwy', {
+      title: 'Wyższy numer nie zawsze znaczy lepsze hasło',
+      alt: 'Typ 0 jest jawny, typ 7 odwracalny, typ 5 przestarzały, a typy 8 i 9 są zalecane.',
+      rows: [{ name: 'Typ 0', desc: 'zapisane wprost', tag: 'jawne', tone: 'no' }, { name: 'Typ 7', desc: 'service password-encryption, da się odwrócić', tag: 'jak jawne', tone: 'no' }, { name: 'Typ 5', desc: 'MD5 z solą, szybkie do zgadywania', tag: 'przestarzałe', tone: 'host' }, { name: 'Typ 8', desc: 'PBKDF2-SHA-256, celowo wolny', tag: 'zalecane', tone: 'ok' }, { name: 'Typ 9', desc: 'scrypt, wolny i wymaga pamięci', tag: 'zalecane', tone: 'ok' }],
+      note: 'Wpisuj secret, nigdy password.' }] },
+    { plik: 'pamieci', pytania: [55, 56, 59, 60, 61, 62, 63, 95, 96], svg: ['warstwy', {
+      title: 'Co przetrwa wyłączenie prądu?',
+      alt: 'Running-config w RAM znika po restarcie, a startup-config w NVRAM i system IOS we Flash zostają.',
+      rows: [{ name: 'RAM', desc: 'running-config: działa teraz', tag: 'znika', tone: 'no' }, { name: 'NVRAM', desc: 'startup-config: wczytana przy starcie', tag: 'zostaje', tone: 'ok' }, { name: 'Flash', desc: 'obraz systemu IOS', tag: 'zostaje', tone: 'net' }],
+      note: 'copy running-config startup-config przenosi zmiany z RAM do NVRAM.' }] },
+    { plik: 'filtry', pytania: [45, 46, 47, 48], svg: ['warstwy', {
+      title: 'Jedna konfiguracja, cztery filtry ze słowem vty',
+      alt: 'Include pokazuje pasujące linie, exclude pozostałe, begin wszystko od pierwszego trafienia, a section cały fragment z ustawieniami.',
+      rows: [{ name: '| include vty', desc: 'tylko linie ze słowem vty', tag: 'same trafienia', tone: 'net' }, { name: '| exclude vty', desc: 'wszystkie linie bez słowa vty', tag: 'bez trafień', tone: 'no' }, { name: '| begin vty', desc: 'od pierwszego trafienia do końca', tag: 'reszta tekstu', tone: 'host' }, { name: '| section vty', desc: 'line vty razem z ustawieniami pod nią', tag: 'cały fragment', tone: 'ok' }],
+      note: 'Do czytania konfiguracji zwykle najlepszy jest section.' }] },
+    { plik: 'ktore-show', pytania: [49, 50, 51, 52, 53, 54, 57, 58, 92], svg: ['warstwy', {
+      title: 'Jakie masz pytanie? Takie wybierz show',
+      alt: 'Każde polecenie show odpowiada na inne pytanie: o adresy, VLAN, trunk, MAC, sąsiada, logi lub błędy.',
+      rows: [{ name: 'Czy interfejs działa?', desc: 'show ip interface brief', tag: 'adres i stan', tone: 'net' }, { name: 'W jakim VLAN-ie?', desc: 'show vlan brief · show interfaces status', tag: 'porty', tone: 'ok' }, { name: 'Co niesie trunk?', desc: 'show interfaces trunk', tag: 'native, allowed', tone: 'vio' }, { name: 'Gdzie jest ten host?', desc: 'show mac address-table', tag: 'MAC → port', tone: 'host' }, { name: 'Kto jest obok?', desc: 'show cdp neighbors', tag: 'sąsiedzi', tone: 'net' }, { name: 'Co się stało?', desc: 'show logging · show version', tag: 'logi i restart', tone: 'no' }],
+      note: 'Błędy CRC zobaczysz w show interfaces, dla wybranego portu.' }] },
+    { plik: 'nazwy-interfejsow', pytania: [39, 40, 41, 42, 43, 44], svg: ['warstwy', {
+      title: 'Skrót nazwy portu zdradza prędkość',
+      alt: 'Fa to 100 Mb/s, Gi 1 Gb/s, Te 10 Gb/s, Twe 25 Gb/s, Hu 100 Gb/s, a Po to kilka połączonych łączy.',
+      rows: [{ name: 'Fa', desc: 'FastEthernet', tag: '100 Mb/s', tone: 'brak' }, { name: 'Gi', desc: 'GigabitEthernet', tag: '1 Gb/s', tone: 'net' }, { name: 'Te', desc: 'TenGigabitEthernet', tag: '10 Gb/s', tone: 'ok' }, { name: 'Twe', desc: 'TwentyFiveGigE', tag: '25 Gb/s', tone: 'ok' }, { name: 'Hu', desc: 'HundredGigE', tag: '100 Gb/s', tone: 'vio' }, { name: 'Po', desc: 'Port-channel: kilka kabli jako jedno łącze', tag: 'suma łączy', tone: 'host' }],
+      note: 'Gi1/0/24: przełącznik 1 w stosie, moduł 0, port 24.' }] },
+    { plik: 'bezpiecznik', pytania: [64, 65, 99], svg: ['osCzasu', {
+      title: 'Zmiana, która odcięła dostęp, cofa się sama',
+      alt: 'Administrator ustawia reload in 10, wprowadza błędną zmianę i traci dostęp, a po 10 minutach przełącznik restartuje się do zapisanej konfiguracji.',
+      actors: ['Administrator', 'Przełącznik'], steps: [{ who: 0, text: 'reload in 10', tone: 'net' }, { who: 0, text: 'zmiana ACL', tone: 'host' }, { who: 0, text: 'brak dostępu', tone: 'no' }, { who: 1, text: 'restart', tone: 'vio' }, { who: 1, text: 'stary zapis', tone: 'ok' }],
+      note: 'Nie zapisuj zmiany przed sprawdzeniem. W Junosie to samo robi commit confirmed, bez restartu.' }] },
+    { plik: 'dostep', pytania: [70, 71, 72, 75, 76, 77, 79, 84, 86, 87, 91, 93], svg: ['warstwy', {
+      title: 'Co musi przejść ktoś, kto chce się zalogować?',
+      alt: 'Dostęp chronią kolejno: lista adresów, SSH, konto imienne z limitem prób, limit bezczynności i zapis poleceń.',
+      rows: [{ name: '1. Skąd?', desc: 'access-class: tylko sieć zarządzania', tag: 'adres', tone: 'net' }, { name: '2. Czym?', desc: 'transport input ssh, bez Telnetu', tag: 'szyfrowanie', tone: 'ok' }, { name: '3. Kto?', desc: 'AAA z TACACS+, blokada po złych próbach', tag: 'konto', tone: 'host' }, { name: '4. Jak długo?', desc: 'exec-timeout zamyka porzuconą sesję', tag: 'limit', tone: 'vio' }, { name: '5. Co zrobił?', desc: 'archive log config i serwer logów', tag: 'ślad', tone: 'no' }],
+      note: 'Gdy sieć nie działa, zostaje konsola: kabel wpięty w urządzenie.' }] },
+  ],
 };
