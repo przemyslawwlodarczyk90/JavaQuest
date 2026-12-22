@@ -462,4 +462,162 @@ module.exports = {
       rows: [{ name: 'Connection refused', desc: 'przyszło RST: host działa, usługa nie', tag: 'od razu', tone: 'host' }, { name: 'SocketTimeoutException', desc: 'cisza: zapora DROP lub host wyłączony', tag: 'po limicie', tone: 'no' }, { name: 'NoRouteToHost…', desc: 'brak trasy albo host milczy', tag: 'sieć', tone: 'vio' }, { name: 'isReachable()', desc: 'bez praw próbuje TCP na port 7', tag: 'nie ufaj', tone: 'brak' }, { name: 'connect() na port 5432', desc: 'pyta o usługę, której używasz', tag: 'dobry test', tone: 'ok' }],
       note: 'Load balancer może nie odpowiadać na ping, choć działa.' }] },
   ],
+  '11': [
+    { plik: 'podzial', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 55], svg: ['przeplyw', {
+      title: 'Jak policzyć fragmenty?',
+      alt: 'Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje.',
+      steps: [{ code: '4000 − 20', lines: ['3980 B danych', 'do podziału'], tone: 'net' }, { code: '1500 − 20', lines: ['1480 B w jednym', '(dzieli się przez 8)'], tone: 'host' }, { code: '3 fragmenty', lines: ['1480 + 1480', '+ 1020'], tone: 'ok' }, { code: 'offset 185', lines: ['1480 / 8: start', 'drugiego'], tone: 'vio' }],
+      note: 'Dla MTU 1400: 1380 nie dzieli się przez 8, więc bierzesz 1376.' }] },
+    { plik: 'narzuty', pytania: [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 63, 64, 65, 75, 76, 77, 81], svg: ['warstwy', {
+      title: 'Ile zostaje w tunelu?',
+      alt: 'MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej.',
+      rows: [{ name: 'bez tunelu', desc: 'MTU 1500, narzut 0', tag: 'MSS 1460', tone: 'ok' }, { name: 'PPPoE', desc: 'MTU 1492, narzut 8', tag: 'MSS 1452', tone: 'net' }, { name: 'IPIP · GRE', desc: 'MTU 1480 · 1476, narzut 20 · 24', tag: 'MSS 1440 · 1436', tone: 'net' }, { name: 'VXLAN · GENEVE', desc: 'MTU 1450 · 1442, narzut 50 · 58', tag: 'MSS 1410 · 1402', tone: 'host' }, { name: 'WireGuard', desc: 'MTU 1440 (po IPv4) · 1420 (po IPv6)', tag: 'MSS 1400 · 1380', tone: 'vio' }, { name: 'IPsec z NAT-T', desc: 'MTU 1427, narzut 73', tag: 'MSS 1387', tone: 'vio' }],
+      note: 'MSS w IPv6 to MTU − 60, bo nagłówek jest większy o 20 B.' }] },
+    { plik: 'najwezsze', pytania: [41, 42, 43, 44, 45, 46, 59, 60, 78, 79, 92], svg: ['przeplyw', {
+      title: 'Path MTU to najwęższe miejsce',
+      alt: 'Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze.',
+      steps: [{ code: 'Twoja karta', lines: ['1500', 'przejdzie'], tone: 'ok' }, { code: 'operator', lines: ['1500', 'przejdzie'], tone: 'ok' }, { code: 'tunel VPN', lines: ['1420', 'tu decyduje'], tone: 'no' }, { code: 'serwer', lines: ['1500', 'przejdzie'], tone: 'ok' }],
+      note: 'Path MTU = 1420. Nie licz średniej ani sumy.' }] },
+    { plik: 'ping', pytania: [47, 48, 49, 50, 51, 52, 70, 71, 90, 91, 93], svg: ['warstwy', {
+      title: 'Ile wpisać w ping -s?',
+      alt: 'Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6.',
+      rows: [{ name: 'IPv4', desc: '− 20 (IP) − 8 (ICMP)', tag: '− 28', tone: 'net' }, { name: 'IPv6', desc: '− 40 (IP) − 8 (ICMP)', tag: '− 48', tone: 'vio' }, { name: 'MTU 1500, IPv4', desc: 'ping -M do -s 1472', tag: '1472', tone: 'ok' }, { name: 'MTU 1420, IPv4', desc: 'ping -M do -s 1392', tag: '1392', tone: 'ok' }, { name: 'MTU 1280, IPv6', desc: 'ping -6 -M do -s 1232', tag: '1232', tone: 'ok' }],
+      note: 'Windows: ping -f -l 1472. Od razu wynik poda tracepath.' }] },
+    { plik: 'pmtud', pytania: [53, 56, 57, 58, 94], svg: ['osCzasu', {
+      title: 'Tak ma działać Path MTU Discovery',
+      alt: 'Router odrzuca za duży pakiet, podaje dozwolony rozmiar, a serwer wysyła mniejsze.',
+      actors: ['Serwer', 'Router'],
+      steps: [{ who: 0, text: '1500 B z DF', tone: 'net' }, { who: 1, text: '3/4: max 1400', tone: 'host' }, { who: 0, text: '1400 B', tone: 'ok' }, { who: 1, text: 'przepuszcza', tone: 'ok' }],
+      note: 'W IPv6 zamiast 3/4 jest Packet Too Big.' }] },
+    { plik: 'czarna-dziura', pytania: [61, 62, 82, 99, 100], svg: ['osCzasu', {
+      title: 'Ping działa, a TLS wisi',
+      alt: 'Gdy zapora blokuje komunikat 3/4, serwer w kółko wysyła za duże pakiety i nie wie, że giną.',
+      actors: ['Serwer', 'Router', 'Zapora'],
+      steps: [{ who: 0, text: '1500 B z DF', tone: 'net' }, { who: 1, text: '3/4: max 1400', tone: 'host' }, { who: 2, text: 'blokuje 3/4', tone: 'no' }, { who: 0, text: 'znowu 1500 B', tone: 'no' }],
+      note: 'Właściwa naprawa: przepuść ICMP 3/4 i Packet Too Big.' }] },
+    { plik: 'clamping', pytania: [66, 67, 68, 69, 98], svg: ['osCzasu', {
+      title: 'MSS clamping: mniejsze od początku',
+      alt: 'Router zmniejsza liczbę MSS w pakiecie SYN, więc druga strona od razu wysyła mniejsze segmenty.',
+      actors: ['Klient', 'Router', 'Serwer'],
+      steps: [{ who: 0, text: 'SYN, MSS 1460', tone: 'net' }, { who: 1, text: 'wpisuje 1360', tone: 'host' }, { who: 2, text: 'segmenty 1360', tone: 'ok' }],
+      note: '1400 − 40 = 1360. Działa tylko dla TCP.' }] },
+    { plik: 'sposoby', pytania: [72, 73, 74, 80, 89, 96, 97], svg: ['warstwy', {
+      title: 'Kto pilnuje rozmiaru?',
+      alt: 'TCP zostaw systemowi, a w UDP o rozmiar musi zadbać aplikacja albo protokół.',
+      rows: [{ name: 'TCP', desc: 'system: DF, PMTUD, MSS', tag: 'jądro', tone: 'ok' }, { name: 'TCP bez ICMP', desc: 'tcp_mtu_probing=1 próbuje mniejszych', tag: 'jądro', tone: 'net' }, { name: 'QUIC (HTTP/3)', desc: 'start od 1200 B, potem próby większych', tag: 'protokół', tone: 'net' }, { name: 'DNS po UDP', desc: 'najwyżej 1232 B, więcej przez TCP', tag: 'bufor EDNS0', tone: 'host' }, { name: 'własny UDP', desc: 'datagramy do 1200–1400 B', tag: 'aplikacja', tone: 'vio' }, { name: 'sieć Dockera', desc: '"mtu" w daemon.json, gdy jest VPN', tag: 'Ty', tone: 'brak' }],
+      note: '1232 = 1280 − 40 (IPv6) − 8 (UDP).' }] },
+    { plik: 'fragmenty', pytania: [54, 83, 84, 85, 86, 87, 88, 95], svg: ['warstwy', {
+      title: 'Dlaczego fragmentów się unika?',
+      alt: 'Port widać tylko w pierwszym fragmencie, a zgubienie jednego niszczy cały datagram.',
+      rows: [{ name: 'fragment 1', desc: 'offset 0, MF=1, nagłówek TCP/UDP', tag: 'ma port', tone: 'ok' }, { name: 'fragment 2', desc: 'offset 185, MF=1, same dane', tag: 'bez portu', tone: 'host' }, { name: 'fragment 3', desc: 'offset 370, MF=0, same dane', tag: 'bez portu', tone: 'host' }, { name: 'brak jednego', desc: 'odbiorca wyrzuca wszystkie', tag: 'strata', tone: 'no' }, { name: 'nakładające się', desc: 'stare ataki: Teardrop, omijanie IDS', tag: 'atak', tone: 'no' }],
+      note: 'Składa dopiero odbiorca. Suricata składa je przed sprawdzeniem.' }] },
+  ],
+  '12': [
+    { plik: 'skracanie', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 52], svg: ['przeplyw', {
+      title: 'Jak skrócić adres?',
+      alt: 'Usuń zera z przodu każdej grupy, a najdłuższy ciąg grup zerowych zastąp jednym ::.',
+      steps: [{ code: '0db8 → db8', lines: ['zera z przodu', 'znikają'], tone: 'net' }, { code: 'a0 zostaje a0', lines: ['zer z tyłu', 'nie ruszaj'], tone: 'host' }, { code: '0:0:0 → ::', lines: ['raz, najdłuższy', 'ciąg zer'], tone: 'ok' }, { code: 'AB → ab', lines: ['zawsze małe', 'litery'], tone: 'brak' }],
+      note: 'Remis: skróć pierwszy ciąg. Jednej grupy zer nie skracaj.' }] },
+    { plik: 'rozwijanie', pytania: [13, 14, 15, 16, 17, 18, 51, 87], svg: ['przeplyw', {
+      title: 'Ile zer kryje ::?',
+      alt: 'Adres ma 8 grup, więc :: zastępuje tyle grup zer, ilu brakuje.',
+      steps: [{ code: 'fe80::1:2', lines: ['widać', '3 grupy'], tone: 'net' }, { code: '8 − 3 = 5', lines: ['tyle grup zer', 'kryje ::'], tone: 'host' }, { code: '0001 i 0002', lines: ['dopełnij', 'do 4 cyfr'], tone: 'brak' }, { code: '8 grup', lines: ['po 4 cyfry:', '32 cyfry'], tone: 'ok' }],
+      note: 'fe80:0000:0000:0000:0000:0000:0001:0002' }] },
+    { plik: 'rodzaje', pytania: [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 57, 58, 59, 60, 61, 100], svg: ['warstwy', {
+      title: 'Początek adresu zdradza rodzaj',
+      alt: 'Po pierwszych cyfrach adresu IPv6 poznasz, jak daleko działa.',
+      rows: [{ name: '2… lub 3…', desc: 'cały Internet', tag: 'GUA', tone: 'ok' }, { name: '2001:db8…', desc: 'tylko do przykładów', tag: 'dokumentacja', tone: 'brak' }, { name: 'fd…', desc: 'wewnątrz firmy', tag: 'ULA', tone: 'net' }, { name: 'fe80…%eth0', desc: 'jedno łącze, podaj kartę', tag: 'link-local', tone: 'host' }, { name: 'ff02::1 · ff02::2', desc: 'wszyscy na łączu · tylko routery', tag: 'multicast', tone: 'vio' }, { name: '::1 · ::', desc: 'ten komputer · brak adresu', tag: 'specjalne', tone: 'brak' }, { name: '::ffff:10.0.0.1', desc: 'adres IPv4 zapisany jako IPv6', tag: 'IPv4-mapped', tone: 'no' }, { name: '64:ff9b::…', desc: 'adres IPv4 dla bramki', tag: 'NAT64', tone: 'no' }],
+      note: 'GUA jest dostępny z Internetu, jeśli zapora na to pozwala.' }] },
+    { plik: 'eui64', pytania: [29, 30, 31, 32, 33, 34, 35, 36, 70], svg: ['przeplyw', {
+      title: 'Z adresu MAC do końcówki adresu',
+      alt: 'Wstaw ff:fe w środek MAC i odwróć jeden bit w pierwszym bajcie.',
+      steps: [{ code: '00:1a:2b', lines: ['3c:4d:5e', 'adres MAC'], tone: 'net' }, { code: '+ ff:fe', lines: ['001a:2bff:', 'fe3c:4d5e'], tone: 'host' }, { code: '00 → 02', lines: ['odwróć bit', 'w 1. bajcie'], tone: 'vio' }, { code: 'fe80::21a:', lines: ['2bff:fe3c:', '4d5e'], tone: 'ok' }],
+      note: 'Też tak: 02 → 00, 08 → 0a, b8 → ba. MAC widać w adresie.' }] },
+    { plik: 'solicited', pytania: [37, 38, 39, 40, 41, 42, 43, 44, 62, 63, 64, 65, 97], svg: ['przeplyw', {
+      title: 'Kogo zapytać o adres MAC?',
+      alt: 'Pytanie trafia tylko do grupy zbudowanej z ostatnich sześciu cyfr adresu, a nie do wszystkich.',
+      steps: [{ code: 'fe80::21a:', lines: ['2bff:fe3c:4d5e', 'cel'], tone: 'net' }, { code: '3c:4d5e', lines: ['ostatnie', '6 cyfr'], tone: 'host' }, { code: 'ff02::1:', lines: ['ff3c:4d5e', 'grupa'], tone: 'ok' }, { code: '33:33:ff:', lines: ['3c:4d:5e', 'adres MAC'], tone: 'vio' }],
+      note: 'Pozostałe komputery nawet nie zobaczą pytania.' }] },
+    { plik: 'podsieci', pytania: [45, 46, 47, 48, 49, 50, 54, 55, 56, 92, 94], svg: ['warstwy', {
+      title: 'Gdzie wpisać numer podsieci?',
+      alt: 'Numer podsieci zapisuje się szesnastkowo w czwartej grupie adresu.',
+      rows: [{ name: '2001:db8:abcd::/48', desc: 'firma: 65 536 podsieci /64', tag: 'cała sieć', tone: 'net' }, { name: 'nr 18 → …:abcd:12::', desc: '18 dziesiętnie to 12 szesnastkowo', tag: '/64', tone: 'ok' }, { name: 'nr 4096 → …:1000::', desc: '4096 to 1000 szesnastkowo', tag: '/64', tone: 'ok' }, { name: 'nr 5 → …:500::', desc: 'dwie ostatnie cyfry zostają na /64', tag: '/56', tone: 'host' }, { name: 'nr 3 → …:3000::', desc: 'trzy ostatnie cyfry zostają na /64', tag: '/52', tone: 'host' }],
+      note: 'Dom zwykle dostaje /56, LAN zawsze /64, łącze routerów /127.' }] },
+    { plik: 'slaac', pytania: [66, 67, 68, 69, 71, 72, 95, 98], svg: ['osCzasu', {
+      title: 'Jak host dostaje adres?',
+      alt: 'Router ogłasza początek adresu i siebie jako bramę, a host sam tworzy końcówkę i sprawdza, czy jest wolna.',
+      actors: ['Host', 'Router'],
+      steps: [{ who: 0, text: 'czy jest router?', tone: 'net' }, { who: 1, text: 'prefiks i brama', tone: 'ok' }, { who: 0, text: 'tworzy końcówkę', tone: 'vio' }, { who: 0, text: 'czy jest wolna?', tone: 'host' }],
+      note: 'Flaga M: adres z DHCPv6. Flaga O: stamtąd tylko DNS i dodatki.' }] },
+    { plik: 'naglowek', pytania: [73, 74, 75, 76, 77, 78, 79, 80, 81], svg: ['warstwy', {
+      title: 'Nagłówek IPv6: zawsze 40 B',
+      alt: 'Opcje są w osobnych nagłówkach, a pole Next Header mówi, co jest następne.',
+      rows: [{ name: 'Next Header', desc: '6 TCP, 17 UDP, 58 ICMPv6, 44 fragment', tag: 'co dalej', tone: 'net' }, { name: 'Hop Limit', desc: 'maleje o 1 na każdym routerze', tag: 'dawny TTL', tone: 'host' }, { name: 'Flow Label', desc: 'ten sam dla całego połączenia', tag: 'podział dróg', tone: 'vio' }, { name: 'adresy', desc: '2 razy po 16 B', tag: '32 B', tone: 'ok' }, { name: 'brak', desc: 'suma kontrolna, pola fragmentacji', tag: 'usunięte', tone: 'brak' }],
+      note: 'Długi łańcuch dodatkowych nagłówków utrudnia pracę zaporze.' }] },
+    { plik: 'java', pytania: [53, 85, 86, 88, 89, 90, 91], svg: ['warstwy', {
+      title: 'IPv6 w aplikacji: źle i dobrze',
+      alt: 'Adres IPv6 wymaga nawiasów w URL, dłuższej kolumny w bazie i limitu dla całego /64.',
+      rows: [{ name: 'URL', desc: '[2001:db8::1]:8080, składaj przez new URI(…)', tag: 'nawiasy', tone: 'net' }, { name: 'nasłuch', desc: '0.0.0.0 to tylko IPv4', tag: '::', tone: 'ok' }, { name: 'kolumna w bazie', desc: 'VARCHAR(15) jest za krótka', tag: 'inet', tone: 'ok' }, { name: 'limit zapytań', desc: 'jeden adres łatwo zmienić', tag: 'cały /64', tone: 'host' }, { name: '::ffff:192.0.2.7', desc: 'Java zwraca Inet4Address', tag: 'zwykły IPv4', tone: 'brak' }, { name: 'Docker', desc: 'docker network create --ipv6', tag: 'sieć', tone: 'vio' }],
+      note: 'Porównuj obiekty InetAddress, a nie tekst.' }] },
+    { plik: 'obrona', pytania: [82, 83, 84, 93, 99], svg: ['warstwy', {
+      title: 'Czego pilnować w IPv6?',
+      alt: 'Fałszywe ogłoszenia routera zatrzymuje przełącznik, a połączenia z Internetu zapora.',
+      rows: [{ name: 'fałszywy router (RA)', desc: 'RA Guard na portach użytkowników', tag: 'przełącznik', tone: 'ok' }, { name: 'serwer ze stałym IP', desc: 'accept_ra=0', tag: 'sysctl', tone: 'ok' }, { name: 'brak NAT', desc: 'zapora: wpuszczaj tylko odpowiedzi', tag: 'firewall', tone: 'net' }, { name: 'AWS', desc: 'egress-only Internet Gateway', tag: 'tylko wyjście', tone: 'net' }, { name: 'tunele (Teredo)', desc: 'IPv6 ukryte w IPv4', tag: 'wykrywaj', tone: 'no' }],
+      note: 'Samo wyłączenie IPv6 nie rozwiązuje problemu tuneli.' }] },
+  ],
+  '13': [
+    { plik: 'po-kolei', pytania: [1, 2, 5, 6, 13, 14, 17, 18, 38, 45, 46, 47, 94], svg: ['osCzasu', {
+      title: 'Klient, który próbuje po kolei',
+      alt: 'Gdy pierwszy adres milczy, klient czeka cały timeout, zanim spróbuje następnego.',
+      actors: ['IPv6', 'IPv4'],
+      steps: [{ who: 0, text: 'start w 0 ms', tone: 'net' }, { who: 0, text: 'cisza: 10 000 ms', tone: 'no' }, { who: 1, text: '+ 28 ms: działa', tone: 'ok' }],
+      note: 'Razem 10 028 ms. Dwa martwe adresy: 20 028 ms.' }] },
+    { plik: 'he', pytania: [3, 4, 7, 8, 15, 16, 19, 20, 34, 35, 36, 79, 81, 88, 97], svg: ['osCzasu', {
+      title: 'Happy Eyeballs: druga próba obok',
+      alt: 'Po 250 ms ciszy rusza równolegle IPv4, a wygrywa pierwsze gotowe połączenie.',
+      actors: ['IPv6', 'IPv4'],
+      steps: [{ who: 0, text: 'start w 0 ms', tone: 'net' }, { who: 0, text: 'cisza', tone: 'no' }, { who: 1, text: 'start: 250 ms', tone: 'host' }, { who: 1, text: 'gotowe: 278 ms', tone: 'ok' }],
+      note: 'Gdy IPv6 odpowie w 30 ms, IPv4 w ogóle nie rusza.' }] },
+    { plik: 'szybki-blad', pytania: [9, 10, 11, 12, 37, 89], svg: ['osCzasu', {
+      title: 'Szybki błąd nie szkodzi',
+      alt: 'Po odmowie klient od razu próbuje następnego adresu i nie czeka na timeout.',
+      actors: ['IPv6', 'IPv4'],
+      steps: [{ who: 0, text: 'błąd po 2 ms', tone: 'no' }, { who: 1, text: 'start od razu', tone: 'host' }, { who: 1, text: 'gotowe: 30 ms', tone: 'ok' }],
+      note: 'Dlatego w sieci wewnętrznej lepszy jest REJECT niż DROP.' }] },
+    { plik: 'synteza', pytania: [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 56, 73], svg: ['przeplyw', {
+      title: 'IPv4 ukryty w adresie IPv6',
+      alt: 'Każdą liczbę adresu IPv4 zapisz dwiema cyframi szesnastkowymi i dopisz do 64:ff9b::.',
+      steps: [{ code: '140.82.121.4', lines: ['adres', 'serwera'], tone: 'net' }, { code: '8c 52 79 04', lines: ['każda liczba', 'szesnastkowo'], tone: 'host' }, { code: '8c52:7904', lines: ['po dwie', 'w grupę'], tone: 'vio' }, { code: '64:ff9b::', lines: ['8c52:7904', 'adres NAT64'], tone: 'ok' }],
+      note: 'Z powrotem: dopisz zera do 4 cyfr i czytaj po dwie.' }] },
+    { plik: 'java', pytania: [40, 41, 42, 43, 44, 72, 82], svg: ['warstwy', {
+      title: 'Ustawienia IPv6 w Javie',
+      alt: 'Java domyślnie zaczyna od IPv4, a kolejność i pamięć DNS zmienisz właściwościami.',
+      rows: [{ name: 'preferIPv6Addresses', desc: 'false: najpierw IPv4 (domyślnie)', tag: 'false', tone: 'net' }, { name: 'preferIPv6Addresses', desc: 'system: kolejność jak w systemie', tag: 'system', tone: 'ok' }, { name: 'preferIPv4Stack=true', desc: 'wyłącza IPv6 w całej aplikacji', tag: 'tylko IPv4', tone: 'no' }, { name: 'cache.ttl', desc: 'pamięć udanych odpowiedzi DNS', tag: '30 s', tone: 'host' }, { name: 'cache.negative.ttl', desc: 'pamięć odpowiedzi „nie ma”', tag: '10 s', tone: 'host' }, { name: 'server.address', desc: 'przyjmuje IPv4 i IPv6', tag: '::', tone: 'ok' }],
+      note: 'Pełne nazwy: java.net.prefer…, networkaddress.cache…' }] },
+    { plik: 'kolejnosc', pytania: [33, 48, 49, 50, 51, 52, 78], svg: ['warstwy', {
+      title: 'Który adres będzie pierwszy?',
+      alt: 'System sortuje adresy według liczby precedence: większa wygrywa.',
+      rows: [{ name: '::1', desc: 'własny komputer', tag: '50', tone: 'ok' }, { name: 'zwykły IPv6', desc: '::/0', tag: '40', tone: 'ok' }, { name: 'IPv4', desc: 'w tabeli jako ::ffff:0:0/96', tag: '35', tone: 'net' }, { name: 'ULA', desc: 'fc00::/7, glibc może ustawić inaczej', tag: '3', tone: 'host' }, { name: 'bez adresu źródłowego', desc: 'brak globalnego IPv6: adres spada niżej', tag: 'na koniec', tone: 'no' }],
+      note: 'Wynik: getent ahosts. Zmiana: /etc/gai.conf lub netsh.' }] },
+    { plik: 'nat64', pytania: [53, 54, 55, 57, 84, 85, 92, 93], svg: ['przeplyw', {
+      title: 'Z sieci IPv6 do serwera IPv4',
+      alt: 'DNS64 podaje adres prowadzący do bramki, a NAT64 tłumaczy pakiety.',
+      steps: [{ code: 'klient', lines: ['ma tylko IPv6', 'pyta o nazwę'], tone: 'net' }, { code: 'DNS64', lines: ['brak AAAA?', 'tworzy go z A'], tone: 'vio' }, { code: 'NAT64', lines: ['zmienia IPv6', 'na IPv4'], tone: 'host' }, { code: 'serwer IPv4', lines: ['widzi adres', 'bramki'], tone: 'ok' }],
+      note: 'Adres IPv4 wpisany na stałe omija DNS, więc nie zadziała.' }] },
+    { plik: 'xlat', pytania: [58, 59, 87, 91], svg: ['przeplyw', {
+      title: '464XLAT: IPv4 dla starej aplikacji',
+      alt: 'CLAT w telefonie tłumaczy IPv4 na IPv6, a bramka operatora z powrotem na IPv4.',
+      steps: [{ code: 'aplikacja', lines: ['łączy się z', '203.0.113.5'], tone: 'net' }, { code: 'CLAT', lines: ['w telefonie:', 'IPv4 → IPv6'], tone: 'vio' }, { code: 'PLAT', lines: ['u operatora:', 'IPv6 → IPv4'], tone: 'host' }, { code: 'serwer', lines: ['dostaje', 'zwykłe IPv4'], tone: 'ok' }],
+      note: 'Dzięki temu działa nawet adres IPv4 wpisany na stałe.' }] },
+    { plik: 'tunele', pytania: [62, 63, 64, 65, 66, 67, 83, 90], svg: ['warstwy', {
+      title: 'Tunele i tłumaczenie: jak rozpoznać?',
+      alt: 'Stare tunele poznasz po numerze protokołu, porcie albo początku adresu.',
+      rows: [{ name: '6in4', desc: 'IPv6 w pakiecie IPv4', tag: 'protokół 41', tone: 'host' }, { name: '6to4', desc: 'adresy 2002:…, protokół 41', tag: 'wycofane', tone: 'no' }, { name: 'Teredo', desc: 'adresy 2001:0:…, przez NAT', tag: 'UDP 3544', tone: 'no' }, { name: 'DS-Lite', desc: 'IPv4 w pakiecie IPv6, u operatora', tag: 'tunel', tone: 'net' }, { name: 'SIIT', desc: 'zmienia nagłówki, nic nie pamięta', tag: 'bez stanu', tone: 'brak' }],
+      note: 'Zablokuj protokół 41 i UDP 3544, jeśli ich nie używasz.' }] },
+    { plik: 'diagnoza', pytania: [68, 69, 75, 76, 77, 98, 99, 100], svg: ['warstwy', {
+      title: 'Aplikacja czeka, przeglądarka nie',
+      alt: 'Sprawdź osobno IPv4 i IPv6, a potem napraw IPv6 albo usuń rekord AAAA.',
+      rows: [{ name: 'objaw', desc: 'aplikacja czeka, przeglądarka działa', tag: 'podejrzenie', tone: 'host' }, { name: 'curl -4', desc: 'łączy się od razu', tag: 'działa', tone: 'ok' }, { name: 'curl -6', desc: 'limit czasu', tag: 'zepsute', tone: 'no' }, { name: 'naprawa', desc: 'działające IPv6 albo brak AAAA', tag: 'najlepsza', tone: 'ok' }, { name: 'osłona', desc: 'connectTimeout 2–3 s', tag: 'łagodzi', tone: 'net' }, { name: 'monitoring', desc: 'dwie sondy, bez przejścia na IPv4', tag: 'na stałe', tone: 'vio' }],
+      note: 'Zwykły curl przejdzie na IPv4 i ukryje awarię.' }] },
+  ],
 };

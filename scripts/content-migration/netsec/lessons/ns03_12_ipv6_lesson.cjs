@@ -89,7 +89,7 @@ ip -6 route add default via 2001:db8:abcd:12::1 dev eth0
 3. **Sprawdź adresy**: \`docker inspect app -f '{{range .NetworkSettings.Networks}}{{.GlobalIPv6Address}} {{.IPAddress}}{{end}}'\` → np. \`fd5a:3c91:7e04:20::2 172.30.0.2\`; w kontenerze \`docker exec app cat /proc/net/if_inet6\` lub \`ss -ltn\` (jeśli obraz ma narzędzia): \`LISTEN *:8080\` / \`[::]:8080\`.
 4. **Połączenia**: z hosta \`curl -6 -s http://[fd5a:3c91:7e04:20::2]:8080/actuator/health\` (bezpośrednio do kontenera), \`curl -6 -s http://[::1]:8080/actuator/health\` (przez opublikowany port — Docker publikuje też na \`[::]\`), \`curl -4 -s http://127.0.0.1:8080/actuator/health\` (IPv4). Zwróć uwagę na **nawiasy kwadratowe** w URL.
 5. **Capture**: \`sudo tcpdump -ni any 'ip6 and tcp port 8080' -c 10\` podczas curl -6 — widać handshake TCP po IPv6 (40-bajtowy nagłówek, adresy fd5a:…). W Wiresharku filtr \`ipv6 && tcp.port == 8080\`, rozwiń nagłówek IPv6: Next Header 6, Hop Limit 64, Flow Label.
-6. **Co widzi aplikacja**: dodaj endpoint zwracający \`request.getRemoteAddr()\` — dla curl -6 zobaczysz adres IPv6 (bramy sieci Dockera lub \`::1\`, zależnie od ścieżki), a dla curl -4 przez gniazdo dual-stack często **\`::ffff:172.30.0.1\`** lub zwykły IPv4 — pamiętaj o tym w logach i allow-listach (lekcja 06).
+6. **Co widzi aplikacja**: dodaj endpoint zwracający \`request.getRemoteAddr()\` — dla curl -6 zobaczysz adres IPv6 (bramy sieci Dockera lub \`::1\`, zależnie od ścieżki), a dla curl -4 zwykły IPv4 \`172.30.0.1\` (Java sama rozpakowuje zapis \`::ffff:172.30.0.1\`; inne programy, np. w Pythonie lub C, mogą go pokazać w logach — lekcja 06). W Docker Desktop przez opublikowany port także curl -6 pokaże \`172.30.0.1\`, bo połączenie przekazuje pośrednik Dockera.
 7. **Sprzątanie**: \`docker rm -f app && docker network rm v6lab\`. **Notatka**: adresy kontenera, wynik ss/tcpdump, różnice w remoteAddr dla -4 i -6.` },
 
   { type: 'NOTE', heading: 'Identyfikator interfejsu, EUI-64 i prywatność', ...img('ns03-12-eui64.svg', 'Konwersja MAC 00:1a:2b:3c:4d:5e na identyfikator EUI-64: wstawienie ff:fe w środek i odwrócenie bitu U/L daje 21a:2bff:fe3c:4d5e; adres link-local fe80::21a:2bff:fe3c:4d5e i adres SLAAC; solicited-node multicast ff02::1:ff3c:4d5e i MAC 33:33:ff:3c:4d:5e.'),
@@ -124,7 +124,7 @@ public class Ipv6Demo {
         URI uri = URI.create("http://[2001:db8::10]:8080/actuator/health");
         System.out.println(uri.getHost() + " port " + uri.getPort());   // [2001:db8::10] port 8080
 
-        // 4) IPv4-mapped: gniazdo dual-stack może raportować klienta IPv4 tak
+        // 4) IPv4-mapped: taki zapis bywa w nagłówkach i logach innych programów; Java zamienia go na IPv4
         InetAddress mapped = InetAddress.getByName("::ffff:192.0.2.7");
         System.out.println(mapped.getClass().getSimpleName() + " " + mapped.getHostAddress());   // Inet4Address 192.0.2.7
 
@@ -170,7 +170,7 @@ public class Ipv6Demo {
 `Kod i konfiguracja, które działają w środowisku testowym tylko z IPv4, a psują się, gdy klienci, kontenery lub bazy dostają adresy IPv6.`,
     code:
 `String hostPort = host + ":" + port;                       // "2001:db8::10:5432" — nieczytelne dla parsera
-URI uri = URI.create("http://" + host + ":8080/api");      // brak nawiasów → IllegalArgumentException / zły host
+URI uri = URI.create("http://" + host + ":8080/api");      // brak nawiasów → getHost() = null, HttpRequest: IllegalArgumentException
 CREATE TABLE audit_log (client_ip VARCHAR(15));             // ucina adresy IPv6
 if (clientIp.startsWith("10.") || clientIp.equals("127.0.0.1")) trustInternal();   // ::1, fd00::/8, ::ffff:10.x pominięte
 rateLimiter.limit(clientIp);                                 // klient IPv6 omija limit, zmieniając adres w /64

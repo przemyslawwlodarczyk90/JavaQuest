@@ -39,7 +39,7 @@
     {
       "type": "STEP_BY_STEP",
       "heading": "Failure Lab z planu: zablokuj ICMP i obniż MTU tunelu — napraw MSS clampingiem",
-      "body": "Cztery network namespace’y: **cli** (10.1.0.2) — **r1** — łącze „tunelowe” MTU 1400 (10.9.0.0/30) — **r2** — **srv** (10.2.0.2). Końcówki mają MTU 1500, więc **ogłaszają MSS 1460** i nie wiedzą o wąskim gardle w środku — dokładnie jak przy VPN/VXLAN. Wymaga roota, iproute2, iptables, curl, python3.\n1. **Budowa**: `ip netns add` cli, r1, r2, srv; pary veth: cli↔r1 (10.1.0.0/24), r1↔r2 (10.9.0.1/30–10.9.0.2/30), r2↔srv (10.2.0.0/24); trasy domyślne w cli (via 10.1.0.1) i srv (via 10.2.0.1); r1: trasa do 10.2.0.0/24 via 10.9.0.2, r2: do 10.1.0.0/24 via 10.9.0.1; `sysctl -w net.ipv4.ip_forward=1` w r1 i r2. Na łączu r1↔r2 ustaw **MTU 1400 po obu stronach**: `ip -n r1 link set <if> mtu 1400`, `ip -n r2 link set <if> mtu 1400`.\n2. **Serwer**: `ip netns exec srv sh -c 'head -c 2000000 /dev/urandom > /tmp/big.bin; cd /tmp; python3 -m http.server 80' &`.\n3. **PMTUD działa**: `ip netns exec cli curl -o /dev/null -w '%{http_code} %{size_download}\\n' http://10.2.0.2/big.bin` → 200 i 2 000 000 B. `ip netns exec srv ip route get 10.1.0.2` → `mtu 1400` w cache (serwer dostał ICMP 3/4 od r2).\n4. **Zepsuj ICMP** (jak nadgorliwy firewall): `ip netns exec r2 iptables -A OUTPUT -p icmp --icmp-type fragmentation-needed -j DROP` (r2 przestaje mówić serwerowi o za dużych pakietach) i wyczyść cache: `ip netns exec srv ip route flush cache`.\n5. **Objaw**: `curl -m 15 …/big.bin` → nagłówki HTTP przychodzą (małe pakiety), pobieranie staje i kończy się timeoutem. `ip netns exec r2 tcpdump -ni <if do srv> 'tcp and greater 1400'` pokazuje segmenty 1500 B od serwera retransmitowane w kółko; `ss -ti` w srv: rosnące `retrans`. To samo zrobiłby TLS z dużym łańcuchem certyfikatów: „Client hello” → cisza.\n6. **Napraw MSS clampingiem** (na obu routerach, bo SYN i SYN-ACK idą w przeciwnych kierunkach): `ip netns exec r1 iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu` i to samo w r2. Teraz w SYN przechodzącym przez łącze 1400 MSS jest przepisywany na **1360**; curl pobiera cały plik **mimo zablokowanego ICMP**. Sprawdź `ss -ti` (mss:1360) i tcpdump SYN (`-v` pokaże `mss 1360`).\n7. **Alternatywy do porównania**: usuń regułę DROP (właściwa naprawa źródła problemu); albo `sysctl -w net.ipv4.tcp_mtu_probing=1` na srv (PLPMTUD: TCP po timeoutach sam zmniejsza segmenty — działa, ale z opóźnieniem); albo obniż MTU interfejsów końcowych do 1400 (MSS z automatu 1360).\n8. **Sprzątanie i notatka**: `ip netns del …`; zapisz objaw, dowód (tcpdump/ss), przyczynę (ICMP 3/4 blokowany + MTU 1400 w środku), naprawę i jej ograniczenie (clamping działa tylko dla TCP — UDP/QUIC potrzebują PMTUD/PLPMTUD).",
+      "body": "Cztery network namespace’y: **cli** (10.1.0.2) — **r1** — łącze „tunelowe” MTU 1400 (10.9.0.0/30) — **r2** — **srv** (10.2.0.2). Końcówki mają MTU 1500, więc **ogłaszają MSS 1460** i nie wiedzą o wąskim gardle w środku — dokładnie jak przy VPN/VXLAN. Wymaga roota, iproute2, iptables, curl, python3.\n1. **Budowa**: `ip netns add` cli, r1, r2, srv; pary veth: cli↔r1 (10.1.0.0/24), r1↔r2 (10.9.0.1/30–10.9.0.2/30), r2↔srv (10.2.0.0/24); trasy domyślne w cli (via 10.1.0.1) i srv (via 10.2.0.1); r1: trasa do 10.2.0.0/24 via 10.9.0.2, r2: do 10.1.0.0/24 via 10.9.0.1; `sysctl -w net.ipv4.ip_forward=1` w r1 i r2. Na łączu r1↔r2 ustaw **MTU 1400 po obu stronach**: `ip -n r1 link set <if> mtu 1400`, `ip -n r2 link set <if> mtu 1400`.\n2. **Serwer**: `ip netns exec srv sh -c 'head -c 2000000 /dev/urandom > /tmp/big.bin; cd /tmp; python3 -m http.server 80' &`.\n3. **PMTUD działa**: `ip netns exec cli curl -o /dev/null -w '%{http_code} %{size_download}\\n' http://10.2.0.2/big.bin` → 200 i 2 000 000 B. `ip netns exec srv ip route get 10.1.0.2` → `mtu 1400` w cache (serwer dostał ICMP 3/4 od r2).\n4. **Zepsuj ICMP** (jak nadgorliwy firewall): `ip netns exec r2 iptables -A OUTPUT -p icmp --icmp-type fragmentation-needed -j DROP` (r2 przestaje mówić serwerowi o za dużych pakietach) i wyczyść cache na obu końcach: `ip netns exec srv ip route flush cache` oraz `ip netns exec cli ip route flush cache` (klient, który po tracepath lub ping -M do pamięta MTU 1400, sam ogłosi mniejszy MSS i awaria się nie pojawi).\n5. **Objaw**: `curl -m 15 …/big.bin` → nagłówki HTTP przychodzą (małe pakiety), pobieranie staje i kończy się timeoutem. `ip netns exec r2 tcpdump -ni <if do srv> 'tcp and greater 1400'` pokazuje segmenty 1500 B od serwera retransmitowane w kółko; `ss -ti` w srv: rosnące `retrans`. To samo zrobiłby TLS z dużym łańcuchem certyfikatów: „Client hello” → cisza.\n6. **Napraw MSS clampingiem** (w praktyce na bramach po obu stronach tunelu; w tym labie wystarczy jeden router, bo przechodzą przez niego i SYN, i SYN-ACK, a Linux uwzględnia mniejsze MTU z obu kierunków): `ip netns exec r1 iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu` i to samo w r2. Teraz w SYN przechodzącym przez łącze 1400 MSS jest przepisywany na **1360**; curl pobiera cały plik **mimo zablokowanego ICMP**. Sprawdź `ss -ti` (mss:1360) i tcpdump SYN (`-v` pokaże `mss 1360`).\n7. **Alternatywy do porównania**: usuń regułę DROP (właściwa naprawa źródła problemu); albo `sysctl -w net.ipv4.tcp_mtu_probing=1` na srv (PLPMTUD: TCP po timeoutach sam zmniejsza segmenty — działa, ale dopiero po kilku sekundach); albo obniż MTU interfejsów końcowych do 1400 (MSS z automatu 1360).\n8. **Sprzątanie i notatka**: `ip netns del …`; zapisz objaw, dowód (tcpdump/ss), przyczynę (ICMP 3/4 blokowany + MTU 1400 w środku), naprawę i jej ograniczenie (clamping działa tylko dla TCP — UDP/QUIC potrzebują PMTUD/PLPMTUD).",
       "code": null
     },
     {
@@ -47,7 +47,7 @@
       "heading": "MTU w tunelach, chmurze i Kubernetes",
       "image": "netsec/ns03-11-mss.svg",
       "imageAlt": "Tabela narzutów enkapsulacji dla łącza o MTU 1500: PPPoE 8 B (MTU 1492, MSS 1452), GRE 24 B, IPIP 20 B, VXLAN 50 B (1450, MSS 1410), WireGuard 60 lub 80 B (1440 lub 1420), IPsec ESP z NAT-T około 73 B, GENEVE 58 B. MSS clamping przepisuje MSS w pakietach SYN.",
-      "body": "Typowe miejsca, gdzie MTU „kurczy się” niezauważenie:\n- **VPN** (WireGuard domyślnie 1420, OpenVPN, IPsec) — klienci i serwery po obu stronach muszą mieć poprawne MTU lub MSS clamping na bramie VPN.\n- **Kubernetes z overlay** (Flannel/Calico VXLAN: −50 B, Cilium/GENEVE, WireGuard encryption) — MTU interfejsów podów musi uwzględniać narzut; źle ustawione CNI = sporadyczne timeouty dużych żądań między węzłami. Calico/Cilium wykrywają MTU automatycznie, ale nie zawsze (np. węzły w różnych sieciach).\n- **Docker** — sieć bridge dziedziczy 1500; gdy host stoi za VPN lub w chmurze z innym MTU, ustaw `\"mtu\"` w `daemon.json` (lub `com.docker.network.driver.mtu` w compose).\n- **Chmura** — AWS: 9001 w obrębie VPC, 1500 przez Internet Gateway, VPN i między regionami (peering inter-region), 8500 przez Transit Gateway; Azure 1500 (większe w VNet opcjonalnie); GCP 1460 domyślnie. Instancje z jumbo frames rozmawiające przez VPN polegają na PMTUD — **dopuść ICMP 3/4 w security groups i NACL**, inaczej black hole.\n- **PPPoE** u operatora — 1492; router domowy powinien robić MSS clamping (większość robi).\n\n**Dlaczego fragmentacja jest zła**: koszt CPU w routerach i hostach, utrata jednego fragmentu niszczy cały datagram (przy 1% strat pakietów datagram z 3 fragmentów ginie z prawdopodobieństwem ~3%), firewalle i NAT widzą porty tylko w pierwszym fragmencie, a **nakładające się/malutkie fragmenty** służą do omijania IDS (Teardrop, ataki na reassembly). Dlatego: DF + PMTUD dla TCP, PLPMTUD/odpowiednio małe datagramy dla UDP (DNS: EDNS0 bufor 1232 B — DNS Flag Day 2020).",
+      "body": "Typowe miejsca, gdzie MTU „kurczy się” niezauważenie:\n- **VPN** (WireGuard domyślnie 1420, OpenVPN, IPsec) — klienci i serwery po obu stronach muszą mieć poprawne MTU lub MSS clamping na bramie VPN.\n- **Kubernetes z overlay** (Flannel/Calico VXLAN: −50 B, Cilium/GENEVE, WireGuard encryption) — MTU interfejsów podów musi uwzględniać narzut; źle ustawione CNI = sporadyczne timeouty dużych żądań między węzłami. Calico/Cilium wykrywają MTU automatycznie, ale nie zawsze (np. węzły w różnych sieciach).\n- **Docker** — sieć bridge dziedziczy 1500; gdy host stoi za VPN lub w chmurze z innym MTU, ustaw `\"mtu\"` w `daemon.json` (lub `com.docker.network.driver.mtu` w compose).\n- **Chmura** — AWS: 9001 w obrębie VPC, 1500 przez Internet Gateway i VPN, 8500 przez Transit Gateway i peering między regionami; Azure 1500 (większe w VNet opcjonalnie); GCP 1460 domyślnie. Instancje z jumbo frames rozmawiające przez VPN polegają na PMTUD — **dopuść ICMP 3/4 w security groups i NACL**, inaczej black hole.\n- **PPPoE** u operatora — 1492; router domowy powinien robić MSS clamping (większość robi).\n\n**Dlaczego fragmentacja jest zła**: koszt CPU w routerach i hostach, utrata jednego fragmentu niszczy cały datagram (przy 1% strat pakietów datagram z 3 fragmentów ginie z prawdopodobieństwem ~3%), firewalle i NAT widzą porty tylko w pierwszym fragmencie, a **nakładające się/malutkie fragmenty** służą do omijania IDS (Teardrop, ataki na reassembly). Dlatego: DF + PMTUD dla TCP, PLPMTUD/odpowiednio małe datagramy dla UDP (DNS: EDNS0 bufor 1232 B — DNS Flag Day 2020).",
       "code": null
     },
     {
@@ -255,7 +255,9 @@
         "D": "4"
       },
       "correct": "B",
-      "explanation": "Datagram niesie 4000 − 20 = 3980 B danych. W jeden fragment wchodzi 1500 − 20 = 1480 B. 3980 / 1480 zaokrąglone w górę to 3. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 4000 przez 1500."
+      "explanation": "Datagram niesie 4000 − 20 = 3980 B danych. W jeden fragment wchodzi 1500 − 20 = 1480 B. 3980 / 1480 zaokrąglone w górę to 3. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 4000 przez 1500.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Jaki Fragment Offset (pole nagłówka) ma DRUGI fragment datagramu 4000 B przy MTU 1500?",
@@ -266,7 +268,9 @@
         "D": "186"
       },
       "correct": "C",
-      "explanation": "Pierwszy fragment niesie 1480 B danych, więc drugi zaczyna się od bajtu 1480. Pole Fragment Offset liczy w jednostkach po 8 B: 1480 / 8 = 185."
+      "explanation": "Pierwszy fragment niesie 1480 B danych, więc drugi zaczyna się od bajtu 1480. Pole Fragment Offset liczy w jednostkach po 8 B: 1480 / 8 = 185.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Ile bajtów danych niesie OSTATNI fragment datagramu 4000 B przy MTU 1500?",
@@ -277,7 +281,9 @@
         "D": "1020"
       },
       "correct": "D",
-      "explanation": "Danych jest 4000 − 20 = 3980 B. Wcześniejsze fragmenty (2) zabierają po 1480 B, razem 2960 B, więc na ostatni zostaje 3980 − 2960 = 1020 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8."
+      "explanation": "Danych jest 4000 − 20 = 3980 B. Wcześniejsze fragmenty (2) zabierają po 1480 B, razem 2960 B, więc na ostatni zostaje 3980 − 2960 = 1020 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Na ile fragmentów zostanie podzielony datagram IPv4 o Total Length 3000 B przy MTU 1500 (DF=0)?",
@@ -288,7 +294,9 @@
         "D": "6"
       },
       "correct": "A",
-      "explanation": "Datagram niesie 3000 − 20 = 2980 B danych. W jeden fragment wchodzi 1500 − 20 = 1480 B. 2980 / 1480 zaokrąglone w górę to 3. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 3000 przez 1500."
+      "explanation": "Datagram niesie 3000 − 20 = 2980 B danych. W jeden fragment wchodzi 1500 − 20 = 1480 B. 2980 / 1480 zaokrąglone w górę to 3. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 3000 przez 1500.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Jaki Fragment Offset (pole nagłówka) ma DRUGI fragment datagramu 3000 B przy MTU 1500?",
@@ -299,7 +307,9 @@
         "D": "186"
       },
       "correct": "C",
-      "explanation": "Pierwszy fragment niesie 1480 B danych, więc drugi zaczyna się od bajtu 1480. Pole Fragment Offset liczy w jednostkach po 8 B: 1480 / 8 = 185."
+      "explanation": "Pierwszy fragment niesie 1480 B danych, więc drugi zaczyna się od bajtu 1480. Pole Fragment Offset liczy w jednostkach po 8 B: 1480 / 8 = 185.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Ile bajtów danych niesie OSTATNI fragment datagramu 3000 B przy MTU 1500?",
@@ -310,7 +320,9 @@
         "D": "1480"
       },
       "correct": "B",
-      "explanation": "Danych jest 3000 − 20 = 2980 B. Wcześniejsze fragmenty (2) zabierają po 1480 B, razem 2960 B, więc na ostatni zostaje 2980 − 2960 = 20 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8."
+      "explanation": "Danych jest 3000 − 20 = 2980 B. Wcześniejsze fragmenty (2) zabierają po 1480 B, razem 2960 B, więc na ostatni zostaje 2980 − 2960 = 20 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Na ile fragmentów zostanie podzielony datagram IPv4 o Total Length 2000 B przy MTU 1400 (DF=0)?",
@@ -321,7 +333,9 @@
         "D": "3"
       },
       "correct": "A",
-      "explanation": "Datagram niesie 2000 − 20 = 1980 B danych. W jeden fragment wchodzi 1400 − 20 = 1380 B, ale wielkość musi być wielokrotnością 8, więc 1376 B. 1980 / 1376 zaokrąglone w górę to 2. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 2000 przez 1400."
+      "explanation": "Datagram niesie 2000 − 20 = 1980 B danych. W jeden fragment wchodzi 1400 − 20 = 1380 B, ale wielkość musi być wielokrotnością 8, więc 1376 B. 1980 / 1376 zaokrąglone w górę to 2. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 2000 przez 1400.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Jaki Fragment Offset (pole nagłówka) ma DRUGI fragment datagramu 2000 B przy MTU 1400?",
@@ -332,7 +346,9 @@
         "D": "172"
       },
       "correct": "D",
-      "explanation": "Pierwszy fragment niesie 1376 B danych, więc drugi zaczyna się od bajtu 1376. Pole Fragment Offset liczy w jednostkach po 8 B: 1376 / 8 = 172."
+      "explanation": "Pierwszy fragment niesie 1376 B danych, więc drugi zaczyna się od bajtu 1376. Pole Fragment Offset liczy w jednostkach po 8 B: 1376 / 8 = 172.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Ile bajtów danych niesie OSTATNI fragment datagramu 2000 B przy MTU 1400?",
@@ -343,7 +359,9 @@
         "D": "600"
       },
       "correct": "A",
-      "explanation": "Danych jest 2000 − 20 = 1980 B. Wcześniejsze fragmenty (1) zabierają po 1376 B, razem 1376 B, więc na ostatni zostaje 1980 − 1376 = 604 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8."
+      "explanation": "Danych jest 2000 − 20 = 1980 B. Wcześniejsze fragmenty (1) zabierają po 1376 B, razem 1376 B, więc na ostatni zostaje 1980 − 1376 = 604 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Na ile fragmentów zostanie podzielony datagram IPv4 o Total Length 1600 B przy MTU 1500 (DF=0)?",
@@ -354,7 +372,9 @@
         "D": "2"
       },
       "correct": "D",
-      "explanation": "Datagram niesie 1600 − 20 = 1580 B danych. W jeden fragment wchodzi 1500 − 20 = 1480 B. 1580 / 1480 zaokrąglone w górę to 2. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 1600 przez 1500."
+      "explanation": "Datagram niesie 1600 − 20 = 1580 B danych. W jeden fragment wchodzi 1500 − 20 = 1480 B. 1580 / 1480 zaokrąglone w górę to 2. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 1600 przez 1500.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Jaki Fragment Offset (pole nagłówka) ma DRUGI fragment datagramu 1600 B przy MTU 1500?",
@@ -365,7 +385,9 @@
         "D": "184"
       },
       "correct": "C",
-      "explanation": "Pierwszy fragment niesie 1480 B danych, więc drugi zaczyna się od bajtu 1480. Pole Fragment Offset liczy w jednostkach po 8 B: 1480 / 8 = 185."
+      "explanation": "Pierwszy fragment niesie 1480 B danych, więc drugi zaczyna się od bajtu 1480. Pole Fragment Offset liczy w jednostkach po 8 B: 1480 / 8 = 185.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Ile bajtów danych niesie OSTATNI fragment datagramu 1600 B przy MTU 1500?",
@@ -376,7 +398,9 @@
         "D": "108"
       },
       "correct": "B",
-      "explanation": "Danych jest 1600 − 20 = 1580 B. Wcześniejsze fragmenty (1) zabierają po 1480 B, razem 1480 B, więc na ostatni zostaje 1580 − 1480 = 100 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8."
+      "explanation": "Danych jest 1600 − 20 = 1580 B. Wcześniejsze fragmenty (1) zabierają po 1480 B, razem 1480 B, więc na ostatni zostaje 1580 − 1480 = 100 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Na ile fragmentów zostanie podzielony datagram IPv4 o Total Length 5000 B przy MTU 1492 (DF=0)?",
@@ -387,7 +411,9 @@
         "D": "5"
       },
       "correct": "A",
-      "explanation": "Datagram niesie 5000 − 20 = 4980 B danych. W jeden fragment wchodzi 1492 − 20 = 1472 B. 4980 / 1472 zaokrąglone w górę to 4. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 5000 przez 1492."
+      "explanation": "Datagram niesie 5000 − 20 = 4980 B danych. W jeden fragment wchodzi 1492 − 20 = 1472 B. 4980 / 1472 zaokrąglone w górę to 4. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 5000 przez 1492.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Jaki Fragment Offset (pole nagłówka) ma DRUGI fragment datagramu 5000 B przy MTU 1492?",
@@ -398,7 +424,9 @@
         "D": "184"
       },
       "correct": "D",
-      "explanation": "Pierwszy fragment niesie 1472 B danych, więc drugi zaczyna się od bajtu 1472. Pole Fragment Offset liczy w jednostkach po 8 B: 1472 / 8 = 184."
+      "explanation": "Pierwszy fragment niesie 1472 B danych, więc drugi zaczyna się od bajtu 1472. Pole Fragment Offset liczy w jednostkach po 8 B: 1472 / 8 = 184.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Ile bajtów danych niesie OSTATNI fragment datagramu 5000 B przy MTU 1492?",
@@ -409,7 +437,9 @@
         "D": "584"
       },
       "correct": "C",
-      "explanation": "Danych jest 5000 − 20 = 4980 B. Wcześniejsze fragmenty (3) zabierają po 1472 B, razem 4416 B, więc na ostatni zostaje 4980 − 4416 = 564 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8."
+      "explanation": "Danych jest 5000 − 20 = 4980 B. Wcześniejsze fragmenty (3) zabierają po 1472 B, razem 4416 B, więc na ostatni zostaje 4980 − 4416 = 564 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Na ile fragmentów zostanie podzielony datagram IPv4 o Total Length 3000 B przy MTU 576 (DF=0)?",
@@ -420,7 +450,9 @@
         "D": "7"
       },
       "correct": "B",
-      "explanation": "Datagram niesie 3000 − 20 = 2980 B danych. W jeden fragment wchodzi 576 − 20 = 556 B, ale wielkość musi być wielokrotnością 8, więc 552 B. 2980 / 552 zaokrąglone w górę to 6. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 3000 przez 576."
+      "explanation": "Datagram niesie 3000 − 20 = 2980 B danych. W jeden fragment wchodzi 576 − 20 = 556 B, ale wielkość musi być wielokrotnością 8, więc 552 B. 2980 / 552 zaokrąglone w górę to 6. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 3000 przez 576.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Jaki Fragment Offset (pole nagłówka) ma DRUGI fragment datagramu 3000 B przy MTU 576?",
@@ -431,7 +463,9 @@
         "D": "556"
       },
       "correct": "C",
-      "explanation": "Pierwszy fragment niesie 552 B danych, więc drugi zaczyna się od bajtu 552. Pole Fragment Offset liczy w jednostkach po 8 B: 552 / 8 = 69."
+      "explanation": "Pierwszy fragment niesie 552 B danych, więc drugi zaczyna się od bajtu 552. Pole Fragment Offset liczy w jednostkach po 8 B: 552 / 8 = 69.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Ile bajtów danych niesie OSTATNI fragment datagramu 3000 B przy MTU 576?",
@@ -442,7 +476,9 @@
         "D": "200"
       },
       "correct": "B",
-      "explanation": "Danych jest 3000 − 20 = 2980 B. Wcześniejsze fragmenty (5) zabierają po 552 B, razem 2760 B, więc na ostatni zostaje 2980 − 2760 = 220 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8."
+      "explanation": "Danych jest 3000 − 20 = 2980 B. Wcześniejsze fragmenty (5) zabierają po 552 B, razem 2760 B, więc na ostatni zostaje 2980 − 2760 = 220 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Na ile fragmentów zostanie podzielony datagram IPv4 o Total Length 6000 B przy MTU 1500 (DF=0)?",
@@ -453,7 +489,9 @@
         "D": "6"
       },
       "correct": "A",
-      "explanation": "Datagram niesie 6000 − 20 = 5980 B danych. W jeden fragment wchodzi 1500 − 20 = 1480 B. 5980 / 1480 zaokrąglone w górę to 5. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 6000 przez 1500."
+      "explanation": "Datagram niesie 6000 − 20 = 5980 B danych. W jeden fragment wchodzi 1500 − 20 = 1480 B. 5980 / 1480 zaokrąglone w górę to 5. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 6000 przez 1500.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Jaki Fragment Offset (pole nagłówka) ma DRUGI fragment datagramu 6000 B przy MTU 1500?",
@@ -464,7 +502,9 @@
         "D": "185"
       },
       "correct": "D",
-      "explanation": "Pierwszy fragment niesie 1480 B danych, więc drugi zaczyna się od bajtu 1480. Pole Fragment Offset liczy w jednostkach po 8 B: 1480 / 8 = 185."
+      "explanation": "Pierwszy fragment niesie 1480 B danych, więc drugi zaczyna się od bajtu 1480. Pole Fragment Offset liczy w jednostkach po 8 B: 1480 / 8 = 185.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Ile bajtów danych niesie OSTATNI fragment datagramu 6000 B przy MTU 1500?",
@@ -475,7 +515,9 @@
         "D": "60"
       },
       "correct": "D",
-      "explanation": "Danych jest 6000 − 20 = 5980 B. Wcześniejsze fragmenty (4) zabierają po 1480 B, razem 5920 B, więc na ostatni zostaje 5980 − 5920 = 60 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8."
+      "explanation": "Danych jest 6000 − 20 = 5980 B. Wcześniejsze fragmenty (4) zabierają po 1480 B, razem 5920 B, więc na ostatni zostaje 5980 − 5920 = 60 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Na ile fragmentów zostanie podzielony datagram IPv4 o Total Length 2500 B przy MTU 1280 (DF=0)?",
@@ -486,7 +528,9 @@
         "D": "4"
       },
       "correct": "B",
-      "explanation": "Datagram niesie 2500 − 20 = 2480 B danych. W jeden fragment wchodzi 1280 − 20 = 1260 B, ale wielkość musi być wielokrotnością 8, więc 1256 B. 2480 / 1256 zaokrąglone w górę to 2. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 2500 przez 1280."
+      "explanation": "Datagram niesie 2500 − 20 = 2480 B danych. W jeden fragment wchodzi 1280 − 20 = 1260 B, ale wielkość musi być wielokrotnością 8, więc 1256 B. 2480 / 1256 zaokrąglone w górę to 2. Każdy fragment dostaje własny nagłówek IP, dlatego nie wystarczy podzielić 2500 przez 1280.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Jaki Fragment Offset (pole nagłówka) ma DRUGI fragment datagramu 2500 B przy MTU 1280?",
@@ -497,7 +541,9 @@
         "D": "1256"
       },
       "correct": "A",
-      "explanation": "Pierwszy fragment niesie 1256 B danych, więc drugi zaczyna się od bajtu 1256. Pole Fragment Offset liczy w jednostkach po 8 B: 1256 / 8 = 157."
+      "explanation": "Pierwszy fragment niesie 1256 B danych, więc drugi zaczyna się od bajtu 1256. Pole Fragment Offset liczy w jednostkach po 8 B: 1256 / 8 = 157.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Ile bajtów danych niesie OSTATNI fragment datagramu 2500 B przy MTU 1280?",
@@ -508,7 +554,9 @@
         "D": "1220"
       },
       "correct": "C",
-      "explanation": "Danych jest 2500 − 20 = 2480 B. Wcześniejsze fragmenty (1) zabierają po 1256 B, razem 1256 B, więc na ostatni zostaje 2480 − 1256 = 1224 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8."
+      "explanation": "Danych jest 2500 − 20 = 2480 B. Wcześniejsze fragmenty (1) zabierają po 1256 B, razem 1256 B, więc na ostatni zostaje 2480 − 1256 = 1224 B. Tylko on ma MF=0 i nie musi być wielokrotnością 8.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Jakie MTU wewnątrz tunelu przy enkapsulacji PPPoE (DSL/światłowód) na łączu 1500?",
@@ -519,7 +567,9 @@
         "D": "1492"
       },
       "correct": "D",
-      "explanation": "1500 − 8. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "PPPoE dokłada do każdego pakietu 8 B, a łącze nadal przenosi 1500 B. Na Twój pakiet zostaje więc 1492. 1508 powstaje, gdy narzut się doda zamiast odjąć.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MSS (TCP/IPv4) ogłosi host w tunelu PPPoE (DSL/światłowód) (MTU 1492)?",
@@ -530,7 +580,9 @@
         "D": "1432"
       },
       "correct": "A",
-      "explanation": "1492 − 40. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "Od 1492 odejmujesz nagłówek IP (20 B) i nagłówek TCP (20 B). Zostaje 1452 B danych. 1472 to wynik po odjęciu tylko jednego nagłówka.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MTU wewnątrz tunelu przy enkapsulacji GRE (bez klucza) na łączu 1500?",
@@ -541,7 +593,9 @@
         "D": "1500"
       },
       "correct": "B",
-      "explanation": "1500 − 24. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "GRE dodaje nowy nagłówek IP (20 B) i własny (4 B), razem 24 B. 1500 − 24 = 1476. Pakiet w środku musi być mniejszy, żeby całość z opakowaniem zmieściła się w łączu.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MSS (TCP/IPv4) ogłosi host w tunelu GRE (bez klucza) (MTU 1476)?",
@@ -552,7 +606,9 @@
         "D": "1456"
       },
       "correct": "C",
-      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1476 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1436. Dla IPv6 odjąłbyś 60 B."
+      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1476 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1436. Dla IPv6 odjąłbyś 60 B.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MTU wewnątrz tunelu przy enkapsulacji IP-in-IP (IPIP) na łączu 1500?",
@@ -563,7 +619,9 @@
         "D": "1480"
       },
       "correct": "D",
-      "explanation": "IP-in-IP dokłada tylko drugi nagłówek IPv4, czyli 20 B: 1500 − 20 = 1480. To najmniejszy narzut z popularnych tuneli, bo nie ma w nim UDP ani szyfrowania. GRE dodaje jeszcze 4 B, a VXLAN razem 50 B."
+      "explanation": "IP-in-IP dokłada tylko drugi nagłówek IPv4, czyli 20 B: 1500 − 20 = 1480. To najmniejszy narzut z popularnych tuneli, bo nie ma w nim UDP ani szyfrowania. GRE dodaje jeszcze 4 B, a VXLAN razem 50 B.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MSS (TCP/IPv4) ogłosi host w tunelu IP-in-IP (IPIP) (MTU 1480)?",
@@ -574,7 +632,9 @@
         "D": "1480"
       },
       "correct": "A",
-      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1480 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1440. Dla IPv6 odjąłbyś 60 B."
+      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1480 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1440. Dla IPv6 odjąłbyś 60 B.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MTU wewnątrz tunelu przy enkapsulacji VXLAN (Docker overlay, Flannel, Calico VXLAN) na łączu 1500?",
@@ -585,7 +645,9 @@
         "D": "1550"
       },
       "correct": "B",
-      "explanation": "1500 − 50. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "VXLAN pakuje całą ramkę Ethernet w UDP, dlatego dokłada aż 50 B. 1500 − 50 = 1450. Tę liczbę zobaczysz na kartach podów i w sieciach overlay Dockera.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MSS (TCP/IPv4) ogłosi host w tunelu VXLAN (Docker overlay, Flannel, Calico VXLAN) (MTU 1450)?",
@@ -596,7 +658,9 @@
         "D": "1430"
       },
       "correct": "C",
-      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1450 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1410. Dla IPv6 odjąłbyś 60 B."
+      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1450 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1410. Dla IPv6 odjąłbyś 60 B.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MTU wewnątrz tunelu przy enkapsulacji WireGuard (zewnętrzny IPv4) na łączu 1500?",
@@ -607,7 +671,9 @@
         "D": "1420"
       },
       "correct": "B",
-      "explanation": "1500 − 60. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "WireGuard dodaje IP (20), UDP (8) i własne 32 B, razem 60. 1500 − 60 = 1440. 1420 dotyczy IPv6 na zewnątrz i jest wartością domyślną, bo pasuje do obu przypadków.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MSS (TCP/IPv4) ogłosi host w tunelu WireGuard (zewnętrzny IPv4) (MTU 1440)?",
@@ -618,7 +684,9 @@
         "D": "1420"
       },
       "correct": "C",
-      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1440 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1400. Dla IPv6 odjąłbyś 60 B."
+      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1440 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1400. Dla IPv6 odjąłbyś 60 B.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MTU wewnątrz tunelu przy enkapsulacji WireGuard (zewnętrzny IPv6) na łączu 1500?",
@@ -629,7 +697,9 @@
         "D": "1400"
       },
       "correct": "A",
-      "explanation": "1500 − 80. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "Nagłówek IPv6 ma 40 B zamiast 20, więc narzut rośnie z 60 do 80 B. 1500 − 80 = 1420. Dlatego wg-quick ustawia właśnie 1420: zadziała po IPv4 i po IPv6.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MSS (TCP/IPv4) ogłosi host w tunelu WireGuard (zewnętrzny IPv6) (MTU 1420)?",
@@ -640,7 +710,9 @@
         "D": "1380"
       },
       "correct": "D",
-      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1420 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1380. Dla IPv6 odjąłbyś 60 B."
+      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1420 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1380. Dla IPv6 odjąłbyś 60 B.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MTU wewnątrz tunelu przy enkapsulacji IPsec ESP tunnel AES-GCM (IPv4, + NAT-T UDP) na łączu 1500?",
@@ -651,7 +723,9 @@
         "D": "1407"
       },
       "correct": "C",
-      "explanation": "1500 − 73. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "IPsec dodaje drugi nagłówek IP, UDP do przejścia przez NAT, ESP i sumę kontrolną, tutaj razem 73 B. 1500 − 73 = 1427. Dokładna liczba zależy od szyfru, więc w praktyce wpisuje się zwykle 1400.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MSS (TCP/IPv4) ogłosi host w tunelu IPsec ESP tunnel AES-GCM (IPv4, + NAT-T UDP) (MTU 1427)?",
@@ -662,7 +736,9 @@
         "D": "1407"
       },
       "correct": "B",
-      "explanation": "1427 − 40. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "Liczysz jak zawsze: 1427 − 20 (IP) − 20 (TCP) = 1387. Narzut IPsec jest już odjęty w MTU 1427, więc nie odejmuj go drugi raz.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MTU wewnątrz tunelu przy enkapsulacji GENEVE (AWS GWLB, OVN) na łączu 1500?",
@@ -673,7 +749,9 @@
         "D": "1558"
       },
       "correct": "A",
-      "explanation": "1500 − 58. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "GENEVE jest podobny do VXLAN, ale ma miejsce na dodatkowe opcje, tutaj 58 B zamiast 50. 1500 − 58 = 1442. Więcej opcji oznacza jeszcze mniejsze MTU.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MSS (TCP/IPv4) ogłosi host w tunelu GENEVE (AWS GWLB, OVN) (MTU 1442)?",
@@ -684,7 +762,9 @@
         "D": "1402"
       },
       "correct": "D",
-      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1442 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1402. Dla IPv6 odjąłbyś 60 B."
+      "explanation": "MSS to największa porcja danych TCP w jednym segmencie. Od MTU 1442 odejmujesz 20 B nagłówka IPv4 i 20 B nagłówka TCP: 1402. Dla IPv6 odjąłbyś 60 B.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Łącza na ścieżce mają MTU 1500, 1500, 1420, 1500. Jakie jest Path MTU?",
@@ -695,7 +775,9 @@
         "D": "1480"
       },
       "correct": "A",
-      "explanation": "Minimum na ścieżce. W teorii („Słownik fragmentacji i PMTUD”): Path MTU (PMTU) — najmniejsze MTU na całej ścieżce między hostami (np. min(1500, 1500, 1420) = 1420)."
+      "explanation": "Pakiet musi przejść przez wszystkie odcinki, więc liczy się najniższy: 1420. Pozostałe trzy po 1500 nic nie dają. 1392 to dane w pingu (1420 − 28), a nie MTU.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Łącza na ścieżce mają MTU 9001, 1500, 9001. Jakie jest Path MTU?",
@@ -706,7 +788,9 @@
         "D": "1500"
       },
       "correct": "D",
-      "explanation": "Minimum na ścieżce. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "W środku jest zwykłe łącze 1500 i to ono decyduje. Duże ramki 9001 na obu końcach nie pomogą, a mogą zaszkodzić, gdy zapora zablokuje ICMP. Średnia nie ma tu sensu.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Łącza na ścieżce mają MTU 1500, 1492, 1450. Jakie jest Path MTU?",
@@ -717,7 +801,9 @@
         "D": "1500"
       },
       "correct": "B",
-      "explanation": "Minimum na ścieżce. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "Najmniejsza liczba to 1450, typowa dla VXLAN. Narzutów nie sumujesz, bo każde łącze podaje już swoje MTU. 1492 to PPPoE i też by ograniczało, gdyby nie było niższego.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Łącza na ścieżce mają MTU 1500, 1280, 1500. Jakie jest Path MTU?",
@@ -728,7 +814,9 @@
         "D": "1427"
       },
       "correct": "C",
-      "explanation": "Minimum na ścieżce. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "Decyduje 1280. To także najmniejsze MTU, jakie dopuszcza IPv6, więc niżej w sieci IPv6 nie zejdziesz. 1252 to 1280 − 28, czyli rozmiar danych w pingu.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Łącza na ścieżce mają MTU 9000, 1500, 9000. Jakie jest Path MTU?",
@@ -739,7 +827,9 @@
         "D": "9000"
       },
       "correct": "C",
-      "explanation": "Minimum na ścieżce. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "Środkowe łącze 1500 ogranicza całą drogę. Jumbo frames opłacają się tylko wtedy, gdy każdy przełącznik i router po drodze ma 9000. 1472 to dane pinga dla MTU 1500.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Łącza na ścieżce mają MTU 1500, 1400, 1476, 1500. Jakie jest Path MTU?",
@@ -750,7 +840,9 @@
         "D": "1500"
       },
       "correct": "B",
-      "explanation": "Pakiet musi przejść przez wszystkie łącza, więc decyduje najwęższe: 1400. Średnia ani wartość pierwszego łącza nie mają znaczenia. Nadawca widzi tylko własne 1500, dlatego potrzebuje PMTUD, by poznać resztę."
+      "explanation": "Pakiet musi przejść przez wszystkie łącza, więc decyduje najwęższe: 1400. Średnia ani wartość pierwszego łącza nie mają znaczenia. Nadawca widzi tylko własne 1500, dlatego potrzebuje PMTUD, by poznać resztę.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Jaki największy rozmiar danych (-s) przejdzie w ping -M do przez ścieżkę o PMTU 1420 (IPv4)?",
@@ -761,7 +853,9 @@
         "D": "1400"
       },
       "correct": "A",
-      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv4 (20 B) i ICMP (8 B), więc 1420 − 28 = 1392. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie."
+      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv4 (20 B) i ICMP (8 B), więc 1420 − 28 = 1392. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Jaki największy rozmiar danych (-s) przejdzie w ping -M do przez ścieżkę o PMTU 1400 (IPv4)?",
@@ -772,7 +866,9 @@
         "D": "1372"
       },
       "correct": "D",
-      "explanation": "1400 − 28. Powtórz w teorii: „Diagnoza MTU: ping z DF, tracepath, cache PMTU”."
+      "explanation": "Ping dokłada 28 B: nagłówek IP (20) i ICMP (8). 1400 − 28 = 1372. Gdy 1372 przechodzi, a 1373 nie, PMTU wynosi dokładnie 1400.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Jaki największy rozmiar danych (-s) przejdzie w ping -M do przez ścieżkę o PMTU 1450 (IPv6)?",
@@ -783,7 +879,9 @@
         "D": "1402"
       },
       "correct": "D",
-      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv6 (40 B) i ICMP (8 B), więc 1450 − 48 = 1402. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie."
+      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv6 (40 B) i ICMP (8 B), więc 1450 − 48 = 1402. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Jaki największy rozmiar danych (-s) przejdzie w ping -M do przez ścieżkę o PMTU 1280 (IPv6)?",
@@ -794,7 +892,9 @@
         "D": "1260"
       },
       "correct": "A",
-      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv6 (40 B) i ICMP (8 B), więc 1280 − 48 = 1232. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie."
+      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv6 (40 B) i ICMP (8 B), więc 1280 − 48 = 1232. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Jaki największy rozmiar danych (-s) przejdzie w ping -M do przez ścieżkę o PMTU 9000 (IPv4)?",
@@ -805,7 +905,9 @@
         "D": "8952"
       },
       "correct": "B",
-      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv4 (20 B) i ICMP (8 B), więc 9000 − 28 = 8972. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie."
+      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv4 (20 B) i ICMP (8 B), więc 9000 − 28 = 8972. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Jaki największy rozmiar danych (-s) przejdzie w ping -M do przez ścieżkę o PMTU 1492 (IPv4)?",
@@ -816,7 +918,9 @@
         "D": "1472"
       },
       "correct": "C",
-      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv4 (20 B) i ICMP (8 B), więc 1492 − 28 = 1464. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie."
+      "explanation": "Parametr -s podaje same dane ICMP. Do pakietu dochodzi nagłówek IPv4 (20 B) i ICMP (8 B), więc 1492 − 28 = 1464. Jeden bajt więcej i pakiet z zakazem fragmentacji nie przejdzie.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Co oznacza flaga DF?",
@@ -827,7 +931,9 @@
         "D": "Zakaz fragmentacji pakietu"
       },
       "correct": "D",
-      "explanation": "Don’t Fragment. Powtórz w teorii: „Słownik fragmentacji i PMTUD”."
+      "explanation": "Nadawca mówi: „nie dziel tego pakietu”. Za duży zostanie wtedy odrzucony, ale router odeśle dozwolony rozmiar. TCP ustawia DF celowo, żeby poznać ten rozmiar. Ostatni fragment oznacza MF=0.",
+      "image": "netsec/ns03-11-q-pmtud.svg",
+      "imageAlt": "Router odrzuca za duży pakiet, podaje dozwolony rozmiar, a serwer wysyła mniejsze."
     },
     {
       "question": "Kto składa fragmenty IPv4?",
@@ -838,7 +944,9 @@
         "D": "Każdy router po drodze"
       },
       "correct": "B",
-      "explanation": "Fragmenty mogą iść różnymi drogami, więc żaden router po drodze nie musi widzieć wszystkich. Składa je dopiero host docelowy, który trzyma je w pamięci do kompletu. Wyjątkiem są zapory, które składają je do kontroli."
+      "explanation": "Fragmenty mogą iść różnymi drogami, więc żaden router po drodze nie musi widzieć wszystkich. Składa je dopiero host docelowy, który trzyma je w pamięci do kompletu. Wyjątkiem są zapory, które składają je do kontroli.",
+      "image": "netsec/ns03-11-q-fragmenty.svg",
+      "imageAlt": "Port widać tylko w pierwszym fragmencie, a zgubienie jednego niszczy cały datagram."
     },
     {
       "question": "W jakich jednostkach jest Fragment Offset?",
@@ -849,7 +957,9 @@
         "D": "4 bajty"
       },
       "correct": "C",
-      "explanation": "Pole offsetu ma 13 bitów, a pakiet może mieć 65 535 B, więc liczenie co 8 bajtów pozwala objąć całość. Z tego powodu każdy fragment oprócz ostatniego niesie wielokrotność 8 bajtów danych."
+      "explanation": "Pole offsetu ma 13 bitów, a pakiet może mieć 65 535 B, więc liczenie co 8 bajtów pozwala objąć całość. Z tego powodu każdy fragment oprócz ostatniego niesie wielokrotność 8 bajtów danych.",
+      "image": "netsec/ns03-11-q-podzial.svg",
+      "imageAlt": "Od MTU odejmij 20 B nagłówka, zaokrąglij w dół do wielokrotności 8 i podziel dane na takie porcje."
     },
     {
       "question": "Co robi router z pakietem większym niż MTU łącza, gdy DF=1?",
@@ -860,7 +970,9 @@
         "D": "Fragmentuje go"
       },
       "correct": "A",
-      "explanation": "W teorii („Gdy pakiet nie mieści się w łączu”): Gdy pakiet jest większy niż MTU następnego łącza, są dwie drogi: pociąć go (fragmentacja) albo odrzucić i powiedzieć nadawcy, żeby wysyłał mniejsze (Path MTU Discovery). Współczesny Internet wybiera prawie zawsze tę drugą: TCP ustawia flagę DF (Don’t Fragment), a router odsyła ICMP „fragmentation needed” z MTU łącza."
+      "explanation": "Dzielić nie wolno, a w całości się nie zmieści, więc pakiet ginie. Komunikat 3/4 niesie potrzebną liczbę, na przykład 1400. Nadawca zapamiętuje ją i wysyła mniejsze pakiety.",
+      "image": "netsec/ns03-11-q-pmtud.svg",
+      "imageAlt": "Router odrzuca za duży pakiet, podaje dozwolony rozmiar, a serwer wysyła mniejsze."
     },
     {
       "question": "Jaki komunikat ICMPv6 odpowiada fragmentation needed?",
@@ -871,7 +983,9 @@
         "D": "Packet Too Big (typ 2)"
       },
       "correct": "D",
-      "explanation": "IPv6. W teorii („Słownik fragmentacji i PMTUD”): ICMPv6 Packet Too Big (typ 2) — odpowiednik 3/4 w IPv6; w IPv6 fragmentować może tylko nadawca (nagłówek rozszerzający Fragment), minimalne MTU IPv6 to 1280."
+      "explanation": "IPv6 ma na to osobny typ, a nie kod w typie „nie dostarczono”. Nie blokuj go: routery IPv6 niczego nie dzielą, więc bez typu 2 duże pakiety giną bez wyjaśnienia.",
+      "image": "netsec/ns03-11-q-pmtud.svg",
+      "imageAlt": "Router odrzuca za duży pakiet, podaje dozwolony rozmiar, a serwer wysyła mniejsze."
     },
     {
       "question": "Czy routery IPv6 fragmentują pakiety?",
@@ -882,7 +996,9 @@
         "D": "Tak, zawsze"
       },
       "correct": "B",
-      "explanation": "Nagłówek Fragment. Powtórz w teorii: „Failure Lab z planu: zablokuj ICMP i obniż MTU tunelu — napraw MSS clampingiem”."
+      "explanation": "Dzięki temu routery mają mniej pracy. Za duży pakiet odrzucają i odsyłają Packet Too Big, a nadawca sam robi mniejsze. „Gdy DF=0” to zasada z IPv4; w IPv6 tej flagi nie ma.",
+      "image": "netsec/ns03-11-q-pmtud.svg",
+      "imageAlt": "Router odrzuca za duży pakiet, podaje dozwolony rozmiar, a serwer wysyła mniejsze."
     },
     {
       "question": "Jakie jest minimalne MTU wymagane przez IPv6?",
@@ -893,7 +1009,9 @@
         "D": "1500"
       },
       "correct": "A",
-      "explanation": "Każde łącze IPv6. W teorii („Podsumowanie”): IPv6: routery nie fragmentują, minimalne MTU 1280."
+      "explanation": "Każde łącze IPv6 musi przenieść pakiet 1280 B. Stąd 1232 w DNS: 1280 − 40 (IPv6) − 8 (UDP). 576 kojarzy się z IPv4: tyle każdy host musi umieć odebrać.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Czym jest Path MTU?",
@@ -904,7 +1022,9 @@
         "D": "MTU pierwszego łącza"
       },
       "correct": "C",
-      "explanation": "W teorii („Słownik fragmentacji i PMTUD”): Path MTU (PMTU) — najmniejsze MTU na całej ścieżce między hostami (np. min(1500, 1500, 1420) = 1420)."
+      "explanation": "Liczy się najwęższe miejsce, jak najniższy wiadukt na trasie ciężarówki. Twoja karta może mieć 1500, a tunel po drodze 1400. Dlatego MTU własnej karty nie wystarczy do diagnozy.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Czym jest PMTUD black hole?",
@@ -915,7 +1035,9 @@
         "D": "Przepełnieniem conntrack"
       },
       "correct": "C",
-      "explanation": "Router odrzuca duży pakiet z DF i wysyła ICMP z prawidłowym rozmiarem, ale firewall go zatrzymuje. Nadawca ponawia to samo bez końca. Małe pakiety przechodzą, więc ping działa, a TLS lub pobieranie wisi."
+      "explanation": "Router odrzuca duży pakiet z DF i wysyła ICMP z prawidłowym rozmiarem, ale firewall go zatrzymuje. Nadawca ponawia to samo bez końca. Małe pakiety przechodzą, więc ping działa, a TLS lub pobieranie wisi.",
+      "image": "netsec/ns03-11-q-czarna-dziura.svg",
+      "imageAlt": "Gdy zapora blokuje komunikat 3/4, serwer w kółko wysyła za duże pakiety i nie wie, że giną."
     },
     {
       "question": "Jaki jest klasyczny objaw PMTUD black hole?",
@@ -926,7 +1048,9 @@
         "D": "Błąd certyfikatu"
       },
       "correct": "B",
-      "explanation": "Małe przechodzą. W teorii („Podsumowanie”): DF + PMTUD: router odsyła ICMP 3/4 (IPv6: Packet Too Big) z MTU; blokada tych komunikatów = black hole (ping OK, TLS/duże odpowiedzi wiszą)."
+      "explanation": "Małe pakiety mieszczą się wszędzie, więc ping i początek połączenia działają. Certyfikat serwera to już pełne pakiety i te giną. Connection refused przyszłoby od razu, a tu jest cisza.",
+      "image": "netsec/ns03-11-q-czarna-dziura.svg",
+      "imageAlt": "Gdy zapora blokuje komunikat 3/4, serwer w kółko wysyła za duże pakiety i nie wie, że giną."
     },
     {
       "question": "Jak obliczyć MSS dla IPv4?",
@@ -937,7 +1061,9 @@
         "D": "MTU − 40"
       },
       "correct": "D",
-      "explanation": "IP 20 + TCP 20. W teorii („Podsumowanie”): MSS = MTU − 40 (IPv4) / − 60 (IPv6); MSS clamping na bramie naprawia TCP nawet bez ICMP; UDP/QUIC wymagają PMTUD/PLPMTUD."
+      "explanation": "Pakiet to nagłówek IP (20 B), nagłówek TCP (20 B) i dane. MSS to same dane. MTU − 20 zapomina o jednym nagłówku, a MTU − 28 służy do pinga.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jak obliczyć MSS dla IPv6?",
@@ -948,7 +1074,9 @@
         "D": "MTU − 20"
       },
       "correct": "A",
-      "explanation": "IPv6 40 + TCP 20. W teorii („Podsumowanie”): MSS = MTU − 40 (IPv4) / − 60 (IPv6); MSS clamping na bramie naprawia TCP nawet bez ICMP; UDP/QUIC wymagają PMTUD/PLPMTUD."
+      "explanation": "Nagłówek IPv6 ma 40 B, a TCP 20 B, razem 60. Dla 1500 daje to 1440. MTU − 48 to rozmiar danych w pingu IPv6, bo ICMP ma 8 B zamiast 20.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MSS ogłasza host z MTU 1500 (IPv4)?",
@@ -959,7 +1087,9 @@
         "D": "1460"
       },
       "correct": "D",
-      "explanation": "1500 − 40. W teorii („Słownik fragmentacji i PMTUD”): MSS (Maximum Segment Size) — maksymalna ilość danych w segmencie TCP, ogłaszana w SYN: MTU − 40 (IPv4) lub MTU − 60 (IPv6); 1500 → 1460."
+      "explanation": "1500 − 20 − 20 = 1460. Tę liczbę zobaczysz w prawie każdym SYN. Jeśli jest mniejsza, na przykład 1360, po drodze działa tunel albo MSS clamping.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Co robi MSS clamping?",
@@ -970,7 +1100,9 @@
         "D": "Blokuje ICMP"
       },
       "correct": "A",
-      "explanation": "Działa bez ICMP. W teorii („Słownik fragmentacji i PMTUD”): MSS clamping — router przepisuje (zmniejsza) MSS w pakietach SYN przechodzących przez tunel, aby segmenty od początku mieściły się w MTU ścieżki; działa bez ICMP, tylko dla TCP."
+      "explanation": "Obie strony podają MSS na początku połączenia. Router po drodze wpisuje mniejszą liczbę, więc od razu wysyłają mniejsze segmenty. Nie trzeba czekać na ICMP ani niczego dzielić.",
+      "image": "netsec/ns03-11-q-clamping.svg",
+      "imageAlt": "Router zmniejsza liczbę MSS w pakiecie SYN, więc druga strona od razu wysyła mniejsze segmenty."
     },
     {
       "question": "Dla jakiego protokołu działa MSS clamping?",
@@ -981,7 +1113,9 @@
         "D": "QUIC"
       },
       "correct": "C",
-      "explanation": "Opcja MSS jest w SYN. W teorii („Częste błędy”): Oczekiwanie, że MSS clamping pomoże UDP/QUIC/IPsec ESP — działa tylko dla TCP."
+      "explanation": "MSS to pole w pakiecie SYN, a SYN istnieje tylko w TCP. QUIC działa na UDP, więc router nie ma czego zmienić. QUIC sam sprawdza, jaki rozmiar przechodzi.",
+      "image": "netsec/ns03-11-q-clamping.svg",
+      "imageAlt": "Router zmniejsza liczbę MSS w pakiecie SYN, więc druga strona od razu wysyła mniejsze segmenty."
     },
     {
       "question": "Jaka reguła iptables robi MSS clamping do PMTU?",
@@ -992,7 +1126,9 @@
         "D": "-t raw -A PREROUTING -j NOTRACK"
       },
       "correct": "B",
-      "explanation": "Tabela mangle. W teorii („Failure Lab z planu: zablokuj ICMP i obniż MTU tunelu — napraw MSS clampingiem”): Napraw MSS clampingiem (na obu routerach, bo SYN i SYN-ACK idą w przeciwnych kierunkach): ip netns exec r1 iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu i to samo w r2."
+      "explanation": "Tabela mangle służy do zmiany pól w pakiecie, a FORWARD łapie ruch przechodzący przez router. Reguła dotyczy tylko SYN. MASQUERADE zmienia adresy, a blokada ICMP jest przyczyną kłopotu.",
+      "image": "netsec/ns03-11-q-clamping.svg",
+      "imageAlt": "Router zmniejsza liczbę MSS w pakiecie SYN, więc druga strona od razu wysyła mniejsze segmenty."
     },
     {
       "question": "Jakie polecenie Cisco ustawia MSS na tunelu?",
@@ -1003,7 +1139,9 @@
         "D": "mss adjust tunnel"
       },
       "correct": "B",
-      "explanation": "Router zmienia wartość MSS w przechodzących SYN, więc obie strony od początku wysyłają mniejsze segmenty. 1360 pasuje do MTU 1400. Działa tylko dla TCP: duże pakiety UDP nadal mają problem."
+      "explanation": "Router zmienia wartość MSS w przechodzących SYN, więc obie strony od początku wysyłają mniejsze segmenty. 1360 pasuje do MTU 1400. Działa tylko dla TCP: duże pakiety UDP nadal mają problem.",
+      "image": "netsec/ns03-11-q-clamping.svg",
+      "imageAlt": "Router zmniejsza liczbę MSS w pakiecie SYN, więc druga strona od razu wysyła mniejsze segmenty."
     },
     {
       "question": "Co pokazuje tracepath?",
@@ -1014,7 +1152,9 @@
         "D": "Otwarte porty"
       },
       "correct": "A",
-      "explanation": "tracepath nie wymaga roota i przy każdym skoku podaje pmtu, więc widać miejsce, w którym rozmiar spada. Korzysta z komunikatów ICMP, dlatego przy ich blokowaniu nie pokaże przyczyny. Wtedy zostaje ping -M do."
+      "explanation": "tracepath nie wymaga roota i przy każdym skoku podaje pmtu, więc widać miejsce, w którym rozmiar spada. Korzysta z komunikatów ICMP, dlatego przy ich blokowaniu nie pokaże przyczyny. Wtedy zostaje ping -M do.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Gdzie Linux przechowuje wykryte PMTU?",
@@ -1025,7 +1165,9 @@
         "D": "W cache tras (ip route get → mtu)"
       },
       "correct": "D",
-      "explanation": "Wygasa po ~10 min. W teorii („Słownik fragmentacji i PMTUD”): PMTUD (RFC 1191, IPv6: RFC 8201) — nadawca wysyła z DF i obniża rozmiar po otrzymaniu ICMP; Linux trzyma wynik w cache tras (ip route get → mtu 1420)."
+      "explanation": "Wpis dotyczy jednego celu i znika po około 10 minutach. Potem system znowu próbuje większych pakietów. Do testów wyczyścisz go przez ip route flush cache.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Jaki parametr Linuksa włącza PLPMTUD dla TCP?",
@@ -1036,7 +1178,9 @@
         "D": "net.ipv4.ip_forward"
       },
       "correct": "C",
-      "explanation": "Zamiast czekać na ICMP, TCP samo próbuje mniejszych segmentów i sprawdza, które przechodzą. Wartość 1 włącza to dopiero po wykryciu czarnej dziury, a 2 zawsze. To dobre obejście, gdy nie masz wpływu na cudzy firewall."
+      "explanation": "Zamiast czekać na ICMP, TCP samo próbuje mniejszych segmentów i sprawdza, które przechodzą. Wartość 1 włącza to dopiero po wykryciu czarnej dziury, a 2 zawsze. To dobre obejście, gdy nie masz wpływu na cudzy firewall.",
+      "image": "netsec/ns03-11-q-sposoby.svg",
+      "imageAlt": "TCP zostaw systemowi, a w UDP o rozmiar musi zadbać aplikacja albo protokół."
     },
     {
       "question": "Czym jest PLPMTUD?",
@@ -1047,7 +1191,9 @@
         "D": "Formą NAT"
       },
       "correct": "B",
-      "explanation": "RFC 4821/8899. W teorii („Słownik fragmentacji i PMTUD”): PLPMTUD (RFC 4821, RFC 8899) — wykrywanie MTU ścieżki przez warstwę transportową (sondy o rosnącym rozmiarze), bez polegania na ICMP; Linux: net.ipv4.tcp_mtu_probing; QUIC ma go wbudowanego."
+      "explanation": "TCP albo QUIC samo wysyła próbki różnej wielkości i patrzy, które dostają potwierdzenie. Nie potrzebuje więc komunikatów, które zapora mogła zablokować. Działa, ale najpierw traci kilka sekund.",
+      "image": "netsec/ns03-11-q-sposoby.svg",
+      "imageAlt": "TCP zostaw systemowi, a w UDP o rozmiar musi zadbać aplikacja albo protokół."
     },
     {
       "question": "Od jakiego rozmiaru zaczyna QUIC?",
@@ -1058,7 +1204,9 @@
         "D": "1500"
       },
       "correct": "C",
-      "explanation": "1200 B danych mieści się w minimalnym MTU IPv6, czyli 1280, razem z nagłówkami, więc przejdzie praktycznie wszędzie. Później QUIC sprawdza większe rozmiary własnymi sondami i nie potrzebuje komunikatów ICMP."
+      "explanation": "1200 B danych mieści się w minimalnym MTU IPv6, czyli 1280, razem z nagłówkami, więc przejdzie praktycznie wszędzie. Później QUIC sprawdza większe rozmiary własnymi sondami i nie potrzebuje komunikatów ICMP.",
+      "image": "netsec/ns03-11-q-sposoby.svg",
+      "imageAlt": "TCP zostaw systemowi, a w UDP o rozmiar musi zadbać aplikacja albo protokół."
     },
     {
       "question": "Jaki domyślny MTU ma interfejs WireGuard w wg-quick?",
@@ -1069,7 +1217,9 @@
         "D": "1420"
       },
       "correct": "D",
-      "explanation": "Bezpieczny dla IPv6 zewnętrznego. Powtórz w teorii: „MTU w tunelach, chmurze i Kubernetes”."
+      "explanation": "To 1500 − 80, czyli zapas na nagłówek IPv6 na zewnątrz. Przy samym IPv4 zmieściłoby się 1440. Jeśli łącze ma mniej niż 1500, na przykład PPPoE, obniż MTU ręcznie.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Ile bajtów dodaje VXLAN?",
@@ -1080,7 +1230,9 @@
         "D": "8"
       },
       "correct": "A",
-      "explanation": "14 B Ethernet + 20 B IPv4 + 8 B UDP + 8 B VXLAN = 50 B. Stąd MTU 1450 w sieciach nakładkowych. Zapomina się zwykle o wewnętrznym nagłówku Ethernet. Przy zewnętrznym IPv6 narzut rośnie do 70 B."
+      "explanation": "14 B Ethernet + 20 B IPv4 + 8 B UDP + 8 B VXLAN = 50 B. Stąd MTU 1450 w sieciach nakładkowych. Zapomina się zwykle o wewnętrznym nagłówku Ethernet. Przy zewnętrznym IPv6 narzut rośnie do 70 B.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MTU ma typowo PPPoE?",
@@ -1091,7 +1243,9 @@
         "D": "1500"
       },
       "correct": "C",
-      "explanation": "8 B nagłówka. Powtórz w teorii: „MTU w tunelach, chmurze i Kubernetes”."
+      "explanation": "PPPoE zajmuje 8 B w każdej ramce, więc z 1500 zostaje 1492. Spotkasz je w domowym łączu DSL i części światłowodów. 1450 to VXLAN, a 1280 minimum IPv6.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jakie MTU ma ruch w obrębie VPC w AWS?",
@@ -1102,7 +1256,9 @@
         "D": "9001 (jumbo)"
       },
       "correct": "D",
-      "explanation": "Przez IGW 1500. W teorii („MTU w tunelach, chmurze i Kubernetes”): Chmura — AWS: 9001 w obrębie VPC, 1500 przez Internet Gateway, VPN i między regionami (peering inter-region), 8500 przez Transit Gateway; Azure 1500 (większe w VNet opcjonalnie); GCP 1460 domyślnie."
+      "explanation": "W środku VPC można wysyłać duże pakiety, co zmniejsza ich liczbę. Do Internetu i przez VPN przejdzie tylko 1500, więc przepuść ICMP 3/4. 8500 to limit dla Transit Gateway.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Jakie MTU ma ruch przez Internet Gateway w AWS?",
@@ -1113,7 +1269,9 @@
         "D": "1280"
       },
       "correct": "A",
-      "explanation": "PMTUD potrzebny. W teorii („MTU w tunelach, chmurze i Kubernetes”): Chmura — AWS: 9001 w obrębie VPC, 1500 przez Internet Gateway, VPN i między regionami (peering inter-region), 8500 przez Transit Gateway; Azure 1500 (większe w VNet opcjonalnie); GCP 1460 domyślnie."
+      "explanation": "W Internecie nikt nie gwarantuje więcej niż 1500. Instancja z MTU 9001 musi się więc dowiedzieć, że ma zmniejszyć pakiety. 9001 działa tylko wewnątrz VPC.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Jak ustawić MTU sieci bridge w Dockerze?",
@@ -1124,7 +1282,9 @@
         "D": "docker run --mtu"
       },
       "correct": "B",
-      "explanation": "Lub driver_opts w compose. W teorii („MTU w tunelach, chmurze i Kubernetes”): Docker — sieć bridge dziedziczy 1500; gdy host stoi za VPN lub w chmurze z innym MTU, ustaw \"mtu\" w daemon.json (lub com.docker.network.driver.mtu w compose)."
+      "explanation": "Docker daje sieciom 1500 i nie sprawdza MTU Twojego VPN. Po zmianie zrestartuj Dockera. Dla sieci z Compose dodaj driver_opts, a potem utwórz ją od nowa. Opcja --mtu w docker run nie istnieje.",
+      "image": "netsec/ns03-11-q-sposoby.svg",
+      "imageAlt": "TCP zostaw systemowi, a w UDP o rozmiar musi zadbać aplikacja albo protokół."
     },
     {
       "question": "Dlaczego MTU podów w CNI z VXLAN musi być mniejsze niż MTU węzła?",
@@ -1135,7 +1295,9 @@
         "D": "Bo Kubernetes tego wymaga"
       },
       "correct": "A",
-      "explanation": "Pod wysyła 1500 B, VXLAN dodaje 50 i pakiet ma 1550, więc nie zmieści się w karcie węzła. Zostaje fragmentacja albo utrata. CNI powinno ustawić 1450; w chmurze z MTU 9001 wartość będzie odpowiednio większa."
+      "explanation": "Pod wysyła 1500 B, VXLAN dodaje 50 i pakiet ma 1550, więc nie zmieści się w karcie węzła. Zostaje fragmentacja albo utrata. CNI powinno ustawić 1450; w chmurze z MTU 9001 wartość będzie odpowiednio większa.",
+      "image": "netsec/ns03-11-q-narzuty.svg",
+      "imageAlt": "MTU w tunelu to 1500 minus narzut, a MSS dla IPv4 to jeszcze 40 B mniej."
     },
     {
       "question": "Jaki objaw daje złe MTU w overlay Kubernetes?",
@@ -1146,7 +1308,9 @@
         "D": "Pody nie startują"
       },
       "correct": "C",
-      "explanation": "W obrębie węzła OK. W teorii („Gdzie to spotkasz jako developer i jako obrońca”): Kubernetes: żądania między podami na różnych węzłach czasem kończą się timeoutem, w obrębie węzła — nigdy (overlay i MTU)."
+      "explanation": "Między węzłami pakiet jest pakowany w tunel i rośnie. W obrębie jednego węzła tunelu nie ma, więc wszystko działa. Dlatego błąd zależy od tego, gdzie trafił pod, i wygląda na losowy.",
+      "image": "netsec/ns03-11-q-czarna-dziura.svg",
+      "imageAlt": "Gdy zapora blokuje komunikat 3/4, serwer w kółko wysyła za duże pakiety i nie wie, że giną."
     },
     {
       "question": "Co się stanie z datagramem, gdy zginie jeden fragment?",
@@ -1157,7 +1321,9 @@
         "D": "Zostanie złożony bez brakującej części"
       },
       "correct": "B",
-      "explanation": "IP nie umie poprosić o jeden brakujący fragment, więc po czasie odrzuca wszystkie. TCP wyśle cały segment ponownie, a UDP nic nie zrobi. Przy 10 fragmentach i stracie 1% ginie prawie co dziesiąty datagram."
+      "explanation": "IP nie umie poprosić o jeden brakujący fragment, więc po czasie odrzuca wszystkie. TCP wyśle cały segment ponownie, a UDP nic nie zrobi. Przy 10 fragmentach i stracie 1% ginie prawie co dziesiąty datagram.",
+      "image": "netsec/ns03-11-q-fragmenty.svg",
+      "imageAlt": "Port widać tylko w pierwszym fragmencie, a zgubienie jednego niszczy cały datagram."
     },
     {
       "question": "Dlaczego fragmentacja utrudnia pracę firewalli?",
@@ -1168,7 +1334,9 @@
         "D": "Porty TCP/UDP są tylko w pierwszym fragmencie"
       },
       "correct": "D",
-      "explanation": "Składanie przed inspekcją. Powtórz w teorii: „MTU w tunelach, chmurze i Kubernetes”."
+      "explanation": "Zapora wpuszcza ruch po porcie, a dalsze kawałki portu nie mają. Musi więc złożyć pakiet albo zgadywać: wpuścić w ciemno lub odrzucić. TTL i adres są w każdym kawałku.",
+      "image": "netsec/ns03-11-q-fragmenty.svg",
+      "imageAlt": "Port widać tylko w pierwszym fragmencie, a zgubienie jednego niszczy cały datagram."
     },
     {
       "question": "Czym był atak Teardrop?",
@@ -1179,7 +1347,9 @@
         "D": "Floodem SYN"
       },
       "correct": "B",
-      "explanation": "Fragmenty podawały zachodzące na siebie offsety, a stare systemy źle liczyły długość i się zawieszały. Dzisiejsze systemy odrzucają takie zestawy. Sama technika nakładania bywa jeszcze używana do oszukania IDS."
+      "explanation": "Fragmenty podawały zachodzące na siebie offsety, a stare systemy źle liczyły długość i się zawieszały. Dzisiejsze systemy odrzucają takie zestawy. Sama technika nakładania bywa jeszcze używana do oszukania IDS.",
+      "image": "netsec/ns03-11-q-fragmenty.svg",
+      "imageAlt": "Port widać tylko w pierwszym fragmencie, a zgubienie jednego niszczy cały datagram."
     },
     {
       "question": "Czym był Ping of Death?",
@@ -1190,7 +1360,9 @@
         "D": "Pingiem bez odpowiedzi"
       },
       "correct": "C",
-      "explanation": "Przepełnienie bufora. Powtórz w teorii: „Gdzie to spotkasz jako developer i jako obrońca”."
+      "explanation": "Pakiet IP ma najwyżej 65 535 B, ale ostatni fragment mógł sięgać dalej. Stary system składał go w za małym buforze i się zawieszał. Dzisiejsze systemy sprawdzają długość.",
+      "image": "netsec/ns03-11-q-fragmenty.svg",
+      "imageAlt": "Port widać tylko w pierwszym fragmencie, a zgubienie jednego niszczy cały datagram."
     },
     {
       "question": "Czym jest atak tiny fragments?",
@@ -1201,7 +1373,9 @@
         "D": "Wysyłaniem małych pingów"
       },
       "correct": "A",
-      "explanation": "RFC 1858. Powtórz w teorii: „Gdzie to spotkasz jako developer i jako obrońca”."
+      "explanation": "Pierwszy kawałek był tak mały, że część nagłówka TCP trafiała do drugiego. Prosty filtr nie widział portu albo flag i przepuszczał całość. Dziś zapory składają pakiet przed sprawdzeniem.",
+      "image": "netsec/ns03-11-q-fragmenty.svg",
+      "imageAlt": "Port widać tylko w pierwszym fragmencie, a zgubienie jednego niszczy cały datagram."
     },
     {
       "question": "Jak Suricata radzi sobie z fragmentacją?",
@@ -1212,7 +1386,9 @@
         "D": "Składa fragmenty (defrag) przed inspekcją"
       },
       "correct": "D",
-      "explanation": "Sygnatura rozcięta między dwa fragmenty byłaby niewidoczna, dlatego Suricata najpierw składa całość. Systemy różnie rozstrzygają nakładanie się fragmentów, więc wybiera się politykę zgodną z chronionym hostem."
+      "explanation": "Sygnatura rozcięta między dwa fragmenty byłaby niewidoczna, dlatego Suricata najpierw składa całość. Systemy różnie rozstrzygają nakładanie się fragmentów, więc wybiera się politykę zgodną z chronionym hostem.",
+      "image": "netsec/ns03-11-q-fragmenty.svg",
+      "imageAlt": "Port widać tylko w pierwszym fragmencie, a zgubienie jednego niszczy cały datagram."
     },
     {
       "question": "Jaki rozmiar bufora EDNS0 zaleca DNS Flag Day 2020?",
@@ -1223,7 +1399,9 @@
         "D": "65 535 bajtów"
       },
       "correct": "C",
-      "explanation": "Unikanie fragmentacji. Powtórz w teorii: „MTU w tunelach, chmurze i Kubernetes”."
+      "explanation": "To 1280 (minimum IPv6) minus 48 B nagłówków, więc odpowiedź przejdzie w jednym kawałku. Większa odpowiedź pójdzie przez TCP. Zapora musi więc przepuszczać DNS także po TCP 53.",
+      "image": "netsec/ns03-11-q-sposoby.svg",
+      "imageAlt": "TCP zostaw systemowi, a w UDP o rozmiar musi zadbać aplikacja albo protokół."
     },
     {
       "question": "Jak testować MTU w Windows?",
@@ -1234,7 +1412,9 @@
         "D": "ping -f -l <rozmiar>"
       },
       "correct": "D",
-      "explanation": "-f ustawia DF, a -l podaje rozmiar danych bez 28 B nagłówków. Dla MTU 1500 największa wartość to 1472. Zmniejszaj ją, aż ping przejdzie, i dodaj 28, żeby dostać MTU ścieżki."
+      "explanation": "-f ustawia DF, a -l podaje rozmiar danych bez 28 B nagłówków. Dla MTU 1500 największa wartość to 1472. Zmniejszaj ją, aż ping przejdzie, i dodaj 28, żeby dostać MTU ścieżki.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Co oznacza komunikat Windows „Packet needs to be fragmented but DF set”?",
@@ -1245,7 +1425,9 @@
         "D": "Brak DNS"
       },
       "correct": "B",
-      "explanation": "Pakiet nie mieści się w łączu, a zakazałeś go dzielić. Komunikat jest dobrą wiadomością: informacja o rozmiarze do Ciebie dociera. Przy czarnej dziurze zobaczyłbyś tylko „Upłynął limit czasu żądania”."
+      "explanation": "Pakiet nie mieści się w łączu, a zakazałeś go dzielić. Komunikat jest dobrą wiadomością: informacja o rozmiarze do Ciebie dociera. Przy czarnej dziurze zobaczyłbyś tylko „Upłynął limit czasu żądania”.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Dlaczego jumbo frames muszą być włączone na wszystkich urządzeniach w domenie L2?",
@@ -1256,7 +1438,9 @@
         "D": "Bo przyspieszają DNS"
       },
       "correct": "A",
-      "explanation": "Przełącznik nie dzieli ramek i nie wysyła ICMP, bo działa w warstwie 2. Za dużą ramkę po prostu wyrzuca. Wystarczy jedno urządzenie z MTU 1500, a małe pakiety przejdą i duże zginą po cichu."
+      "explanation": "Przełącznik nie dzieli ramek i nie wysyła ICMP, bo działa w warstwie 2. Za dużą ramkę po prostu wyrzuca. Wystarczy jedno urządzenie z MTU 1500, a małe pakiety przejdą i duże zginą po cichu.",
+      "image": "netsec/ns03-11-q-najwezsze.svg",
+      "imageAlt": "Pakiet musi przejść przez każde łącze, więc rozmiar wyznacza najmniejsze MTU na drodze."
     },
     {
       "question": "Co pokazuje ss -ti dla połączenia?",
@@ -1267,7 +1451,9 @@
         "D": "Między innymi mss, pmtu i retransmisje"
       },
       "correct": "D",
-      "explanation": "Dla każdego połączenia zobaczysz mss, pmtu, rtt, cwnd i retransmisje. Małe pmtu wskazuje tunel po drodze, a rosnące retrans straty. Dane dotyczą prawdziwego ruchu aplikacji, więc są lepsze niż test pingiem."
+      "explanation": "Dla każdego połączenia zobaczysz mss, pmtu, rtt, cwnd i retransmisje. Małe pmtu wskazuje tunel po drodze, a rosnące retrans straty. Dane dotyczą prawdziwego ruchu aplikacji, więc są lepsze niż test pingiem.",
+      "image": "netsec/ns03-11-q-ping.svg",
+      "imageAlt": "Parametr -s to same dane, więc od MTU odejmij 28 B dla IPv4 albo 48 B dla IPv6."
     },
     {
       "question": "Jaki filtr Wiresharka pokaże ICMP fragmentation needed?",
@@ -1278,7 +1464,9 @@
         "D": "tcp.flags.syn == 1"
       },
       "correct": "A",
-      "explanation": "W teorii („Podsumowanie”): Narzędzia: ping -M do -s, tracepath, ip route get (cache mtu), ss -ti, tcpdump/Wireshark (icmp.type==3 && icmp.code==4)."
+      "explanation": "Typ 3 to „nie dostarczono”, a kod 4 „za duży pakiet”. Sam typ 3 pokazałby też zamknięte porty. Jeśli router wysyła te pakiety, a serwer ich nie dostaje, winna jest zapora.",
+      "image": "netsec/ns03-11-q-pmtud.svg",
+      "imageAlt": "Router odrzuca za duży pakiet, podaje dozwolony rozmiar, a serwer wysyła mniejsze."
     },
     {
       "question": "Jaki filtr Wiresharka pokaże fragmenty IPv4?",
@@ -1289,7 +1477,9 @@
         "D": "ip.len > 1500"
       },
       "correct": "B",
-      "explanation": "Pierwszy fragment ma MF=1 i offset 0, ostatni MF=0 i offset większy od zera, a środkowe oba. Dlatego potrzebne jest „lub”. Sam warunek MF pominąłby ostatni fragment, a sam offset pierwszy."
+      "explanation": "Pierwszy fragment ma MF=1 i offset 0, ostatni MF=0 i offset większy od zera, a środkowe oba. Dlatego potrzebne jest „lub”. Sam warunek MF pominąłby ostatni fragment, a sam offset pierwszy.",
+      "image": "netsec/ns03-11-q-fragmenty.svg",
+      "imageAlt": "Port widać tylko w pierwszym fragmencie, a zgubienie jednego niszczy cały datagram."
     },
     {
       "question": "Czy aplikacja Java może ustawić flagę DF dla połączeń TCP?",
@@ -1300,7 +1490,9 @@
         "D": "Tak, Socket.setDF(true)"
       },
       "correct": "C",
-      "explanation": "Rozmiarem segmentów TCP zarządza jądro, które samo ustawia DF i reaguje na ICMP. Dla UDP nowsze wersje Javy mają opcję IP_DONTFRAGMENT. Problem z MTU naprawia się więc w sieci lub tunelu, a nie w kodzie."
+      "explanation": "Rozmiarem segmentów TCP zarządza jądro, które samo ustawia DF i reaguje na ICMP. Dla UDP nowsze wersje Javy mają opcję IP_DONTFRAGMENT. Problem z MTU naprawia się więc w sieci lub tunelu, a nie w kodzie.",
+      "image": "netsec/ns03-11-q-sposoby.svg",
+      "imageAlt": "TCP zostaw systemowi, a w UDP o rozmiar musi zadbać aplikacja albo protokół."
     },
     {
       "question": "Jak aplikacja UDP powinna unikać fragmentacji?",
@@ -1311,7 +1503,9 @@
         "D": "Wysyłać 64 kB datagramy"
       },
       "correct": "A",
-      "explanation": "Lub przejść na TCP/QUIC. W teorii („Gdzie to spotkasz jako developer i jako obrońca”): UDP i QUIC (HTTP/3): nie ma MSS clampingu — QUIC zaczyna od 1200 B i sam wykrywa MTU (PLPMTUD); aplikacje UDP powinny trzymać datagramy ≤ 1200–1400 B."
+      "explanation": "Mały datagram zmieści się w każdym typowym tunelu, więc nikt go nie podzieli. Przy 64 kB powstałoby ponad 40 fragmentów, a utrata jednego niszczy całość. Duże dane dziel w aplikacji.",
+      "image": "netsec/ns03-11-q-sposoby.svg",
+      "imageAlt": "TCP zostaw systemowi, a w UDP o rozmiar musi zadbać aplikacja albo protokół."
     },
     {
       "question": "Dlaczego MSS clamping powinien obejmować SYN w obu kierunkach?",
@@ -1322,7 +1516,9 @@
         "D": "Bo każda strona ogłasza w SYN/SYN-ACK swój MSS"
       },
       "correct": "D",
-      "explanation": "MSS w SYN ogranicza to, co wysyła druga strona. Poprawienie tylko SYN od klienta zmniejszy pobierane segmenty, a wysyłanie dużych plików nadal będzie wisieć. Trzeba więc poprawić także SYN-ACK."
+      "explanation": "MSS w SYN ogranicza to, co wysyła druga strona. Poprawienie tylko SYN od klienta zmniejszy pobierane segmenty, a wysyłanie dużych plików może nadal wisieć. Gdy oba kierunki idą przez jeden router, jedna reguła obejmie oba pakiety. Przy dwóch bramach ustaw ją na obu.",
+      "image": "netsec/ns03-11-q-clamping.svg",
+      "imageAlt": "Router zmniejsza liczbę MSS w pakiecie SYN, więc druga strona od razu wysyła mniejsze segmenty."
     },
     {
       "question": "Co jest właściwą naprawą PMTUD black hole (a nie obejściem)?",
@@ -1333,7 +1529,9 @@
         "D": "Zwiększenie MTU"
       },
       "correct": "C",
-      "explanation": "Clamping to zabezpieczenie. W teorii („Podsumowanie”): DF + PMTUD: router odsyła ICMP 3/4 (IPv6: Packet Too Big) z MTU; blokada tych komunikatów = black hole (ping OK, TLS/duże odpowiedzi wiszą)."
+      "explanation": "Komunikat jest potrzebny i trzeba go przepuścić. MSS clamping tylko omija kłopot i pomaga wyłącznie TCP. Zwiększenie MTU pogorszyłoby sprawę, bo pakiety byłyby jeszcze większe.",
+      "image": "netsec/ns03-11-q-czarna-dziura.svg",
+      "imageAlt": "Gdy zapora blokuje komunikat 3/4, serwer w kółko wysyła za duże pakiety i nie wie, że giną."
     },
     {
       "question": "Którą regułę AWS dodać przy problemach z MTU przez VPN?",
@@ -1344,7 +1542,9 @@
         "D": "TCP 22 z 0.0.0.0/0"
       },
       "correct": "B",
-      "explanation": "Typ 3 kod 4 to „Fragmentation needed”, czyli wiadomość z właściwym rozmiarem. Security group zwykle przepuści go dla istniejącego połączenia, ale NACL nie pamięta stanu i wymaga jawnej reguły. Otwieranie całego ICMP nie jest konieczne."
+      "explanation": "Typ 3 kod 4 to „Fragmentation needed”, czyli wiadomość z właściwym rozmiarem. W security group dodaj na nią regułę ICMP. NACL nie pamięta połączeń, więc też potrzebuje jawnej reguły. Otwieranie całego ICMP nie jest konieczne.",
+      "image": "netsec/ns03-11-q-czarna-dziura.svg",
+      "imageAlt": "Gdy zapora blokuje komunikat 3/4, serwer w kółko wysyła za duże pakiety i nie wie, że giną."
     }
   ]
 }
