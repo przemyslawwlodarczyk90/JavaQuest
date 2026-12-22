@@ -291,10 +291,16 @@ const extra = [
   ['Przygotuj listę kontrolną audytu STP w sieci kampusowej (minimum 7 punktów).', 'Tryb, root, edge, ochrony, monitoring.', '1) Jednolity tryb (Rapid PVST+ lub MST) na wszystkich przełącznikach. 2) Root primary/secondary na rdzeniu/dystrybucji dla każdego VLAN-u/instancji. 3) PortFast tylko na portach do hostów, z BPDU Guard (lub globalnie default). 4) Brak BPDU Filter na interfejsach dostępowych. 5) Root Guard na portach dystrybucji w stronę dostępu. 6) Loop Guard/UDLD na uplinkach światłowodowych. 7) Jednolita metoda kosztów (long przy ≥ 10G). 8) Storm control na portach dostępowych. 9) Alerty SNMP/syslog: newRoot, topologyChange, err-disable, inconsistent ports. 10) Brak VLAN-ów z wyłączonym STP.'],
 ];
 for (const [q, h, a] of extra) ex(q, h, a);
+const PRZERWA = {
+  "T1": "Przerwa: praktycznie żadna w obu protokołach. To łącze STP i tak blokował (SW1 Gi0/2 był alternate), więc ruch nim nie płynął. Tracisz tylko zapas.",
+  "T3": "Przerwa: SW2 traci root port, a jedyny zablokowany port jest dalej, na SW3. W 802.1D SW3 czeka na max age, a potem na listening i learning, razem do 50 s. W RSTP SW3 od razu używa portu alternate i przerwa trwa ok. 1 s.",
+  "T4": "Przerwa: ACC1 widzi utratę własnego root portu od razu. W 802.1D jego drugi port przechodzi listening i learning, czyli ok. 30 s. W RSTP port alternate przejmuje rolę w ok. 1 s.",
+  "T5": "Przerwa: SW3 traci root port, a zablokowany port jest dalej, na SW2. W 802.1D SW2 czeka na max age, a potem na listening i learning, razem do 50 s. W RSTP SW2 od razu używa portu alternate i przerwa trwa ok. 1 s."
+};
 for (const [ti, cut] of [[0, 1], [2, 0], [3, 1], [4, 1]]) {
   const t = TOPO[ti]; const [a, pa, b, pb, sp] = t.links[cut];
   const t2 = { name: t.name + ' po awarii', sw: t.sw, links: t.links.filter((_, i) => i !== cut) }; t2.r = stp(t2.sw, t2.links);
-  ex(`${t.name}: ${descTopo(t)} Łącze ${a} ${gi(pa)} — ${b} ${gi(pb)} (${sp}) ulega awarii. Wyznacz nowe root porty, koszty i porty zablokowane. Ile mniej więcej potrwa przerwa w 802.1D i w RSTP?`, 'Usuń łącze z grafu i powtórz algorytm.', fullSolution(t2) + ' Przerwa: 802.1D przy awarii bezpośredniej root portu ok. 30 s (listening + learning), przy pośredniej do 50 s (max age + 30 s); RSTP — port alternate przejmuje rolę root portu w ok. 1 s.');
+  ex(`${t.name}: ${descTopo(t)} Łącze ${a} ${gi(pa)} — ${b} ${gi(pb)} (${sp}) ulega awarii. Wyznacz nowe root porty, koszty i porty zablokowane. Ile mniej więcej potrwa przerwa w 802.1D i w RSTP?`, 'Usuń łącze z grafu i powtórz algorytm.', fullSolution(t2) + ' ' + PRZERWA[t.name.slice(0, 2)]);
 }
 if (exercises.length !== 30) throw new Error('zadania ' + exercises.length);
 

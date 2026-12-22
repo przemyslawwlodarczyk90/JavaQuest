@@ -271,4 +271,46 @@ module.exports = {
       rows: [{ name: '1. Skąd?', desc: 'access-class: tylko sieć zarządzania', tag: 'adres', tone: 'net' }, { name: '2. Czym?', desc: 'transport input ssh, bez Telnetu', tag: 'szyfrowanie', tone: 'ok' }, { name: '3. Kto?', desc: 'AAA z TACACS+, blokada po złych próbach', tag: 'konto', tone: 'host' }, { name: '4. Jak długo?', desc: 'exec-timeout zamyka porzuconą sesję', tag: 'limit', tone: 'vio' }, { name: '5. Co zrobił?', desc: 'archive log config i serwer logów', tag: 'ślad', tone: 'no' }],
       note: 'Gdy sieć nie działa, zostaje konsola: kabel wpięty w urządzenie.' }] },
   ],
+  '07': [
+    { plik: 'bridge-id', pytania: [1, 5, 9, 14, 18, 22, 33, 34, 35, 36, 37, 38, 39, 40], svg: ['przeplyw', {
+      title: 'Root to najniższy Bridge ID',
+      alt: 'Bridge ID zaczyna się od priorytetu, wielokrotności 4096, do którego dodaje się numer VLAN, a przy remisie rozstrzyga niższy MAC.',
+      steps: [{ code: '32768', lines: ['priorytet, zawsze', 'krotność 4096'], tone: 'net' }, { code: '+ VLAN 20', lines: ['razem 32788:', 'to widać w show'], tone: 'host' }, { code: 'MAC', lines: ['tylko przy', 'remisie'], tone: 'vio' }, { code: 'najniższy', lines: ['zostaje', 'rootem'], tone: 'ok' }],
+      note: 'Niski MAC nie pomoże, jeśli priorytet jest wyższy.' }] },
+    { plik: 'root-port', pytania: [2, 3, 6, 7, 10, 11, 12, 15, 16, 17, 19, 20, 23, 58, 59], svg: ['przeplyw', {
+      title: 'Który port prowadzi do roota?',
+      alt: 'Wybierz port z najniższym kosztem do roota, przy remisie sąsiada z niższym Bridge ID, a potem niższy numer portu sąsiada.',
+      steps: [{ code: 'koszt', lines: ['zsumuj łącza', 'wybierz najmniej'], tone: 'net' }, { code: 'remis?', lines: ['sąsiad z niższym', 'Bridge ID'], tone: 'host' }, { code: 'nadal remis?', lines: ['niższy numer', 'portu sąsiada'], tone: 'vio' }, { code: 'root port', lines: ['jeden na każdym', 'poza rootem'], tone: 'ok' }],
+      note: '100M kosztuje 19, więc dwa łącza 1G (4 + 4 = 8) są tańsze.' }] },
+    { plik: 'role-portow', pytania: [4, 8, 13, 21, 24, 55, 56, 57, 92], svg: ['warstwy', {
+      title: 'Jak znaleźć zablokowany port?',
+      alt: 'Porty roota są designated, każdy inny przełącznik ma jeden root port, a na pozostałych łączach blokuje się strona dalsza od roota.',
+      rows: [{ name: '1. Porty roota', desc: 'wszystkie działają', tag: 'designated', tone: 'ok' }, { name: '2. Droga do roota', desc: 'jeden port na każdym innym przełączniku', tag: 'root port', tone: 'net' }, { name: '3. Pozostałe łącza', desc: 'strona bliższa roota działa', tag: 'designated', tone: 'ok' }, { name: '4. Druga strona', desc: 'dalsza od roota; przy remisie wyższy BID', tag: 'blokada (Altn)', tone: 'no' }],
+      note: 'Blokada to prawidłowy stan: port czeka jako zapas.' }] },
+    { plik: 'koszty', pytania: [25, 26, 27, 28, 29, 30, 31, 32, 41, 42, 43, 44, 45, 46, 47, 83], svg: ['warstwy', {
+      title: 'Szybsze łącze kosztuje mniej',
+      alt: 'W metodzie short 10M kosztuje 100, 100M 19, 1G 4, a 10G 2; w metodzie long odpowiednio 2000000, 200000, 20000 i 2000.',
+      rows: [{ name: '10 Mb/s', desc: 'long: 2 000 000', tag: 'short: 100', tone: 'no' }, { name: '100 Mb/s', desc: 'long: 200 000', tag: 'short: 19', tone: 'host' }, { name: '1 Gb/s', desc: 'long: 20 000', tag: 'short: 4', tone: 'net' }, { name: '10 Gb/s', desc: 'long: 2 000', tag: 'short: 2', tone: 'ok' }],
+      note: 'Koszt drogi to suma łączy, np. 1G i 10G: 4 + 2 = 6.' }] },
+    { plik: 'po-awarii', pytania: [84, 85, 86, 87, 88, 89], svg: ['przeplyw', {
+      title: 'Pierścień po awarii łącza SW1–SW2',
+      alt: 'Po awarii bezpośredniego łącza SW2 dociera do roota SW1 przez SW3 i SW4, a koszt rośnie z 4 do 12.',
+      steps: [{ code: 'SW2', lines: ['stracił łącze', 'z rootem'], tone: 'no' }, { code: 'SW3', lines: ['+ 4', 'razem 4'], tone: 'host' }, { code: 'SW4', lines: ['+ 4', 'razem 8'], tone: 'host' }, { code: 'SW1 root', lines: ['+ 4', 'razem 12'], tone: 'ok' }],
+      note: 'Skreśl uszkodzone łącze i policz od nowa. Jeśli było zablokowane, nic się nie zmienia.' }] },
+    { plik: 'czas-przerwy', pytania: [49, 50, 51, 52, 53, 54, 60, 61, 74, 75, 90], svg: ['warstwy', {
+      title: 'Skąd bierze się 50 sekund przerwy?',
+      alt: 'W 802.1D mija do 20 sekund max age, 15 sekund listening i 15 sekund learning; RSTP potrzebuje około sekundy.',
+      rows: [{ name: 'max age', desc: 'brak BPDU od roota (hello co 2 s)', tag: 'do 20 s', tone: 'brak' }, { name: 'listening', desc: 'sprawdza, czy nie będzie pętli', tag: '15 s', tone: 'host' }, { name: 'learning', desc: 'zapisuje MAC, jeszcze nie przekazuje', tag: '15 s', tone: 'vio' }, { name: 'forwarding', desc: 'przekazuje ramki', tag: 'po 30–50 s', tone: 'ok' }, { name: 'RSTP', desc: 'port zapasowy jest już wybrany', tag: 'ok. 1 s', tone: 'ok' }],
+      note: 'Gdy pada własne łącze, max age odpada i zostaje 30 s.' }] },
+    { plik: 'ochrony', pytania: [65, 66, 67, 68, 69, 70, 71, 73, 78, 79, 80, 93, 94, 95], svg: ['warstwy', {
+      title: 'Która ochrona na którym porcie?',
+      alt: 'PortFast i BPDU Guard są dla portów hostów, Root Guard dla portów rdzenia w stronę dostępu, a Loop Guard i UDLD dla łączy między przełącznikami.',
+      rows: [{ name: 'PortFast', desc: 'port hosta: działa od razu', tag: 'Edge', tone: 'ok' }, { name: 'BPDU Guard', desc: 'port hosta: przyszło BPDU, wyłącz', tag: 'err-disabled', tone: 'no' }, { name: 'Root Guard', desc: 'rdzeń w dół: ktoś chce być rootem', tag: 'inconsistent', tone: 'host' }, { name: 'Loop Guard', desc: 'uplink: BPDU nagle ucichły', tag: 'inconsistent', tone: 'vio' }, { name: 'UDLD', desc: 'światłowód działa w jedną stronę', tag: 'wyłącza port', tone: 'net' }, { name: 'BPDU Filter', desc: 'ignoruje BPDU, więc nie widzi pętli', tag: 'unikaj', tone: 'no' }],
+      note: 'inconsistent wraca samo, a err-disabled zwykle włącza człowiek.' }] },
+    { plik: 'wersje', pytania: [48, 62, 63, 64, 82, 91, 100], svg: ['warstwy', {
+      title: 'Cztery wersje: ile drzew i jak szybko?',
+      alt: 'STP jest wolny, RSTP szybki, Rapid PVST+ ma osobne drzewo dla każdego VLAN-u, a MST kilka drzew dla grup VLAN-ów.',
+      rows: [{ name: 'STP 802.1D', desc: 'jedno drzewo, BPDU tworzy tylko root', tag: 'wer. 0 · 50 s', tone: 'no' }, { name: 'RSTP 802.1w', desc: 'jedno drzewo, każdy wysyła BPDU', tag: 'wersja 2 · 1 s', tone: 'ok' }, { name: 'Rapid PVST+', desc: 'osobne drzewo na każdy VLAN', tag: '200 VLAN = 200', tone: 'net' }, { name: 'MST 802.1s', desc: 'kilka drzew dla grup VLAN-ów', tag: 'wersja 3 · 1 s', tone: 'vio' }],
+      note: 'W regionie MST muszą się zgadzać: nazwa, rewizja i mapowanie VLAN-ów.' }] },
+  ],
 };
