@@ -66,7 +66,7 @@ ${ribLines(MIXED, ['Gi0/0'])}` },
     body:
 `Te same trasy w trzech składniach. FRR (\`vtysh\`) celowo przypomina IOS — to, czego nauczysz się w labie, przeniesiesz na egzamin CCNA.`,
     code:
-`! Cisco IOS
+`! Cisco IOS. Komentarze na końcu wierszy usuń przed wklejeniem: sed -E 's/[[:space:]]+!.*//' plik.conf
 ip route 0.0.0.0 0.0.0.0 203.0.113.1                  ! domyślna (gateway of last resort)
 ip route 10.9.0.0 255.255.0.0 10.0.12.2               ! sieciowa, next hop
 ip route 10.9.5.7 255.255.255.255 10.0.12.2           ! hosta /32

@@ -727,4 +727,56 @@ module.exports = {
       steps: [{ who: 1, text: 'awaria', tone: 'no' }, { who: 0, text: 'krótki timeout', tone: 'host' }, { who: 2, text: 'przejmuje VIP', tone: 'net' }, { who: 0, text: 'ponowienie: OK', tone: 'ok' }],
       note: 'Ponawiaj tylko operacje, które można wykonać dwa razy.' }] },
   ],
+  '16': [
+    { plik: 'wybor', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 78, 80, 81, 82, 83, 84], svg: ['przeplyw', {
+      title: 'Pierwsza różnica rozstrzyga',
+      alt: 'Router sprawdza cechy ścieżek po kolei i kończy przy pierwszej różnicy.',
+      steps: [{ code: 'LOCAL_PREF', lines: ['większy wygrywa', '(domyślnie 100)'], tone: 'net' }, { code: 'AS_PATH', lines: ['krótsza', 'wygrywa'], tone: 'ok' }, { code: 'ORIGIN i MED', lines: ['IGP lepsze niż ?,', 'niższy MED'], tone: 'host' }, { code: 'eBGP, IGP, ID', lines: ['obcy AS, bliżej,', 'niższe ID'], tone: 'vio' }],
+      note: 'Na Cisco przed wszystkim jest weight. MED: tylko ten sam sąsiad.' }] },
+    { plik: 'petla', pytania: [25, 26, 27, 28, 29, 30, 31, 32], svg: ['przeplyw', {
+      title: 'Czy mój numer jest na liście?',
+      alt: 'Router odrzuca trasę, która już raz przez niego przeszła.',
+      steps: [{ code: 'przychodzi', lines: ['3356 64500', '15169'], tone: 'net' }, { code: 'mój AS', lines: ['64500', 'szukam go'], tone: 'host' }, { code: 'jest na liście', lines: ['trasa już', 'tu była'], tone: 'no' }, { code: 'odrzuć', lines: ['inaczej', 'pętla'], tone: 'no' }],
+      note: 'Nie ma mojego numeru: przyjmij. Długość listy nie przeszkadza.' }] },
+    { plik: 'aspath', pytania: [33, 34, 35, 36, 37, 38, 66, 99], svg: ['przeplyw', {
+      title: 'Jak czytać AS_PATH?',
+      alt: 'Sąsiad stoi na początku listy, a właściciel prefiksu na końcu.',
+      steps: [{ code: '64510', lines: ['sąsiad, od niego', 'mam trasę'], tone: 'net' }, { code: '3356', lines: ['pośrednik', 'po drodze'], tone: 'host' }, { code: '15169', lines: ['właściciel', '(origin)'], tone: 'ok' }],
+      note: 'Każdy AS dopisuje się z przodu, więc źródło zostaje na końcu.' }] },
+    { plik: 'prepend', pytania: [39, 40, 41, 42, 43, 44, 79], svg: ['przeplyw', {
+      title: 'Ile razy zobaczysz swój numer?',
+      alt: 'Router dopisuje swój AS raz, a prepending dodaje kolejne kopie.',
+      steps: [{ code: 'polecenie', lines: ['prepend', '64500 64500'], tone: 'net' }, { code: '+ 1 zawsze', lines: ['router dopisuje', '64500'], tone: 'host' }, { code: 'razem 3', lines: ['64500 64500', '64500'], tone: 'ok' }, { code: 'inni wolą', lines: ['krótszą drogę:', 'łącze główne'], tone: 'vio' }],
+      note: 'Numeru odbiorcy jeszcze nie ma. Dopisze się, gdy poda trasę dalej.' }] },
+    { plik: 'najdluzszy', pytania: [45, 46, 47, 48, 49, 50, 51, 52, 89], svg: ['warstwy', {
+      title: 'Najdłuższy pasujący prefiks',
+      alt: 'Najpierw odrzuć trasy, które nie pasują, a z reszty wybierz najdłuższą.',
+      rows: [{ name: '192.0.2.0/24', desc: '0–255: pasuje 150 i 100', tag: 'pasuje', tone: 'net' }, { name: '192.0.2.0/25', desc: '0–127: pasuje tylko 100', tag: 'wygra dla .100', tone: 'ok' }, { name: '192.0.2.128/26', desc: '128–191: pasuje tylko 150', tag: 'wygra dla .150', tone: 'vio' }, { name: '0.0.0.0/0', desc: 'pasuje zawsze, ale jest najkrótsza', tag: 'na końcu', tone: 'brak' }],
+      note: 'Długość AS_PATH nie ma tu znaczenia: to różne wpisy.' }] },
+    { plik: 'siatka', pytania: [53, 54, 55, 56, 85, 86, 64, 65], svg: ['warstwy', {
+      title: 'iBGP: każdy z każdym',
+      alt: 'Router nie podaje dalej tras z iBGP, więc każda para routerów ma swoją sesję.',
+      rows: [{ name: '4 routery', desc: '4 × 3 / 2', tag: '6 sesji', tone: 'ok' }, { name: '10 routerów', desc: '10 × 9 / 2', tag: '45 sesji', tone: 'host' }, { name: '20 routerów', desc: '20 × 19 / 2', tag: '190 sesji', tone: 'no' }, { name: 'route reflector', desc: 'przekazuje trasy za innych', tag: 'mniej sesji', tone: 'vio' }, { name: 'dystans', desc: 'eBGP 20, OSPF 110, iBGP 200', tag: 'niższy wygrywa', tone: 'net' }],
+      note: 'Router brzegowy podaje siebie jako następny skok: next-hop-self.' }] },
+    { plik: 'ile24', pytania: [57, 58, 59, 60, 67, 68, 69, 70], svg: ['warstwy', {
+      title: 'Ile sieci /24 jest w bloku?',
+      alt: 'Każdy bit różnicy podwaja liczbę sieci.',
+      rows: [{ name: '/22', desc: '24 − 22 = 2 bity', tag: '2² = 4', tone: 'ok' }, { name: '/21', desc: '24 − 21 = 3 bity', tag: '2³ = 8', tone: 'ok' }, { name: '/20', desc: '24 − 20 = 4 bity', tag: '2⁴ = 16', tone: 'net' }, { name: '/16', desc: '24 − 16 = 8 bitów', tag: '2⁸ = 256', tone: 'host' }, { name: 'do Internetu', desc: 'najwyżej /24 w IPv4, /48 w IPv6', tag: 'dłuższe odpadną', tone: 'no' }],
+      note: 'AS 64512–65534 prywatne, 64496–64511 do przykładów.' }] },
+    { plik: 'sesja', pytania: [61, 71, 72, 73, 74, 75, 76, 77, 95], svg: ['przeplyw', {
+      title: 'Od konfiguracji do tras',
+      alt: 'Sesja BGP przechodzi kolejne stany, a trasy płyną dopiero w Established.',
+      steps: [{ code: 'Idle', lines: ['sąsiad wpisany', 'ręcznie'], tone: 'brak' }, { code: 'Active', lines: ['próbuje', 'TCP 179'], tone: 'host' }, { code: 'OpenConfirm', lines: ['ustalają', 'zasady'], tone: 'net' }, { code: 'Established', lines: ['UPDATE:', 'trasy płyną'], tone: 'ok' }],
+      note: 'Długo Active? Sprawdź zaporę. W FRR (Policy): brak route-map.' }] },
+    { plik: 'zagrozenia', pytania: [87, 88, 90, 93, 94, 96, 98], svg: ['warstwy', {
+      title: 'Co może pójść źle w BGP?',
+      alt: 'BGP wierzy sąsiadom, więc trasy i sesje trzeba sprawdzać samemu.',
+      rows: [{ name: 'hijack', desc: 'ktoś ogłasza cudzy prefiks', tag: 'ROA i RPKI', tone: 'no' }, { name: 'route leak', desc: 'trasy operatora idą do drugiego', tag: 'filtr out', tone: 'no' }, { name: 'za dużo tras', desc: 'błąd sąsiada zapełnia pamięć', tag: 'maximum-prefix', tone: 'host' }, { name: 'atak na sesję', desc: 'przyjmuj tylko TTL 255', tag: 'ttl-security', tone: 'net' }, { name: 'DDoS', desc: 'operator wyrzuca ruch do /32', tag: '65535:666', tone: 'vio' }],
+      note: 'Wycofane trasy do DNS: w Javie UnknownHostException.' }] },
+    { plik: 'anycast', pytania: [91, 92, 97, 100], svg: ['przeplyw', {
+      title: 'Anycast: jeden adres, wiele miast',
+      alt: 'BGP prowadzi każdego do jednego z węzłów, a zmiana trasy może zerwać połączenie.',
+      steps: [{ code: '1.1.1.1', lines: ['ogłaszany', 'z wielu miast'], tone: 'net' }, { code: 'Warszawa', lines: ['trafia do', 'bliskiego'], tone: 'ok' }, { code: 'zmiana trasy', lines: ['inny węzeł,', 'nie zna Cię'], tone: 'host' }, { code: 'RST', lines: ['połącz się', 'od nowa'], tone: 'no' }],
+      note: 'Skąd widać Twój prefiks, sprawdzisz w looking glass.' }] },
+  ],
 };

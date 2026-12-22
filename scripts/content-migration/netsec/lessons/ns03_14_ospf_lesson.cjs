@@ -70,6 +70,8 @@ ref 10 000 + ip ospf cost 500 na R1–R2: ${JSON.stringify(DOV.r.dist)}  →  R1
 `Konfiguracja jednego routera w obszarze 0. Dwa style włączania OSPF na interfejsach: polecenie \`network\` z wildcardem (klasyczne CCNA) albo \`ip ospf area 0\` na interfejsie (czytelniejsze). FRR celowo przypomina IOS.`,
     code:
 `! FRR (vtysh → configure) — R1
+! Komentarze na końcu wierszy usuń przed wklejeniem, router przyjmuje je tylko w osobnym wierszu:
+! sed -E 's/[[:space:]]+!.*//' plik.conf
 router ospf
  ospf router-id 1.1.1.1
  auto-cost reference-bandwidth 10000          ! ta sama wartość na WSZYSTKICH routerach
