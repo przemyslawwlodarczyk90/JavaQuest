@@ -191,4 +191,42 @@ module.exports = {
       rows: [{ name: '2001:db8:77::/48', desc: '65 536 sieci: 0000 – ffff', tag: 'cztery cyfry', tone: 'net' }, { name: '/56', desc: '256 sieci, zostają dwie cyfry', tag: 'np. ab00 – abff', tone: 'host' }, { name: '/60', desc: '16 sieci, zostaje jedna cyfra', tag: 'np. abc0 – abcf', tone: 'vio' }, { name: 'sieć nr 42', desc: '42 = 2 × 16 + 10, czyli 2a', tag: '77:2a::/64', tone: 'ok' }, { name: ':: tylko raz', desc: '2001:db8:0:0:1:0:0:ff', tag: '…db8::1:0:0:ff', tone: 'brak' }],
       note: 'Sieć LAN to zawsze /64. Numer zapisz szesnastkowo.' }] },
   ],
+  '06': [
+    { plik: 'prywatne', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 38, 43, 44, 57, 77, 99], svg: ['warstwy', {
+      title: 'Trzy zakresy prywatne i ich granice',
+      alt: 'Prywatne są 10.x, 172.16 do 172.31 oraz 192.168.x; adresy tuż obok tych granic są już publiczne.',
+      rows: [{ name: '10.0.0.0/8', desc: '10.0.0.0 – 10.255.255.255', tag: 'prywatny', tone: 'net' }, { name: '172.16.0.0/12', desc: '172.16.0.0 – 172.31.255.255', tag: 'prywatny', tone: 'net' }, { name: '192.168.0.0/16', desc: '192.168.0.0 – 192.168.255.255', tag: 'prywatny', tone: 'net' }, { name: '172.15 i 172.32', desc: 'tuż przed i tuż za zakresem', tag: 'publiczny', tone: 'host' }, { name: '11.0 i 192.169', desc: 'tuż za zakresem', tag: 'publiczny', tone: 'host' }],
+      note: 'W Javie: isSiteLocalAddress(). Do Internetu prowadzi NAT.' }] },
+    { plik: 'lokalne', pytania: [10, 11, 12, 13, 14, 15, 39, 40, 58, 60, 78, 93], svg: ['warstwy', {
+      title: 'Adresy, które nie wychodzą daleko',
+      alt: 'Loopback zostaje w komputerze, a link-local na jednym łączu, także adres metadanych chmury.',
+      rows: [{ name: '127.0.0.0/8', desc: 'sam komputer, nie tylko 127.0.0.1', tag: 'loopback', tone: 'net' }, { name: '169.254.0.0/16', desc: 'jedno łącze: nie było odpowiedzi DHCP', tag: 'link-local', tone: 'host' }, { name: '169.254.169.254', desc: 'ten sam zakres, dane maszyny w chmurze', tag: 'metadane', tone: 'no' }, { name: '0.0.0.0', desc: 'nadawca, który nie ma jeszcze adresu', tag: 'DHCP', tone: 'vio' }, { name: '126 · 128 · 169.255', desc: 'tuż obok zakresów specjalnych', tag: 'publiczny', tone: 'brak' }],
+      note: '169.254 na laptopie? Sprawdź kabel, VLAN i serwer DHCP.' }] },
+    { plik: 'inne-zakresy', pytania: [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 41, 42, 61, 83, 88, 89, 95, 96, 97, 98], svg: ['warstwy', {
+      title: 'Pozostałe zakresy specjalne IPv4',
+      alt: 'Każdy zakres specjalny ma własne zadanie, a adresy tuż za jego końcem są zwykłymi adresami publicznymi.',
+      rows: [{ name: '100.64 – 100.127', desc: 'między klientem a operatorem', tag: 'CGNAT', tone: 'host' }, { name: '192.0.2 · 198.51.100', desc: 'oraz 203.0.113: do przykładów', tag: 'dokumentacja', tone: 'net' }, { name: '198.18 – 198.19', desc: 'testy wydajności urządzeń', tag: 'benchmark', tone: 'brak' }, { name: '224 – 239', desc: 'grupy odbiorców: OSPF, mDNS', tag: 'multicast', tone: 'vio' }, { name: '240 – 255', desc: 'zarezerwowane, na końcu broadcast', tag: 'nie używać', tone: 'no' }, { name: '0.0.0.0/8', desc: '„ta sieć”', tag: 'nie używać', tone: 'no' }],
+      note: 'Pakiet z Internetu z takim nadawcą to bogon: odrzuć go.' }] },
+    { plik: 'ipv6-typy', pytania: [45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 79, 80, 84, 85, 86, 87], svg: ['warstwy', {
+      title: 'IPv6: rodzaj adresu widać na początku',
+      alt: 'Pierwsze cyfry adresu IPv6 mówią, czy jest globalny, prywatny, lokalny na łączu, czy grupowy.',
+      rows: [{ name: '2… lub 3…', desc: 'działa w całym Internecie', tag: 'globalny', tone: 'ok' }, { name: '2001:db8…', desc: 'wyjątek: tylko do przykładów', tag: 'dokumentacja', tone: 'brak' }, { name: 'fd…', desc: 'wewnątrz firmy, jak 10.x', tag: 'ULA', tone: 'net' }, { name: 'fe80…', desc: 'tylko na jednym łączu, ma go każda karta', tag: 'link-local', tone: 'host' }, { name: 'ff…', desc: 'grupa odbiorców', tag: 'multicast', tone: 'vio' }, { name: '::1 i ::', desc: 'ten komputer oraz „brak adresu”', tag: 'specjalne', tone: 'brak' }, { name: '::ffff:a.b.c.d', desc: 'adres IPv4 zapisany jako IPv6', tag: 'mapowany', tone: 'no' }],
+      note: 'Zanim porównasz adresy, zamień tekst na InetAddress.' }] },
+    { plik: 'nasluch', pytania: [62, 63, 64, 65, 66, 67, 90, 91, 92], svg: ['warstwy', {
+      title: 'Kto dosięgnie usługi?',
+      alt: 'O dostępności decyduje adres nasłuchu: 127.0.0.1 widzi tylko ten sam komputer, a 0.0.0.0 cała sieć.',
+      rows: [{ name: 'Host: 127.0.0.1', desc: 'tylko programy na tym komputerze', tag: 'ja', tone: 'ok' }, { name: 'Host: 0.0.0.0', desc: 'wszystkie karty, także LAN', tag: 'cała sieć', tone: 'host' }, { name: 'Kontener: 127.0.0.1', desc: 'słucha w środku, port z -p nie trafi', tag: 'nikt', tone: 'no' }, { name: '-p 8080:8080', desc: 'w kontenerze 0.0.0.0', tag: 'cała sieć', tone: 'host' }, { name: '-p 127.0.0.1:8080:8080', desc: 'w kontenerze 0.0.0.0', tag: 'ja', tone: 'ok' }],
+      note: 'Sprawdzisz to przez ss -ltnp. Port z -p może ominąć UFW.' }] },
+    { plik: 'ssrf', pytania: [59, 68, 69, 70, 71, 72, 73, 74, 75, 76, 100], svg: ['osCzasu', {
+      title: 'SSRF: serwer pobiera cudzy adres',
+      alt: 'Napastnik podaje adres wewnętrzny, serwer go pobiera i oddaje klucze, dlatego adres trzeba sprawdzić przed połączeniem.',
+      actors: ['Napastnik', 'Aplikacja', 'Metadane'],
+      steps: [{ who: 0, text: 'podaje adres URL', tone: 'no' }, { who: 1, text: 'pobiera go', tone: 'host' }, { who: 2, text: 'oddaje klucze', tone: 'no' }, { who: 1, text: 'zwraca je dalej', tone: 'host' }],
+      note: 'Obrona: lista dozwolonych, sprawdzony adres, bez przekierowań, IMDSv2.' }] },
+    { plik: 'cgnat', pytania: [81, 82], svg: ['warstwy', {
+      title: 'CGNAT: wielu klientów, jeden adres',
+      alt: 'Operator zamienia adresy wielu klientów na jeden publiczny, więc rozróżnia ich dopiero port i czas.',
+      rows: [{ name: 'klient A: 100.64.1.7', desc: 'serwer widzi 203.0.113.5, port 40001', tag: 'ten sam adres', tone: 'net' }, { name: 'klient B: 100.64.9.3', desc: 'serwer widzi 203.0.113.5, port 40002', tag: 'ten sam adres', tone: 'host' }, { name: 'sam adres w logu', desc: 'pasuje do setek osób', tag: 'za mało', tone: 'no' }, { name: 'adres, port i czas', desc: 'operator wskaże jednego klienta', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Blokada adresu zatrzyma wszystkich. Limituj raczej konto.' }] },
+  ],
 };

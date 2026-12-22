@@ -63,7 +63,7 @@ module.exports = function buildQuiz() {
     ['Która metoda InetAddress wykrywa adresy RFC 1918?', 'isSiteLocalAddress()', ['isLoopbackAddress()', 'isLinkLocalAddress()', 'isAnyLocalAddress()'], 'Nie obejmuje CGNAT.'],
     ['Która metoda InetAddress wykrywa 169.254.0.0/16?', 'isLinkLocalAddress()', ['isSiteLocalAddress()', 'isMulticastAddress()', 'isAnyLocalAddress()'], 'W tym 169.254.169.254.'],
     ['Których zakresów NIE wykrywają standardowe metody isXxx w InetAddress?', 'CGNAT 100.64.0.0/10 i ULA fc00::/7', ['10.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16'], 'Trzeba sprawdzić ręcznie.'],
-    ['Jak serwer dual-stack w Javie często raportuje klienta IPv4?', 'Jako adres mapowany ::ffff:a.b.c.d', ['Jako 0.0.0.0', 'Jako fe80::', 'Jako 127.0.0.1'], 'Porównuj InetAddress, nie tekst.'],
+    ['Jak program z jednym gniazdem na IPv4 i IPv6 (np. w Pythonie lub C) widzi klienta IPv4?', 'Jako adres mapowany ::ffff:a.b.c.d', ['Jako 0.0.0.0', 'Jako fe80::', 'Jako 127.0.0.1'], 'Porównuj InetAddress, nie tekst.'],
     ['Jaki problem powoduje CGNAT dla blokad po IP?', 'Jedna blokada odcina wielu niewinnych użytkowników za tym samym adresem', ['Blokady przestają działać dla IPv6', 'Adres zmienia się co sekundę', 'Serwer nie widzi żadnego adresu'], 'Limituj per konto.'],
     ['Co musi zawierać log, aby operator mógł zidentyfikować klienta za CGNAT?', 'Adres IP, port źródłowy i dokładny czas', ['Tylko adres IP', 'Tylko User-Agent', 'Tylko adres MAC'], 'Synchronizacja NTP.'],
     ['Które zakresy IPv4 są przeznaczone do dokumentacji?', '192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24', ['10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16', '127.0.0.0/8 i 169.254.0.0/16', '198.18.0.0/15 i 100.64.0.0/10'], 'RFC 5737.'],
