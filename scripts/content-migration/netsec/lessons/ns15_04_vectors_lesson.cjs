@@ -58,7 +58,7 @@ const facts=[
 ['Czym jest MFA fatigue?','Zalewaniem użytkownika powiadomieniami MFA, aż zatwierdzi jedno','Zmęczeniem administratorów','Wygaśnięciem tokenu','Atakiem na SMS','Push bombing.'],
 ['Co sprawdza DMARC?','Czy domena From zgadza się z domeną uwierzytelnioną SPF lub DKIM','Czy nadawca jest uczciwy','Czy link jest bezpieczny','Czy załącznik jest czysty','Alignment.'],
 ['Czy DMARC pass oznacza, że wiadomość jest bezpieczna?','Nie — oznacza tylko, że pochodzi z domeny w polu From','Tak','Tylko dla załączników','Tylko z TLS','Oszust może mieć własną domenę.'],
-['Co oznacza prefiks xn-- w domenie?','Zapis punycode domeny z znakami spoza ASCII','Domenę testową','Domenę wygasłą','Domenę rządową','RFC 3492.'],
+['Co oznacza prefiks xn-- w domenie?','Zapis punycode domeny ze znakami spoza ASCII','Domenę testową','Domenę wygasłą','Domenę rządową','RFC 3492.'],
 ['Która dźwignia działa w zdaniu „zrób to dzisiaj”?','Presja czasu','Dowód społeczny','Sympatia','Niedostępność','Urgency.'],
 ['Która dźwignia działa w podszyciu pod prezesa?','Autorytet','Niedostępność','Dowód społeczny','Ciekawość','Authority.'],
 ['Jaki typ załącznika jest szczególnie ryzykowny i często blokowany?','.iso','.pdf','.txt','.png','Omija Mark of the Web w starszych systemach.'],
