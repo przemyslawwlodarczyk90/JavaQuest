@@ -86,4 +86,36 @@ function rozbior({ title, alt, parts, note }) {
   return svg(W, H, alt, b + foot(H, note));
 }
 
-module.exports = { skala, osCzasu, pamiec, rozbior };
+// Kolejne etapy w jednym kierunku; back to podpis strzalki powrotnej od ostatniego do pierwszego.
+// steps: [{ code, lines: [..], tone }]
+function przeplyw({ title, alt, steps, back, note }) {
+  const rows = Math.max(...steps.map((s) => s.lines.length)), h = 52 + rows * 20, w = (W - 60 + 22) / steps.length;
+  const H = 62 + h + (back ? 44 : 0) + 50;
+  let b = head(title);
+  steps.forEach((s, i) => {
+    const [col, fill] = tone(s.tone), x = 30 + i * w, bw = w - 22;
+    b += box(x, 62, bw, h, fill, col, 8) + text(x + bw / 2, 88, fit(s.code, bw - 6, 14, true), { anchor: 'middle', size: 14, bold: true, mono: true, fill: col });
+    s.lines.forEach((l, k) => { b += text(x + bw / 2, 114 + k * 20, fit(l, bw - 6, 13), { anchor: 'middle', size: 13 }); });
+    if (i) b += line(x - 21, 62 + h / 2, x - 2, 62 + h / 2, { arrow: true });
+  });
+  if (back) {
+    const y = 62 + h + 26, x1 = 30 + (w - 22) / 2, x2 = W - x1;
+    b += line(x2, 62 + h + 2, x2, y) + line(x2, y, x1, y) + line(x1, y, x1, 62 + h + 3, { arrow: true })
+      + box(W / 2 - back.length * 4 - 10, y - 13, back.length * 8 + 20, 26, C.bg, C.bg, 4) + text(W / 2, y + 5, back, { anchor: 'middle', size: 14 });
+  }
+  return svg(W, H, alt, b + foot(H, note));
+}
+
+// Warstwy jedna na drugiej, od gory. rows: [{ name, desc, tag, tone }]; tag to krotki napis po prawej.
+function warstwy({ title, alt, rows, note }) {
+  const H = 62 + rows.length * 50 + 44;
+  let b = head(title);
+  rows.forEach((r, i) => {
+    const [col, fill] = tone(r.tone), y = 62 + i * 50;
+    b += box(30, y, 840, 44, fill, col, 6) + text(46, y + 28, fit(r.name, 200, 15), { size: 15, bold: true, fill: r.tone ? col : C.ink })
+      + text(250, y + 28, fit(r.desc, 460, 14), { size: 14 }) + text(854, y + 28, fit(r.tag || '', 135, 14, true), { anchor: 'end', size: 14, bold: true, mono: true });
+  });
+  return svg(W, H, alt, b + foot(H, note));
+}
+
+module.exports = { skala, osCzasu, pamiec, rozbior, przeplyw, warstwy };
