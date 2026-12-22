@@ -272,4 +272,46 @@ module.exports = {
       rows: [{ name: '1 wywołanie', desc: '1 − 0,99', tag: '1%', tone: 'ok' }, { name: '5 wywołań', desc: '1 − 0,99 do potęgi 5', tag: '4,9%', tone: 'net' }, { name: '20 wywołań', desc: '1 − 0,99 do potęgi 20', tag: '18,2%', tone: 'net' }, { name: '50 wywołań', desc: '1 − 0,99 do potęgi 50', tag: '39,5%', tone: 'host' }, { name: '200 wywołań', desc: '1 − 0,99 do potęgi 200', tag: '86,6%', tone: 'no' }],
       note: 'Samo dodawanie po 1% zawyża wynik, a przy 200 wywołaniach dałoby 200%.' }] },
   ],
+  '07': [
+    { plik: 'dwa-filtry', pytania: [33, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77], svg: ['przeplyw', {
+      title: 'Dwa filtry: jeden przed zapisem, drugi po zapisie',
+      alt: 'Filtr BPF decyduje przed zapisem, więc pominięte pakiety przepadają, a filtr wyświetlania tylko ukrywa pakiety, które nadal są w pliku.',
+      steps: [{ code: 'karta', lines: ['wszystkie pakiety'], tone: 'net' }, { code: 'filtr BPF', lines: ['tcp port 443', 'reszta przepada'], tone: 'no' }, { code: 'plik pcap', lines: ['tylko to,', 'co przeszło'], tone: 'host' }, { code: 'filtr widoku', lines: ['tcp.port == 443', 'reszta ukryta'], tone: 'ok' }],
+      note: 'Nie znasz przyczyny? Zapisz szerzej, a zawężaj dopiero w Wiresharku.' }] },
+    { plik: 'bpf-wireshark', pytania: [1, 2, 3, 4, 5, 6, 7, 8], svg: ['warstwy', {
+      title: 'Ten sam warunek w dwóch językach',
+      alt: 'Filtry BPF po lewej mają odpowiedniki w Wiresharku: host to ip.addr, src host to ip.src, a dst port to dstport.',
+      rows: [{ name: 'host 10.0.0.5', desc: 'ip.addr == 10.0.0.5', tag: 'oba kierunki', tone: 'net' }, { name: 'src host 10.0.0.5', desc: 'ip.src == 10.0.0.5', tag: 'tylko nadawca', tone: 'host' }, { name: 'net 192.168.1.0/24', desc: 'ip.addr == 192.168.1.0/24', tag: 'cała podsieć', tone: 'net' }, { name: 'tcp port 443', desc: 'tcp.port == 443', tag: 'oba kierunki', tone: 'net' }, { name: 'dst port 8080', desc: 'tcp.dstport == 8080 || udp.dstport == 8080', tag: 'tylko cel', tone: 'host' }],
+      note: 'Po lewej tcpdump, po prawej Wireshark. Bez src i dst liczą się oba kierunki.' }] },
+    { plik: 'opcje-tcpdump', pytania: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 36], svg: ['rozbior', {
+      title: 'Jedno polecenie tcpdump, część po części',
+      alt: 'Opcja -i wybiera interfejs, -nn wyłącza nazwy, -c ogranicza liczbę pakietów, -s liczbę bajtów z pakietu, a -w zapisuje plik.',
+      parts: [{ code: '-i eth0', name: 'skąd', desc: 'interfejs', tone: 'net' }, { code: '-nn', name: 'bez nazw', desc: 'same liczby', tone: 'ok' }, { code: '-c 50', name: 'ile pakietów', desc: 'potem koniec', tone: 'host' }, { code: '-s 128', name: 'ile bajtów', desc: 'z każdego pakietu', tone: 'host' }, { code: '-w a.pcap', name: 'dokąd', desc: 'zapis do pliku', tone: 'vio' }],
+      note: 'Odczyt: -r. Lista interfejsów: -D. Tekst: -A. Adresy MAC: -e. Nowy plik co N sekund: -G.' }] },
+    { plik: 'gdzie-sluchac', pytania: [27, 28, 29, 30, 31, 32, 38, 44], svg: ['warstwy', {
+      title: 'Gdzie stanąć, żeby zobaczyć ten ruch?',
+      alt: 'Każdy ruch widać w innym miejscu: lokalny na lo, między kontenerami na bridge, po NAT na karcie hosta, a wielu serwerów na porcie SPAN.',
+      rows: [{ name: 'lo', desc: 'aplikacja i baza na 127.0.0.1', tag: 'jeden host', tone: 'ok' }, { name: 'bridge Dockera', desc: 'rozmowa dwóch kontenerów', tag: 'adresy 172.x', tone: 'net' }, { name: 'karta hosta', desc: 'ruch kontenera na zewnątrz', tag: 'już po NAT', tone: 'host' }, { name: 'obie strony proxy', desc: 'kto pierwszy zerwał połączenie', tag: 'dwa zapisy', tone: 'vio' }, { name: 'SPAN lub TAP', desc: 'ruch wielu serwerów dla sensora', tag: 'kopia ruchu', tone: 'net' }],
+      note: 'Pusty zapis często znaczy: zły interfejs, a nie brak ruchu.' }] },
+    { plik: 'flagi', pytania: [23, 52, 53, 60, 61, 62, 63, 86], svg: ['osCzasu', {
+      title: 'Litery tcpdump w jednym połączeniu',
+      alt: 'Połączenie zaczyna się od [S], serwer odpowiada [S.], klient potwierdza [.], wysyła dane z [P.], a kończy przez [F.].',
+      actors: ['Klient', 'Serwer :80'], steps: [{ who: 0, text: '[S] SYN', tone: 'net' }, { who: 1, text: '[S.]', tone: 'ok' }, { who: 0, text: '[.] ACK', tone: 'net' }, { who: 0, text: '[P.] GET', tone: 'host' }, { who: 1, text: '[P.] 200', tone: 'host' }, { who: 0, text: '[F.] FIN', tone: 'vio' }],
+      note: 'Kropka to ACK. Zamknięty port odpowiedziałby na [S] resetem: [R.].' }] },
+    { plik: 'co-widac-w-tls', pytania: [22, 40, 41, 82, 93, 98], svg: ['warstwy', {
+      title: 'HTTPS z TLS 1.3 bez kluczy: co widać?',
+      alt: 'Bez kluczy sesji widać adresy, porty i nazwę serwera w ClientHello, ale certyfikat, nagłówki HTTP i treść są zaszyfrowane.',
+      rows: [{ name: 'IP, porty, rozmiary', desc: 'potrzebne do dostarczenia pakietu', tag: 'widać', tone: 'ok' }, { name: 'ClientHello', desc: 'nazwa serwera (SNI), jeśli nie ma ECH', tag: 'widać', tone: 'ok' }, { name: 'Certyfikat', desc: 'w TLS 1.2 był jeszcze jawny', tag: 'zaszyfrowany', tone: 'no' }, { name: 'HTTP', desc: 'ścieżka, ciasteczka, treść', tag: 'zaszyfrowane', tone: 'no' }],
+      note: 'Plik z SSLKEYLOGFILE odsłania wszystko, więc używaj go tylko w labie.' }] },
+    { plik: 'ktory-widok', pytania: [39, 50, 51, 88, 89, 90, 91, 92], svg: ['warstwy', {
+      title: 'Najpierw pytanie, potem widok Wiresharka',
+      alt: 'Protocol Hierarchy pokazuje protokoły, Conversations pary hostów, IO Graphs zmiany w czasie, Expert Information problemy, a Follow TCP Stream treść rozmowy.',
+      rows: [{ name: 'Protocol Hierarchy', desc: 'Co w ogóle jest w tym pliku?', tag: 'protokoły', tone: 'net' }, { name: 'Conversations', desc: 'Kto z kim wymienił najwięcej danych?', tag: 'pary hostów', tone: 'net' }, { name: 'IO Graphs', desc: 'Kiedy ruch wzrósł albo spadł?', tag: 'wykres', tone: 'host' }, { name: 'Expert Information', desc: 'Gdzie są retransmisje i resety?', tag: 'problemy', tone: 'no' }, { name: 'Follow TCP Stream', desc: 'Co powiedziały sobie obie strony?', tag: 'treść', tone: 'ok' }],
+      note: 'Dobra kolejność dla nieznanego pliku: od góry do dołu.' }] },
+    { plik: 'suma-offload', pytania: [48], svg: ['przeplyw', {
+      title: 'Dlaczego suma kontrolna wygląda na błędną?',
+      alt: 'Wireshark kopiuje pakiet, zanim karta sieciowa wpisze sumę kontrolną, dlatego na nadawcy widać błędną sumę, a w sieci jest już poprawna.',
+      steps: [{ code: 'system', lines: ['tworzy pakiet', 'suma niegotowa'], tone: 'net' }, { code: 'Wireshark', lines: ['kopiuje teraz', 'i widzi błąd'], tone: 'no' }, { code: 'karta', lines: ['liczy sumę', 'i wpisuje ją'], tone: 'host' }, { code: 'kabel', lines: ['suma jest', 'poprawna'], tone: 'ok' }],
+      note: 'Masz wątpliwość? Sprawdź ten sam pakiet u odbiorcy.' }] },
+  ],
 };
