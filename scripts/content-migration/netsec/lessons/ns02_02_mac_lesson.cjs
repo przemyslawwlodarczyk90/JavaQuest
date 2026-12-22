@@ -101,7 +101,7 @@ final class Macs {
 5. **Wygeneruj ruch**: \`ip netns exec ns1 ping -c 2 10.0.0.2\` i ponownie \`bridge fdb show\` — pojawiają się MAC ns1 i ns2 na właściwych portach, ns3 nadal nieznany.
 6. **Zobacz flooding**: w ns3 uruchom \`tcpdump -i veth-ns3 -nn -e\`, wyczyść tablicę (\`bridge fdb flush dev veth-ns2-br\` lub ustaw krótkie \`ageing_time\`) i ponów ping z ns1 — ns3 widzi zapytanie ARP (broadcast), ale nie widzi ramek unicast ns1↔ns2, gdy tablica jest już nauczona.
 7. **Zmień czas wygasania**: \`ip link set br0 type bridge ageing_time 1000\` (10 s, w setnych częściach sekundy) i obserwuj znikanie wpisów.
-8. **Posprzątaj**: \`ip netns del ns1 ns2 ns3\`; \`ip link del br0\`.` },
+8. **Posprzątaj**: \`for n in 1 2 3; do ip netns del ns$n; done\`; \`ip link del br0\`.` },
 
   { type: 'NOTE', heading: 'Domeny kolizyjne i rozgłoszeniowe', ...img('ns02-02-domains.svg', 'Trzy panele: hub — jedna domena kolizyjna i jedna rozgłoszeniowa; przełącznik — cztery domeny kolizyjne (po jednej na port) i jedna rozgłoszeniowa na VLAN; router z dwoma interfejsami — osobne domeny kolizyjne i dwie domeny rozgłoszeniowe.'),
     body:

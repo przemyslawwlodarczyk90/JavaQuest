@@ -46,4 +46,46 @@ module.exports = {
       rows: [{ name: 'CRC', desc: 'bity uszkodzone po drodze', tag: 'kabel, wkładka', tone: 'no' }, { name: 'Late collisions', desc: 'jedna strona full, druga half', tag: 'duplex', tone: 'host' }, { name: 'Giants', desc: 'ramka dłuższa, niż port pozwala', tag: 'MTU', tone: 'vio' }, { name: 'rx_dropped', desc: 'ramka dobra, ale system nie zdążył', tag: 'bufory, CPU', tone: 'net' }],
       note: 'Patrz, czy licznik rośnie teraz. Stara liczba może pochodzić z dawnej awarii.' }] },
   ],
+  '02': [
+    { plik: 'dwa-bity', pytania: [36, 37, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 99], svg: ['rozbior', {
+      title: 'Pierwszy bajt 02: liczą się dwa ostatnie bity',
+      alt: 'Bajt 02 to dwójkowo 00000010: przedostatni bit U/L ma wartość 1, czyli adres lokalny, a ostatni bit I/G ma wartość 0, czyli jeden odbiorca.',
+      parts: [{ code: '000000', name: 'sześć bitów', desc: 'nie patrz na nie', tone: 'brak' }, { code: '1', name: 'bit U/L', desc: '1 = nadany programowo', tone: 'host' }, { code: '0', name: 'bit I/G', desc: '0 = jeden odbiorca', tone: 'net' }],
+      note: 'U/L = 0: adres producenta. I/G = 1: grupa odbiorców.' }] },
+    { plik: 'druga-cyfra', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], svg: ['warstwy', {
+      title: 'Skrót: patrz na drugą cyfrę adresu MAC',
+      alt: 'Druga cyfra 0, 4, 8 lub c oznacza zwykłą kartę, 2, 6, a lub e adres lokalny, a cyfra nieparzysta grupę odbiorców.',
+      rows: [{ name: '0, 4, 8, c', desc: 'jeden odbiorca, adres producenta: 3c:52:82…', tag: 'zwykła karta', tone: 'ok' }, { name: '2, 6, a, e', desc: 'jeden odbiorca, adres nadany: da:a1:19…', tag: 'lokalny', tone: 'host' }, { name: '1, 5, 9, d', desc: 'grupa, pula z IEEE: 01:00:5e…', tag: 'grupa', tone: 'net' }, { name: '3, 7, b, f', desc: 'grupa, adres lokalny: 33:33…, ff:ff…', tag: 'grupa lokalna', tone: 'vio' }],
+      note: 'Nieparzysta cyfra zawsze oznacza grupę.' }] },
+    { plik: 'oui-i-zapis', pytania: [15, 16, 17, 18, 33, 34, 54, 55, 56, 57, 58, 59, 60, 61], svg: ['warstwy', {
+      title: 'Jeden adres MAC, trzy zapisy',
+      alt: 'Adres 3c:52:82:1a:f0:07 w Windows ma myślniki, a w Cisco trzy grupy po 4 cyfry; pierwsze 6 cyfr to zawsze producent.',
+      rows: [{ name: 'Linux', desc: '3c:52:82:1a:f0:07', tag: '6 grup po 2', tone: 'net' }, { name: 'Windows', desc: '3C-52-82-1A-F0-07', tag: '6 grup po 2', tone: 'net' }, { name: 'Cisco', desc: '3c52.821a.f007', tag: '3 grupy po 4', tone: 'host' }, { name: 'Tylko OUI', desc: '3c 52 82, czyli pierwsze 24 z 48 bitów', tag: 'producent', tone: 'ok' }],
+      note: 'Usuń znaki rozdzielające, a zobaczysz ten sam ciąg 12 cyfr.' }] },
+    { plik: 'decyzja', pytania: [19, 20, 21, 22, 72, 73, 74, 75, 76, 77, 78, 79], svg: ['warstwy', {
+      title: 'Dokąd wysłać ramkę? Sprawdź odbiorcę w tablicy',
+      alt: 'Znany odbiorca na innym porcie dostaje ramkę sam, na tym samym porcie ramka jest odrzucana, a nieznany odbiorca i broadcast powodują zalanie wszystkich portów poza wejściowym.',
+      rows: [{ name: 'Znany, inny port', desc: 'tylko na port z tablicy', tag: 'forward', tone: 'ok' }, { name: 'Znany, ten sam port', desc: 'odbiorca już ją dostał', tag: 'odrzuć', tone: 'no' }, { name: 'Nieznany', desc: 'wszędzie poza portem wejściowym', tag: 'zalej', tone: 'host' }, { name: 'Broadcast', desc: 'wszędzie poza portem wejściowym', tag: 'zalej', tone: 'host' }],
+      note: 'Porównaj dwa porty: ten z tablicy i ten, przez który ramka weszła.' }] },
+    { plik: 'uczenie', pytania: [23, 32, 43, 96, 97], svg: ['osCzasu', {
+      title: 'Przełącznik uczy się z adresu nadawcy',
+      alt: 'A wysyła ramkę do B, przełącznik zapisuje port A i zalewa pozostałe porty, a po odpowiedzi B zapisuje jego port i wysyła już tylko do A.',
+      actors: ['Host A (p1)', 'Przełącznik', 'Host B (p2)'], steps: [{ who: 0, text: 'do B', tone: 'net' }, { who: 1, text: 'zapis A→p1', tone: 'ok' }, { who: 1, text: 'zalewa', tone: 'host' }, { who: 2, text: 'do A', tone: 'net' }, { who: 1, text: 'zapis B→p2', tone: 'ok' }, { who: 1, text: 'tylko p1', tone: 'ok' }],
+      note: 'Po jednej wymianie zna oba porty. Po 300 s ciszy wpis znika.' }] },
+    { plik: 'domeny', pytania: [24, 25, 26, 27, 28, 29, 30, 31, 46, 47, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89], svg: ['warstwy', {
+      title: 'Kolizje licz po portach, rozgłoszenia po sieciach',
+      alt: 'Hub nie dzieli niczego, przełącznik dzieli kolizje na porty, VLAN dzieli rozgłoszenia, a router dzieli jedno i drugie.',
+      rows: [{ name: 'Hub', desc: 'kolizje: 1 wspólna · rozgłoszenia: 1 wspólna', tag: 'nic nie dzieli', tone: 'no' }, { name: 'Przełącznik', desc: 'kolizje: osobno na port · rozgłoszenia: 1', tag: 'dzieli kolizje', tone: 'net' }, { name: 'VLAN', desc: 'każdy VLAN to osobna domena rozgłoszeniowa', tag: 'dzieli broadcast', tone: 'host' }, { name: 'Router', desc: 'każdy interfejs osobno w obu przypadkach', tag: 'dzieli oba', tone: 'ok' }],
+      note: 'Licząc porty przełącznika, dodaj też uplink do routera.' }] },
+    { plik: 'od-ip-do-biurka', pytania: [44, 48, 98], svg: ['przeplyw', {
+      title: 'Od adresu IP w alercie do urządzenia',
+      alt: 'Adres IP i godzina prowadzą przez log DHCP do adresu MAC, tablica przełącznika wskazuje port, a dokumentacja lub 802.1X gniazdko i osobę.',
+      steps: [{ code: 'alert', lines: ['adres IP', 'i godzina'], tone: 'no' }, { code: 'log DHCP', lines: ['który MAC', 'miał ten IP?'], tone: 'net' }, { code: 'przełącznik', lines: ['na którym porcie', 'jest ten MAC?'], tone: 'host' }, { code: 'biurko', lines: ['gniazdko', 'albo użytkownik'], tone: 'ok' }],
+      note: 'Bez godziny możesz wskazać kogoś, kto dostał ten adres później.' }] },
+    { plik: 'flapping', pytania: [40, 49, 94], svg: ['osCzasu', {
+      title: 'Ten sam MAC na dwóch portach: wpis skacze',
+      alt: 'Dwa urządzenia wysyłają ramki z tym samym adresem MAC, więc przełącznik za każdym razem przenosi wpis na inny port.',
+      actors: ['Urządzenie 1', 'Przełącznik', 'Urządzenie 2'], steps: [{ who: 0, text: 'MAC X', tone: 'net' }, { who: 1, text: 'X → port 3', tone: 'ok' }, { who: 2, text: 'MAC X', tone: 'host' }, { who: 1, text: 'X → port 9', tone: 'no' }, { who: 0, text: 'MAC X', tone: 'net' }, { who: 1, text: 'X → port 3', tone: 'no' }],
+      note: 'Skacze jeden adres: klon lub podszycie. Skacze wiele: szukaj pętli.' }] },
+  ],
 };
