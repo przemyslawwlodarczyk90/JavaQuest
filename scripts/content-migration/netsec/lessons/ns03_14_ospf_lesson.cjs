@@ -99,7 +99,7 @@ interface GigabitEthernet0/2
  ip ospf priority 100                         ! kandydat na DR w segmencie broadcast
 
 ! Weryfikacja (IOS i FRR)
-show ip ospf neighbor ; show ip ospf interface brief ; show ip ospf database ; show ip route ospf` },
+show ip ospf neighbor ; show ip ospf interface (na IOS też z brief) ; show ip ospf database ; show ip route ospf` },
 
   { type: 'STEP_BY_STEP', heading: 'Guided Lab z planu: OSPF na FRR w 4 routerach', body:
 `Cztery kontenery FRR (każdy to osobny network namespace) połączone sieciami Dockera jak na rysunku kosztów. Wymaga Dockera (Linux/WSL2).
@@ -108,8 +108,8 @@ show ip ospf neighbor ; show ip ospf interface brief ; show ip ospf database ; s
 3. **Sąsiedztwa**: \`docker compose exec r1 vtysh -c "show ip ospf neighbor"\` → dwóch sąsiadów w stanie **Full**. \`show ip ospf database\` → po jednym Router LSA (typ 1) od każdego z 4 routerów (na łączach P2P nie ma Network LSA).
 4. **Ścieżka**: \`show ip route 192.168.40.0/24\` na R1 → **dwie** ścieżki równego kosztu (przez R2 i przez R3) — pułapka referencji. Potwierdź \`ip route get 192.168.40.10\` (Linux wybierze jedną z tras ECMP per przepływ).
 5. **Napraw koszt**: \`auto-cost reference-bandwidth 10000\` na **wszystkich** routerach (Docker nie raportuje rzeczywistej prędkości veth — ustaw koszty ręcznie: \`ip ospf cost 10\` na łączach „1G”, \`100\` na „100M”, \`1000\` na „10M”). Teraz jedna trasa przez R2.
-6. **Zmień koszt i obserwuj**: na R1 \`interface <do R2>\` → \`ip ospf cost 500\`; po kilku sekundach trasa do 192.168.40.0/24 idzie przez R3 (koszt 200). W \`show ip ospf database router 1.1.1.1\` widać nowy koszt łącza w Router LSA R1.
-7. **Zepsuj MTU**: na R2 \`ip link set <iface do R4> mtu 1400\` (R4 zostaje 1500). Zrestartuj sąsiedztwo (\`clear ip ospf process\` lub \`ip link set … down/up\`). \`show ip ospf neighbor\` na R4 → sąsiad R2 utknął w **ExStart/Exchange**, w logach FRR: komunikaty o odrzuceniu DBD z niezgodnym MTU. Trasy przez łącze R2–R4 znikają.
+6. **Zmień koszt i obserwuj**: na R1 \`interface <do R2>\` → \`ip ospf cost 500\`; po kilku sekundach trasa do 192.168.40.0/24 idzie przez R3 (koszt 210: 100 + 100 + 10 interfejsu \`srv0\` na R4; droga przez R2 miała 30). W \`show ip ospf database router 1.1.1.1\` widać nowy koszt łącza w Router LSA R1.
+7. **Zepsuj MTU**: na R2 \`ip link set <iface do R4> mtu 1400\` (R4 zostaje 1500). Zrestartuj sąsiedztwo (\`clear ip ospf process\` lub \`ip link set … down/up\`). \`show ip ospf neighbor\` na R4 → sąsiad R2 utknął w **ExStart/Exchange**, w logach FRR na R2 (strona z mniejszym MTU): „Neighbor 4.4.4.4 MTU 1500 is larger than … MTU 1400”. Trasy przez łącze R2–R4 znikają.
 8. **Napraw**: wyrównaj MTU po obu stronach (właściwa naprawa) albo — jeśli różnica jest celowa i znana — \`ip ospf mtu-ignore\` po obu stronach (ryzyko: zbyt duże LSU zostaną odrzucone). Sąsiedztwo wraca do **Full**.
 9. **Sprzątanie i notatka**: \`docker compose down\`; zapisz LSDB, tabele tras przed/po zmianie kosztu, wynik \`show ip ospf neighbor\` z EXSTART i wniosek.` },
 

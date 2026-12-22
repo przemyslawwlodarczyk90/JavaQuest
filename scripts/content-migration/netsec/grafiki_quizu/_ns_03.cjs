@@ -620,4 +620,111 @@ module.exports = {
       rows: [{ name: 'objaw', desc: 'aplikacja czeka, przeglądarka działa', tag: 'podejrzenie', tone: 'host' }, { name: 'curl -4', desc: 'łączy się od razu', tag: 'działa', tone: 'ok' }, { name: 'curl -6', desc: 'limit czasu', tag: 'zepsute', tone: 'no' }, { name: 'naprawa', desc: 'działające IPv6 albo brak AAAA', tag: 'najlepsza', tone: 'ok' }, { name: 'osłona', desc: 'connectTimeout 2–3 s', tag: 'łagodzi', tone: 'net' }, { name: 'monitoring', desc: 'dwie sondy, bez przejścia na IPv4', tag: 'na stałe', tone: 'vio' }],
       note: 'Zwykły curl przejdzie na IPv4 i ukryje awarię.' }] },
   ],
+  '14': [
+    { plik: 'koszt', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 69, 70, 71, 72, 73, 90], svg: ['warstwy', {
+      title: 'Referencja decyduje o koszcie',
+      alt: 'Koszt to referencja podzielona przez szybkość łącza, ale nigdy mniej niż 1.',
+      rows: [{ name: '10 Mb/s', desc: 'referencja 100: 10', tag: 'ref. 10k: 1000', tone: 'net' }, { name: '100 Mb/s', desc: 'referencja 100: 1', tag: 'ref. 10k: 100', tone: 'host' }, { name: '1 Gb/s', desc: 'referencja 100: 1', tag: 'ref. 10k: 10', tone: 'ok' }, { name: '10 Gb/s', desc: 'referencja 100: 1', tag: 'ref. 10k: 1', tone: 'vio' }],
+      note: 'Przy 100 trzy różne łącza mają koszt 1. Ustaw większą wszędzie.' }] },
+    { plik: 'najtansza', pytania: [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 44, 89], svg: ['przeplyw', {
+      title: 'Wygrywa najmniejsza suma',
+      alt: 'OSPF dodaje koszty łączy i wybiera najtańszą drogę, nawet gdy ma więcej skoków.',
+      steps: [{ code: 'wypisz drogi', lines: ['z A do B', 'i ich łącza'], tone: 'net' }, { code: 'A→D→B', lines: ['10 + 100', '= 110'], tone: 'no' }, { code: 'A→E→C→B', lines: ['10 + 5 + 20', '= 35'], tone: 'ok' }, { code: 'porównaj', lines: ['35 < 110', 'mimo 3 skoków'], tone: 'vio' }],
+      note: 'Dwie drogi z tą samą sumą: router użyje obu (ECMP).' }] },
+    { plik: 'topologia', pytania: [29, 30, 31, 32], svg: ['warstwy', {
+      title: 'Z R1 do R4: przez R2 czy przez R3?',
+      alt: 'Ta sama sieć daje inną drogę zależnie od referencji i ręcznego kosztu.',
+      rows: [{ name: 'referencja 100', desc: 'przez R2: 1 + 1 = 2, przez R3: 1 + 1 = 2', tag: 'obie', tone: 'no' }, { name: 'referencja 10 000', desc: 'przez R2: 10 + 10 = 20, przez R3: 200', tag: 'R2', tone: 'ok' }, { name: 'koszt R1–R2 = 500', desc: 'przez R2: 510, przez R3: 200', tag: 'R3', tone: 'host' }, { name: 'koszt R2–R4 = 300', desc: 'przez R2: 310, przez R3: 200', tag: 'R3', tone: 'host' }],
+      note: 'Szybkie łącza to R1–R2–R4, wolne R1–R3–R4.' }] },
+    { plik: 'dr', pytania: [33, 34, 35, 36, 37, 38, 39, 40, 62, 63, 64], svg: ['przeplyw', {
+      title: 'Kto zostanie DR?',
+      alt: 'Najpierw liczy się priorytet, a dopiero przy remisie Router ID.',
+      steps: [{ code: 'priorytet 0', lines: ['odpada, nawet', 'z wysokim ID'], tone: 'no' }, { code: 'priorytet', lines: ['wyższy', 'wygrywa'], tone: 'net' }, { code: 'remis?', lines: ['wyższe', 'Router ID'], tone: 'host' }, { code: 'DR i BDR', lines: ['pierwszy', 'i drugi'], tone: 'ok' }],
+      note: 'Router włączony później nie odbierze roli.' }] },
+    { plik: 'stany', pytania: [49, 50, 51, 52, 53, 54, 56, 57], svg: ['przeplyw', {
+      title: 'Na czym utknęło sąsiedztwo?',
+      alt: 'Każdy stan ma swoją typową przyczynę, jeśli na nim się zatrzyma.',
+      steps: [{ code: 'Init', lines: ['słychać tylko', 'w jedną stronę'], tone: 'no' }, { code: '2-Way', lines: ['słyszą się,', 'wybór DR'], tone: 'net' }, { code: 'ExStart', lines: ['spis bazy;', 'stoi: złe MTU'], tone: 'host' }, { code: 'Full', lines: ['ta sama', 'mapa'], tone: 'ok' }],
+      note: 'Brak sąsiada: inny obszar, timery, maska albo klucz.' }] },
+    { plik: 'pakiety', pytania: [41, 45, 46, 47, 48, 82, 96, 97, 98], svg: ['warstwy', {
+      title: 'Kto do kogo pisze w OSPF?',
+      alt: 'OSPF używa protokołu IP 89 i adresów grupowych zamiast TCP i portów.',
+      rows: [{ name: 'Hello', desc: 'co 10 s, brak przez 40 s = awaria', tag: '224.0.0.5', tone: 'ok' }, { name: 'do DR i BDR', desc: 'zmiany od zwykłych routerów', tag: '224.0.0.6', tone: 'net' }, { name: 'IPv6 (OSPFv3)', desc: 'wszyscy · DR i BDR', tag: 'ff02::5 · ::6', tone: 'vio' }, { name: 'flooding', desc: 'nowy opis łącza trafia do wszystkich', tag: 'LSU', tone: 'host' }, { name: 'odświeżanie', desc: 'nawet bez zmian', tag: 'co 30 min', tone: 'brak' }],
+      note: 'W zaporze blokuj protokół 89, a nie port 89.' }] },
+    { plik: 'po-co-dr', pytania: [55, 65, 66, 75], svg: ['warstwy', {
+      title: 'Po co jest DR?',
+      alt: 'Przy wielu routerach w jednym segmencie DR zmniejsza liczbę pełnych sąsiedztw.',
+      rows: [{ name: '10 routerów bez DR', desc: 'każdy z każdym: 10 × 9 / 2', tag: '45 sąsiedztw', tone: 'no' }, { name: '10 routerów z DR', desc: '8 × 2 + 1 (DR z BDR)', tag: '17 sąsiedztw', tone: 'ok' }, { name: 'dwa zwykłe routery', desc: 'tylko się widzą', tag: '2-Way: dobrze', tone: 'net' }, { name: 'łącze 2 routerów', desc: 'DR niepotrzebny', tag: 'point-to-point', tone: 'vio' }],
+      note: 'DR opisuje cały segment jednym wpisem typu 2.' }] },
+    { plik: 'trasa', pytania: [42, 74, 95, 67, 68, 87], svg: ['warstwy', {
+      title: 'Jak czytać trasę z OSPF?',
+      alt: 'W nawiasie stoi najpierw zaufanie do źródła, potem koszt całej drogi.',
+      rows: [{ name: 'O', desc: 'trasa z OSPF, z tego samego obszaru', tag: 'źródło', tone: 'net' }, { name: '[110/20]', desc: '110: dystans OSPF, mniejszy wygrywa', tag: 'dystans', tone: 'host' }, { name: '[110/20]', desc: '20: suma kosztów łączy', tag: 'koszt', tone: 'ok' }, { name: 'via 10.0.12.12', desc: 'adres następnego routera', tag: 'dokąd', tone: 'vio' }, { name: 'trasa statyczna', desc: 'ta sama sieć, dystans 1', tag: 'wygra z OSPF', tone: 'no' }],
+      note: 'Inne dystanse: RIP 120, OSPF 110, statyczna 1.' }] },
+    { plik: 'ochrona', pytania: [76, 77, 78, 92, 93], svg: ['warstwy', {
+      title: 'Żeby laptop nie został routerem',
+      alt: 'Hello wysyłaj tylko do prawdziwych routerów i sprawdzaj klucz.',
+      rows: [{ name: 'passive-interface', desc: 'sieć ogłoszona, ale bez Hello', tag: 'użytkownicy', tone: 'ok' }, { name: 'HMAC-SHA', desc: 'bez klucza nie ma sąsiedztwa', tag: 'routery', tone: 'ok' }, { name: 'ACL', desc: 'blokuje protokół IP 89', tag: 'użytkownicy', tone: 'net' }, { name: '%OSPF-5-ADJCHG', desc: 'zmiana sąsiada: wyślij do SIEM', tag: 'alarm', tone: 'host' }],
+      note: 'Bez ochrony obcy może ogłosić własne trasy.' }] },
+    { plik: 'awaria', pytania: [79, 99], svg: ['osCzasu', {
+      title: 'Awaria za przełącznikiem',
+      alt: 'Port routera świeci dalej, więc OSPF czeka na brak Hello, a aplikacja widzi timeouty.',
+      actors: ['Łącze', 'OSPF', 'Aplikacja'],
+      steps: [{ who: 0, text: 'pada za switchem', tone: 'no' }, { who: 1, text: 'czeka do 40 s', tone: 'host' }, { who: 2, text: 'timeouty', tone: 'no' }, { who: 1, text: 'nowa trasa', tone: 'ok' }],
+      note: 'Z BFD czekanie skraca się do ułamka sekundy.' }] },
+  ],
+  '15': [
+    { plik: 'czas', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 52, 53, 100], svg: ['przeplyw', {
+      title: 'Kiedy zapasowy przejmie rolę?',
+      alt: 'Zapasowy czeka na trzy ogłoszenia i dodatek, który zależy od jego priorytetu.',
+      steps: [{ code: '3 × 1000 ms', lines: ['trzy opuszczone', 'ogłoszenia'], tone: 'net' }, { code: '256 − 100', lines: ['= 156, bo', 'priorytet 100'], tone: 'host' }, { code: '156 / 256', lines: ['× 1000 ms', '= 609,4 ms'], tone: 'vio' }, { code: '3609,4 ms', lines: ['przejmuje', 'rolę'], tone: 'ok' }],
+      note: 'Ogłoszenia co 100 ms dają 360,9 ms, czyli 10 razy mniej.' }] },
+    { plik: 'mac', pytania: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 37, 58, 59, 81, 82], svg: ['warstwy', {
+      title: 'Numer grupy widać w adresie MAC',
+      alt: 'Koniec wirtualnego MAC to numer grupy zapisany szesnastkowo.',
+      rows: [{ name: 'VRRP', desc: '00:00:5e:00:01:XX', tag: '10 → 0a', tone: 'ok' }, { name: 'VRRP dla IPv6', desc: '00:00:5e:00:02:XX', tag: '10 → 0a', tone: 'net' }, { name: 'HSRPv1', desc: '00:00:0c:07:ac:XX', tag: '200 → c8', tone: 'host' }, { name: 'HSRPv2', desc: '00:00:0c:9f:fX:XX (trzy cyfry)', tag: '300 → 12c', tone: 'vio' }, { name: 'keepalived', desc: 'domyślnie zwykły MAC węzła', tag: 'bez numeru', tone: 'brak' }],
+      note: 'Wspólny MAC przechodzi na nowy router razem z adresem IP.' }] },
+    { plik: 'wybor', pytania: [23, 24, 25, 26, 27, 28, 29, 30, 44, 45, 46], svg: ['przeplyw', {
+      title: 'Kto będzie bramą?',
+      alt: 'Wygrywa wyższy priorytet, a przy remisie wyższy adres IP.',
+      steps: [{ code: 'działa?', lines: ['router po awarii', 'odpada'], tone: 'no' }, { code: 'priorytet', lines: ['wyższy wygrywa,', 'domyślnie 100'], tone: 'net' }, { code: 'remis?', lines: ['wyższy adres:', '.10 > .9'], tone: 'host' }, { code: 'brama', lines: ['255 ma tylko', 'właściciel'], tone: 'ok' }],
+      note: 'Adres liczy się dopiero przy równych priorytetach.' }] },
+    { plik: 'powrot', pytania: [31, 32, 33, 34, 47, 48, 49, 64, 65, 99], svg: ['warstwy', {
+      title: 'Główny router wrócił. Co dalej?',
+      alt: 'Preempt decyduje, czy lepszy router odbierze rolę po powrocie.',
+      rows: [{ name: 'z preempt', desc: '110 odbiera rolę setce', tag: 'druga przerwa', tone: 'host' }, { name: 'bez preempt', desc: 'zostaje ten, kto działa', tag: 'brak przerwy', tone: 'ok' }, { name: 'równy priorytet', desc: 'wracający nie jest lepszy', tag: 'zostaje', tone: 'net' }, { name: 'HSRP', desc: 'domyślnie bez preempt', tag: 'trzeba włączyć', tone: 'brak' }, { name: 'VRRP', desc: 'domyślnie z preempt', tag: 'nopreempt', tone: 'vio' }],
+      note: 'Opóźnienie powrotu daje routerowi czas na zbudowanie tras.' }] },
+    { plik: 'przelaczenie', pytania: [35, 36, 69, 87, 93], svg: ['osCzasu', {
+      title: 'Co się dzieje po awarii bramy?',
+      alt: 'Zapasowy router przejmuje wspólny adres, a komputery niczego nie zmieniają.',
+      actors: ['Główny', 'Zapasowy', 'Przełącznik'],
+      steps: [{ who: 0, text: 'awaria', tone: 'no' }, { who: 1, text: 'cisza: czeka 3 s', tone: 'host' }, { who: 1, text: 'przejmuje adres', tone: 'ok' }, { who: 2, text: 'zna nowy port', tone: 'ok' }],
+      note: 'Brama w komputerach to cały czas ten sam adres.' }] },
+    { plik: 'protokoly', pytania: [38, 39, 40, 41, 42, 43, 50, 51, 54, 55, 56, 57, 83, 84, 85], svg: ['warstwy', {
+      title: 'HSRP, VRRP i GLBP obok siebie',
+      alt: 'VRRP jest otwartym standardem, HSRP i GLBP należą do Cisco.',
+      rows: [{ name: 'HSRP: role i czas', desc: 'active i standby, Hello 3 s, limit 10 s', tag: 'Cisco', tone: 'host' }, { name: 'HSRP: pakiety', desc: '224.0.0.2 (v1), 224.0.0.102 (v2)', tag: 'UDP 1985', tone: 'host' }, { name: 'VRRP: role i czas', desc: 'master i backup, ogłoszenie co 1 s', tag: 'standard', tone: 'ok' }, { name: 'VRRP: pakiety', desc: '224.0.0.18, bez portu', tag: 'protokół 112', tone: 'ok' }, { name: 'GLBP', desc: 'AVG rozdaje adresy MAC, AVF przekazują', tag: 'dzieli ruch', tone: 'vio' }],
+      note: 'VRRPv3 nie ma hasła. HSRP ma hasło jawne albo MD5.' }] },
+    { plik: 'tracking', pytania: [60, 61, 79, 80], svg: ['przeplyw', {
+      title: 'Router działa, ale nie ma Internetu',
+      alt: 'Tracking obniża priorytet, gdy padnie łącze na zewnątrz.',
+      steps: [{ code: 'łącze pada', lines: ['w sieci lokalnej', 'nic nie widać'], tone: 'no' }, { code: '110 − 20', lines: ['tracking odejmuje', '= 90'], tone: 'host' }, { code: '90 < 100', lines: ['drugi ma', 'więcej'], tone: 'net' }, { code: 'przejmuje', lines: ['tylko z', 'preempt'], tone: 'ok' }],
+      note: 'Bez trackingu ruch dalej idzie do routera bez wyjścia.' }] },
+    { plik: 'keepalived', pytania: [62, 63, 66, 67, 88, 92, 95, 96, 98], svg: ['warstwy', {
+      title: 'keepalived: co może pójść źle?',
+      alt: 'Zabezpiecz się przed martwą usługą i przed dwoma głównymi węzłami naraz.',
+      rows: [{ name: 'Nginx nie działa', desc: 'track_script pyta /healthz', tag: 'oddaje VIP', tone: 'ok' }, { name: 'weight + nopreempt', desc: 'priorytet spada, a VIP zostaje', tag: 'nie łącz', tone: 'no' }, { name: 'split brain', desc: 'węzły się nie słyszą, oba mają VIP', tag: 'dwa MAC', tone: 'no' }, { name: 'zapora', desc: 'przepuść od drugiego węzła', tag: 'protokół 112', tone: 'net' }, { name: 'zmiana roli', desc: 'skrypt notify: alarm albo API', tag: 'notify', tone: 'vio' }],
+      note: 'Split brain sprawdzisz przez arping na adres VIP.' }] },
+    { plik: 'gdzie', pytania: [71, 72, 73, 74, 75, 89, 91, 94, 97], svg: ['warstwy', {
+      title: 'Co wybrać i jak chronić?',
+      alt: 'Sposób na wspólny adres zależy od miejsca, w którym działa usługa.',
+      rows: [{ name: 'chmura', desc: 'load balancer albo adres przez API', tag: 'nie VRRP', tone: 'net' }, { name: 'Kubernetes u siebie', desc: 'kube-vip lub MetalLB', tag: 'adres usługi', tone: 'net' }, { name: 'dwie grupy', desc: 'każdy router główny w jednej', tag: 'dzieli ruch', tone: 'vio' }, { name: 'BFD', desc: 'wykrywa awarię sąsiada', tag: 'ułamek sekundy', tone: 'ok' }, { name: 'port użytkownika', desc: 'blokuj protokół 112 i UDP 1985', tag: 'ochrona', tone: 'host' }],
+      note: 'FHRP daje zapas, a nie większą wydajność.' }] },
+    { plik: 'klient', pytania: [68, 70, 86], svg: ['osCzasu', {
+      title: 'Co widzi klient Java?',
+      alt: 'Połączenie ze starym węzłem przepada, więc klient musi szybko połączyć się od nowa.',
+      actors: ['Klient', 'Stary węzeł', 'Nowy węzeł'],
+      steps: [{ who: 1, text: 'awaria', tone: 'no' }, { who: 0, text: 'krótki timeout', tone: 'host' }, { who: 2, text: 'przejmuje VIP', tone: 'net' }, { who: 0, text: 'ponowienie: OK', tone: 'ok' }],
+      note: 'Ponawiaj tylko operacje, które można wykonać dwa razy.' }] },
+  ],
 };
