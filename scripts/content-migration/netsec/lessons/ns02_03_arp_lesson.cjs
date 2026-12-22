@@ -94,7 +94,7 @@ public class GatewayMacWatch {
     // /proc/net/arp: IP address  HW type  Flags  HW address  Mask  Device
     static Map<String, String> readArp() throws Exception {
         Map<String, String> m = new HashMap<>();
-        for (String line : Files.readAllLines(Path.of("/proc/net/arp")).subList(1, Integer.MAX_VALUE == 0 ? 1 : Files.readAllLines(Path.of("/proc/net/arp")).size())) {
+        for (String line : Files.readAllLines(Path.of("/proc/net/arp")).stream().skip(1).toList()) {
             String[] c = line.trim().split("\\\\s+");
             if (c.length >= 4 && !c[3].equals("00:00:00:00:00:00")) m.put(c[0], c[3]);
         }
@@ -365,7 +365,7 @@ const nd = [
   ['Host ogłasza zmianę swojego adresu MAC (niezamówione ogłoszenie)', 'Neighbor Advertisement'],
 ];
 const ndAll = ['Neighbor Solicitation', 'Neighbor Advertisement', 'Router Solicitation', 'Router Advertisement', 'Redirect'];
-for (const [d, a] of nd) add(`Który komunikat ND służy do: ${d.toLowerCase()}?`, a, ndAll.filter((x) => x !== a).slice(0, 3), `${d}: ${a}.`);
+for (const [d, a] of nd) add(`Który komunikat ND służy do: ${d[0].toLowerCase() + d.slice(1)}?`, a, ndAll.filter((x) => x !== a).slice(0, 3), `${d}: ${a}.`);
 const extra = [
   ['Które polecenie Linuksa czyści tablicę sąsiadów na interfejsie eth0?', 'ip neigh flush dev eth0', ['ip route flush', 'arp -a', 'ss -K'], 'Wymusza ponowne rozwiązanie adresów.'],
   ['Które polecenie Windows PowerShell pokaże tablicę sąsiadów IPv4?', 'Get-NetNeighbor -AddressFamily IPv4', ['Get-NetRoute', 'Resolve-DnsName', 'Get-NetTCPConnection'], 'Odpowiednik ip neigh.'],

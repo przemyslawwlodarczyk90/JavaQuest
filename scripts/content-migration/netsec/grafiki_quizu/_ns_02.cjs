@@ -88,4 +88,46 @@ module.exports = {
       actors: ['Urządzenie 1', 'Przełącznik', 'Urządzenie 2'], steps: [{ who: 0, text: 'MAC X', tone: 'net' }, { who: 1, text: 'X → port 3', tone: 'ok' }, { who: 2, text: 'MAC X', tone: 'host' }, { who: 1, text: 'X → port 9', tone: 'no' }, { who: 0, text: 'MAC X', tone: 'net' }, { who: 1, text: 'X → port 3', tone: 'no' }],
       note: 'Skacze jeden adres: klon lub podszycie. Skacze wiele: szukaj pętli.' }] },
   ],
+  '03': [
+    { plik: 'solicited-node', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], svg: ['przeplyw', {
+      title: 'Jak policzyć grupę solicited-node?',
+      alt: 'Adres fd00:1::dead:beef rozpisujesz do końca, bierzesz 6 ostatnich cyfr ad beef i dopisujesz je po ff02::1:ff.',
+      steps: [{ code: '::dead:beef', lines: ['koniec adresu,', 'po 4 cyfry'], tone: 'net' }, { code: 'ad beef', lines: ['6 ostatnich cyfr', 'de odpada'], tone: 'host' }, { code: 'ff02::1:ff', lines: ['stały początek', 'grupy'], tone: 'vio' }, { code: '…ffad:beef', lines: ['ff02::1:ffad:beef', 'gotowe'], tone: 'ok' }],
+      note: 'Najpierw dopisz zera: 7:8 to 0007:0008, więc bierzesz 07 0008.' }] },
+    { plik: 'mac-grupy', pytania: [11, 12, 13, 14, 15, 16, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85], svg: ['przeplyw', {
+      title: 'Od adresu IPv6 do adresu MAC na ramce',
+      alt: 'Z adresu 2001:db8::a:b powstaje grupa ff02::1:ff0a:000b, a z jej 8 ostatnich cyfr adres MAC 33:33:ff:0a:00:0b.',
+      steps: [{ code: '::a:b', lines: ['czyli', '000a:000b'], tone: 'net' }, { code: 'ff0a:000b', lines: ['grupa: 6 cyfr', 'po ff02::1:ff'], tone: 'host' }, { code: 'ff 0a 00 0b', lines: ['8 ostatnich cyfr', 'grupy'], tone: 'vio' }, { code: '33:33:…', lines: ['33:33:ff:0a:00:0b', 'gotowy MAC'], tone: 'ok' }],
+      note: 'Gdy pytanie podaje już grupę ff02::…, zacznij od trzeciego kroku.' }] },
+    { plik: 'typy-nd', pytania: [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 44, 86, 87, 88, 89, 90, 91, 92, 96, 97], svg: ['warstwy', {
+      title: 'Nieparzyste pytają, parzyste odpowiadają',
+      alt: 'Typ 133 to pytanie o router, 134 ogłoszenie routera, 135 pytanie o sąsiada, 136 odpowiedź sąsiada, a 137 wskazanie lepszej drogi.',
+      rows: [{ name: '133 RS', desc: 'Czy jest tu router?', tag: 'host → ff02::2', tone: 'net' }, { name: '134 RA', desc: 'Jestem bramą, a to jest prefiks', tag: 'router → ff02::1', tone: 'ok' }, { name: '135 NS', desc: 'Kto ma ten adres? Czy ktoś już go używa?', tag: 'jak ARP Request', tone: 'net' }, { name: '136 NA', desc: 'Ja, a to jest mój MAC', tag: 'jak ARP Reply', tone: 'ok' }, { name: '137 Redirect', desc: 'Do tego celu idź przez inny router', tag: 'router → host', tone: 'host' }],
+      note: 'Solicitation to prośba, a Advertisement ogłoszenie.' }] },
+    { plik: 'stany', pytania: [27, 28, 29, 30, 31, 32, 54], svg: ['warstwy', {
+      title: 'Co mówi stan w ip neigh?',
+      alt: 'INCOMPLETE czeka na odpowiedź, REACHABLE jest potwierdzony, STALE stary, ale używany, PROBE sprawdzany, a FAILED oznacza brak odpowiedzi.',
+      rows: [{ name: 'INCOMPLETE', desc: 'pytanie wysłane, MAC jeszcze nieznany', tag: 'czeka', tone: 'net' }, { name: 'REACHABLE', desc: 'sąsiad odpowiedział niedawno', tag: 'dobrze', tone: 'ok' }, { name: 'STALE', desc: 'dawno niepotwierdzony, ale nadal używany', tag: 'też dobrze', tone: 'host' }, { name: 'PROBE', desc: 'pyta sąsiada wprost, pod starym MAC', tag: 'sprawdza', tone: 'vio' }, { name: 'FAILED', desc: 'nikt nie odpowiedział', tag: 'awaria', tone: 'no' }],
+      note: 'PERMANENT wpisał człowiek: system go nie sprawdza i nie usuwa.' }] },
+    { plik: 'pytanie-odpowiedz', pytania: [34, 35, 36, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75], svg: ['warstwy', {
+      title: '10.0.0.20 pyta o 10.0.0.1: ramka i jej zawartość',
+      alt: 'Ramka z pytaniem idzie do wszystkich, a pole Target MAC w środku ma same zera; ramka z odpowiedzią idzie już tylko do pytającego.',
+      rows: [{ name: 'Pytanie: ramka', desc: 'do ff:ff:ff:ff:ff:ff', tag: 'do wszystkich', tone: 'net' }, { name: 'Pytanie: Target IP', desc: '10.0.0.1, czyli kogo szukam', tag: 'szukany adres', tone: 'net' }, { name: 'Pytanie: Target MAC', desc: '00:00:00:00:00:00, bo jeszcze nie wiem', tag: 'puste pole', tone: 'host' }, { name: 'Odpowiedź: ramka', desc: 'do MAC hosta 10.0.0.20', tag: 'tylko do niego', tone: 'ok' }],
+      note: 'Same f to adres na kopercie, a same zera to puste miejsce w formularzu.' }] },
+    { plik: 'garp', pytania: [38, 39, 49, 55, 95], svg: ['osCzasu', {
+      title: 'Serwer zapasowy przejmuje adres i ogłasza to',
+      alt: 'Klient pamięta MAC serwera A; po awarii serwer B przejmuje ten sam IP, wysyła gratuitous ARP, a klient poprawia wpis i łączy się z B.',
+      actors: ['Serwer A', 'Serwer B', 'Klient'], steps: [{ who: 0, text: 'awaria', tone: 'no' }, { who: 1, text: 'bierze VIP', tone: 'host' }, { who: 1, text: 'ogłasza MAC', tone: 'vio' }, { who: 2, text: 'poprawia wpis', tone: 'net' }, { who: 2, text: 'łączy z B', tone: 'ok' }],
+      note: 'Bez ogłoszenia klient dalej wysyłałby do A. W AWS to nie działa: tam zmienia się adres przez API.' }] },
+    { plik: 'spoofing-obrona', pytania: [40, 41, 42, 43, 50, 58, 59, 98, 99, 100], svg: ['warstwy', {
+      title: 'Ktoś podaje się za bramę. Co go zatrzyma?',
+      alt: 'Fałszywe ARP zatrzymuje DAI z listą z DHCP snooping, fałszywe ogłoszenia routera RA Guard, a treść chroni TLS ze sprawdzaniem certyfikatu.',
+      rows: [{ name: 'Fałszywe ARP', desc: 'DAI porównuje IP i MAC z listą z DHCP', tag: 'przełącznik', tone: 'net' }, { name: 'Fałszywe RA', desc: 'RA Guard blokuje ogłoszenia z portów hostów', tag: 'przełącznik', tone: 'host' }, { name: 'Udane podszycie', desc: 'TLS: napastnik nie ma klucza serwera', tag: 'aplikacja', tone: 'ok' }, { name: 'Ślad dla SOC', desc: 'nowy MAC bramy, odpowiedzi bez pytań', tag: 'alarm', tone: 'no' }],
+      note: 'Host ze stałym IP nie ma wpisu z DHCP, więc dodaj dla niego wyjątek w DAI.' }] },
+    { plik: 'dad', pytania: [45, 48, 52, 57], svg: ['osCzasu', {
+      title: 'Zanim użyję adresu: czy ktoś już go ma?',
+      alt: 'Nowy host pyta z adresu :: o adres, którego chce użyć; odpowiedź innego hosta oznacza, że adres jest zajęty.',
+      actors: ['Nowy host', 'Inny host'], steps: [{ who: 0, text: 'NS z ::', tone: 'net' }, { who: 1, text: 'to mój adres', tone: 'no' }, { who: 0, text: 'nie używa go', tone: 'host' }],
+      note: 'Cisza oznacza wolny adres. W IPv4 to samo sprawdza arping -D.' }] },
+  ],
 };
