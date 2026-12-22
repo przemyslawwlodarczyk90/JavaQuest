@@ -16,13 +16,13 @@ const POINTS = [
   { id: 'P3', where: 'APP: między proxy a aplikacją', srcMac: NODES.papp.mac, dstMac: NODES.app.mac, srcIp: NODES.papp.ip, dstIp: NODES.app.ip, srcPort: PROXY_EPH, dstPort: 8080, ttl: TTL0, xff: NODES.rwan.ip, conn: 'połączenie 2 (proxy ↔ aplikacja)' },
 ];
 
-const COMPOSE = `# docker-compose.yml — lab „Packet Journey” (tylko lokalnie, sieci izolowane)
+const COMPOSE = `# docker-compose.yml — lab „Packet Journey” (tylko lokalnie)
 services:
   client:
     image: nicolaka/netshoot
     cap_add: [NET_ADMIN]
     command: sh -c "ip route replace default via 10.10.1.1 && sleep infinity"
-    networks: { lan: { ipv4_address: 10.10.1.10 } }
+    networks: { lan: { ipv4_address: 10.10.1.10, mac_address: 02:42:0a:0a:01:0a } }
   router:
     image: nicolaka/netshoot
     cap_add: [NET_ADMIN]
@@ -30,23 +30,25 @@ services:
     command: >
       sh -c "nft add table ip nat &&
              nft add chain ip nat post '{ type nat hook postrouting priority 100; }' &&
-             nft add rule ip nat post oifname eth1 masquerade && sleep infinity"
+             nft add rule ip nat post ip saddr 10.10.1.0/24 masquerade &&
+             ip route del default && sleep infinity"
     networks:
-      lan: { ipv4_address: 10.10.1.1 }     # eth0
-      wan: { ipv4_address: 10.20.0.2 }     # eth1 (kolejność interfejsów sprawdź: ip -br addr)
+      lan: { ipv4_address: 10.10.1.1, mac_address: 02:42:0a:0a:01:01 }
+      wan: { ipv4_address: 10.20.0.2, mac_address: 02:42:0a:14:00:02 }   # eth0 czy eth1? ip -br addr
   proxy:
     image: caddy:2
-    command: caddy reverse-proxy --from :80 --to app:8080
+    command: caddy reverse-proxy --from :80 --to app:8080 --access-log
     networks:
-      wan: { ipv4_address: 10.20.0.10 }
-      app: { ipv4_address: 10.30.0.10 }
+      wan: { ipv4_address: 10.20.0.10, mac_address: 02:42:0a:14:00:0a }
+      app: { ipv4_address: 10.30.0.10, mac_address: 02:42:0a:1e:00:0a }
   app:
-    image: javaquest/lab-users:1.0          # Spring Boot z GET /users/{id}, port 8080
-    networks: { app: { ipv4_address: 10.30.0.20 } }
+    image: traefik/whoami                   # odsyła nagłówki, które dostał; tu podstaw swój Spring Boot
+    command: --port 8080 --verbose
+    networks: { app: { ipv4_address: 10.30.0.20, mac_address: 02:42:0a:1e:00:14 } }
 
 networks:
-  lan: { internal: true, ipam: { config: [{ subnet: 10.10.1.0/24, gateway: 10.10.1.254 }] } }
-  wan: { internal: true, ipam: { config: [{ subnet: 10.20.0.0/24, gateway: 10.20.0.254 }] } }
+  lan: { ipam: { config: [{ subnet: 10.10.1.0/24, gateway: 10.10.1.254 }] } }
+  wan: { ipam: { config: [{ subnet: 10.20.0.0/24, gateway: 10.20.0.254 }] } }
   app: { internal: true, ipam: { config: [{ subnet: 10.30.0.0/24, gateway: 10.30.0.254 }] } }`;
 
 module.exports = { NODES, POINTS, CLIENT_PORT, PROXY_EPH, TTL0, COMPOSE };

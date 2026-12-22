@@ -13,13 +13,13 @@ const tag = (x, y, k) => `<circle cx="${x}" cy="${y}" r="14" fill="${C.no}"/>` +
   nets.forEach(([x, n, col, fill]) => { b += box(x, 56, 280, 250, fill, col, 12) + text(x + 140, 80, n, { anchor: 'middle', bold: true, fill: col }); });
   const dev = (x, y, title, l1, l2) => box(x - 75, y - 34, 150, 68, C.card, C.ink, 8) + text(x, y - 12, title, { anchor: 'middle', bold: true, size: 13 }) + text(x, y + 6, l1, { anchor: 'middle', size: 11, mono: true }) + text(x, y + 22, l2, { anchor: 'middle', size: 11, mono: true, fill: C.muted });
   b += dev(110, 180, 'laptop', NODES.client.ip, 'brama 10.10.1.1');
-  b += dev(300, 180, 'router + NAT', '10.10.1.1 | 10.20.0.2', 'masquerade na eth1');
-  b += dev(600, 180, 'reverse proxy', '10.20.0.10 | 10.30.0.10', 'Caddy :80 → app:8080');
+  b += dev(300, 180, 'router + NAT', '10.10.1.1 | 10.20.0.2', 'masquerade');
+  b += dev(600, 180, 'reverse proxy', '10.20.0.10|10.30.0.10', 'Caddy :80 → app:8080');
   b += dev(800, 180, 'Spring Boot', NODES.app.ip + ':8080', 'GET /users/{id}');
   b += line(185, 180, 225, 180, { color: C.host, w: 3 }) + line(375, 180, 525, 180, { color: C.net, w: 3 }) + line(675, 180, 725, 180, { color: C.vio, w: 3 });
   b += tag(205, 150, 'P1') + tag(450, 150, 'P2') + tag(700, 150, 'P3');
   b += text(W / 2, 336, 'P1: przed NAT · P2: po NAT, przed proxy · P3: nowe połączenie proxy → aplikacja', { anchor: 'middle', size: 13, bold: true });
-  b += text(W / 2, 360, 'Wszystkie sieci internal: true — lab nie ma wyjścia do Internetu; jedyna droga laptopa do aplikacji prowadzi przez router i proxy.', { anchor: 'middle', size: 12, fill: C.muted });
+  b += text(W / 2, 360, 'Router nie ma trasy do Internetu ani do sieci app; jedyna droga laptopa do aplikacji prowadzi przez router i proxy.', { anchor: 'middle', size: 12, fill: C.muted });
   b += text(W / 2, 382, 'Zadanie: przechwycić ARP, ICMP i TCP/HTTP w P1, P2, P3 i wyjaśnić każdą zmianę adresów, portów i TTL.', { anchor: 'middle', size: 12, fill: C.muted });
   files['ns01-08-lab-topology.svg'] = svg(W, H, 'Topologia labu: laptop w sieci lan, router z NAT między lan i wan, reverse proxy między wan i app oraz aplikacja Spring Boot w sieci app; punkty przechwytywania P1, P2 i P3', b);
 }

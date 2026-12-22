@@ -15,7 +15,7 @@ const theory = [
 Wykorzystasz wszystko z rozdziału: topologię (lekcja 03), warstwy OSI (04), enkapsulację i pola nagłówków (05), pomiar czasu (06) i warsztat przechwytywania (07).
 
 **Zasady Bossa:**
-- Lab uruchamiasz lokalnie z dostarczonego \`docker-compose.yml\`; wszystkie sieci są izolowane (\`internal: true\`).
+- Lab uruchamiasz lokalnie z dostarczonego \`docker-compose.yml\`; laptop nie ma wyjścia do Internetu, a sieć aplikacji jest dodatkowo odcięta (\`internal: true\`).
 - Treść lekcji opisuje cel, narzędzia i kryteria — ale **nie podaje gotowych odpowiedzi** do Twoich plików pcap. Wartości w tabeli tej lekcji to *oczekiwania*: Twój lab może mieć inne porty efemeryczne lub TTL, a Twoim zadaniem jest wyjaśnić, *dlaczego*.
 - **Artefakty do oddania:** diagram z opisanymi zmianami (P1 → P2 → P3), trzy pliki pcap z sumami SHA-256, tabela korelacji żądania w czterech źródłach (pcap, conntrack, log proxy, log aplikacji) i krótki raport z odpowiedziami na pytania kontrolne.
 
@@ -57,7 +57,7 @@ Kontrole spójności:
   Odpowiedź 200 w P2 ma cel 10.20.0.2:${CLIENT_PORT}, w P1 — 10.10.1.10:${CLIENT_PORT} (odwrotna translacja NAT)` },
 
   { type: 'CODE_BASIC', heading: 'Środowisko labu: docker-compose.yml', body:
-`Lab składa się z czterech kontenerów i trzech izolowanych sieci. Router to zwykły kontener Linux z włączonym przekazywaniem pakietów (\`ip_forward\`) i regułą \`masquerade\` w nftables; laptop ma trasę domyślną przez router. Uruchomienie: \`docker compose up -d\`, sprzątanie: \`docker compose down\`.`,
+`Lab składa się z czterech kontenerów i trzech sieci. Router to zwykły kontener Linux z włączonym przekazywaniem pakietów (\`ip_forward\`) i regułą \`masquerade\` w nftables; laptop ma trasę domyślną przez router, a router nie ma żadnej, więc ruch nie wyjdzie do Internetu. Obraz \`traefik/whoami\` wystarcza do P1–P3, bo odsyła otrzymane nagłówki; do porównania z logiem Spring Boot podstaw własną aplikację z \`GET /users/{id}\` na porcie 8080. Uruchomienie: \`docker compose up -d\`, sprzątanie: \`docker compose down\`.`,
     code: COMPOSE },
 
   { type: 'STEP_BY_STEP', heading: 'Przebieg laboratorium', ...img('ns01-08-sequence.svg', 'Diagram sekwencji z czterema uczestnikami: laptop, router, proxy, aplikacja. Kolejno: zapytanie i odpowiedź ARP o bramę, handshake TCP laptopa z proxy przez router, żądanie GET, osobny handshake proxy z aplikacją, żądanie z X-Forwarded-For, odpowiedź 200 od aplikacji do proxy i od proxy do laptopa.'),
@@ -127,7 +127,8 @@ docker compose exec router conntrack -L -p tcp --dport 80
 - **Segmentacja** — w labie laptop nie ma żadnej trasy do sieci \`app\`; jedyna droga do aplikacji prowadzi przez proxy (punkt kontroli i logowania). Tak samo projektuje się DMZ.` },
 
   { type: 'PITFALL', heading: 'Pułapki, na które trafia większość podchodzących do Bossa', body:
-`- **Pomylone interfejsy routera** — Docker nie gwarantuje, że \`lan\` to \`eth0\`. Zawsze sprawdź \`ip -br addr\`; inaczej reguła masquerade trafi na zły interfejs, a P1 i P2 zamienią się miejscami.
+`- **Pomylone interfejsy routera** — Docker nie gwarantuje, że \`lan\` to \`eth0\`. Zawsze sprawdź \`ip -br addr\`, inaczej P1 i P2 zamienią się miejscami. Dlatego reguła masquerade wybiera ruch po podsieci (\`ip saddr\`), a nie po nazwie interfejsu.
+- **\`internal: true\` na sieciach lan i wan** — wygląda bezpieczniej, ale zapora Dockera odrzuca wtedy każdy pakiet, którego adres jest spoza danej podsieci. Laptop dociera wtedy do routera, a proxy już nie. Tę opcję ma tylko sieć \`app\`, przez którą nikt nie routuje.
 - **Brak ARP w przechwyceniu** — cache był ciepły. Wyczyść \`ip neigh flush all\` przed testem.
 - **„NAT zmienił port”** — zwykle nie zmienia; zmieni, gdy port jest zajęty przez inne połączenie (PAT). Jeśli widzisz zmianę, wyjaśnij ją.
 - **Oczekiwanie TTL 62 w P3** — proxy nie przekazuje pakietu, tylko tworzy nowy, więc TTL zaczyna od wartości domyślnej (64 w Linuksie).
@@ -185,7 +186,7 @@ class RequestIdFilter extends OncePerRequestFilter {
 - **Pytania kontrolne** — poprawne odpowiedzi z odwołaniem do numerów ramek w pcap.
 - **Wniosek obrońcy** — krótko: jakie logi musiałaby mieć firma, by w incydencie wskazać laptop jako źródło żądania, i jakie ryzyko niesie zaufanie do nagłówka XFF.
 
-**Poziom ekspercki (opcjonalnie):** powtórz lab z HTTPS na proxy (certyfikat z prywatnego CA) i odszyfruj P1 kluczami sesji curl; dodaj drugie proxy w łańcuchu i pokaż, jak rośnie XFF; zmień NAT na statyczny SNAT i opisz różnicę w conntrack.` },
+**Poziom ekspercki (opcjonalnie):** powtórz lab z HTTPS na proxy (certyfikat z prywatnego CA) i odszyfruj P1 kluczami sesji curl; dodaj drugie proxy w łańcuchu i pokaż, jak rośnie XFF (w Caddy ustaw \`trusted_proxies\`); zmień NAT na statyczny SNAT i opisz różnicę w conntrack.` },
 
   { type: 'SUMMARY', heading: 'Podsumowanie rozdziału', body:
 `- Jedno żądanie przechodzi przez **kilka odcinków L2** (nowe MAC na każdym) i **jeden lub więcej routerów** (TTL −1).
@@ -213,11 +214,11 @@ const ctrl = [
 ];
 for (const [q, a] of ctrl) ex(`Pytanie kontrolne: ${q}`, 'Odwołaj się do konkretnych ramek w swoich plikach pcap.', a);
 const variants = [
-  ['Dodaj drugie proxy (Nginx) przed Caddy w sieci wan. Jak będzie wyglądał nagłówek X-Forwarded-For w P3 i co zmieni się w konfiguracji zaufanych proxy w Spring?', 'XFF: „10.20.0.2, <adres Nginx>” — każde proxy dopisuje adres swojego klienta na końcu. W Spring internal-proxies musi obejmować oba proxy, a RemoteIpValve, idąc od prawej, pominie zaufane adresy i wybierze 10.20.0.2 jako klienta.'],
+  ['Dodaj drugie proxy (Nginx) przed Caddy w sieci wan. Jak będzie wyglądał nagłówek X-Forwarded-For w P3 i co zmieni się w konfiguracji zaufanych proxy w Spring?', 'XFF: „10.20.0.2, <adres Nginx>” — każde proxy dopisuje adres swojego klienta na końcu. Caddy zachowa wpis od Nginx tylko wtedy, gdy ma go na liście trusted_proxies; domyślnie odrzuca obcy nagłówek i zostaje sam adres Nginx. W Spring internal-proxies musi obejmować oba proxy, a RemoteIpValve, idąc od prawej, pominie zaufane adresy i wybierze 10.20.0.2 jako klienta.'],
   ['Zmień regułę masquerade na statyczny SNAT na adres 10.20.0.100 (dodatkowy adres na interfejsie WAN). Co zmieni się w P2, conntrack i XFF?', 'IP źródłowy w P2 = 10.20.0.100 zamiast 10.20.0.2; conntrack pokazuje translację na 10.20.0.100; XFF w P3 = 10.20.0.100. Proxy musi znać trasę powrotną do 10.20.0.100 (ten sam segment — ARP na routerze musi odpowiadać za ten adres).'],
   ['Włącz HTTPS na proxy (certyfikat z prywatnego CA) i powtórz pomiar. Co zobaczysz w P1/P2, a co w P3? Jak odszyfrować P1?', 'P1/P2: handshake TLS (ClientHello z SNI) i zaszyfrowane Application Data — bez ścieżki i nagłówków. P3: nadal HTTP jawne (proxy kończy TLS), chyba że skonfigurujesz TLS do backendu. Odszyfrowanie P1: SSLKEYLOGFILE dla curl i wskazanie pliku kluczy w Wiresharku.'],
   ['Przenieś laptop do sieci wan (bez routera). Co zniknie z obrazu i jakie ryzyko architektoniczne to ilustruje?', 'Znika NAT i router: proxy widzi prawdziwy adres laptopa, TTL w P2 = 64, brak ARP o bramę (laptop pyta bezpośrednio o MAC proxy). Ilustruje to brak segmentacji — klient w tej samej sieci co serwery brzegowe, bez punktu kontroli (firewall/NAT) pomiędzy.'],
-  ['Spróbuj z laptopa połączyć się bezpośrednio z aplikacją 10.30.0.20:8080. Co pokaże curl i przechwycenie w P1? Dlaczego?', 'Laptop wyśle pakiety do bramy (router), ale router nie ma trasy do 10.30.0.0/24 (zna tylko lan i wan) — odeśle ICMP Network Unreachable lub pakiety zginą; curl: „No route to host” lub timeout. To zamierzona segmentacja: jedyna droga do aplikacji prowadzi przez proxy.'],
+  ['Spróbuj z laptopa połączyć się bezpośrednio z aplikacją 10.30.0.20:8080. Co pokaże curl i przechwycenie w P1? Dlaczego?', 'Laptop wyśle pakiety do bramy (router), ale router nie ma trasy do 10.30.0.0/24 (zna tylko lan i wan) — odeśle ICMP Network Unreachable, więc curl od razu kończy się błędem połączenia (kod 7), bez czekania na timeout. To zamierzona segmentacja: jedyna droga do aplikacji prowadzi przez proxy.'],
 ];
 for (const [q, a] of variants) ex(`Wariant: ${q}`, 'Zmień jeden element labu i przewidź skutki przed pomiarem.', a);
 ex('Zmierz czas żądania curl -w z laptopa i porównaj z czasem odpowiedzi w logu aplikacji oraz w logu Caddy. Skąd biorą się różnice?', 'Każdy element mierzy inny odcinek.', 'curl mierzy całość z perspektywy klienta (DNS, TCP z proxy, czekanie, transfer); Caddy mierzy od przyjęcia żądania do wysłania odpowiedzi (obejmuje połączenie do aplikacji i jej czas); aplikacja mierzy tylko przetwarzanie w Spring. Różnice to czas sieci między odcinkami, handshake proxy–aplikacja (jeśli nowe połączenie) i buforowanie w proxy.');
@@ -262,7 +263,7 @@ add('Port źródłowy klienta po masquerade w P2 zwykle:', 'Pozostaje taki sam, 
 add('Które pole najlepiej łączy wpis logu proxy z wpisem logu aplikacji?', 'Identyfikator żądania (X-Request-ID / traceparent)', ['TTL', 'Adres MAC', 'Port docelowy 80'], 'Identyfikator przechodzi przez całą ścieżkę i trafia do MDC.');
 add('Jaki skutek ma zaufanie aplikacji do pierwszego wpisu X-Forwarded-For przysłanego przez klienta?', 'Klient może podać dowolny adres i obejść allow-listę IP lub sfałszować logi', ['Brak skutków', 'Spadek wydajności', 'Błąd TLS'], 'Ufaj tylko wpisom dodanym przez własne proxy.');
 add('Do czego służy w Spring Boot server.tomcat.remoteip.internal-proxies?', 'Określa adresy proxy, którym ufamy przy przetwarzaniu X-Forwarded-For', ['Blokuje ruch z proxy', 'Ustawia port serwera', 'Włącza HTTP/2'], 'RemoteIpValve pomija zaufane proxy, idąc od prawej strony XFF.');
-add('Która opcja Docker Compose odcina sieć od wyjścia do Internetu?', 'internal: true', ['external: true', 'driver: host', 'attachable: true'], 'Lab jest izolowany — ruch nie wydostanie się poza host.');
+add('Która opcja Docker Compose odcina sieć od wyjścia do Internetu?', 'internal: true', ['external: true', 'driver: host', 'attachable: true'], 'Lab odcina w ten sposób sieć aplikacji.');
 add('Jakim poleceniem wyświetlisz tablicę translacji NAT na routerze Linux?', 'conntrack -L', ['ip neigh', 'ss -tlnp', 'arp -a'], 'Alternatywnie /proc/net/nf_conntrack.');
 add('Dlaczego przed testem czyści się cache ARP laptopa?', 'Aby w przechwyceniu pojawiła się wymiana ARP o MAC bramy', ['Aby przyspieszyć ping', 'Aby wyłączyć NAT', 'Aby zmienić TTL'], 'Przy ciepłym cache ARP nie zostanie wysłany.');
 add('Jaki element w prawdziwej chmurze AWS pełni rolę routera z NAT dla instancji w podsieci prywatnej?', 'NAT Gateway', ['Internet Gateway dla podsieci prywatnej', 'Security Group', 'Route 53'], 'Translacje widać w VPC Flow Logs.');
@@ -308,7 +309,9 @@ const who = [
   ['nagłówek X-Forwarded-For między P2 a P3', 'Reverse proxy (dopisuje adres swojego klienta)'], ['port źródłowy między P2 a P3', 'Reverse proxy (nowy port efemeryczny)'], ['MAC docelowy między P2 a P3', 'Reverse proxy (ramka do MAC aplikacji w sieci app)'], ['suma kontrolna nagłówka IP między P1 a P2', 'Router (zmiana TTL i adresu wymaga przeliczenia)'],
 ];
 const whoAll = ['Router (buduje nową ramkę na interfejsie WAN)', 'Router — reguła masquerade (NAT)', 'Reverse proxy (nowe połączenie do aplikacji)', 'Aplikacja Spring Boot', 'Laptop', 'Bridge sieci wan'];
-for (const [f, a] of who) add(`Który element i dlaczego zmienia: ${f}?`, a, whoAll.filter((x) => x !== a).slice(0, 3), a + '.');
+// Ogólne „reverse proxy”/„masquerade” byłyby drugą dobrą odpowiedzią tam, gdzie poprawna opisuje ten sam element dokładniej
+const whoSwap = (f, a, x) => (a.startsWith('Reverse proxy') && x.startsWith('Reverse proxy') ? 'Laptop (nadaje pakietowi nowe pola)' : (f.startsWith('IP docelowy odpowiedzi') || f.startsWith('suma')) && x.startsWith('Router') ? (x.includes('NAT') ? 'Bridge sieci wan (przekazuje ramki)' : 'Laptop (nadaje pakietowi nowe pola)') : x);
+for (const [f, a] of who) add(`Który element i dlaczego zmienia: ${f}?`, a, whoAll.filter((x) => x !== a).slice(0, 3).map((x) => whoSwap(f, a, x)), a + '.');
 const sees = [
   ['router', 'Adresy IP i porty obu stron połączenia klient–proxy oraz translację NAT, ale nie treść HTTPS'],
   ['reverse proxy', 'Adres po NAT (10.20.0.2), pełne żądanie HTTP i odpowiedź aplikacji'],

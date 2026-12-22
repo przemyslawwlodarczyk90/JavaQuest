@@ -314,4 +314,51 @@ module.exports = {
       steps: [{ code: 'system', lines: ['tworzy pakiet', 'suma niegotowa'], tone: 'net' }, { code: 'Wireshark', lines: ['kopiuje teraz', 'i widzi błąd'], tone: 'no' }, { code: 'karta', lines: ['liczy sumę', 'i wpisuje ją'], tone: 'host' }, { code: 'kabel', lines: ['suma jest', 'poprawna'], tone: 'ok' }],
       note: 'Masz wątpliwość? Sprawdź ten sam pakiet u odbiorcy.' }] },
   ],
+  '08': [
+    { plik: 'dwa-polaczenia', pytania: [19, 23, 27, 40, 50, 56, 86, 87, 90], svg: ['przeplyw', {
+      title: 'Router przekazuje pakiet, proxy zaczyna nowe połączenie',
+      alt: 'Połączenie 1 biegnie od laptopa przez router do proxy, a połączenie 2, z nowymi adresami i portami, od proxy do aplikacji.',
+      steps: [{ code: 'laptop', lines: ['10.10.1.10', 'port 45678'], tone: 'net' }, { code: 'router', lines: ['zmienia nadawcę', 'to samo TCP'], tone: 'host' }, { code: 'proxy', lines: ['koniec TCP nr 1', 'początek TCP nr 2'], tone: 'vio' }, { code: 'aplikacja', lines: ['10.30.0.20', 'port 8080'], tone: 'ok' }],
+      note: 'Dlatego 45678 widać w P1 i P2, a w P3 jest już inny port: 38210.' }] },
+    { plik: 'mac', pytania: [1, 2, 8, 9, 15, 16, 28, 83, 91], svg: ['warstwy', {
+      title: 'Żądanie: na każdym odcinku inna ramka',
+      alt: 'W P1 ramka idzie od laptopa do routera, w P2 od routera do proxy, a w P3 od proxy do aplikacji, więc adresy MAC są za każdym razem inne.',
+      rows: [{ name: 'P1: laptop → router', desc: '…0a:0a:01:0a → …0a:0a:01:01', tag: 'sieć lan', tone: 'net' }, { name: 'P2: router → proxy', desc: '…0a:14:00:02 → …0a:14:00:0a', tag: 'sieć wan', tone: 'host' }, { name: 'P3: proxy → aplikacja', desc: '…0a:1e:00:0a → …0a:1e:00:14', tag: 'sieć app', tone: 'ok' }],
+      note: 'W labie MAC zawiera adres IP: 0a:14:00:02 szesnastkowo to 10.20.0.2.' }] },
+    { plik: 'mac-odpowiedz', pytania: [58, 59, 65, 66, 72, 73], svg: ['warstwy', {
+      title: 'Odpowiedź: te same odcinki w drugą stronę',
+      alt: 'Odpowiedź idzie od aplikacji do proxy, potem od proxy do routera i od routera do laptopa, a w każdej sieci adresy MAC są zamienione względem żądania.',
+      rows: [{ name: 'P3: aplikacja → proxy', desc: '…0a:1e:00:14 → …0a:1e:00:0a', tag: 'sieć app', tone: 'ok' }, { name: 'P2: proxy → router', desc: '…0a:14:00:0a → …0a:14:00:02', tag: 'sieć wan', tone: 'host' }, { name: 'P1: router → laptop', desc: '…0a:0a:01:01 → …0a:0a:01:0a', tag: 'sieć lan', tone: 'net' }],
+      note: 'Zapytaj: kto w tej sieci wysyła i do kogo? Reszta wynika sama.' }] },
+    { plik: 'adresy-zadania', pytania: [3, 4, 5, 6, 10, 11, 12, 13, 17, 18, 20, 22, 48, 84], svg: ['warstwy', {
+      title: 'Żądanie: adresy IP i porty w trzech punktach',
+      alt: 'Między P1 a P2 zmienia się tylko adres nadawcy, a w P3 wszystkie adresy i porty są nowe, bo to inne połączenie.',
+      rows: [{ name: 'P1: przed NAT', desc: '10.10.1.10:45678 → 10.20.0.10:80', tag: 'laptop', tone: 'net' }, { name: 'P2: po NAT', desc: '10.20.0.2:45678 → 10.20.0.10:80', tag: 'inny nadawca', tone: 'host' }, { name: 'P3: za proxy', desc: '10.30.0.10:38210 → 10.30.0.20:8080', tag: 'wszystko nowe', tone: 'ok' }],
+      note: 'NAT zmienia jedno pole. Proxy zmienia cztery, bo otwiera własne połączenie.' }] },
+    { plik: 'adresy-odpowiedzi', pytania: [60, 61, 62, 63, 67, 68, 69, 70, 74, 75, 76, 77, 88], svg: ['warstwy', {
+      title: 'Odpowiedź: nadawca i odbiorca zamienieni',
+      alt: 'Aplikacja odpowiada proxy, proxy odpowiada na adres 10.20.0.2, a router przywraca adres laptopa 10.10.1.10.',
+      rows: [{ name: 'P3: od aplikacji', desc: '10.30.0.20:8080 → 10.30.0.10:38210', tag: 'do proxy', tone: 'ok' }, { name: 'P2: od proxy', desc: '10.20.0.10:80 → 10.20.0.2:45678', tag: 'do routera', tone: 'host' }, { name: 'P1: za routerem', desc: '10.20.0.10:80 → 10.10.1.10:45678', tag: 'do laptopa', tone: 'net' }],
+      note: 'Między P2 a P1 router odczytał z conntrack, kto czeka na odpowiedź.' }] },
+    { plik: 'ttl', pytania: [7, 14, 21, 64, 71, 78, 79, 80, 81, 82, 85], svg: ['warstwy', {
+      title: 'TTL: kto wysłał pakiet i czy minął już router?',
+      alt: 'Żądanie ma TTL 64 w P1 i 63 w P2, odpowiedź odwrotnie, a w P3 obie strony mają 64, bo nie ma tam routera.',
+      rows: [{ name: 'Żądanie, P1 → P2', desc: 'P1: 64, router odejmuje 1, P2: 63', tag: '64 → 63', tone: 'net' }, { name: 'Odpowiedź, P2 → P1', desc: 'P2: 64, router odejmuje 1, P1: 63', tag: '64 → 63', tone: 'host' }, { name: 'P3, oba kierunki', desc: 'nowe pakiety, brak routera po drodze', tag: '64', tone: 'ok' }],
+      note: 'Najpierw znajdź nadawcę pakietu. Od niego licz routery.' }] },
+    { plik: 'kto-co-widzi', pytania: [24, 25, 26, 47, 89, 93, 94, 95, 96, 97, 98], svg: ['warstwy', {
+      title: 'Kogo każdy z nich uważa za klienta?',
+      alt: 'Tylko router zna adres laptopa; proxy widzi adres routera, a aplikacja widzi adres proxy i dopiero z nagłówka poznaje adres routera.',
+      rows: [{ name: 'Router', desc: '10.10.1.10 i 10.20.0.2, zapisane w conntrack', tag: 'zna laptop', tone: 'ok' }, { name: 'Proxy', desc: '10.20.0.2, bo NAT już zmienił adres', tag: 'zna router', tone: 'host' }, { name: 'Aplikacja: pakiet', desc: '10.30.0.10, czyli getRemoteAddr()', tag: 'zna proxy', tone: 'no' }, { name: 'Aplikacja: nagłówek', desc: 'X-Forwarded-For: 10.20.0.2', tag: 'zna router', tone: 'host' }],
+      note: 'Do laptopa prowadzi tylko zapis z routera.' }] },
+    { plik: 'lancuch-dowodow', pytania: [31, 39, 45, 52], svg: ['przeplyw', {
+      title: 'Od alertu w aplikacji do konkretnego laptopa',
+      alt: 'Log aplikacji prowadzi przez identyfikator żądania do logu proxy, stamtąd adres i port do logu NAT, a adres prywatny do logu DHCP z nazwą laptopa.',
+      steps: [{ code: 'aplikacja', lines: ['X-Request-ID', 'boss-001'], tone: 'ok' }, { code: 'proxy', lines: ['10.20.0.2', 'port 45678'], tone: 'vio' }, { code: 'NAT', lines: ['port 45678', 'to 10.10.1.10'], tone: 'host' }, { code: 'DHCP', lines: ['kto miał wtedy', '10.10.1.10?'], tone: 'net' }],
+      note: 'Brak jednego logu albo zły zegar przerywa cały łańcuch.' }] },
+    { plik: 'falszywy-xff', pytania: [32, 33, 54], svg: ['przeplyw', {
+      title: 'Nagłówek X-Forwarded-For może napisać każdy',
+      alt: 'Klient wpisuje w nagłówku fałszywy adres 10.0.0.1; własne proxy musi go usunąć i wpisać adres, który samo widzi.',
+      steps: [{ code: 'obcy klient', lines: ['XFF: 10.0.0.1', 'zmyślony adres'], tone: 'no' }, { code: 'własne proxy', lines: ['usuwa ten wpis', 'dodaje prawdziwy'], tone: 'ok' }, { code: 'aplikacja', lines: ['ufa wpisowi', 'tylko od proxy'], tone: 'net' }],
+      note: 'Gdy proxy przepuści fałszywy wpis, aplikacja może uznać obcego za swojego.' }] },
+  ],
 };
