@@ -182,4 +182,47 @@ module.exports = {
       steps: [{ code: 'ethtool', lines: ['warstwa 1', 'jest sygnał?'] }, { code: 'ip neigh', lines: ['warstwa 2', 'jest sąsiad?'], tone: 'ok' }, { code: 'ip route', lines: ['warstwa 3', 'jest trasa?'], tone: 'net' }, { code: 'nc -zv', lines: ['warstwa 4', 'port działa?'], tone: 'host' }, { code: 'openssl', lines: ['warstwa 6', 'działa TLS?'], tone: 'no' }, { code: 'curl -v', lines: ['warstwa 7', 'jest odpowiedź?'], tone: 'vio' }],
       note: 'Zatrzymaj się na pierwszym kroku, który nie działa.' }] },
   ],
+  '05': [
+    { plik: 'pozycje-bajtow', pytania: [6, 74, 75, 76, 77, 78, 79, 80, 81, 82], svg: ['warstwy', {
+      title: 'Gdzie w ramce leży dane pole? Licz od zera',
+      alt: 'Ethernet zajmuje bajty 0–13, IPv4 14–33, a TCP 34–53; do początku nagłówka dodajesz pozycję pola wewnątrz niego.',
+      rows: [{ name: 'Ethernet: 0–13', desc: 'MAC celu 0 · MAC nadawcy 6 · EtherType 12', tag: '14 bajtów', tone: 'ok' }, { name: 'IPv4: 14–33', desc: 'TTL 22 · Protocol 23 · IP nadawcy 26 · IP celu 30', tag: '20 bajtów', tone: 'net' },
+        { name: 'TCP: 34–53', desc: 'port źródłowy 34 · port docelowy 36 · flagi 47', tag: '20 bajtów', tone: 'host' }, { name: 'Dane: od 54', desc: 'GET /users/42 HTTP/1.1 …', tag: '79 bajtów', tone: 'vio' }],
+      note: 'Przykład: TTL to pozycja 8 w IPv4, a IPv4 zaczyna się od 14, więc 14 + 8 = 22.' }] },
+    { plik: 'mtu-mss', pytania: [7, 8, 9, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 67], svg: ['warstwy', {
+      title: 'MSS = MTU − nagłówek IP − nagłówek TCP',
+      alt: 'Przy MTU 1500 na dane zostaje 1460 bajtów w IPv4, 1440 w IPv6 i 1448 w IPv4 ze znacznikami czasu; mniejsze MTU tunelu zmniejsza MSS o tyle samo.',
+      rows: [{ name: 'IPv4', desc: '1500 − 20 − 20', tag: 'MSS 1460', tone: 'net' }, { name: 'IPv4 + znaczniki czasu', desc: '1500 − 20 − 32', tag: 'MSS 1448', tone: 'net' }, { name: 'IPv6', desc: '1500 − 40 − 20', tag: 'MSS 1440', tone: 'vio' }, { name: 'IPv4 w tunelu', desc: '1420 − 20 − 20', tag: 'MSS 1380', tone: 'host' }],
+      note: 'Nagłówka Ethernet (14 B) i FCS (4 B) nie odejmujesz: leżą poza MTU.' }] },
+    { plik: 'na-kablu', pytania: [12, 51, 52, 53, 54, 55, 56, 70], svg: ['warstwy', {
+      title: 'Ile miejsca zajmują dane na kablu?',
+      alt: 'Stały koszt wynosi 78 bajtów na segment, więc 1460 bajtów danych daje wydajność 94,9%, a jeden bajt tylko 1,2%.',
+      rows: [{ name: '1460 B danych', desc: 'ramka 1518 B + 20 B preambuły i przerwy = 1538 B', tag: '94,9%', tone: 'ok' }, { name: '100 B danych', desc: 'ramka 158 B + 20 B = 178 B', tag: '56,2%', tone: 'host' }, { name: '1 B danych', desc: 'ramka 59 B, dopełniona do 64 B, + 20 B = 84 B', tag: '1,2%', tone: 'no' }],
+      note: 'Ramka to 14 + 20 + 20 + dane + 4, ale nie mniej niż 64 bajty.' }] },
+    { plik: 'strumien', pytania: [20, 21, 22], svg: ['osCzasu', {
+      title: 'Dwa zapisy, jeden odczyt: TCP nie zna granic wiadomości',
+      alt: 'Nadawca wykonał dwa zapisy po 100 bajtów, a odbiorca dostał najpierw 130, a potem 70 bajtów, więc granice wiadomości musi wyznaczyć sam protokół aplikacji.',
+      actors: ['Nadawca', 'Odbiorca'], steps: [{ who: 0, text: 'write 100 B', tone: 'net' }, { who: 0, text: 'write 100 B', tone: 'vio' }, { who: 1, text: 'read: 130 B', tone: 'no' }, { who: 1, text: 'read: 70 B', tone: 'no' }],
+      note: 'Przykładowy podział. Pomaga długość na początku wiadomości, readFully i limit rozmiaru.' }] },
+    { plik: 'co-zmienia', pytania: [16, 17, 18, 19, 28, 99, 100], svg: ['warstwy', {
+      title: 'Co zmienia w pakiecie każdy element na drodze?',
+      alt: 'Przełącznik nic nie zmienia, router wymienia adresy MAC i zmniejsza TTL, NAT podmienia adres i port nadawcy, a reverse proxy otwiera nowe połączenie.',
+      rows: [{ name: 'Przełącznik', desc: 'nic: przekazuje tę samą ramkę', tag: 'bez zmian', tone: 'ok' }, { name: 'Router', desc: 'oba adresy MAC, TTL o 1 mniej, suma nagłówka IP', tag: 'nowa ramka', tone: 'net' }, { name: 'NAT', desc: 'dodatkowo adres IP i port nadawcy', tag: 'inny nadawca', tone: 'host' }, { name: 'Reverse proxy', desc: 'kończy połączenie i otwiera własne do aplikacji', tag: 'nowe TCP', tone: 'no' }],
+      note: 'Dlatego ten sam klient ma różne adresy w różnych logach.' }] },
+    { plik: 'flagi-tcp', pytania: [64, 65, 66], svg: ['rozbior', {
+      title: 'Bajt flag TCP 0x18 = 0x10 + 0x08',
+      alt: 'W bajcie 0x18 włączone są bity 0x10 i 0x08, czyli ACK i PSH; SYN i ACK dałyby 0x12.',
+      parts: [{ code: '1', name: 'ACK', desc: '0x10: włączona', tone: 'ok' }, { code: '1', name: 'PSH', desc: '0x08: włączona', tone: 'ok' }, { code: '0', name: 'RST', desc: '0x04' }, { code: '0', name: 'SYN', desc: '0x02' }, { code: '0', name: 'FIN', desc: '0x01' }],
+      note: 'SYN + ACK to 0x02 + 0x10 = 0x12. Sam SYN to 0x02.' }] },
+    { plik: 'dwa-bajty', pytania: [57, 58, 59, 60, 61, 62, 98], svg: ['rozbior', {
+      title: 'Bajty 1f 90 to port 8080',
+      alt: 'Pierwszy bajt jest starszy: 1f to 31, razy 256 daje 7936, a po dodaniu 144 z bajtu 90 wychodzi 8080.',
+      parts: [{ code: '1f', name: 'starszy bajt = 31', desc: '31 × 256 = 7936', tone: 'net' }, { code: '90', name: 'młodszy bajt = 144', desc: '144 × 1 = 144', tone: 'host' }, { code: '8080', name: 'suma', desc: '7936 + 144', tone: 'ok' }],
+      note: 'Odwrócona kolejność dałaby 90 1f, czyli 36895.' }] },
+    { plik: 'co-jest-w-srodku', pytania: [10, 11, 30, 31, 42, 43, 44, 45, 46, 47, 48, 49, 50, 71], svg: ['przeplyw', {
+      title: 'Każdy nagłówek mówi, co jest w środku',
+      alt: 'EtherType w ramce wskazuje IPv4, pole Protocol w IP wskazuje TCP, a port w TCP wskazuje aplikację.',
+      steps: [{ code: 'Ramka', lines: ['EtherType', '0x0800 = IPv4', '0x86DD = IPv6', '0x0806 = ARP'], tone: 'ok' }, { code: 'Pakiet IP', lines: ['Protocol', '6 = TCP, 17 = UDP', '1 = ICMP, 50 = ESP', '89 = OSPF'], tone: 'net' }, { code: 'Segment TCP', lines: ['port docelowy', '8080 = aplikacja', '443 = HTTPS', '5432 = PostgreSQL'], tone: 'host' }, { code: 'Aplikacja', lines: ['czyta dane', 'z gniazda'], tone: 'vio' }],
+      note: 'Trzy pola, trzy pytania: który protokół sieciowy, który transport, który program.' }] },
+  ],
 };

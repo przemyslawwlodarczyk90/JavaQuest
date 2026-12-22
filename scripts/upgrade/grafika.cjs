@@ -80,7 +80,7 @@ function rozbior({ title, alt, parts, note }) {
     const [col, fill] = tone(p.tone), x = 30 + i * w, m = x + w / 2 - 4;
     b += box(x, 62, w - 8, 56, fill, col, 8) + text(m, 98, fit(p.code, w - 16, 24, true), { anchor: 'middle', size: 24, bold: true, mono: true })
       + line(m, 120, m, 138, { color: col })
-      + text(m, 160, fit(p.name, w - 12, 15), { anchor: 'middle', size: 15, bold: true, fill: col })
+      + text(m, 160, fit(p.name, w - 12, 15), { anchor: 'middle', size: 15, bold: true, fill: p.tone && p.tone !== 'brak' ? col : C.ink })
       + text(m, 182, fit(p.desc, w - 12, 14), { anchor: 'middle', size: 14 });
   });
   return svg(W, H, alt, b + foot(H, note));
