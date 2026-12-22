@@ -213,7 +213,9 @@ secrets:
 
 # Linux: zabezpieczenie „pasa i szelek” — odrzuć ruch spoza hosta do kontenerów
 # (interfejs eth0 = wyjście do sieci LAN; dopasuj nazwę)
-sudo iptables -I DOCKER-USER -i eth0 ! -s 127.0.0.1 -j DROP` },
+sudo iptables -I DOCKER-USER -i eth0 -j DROP
+# -I wstawia na początek, więc ta reguła stanie PRZED powyższą i wpuści odpowiedzi na połączenia kontenerów
+sudo iptables -I DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN` },
 
   { type: 'WHEN_TO_USE', heading: 'Kontener, maszyna wirtualna czy chmura?', body:
 `- **Kontener (Docker)** — sieci, usługi, aplikacje Java, proxy, bazy, większość ćwiczeń z ruchem i logami. Szybki start, mały koszt, łatwy reset. Domyślny wybór toru.

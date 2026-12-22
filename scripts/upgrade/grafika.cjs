@@ -94,7 +94,7 @@ function przeplyw({ title, alt, steps, back, note }) {
   let b = head(title);
   steps.forEach((s, i) => {
     const [col, fill] = tone(s.tone), x = 30 + i * w, bw = w - 22;
-    b += box(x, 62, bw, h, fill, col, 8) + text(x + bw / 2, 88, fit(s.code, bw - 6, 14, true), { anchor: 'middle', size: 14, bold: true, mono: true, fill: col });
+    b += box(x, 62, bw, h, fill, col, 8) + text(x + bw / 2, 88, fit(s.code, bw - 6, 14, true), { anchor: 'middle', size: 14, bold: true, mono: true, fill: s.tone && s.tone !== 'brak' ? col : C.ink });
     s.lines.forEach((l, k) => { b += text(x + bw / 2, 114 + k * 20, fit(l, bw - 6, 13), { anchor: 'middle', size: 13 }); });
     if (i) b += line(x - 21, 62 + h / 2, x - 2, 62 + h / 2, { arrow: true });
   });
