@@ -42,7 +42,7 @@ W tej lekcji poznasz zakresy adresów (224.0.0.0/4, ff00::/8), mapowanie multica
   - **ograniczony** \`255.255.255.255\` — tylko lokalny segment, nigdy nie routowany (np. DHCP Discover),
   - **ukierunkowany (directed)** — adres broadcast podsieci, np. \`192.168.1.255\` dla \`192.168.1.0/24\`; routery domyślnie go nie przekazują (ochrona przed atakiem Smurf),
   - w L2: MAC \`ff:ff:ff:ff:ff:ff\`.
-- **Multicast IPv4** — \`224.0.0.0/4\` (dawna klasa D): \`224.0.0.0/24\` lokalny łącza (TTL 1, np. 224.0.0.5 OSPF, 224.0.0.18 VRRP, 224.0.0.251 mDNS, 224.0.0.252 LLMNR), \`232.0.0.0/8\` SSM, \`239.0.0.0/8\` administracyjny (prywatny, np. 239.255.255.250 SSDP).
+- **Multicast IPv4** — \`224.0.0.0/4\` (dawna klasa D): \`224.0.0.0/24\` lokalny łącza (routery go nie przekazują, niezależnie od TTL; np. 224.0.0.5 OSPF, 224.0.0.18 VRRP, 224.0.0.251 mDNS, 224.0.0.252 LLMNR), \`232.0.0.0/8\` SSM, \`239.0.0.0/8\` administracyjny (prywatny, np. 239.255.255.250 SSDP).
 - **Multicast IPv6** — \`ff00::/8\`; czwarta cyfra to zasięg (*scope*): \`ff02::\` łącze, \`ff05::\` ośrodek, \`ff0e::\` globalny. Przykłady: \`ff02::1\` wszystkie węzły, \`ff02::2\` routery, \`ff02::fb\` mDNS, \`ff02::1:3\` LLMNR.
 - **MAC dla multicastu** — IPv4: \`01:00:5e\` + dolne 23 bity adresu IP; IPv6: \`33:33\` + dolne 32 bity.
 - **IGMP / MLD** — protokoły, którymi hosty zgłaszają routerowi (i przełącznikom ze *snoopingiem*) członkostwo w grupach (IPv4 / IPv6).
@@ -159,8 +159,8 @@ storm-control broadcast level 1.00          # limit ruchu rozgłoszeniowego na p
   { type: 'USAGE', heading: 'Gdzie to spotkasz: od klastra Javy po Responder i DDoS', ...img('ns02-04-anycast.svg', 'Trzy lokalizacje resolvera DNS we Frankfurcie, Warszawie i Londynie z tym samym adresem 9.9.9.9; użytkownicy z Krakowa, Paryża i Dublina trafiają do najbliższej lokalizacji wybranej przez BGP. Podpis: zastosowania anycastu w serwerach głównych DNS, publicznych resolverach, CDN i ochronie przed DDoS.'),
     body:
 `**Developer / SRE:**
-- **Wykrywanie węzłów klastra** (Hazelcast, JGroups/Infinispan, stare Eureka/EhCache) przez multicast działa w biurze, ale nie w AWS/Azure/GCP i zwykle nie w Kubernetesie — w chmurze używa się wykrywania przez API platformy, DNS lub listę adresów.
-- **Usługi lokalne**: Spring Boot DevTools, drukarki, Chromecast — mDNS/SSDP; w kontenerach multicast wymaga sieci host lub macvlan.
+- **Wykrywanie węzłów klastra** (Hazelcast, JGroups/Infinispan, starszy EhCache) przez multicast działa w biurze, ale nie w AWS/Azure/GCP i zwykle nie w Kubernetesie — w chmurze używa się wykrywania przez API platformy, DNS lub listę adresów.
+- **Usługi lokalne**: drukarki, Chromecast, AirPlay — mDNS/SSDP; w kontenerach multicast wymaga sieci host lub macvlan.
 - **Anycast** sprawia, że \`8.8.8.8\` czy \`1.1.1.1\` odpowiadają z lokalizacji blisko Ciebie; CDN i DNS dostawców chmury działają tak samo — stąd różne odpowiedzi i opóźnienia z różnych regionów.
 - **Broadcast** w dużych sieciach — przy tysiącach hostów w jednym VLAN-ie ruch rozgłoszeniowy (ARP, DHCP, mDNS) zajmuje zauważalną część pasma i CPU.
 
@@ -258,7 +258,7 @@ const more = [
   ['W Wiresharku znajdź zapytanie IGMP Membership Query od routera domowego i odczytaj wersję IGMP i interwał. Co by się stało, gdyby w sieci nie było żadnego routera wysyłającego zapytania, a przełącznik miał włączony snooping?', 'Querier jest potrzebny, by snooping utrzymywał stan grup.', 'Typowo IGMPv2/v3, Max Resp Time 10 s, zapytania co ~125 s. Bez queriera hosty przestają odświeżać członkostwo, wpisy snoopingu wygasają i ruch multicast do grup może przestać docierać (lub zależnie od implementacji — być zalewany). Rozwiązanie: włączyć IGMP querier na przełączniku.'],
   ['Porównaj, ile hostów musi przetworzyć jedno zapytanie ARP (broadcast) w VLAN-ie z 1000 hostów i jedno zapytanie ND (solicited-node) w IPv6.', 'Broadcast trafia do wszystkich, solicited-node zwykle do jednego.', 'ARP: wszystkie 999 pozostałych hostów odbiera i przetwarza ramkę (przerwanie, porównanie adresu). ND: z MLD snooping ramka trafia tylko do hosta(-ów) zapisanych do danej grupy solicited-node — zwykle jednego; bez snoopingu karty i tak odrzucają ją sprzętowo po MAC (33:33:ff:…), nie angażując systemu.'],
   ['Zaprojektuj segmentację domowej lub firmowej sieci tak, by urządzenia IoT (telewizor, drukarka) były w osobnym VLAN-ie, a mimo to drukowanie i Chromecast działały. Co z mDNS?', 'mDNS nie przechodzi przez router — potrzebny reflektor/gateway mDNS.', 'VLAN użytkowników i VLAN IoT; firewall: ruch z VLAN użytkowników do IoT tylko na potrzebne porty (IPP 631, Chromecast 8008/8009), z IoT do użytkowników — tylko odpowiedzi. mDNS: reflektor (np. Avahi z enable-reflector lub funkcja mDNS gateway w kontrolerze Wi-Fi/routerze) przekazujący ogłoszenia między VLAN-ami, najlepiej z filtrowaniem typów usług.'],
-  ['Wyjaśnij różnicę między multicastem administracyjnym 239.0.0.0/8 a 224.0.0.0/24 i podaj, który zakres wybierzesz dla aplikacji wewnętrznej rozsyłającej dane rynkowe w sieci firmy.', 'Zasięg i routowanie.', '224.0.0.0/24 to multicast lokalny łącza — nie jest routowany (TTL 1), zarezerwowany dla protokołów sieciowych (OSPF, VRRP, mDNS). 239.0.0.0/8 to zakres administracyjny (odpowiednik adresów prywatnych), routowany wewnątrz organizacji, filtrowany na brzegu. Dla aplikacji firmowej — adres z 239.0.0.0/8 (np. 239.10.1.1), z ustalonym TTL i konfiguracją PIM na routerach.'],
+  ['Wyjaśnij różnicę między multicastem administracyjnym 239.0.0.0/8 a 224.0.0.0/24 i podaj, który zakres wybierzesz dla aplikacji wewnętrznej rozsyłającej dane rynkowe w sieci firmy.', 'Zasięg i routowanie.', '224.0.0.0/24 to multicast lokalny łącza — routery go nie przekazują, nawet przy TTL 255, a zakres jest zarezerwowany dla protokołów sieciowych (OSPF, VRRP, mDNS). 239.0.0.0/8 to zakres administracyjny (odpowiednik adresów prywatnych), routowany wewnątrz organizacji, filtrowany na brzegu. Dla aplikacji firmowej — adres z 239.0.0.0/8 (np. 239.10.1.1), z ustalonym TTL i konfiguracją PIM na routerach.'],
 ];
 for (const [q, h, a] of more) ex(q, h, a);
 const extra = [
@@ -283,8 +283,8 @@ for (const ip of mips) {
 const clsAll = ['unicast', 'multicast lokalny łącza (224.0.0.0/24, nie routowany)', 'multicast administracyjny (239.0.0.0/8, wewnątrz organizacji)', 'multicast SSM (232.0.0.0/8)', 'multicast (224.0.0.0/4)', 'broadcast ograniczony (limited broadcast)'];
 for (const ip of ['224.0.0.5', '239.255.255.250', '232.1.1.1', '226.3.4.5', '255.255.255.255', '223.255.255.1', '240.0.0.1', '10.0.0.255']) {
   let c = cls(ip);
-  if (ip === '240.0.0.1') c = 'unicast';
-  const exp = ip === '240.0.0.1' ? '240.0.0.0/4 to zakres zarezerwowany (dawna klasa E) — nie multicast; w praktyce nieużywany, ale formalnie nie jest grupą.' : ip === '10.0.0.255' ? 'To zwykły adres (unicast) albo broadcast podsieci, jeśli maska to /24 — bez maski nie wiadomo; multicastem nie jest.' : ip === '223.255.255.1' ? 'Tuż poniżej 224.0.0.0 — zwykły adres unicast.' : `Zakres: ${c}.`;
+  if (ip === '240.0.0.1') c = 'zarezerwowany (240.0.0.0/4, dawna klasa E)';
+  const exp = ip === '240.0.0.1' ? 'Zakres 240.0.0.0/4 leży tuż za multicastem i jest zarezerwowany (dawna klasa E). To nie grupa ani zwykły adres hosta.' : ip === '10.0.0.255' ? 'To zwykły adres (unicast) albo broadcast podsieci, jeśli maska to /24 — bez maski nie wiadomo; multicastem nie jest.' : ip === '223.255.255.1' ? 'Tuż poniżej 224.0.0.0 — zwykły adres unicast.' : `Zakres: ${c}.`;
   add(`Jak sklasyfikować adres ${ip}?`, c, clsAll.filter((x) => x !== c).slice(0, 3), exp);
 }
 for (const [ip, p] of [['192.168.1.77', 24], ['10.20.30.40', 22], ['172.16.5.200', 25], ['10.0.0.9', 30], ['192.168.100.130', 26], ['10.1.1.1', 16]]) {
@@ -335,7 +335,7 @@ for (const a of ['ff02::5', 'ff02::6', 'ff02::d', 'ff02::16', 'ff02::1:ff00:abcd
   const m = m6(a);
   add(`Jaki adres MAC ma ramka do grupy IPv6 ${a}?`, m, ['ff:ff:ff:ff:ff:ff', '01:00:5e' + m.slice(5), m.replace('33:33:', '33:33:ff:').slice(0, 17) === m ? '33:33:ff:ff:ff:ff' : m.replace('33:33:', '33:33:ff:').slice(0, 17)], `33:33 + dolne 32 bity → ${m}.`);
 }
-for (const [m, right, w] of [['01:00:5e:00:00:fb', '224.0.0.251', ['224.0.0.252', '239.0.1.251', '224.0.1.251']], ['01:00:5e:7f:ff:fa', '239.255.255.250', ['239.255.255.251', '224.255.255.250', '239.127.254.250']], ['01:00:5e:00:00:12', '224.0.0.18', ['224.0.0.12', '224.0.18.0', '225.0.0.21']], ['01:00:5e:01:02:03', '239.1.2.3', ['239.3.2.1', '239.0.2.3', '239.1.2.4']], ['01:00:5e:00:00:05', '224.0.0.5', ['224.0.0.6', '224.0.5.0', '224.0.0.50']]]) {
+for (const [m, right, w] of [['01:00:5e:00:00:fb', '224.0.0.251', ['224.0.0.252', '239.0.1.251', '224.0.1.251']], ['01:00:5e:7f:ff:fa', '239.255.255.250', ['239.255.255.251', '224.255.250.255', '239.127.254.250']], ['01:00:5e:00:00:12', '224.0.0.18', ['224.0.0.12', '224.0.18.0', '225.0.0.21']], ['01:00:5e:01:02:03', '239.1.2.3', ['239.3.2.1', '239.0.2.3', '239.1.2.4']], ['01:00:5e:00:00:05', '224.0.0.5', ['224.0.0.6', '224.0.5.0', '224.0.0.50']]]) {
   add(`Który adres grupy (spośród podanych) mapuje się na MAC ${m}?`, right, w, `${right} → ${mac4(right)}. Pozostałe dają inne dolne 23 bity.`);
 }
 add('Który zakres IPv4 jest zarezerwowany dla multicastu?', '224.0.0.0/4', ['240.0.0.0/4', '192.168.0.0/16', '127.0.0.0/8'], 'Dawna klasa D: 224.0.0.0–239.255.255.255.');

@@ -130,4 +130,46 @@ module.exports = {
       actors: ['Nowy host', 'Inny host'], steps: [{ who: 0, text: 'NS z ::', tone: 'net' }, { who: 1, text: 'to mój adres', tone: 'no' }, { who: 0, text: 'nie używa go', tone: 'host' }],
       note: 'Cisza oznacza wolny adres. W IPv4 to samo sprawdza arping -D.' }] },
   ],
+  '04': [
+    { plik: 'mac-ipv4', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 54, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 92, 93, 94, 95, 96], svg: ['przeplyw', {
+      title: 'Od grupy IPv4 do adresu MAC',
+      alt: 'W adresie 239.200.100.50 pomijasz 239, od 200 odejmujesz 128, zamieniasz liczby na szesnastkowe i dostajesz 01:00:5e:48:64:32.',
+      steps: [{ code: '200.100.50', lines: ['pomiń pierwszą', 'liczbę: 239'], tone: 'net' }, { code: '72.100.50', lines: ['druga ≥ 128?', 'odejmij 128'], tone: 'host' }, { code: '48 64 32', lines: ['zamień na', 'szesnastkowe'], tone: 'vio' }, { code: '01:00:5e:…', lines: ['01:00:5e:48:64:32', 'gotowy MAC'], tone: 'ok' }],
+      note: 'Odejmujesz tylko od drugiej liczby. Dlatego 32 grupy mają ten sam MAC.' }] },
+    { plik: 'mac-ipv6', pytania: [84, 85, 86, 87, 88, 89, 90, 91], svg: ['przeplyw', {
+      title: 'Od grupy IPv6 do adresu MAC',
+      alt: 'Grupa ff0e::101 kończy się na 00000101, co dzielisz na pary 00 00 01 01 i dopisujesz po 33:33.',
+      steps: [{ code: 'ff0e::101', lines: ['grupa', 'z pytania'], tone: 'net' }, { code: '00000101', lines: ['8 ostatnich cyfr', 'dopisz zera'], tone: 'host' }, { code: '00 00 01 01', lines: ['podziel', 'na pary'], tone: 'vio' }, { code: '33:33:…', lines: ['33:33:00:00:01:01', 'gotowy MAC'], tone: 'ok' }],
+      note: 'Niczego nie przeliczasz: adres IPv6 już jest szesnastkowy.' }] },
+    { plik: 'tryby', pytania: [19, 50, 51, 56, 57], svg: ['warstwy', {
+      title: 'Kto dostanie pakiet?',
+      alt: 'Unicast trafia do jednego odbiorcy, broadcast do wszystkich w sieci, multicast do zapisanych, a anycast do najbliższego z wielu serwerów.',
+      rows: [{ name: 'Unicast', desc: 'jeden wskazany odbiorca', tag: 'HTTP, baza', tone: 'net' }, { name: 'Broadcast', desc: 'wszyscy w tej sieci; router go zatrzyma', tag: 'ARP, DHCP', tone: 'no' }, { name: 'Multicast', desc: 'tylko ci, którzy się zapisali do grupy', tag: 'mDNS, OSPF', tone: 'vio' }, { name: 'Anycast', desc: 'jeden, najbliższy z wielu o tym samym adresie', tag: 'DNS, CDN', tone: 'ok' }],
+      note: 'IPv6 nie ma broadcastu: zamiast niego używa grup.' }] },
+    { plik: 'zakresy', pytania: [15, 16, 17, 18, 20, 21, 22, 97], svg: ['warstwy', {
+      title: 'Rodzaj adresu poznasz po pierwszej liczbie',
+      alt: 'Adresy do 223 są zwykłe, 224 do 239 to multicast z podzakresami 224.0.0, 232 i 239, od 240 są zarezerwowane.',
+      rows: [{ name: 'do 223', desc: 'zwykły adres jednego hosta', tag: 'unicast', tone: 'net' }, { name: '224.0.0.x', desc: 'grupa w jednej sieci, router nie przekaże', tag: 'lokalny', tone: 'vio' }, { name: '232.x.x.x', desc: 'grupa z wybranym nadawcą', tag: 'SSM', tone: 'vio' }, { name: '239.x.x.x', desc: 'grupa wewnątrz firmy lub domu', tag: 'administracyjny', tone: 'vio' }, { name: 'od 240', desc: 'zarezerwowane; 255.255.255.255 to broadcast', tag: 'nie dla hostów', tone: 'brak' }],
+      note: 'Pozostałe adresy od 224 do 239 to też multicast.' }] },
+    { plik: 'broadcast-podsieci', pytania: [23, 24, 25, 26, 27, 28, 76, 77, 78, 79, 80, 81, 82, 83], svg: ['przeplyw', {
+      title: 'Jak znaleźć broadcast sieci?',
+      alt: 'Dla 192.168.0.200/27 sieć ma 32 adresy, blok z 200 zaczyna się od 192, następny od 224, więc broadcast to 223.',
+      steps: [{ code: '…200/27', lines: ['32 − 27 = 5', '2^5 = 32 adresy'], tone: 'net' }, { code: '192', lines: ['początek bloku', 'z liczbą 200'], tone: 'host' }, { code: '224', lines: ['początek', 'następnej sieci'], tone: 'vio' }, { code: '223', lines: ['o jeden mniej:', 'broadcast'], tone: 'ok' }],
+      note: '192 to adres sieci, 222 to ostatni host, a 223 to broadcast.' }] },
+    { plik: 'zasieg-ipv6', pytania: [29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 98], svg: ['rozbior', {
+      title: 'Jak czytać adres grupy ff02::fb?',
+      alt: 'Początek ff oznacza multicast, czwarta cyfra zasięg: 1 komputer, 2 sieć, 5 ośrodek, e świat, a koniec fb wskazuje, kto słucha.',
+      parts: [{ code: 'ff', name: 'multicast', desc: 'zawsze ff', tone: 'net' }, { code: '02', name: 'zasięg', desc: '2 = jedna sieć', tone: 'host' }, { code: '::fb', name: 'kto słucha', desc: 'fb = mDNS', tone: 'ok' }],
+      note: 'Zasięg: 1 komputer, 2 sieć, 5 ośrodek, e świat. Koniec: 1 wszyscy, 2 routery, 5 OSPF.' }] },
+    { plik: 'nazwy-i-porty', pytania: [39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 58, 59, 99], svg: ['warstwy', {
+      title: 'Kto mówi pod którym adresem?',
+      alt: 'mDNS używa 224.0.0.251 i portu 5353, LLMNR 224.0.0.252 i 5355, NBT-NS broadcastu i 137, SSDP 239.255.255.250 i 1900.',
+      rows: [{ name: 'mDNS', desc: '224.0.0.251 · drukarki, telewizory', tag: 'UDP 5353', tone: 'ok' }, { name: 'LLMNR', desc: '224.0.0.252 · nazwy w Windows, wyłącz', tag: 'UDP 5355', tone: 'no' }, { name: 'NBT-NS', desc: 'broadcast · stare nazwy Windows, wyłącz', tag: 'UDP 137', tone: 'no' }, { name: 'SSDP', desc: '239.255.255.250 · urządzenia UPnP', tag: 'UDP 1900', tone: 'host' }, { name: 'OSPF i VRRP', desc: '224.0.0.5 i 224.0.0.18 · routery', tag: 'bez portów', tone: 'net' }],
+      note: 'Na LLMNR i NBT-NS może odpowiedzieć każdy, także napastnik.' }] },
+    { plik: 'snooping', pytania: [52, 53, 55, 63], svg: ['osCzasu', {
+      title: 'Przełącznik wysyła strumień tylko chętnym',
+      alt: 'Host A zapisuje się do grupy przez IGMP, przełącznik zapisuje jego port i kieruje strumień tylko tam, a host B nic nie dostaje.',
+      actors: ['Nadawca', 'Przełącznik', 'Host A', 'Host B'], steps: [{ who: 2, text: 'joinGroup', tone: 'vio' }, { who: 1, text: 'zapis portu', tone: 'host' }, { who: 0, text: 'strumień', tone: 'net' }, { who: 2, text: 'dostaje', tone: 'ok' }, { who: 3, text: 'nic', tone: 'brak' }],
+      note: 'Bez IGMP snooping strumień dostałby także host B.' }] },
+  ],
 };
