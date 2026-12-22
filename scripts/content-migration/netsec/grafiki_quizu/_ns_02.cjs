@@ -568,4 +568,46 @@ module.exports = {
       steps: [{ code: 'OWE', lines: ['szyfruje radio', 'bez hasła'], tone: 'net' }, { code: 'izolacja', lines: ['nie widzi', 'innych gości'], tone: 'host' }, { code: 'tunel', lines: ['omija sieć', 'firmy'], tone: 'vio' }, { code: 'DMZ', lines: ['tu wychodzi', 'do Internetu'], tone: 'ok' }],
       note: 'Kontroler w DMZ to guest anchor, czyli kotwica dla gości.' }] },
   ],
+  '13': [
+    { plik: 'decyzja', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 52, 66], svg: ['warstwy', {
+      title: 'Sąsiad czy brama? Host 10.13.0.13/28',
+      alt: 'Host porównuje adresy sieci swoją maską: cel w tej samej sieci dostaje pakiet wprost, inny przez bramę, a bez bramy jest błąd.',
+      rows: [{ name: 'cel .14', desc: 'ta sama paczka .0–.15', tag: 'wprost', tone: 'ok' }, { name: 'cel .40, brama .1', desc: 'inna paczka, brama w mojej', tag: 'przez bramę', tone: 'net' }, { name: 'cel .40, brak bramy', desc: 'inna paczka i nie ma dokąd wysłać', tag: 'unreachable', tone: 'no' }, { name: 'cel .40, brama .17', desc: 'brama sama jest w innej paczce', tag: 'nie zadziała', tone: 'no' }],
+      note: 'Liczy się maska nadawcy. Gotową odpowiedź da: ip route get.' }] },
+    { plik: 'paczki', pytania: [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 43, 44, 45, 46, 47, 48, 49, 50], svg: ['warstwy', {
+      title: 'Sieć i broadcast: znajdź swoją paczkę',
+      alt: 'Rozmiar paczki to 256 minus liczba z maski; sieć to początek paczki, a broadcast to jej ostatni adres.',
+      rows: [{ name: '/25 · po 128', desc: '.130 leży w .128–.255', tag: 'sieć .128', tone: 'net' }, { name: '/26 · po 64', desc: '.200 leży w .192–.255', tag: 'sieć .192', tone: 'net' }, { name: '/27 · po 32', desc: '.77 leży w .64–.95', tag: 'sieć .64', tone: 'host' }, { name: '/28 · po 16', desc: '.13 leży w .0–.15', tag: 'sieć .0', tone: 'host' }, { name: '/29 · po 8', desc: '.100 leży w .96–.103', tag: 'sieć .96', tone: 'vio' }, { name: '/30 · po 4', desc: '.3 leży w .0–.3', tag: 'sieć .0', tone: 'vio' }],
+      note: 'Pierwszy adres to sieć, ostatni broadcast. Dla /17–/23 to samo na trzeciej liczbie.' }] },
+    { plik: 'ping-mtu', pytania: [37, 38, 39, 40, 41, 42, 68, 69, 70, 71, 72, 73, 95], svg: ['warstwy', {
+      title: 'Jaki -s podać w ping -M do?',
+      alt: 'Od MTU odejmujesz 28 bajtów dla IPv4 lub 48 dla IPv6, więc dla MTU 1500 wychodzi 1472 albo 1452.',
+      rows: [{ name: 'IPv4, MTU 1500', desc: '− 20 (IP) − 8 (ICMP)', tag: '1472', tone: 'ok' }, { name: 'IPv6, MTU 1500', desc: '− 40 (IP) − 8 (ICMP)', tag: '1452', tone: 'net' }, { name: 'IPv4, MTU 1420', desc: 'typowe w WireGuardzie: − 28', tag: '1392', tone: 'host' }, { name: 'IPv4, MTU 9000', desc: 'cała droga musi mieć 9000: − 28', tag: '8972', tone: 'vio' }],
+      note: 'Dowód daje para testów: ta liczba przechodzi, a o 1 większa już nie.' }] },
+    { plik: 'od-kabla', pytania: [51, 53, 74, 75, 76, 77, 78, 79, 98, 100], svg: ['przeplyw', {
+      title: 'Sieć nie działa: od czego zacząć?',
+      alt: 'Sprawdzaj po kolei łącze, adres i maskę, sąsiada i bramę, a na końcu trasę i usługę; zatrzymaj się na pierwszym błędzie.',
+      steps: [{ code: 'ip -br link', lines: ['jest LOWER_UP?', 'nie: kabel'], tone: 'net' }, { code: 'ip -br addr', lines: ['169.254? DHCP', 'maska dobra?'], tone: 'host' }, { code: 'ip neigh', lines: ['brama FAILED?', 'może zły VLAN'], tone: 'vio' }, { code: 'route, curl', lines: ['trasa, MTU,', 'potem usługa'], tone: 'ok' }],
+      note: 'Pierwszy zły krok to przyczyna. Jedna zmiana, test, notatka.' }] },
+    { plik: 'duplikat', pytania: [54, 55, 56, 57, 58, 59, 97, 99], svg: ['przeplyw', {
+      title: 'Dwa komputery z adresem 10.13.0.11',
+      alt: 'arping dostaje odpowiedzi z dwóch adresów MAC, zmieniasz adres jednego komputera i odświeżasz pamięć ARP sąsiadów.',
+      steps: [{ code: 'objaw', lines: ['raz działa,', 'raz nie'], tone: 'no' }, { code: 'arping .11', lines: ['odpowiadają', 'dwa różne MAC'], tone: 'host' }, { code: 'ns-b → .12', lines: ['najpierw spytaj:', 'arping -D'], tone: 'vio' }, { code: 'arping -U', lines: ['sąsiedzi poznają', 'nowy MAC'], tone: 'ok' }],
+      note: 'Żeby nie wróciło: rezerwacje DHCP i spis adresów (IPAM).' }] },
+    { plik: 'zla-maska', pytania: [60, 61, 62, 90, 92, 93, 96], svg: ['warstwy', {
+      title: 'Zła maska: dwa przeciwne objawy',
+      alt: 'Za wąska maska wysyła pakiety do sąsiadów przez router, a za szeroka każe szukać zdalnych hostów przez ARP.',
+      rows: [{ name: 'Za wąska: /28', desc: 'do bramy .1 wprost', tag: 'działa', tone: 'ok' }, { name: 'Za wąska: /28', desc: 'do sąsiada .40 przez router', tag: 'Redirect', tone: 'host' }, { name: 'Powrót od .40', desc: 'idzie wprost: dwie różne drogi', tag: 'zapora odrzuca', tone: 'no' }, { name: 'Za szeroka: /16', desc: 'woła po ARP hosty za routerem', tag: 'cisza', tone: 'no' }],
+      note: 'Test samej bramy niczego nie pokaże. Sprawdź cel z dalszej części sieci.' }] },
+    { plik: 'komunikaty', pytania: [63, 64, 65, 67, 86, 87, 88, 89], svg: ['warstwy', {
+      title: 'Co mówi komunikat błędu?',
+      alt: 'Network unreachable to brak trasy, Host unreachable brak odpowiedzi ARP, refused brak usługi, a timeout pakiet zgubiony po drodze.',
+      rows: [{ name: 'Network unreachable', desc: 'od razu: brak trasy (opcja DHCP 3)', tag: 'ip route get', tone: 'no' }, { name: 'Host unreachable', desc: 'po ok. 3 s: nikt nie odpowiada na ARP', tag: 'ip neigh', tone: 'host' }, { name: 'Connection refused', desc: 'host odpowiada, port nie słucha', tag: 'ss -ltnp', tone: 'net' }, { name: 'Timeout', desc: 'cisza: zapora lub brak drogi powrotnej', tag: 'tcpdump', tone: 'vio' }, { name: 'UnknownHost', desc: 'nazwa nie zamieniła się na adres', tag: 'resolvectl', tone: 'brak' }],
+      note: 'Java: refused = ConnectException, timeout = SocketTimeoutException.' }] },
+    { plik: 'lab', pytania: [80, 81, 82, 83, 84, 94], svg: ['przeplyw', {
+      title: 'Osiem „komputerów” na jednym Linuksie',
+      alt: 'Każdy namespace ma własną sieć, kabel veth łączy go z mostem, a skrypt check.sh sprawdza wynik.',
+      steps: [{ code: 'ns-a … ns-e', lines: ['osobna sieć:', 'ip netns exec'], tone: 'net' }, { code: 'veth', lines: ['kabel z dwoma', 'końcami'], tone: 'host' }, { code: 'br-lab', lines: ['przełącznik:', 'bridge fdb show'], tone: 'vio' }, { code: 'check.sh', lines: ['PASS albo FAIL', 'także w CI'], tone: 'ok' }],
+      note: 'Zmiana przez ip znika po restarcie. Trwałą wpisz w netplan lub DHCP.' }] },
+  ],
 };

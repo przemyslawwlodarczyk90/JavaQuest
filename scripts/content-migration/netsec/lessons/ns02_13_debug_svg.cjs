@@ -71,7 +71,7 @@ const files = {};
 // 4. MTU black hole
 {
   const W = 900, H = 380;
-  let b = text(W / 2, 32, 'MTU: małe pakiety przechodzą, duże giną — „SSH działa, a scp i HTTPS wiszą”', { size: 16, bold: true, anchor: 'middle' });
+  let b = text(W / 2, 32, 'MTU: małe pakiety przechodzą, a duże giną po cichu', { size: 16, bold: true, anchor: 'middle' });
   b += box(40, 80, 180, 60, C.hostFill, C.host, 8) + text(130, 106, 'ns-e', { anchor: 'middle', bold: true }) + text(130, 126, 'MTU 9000', { anchor: 'middle', size: 12, mono: true });
   b += box(360, 80, 180, 60, C.netFill, C.net, 8) + text(450, 106, 'br-lab / łącze', { anchor: 'middle', bold: true }) + text(450, 126, 'MTU 1500', { anchor: 'middle', size: 12, mono: true });
   b += box(680, 80, 180, 60, C.vioFill, C.vio, 8) + text(770, 106, 'ns-router', { anchor: 'middle', bold: true }) + text(770, 126, 'MTU 1500', { anchor: 'middle', size: 12, mono: true });
@@ -82,10 +82,10 @@ const files = {};
   b += text(60, 206, 'Test: ip netns exec ns-e ping -M do -s 1472 10.13.0.1   → przechodzi (1472 + 28 = 1500)', { mono: true, size: 12 });
   b += text(105, 230, 'ip netns exec ns-e ping -M do -s 1473 10.13.0.1   → nie przechodzi (1501 > 1500)', { mono: true, size: 12 });
   b += text(105, 254, 'ip netns exec ns-e ping -M do -s 3000 10.13.0.1   → host wysyła, bo jego MTU = 9000; ramka ginie na łączu', { mono: true, size: 12 });
-  b += text(60, 286, 'Dlaczego TCP „wisi”: handshake (małe pakiety) przechodzi, MSS wynegocjowane z MTU 9000,', { size: 12 });
-  b += text(60, 306, 'pierwsze pełne segmenty danych giną bez ICMP „Fragmentation needed” (to nie router, tylko ta sama domena L2).', { size: 12 });
+  b += text(60, 286, 'TCP tutaj działa: router i serwer mają MTU 1500, więc podają MSS 1460. Giną duży ping i UDP.', { size: 12 });
+  b += text(60, 306, 'TCP zawisłoby między dwoma hostami z MTU 9000: podają sobie MSS 8960, a łącze przepuszcza tylko 1500.', { size: 12 });
   b += text(60, 334, 'Naprawa: wszystkie interfejsy w jednej domenie L2 mają to samo MTU → ip link set dev eth0 mtu 1500.', { size: 12, bold: true, fill: C.ok });
-  files['ns02-13-mtu.svg'] = svg(W, H, 'Host ns-e ma MTU 9000, a łącze i router MTU 1500: mały ping przechodzi, ramka 4000 bajtów jest odrzucana. Testy ping -M do: 1472 bajty przechodzą, 1473 nie, 3000 host wysyła, ale ramka ginie. TCP wisi po handshake, bo MSS wynegocjowano z MTU 9000. Naprawa: jedno MTU w domenie L2.', b);
+  files['ns02-13-mtu.svg'] = svg(W, H, 'Host ns-e ma MTU 9000, a łącze i router MTU 1500: mały ping przechodzi, ramka 4000 bajtów jest odrzucana. Testy ping -M do: 1472 bajty przechodzą, 1473 nie, 3000 host wysyła, ale ramka ginie. TCP z hostem o MTU 1500 działa, bo podaje on MSS 1460; giną duży ping i UDP. Naprawa: jedno MTU w domenie L2.', b);
 }
 
 writeSvgs(process.argv[2], files);
