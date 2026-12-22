@@ -402,4 +402,51 @@ module.exports = {
       steps: [{ code: 'przełącznik', lines: ['ogłasza nazwę,', 'port i VLAN'], tone: 'net' }, { code: 'serwer', lines: ['lldpcli show', 'neighbors'], tone: 'host' }, { code: 'eno1, eno2', lines: ['dwa różne', 'przełączniki?'], tone: 'vio' }, { code: 'mapa', lines: ['NetBox, LibreNMS', 'porównaj z planem'], tone: 'ok' }],
       note: 'Nic nie widać? Maszyna wirtualna albo karta zatrzymuje te ramki.' }] },
   ],
+  '10': [
+    { plik: 'eui64', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 74, 91, 92, 93, 94], svg: ['przeplyw', {
+      title: 'Z MAC a4:83:e7:01:02:03 do końcówki IPv6',
+      alt: 'MAC dzielisz na pół, wstawiasz ff:fe, w pierwszym bajcie odwracasz jeden bit i dostajesz a683:e7ff:fe01:203.',
+      steps: [{ code: 'a4:83:e7', lines: ['+ 01:02:03', 'podziel na pół'], tone: 'net' }, { code: 'ff:fe', lines: ['wstaw', 'w środek'], tone: 'host' }, { code: 'a4 → a6', lines: ['odwróć drugi', 'bit od końca'], tone: 'vio' }, { code: 'a683:e7ff', lines: ['fe01:203', 'zera z przodu precz'], tone: 'ok' }],
+      note: 'Na początek dopisz prefiks z sieci. Bit odwracasz, a nie dodajesz 2: 52 → 50.' }] },
+    { plik: 'timery', pytania: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 53, 54, 95, 96, 97, 100], svg: ['warstwy', {
+      title: 'Dzierżawa na 8 godzin',
+      alt: 'Do 4 godzin klient nic nie robi, od 4 do 7 pyta swój serwer, od 7 do 8 pyta wszystkich, a po 8 godzinach traci adres.',
+      rows: [{ name: '0–4 h · BOUND', desc: 'używa adresu i nic nie wysyła', tag: 'do T1 = 50%', tone: 'ok' }, { name: '4–7 h · RENEWING', desc: 'pyta tylko swój serwer', tag: 'do T2 = 87,5%', tone: 'net' }, { name: '7–8 h · REBINDING', desc: 'pyta wszystkie serwery', tag: 'do końca', tone: 'host' }, { name: 'po 8 h', desc: 'oddaje adres i zaczyna od DISCOVER', tag: 'koniec', tone: 'no' }],
+      note: 'T1: podziel przez 2. T2: odejmij jedną ósmą. Gdy serwer odpowie, zegar rusza od zera.' }] },
+    { plik: 'dora', pytania: [21, 22, 23, 24, 25, 26, 27, 28, 49, 51, 52, 56, 57, 89, 98], svg: ['osCzasu', {
+      title: 'Jak klient dostaje adres?',
+      alt: 'Klient wysyła DISCOVER, serwer OFFER, klient REQUEST, serwer ACK, a na koniec klient sprawdza, czy adres jest wolny.',
+      actors: ['Klient :68', 'Serwer :67'], steps: [{ who: 0, text: '1 DISCOVER', tone: 'net' }, { who: 1, text: '2 OFFER', tone: 'host' }, { who: 0, text: '3 REQUEST', tone: 'net' }, { who: 1, text: '5 ACK', tone: 'ok' }, { who: 0, text: 'wolny?', tone: 'vio' }],
+      note: 'Zajęty: klient wysyła 4 DECLINE. Zły adres: serwer wysyła 6 NAK. 7 = oddaję, 8 = tylko dodatki.' }] },
+    { plik: 'opcje', pytania: [29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 84, 99], svg: ['warstwy', {
+      title: 'Numery opcji DHCP w grupach',
+      alt: 'Opcje 1, 3 i 6 dają działającą sieć, 15 i 119 domeny, 51, 53 i 54 opisują wiadomość, a 66 i 67 start komputera bez systemu.',
+      rows: [{ name: '1, 3, 6', desc: 'maska, brama, DNS', tag: 'sieć działa', tone: 'ok' }, { name: '15, 119', desc: 'jedna domena, lista domen', tag: 'krótkie nazwy', tone: 'net' }, { name: '51, 53, 54', desc: 'czas dzierżawy, typ, który serwer', tag: 'wiadomość', tone: 'host' }, { name: '66, 67', desc: 'skąd i jaki plik pobrać', tag: 'start PXE', tone: 'vio' }, { name: '42, 43', desc: 'zegar NTP, dane producenta', tag: 'dodatki', tone: 'brak' }, { name: '121', desc: 'trasy; mogą ominąć VPN', tag: 'uważaj', tone: 'no' }],
+      note: 'Mylisz numery? 1, 3, 6 to kolejność, w jakiej host ich potrzebuje.' }] },
+    { plik: 'pula', pytania: [43, 44, 45, 46, 47, 48, 65, 66, 82, 85, 87], svg: ['warstwy', {
+      title: 'Ile adresów zostaje w puli /24?',
+      alt: 'Z 256 adresów odejmujesz 2 na sieć i rozgłoszenie oraz 10 wykluczonych, więc zostają 244.',
+      rows: [{ name: 'Wszystkie', desc: '2 do potęgi (32 − 24)', tag: '256', tone: 'net' }, { name: 'Sieć i broadcast', desc: 'pierwszy i ostatni adres', tag: '− 2', tone: 'no' }, { name: 'Wykluczone', desc: 'adresy wpisane ręcznie, np. brama, DNS', tag: '− 10', tone: 'host' }, { name: 'W puli', desc: 'także rezerwacje: stały adres dla MAC', tag: '244', tone: 'ok' }],
+      note: 'Adres wpisany ręcznie i niewykluczony dostanie kiedyś ktoś inny.' }] },
+    { plik: 'relay', pytania: [40, 55, 58, 59, 60, 90], svg: ['przeplyw', {
+      title: 'Serwer DHCP stoi w innej sieci',
+      alt: 'Klient woła do wszystkich, router przekazuje pytanie serwerowi razem ze swoim adresem z tej sieci, a serwer wybiera po nim pulę.',
+      steps: [{ code: 'klient', lines: ['woła do', 'wszystkich'], tone: 'net' }, { code: 'relay', lines: ['dopisuje giaddr', 'i opcję 82'], tone: 'host' }, { code: 'serwer', lines: ['giaddr 10.30.0.1', '→ pula 10.30.0.x'], tone: 'vio' }, { code: 'klient', lines: ['dostaje adres', 'ze swojej sieci'], tone: 'ok' }],
+      note: 'Bez relay pytanie nie wyjdzie z sieci i klient nada sobie 169.254.x.x.' }] },
+    { plik: 'obcy-serwer', pytania: [61, 62, 63, 64, 83, 86, 88], svg: ['osCzasu', {
+      title: 'Ktoś podłączył własny serwer DHCP',
+      alt: 'Obcy serwer odpowiada pierwszy, ale przełącznik odrzuca jego ofertę na porcie użytkownika i przepuszcza tylko odpowiedź z portu zaufanego.',
+      actors: ['Klient', 'Obcy serwer', 'Przełącznik', 'Dobry serwer'], steps: [{ who: 0, text: 'DISCOVER', tone: 'net' }, { who: 1, text: 'OFFER', tone: 'no' }, { who: 2, text: 'odrzuca, log', tone: 'vio' }, { who: 3, text: 'OFFER', tone: 'ok' }, { who: 2, text: 'port zaufany', tone: 'ok' }, { who: 0, text: 'dobra brama', tone: 'ok' }],
+      note: 'Bez snoopingu wygrywa szybszy. Zapis MAC, IP i portu przydaje się też DAI i śledztwu.' }] },
+    { plik: 'flagi-ra', pytania: [67, 69, 70, 71, 72, 73, 78], svg: ['warstwy', {
+      title: 'Co router mówi hostom w RA?',
+      alt: 'Flaga A pozwala utworzyć adres samodzielnie, O kieruje po dodatki do DHCPv6, a M po adres; brama zawsze pochodzi z RA.',
+      rows: [{ name: 'Prefiks /64, A=1', desc: 'host sam dopisuje końcówkę', tag: 'SLAAC', tone: 'ok' }, { name: 'RDNSS', desc: 'adres serwera DNS prosto z RA', tag: 'bez serwera', tone: 'ok' }, { name: 'O=1', desc: 'DNS i domena z DHCPv6', tag: 'bezstanowy', tone: 'net' }, { name: 'M=1', desc: 'adres z DHCPv6, Android go nie weźmie', tag: 'stanowy', tone: 'host' }, { name: 'Brama', desc: 'adres link-local routera', tag: 'zawsze z RA', tone: 'vio' }],
+      note: 'M jak managed: adresy. O jak other: reszta.' }] },
+    { plik: 'v4-v6', pytania: [50, 68, 75, 76, 77, 79, 80], svg: ['warstwy', {
+      title: 'To samo zadanie w IPv4 i IPv6',
+      alt: 'DHCPv4 i DHCPv6 mają te same cztery kroki, ale inne porty, nazwy i identyfikator klienta.',
+      rows: [{ name: 'Porty', desc: 'v4: klient 68, serwer 67', tag: 'v6: 546 i 547', tone: 'net' }, { name: 'Cztery kroki', desc: 'v4: Discover, Offer, Request, Ack', tag: 'v6: SARR', tone: 'host' }, { name: 'Kto pyta', desc: 'v4: adres MAC', tag: 'v6: DUID', tone: 'vio' }, { name: 'Czy adres wolny?', desc: 'v4: pytanie ARP', tag: 'v6: DAD', tone: 'ok' }, { name: 'Ochrona', desc: 'v4: DHCP snooping', tag: 'v6: RA Guard', tone: 'no' }],
+      note: 'SARR = Solicit, Advertise, Request, Reply. RA Guard włącz także w sieci „tylko IPv4”.' }] },
+  ],
 };
