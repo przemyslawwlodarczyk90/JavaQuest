@@ -189,15 +189,15 @@ networks:
     code:
 `services:
   proxy: { image: caddy:2, ports: ["443:443"], networks: [edge] }
-  admin: { image: javaquest/admin:1, ports: ["127.0.0.1:8081:8080"], networks: [backend] }
-  app:   { image: javaquest/app:1, networks: [edge, backend] }
+  admin: { image: javaquest/admin:1, ports: ["127.0.0.1:8081:8080"], networks: [panel, data] }
+  app:   { image: javaquest/app:1, networks: [edge, data] }
   db:    { image: postgres:17, networks: [data] }
   redis: { image: redis:7, command: ["redis-server", "--requirepass", "\${REDIS_PASSWORD}"], networks: [data] }
-  # app potrzebuje danych → dołącz ją do sieci data (albo pośrednik/usługa dostępu do danych)
+  # app i admin potrzebują danych, więc są w data; proxy nie, więc go tam nie ma
 
 networks:
   edge: {}
-  backend: { internal: true }
+  panel: {}
   data:    { internal: true }
 # Weryfikacja: docker compose exec proxy nc -zv db 5432 → nazwa nie istnieje w tej sieci` },
 

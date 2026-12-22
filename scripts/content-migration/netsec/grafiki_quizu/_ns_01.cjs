@@ -101,4 +101,44 @@ module.exports = {
       rows: [{ name: 'Drukarka', desc: '192.168.1.40, sieć pierwszego pudełka', tag: 'gabinet', tone: 'net' }, { name: 'Tryb: router', desc: 'laptop 192.168.50.x, brama 192.168.50.1: inna sieć', tag: 'nie widzi', tone: 'no' }, { name: 'Tryb: punkt dost.', desc: 'laptop 192.168.1.x, brama 192.168.1.1: ta sama sieć', tag: 'widzi', tone: 'ok' }],
       note: 'Internet działa w obu trybach, dlatego sam test strony niczego nie wykryje.' }] },
   ],
+  '03': [
+    { plik: 'siatka-koszt', pytania: [7, 36, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55], svg: ['warstwy', {
+      title: 'Siatka pełna: n(n − 1)/2 łączy, n − 1 portów na węzeł',
+      alt: 'Liczba łączy w siatce pełnej rośnie kwadratowo: 10 dla 5 węzłów, 45 dla 10, 435 dla 30 i 4950 dla 100, a każdy węzeł potrzebuje n − 1 portów.',
+      rows: [{ name: '5 węzłów', desc: '5 × 4 / 2 · każdy węzeł: 4 porty', tag: '10 łączy', tone: 'ok' }, { name: '10 węzłów', desc: '10 × 9 / 2 · każdy węzeł: 9 portów', tag: '45 łączy', tone: 'net' },
+        { name: '30 węzłów', desc: '30 × 29 / 2 · każdy węzeł: 29 portów', tag: '435 łączy', tone: 'host' }, { name: '100 węzłów', desc: '100 × 99 / 2 · każdy węzeł: 99 portów', tag: '4950 łączy', tone: 'no' }],
+      note: 'Dzielisz przez 2, bo kabel A–B i kabel B–A to ten sam kabel.' }] },
+    { plik: 'liczenie-laczy', pytania: [56, 57, 58, 59, 71, 72, 73, 74, 75, 82, 83, 85], svg: ['warstwy', {
+      title: 'Ile łączy? Najpierw sprawdź, co liczysz jako węzeł',
+      alt: 'Gwiazda i hub-and-spoke mają tyle łączy, ile jest hostów lub oddziałów, pierścień tyle, ile węzłów, a drzewo o jedno mniej niż wszystkich węzłów.',
+      rows: [{ name: 'Gwiazda', desc: '6 hostów i dodatkowo przełącznik', tag: '6 łączy', tone: 'net' }, { name: 'Hub-and-spoke', desc: '6 oddziałów i dodatkowo centrala', tag: '6 łączy', tone: 'net' },
+        { name: 'Pierścień', desc: '6 węzłów, ostatni łączy się z pierwszym', tag: '6 łączy', tone: 'ok' }, { name: 'Drzewo', desc: '6 węzłów razem z przełącznikami: 6 − 1', tag: '5 łączy', tone: 'host' }, { name: 'Siatka pełna', desc: '6 węzłów: 6 × 5 / 2', tag: '15 łączy', tone: 'no' }],
+      note: 'Pytanie o hosty nie liczy przełącznika. Pytanie o wszystkie węzły już go zawiera.' }] },
+    { plik: 'spine-leaf', pytania: [11, 12, 17, 18, 60, 61, 62, 63, 64, 88, 98], svg: ['przeplyw', {
+      title: 'Spine-leaf: zawsze trzy przełączniki między serwerami',
+      alt: 'Ruch między serwerami na różnych leafach przechodzi przez leaf, jeden z równorzędnych spine i drugi leaf; awaria jednego z czterech spine zabiera tylko jedną czwartą przepustowości.',
+      steps: [{ code: 'Serwer A', lines: ['wysyła dane'] }, { code: 'Leaf 1', lines: ['ma łącze do', 'każdego spine'], tone: 'net' }, { code: 'Spine 1–4', lines: ['jeden z czterech', 'awaria: −25%'], tone: 'host' }, { code: 'Leaf 7', lines: ['ma łącze do', 'każdego spine'], tone: 'net' }, { code: 'Serwer B', lines: ['odbiera dane'] }],
+      note: 'Leafy nie łączą się ze sobą. Liczba łączy to liczba spine razy liczba leafów.' }] },
+    { plik: 'nadsubskrypcja', pytania: [16, 65, 66, 67, 68, 69, 70], svg: ['rozbior', {
+      title: 'Nadsubskrypcja: suma w dół podzielona przez sumę w górę',
+      alt: '48 portów po 25 Gb/s do serwerów daje 1200 Gb/s, a 6 portów po 100 Gb/s do spine 600 Gb/s, więc nadsubskrypcja wynosi 2:1.',
+      parts: [{ code: '48 × 25', name: 'w dół: 1200 Gb/s', desc: 'porty do serwerów', tone: 'net' }, { code: '6 × 100', name: 'w górę: 600 Gb/s', desc: 'porty do spine', tone: 'host' }, { code: '2 : 1', name: '1200 / 600', desc: 'przy pełnym ruchu: połowa', tone: 'vio' }],
+      note: 'Nie porównuj samych liczb portów ani samych prędkości. Liczy się iloczyn.' }] },
+    { plik: 'jedna-awaria', pytania: [3, 4, 5, 6, 30, 40, 84, 95], svg: ['warstwy', {
+      title: 'Co odetnie jedna awaria?',
+      alt: 'Przerwany kabel zatrzymuje całą magistralę, w gwieździe odcina jeden host, a dwukierunkowy pierścień go omija; w gwieździe groźna jest awaria przełącznika.',
+      rows: [{ name: 'Magistrala', desc: 'przerwany wspólny kabel', tag: 'staje całość', tone: 'no' }, { name: 'Gwiazda', desc: 'przerwany kabel jednego hosta', tag: 'jeden host', tone: 'ok' }, { name: 'Gwiazda', desc: 'awaria centralnego przełącznika', tag: 'staje całość', tone: 'no' },
+        { name: 'Pierścień dwukierunk.', desc: 'jedna przerwa: ruch idzie drugą stroną', tag: 'działa', tone: 'ok' }, { name: 'Pierścień jednokier.', desc: 'jedna przerwa: ruch nie zawróci', tag: 'traci część', tone: 'host' }],
+      note: 'SPOF to element, którego jedna awaria zatrzymuje całą usługę lub segment.' }] },
+    { plik: 'zasieg', pytania: [19, 21, 22, 23, 76, 77, 78, 79, 80], svg: ['przeplyw', {
+      title: 'Sieci od najmniejszego do największego zasięgu',
+      alt: 'PAN obejmuje kilka metrów, LAN budynek, CAN kilka budynków jednej organizacji, MAN miasto, a WAN kraje i kontynenty.',
+      steps: [{ code: 'PAN', lines: ['kilka metrów', 'zegarek, słuchawki'], tone: 'net' }, { code: 'LAN / WLAN', lines: ['dom lub piętro', 'kabel / Wi-Fi'], tone: 'net' }, { code: 'CAN', lines: ['kilka budynków', 'uczelnia, fabryka'], tone: 'ok' }, { code: 'MAN', lines: ['miasto', 'sieć operatora'], tone: 'host' }, { code: 'WAN', lines: ['kraj i dalej', 'oddziały, Internet'], tone: 'vio' }],
+      note: 'SAN nie jest na tej osi: to sieć do pamięci masowej, nazwana od przeznaczenia.' }] },
+    { plik: 'promien-razenia', pytania: [25, 27, 34, 35, 94, 100], svg: ['warstwy', {
+      title: 'Napastnik przejął proxy. Dokąd ma drogę?',
+      alt: 'W płaskiej sieci przejęte proxy ma drogę do bazy i wszystkich usług, a po podziale na sieci widzi tylko aplikację.',
+      rows: [{ name: 'Płaska sieć', desc: 'proxy → aplikacja, panel, Redis, baza', tag: 'wszystko', tone: 'no' }, { name: 'Sieci edge i data', desc: 'proxy → aplikacja; baza jest w innej sieci', tag: 'jedna usługa', tone: 'ok' }, { name: 'Sieć internal', desc: 'baza nie ma drogi do Internetu', tag: 'bez wyjścia', tone: 'ok' }],
+      note: 'Promień rażenia to wszystko, do czego przejęty element ma drogę.' }] },
+  ],
 };
