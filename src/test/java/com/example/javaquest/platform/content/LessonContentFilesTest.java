@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -62,6 +63,44 @@ class LessonContentFilesTest {
                 assertThat(block.imageAlt()).as(where + " imageAlt").isNotBlank();
             }
         }
+    }
+
+    @Test
+    void everyQuizImagePointsToExistingAssetWithAltText() throws IOException {
+        Path assets = Path.of("frontend/public/lesson-assets");
+        for (Path file : lessonFiles()) {
+            LessonContentFile lesson = mapper.readValue(file.toFile(), LessonContentFile.class);
+            for (int i = 0; i < lesson.quiz().size(); i++) {
+                LessonContentFile.QuizQuestionJson q = lesson.quiz().get(i);
+                if (q.image() == null) {
+                    continue;
+                }
+                String where = CONTENT.relativize(file) + " quiz[" + i + "]";
+                assertThat(q.image()).as(where).matches("[a-z0-9_/-]+\\.(svg|png|webp)");
+                assertThat(Files.isRegularFile(assets.resolve(q.image()))).as(where + " plik").isTrue();
+                assertThat(q.imageAlt()).as(where + " imageAlt").isNotBlank();
+            }
+        }
+    }
+
+    @Test
+    void reviewNumberSurvivesEditsOfEverythingExceptTheQuestionItself() {
+        var original = question("Ile?", "int a;", "A", "stare", null);
+        int number = LessonContentLoader.reviewNumber("01_A", original);
+
+        assertThat(LessonContentLoader.reviewNumber("01_A", question("Ile?", "int a;", "C", "nowe", "x.svg")))
+                .isEqualTo(number);
+        assertThat(LessonContentLoader.reviewNumber("01_A", question("Ile razem?", "int a;", "A", "stare", null)))
+                .isNotEqualTo(number);
+        assertThat(LessonContentLoader.reviewNumber("01_A", question("Ile?", "int b;", "A", "stare", null)))
+                .isNotEqualTo(number);
+        assertThat(LessonContentLoader.reviewNumber("02_B", original)).isNotEqualTo(number);
+    }
+
+    private static LessonContentFile.QuizQuestionJson question(String text, String code, String correct,
+                                                               String explanation, String image) {
+        return new LessonContentFile.QuizQuestionJson(text, code,
+                Map.of("A", explanation, "B", "2", "C", "3", "D", "4"), correct, explanation, image, image);
     }
 
     @Test

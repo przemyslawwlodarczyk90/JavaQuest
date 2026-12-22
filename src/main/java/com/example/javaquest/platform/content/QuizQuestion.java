@@ -55,13 +55,20 @@ public class QuizQuestion {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String explanation;
 
+    /** Opcjonalna grafika wyjasnienia, wzgledem {@code frontend/public/lesson-assets/}. Zdradza odpowiedz. */
+    @Column(columnDefinition = "TEXT")
+    private String image;
+
+    @Column(name = "image_alt", columnDefinition = "TEXT")
+    private String imageAlt;
+
     protected QuizQuestion() {
         // wymagane przez JPA
     }
 
     public QuizQuestion(Lesson lesson, int sortOrder, String question, String code, String optionA,
                          String optionB, String optionC, String optionD, String correctOption,
-                         String explanation) {
+                         String explanation, String image, String imageAlt) {
         this.lesson = lesson;
         this.sortOrder = sortOrder;
         this.question = question;
@@ -72,6 +79,8 @@ public class QuizQuestion {
         this.optionD = optionD;
         this.correctOption = correctOption;
         this.explanation = explanation;
+        this.image = image;
+        this.imageAlt = imageAlt;
     }
 
     public Long getId() {
@@ -112,5 +121,13 @@ public class QuizQuestion {
 
     public String getExplanation() {
         return explanation;
+    }
+
+    public String getImage() {
+        return image;
+    }
+
+    public String getImageAlt() {
+        return imageAlt;
     }
 }

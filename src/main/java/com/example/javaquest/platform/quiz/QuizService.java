@@ -38,7 +38,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 class QuizService {
 
-    record AnswerView(String selected, boolean correct, String correctOption, String explanation) {
+    record AnswerView(String selected, boolean correct, String correctOption, String explanation,
+                      String image, String imageAlt) {
     }
 
     record QuestionView(int position, String question, String code, Map<String, String> options,
@@ -75,8 +76,8 @@ class QuizService {
     }
 
     /** {@code masteryBefore/After} - gwiazdki przed i po; tylko w odpowiedzi konczacej podejscie. */
-    record AnswerResponse(boolean correct, String correctOption, String explanation, ResultView result,
-                          Integer masteryBefore, Integer masteryAfter) {
+    record AnswerResponse(boolean correct, String correctOption, String explanation, String image,
+                          String imageAlt, ResultView result, Integer masteryBefore, Integer masteryAfter) {
     }
 
     private final LessonRepository lessonRepository;
@@ -188,8 +189,8 @@ class QuizService {
             // Zapytanie o historie widzi juz to podejscie (Hibernate oproznia zmiany przed zapytaniem JPQL).
             masteryAfter = masteryService.forLesson(user, chapterSlug, lessonSlug).stars();
         }
-        return new AnswerResponse(correct, question.getCorrectOption(), question.getExplanation(), result,
-                masteryBefore, masteryAfter);
+        return new AnswerResponse(correct, question.getCorrectOption(), question.getExplanation(),
+                question.getImage(), question.getImageAlt(), result, masteryBefore, masteryAfter);
     }
 
     /**
@@ -227,9 +228,10 @@ class QuizService {
         List<QuestionView> questions = attempt.getQuestions().stream().map(aq -> {
             QuizQuestion q = pool.get(aq.getQuestionNo());
             Map<String, String> options = options(q);
-            // Poprawna odpowiedz i wyjasnienie tylko dla pytan, na ktore juz odpowiedziano.
+            // Poprawna odpowiedz, wyjasnienie i jego grafika tylko dla pytan, na ktore juz odpowiedziano.
             AnswerView answer = aq.isAnswered()
-                    ? new AnswerView(aq.getSelectedOption(), aq.getCorrect(), q.getCorrectOption(), q.getExplanation())
+                    ? new AnswerView(aq.getSelectedOption(), aq.getCorrect(), q.getCorrectOption(), q.getExplanation(),
+                            q.getImage(), q.getImageAlt())
                     : null;
             return new QuestionView(aq.getPosition(), q.getQuestion(), q.getCode(), options, answer);
         }).toList();

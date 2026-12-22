@@ -5,8 +5,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import com.example.javaquest.platform.chapter.ChapterSeedData;
 import com.example.javaquest.platform.chapter.CourseTrack;
@@ -96,7 +98,7 @@ class LessonContentLoader {
     private void loadChapter(String chapterSlug, List<Lesson> lessons, ChapterSeedData.ChapterSeed reviewSeed)
             throws IOException {
         lessons.sort(Comparator.comparingInt(Lesson::getSortOrder));
-        List<LessonContentFile> sources = new ArrayList<>();
+        Map<String, LessonContentFile> sources = new LinkedHashMap<>();
         Lesson existingReview = null;
         int processedSinceClear = 0;
         for (Lesson lesson : lessons) {
@@ -122,7 +124,7 @@ class LessonContentLoader {
                 persist(lesson, file);
             }
             if (reviewSource && complete(file)) {
-                sources.add(file);
+                sources.put(lesson.getSlug(), file);
             }
 
             if (++processedSinceClear >= SESSION_CLEAR_BATCH_SIZE) {
@@ -153,7 +155,7 @@ class LessonContentLoader {
         return !file.theory().isEmpty() && !file.exercises().isEmpty() && !file.quiz().isEmpty();
     }
 
-    private void persistReview(ChapterSeedData.ChapterSeed chapter, List<LessonContentFile> sources) {
+    private void persistReview(ChapterSeedData.ChapterSeed chapter, Map<String, LessonContentFile> sources) {
         var source = lessonRepository.findByChapterSlugAndSlug(chapter.slug(), chapter.lessonSlugs().getFirst())
                 .orElseThrow();
         String title = "Powtórka rozdziału";
@@ -163,24 +165,33 @@ class LessonContentLoader {
         review.synchronize(title, order);
         lessonRepository.save(review);
 
-        var exercises = sources.stream().flatMap(file -> file.exercises().stream()).toList();
-        var questions = sources.stream().flatMap(file -> file.quiz().stream()).toList();
+        var exercises = sources.values().stream().flatMap(file -> file.exercises().stream()).toList();
+        int questionCount = sources.values().stream().mapToInt(file -> file.quiz().size()).sum();
         var intro = new LessonContentFile.TheoryBlockJson("INTRO", title,
                 "Quiz losuje pytania z całej puli %d pytań. W zakładce Zadania znajdziesz %d zadań "
-                        .formatted(questions.size(), exercises.size())
+                        .formatted(questionCount, exercises.size())
                         + "ze wszystkich lekcji w losowej kolejności. Otwórz zakładkę ponownie, by przetasować zadania.",
                 null, null, null);
         persist(review, new LessonContentFile(List.of(intro), exercises, List.of()));
 
         // Próby zapisują numery pytań, więc dodanie lekcji lub zmiana kolejności nie może ich przesunąć.
         var used = new HashSet<Integer>();
-        for (var question : questions) {
-            int number = objectMapper.valueToTree(question).hashCode();
+        sources.forEach((slug, file) -> file.quiz().forEach(question -> {
+            int number = reviewNumber(slug, question);
             while (!used.add(number)) {
                 number++;
             }
             persistQuestion(review, number, question);
-        }
+        }));
+    }
+
+    /**
+     * Numer zalezy tylko od lekcji, tresci pytania i kodu. Poprawka wyjasnienia, opcji, liter albo grafiki
+     * nie moze go zmienic, bo uzytkownik stracilby historie odpowiedzi na to pytanie. Lekcja jest w kluczu,
+     * bo to samo pytanie bywa w kilku lekcjach rozdzialu.
+     */
+    static int reviewNumber(String lessonSlug, LessonContentFile.QuizQuestionJson question) {
+        return Objects.hash(lessonSlug, question.question(), question.code());
     }
 
     private void persist(Lesson lesson, LessonContentFile file) {
@@ -216,6 +227,6 @@ class LessonContentLoader {
                 lesson, number, question.question(), question.code(),
                 question.options().get("A"), question.options().get("B"),
                 question.options().get("C"), question.options().get("D"),
-                question.correct(), question.explanation()));
+                question.correct(), question.explanation(), question.image(), question.imageAlt()));
     }
 }

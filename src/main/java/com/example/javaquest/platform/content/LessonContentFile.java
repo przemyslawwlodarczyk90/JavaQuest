@@ -44,8 +44,12 @@ LessonContentFile(
     public record ExerciseJson(String prompt, String hint, String solution) {
     }
 
-    /** {@code code} jest opcjonalny (null) - fragment kodu wyswietlany pod trescia pytania. */
+    /**
+     * {@code code} jest opcjonalny (null) - fragment kodu wyswietlany pod trescia pytania. {@code image}
+     * i {@code imageAlt} (opcjonalne, jak w {@link TheoryBlockJson}) to grafika do WYJASNIENIA: pokazuje
+     * odpowiedz, wiec serwer wysyla ja dopiero po jej udzieleniu.
+     */
     public record QuizQuestionJson(String question, String code, Map<String, String> options, String correct,
-                                    String explanation) {
+                                    String explanation, String image, String imageAlt) {
     }
 }

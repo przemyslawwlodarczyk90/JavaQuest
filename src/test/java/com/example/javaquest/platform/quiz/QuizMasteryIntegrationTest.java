@@ -110,6 +110,8 @@ class QuizMasteryIntegrationTest {
     private MutableClock clock;
     @Autowired
     private TransactionTemplate transactionTemplate;
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Test
     void guestCanBrowseLessonsAndPreviewQuestionsWithoutAccessToScoredAttempts() throws Exception {
@@ -273,6 +275,34 @@ class QuizMasteryIntegrationTest {
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
         // ponowny start nie losuje nowego podejscia, tylko wznawia to samo
         assertThat(quizService.startAttempt(email, CHAPTER, LESSON).id()).isEqualTo(attempt.id());
+    }
+
+    /** Grafika wyjasnienia zdradza odpowiedz, wiec przed odpowiedzia nie moze byc w zadnym widoku. */
+    @Test
+    void explanationImageIsSentOnlyAfterTheQuestionIsAnswered() throws Exception {
+        Long lessonId = lessonRepository.findByChapterSlugAndSlug(CHAPTER, LESSON).orElseThrow().getId();
+        jdbcTemplate.update("update quiz_questions set image = 'java/test.svg', image_alt = 'opis' where lesson_id = ?",
+                lessonId);
+        try {
+            String email = newUser();
+            String quiz = "/api/chapters/" + CHAPTER + "/lessons/" + LESSON + "/quiz";
+            var user = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(email);
+            QuizService.AttemptView attempt = quizService.startAttempt(email, CHAPTER, LESSON);
+            var noImage = org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                    .string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("java/test.svg")));
+            mvc.perform(get(quiz + "/preview")).andExpect(status().isOk()).andExpect(noImage);
+            mvc.perform(get(quiz).with(user)).andExpect(status().isOk()).andExpect(noImage);
+
+            QuizService.AnswerResponse answer = quizService.answer(email, CHAPTER, LESSON, attempt.id(), 0, "A");
+            assertThat(answer.image()).isEqualTo("java/test.svg");
+            assertThat(answer.imageAlt()).isEqualTo("opis");
+            mvc.perform(get(quiz).with(user))
+                    .andExpect(jsonPath("$.activeAttempt.questions[0].answer.image").value("java/test.svg"))
+                    .andExpect(jsonPath("$.activeAttempt.questions[0].answer.imageAlt").value("opis"))
+                    .andExpect(jsonPath("$.activeAttempt.questions[1].answer").doesNotExist());
+        } finally {
+            jdbcTemplate.update("update quiz_questions set image = null, image_alt = null where lesson_id = ?", lessonId);
+        }
     }
 
     @Test
