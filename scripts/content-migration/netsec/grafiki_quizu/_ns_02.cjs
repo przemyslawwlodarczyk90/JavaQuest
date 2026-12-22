@@ -172,4 +172,56 @@ module.exports = {
       actors: ['Nadawca', 'Przełącznik', 'Host A', 'Host B'], steps: [{ who: 2, text: 'joinGroup', tone: 'vio' }, { who: 1, text: 'zapis portu', tone: 'host' }, { who: 0, text: 'strumień', tone: 'net' }, { who: 2, text: 'dostaje', tone: 'ok' }, { who: 3, text: 'nic', tone: 'brak' }],
       note: 'Bez IGMP snooping strumień dostałby także host B.' }] },
   ],
+  '05': [
+    { plik: 'tci', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 78, 79, 90], svg: ['rozbior', {
+      title: 'Jak odczytać TCI 0xA014?',
+      alt: 'Wartość A014 dzieli się na trzy bity priorytetu 101, jeden bit DEI 0 i dwanaście bitów numeru VLAN, czyli 014 szesnastkowo, to jest 20.',
+      parts: [{ code: '101', name: 'PCP = 5', desc: 'priorytet 0–7', tone: 'host' }, { code: '0', name: 'DEI', desc: '1 = odrzuć najpierw', tone: 'vio' }, { code: '014', name: 'VLAN 20', desc: '1 × 16 + 4 = 20', tone: 'ok' }],
+      note: 'A to 1010, czyli 101 i 0. Trzy ostatnie cyfry szesnastkowe to zawsze numer VLAN.' }] },
+    { plik: 'tci-zlozenie', pytania: [17, 18, 19, 20, 21, 22, 23, 24], svg: ['przeplyw', {
+      title: 'Jak złożyć TCI dla VLAN 20 i priorytetu 5?',
+      alt: 'Priorytet 5 mnożysz przez 2 i dostajesz cyfrę A, VLAN 20 zapisujesz jako 014, razem 0xA014.',
+      steps: [{ code: '5 × 2 = 10', lines: ['priorytet razy 2', '(DEI = 0)'], tone: 'net' }, { code: 'A', lines: ['10 to szesnastkowo', 'pierwsza cyfra'], tone: 'host' }, { code: '014', lines: ['VLAN 20', 'na trzech cyfrach'], tone: 'vio' }, { code: '0xA014', lines: ['złóż obie części', 'A + 014'], tone: 'ok' }],
+      note: 'Razy 2, bo za priorytetem stoi jeszcze bit DEI.' }] },
+    { plik: 'bridge-priority', pytania: [25, 26, 27, 28, 29, 30, 31, 32, 94], svg: ['przeplyw', {
+      title: 'Skąd dziwna liczba 32778?',
+      alt: 'Priorytet z konfiguracji 32768 plus numer VLAN 10 daje 32778, a po dodaniu MAC powstaje Bridge ID.',
+      steps: [{ code: '32768', lines: ['priorytet', 'z konfiguracji'], tone: 'net' }, { code: '+ 10', lines: ['numer VLAN', 'zawsze dodawany'], tone: 'host' }, { code: '32778', lines: ['to pokaże', 'przełącznik'], tone: 'ok' }],
+      note: 'Każdy VLAN ma osobne drzewo, dlatego jego numer jest w tej liczbie.' }] },
+    { plik: 'wybor-roota', pytania: [33, 34, 35, 36, 37, 38, 57, 58, 93], svg: ['przeplyw', {
+      title: 'Kto zostanie root bridge?',
+      alt: 'Najpierw porównaj priorytety i wybierz najniższy, a tylko przy remisie porównaj adresy MAC od lewej.',
+      steps: [{ code: 'priorytet', lines: ['wybierz', 'najniższy'], tone: 'net' }, { code: 'remis?', lines: ['nie: koniec', 'tak: patrz na MAC'], tone: 'host' }, { code: 'MAC', lines: ['od lewej, bajt', 'po bajcie: niższy'], tone: 'vio' }, { code: 'root', lines: ['wszystko w STP', 'liczy się od niego'], tone: 'ok' }],
+      note: 'Niska wartość MAC nie pomoże, jeśli priorytet jest wyższy.' }] },
+    { plik: 'rozmiar-ramki', pytania: [39, 40, 41, 42, 43, 44, 48, 49, 89, 100], svg: ['warstwy', {
+      title: 'Każdy znacznik dodaje 4 bajty',
+      alt: 'Zwykła ramka ma do 1518 bajtów, z jednym znacznikiem 1522, a z dwoma 1526, przy tym samym MTU 1500.',
+      rows: [{ name: 'Bez znacznika', desc: '14 + 1500 + 4', tag: '1518 B', tone: 'net' }, { name: '802.1Q', desc: '0x8100 i VLAN, dalej typ danych, np. 0x0800', tag: '1522 B', tone: 'host' }, { name: 'QinQ', desc: '0x88A8 operatora, potem 0x8100 klienta', tag: '1526 B', tone: 'vio' }],
+      note: 'Numer VLAN ma 12 bitów: 4096 wartości, ale 0 i 4095 są zajęte. VXLAN ma 24 bity.' }] },
+    { plik: 'access-trunk', pytania: [45, 46, 47, 50, 51, 65, 66, 67, 68, 74, 81, 99], svg: ['przeplyw', {
+      title: 'Kiedy ramka ma znacznik?',
+      alt: 'Komputer wysyła ramkę bez znacznika, przełącznik dodaje VLAN 10 na trunku, a drugi przełącznik zdejmuje go przed odbiorcą.',
+      steps: [{ code: 'komputer A', lines: ['bez znacznika', 'port access 10'], tone: 'net' }, { code: 'SW1', lines: ['dodaje', 'znacznik VLAN 10'], tone: 'host' }, { code: 'trunk', lines: ['wiele VLAN-ów', 'lista allowed'], tone: 'vio' }, { code: 'SW2', lines: ['zdejmuje znacznik', 'i oddaje do B'], tone: 'ok' }],
+      note: 'Wyjątek: native VLAN idzie trunkiem bez znacznika. Po obu stronach musi być ten sam.' }] },
+    { plik: 'rozgloszenie-vlan', pytania: [83, 84, 85, 86, 87, 88], svg: ['warstwy', {
+      title: 'Rozgłoszenie zostaje w swoim VLAN-ie',
+      alt: 'VLAN 10 ma porty Gi1, Gi2 i Gi5, VLAN 20 Gi3, Gi4 i Gi8, a VLAN 30 Gi6 i Gi7; ramka trafia tylko do portów tej samej grupy.',
+      rows: [{ name: 'VLAN 10', desc: 'Gi1 · Gi2 · Gi5', tag: '3 porty', tone: 'net' }, { name: 'VLAN 20', desc: 'Gi3 · Gi4 · Gi8', tag: '3 porty', tone: 'host' }, { name: 'VLAN 30', desc: 'Gi6 · Gi7', tag: '2 porty', tone: 'vio' }],
+      note: 'Znajdź wiersz nadawcy i skreśl jego port. Reszta wiersza to odpowiedź.' }] },
+    { plik: 'petla', pytania: [55, 56, 59, 80, 91, 92], svg: ['osCzasu', {
+      title: 'Jedno rozgłoszenie w pętli bez STP',
+      alt: 'Komputer wysyła jedno rozgłoszenie, a dwa przełączniki połączone dwoma kablami odsyłają je sobie bez końca.',
+      actors: ['Komputer', 'SW1', 'SW2'], steps: [{ who: 0, text: '1 ramka', tone: 'net' }, { who: 1, text: '2 kopie', tone: 'host' }, { who: 2, text: 'odsyła', tone: 'host' }, { who: 1, text: 'znów kopie', tone: 'no' }, { who: 2, text: 'znów', tone: 'no' }, { who: 1, text: 'bez końca', tone: 'no' }],
+      note: 'Ramka nie ma TTL. STP zamyka jeden z kabli, więc okrąg znika.' }] },
+    { plik: 'miedzy-vlanami', pytania: [52, 53, 54, 69, 70, 82, 95], svg: ['warstwy', {
+      title: 'VLAN rozdziela, a dopiero reguła broni',
+      alt: 'Komputer w VLAN 10 dociera do bazy w VLAN 20 przez bramę; bez reguły brama przepuszcza wszystko.',
+      rows: [{ name: 'VLAN 10', desc: 'użytkownicy, 10.10.0.0/24', tag: 'osobna sieć', tone: 'net' }, { name: 'Brama', desc: 'router albo SVI: zna drogę do obu sieci', tag: 'łączy', tone: 'host' }, { name: 'Reguła ACL', desc: 'np. tylko port 443 do serwerów', tag: 'decyduje', tone: 'no' }, { name: 'VLAN 20', desc: 'serwery, 10.20.0.0/24', tag: 'osobna sieć', tone: 'ok' }],
+      note: 'Bez reguły brama przekaże każdy pakiet między VLAN-ami.' }] },
+    { plik: 'port-i-straznicy', pytania: [60, 61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Ile czeka port i kto go pilnuje?',
+      alt: 'Klasyczny STP uruchamia port po 30 do 50 sekundach, RSTP w kilka sekund, a PortFast od razu; BPDU Guard i Root Guard chronią przed obcym przełącznikiem.',
+      rows: [{ name: 'STP 802.1D', desc: '(20 s) + 15 s słucha + 15 s uczy się', tag: '30–50 s', tone: 'no' }, { name: 'RSTP 802.1w', desc: 'przełączniki uzgadniają zmianę', tag: 'ok. 1–2 s', tone: 'ok' }, { name: 'PortFast', desc: 'port komputera, bez czekania', tag: 'od razu', tone: 'ok' }, { name: 'BPDU Guard', desc: 'każde BPDU na porcie komputera', tag: 'wyłącza port', tone: 'host' }, { name: 'Root Guard', desc: 'tylko BPDU lepsze niż od roota', tag: 'blokuje port', tone: 'vio' }],
+      note: 'PortFast ustawiaj razem z BPDU Guard, tylko na portach komputerów.' }] },
+  ],
 };
