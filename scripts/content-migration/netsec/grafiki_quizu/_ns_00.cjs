@@ -84,4 +84,45 @@ module.exports = {
         { name: 'conntrack', desc: 'Jakie połączenia i NAT pamięta ten Linux?', tag: 'NAT', tone: 'ok' }],
       note: 'ss i nc często się myli: pierwsze patrzy od środka, drugie puka z zewnątrz.' }] },
   ],
+  '03': [
+    { plik: 'cztery-pytania', pytania: [2, 5, 6, 13, 14, 40, 64, 67, 71, 75, 79], svg: ['przeplyw', {
+      title: 'Cztery pytania przed testem cudzego systemu',
+      alt: 'Test cudzego systemu jest dozwolony tylko wtedy, gdy zgodę dał właściciel, a system, czas i metoda mieszczą się w tej zgodzie; jedno „nie” wystarczy, by się zatrzymać.',
+      steps: [
+        { code: '1. KTO?', lines: ['Zgodę dał', 'właściciel?'], tone: 'net' }, { code: '2. CO?', lines: ['System jest na', 'liście zakresu?'], tone: 'host' },
+        { code: '3. KIEDY?', lines: ['Trwa uzgodnione', 'okno czasowe?'], tone: 'vio' }, { code: '4. JAK?', lines: ['Metoda jest', 'dozwolona?'], tone: 'host' }, { code: '4 x TAK', lines: ['Możesz zacząć,', 'dokumentuj'], tone: 'ok' }],
+      note: 'Jedno „nie” oznacza stop. Dobry zamiar nie zastępuje żadnej z odpowiedzi.' }] },
+    { plik: 'skad-prawo', pytania: [1, 9, 10, 11, 19, 61, 66, 70, 73, 78], svg: ['warstwy', {
+      title: 'Skąd bierze się prawo do czynności?',
+      alt: 'Własny lab nie wymaga niczyjej zgody, cudzy system wymaga pisemnej zgody właściciela, stałe zadania w firmie wymagają procedury, a bez żadnej z tych podstaw czynność jest niedozwolona.',
+      rows: [
+        { name: 'Własny lab', desc: 'system, dane i sieć należą do ciebie', tag: 'DOZWOLONE', tone: 'ok' },
+        { name: 'Test za zgodą', desc: 'umowa, RoE lub regulamin programu: zakres i czas', tag: 'ZGODA', tone: 'net' },
+        { name: 'Zadanie w firmie', desc: 'polityka, zatwierdzenie i minimalny zakres danych', tag: 'PROCEDURA', tone: 'host' },
+        { name: 'Brak podstawy', desc: 'ciekawość, dobry zamiar, „tylko sprawdzam”', tag: 'NIE WOLNO', tone: 'no' }],
+      note: 'Dostęp techniczny (hasło, konto administratora) nie jest żadną z tych podstaw.' }] },
+    { plik: 'przepisy', pytania: [21, 22, 23, 24, 25, 26, 27, 28], svg: ['warstwy', {
+      title: 'Kodeks karny: co się stało i który to przepis (w uproszczeniu)',
+      alt: 'Paragrafy art. 267 dotyczą wejścia, podsłuchu i ujawnienia, art. 268a i 269 danych, 269a zakłócenia systemu, 269b haseł i narzędzi, a 269c jest wąskim wyjątkiem, a nie przestępstwem.',
+      rows: [
+        { name: 'Wejście', desc: 'dostęp do systemu bez uprawnienia', tag: 'art. 267 § 2', tone: 'net' }, { name: 'Podsłuch', desc: 'przechwytywanie informacji, np. haseł', tag: 'art. 267 § 3', tone: 'net' },
+        { name: 'Ujawnienie', desc: 'przekazanie zdobytej informacji dalej', tag: 'art. 267 § 4', tone: 'net' }, { name: 'Dane', desc: 'zniszczenie, zmiana, zablokowanie (ransomware)', tag: 'art. 268a', tone: 'host' },
+        { name: 'Dane szczególne', desc: 'obronność, administracja, komunikacja', tag: 'art. 269', tone: 'host' }, { name: 'Działanie systemu', desc: 'istotne zakłócenie pracy, np. DoS', tag: 'art. 269a', tone: 'no' },
+        { name: 'Hasła i narzędzia', desc: 'udostępnianie środków do popełnienia przestępstwa', tag: 'art. 269b', tone: 'vio' }, { name: 'Wyjątek', desc: 'zabezpieczanie systemu: tylko przy wszystkich warunkach', tag: 'art. 269c', tone: 'ok' }],
+      note: 'Jeden atak może naruszyć kilka przepisów. To opis edukacyjny, a nie porada prawna.' }] },
+    { plik: 'ujawnianie', pytania: [41, 42, 81, 82, 83, 84, 85], svg: ['osCzasu', {
+      title: 'Skoordynowane ujawnianie: publikacja jest na końcu',
+      alt: 'Zgłaszający zatrzymuje się i zgłasza problem, właściciel go potwierdza i naprawia, a publikacja następuje dopiero po naprawie lub w uzgodnionym terminie.',
+      actors: ['Zgłaszający', 'Właściciel'],
+      steps: [{ who: 0, text: 'odkrycie, STOP', tone: 'no' }, { who: 0, text: 'zgłoszenie', tone: 'net' }, { who: 1, text: 'potwierdzenie', tone: 'host' }, { who: 1, text: 'naprawa', tone: 'ok' }, { who: 0, text: 'publikacja', tone: 'vio' }],
+      note: 'Od zgłoszenia do publikacji zachowaj poufność, typowo do 90 dni. Brak odpowiedzi? CERT Polska.' }] },
+    { plik: 'roe', pytania: [29, 30, 31, 32, 33, 34], svg: ['warstwy', {
+      title: 'RoE: każdy punkt odpowiada na inne pytanie',
+      alt: 'Zakres mówi, co wolno testować, wyłączenia czego nie wolno, okno kiedy, kontakty do kogo dzwonić, procedura przerwania jak zatrzymać test, a postępowanie z danymi co zrobić z wynikami.',
+      rows: [
+        { name: 'Zakres', desc: 'Co wolno testować?', tag: '10.30.0.0/24', tone: 'ok' }, { name: 'Wyłączenia', desc: 'Czego i jakimi metodami nie wolno?', tag: 'DoS', tone: 'no' },
+        { name: 'Okno czasowe', desc: 'Kiedy wolno?', tag: '09:00–15:00', tone: 'vio' }, { name: 'Kontakty', desc: 'Do kogo dzwonić przy problemie?', tag: 'dyżurny SOC', tone: 'net' },
+        { name: 'Przerwanie', desc: 'Jak natychmiast zatrzymać test?', tag: 'telefon', tone: 'no' }, { name: 'Dane', desc: 'Gdzie są wyniki, kto je widzi, kiedy znikną?', tag: 'po 90 dniach', tone: 'host' }],
+      note: 'Wartości po prawej pochodzą z przykładu purple team w teorii.' }] },
+  ],
 };
