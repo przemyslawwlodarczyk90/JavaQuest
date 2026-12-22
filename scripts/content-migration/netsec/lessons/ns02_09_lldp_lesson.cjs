@@ -102,7 +102,7 @@ tcpdump -i eno1 -nn -v 'ether host 01:00:0c:cc:cc:cc'      # CDP
 4. **Narysuj diagram** — ręcznie lub automatycznie: skrypt (Python/Java) zamienia krawędzie na plik **Graphviz DOT** lub **Mermaid**; Containerlab sam potrafi pokazać topologię (\`containerlab graph\`) — porównaj.
 5. **Zweryfikuj z zamierzonym projektem**: czy każde łącze jest tam, gdzie powinno? Czy oba porty bondu serwera idą do **różnych** przełączników? Czy port ma właściwy VLAN (TLV 802.1 Port VLAN ID)?
 6. **Odczytaj ryzyka**: które urządzenia ogłaszają wersję oprogramowania i adres zarządzania na portach, gdzie nie powinny (np. do hostów użytkowników)?
-7. **Wyłącz LLDP** na porcie do „hosta gościa” i sprawdź, że po upływie TTL (120 s) przełącznik znika z jego tabeli sąsiedztwa.
+7. **Wyłącz LLDP** na porcie do „hosta gościa” i sprawdź, że przełącznik znika z jego tabeli sąsiedztwa, najpóźniej po upływie TTL (120 s).
 8. **Wynik**: diagram (PNG/SVG) + tabela połączeń w repozytorium — tak wygląda „dokumentacja jako kod” sieci.` },
 
   { type: 'NOTE', heading: 'LLDP vs CDP w liczbach', body:
@@ -144,7 +144,8 @@ public class LldpToDot {
         for (String file : args) {                // pliki: <hostname>.json
             String host = Path.of(file).getFileName().toString().replace(".json", "");
             JsonNode ifaces = om.readTree(Path.of(file).toFile()).path("lldp").path("interface");
-            for (JsonNode i : ifaces) {           // format lldpcli: {"eno1": {"chassis": {...}, "port": {...}}}
+            // lldpcli: jeden sąsiad to obiekt {"eno1": {...}}, a kilku to tablica takich obiektów
+            for (JsonNode i : ifaces.isObject() ? List.of(ifaces) : ifaces) {
                 i.fields().forEachRemaining(e -> {
                     String nbr = e.getValue().path("chassis").fieldNames().next();
                     String nbrPort = e.getValue().path("port").path("id").path("value").asText();

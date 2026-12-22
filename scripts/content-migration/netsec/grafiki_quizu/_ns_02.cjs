@@ -360,4 +360,46 @@ module.exports = {
       actors: ['Kabel 2', 'Kanał Po1', 'STP', 'Aplikacja'], steps: [{ who: 0, text: 'awaria', tone: 'no' }, { who: 1, text: 'UNBUNDLE', tone: 'host' }, { who: 1, text: 'nowy hash', tone: 'net' }, { who: 2, text: 'bez zmian', tone: 'ok' }, { who: 3, text: 'działa', tone: 'ok' }],
       note: 'Ustaw alarm na UNBUNDLE: następna awaria może już zatrzymać usługę.' }] },
   ],
+  '09': [
+    { plik: 'naglowek-zapis', pytania: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 48, 49], svg: ['przeplyw', {
+      title: 'Jak złożyć nagłówek: typ 5, długość 13',
+      alt: 'Typ 5 mnożysz przez 2 i zapisujesz jako 0A, długość 13 jako 0D, razem 0x0A0D.',
+      steps: [{ code: '5 × 2 = 10', lines: ['typ razy 2,', 'bo długość ma 9 b'], tone: 'net' }, { code: '0A', lines: ['10', 'szesnastkowo'], tone: 'host' }, { code: '0D', lines: ['długość 13', 'szesnastkowo'], tone: 'vio' }, { code: '0x0A0D', lines: ['sklej oba bajty', 'typ i długość'], tone: 'ok' }],
+      note: 'Typ ma 7 bitów, a długość 9. Dlatego typ stoi o jeden bit wyżej niż pełny bajt.' }] },
+    { plik: 'naglowek-odczyt', pytania: [23, 24, 25, 26, 27, 28, 29, 30, 31, 32], svg: ['przeplyw', {
+      title: 'Jak odczytać nagłówek 0x100C?',
+      alt: 'Pierwszy bajt 10 szesnastkowo to 16, po podzieleniu przez 2 daje typ 8, a drugi bajt 0C to długość 12.',
+      steps: [{ code: '10 | 0C', lines: ['rozdziel', 'na dwa bajty'], tone: 'net' }, { code: '10 → 16', lines: ['zamień na', 'dziesiętne'], tone: 'host' }, { code: '16 / 2 = 8', lines: ['typ 8: adres', 'zarządzania'], tone: 'vio' }, { code: '0C → 12', lines: ['długość', '12 bajtów'], tone: 'ok' }],
+      note: 'Nieparzysty pierwszy bajt? Do długości dodaj 256.' }] },
+    { plik: 'typy-tlv', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 47, 50, 66, 77, 84, 88], svg: ['warstwy', {
+      title: 'Co jest w ogłoszeniu LLDP?',
+      alt: 'Pola 1, 2, 3 i 0 są obowiązkowe, pola 4 do 8 opcjonalne, a 127 przenosi rozszerzenia.',
+      rows: [{ name: '1 Chassis ID', desc: 'które urządzenie; podtyp 4 = MAC', tag: 'obowiązkowe', tone: 'ok' }, { name: '2 Port ID', desc: 'które gniazdo; podtyp 5 = nazwa', tag: 'obowiązkowe', tone: 'ok' }, { name: '3 TTL', desc: 'ile sekund pamiętać', tag: 'obowiązkowe', tone: 'ok' }, { name: '4, 5, 6', desc: 'opis portu, nazwa, system i wersja', tag: 'opcjonalne', tone: 'net' }, { name: '7, 8', desc: 'rola i adres do zarządzania', tag: 'opcjonalne', tone: 'net' }, { name: '127', desc: 'dodatki: VLAN, PoE, telefony', tag: 'opcjonalne', tone: 'vio' }, { name: '0 End', desc: 'koniec listy', tag: 'obowiązkowe', tone: 'ok' }],
+      note: 'Wersja (6) i adres (8) najbardziej interesują też napastnika.' }] },
+    { plik: 'ttl', pytania: [33, 34, 35, 36, 37, 38, 43, 44, 45, 46, 75, 89], svg: ['osCzasu', {
+      title: 'Sąsiad zamilkł: kiedy zniknie z tabeli?',
+      alt: 'Przełącznik ogłasza się co 30 sekund, a gdy zamilknie, serwer usuwa wpis dopiero po 120 sekundach od ostatniego ogłoszenia.',
+      actors: ['Przełącznik', 'Serwer'], steps: [{ who: 0, text: 'ogłoszenie', tone: 'ok' }, { who: 1, text: 'zapis, 120 s', tone: 'net' }, { who: 0, text: 'cisza', tone: 'no' }, { who: 1, text: 'nadal widzi', tone: 'host' }, { who: 1, text: 'po 120 s usuwa', tone: 'vio' }],
+      note: 'LLDP: 30 × 4 = 120 s. CDP: 60 × 3 = 180 s. Nikt nie odpowiada i nie przekazuje dalej.' }] },
+    { plik: 'lldp-cdp', pytania: [39, 40, 41, 42, 58, 62, 71, 73, 86], svg: ['warstwy', {
+      title: 'Trzy protokoły „o sąsiadach”',
+      alt: 'LLDP jest normą IEEE, CDP protokołem Cisco, a Neighbor Discovery służy do znajdowania adresów MAC w IPv6.',
+      rows: [{ name: 'LLDP 802.1AB', desc: '01:80:c2:00:00:0e · typ 0x88CC', tag: 'każdy producent', tone: 'ok' }, { name: 'CDP', desc: '01:00:0c:cc:cc:cc · zna VTP i native VLAN', tag: 'Cisco', tone: 'host' }, { name: 'IPv6 ND', desc: 'ICMPv6: kto ma ten adres IP?', tag: 'co innego!', tone: 'no' }],
+      note: 'LLDP i CDP opisują kabel. ND jest potrzebne do wysyłania pakietów.' }] },
+    { plik: 'rozmiar-tlv', pytania: [91, 92, 93, 94, 95, 96, 97, 98, 99, 100], svg: ['warstwy', {
+      title: 'Ile bajtów zajmie nazwa „SW1”?',
+      alt: 'Nagłówek ma 2 bajty, nazwa SW1 3 bajty, razem 5, a w polu długości stoi tylko 3.',
+      rows: [{ name: 'Nagłówek', desc: '0A = typ 5 razy 2, 03 = długość', tag: '2 B', tone: 'net' }, { name: 'Wartość', desc: 'S, W, 1: każdy znak po bajcie', tag: '3 B', tone: 'host' }, { name: 'Całe pole', desc: '2 + 3', tag: '5 B', tone: 'ok' }],
+      note: 'W polu długości wpisujesz 3, a nie 5. Myślniki i kropki też są znakami.' }] },
+    { plik: 'gdzie-wlaczyc', pytania: [51, 52, 53, 54, 55, 56, 59, 63, 68, 72, 82, 83, 85], svg: ['warstwy', {
+      title: 'Na którym porcie włączyć LLDP?',
+      alt: 'Między przełącznikami i do serwerów włącz wysyłanie i odbiór, przy telefonach także, przy komputerach tylko odbiór, a do Internetu i gości nic.',
+      rows: [{ name: 'Przełącznik, serwer', desc: 'pomaga znaleźć kabel', tag: 'wyślij, odbierz', tone: 'ok' }, { name: 'Telefon IP', desc: 'bez tego nie pozna voice VLAN', tag: 'wyślij, odbierz', tone: 'ok' }, { name: 'Komputer', desc: 'widzisz sąsiada, nic o sobie nie mówisz', tag: 'tylko odbiór', tone: 'host' }, { name: 'Internet, goście', desc: 'zdradza model, wersję i adres', tag: 'wyłącz', tone: 'no' }],
+      note: 'Ogłoszenia nikt nie podpisuje, więc mogą być fałszywe.' }] },
+    { plik: 'gdzie-serwer', pytania: [57, 60, 61, 64, 67, 69, 76, 79, 80], svg: ['przeplyw', {
+      title: '„Gdzie jest wpięty mój serwer?”',
+      alt: 'Serwer odbiera ogłoszenie przełącznika i z polecenia lldpcli odczytujesz nazwę, port i VLAN, które trafiają na mapę sieci.',
+      steps: [{ code: 'przełącznik', lines: ['ogłasza nazwę,', 'port i VLAN'], tone: 'net' }, { code: 'serwer', lines: ['lldpcli show', 'neighbors'], tone: 'host' }, { code: 'eno1, eno2', lines: ['dwa różne', 'przełączniki?'], tone: 'vio' }, { code: 'mapa', lines: ['NetBox, LibreNMS', 'porównaj z planem'], tone: 'ok' }],
+      note: 'Nic nie widać? Maszyna wirtualna albo karta zatrzymuje te ramki.' }] },
+  ],
 };
