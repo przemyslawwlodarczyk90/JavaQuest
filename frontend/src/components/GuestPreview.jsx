@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'react-router-dom'
+import { InlineText } from './FormattedText'
 import './GuestPreview.css'
 
 function GuestActions({ compact = false }) {
@@ -41,7 +42,7 @@ export function GuestBanner({ compact }) {
   )
 }
 
-export function QuizPreview({ questions }) {
+export function QuizPreview({ questions, chapterSlug }) {
   return (
     <section className="guest-quiz" aria-labelledby="guest-quiz-heading">
       <header className="guest-strip guest-quiz__intro">
@@ -55,11 +56,11 @@ export function QuizPreview({ questions }) {
         <ol className="guest-questions">
           {questions.map((question, index) => (
             <li key={index} className="guest-question">
-              <h3>{question.question}</h3>
+              <h3><InlineText text={question.question} chapterSlug={chapterSlug} /></h3>
               {question.code && <pre><code>{question.code}</code></pre>}
               <ul aria-label="Opcje odpowiedzi">
                 {Object.entries(question.options).filter(([, option]) => option).map(([letter, option]) => (
-                  <li key={letter}><span className="guest-option">{letter}</span>{option}</li>
+                  <li key={letter}><span className="guest-option">{letter}</span><span><InlineText text={option} chapterSlug={chapterSlug} /></span></li>
                 ))}
               </ul>
             </li>

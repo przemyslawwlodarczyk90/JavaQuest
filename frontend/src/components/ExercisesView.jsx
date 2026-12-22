@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
+import FormattedText, { InlineText, PromptText } from './FormattedText'
 
 // OCP i powtórki rozdziałów tasują zadania przy każdym wejściu do zakładki.
 function shuffled(items) {
@@ -11,8 +12,14 @@ function shuffled(items) {
   return copy
 }
 
+// Rozwiązanie z blokami ``` ma prozę i kod osobno; bez nich to zwykle sam kod, więc zostaje dosłownie.
+function Solution({ text, prose }) {
+  const fenced = /^[ \t]*```/m.test(text)
+  return prose || fenced ? <FormattedText text={text} /> : <pre>{text}</pre>
+}
+
 export default function ExercisesView({ exercises: source, openQuestions = false }) {
-  const { lessonSlug } = useParams()
+  const { chapterSlug, lessonSlug } = useParams()
   const shuffle = openQuestions || lessonSlug === 'ChapterReview'
   const [exercises] = useState(() => (shuffle ? shuffled(source) : source))
   const [index, setIndex] = useState(0)
@@ -39,7 +46,7 @@ export default function ExercisesView({ exercises: source, openQuestions = false
         {openQuestions ? 'Pytanie' : 'Zadanie'} {index + 1} / {exercises.length}
       </div>
 
-      <p className="exercise-view__prompt">{exercise.prompt}</p>
+      <PromptText className="exercise-view__prompt" text={exercise.prompt} chapterSlug={chapterSlug} />
 
       <div className="code-editor__bar"><span aria-hidden="true">&lt;/&gt;</span> {openQuestions ? 'Twoja odpowiedź' : 'Twoje rozwiązanie'}</div>
       <textarea
@@ -63,14 +70,14 @@ export default function ExercisesView({ exercises: source, openQuestions = false
 
       {showHint && (
         <div className="exercise-view__hint">
-          <strong>Podpowiedź:</strong> {exercise.hint}
+          <strong>Podpowiedź:</strong> <InlineText text={exercise.hint} chapterSlug={chapterSlug} />
         </div>
       )}
 
       {showSolution && (
         <div className={`exercise-view__solution${openQuestions ? ' exercise-view__solution--prose' : ''}`}>
           <strong>{openQuestions ? 'Odpowiedź:' : 'Przykładowe rozwiązanie:'}</strong>
-          <pre>{exercise.solution}</pre>
+          <Solution text={exercise.solution} prose={openQuestions} />
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { answerQuizQuestion, startQuizAttempt } from '../api'
 import { useProgress } from '../useProgress'
+import FormattedText, { InlineText } from './FormattedText'
 import MasteryStars from './MasteryStars'
 
 // Komunikat o mastery po zakonczonym podejsciu. Celowo bez dat i terminow: "quiz zaliczony" to nie to samo
@@ -68,6 +69,8 @@ export default function QuizView({ chapterSlug, lessonSlug, status }) {
                   correct: response.correct,
                   correctOption: response.correctOption,
                   explanation: response.explanation,
+                  image: response.image,
+                  imageAlt: response.imageAlt,
                 },
               }
             : q,
@@ -155,7 +158,7 @@ export default function QuizView({ chapterSlug, lessonSlug, status }) {
         Pytanie {index + 1} / {attempt.questions.length} &middot; poprawne: {correctCount}
       </div>
 
-      <p className="quiz-view__question">{question.question}</p>
+      <p className="quiz-view__question"><InlineText text={question.question} chapterSlug={chapterSlug} /></p>
       {question.code && <pre className="quiz-view__code">{question.code}</pre>}
 
       <div className="quiz-view__options">
@@ -172,7 +175,7 @@ export default function QuizView({ chapterSlug, lessonSlug, status }) {
               onClick={() => choose(question, key)}
               disabled={answered || busy}
             >
-              <strong>{key}.</strong> {text}
+              <strong>{key}.</strong> <InlineText text={text} chapterSlug={chapterSlug} />
             </button>
           )
         })}
@@ -187,7 +190,13 @@ export default function QuizView({ chapterSlug, lessonSlug, status }) {
           <strong>
             {question.answer.correct ? 'Dobrze!' : `Źle - poprawna odpowiedź to ${question.answer.correctOption}.`}
           </strong>
-          <p>{question.answer.explanation}</p>
+          <FormattedText text={question.answer.explanation} />
+          {question.answer.image && (
+            <figure className="theory-block__figure">
+              <img src={`/lesson-assets/${question.answer.image}`} alt={question.answer.imageAlt ?? ''} />
+              {question.answer.imageAlt && <figcaption>{question.answer.imageAlt}</figcaption>}
+            </figure>
+          )}
           <button type="button" onClick={() => setIndex((i) => i + 1)}>
             {index === attempt.questions.length - 1 ? 'Zobacz wynik' : 'Następne pytanie →'}
           </button>

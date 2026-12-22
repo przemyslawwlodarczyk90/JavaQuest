@@ -1,3 +1,5 @@
+import FormattedText, { InlineText } from './FormattedText'
+
 const TYPE_META = {
   // --- Legacy (Faza 1, lekcje jeszcze niezmigrowane do standardu Etapu 2) ---
   CONCEPT: { icon: '🔹', label: 'Pojęcie' },
@@ -52,8 +54,8 @@ function BlockTile({ block }) {
         <span className="theory-block__icon">{meta.icon}</span>
         <span className="theory-block__label">{meta.label}</span>
       </div>
-      {block.heading && <h3>{block.heading}</h3>}
-      {block.body && <p style={{ overflowWrap: 'anywhere' }}>{block.body}</p>}
+      {block.heading && <h3><InlineText text={block.heading} /></h3>}
+      {block.body && <FormattedText text={block.body} italics />}
       {block.image && (
         <figure className="theory-block__figure">
           <img src={`/lesson-assets/${block.image}`} alt={block.imageAlt ?? block.heading ?? ''} loading="lazy" />

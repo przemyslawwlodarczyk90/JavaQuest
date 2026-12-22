@@ -122,7 +122,7 @@ export default function LessonDetailPage() {
         {visibleStatus === 'ok' && activeTab === 'exercises' && <ExercisesView key={`${chapterSlug}/${lessonSlug}`} exercises={data} openQuestions={chapterSlug.startsWith('_ocp_')} />}
         {visibleStatus === 'ok' && activeTab === 'quiz' && (isMember
           ? <QuizView key={`${chapterSlug}/${lessonSlug}`} chapterSlug={chapterSlug} lessonSlug={lessonSlug} status={data} />
-          : <QuizPreview questions={data} />
+          : <QuizPreview questions={data} chapterSlug={chapterSlug} />
         )}
       </div>
       <nav className="lesson-navigation" aria-label="Nawigacja lekcji">
