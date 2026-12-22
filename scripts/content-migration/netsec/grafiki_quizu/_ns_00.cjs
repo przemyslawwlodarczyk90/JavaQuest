@@ -125,4 +125,87 @@ module.exports = {
         { name: 'Przerwanie', desc: 'Jak natychmiast zatrzymać test?', tag: 'telefon', tone: 'no' }, { name: 'Dane', desc: 'Gdzie są wyniki, kto je widzi, kiedy znikną?', tag: 'po 90 dniach', tone: 'host' }],
       note: 'Wartości po prawej pochodzą z przykładu purple team w teorii.' }] },
   ],
+  '04': [
+    { plik: 'trzy-rundy', pytania: [5, 6, 36, 42, 55, 82, 83, 90, 91, 92, 93, 94], svg: ['osCzasu', {
+      title: 'Nowe połączenie HTTPS: trzy rundy, zanim przyjdzie odpowiedź',
+      alt: 'Runda 1 to TCP, runda 2 to TLS 1.3, a dopiero runda 3 niesie żądanie i odpowiedź; przy keep-alive zostaje tylko trzecia.',
+      actors: ['Klient', 'Serwer'],
+      steps: [{ who: 0, text: 'SYN', tone: 'net' }, { who: 1, text: 'SYN-ACK', tone: 'net' }, { who: 0, text: 'ClientHello', tone: 'vio' }, { who: 1, text: 'certyfikat', tone: 'vio' }, { who: 0, text: 'GET', tone: 'ok' }, { who: 1, text: 'odpowiedź', tone: 'ok' }],
+      note: 'Nowe: 3 × RTT + czas aplikacji. Keep-alive: 1 × RTT + czas aplikacji.' }] },
+    { plik: 'blad-etap', pytania: [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34], svg: ['warstwy', {
+      title: 'Komunikat błędu mówi, dokąd żądanie doszło',
+      alt: 'Każdy błąd dowodzi, że wcześniejsze etapy zadziałały: przy odmowie połączenia działa DNS, przy PKIX działa też TCP, a kod HTTP oznacza, że działa cała droga do proxy lub aplikacji.',
+      rows: [
+        { name: 'DNS', desc: 'UnknownHostException', tag: 'etap 3', tone: 'vio' }, { name: 'Trasa i ARP', desc: 'No route to host', tag: 'etap 4', tone: 'net' },
+        { name: 'TCP', desc: 'Connection refused: odmowa; timed out: cisza', tag: 'etap 5', tone: 'net' }, { name: 'TLS', desc: 'PKIX path building failed, certificate has expired', tag: 'etap 6', tone: 'no' },
+        { name: 'Reverse proxy', desc: '502: zła odpowiedź aplikacji; 504: brak na czas', tag: 'etap 8', tone: 'host' }, { name: 'Filtry i kontroler', desc: '403 z filtrów; 404 z DispatcherServlet', tag: 'etapy 9–10', tone: 'ok' },
+        { name: 'Pula i baza', desc: 'SQLTransientConnectionException', tag: 'etap 11', tone: 'vio' }],
+      note: 'Szukaj na wskazanym etapie. Wyższe wiersze są już sprawdzone.' }] },
+    { plik: 'kto-obsluguje', pytania: [7, 8, 9, 10, 11, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76], svg: ['przeplyw', {
+      title: 'Kto obsługuje żądanie na kolejnych etapach?',
+      alt: 'Żądanie przechodzi od przeglądarki przez resolver, jądro systemu i bibliotekę TLS do proxy, a potem do JVM i bazy; odpowiedź wraca przez proxy do klienta.',
+      steps: [
+        { code: 'klient', lines: ['1 URL', '2 cache, HSTS'], tone: 'ok' }, { code: 'resolver', lines: ['3 DNS', 'nazwa → adres'], tone: 'vio' }, { code: 'jądro', lines: ['4 trasa, ARP', '5 TCP'], tone: 'net' },
+        { code: 'TLS', lines: ['6 klucze', '7 żądanie'], tone: 'no' }, { code: 'proxy', lines: ['8 wybór', 'backendu'], tone: 'host' }, { code: 'JVM', lines: ['9 filtry', '10 kontroler'], tone: 'ok' }, { code: 'baza', lines: ['11 pula', 'i zapytanie'], tone: 'vio' }],
+      back: '12 odpowiedź wraca: baza, JVM, proxy, klient', note: 'Każdy element ma własne logi, limity i timeouty.' }] },
+    { plik: 'little', pytania: [38, 49, 95, 96, 97, 98, 99, 100], svg: ['przeplyw', {
+      title: 'Prawo Little’a: 300 żądań/s po 50 ms',
+      alt: 'Trzysta żądań na sekundę razy 0,05 sekundy to 15 połączeń zajętych naraz, więc pula 10 nie wystarcza i część żądań czeka w kolejce.',
+      steps: [
+        { code: '300 / s', lines: ['tyle żądań', 'przychodzi'], tone: 'net' }, { code: '× 0,05 s', lines: ['tyle każde trzyma', 'połączenie (50 ms)'], tone: 'host' },
+        { code: '= 15', lines: ['połączeń zajętych', 'jednocześnie'], tone: 'vio' }, { code: 'pula 10', lines: ['za mało:', 'reszta czeka'], tone: 'no' }],
+      note: 'Najpierw zamień ms na sekundy: 50 ms = 0,05 s. Do wyniku dodaj zapas.' }] },
+    { plik: 'slady', pytania: [41, 47, 61, 62, 63, 64, 65], svg: ['warstwy', {
+      title: 'Jedno żądanie zostawia pięć różnych śladów',
+      alt: 'DNS zna nazwę, przepływy znają adresy i ilość danych, proxy ścieżkę i kod, aplikacja użytkownika, a baza odczytane rekordy; łączy je identyfikator żądania i czas.',
+      rows: [
+        { name: 'Logi DNS', desc: 'Który komputer pytał o jaką nazwę?', tag: 'etap 3', tone: 'vio' }, { name: 'NetFlow, firewall', desc: 'Kto z kim się łączył i ile danych przesłał?', tag: 'etap 5', tone: 'net' },
+        { name: 'Access log, WAF', desc: 'Jaka ścieżka, kod odpowiedzi i czas?', tag: 'etap 8', tone: 'host' }, { name: 'Log aplikacji', desc: 'Który użytkownik i czy mu było wolno?', tag: 'etap 9', tone: 'ok' },
+        { name: 'Audyt bazy', desc: 'Jakie rekordy odczytano?', tag: 'etap 11', tone: 'no' }],
+      note: 'Trzy ostatnie łączy X-Request-ID lub traceparent. DNS i przepływy łączysz po czasie i adresie.' }] },
+  ],
+  '05': [
+    { plik: 'wagi-network', pytania: [1, 2, 3, 4, 5, 34, 59], svg: ['udzialy', {
+      title: 'Network+ N10-009: wagi domen (stan: listopad 2026)',
+      alt: 'Troubleshooting (24%) i koncepcje sieci (23%) ważą w Network+ prawie tyle samo i razem dają blisko połowę egzaminu.',
+      rows: [['Koncepcje sieci', 23], ['Implementacja sieci', 20], ['Operacje sieci', 19], ['Bezpieczeństwo sieci', 14], ['Troubleshooting sieci', 24]],
+      note: 'Różnica między dwiema największymi domenami to tylko 1 punkt procentowy.' }] },
+    { plik: 'wagi-ccna', pytania: [6, 7, 8, 9, 10, 35, 58], svg: ['udzialy', {
+      title: 'CCNA 200-301 v2.0: wagi domen (stan: listopad 2026)',
+      alt: 'Infrastruktura i switching mają w CCNA po 25%, czyli razem połowę egzaminu; nowa domena o AI i operacjach ma 10%.',
+      rows: [['Infrastruktura i łączność', 25], ['Switching i dostęp do sieci', 25], ['Routing IP', 20], ['Usługi sieciowe i bezpieczeństwo', 20], ['AI, operacje i zarządzanie siecią', 10]],
+      note: 'Układ łatwy do zapamiętania: 25, 25, 20, 20, 10.' }] },
+    { plik: 'wagi-security', pytania: [11, 12, 13, 14, 15, 36, 100], svg: ['udzialy', {
+      title: 'Security+ SY0-801: wagi domen (stan: listopad 2026)',
+      alt: 'Operacje (27%) i zagrożenia (24%) to ponad połowa Security+; ogólne koncepcje, choć pierwsze na liście, mają tylko 16%.',
+      rows: [['1. Ogólne koncepcje bezpieczeństwa', 16], ['2. Zagrożenia, podatności i ataki', 24], ['3. Architektura bezpieczeństwa', 19], ['4. Operacje bezpieczeństwa', 27], ['5. Zarządzanie programem', 14]],
+      note: 'Kolejność na liście nie jest kolejnością wag.' }] },
+    { plik: 'wagi-cysa', pytania: [16, 17, 18, 19, 37, 99], svg: ['udzialy', {
+      title: 'CySA+ CS0-004: wagi domen (stan: listopad 2026)',
+      alt: 'W CySA+ operacje bezpieczeństwa mają jedną trzecią egzaminu, a zarządzanie podatnościami waży więcej niż reagowanie na incydenty.',
+      rows: [['Operacje bezpieczeństwa', 34], ['Zarządzanie podatnościami', 26], ['Reagowanie na incydenty', 24], ['Raportowanie i komunikacja', 16]],
+      note: 'Tylko cztery domeny, każda mniejsza od poprzedniej.' }] },
+    { plik: 'wagi-secai', pytania: [20, 21, 22, 23, 38], svg: ['udzialy', {
+      title: 'SecAI+ CY0-001: wagi domen (stan: listopad 2026)',
+      alt: 'Zabezpieczanie systemów AI zajmuje 40% SecAI+, a używanie AI do obrony to osobna domena z wagą 24%.',
+      rows: [['Podstawy AI w bezpieczeństwie', 17], ['Zabezpieczanie systemów AI', 40], ['AI w operacjach bezpieczeństwa', 24], ['Ład, ryzyko i zgodność AI', 19]],
+      note: 'Chronisz AI (40%) czy AI pomaga chronić (24%)? To dwie różne domeny.' }] },
+    { plik: 'terminy', pytania: [29, 30, 31, 32, 33], svg: ['warstwy', {
+      title: 'Zmiany wersji egzaminów w kolejności (stan: listopad 2026)',
+      alt: 'Najpierw pojawił się SecAI+, potem nowe CySA+ i Security+; stara wersja Security+ działa równolegle do czerwca 2027, a CCNA zmienia wersję z dnia na dzień.',
+      rows: [
+        { name: '17.02.2026', desc: 'SecAI+ CY0-001: nowy certyfikat', tag: 'START', tone: 'vio' }, { name: '23.06.2026', desc: 'CySA+ CS0-004 zastępuje CS0-003', tag: 'START', tone: 'ok' },
+        { name: '17.11.2026', desc: 'Security+ SY0-801; SY0-701 nadal dostępny', tag: 'START', tone: 'ok' }, { name: '3.02.2027', desc: 'CCNA v2.0; dzień wcześniej kończy się v1.1', tag: 'START', tone: 'net' },
+        { name: '11.06.2027', desc: 'Security+ SY0-701 (wersja angielska)', tag: 'KONIEC', tone: 'no' }],
+      note: 'Przed zapisem sprawdź daty u wydawcy.' }] },
+    { plik: 'co-sprawdza', pytania: [84, 85, 86, 87, 88, 89, 90, 91, 95, 96, 97, 98], svg: ['warstwy', {
+      title: 'Po czym poznać egzamin w pytaniu?',
+      alt: 'Nazwa Cisco wskazuje CCNA, KQL i Sentinel SC-200, 24-godzinne śledztwo BTL1, a przy egzaminach CompTIA decyduje temat: sieć, zasady, analiza lub AI.',
+      rows: [
+        { name: 'Network+', desc: 'usterki sieci, kable, Wi-Fi, bez jednego producenta', tag: 'CompTIA', tone: 'net' }, { name: 'CCNA', desc: 'konfiguracja urządzeń: OSPF, VLAN, Ansible', tag: 'Cisco', tone: 'net' },
+        { name: 'Security+', desc: 'zasady: CIA, ryzyko, polityki, zgodność', tag: 'CompTIA', tone: 'ok' }, { name: 'CySA+', desc: 'analiza: logi, alerty, podatności, raporty', tag: 'CompTIA', tone: 'ok' },
+        { name: 'SecAI+', desc: 'ochrona systemów AI i aplikacji z LLM', tag: 'CompTIA', tone: 'vio' }, { name: 'SC-200', desc: 'Defender, Sentinel, zapytania KQL', tag: 'Microsoft', tone: 'host' },
+        { name: 'BTL1', desc: 'jedno śledztwo z narzędziami, ok. 24 godziny', tag: 'praktyczny', tone: 'no' }],
+      note: 'Najpierw szukaj nazwy producenta lub narzędzia, dopiero potem tematu.' }] },
+  ],
 };

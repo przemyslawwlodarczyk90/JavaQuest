@@ -225,7 +225,7 @@ const dates = [['Od kiedy (według stanu z listopada 2026) dostępny jest Securi
 const dateAll = dates.map((x) => x[1]).concat(['1 stycznia 2025']);
 for (const [q, a] of dates) add(q, a, dateAll.filter((x) => x !== a).slice(0, 3), `${a} — według danych wydawcy z listopada 2026; sprawdź aktualne terminy.`);
 const largest = EXAMS.map((e) => [e, [...e.domains].sort((a, b) => b[1] - a[1])[0]]);
-for (const [e, [d]] of largest) add(`Która domena ma największą wagę w egzaminie ${e.name} ${e.code}?`, d, e.domains.map((x) => x[0]).filter((x) => x !== d).slice(0, 3), `Największa waga: ${d}.`);
+for (const [e, [d, w]] of largest) add(`Która domena ma największą wagę w egzaminie ${e.name} ${e.code}?`, d, e.domains.filter((x) => x[1] !== w).map((x) => x[0]).slice(0, 3), `Największa waga: ${d}.`);
 const prac = PRACTICAL.map(([n, d]) => [n, d]);
 const pracAll = prac.map((x) => x[1]);
 for (const [n, d] of prac) add(`Czym charakteryzuje się ${n}?`, d, pracAll.filter((x) => x !== d).slice(0, 3), `${n}: ${d}.`);

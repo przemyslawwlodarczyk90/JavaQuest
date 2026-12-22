@@ -118,4 +118,16 @@ function warstwy({ title, alt, rows, note }) {
   return svg(W, H, alt, b + foot(H, note));
 }
 
-module.exports = { skala, osCzasu, pamiec, rozbior, przeplyw, warstwy };
+// Udzialy w procentach; najwieksze sa wyroznione kolorem. rows: [[nazwa, procent]]; suma musi dac 100.
+function udzialy({ title, alt, rows, note }) {
+  if (rows.reduce((a, r) => a + r[1], 0) !== 100) throw Error('Suma rozna od 100: ' + title);
+  const max = Math.max(...rows.map((r) => r[1])), H = 62 + rows.length * 42 + 44;
+  let b = head(title);
+  rows.forEach(([name, v], i) => {
+    const [col, fill] = tone(v === max ? 'host' : 'net'), y = 62 + i * 42, w = v / max * 440;
+    b += text(30, y + 22, fit(name, 330, 14), { size: 14, bold: v === max }) + box(370, y, w, 32, fill, col, 4) + text(370 + w + 10, y + 22, v + '%', { size: 15, bold: true });
+  });
+  return svg(W, H, alt, b + foot(H, note));
+}
+
+module.exports = { skala, osCzasu, pamiec, rozbior, przeplyw, warstwy, udzialy };
