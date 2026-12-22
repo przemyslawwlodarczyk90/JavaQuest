@@ -225,4 +225,51 @@ module.exports = {
       steps: [{ code: 'Ramka', lines: ['EtherType', '0x0800 = IPv4', '0x86DD = IPv6', '0x0806 = ARP'], tone: 'ok' }, { code: 'Pakiet IP', lines: ['Protocol', '6 = TCP, 17 = UDP', '1 = ICMP, 50 = ESP', '89 = OSPF'], tone: 'net' }, { code: 'Segment TCP', lines: ['port docelowy', '8080 = aplikacja', '443 = HTTPS', '5432 = PostgreSQL'], tone: 'host' }, { code: 'Aplikacja', lines: ['czyta dane', 'z gniazda'], tone: 'vio' }],
       note: 'Trzy pola, trzy pytania: który protokół sieciowy, który transport, który program.' }] },
   ],
+  '06': [
+    { plik: 'fazy-curl', pytania: [17, 18, 66, 67, 68], svg: ['przeplyw', {
+      title: 'curl -w podaje czas od startu: fazy dostaniesz przez odejmowanie',
+      alt: 'Wartości curl -w rosną od startu, więc czas każdej fazy to różnica dwóch kolejnych; tutaj najdłużej, 32 ms, trwa czekanie na serwer.',
+      steps: [{ code: 'dns 4', lines: ['od startu', 'DNS: 4 ms'], tone: 'net' }, { code: 'connect 6', lines: ['6 − 4', 'TCP: 2 ms'], tone: 'net' }, { code: 'tls 11', lines: ['11 − 6', 'TLS: 5 ms'], tone: 'net' }, { code: 'ttfb 43', lines: ['43 − 11', 'serwer: 32 ms'], tone: 'no' }, { code: 'total 46', lines: ['46 − 43', 'transfer: 3 ms'], tone: 'net' }],
+      note: 'W czekaniu na serwer jest też jeden RTT. Dane z labu w tej lekcji, w milisekundach.' }] },
+    { plik: 'skladowe', pytania: [3, 36, 37, 38, 39, 40, 41, 96, 97, 98, 99, 100], svg: ['warstwy', {
+      title: 'Cztery składowe opóźnienia: od czego zależą?',
+      alt: 'Szybsze łącze skraca tylko transmisję; propagacja zależy od odległości, kolejkowanie od ruchu, a przetwarzanie od pracy urządzenia.',
+      rows: [{ name: 'Przetwarzanie', desc: 'praca routera: nagłówek i trasa', tag: 'mikrosekundy', tone: 'brak' }, { name: 'Kolejkowanie', desc: 'ruch na łączu: ile pakietów czeka przed Twoim', tag: '0 do setek ms', tone: 'no' }, { name: 'Transmisja', desc: 'rozmiar / szybkość łącza: 1500 B przy 100 Mb/s', tag: '0,12 ms', tone: 'host' }, { name: 'Propagacja', desc: 'odległość × 5 µs na km: 1000 km', tag: '5 ms', tone: 'net' }],
+      note: 'Zapytaj, co się zmieniło: urządzenie, ruch, rozmiar czy odległość?' }] },
+    { plik: 'odleglosc-rtt', pytania: [4, 24, 31, 32, 33, 34, 35], svg: ['warstwy', {
+      title: 'Najmniejszy możliwy RTT: 1 ms na każde 100 km światłowodu',
+      alt: 'Sygnał potrzebuje 5 mikrosekund na kilometr w jedną stronę, więc 200 km daje RTT 2 ms, 2000 km 20 ms, a 15 000 km 150 ms.',
+      rows: [{ name: '200 km', desc: 'tam 1 ms, z powrotem 1 ms', tag: 'RTT 2 ms', tone: 'ok' }, { name: '2000 km', desc: 'tam 10 ms, z powrotem 10 ms', tag: 'RTT 20 ms', tone: 'net' }, { name: '6000 km', desc: 'tam 30 ms, z powrotem 30 ms', tag: 'RTT 60 ms', tone: 'host' }, { name: '15 000 km', desc: 'tam 75 ms, z powrotem 75 ms', tag: 'RTT 150 ms', tone: 'no' }],
+      note: 'Tego nie skróci szersze łącze. Pomaga bliższy serwer i mniej rund.' }] },
+    { plik: 'okno-czeka', pytania: [8, 9, 42, 43, 44, 45, 46, 47, 48, 49, 50, 86, 87, 88, 89, 90, 92], svg: ['osCzasu', {
+      title: 'Za małe okno: nadawca czeka zamiast wysyłać',
+      alt: 'Nadawca wysyła jedno okno i czeka cały RTT na potwierdzenie, więc przepływność nie przekroczy okna podzielonego przez RTT.',
+      actors: ['Nadawca', 'Odbiorca'], steps: [{ who: 0, text: 'okno 64 KiB', tone: 'net' }, { who: 0, text: 'czeka', tone: 'no' }, { who: 1, text: 'potwierdza', tone: 'ok' }, { who: 0, text: 'okno 64 KiB', tone: 'net' }, { who: 0, text: 'czeka', tone: 'no' }],
+      note: '64 KiB na każde 100 ms to 5,24 Mb/s. Żeby nie czekać, okno musi mieć rozmiar: przepustowość × RTT.' }] },
+    { plik: 'srednia-mediana', pytania: [11, 12, 13, 74, 75, 76, 77, 93], svg: ['rozbior', {
+      title: 'Pięć żądań: mediana 12 ms, średnia 49,2 ms',
+      alt: 'Po ułożeniu czasów 10, 11, 12, 13 i 200 ms środkowy wynik to 12 ms, a jeden wolny wynik podnosi średnią do 49,2 ms, choć nikt tyle nie czekał.',
+      parts: [{ code: '10', name: 'najszybsze', desc: 'pierwsze', tone: 'ok' }, { code: '11', name: 'szybkie', desc: 'drugie', tone: 'ok' }, { code: '12', name: 'mediana', desc: 'środek', tone: 'net' }, { code: '13', name: 'szybkie', desc: 'czwarte', tone: 'ok' }, { code: '200', name: 'długi ogon', desc: 'zawyża średnią', tone: 'no' }],
+      note: 'Najpierw ułóż wyniki od najmniejszego. Dopiero potem szukaj mediany i percentyli.' }] },
+    { plik: 'little', pytania: [14, 59, 60, 61, 62, 94], svg: ['rozbior', {
+      title: 'Prawo Little’a: ile żądań trwa jednocześnie?',
+      alt: '200 żądań na sekundę razy 0,25 sekundy daje średnio 50 żądań obsługiwanych jednocześnie.',
+      parts: [{ code: '200/s', name: 'tempo', desc: 'ile przychodzi', tone: 'net' }, { code: '× 0,25 s', name: 'czas obsługi', desc: 'zawsze w sekundach', tone: 'host' }, { code: '= 50', name: 'jednocześnie', desc: 'tyle wątków lub połączeń', tone: 'vio' }],
+      note: 'Gdy czas wzrośnie do 2 s, przy tym samym ruchu trwa ich naraz 400.' }] },
+    { plik: 'jitter', pytania: [6, 27, 78, 79, 80, 81, 91], svg: ['rozbior', {
+      title: 'Jitter dla RTT 20, 22, 20, 24, 20 ms',
+      alt: 'Między pięcioma pomiarami są cztery różnice: 2, 2, 4 i 4 ms, więc jitter jako ich średnia wynosi 3 ms.',
+      parts: [{ code: '2', name: '20 → 22', desc: 'w górę', tone: 'net' }, { code: '2', name: '22 → 20', desc: 'w dół', tone: 'net' }, { code: '4', name: '20 → 24', desc: 'w górę', tone: 'host' }, { code: '4', name: '24 → 20', desc: 'w dół', tone: 'host' }, { code: '3 ms', name: 'jitter', desc: '12 / 4', tone: 'vio' }],
+      note: 'Znak nie ma znaczenia. Pięć pomiarów daje cztery różnice, więc dzielisz przez 4.' }] },
+    { plik: 'bity-bajty', pytania: [22, 23, 63, 64, 65, 69, 70, 71, 72, 73], svg: ['przeplyw', {
+      title: 'Plik w bajtach, łącze w bitach: najpierw jedna jednostka',
+      alt: 'Plik 1 GB to 8000 megabitów, więc na łączu 100 Mb/s pobiera się 80 sekund, a nie 10.',
+      steps: [{ code: '1 GB', lines: ['rozmiar pliku', '= 1000 MB'], tone: 'net' }, { code: '× 8', lines: ['bajt ma 8 bitów', '= 8000 Mb'], tone: 'host' }, { code: '/ 100 Mb/s', lines: ['szybkość łącza', '= 12,5 MB/s'], tone: 'net' }, { code: '80 s', lines: ['bez nagłówków', 'i czekania'], tone: 'ok' }],
+      note: 'Pominięcie × 8 daje 10 s, czyli wynik 8 razy za mały.' }] },
+    { plik: 'fan-out', pytania: [55, 56, 57, 58], svg: ['warstwy', {
+      title: 'Im więcej wywołań, tym częściej trafiasz na wolne',
+      alt: 'Gdy każde wywołanie jest wolne w 1% przypadków, przy 5 wywołaniach wolne jest 4,9% żądań, przy 50 już 39,5%, a przy 200 aż 86,6%.',
+      rows: [{ name: '1 wywołanie', desc: '1 − 0,99', tag: '1%', tone: 'ok' }, { name: '5 wywołań', desc: '1 − 0,99 do potęgi 5', tag: '4,9%', tone: 'net' }, { name: '20 wywołań', desc: '1 − 0,99 do potęgi 20', tag: '18,2%', tone: 'net' }, { name: '50 wywołań', desc: '1 − 0,99 do potęgi 50', tag: '39,5%', tone: 'host' }, { name: '200 wywołań', desc: '1 − 0,99 do potęgi 200', tag: '86,6%', tone: 'no' }],
+      note: 'Samo dodawanie po 1% zawyża wynik, a przy 200 wywołaniach dałoby 200%.' }] },
+  ],
 };
