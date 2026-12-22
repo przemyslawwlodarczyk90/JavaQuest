@@ -313,4 +313,51 @@ module.exports = {
       rows: [{ name: 'STP 802.1D', desc: 'jedno drzewo, BPDU tworzy tylko root', tag: 'wer. 0 · 50 s', tone: 'no' }, { name: 'RSTP 802.1w', desc: 'jedno drzewo, każdy wysyła BPDU', tag: 'wersja 2 · 1 s', tone: 'ok' }, { name: 'Rapid PVST+', desc: 'osobne drzewo na każdy VLAN', tag: '200 VLAN = 200', tone: 'net' }, { name: 'MST 802.1s', desc: 'kilka drzew dla grup VLAN-ów', tag: 'wersja 3 · 1 s', tone: 'vio' }],
       note: 'W regionie MST muszą się zgadzać: nazwa, rewizja i mapowanie VLAN-ów.' }] },
   ],
+  '08': [
+    { plik: 'pary-trybow', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 49, 50, 75, 79, 100], svg: ['warstwy', {
+      title: 'Które tryby się dogadają?',
+      alt: 'Kanał powstaje, gdy obie strony mówią tym samym protokołem i przynajmniej jedna zaczyna, albo gdy obie mają tryb on.',
+      rows: [{ name: 'active + active', desc: 'LACP, obie strony pytają', tag: 'kanał', tone: 'ok' }, { name: 'active + passive', desc: 'LACP, jedna pyta, druga odpowiada', tag: 'kanał', tone: 'ok' }, { name: 'desirable + auto', desc: 'PAgP, tak samo jak wyżej', tag: 'kanał', tone: 'ok' }, { name: 'passive + passive', desc: 'obie czekają (tak samo auto + auto)', tag: 'brak', tone: 'no' }, { name: 'active + desirable', desc: 'LACP i PAgP: dwa różne języki', tag: 'brak', tone: 'no' }, { name: 'on + on', desc: 'bez rozmowy, na zaufanie', tag: 'statyczny', tone: 'host' }, { name: 'on + active', desc: 'tylko jedna strona ma kanał', tag: 'ryzyko pętli', tone: 'no' }],
+      note: 'Sprawdź dwie rzeczy: ten sam protokół i ktoś, kto zaczyna.' }] },
+    { plik: 'hash', pytania: [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24], svg: ['przeplyw', {
+      title: 'Jak hash wybiera kabel?',
+      alt: 'Z oktetów 11 i 50 bierzesz dwa ostatnie bity, robisz XOR i dostajesz numer łącza 1.',
+      steps: [{ code: '11 i 50', lines: ['ostatnie liczby', 'adresów IP'], tone: 'net' }, { code: '11 i 10', lines: ['dwa ostatnie bity', '(przy 4 łączach)'], tone: 'host' }, { code: '01', lines: ['XOR: 1 tam,', 'gdzie bity różne'], tone: 'vio' }, { code: 'łącze 1', lines: ['zawsze to samo', 'dla tych adresów'], tone: 'ok' }],
+      note: 'Przy 2 łączach bierz 1 bit, przy 8 trzy. W l3+l4 dołóż XOR obu portów.' }] },
+    { plik: 'jeden-przeplyw', pytania: [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 51, 70, 84, 94], svg: ['warstwy', {
+      title: 'Agregat 4 × 10G: ile dostanie transfer?',
+      alt: 'Jedno połączenie dostaje najwyżej 10 Gb/s, wiele połączeń razem do 40 Gb/s, a po awarii jednego kabla do 30 Gb/s.',
+      rows: [{ name: '1 połączenie', desc: 'jeden kabel, żeby pakiety się nie wyprzedzały', tag: 'do 10 Gb/s', tone: 'no' }, { name: 'Wiele połączeń', desc: 'rozchodzą się na cztery kable', tag: 'do 40 Gb/s', tone: 'ok' }, { name: '1 kabel padł', desc: 'połączenia przechodzą na trzy pozostałe', tag: 'do 30 Gb/s', tone: 'host' }],
+      note: 'Pytanie o przepływ: prędkość kabla. Pytanie o sumę: kable razy prędkość.' }] },
+    { plik: 'tryby-bond', pytania: [35, 36, 37, 38, 39, 40, 41, 60, 61, 74, 83, 96, 97], svg: ['warstwy', {
+      title: 'Tryby bondingu: czego chcą od przełącznika?',
+      alt: 'Tryby 0 i 2 wymagają kanału statycznego, tryb 4 LACP, a tryby 1, 5 i 6 działają ze zwykłymi portami.',
+      rows: [{ name: '0 balance-rr', desc: 'pakiety po kolei na każdy kabel', tag: 'kanał on', tone: 'no' }, { name: '1 active-backup', desc: 'jeden pracuje, drugi czeka', tag: 'nic', tone: 'ok' }, { name: '2 balance-xor', desc: 'hash wybiera kabel', tag: 'kanał on', tone: 'host' }, { name: '3 broadcast', desc: 'kopia każdej ramki wszędzie', tag: 'specjalne', tone: 'brak' }, { name: '4 802.3ad', desc: 'LACP i hash, standard serwerów', tag: 'LACP', tone: 'ok' }, { name: '5 balance-tlb', desc: 'dzieli tylko wysyłanie', tag: 'nic', tone: 'net' }, { name: '6 balance-alb', desc: 'dzieli też odbiór, przez ARP', tag: 'nic', tone: 'net' }],
+      note: 'Nie masz wpływu na przełącznik? Wybierz tryb 1.' }] },
+    { plik: 'lacp-rate', pytania: [42, 43, 44, 45, 92], svg: ['osCzasu', {
+      title: 'Kabel świeci, ale partner zamilkł',
+      alt: 'Przy rate fast port wypada po trzech brakujących wiadomościach co sekundę, czyli po 3 sekundach; przy slow po 90 sekundach.',
+      actors: ['Partner', 'Mój port'], steps: [{ who: 0, text: 'LACPDU', tone: 'ok' }, { who: 0, text: 'cisza', tone: 'no' }, { who: 1, text: 'brak nr 1', tone: 'host' }, { who: 1, text: 'brak nr 2', tone: 'host' }, { who: 1, text: 'brak nr 3', tone: 'no' }, { who: 1, text: 'wypada', tone: 'vio' }],
+      note: 'fast: 3 × 1 s = 3 s. slow: 3 × 30 s = 90 s. Wyjęty kabel widać od razu.' }] },
+    { plik: 'flagi', pytania: [53, 54, 55, 63, 73, 77, 78], svg: ['warstwy', {
+      title: 'Litera przy porcie mówi, co poszło źle',
+      alt: 'P oznacza port w kanale, I port bez partnera LACP, s niezgodne ustawienia, D brak sygnału, a H port zapasowy.',
+      rows: [{ name: '(P)', desc: 'port pracuje w kanale', tag: 'dobrze', tone: 'ok' }, { name: '(I)', desc: 'brak partnera LACP, port działa osobno', tag: 'druga strona', tone: 'host' }, { name: '(s)', desc: 'inna prędkość, VLAN lub tryb', tag: 'porównaj porty', tone: 'no' }, { name: '(D)', desc: 'brak sygnału', tag: 'sprawdź kabel', tone: 'no' }, { name: '(H)', desc: 'zapas, gdy portów jest ponad 8', tag: 'czeka', tone: 'net' }],
+      note: 'Przy całym kanale: SU = warstwa 2 i działa, RU = warstwa 3 i działa.' }] },
+    { plik: 'wybor-hasha', pytania: [56, 57, 58, 80, 82, 85, 86, 99], svg: ['warstwy', {
+      title: 'Z czego liczyć hash?',
+      alt: 'Hash z MAC zawodzi za routerem, hash z IP przy jednej parze hostów, a hash z portami rozdziela także ich połączenia.',
+      rows: [{ name: 'MAC (layer2)', desc: 'za routerem zawsze te same dwa adresy', tag: 'jeden kabel', tone: 'no' }, { name: 'IP (src-dst-ip)', desc: 'dobre dla wielu klientów', tag: 'zwykle dobrze', tone: 'host' }, { name: 'IP i porty', desc: 'dzieli też połączenia jednej pary hostów', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Każda strona wybiera kabel dla ruchu, który sama wysyła.' }] },
+    { plik: 'mlag', pytania: [64, 65, 66, 87, 88, 89, 98], svg: ['warstwy', {
+      title: 'Jeden serwer, dwa przełączniki',
+      alt: 'Z MLAG dwa przełączniki podają jeden identyfikator i oba kable działają; bez MLAG LACP widzi dwóch partnerów i używa tylko jednego.',
+      rows: [{ name: 'Bez MLAG', desc: 'dwa różne System ID, więc dwie grupy', tag: '1 kabel działa', tone: 'no' }, { name: 'Z MLAG lub vPC', desc: 'para podaje wspólny System ID', tag: 'oba działają', tone: 'ok' }, { name: 'Peer-link', desc: 'łączy parę: stan, adresy MAC, ruch', tag: 'uzgadnia', tone: 'net' }, { name: 'Orphan port', desc: 'kabel tylko do jednego z pary', tag: 'bez zapasu', tone: 'host' }],
+      note: 'Gdy padnie peer-link, podrzędny wyłącza swoje porty vPC.' }] },
+    { plik: 'awaria-kabla', pytania: [52, 59, 72, 91, 93], svg: ['osCzasu', {
+      title: 'Jeden z kabli kanału pada',
+      alt: 'Po awarii kabla przełącznik usuwa port z kanału i przenosi połączenia na pozostałe, a STP i aplikacja niczego nie zauważają.',
+      actors: ['Kabel 2', 'Kanał Po1', 'STP', 'Aplikacja'], steps: [{ who: 0, text: 'awaria', tone: 'no' }, { who: 1, text: 'UNBUNDLE', tone: 'host' }, { who: 1, text: 'nowy hash', tone: 'net' }, { who: 2, text: 'bez zmian', tone: 'ok' }, { who: 3, text: 'działa', tone: 'ok' }],
+      note: 'Ustaw alarm na UNBUNDLE: następna awaria może już zatrzymać usługę.' }] },
+  ],
 };
