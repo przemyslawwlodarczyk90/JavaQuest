@@ -141,4 +141,45 @@ module.exports = {
       rows: [{ name: 'Płaska sieć', desc: 'proxy → aplikacja, panel, Redis, baza', tag: 'wszystko', tone: 'no' }, { name: 'Sieci edge i data', desc: 'proxy → aplikacja; baza jest w innej sieci', tag: 'jedna usługa', tone: 'ok' }, { name: 'Sieć internal', desc: 'baza nie ma drogi do Internetu', tag: 'bez wyjścia', tone: 'ok' }],
       note: 'Promień rażenia to wszystko, do czego przejęty element ma drogę.' }] },
   ],
+  '04': [
+    { plik: 'protokoly', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 89], svg: ['warstwy', {
+      title: 'Protokół i jego warstwa',
+      alt: 'Protokoły usług są w warstwie 7, postać danych i TLS w 6, porty w 4, adresy IP w 3, a adresy MAC i VLAN w 2.',
+      rows: [{ name: '7 aplikacji', desc: 'HTTP, DNS, DHCP, SSH, SMTP, IMAP, FTP, LDAP, SNMP, NTP', tag: 'usługa', tone: 'vio' }, { name: '6 prezentacji', desc: 'TLS, UTF-8, kompresja', tag: 'postać danych', tone: 'no' }, { name: '5 sesji', desc: 'usługa sesji NetBIOS', tag: 'dialog', tone: 'brak' },
+        { name: '4 transportowa', desc: 'TCP, UDP', tag: 'port', tone: 'host' }, { name: '3 sieciowa', desc: 'IPv4, IPv6, ICMP, IPsec, OSPF', tag: 'adres IP', tone: 'net' }, { name: '2 łącza danych', desc: 'Ethernet, ARP, 802.1Q, PPP', tag: 'adres MAC', tone: 'ok' }],
+      note: 'Protokół z własnym portem działa nad transportem, a nie w nim.' }] },
+    { plik: 'pdu', pytania: [24, 25, 26, 27, 28, 81, 88, 90], svg: ['przeplyw', {
+      title: 'Każda warstwa pakuje dane w swoją kopertę',
+      alt: 'Dane aplikacji dostają nagłówek TCP i stają się segmentem, potem nagłówek IP i są pakietem, potem adresy MAC oraz FCS i są ramką, a na końcu bitami.',
+      steps: [{ code: 'Dane', lines: ['warstwy 5–7', 'np. żądanie HTTP'], tone: 'vio' }, { code: 'Segment', lines: ['warstwa 4', '+ porty'], tone: 'host' }, { code: 'Pakiet', lines: ['warstwa 3', '+ adresy IP'], tone: 'net' }, { code: 'Ramka', lines: ['warstwa 2', '+ MAC i FCS'], tone: 'ok' }, { code: 'Bity', lines: ['warstwa 1', 'sygnał'] }],
+      note: 'W UDP zamiast segmentu jest datagram. Router wymienia ramkę, a pakiet zostaje.' }] },
+    { plik: 'urzadzenia', pytania: [29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 82, 86, 94, 99, 100], svg: ['warstwy', {
+      title: 'Co urządzenie czyta, taka jest jego warstwa',
+      alt: 'Hub nic nie czyta, przełącznik czyta adres MAC, router adres IP, load balancer L4 port, a reverse proxy i WAF treść HTTP.',
+      rows: [{ name: 'Reverse proxy, WAF', desc: 'ścieżkę, nagłówki i treść HTTP po zakończeniu TLS', tag: 'warstwa 7', tone: 'vio' }, { name: 'Load balancer L4', desc: 'adres IP i port, ale nie ścieżkę', tag: 'warstwa 4', tone: 'host' }, { name: 'Router', desc: 'docelowy adres IP', tag: 'warstwa 3', tone: 'net' },
+        { name: 'Przełącznik, most, AP', desc: 'docelowy adres MAC', tag: 'warstwa 2', tone: 'ok' }, { name: 'Hub, repeater', desc: 'nic: powtarza sygnał', tag: 'warstwa 1' }],
+      note: 'Pytaj: jakiej informacji to urządzenie potrzebuje do decyzji?' }] },
+    { plik: 'komunikaty', pytania: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 92, 98], svg: ['warstwy', {
+      title: 'Komunikat mówi, gdzie połączenie się zatrzymało',
+      alt: 'Brak sygnału to warstwa 1, brak odpowiedzi ARP to 2, brak trasy to 3, odmowa i zerwanie to 4, błąd certyfikatu to 6, a kod 503 to 7.',
+      rows: [{ name: 'HTTP 503', desc: 'odpowiedź przyszła, więc niższe warstwy działają', tag: 'warstwa 7', tone: 'vio' }, { name: 'PKIX, expired', desc: 'port działa, zawiódł certyfikat lub szyfr', tag: 'warstwa 6', tone: 'no' }, { name: 'refused, reset', desc: 'przyszedł RST: host i trasa działają', tag: 'warstwa 4', tone: 'host' },
+        { name: 'No route to host', desc: 'nie ma drogi do sieci lub hosta', tag: 'warstwa 3', tone: 'net' }, { name: 'ARP INCOMPLETE', desc: 'sąsiad nie podał swojego MAC', tag: 'warstwa 2', tone: 'ok' }, { name: 'NO-CARRIER, CRC', desc: 'brak sygnału lub uszkodzone medium', tag: 'warstwa 1' }],
+      note: 'UnknownHostException to DNS: aplikacja nie zaczęła jeszcze łączyć się z serwerem.' }] },
+    { plik: 'refused-timeout', pytania: [75, 76], svg: ['osCzasu', {
+      title: '„Refused” to odpowiedź, „timeout” to cisza',
+      alt: 'Przy odmowie serwer odsyła RST, więc host i trasa działają; przy przekroczeniu czasu na SYN nie przychodzi żadna odpowiedź.',
+      actors: ['Klient', 'Serwer'], steps: [{ who: 0, text: 'SYN na port A', tone: 'net' }, { who: 1, text: 'RST: refused', tone: 'host' }, { who: 0, text: 'SYN na port B', tone: 'net' }, { who: 0, text: 'cisza: timeout', tone: 'no' }],
+      note: 'Odmowa: sprawdź usługę na porcie. Cisza: sprawdź firewall i trasę.' }] },
+    { plik: 'atak-obrona', pytania: [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 83, 95], svg: ['warstwy', {
+      title: 'Atak i obrona na tej samej osi warstw',
+      alt: 'Każda warstwa ma własne ataki i własną obronę: od zamkniętej szafy w warstwie 1 po poprawny kod i WAF w warstwie 7.',
+      rows: [{ name: '7: SQL injection, XSS', desc: 'obrona: poprawny kod, WAF, wykrywanie logowań', tag: 'treść', tone: 'vio' }, { name: '6: SSL stripping', desc: 'obrona: TLS i HSTS (sam HSTS to nagłówek z warstwy 7)', tag: 'szyfrowanie', tone: 'no' }, { name: '4: SYN flood, skan', desc: 'obrona: SYN cookies, firewall stanowy', tag: 'port', tone: 'host' },
+        { name: '3: IP spoofing', desc: 'obrona: ACL, sprawdzanie adresu źródłowego', tag: 'adres IP', tone: 'net' }, { name: '2: ARP, MAC, VLAN', desc: 'obrona: Dynamic ARP Inspection, port security, 802.1X', tag: 'ramka', tone: 'ok' }, { name: '1: podpięcie kabla', desc: 'obrona: zamknięta szafa, wyłączone gniazda', tag: 'sygnał' }],
+      note: 'Obrona w głąb: gdy jedna warstwa zawiedzie, zatrzymuje następna.' }] },
+    { plik: 'narzedzia', pytania: [69, 70, 71, 72, 73, 74, 78], svg: ['przeplyw', {
+      title: 'Diagnoza od dołu: jedno pytanie, jedno polecenie',
+      alt: 'Od dołu sprawdzasz kolejno sygnał, sąsiada, trasę, port, TLS i aplikację; pierwszy krok, który zawiedzie, wskazuje warstwę.',
+      steps: [{ code: 'ethtool', lines: ['warstwa 1', 'jest sygnał?'] }, { code: 'ip neigh', lines: ['warstwa 2', 'jest sąsiad?'], tone: 'ok' }, { code: 'ip route', lines: ['warstwa 3', 'jest trasa?'], tone: 'net' }, { code: 'nc -zv', lines: ['warstwa 4', 'port działa?'], tone: 'host' }, { code: 'openssl', lines: ['warstwa 6', 'działa TLS?'], tone: 'no' }, { code: 'curl -v', lines: ['warstwa 7', 'jest odpowiedź?'], tone: 'vio' }],
+      note: 'Zatrzymaj się na pierwszym kroku, który nie działa.' }] },
+  ],
 };

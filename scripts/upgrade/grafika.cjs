@@ -112,7 +112,7 @@ function warstwy({ title, alt, rows, note }) {
   let b = head(title);
   rows.forEach((r, i) => {
     const [col, fill] = tone(r.tone), y = 62 + i * 50;
-    b += box(30, y, 840, 44, fill, col, 6) + text(46, y + 28, fit(r.name, 200, 15), { size: 15, bold: true, fill: r.tone ? col : C.ink })
+    b += box(30, y, 840, 44, fill, col, 6) + text(46, y + 28, fit(r.name, 200, 15), { size: 15, bold: true, fill: r.tone && r.tone !== 'brak' ? col : C.ink })
       + text(250, y + 28, fit(r.desc, 460, 14), { size: 14 }) + text(854, y + 28, fit(r.tag || '', 135, 14, true), { anchor: 'end', size: 14, bold: true, mono: true });
   });
   return svg(W, H, alt, b + foot(H, note));
