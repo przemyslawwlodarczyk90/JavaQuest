@@ -94,11 +94,11 @@ show ip nat translations ; show ip nat statistics ; clear ip nat translation *` 
 1. **Budowa**: \`ip netns add inside; ip netns add router; ip netns add outside\`; pary veth: \`ip link add i0 netns inside type veth peer name lan0 netns router\` i \`ip link add wan0 netns router type veth peer name o0 netns outside\`; adresy: inside \`192.168.1.20/24\` na i0 + \`ip route add default via 192.168.1.1\`; router \`192.168.1.1/24\` na lan0 i \`203.0.113.5/24\` na wan0; outside \`203.0.113.10/24\` na o0 (**bez** trasy do 192.168.1.0/24 — jak prawdziwy Internet). Podnieś interfejsy (\`ip -n … link set … up\`, także \`lo\`).
 2. **Bez NAT**: \`ip netns exec router sysctl -w net.ipv4.ip_forward=1\`; serwer: \`ip netns exec outside python3 -m http.server 80 &\`; klient: \`ip netns exec inside curl -m 3 http://203.0.113.10/\` → **timeout**. W \`tcpdump -ni o0\` (outside) widać SYN od 192.168.1.20, ale odpowiedź nie ma trasy powrotnej.
 3. **Włącz NAT**: \`ip netns exec router iptables -t nat -A POSTROUTING -o wan0 -j MASQUERADE\`. \`curl\` działa.
-4. **Dwa capture’y jednocześnie**: \`ip netns exec router tcpdump -ni lan0 -w lan.pcap tcp port 80\` i \`… -ni wan0 -w wan.pcap tcp port 80\`, potem \`curl\` raz. W Wiresharku: po stronie LAN \`192.168.1.20:<port> → 203.0.113.10:80\`, po stronie WAN \`203.0.113.5:<port> → 203.0.113.10:80\`. Porównaj: adres źródłowy zmieniony, port zwykle zachowany, **suma kontrolna IP i TCP inna** (przeliczona), TTL mniejszy o 1, numery sekwencyjne bez zmian.
+4. **Dwa capture’y jednocześnie**: \`ip netns exec router tcpdump -ni lan0 -w lan.pcap tcp port 80\` i \`… -ni wan0 -w wan.pcap tcp port 80\`, potem \`curl\` raz. W Wiresharku: po stronie LAN \`192.168.1.20:<port> → 203.0.113.10:80\`, po stronie WAN \`203.0.113.5:<port> → 203.0.113.10:80\`. Porównaj: adres źródłowy zmieniony, port zwykle zachowany, **suma kontrolna IP i TCP inna** (przeliczona; dopisek „incorrect” przy pakietach z veth to skutek liczenia sumy dopiero w karcie, a nie błąd), TTL mniejszy o 1, numery sekwencyjne bez zmian.
 5. **conntrack**: w trakcie (np. \`curl --limit-rate 1k\` dużego pliku lub zaraz po) — \`ip netns exec router conntrack -L -p tcp\`:
    \`tcp 6 118 TIME_WAIT src=192.168.1.20 dst=203.0.113.10 sport=45678 dport=80 src=203.0.113.10 dst=203.0.113.5 sport=80 dport=45678 [ASSURED]\` — pierwsza krotka to **kierunek oryginalny**, druga — **oczekiwana odpowiedź** (po translacji). Liczba 118 to sekundy do wygaśnięcia.
 6. **Port forwarding**: \`ip netns exec inside python3 -m http.server 8080 &\` i na routerze \`iptables -t nat -A PREROUTING -i wan0 -p tcp --dport 8443 -j DNAT --to-destination 192.168.1.20:8080\`; z outside \`curl http://203.0.113.5:8443/\` działa; \`conntrack -L\` pokazuje translację docelową.
-7. **Sprzątanie**: \`ip netns del inside router outside\` (kolejno). **Notatka**: tabela „pole nagłówka — przed NAT — za NAT” dla jednego pakietu SYN.` },
+7. **Sprzątanie**: \`for n in inside router outside; do ip netns del $n; done\`. **Notatka**: tabela „pole nagłówka — przed NAT — za NAT” dla jednego pakietu SYN.` },
 
   { type: 'NOTE', heading: 'Wyczerpanie portów SNAT: przyczyna i lekarstwo po stronie aplikacji', ...img('ns03-09-exhaustion.svg', 'Wykres zajętych portów SNAT w funkcji tempa nowych połączeń do jednego celu przy czasie trzymania 60 s: limit 55 000 połączeń na adres AWS NAT Gateway osiągany przy około 917 połączeniach na sekundę, dwa adresy dają 110 000. Rozwiązanie: pule połączeń i keep-alive.'),
     body:
@@ -183,7 +183,7 @@ iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 # publiczna usługa HTTPS przez reverse proxy w DMZ
 iptables -t nat -A PREROUTING -i wan0 -p tcp --dport 443 -j DNAT --to-destination 10.10.0.10:443
 iptables -A FORWARD -i wan0 -o dmz0 -p tcp -d 10.10.0.10 --dport 443 -m conntrack --ctstate NEW -j ACCEPT
-# panel partnera: tylko z jego adresów, z logowaniem
+# panel partnera (DNAT dla portu 8443 jak wyżej): tylko z jego adresów, z logowaniem
 iptables -A FORWARD -i wan0 -p tcp -d 10.10.0.20 --dport 8443 -s 198.51.100.0/24 -m conntrack --ctstate NEW -j LOG --log-prefix "DNAT-partner "
 iptables -A FORWARD -i wan0 -p tcp -d 10.10.0.20 --dport 8443 -s 198.51.100.0/24 -m conntrack --ctstate NEW -j ACCEPT
 # bazy, RDP, SSH: wyłącznie przez VPN (WireGuard) lub bastion z MFA; UPnP wyłączony

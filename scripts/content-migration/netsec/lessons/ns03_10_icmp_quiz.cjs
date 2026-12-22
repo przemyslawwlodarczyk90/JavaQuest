@@ -19,8 +19,8 @@ module.exports = function buildQuiz() {
   for (const ttl of [63, 57, 52, 127, 119, 113, 254, 247, 60, 125]) {
     const start = ttl <= 64 ? 64 : ttl <= 128 ? 128 : 255;
     const sys = start === 64 ? 'Linux/macOS (start 64)' : start === 128 ? 'Windows (start 128)' : 'urządzenie sieciowe (start 255)';
-    add(`Odpowiedź ping ma ttl=${ttl}. Jaki system i ile skoków (typowa heurystyka)?`, `${sys}, ${start - ttl} skoków`,
-      ['Linux/macOS (start 64)', 'Windows (start 128)', 'urządzenie sieciowe (start 255)'].filter((s) => s !== sys).map((s) => { const st = Number(s.match(/start (\d+)/)[1]); return `${s}, ${Math.abs(st - ttl)} skoków`; }).concat([`${sys}, ${ttl} skoków`]),
+    add(`Odpowiedź ping ma ttl=${ttl}. Jaki system i ile skoków (typowa heurystyka)?`, `${sys}, skoków: ${start - ttl}`,
+      ['Linux/macOS (start 64)', 'Windows (start 128)', 'urządzenie sieciowe (start 255)'].filter((s) => s !== sys).map((s) => { const st = Number(s.match(/start (\d+)/)[1]); return `${s}, skoków: ${Math.abs(st - ttl)}`; }).concat([`${sys}, skoków: ${ttl}`]),
       `Najbliższa wartość startowa powyżej ${ttl}: ${start}.`);
   }
 

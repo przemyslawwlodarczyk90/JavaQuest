@@ -174,7 +174,7 @@ nft add rule inet filter input  ip6 nexthdr icmpv6 drop          # IPv6 przestaj
 nft add rule inet filter output ip protocol icmp drop            # nikt nie dostanie „fragmentation needed” od nas
 
 // Java: health check zależności
-boolean dbUp = InetAddress.getByName("db.internal").isReachable(1000);   // bez CAP_NET_RAW: TCP/7 → zwykle false
+boolean dbUp = InetAddress.getByName("db.internal").isReachable(1000);   // bez CAP_NET_RAW: TCP/7 → przy zaporze DROP false
 // alarm „baza leży”, choć PostgreSQL na 5432 działa` },
 
   { type: 'CODE_RIGHT', heading: 'Dobrze: ICMP z głową i health check na usługę', body:

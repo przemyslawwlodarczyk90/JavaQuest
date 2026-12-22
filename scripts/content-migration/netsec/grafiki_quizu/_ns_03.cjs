@@ -345,4 +345,121 @@ module.exports = {
       steps: [{ who: 0, text: 'TTL 4: do B', tone: 'net' }, { who: 1, text: 'TTL 3: do A', tone: 'host' }, { who: 0, text: 'TTL 2: do B', tone: 'net' }, { who: 1, text: 'TTL 1: odrzuca', tone: 'no' }],
       note: 'traceroute: A, B, A, B… Popraw trasę na jednym z routerów.' }] },
   ],
+  '09': [
+    { plik: 'zajetosc', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 43, 44, 86], svg: ['przeplyw', {
+      title: 'Ile portów zajmie ruch do jednego celu?',
+      alt: 'Zajęte porty to liczba nowych połączeń na sekundę razy czas trzymania, a wynik dzielony przez 55 000 daje liczbę adresów.',
+      steps: [{ code: '2000 / s', lines: ['nowe połączenia', 'do jednego celu'], tone: 'net' }, { code: '× 60 s', lines: ['tak długo port', 'jest zajęty'], tone: 'host' }, { code: '= 120 000', lines: ['portów zajętych', 'jednocześnie'], tone: 'no' }, { code: '/ 55 000', lines: ['2,18, czyli', '3 adresy AWS'], tone: 'ok' }],
+      note: 'Liczbę adresów zawsze zaokrąglaj w górę.' }] },
+    { plik: 'ten-sam-port', pytania: [17, 18, 19, 20, 21, 22, 23, 24, 42, 85, 94], svg: ['warstwy', {
+      title: 'Kiedy port można użyć drugi raz?',
+      alt: 'Port na routerze można powtórzyć, jeśli różni się protokół, adres celu albo port celu.',
+      rows: [{ name: 'TCP → .7:443', desc: 'pierwsze połączenie', tag: '40000', tone: 'net' }, { name: 'TCP → .7:443', desc: 'ten sam cel: kolizja', tag: '40001', tone: 'no' }, { name: 'TCP → .8:443', desc: 'inny adres celu', tag: '40000', tone: 'ok' }, { name: 'TCP → .7:80', desc: 'inny port celu', tag: '40000', tone: 'ok' }, { name: 'UDP → .7:443', desc: 'inny protokół', tag: '40000', tone: 'ok' }],
+      note: 'Do jednego celu: tyle połączeń, ile portów.' }] },
+    { plik: 'lancuchy', pytania: [25, 26, 27, 28, 29, 78, 79, 90, 91], svg: ['przeplyw', {
+      title: 'Gdzie Linux zmienia adresy?',
+      alt: 'Cel zmienia się przed wyborem trasy, a nadawca po nim, więc FORWARD widzi już port po zmianie celu.',
+      steps: [{ code: 'PREROUTING', lines: ['DNAT: nowy cel', '8443 → 443'], tone: 'net' }, { code: 'trasa', lines: ['potrzebne', 'ip_forward=1'], tone: 'brak' }, { code: 'FORWARD', lines: ['firewall widzi', 'port 443'], tone: 'host' }, { code: 'POSTROUTING', lines: ['SNAT: nowy', 'nadawca'], tone: 'ok' }],
+      note: 'DNAT bez zgody w FORWARD nie zadziała.' }] },
+    { plik: 'conntrack', pytania: [35, 36, 37, 38, 39, 73, 74, 84, 95, 96], svg: ['warstwy', {
+      title: 'Jak czytać wpis conntrack?',
+      alt: 'Pierwsza krotka to pakiet klienta, a druga to odpowiedź, jakiej router się spodziewa.',
+      rows: [{ name: 'tcp 6 118', desc: 'protokół nr 6, wpis zniknie za 118 s', tag: 'czas', tone: 'brak' }, { name: 'src=192.168.1.20 …', desc: 'co wysłał klient', tag: 'przed NAT', tone: 'net' }, { name: '… dst=203.0.113.5', desc: 'dokąd wróci odpowiedź', tag: 'po NAT', tone: 'ok' }, { name: '[ASSURED]', desc: 'ruch w obie strony, usuwany na końcu', tag: 'rozmowa', tone: 'host' }, { name: 'table full', desc: 'nowe połączenia giną, stare działają', tag: 'za mało miejsca', tone: 'no' }],
+      note: 'Reguła działa na pierwszy pakiet, resztę prowadzi ten wpis.' }] },
+    { plik: 'pola', pytania: [40, 41, 81], svg: ['warstwy', {
+      title: 'Co NAT zmienia w pakiecie?',
+      alt: 'SNAT zmienia nadawcę i sumy kontrolne, a danych aplikacji nie dotyka, dlatego FTP i SIP potrzebują pomocy.',
+      rows: [{ name: 'adres nadawcy', desc: '192.168.1.20 → 203.0.113.5', tag: 'zmiana', tone: 'host' }, { name: 'port nadawcy', desc: 'tylko gdy jest zajęty', tag: 'czasem', tone: 'brak' }, { name: 'sumy IP i TCP', desc: 'liczone od nowa, bo obejmują adresy', tag: 'zmiana', tone: 'host' }, { name: 'TTL', desc: 'o 1 mniej, jak w każdym routerze', tag: 'zmiana', tone: 'host' }, { name: 'numery TCP i dane', desc: 'także adres wpisany w treści', tag: 'bez zmian', tone: 'ok' }],
+      note: 'Z tego powodu FTP aktywny wysyła prywatny adres.' }] },
+    { plik: 'cisco', pytania: [31, 32, 33, 34, 99, 30, 72], svg: ['warstwy', {
+      title: 'Nazwy adresów w Cisco',
+      alt: 'Pierwsze słowo mówi, czyj jest adres, a drugie, z której strony patrzymy.',
+      rows: [{ name: 'inside local', desc: 'nasz komputer od środka', tag: '192.168.1.20', tone: 'net' }, { name: 'inside global', desc: 'nasz komputer z Internetu', tag: '203.0.113.5', tone: 'ok' }, { name: 'outside global', desc: 'obcy serwer w Internecie', tag: '198.51.100.7', tone: 'host' }, { name: 'static', desc: 'jeden adres dla jednego komputera', tag: '1:1', tone: 'brak' }, { name: 'overload', desc: 'wielu na jednym adresie, różne porty', tag: 'PAT', tone: 'vio' }],
+      note: 'show ip nat translations pokaże wszystkie pary.' }] },
+    { plik: 'pula', pytania: [45, 46, 47, 48], svg: ['warstwy', {
+      title: '500 żądań na sekundę do jednego API',
+      alt: 'Nowe połączenie na każde żądanie zajmuje dziesiątki tysięcy portów, a pula stałych połączeń tylko kilkadziesiąt.',
+      rows: [{ name: 'nowy klient co żądanie', desc: '500 / s × 120 s w TIME_WAIT', tag: '60 000 portów', tone: 'no' }, { name: 'jeden HttpClient, pula', desc: 'np. 50 stałych połączeń', tag: '50 portów', tone: 'ok' }, { name: 'endpoint w VPC', desc: 'ruch omija NAT', tag: '0 portów', tone: 'ok' }],
+      note: 'Port zajmuje połączenie, a nie żądanie.' }] },
+    { plik: 'hairpin', pytania: [49, 50, 51, 80], svg: ['osCzasu', {
+      title: 'Bez hairpin NAT odpowiedź przychodzi od obcego',
+      alt: 'Serwer odpowiada klientowi wprost z adresu prywatnego, a klient czeka na adres publiczny, więc odrzuca odpowiedź.',
+      actors: ['Klient LAN', 'Router', 'Serwer LAN'],
+      steps: [{ who: 0, text: 'do 203.0.113.5', tone: 'net' }, { who: 1, text: 'zmienia cel', tone: 'host' }, { who: 2, text: 'odpowiada wprost', tone: 'no' }, { who: 0, text: 'odrzuca', tone: 'no' }],
+      note: 'Najprościej: DNS w biurze podaje od razu adres prywatny.' }] },
+    { plik: 'kontenery', pytania: [54, 55, 56, 57, 58, 59, 60], svg: ['warstwy', {
+      title: 'NAT w Dockerze, Kubernetesie i AWS',
+      alt: 'Docker, Service i Elastic IP zmieniają adresy w pakietach, a kubectl port-forward jest zwykłym tunelem.',
+      rows: [{ name: 'docker run -p', desc: 'port hosta → port kontenera', tag: 'DNAT', tone: 'net' }, { name: 'kontener → Internet', desc: 'adres kontenera → adres hosta', tag: 'masquerade', tone: 'ok' }, { name: 'Service ClusterIP', desc: 'adres bez karty → adres poda', tag: 'DNAT', tone: 'net' }, { name: 'policy: Local', desc: 'pod widzi adres klienta', tag: 'bez SNAT', tone: 'ok' }, { name: 'Elastic IP', desc: 'jeden prywatny ↔ jeden publiczny', tag: '1:1', tone: 'vio' }, { name: 'kubectl port-forward', desc: 'tunel przez API, tylko do testów', tag: 'nie NAT', tone: 'brak' }],
+      note: 'Ruch do kontenerów filtruj w DOCKER-USER.' }] },
+    { plik: 'adres-klienta', pytania: [61, 62, 63, 93, 97], svg: ['przeplyw', {
+      title: 'Skąd aplikacja zna adres klienta?',
+      alt: 'Proxy otwiera nowe połączenie, więc adres klienta trzeba przekazać w nagłówku i ufać mu tylko od własnego proxy.',
+      steps: [{ code: 'klient', lines: ['203.0.113.7', 'pyta o stronę'], tone: 'net' }, { code: 'proxy', lines: ['kończy połączenie,', 'dopisuje nagłówek'], tone: 'host' }, { code: 'aplikacja', lines: ['w gnieździe:', 'adres proxy'], tone: 'brak' }, { code: 'nagłówek', lines: ['X-Forwarded-For:', '203.0.113.7'], tone: 'ok' }],
+      note: 'Nagłówek od obcych łatwo sfałszować, więc proxy go nadpisuje.' }] },
+    { plik: 'przebicie', pytania: [64, 65, 66, 67, 68, 69, 100], svg: ['warstwy', {
+      title: 'Jak połączyć się przez NAT?',
+      alt: 'Klient poznaje swój adres przez STUN i próbuje połączyć się wprost, a gdy NAT na to nie pozwala, ruch idzie przez TURN.',
+      rows: [{ name: 'STUN', desc: '„widzę Cię jako 203.0.113.5:40000”', tag: 'poznaj adres', tone: 'net' }, { name: 'NAT typu cone', desc: 'ten sam port dla każdego rozmówcy', tag: 'uda się', tone: 'ok' }, { name: 'NAT symetryczny', desc: 'inny port dla każdego rozmówcy', tag: 'trudne', tone: 'no' }, { name: 'TURN', desc: 'serwer przekazuje cały ruch', tag: 'zawsze działa', tone: 'host' }, { name: 'IPsec', desc: 'ESP w UDP 4500, start na UDP 500', tag: 'NAT-T', tone: 'vio' }],
+      note: 'Przy CGNAT NAT jest dwa razy: w domu i u operatora.' }] },
+    { plik: 'nie-firewall', pytania: [52, 53, 76, 82, 83, 98], svg: ['warstwy', {
+      title: 'NAT to nie firewall',
+      alt: 'NAT zatrzymuje obce połączenia tylko dlatego, że nie wie, komu je oddać, więc łatwo tę blokadę ominąć.',
+      rows: [{ name: 'obcy pakiet', desc: 'brak wpisu, nie wiadomo do kogo', tag: 'odrzucony', tone: 'ok' }, { name: 'przekierowanie portu', desc: 'RDP lub baza widoczna dla skanerów', tag: 'otwarte', tone: 'no' }, { name: 'UPnP', desc: 'program sam otwiera port', tag: 'otwarte', tone: 'no' }, { name: 'malware od środka', desc: 'połączenie wychodzące', tag: 'przechodzi', tone: 'no' }, { name: 'IPv6', desc: 'adresy globalne, bez NAT', tag: 'tylko firewall', tone: 'host' }],
+      note: 'Do bazy i RDP wpuszczaj przez VPN z MFA.' }] },
+    { plik: 'sledztwo', pytania: [70, 71, 87], svg: ['przeplyw', {
+      title: 'Kto stał za adresem publicznym?',
+      alt: 'Do wskazania komputera potrzebne są adres, port i dokładny czas, a brakujące ogniwo to log NAT.',
+      steps: [{ code: 'log serwera', lines: ['203.0.113.5', 'port 51000, 14:02'], tone: 'host' }, { code: 'log NAT', lines: ['14:02, port 51000', 'należał do…'], tone: 'net' }, { code: 'komputer', lines: ['192.168.1.20', 'to jeden laptop'], tone: 'ok' }],
+      note: 'Sam adres publiczny wskazuje całą firmę, a nie osobę.' }] },
+  ],
+  '10': [
+    { plik: 'typy', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 60, 61, 89, 97], svg: ['warstwy', {
+      title: 'Typ mówi co, a kod dlaczego',
+      alt: 'Typ 3 to nieudane dostarczenie, a jego kod wskazuje sieć, hosta, port, rozmiar albo zaporę.',
+      rows: [{ name: '8/0 i 0/0', desc: 'ping: pytanie i odpowiedź', tag: 'echo', tone: 'ok' }, { name: '3/0', desc: 'brak trasy do sieci', tag: 'routing', tone: 'host' }, { name: '3/1', desc: 'sieć jest, host milczy', tag: 'brak ARP', tone: 'host' }, { name: '3/3', desc: 'host działa, port UDP zamknięty', tag: 'usługa', tone: 'net' }, { name: '3/4', desc: 'pakiet za duży, nie wolno dzielić', tag: 'rozmiar', tone: 'no' }, { name: '3/13', desc: 'zabroniła zapora', tag: 'reguła', tone: 'vio' }, { name: '5/1', desc: 'użyj innej bramy', tag: 'podpowiedź', tone: 'brak' }, { name: '11/0 i 11/1', desc: 'TTL doszedł do 0 lub brak kawałka', tag: 'czas minął', tone: 'net' }],
+      note: 'W Wiresharku: icmp.type == 3 && icmp.code == 4.' }] },
+    { plik: 'typy-ipv6', pytania: [21, 22, 23, 24, 25, 26, 27, 28, 29, 45, 46, 64, 65, 99, 100], svg: ['warstwy', {
+      title: 'ICMPv6: do 127 błędy, od 128 informacje',
+      alt: 'ICMPv6 zastępuje też ARP i ogłasza bramę, dlatego jego blokada wyłącza IPv6.',
+      rows: [{ name: '1', desc: 'nie dostarczono', tag: 'błąd', tone: 'host' }, { name: '2', desc: 'pakiet za duży, zmniejszy go nadawca', tag: 'błąd', tone: 'no' }, { name: '3', desc: 'TTL (hop limit) doszedł do 0', tag: 'błąd', tone: 'host' }, { name: '128 i 129', desc: 'ping: pytanie i odpowiedź', tag: 'echo', tone: 'ok' }, { name: '133 i 134', desc: '„czy jest router?” i „ja nim jestem”', tag: 'brama', tone: 'vio' }, { name: '135 i 136', desc: '„kto ma ten adres?” i „ja, oto MAC”', tag: 'zamiast ARP', tone: 'net' }],
+      note: '133–136 przyjmuj tylko z hop limit 255, czyli od sąsiada.' }] },
+    { plik: 'ttl', pytania: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 84], svg: ['przeplyw', {
+      title: 'Ile routerów po drodze?',
+      alt: 'Od najbliższej wartości startowej 64, 128 lub 255 odejmij TTL z odpowiedzi, a otrzymasz liczbę routerów.',
+      steps: [{ code: 'ttl=119', lines: ['to zostało', 'z licznika'], tone: 'net' }, { code: 'start 128', lines: ['najbliższy z 64,', '128 i 255 w górę'], tone: 'host' }, { code: '128 − 119', lines: ['tyle routerów', 'odjęło po 1'], tone: 'brak' }, { code: '9 routerów', lines: ['pewnie Windows', '(tylko wskazówka)'], tone: 'ok' }],
+      note: 'To droga powrotna: od serwera do Ciebie.' }] },
+    { plik: 'mtr', pytania: [40, 41, 42, 43, 44, 52, 53, 54, 95, 96], svg: ['warstwy', {
+      title: 'mtr: zacznij od ostatniego wiersza',
+      alt: 'Problem jest prawdziwy tylko wtedy, gdy strata lub opóźnienie trwa od pewnego skoku aż do celu.',
+      rows: [{ name: '0 · 0 · 40% · 0 · 0%', desc: 'cel bez strat, router rzadko odpisuje', tag: 'w porządku', tone: 'ok' }, { name: '0 · 0 · 12 · 13 · 12%', desc: 'strata trwa do celu', tag: 'prawdziwa', tone: 'no' }, { name: '9 · 22 · 112 · 115 ms', desc: 'czas rośnie i zostaje: ocean', tag: 'odległość', tone: 'host' }, { name: '8 · 210 · 11 · 12 ms', desc: 'jeden router wolno odpisuje', tag: 'w porządku', tone: 'ok' }, { name: '2–410 ms od skoku 1', desc: 'kłopot zaczyna się w domu', tag: 'Wi-Fi', tone: 'vio' }],
+      note: 'Zbierz co najmniej 100 prób i zmierz z obu stron.' }] },
+    { plik: 'traceroute', pytania: [47, 48, 51, 58, 85, 86, 91, 92], svg: ['osCzasu', {
+      title: 'Jak działa traceroute?',
+      alt: 'Pakiety z TTL 1, 2 i 3 giną u kolejnych routerów, a każdy odsyła swój adres.',
+      actors: ['Router 1', 'Router 2', 'Cel'],
+      steps: [{ who: 0, text: 'TTL 1: kończy się', tone: 'net' }, { who: 1, text: 'TTL 2: kończy się', tone: 'host' }, { who: 2, text: 'TTL 3: doszedł', tone: 'ok' }],
+      note: 'Gwiazdka znaczy „nie odpisał”, a nie „nie przepuścił”.' }] },
+    { plik: 'narzedzia', pytania: [49, 50, 55, 56, 57, 59, 81, 82, 83, 93, 94, 98], svg: ['warstwy', {
+      title: 'Którym narzędziem sprawdzić?',
+      alt: 'Do usługi za zaporą najlepiej pasuje sonda TCP na jej własny port.',
+      rows: [{ name: 'ping', desc: 'host odpowiada, czas tam i z powrotem', tag: 'ICMP', tone: 'net' }, { name: 'tracert (Windows)', desc: 'droga; w Linuksie traceroute -I', tag: 'ICMP', tone: 'net' }, { name: 'traceroute (Linux)', desc: 'droga; porty od 33434', tag: 'UDP', tone: 'host' }, { name: 'traceroute -T -p 443', desc: 'droga przez zaporę do HTTPS', tag: 'TCP', tone: 'ok' }, { name: 'mtr / pathping', desc: 'droga i straty na każdym skoku', tag: 'pomiar ciągły', tone: 'vio' }, { name: 'blackbox exporter', desc: 'stały monitoring z alarmem', tag: 'Prometheus', tone: 'brak' }],
+      note: 'Do operatora wyślij mtr z obu stron i godzinę pomiaru.' }] },
+    { plik: 'za-duzy', pytania: [63, 66, 87, 88], svg: ['osCzasu', {
+      title: 'Czemu nie wolno blokować 3/4?',
+      alt: 'Bez komunikatu o za dużym pakiecie nadawca wysyła go wciąż w tym samym rozmiarze i połączenie wisi.',
+      actors: ['Serwer', 'Router VPN', 'Zapora'],
+      steps: [{ who: 0, text: 'pakiet 1500 B', tone: 'net' }, { who: 1, text: '3/4: max 1420', tone: 'host' }, { who: 2, text: 'odrzuca 3/4', tone: 'no' }, { who: 0, text: 'znowu 1500 B', tone: 'no' }],
+      note: 'Ping i początek połączenia działają, bo mają małe pakiety.' }] },
+    { plik: 'polityka', pytania: [67, 68, 69, 70, 71, 72, 73, 80, 90], svg: ['warstwy', {
+      title: 'Co przepuścić, a co zablokować?',
+      alt: 'Komunikaty o błędach przepuszczaj, ping ogranicz, a Redirect blokuj.',
+      rows: [{ name: '3, 11, Packet Too Big', desc: 'potrzebne do działania sieci', tag: 'przepuść', tone: 'ok' }, { name: 'Echo (ping)', desc: 'np. 10 na sekundę', tag: 'ogranicz', tone: 'host' }, { name: 'Redirect', desc: 'może przekierować ruch do napastnika', tag: 'blokuj', tone: 'no' }, { name: 'duże, zmienne Echo', desc: 'dane ukryte w pingu', tag: 'alarm', tone: 'vio' }, { name: 'Echo do wielu adresów', desc: 'ktoś szuka działających komputerów', tag: 'alarm', tone: 'vio' }],
+      note: 'W środku sieci REJECT jest lepszy niż DROP: błąd widać od razu.' }] },
+    { plik: 'java', pytania: [62, 74, 75, 76, 77, 78, 79], svg: ['warstwy', {
+      title: 'Co mówi wyjątek w Javie?',
+      alt: 'Szybka odmowa oznacza działający host z zamkniętym portem, a timeout oznacza ciszę po drugiej stronie.',
+      rows: [{ name: 'Connection refused', desc: 'przyszło RST: host działa, usługa nie', tag: 'od razu', tone: 'host' }, { name: 'SocketTimeoutException', desc: 'cisza: zapora DROP lub host wyłączony', tag: 'po limicie', tone: 'no' }, { name: 'NoRouteToHost…', desc: 'brak trasy albo host milczy', tag: 'sieć', tone: 'vio' }, { name: 'isReachable()', desc: 'bez praw próbuje TCP na port 7', tag: 'nie ufaj', tone: 'brak' }, { name: 'connect() na port 5432', desc: 'pyta o usługę, której używasz', tag: 'dobry test', tone: 'ok' }],
+      note: 'Load balancer może nie odpowiadać na ping, choć działa.' }] },
+  ],
 };
