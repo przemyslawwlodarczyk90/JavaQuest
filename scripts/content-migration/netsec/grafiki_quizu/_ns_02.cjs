@@ -511,4 +511,61 @@ module.exports = {
       steps: [{ code: 'sygnał', lines: ['iw dev, netsh', 'lepiej niż −67?'], tone: 'net' }, { code: 'ping brama', lines: ['skacze już tu?', 'winne Wi-Fi'], tone: 'no' }, { code: 'ping serwer', lines: ['skacze dopiero', 'tu? dalsza sieć'], tone: 'host' }, { code: 'aplikacja', lines: ['oba równe?', 'sprawdź serwer'], tone: 'ok' }],
       note: 'Porównaj też dane użytkowników: osobno Wi-Fi i osobno kabel.' }] },
   ],
+  '12': [
+    { plik: 'tryby-ap', pytania: [1, 2, 3, 4, 5, 33, 53], svg: ['warstwy', {
+      title: 'Pięć trybów punktu dostępowego',
+      alt: 'Local i FlexConnect obsługują klientów, monitor i sniffer tylko słuchają, a mesh łączy punkty radiem.',
+      rows: [{ name: 'local', desc: 'cały ruch tunelem do kontrolera', tag: 'klienci: tak', tone: 'net' }, { name: 'FlexConnect', desc: 'dane wychodzą na miejscu', tag: 'klienci: tak', tone: 'ok' }, { name: 'monitor', desc: 'szuka obcych punktów na wszystkich kanałach', tag: 'tylko słucha', tone: 'host' }, { name: 'sniffer', desc: 'jeden kanał, ramki idą do Wiresharka', tag: 'tylko słucha', tone: 'vio' }, { name: 'bridge/mesh', desc: 'łączy się z siecią radiem, bez kabla', tag: 'bez kabla', tone: 'brak' }],
+      note: '„Local” myli: to tryb, w którym ruch nie zostaje na miejscu.' }] },
+    { plik: 'droga-ruchu', pytania: [31, 32, 54, 60, 61, 98, 100], svg: ['przeplyw', {
+      title: 'Laptop w oddziale drukuje na drukarce obok',
+      alt: 'W trybie central switching wydruk jedzie z oddziału do centrali i wraca do drukarki stojącej obok laptopa.',
+      steps: [{ code: 'laptop', lines: ['oddział', 'Wi-Fi'], tone: 'net' }, { code: 'AP', lines: ['pakuje w tunel', '+ ok. 50–80 B'], tone: 'host' }, { code: 'kontroler', lines: ['centrala,', 'przez WAN'], tone: 'no' }, { code: 'drukarka', lines: ['znów oddział,', 'metr od laptopa'], tone: 'vio' }],
+      note: 'FlexConnect skraca to do: laptop, AP, drukarka. Działa też bez centrali.' }] },
+    { plik: 'beacony', pytania: [6, 7, 8, 9, 10, 11, 12, 35, 36, 81], svg: ['warstwy', {
+      title: '3 nazwy sieci × 3 punkty: ile czasu znika?',
+      alt: 'Dziewięć beaconów co 102,4 ms zajmuje 25 procent czasu przy 1 Mb/s, ale tylko 1,5 procent przy 24 Mb/s.',
+      rows: [{ name: 'Beacon przy 1 Mb/s', desc: '2800 bitów / 1 + 50', tag: '2850 µs', tone: 'no' }, { name: '9 × 9,77 na sekundę', desc: '9 beaconów co 102,4 ms', tag: '25% czasu', tone: 'no' }, { name: 'Beacon przy 24 Mb/s', desc: '2800 bitów / 24 + 50', tag: '167 µs', tone: 'ok' }, { name: '9 × 9,77 na sekundę', desc: 'ta sama liczba beaconów', tag: '1,5% czasu', tone: 'ok' }],
+      note: 'Nazwy × punkty × 9,77 × czas beaconu. Mało nazw, szybszy beacon.' }] },
+    { plik: 'poe', pytania: [13, 14, 15, 16, 17, 18, 19, 20, 21, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 92], svg: ['warstwy', {
+      title: 'Który standard PoE wystarczy?',
+      alt: 'Na porcie przełącznika 802.3af daje 15,4 W, 802.3at 30 W, a 802.3bt 60 lub 90 W; do urządzenia dociera mniej.',
+      rows: [{ name: '802.3af · PoE', desc: 'u urządzenia 12,95 W', tag: 'port 15,4 W', tone: 'net' }, { name: '802.3at · PoE+', desc: 'u urządzenia 25,5 W', tag: 'port 30 W', tone: 'ok' }, { name: '802.3bt typ 3', desc: 'u urządzenia 51 W', tag: 'port 60 W', tone: 'host' }, { name: '802.3bt typ 4', desc: 'u urządzenia ok. 71 W', tag: 'port 90 W', tone: 'vio' }],
+      note: 'Sprawdź też sumę: 24 AP × 25 W = 600 W musi się zmieścić w budżecie.' }] },
+    { plik: 'liczba-ap', pytania: [22, 23, 24, 25, 49, 50, 51, 52, 91, 96], svg: ['warstwy', {
+      title: 'Ile punktów dostępowych kupić?',
+      alt: 'Dla hali 3000 metrów i 400 urządzeń pokrycie daje 12 punktów, pojemność 14, więc wybierasz 14.',
+      rows: [{ name: 'Pokrycie', desc: '3000 m² / 250 m²', tag: '12', tone: 'net' }, { name: 'Pojemność', desc: '400 urządzeń / 30, w górę', tag: '14', tone: 'host' }, { name: 'Projekt', desc: 'większa z dwóch liczb', tag: '14', tone: 'ok' }],
+      note: 'W sali konferencyjnej wygrywa pojemność, w pustym magazynie pokrycie.' }] },
+    { plik: 'podsieci', pytania: [74, 75, 76, 77, 78, 79, 80], svg: ['warstwy', {
+      title: 'Jaka maska dla tylu klientów?',
+      alt: 'Każda maska krótsza o jeden podwaja liczbę adresów: /24 mieści 254 hosty, /23 510, /22 1022, /21 2046, /20 4094.',
+      rows: [{ name: '/26', desc: '2 do potęgi 6, minus 2', tag: '62', tone: 'brak' }, { name: '/24', desc: '2 do potęgi 8, minus 2', tag: '254', tone: 'net' }, { name: '/23', desc: 'dwa razy więcej niż /24', tag: '510', tone: 'net' }, { name: '/22', desc: '2 do potęgi 10, minus 2', tag: '1022', tone: 'host' }, { name: '/21', desc: 'dwa razy więcej niż /22', tag: '2046', tone: 'host' }, { name: '/20', desc: '2 do potęgi 12, minus 2', tag: '4094', tone: 'ok' }, { name: '/19', desc: 'dwa razy więcej niż /20', tag: '8190', tone: 'ok' }],
+      note: 'Wybierz pierwszą liczbę nie mniejszą niż liczba klientów.' }] },
+    { plik: 'start-ap', pytania: [26, 27, 28, 29, 30, 82, 83, 99], svg: ['osCzasu', {
+      title: 'Nowy AP szuka kontrolera',
+      alt: 'AP dostaje adres i opcję 43 z DHCP, łączy się z kontrolerem na porcie 5246, pobiera ustawienia i dopiero wtedy nadaje sieć.',
+      actors: ['AP', 'DHCP', 'Kontroler'], steps: [{ who: 0, text: 'DISCOVER', tone: 'net' }, { who: 1, text: 'IP + opcja 43', tone: 'host' }, { who: 0, text: 'UDP 5246', tone: 'net' }, { who: 2, text: 'ustawienia', tone: 'vio' }, { who: 0, text: 'nadaje SSID', tone: 'ok' }],
+      note: 'Utknął? Sprawdź opcję 43 lub DNS i zaporę. Dane klientów idą przez UDP 5247.' }] },
+    { plik: 'rola', pytania: [37, 44, 55, 56, 58, 62, 63, 84, 93], svg: ['przeplyw', {
+      title: 'Jedna nazwa sieci, różne VLAN-y',
+      alt: 'Laptop pokazuje certyfikat, serwer RADIUS rozpoznaje osobę i odsyła numer VLAN-u, który musi być też na kablu do AP.',
+      steps: [{ code: 'laptop', lines: ['SSID CORP', '+ certyfikat'], tone: 'net' }, { code: 'RADIUS', lines: ['UDP 1812:', 'to księgowa'], tone: 'vio' }, { code: 'odpowiedź', lines: ['VLAN 10 w polu', '…Group-ID'], tone: 'host' }, { code: 'trunk do AP', lines: ['musi mieć', 'VLAN 10'], tone: 'ok' }],
+      note: 'Brak VLAN-u na trunku: jest Wi-Fi, a nie ma adresu IP.' }] },
+    { plik: 'roaming', pytania: [38, 39, 40, 41, 57, 90, 97], svg: ['warstwy', {
+      title: 'Co pomaga przy przejściu między AP?',
+      alt: '802.11k daje listę punktów, v podpowiada przejście, r skraca logowanie, a tunel między kontrolerami zachowuje adres IP.',
+      rows: [{ name: '802.11k', desc: 'lista sąsiednich punktów', tag: 'dokąd?', tone: 'net' }, { name: '802.11v', desc: 'sieć proponuje lepszy punkt', tag: 'przejdź', tone: 'host' }, { name: '802.11r', desc: 'klucze gotowe przed przejściem', tag: 'szybko', tone: 'ok' }, { name: 'Inna podsieć', desc: 'tunel do pierwszego kontrolera', tag: 'ten sam IP', tone: 'vio' }],
+      note: 'Stary skaner nie łączy się z siecią? Sprawdź, czy nie przeszkadza mu 802.11r.' }] },
+    { plik: 'obcy-ap', pytania: [45, 46, 47, 48, 86, 89], svg: ['warstwy', {
+      title: 'Obcy punkt dostępowy: jak groźny?',
+      alt: 'Obca nazwa i brak śladu w sieci to sąsiad, firmowa nazwa z obcym BSSID to evil twin, a MAC widoczny na przełączniku to rogue AP.',
+      rows: [{ name: 'Sąsiad', desc: 'obca nazwa, brak na przełącznikach', tag: 'zignoruj', tone: 'ok' }, { name: 'Evil twin', desc: 'firmowa nazwa, nieznany BSSID', tag: 'alarm', tone: 'no' }, { name: 'Rogue AP', desc: 'jego MAC widać na porcie firmy', tag: 'znajdź port', tone: 'no' }, { name: 'Przejęty kontroler', desc: 'rządzi wszystkimi punktami', tag: 'najgorsze', tone: 'vio' }],
+      note: 'Panel kontrolera tylko z sieci zarządzania i z logowaniem dwuetapowym.' }] },
+    { plik: 'goscie', pytania: [42, 43, 59, 94], svg: ['przeplyw', {
+      title: 'Droga gościa do Internetu',
+      alt: 'Ruch gościa jest szyfrowany w radiu, oddzielony od innych gości i idzie tunelem do strefy DMZ, z pominięciem sieci firmy.',
+      steps: [{ code: 'OWE', lines: ['szyfruje radio', 'bez hasła'], tone: 'net' }, { code: 'izolacja', lines: ['nie widzi', 'innych gości'], tone: 'host' }, { code: 'tunel', lines: ['omija sieć', 'firmy'], tone: 'vio' }, { code: 'DMZ', lines: ['tu wychodzi', 'do Internetu'], tone: 'ok' }],
+      note: 'Kontroler w DMZ to guest anchor, czyli kotwica dla gości.' }] },
+  ],
 };

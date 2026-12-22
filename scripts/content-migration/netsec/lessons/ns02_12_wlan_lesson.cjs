@@ -80,8 +80,13 @@ wlan CORP 1 CORP
  security ft                                  ! 802.11r
  no shutdown
 wlan GUEST 2 GUEST
- no security wpa
- security owe                                 ! Enhanced Open (szyfrowanie bez hasła)
+ no security ft
+ no security wpa akm dot1x
+ no security wpa wpa2
+ security wpa wpa2 ciphers aes
+ security wpa wpa3
+ security wpa akm owe                         ! Enhanced Open (szyfrowanie bez hasła)
+ peer-blocking drop                           ! izolacja klientów
  security pmf mandatory
  no shutdown
 !
@@ -92,7 +97,6 @@ wireless profile policy PP-CORP
  no shutdown
 wireless profile policy PP-GUEST
  vlan 60
- peer-blocking drop                           ! izolacja klientów
  service-policy input  GUEST-10M              ! limit przepustowości
  no shutdown
 !
@@ -267,7 +271,7 @@ ex('Przygotuj listę kontrolną odbioru wdrożenia sieci Wi-Fi z kontrolerem (mi
 const more2 = [
   ['Wyjaśnij, jak dobrać wielkość podsieci dla SSID GUEST w hali targowej na 2000 odwiedzających, z dzierżawą 1 h i rotacją gości co 2 h.', 'Jednoczesne urządzenia × zapas; urządzenia na osobę.', 'Zakładając ~1,5 urządzenia na osobę i do 2000 osób jednocześnie: ok. 3000 dzierżaw; przy dzierżawie 1 h adresy zwalniają się szybko, ale potrzebny zapas ~20–30% → ok. 4000 adresów → podsieć /20 (4094 hosty). Mniejsza podsieć (/22) wyczerpie się w godzinach szczytu. Dodatkowo: wiele AP o niskiej mocy (pojemność), izolacja klientów, limit przepustowości per klient.'],
   ['Policz, ile mocy PoE potrzeba dla 36 AP Wi-Fi 7 (po 38 W) i jaki standard PoE jest wymagany. Jak rozłożysz je na przełączniki z budżetem 740 W?', 'Moc > 30 W → 802.3bt.', 'Potrzeba 36 × 38 = 1368 W. AP > 30 W wymagają 802.3bt (typ 3, 60 W na porcie). Przełącznik 740 W zasili maks. 19 takich AP (19 × 38 = 722 W) — potrzebne co najmniej 2 przełączniki (np. 18 + 18 AP = 684 W każdy, z zapasem ~56 W) lub zasilacze o większym budżecie. Bez tego AP uruchomią się w trybie ograniczonym (mniej strumieni/radio wyłączone).'],
-  ['Opisz, jak przetestować roaming w nowo wdrożonej sieci, zanim użytkownicy aplikacji magazynowej zaczną pracę.', 'Ciągły ruch + przejście przez obszar; pomiar przerwy.', 'Na urządzeniu docelowym (lub laptopie) uruchom ciągły ruch: ping -i 0.2 do serwera aplikacji i/lub połączenie WebSocket/VoIP. Przejdź trasę pracownika przez halę, rejestrując zmiany BSSID (iw dev wlan0 link w pętli / logi kontrolera). Policz utracone pakiety w momentach przejścia (×0,2 s = przerwa): cel < 100 ms przy 802.11r, sekundy bez FT. Sprawdź, czy adres IP się nie zmienia (jeden VLAN w obszarze). Zapisz miejsca, gdzie klient trzyma się dalekiego AP (sticky) — korekta mocy/802.11k/v.'],
+  ['Opisz, jak przetestować roaming w nowo wdrożonej sieci, zanim użytkownicy aplikacji magazynowej zaczną pracę.', 'Ciągły ruch + przejście przez obszar; pomiar przerwy.', 'Na urządzeniu docelowym (lub laptopie) uruchom ciągły ruch: sudo ping -i 0.02 (co 20 ms, inaczej nie zmierzysz przerwy krótszej niż 100 ms) do serwera aplikacji i/lub połączenie WebSocket/VoIP. Przejdź trasę pracownika przez halę, rejestrując zmiany BSSID (iw dev wlan0 link w pętli / logi kontrolera). Policz utracone pakiety w momentach przejścia (×0,02 s = przerwa): cel < 100 ms przy 802.11r, sekundy bez FT. Sprawdź, czy adres IP się nie zmienia (jeden VLAN w obszarze). Zapisz miejsca, gdzie klient trzyma się dalekiego AP (sticky) — korekta mocy/802.11k/v.'],
   ['Kontroler wymusza 802.1X z PEAP, a część laptopów łączy się bez pytania o certyfikat serwera RADIUS. Jakie ryzyko i jak to naprawić centralnie?', 'Profil Wi-Fi z GPO/MDM.', 'Ryzyko: evil twin z tym samym SSID i własnym RADIUS przechwyci poświadczenia MSCHAPv2 (lekcja 11). Naprawa: rozesłać profil Wi-Fi przez GPO (Windows) lub MDM (Intune, Jamf) z zaufanym CA, wymaganą nazwą serwera RADIUS i zakazem pytania użytkownika o nowe certyfikaty; docelowo EAP-TLS z certyfikatami urządzeń (bez haseł). Weryfikacja: test z podstawionym AP w labie.'],
   ['Wyjaśnij, jakie informacje o lokalizacji użytkowników zbiera kontroler/chmura Wi-Fi i jakie obowiązki wynikają z RODO.', 'MAC, AP, czas, RSSI → lokalizacja.', 'Kontroler/chmura zapisuje MAC urządzeń, nazwy użytkowników (802.1X), AP i czas asocjacji, siłę sygnału — można z tego odtworzyć lokalizację i przemieszczanie się osób (dane osobowe). Obowiązki: podstawa prawna i informacja dla pracowników/gości, minimalizacja i retencja (np. 30–90 dni), umowa powierzenia z dostawcą chmury, kontrola dostępu do analityki lokalizacji, pseudonimizacja tam, gdzie możliwa.'],
 ];
