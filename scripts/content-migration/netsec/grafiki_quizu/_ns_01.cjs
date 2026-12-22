@@ -49,4 +49,56 @@ module.exports = {
       marks: [{ part: 1, at: 0.28, label: '172.20.5.1', tone: 'ok' }, { part: 2, at: 0.05, label: '172.32.0.5', tone: 'no' }, { part: 2, at: 0.55, label: '172.40.5.1', tone: 'no' }],
       note: 'Szerokość pól nie jest w skali. Sam początek „172.” niczego nie rozstrzyga.' }] },
   ],
+  '02': [
+    { plik: 'gdzie-awaria', pytania: [1, 2, 3, 93, 94], svg: ['przeplyw', {
+      title: 'Ping bramy działa, Internet nie: gdzie szukać?',
+      alt: 'Odpowiedź bramy potwierdza laptop, Wi-Fi lub kabel i bramę, więc usterki trzeba szukać dopiero za bramą.',
+      steps: [{ code: 'Laptop', lines: ['karta i adres', 'DZIAŁA'], tone: 'ok' }, { code: 'Wi-Fi / switch', lines: ['sieć lokalna', 'DZIAŁA'], tone: 'ok' }, { code: 'Brama', lines: ['odpowiada na ping', 'DZIAŁA'], tone: 'ok' },
+        { code: 'Operator', lines: ['łącze i trasa', 'SPRAWDŹ'], tone: 'host' }, { code: 'Internet', lines: ['adres, potem DNS', 'BRAK'], tone: 'no' }],
+      note: 'Ostatni sprawny punkt to brama. Tego, co jest przed nią, nie wymieniaj.' }] },
+    { plik: 'sasiad-czy-brama', pytania: [7, 8, 9, 67, 83, 84], svg: ['warstwy', {
+      title: 'Laptop 192.168.1.23: wprost czy przez bramę?',
+      alt: 'O tym, czy cel jest sąsiadem, decyduje maska: 192.168.2.40 jest obcy przy /24, ale jest sąsiadem przy /22; brama spoza sieci jest błędem.',
+      rows: [{ name: 'maska /24', desc: 'cel 192.168.1.40; sąsiedzi: 192.168.1.1–254', tag: 'wprost', tone: 'ok' }, { name: 'maska /24', desc: 'cel 192.168.2.40 jest poza zakresem', tag: 'przez bramę', tone: 'net' },
+        { name: 'maska /22', desc: 'cel 192.168.2.40; zakres 192.168.0.0–192.168.3.255', tag: 'wprost', tone: 'ok' }, { name: 'maska /24', desc: 'brama 192.168.2.1 jest poza siecią laptopa', tag: 'błąd', tone: 'no' }],
+      note: 'Podobny adres to za mało. Rozstrzyga maska.' }] },
+    { plik: 'nauka-switcha', pytania: [10, 11, 12, 69, 70, 71], svg: ['przeplyw', {
+      title: 'Switch uczy się z adresu nadawcy',
+      alt: 'Pierwsza ramka idzie na trzy porty, bo switch nie zna odbiorcy; po odpowiedzi drukarki kolejna ramka idzie już tylko na jeden port.',
+      steps: [{ code: '1. Laptop pyta', lines: ['wchodzi portem 1', 'wychodzi: 2, 3, 4', 'zapis: laptop = 1'], tone: 'host' }, { code: '2. Drukarka odpowiada', lines: ['wchodzi portem 2', 'wychodzi: 1', 'zapis: drukarka = 2'], tone: 'ok' },
+        { code: '3. Laptop drukuje', lines: ['wchodzi portem 1', 'wychodzi: 2', 'oba adresy znane'], tone: 'ok' }],
+      note: 'Rozesłanie na wszystkie pozostałe porty zdarza się tylko przy nieznanym odbiorcy i przy ramce do wszystkich.' }] },
+    { plik: 'mac-na-odcinku', pytania: [13, 14, 15, 72, 73, 85], svg: ['warstwy', {
+      title: 'Jeden pakiet do sklepu, dwa odcinki',
+      alt: 'Za routerem IP celu zostaje bez zmian, oba adresy MAC są nowe, a TTL spada z 64 na 63.',
+      rows: [{ name: 'IP celu', desc: 'przed: 203.0.113.10 · za routerem: 203.0.113.10', tag: 'bez zmian', tone: 'ok' }, { name: 'MAC celu', desc: 'przed: domowy router · za routerem: router operatora', tag: 'nowy', tone: 'host' },
+        { name: 'MAC nadawcy', desc: 'przed: laptop · za routerem: domowy router', tag: 'nowy', tone: 'host' }, { name: 'TTL', desc: 'przed: 64 · za routerem: 63', tag: 'o 1 mniej', tone: 'vio' }],
+      note: 'IP mówi, dokąd w ogóle. MAC mówi, kto jest następny.' }] },
+    { plik: 'loopback-kontenera', pytania: [16, 17, 18, 65, 89], svg: ['warstwy', {
+      title: '127.0.0.1 oznacza „ja sam”, także w kontenerze',
+      alt: 'Kontener pytający 127.0.0.1 trafia do siebie, a aplikacja słuchająca tylko na 127.0.0.1 nie przyjmie ruchu z mostu; pomagają nazwa usługi i nasłuch na 0.0.0.0.',
+      rows: [{ name: 'Kontener → 127.0.0.1', desc: 'pyta sam siebie, a nie komputer z bazą', tag: 'nie działa', tone: 'no' }, { name: 'Kontener → baza', desc: 'nazwa usługi w tej samej sieci Dockera', tag: 'działa', tone: 'ok' },
+        { name: 'Nasłuch 127.0.0.1', desc: 'ruch z komputera przychodzi na eth0 kontenera', tag: 'nie działa', tone: 'no' }, { name: 'Nasłuch 0.0.0.0', desc: 'wszystkie interfejsy kontenera, także eth0', tag: 'działa', tone: 'ok' }],
+      note: 'Pytaj zawsze: czyj to loopback?' }] },
+    { plik: 'publikacja-portu', pytania: [19, 20, 21, 76], svg: ['rozbior', {
+      title: 'Kto wejdzie na opublikowany port?',
+      alt: 'Pierwszy człon opcji -p to adres na komputerze: 127.0.0.1 ogranicza dostęp do tego komputera, a jego brak otwiera port na wszystkich interfejsach.',
+      parts: [{ code: '127.0.0.1', name: 'adres na komputerze', desc: 'brak = wszystkie interfejsy', tone: 'ok' }, { code: ':5432', name: 'port na komputerze', desc: 'tu łączy się programista', tone: 'net' }, { code: ':5432', name: 'port w kontenerze', desc: 'tu słucha baza', tone: 'vio' }],
+      note: '-p 5432:5432 zobaczy całe biuro. -p 127.0.0.1:5432:5432 tylko ten komputer.' }] },
+    { plik: 'aws-droga', pytania: [22, 23, 24, 26, 91, 92], svg: ['przeplyw', {
+      title: 'Serwer w AWS nie odpowiada: sprawdzaj w kolejności drogi',
+      alt: 'Adres i trasa doprowadzają pakiet, security group decyduje o wpuszczeniu, a dopiero potem odpowiada proces; cisza wskazuje regułę, a szybka odmowa brak procesu.',
+      steps: [{ code: 'Adres', lines: ['czy serwer ma', 'publiczny adres?'], tone: 'net' }, { code: 'Tablica tras', lines: ['dokąd wysłać', 'pakiet dalej?'], tone: 'net' }, { code: 'Security group', lines: ['czy wpuścić?', 'blokada: cisza'], tone: 'host' }, { code: 'Proces', lines: ['czy słucha?', 'brak: szybka odmowa'], tone: 'ok' }],
+      note: 'Trasa nie otwiera portu, a otwarty port nie daje trasy.' }] },
+    { plik: 'petla-ttl', pytania: [34, 35, 36, 74], svg: ['osCzasu', {
+      title: 'Pętla między routerami A i B kończy się dzięki TTL',
+      alt: 'Dwa routery odsyłają pakiet do siebie, TTL maleje przy każdym przejściu, a przy zerze router usuwa pakiet i wysyła Time Exceeded.',
+      actors: ['Router A', 'Router B'], steps: [{ who: 0, text: 'TTL 4 → 3', tone: 'net' }, { who: 1, text: 'TTL 3 → 2', tone: 'net' }, { who: 0, text: 'TTL 2 → 1', tone: 'host' }, { who: 1, text: 'TTL 1 → 0: STOP', tone: 'no' }],
+      note: 'Traceroute pokaże A, B, A, B. Większy TTL tylko wydłuży krążenie.' }] },
+    { plik: 'drugi-router', pytania: [40, 41, 42, 95, 96], svg: ['warstwy', {
+      title: 'Drugie pudełko w domu: router czy punkt dostępowy?',
+      alt: 'Drugie pudełko jako router tworzy osobną sieć i ukrywa drukarkę, a jako punkt dostępowy zostawia wszystkich w jednej sieci.',
+      rows: [{ name: 'Drukarka', desc: '192.168.1.40, sieć pierwszego pudełka', tag: 'gabinet', tone: 'net' }, { name: 'Tryb: router', desc: 'laptop 192.168.50.x, brama 192.168.50.1: inna sieć', tag: 'nie widzi', tone: 'no' }, { name: 'Tryb: punkt dost.', desc: 'laptop 192.168.1.x, brama 192.168.1.1: ta sama sieć', tag: 'widzi', tone: 'ok' }],
+      note: 'Internet działa w obu trybach, dlatego sam test strony niczego nie wykryje.' }] },
+  ],
 };
