@@ -24,7 +24,7 @@ module.exports = function buildQuiz() {
   // 3) Liczba hostow i prefiks dla H hostow (8 + 8)
   for (const n of [18, 21, 23, 24, 26, 28, 30, 31]) {
     const right = n === 31 ? '2 (RFC 3021, bez sieci i broadcastu)' : String(size(n) - 2);
-    add(`Ile adresów hostów daje prefiks /${n} (klasycznie)?`, right, [String(size(n)), String(size(n) - 1), String(size(n) / 2), String(size(n) - 5), String(size(n) * 2 - 2)].filter((x) => x !== right), `2^${32 - n}${n === 31 ? '' : ' − 2'}.`);
+    add(`Ile adresów hostów daje prefiks /${n} (klasycznie)?`, right, n === 31 ? ['1', '4', '0'] : n === 30 ? ['4', '3', '1'] : [String(size(n)), String(size(n) - 1), String(size(n) / 2), String(size(n) - 5), String(size(n) * 2 - 2)].filter((x) => x !== right), `2^${32 - n}${n === 31 ? '' : ' − 2'}.`);
   }
   for (const [h, r] of [[50, 2], [120, 2], [130, 2], [500, 2], [1000, 2], [11, 5], [12, 5], [250, 5]]) {
     const p = prefixForHosts(h, r);
@@ -46,7 +46,7 @@ module.exports = function buildQuiz() {
   // 5) Agregacja i nakladanie (8)
   for (const set of [['10.1.4.0/24', '10.1.5.0/24', '10.1.6.0/24', '10.1.7.0/24'], ['172.16.32.0/21', '172.16.40.0/21'], ['192.168.0.0/24', '192.168.1.0/24'], ['10.8.0.0/16', '10.9.0.0/16', '10.10.0.0/16', '10.11.0.0/16']]) {
     const s = summarize(set); const p = parse(s.cidr);
-    add(`Jaka jest najkrótsza wspólna trasa (agregat) dla: ${set.join(', ')}?`, s.cidr,
+    add(`Jaki najmniejszy wspólny blok (agregat) obejmie: ${set.join(', ')}?`, s.cidr,
       [`${p.network}/${p.prefix + 1}`, `${p.network}/${p.prefix - 1}`, `${parse(set[0]).network}/${parse(set[0]).prefix}`, `${p.network}/${p.prefix - 2}`], 'Najdłuższy wspólny prefiks wszystkich sieci.');
   }
   for (const [a, b] of [['172.17.0.0/16', '172.16.0.0/12'], ['10.244.0.0/16', '10.20.0.0/16'], ['192.168.1.0/24', '192.168.0.0/23'], ['10.20.96.0/22', '10.20.100.0/22']]) {
@@ -79,7 +79,7 @@ module.exports = function buildQuiz() {
     ['Dlaczego security group z 10.0.0.0/8 to zły pomysł?', 'Wpuszcza ruch z każdej sieci 10.x — innych VPC, VPN, biura', ['Bo /8 nie jest dozwolone', 'Bo blokuje cały ruch', 'Bo dotyczy tylko IPv6'], 'Najmniejsze uprawnienia.'],
     ['Czy po utworzeniu podsieci w AWS można zmienić jej CIDR?', 'Nie — trzeba utworzyć nową podsieć i przenieść zasoby', ['Tak, dowolnie', 'Tak, tylko zmniejszyć', 'Tak, przez restart VPC'], 'Planuj zapas.'],
     ['Co można dodać do VPC, gdy kończą się adresy?', 'Dodatkowy (secondary) blok CIDR', ['Drugą maskę do tej samej podsieci', 'Większy MTU', 'Nowy internet gateway'], 'Np. 100.64.0.0/16 dla podów.'],
-    ['Co się stanie, jeśli wpiszesz w AWS podsieć 10.20.8.0/20?', 'Zostanie odrzucona jako nieprawidłowy (niewyrównany) CIDR', ['Zostanie utworzona od 10.20.8.0', 'Zostanie zamieniona na /24', 'AWS doda brakujące adresy'], '/20 zaczyna się od 10.20.0.0 lub 10.20.16.0.'],
+    ['Co się stanie, jeśli wpiszesz w AWS podsieć 10.20.8.0/20?', 'AWS wyzeruje bity hosta i utworzy 10.20.0.0/20', ['Zostanie utworzona od 10.20.8.0', 'Zostanie zamieniona na /24', 'AWS doda brakujące adresy'], '/20 zaczyna się od 10.20.0.0 lub 10.20.16.0.'],
   ];
   for (const [q, a, w, e] of facts) add(q, a, w, e);
   if (quiz.length !== 100) throw new Error('quiz ' + quiz.length);

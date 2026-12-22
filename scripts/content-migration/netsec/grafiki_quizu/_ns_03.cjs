@@ -117,4 +117,78 @@ module.exports = {
       rows: [{ name: '10.0.5.17/32', desc: 'dokładnie jeden serwer', tag: '1', tone: 'ok' }, { name: '10.0.5.0/28', desc: 'podsieć aplikacji', tag: '16', tone: 'net' }, { name: '10.0.5.17/16', desc: 'cała sieć 10.0.x.x, mimo 5.17', tag: '65 536', tone: 'host' }, { name: '0.0.0.0/0', desc: 'cały Internet', tag: '4,3 mld', tone: 'no' }],
       note: 'Zbyt szerokie zakresy też się nakładają: VPN i Docker w 172.16.0.0/12.' }] },
   ],
+  '04': [
+    { plik: 'siec-broadcast', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24], svg: ['warstwy', {
+      title: 'Sieć i broadcast: gdzie leży adres?',
+      alt: 'Znajdujesz paczkę z adresem: jej początek to sieć, a ostatni adres przed następną paczką to broadcast.',
+      rows: [{ name: '10.99.99.99/12', desc: '2. liczba co 16: 96 ≤ 99 < 112', tag: '96 – 111', tone: 'net' }, { name: '10.20.37.200/19', desc: '3. liczba co 32: 32 ≤ 37 < 64', tag: '32 – 63', tone: 'host' }, { name: '172.16.45.130/21', desc: '3. liczba co 8: 40 ≤ 45 < 48', tag: '40 – 47', tone: 'host' }, { name: '192.168.1.190/26', desc: '4. liczba co 64: 128 ≤ 190 < 192', tag: '.128 – .191', tone: 'vio' }, { name: '192.168.5.5/30', desc: '4. liczba co 4: 4 ≤ 5 < 8', tag: '.4 – .7', tone: 'ok' }],
+      note: 'Zawsze schodź w dół do początku paczki. Nie zaokrąglaj w górę.' }] },
+    { plik: 'wildcard', pytania: [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 77, 78, 79], svg: ['warstwy', {
+      title: 'Maska i jej odwrotność',
+      alt: 'Wildcard powstaje przez odjęcie każdej liczby maski od 255.',
+      rows: [{ name: '/17', desc: '255.255.128.0', tag: '0.0.127.255', tone: 'net' }, { name: '/19', desc: '255.255.224.0', tag: '0.0.31.255', tone: 'net' }, { name: '/22', desc: '255.255.252.0', tag: '0.0.3.255', tone: 'host' }, { name: '/26', desc: '255.255.255.192', tag: '0.0.0.63', tone: 'vio' }, { name: '/29', desc: '255.255.255.248', tag: '0.0.0.7', tone: 'vio' }],
+      note: 'Wildcard: 0 znaczy „musi się zgadzać”, 1 „wszystko jedno”.' }] },
+    { plik: 'rozmiar', pytania: [41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 84, 86, 93, 95], svg: ['warstwy', {
+      title: 'Najmniejsza podsieć, która wystarczy',
+      alt: 'Zwykle odejmujesz dwa adresy, a w AWS pięć, dlatego przy 12 hostach potrzebna jest już sieć /27.',
+      rows: [{ name: '/31 · 2 adresy', desc: 'łącze dwóch routerów: 2', tag: 'AWS: nie', tone: 'brak' }, { name: '/28 · 16 adresów', desc: 'zwykle 14 miejsc', tag: 'AWS: 11', tone: 'no' }, { name: '/27 · 32 adresy', desc: 'zwykle 30 miejsc', tag: 'AWS: 27', tone: 'host' }, { name: '/26 · 64 adresy', desc: 'zwykle 62 miejsca', tag: 'AWS: 59', tone: 'host' }, { name: '/24 · 256 adresów', desc: 'zwykle 254 miejsca', tag: 'AWS: 251', tone: 'net' }, { name: '/19 · 8192 adresy', desc: 'zwykle 8190 miejsc, zapas na pody', tag: 'AWS: 8187', tone: 'ok' }],
+      note: 'AWS zajmuje pierwsze cztery adresy i ostatni.' }] },
+    { plik: 'numer-podsieci', pytania: [57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 90], svg: ['przeplyw', {
+      title: 'Podsieć numer 5 w 10.20.0.0/16 po /19',
+      alt: 'Różnica prefiksów mówi, ile jest podsieci, a numer pomnożony przez rozmiar paczki daje początek podsieci.',
+      steps: [{ code: '19 − 16 = 3', lines: ['2 × 2 × 2 =', '8 podsieci'], tone: 'net' }, { code: '256 : 8 = 32', lines: ['paczki co 32', 'w 3. liczbie'], tone: 'host' }, { code: '5 × 32 = 160', lines: ['numery liczysz', 'od zera'], tone: 'vio' }, { code: '10.20.160.0', lines: ['podsieć nr 5,', 'szósta z kolei'], tone: 'ok' }],
+      note: 'Terraform: cidrsubnet(blok, 3, 5) liczy dokładnie to samo.' }] },
+    { plik: 'agregat', pytania: [69, 70, 71, 72, 91, 92, 96], svg: ['warstwy', {
+      title: 'Kiedy sieci da się połączyć w jedną trasę?',
+      alt: 'Sieci łączą się w jeden blok, gdy leżą obok siebie i zaczynają się od właściwej granicy.',
+      rows: [{ name: '4, 5, 6, 7', desc: '10.1.4.0/24 – 10.1.7.0/24', tag: '/22', tone: 'ok' }, { name: '0, 1', desc: '192.168.0.0/24 i 192.168.1.0/24', tag: '/23', tone: 'ok' }, { name: '1, 2', desc: 'obok siebie, ale 1 nie zaczyna pary', tag: 'osobno', tone: 'host' }, { name: '4 i 9', desc: 'wspólny blok /20 ma 3584 obce adresy', tag: 'nie łącz', tone: 'no' }],
+      note: 'Za szeroka trasa ściąga cudzy ruch i go gubi.' }] },
+    { plik: 'kolizja', pytania: [73, 74, 75, 76, 83, 87, 88, 89, 97], svg: ['warstwy', {
+      title: 'VPN kontra Docker: kto dostanie pakiet?',
+      alt: 'Cel 172.17.5.10 pasuje do obu tras, a wygrywa dłuższy prefiks, czyli lokalna sieć Dockera.',
+      rows: [{ name: '172.17.0.0/16', desc: 'Docker: zgadza się 16 bitów', tag: 'wygrywa', tone: 'no' }, { name: '172.16.0.0/12', desc: 'VPN: zgadza się 12 bitów', tag: 'przegrywa', tone: 'net' }, { name: '0.0.0.0/0', desc: 'trasa domyślna pasuje zawsze', tag: 'na końcu', tone: 'brak' }],
+      note: 'Naprawa: inny zakres dla Dockera w daemon.json, poza siecią firmy.' }] },
+    { plik: 'vlsm', pytania: [80, 81, 82, 85, 94, 98, 99, 100], svg: ['przeplyw', {
+      title: 'VLSM: zaczynaj od największej',
+      alt: 'Największa podsieć dostaje miejsce pierwsza, a kolejne mniejsze wypadają same na dobrych granicach.',
+      steps: [{ code: '/25: 0–127', lines: ['biuro,', '100 hostów'], tone: 'net' }, { code: '/26: 128–191', lines: ['magazyn,', '50 hostów'], tone: 'host' }, { code: '/27: 192–223', lines: ['serwery,', '20 hostów'], tone: 'vio' }, { code: '/28, /30', lines: ['224–239,', '240–243'], tone: 'ok' }],
+      note: 'Początek dzieli się przez rozmiar. W AWS podsieci później nie zmienisz.' }] },
+  ],
+  '05': [
+    { plik: 'nalezy', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 93, 94], svg: ['przeplyw', {
+      title: 'Czy adres należy do podsieci?',
+      alt: 'Najpierw muszą się zgadzać wcześniejsze liczby, potem sprawdzasz, czy niepełna liczba mieści się w paczce.',
+      steps: [{ code: '/21', lines: ['niepełna jest', 'trzecia liczba'], tone: 'net' }, { code: '100.100 = tak', lines: ['wcześniejsze', 'muszą być równe'], tone: 'host' }, { code: '40 – 47', lines: ['paczka ma', '256 − 248 = 8'], tone: 'vio' }, { code: '46 → tak', lines: ['czwarta liczba', 'bez znaczenia'], tone: 'ok' }],
+      note: 'Przykład: 100.100.46.50 i sieć 100.100.40.0/21.' }] },
+    { plik: 'kroki', pytania: [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 95, 96, 98], svg: ['warstwy', {
+      title: 'Ściąga: maska, paczka, przykład',
+      alt: 'Rozmiar paczki to 256 minus liczba z maski, a broadcast to ostatni adres przed następną paczką.',
+      rows: [{ name: '/28 · maska 240', desc: 'co 16 w 4. liczbie: 164 → 160', tag: 'koniec 175', tone: 'net' }, { name: '/25 · maska 128', desc: 'co 128 w 4. liczbie: 138 → 128', tag: 'koniec 255', tone: 'net' }, { name: '/23 · maska 254', desc: 'co 2 w 3. liczbie: 109 → 108', tag: '109.255', tone: 'host' }, { name: '/21 · maska 248', desc: 'co 8 w 3. liczbie: 182 → 176', tag: '183.255', tone: 'host' }, { name: '/17 · maska 128', desc: 'co 128 w 3. liczbie: 5 → 0', tag: '127.255', tone: 'vio' }],
+      note: 'Broadcast to początek następnej paczki minus jeden.' }] },
+    { plik: 'rozmiary', pytania: [45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56], svg: ['warstwy', {
+      title: 'Ile hostów się zmieści?',
+      alt: 'Każda następna większa sieć mieści mniej więcej dwa razy więcej hostów niż poprzednia.',
+      rows: [{ name: '/28', desc: '16 − 2', tag: '14', tone: 'net' }, { name: '/27', desc: '32 − 2', tag: '30', tone: 'net' }, { name: '/26', desc: '64 − 2', tag: '62', tone: 'net' }, { name: '/25', desc: '128 − 2: tu wejdzie 100', tag: '126', tone: 'host' }, { name: '/23', desc: '512 − 2: tu wejdzie 300', tag: '510', tone: 'host' }, { name: '/22', desc: '1024 − 2: tu wejdzie 700', tag: '1022', tone: 'vio' }, { name: '/20', desc: '4096 − 2: tu wejdzie 2500', tag: '4094', tone: 'vio' }],
+      note: 'Wybierz pierwszą, w której się mieścisz.' }] },
+    { plik: 'nakladanie', pytania: [57, 58, 59, 60, 61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Dwa bloki: w środku albo osobno',
+      alt: 'Bloki CIDR nigdy nie zachodzą na siebie częściowo: jeden leży w drugim albo są rozłączne.',
+      rows: [{ name: '10.20.64.0/18', desc: 'sięga od 64 do 127', tag: 'większy blok', tone: 'net' }, { name: '10.20.100.0/22', desc: 'od 100 do 103: w środku', tag: 'nakłada się', tone: 'no' }, { name: '10.20.128.0/22', desc: 'od 128: zaraz za końcem', tag: 'osobno', tone: 'ok' }, { name: '172.16.0.0/12', desc: 'sięga od 172.16 do 172.31', tag: 'większy blok', tone: 'net' }, { name: '172.31.255.0/24', desc: 'sam koniec, ale w środku', tag: 'nakłada się', tone: 'no' }, { name: '172.32.0.0/16', desc: 'zaraz za końcem', tag: 'osobno', tone: 'ok' }],
+      note: 'Policz koniec większego bloku i porównaj z początkiem mniejszego.' }] },
+    { plik: 'numer', pytania: [65, 66, 67, 68, 69, 70, 71, 72], svg: ['przeplyw', {
+      title: 'Podsieć numer 7 z 10.20.0.0/16 po /20',
+      alt: 'Numer liczony od zera mnożysz przez rozmiar paczki i dodajesz do początku bloku.',
+      steps: [{ code: '/20', lines: ['paczki co 16', 'w 3. liczbie'], tone: 'net' }, { code: '7 × 16 = 112', lines: ['numer 0 zaczyna', 'się od 0'], tone: 'host' }, { code: '0 + 112', lines: ['dodaj do', 'początku bloku'], tone: 'vio' }, { code: '10.20.112.0', lines: ['następna, nr 8:', 'od 128'], tone: 'ok' }],
+      note: 'Gdy wynik przekracza 255, przechodzi na liczbę wcześniejszą.' }] },
+    { plik: 'wspolny-blok', pytania: [73, 74, 75, 76, 77, 78, 79, 80], svg: ['warstwy', {
+      title: 'Jeden blok zamiast kilku sieci',
+      alt: 'Najmniejszy wspólny blok musi objąć wszystkie sieci i zaczynać się od swojej granicy.',
+      rows: [{ name: '8, 9, 10, 11', desc: 'cztery /24, 8 dzieli się przez 4', tag: '/22', tone: 'ok' }, { name: '16 i 24, po /21', desc: '16 dzieli się przez 16', tag: '/20', tone: 'ok' }, { name: '10.1 i 10.2', desc: 'razem z obcymi 10.0 i 10.3', tag: '/14', tone: 'host' }, { name: '4 i 8, po /22', desc: '8 zaczyna nowy /21, więc od 0 do 15', tag: '/20', tone: 'host' }],
+      note: 'Zielone pasują dokładnie. W pomarańczowych są adresy spoza listy.' }] },
+    { plik: 'ipv6', pytania: [81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 99, 100], svg: ['warstwy', {
+      title: 'IPv6: numer podsieci w czwartej grupie',
+      alt: 'W IPv6 każda cyfra szesnastkowa to cztery bity, a między /48 i /64 cała czwarta grupa jest numerem podsieci.',
+      rows: [{ name: '2001:db8:77::/48', desc: '65 536 sieci: 0000 – ffff', tag: 'cztery cyfry', tone: 'net' }, { name: '/56', desc: '256 sieci, zostają dwie cyfry', tag: 'np. ab00 – abff', tone: 'host' }, { name: '/60', desc: '16 sieci, zostaje jedna cyfra', tag: 'np. abc0 – abcf', tone: 'vio' }, { name: 'sieć nr 42', desc: '42 = 2 × 16 + 10, czyli 2a', tag: '77:2a::/64', tone: 'ok' }, { name: ':: tylko raz', desc: '2001:db8:0:0:1:0:0:ff', tag: '…db8::1:0:0:ff', tone: 'brak' }],
+      note: 'Sieć LAN to zawsze /64. Numer zapisz szesnastkowo.' }] },
+  ],
 };

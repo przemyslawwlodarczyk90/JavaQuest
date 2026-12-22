@@ -151,7 +151,7 @@ Uzasadnienie: **private /19** (8 187 adresów na strefę) — przy ~30 podach na
 W Terraformie zamiast ręcznego liczenia: \`cidrsubnet("10.20.0.0/16", 3, 0)\` = \`10.20.0.0/19\` (3 bity pożyczone, podsieć numer 0), \`cidrsubnet("10.20.0.0/16", 6, 24)\` = \`10.20.96.0/22\`.` },
 
   { type: 'PITFALL', heading: 'Najczęstsze błędy przy podsieciowaniu', body:
-`- **Niewyrównany początek**: „10.20.8.0/20” nie istnieje jako sieć — narzędzia zamienią ją na 10.20.0.0/20 (lub odrzucą: Python \`strict=True\`, AWS „invalid CIDR”).
+`- **Niewyrównany początek**: „10.20.8.0/20” nie istnieje jako sieć — API AWS samo zmieni ją na 10.20.0.0/20 (inne adresy, niż planowałeś!), a Python (\`strict=True\`) i Terraform zgłoszą błąd.
 - **Zapominanie o rezerwach**: /28 w AWS daje 11, a nie 14 hostów; /24 — 251, a nie 254. Mała podsieć dla Lambdy/EKS skończy się w najgorszym momencie.
 - **VLSM w złej kolejności**: przydzielanie od najmniejszych powoduje „dziury”, w które duża podsieć się nie zmieści, choć sumarycznie miejsca jest dość.
 - **Brak zapasu**: podsieci nie da się powiększyć (w AWS trzeba tworzyć nową i migrować zasoby). Planuj ×2 względem dzisiejszych potrzeb.
@@ -171,7 +171,12 @@ resource "aws_subnet" "priv_a" { cidr_block = "172.17.1.0/24" }      # 251 adres
 resource "aws_subnet" "db_a"   { cidr_block = "172.17.2.0/24" }
 resource "aws_subnet" "pub_b"  { cidr_block = "172.17.3.0/24" }      # warstwy przemieszane — żadna nie ma wspólnego prefiksu
 # security group dla bazy:
-ingress { from_port = 5432, to_port = 5432, cidr_blocks = ["172.16.0.0/12"] }   # cała prywatna pula 172.16/12, w tym VPN` },
+ingress {
+  from_port   = 5432
+  to_port     = 5432
+  protocol    = "tcp"
+  cidr_blocks = ["172.16.0.0/12"]      # cała prywatna pula 172.16/12, w tym VPN
+}` },
 
   { type: 'CODE_RIGHT', heading: 'Dobrze: plan z cidrsubnet, rezerwą i regułami na prefiks warstwy', body:
 `Zakres VPC spoza domyślnych pul Dockera i VPN, podsieci liczone funkcją \`cidrsubnet\` (bez ręcznych błędów), warstwy w ciągłych blokach i reguły ograniczone do prefiksu warstwy aplikacji.`,
@@ -182,20 +187,31 @@ ingress { from_port = 5432, to_port = 5432, cidr_blocks = ["172.16.0.0/12"] }   
 }
 resource "aws_vpc" "main" { cidr_block = local.vpc_cidr }
 resource "aws_subnet" "private" {                                     # /19: ${VPC.plan.filter((x) => x.tier === 'private').map((x) => x.cidr).join(', ')}
-  count = 3, vpc_id = aws_vpc.main.id, availability_zone = local.azs[count.index]
-  cidr_block = cidrsubnet(local.vpc_cidr, 3, count.index)
+  count             = 3
+  vpc_id            = aws_vpc.main.id
+  availability_zone = local.azs[count.index]
+  cidr_block        = cidrsubnet(local.vpc_cidr, 3, count.index)
 }
 resource "aws_subnet" "public" {                                      # /22: ${VPC.plan.filter((x) => x.tier === 'public').map((x) => x.cidr).join(', ')}
-  count = 3, vpc_id = aws_vpc.main.id, availability_zone = local.azs[count.index]
-  cidr_block = cidrsubnet(local.vpc_cidr, 6, 24 + count.index)
+  count             = 3
+  vpc_id            = aws_vpc.main.id
+  availability_zone = local.azs[count.index]
+  cidr_block        = cidrsubnet(local.vpc_cidr, 6, 24 + count.index)
 }
 resource "aws_subnet" "db" {                                          # /24: ${VPC.plan.filter((x) => x.tier === 'db').map((x) => x.cidr).join(', ')}
-  count = 3, vpc_id = aws_vpc.main.id, availability_zone = local.azs[count.index]
-  cidr_block = cidrsubnet(local.vpc_cidr, 8, 112 + count.index)
+  count             = 3
+  vpc_id            = aws_vpc.main.id
+  availability_zone = local.azs[count.index]
+  cidr_block        = cidrsubnet(local.vpc_cidr, 8, 112 + count.index)
 }
 # 10.20.128.0/17 — rezerwa (udokumentowana w IPAM)
 # baza przyjmuje ruch tylko z podsieci prywatnych (a najlepiej: tylko z security group aplikacji)
-ingress { from_port = 5432, to_port = 5432, security_groups = [aws_security_group.app.id] }` },
+ingress {
+  from_port       = 5432
+  to_port         = 5432
+  protocol        = "tcp"
+  security_groups = [aws_security_group.app.id]
+}` },
 
   { type: 'WHEN_TO_USE', heading: 'Jak dobrać rozmiar i kiedy który zabieg', body:
 `Ściąga projektowa:`,

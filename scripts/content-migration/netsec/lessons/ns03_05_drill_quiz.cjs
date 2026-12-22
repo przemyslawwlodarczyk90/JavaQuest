@@ -48,7 +48,7 @@ module.exports = function buildQuiz() {
   // 6) Agregacja (8)
   for (const set of [['10.0.8.0/24', '10.0.9.0/24', '10.0.10.0/24', '10.0.11.0/24'], ['172.16.16.0/21', '172.16.24.0/21'], ['192.168.2.0/24', '192.168.3.0/24'], ['10.1.0.0/16', '10.2.0.0/16'], ['10.4.0.0/16', '10.5.0.0/16', '10.6.0.0/16', '10.7.0.0/16'], ['192.168.100.0/25', '192.168.100.128/25'], ['172.20.32.0/20', '172.20.48.0/20'], ['10.10.4.0/22', '10.10.8.0/22']]) {
     const s = summarize(set); const p = parse(s.cidr);
-    add(`Najkrótszy wspólny prefiks dla ${set.join(', ')}?`, s.cidr, [`${p.network}/${p.prefix + 1}`, `${p.network}/${p.prefix - 1}`, set[0], `${intIp(p.net + p.size)}/${p.prefix}`].filter((x) => x !== s.cidr), s.exact ? 'Agregat dokładny.' : `Niedokładny: +${s.extra} adresów.`);
+    add(`Najmniejszy wspólny blok dla ${set.join(', ')}?`, s.cidr, [`${p.network}/${p.prefix + 1}`, `${p.network}/${p.prefix - 1}`, set[0], `${intIp(p.net + p.size)}/${p.prefix}`].filter((x) => x !== s.cidr), s.exact ? 'Agregat dokładny.' : `Niedokładny: +${s.extra} adresów.`);
   }
 
   // 7) IPv6 (12)
