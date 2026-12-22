@@ -449,4 +449,66 @@ module.exports = {
       rows: [{ name: 'Porty', desc: 'v4: klient 68, serwer 67', tag: 'v6: 546 i 547', tone: 'net' }, { name: 'Cztery kroki', desc: 'v4: Discover, Offer, Request, Ack', tag: 'v6: SARR', tone: 'host' }, { name: 'Kto pyta', desc: 'v4: adres MAC', tag: 'v6: DUID', tone: 'vio' }, { name: 'Czy adres wolny?', desc: 'v4: pytanie ARP', tag: 'v6: DAD', tone: 'ok' }, { name: 'Ochrona', desc: 'v4: DHCP snooping', tag: 'v6: RA Guard', tone: 'no' }],
       note: 'SARR = Solicit, Advertise, Request, Reply. RA Guard włącz także w sieci „tylko IPv4”.' }] },
   ],
+  '11': [
+    { plik: 'czestotliwosc', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 63, 64], svg: ['warstwy', {
+      title: 'Z numeru kanału na częstotliwość',
+      alt: 'Częstotliwość to początek pasma plus pięć razy numer kanału: 2407, 5000 albo 5950 MHz.',
+      rows: [{ name: '2,4 GHz', desc: '2407 + 5 × 6 (kanał 6)', tag: '2437 MHz', tone: 'host' }, { name: '5 GHz', desc: '5000 + 5 × 36 (kanał 36)', tag: '5180 MHz', tone: 'net' }, { name: '6 GHz', desc: '5950 + 5 × 37 (kanał 37)', tag: '6135 MHz', tone: 'ok' }, { name: 'Wyjątek: kanał 14', desc: 'wzór tu nie działa, tylko Japonia', tag: '2484 MHz', tone: 'no' }],
+      note: 'Numer 1 istnieje w 2,4 i w 6 GHz, więc zawsze sprawdź pasmo.' }] },
+    { plik: 'kanaly', pytania: [16, 17, 18, 19, 20, 21, 43, 80, 95, 100], svg: ['warstwy', {
+      title: 'Które kanały sobie przeszkadzają?',
+      alt: 'Kanał ma szerokość 20 MHz, a sąsiednie numery dzieli 5 MHz, więc bez zakłóceń działają kanały odległe o co najmniej 4 numery.',
+      rows: [{ name: '1 i 3', desc: '2 numery × 5 = 10 MHz odstępu', tag: 'przeszkadzają', tone: 'no' }, { name: '1 i 4', desc: '3 numery × 5 = 15 MHz odstępu', tag: 'przeszkadzają', tone: 'no' }, { name: '1 i 6', desc: '5 numerów × 5 = 25 MHz odstępu', tag: 'czysto', tone: 'ok' }, { name: '6 i 11', desc: '5 numerów × 5 = 25 MHz odstępu', tag: 'czysto', tone: 'ok' }],
+      note: 'Odstęp musi mieć co najmniej 20 MHz. Dlatego używa się 1, 6 i 11.' }] },
+    { plik: 'dbm', pytania: [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 65, 66, 67], svg: ['warstwy', {
+      title: 'Ile to dBm i czy wystarczy?',
+      alt: 'Każde 10 dB to dziesięć razy więcej lub mniej mocy, a 3 dB to dwa razy; do rozmów potrzeba minus 67 dBm.',
+      rows: [{ name: '20 dBm', desc: 'nadaje punkt dostępowy', tag: '100 mW', tone: 'net' }, { name: '0 dBm', desc: 'punkt odniesienia', tag: '1 mW', tone: 'brak' }, { name: '−30 dBm', desc: 'stoisz tuż obok punktu', tag: '1 µW', tone: 'ok' }, { name: '−67 dBm', desc: 'granica dla rozmów i wideo', tag: '0,2 nW', tone: 'host' }, { name: '−80 dBm', desc: 'wolno i z powtórkami', tag: '10 pW', tone: 'no' }],
+      note: '+10 dB = × 10, +3 dB = × 2. SNR = sygnał − szum: −67 − (−92) = 25 dB.' }] },
+    { plik: 'percentyle', pytania: [33, 34, 35, 36, 37, 38, 47, 48, 92], svg: ['warstwy', {
+      title: 'Próbki: 2, 3, 3, 4, 40 ms',
+      alt: 'Mediana wynosi 3 ms, średnia 10,4 ms, a jitter 9,5 ms, bo jedna próbka trwała 40 ms.',
+      rows: [{ name: 'Mediana p50', desc: 'środkowa po ułożeniu rosnąco', tag: '3 ms', tone: 'ok' }, { name: 'Średnia', desc: '52 / 5; tyle nie trwała żadna próbka', tag: '10,4 ms', tone: 'no' }, { name: 'Jitter', desc: '(1 + 0 + 1 + 36) / 4 przerwy', tag: '9,5 ms', tone: 'host' }, { name: 'Najgorsza', desc: 'tę zapamięta użytkownik', tag: '40 ms', tone: 'vio' }],
+      note: 'Do mediany układasz próbki. Do jittera zostawiasz kolejność z pomiaru.' }] },
+    { plik: 'csma', pytania: [44, 45, 46, 69, 94], svg: ['osCzasu', {
+      title: 'Dlaczego Wi-Fi raz działa szybko, a raz wolno?',
+      alt: 'Laptop słucha kanału, czeka losową chwilę, nadaje, a gdy nie dostanie potwierdzenia, wysyła ramkę jeszcze raz.',
+      actors: ['Laptop', 'Punkt Wi-Fi'], steps: [{ who: 0, text: 'słucha', tone: 'net' }, { who: 0, text: 'czeka', tone: 'host' }, { who: 0, text: 'nadaje', tone: 'net' }, { who: 1, text: 'brak ACK', tone: 'no' }, { who: 0, text: 'powtarza', tone: 'host' }, { who: 1, text: 'ACK', tone: 'ok' }],
+      note: 'TCP widzi tylko dłuższy czas. Na kanale mówi jedna strona naraz.' }] },
+    { plik: 'ukryta-stacja', pytania: [89, 90], svg: ['osCzasu', {
+      title: 'Dwa laptopy, które się nie słyszą',
+      alt: 'Laptop A prosi o głos, punkt dostępowy odpowiada CTS, laptop B słyszy zgodę i czeka, więc ramki się nie zderzają.',
+      actors: ['Laptop A', 'Punkt Wi-Fi', 'Laptop B'], steps: [{ who: 0, text: 'RTS: mogę?', tone: 'net' }, { who: 1, text: 'CTS: mów, A', tone: 'ok' }, { who: 2, text: 'słyszy, czeka', tone: 'host' }, { who: 0, text: 'nadaje', tone: 'net' }, { who: 1, text: 'ACK', tone: 'ok' }],
+      note: 'B nie słyszy A, ale słyszy punkt. Bez tego oba nadałyby naraz.' }] },
+    { plik: 'airtime', pytania: [49, 84, 85, 86, 87, 88, 91], svg: ['warstwy', {
+      title: 'Jak długo ramka 1500 B zajmuje kanał?',
+      alt: 'Ramka 1500 bajtów to 12 000 bitów i zajmuje kanał od 40 mikrosekund przy 300 Mb/s do 2000 przy 6 Mb/s.',
+      rows: [{ name: '300 Mb/s', desc: '12 000 bitów / 300', tag: '40 µs', tone: 'ok' }, { name: '54 Mb/s', desc: '12 000 bitów / 54', tag: '222 µs', tone: 'net' }, { name: '12 Mb/s', desc: '12 000 bitów / 12', tag: '1000 µs', tone: 'host' }, { name: '6 Mb/s', desc: '12 000 bitów / 6, a reszta czeka', tag: '2000 µs', tone: 'no' }],
+      note: 'Bajty razy 8, potem podziel przez Mb/s. Wynik jest w mikrosekundach.' }] },
+    { plik: 'generacje', pytania: [39, 40, 41, 42, 70], svg: ['warstwy', {
+      title: 'Litery i numery Wi-Fi',
+      alt: 'Standard n to Wi-Fi 4, ac to 5, ax to 6 i 6E, a be to 7.',
+      rows: [{ name: '802.11n', desc: '2,4 i 5 GHz', tag: 'Wi-Fi 4', tone: 'brak' }, { name: '802.11ac', desc: 'tylko 5 GHz', tag: 'Wi-Fi 5', tone: 'net' }, { name: '802.11ax', desc: 'dzieli kanał między klientów; 6E dodaje 6 GHz', tag: 'Wi-Fi 6 i 6E', tone: 'host' }, { name: '802.11be', desc: 'kilka pasm naraz (MLO)', tag: 'Wi-Fi 7', tone: 'ok' }],
+      note: 'Liczy się starsza strona: laptop z Wi-Fi 5 nie skorzysta z Wi-Fi 7.' }] },
+    { plik: 'zagrozenia', pytania: [51, 52, 53, 54, 55, 56, 57, 58, 59, 78, 83, 96], svg: ['warstwy', {
+      title: 'Co chroni przed czym?',
+      alt: 'Fałszywa sieć wymaga sprawdzania certyfikatu, zgadywanie hasła SAE, rozłączanie PMF, a obcy punkt w firmie WIPS i 802.1X.',
+      rows: [{ name: 'Fałszywa sieć', desc: 'ta sama nazwa, cudzy sprzęt', tag: 'certyfikat', tone: 'host' }, { name: 'Zgadywanie hasła', desc: 'nagranie logowania WPA2 wystarczy', tag: 'SAE lub EAP-TLS', tone: 'net' }, { name: 'Rozłączanie', desc: 'podrobiona ramka deauth', tag: 'PMF (802.11w)', tone: 'vio' }, { name: 'Obcy punkt w firmie', desc: 'ktoś wpiął własny router', tag: 'WIPS, 802.1X', tone: 'ok' }, { name: 'Podsłuch w kawiarni', desc: 'sieć bez hasła', tag: 'OWE, TLS, VPN', tone: 'ok' }, { name: 'Ukryty SSID, filtr MAC', desc: 'nazwę i MAC widać w eterze', tag: 'nie chroni', tone: 'no' }],
+      note: 'Szyfrowanie nie mówi jeszcze, z kim rozmawiasz. To robi certyfikat.' }] },
+    { plik: 'portal', pytania: [60, 61, 62, 81], svg: ['przeplyw', {
+      title: 'Hotelowe Wi-Fi: skąd ten błąd certyfikatu?',
+      alt: 'Aplikacja pyta swój serwer, ale odpowiada portal hotelu z innym certyfikatem, więc aplikacja przerywa i prosi o zalogowanie w przeglądarce.',
+      steps: [{ code: 'aplikacja', lines: ['pyta', 'api.example.com'], tone: 'net' }, { code: 'portal', lines: ['odpowiada', 'zamiast serwera'], tone: 'no' }, { code: 'TLS', lines: ['certyfikat', 'nie pasuje: stop'], tone: 'vio' }, { code: 'użytkownik', lines: ['loguje się', 'w przeglądarce'], tone: 'ok' }],
+      note: 'Nie wyłączaj sprawdzania: napastnik wygląda dokładnie tak samo.' }] },
+    { plik: 'roaming', pytania: [50, 68, 74, 75, 79, 93], svg: ['warstwy', {
+      title: 'Idziesz z laptopem przez biuro',
+      alt: 'W tej samej sieci zmienia się tylko punkt dostępowy i połączenie zwykle trwa, ale przy nowym adresie IP TCP się zrywa, a QUIC działa dalej.',
+      rows: [{ name: 'Nowy punkt', desc: 'ta sama nazwa, inny BSSID, ten sam IP', tag: 'krótka przerwa', tone: 'host' }, { name: 'Z 802.11r, k, v', desc: 'klucze i lista punktów gotowe wcześniej', tag: 'prawie bez', tone: 'ok' }, { name: 'Nowy IP, TCP', desc: 'WebSocket trzeba otworzyć ponownie', tag: 'zerwane', tone: 'no' }, { name: 'Nowy IP, QUIC', desc: 'połączenie ma własny numer', tag: 'trwa dalej', tone: 'ok' }],
+      note: 'Za mocne punkty szkodzą: laptop trzyma się dalekiego.' }] },
+    { plik: 'diagnoza', pytania: [71, 72, 73, 98, 99], svg: ['przeplyw', {
+      title: 'Wolno działa: Wi-Fi czy serwer?',
+      alt: 'Najpierw sprawdź sygnał, potem ping do bramy, potem do serwera; skoki już przy bramie wskazują na Wi-Fi.',
+      steps: [{ code: 'sygnał', lines: ['iw dev, netsh', 'lepiej niż −67?'], tone: 'net' }, { code: 'ping brama', lines: ['skacze już tu?', 'winne Wi-Fi'], tone: 'no' }, { code: 'ping serwer', lines: ['skacze dopiero', 'tu? dalsza sieć'], tone: 'host' }, { code: 'aplikacja', lines: ['oba równe?', 'sprawdź serwer'], tone: 'ok' }],
+      note: 'Porównaj też dane użytkowników: osobno Wi-Fi i osobno kabel.' }] },
+  ],
 };
