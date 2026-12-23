@@ -401,4 +401,116 @@ module.exports = {
       rows: [{ name: '20', desc: 'path building failed', tag: 'brak ogniwa', tone: 'no' }, { name: '10', desc: 'NotAfter', tag: 'data', tone: 'no' }, { name: '62', desc: 'No subject alternative…', tag: 'nazwa', tone: 'no' }, { name: '26', desc: 'Extended key usage', tag: 'cel', tone: 'no' }, { name: '79', desc: 'not a CA certificate', tag: 'wystawca', tone: 'no' }],
       note: 'Kod 62 wymaga opcji -verify_hostname.' }] },
   ],
+  '05': [
+    { plik: 'wyciek', pytania: [1, 2, 3, 4, 5, 6, 99, 100], svg: ['przeplyw', {
+      title: 'Klucz wyciekł. Co po kolei?',
+      alt: 'Stary klucz ma przestać cokolwiek otwierać.',
+      steps: [{ code: 'nowy klucz', lines: ['i nowy', 'certyfikat'], tone: 'ok' }, { code: 'wdrożenie', lines: ['serwer używa', 'nowego'], tone: 'net' }, { code: 'odwołanie', lines: ['stary:', 'keyCompromise'], tone: 'no' }, { code: 'przegląd CT', lines: ['inne certyfikaty', 'z tym kluczem?'], tone: 'host' }],
+      note: 'Opcja --reuse-key zostawia stary klucz.' }] },
+    { plik: 'nieznany', pytania: [7, 8, 9, 97, 98], svg: ['warstwy', {
+      title: 'Obcy certyfikat dla login.atlas.test',
+      alt: 'CT wykrywa, CAA zapobiega.',
+      rows: [{ name: 'wpis w CT', desc: 'kto wydał i kiedy', tag: 'ślad', tone: 'net' }, { name: 'pytanie w firmie', desc: 'może zamówił inny zespół', tag: 'ustal', tone: 'host' }, { name: 'CA, które wydało', desc: 'tylko ono może odwołać', tag: 'zgłoś', tone: 'no' }, { name: 'rekord CAA', desc: 'lista dozwolonych CA i kont', tag: 'na przyszłość', tone: 'ok' }],
+      note: 'CAA nie cofa certyfikatów już wydanych.' }] },
+    { plik: 'hardfail', pytania: [10, 11, 12, 65, 95, 96], svg: ['warstwy', {
+      title: 'Responder milczy. Co robi klient?',
+      alt: 'Trzy ustawienia, trzy wyniki.',
+      rows: [{ name: 'hard-fail', desc: 'brak odpowiedzi = odmowa', tag: 'awaria usługi', tone: 'no' }, { name: 'soft-fail', desc: 'brak odpowiedzi = zgoda', tag: 'bez ochrony', tone: 'host' }, { name: 'stapling', desc: 'odpowiedź przynosi serwer', tag: 'działa', tone: 'ok' }],
+      note: 'Przy soft-fail licz braki odpowiedzi.' }] },
+    { plik: 'crl', pytania: [13, 14, 15, 82], svg: ['przeplyw', {
+      title: 'Dlaczego odwołany nadal działa?',
+      alt: 'Klient ma starą listę.',
+      steps: [{ code: 'dzień 0', lines: ['klient pobiera', 'listę'], tone: 'net' }, { code: 'dzień 1', lines: ['CA odwołuje', 'numer 2002'], tone: 'host' }, { code: 'dni 1–7', lines: ['lista klienta:', 'brak 2002'], tone: 'no' }, { code: 'dzień 7', lines: ['nowa lista:', 'odmowa'], tone: 'ok' }],
+      note: '7 dni to ustawienie z laboratorium.' }] },
+    { plik: 'wyzwania', pytania: [16, 17, 18, 72, 73, 88, 90], svg: ['warstwy', {
+      title: 'Czym udowodnić, że domena jest moja?',
+      alt: 'Każde wyzwanie dowodzi czego innego.',
+      rows: [{ name: 'HTTP-01', desc: 'plik na serwerze, port 80', tag: 'jedna nazwa', tone: 'net' }, { name: 'TLS-ALPN-01', desc: 'specjalny certyfikat, port 443', tag: 'jedna nazwa', tone: 'net' }, { name: 'DNS-01', desc: 'rekord _acme-challenge', tag: 'także *.domena', tone: 'ok' }],
+      note: 'Gwiazdka wymaga dowodu z DNS.' }] },
+    { plik: 'token', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Co może zrobić skradziony token DNS?',
+      alt: 'Im mniejsza strefa, tym mniejsza szkoda.',
+      rows: [{ name: 'cała strefa', desc: 'adres strony, poczta, certyfikaty', tag: 'przejęta domena', tone: 'no' }, { name: 'mała strefa ACME', desc: 'tylko certyfikaty', tag: 'mniejsza szkoda', tone: 'host' }],
+      note: '_acme-challenge wskazuje na małą strefę przez CNAME.' }] },
+    { plik: 'alert', pytania: [22, 23, 24, 93], svg: ['warstwy', {
+      title: 'Certyfikat na 47 dni',
+      alt: 'Zapas jest tylko wtedy, gdy ktoś zauważy błąd.',
+      rows: [{ name: 'dzień 31', desc: 'automat odnawia', tag: '2/3 ważności', tone: 'ok' }, { name: 'dzień 31: błąd', desc: 'zostaje 16 dni na naprawę', tag: 'alert o błędzie', tone: 'host' }, { name: 'dzień 33', desc: 'zostaje 14 dni', tag: 'drugi alert', tone: 'host' }, { name: 'dzień 47', desc: 'nikt nie zareagował', tag: 'awaria', tone: 'no' }],
+      note: 'Alert mierzy certyfikat z działającego serwera.' }] },
+    { plik: 'prywatnosc', pytania: [25, 26, 27, 63, 66, 67], svg: ['warstwy', {
+      title: 'Kto wie, jaką stronę otwierasz?',
+      alt: 'Zależy, kto pyta o odwołanie.',
+      rows: [{ name: 'OCSP', desc: 'pyta przeglądarka', tag: 'CA widzi', tone: 'no' }, { name: 'stapling', desc: 'pyta serwer, raz dla wszystkich', tag: 'CA nie widzi', tone: 'ok' }, { name: 'CRLSets, CRLite', desc: 'lista jest już na komputerze', tag: 'CA nie widzi', tone: 'ok' }],
+      note: 'Chrome używa CRLSets, Firefox CRLite.' }] },
+    { plik: 'sct', pytania: [28, 29, 30, 69], svg: ['przeplyw', {
+      title: 'Skąd bierze się SCT?',
+      alt: 'To pokwitowanie z jawnego dziennika.',
+      steps: [{ code: 'CA', lines: ['zgłasza', 'certyfikat'], tone: 'net' }, { code: 'dzienniki', lines: ['dają', 'pokwitowania'], tone: 'host' }, { code: 'certyfikat', lines: ['zawiera', 'kilka SCT'], tone: 'ok' }, { code: 'bez SCT', lines: ['Chrome', 'odmawia'], tone: 'no' }],
+      note: 'Sprawdź: openssl x509 -text' }] },
+    { plik: 'przekierowanie', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Dokąd trafia pytanie CA?',
+      alt: 'Ścieżka ACME musi zostać na miejscu.',
+      steps: [{ code: 'CA', lines: ['pyta o plik', 'na api'], tone: 'net' }, { code: 'serwer', lines: ['odsyła', 'na www2'], tone: 'host' }, { code: 'www2', lines: ['nie ma', 'tokenu'], tone: 'no' }, { code: 'wyjątek', lines: ['ścieżka ACME', 'bez odsyłania'], tone: 'ok' }],
+      note: 'Przejście z http na https nie przeszkadza.' }] },
+    { plik: 'swiat', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Skąd pyta CA?',
+      alt: 'Zapora wpuszcza tylko Polskę.',
+      rows: [{ name: 'test z biura', desc: 'z Polski', tag: 'przechodzi', tone: 'ok' }, { name: 'CA: inne kraje', desc: 'zapora odrzuca', tag: 'pada', tone: 'no' }, { name: 'DNS-01', desc: 'nie wchodzi na serwer', tag: 'przechodzi', tone: 'ok' }],
+      note: 'Test z biura nie pokaże tego błędu.' }] },
+    { plik: 'staging', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Gdzie testować wydawanie?',
+      alt: 'Ten sam protokół, inne limity.',
+      rows: [{ name: 'produkcja CA', desc: 'mały limit na tydzień', tag: 'nie do testów', tone: 'no' }, { name: 'staging CA', desc: 'duży limit, brak zaufania', tag: 'do testów', tone: 'ok' }],
+      note: 'Zachowuj certyfikat między uruchomieniami.' }] },
+    { plik: 'spis', pytania: [40, 41, 42, 58, 59, 60], svg: ['warstwy', {
+      title: 'Gdzie szukać zapomnianych?',
+      alt: 'Każde źródło coś pomija.',
+      rows: [{ name: 'skan sieci', desc: 'co teraz działa', tag: 'bez wyłączonych', tone: 'net' }, { name: 'rejestr CA', desc: 'co wydało Twoje CA', tag: 'bez obcych', tone: 'net' }, { name: 'dzienniki CT', desc: 'co wydały publiczne CA', tag: 'bez wewnętrznych', tone: 'net' }],
+      note: 'Połącz je i przypisz każdemu właściciela.' }] },
+    { plik: 'merkle', pytania: [43, 44, 45, 70, 71, 83, 84, 85, 86], svg: ['warstwy', {
+      title: 'Dowód dla wpisu 5 z 7',
+      alt: 'Na każdym piętrze dokładasz sąsiada.',
+      rows: [{ name: 'korzeń', desc: 'musi wyjść ae5fc261…', tag: 'porównaj', tone: 'ok' }, { name: 'piętro 3', desc: '+ skrót wpisów 0–3', tag: '0x01, sąsiad 3', tone: 'net' }, { name: 'piętro 2', desc: '+ wpis 6', tag: '0x01, sąsiad 2', tone: 'net' }, { name: 'piętro 1', desc: '+ wpis 4', tag: '0x01, sąsiad 1', tone: 'net' }, { name: 'liść: wpis 5', desc: 'skrót samego wpisu', tag: '0x00', tone: 'host' }],
+      note: 'Czytaj od dołu. Numerujemy od zera.' }] },
+    { plik: 'podobna', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Czyja to nazwa?',
+      alt: 'Kłódka nie mówi, czy strona jest uczciwa.',
+      rows: [{ name: 'login.atlas.test', desc: 'Twoja domena', tag: 'CAA działa', tone: 'ok' }, { name: 'atlas-login-secure.…', desc: 'cudza domena', tag: 'CAA nie działa', tone: 'no' }],
+      note: 'Szukaj w CT także nazw podobnych.' }] },
+    { plik: 'stapling', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Odpowiedź OCSP też się starzeje',
+      alt: 'Patrz na Next Update.',
+      rows: [{ name: 'This Update', desc: 'od kiedy ważna', tag: 'początek', tone: 'net' }, { name: 'przed Next Update', desc: 'serwer pobiera nową', tag: 'działa', tone: 'ok' }, { name: 'po Next Update', desc: 'serwer podaje starą', tag: 'odrzucona', tone: 'no' }],
+      note: 'Restart pomaga tylko na jeden okres.' }] },
+    { plik: 'powod', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co mówi powód odwołania?',
+      alt: 'Numer jest ten sam, wiadomość inna.',
+      rows: [{ name: 'keyCompromise', desc: 'obcy ma klucz', tag: 'pilne', tone: 'no' }, { name: 'superseded', desc: 'zwykła wymiana', tag: 'spokojnie', tone: 'net' }, { name: 'cessationOfOperation', desc: 'usługa zamknięta', tag: 'spokojnie', tone: 'net' }, { name: 'unspecified', desc: 'nic nie mówi', tag: 'unikaj', tone: 'host' }],
+      note: 'Po wycieku podaj keyCompromise.' }] },
+    { plik: 'dwaklucze', pytania: [55, 56, 57, 77], svg: ['warstwy', {
+      title: 'Dwa różne klucze',
+      alt: 'Każdy otwiera co innego.',
+      rows: [{ name: 'klucz serwera', desc: 'podszycie się pod stronę', tag: 'chroń', tone: 'no' }, { name: 'klucz konta ACME', desc: 'zamawianie certyfikatów', tag: 'też chroń', tone: 'no' }, { name: 'CAA z accounturi', desc: 'wpuszcza tylko jedno konto', tag: 'ogranicza', tone: 'ok' }],
+      note: 'Klucz z repozytorium trzeba wymienić.' }] },
+    { plik: 'statusy', pytania: [61, 62, 78, 79, 81], svg: ['warstwy', {
+      title: 'CRL i OCSP o old-api.atlas.test',
+      alt: 'Wyniki z laboratorium.',
+      rows: [{ name: 'openssl z CRL', desc: 'numer 2002 jest na liście', tag: 'kod 23', tone: 'no' }, { name: 'OCSP', desc: 'powód: keyCompromise', tag: 'revoked', tone: 'no' }, { name: 'OCSP dla api', desc: 'nie ma go na liście', tag: 'good', tone: 'ok' }],
+      note: 'Bez -crl_check openssl nie zajrzy do listy.' }] },
+    { plik: 'txt', pytania: [74, 87, 89], svg: ['przeplyw', {
+      title: 'Z czego powstaje odpowiedź?',
+      alt: 'HTTP-01 bierze tekst, DNS-01 jego skrót.',
+      steps: [{ code: 'token', lines: ['evaGxf…', 'od CA'], tone: 'net' }, { code: '+ odcisk', lines: ['oKIywv…', 'klucza konta'], tone: 'host' }, { code: 'HTTP-01', lines: ['token.odcisk', 'bez zmian'], tone: 'ok' }, { code: 'DNS-01', lines: ['SHA-256:', 'ZaJgFt…'], tone: 'ok' }],
+      note: 'Sam token w DNS to częsty błąd.' }] },
+    { plik: 'odcisk', pytania: [75, 80, 91, 92], svg: ['przeplyw', {
+      title: 'Jak powstaje odcisk klucza?',
+      alt: 'Ten sam klucz musi dać ten sam tekst.',
+      steps: [{ code: 'pola', lines: ['e, kty, n', 'alfabetycznie'], tone: 'net' }, { code: 'tekst', lines: ['JSON', 'bez spacji'], tone: 'net' }, { code: 'SHA-256', lines: ['skrót:', '32 bajty'], tone: 'host' }, { code: 'base64url', lines: ['odcisk:', 'NzbLsX…'], tone: 'ok' }],
+      note: 'Spacja zmieni cały wynik.' }] },
+    { plik: 'limit', pytania: [68, 76, 94], svg: ['warstwy', {
+      title: 'Certyfikaty są coraz krótsze',
+      alt: '40 domen, odnowienie co 31 dni: 480 rocznie.',
+      rows: [{ name: 'ogólny limit', desc: '2026: 200, 2027: 100', tag: '2029: 47 dni', tone: 'host' }, { name: 'Let’s Encrypt', desc: 'od lutego 2027: 64', tag: '2028: 45 dni', tone: 'host' }, { name: 'na życzenie', desc: 'Let’s Encrypt', tag: '6 dni', tone: 'ok' }],
+      note: 'Bez automatu się nie da.' }] },
+  ],
 };
