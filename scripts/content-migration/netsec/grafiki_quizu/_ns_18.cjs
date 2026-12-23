@@ -994,4 +994,96 @@ module.exports = {
       rows: [{ name: 'nagranie z atakiem', desc: 'reguła musi krzyknąć', tag: '1 lub więcej', tone: 'ok' }, { name: 'zwykły dzień', desc: 'reguła musi milczeć', tag: '0', tone: 'ok' }, { name: 'krzyczy zawsze', desc: 'pierwszy test przejdzie', tag: 'drugi obleje', tone: 'no' }],
       note: 'Bez drugiego testu nie widać złej reguły.' }] },
   ],
+  '11': [
+    { plik: 'start', pytania: [1, 2, 3, 92], svg: ['przeplyw', {
+      title: 'Pierwsza minuta',
+      alt: 'SRV-APP01, 10:13.',
+      steps: [{ code: 'dane', lines: ['zły obiekt', 'z sieci'], tone: 'no' }, { code: 'java.exe', lines: ['tworzy go', 'bez pytania'], tone: 'host' }, { code: 'powershell', lines: ['działa jako', 'svc-app'], tone: 'no' }, { code: '4688', lines: ['alarm', 'od razu'], tone: 'ok' }],
+      note: 'Odetnij serwer, ale go nie wyłączaj.' }] },
+    { plik: 'lsass', pytania: [4, 5, 6, 49, 50, 51, 75, 80], svg: ['przeplyw', {
+      title: 'Czyj klucz tam leżał?',
+      alt: 'LSASS na SRV-APP01.',
+      steps: [{ code: 'rano', lines: ['adm.kowalski', 'wchodzi przez RDP'], tone: 'host' }, { code: 'pamięć', lines: ['skrót', 'zostaje'], tone: 'no' }, { code: '10:22', lines: ['procdump64', 'kopiuje LSASS'], tone: 'no' }, { code: 'PAW', lines: ['nie było go tu,', 'nie ma skrótu'], tone: 'ok' }],
+      note: 'Każdy, kto miał sesję, dostaje nowe hasło.' }] },
+    { plik: 'kerb', pytania: [7, 8, 9, 72], svg: ['warstwy', {
+      title: 'Które hasło wytrzyma?',
+      alt: 'Bilet jest już u atakującego.',
+      rows: [{ name: 'Lato2024!', desc: 'zwykłe hasło usługi', tag: 'minuty', tone: 'no' }, { name: 'gMSA', desc: '240 znaków, zmienia się samo', tag: 'nie złamie', tone: 'ok' }],
+      note: 'Łamie u siebie, więc nikt tego nie zobaczy.' }] },
+    { plik: 'pth', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Co zatrzyma skradziony skrót?',
+      alt: 'adm.kowalski na SRV-SQL01.',
+      rows: [{ name: 'mocne hasło', desc: 'skrót działa bez hasła', tag: 'nic', tone: 'no' }, { name: 'Protected Users', desc: 'NTLM zabroniony', tag: 'zatrzyma', tone: 'ok' }, { name: 'model warstwowy', desc: 'konto nie wejdzie na serwer', tag: 'zatrzyma', tone: 'ok' }],
+      note: 'Pytaj: czy to konto powinno tu być?' }] },
+    { plik: 'esc1', pytania: [13, 14, 15, 16, 17, 18, 69, 82, 90], svg: ['przeplyw', {
+      title: 'Certyfikat na cudze nazwisko',
+      alt: '4887 i 4768.',
+      steps: [{ code: 'prosi', lines: ['svc-sql', '11:14'], tone: 'host' }, { code: 'w SAN', lines: ['administrator', '@lab18.local'], tone: 'no' }, { code: '4768', lines: ['typ 15,', 'certyfikat'], tone: 'no' }, { code: 'jest', lines: ['administratorem', '11:17'], tone: 'no' }],
+      note: 'Alarm: proszący i osoba w certyfikacie to nie to samo.' }] },
+    { plik: 'dcsync', pytania: [19, 20, 21, 34, 35, 36, 68, 73, 84, 89], svg: ['warstwy', {
+      title: 'Kto prosi o hasła domeny?',
+      alt: 'Zdarzenie 4662.',
+      rows: [{ name: 'DC02$', desc: 'kontroler, robi to stale', tag: 'pomiń', tone: 'ok' }, { name: 'administrator', desc: 'z serwera aplikacji', tag: 'alarm', tone: 'no' }, { name: 'brak SACL', desc: 'zdarzenie nie powstaje', tag: 'cisza', tone: 'host' }],
+      note: 'Potrzebny jest i audyt, i SACL na domenie.' }] },
+    { plik: 'wejscia', pytania: [22, 23, 24, 25, 26, 27, 55, 56, 57, 88], svg: ['warstwy', {
+      title: 'Ile wejść zostawił?',
+      alt: 'Wszystkie trzeba zamknąć razem.',
+      rows: [{ name: 'WinSvcHelper', desc: 'usługa na SRV-SQL01', tag: 'usuń', tone: 'no' }, { name: 'svc-backup', desc: 'w Domain Admins', tag: 'usuń z grupy', tone: 'no' }, { name: 'certyfikat', desc: 'na administratora', tag: 'unieważnij', tone: 'no' }, { name: 'klucz krbtgt', desc: 'po DCSync', tag: 'zmień 2 razy', tone: 'no' }],
+      note: 'Do tego nowe hasła dla sześciu kont.' }] },
+    { plik: 'czysc', pytania: [28, 29, 30, 74, 77], svg: ['przeplyw', {
+      title: 'Czego nie zdołał wyczyścić?',
+      alt: 'SRV-SQL01.',
+      steps: [{ code: 'do 11:37', lines: ['zdarzenia', 'lecą do SIEM'], tone: 'ok' }, { code: '11:38', lines: ['czyści', 'Security'], tone: 'no' }, { code: 'serwer', lines: ['zostaje', '1102'], tone: 'no' }, { code: 'SIEM', lines: ['ma całą', 'kopię'], tone: 'ok' }],
+      note: 'Zabezpiecz pamięć i dyski, zanim zaczniesz sprzątać.' }] },
+    { plik: 'profile', pytania: [31, 32, 33, 63, 64, 65, 83, 93, 95, 100], svg: ['warstwy', {
+      title: 'Co widać przy jakim logowaniu?',
+      alt: 'Ten sam atak, 10 etapów.',
+      rows: [{ name: 'minimalny', desc: '3 z 10, alarm po 52 minutach', tag: '18 min zapasu', tone: 'no' }, { name: 'audyt zaawansowany', desc: '8 z 10, alarm od razu', tag: '70 min zapasu', tone: 'ok' }, { name: 'z Sysmonem', desc: '9 z 10, alarm od razu', tag: '70 min zapasu', tone: 'ok' }],
+      note: 'Zapas to czas do kradzieży haseł całej domeny.' }] },
+    { plik: 'rekon', pytania: [37, 38, 39, 76], svg: ['warstwy', {
+      title: 'Dlaczego rekonesansu nie widać?',
+      alt: 'Zapytania do AD.',
+      rows: [{ name: 'zwykły program', desc: 'pyta o jeden SPN', tag: 'wolno', tone: 'ok' }, { name: 'atakujący', desc: 'pyta o wszystkie SPN', tag: 'też wolno', tone: 'no' }, { name: 'MDI albo 1644', desc: 'widzi, że to dziwne', tag: 'pomoże', tone: 'ok' }],
+      note: 'Każdy użytkownik może czytać AD.' }] },
+    { plik: 'haslo', pytania: [40, 41, 42, 71, 87], svg: ['warstwy', {
+      title: 'Co odbiera zmiana hasła?',
+      alt: 'Konto administrator.',
+      rows: [{ name: 'stare hasło', desc: 'już nie działa', tag: 'odebrane', tone: 'ok' }, { name: 'skrót hasła', desc: 'już nie działa', tag: 'odebrany', tone: 'ok' }, { name: 'certyfikat z ESC1', desc: 'ważny do swojej daty', tag: 'działa', tone: 'no' }, { name: 'złoty bilet', desc: 'zależy od krbtgt', tag: 'działa', tone: 'no' }],
+      note: 'Dlatego najpierw certyfikat, a potem hasła.' }] },
+    { plik: 'krbtgt', pytania: [43, 44, 45, 70], svg: ['przeplyw', {
+      title: 'Dlaczego dwa razy?',
+      alt: 'Domena pamięta dwa hasła krbtgt.',
+      steps: [{ code: 'kradzież', lines: ['bieżące: A', 'ma A'], tone: 'no' }, { code: 'zmiana 1', lines: ['B, poprzednie A', 'A działa'], tone: 'no' }, { code: '10 godzin', lines: ['stare bilety', 'wygasają'], tone: 'host' }, { code: 'zmiana 2', lines: ['C, poprzednie B', 'A nie działa'], tone: 'ok' }],
+      note: 'Za szybko: masowe błędy logowania.' }] },
+    { plik: 'graf', pytania: [46, 47, 48, 66, 67, 79, 85, 86, 96], svg: ['warstwy', {
+      title: 'Ile dróg zostaje po każdej poprawce?',
+      alt: 'Z SRV-APP01 do Domain Admins.',
+      rows: [{ name: 'na początku', desc: 'nic nie zrobiono', tag: '6', tone: 'no' }, { name: 'warstwy i PAW', desc: 'administrator tam nie bywa', tag: '3', tone: 'host' }, { name: 'gMSA', desc: 'hasła nie da się złamać', tag: '1', tone: 'host' }, { name: 'szablon certyfikatu', desc: 'nie wpisze cudzego nazwiska', tag: '0', tone: 'ok' }],
+      note: 'Licz co tydzień, bo nowe drogi powstają same.' }] },
+    { plik: 'prawa', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Aplikacja, która rządzi cudzym serwerem',
+      alt: 'svc-app.',
+      steps: [{ code: 'SRV-APP01', lines: ['tu działa', 'svc-app'], tone: 'host' }, { code: 'Administrators', lines: ['na SRV-SQL01', 'jest na liście'], tone: 'no' }, { code: 'svc-backup', lines: ['jest tam', 'jego sesja'], tone: 'no' }, { code: 'cel', lines: ['Domain', 'Admins'], tone: 'no' }],
+      note: 'gMSA dba o hasło, a nie o zbyt szerokie prawa.' }] },
+    { plik: 'powrot', pytania: [58, 59, 60, 78, 91], svg: ['warstwy', {
+      title: 'Czy wejdzie drugi raz?',
+      alt: 'Ta sama aplikacja.',
+      rows: [{ name: 'nowy serwer', desc: 'ten sam obraz i biblioteka', tag: 'wejdzie', tone: 'no' }, { name: 'nowa biblioteka', desc: 'ta dziura zamknięta', tag: 'tędy nie', tone: 'ok' }, { name: 'filtr klas', desc: 'obcej klasy nie odczyta', tag: 'ani podobną', tone: 'ok' }],
+      note: 'Test z tym samym atakiem niech zostanie w CI.' }] },
+    { plik: 'czas', pytania: [81, 99], svg: ['przeplyw', {
+      title: 'Ile było czasu?',
+      alt: 'Od pierwszego kroku.',
+      steps: [{ code: '0', lines: ['10:13', 'wejście'], tone: 'host' }, { code: '52', lines: ['11:05', 'ruch boczny'], tone: 'no' }, { code: '70', lines: ['11:23', 'DCSync'], tone: 'no' }, { code: '85', lines: ['11:38', 'czyszczenie'], tone: 'no' }],
+      note: 'Po 70. minucie sprzątanie dotyczy całej domeny.' }] },
+    { plik: 'overpass', pytania: [94], svg: ['warstwy', {
+      title: 'NTLM czy Kerberos?',
+      alt: 'Profil minimalny.',
+      rows: [{ name: 'skrót przez NTLM', desc: 'reguła na NTLM', tag: '11:05', tone: 'host' }, { name: 'skrót przez Kerberos', desc: 'dopiero nowa usługa', tag: '11:31', tone: 'no' }, { name: 'DCSync', desc: 'hasła wychodzą', tag: '11:23', tone: 'no' }],
+      note: 'W drugim przypadku alarm przychodzi za późno.' }] },
+    { plik: 'msmpeng', pytania: [61, 62, 97, 98], svg: ['warstwy', {
+      title: 'Jak znaleźć jeden z wielu?',
+      alt: 'Kto zaglądał do LSASS.',
+      rows: [{ name: 'MsMpEng.exe', desc: 'Defender, 0x1000', tag: '75 razy', tone: 'ok' }, { name: 'procdump64', desc: '0x1fffff', tag: '1 raz', tone: 'no' }, { name: 'fałszywy MsMpEng', desc: 'inna ścieżka, brak podpisu', tag: 'nie pomijaj', tone: 'no' }],
+      note: 'Wykluczaj po ścieżce i podpisie.' }] },
+  ],
 };
