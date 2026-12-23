@@ -939,4 +939,96 @@ module.exports = {
       rows: [{ name: 'ALB', desc: 'host, ścieżka, nagłówki', tag: 'warstwa 7', tone: 'ok' }, { name: 'NLB', desc: 'adres i port', tag: 'warstwa 4', tone: 'net' }],
       note: 'NLB ma stałe adresy, ALB je zmienia.' }] },
   ],
+  '11': [
+    { plik: 'piec', pytania: [4, 5, 6, 61, 62, 63, 79, 80, 81, 82], svg: ['warstwy', {
+      title: 'Pięć przyczyn po kolei',
+      alt: 'Objaw przed każdą naprawą.',
+      rows: [{ name: '1. DNS', desc: 'stary adres', tag: 'błąd', tone: 'no' }, { name: '2. trasa', desc: 'brak drogi powrotnej', tag: 'timeout', tone: 'no' }, { name: '3. SG', desc: 'tylko port 22', tag: 'timeout', tone: 'no' }, { name: '4. zapora systemu', desc: '8080 zamknięty', tag: 'timeout', tone: 'no' }, { name: '5. bind', desc: '127.0.0.1', tag: 'refused', tone: 'host' }],
+      note: 'Po piątej poprawce: 200 OK.' }] },
+    { plik: 'dns', pytania: [1, 2, 3, 16, 17, 18, 78, 93, 94], svg: ['warstwy', {
+      title: 'Który adres zostanie po stop i start?',
+      alt: 'Co wpisać do DNS.',
+      rows: [{ name: 'automatyczny adres', desc: 'wraca do puli', tag: 'zmieni się', tone: 'no' }, { name: 'Elastic IP', desc: 'przypisany do konta', tag: 'zostaje', tone: 'ok' }, { name: 'alias do ALB', desc: 'Route 53 pilnuje', tag: 'zawsze aktualny', tone: 'ok' }],
+      note: 'Reboot nie zmienia adresu, stop zmienia.' }] },
+    { plik: 'bramki', pytania: [7, 8, 9, 10, 11, 12, 83, 84, 100], svg: ['warstwy', {
+      title: 'Która zapora zatrzymała?',
+      alt: 'Port 8080.',
+      rows: [{ name: 'SG', desc: 'Flow Logs: REJECT', tag: 'konsola AWS', tone: 'no' }, { name: 'zapora systemu', desc: 'ACCEPT, SYN w tcpdump', tag: 'w instancji', tone: 'host' }, { name: 'nie doszło do ENI', desc: 'brak zapisu', tag: 'DNS, adres', tone: 'net' }],
+      note: 'Zapory systemu konsola AWS nie pokaże.' }] },
+    { plik: 'bind', pytania: [13, 14, 15, 95, 96], svg: ['warstwy', {
+      title: 'Test, który oszukuje',
+      alt: 'Aplikacja na 127.0.0.1:8080.',
+      rows: [{ name: 'curl localhost', desc: 'od środka', tag: '200', tone: 'host' }, { name: 'curl adres instancji', desc: 'jak klient', tag: 'refused', tone: 'no' }, { name: 'ss -tlnp', desc: '127.0.0.1:8080', tag: 'widać winę', tone: 'ok' }],
+      note: 'Testuj po adresie, nie po localhost.' }] },
+    { plik: 'ssm', pytania: [19, 20, 21, 64, 65, 91, 92], svg: ['warstwy', {
+      title: 'Czego potrzebuje Session Manager?',
+      alt: 'Bez portu 22.',
+      rows: [{ name: 'agent SSM', desc: 'program na instancji', tag: 'dzwoni', tone: 'ok' }, { name: 'rola', desc: 'SSMManagedInstanceCore', tag: 'wolno mu', tone: 'ok' }, { name: 'droga na 443', desc: 'NAT lub endpointy', tag: 'dojdzie', tone: 'ok' }],
+      note: 'Brak jednej rzeczy: TargetNotConnected.' }] },
+    { plik: 'ssh', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Kto widzi port 22?',
+      alt: 'Reguła SG.',
+      rows: [{ name: '0.0.0.0/0', desc: 'cały świat', tag: 'ciągłe próby', tone: 'no' }, { name: 'port 2222', desc: 'cały świat', tag: 'nadal otwarty', tone: 'host' }, { name: 'brak reguły, SSM', desc: 'nikt', tag: 'spokój', tone: 'ok' }],
+      note: 'Sprawdź też ::/0.' }] },
+    { plik: 'hop', pytania: [25, 26, 27, 71, 72, 73, 74, 87, 89, 90], svg: ['przeplyw', {
+      title: 'Gdzie ginie token?',
+      alt: 'Hop limit 1, kontener za mostem.',
+      steps: [{ code: 'IMDS', lines: ['wysyła', 'TTL 1'], tone: 'net' }, { code: 'instancja', lines: ['odebrała', 'TTL 1'], tone: 'ok' }, { code: 'przekazanie', lines: ['1 − 1', '= 0'], tone: 'no' }, { code: 'kontener', lines: ['nic nie', 'dostał'], tone: 'no' }],
+      note: 'Z hop limit 2 token dochodzi.' }] },
+    { plik: 'ssrf', pytania: [28, 29, 30, 67, 68, 69, 70, 75, 85, 86], svg: ['warstwy', {
+      title: 'Co ukradnie zwykłe GET?',
+      alt: 'Aplikacja pobiera podany adres.',
+      rows: [{ name: 'IMDSv1', desc: 'GET wystarczy', tag: 'klucze roli', tone: 'no' }, { name: 'IMDSv2, GET', desc: 'brak tokenu', tag: '401', tone: 'ok' }, { name: 'IMDSv2, PUT i GET', desc: 'token w nagłówku', tag: '200', tone: 'net' }],
+      note: 'SSRF zwykle nie wyśle PUT z nagłówkiem.' }] },
+    { plik: 'role', pytania: [31, 32, 33, 88, 97, 98], svg: ['warstwy', {
+      title: 'Kto dostanie klucze?',
+      alt: 'Host z trzema kontenerami.',
+      rows: [{ name: 'hop limit 2', desc: 'każdy kontener', tag: 'za szeroko', tone: 'no' }, { name: 'hop limit 1', desc: 'żaden za mostem', tag: 'wąsko', tone: 'ok' }, { name: 'rola zadania', desc: 'każdy swoje', tag: 'najlepiej', tone: 'ok' }],
+      note: 'Zawsze wymagaj HttpTokens=required.' }] },
+    { plik: 'start', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Kto wstał pierwszy?',
+      alt: 'Po restarcie instancji.',
+      steps: [{ code: 'system', lines: ['startuje', 'usługi'], tone: 'net' }, { code: 'aplikacja', lines: ['łączy się', 'z bazą'], tone: 'no' }, { code: 'sieć', lines: ['gotowa', 'za późno'], tone: 'host' }, { code: 'po zmianie', lines: ['aplikacja', 'czeka na sieć'], tone: 'ok' }],
+      note: 'After i Wants: network-online.target.' }] },
+    { plik: 'logi', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Co zostanie po instancji?',
+      alt: 'Autoskalowanie ją usunęło.',
+      rows: [{ name: 'plik na dysku', desc: 'znika z maszyną', tag: 'nic', tone: 'no' }, { name: 'CloudWatch Agent', desc: 'wysłane na bieżąco', tag: 'logi', tone: 'ok' }],
+      note: 'Kopia przy wyłączaniu może nie zdążyć.' }] },
+    { plik: 'nacl', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Co mówi para zapisów?',
+      alt: 'Karta instancji.',
+      rows: [{ name: 'REJECT na wejściu', desc: 'pytanie zatrzymane', tag: 'SG lub NACL', tone: 'no' }, { name: 'ACCEPT i REJECT', desc: 'odpowiedź zatrzymana', tag: 'NACL', tone: 'no' }, { name: 'ACCEPT i ACCEPT', desc: 'zapory przepuściły', tag: 'szukaj dalej', tone: 'ok' }],
+      note: 'NACL: na wyjściu 1024–65535.' }] },
+    { plik: 'analyzer', pytania: [43, 44, 45, 77], svg: ['warstwy', {
+      title: 'Co wie Reachability Analyzer?',
+      alt: 'Czyta ustawienia, nie wysyła ruchu.',
+      rows: [{ name: 'trasa, SG, NACL', desc: 'sprawdzi', tag: 'wskaże regułę', tone: 'ok' }, { name: 'zapora systemu', desc: 'nie zna', tag: 'sprawdź sam', tone: 'no' }, { name: 'czy aplikacja słucha', desc: 'nie zna', tag: 'sprawdź sam', tone: 'no' }],
+      note: 'Zielony wynik to jeszcze nie działająca strona.' }] },
+    { plik: 'alb', pytania: [46, 47, 48, 49, 50, 51, 99], svg: ['warstwy', {
+      title: 'Dlaczego ALB mówi: chory?',
+      alt: 'Aplikacja działa.',
+      rows: [{ name: 'Target.Timeout', desc: 'SG nie zna ALB', tag: 'reguła z sg-alb', tone: 'no' }, { name: 'refused na 8080', desc: 'aplikacja na 8081', tag: 'jeden port', tone: 'no' }, { name: 'zły kod', desc: 'ścieżka health', tag: 'popraw ścieżkę', tone: 'host' }],
+      note: 'Powód pokaże describe-target-health.' }] },
+    { plik: 'pliki', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Gdzie ustawić limit plików?',
+      alt: 'Usługa systemd.',
+      rows: [{ name: 'ulimit w konsoli', desc: 'Twoja sesja', tag: 'nie działa', tone: 'no' }, { name: 'limits.conf', desc: 'logowanie ludzi', tag: 'nie działa', tone: 'no' }, { name: 'LimitNOFILE', desc: 'plik usługi', tag: 'działa', tone: 'ok' }],
+      note: 'Sprawdź /proc/PID/limits.' }] },
+    { plik: 'sprzatanie', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Co cofnąć po incydencie?',
+      alt: 'Lista zmian „na chwilę”.',
+      rows: [{ name: '8080 dla świata', desc: 'reguła z sg-alb', tag: 'zmień', tone: 'no' }, { name: '22 dla świata', desc: 'SSM', tag: 'usuń', tone: 'no' }, { name: 'firewalld wyłączony', desc: 'włącz z regułą 8080', tag: 'przywróć', tone: 'no' }, { name: 'hop limit 2', desc: 'potrzebny kontenerom?', tag: 'sprawdź', tone: 'host' }],
+      note: 'Zapisuj zmiany już w trakcie.' }] },
+    { plik: 'eic', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Jak dojść do podsieci prywatnej?',
+      alt: 'Bez publicznego adresu.',
+      rows: [{ name: 'zwykły Connect', desc: 'z Internetu', tag: 'nie dojdzie', tone: 'no' }, { name: 'Connect Endpoint', desc: 'wejście w VPC, SSH', tag: 'dojdzie', tone: 'ok' }, { name: 'Session Manager', desc: 'bez SSH', tag: 'dojdzie', tone: 'ok' }],
+      note: 'Publiczny adres to krok wstecz.' }] },
+    { plik: 'adresy', pytania: [66, 76], svg: ['warstwy', {
+      title: 'Skąd SDK weźmie klucze?',
+      alt: 'Pierwsze trafienie wygrywa.',
+      rows: [{ name: '1. zmienne', desc: 'środowiskowe', tag: 'najpierw', tone: 'host' }, { name: '2. profil', desc: 'plik', tag: 'potem', tone: 'host' }, { name: '3. rola zadania', desc: 'ECS, EKS', tag: 'potem', tone: 'ok' }, { name: '4. IMDS', desc: '169.254.169.254', tag: 'na końcu', tone: 'net' }],
+      note: 'Stara zmienna zasłoni dobrą rolę.' }] },
+  ],
 };
