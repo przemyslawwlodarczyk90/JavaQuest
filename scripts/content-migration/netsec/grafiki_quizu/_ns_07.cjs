@@ -202,4 +202,96 @@ module.exports = {
       marks: [],
       note: '46 + 1 + 16 = 63 B' }] },
   ],
+  '03': [
+    { plik: 'wylacz', pytania: [1, 2, 3, 43, 44, 45, 93, 94], svg: ['przeplyw', {
+      title: 'Jak bezpiecznie wyłączyć TLS 1.0?',
+      alt: 'Najpierw dane, potem zmiana, na końcu dowód.',
+      steps: [{ code: 'log', lines: ['dodaj wersję', 'TLS'], tone: 'net' }, { code: 'wynik', lines: ['0,1% TLSv1:', 'jeden partner'], tone: 'host' }, { code: 'zmiana', lines: ['po umówionym', 'terminie'], tone: 'no' }, { code: 'dowód', lines: ['skan: odmowa,', 'log: zero'], tone: 'ok' }],
+      note: 'Sama zmiana w pliku niczego nie dowodzi.' }] },
+    { plik: 'nazwa1', pytania: [68, 81, 82], svg: ['skala', {
+      title: 'TLS_RSA_WITH_AES_128_CBC_SHA',
+      alt: 'Każdy człon mówi coś innego.',
+      parts: [{ label: 'RSA', sub: 'ustala klucz: źle', tone: 'no' }, { label: 'AES_128', sub: 'szyfr i klucz', tone: 'net' }, { label: 'CBC', sub: 'tryb: źle', tone: 'no' }, { label: 'SHA', sub: 'HMAC-SHA1: źle', tone: 'no' }],
+      marks: [],
+      note: 'Brak forward secrecy i brak AEAD: usuń.' }] },
+    { plik: 'nazwa2', pytania: [4, 5, 6, 69, 83, 84, 90], svg: ['skala', {
+      title: 'TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256',
+      alt: 'RSA na drugim miejscu tylko podpisuje.',
+      parts: [{ label: 'ECDHE', sub: 'ustala klucz: dobrze', tone: 'ok' }, { label: 'RSA', sub: 'podpis', tone: 'net' }, { label: 'AES_128_GCM', sub: 'AEAD: dobrze', tone: 'ok' }, { label: 'SHA256', sub: 'tworzenie kluczy', tone: 'net' }],
+      marks: [],
+      note: 'Forward secrecy i AEAD: zostaw.' }] },
+    { plik: 'nazwa3', pytania: [12, 85, 86], svg: ['skala', {
+      title: 'TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384',
+      alt: 'Klucz ustalany dobrze, ale tryb jest zły.',
+      parts: [{ label: 'ECDHE', sub: 'ustala klucz: dobrze', tone: 'ok' }, { label: 'RSA', sub: 'podpis', tone: 'net' }, { label: 'AES_256_CBC', sub: 'tryb: źle', tone: 'no' }, { label: 'SHA384', sub: 'HMAC', tone: 'net' }],
+      marks: [],
+      note: 'Forward secrecy jest, AEAD nie ma: usuń.' }] },
+    { plik: 'nazwa4', pytania: [87, 88], svg: ['skala', {
+      title: 'TLS_DHE_RSA_WITH_AES_128_GCM_SHA256',
+      alt: 'Szyfr dobry, wymiana wolniejsza.',
+      parts: [{ label: 'DHE', sub: 'dobrze, ale wolno', tone: 'host' }, { label: 'RSA', sub: 'podpis', tone: 'net' }, { label: 'AES_128_GCM', sub: 'AEAD: dobrze', tone: 'ok' }, { label: 'SHA256', sub: 'tworzenie kluczy', tone: 'net' }],
+      marks: [],
+      note: 'Zwykle wybiera się ECDHE.' }] },
+    { plik: 'partner', pytania: [7, 8, 9, 72, 73, 97], svg: ['przeplyw', {
+      title: 'Partner zna tylko TLS 1.0',
+      alt: 'Stare TLS zamknij w jednym małym miejscu.',
+      steps: [{ code: 'aplikacja', lines: ['TLS 1.3', 'jak zawsze'], tone: 'ok' }, { code: 'proxy', lines: ['osobna sieć,', 'data końca'], tone: 'host' }, { code: 'partner', lines: ['TLS 1.0', 'tylko tutaj'], tone: 'no' }, { code: 'cała JVM', lines: ['odblokowana:', 'wszyscy słabsi'], tone: 'no' }],
+      note: 'Najlepsza naprawa to aktualizacja u partnera.' }] },
+    { plik: 'ataki', pytania: [13, 34, 35, 36, 63, 64, 65, 66, 67], svg: ['warstwy', {
+      title: 'Który atak na co patrzy?',
+      alt: 'Nazwa łatwiejsza do zapamiętania, gdy znasz wskazówkę.',
+      rows: [{ name: 'POODLE', desc: 'odpowiedzi na złe dopełnienie', tag: 'SSLv3, CBC', tone: 'no' }, { name: 'BEAST', desc: 'znany z góry wektor startowy', tag: 'TLS 1.0', tone: 'no' }, { name: 'CRIME', desc: 'długość po kompresji', tag: 'kompresja', tone: 'no' }, { name: 'Lucky13', desc: 'czas sprawdzania', tag: 'CBC + HMAC', tone: 'no' }, { name: 'Logjam', desc: 'za małe liczby', tag: 'DH 1024', tone: 'no' }, { name: 'Sweet32', desc: 'powtórki małych bloków', tag: '3DES', tone: 'no' }],
+      note: 'TLS 1.3 usunął wszystkie te słabe miejsca.' }] },
+    { plik: 'obnizanie', pytania: [16, 17, 18, 70], svg: ['przeplyw', {
+      title: 'Jak zmusić klienta do słabszej wersji?',
+      alt: 'Wystarczy zepsuć pierwszą próbę.',
+      steps: [{ code: 'klient', lines: ['próba 1:', 'TLS 1.3'], tone: 'net' }, { code: 'napastnik', lines: ['zrywa', 'połączenie'], tone: 'no' }, { code: 'klient', lines: ['próba 2:', 'TLS 1.0'], tone: 'host' }, { code: 'SCSV', lines: ['serwer widzi', 'i odmawia'], tone: 'ok' }],
+      note: 'Najlepiej, gdy klient w ogóle nie schodzi niżej.' }] },
+    { plik: 'wartownik', pytania: [19, 20, 21, 71, 80, 91, 92], svg: ['skala', {
+      title: 'Ostrzeżenie w ServerHello.random',
+      alt: 'Ostatnie 8 z 32 bajtów to napis.',
+      parts: [{ label: '24 B', sub: 'losowe', tone: 'net' }, { label: '44 4f 57 4e 47 52 44', sub: 'D O W N G R D', tone: 'no' }, { label: '01', sub: 'wybrano TLS 1.2', tone: 'host' }],
+      marks: [],
+      note: 'Random jest podpisany, więc nikt go po drodze nie zmieni.' }] },
+    { plik: 'kto', pytania: [22, 23, 24, 74, 78, 99, 100], svg: ['warstwy', {
+      title: 'Kto się połączy?',
+      alt: 'Ta sama ocena A, a inny zasięg.',
+      rows: [{ name: 'strict: 1.3', desc: 'nowe klienty', tag: 'bez starszych', tone: 'host' }, { name: 'modern: 1.2 i 1.3', desc: 'nowe i starsze', tag: 'zwykle najlepsze', tone: 'ok' }, { name: 'legacy: 1.0–1.2', desc: 'także napastnik', tag: 'ocena F', tone: 'no' }],
+      note: 'Intermediate z Mozilli odpowiada serwerowi modern.' }] },
+    { plik: 'kolejnosc', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Dlaczego wygrywa CBC?',
+      alt: 'Serwer bierze pierwszy zestaw ze swojej listy, który zna klient.',
+      rows: [{ name: '1. ECDHE + CBC', desc: 'klient go zna', tag: 'wybrany', tone: 'no' }, { name: '2. ECDHE + GCM', desc: 'klient go zna', tag: 'nieużyty', tone: 'brak' }, { name: 'po usunięciu CBC', desc: 'zostaje GCM', tag: 'wybrany', tone: 'ok' }],
+      note: 'ssl_prefer_server_ciphers on: rządzi lista serwera.' }] },
+    { plik: 'nazwy', pytania: [14, 52, 53, 54], svg: ['warstwy', {
+      title: 'Jeden zestaw, dwie nazwy',
+      alt: 'Raport używa nazw IANA, a nginx nazw OpenSSL.',
+      rows: [{ name: 'AES128-SHA', desc: 'TLS_RSA_WITH_AES_128_CBC_SHA', tag: 'usuń', tone: 'no' }, { name: 'DES-CBC3-SHA', desc: 'TLS_RSA_WITH_3DES_EDE_CBC_SHA', tag: 'usuń', tone: 'no' }, { name: 'ECDHE-RSA-AES128-…', desc: 'TLS_ECDHE_RSA_WITH_AES_128_…', tag: 'zostaw', tone: 'ok' }],
+      note: 'openssl ciphers -stdname pokaże obie.' }] },
+    { plik: 'robot', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Jak zgadnąć sekret pytaniami?',
+      alt: 'Różne odpowiedzi serwera zdradzają treść.',
+      steps: [{ code: 'napastnik', lines: ['nagrany', 'sekret RSA'], tone: 'no' }, { code: 'pytanie', lines: ['zmieniona', 'kopia'], tone: 'net' }, { code: 'serwer', lines: ['„źle” albo', '„inaczej źle”'], tone: 'host' }, { code: 'po wielu próbach', lines: ['sekret', 'znany'], tone: 'no' }],
+      note: 'Bez wymiany RSA nie ma o co pytać.' }] },
+    { plik: 'legacy', pytania: [76, 77, 89], svg: ['warstwy', {
+      title: 'Skąd ocena F?',
+      alt: 'Pięć rodzajów wad naraz.',
+      rows: [{ name: 'wersje', desc: '1.0 i 1.1 włączone', tag: 'wada 1', tone: 'no' }, { name: 'wymiana RSA', desc: 'brak forward secrecy', tag: 'wada 2', tone: 'no' }, { name: 'CBC z HMAC', desc: 'brak AEAD', tag: 'wada 3', tone: 'no' }, { name: 'SHA-1', desc: 'słaby skrót', tag: 'wada 4', tone: 'no' }, { name: 'TLS 1.3', desc: 'nie ma', tag: 'wada 5', tone: 'no' }],
+      note: 'Jeden dobry zestaw nie pomoże: liczy się najsłabszy.' }] },
+    { plik: 'jawny', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Co zapora wie o nazwie?',
+      alt: 'W TLS 1.2 nazwa jest widoczna w dwóch miejscach.',
+      rows: [{ name: 'TLS 1.2', desc: 'SNI i certyfikat', tag: '2 źródła', tone: 'no' }, { name: 'TLS 1.3', desc: 'samo SNI', tag: '1 źródło', tone: 'host' }, { name: 'TLS 1.3 z ECH', desc: 'nic, zostaje adres IP', tag: '0 źródeł', tone: 'ok' }],
+      note: 'Treść jest ukryta w każdej wersji.' }] },
+    { plik: 'czas', pytania: [61, 95, 96], svg: ['warstwy', {
+      title: 'Kiedy wyjdzie żądanie? RTT 60 ms',
+      alt: 'TCP zajmuje jeden obieg, TLS jeden albo dwa.',
+      rows: [{ name: 'TLS 1.2', desc: '60 + 60 + 60', tag: '180 ms', tone: 'no' }, { name: 'TLS 1.3', desc: '60 + 60', tag: '120 ms', tone: 'ok' }, { name: 'różnica', desc: 'jeden obieg', tag: '60 ms', tone: 'net' }],
+      note: 'Na gotowym połączeniu różnicy nie ma.' }] },
+    { plik: 'wyjatek', pytania: [58, 59, 60, 98], svg: ['przeplyw', {
+      title: 'Wyjątek, który się nie kończy',
+      alt: 'Data zmusza do powrotu do tematu.',
+      steps: [{ code: 'zgoda', lines: ['„na chwilę”', 'bez daty'], tone: 'no' }, { code: '3 lata', lines: ['nikt', 'nie pyta'], tone: 'no' }, { code: 'dobry wpis', lines: ['właściciel', 'i termin'], tone: 'ok' }, { code: 'termin', lines: ['partner gotowy', 'albo rozmowa'], tone: 'ok' }],
+      note: 'Do tego izolacja, żeby wyjątek szkodził najmniej.' }] },
+  ],
 };
