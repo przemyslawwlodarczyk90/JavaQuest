@@ -499,4 +499,111 @@ module.exports = {
       rows: [{ name: 'bez ochrony 2 z 20', desc: 'atak naprawdę szkodzi', tag: 'dobry test', tone: 'ok' }, { name: 'z ochroną 20 z 20', desc: 'ochrona pomaga', tag: 'dobry wynik', tone: 'ok' }, { name: 'bez ochrony 20 z 20', desc: 'atak był za słaby', tag: 'nic nie mówi', tone: 'no' }],
       note: 'Testuj u siebie albo z pisemną zgodą.' }] },
   ],
+  '06': [
+    { plik: 'drzwi', pytania: [1, 2, 3, 64, 67], svg: ['warstwy', {
+      title: 'Ile wejść czy ile drzwi?',
+      alt: 'Dwóch gości.',
+      rows: [{ name: 'klient', desc: '200 wejść, 1 port', tag: 'zwykły', tone: 'ok' }, { name: 'skaner', desc: '1000 wejść, 1000 portów', tag: 'skan', tone: 'no' }],
+      note: 'Alarm od 15 różnych portów.' }] },
+    { plik: 'wolny', pytania: [4, 5, 6, 65, 83, 84], svg: ['warstwy', {
+      title: 'Jeden port na sekundę',
+      alt: '40 portów w 40 s.',
+      rows: [{ name: 'okno 10 s', desc: '10 prób, próg 20', tag: 'cisza', tone: 'no' }, { name: 'okno doby', desc: '40 różnych portów, próg 15', tag: 'alarm', tone: 'ok' }],
+      note: 'Nawet próba co 5 minut da 288 na dobę.' }] },
+    { plik: 'drop', pytania: [7, 8, 9, 61, 62, 66, 93, 94], svg: ['warstwy', {
+      title: 'Co odpowie serwer?',
+      alt: 'Na pytanie SYN.',
+      rows: [{ name: 'otwarty', desc: 'SYN-ACK', tag: 'open', tone: 'ok' }, { name: 'zamknięty', desc: 'RST, od razu', tag: 'closed', tone: 'host' }, { name: 'drop', desc: 'nic, czekasz', tag: 'filtered', tone: 'no' }],
+      note: 'Licz próby, bo odpowiedzi mogą zniknąć.' }] },
+    { plik: 'pulapka', pytania: [10, 11, 12, 81, 95, 96], svg: ['warstwy', {
+      title: 'Jak zrobić pułapkę?',
+      alt: 'Port 23, nikt go nie używa.',
+      rows: [{ name: 'w środku firmy', desc: 'nikt nie ma tam po co iść', tag: 'każdy to alarm', tone: 'ok' }, { name: 'w internecie', desc: 'boty pukają cały dzień', tag: 'sam szum', tone: 'no' }, { name: 'prawdziwy Telnet', desc: 'można się do niego włamać', tag: 'nowa dziura', tone: 'no' }],
+      note: 'Wystarczy reguła, bez żadnej usługi.' }] },
+    { plik: 'jdwp', pytania: [13, 14, 15, 28, 29, 30, 76, 77, 87], svg: ['warstwy', {
+      title: 'Kto może użyć debuggera?',
+      alt: 'Java, port 5005.',
+      rows: [{ name: 'address=*:5005', desc: 'cała sieć, bez hasła', tag: 'wykona kod', tone: 'no' }, { name: 'address=5005', desc: 'tylko ten komputer', tag: 'lepiej', tone: 'host' }, { name: 'bez debuggera', desc: 'nikt', tag: 'na serwerze', tone: 'ok' }],
+      note: 'nmap bez -sV podpisze go „avt-profile-2”.' }] },
+    { plik: 'docker', pytania: [16, 17, 18, 75], svg: ['przeplyw', {
+      title: 'Dlaczego ufw nie zadziałał?',
+      alt: 'docker -p 6379:6379.',
+      steps: [{ code: 'pakiet', lines: ['przychodzi', 'na 6379'], tone: 'no' }, { code: 'Docker', lines: ['jego reguła', 'jest wcześniej'], tone: 'host' }, { code: 'ufw', lines: ['nawet go', 'nie widzi'], tone: 'no' }, { code: 'Redis', lines: ['odpowiada', 'każdemu'], tone: 'no' }],
+      note: 'Napisz -p 127.0.0.1:6379:6379.' }] },
+    { plik: 'serwer', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Dlaczego serwer WWW szuka portów?',
+      alt: 'Proces java.',
+      steps: [{ code: 'obcy', lines: ['żądanie', 'do aplikacji'], tone: 'no' }, { code: 'dziura', lines: ['SSRF albo', 'przejęcie'], tone: 'no' }, { code: 'serwer', lines: ['sprawdza', 'sąsiadów'], tone: 'no' }, { code: 'wyjście', lines: ['tylko tam,', 'gdzie musi'], tone: 'ok' }],
+      note: 'Serwer ma odpowiadać, a nie szukać.' }] },
+    { plik: 'tlo', pytania: [22, 23, 24, 88, 89], svg: ['warstwy', {
+      title: 'Kiedy skan jest ważny?',
+      alt: 'Skąd i co potem.',
+      rows: [{ name: 'internet, sam skan', desc: 'puka każdy', tag: 'tło', tone: 'ok' }, { name: 'internet i wejście', desc: 'ktoś otworzył drzwi', tag: 'sprawdź', tone: 'no' }, { name: 'ze środka', desc: 'ktoś już jest w domu', tag: 'od razu', tone: 'no' }],
+      note: 'Z 552 prób najważniejsze jest 12 udanych.' }] },
+    { plik: 'kierunek', pytania: [25, 26, 27, 63, 82, 86, 90], svg: ['warstwy', {
+      title: 'Co się powtarza, a co zmienia?',
+      alt: 'Dwa rodzaje skanu.',
+      rows: [{ name: 'pionowy', desc: 'jeden komputer, wiele portów', tag: 'licz porty', tone: 'net' }, { name: 'poziomy', desc: 'jeden port, 254 komputery', tag: 'licz komputery', tone: 'net' }],
+      note: 'Jedna reguła nie złapie obu.' }] },
+    { plik: 'okno', pytania: [31, 32, 33, 85, 97, 98], svg: ['warstwy', {
+      title: 'Własny skaner też pilnuj',
+      alt: 'Wtorek, 22:00 do 23:59.',
+      rows: [{ name: 'wtorek 22:30', desc: 'zgodnie z planem', tag: 'cisza', tone: 'ok' }, { name: 'niedziela 3:00', desc: 'kto to zlecił?', tag: 'alarm', tone: 'no' }, { name: 'wyjątek bez godzin', desc: 'nigdy nie krzyknie', tag: 'błąd', tone: 'no' }],
+      note: '„To nasz test” sprawdź w historii zadań.' }] },
+    { plik: 'blokada', pytania: [34, 35, 36, 74], svg: ['przeplyw', {
+      title: 'Jak zablokować cudzymi rękami?',
+      alt: 'Automat wierzy adresowi.',
+      steps: [{ code: 'obcy', lines: ['SYN z adresem', 'Twojego DNS'], tone: 'no' }, { code: 'automat', lines: ['blokuje', 'ten adres'], tone: 'host' }, { code: 'firma', lines: ['nie ma', 'DNS'], tone: 'no' }, { code: 'naprawa', lines: ['tylko pełne', 'połączenia'], tone: 'ok' }],
+      note: 'Podszyty nigdy nie dokończy powitania.' }] },
+    { plik: 'v6', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Te same drzwi z dwóch stron',
+      alt: 'Port 8081.',
+      rows: [{ name: 'IPv4', desc: 'reguła jest', tag: 'zamknięte', tone: 'ok' }, { name: 'IPv6', desc: 'o regule zapomniano', tag: 'otwarte', tone: 'no' }, { name: 'tabela inet', desc: 'jedna reguła na oba', tag: 'zamknięte', tone: 'ok' }],
+      note: 'nmap sprawdza IPv6 dopiero z -6.' }] },
+    { plik: 'zeek', pytania: [40, 41, 42, 70], svg: ['warstwy', {
+      title: 'Co znaczy stan w Zeek?',
+      alt: 'conn.log.',
+      rows: [{ name: 'S0', desc: 'pytanie bez odpowiedzi', tag: 'cisza', tone: 'no' }, { name: 'REJ', desc: 'odmowa', tag: 'zamknięty', tone: 'host' }, { name: 'SF', desc: 'normalna rozmowa', tag: 'udana', tone: 'ok' }],
+      note: 'Kopia zapasowa ma wiele celów, ale same SF.' }] },
+    { plik: 'syn', pytania: [43, 44, 45, 72], svg: ['przeplyw', {
+      title: 'Dlaczego aplikacja nic nie wie?',
+      alt: 'Skan SYN.',
+      steps: [{ code: 'SYN', lines: ['widzi to', 'zapora'], tone: 'ok' }, { code: 'SYN-ACK', lines: ['odpowiada', 'jądro'], tone: 'host' }, { code: 'RST', lines: ['skaner', 'przerywa'], tone: 'no' }, { code: 'aplikacja', lines: ['nic nie', 'dostała'], tone: 'no' }],
+      note: 'Szukaj w sieci, a nie w logu aplikacji.' }] },
+    { plik: 'banner', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Co mówi strona błędu?',
+      alt: 'Poproś o coś, czego nie ma.',
+      rows: [{ name: 'domyślna', desc: 'wersja i cały stos', tag: 'za dużo', tone: 'no' }, { name: 'własna', desc: '„Błąd nr 7f3a”', tag: 'w sam raz', tone: 'ok' }, { name: 'log', desc: 'wszystko pod tym numerem', tag: 'dla Ciebie', tone: 'ok' }],
+      note: 'Obcy zrobi to samo żądanie.' }] },
+    { plik: 'ct', pytania: [49, 50, 51, 73], svg: ['przeplyw', {
+      title: 'Skąd znali nazwę?',
+      alt: 'test-admin.',
+      steps: [{ code: 'certyfikat', lines: ['wystawiony', 'wczoraj'], tone: 'net' }, { code: 'CT', lines: ['jawny', 'spis'], tone: 'host' }, { code: 'boty', lines: ['czytają go', 'na bieżąco'], tone: 'no' }, { code: 'próby', lines: ['logowania', 'dzisiaj'], tone: 'no' }],
+      note: 'Panel schowaj za VPN.' }] },
+    { plik: 'ot', pytania: [52, 53, 54, 80], svg: ['warstwy', {
+      title: 'Kogo nie wolno skanować?',
+      alt: 'Sterownik PLC.',
+      rows: [{ name: 'skan portów', desc: 'stary sterownik staje', tag: 'nie', tone: 'no' }, { name: 'słuchanie ze SPAN', desc: 'nikogo nie zaczepia', tag: 'tak', tone: 'ok' }, { name: 'bez zgody', desc: 'nawet publiczne', tag: 'nie', tone: 'no' }],
+      note: 'Zacznij od listy wyłączeń.' }] },
+    { plik: 'probki', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Ile skanu zobaczy router?',
+      alt: '1000 portów, po jednym pakiecie.',
+      rows: [{ name: 'co tysięczny pakiet', desc: 'średnio 1 z 1000', tag: 'prawie nic', tone: 'no' }, { name: 'każdy pakiet', desc: '1000 z 1000', tag: 'cały skan', tone: 'ok' }],
+      note: 'Do liczenia ruchu próbki wystarczą.' }] },
+    { plik: 'dryf', pytania: [58, 59, 60, 91, 92, 99], svg: ['przeplyw', {
+      title: 'Skąd wziął się nowy port?',
+      alt: '22, 80, 443 i nagle 8081.',
+      steps: [{ code: 'zmiana', lines: ['ktoś włączył', 'Actuator'], tone: 'host' }, { code: 'CI', lines: ['porty', 'a lista'], tone: 'net' }, { code: 'różnica', lines: ['8081', 'nie ma na liście'], tone: 'no' }, { code: 'wdrożenie', lines: ['stoi, aż ktoś', 'to opisze'], tone: 'ok' }],
+      note: 'Portów z Compose taki test nie zobaczy.' }] },
+    { plik: 'miejsca', pytania: [68, 69, 78, 79], svg: ['warstwy', {
+      title: 'Skąd patrzysz?',
+      alt: 'Ten sam serwer.',
+      rows: [{ name: 'z serwera', desc: 'widać też 127.0.0.1', tag: 'wszystko', tone: 'host' }, { name: 'z sieci, przedtem', desc: '5005, 6379, 8081, 9090', tag: '4 za dużo', tone: 'no' }, { name: 'z sieci, potem', desc: '22, 80, 443', tag: 'tak ma być', tone: 'ok' }],
+      note: 'Usługi działają dalej, tylko lokalnie.' }] },
+    { plik: 'test', pytania: [100], svg: ['warstwy', {
+      title: 'Czy alarm jeszcze działa?',
+      alt: 'Rok bez alarmów.',
+      rows: [{ name: 'nikt nie skanował', desc: 'może', tag: 'nie wiadomo', tone: 'host' }, { name: 'reguła nie działa', desc: 'też może', tag: 'nie wiadomo', tone: 'no' }, { name: 'własny skan', desc: 'szybki i wolny', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Cisza sama niczego nie dowodzi.' }] },
+  ],
 };
