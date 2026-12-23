@@ -362,4 +362,106 @@ module.exports = {
       rows: [{ name: 'spring.redis.…', desc: 'stara nazwa', tag: 'pominięta', tone: 'no' }, { name: 'spring.data.redis.…', desc: 'nowa nazwa', tag: 'działa', tone: 'ok' }],
       note: 'Zła nazwa nie daje błędu.' }] },
   ],
+  '05': [
+    { plik: 'selektor', pytania: [1, 2, 3, 64, 87, 88], svg: ['warstwy', {
+      title: 'Kogo znajdzie Service?',
+      alt: 'Selektor: app=api',
+      rows: [{ name: 'app=api, gotowy', desc: 'pasuje', tag: 'ruch', tone: 'ok' }, { name: 'app=api, niegotowy', desc: 'pasuje, ale czeka', tag: 'bez ruchu', tone: 'host' }, { name: 'app=api-v2', desc: 'inna etykieta', tag: 'nie znaleziony', tone: 'no' }],
+      note: 'Pusta lista Endpoints: sprawdź etykiety.' }] },
+    { plik: 'port', pytania: [4, 5, 6], svg: ['przeplyw', {
+      title: 'Który port gdzie?',
+      alt: 'port 80, targetPort 8080',
+      steps: [{ code: 'klient', lines: ['api', 'port 80'], tone: 'net' }, { code: 'Service', lines: ['zamienia na', 'targetPort'], tone: 'host' }, { code: 'pod', lines: ['8080,', 'tu słucha'], tone: 'ok' }, { code: '8081?', lines: ['nikt nie', 'słucha: refused'], tone: 'no' }],
+      note: 'Nazwany port usuwa tę pomyłkę.' }] },
+    { plik: 'ready', pytania: [7, 8, 9, 68, 78, 83], svg: ['przeplyw', {
+      title: 'Od sondy do braku ruchu',
+      alt: 'Jeden pod niegotowy.',
+      steps: [{ code: 'kubelet', lines: ['sonda', 'nie przeszła'], tone: 'no' }, { code: 'EndpointSlice', lines: ['ready:', 'false'], tone: 'host' }, { code: 'kube-proxy', lines: ['usuwa', 'regułę'], tone: 'net' }, { code: 'Service', lines: ['2 pody', 'zamiast 3'], tone: 'ok' }],
+      note: 'Pod żyje i wróci, gdy sonda przejdzie.' }] },
+    { plik: 'sondy', pytania: [10, 11, 12, 69], svg: ['warstwy', {
+      title: 'Baza padła. Co zrobi klaster?',
+      alt: 'Zależy, która sonda o nią pyta.',
+      rows: [{ name: 'liveness', desc: 'restart wszystkich podów', tag: 'gorzej', tone: 'no' }, { name: 'readiness', desc: 'ruch wstrzymany', tag: 'poczeka', tone: 'ok' }],
+      note: 'Restart aplikacji nie naprawi bazy.' }] },
+    { plik: 'zamykanie', pytania: [13, 14, 15, 93, 94], svg: ['przeplyw', {
+      title: 'Pod odchodzi bez 502',
+      alt: 'preStop i graceful.',
+      steps: [{ code: 'decyzja', lines: ['pod do', 'usunięcia'], tone: 'net' }, { code: 'preStop 5 s', lines: ['spóźnieni', 'obsłużeni'], tone: 'host' }, { code: 'graceful', lines: ['kończy', 'zaczęte'], tone: 'ok' }, { code: 'koniec', lines: ['nikt już', 'nie dzwoni'], tone: 'ok' }],
+      note: 'Bez preStop spóźnieni dostają 502.' }] },
+    { plik: 'grpc', pytania: [16, 17, 18, 40, 41, 42, 66, 91, 92], svg: ['warstwy', {
+      title: 'Kiedy wybierany jest pod?',
+      alt: '100 żądań, 3 pody.',
+      rows: [{ name: '100 krótkich połączeń', desc: 'losowanie 100 razy', tag: 'po około 33', tone: 'ok' }, { name: 'jedno połączenie HTTP/2', desc: 'losowanie 1 raz', tag: '100, 0, 0', tone: 'no' }, { name: 'klient round_robin', desc: '3 połączenia', tag: 'po około 33', tone: 'ok' }],
+      note: 'Service nie widzi żądań w środku połączenia.' }] },
+    { plik: 'ndots', pytania: [19, 20, 21, 46, 47, 48, 72, 85, 86], svg: ['warstwy', {
+      title: 'O co naprawdę pyta pod?',
+      alt: 'api.partner.com, ndots:5, namespace shop.',
+      rows: [{ name: 'próba 1', desc: 'api.partner.com.shop.svc.cluster.local', tag: 'NXDOMAIN', tone: 'no' }, { name: 'próba 2', desc: 'api.partner.com.svc.cluster.local', tag: 'NXDOMAIN', tone: 'no' }, { name: 'próba 3', desc: 'api.partner.com.cluster.local', tag: 'NXDOMAIN', tone: 'no' }, { name: 'próba 4', desc: 'api.partner.com', tag: 'adres', tone: 'ok' }],
+      note: 'Z kropką na końcu od razu próba 4.' }] },
+    { plik: 'nazwa', pytania: [22, 23, 24, 71, 99, 100], svg: ['warstwy', {
+      title: 'Jak zawołać usługę?',
+      alt: 'Pod w web, usługa w backend.',
+      rows: [{ name: 'api', desc: 'szuka api.web…', tag: 'nie ma', tone: 'no' }, { name: 'api.backend', desc: 'usługa i namespace', tag: 'działa', tone: 'ok' }, { name: 'pełna nazwa', desc: 'api.backend.svc.cluster.local', tag: 'działa', tone: 'ok' }],
+      note: 'Krótka nazwa działa tylko u siebie.' }] },
+    { plik: 'nodeport', pytania: [25, 26, 27, 67, 95, 96], svg: ['przeplyw', {
+      title: 'Gdzie ginie ruch z biura?',
+      alt: 'NodePort 30080.',
+      steps: [{ code: 'biuro', lines: ['puka na', '30080'], tone: 'net' }, { code: 'zapora chmury', lines: ['portu nie', 'zna: cisza'], tone: 'no' }, { code: 'węzeł', lines: ['przekazałby', 'do poda'], tone: 'ok' }, { code: 'pod', lines: ['działa,', 'z klastra OK'], tone: 'ok' }],
+      note: 'Klientom daj LoadBalancer lub Ingress.' }] },
+    { plik: 'policy', pytania: [28, 29, 30, 76], svg: ['warstwy', {
+      title: 'Czyj adres zobaczy pod?',
+      alt: 'externalTrafficPolicy',
+      rows: [{ name: 'Cluster', desc: 'działa każdy węzeł', tag: 'adres węzła', tone: 'host' }, { name: 'Local, węzeł z podem', desc: 'bez przekazania', tag: 'adres klienta', tone: 'ok' }, { name: 'Local, węzeł bez poda', desc: 'nie ma komu oddać', tag: 'cisza', tone: 'no' }],
+      note: 'Domyślne jest Cluster.' }] },
+    { plik: 'bind', pytania: [31, 32, 33, 97], svg: ['warstwy', {
+      title: 'Zielona sonda, a nie działa',
+      alt: 'Aplikacja na 127.0.0.1.',
+      rows: [{ name: 'sonda exec', desc: 'pyta od środka', tag: 'zielona', tone: 'ok' }, { name: 'Service', desc: 'puka na adres poda', tag: 'refused', tone: 'no' }, { name: 'po zmianie na 0.0.0.0', desc: 'obie drogi', tag: 'działa', tone: 'ok' }],
+      note: 'Sonda httpGet wykryłaby to od razu.' }] },
+    { plik: 'pule', pytania: [34, 35, 36, 77, 79], svg: ['warstwy', {
+      title: 'Czyje są te adresy?',
+      alt: 'Trzy różne pule.',
+      rows: [{ name: '10.42.x.x', desc: 'pody', tag: 'klaster', tone: 'ok' }, { name: '10.43.x.x', desc: 'Service i DNS', tag: 'klaster', tone: 'net' }, { name: '10.42.x.x w firmie', desc: 'baza on-premise', tag: 'konflikt', tone: 'no' }],
+      note: 'Uzgodnij pule przed postawieniem klastra.' }] },
+    { plik: 'wejscie', pytania: [37, 38, 39, 74], svg: ['warstwy', {
+      title: 'Jak wejść z zewnątrz?',
+      alt: 'Trzy sposoby.',
+      rows: [{ name: 'port-forward', desc: 'jeden pod, jedno okno', tag: 'do testów', tone: 'host' }, { name: 'NodePort', desc: 'adres węzła', tag: 'do prób', tone: 'host' }, { name: 'Ingress, LoadBalancer', desc: 'stały adres', tag: 'produkcja', tone: 'ok' }],
+      note: 'Zamkniesz okno i port-forward znika.' }] },
+    { plik: 'headless', pytania: [43, 44, 45, 73], svg: ['warstwy', {
+      title: 'Co odpowie DNS?',
+      alt: 'Trzy pody Kafki.',
+      rows: [{ name: 'zwykły Service', desc: 'jeden wspólny adres', tag: '10.43.5.5', tone: 'host' }, { name: 'headless', desc: 'adresy podów', tag: '3 adresy', tone: 'ok' }, { name: 'kafka-0.kafka-headless', desc: 'konkretny pod', tag: '1 adres', tone: 'ok' }],
+      note: 'headless poznasz po ClusterIP: None.' }] },
+    { plik: 'debug', pytania: [49, 50, 51, 75, 98], svg: ['warstwy', {
+      title: 'Skąd wziąć narzędzia?',
+      alt: 'Obraz bez curl i ss.',
+      rows: [{ name: 'kubectl exec', desc: 'tylko to, co w obrazie', tag: 'brak ss', tone: 'no' }, { name: 'curl w obrazie', desc: 'na stałe w produkcji', tag: 'ryzyko', tone: 'no' }, { name: 'kubectl debug', desc: 'osobny kontener', tag: 'działa', tone: 'ok' }],
+      note: 'Aplikacja nie jest restartowana.' }] },
+    { plik: 'sesja', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Gdzie jest moja sesja?',
+      alt: 'Dwa pody.',
+      rows: [{ name: 'pamięć poda A', desc: 'żądanie do A', tag: 'zalogowany', tone: 'ok' }, { name: 'pamięć poda A', desc: 'żądanie do B', tag: 'kto to?', tone: 'no' }, { name: 'wspólny Redis', desc: 'żądanie do A lub B', tag: 'zalogowany', tone: 'ok' }],
+      note: 'Service nie wie nic o sesjach.' }] },
+    { plik: 'bokiem', pytania: [55, 56, 57, 70, 84, 89, 90], svg: ['warstwy', {
+      title: 'Którędy do niegotowego poda?',
+      alt: 'Zmierzone w laboratorium.',
+      rows: [{ name: 'przez Service', desc: 'reguły już nie ma', tag: 'nie dojdzie', tone: 'ok' }, { name: 'wprost po IP', desc: 'readiness nie jest zaporą', tag: 'odpowiada', tone: 'host' }, { name: 'NetworkPolicy', desc: 'prawdziwa zapora', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Test po IP oddziela winę poda od Service.' }] },
+    { plik: 'losowanie', pytania: [65, 80, 81, 82], svg: ['warstwy', {
+      title: 'Skąd równe szanse?',
+      alt: '60 połączeń, 3 pody.',
+      rows: [{ name: 'reguła 1: 0,333', desc: 'z 60 bierze 20', tag: 'zostaje 40', tone: 'ok' }, { name: 'reguła 2: 0,5', desc: 'z 40 bierze 20', tag: 'zostaje 20', tone: 'ok' }, { name: 'reguła 3: reszta', desc: 'bierze 20', tag: 'zostaje 0', tone: 'ok' }],
+      note: 'W teście wyszło 25, 16 i 19, bo to losowanie.' }] },
+    { plik: 'tryb', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Gdzie szukać reguł?',
+      alt: 'Zależy od trybu.',
+      rows: [{ name: 'iptables', desc: 'iptables-save', tag: 'KUBE-SVC', tone: 'ok' }, { name: 'nftables', desc: 'nft list ruleset', tag: 'nowszy', tone: 'ok' }, { name: 'IPVS', desc: 'ipvsadm -Ln', tag: 'wycofywany', tone: 'host' }, { name: 'eBPF, Cilium', desc: 'cilium service list', tag: 'bez kube-proxy', tone: 'net' }],
+      note: 'Zły dobór narzędzia pokaże pustkę.' }] },
+    { plik: 'kto', pytania: [61, 62, 63], svg: ['warstwy', {
+      title: 'Kto za co odpowiada?',
+      alt: 'Sieć w klastrze.',
+      rows: [{ name: 'CNI', desc: 'adres poda', tag: '10.42.0.12', tone: 'ok' }, { name: 'kube-proxy', desc: 'adres Service', tag: '10.43.60.199', tone: 'net' }, { name: 'CoreDNS', desc: 'nazwa', tag: 'api', tone: 'host' }],
+      note: 'Adresu Service nie ma na żadnej karcie.' }] },
+  ],
 };
