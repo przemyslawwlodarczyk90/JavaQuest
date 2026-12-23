@@ -294,4 +294,111 @@ module.exports = {
       steps: [{ code: 'zgoda', lines: ['„na chwilę”', 'bez daty'], tone: 'no' }, { code: '3 lata', lines: ['nikt', 'nie pyta'], tone: 'no' }, { code: 'dobry wpis', lines: ['właściciel', 'i termin'], tone: 'ok' }, { code: 'termin', lines: ['partner gotowy', 'albo rozmowa'], tone: 'ok' }],
       note: 'Do tego izolacja, żeby wyjątek szkodził najmniej.' }] },
   ],
+  '04': [
+    { plik: 'ogniwo', pytania: [1, 2, 3, 65, 78, 81, 82, 99, 100], svg: ['warstwy', {
+      title: 'Gdzie urywa się droga?',
+      alt: 'Serwer wysłał tylko certyfikat strony.',
+      rows: [{ name: 'api.atlas.test', desc: 'przysłał serwer', tag: 'jest', tone: 'ok' }, { name: 'Atlas Issuing CA 1', desc: 'miał przysłać serwer', tag: 'brakuje', tone: 'no' }, { name: 'Atlas Root CA', desc: 'w truststore klienta', tag: 'jest', tone: 'ok' }],
+      note: 'Chrome sam dociągnie środek, Java nie.' }] },
+    { plik: 'san', pytania: [4, 5, 6, 61, 85, 86], svg: ['warstwy', {
+      title: 'Kto sprawdza CN? Adres api.atlas.test',
+      alt: 'Wynik zależy od tego, co jest w SAN.',
+      rows: [{ name: 'CN=api, brak SAN', desc: 'przeglądarka', tag: 'odmowa', tone: 'no' }, { name: 'CN=api, brak SAN', desc: 'Java 25: sięga po CN', tag: 'łączy się', tone: 'host' }, { name: 'CN=api, SAN=old', desc: 'Java 25: patrzy tylko na SAN', tag: 'odmowa', tone: 'no' }, { name: 'SAN=api', desc: 'wszyscy', tag: 'łączy się', tone: 'ok' }],
+      note: 'Zawsze wpisuj nazwę do SAN.' }] },
+    { plik: 'data', pytania: [7, 8, 9, 83, 84], svg: ['przeplyw', {
+      title: 'Co chroni przed wygaśnięciem?',
+      alt: 'Automat pracuje, alert pilnuje automatu.',
+      steps: [{ code: 'automat', lines: ['odnawia', 'wcześniej'], tone: 'ok' }, { code: 'usługa', lines: ['wczytuje', 'nowy plik'], tone: 'net' }, { code: 'alert', lines: ['30 dni przed,', 'gdy się nie uda'], tone: 'host' }, { code: 'notAfter', lines: ['bez tego:', 'awaria'], tone: 'no' }],
+      note: 'Sprawdzaj certyfikat z serwera, a nie z dysku.' }] },
+    { plik: 'cel', pytania: [10, 11, 12, 64, 87, 88], svg: ['warstwy', {
+      title: 'Do czego wolno użyć certyfikatu?',
+      alt: 'Decyduje pole extendedKeyUsage.',
+      rows: [{ name: 'serverAuth', desc: 'serwer TLS', tag: 'tego szukaj', tone: 'ok' }, { name: 'clientAuth', desc: 'klient w mTLS', tag: 'kod 26', tone: 'no' }, { name: 'codeSigning', desc: 'podpis programu', tag: 'nie dla TLS', tone: 'brak' }, { name: 'emailProtection', desc: 'poczta', tag: 'nie dla TLS', tone: 'brak' }],
+      note: 'Prawdziwy dokument, ale do innego celu.' }] },
+    { plik: 'falszca', pytania: [13, 14, 15, 62, 75, 76, 89, 90], svg: ['warstwy', {
+      title: 'Kto podpisał? Liczymy od dołu',
+      alt: 'Podpis się zgadza, ale podpisujący nie miał prawa.',
+      rows: [{ name: 'głębokość 0: liść', desc: 'api.atlas.test, pola w porządku', tag: 'dobrze', tone: 'ok' }, { name: 'głębokość 1: wystawca', desc: 'CA:FALSE, zwykły certyfikat', tag: 'kod 79', tone: 'no' }, { name: 'głębokość 2: CA', desc: 'Atlas Issuing CA 1', tag: 'dobrze', tone: 'ok' }],
+      note: 'Obejrzyj certyfikat z podanej głębokości.' }] },
+    { plik: 'gwiazdka', pytania: [16, 17, 18, 68, 97], svg: ['warstwy', {
+      title: 'Do czego pasuje *.atlas.test?',
+      alt: 'Gwiazdka zastępuje dokładnie jeden człon.',
+      rows: [{ name: 'api.atlas.test', desc: 'api = jeden człon', tag: 'pasuje', tone: 'ok' }, { name: 'a.b.atlas.test', desc: 'a.b = dwa człony', tag: 'nie pasuje', tone: 'no' }, { name: 'atlas.test', desc: 'zero członów', tag: 'nie pasuje', tone: 'no' }],
+      note: 'Brakujące nazwy dopisz do SAN.' }] },
+    { plik: 'ip', pytania: [19, 20, 21, 69], svg: ['warstwy', {
+      title: 'Adres https://10.1.30.5',
+      alt: 'Klient szuka dokładnie tego, co wpisano.',
+      rows: [{ name: 'DNS:api.atlas.test', desc: 'to nazwa, a nie numer', tag: 'odmowa', tone: 'no' }, { name: 'CN=10.1.30.5', desc: 'nie to pole', tag: 'odmowa', tone: 'no' }, { name: 'IP:10.1.30.5', desc: 'właściwy typ wpisu', tag: 'działa', tone: 'ok' }],
+      note: 'Wygodniej łączyć się po nazwie.' }] },
+    { plik: 'rotacja', pytania: [22, 23, 24, 80], svg: ['przeplyw', {
+      title: 'Co się stanie po wymianie certyfikatu?',
+      alt: 'Zależy, komu ufa klient.',
+      steps: [{ code: 'ufa liściowi', lines: ['stary liść', 'na liście'], tone: 'host' }, { code: 'nowy liść', lines: ['klient go', 'nie zna: błąd'], tone: 'no' }, { code: 'ufa CA', lines: ['root', 'na liście'], tone: 'net' }, { code: 'nowy liść', lines: ['to samo CA:', 'działa'], tone: 'ok' }],
+      note: 'W truststore trzymaj CA, a nie liść.' }] },
+    { plik: 'cacerts', pytania: [25, 26, 27, 66], svg: ['warstwy', {
+      title: 'Gdzie dodać własne CA?',
+      alt: 'Aktualizacja JDK przynosi nowy plik cacerts.',
+      rows: [{ name: 'cacerts w JDK 21', desc: 'z Twoim CA', tag: 'działa', tone: 'host' }, { name: 'cacerts w JDK 25', desc: 'nowy plik, bez Twojego CA', tag: 'błąd PKIX', tone: 'no' }, { name: 'atlas-trust.p12', desc: 'osobny plik aplikacji', tag: 'działa dalej', tone: 'ok' }],
+      note: 'Własny truststore zastępuje domyślny.' }] },
+    { plik: 'kolejnosc', pytania: [28, 29, 30, 95, 96], svg: ['warstwy', {
+      title: 'Co wkleić do fullchain.pem?',
+      alt: 'Klient zaczyna od pierwszego.',
+      rows: [{ name: '1. leaf.pem', desc: 'certyfikat strony', tag: 'serwer', tone: 'ok' }, { name: '2. inter.pem', desc: 'kto go podpisał', tag: 'serwer', tone: 'ok' }, { name: 'root.pem', desc: 'punkt zaufania', tag: 'klient', tone: 'net' }, { name: 'root.key', desc: 'klucz tajny', tag: 'sejf', tone: 'no' }],
+      note: 'Odwrotna kolejność psuje połączenie.' }] },
+    { plik: 'pathlen', pytania: [31, 32, 33, 63], svg: ['warstwy', {
+      title: 'Ile CA może stać niżej?',
+      alt: 'pathlen:0 oznacza zero.',
+      rows: [{ name: 'Atlas Root CA', desc: 'bez limitu', tag: 'może CA', tone: 'ok' }, { name: 'Atlas Issuing CA 1', desc: 'pathlen:0', tag: 'tylko liście', tone: 'host' }, { name: 'nowe pod-CA', desc: 'o jeden poziom za dużo', tag: 'odrzucone', tone: 'no' }],
+      note: 'Nowe CA powinien podpisać root.' }] },
+    { plik: 'zegar', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Certyfikat z przyszłości',
+      alt: 'Zegar klienta spóźnia się o 5 minut.',
+      steps: [{ code: 'notBefore', lines: ['ważny od', '12:00'], tone: 'net' }, { code: 'serwer', lines: ['jest 12:01,', 'wysyła'], tone: 'ok' }, { code: 'klient', lines: ['u niego 11:56:', 'odmowa'], tone: 'no' }, { code: '5 minut później', lines: ['działa', 'samo'], tone: 'host' }],
+      note: 'Datę sprawdza zegar klienta.' }] },
+    { plik: 'sha1', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Jeden słaby podpis wystarczy',
+      alt: 'Sprawdź podpis każdego ogniwa.',
+      rows: [{ name: 'liść', desc: 'SHA-256', tag: 'dobrze', tone: 'ok' }, { name: 'pośredni', desc: 'SHA-1', tag: 'odrzucony', tone: 'no' }, { name: 'root z listy JDK', desc: 'podpisu nie trzeba sprawdzać', tag: 'zaufany', tone: 'net' }],
+      note: 'Przy prywatnym CA Java sama nie odrzuci SHA-1.' }] },
+    { plik: 'role', pytania: [40, 41, 42, 72, 79], svg: ['warstwy', {
+      title: 'Kto co ma?',
+      alt: 'Zaufania nie da się przysłać.',
+      rows: [{ name: 'root', desc: 'u klienta, klucz w sejfie', tag: '10 lat', tone: 'net' }, { name: 'pośredni', desc: 'przysyła serwer', tag: '5 lat', tone: 'ok' }, { name: 'liść', desc: 'przysyła serwer', tag: '13 miesięcy', tone: 'ok' }, { name: 'root z serwera', desc: 'klient i tak patrzy na swoją listę', tag: 'bez znaczenia', tone: 'brak' }],
+      note: 'Lata pochodzą z laboratorium.' }] },
+    { plik: 'srodowiska', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Ten sam program, inne CA',
+      alt: 'Lista zaufanych musi pasować do miejsca.',
+      rows: [{ name: 'test', desc: 'certyfikat: CA testowe, ufa: testowe', tag: 'działa', tone: 'ok' }, { name: 'produkcja', desc: 'certyfikat: CA firmowe, ufa: testowe', tag: 'błąd PKIX', tone: 'no' }, { name: 'po poprawie', desc: 'certyfikat: CA firmowe, ufa: firmowe', tag: 'działa', tone: 'ok' }],
+      note: 'Truststore podawaj w konfiguracji.' }] },
+    { plik: 'przypiety', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'CA zmienia pośredni',
+      alt: 'Droga nadal jest dobra, ale nie dla każdego.',
+      rows: [{ name: 'ufa root', desc: 'nowy pośredni ma podpis roota', tag: 'działa', tone: 'ok' }, { name: 'przypięty stary', desc: 'zna tylko stary odcisk', tag: 'odmowa', tone: 'no' }],
+      note: 'Wymieniony odcisk zawiedzie przy następnej zmianie.' }] },
+    { plik: 'aki', pytania: [49, 50, 51, 71], svg: ['przeplyw', {
+      title: 'Dwa CA o tej samej nazwie',
+      alt: 'Rozróżnia je numer klucza.',
+      steps: [{ code: 'liść', lines: ['AKI:', '7B 21'], tone: 'net' }, { code: 'Atlas CA', lines: ['SKI:', '7B 21'], tone: 'ok' }, { code: 'Atlas CA', lines: ['SKI:', 'C4 09'], tone: 'no' }, { code: 'wybór', lines: ['zgadza się', 'pierwszy'], tone: 'ok' }],
+      note: 'Numery są przykładowe.' }] },
+    { plik: 'klucz', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co potrafi klucz, a na co ma zgodę?',
+      alt: 'W powitaniu serwer musi podpisać.',
+      rows: [{ name: 'digitalSignature', desc: 'wolno podpisywać', tag: 'działa', tone: 'ok' }, { name: 'keyEncipherment', desc: 'wolno szyfrować klucz, nie podpisywać', tag: 'odmowa', tone: 'no' }, { name: 'keyCertSign', desc: 'wolno podpisywać certyfikaty', tag: 'tylko dla CA', tone: 'net' }],
+      note: 'keyUsage i EKU to dwa różne pola.' }] },
+    { plik: 'gniazdo', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Kto sprawdza nazwę sam?',
+      alt: 'Serwer pokazuje certyfikat dla old.atlas.test.',
+      rows: [{ name: 'HttpClient', desc: 'sprawdza nazwę', tag: 'odmowa', tone: 'ok' }, { name: 'SSLSocket', desc: 'sprawdza tylko łańcuch', tag: 'łączy się', tone: 'no' }, { name: 'SSLSocket + "HTTPS"', desc: 'sprawdza też nazwę', tag: 'odmowa', tone: 'ok' }],
+      note: 'Odmowa jest tu dobrym wynikiem.' }] },
+    { plik: 'limit', pytania: [58, 59, 60, 70, 91, 92, 93, 94], svg: ['warstwy', {
+      title: 'Jak długo może żyć publiczny certyfikat?',
+      alt: 'Limity CA/Browser Forum.',
+      rows: [{ name: 'do 14.03.2026', desc: 'laboratoryjne 395 dni by się zmieściło', tag: '398 dni', tone: 'no' }, { name: 'od 15.03.2026', desc: 'obecny limit', tag: '200 dni', tone: 'host' }, { name: 'od 15.03.2027', desc: 'następny krok', tag: '100 dni', tone: 'host' }, { name: 'od 15.03.2029', desc: 'co 32 dni: 12 odnowień w roku', tag: '47 dni', tone: 'ok' }],
+      note: 'Prywatnego CA te limity nie dotyczą.' }] },
+    { plik: 'kody', pytania: [67, 73, 74], svg: ['warstwy', {
+      title: 'Kod openssl i słowa z Javy',
+      alt: 'Po słowie poznasz, co sprawdzić.',
+      rows: [{ name: '20', desc: 'path building failed', tag: 'brak ogniwa', tone: 'no' }, { name: '10', desc: 'NotAfter', tag: 'data', tone: 'no' }, { name: '62', desc: 'No subject alternative…', tag: 'nazwa', tone: 'no' }, { name: '26', desc: 'Extended key usage', tag: 'cel', tone: 'no' }, { name: '79', desc: 'not a CA certificate', tag: 'wystawca', tone: 'no' }],
+      note: 'Kod 62 wymaga opcji -verify_hostname.' }] },
+  ],
 };
