@@ -603,7 +603,7 @@ module.exports = {
   ],
   '12': [
     { plik: 'czas', pytania: [22, 23, 24, 66, 78, 79, 89, 90, 95, 96, 98, 99, 100], svg: ['skala', {
-      title: 'Gdzie poszło 437 ms?',
+      title: 'Gdzie poszło 412 ms?',
       alt: 'Od wysłania żądania do ostatniego bajtu najwięcej zajęło okno zerowe klienta.',
       parts: [{ label: '12 ms', sub: 'jeden obieg', tone: 'net' }, { label: '37 ms', sub: 'praca serwera', tone: 'host' }, { label: '39 ms', sub: 'przesyłanie', tone: 'ok' }, { label: '324 ms', sub: 'klient nie czyta', tone: 'no' }],
       marks: [{ part: 1, at: 1, label: 'pierwszy bajt: 48,7 ms', tone: 'host' }],
@@ -628,7 +628,7 @@ module.exports = {
     { plik: 'skala', pytania: [16, 17, 18, 64, 65, 85, 86, 87, 88], svg: ['przeplyw', {
       title: 'Jak odczytać okno?',
       alt: 'Liczbę z nagłówka mnożysz przez skalę ustaloną w SYN.',
-      steps: [{ code: 'SYN: 64 240', lines: ['bez skali,', 'tak jak jest'], tone: 'brak' }, { code: 'skala 7', lines: ['mnożnik', '2^7 = 128'], tone: 'net' }, { code: '502 × 128', lines: ['64 256 B', ''], tone: 'ok' }, { code: '57 × 128', lines: ['7296 B, czyli', '4 segmenty + 1456'], tone: 'host' }],
+      steps: [{ code: 'SYN: 64 240', lines: ['bez skali,', 'tak jak jest'], tone: 'brak' }, { code: 'skala 7', lines: ['mnożnik', '2^7 = 128'], tone: 'net' }, { code: '502 × 128', lines: ['czyli', '64 256 B'], tone: 'ok' }, { code: '57 × 128', lines: ['7296 B, czyli', '4 segmenty + 1456'], tone: 'host' }],
       note: 'Bez SYN w pliku skala jest nieznana.' }] },
     { plik: 'wdrodze', pytania: [28, 29, 30, 67, 81, 82, 83, 84, 91, 92], svg: ['skala', {
       title: 'Ramka 13: 7300 bajtów w drodze',
@@ -661,5 +661,63 @@ module.exports = {
       alt: 'Stały odstęp wskazuje ustawienie, a nie przypadek.',
       rows: [{ name: '40 ms lub 200 ms', desc: 'ACK zwleka, a Nagle czeka', tag: 'jeden zapis', tone: 'host' }, { name: '200 ms po stracie', desc: 'zegar RTO w Linuksie', tag: 'ponowienie', tone: 'net' }, { name: '1, 3, 7 s', desc: 'kolejne próby SYN', tag: 'łączenie', tone: 'vio' }, { name: '30, 60, 350 s', desc: 'limit bezczynności', tag: 'RST lub cisza', tone: 'no' }],
       note: 'Losowe opóźnienia wyglądałyby za każdym razem inaczej.' }] },
+  ],
+  '13': [
+    { plik: 'syn', pytania: [1, 31, 32, 33, 34, 35, 36, 68, 81, 82, 83, 84, 88], svg: ['skala', {
+      title: 'Kiedy klient ponawia SYN?',
+      alt: 'Przerwy między próbami podwajają się, więc po trzech stratach mija siedem sekund.',
+      parts: [{ label: '1 s', sub: 'do 2. próby', tone: 'net' }, { label: '2 s', sub: 'do 3. próby', tone: 'host' }, { label: '4 s', sub: 'do 4. próby', tone: 'no' }],
+      marks: [{ part: 0, at: 0, label: 'SYN: 0 s', tone: 'ok' }, { part: 1, at: 0, label: '1 s', tone: 'net' }, { part: 1, at: 0.5, label: 'limit 2 s', tone: 'no' }, { part: 2, at: 0, label: '3 s', tone: 'host' }, { part: 2, at: 1, label: '7 s', tone: 'no' }],
+      note: 'Przy tcp_syn_retries=6 razem 127 s. Jądra od 6.5 zaczynają od prób co 1 s.' }] },
+    { plik: 'kolejka', pytania: [2, 3, 4, 5, 6, 7, 8, 9, 40, 41, 42, 64, 65, 66, 67, 69, 77, 89, 90], svg: ['przeplyw', {
+      title: 'Gdzie przepadają połączenia?',
+      alt: 'Gotowe połączenia czekają w kolejce, aż program je odbierze.',
+      steps: [{ code: 'SYN, SYN-ACK', lines: ['uzgadnianie', 'w systemie'], tone: 'net' }, { code: 'Recv-Q 101', lines: ['czeka więcej,', 'niż wolno (100)'], tone: 'no' }, { code: 'accept()', lines: ['Tomcat odbiera', 'za wolno'], tone: 'host' }, { code: 'min(…)', lines: ['limit to mniejsze z', 'acceptCount, somaxconn'], tone: 'vio' }],
+      note: 'Domyślnie system milczy, a z abort_on_overflow=1 wysyła RST.' }] },
+    { plik: 'nadwyzka', pytania: [85, 86, 87], svg: ['skala', {
+      title: 'Co się stało z 5999 połączeniami?',
+      alt: 'Dwie trzecie połączyło się od razu, a jedna trzecia czekała na ponowienie.',
+      parts: [{ label: '4100', sub: 'od razu, 2 ms', tone: 'ok' }, { label: '398', sub: 'po 1 s', tone: 'net' }, { label: '800', sub: 'po 3 s', tone: 'host' }, { label: '701', sub: 'po 7 s', tone: 'no' }],
+      marks: [{ part: 0, at: 0.7, label: 'mediana', tone: 'ok' }, { part: 3, at: 0.9, label: 'p99', tone: 'no' }],
+      note: 'Opóźnionych: 398 + 800 + 701 = 1899, czyli 31,7%.' }] },
+    { plik: 'wyciek', pytania: [10, 12, 46, 47, 48, 95, 96], svg: ['skala', {
+      title: 'Kiedy zabraknie deskryptorów?',
+      alt: 'Dwa i pół gniazda na sekundę zapełnia wolne miejsca w 25 minut.',
+      parts: [{ label: '300', sub: 'zajęte na stałe', tone: 'net' }, { label: '3796', sub: 'zapełnia CLOSE-WAIT', tone: 'host' }, { label: '4096', sub: 'limit', tone: 'no' }],
+      marks: [{ part: 1, at: 0, label: 'restart', tone: 'ok' }, { part: 1, at: 1, label: 'po 25,3 min: awaria', tone: 'no' }],
+      note: '3796 / 2,5 na sekundę = 1518 s. Restart cofa licznik, ale nie błąd.' }] },
+    { plik: 'closewait', pytania: [11, 13, 14, 15, 61, 75, 79, 49, 50, 51], svg: ['osCzasu', {
+      title: 'Kto zapomniał zamknąć?',
+      alt: 'Druga strona się pożegnała, a nasz program nie wywołał close().',
+      actors: ['usługa', 'system', 'program'],
+      steps: [{ who: 0, text: 'FIN', tone: 'net' }, { who: 1, text: 'ACK', tone: 'ok' }, { who: 1, text: 'CLOSE-WAIT', tone: 'host' }, { who: 2, text: 'brak close()', tone: 'no' }],
+      note: 'try-with-resources zamyka także po wyjątku.' }] },
+    { plik: 'porty', pytania: [16, 17, 18, 55, 56, 57, 70, 71, 72, 91, 92, 93, 94], svg: ['skala', {
+      title: 'Porty kończą się, zanim zaczną wracać',
+      alt: 'Przy 600 połączeniach na sekundę porty znikają po 47 sekundach, a pierwszy wraca po 60.',
+      parts: [{ label: '28 232 porty', sub: '600 na sekundę', tone: 'host' }, { label: '13 s bez portów', sub: 'Cannot assign requested address', tone: 'no' }],
+      marks: [{ part: 0, at: 1, label: 'koniec: 47,1 s', tone: 'no' }, { part: 1, at: 1, label: 'pierwszy wraca: 60 s', tone: 'ok' }],
+      note: 'Na stałe da się najwyżej 28 232 / 60 = 470,5 na sekundę.' }] },
+    { plik: 'porownanie', pytania: [19, 20, 21, 62, 63], svg: ['warstwy', {
+      title: 'TIME-WAIT czy CLOSE-WAIT?',
+      alt: 'Pierwszy jest normalny, a drugi oznacza błąd w programie.',
+      rows: [{ name: 'TIME-WAIT: kto?', desc: 'strona, która zamknęła pierwsza', tag: 'normalne', tone: 'ok' }, { name: 'TIME-WAIT: jak długo?', desc: '60 s, bez deskryptora', tag: 'samo znika', tone: 'ok' }, { name: 'CLOSE-WAIT: kto?', desc: 'strona, której program nie zamknął', tag: 'błąd', tone: 'no' }, { name: 'CLOSE-WAIT: jak długo?', desc: 'do końca procesu, z deskryptorem', tag: 'nie znika', tone: 'no' }],
+      note: 'TIME-WAIT szkodzi tylko klientowi, któremu brakuje portów.' }] },
+    { plik: 'bezczynne', pytania: [22, 23, 24, 25, 26, 27, 73, 74, 80, 99, 100], svg: ['skala', {
+      title: 'Jak długo pula może trzymać połączenie?',
+      alt: 'Połączenie bezczynne ponad 350 sekund jest martwe, choć pula o tym nie wie.',
+      parts: [{ label: '0–300 s', sub: 'bezpieczne', tone: 'ok' }, { label: '300–350 s', sub: 'zapas', tone: 'host' }, { label: '350–600 s', sub: 'martwe: 5 z 12', tone: 'no' }],
+      marks: [{ part: 0, at: 1, label: 'ustaw tutaj', tone: 'ok' }, { part: 1, at: 1, label: 'limit NLB', tone: 'no' }],
+      note: 'RST daje „Connection reset”, a cisza daje timeout odczytu.' }] },
+    { plik: 'liczniki', pytania: [28, 29, 30, 58, 59, 60, 76, 97, 98], svg: ['warstwy', {
+      title: 'Który licznik mówi prawdę?',
+      alt: 'Każda faza połączenia ma swój dowód.',
+      rows: [{ name: 'łączenie', desc: 'ListenOverflows +2135', tag: 'winne', tone: 'no' }, { name: 'przesyłanie', desc: 'ponowienia 1244 z 621 800', tag: '0,2%: zdrowe', tone: 'ok' }, { name: 'bezczynność', desc: '5 z 12 połączeń ponad 350 s', tag: 'winne', tone: 'no' }, { name: 'zamykanie', desc: '212 razy CLOSE-WAIT do :9200', tag: 'winne', tone: 'no' }],
+      note: 'Licz przyrost w czasie testu, a nie sumę od startu.' }] },
+    { plik: 'kto', pytania: [37, 38, 39, 43, 44, 45, 52, 53, 54, 78], svg: ['warstwy', {
+      title: 'Czego szukać w ss?',
+      alt: 'Stan gniazda podpowiada, kto nie odpowiada.',
+      rows: [{ name: 'SYN-SENT', desc: 'my pytamy, druga strona milczy', tag: 'zapora, trasa', tone: 'host' }, { name: 'dużo SYN-RECV', desc: 'klienci nie kończą uzgodnienia', tag: 'SYN flood', tone: 'no' }, { name: 'pełna kolejka LISTEN', desc: 'wszędzie: za mało mocy', tag: 'szczyt', tone: 'net' }, { name: 'pełna na jednej', desc: 'podział ruchu jest nierówny', tag: 'balanser', tone: 'vio' }],
+      note: 'SYN cookies chronią pamięć, ale nie łącze.' }] },
   ],
 };
