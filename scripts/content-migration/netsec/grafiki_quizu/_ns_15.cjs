@@ -858,4 +858,131 @@ module.exports = {
       rows: [{ name: 'dane klientów', desc: 'ich strata zatrzyma firmę', tag: 'pierwsze', tone: 'no' }, { name: 'raporty', desc: 'ważne, da się odtworzyć', tag: 'drugie', tone: 'host' }, { name: 'wiki', desc: 'niemiło', tag: 'później', tone: 'ok' }],
       note: 'Produkt wybierz dopiero, gdy to wiesz.' }] },
   ],
+  '08': [
+    { plik: 'brama', pytania: [1, 2, 3, 93, 94], svg: ['przeplyw', {
+      title: 'Skąd się wzięło 95 minut?',
+      alt: 'Brama, piątek 10:12.',
+      steps: [{ code: '10:12', lines: ['ręczna', 'zmiana'], tone: 'no' }, { code: '10:13', lines: ['błędy', 'u klientów'], tone: 'no' }, { code: 'do 11:48', lines: ['„jak było', 'wcześniej?”'], tone: 'no' }, { code: 'z Git', lines: ['poprzednia', 'wersja: chwila'], tone: 'ok' }],
+      note: 'Najdłużej trwało przypominanie.' }] },
+    { plik: 'zgoda', pytania: [4, 5, 6, 73, 81], svg: ['warstwy', {
+      title: 'Trzy pytania przed wdrożeniem',
+      alt: 'Wystarczy jedno „nie”.',
+      rows: [{ name: 'billing 3.7.0', desc: 'jest wniosek, brak zgody', tag: 'stop', tone: 'no' }, { name: 'brama conf-77', desc: 'brak wniosku', tag: 'stop', tone: 'no' }, { name: 'worker 2.0.0', desc: 'jest zgoda, zły czas', tag: 'stop', tone: 'no' }, { name: 'worker 2.0.1', desc: 'wniosek, zgoda, czas', tag: 'jedź', tone: 'ok' }],
+      note: 'Udane wdrożenie też mogło być bez zgody.' }] },
+    { plik: 'okno', pytania: [7, 8, 9, 82], svg: ['przeplyw', {
+      title: 'Zgoda miała godzinę',
+      alt: 'CR-106.',
+      steps: [{ code: '19.11 20:00', lines: ['okno', 'otwarte'], tone: 'ok' }, { code: '19.11 20:10', lines: ['billing', 'w oknie'], tone: 'ok' }, { code: '19.11 22:00', lines: ['okno', 'zamknięte'], tone: 'host' }, { code: '20.11 9:00', lines: ['worker', 'za późno'], tone: 'no' }],
+      note: 'Wieczorem jest mało ludzi i ktoś dyżuruje.' }] },
+    { plik: 'actuator', pytania: [10, 11, 12, 65, 76, 87], svg: ['warstwy', {
+      title: 'Miało być, a jest',
+      alt: 'Cztery pliki, dwa inne.',
+      rows: [{ name: 'gateway.conf', desc: '78568d… i 78568d…', tag: 'zgodny', tone: 'ok' }, { name: 'application-prod.yml', desc: '7f1744… i 01f8a9…', tag: 'dryf', tone: 'no' }, { name: 'networkpolicy-db.yaml', desc: 'c43037… i c43037…', tag: 'zgodny', tone: 'ok' }, { name: 'sshd_config', desc: 'd65ec1… i 54af76…', tag: 'dryf', tone: 'no' }],
+      note: 'Skrót mówi, że inaczej, a treść, co inaczej.' }] },
+    { plik: 'ssh', pytania: [13, 14, 15, 88, 99, 100], svg: ['przeplyw', {
+      title: 'Najpierw ślady, potem porządek',
+      alt: 'PasswordAuthentication yes.',
+      steps: [{ code: 'ślady', lines: ['skopiuj plik', 'i logi'], tone: 'net' }, { code: 'kto?', lines: ['i o której', 'godzinie'], tone: 'net' }, { code: 'logowania', lines: ['hasłem od', 'tej godziny'], tone: 'no' }, { code: 'przywróć', lines: ['z linii', 'bazowej'], tone: 'ok' }],
+      note: 'Odwrotna kolejność kasuje odpowiedzi.' }] },
+    { plik: 'awaryjne', pytania: [16, 17, 18, 77, 89, 90], svg: ['warstwy', {
+      title: 'Dlaczego tyle pożarów?',
+      alt: '2 z 8 wniosków, 25%.',
+      rows: [{ name: 'zwykła droga', desc: 'CAB za tydzień', tag: 'za długo', tone: 'no' }, { name: '„awaryjna”', desc: 'od razu, bez testu', tag: 'skrót', tone: 'host' }, { name: 'standardowa', desc: 'testy i pipeline', tag: 'godzina', tone: 'ok' }],
+      note: 'Przyspiesz drogę, a skrót przestanie kusić.' }] },
+    { plik: 'wycofanie', pytania: [19, 20, 21, 64, 78, 91], svg: ['przeplyw', {
+      title: 'A jeśli się nie uda?',
+      alt: 'Plan wycofania.',
+      steps: [{ code: 'wersja 2.0.0', lines: ['błędy', 'powyżej 1%'], tone: 'no' }, { code: 'decyzja', lines: ['wracamy', 'po 5 minutach'], tone: 'host' }, { code: 'komenda', lines: ['helm', 'rollback'], tone: 'net' }, { code: 'wersja 1.9.4', lines: ['działa,', 'sprawdzone'], tone: 'ok' }],
+      note: 'CR-106 nie miał żadnego z tych kroków.' }] },
+    { plik: 'skrot', pytania: [22, 23, 24, 63], svg: ['warstwy', {
+      title: 'Co można pominąć w nocy?',
+      alt: 'Zmiana awaryjna.',
+      rows: [{ name: 'spotkanie', desc: 'porozmawiacie jutro', tag: 'można', tone: 'ok' }, { name: 'pełne testy', desc: 'rano, w tle', tag: 'można', tone: 'ok' }, { name: 'testy dymne', desc: '2 minuty: czy wstaje?', tag: 'nie można', tone: 'no' }, { name: 'przegląd po', desc: 'do dwóch dni', tag: 'nie można', tone: 'no' }],
+      note: 'CR-107 bez testu dołożył 22 minuty awarii.' }] },
+    { plik: 'cfr', pytania: [25, 26, 27, 69, 74, 83], svg: ['warstwy', {
+      title: '3 z 10 się nie udały',
+      alt: 'Duża czy mała zmiana?',
+      rows: [{ name: '50 zmian naraz', desc: 'która zepsuła?', tag: 'szukaj pół dnia', tone: 'no' }, { name: '1 zmiana', desc: 'ta', tag: 'cofnij', tone: 'ok' }],
+      note: 'Rzadsze wdrożenia oznaczają większe paczki.' }] },
+    { plik: 'lead', pytania: [28, 29, 30, 70, 80], svg: ['przeplyw', {
+      title: 'Gdzie stoi poprawka?',
+      alt: 'Trzy dni do produkcji.',
+      steps: [{ code: 'kod', lines: ['2 godziny', 'pracy'], tone: 'ok' }, { code: 'testy', lines: ['20 minut', 'maszyny'], tone: 'ok' }, { code: 'zgoda', lines: ['3 dni', 'czekania'], tone: 'no' }, { code: 'wdrożenie', lines: ['5 minut', 'i gotowe'], tone: 'ok' }],
+      note: 'Gotowy wzór usuwa trzecie okienko.' }] },
+    { plik: 'wniosek', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: '„Wpływ: brak”',
+      alt: 'O co pyta formularz?',
+      rows: [{ name: 'opis', desc: '„aktualizacja”', tag: 'nic nie wiemy', tone: 'no' }, { name: 'kto z tego korzysta?', desc: 'billing i worker', tag: 'wiemy', tone: 'ok' }, { name: 'nowe porty, dane?', desc: 'port 9090', tag: 'wiemy', tone: 'ok' }, { name: 'jak wrócić?', desc: 'helm rollback', tag: 'wiemy', tone: 'ok' }],
+      note: 'Dostajesz tyle, o ile zapytasz.' }] },
+    { plik: 'dokument', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kiedy zmiana jest skończona?',
+      alt: 'Co trzeba odhaczyć?',
+      rows: [{ name: 'działa na produkcji', desc: 'to dopiero połowa', tag: 'za wcześnie', tone: 'host' }, { name: 'diagram', desc: 'nowa strzałka', tag: 'jest', tone: 'ok' }, { name: 'linia bazowa', desc: 'nowy skrót', tag: 'jest', tone: 'ok' }],
+      note: 'Bez tego jutro dobra zmiana wygląda jak dryf.' }] },
+    { plik: 'zaleznosc', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Jedna cyfra w pom.xml',
+      alt: 'PR od bota.',
+      steps: [{ code: 'bot', lines: ['proponuje', '2.4.1'], tone: 'net' }, { code: 'testy', lines: ['przeszły', 'wszystkie'], tone: 'ok' }, { code: 'skan', lines: ['brak', 'nowych dziur'], tone: 'ok' }, { code: 'merge', lines: ['dopiero', 'teraz'], tone: 'ok' }],
+      note: 'Bez wymaganych testów przycisk działa od razu.' }] },
+    { plik: 'restart', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Restart bazy to nie tylko baza',
+      alt: 'Kto stanie razem z nią?',
+      rows: [{ name: 'baza', desc: 'restart 2 minuty', tag: 'stoi', tone: 'no' }, { name: 'billing', desc: 'traci połączenia', tag: 'stoi', tone: 'no' }, { name: 'worker', desc: 'traci połączenia', tag: 'stoi', tone: 'no' }],
+      note: 'Zapytaj o to przed oknem.' }] },
+    { plik: 'port', pytania: [43, 44, 45, 72, 95, 96], svg: ['warstwy', {
+      title: 'Zmiana bez numeru',
+      alt: 'Kogo zapytać?',
+      rows: [{ name: 'pipeline', desc: 'wdraża z wnioskiem', tag: 'cisza', tone: 'ok' }, { name: 'Ola, ma wniosek', desc: 'CR-120, w oknie', tag: 'cisza', tone: 'ok' }, { name: 'Ola, brak wniosku', desc: 'port 22 otwarty', tag: 'alarm', tone: 'no' }],
+      note: 'Może to nie Ola, tylko ktoś na jej koncie.' }] },
+    { plik: 'lista', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Agent, który nie wstaje',
+      alt: 'Ochrona działa, lista jest stara.',
+      rows: [{ name: 'agent 2.0', desc: 'nie ma go na liście', tag: 'zatrzymany', tone: 'no' }, { name: 'agent i wpis', desc: 'w jednej zmianie', tag: 'działa', tone: 'ok' }, { name: 'lista wyłączona', desc: 'wejdzie każdy program', tag: 'nigdy tak', tone: 'no' }],
+      note: 'Dopisz go w tym samym wniosku.' }] },
+    { plik: 'exec', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Poprawka do pierwszego restartu',
+      alt: 'kubectl exec.',
+      steps: [{ code: 'obraz', lines: ['ma', 'błąd'], tone: 'no' }, { code: 'exec', lines: ['poprawiony', 'plik'], tone: 'host' }, { code: 'restart', lines: ['znowu', 'obraz'], tone: 'net' }, { code: 'błąd', lines: ['wrócił', 'sam'], tone: 'no' }],
+      note: 'Popraw obraz, a zostanie na zawsze.' }] },
+    { plik: 'git', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Czy serwer da się odtworzyć?',
+      alt: 'Dysk padł w nocy.',
+      rows: [{ name: 'plik tylko na nim', desc: 'nikt nie pamięta', tag: 'od zera', tone: 'no' }, { name: 'plik w Git', desc: 'kto, kiedy, dlaczego', tag: 'w kwadrans', tone: 'ok' }],
+      note: 'Najpierw zbierz to, co jest dziś.' }] },
+    { plik: 'autor', pytania: [55, 56, 57, 97], svg: ['warstwy', {
+      title: 'Kto zatwierdził?',
+      alt: 'PR na produkcję.',
+      rows: [{ name: 'Jan napisał', desc: 'Jan zatwierdził', tag: 'jedna para oczu', tone: 'no' }, { name: 'Jan napisał', desc: 'Ola zatwierdziła', tag: 'dwie pary oczu', tone: 'ok' }],
+      note: 'Ustawienie w repozytorium, a nie umowa.' }] },
+    { plik: 'po', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Co zostało po nocy?',
+      alt: 'Zmiana awaryjna z 1:25.',
+      rows: [{ name: 'hasło na chwilę', desc: 'nadal działa', tag: 'usuń', tone: 'no' }, { name: 'port na chwilę', desc: 'nadal otwarty', tag: 'zamknij', tone: 'no' }, { name: 'przyczyna', desc: 'jutro jeszcze pamiętamy', tag: 'zapisz', tone: 'ok' }],
+      note: 'Po miesiącu nikt tego nie odtworzy.' }] },
+    { plik: 'typy', pytania: [61, 62], svg: ['warstwy', {
+      title: 'Trzy drogi zmiany',
+      alt: 'Kto mówi „tak”?',
+      rows: [{ name: 'standardowa', desc: 'wzór zatwierdzony wcześniej', tag: 'pipeline', tone: 'ok' }, { name: 'normalna', desc: 'ocena ryzyka', tag: 'właściciel, CAB', tone: 'net' }, { name: 'awaryjna', desc: 'szybko, przegląd potem', tag: 'dyżurny', tone: 'host' }],
+      note: 'Każda z nich zostawia ślad.' }] },
+    { plik: 'selfheal', pytania: [66, 67], svg: ['przeplyw', {
+      title: 'Jak wraca stan z Git?',
+      alt: 'Argo CD z selfHeal.',
+      steps: [{ code: 'Git', lines: ['ma być', '3 repliki'], tone: 'ok' }, { code: 'ktoś', lines: ['ręcznie', 'zmienia na 1'], tone: 'no' }, { code: 'Argo CD', lines: ['widzi', 'różnicę'], tone: 'net' }, { code: 'klaster', lines: ['znowu', '3 repliki'], tone: 'ok' }],
+      note: 'Twoją szybką poprawkę też cofnie.' }] },
+    { plik: 'dora', pytania: [68], svg: ['warstwy', {
+      title: 'Cztery pytania DORA',
+      alt: 'I wyniki Atlasu.',
+      rows: [{ name: 'jak często?', desc: 'wdrożenia', tag: '2,33 na tydzień', tone: 'net' }, { name: 'jak szybko?', desc: 'od commita', tag: '23,25 h', tone: 'net' }, { name: 'ile się psuje?', desc: '3 z 10', tag: '30%', tone: 'no' }, { name: 'jak długo naprawa?', desc: 'średnio', tag: '51,67 min', tone: 'host' }],
+      note: 'Dwie o szybkości i dwie o jakości.' }] },
+    { plik: 'mediana', pytania: [75, 84, 85, 86], svg: ['warstwy', {
+      title: 'Średnia czy środek?',
+      alt: 'Dwa różne pytania.',
+      rows: [{ name: '38, 95, 22', desc: '155 : 3', tag: '51,67', tone: 'net' }, { name: '… 18 | 28,5 …', desc: 'środek z dziesięciu', tag: '23,25', tone: 'ok' }, { name: '10 w 30 dni', desc: '10 : 30 x 7', tag: '2,33', tone: 'net' }],
+      note: 'Jedno wielkie opóźnienie psuje średnią, ale nie środek.' }] },
+    { plik: 'expand', pytania: [79, 92, 98], svg: ['przeplyw', {
+      title: 'Kolumnę usuwa się na końcu',
+      alt: 'Migracja, którą da się cofnąć.',
+      steps: [{ code: 'wersja 1', lines: ['stara', 'kolumna'], tone: 'net' }, { code: 'wersja 2', lines: ['dodana', 'nowa'], tone: 'ok' }, { code: 'wersja 3', lines: ['czyta', 'tylko nową'], tone: 'ok' }, { code: 'wersja 4', lines: ['usuń', 'starą'], tone: 'host' }],
+      note: 'Helm cofa aplikację, a bazy nie.' }] },
+  ],
 };
