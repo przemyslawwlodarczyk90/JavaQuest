@@ -1219,4 +1219,126 @@ module.exports = {
       steps: [{ code: '30.11 21:30', lines: ['NIS2', 'zgłoszenie'], tone: 'net' }, { code: '30.12 21:30', lines: ['NIS2', 'końcowy'], tone: 'ok' }, { code: '01.12 13:15', lines: ['DORA', 'pośredni'], tone: 'net' }, { code: '31.12 13:15', lines: ['DORA', 'końcowy'], tone: 'ok' }],
       note: 'W laboratorium miesiąc to 30 dni.' }] },
   ],
+  '11': [
+    { plik: 'log4j', pytania: [1, 2, 3, 49, 50, 51], svg: ['przeplyw', {
+      title: 'Skąd się wziął Log4j?',
+      alt: 'Nikt go nie dodawał.',
+      steps: [{ code: 'pom.xml', lines: ['raporty', '3.0'], tone: 'ok' }, { code: 'raporty', lines: ['przynoszą', 'log4j'], tone: 'host' }, { code: 'log4j-core', lines: ['2.14.1', 'w aplikacji'], tone: 'no' }, { code: 'BOM', lines: ['wymusza', '2.24.3'], tone: 'ok' }],
+      note: 'mvn dependency:tree pokaże całą drogę.' }] },
+    { plik: 'webhook', pytania: [4, 5, 6, 73, 80], svg: ['przeplyw', {
+      title: '„Bank potwierdza wypłatę”',
+      alt: 'Kto to wysłał?',
+      steps: [{ code: 'ktoś', lines: ['zna adres', 'bez sekretu'], tone: 'no' }, { code: 'API', lines: ['liczy podpis', 'nie zgadza się'], tone: 'net' }, { code: 'odpowiedź', lines: ['401', 'odrzucone'], tone: 'ok' }, { code: 'wypłata', lines: ['bez', 'zmian'], tone: 'ok' }],
+      note: 'Ten sam test uruchamiaj przy każdej zmianie.' }] },
+    { plik: 'sod', pytania: [7, 8, 9, 67], svg: ['warstwy', {
+      title: 'Prosi i zatwierdza',
+      alt: 'Wypłata 50 000 zł.',
+      rows: [{ name: 'Jan prosi', desc: 'Jan zatwierdza', tag: '403', tone: 'no' }, { name: 'Jan prosi', desc: 'Ola zatwierdza', tag: '200', tone: 'ok' }],
+      note: 'Testuj pierwszy wiersz, nie tylko drugi.' }] },
+    { plik: 'actuator', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Co widać z Internetu?',
+      alt: 'Port publiczny i wewnętrzny.',
+      rows: [{ name: ':8080/actuator/env', desc: 'hasła i tokeny', tag: 'dziś: 200', tone: 'no' }, { name: ':8080/actuator/health', desc: 'niepotrzebne na zewnątrz', tag: 'po: 404', tone: 'ok' }, { name: ':9090/actuator/health', desc: 'dla monitoringu', tag: 'po: 200', tone: 'ok' }],
+      note: 'Sprawdzaj z zewnątrz, a nie z serwera.' }] },
+    { plik: 'kafka', pytania: [13, 14, 15, 52, 53, 54], svg: ['przeplyw', {
+      title: 'Kto może wysłać wniosek?',
+      alt: 'Temat payouts.requests.',
+      steps: [{ code: 'API wypłat', lines: ['może', 'pisać'], tone: 'ok' }, { code: 'inna usługa', lines: ['ACL:', 'odmowa'], tone: 'no' }, { code: 'wiadomość', lines: ['JSON,', 'tylko dane'], tone: 'ok' }, { code: 'konsument', lines: ['sprawdza', 'pola'], tone: 'ok' }],
+      note: 'ACL pilnuje nadawcy, a JSON treści.' }] },
+    { plik: 'audyt', pytania: [16, 17, 18, 74, 97], svg: ['warstwy', {
+      title: 'Kto może zmienić historię?',
+      alt: 'Dziennik zatwierdzeń.',
+      rows: [{ name: 'ta sama baza', desc: 'UPDATE i DELETE', tag: 'można wymazać', tone: 'no' }, { name: 'eksport do SIEM', desc: 'już dziś, na chwilę', tag: 'kopia zostaje', tone: 'host' }, { name: 'tylko dopisywanie', desc: 'docelowo', tag: 'nie da się', tone: 'ok' }],
+      note: 'Dlatego F6 może poczekać, a F3 nie.' }] },
+    { plik: 'idor', pytania: [19, 20, 21, 75, 92], svg: ['warstwy', {
+      title: 'Wypłata firmy B',
+      alt: 'Pyta firma A.',
+      rows: [{ name: 'dziś', desc: 'GET /payouts/18', tag: 'dane firmy B', tone: 'no' }, { name: 'po poprawce', desc: 'AND org = A', tag: '404', tone: 'ok' }],
+      note: 'Nie jest blokerem, a i tak zrób to wcześniej.' }] },
+    { plik: 'eksport', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Dwa miliony wierszy',
+      alt: 'Ile naraz w pamięci?',
+      rows: [{ name: 'cała lista', desc: '2 000 000', tag: 'pada', tone: 'no' }, { name: 'strumień', desc: 'po 500', tag: 'działa', tone: 'ok' }, { name: 'strumień i limit', desc: 'po 500, do 100 000', tag: 'działa zawsze', tone: 'ok' }],
+      note: 'Pamięć nie powinna rosnąć z liczbą wierszy.' }] },
+    { plik: 'kopie', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Ile stracimy?',
+      alt: 'Próba odtworzenia.',
+      steps: [{ code: '2:00', lines: ['ostatnia', 'kopia'], tone: 'ok' }, { code: '11:00', lines: ['awaria', 'bazy'], tone: 'no' }, { code: 'RPO', lines: ['9 godzin', 'danych'], tone: 'no' }, { code: 'RTO', lines: ['odtworzenie', '3 godziny'], tone: 'host' }],
+      note: 'Bez próby te dwie liczby są zgadywaniem.' }] },
+    { plik: 'nocne', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Kiedy zadzwonić?',
+      alt: 'Zatwierdzenia wypłat.',
+      rows: [{ name: 'wtorek, 11:00', desc: 'zwykła praca', tag: 'cisza', tone: 'ok' }, { name: 'niedziela, 3:00', desc: 'o tej porze nikt nie pracuje', tag: 'alarm', tone: 'no' }, { name: '12 odmów z rzędu', desc: 'ktoś próbuje', tag: 'alarm', tone: 'no' }],
+      note: 'Alarm na wszystko szybko ktoś wyłączy.' }] },
+    { plik: 'testy', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Dwa rodzaje pytań',
+      alt: 'Testy przechodzą. I co?',
+      rows: [{ name: 'funkcjonalne', desc: 'czy wypłata wychodzi?', tag: 'tak', tone: 'ok' }, { name: 'bezpieczeństwa', desc: 'czy cudza też wyjdzie?', tag: 'nikt nie pytał', tone: 'no' }],
+      note: 'Zielone odpowiada tylko na zadane pytanie.' }] },
+    { plik: 'kryteria', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Najpierw miarka, potem pomiar',
+      alt: 'Kolejność ma znaczenie.',
+      steps: [{ code: '1 grudnia', lines: ['kryteria', 'podpisane'], tone: 'ok' }, { code: '5 grudnia', lines: ['przegląd,', '6 blokerów'], tone: 'net' }, { code: '8 grudnia', lines: ['„to może', 'CVSS 9?”'], tone: 'no' }, { code: 'decyzja', lines: ['według', '1 grudnia'], tone: 'ok' }],
+      note: 'Zmiana w trzecim kroku psuje cały przegląd.' }] },
+    { plik: 'kto', pytania: [37, 38, 39, 76], svg: ['warstwy', {
+      title: 'Czyj podpis?',
+      alt: 'Ryzyko, które zostaje.',
+      rows: [{ name: 'zespół', desc: 'zna kod', tag: 'doradza', tone: 'net' }, { name: 'właściciel usługi', desc: 'odpowie za stratę', tag: 'podpisuje', tone: 'ok' }, { name: 'data przeglądu', desc: '1 marca', tag: 'zgoda wygasa', tone: 'ok' }],
+      note: 'Podpisuje ten, kto zapłaci.' }] },
+    { plik: 'dowod', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: '„Poprawione”',
+      alt: 'Co to znaczy?',
+      rows: [{ name: 'wpis w zgłoszeniu', desc: 'ktoś tak napisał', tag: 'słowo', tone: 'no' }, { name: 'ręczna próba', desc: 'działało we wtorek', tag: 'jeden dzień', tone: 'host' }, { name: 'test w CI', desc: 'przy każdej zmianie', tag: 'dowód', tone: 'ok' }],
+      note: 'Poproś o wynik testu, a nie o status.' }] },
+    { plik: 'stop', pytania: [43, 44, 45, 79], svg: ['przeplyw', {
+      title: 'Zatrzymaj wypłaty',
+      alt: 'Incydent o 3:00.',
+      steps: [{ code: '3:00', lines: ['alarm', 'dzwoni'], tone: 'no' }, { code: '3:05', lines: ['przełącznik', 'wypłaty stoją'], tone: 'ok' }, { code: '3:06', lines: ['reszta', 'działa'], tone: 'ok' }, { code: 'do 7:00', lines: ['klasyfikacja', 'i zgłoszenia'], tone: 'host' }],
+      note: 'Funkcja Respond nie miała ani jednego ustalenia.' }] },
+    { plik: 'raport', pytania: [46, 47, 48, 58, 59, 60, 100], svg: ['warstwy', {
+      title: 'Jedna strona dla zarządu',
+      alt: 'Pięć minut czytania.',
+      rows: [{ name: 'co znaleziono?', desc: '10 ustaleń', tag: '6 blokerów', tone: 'net' }, { name: 'co naprawiono?', desc: '6, każde z testem', tag: 'dowody', tone: 'ok' }, { name: 'co zostało?', desc: '4, terminy 30 i 90 dni', tag: 'otwarte', tone: 'host' }, { name: 'startujemy?', desc: 'tak, gdy testy zielone', tag: 'podpis', tone: 'ok' }],
+      note: 'Bank poprosi o to samo.' }] },
+    { plik: 'logi', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Numer konta w logu',
+      alt: 'Kto go zobaczy?',
+      rows: [{ name: 'DEBUG', desc: '61 1090 1014 0000 0712…', tag: 'każdy z logami', tone: 'no' }, { name: 'INFO i maska', desc: '61 1090 **** ****', tag: 'nikt', tone: 'ok' }],
+      note: 'Samo INFO nie wystarczy: ktoś kiedyś dopisze.' }] },
+    { plik: 'bloker', pytania: [66, 82, 84, 86, 88, 90], svg: ['warstwy', {
+      title: 'Trzy powody, wystarczy jeden',
+      alt: 'Dlaczego nie startujemy?',
+      rows: [{ name: 'jest w KEV', desc: 'F10', tag: '1', tone: 'no' }, { name: 'od 7,0 z Internetu', desc: 'F4, F1', tag: '2', tone: 'no' }, { name: 'może ruszyć wypłaty', desc: 'F5, F2, F6', tag: '3', tone: 'no' }, { name: 'żaden z nich', desc: 'F3, F7, F9, F8', tag: 'nie blokuje', tone: 'ok' }],
+      note: 'F6 ma tylko 4,9, a i tak zatrzymuje.' }] },
+    { plik: 'cvss', pytania: [61, 62, 63, 64, 65, 81, 83, 85, 87, 89, 91], svg: ['warstwy', {
+      title: 'Co zabiera punkty?',
+      alt: 'Jeden skutek wysoki, z sieci.',
+      rows: [{ name: 'bez konta', desc: 'F1, F4', tag: '7,5', tone: 'no' }, { name: 'zwykłe konto', desc: 'F2, F3, F7', tag: '6,5', tone: 'host' }, { name: 'konto administratora', desc: 'F6', tag: '4,9', tone: 'net' }, { name: 'sieć obok, trzy skutki', desc: 'F5', tag: '8,0', tone: 'no' }, { name: 'wszystko naraz', desc: 'F10', tag: '10,0', tone: 'no' }],
+      note: 'Im więcej trzeba mieć, tym niższy wynik.' }] },
+    { plik: 'sprinty', pytania: [69, 93, 94, 98], svg: ['warstwy', {
+      title: 'Dwa sprinty po 10 dni',
+      alt: 'Blokery najpierw.',
+      rows: [{ name: 'sprint 1', desc: 'F10 F5 F4 F1 F2 F6', tag: '10 dni', tone: 'no' }, { name: 'sprint 2', desc: 'F3 F7 F9 F8', tag: '6 dni', tone: 'net' }, { name: 'po zamianie', desc: 'F3 zamiast F6', tag: '8 dni', tone: 'ok' }],
+      note: '10 − 3 + 1 = 8.' }] },
+    { plik: 'suma', pytania: [70, 71, 95, 96], svg: ['warstwy', {
+      title: 'Ile zostaje?',
+      alt: 'Suma wyników CVSS.',
+      rows: [{ name: 'przed', desc: 'dziesięć ustaleń', tag: '66,1', tone: 'no' }, { name: 'znika', desc: 'sześć blokerów, 67,2%', tag: '44,4', tone: 'ok' }, { name: 'zostaje', desc: 'cztery ustalenia, 32,8%', tag: '21,7', tone: 'host' }],
+      note: 'To tylko skrót: CVSS nie mierzy pieniędzy.' }] },
+    { plik: 'fips', pytania: [77], svg: ['warstwy', {
+      title: 'Jak ważna jest usługa?',
+      alt: 'FIPS 199: liczy się najwyższa.',
+      rows: [{ name: 'poufność', desc: 'dane klientów', tag: 'umiarkowana', tone: 'net' }, { name: 'integralność', desc: 'kwoty wypłat', tag: 'wysoka', tone: 'no' }, { name: 'dostępność', desc: 'wypłaty na czas', tag: 'wysoka', tone: 'no' }],
+      note: 'Cała usługa: wysoka.' }] },
+    { plik: 'go', pytania: [72, 99], svg: ['warstwy', {
+      title: 'GO, ale…',
+      alt: 'Kiedy wolno zacząć?',
+      rows: [{ name: 'testy blokerów', desc: 'wszystkie zielone', tag: 'warunek 1', tone: 'ok' }, { name: 'reszta', desc: 'ma terminy', tag: 'warunek 2', tone: 'ok' }, { name: 'właściciel', desc: 'podpisał', tag: 'warunek 3', tone: 'ok' }],
+      note: 'Bez któregoś z nich to jeszcze nie jest GO.' }] },
+    { plik: 'termin', pytania: [68, 78], svg: ['warstwy', {
+      title: 'Ten sam wynik, inny termin',
+      alt: 'Co przyspiesza?',
+      rows: [{ name: 'KEV i Internet', desc: 'F10', tag: '48 godzin', tone: 'no' }, { name: 'samo wysokie CVSS', desc: 'F5, F4, F1', tag: '30 dni', tone: 'host' }, { name: 'średnie, niżej', desc: 'F6, F9, F8', tag: '90 dni', tone: 'net' }],
+      note: 'Bloker i tak musi zniknąć przed startem.' }] },
+  ],
 };
