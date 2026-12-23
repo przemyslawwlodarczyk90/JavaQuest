@@ -1168,4 +1168,106 @@ module.exports = {
       rows: [{ name: 'nieznany CA', desc: 'łapie trust-all', tag: 'odrzuć', tone: 'ok' }, { name: 'inna nazwa', desc: 'łapie brak „HTTPS”', tag: 'odrzuć', tone: 'ok' }, { name: 'po terminie', desc: 'łapie brak dat', tag: 'odrzuć', tone: 'ok' }],
       note: 'Poprawny serwer niczego nie wykryje.' }] },
   ],
+  '13': [
+    { plik: 'kaskada', pytania: [1, 2, 3, 81, 82], svg: ['przeplyw', {
+      title: 'Dlaczego nie działa nawet /ping?',
+      alt: 'C zwalnia do 3 s.',
+      steps: [{ code: 'C', lines: ['odpowiada', 'po 3 s'], tone: 'no' }, { code: 'B', lines: ['20 wątków', 'czeka'], tone: 'no' }, { code: 'A', lines: ['20 wątków', 'po 0,5 s'], tone: 'no' }, { code: '/ping', lines: ['brak wątku', 'stoi'], tone: 'no' }],
+      note: '40 żądań × 6 s to 240 wątków, a jest 20.' }] },
+    { plik: 'mnozenie', pytania: [4, 5, 6, 28, 29, 30, 65, 83, 84, 73], svg: ['przeplyw', {
+      title: 'Jedno żądanie, ile trafi do C?',
+      alt: 'Trzy próby w A i w B.',
+      steps: [{ code: 'klient', lines: ['1', 'żądanie'], tone: 'net' }, { code: 'A', lines: ['3 próby', '3'], tone: 'host' }, { code: 'B', lines: ['razy 3', '9'], tone: 'no' }, { code: 'próby tylko w A', lines: ['limit 10%', 'najwyżej 1,1'], tone: 'ok' }],
+      note: 'Zmierzono 5,4, bo zabrakło wątków.' }] },
+    { plik: 'czasy', pytania: [7, 8, 9, 60, 64, 70, 99, 100], svg: ['warstwy', {
+      title: 'Kto czeka krócej, niż trwa praca?',
+      alt: 'Każdy musi czekać dłużej od następnego.',
+      rows: [{ name: 'klient 5 s, A do 6 s', desc: 'A kończy po odejściu klienta', tag: 'źle', tone: 'no' }, { name: 'A 2 s, B do 6 s', desc: 'B kończy po odejściu A', tag: 'źle', tone: 'no' }, { name: 'klient 5 s, A 1 s', desc: 'reszta dla B i C', tag: 'dobrze', tone: 'ok' }],
+      note: 'Licz próby razy timeout.' }] },
+    { plik: 'budzet', pytania: [10, 11, 12, 43, 44, 45, 71, 72, 85, 86, 94], svg: ['przeplyw', {
+      title: 'Ile czasu dostaje każda warstwa?',
+      alt: 'Budżet 1000 ms.',
+      steps: [{ code: 'A', lines: ['1000 ms', 'kończy w 981'], tone: 'net' }, { code: 'B', lines: ['resztę', 'kończy w 968'], tone: 'net' }, { code: 'C', lines: ['resztę', 'kończy w 960'], tone: 'net' }, { code: 'C', lines: ['czas minął', '504'], tone: 'ok' }],
+      note: 'Bez tego C pracuje 3 s dla nikogo.' }] },
+    { plik: 'span', pytania: [13, 14, 15, 78, 97, 98], svg: ['warstwy', {
+      title: 'Gdzie zniknęły 2 sekundy?',
+      alt: 'To samo żądanie z dwóch stron.',
+      rows: [{ name: 'widzi A', desc: 'czekanie i praca', tag: '2000 ms', tone: 'no' }, { name: 'widzi B', desc: 'tylko praca', tag: '56 ms', tone: 'ok' }, { name: 'różnica', desc: 'kolejka do wątków', tag: '1944 ms', tone: 'host' }],
+      note: 'Mierz zawsze po obu stronach.' }] },
+    { plik: 'ogon', pytania: [16, 17, 18, 79, 95, 96], svg: ['przeplyw', {
+      title: 'C już działa, a klient czeka',
+      alt: 'p99 po naprawie.',
+      steps: [{ code: 's20', lines: ['C', 'naprawione'], tone: 'ok' }, { code: 's20', lines: ['p99', '3070 ms'], tone: 'no' }, { code: 's22', lines: ['p99', '1503 ms'], tone: 'host' }, { code: 's24', lines: ['p99', '67 ms'], tone: 'ok' }],
+      note: 'Kolejka musi się opróżnić.' }] },
+    { plik: 'watki', pytania: [19, 20, 21, 63], svg: ['warstwy', {
+      title: 'Czy więcej wątków pomoże?',
+      alt: '40 żądań/s, czekanie 6 s.',
+      rows: [{ name: '20 wątków', desc: 'pełne po 0,5 s', tag: 'kaskada', tone: 'no' }, { name: '200 wątków', desc: 'pełne po 5 s', tag: 'kaskada', tone: 'no' }, { name: 'czekanie 1 s, gródź 10', desc: 'A zajmuje najwyżej 10', tag: 'działa', tone: 'ok' }],
+      note: 'Skróć czekanie, nie wydłużaj kolejki.' }] },
+    { plik: 'skalowanie', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Dołożyć kopie A?',
+      alt: 'Trzy wykresy obok siebie.',
+      rows: [{ name: 'CPU w A', desc: 'prawie nic', tag: 'niskie', tone: 'ok' }, { name: 'wątki w A', desc: 'wszystkie czekają', tag: '20/20', tone: 'no' }, { name: 'ruch na C', desc: 'rośnie z każdą kopią', tag: 'za duży', tone: 'no' }],
+      note: 'Kopie A dokładają pytań do C.' }] },
+    { plik: 'sonda', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'O co ma pytać sonda?',
+      alt: 'C leży, A jest zdrowe.',
+      rows: [{ name: 'liveness pyta C', desc: 'A dostaje restart', tag: 'gorzej', tone: 'no' }, { name: 'liveness: tylko proces', desc: 'A zostaje', tag: 'dobrze', tone: 'ok' }],
+      note: 'Restart A nie naprawi C.' }] },
+    { plik: 'jitter', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kiedy wracają klienci?',
+      alt: 'Ta sama awaria.',
+      rows: [{ name: 'stała przerwa', desc: 'wszyscy w tej samej chwili', tag: 'fala', tone: 'no' }, { name: 'losowa od zera', desc: 'każdy kiedy indziej', tag: 'równo', tone: 'ok' }],
+      note: 'Dłuższa stała przerwa tylko przesunie falę.' }] },
+    { plik: 'wolne', pytania: [34, 35, 36, 76], svg: ['warstwy', {
+      title: 'C odpowiada po 1,9 s',
+      alt: 'Limit 2 s.',
+      rows: [{ name: 'obwód liczy błędy', desc: 'błędów zero', tag: 'zamknięty', tone: 'no' }, { name: 'wolne od 400 ms', desc: 'wszystkie wolne', tag: 'otwiera się', tone: 'ok' }],
+      note: 'Granica musi leżeć poniżej limitu.' }] },
+    { plik: 'powrot', pytania: [37, 38, 39, 89, 90], svg: ['przeplyw', {
+      title: 'Życie obwodu w laboratorium',
+      alt: 'Okno 20, minimum 10.',
+      steps: [{ code: '10 wolnych', lines: ['i dopiero', 'OPEN'], tone: 'no' }, { code: '2 s', lines: ['503', 'od razu'], tone: 'host' }, { code: '3 próby', lines: ['na C', 'HALF_OPEN'], tone: 'net' }, { code: 'udane', lines: ['znowu', 'CLOSED'], tone: 'ok' }],
+      note: 'Przejście musi zrobić się samo.' }] },
+    { plik: 'grodz', pytania: [40, 41, 42, 75, 91, 92], svg: ['warstwy', {
+      title: 'Gródź na 10 miejsc',
+      alt: 'Przychodzi 40 na sekundę, każde trwa 1 s.',
+      rows: [{ name: 'przechodzi', desc: '10 miejsc', tag: '10 na sekundę', tone: 'net' }, { name: 'czekanie 5 s', desc: 'czekający trzymają wątki', tag: '20/20', tone: 'no' }, { name: 'bez czekania', desc: '30 odmów na sekundę', tag: '10/20', tone: 'ok' }],
+      note: 'Czekanie na miejsce też zajmuje wątek.' }] },
+    { plik: 'zegary', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Jak przekazać termin?',
+      alt: 'Zegar B spieszy się o 2 s.',
+      rows: [{ name: '„do 12:00:01”', desc: 'u B już minęło', tag: 'rezygnuje', tone: 'no' }, { name: '„zostało 800 ms”', desc: 'znaczy to samo wszędzie', tag: 'działa', tone: 'ok' }],
+      note: 'Tak samo robi grpc-timeout.' }] },
+    { plik: 'petla', pytania: [49, 50, 51, 61, 80], svg: ['warstwy', {
+      title: 'Co robi test, gdy system zwalnia?',
+      alt: 'Odpowiedź po 3 s zamiast 50 ms.',
+      rows: [{ name: '20 użytkowników', desc: 'czekają, więc wysyłają mniej', tag: '7 na sekundę', tone: 'no' }, { name: 'stałe tempo', desc: 'wysyła dalej', tag: '40 na sekundę', tone: 'ok' }],
+      note: 'Prawdziwi klienci nie zwalniają razem z Tobą.' }] },
+    { plik: 'slad', pytania: [52, 53, 54, 77], svg: ['przeplyw', {
+      title: 'Gdzie urywa się ślad?',
+      alt: 'Nagłówek traceparent.',
+      steps: [{ code: 'A', lines: ['ślad', '8e60'], tone: 'net' }, { code: 'własny klient', lines: ['bez', 'nagłówka'], tone: 'no' }, { code: 'B', lines: ['nowy ślad', 'fad5'], tone: 'no' }, { code: 'Builder Springa', lines: ['B dalej', '8e60'], tone: 'ok' }],
+      note: 'Wstrzyknij builder, nie twórz własnego.' }] },
+    { plik: 'zapas', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Czego potrzebuje plan awaryjny?',
+      alt: 'C leży.',
+      rows: [{ name: 'inny adres w C', desc: 'to samo C', tag: 'też leży', tone: 'no' }, { name: 'ostatnia wartość', desc: 'własna pamięć', tag: 'działa', tone: 'ok' }],
+      note: 'Narysuj strzałki i poszukaj tej do C.' }] },
+    { plik: 'spoznione', pytania: [58, 59], svg: ['przeplyw', {
+      title: 'W logu 200, u klienta błąd',
+      alt: 'Oba zapisy są prawdziwe.',
+      steps: [{ code: '0 s', lines: ['klient', 'pyta A'], tone: 'net' }, { code: '5 s', lines: ['klient', 'rezygnuje'], tone: 'no' }, { code: '5,6 s', lines: ['A', 'kończy: 200'], tone: 'host' }, { code: 'odbiorcy', lines: ['już', 'nie ma'], tone: 'no' }],
+      note: 'Log mówi, co wysłano, a nie co dotarło.' }] },
+    { plik: 'wyniki', pytania: [62, 66, 67, 68, 69, 93], svg: ['warstwy', {
+      title: 'Ta sama awaria, dwa kody',
+      alt: 'C wolne przez 12 s.',
+      rows: [{ name: 'szczyt wywołań C', desc: '216 na sekundę', tag: 'teraz 42', tone: 'ok' }, { name: 'praca C dla nikogo', desc: '120 razy po 3 s', tag: 'teraz 0', tone: 'ok' }, { name: 'udane odpowiedzi', desc: '0 z 320', tag: 'teraz też 0', tone: 'host' }],
+      note: 'Odporność ogranicza szkody, a C nie przyspieszy.' }] },
+    { plik: 'zetony', pytania: [74, 87, 88], svg: ['warstwy', {
+      title: 'Budżet ponowień 10%',
+      alt: '40 żądań na sekundę.',
+      rows: [{ name: 'przybywa', desc: '40 × 0,1', tag: '4 na sekundę', tone: 'net' }, { name: 'zapas', desc: 'tylko raz', tag: '5', tone: 'net' }, { name: 'razem', desc: '44 zamiast 40', tag: '1,1 raza', tone: 'ok' }],
+      note: 'Bez budżetu ruch mógłby się podwoić.' }] },
+  ],
 };
