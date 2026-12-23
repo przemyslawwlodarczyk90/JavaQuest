@@ -718,4 +718,116 @@ module.exports = {
       rows: [{ name: 'pinning', desc: 'setki par do poprawiania', tag: 'za trudne', tone: 'no' }, { name: 'mTLS', desc: 'wymiana kluczy sama', tag: 'kto to?', tone: 'ok' }, { name: 'reguły', desc: 'orders może wołać payments', tag: 'co wolno?', tone: 'ok' }],
       note: 'Certyfikat nie mówi, co wolno.' }] },
   ],
+  '08': [
+    { plik: 'trzy', pytania: [1, 2, 3, 4, 5, 6, 61, 62, 67], svg: ['warstwy', {
+      title: 'Który nadajnik jest prawdziwy?',
+      alt: 'Wszystkie nazywają się FIRMA.',
+      rows: [{ name: 'prawdziwy', desc: 'znany adres, kanał 44, 802.1X', tag: 'wszystko pasuje', tone: 'ok' }, { name: 'zły bliźniak', desc: 'obcy adres, sieć otwarta', tag: 'adres', tone: 'no' }, { name: 'klon', desc: 'znany adres, kanał 6, hasło', tag: 'reszta', tone: 'no' }],
+      note: 'Nazwę i adres da się przepisać.' }] },
+    { plik: 'kabel', pytania: [7, 8, 9, 75, 76], svg: ['przeplyw', {
+      title: 'Jak znaleźć obcy nadajnik?',
+      alt: 'Sieć „drukarka”.',
+      steps: [{ code: 'w powietrzu', lines: ['adres', '…77:21'], tone: 'no' }, { code: 'w kablu', lines: ['adres', '…77:20'], tone: 'host' }, { code: 'gniazdko', lines: ['sw3', 'Gi1/0/14'], tone: 'net' }, { code: 'port', lines: ['wyłącz', 'od razu'], tone: 'ok' }],
+      note: 'Radio i kabel jednego pudełka mają sąsiednie adresy.' }] },
+    { plik: 'deauth', pytania: [10, 11, 12, 63, 64, 71], svg: ['przeplyw', {
+      title: '„Rozłączcie się!”',
+      alt: 'Podrobiona ramka.',
+      steps: [{ code: 'obcy', lines: ['udaje', 'nadajnik'], tone: 'no' }, { code: 'bez PMF', lines: ['6 klientów', 'posłuchało'], tone: 'no' }, { code: 'z PMF', lines: ['brak', 'podpisu'], tone: 'ok' }, { code: 'zostają', lines: ['14', 'z 20'], tone: 'ok' }],
+      note: 'ieee80211w=2 znaczy „wymagane”.' }] },
+    { plik: 'kosze', pytania: [13, 14, 15, 65, 66, 85, 86], svg: ['warstwy', {
+      title: 'Na co krzyczeć?',
+      alt: '9 obcych nadajników.',
+      rows: [{ name: 'nasza nazwa', desc: 'udaje nas', tag: 'alarm', tone: 'no' }, { name: 'nasz kabel', desc: 'wpięty u nas', tag: 'alarm', tone: 'no' }, { name: 'reszta', desc: '7 sąsiadów i telefonów', tag: 'cisza', tone: 'ok' }],
+      note: '2 trafne z 9 to 22%.' }] },
+    { plik: 'peap', pytania: [16, 17, 18, 72, 73, 95, 96], svg: ['warstwy', {
+      title: 'Kto kogo sprawdza?',
+      alt: '802.1X.',
+      rows: [{ name: 'PEAP bez certyfikatu', desc: 'telefon powie każdemu', tag: 'wyłudzisz', tone: 'no' }, { name: 'PEAP, CA i nazwa', desc: 'telefon najpierw pyta', tag: 'trudno', tone: 'host' }, { name: 'EAP-TLS', desc: 'nie ma hasła do oddania', tag: 'nie wyłudzisz', tone: 'ok' }],
+      note: 'Ustaw to z MDM, żeby nikt nie kliknął „pomiń”.' }] },
+    { plik: 'wspolne', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Jak odebrać dostęp jednej osobie?',
+      alt: 'Odeszła z firmy.',
+      rows: [{ name: 'jedno hasło', desc: 'zmiana u wszystkich', tag: 'nikt nie zmienia', tone: 'no' }, { name: 'certyfikaty', desc: 'unieważniasz jeden', tag: 'tego dnia', tone: 'ok' }],
+      note: 'Trzy lata bez zmiany to trzy lata odejść.' }] },
+    { plik: 'stary', pytania: [22, 23, 24, 90], svg: ['warstwy', {
+      title: 'Co z urządzeniem z 2014 roku?',
+      alt: 'Nie umie PMF.',
+      rows: [{ name: 'PMF off dla wszystkich', desc: 'cała firma słabiej', tag: 'nie', tone: 'no' }, { name: 'osobna sieć', desc: 'tylko skanery, z datą końca', tag: 'tak', tone: 'ok' }],
+      note: 'Wyjątek musi mieć właściciela i termin.' }] },
+    { plik: 'goscie', pytania: [25, 26, 27, 89, 99], svg: ['warstwy', {
+      title: 'Kto kogo widzi?',
+      alt: 'Osobne sieci.',
+      rows: [{ name: 'gość, gość', desc: 'nie ma po co', tag: 'nie', tone: 'no' }, { name: 'gość, internet', desc: 'po to jest', tag: 'tak', tone: 'ok' }, { name: 'kamera, rejestrator', desc: 'po to jest', tag: 'tak', tone: 'ok' }, { name: 'kamera, internet', desc: 'nie ma po co', tag: 'nie', tone: 'no' }],
+      note: 'Sprawdź dwoma laptopami.' }] },
+    { plik: 'offline', pytania: [28, 29, 30, 69, 77, 83, 84], svg: ['warstwy', {
+      title: 'Ile trwa zgadywanie?',
+      alt: 'Milion prób na sekundę.',
+      rows: [{ name: '8 cyfr', desc: '10^8 możliwości', tag: '100 s', tone: 'no' }, { name: '12 losowych znaków', desc: '62^12 możliwości', tag: '102 mln lat', tone: 'ok' }, { name: 'SAE', desc: 'każda próba przez sieć', tag: 'nie w domu', tone: 'ok' }],
+      note: 'Przy WPA2 wystarczy raz nagrać powitanie.' }] },
+    { plik: 'wps', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Jak ominąć najlepsze hasło?',
+      alt: 'Przycisk i PIN.',
+      steps: [{ code: 'hasło', lines: ['ma 30', 'znaków'], tone: 'ok' }, { code: 'WPS', lines: ['ma PIN,', '8 cyfr'], tone: 'no' }, { code: 'w częściach', lines: ['4 cyfry,', 'potem 3'], tone: 'no' }, { code: 'wejście', lines: ['bez', 'hasła'], tone: 'no' }],
+      note: '10 000 + 1000 prób, a ósma cyfra jest kontrolna.' }] },
+    { plik: 'ukryty', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Co daje ukrycie nazwy?',
+      alt: 'Laptop w pociągu.',
+      steps: [{ code: 'sieć', lines: ['milczy', 'w biurze'], tone: 'host' }, { code: 'laptop', lines: ['musi pytać', 'sam'], tone: 'no' }, { code: 'w pociągu', lines: ['„jest tu', 'FIRMA?”'], tone: 'no' }, { code: 'obcy', lines: ['zna już', 'nazwę'], tone: 'no' }],
+      note: 'Nazwa to szyld, a nie zamek.' }] },
+    { plik: 'losowy', pytania: [37, 38, 39, 74, 80], svg: ['warstwy', {
+      title: 'Czyj to adres?',
+      alt: 'Druga cyfra MAC.',
+      rows: [{ name: '2, 6, A, E', desc: 'telefon wymyślił go sam', tag: 'losowy', tone: 'host' }, { name: 'inna', desc: 'nadał producent', tag: 'fabryczny', tone: 'net' }, { name: 'certyfikat', desc: 'ten sam w każdej sieci', tag: 'rozpoznasz', tone: 'ok' }],
+      note: 'Każdy MAC da się podrobić, więc nie licz na listy.' }] },
+    { plik: 'przejsc', pytania: [40, 41, 42, 68], svg: ['warstwy', {
+      title: 'Co wybierze klient?',
+      alt: 'Tryb WPA2/WPA3.',
+      rows: [{ name: 'AKM 2 i 8', desc: 'może po staremu, więc to robi', tag: 'WPA2', tone: 'no' }, { name: 'tylko AKM 8', desc: 'nie ma wyboru', tag: 'WPA3', tone: 'ok' }],
+      note: 'Podaj datę wyłączenia, inaczej nie nadejdzie.' }] },
+    { plik: 'owe', pytania: [43, 44, 45, 70], svg: ['warstwy', {
+      title: 'Co obiecuje kłódka?',
+      alt: 'Kawiarnia, Enhanced Open.',
+      rows: [{ name: 'nikt nie podsłucha', desc: 'rozmowa jest zaszyfrowana', tag: 'tak', tone: 'ok' }, { name: 'to nasza kawiarnia', desc: 'nikt tego nie sprawdził', tag: 'nie', tone: 'no' }],
+      note: 'Dlatego dalej potrzebny jest TLS albo VPN.' }] },
+    { plik: 'wips', pytania: [46, 47, 48, 79, 100], svg: ['warstwy', {
+      title: 'Kogo wolno rozłączyć?',
+      alt: 'Automatyczna obrona.',
+      rows: [{ name: 'obcy w naszym kablu', desc: 'wyłącz port', tag: 'wolno', tone: 'ok' }, { name: 'sieć za ścianą', desc: 'obca, ale legalna', tag: 'nie wolno', tone: 'no' }],
+      note: 'Do bliźniaka wyślij człowieka, a nie ramki.' }] },
+    { plik: 'bajty', pytania: [49, 50, 51, 78, 81, 82, 87, 88], svg: ['warstwy', {
+      title: 'Co znaczy c0 00?',
+      alt: 'Najpierw młodszy bajt.',
+      rows: [{ name: '0x00C0', desc: 'bity 0x40 i 0x80 ustawione', tag: 'wymagane', tone: 'ok' }, { name: '0xC000', desc: 'te bity są zerami', tag: '„brak”, błąd', tone: 'no' }, { name: '80 00', desc: 'tylko bit 0x80', tag: 'potrafi', tone: 'host' }, { name: '00 00', desc: 'żadnego bitu', tag: 'brak', tone: 'no' }],
+      note: 'Program nie zgłosi błędu, tylko się pomyli.' }] },
+    { plik: 'szum', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Atak czy mikrofalówka?',
+      alt: 'Kamera gubi obraz.',
+      rows: [{ name: 'ramki deauth', desc: 'ktoś rozłącza', tag: 'atak', tone: 'no' }, { name: 'sam szum', desc: 'nikt nic nie mówi', tag: 'zakłócenia', tone: 'host' }],
+      note: 'Szum pokaże analizator widma, a nie podsłuch.' }] },
+    { plik: 'kopia', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Skąd dwa laptopy?',
+      alt: 'Warszawa i Gdańsk w 5 minut.',
+      rows: [{ name: 'klucz w pliku', desc: 'można skopiować', tag: 'da się', tone: 'no' }, { name: 'klucz w TPM', desc: 'podpisze, ale nie wyjdzie', tag: 'nie da się', tone: 'ok' }],
+      note: 'Unieważnij stary, a nowy zrób w TPM.' }] },
+    { plik: 'panel', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kogo wpuszcza panel?',
+      alt: 'Podsieć biura.',
+      rows: [{ name: 'kto jest w biurze', desc: 'także gość z kablem', tag: 'źle', tone: 'no' }, { name: 'kto się zalogował', desc: 'i ma drugi składnik', tag: 'dobrze', tone: 'ok' }],
+      note: 'Sprawdź, podłączając się jak gość.' }] },
+    { plik: 'sygnal', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Gdzie szukać?',
+      alt: 'Siła sygnału.',
+      rows: [{ name: 'A: −42 dBm', desc: 'tu zacznij', tag: 'najbliżej', tone: 'ok' }, { name: 'B: −61 dBm', desc: '79 razy słabiej', tag: 'dalej', tone: 'host' }, { name: 'C: −78 dBm', desc: 'jeszcze 50 razy słabiej', tag: 'najdalej', tone: 'no' }],
+      note: 'Co 10 dB to 10 razy.' }] },
+    { plik: 'roznica', pytania: [97, 98], svg: ['przeplyw', {
+      title: 'Kto wysłał te ramki?',
+      alt: 'Kontroler i sensor.',
+      steps: [{ code: 'sensor', lines: ['usłyszał', '130'], tone: 'net' }, { code: 'kontroler', lines: ['wysłał', '2'], tone: 'ok' }, { code: 'różnica', lines: ['130 − 2', '= 128'], tone: 'no' }, { code: 'restart AP', lines: ['rosną', 'obie'], tone: 'host' }],
+      note: 'Dlatego licz różnicę, a nie samą liczbę.' }] },
+    { plik: 'ofiara', pytania: [93, 94], svg: ['przeplyw', {
+      title: 'Ktoś podał hasło bliźniakowi',
+      alt: 'Pierwsza godzina.',
+      steps: [{ code: 'hasło', lines: ['nowe,', 'z innej sieci'], tone: 'ok' }, { code: 'sesje', lines: ['zamknij', 'wszystkie'], tone: 'ok' }, { code: 'logi', lines: ['kto wszedł', 'i skąd'], tone: 'net' }, { code: 'inni', lines: ['kto zniknął', 'z Wi-Fi?'], tone: 'net' }],
+      note: 'Samo nowe hasło nie zamyka sesji.' }] },
+  ],
 };
