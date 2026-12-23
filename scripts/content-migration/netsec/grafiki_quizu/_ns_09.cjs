@@ -370,4 +370,136 @@ module.exports = {
       rows: [{ name: 'bez', desc: 'powłoka bierze ( i | dla siebie', tag: 'błąd', tone: 'no' }, { name: 'w cudzysłowie', desc: 'cały filtr trafia do tcpdump', tag: 'działa', tone: 'ok' }],
       note: 'BPF sam cudzysłowu nie potrzebuje.' }] },
   ],
+  '04': [
+    { plik: 'drut', pytania: [1, 2, 3, 37, 38, 39, 90], svg: ['przeplyw', {
+      title: 'Gdzie zmieniła się treść?',
+      alt: 'Pole amount.',
+      steps: [{ code: 'obiekt', lines: ['48500.00', 'liczba'], tone: 'ok' }, { code: 'biblioteka', lines: ['zapis', 'do JSON'], tone: 'host' }, { code: 'na kablu', lines: ['"48500.00"', 'napis'], tone: 'no' }, { code: 'partner', lines: ['czeka', 'na liczbę'], tone: 'no' }],
+      note: 'Log pokazuje początek, partner widzi koniec.' }] },
+    { plik: 'redirect', pytania: [4, 5, 6], svg: ['przeplyw', {
+      title: 'Gdzie zginął token?',
+      alt: 'Przekierowanie na inny adres.',
+      steps: [{ code: 'GET', lines: ['z tokenem', 'do a.test'], tone: 'ok' }, { code: '302', lines: ['idź do', 'b.test'], tone: 'host' }, { code: 'GET', lines: ['bez tokenu', 'do b.test'], tone: 'no' }, { code: 'naprawa', lines: ['od razu', 'do b.test'], tone: 'ok' }],
+      note: 'Klient celowo nie daje tokenu obcym.' }] },
+    { plik: 'random', pytania: [7, 8, 9, 68, 86], svg: ['warstwy', {
+      title: 'Które sesje się otworzą?',
+      alt: 'Szukaj client_random w keys.log.',
+      rows: [{ name: 'a1b2…, sesja 1', desc: 'sprzed włączenia zapisu', tag: 'brak klucza', tone: 'no' }, { name: '77fe…, sesja 2', desc: 'po restarcie', tag: 'jest klucz', tone: 'ok' }],
+      note: 'Każda rozmowa ma własny numer.' }] },
+    { plik: 'fs', pytania: [10, 11, 12, 64, 87, 88], svg: ['warstwy', {
+      title: 'Czym otworzyć nagranie TLS?',
+      alt: 'TLS 1.3 albo ECDHE.',
+      rows: [{ name: 'klucz prywatny', desc: 'tylko podpisuje', tag: 'nie otworzy', tone: 'no' }, { name: 'certyfikat', desc: 'jest jawny', tag: 'nie otworzy', tone: 'no' }, { name: 'sekret sesji', desc: 'keys.log z tej rozmowy', tag: 'otworzy', tone: 'ok' }],
+      note: 'Sekret trzeba zapisać w trakcie.' }] },
+    { plik: 'decode', pytania: [13, 14, 15, 49, 50, 51, 61], svg: ['warstwy', {
+      title: 'Co zmienia Decode As?',
+      alt: 'Port 8443.',
+      rows: [{ name: 'przed', desc: 'surowe TCP', tag: 'nieczytelne', tone: 'no' }, { name: '-d …==8443,tls', desc: 'te same bajty jako TLS', tag: 'nazwy pól', tone: 'ok' }, { name: 'treść', desc: 'dalej w szyfrze', tag: 'bez zmian', tone: 'brak' }],
+      note: 'Reguła zostaje w profilu, więc potem ją usuń.' }] },
+    { plik: 'hpack', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Dlaczego brakuje nagłówków HTTP/2?',
+      alt: 'Nagłówek wysłany raz ma potem numer.',
+      steps: [{ code: 'żądanie 1', lines: ['authorization', 'dostaje numer 62'], tone: 'ok' }, { code: 'żądanie 2', lines: ['tylko', '62'], tone: 'net' }, { code: 'nagranie', lines: ['od żądania 2', '62 = ?'], tone: 'no' }, { code: 'od początku', lines: ['62 =', 'authorization'], tone: 'ok' }],
+      note: 'Nagrywaj od nawiązania połączenia.' }] },
+    { plik: 'keylog', pytania: [19, 20, 21, 97, 98], svg: ['przeplyw', {
+      title: 'Zapomniany agent na produkcji',
+      alt: 'Plik kluczy i nagranie to komplet.',
+      steps: [{ code: 'agent', lines: ['zapisuje', 'każdy sekret'], tone: 'no' }, { code: 'keys.log', lines: ['i pcap', 'razem'], tone: 'no' }, { code: 'czytelne', lines: ['tokeny,', 'rachunki'], tone: 'no' }, { code: 'naprawa', lines: ['usuń, zmień', 'tokeny'], tone: 'ok' }],
+      note: 'Zapis kluczy tylko na testach.' }] },
+    { plik: 'wyciek', pytania: [22, 23, 24, 89], svg: ['przeplyw', {
+      title: 'Token wyszedł w załączniku',
+      alt: 'Kolejność ma znaczenie.',
+      steps: [{ code: 'sprawdź', lines: ['co jest', 'w pliku'], tone: 'net' }, { code: 'unieważnij', lines: ['tokeny', 'od razu'], tone: 'no' }, { code: 'poproś', lines: ['o usunięcie', 'pliku'], tone: 'host' }, { code: 'wyślij', lines: ['wycinek', 'bez danych'], tone: 'ok' }],
+      note: 'Maskuj tokeny i numery rachunków.' }] },
+    { plik: 'czas', pytania: [25, 26, 27, 99], svg: ['przeplyw', {
+      title: 'Gdzie znikają 2 sekundy?',
+      alt: 'Przykład z nagrania.',
+      steps: [{ code: 'powitanie', lines: ['40 ms', 'droga'], tone: 'ok' }, { code: 'żądanie', lines: ['ACK', 'po 40 ms'], tone: 'ok' }, { code: 'cisza', lines: ['2000 ms', 'serwer liczy'], tone: 'no' }, { code: 'odpowiedź', lines: ['przychodzi', 'od razu'], tone: 'ok' }],
+      note: 'Szybki ACK i długa cisza to serwer.' }] },
+    { plik: 'straty', pytania: [28, 29, 30, 62], svg: ['warstwy', {
+      title: 'Czy to przeciążone łącze?',
+      alt: 'Ruch i powtórki na jednym wykresie.',
+      rows: [{ name: '10:00, mały ruch', desc: '0 powtórek', tag: 'szybko', tone: 'ok' }, { name: '18:00, duży ruch', desc: '300 powtórek', tag: 'wolno', tone: 'no' }, { name: '23:00, mały ruch', desc: '0 powtórek', tag: 'szybko', tone: 'ok' }],
+      note: 'Liczby przykładowe: rosną razem.' }] },
+    { plik: 'pasmo', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kto zajął łącze?',
+      alt: 'Conversations według bajtów.',
+      rows: [{ name: 'kopia → magazyn', desc: '40 GB', tag: 'winny', tone: 'no' }, { name: 'laptop → CRM', desc: '200 MB', tag: 'zwykły', tone: 'ok' }, { name: 'telefon → SIP', desc: '5 MB, dużo pakietów', tag: 'zwykły', tone: 'ok' }],
+      note: 'Patrz na bajty, nie na pakiety.' }] },
+    { plik: 'alert', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Skąd wiadomo, co poszło źle?',
+      alt: 'Nieudane powitanie.',
+      rows: [{ name: 'TLS 1.2, nagranie', desc: 'alert jawny', tag: 'czytelny', tone: 'ok' }, { name: 'TLS 1.3, nagranie', desc: 'alert zwykle w szyfrze', tag: 'nie widać', tone: 'no' }, { name: 'javax.net.debug', desc: 'widok od środka', tag: 'czytelny', tone: 'ok' }],
+      note: 'Żądanie do API jeszcze nie wyszło.' }] },
+    { plik: 'keepalive', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Czy połączenia są używane ponownie?',
+      alt: '100 żądań.',
+      rows: [{ name: '100 ClientHello', desc: 'nowy klient za każdym razem', tag: 'źle', tone: 'no' }, { name: '2 ClientHello', desc: 'wspólny klient', tag: 'dobrze', tone: 'ok' }],
+      note: 'Jedno powitanie, wiele żądań.' }] },
+    { plik: 'alpn', pytania: [43, 44, 45, 95, 96], svg: ['warstwy', {
+      title: 'Kto wybiera HTTP/2?',
+      alt: 'ALPN w TLS 1.3.',
+      rows: [{ name: 'klient: h2, http/1.1', desc: 'ClientHello', tag: 'jawne', tone: 'ok' }, { name: 'klient: http/1.1', desc: 'h2 wyłączone w kodzie', tag: 'nie będzie h2', tone: 'no' }, { name: 'serwer: h2', desc: 'EncryptedExtensions', tag: 'w szyfrze', tone: 'host' }],
+      note: 'Odpowiedź serwera zobaczysz z kluczami.' }] },
+    { plik: 'ci', pytania: [46, 47, 48, 93], svg: ['warstwy', {
+      title: 'Jak wykryć jawny HTTP?',
+      alt: 'Filtr http && !tls.',
+      rows: [{ name: 'GET bez TLS', desc: 'jawny tekst', tag: 'test stop', tone: 'no' }, { name: 'GET w TLS', desc: 'w środku szyfru', tag: 'w porządku', tone: 'ok' }],
+      note: 'Test działa przy każdej zmianie.' }] },
+    { plik: 'mitm', pytania: [52, 53, 54], svg: ['przeplyw', {
+      title: 'Jak proxy widzi treść?',
+      alt: 'Tylko środowisko testowe.',
+      steps: [{ code: 'aplikacja', lines: ['ufa CA', 'proxy'], tone: 'host' }, { code: 'TLS 1', lines: ['kończy się', 'w proxy'], tone: 'net' }, { code: 'proxy', lines: ['widzi', 'treść'], tone: 'ok' }, { code: 'TLS 2', lines: ['do', 'serwera'], tone: 'net' }],
+      note: 'Trzymaj to CA tylko w truststore testów.' }] },
+    { plik: 'nat', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Jedna rozmowa, dwa adresy',
+      alt: 'Przed NAT i za nim.',
+      rows: [{ name: 'adres klienta', desc: '10.0.0.5 → 203.0.113.9', tag: 'inny', tone: 'no' }, { name: 'port klienta', desc: '51000 → 40022', tag: 'może być inny', tone: 'host' }, { name: 'client_random', desc: 'a1b2… → a1b2…', tag: 'ten sam', tone: 'ok' }],
+      note: 'Czas też się zgadza.' }] },
+    { plik: 'quic', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Co widać bez kluczy?',
+      alt: 'Transport i treść.',
+      rows: [{ name: 'TCP i TLS', desc: 'numery i potwierdzenia', tag: 'część', tone: 'host' }, { name: 'QUIC', desc: 'prawie nic', tag: 'UDP 443', tone: 'no' }, { name: 'z kluczami', desc: 'treść w obu', tag: 'wszystko', tone: 'ok' }],
+      note: 'Na test można wyłączyć QUIC.' }] },
+    { plik: 'hello', pytania: [63, 81, 82, 94], svg: ['warstwy', {
+      title: 'Co widać bez kluczy?',
+      alt: 'Nagranie z laboratorium.',
+      rows: [{ name: 'ClientHello, typ 1', desc: 'SNI srv, wersje', tag: 'jawne', tone: 'ok' }, { name: 'ServerHello, typ 2', desc: 'szyfr 0x1302, wersja', tag: 'jawne', tone: 'ok' }, { name: 'GET /api/orders', desc: 'ścieżka i token', tag: 'w szyfrze', tone: 'no' }],
+      note: 'Prawdziwa wersja jest w supported_versions.' }] },
+    { plik: 'kto', pytania: [65, 66], svg: ['warstwy', {
+      title: 'Kto sam zapisze klucze?',
+      alt: 'Zmienna SSLKEYLOGFILE.',
+      rows: [{ name: 'przeglądarka, curl', desc: 'czyta zmienną', tag: 'tak', tone: 'ok' }, { name: 'Java', desc: 'pomija zmienną', tag: 'nie', tone: 'no' }, { name: 'Java z agentem', desc: 'jSSLKeyLog', tag: 'tak', tone: 'ok' }],
+      note: 'Tylko na testach.' }] },
+    { plik: 'etykiety', pytania: [67, 85], svg: ['warstwy', {
+      title: 'Który sekret do czego?',
+      alt: 'Nazwy w keys.log.',
+      rows: [{ name: 'CLIENT_HANDSHAKE…', desc: 'powitanie, klient', tag: 'początek', tone: 'net' }, { name: 'SERVER_HANDSHAKE…', desc: 'certyfikat serwera', tag: 'początek', tone: 'net' }, { name: 'CLIENT_TRAFFIC…', desc: 'żądania', tag: 'dane', tone: 'ok' }, { name: 'SERVER_TRAFFIC…', desc: 'odpowiedzi', tag: 'dane', tone: 'ok' }],
+      note: 'TRAFFIC to dane, HANDSHAKE to powitanie.' }] },
+    { plik: 'stat', pytania: [69, 70, 75], svg: ['warstwy', {
+      title: 'Od którego okna zacząć?',
+      alt: 'Nieznany plik.',
+      rows: [{ name: 'Protocol Hierarchy', desc: 'jakie protokoły', tag: 'co', tone: 'net' }, { name: 'Conversations', desc: 'pary i bajty', tag: 'kto z kim', tone: 'net' }, { name: 'Expert Information', desc: 'powtórki, RST, okno 0', tag: 'co jest nie tak', tone: 'host' }],
+      note: 'Potem Follow Stream dla jednej rozmowy.' }] },
+    { plik: 'tshark', pytania: [71, 72, 73, 83, 84], svg: ['warstwy', {
+      title: 'Która opcja do czego?',
+      alt: 'tshark i editcap.',
+      rows: [{ name: '-o tls.keylog_file:…', desc: 'plik kluczy', tag: 'otwiera', tone: 'ok' }, { name: '-T fields -e pole', desc: 'wybrane pola', tag: 'wypisuje', tone: 'net' }, { name: '-z follow,tls,ascii,0', desc: 'cała rozmowa 0', tag: 'składa', tone: 'net' }, { name: '--inject-secrets', desc: 'klucze do pliku', tag: 'editcap', tone: 'host' }],
+      note: 'http.file_data wychodzi szesnastkowo.' }] },
+    { plik: 'dwafiltry', pytania: [74], svg: ['warstwy', {
+      title: 'Dwa filtry, dwa momenty',
+      alt: 'Ten sam ruch.',
+      rows: [{ name: 'przechwytywania', desc: 'przed zapisem, tcp port 443', tag: 'mniejszy plik', tone: 'ok' }, { name: 'wyświetlania', desc: 'po zapisie, tls', tag: 'plik bez zmian', tone: 'host' }],
+      note: 'Ukryte pakiety nadal są w pliku.' }] },
+    { plik: 'liczby', pytania: [78, 80, 91, 92], svg: ['warstwy', {
+      title: 'Skąd te liczby?',
+      alt: 'Rozmowa z laboratorium.',
+      rows: [{ name: '<- 12 ramek', desc: 'serwer 8443 do klienta', tag: '3669 B', tone: 'net' }, { name: '-> 15 ramek', desc: 'klient 32958 do serwera', tag: '3145 B', tone: 'net' }, { name: 'razem 27', desc: 'po odszyfrowaniu 4 to HTTP', tag: '6814 B', tone: 'ok' }],
+      note: 'Bez kluczy HTTP jest 0.' }] },
+    { plik: 'szyfr', pytania: [79], svg: ['warstwy', {
+      title: 'Jak czytać kod szyfru?',
+      alt: 'Zaczyna się od 0x13: TLS 1.3.',
+      rows: [{ name: '0x1301', desc: 'AES-128-GCM', tag: 'TLS 1.3', tone: 'net' }, { name: '0x1302', desc: 'AES-256-GCM', tag: 'laboratorium', tone: 'ok' }, { name: '0x1303', desc: 'ChaCha20', tag: 'TLS 1.3', tone: 'net' }, { name: '0xc02f', desc: 'ECDHE-RSA-AES128', tag: 'TLS 1.2', tone: 'brak' }],
+      note: 'Kod widać bez kluczy.' }] },
+  ],
 };
