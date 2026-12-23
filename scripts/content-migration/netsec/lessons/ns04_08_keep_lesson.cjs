@@ -77,8 +77,8 @@ CloseableHttpClient http = HttpClients.custom().setConnectionManager(cm)
         .evictIdleConnections(TimeValue.ofSeconds(50)).build();   // < ALB 60 s
 
 // 4. HikariCP — połączenia JDBC przez NAT/firewall
-spring.datasource.hikari.keepalive-time=60000          # ping bezczynnych połączeń co 60 s (< 350 s NAT GW)
-spring.datasource.hikari.max-lifetime=1800000          # wymiana połączeń co 30 min
+# ping bezczynnych połączeń co 60 s (< 350 s NAT GW)\nspring.datasource.hikari.keepalive-time=60000
+# wymiana połączeń co 30 min\nspring.datasource.hikari.max-lifetime=1800000
 
 // 5. Reactor Netty (WebClient)
 ConnectionProvider.builder("api").maxIdleTime(Duration.ofSeconds(50)).maxLifeTime(Duration.ofMinutes(5)).build();` },
