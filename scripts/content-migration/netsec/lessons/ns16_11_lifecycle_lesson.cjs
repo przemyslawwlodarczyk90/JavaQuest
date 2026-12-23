@@ -61,7 +61,7 @@ const facts=[
 ['Ile kont w laboratorium nie wymaga zmian?',String(metrics['bez zmian']),'0','5','10','Tylko ala.'],
 ['Co powinno się stać, gdy recenzent nie podejmie decyzji w terminie?','Dostęp zostaje odebrany','Dostęp zostaje utrzymany','Przegląd jest anulowany','Konto dostaje admina','Domyślne odebranie motywuje do decyzji.'],
 ['Jaka jest docelowa wartość czasu od końca zatrudnienia do wyłączenia konta?','Ten sam dzień','30 dni','Kwartał','Rok','Najlepiej automatycznie z HR.'],
-['Co powinien mieć każdy konto usługi?','Aktywnego właściciela (zespół lub osobę)','Rekord urlopowy','Stanowisko w HR','Hasło bez wygaśnięcia','Inaczej nikt nie odpowiada za jego uprawnienia.'],
+['Co powinno mieć każde konto usługi?','Aktywnego właściciela (zespół lub osobę)','Rekord urlopowy','Stanowisko w HR','Hasło bez wygaśnięcia','Inaczej nikt nie odpowiada za jego uprawnienia.'],
 ['Co to jest IGA?','Identity Governance and Administration','Internal Gateway Access','Integrated Group Audit','IP Gateway Allocation','Łączy JML, wnioski, SoD i przeglądy.'],
 ['Który dokument NIST opisuje zarządzanie kontami (AC-2)?','SP 800-53','SP 800-63B','SP 800-162','FIPS 140-3','Kontrola Account Management.'],
 ['Po ilu dniach bez logowania laboratorium uznaje konto za uśpione?','Ponad 90','30','7','365','Próg ustala polityka organizacji.'],

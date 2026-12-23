@@ -1174,4 +1174,106 @@ module.exports = {
       rows: [{ name: '55 + 60 = 115', desc: '0 + 90 = 90', tag: '90', tone: 'no' }, { name: '180 + 60 = 240', desc: '0 + 240 = 240', tag: '240', tone: 'net' }, { name: '225 + 60 = 285', desc: '0 + 240 = 240', tag: '240', tone: 'no' }, { name: '20 + 15 = 35', desc: '10 + 30 = 40', tag: '35', tone: 'ok' }, { name: '345 + 30 = 375', desc: '300 + 60 = 360', tag: '360', tone: 'no' }],
       note: 'Granica liczy się od utworzenia, nie od zera.' }] },
   ],
+  '11': [
+    { plik: 'osierocone', pytania: [1, 2, 3, 64, 87, 88], svg: ['przeplyw', {
+      title: 'Darek odszedł, konto zostało',
+      alt: 'Dziś jest 26 listopada.',
+      steps: [{ code: '30 września', lines: ['ostatni dzień', 'pracy'], tone: 'net' }, { code: '57 dni', lines: ['konto', 'działa'], tone: 'no' }, { code: 'logowania?', lines: ['sprawdź', 'ten czas'], tone: 'host' }, { code: 'wyłącz', lines: ['konto', 'i sesje'], tone: 'ok' }],
+      note: 'Tu nie ma o co pytać przełożonego.' }] },
+    { plik: 'kontraktor', pytania: [4, 5, 6, 97, 98], svg: ['warstwy', {
+      title: 'Kto zna Jana?',
+      alt: 'Konto jan.kontraktor, grupa dev.',
+      rows: [{ name: 'kadry', desc: 'nie ma takiej osoby', tag: 'nie znają', tone: 'no' }, { name: 'czat', desc: '„załóż mu konto”', tag: 'nikt nie pamięta', tone: 'no' }, { name: 'po poprawce', desc: 'opiekun i data końca', tag: 'wygaśnie samo', tone: 'ok' }],
+      note: 'Najpierw wyłącz, potem szukaj opiekuna.' }] },
+    { plik: 'mover', pytania: [7, 8, 9, 63, 83, 84], svg: ['przeplyw', {
+      title: 'Nowe klucze i stare klucze',
+      alt: 'Bartek zmienił dział.',
+      steps: [{ code: 'Finanse', lines: ['payments-', 'submit'], tone: 'net' }, { code: 'przeniesienie', lines: ['+ lms-', 'mentors'], tone: 'host' }, { code: 'dziś', lines: ['ma', 'jedno i drugie'], tone: 'no' }, { code: 'po przeglądzie', lines: ['tylko', 'Edukacja'], tone: 'ok' }],
+      note: 'O nadmiar nikt się nie upomni.' }] },
+    { plik: 'platnosc', pytania: [10, 11, 12, 67, 68, 85, 86], svg: ['przeplyw', {
+      title: 'Jedna osoba, dwa podpisy',
+      alt: 'Celina.',
+      steps: [{ code: 'zgłasza', lines: ['przelew', '20 000 zł'], tone: 'net' }, { code: 'zatwierdza', lines: ['też', 'Celina'], tone: 'no' }, { code: 'pieniądze', lines: ['wyszły,', 'nikt nie widział'], tone: 'no' }, { code: 'po poprawce', lines: ['zatwierdza', 'ktoś inny'], tone: 'ok' }],
+      note: 'Sprawdź też dawne płatności.' }] },
+    { plik: 'zmiany', pytania: [13, 14, 15, 89, 90], svg: ['warstwy', {
+      title: 'Kto zatwierdził zmianę Ewy?',
+      alt: 'prod-deploy i change-approve.',
+      rows: [{ name: 'dziś', desc: 'autorka: Ewa, zgoda: Ewa', tag: 'jedna osoba', tone: 'no' }, { name: 'po poprawce', desc: 'autorka: Ewa, zgoda: Filip', tag: 'dwie osoby', tone: 'ok' }],
+      note: 'Narzędzie ma nie pozwalać na własną zgodę.' }] },
+    { plik: 'wyjatki', pytania: [16, 17, 18, 69, 93, 94], svg: ['warstwy', {
+      title: 'Wyjątek czy na zawsze?',
+      alt: 'Gosia zastępuje kierownika.',
+      rows: [{ name: 'bez daty', desc: '„tymczasowo”', tag: 'na zawsze', tone: 'no' }, { name: 'Gosia', desc: 'zastępstwo, do 2026-12-31', tag: 'wygaśnie', tone: 'ok' }, { name: 'i jeszcze', desc: 'ktoś przegląda jej płatności', tag: 'kontrola', tone: 'ok' }],
+      note: 'Bez daty nikt nie wróci do sprawy.' }] },
+    { plik: 'bezpanskie', pytania: [19, 20, 21, 76, 99, 100], svg: ['warstwy', {
+      title: 'Raporty bez opiekuna',
+      alt: 'svc-reports działa codziennie.',
+      rows: [{ name: 'Iza', desc: 'odeszła 20 listopada', tag: 'brak', tone: 'no' }, { name: 'zespół raportów', desc: 'zespół nie odchodzi z pracy', tag: 'odpowiada', tone: 'ok' }, { name: 'nikt nie chce', desc: 'widocznie zbędne', tag: 'wyłącz', tone: 'net' }],
+      note: 'Najpierw sprawdź, co od niego zależy.' }] },
+    { plik: 'uspione', pytania: [22, 23, 24, 25, 26, 27, 79, 91, 92, 95, 96], svg: ['warstwy', {
+      title: 'Dawno się nie logowali',
+      alt: 'Granica: ponad 90 dni.',
+      rows: [{ name: 'Filip, 148 dni', desc: 'pracuje, ale czemu cisza?', tag: 'zapytaj', tone: 'host' }, { name: 'Henryk, 164 dni', desc: 'urlop, kadry wiedzą', tag: 'zawieś', tone: 'net' }, { name: 'admin, 200 dni', desc: 'duże prawa, nikt nie patrzy', tag: 'wyłącz lub JIT', tone: 'no' }],
+      note: 'Skrypt liczy dni, a ocenia człowiek.' }] },
+    { plik: 'formalnosc', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: '412 decyzji w 3 minuty',
+      alt: 'Ile czasu na jedną?',
+      rows: [{ name: '412 naraz', desc: '0,4 sekundy', tag: 'klik, klik', tone: 'no' }, { name: '20 z kontekstem', desc: 'kiedy użyte, od kiedy ma', tag: 'da się ocenić', tone: 'ok' }],
+      note: 'Zero odebrań to też sygnał.' }] },
+    { plik: 'cisza', pytania: [31, 32, 33, 74], svg: ['warstwy', {
+      title: 'Nikt nie odpowiedział',
+      alt: 'Co zrobi system po terminie?',
+      rows: [{ name: 'bez zmian', desc: 'dostęp zostaje', tag: '30% pozycji', tone: 'no' }, { name: 'odbierz', desc: 'po ostrzeżeniu', tag: 'kto chce, powie', tone: 'ok' }],
+      note: 'To jedno pole w ustawieniach kampanii.' }] },
+    { plik: 'wykonanie', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Od decyzji do skutku',
+      alt: 'Gdzie to utknęło?',
+      steps: [{ code: 'decyzja', lines: ['odbierz', 'grupę'], tone: 'ok' }, { code: 'zgłoszenie', lines: ['czeka', 'w kolejce'], tone: 'host' }, { code: 'system', lines: ['grupa', 'nadal jest'], tone: 'no' }, { code: 'sprawdzenie', lines: ['miesiąc', 'później'], tone: 'net' }],
+      note: 'Gotowe jest dopiero po sprawdzeniu.' }] },
+    { plik: 'lokalne', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Drugie drzwi w aplikacji',
+      alt: 'Pracownik odszedł.',
+      rows: [{ name: 'konto firmowe', desc: 'wyłączone tego dnia', tag: 'zamknięte', tone: 'ok' }, { name: 'konto w aplikacji', desc: 'własne hasło, nikt nie wie', tag: 'otwarte', tone: 'no' }, { name: 'po poprawce', desc: 'logowanie tylko przez SSO', tag: 'jedne drzwi', tone: 'ok' }],
+      note: 'Lista z aplikacji minus lista z IdP.' }] },
+    { plik: 'scim', pytania: [40, 41, 42, 65, 66], svg: ['przeplyw', {
+      title: 'active: false i co dalej?',
+      alt: 'Aplikacja bez obsługi sesji.',
+      steps: [{ code: 'SCIM', lines: ['PATCH', 'active: false'], tone: 'ok' }, { code: 'baza', lines: ['pole', 'zmienione'], tone: 'net' }, { code: 'stara karta', lines: ['nadal', 'działa'], tone: 'no' }, { code: 'po poprawce', lines: ['koniec sesji', 'i tokenów'], tone: 'ok' }],
+      note: 'Testuj z otwartą sesją.' }] },
+    { plik: 'joiner', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Konto czeka na właściciela',
+      alt: 'Kiedy je włączyć?',
+      steps: [{ code: '1 czerwca', lines: ['konto', 'włączone'], tone: 'no' }, { code: 'dwa tygodnie', lines: ['nikt', 'nie patrzy'], tone: 'no' }, { code: '15 czerwca', lines: ['pierwszy', 'dzień'], tone: 'net' }, { code: 'dobrze', lines: ['włącz', '15 czerwca'], tone: 'ok' }],
+      note: 'Przygotować można wcześniej, ale wyłączone.' }] },
+    { plik: 'bezposrednio', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Raport prawdziwy, ale nie o tym',
+      alt: 'Skąd bierze się rola admina?',
+      rows: [{ name: 'z grupy', desc: 'przegląd to widzi', tag: 'sprawdzone', tone: 'ok' }, { name: 'wpisana w aplikacji', desc: '40 osób', tag: 'niewidoczne', tone: 'no' }],
+      note: 'Zapytaj samą aplikację.' }] },
+    { plik: 'wspolne', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Kto wysłał tę wiadomość?',
+      alt: 'support@',
+      rows: [{ name: 'jedno hasło', desc: 'sześć osób', tag: 'nie wiadomo', tone: 'no' }, { name: 'własne konta', desc: 'każdy ma dostęp do skrzynki', tag: 'wysłał Jan', tone: 'ok' }],
+      note: 'Odejście jednej osoby nie rusza reszty.' }] },
+    { plik: 'czas', pytania: [52, 53, 54, 55, 56, 57, 75], svg: ['przeplyw', {
+      title: 'Gdzie ucieka dziewięć dni?',
+      alt: 'Od odejścia do wyłączenia. Przykład.',
+      steps: [{ code: 'odejście', lines: ['dzień', '0'], tone: 'net' }, { code: 'kadry', lines: ['wpis', 'po 6 dniach'], tone: 'no' }, { code: 'synchro', lines: ['po', '1 dniu'], tone: 'host' }, { code: 'admin', lines: ['ręcznie,', 'po 2 dniach'], tone: 'host' }],
+      note: 'Popraw najpierw najdłuższy krok.' }] },
+    { plik: 'dowody', pytania: [58, 59, 60, 80], svg: ['warstwy', {
+      title: 'Co pokażesz audytorowi?',
+      alt: 'Przegląd z zeszłego kwartału.',
+      rows: [{ name: 'e-mail', desc: '„przejrzane”', tag: 'nic nie mówi', tone: 'no' }, { name: 'zapis kampanii', desc: 'co, kto, kiedy, decyzja, wykonanie', tag: 'da się odtworzyć', tone: 'ok' }],
+      note: 'Dowód ma powstać przy okazji.' }] },
+    { plik: 'jml', pytania: [61, 62, 70], svg: ['przeplyw', {
+      title: 'Przychodzi, zmienia, odchodzi',
+      alt: 'Zaczyna się w kadrach.',
+      steps: [{ code: 'kadry', lines: ['kto', 'pracuje'], tone: 'net' }, { code: 'joiner', lines: ['konto', 'i grupy działu'], tone: 'ok' }, { code: 'mover', lines: ['+ nowe', '− stare'], tone: 'host' }, { code: 'leaver', lines: ['koniec konta', 'i sesji'], tone: 'no' }],
+      note: 'Środkowy krok bywa zapominany.' }] },
+    { plik: 'wynik', pytania: [71, 72, 73, 81, 82], svg: ['warstwy', {
+      title: 'Dziesięć kont z labu',
+      alt: 'Ile wymaga ruchu?',
+      rows: [{ name: 'osierocone', desc: 'darek, jan.kontraktor', tag: '2', tone: 'no' }, { name: 'SoD bez wyjątku', desc: 'celina, ewa', tag: '2', tone: 'no' }, { name: 'uśpione', desc: 'filip, henryk', tag: '2', tone: 'host' }, { name: 'inne', desc: 'bartek, gosia, svc-reports', tag: '3', tone: 'net' }, { name: 'bez zmian', desc: 'ala', tag: '1', tone: 'ok' }],
+      note: 'Razem dziesięć.' }] },
+  ],
 };
