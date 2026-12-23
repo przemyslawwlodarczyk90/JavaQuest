@@ -102,4 +102,104 @@ module.exports = {
       rows: [{ name: 'A = 43', desc: 'Alicja: 5 do potęgi 13, reszta z 47', tag: 'jawne', tone: 'net' }, { name: 'B = 11', desc: 'Bob: 5 do potęgi 7, reszta z 47', tag: 'jawne', tone: 'net' }, { name: 'sekret u Alicji', desc: '11 do potęgi 13, reszta z 47', tag: '19', tone: 'ok' }, { name: 'sekret u Boba', desc: '43 do potęgi 7, reszta z 47', tag: '19', tone: 'ok' }],
       note: 'a = 13 i b = 7 zostają tajne.' }] },
   ],
+  '02': [
+    { plik: 'przebieg', pytania: [52, 53, 54, 61, 69, 84], svg: ['przeplyw', {
+      title: 'Jeden obieg i można pytać',
+      alt: 'Klient od razu wysyła połowę klucza.',
+      steps: [{ code: 'ClientHello', lines: ['połowa klucza,', 'SNI, ALPN: jawne'], tone: 'net' }, { code: 'ServerHello', lines: ['połowa klucza:', 'jawne'], tone: 'net' }, { code: 'serwer', lines: ['ALPN, certyfikat,', 'podpis, Finished'], tone: 'ok' }, { code: 'klient', lines: ['Finished', 'i żądanie'], tone: 'ok' }],
+      note: 'Zielone kroki są już zaszyfrowane.' }] },
+    { plik: 'widac', pytania: [1, 2, 3, 66, 73, 97, 98], svg: ['warstwy', {
+      title: 'Co widać z boku?',
+      alt: 'Od ServerHello wszystko w TLS 1.3 jest zaszyfrowane.',
+      rows: [{ name: 'SNI, lista ALPN', desc: 'w ClientHello', tag: '1.2 i 1.3: jawne', tone: 'host' }, { name: 'certyfikat', desc: 'w 1.3 idzie po ustaleniu kluczy', tag: 'tylko w 1.2', tone: 'no' }, { name: 'wybrany ALPN', desc: 'w 1.3 w EncryptedExtensions', tag: 'tylko w 1.2', tone: 'no' }, { name: 'treść', desc: 'zawsze zaszyfrowana', tag: 'nigdy', tone: 'ok' }],
+      note: 'Rozmiary, czasy i adresy widać w obu wersjach.' }] },
+    { plik: 'wersja', pytania: [4, 5, 6, 63, 71], svg: ['warstwy', {
+      title: 'Gdzie jest prawdziwa wersja?',
+      alt: 'Nagłówek celowo udaje TLS 1.2.',
+      rows: [{ name: 'nagłówek rekordu', desc: '0x0303, czyli 1.2', tag: 'atrapa', tone: 'no' }, { name: 'ClientHello', desc: 'supported_versions: 1.3, 1.2', tag: 'możliwości', tone: 'host' }, { name: 'ServerHello', desc: 'supported_versions: 0304', tag: 'to wybrano', tone: 'ok' }],
+      note: 'Reguła ma czytać ServerHello.' }] },
+    { plik: 'hrr', pytania: [7, 8, 9, 65, 93, 94], svg: ['przeplyw', {
+      title: 'Skąd drugie ClientHello?',
+      alt: 'Klient przygotował klucz do innej grupy, niż chciał serwer.',
+      steps: [{ code: 'ClientHello', lines: ['połowa klucza', 'dla x25519'], tone: 'net' }, { code: 'serwer', lines: ['chcę', 'secp384r1'], tone: 'host' }, { code: 'ClientHello 2', lines: ['połowa klucza', 'dla secp384r1'], tone: 'net' }, { code: 'dalej', lines: ['zwykły przebieg', '+1 obieg'], tone: 'ok' }],
+      note: 'Przy RTT 40 ms tracisz 40 ms.' }] },
+    { plik: 'nazwa', pytania: [10, 11, 12, 95, 96], svg: ['warstwy', {
+      title: 'Certyfikat prawdziwy, ale nie dla niej',
+      alt: 'Klient porównuje nazwę z adresu z listą SAN.',
+      rows: [{ name: 'api.atlas.test', desc: 'jest na liście SAN', tag: 'zgoda', tone: 'ok' }, { name: 'admin.atlas.test', desc: 'nie ma na liście SAN', tag: 'odmowa', tone: 'no' }],
+      note: 'Java: No subject alternative DNS name matching…' }] },
+    { plik: 'mitm', pytania: [13, 14, 15, 67], svg: ['przeplyw', {
+      title: 'Szyfrowanie bez sprawdzania',
+      alt: 'Klient ufa każdemu, więc rozmawia z oszustem.',
+      steps: [{ code: 'klient', lines: ['trust all:', 'bierze każdy'], tone: 'host' }, { code: 'oszust', lines: ['własny', 'certyfikat'], tone: 'no' }, { code: 'oszust', lines: ['czyta', 'i podaje dalej'], tone: 'no' }, { code: 'serwer', lines: ['nic', 'nie zauważa'], tone: 'net' }],
+      note: 'Własny CA dodaj do osobnego truststore.' }] },
+    { plik: 'sni', pytania: [16, 17, 18, 55, 56, 57], svg: ['warstwy', {
+      title: 'Skąd serwer wie, który certyfikat?',
+      alt: 'Wybiera go po nazwie z SNI, zanim powstaną klucze.',
+      rows: [{ name: 'https://api.atlas.test', desc: 'SNI: api.atlas.test', tag: 'właściwy', tone: 'ok' }, { name: 'https://198.51.100.20', desc: 'brak SNI', tag: 'domyślny', tone: 'no' }, { name: 'ECH', desc: 'nazwa zaszyfrowana', tag: 'trzeba wsparcia', tone: 'net' }],
+      note: 'Zwykłe SNI widzi też dostawca Internetu.' }] },
+    { plik: 'wspolne', pytania: [19, 20, 21, 22, 23, 24], svg: ['warstwy', {
+      title: 'Szukamy części wspólnej',
+      alt: 'Serwer wybiera tylko z tego, co znają obie strony.',
+      rows: [{ name: 'szyfry się powtarzają', desc: 'AES-GCM jest na obu listach', tag: 'działa', tone: 'ok' }, { name: 'brak wspólnego', desc: 'alert handshake_failure', tag: 'odmowa', tone: 'no' }, { name: 'ALPN bez h2', desc: 'serwer zna tylko http/1.1', tag: 'wolniej', tone: 'host' }],
+      note: 'Brak h2 nie daje błędu, więc łatwo go przeoczyć.' }] },
+    { plik: 'koszt', pytania: [25, 26, 27, 62, 99, 100], svg: ['warstwy', {
+      title: 'Kiedy wyjdzie żądanie? RTT 40 ms',
+      alt: 'Najpierw TCP, potem TLS.',
+      rows: [{ name: 'gotowe połączenie', desc: 'bez powitania', tag: '0 ms', tone: 'ok' }, { name: 'TLS 1.3 z 0-RTT', desc: '40 + 0', tag: '40 ms', tone: 'ok' }, { name: 'TLS 1.3', desc: '40 + 40', tag: '80 ms', tone: 'net' }, { name: 'TLS 1.2', desc: '40 + 80', tag: '120 ms', tone: 'no' }],
+      note: 'Dlatego używaj jednego HttpClient i jego puli.' }] },
+    { plik: 'klucze', pytania: [28, 29, 30, 59, 72, 91, 92], svg: ['warstwy', {
+      title: 'Który sekret co otwiera?',
+      alt: 'Nazwa mówi, kto wysłał i na jakim etapie.',
+      rows: [{ name: 'SERVER_HANDSHAKE', desc: 'certyfikat, podpis, Finished', tag: 'powitanie', tone: 'net' }, { name: 'CLIENT_HANDSHAKE', desc: 'Finished klienta', tag: 'powitanie', tone: 'net' }, { name: 'SERVER_TRAFFIC_0', desc: 'bilety, odpowiedź HTTP', tag: 'dane', tone: 'host' }, { name: 'CLIENT_TRAFFIC_0', desc: 'żądanie HTTP', tag: 'dane', tone: 'host' }],
+      note: 'Plik kluczy i nagranie razem dają całą treść.' }] },
+    { plik: 'zgodnosc', pytania: [31, 32, 33, 70], svg: ['przeplyw', {
+      title: 'Atrapa dla starych zapór',
+      alt: 'change_cipher_spec w TLS 1.3 niczego nie przełącza.',
+      steps: [{ code: 'TLS 1.2', lines: ['CCS przełącza', 'na szyfrowanie'], tone: 'net' }, { code: 'TLS 1.3', lines: ['CCS nic', 'nie zmienia'], tone: 'host' }, { code: 'stara zapora', lines: ['widzi znany', 'przebieg'], tone: 'ok' }, { code: 'bez CCS', lines: ['zapora może', 'zerwać'], tone: 'no' }],
+      note: 'Docelowo zaktualizuj zaporę, a nie obniżaj TLS.' }] },
+    { plik: 'finished', pytania: [37, 38, 39, 68], svg: ['przeplyw', {
+      title: 'Kto zmienił rozmowę?',
+      alt: 'Finished to skrót wszystkiego, co powiedziano.',
+      steps: [{ code: 'klient', lines: ['skrót swojej', 'wersji'], tone: 'net' }, { code: 'pośrednik', lines: ['zmienił', 'ClientHello'], tone: 'no' }, { code: 'serwer', lines: ['skrót innej', 'wersji'], tone: 'host' }, { code: 'Finished', lines: ['nie pasuje:', 'koniec'], tone: 'ok' }],
+      note: 'Porównaj nagrania z obu stron pośrednika.' }] },
+    { plik: 'jdk', pytania: [40, 41, 42, 74], svg: ['warstwy', {
+      title: 'Od kiedy Java zna TLS 1.3?',
+      alt: 'W ósemce klient dostał go później niż serwer.',
+      rows: [{ name: '8u202', desc: 'nie ma go w ogóle', tag: 'brak', tone: 'no' }, { name: '8u261', desc: 'jest, ale klient go nie włącza', tag: 'trzeba ustawić', tone: 'host' }, { name: '8u341', desc: 'klient włącza go sam', tag: 'domyślnie', tone: 'ok' }, { name: '11 i nowsze', desc: 'od pierwszego wydania', tag: 'domyślnie', tone: 'ok' }],
+      note: 'W OpenJDK domyślny klient ósemki jest od 8u352.' }] },
+    { plik: 'udzial', pytania: [46, 47, 48, 64, 78, 81], svg: ['warstwy', {
+      title: 'Ile miejsca zajmie połowa klucza?',
+      alt: 'Duże udziały mogą nie zmieścić się w jednym pakiecie.',
+      rows: [{ name: 'x25519', desc: 'jak w labie', tag: '32 B', tone: 'ok' }, { name: 'ffdhe3072', desc: 'stara grupa DH', tag: '384 B', tone: 'host' }, { name: 'X25519MLKEM768', desc: 'hybryda postkwantowa', tag: '1216 B', tone: 'no' }],
+      note: 'supported_groups to tylko lista nazw, bez kluczy.' }] },
+    { plik: 'podpis', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Skąd wolny serwer?',
+      alt: 'Serwer podpisuje przy każdym nowym powitaniu.',
+      rows: [{ name: 'RSA 4096', desc: 'serwer: powoli, klient: szybko', tag: 'obciąża serwer', tone: 'no' }, { name: 'ECDSA P-256', desc: 'serwer: szybko', tag: 'odciąża', tone: 'ok' }],
+      note: 'Zmierz: openssl speed rsa4096 ecdsap256' }] },
+    { plik: 'rekordy', pytania: [58, 60, 79, 85, 86], svg: ['warstwy', {
+      title: 'Co jest w zaszyfrowanych rekordach?',
+      alt: 'Rekordy serwera z labu po kolei.',
+      rows: [{ name: 'EncryptedExtensions', desc: 'wybrany ALPN', tag: '32 B', tone: 'net' }, { name: 'Certificate', desc: 'największy', tag: '452 B', tone: 'host' }, { name: 'CertificateVerify', desc: 'podpis', tag: '95 B', tone: 'net' }, { name: 'Finished', desc: 'skrót rozmowy', tag: '69 B', tone: 'net' }, { name: '2 × NewSessionTicket', desc: 'bilety na przyszłość', tag: 'po 250 B', tone: 'ok' }, { name: 'odpowiedź HTTP', desc: 'dane', tag: '57 B', tone: 'ok' }, { name: 'close_notify', desc: 'koniec', tag: '19 B', tone: 'brak' }],
+      note: 'Bez pliku kluczy każdy wygląda jak application_data.' }] },
+    { plik: 'fin384', pytania: [80, 87], svg: ['skala', {
+      title: 'Finished z SHA-384',
+      alt: 'Skrót i trzy małe dodatki.',
+      parts: [{ label: 'nagłówek', sub: '4 B', tone: 'net' }, { label: 'HMAC-SHA-384', sub: '48 B', tone: 'ok' }, { label: 'typ', sub: '1 B', tone: 'host' }, { label: 'tag', sub: '16 B', tone: 'net' }],
+      marks: [],
+      note: '4 + 48 + 1 + 16 = 69 B' }] },
+    { plik: 'fin256', pytania: [88], svg: ['skala', {
+      title: 'Finished z SHA-256',
+      alt: 'Zmienia się tylko długość skrótu.',
+      parts: [{ label: 'nagłówek', sub: '4 B', tone: 'net' }, { label: 'HMAC-SHA-256', sub: '32 B', tone: 'ok' }, { label: 'typ', sub: '1 B', tone: 'host' }, { label: 'tag', sub: '16 B', tone: 'net' }],
+      marks: [],
+      note: '4 + 32 + 1 + 16 = 53 B' }] },
+    { plik: 'zadanie', pytania: [89, 90], svg: ['skala', {
+      title: 'Żądanie w rekordzie TLS 1.3',
+      alt: 'Treść się nie wydłuża, dochodzi 17 bajtów.',
+      parts: [{ label: 'GET /health …', sub: '46 B', tone: 'ok' }, { label: 'typ', sub: '1 B', tone: 'host' }, { label: 'tag', sub: '16 B', tone: 'net' }],
+      marks: [],
+      note: '46 + 1 + 16 = 63 B' }] },
+  ],
 };
