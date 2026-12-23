@@ -166,4 +166,113 @@ module.exports = {
       rows: [{ name: 'fałszywy RST', desc: 'numer musi się zgadzać co do bajtu', tag: 'RFC 5961', tone: 'ok' }, { name: 'prawie trafiony RST', desc: 'odbiorca pyta: challenge ACK', tag: 'trwa dalej', tone: 'net' }, { name: 'dwie wersje danych', desc: 'ten sam zakres, inna treść', tag: 'alarm IDS', tone: 'no' }, { name: 'SACK Panic, 2019', desc: 'błąd w jądrze, dawno poprawiony', tag: 'aktualizuj', tone: 'host' }],
       note: 'Kogoś, kto podsłuchuje ruch, zatrzyma dopiero TLS.' }] },
   ],
+  '04': [
+    { plik: 'rto', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 39, 40, 42, 43, 62, 92, 100], svg: ['przeplyw', {
+      title: 'Skąd bierze się RTO?',
+      alt: 'Do średniego czasu dodajesz zapas, a Linux daje co najmniej 200 ms zapasu.',
+      steps: [{ code: 'RTT 100', lines: ['pierwszy', 'pomiar'], tone: 'net' }, { code: 'RTTVAR 50', lines: ['połowa', 'pomiaru'], tone: 'vio' }, { code: '4 × 50 = 200', lines: ['zapas,', 'w Linuksie min. 200'], tone: 'host' }, { code: 'RTO 300', lines: ['100 + 200', 'milisekund'], tone: 'ok' }],
+      note: 'RTT 20 ms: zapas 40 to za mało, więc 20 + 200 = 220 ms.' }] },
+    { plik: 'srtt', pytania: [9, 10, 11, 12, 13, 14, 15, 16, 41, 46, 47, 91], svg: ['przeplyw', {
+      title: 'Jak zmienia się średnia?',
+      alt: 'Nowy pomiar przesuwa średnią tylko o jedną ósmą różnicy.',
+      steps: [{ code: 'SRTT 100', lines: ['stara', 'średnia'], tone: 'brak' }, { code: 'pomiar 140', lines: ['różnica', '40 ms'], tone: 'net' }, { code: '40 / 8 = 5', lines: ['bierzesz', 'jedną ósmą'], tone: 'host' }, { code: 'SRTT 105', lines: ['nowa', 'średnia'], tone: 'ok' }],
+      note: 'Pomiarów z powtórzonych segmentów nie bierze się pod uwagę.' }] },
+    { plik: 'backoff', pytania: [17, 18, 19, 20, 21, 22, 44, 45, 95], svg: ['osCzasu', {
+      title: 'Czekanie rośnie dwa razy',
+      alt: 'Po każdej nieudanej próbie przerwa się podwaja.',
+      actors: ['wysyłka', 'czekanie'],
+      steps: [{ who: 1, text: '200 ms', tone: 'net' }, { who: 0, text: 'próba 1', tone: 'brak' }, { who: 1, text: '400 ms', tone: 'host' }, { who: 0, text: 'próba 2', tone: 'brak' }, { who: 1, text: '800 ms', tone: 'no' }],
+      note: 'Po trzeciej próbie: 1600 ms. Górna granica to 120 s.' }] },
+    { plik: 'szansa', pytania: [23, 24, 25, 26, 27, 28, 29, 30, 93, 94], svg: ['warstwy', {
+      title: 'Czy odpowiedź przejdzie bez straty?',
+      alt: 'Im więcej pakietów, tym większa szansa, że któryś zginie.',
+      rows: [{ name: '1%, 14 pakietów', desc: '0,99^14 = 86,9% bez straty', tag: '13,1% ze stratą', tone: 'ok' }, { name: '1%, 100 pakietów', desc: '0,99^100 = 36,6% bez straty', tag: '63,4%', tone: 'host' }, { name: '5%, 14 pakietów', desc: '0,95^14 = 48,8% bez straty', tag: '51,2%', tone: 'host' }, { name: '5%, 50 pakietów', desc: '0,95^50 = 7,7% bez straty', tag: '92,3%', tone: 'no' }],
+      note: 'Najpierw policz szansę, że nic nie zginie, potem odejmij od 100%.' }] },
+    { plik: 'lab', pytania: [31, 32, 33, 34, 35, 36, 37, 38, 54, 55], svg: ['warstwy', {
+      title: 'Co zmieniło 5% strat?',
+      alt: 'Straty najbardziej wydłużają najwolniejsze odpowiedzi.',
+      rows: [{ name: '0% strat, pula', desc: 'p50 43 ms', tag: 'p99 47 ms', tone: 'ok' }, { name: '5% strat, pula', desc: 'p50 83 ms, 19 razy czekano na RTO', tag: 'p99 659 ms', tone: 'host' }, { name: '0% strat, bez puli', desc: 'p50 64 ms', tag: 'p99 70 ms', tone: 'ok' }, { name: '5% strat, bez puli', desc: 'p50 66 ms, 39 powtórzonych SYN', tag: 'p99 1337 ms', tone: 'no' }],
+      note: 'Pula połączeń nie wysyła SYN, więc nie traci na nim sekundy.' }] },
+    { plik: 'koszt', pytania: [48, 49, 50, 51, 52, 53, 81, 82, 83, 84, 85, 97, 98], svg: ['warstwy', {
+      title: 'Ile kosztuje zgubiony segment?',
+      alt: 'Cena zależy od tego, czy za zgubą dotarło coś jeszcze.',
+      rows: [{ name: 'środek odpowiedzi', desc: 'następne dane dotarły, odbiorca od razu zgłasza brak', tag: 'ok. 1 RTT', tone: 'ok' }, { name: 'koniec, z TLP', desc: 'nadawca po ok. 2 RTT wysyła końcówkę na próbę', tag: 'kilka RTT', tone: 'net' }, { name: 'koniec, bez TLP', desc: 'nikt nie zgłasza braku, zostaje zegar', tag: 'min. 200 ms', tone: 'host' }, { name: 'SYN', desc: 'nie ma jeszcze pomiaru RTT', tag: '1 s', tone: 'no' }],
+      note: 'Segment ze środka naprawia się szybko, a SYN najwolniej.' }] },
+    { plik: 'spozniony', pytania: [56, 57, 70, 89, 90], svg: ['osCzasu', {
+      title: 'Powtórka, która nie była potrzebna',
+      alt: 'Dane dotarły, ale ACK się spóźnił i nadawca wysłał je drugi raz.',
+      actors: ['nadawca', 'odbiorca'],
+      steps: [{ who: 0, text: 'dane', tone: 'net' }, { who: 1, text: 'ma dane', tone: 'ok' }, { who: 1, text: 'ACK się spóźnia', tone: 'host' }, { who: 0, text: 'RTO: znowu dane', tone: 'no' }, { who: 1, text: 'D-SACK: już mam', tone: 'vio' }],
+      note: 'Każdy późniejszy ACK potwierdza też wszystko, co było wcześniej.' }] },
+    { plik: 'liczniki', pytania: [58, 59, 60, 61, 63, 64, 65, 76, 77, 78, 88], svg: ['warstwy', {
+      title: 'Gdzie szukać powtórek?',
+      alt: 'Każdy licznik mówi o innym rodzaju powtórki.',
+      rows: [{ name: 'TcpRetransSegs', desc: 'wszystkie powtórki; podziel przez TcpOutSegs', tag: 'odsetek', tone: 'net' }, { name: 'TCPFastRetrans', desc: 'naprawione szybko', tag: 'tanie', tone: 'ok' }, { name: 'TCPTimeouts', desc: 'czekały na zegar', tag: 'drogie', tone: 'no' }, { name: 'TCPSynRetrans', desc: 'powtórzone SYN', tag: '1 s każdy', tone: 'host' }, { name: 'retrans:0/7', desc: 'teraz 0, od początku połączenia 7', tag: 'ss -ti', tone: 'vio' }],
+      note: 'Jeden host: szukaj w nim. Wiele hostów: szukaj w sieci.' }] },
+    { plik: 'limit', pytania: [71, 72, 73, 74, 75, 86, 87], svg: ['skala', {
+      title: 'Jaki ustawić read timeout?',
+      alt: 'Limit musi zmieścić zwykły czas odpowiedzi i jedno czekanie na RTO.',
+      parts: [{ label: 'zwykły czas', sub: 'p99 = 250 ms', tone: 'ok' }, { label: 'jedna powtórka', sub: 'RTO: 200 ms i więcej', tone: 'host' }, { label: 'zapas', sub: 'do 600 ms', tone: 'net' }],
+      marks: [{ part: 0, at: 0.3, label: '80 ms: za krótko', tone: 'no' }, { part: 2, at: 1, label: '600 ms', tone: 'ok' }],
+      note: 'Ponawiaj najwyżej kilka razy, z rosnącą i losową przerwą.' }] },
+    { plik: 'martwy', pytania: [66, 67, 68, 69, 99], svg: ['warstwy', {
+      title: 'Druga strona zniknęła. Kiedy to zauważysz?',
+      alt: 'Bez własnego limitu program czeka około kwadransa.',
+      rows: [{ name: 'sam system', desc: '15 powtórek: 0,2 s, 0,4 s, 0,8 s … 120 s', tag: '924,6 s', tone: 'no' }, { name: 'tcp_retries2 = 8', desc: 'mniej powtórek, dla całego serwera', tag: 'ok. 100 s', tone: 'host' }, { name: 'TCP_USER_TIMEOUT', desc: 'limit dla jednego połączenia', tag: 'np. 30 s', tone: 'net' }, { name: 'read timeout', desc: 'limit w Twoim programie', tag: 'np. 600 ms', tone: 'ok' }],
+      note: 'rto_min zmniejszaj tylko w sieci, którą w całości kontrolujesz.' }] },
+  ],
+  '05': [
+    { plik: 'bdp', pytania: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 55, 57, 97], svg: ['skala', {
+      title: 'Ile danych mieści się w drodze?',
+      alt: 'Przy małym oknie nadawca większość czasu czeka na potwierdzenie.',
+      parts: [{ label: '64 KiB', sub: 'wysyła', tone: 'ok' }, { label: 'czeka na ACK', sub: 'łącze stoi puste', tone: 'no' }, { label: 'czeka na ACK', sub: 'łącze stoi puste', tone: 'no' }, { label: 'czeka na ACK', sub: 'łącze stoi puste', tone: 'no' }],
+      marks: [{ part: 0, at: 1, label: 'okno się skończyło', tone: 'no' }, { part: 3, at: 1, label: 'BDP: łącze pełne', tone: 'ok' }],
+      note: 'BDP = szybkość w bajtach × RTT. 1 Gb/s i 80 ms: 125 000 000 × 0,08 = 10 MB.' }] },
+    { plik: 'szybkosc', pytania: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 56, 72, 80, 81, 89], svg: ['warstwy', {
+      title: 'Ile przejdzie w jedną sekundę?',
+      alt: 'Jedno okno na jedną podróż: dłuższa droga daje wolniejszy transfer.',
+      rows: [{ name: '64 KiB, 1 ms', desc: '65 536 × 8 / 0,001', tag: '524,3 Mb/s', tone: 'ok' }, { name: '64 KiB, 10 ms', desc: '65 536 × 8 / 0,01', tag: '52,4 Mb/s', tone: 'net' }, { name: '64 KiB, 80 ms', desc: '65 536 × 8 / 0,08', tag: '6,6 Mb/s', tone: 'no' }, { name: '4 MiB, 80 ms', desc: '4 194 304 × 8 / 0,08', tag: '419,4 Mb/s', tone: 'ok' }],
+      note: 'Szybkość = okno × 8 / RTT.' }] },
+    { plik: 'skala', pytania: [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 44, 45, 46, 47, 62, 84], svg: ['przeplyw', {
+      title: 'Jak odczytać okno z pakietu?',
+      alt: 'Pole ma tylko 16 bitów, więc mnoży się je przez skalę z SYN.',
+      steps: [{ code: 'SYN', lines: ['wscale 7,', 'ustalone raz'], tone: 'net' }, { code: 'win 502', lines: ['liczba', 'z pakietu'], tone: 'brak' }, { code: '× 2^7', lines: ['czyli', 'razy 128'], tone: 'host' }, { code: '64256 B', lines: ['prawdziwe', 'okno'], tone: 'ok' }],
+      note: 'Bez przechwyconego SYN nie znasz skali i widzisz tylko 502.' }] },
+    { plik: 'lab', pytania: [35, 36, 37, 38, 39, 40, 41, 42, 60, 61, 73, 99, 100], svg: ['warstwy', {
+      title: 'Ten sam serwer, trzech klientów',
+      alt: 'O wyniku zdecydował klient, a nie sieć.',
+      rows: [{ name: 'czyta wolno', desc: '1 KiB co 50 ms, 26 razy okno 0', tag: '158 KB w 8 s', tone: 'no' }, { name: 'bufor 16 KiB', desc: 'czyta szybko, ale ma mało miejsca', tag: 'ok. 13 MB w 6 s', tone: 'host' }, { name: 'bufor domyślny', desc: 'system powiększa go do 6 MiB', tag: 'ok. 2 GB w 6 s', tone: 'ok' }],
+      note: 'Ręczne ustawienie bufora wyłącza jego automatyczne powiększanie.' }] },
+    { plik: 'zero', pytania: [43, 49, 50, 51, 83, 85, 91, 92, 98], svg: ['osCzasu', {
+      title: 'Okno spada do zera i wraca',
+      alt: 'Nadawca pyta sondą, aż odbiorca przeczyta dane i otworzy okno.',
+      actors: ['nadawca', 'odbiorca'],
+      steps: [{ who: 0, text: 'dane', tone: 'net' }, { who: 1, text: 'ACK, win 0', tone: 'no' }, { who: 0, text: 'sonda: już?', tone: 'host' }, { who: 1, text: 'read() programu', tone: 'vio' }, { who: 1, text: 'win 2896', tone: 'ok' }],
+      note: 'Połączenie żyje, dopóki odbiorca odpowiada na sondy.' }] },
+    { plik: 'zator', pytania: [52, 53, 54, 63, 64, 79, 88, 90, 96], svg: ['przeplyw', {
+      title: 'Dlaczego write() stoi?',
+      alt: 'Wolny program po jednej stronie zatrzymuje wątek po drugiej.',
+      steps: [{ code: 'program klienta', lines: ['nie czyta', 'danych'], tone: 'no' }, { code: 'bufor klienta', lines: ['pełny: Recv-Q rośnie,', 'okno 0'], tone: 'host' }, { code: 'bufor serwera', lines: ['pełny:', 'Send-Q rośnie'], tone: 'host' }, { code: 'write()', lines: ['wątek serwera', 'czeka'], tone: 'no' }],
+      note: 'Szukaj winnego tam, gdzie rośnie Recv-Q.' }] },
+    { plik: 'kto', pytania: [48, 65, 66, 86, 87, 93, 94], svg: ['warstwy', {
+      title: 'Kto hamuje transfer?',
+      alt: 'Nadawca zawsze stosuje mniejsze z dwóch okien.',
+      rows: [{ name: 'mały rwnd', desc: 'rwnd 64 KiB, cwnd 1 MiB: mało miejsca u odbiorcy', tag: 'wolno 64 KiB', tone: 'host' }, { name: 'mały cwnd', desc: 'rwnd 6 MiB, cwnd 100 KiB: sieć nie zniesie więcej', tag: 'wolno 100 KiB', tone: 'no' }, { name: 'rwnd_limited', desc: 'ss -ti: hamuje odbiorca', tag: 'jego program', tone: 'net' }, { name: 'sndbuf_limited', desc: 'ss -ti: hamuje bufor nadawcy', tag: 'tcp_wmem', tone: 'vio' }],
+      note: 'rwnd chroni odbiorcę, a cwnd chroni sieć.' }] },
+    { plik: 'filtry', pytania: [67, 68, 69], svg: ['warstwy', {
+      title: 'Czego szukać w Wiresharku?',
+      alt: 'Zero window wysyła odbiorca, a window full dotyczy nadawcy.',
+      rows: [{ name: 'zero_window', desc: 'odbiorca nie ma miejsca', tag: 'win 0', tone: 'no' }, { name: 'window_full', desc: 'nadawca zużył całe okno', tag: 'czeka', tone: 'host' }, { name: 'zero_window_probe', desc: 'nadawca pyta o miejsce', tag: 'sonda', tone: 'net' }, { name: 'window_update', desc: 'program przeczytał dane', tag: 'można dalej', tone: 'ok' }],
+      note: 'Przed każdą nazwą dopisz tcp.analysis.' }] },
+    { plik: 'drobne', pytania: [70, 71], svg: ['przeplyw', {
+      title: 'Po co czekać z małym oknem?',
+      alt: 'Bez czekania łącze wozi prawie same nagłówki.',
+      steps: [{ code: '1 bajt danych', lines: ['40 bajtów', 'nagłówków'], tone: 'no' }, { code: 'odbiorca czeka', lines: ['aż zwolni się', 'większe miejsce'], tone: 'host' }, { code: 'okno 1448 B', lines: ['ogłasza', 'całą porcję'], tone: 'net' }, { code: 'pełny segment', lines: ['1448 B danych,', '40 B nagłówków'], tone: 'ok' }],
+      note: 'Tak działa algorytm Clarka. U nadawcy pomaga Nagle.' }] },
+    { plik: 'obrona', pytania: [74, 75, 76, 77, 78, 82], svg: ['warstwy', {
+      title: 'Klient czyta po kilka bajtów',
+      alt: 'Zatrzymaj produkcję danych i ogranicz czas oraz liczbę połączeń.',
+      rows: [{ name: 'zwykły wątek', desc: 'czeka razem z klientem', tag: '200 i koniec', tone: 'no' }, { name: 'Netty bez kontroli', desc: 'write() odkłada dane w pamięci', tag: 'brak pamięci', tone: 'no' }, { name: 'isWritable()', desc: 'przestań pisać, gdy zwróci false', tag: 'bezpiecznie', tone: 'ok' }, { name: 'Nginx z przodu', desc: 'send_timeout i limit połączeń na adres', tag: 'odcina atak', tone: 'net' }],
+      note: 'Limit bezczynności nie złapie kogoś, kto odbiera po trochu.' }] },
+  ],
 };

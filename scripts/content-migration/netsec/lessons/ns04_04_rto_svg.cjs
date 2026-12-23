@@ -66,7 +66,7 @@ const files = {};
   });
   b += box(30, 334, 840, 56, C.card, C.line, 8);
   b += text(46, 356, 'Przy 5% strat: serwer 360 retransmisji (295 fast, 19 RTO, 79 sond TLP) z pulą; bez puli 745 i 39 utraconych SYN', { size: 12 });
-  b += text(46, 376, '→ 37 z 400 żądań trwało ≥ 1 s. Mediana prawie się nie zmienia — strata „mieszka” w ogonie (p99).', { size: 12, bold: true });
+  b += text(46, 376, '→ 37 z 400 żądań trwało ≥ 1 s. Mediana urosła najwyżej o 40 ms — strata „mieszka” w ogonie (p99).', { size: 12, bold: true });
   files['ns04-04-p99.svg'] = svg(W, H, 'Wykres słupkowy wyników labu: bez strat p50 43 ms i p99 47 ms z pulą, 64 i 70 ms przy nowym połączeniu; przy 5 procentach strat z pulą p50 83 ms i p99 659 ms, bez puli p50 66 ms i p99 1337 ms; 37 żądań ponad sekundę z powodu utraconych SYN.', b);
 }
 
