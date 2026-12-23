@@ -858,4 +858,111 @@ module.exports = {
       rows: [{ name: 'literówka', desc: 'błąd składni', tag: 'wykryje', tone: 'ok' }, { name: 'brak reguły SSH', desc: 'składnia dobra', tag: 'nie wykryje', tone: 'no' }],
       note: 'Dlatego i tak ustaw automatyczne cofnięcie.' }] },
   ],
+  '08': [
+    { plik: 'limity', pytania: [1, 3, 4, 6, 73, 74, 75, 80, 87, 88, 90], svg: ['warstwy', {
+      title: 'Który limit czego pilnuje?',
+      alt: 'HttpClient w Javie.',
+      rows: [{ name: 'connectTimeout', desc: 'łączenie', tag: 'początek', tone: 'host' }, { name: 'timeout, do JDK 25', desc: 'do nagłówków', tag: 'bez treści', tone: 'no' }, { name: 'timeout, od JDK 26', desc: 'z treścią', tag: 'send', tone: 'ok' }, { name: 'orTimeout', desc: 'wszystko', tag: 'całość', tone: 'ok' }],
+      note: 'Ta sama wolna odpowiedź: JDK 25 OK po 4,2 s, JDK 26 błąd po 2,5 s.' }] },
+    { plik: 'toksyny', pytania: [2, 5, 29, 68, 69, 70, 71, 79], svg: ['warstwy', {
+      title: 'Co psuje Toxiproxy, a co widzi Java?',
+      alt: 'Limit żądania 2 s, JDK 25.',
+      rows: [{ name: 'latency 500 ms', desc: 'działa wolniej', tag: '558 ms', tone: 'ok' }, { name: 'latency 3000 ms', desc: 'HttpTimeoutException', tag: '2012 ms', tone: 'no' }, { name: 'timeout', desc: 'HttpTimeoutException', tag: '2011 ms', tone: 'no' }, { name: 'reset_peer', desc: 'IOException', tag: '49 ms', tone: 'no' }, { name: 'bandwidth 100 KB/s', desc: 'działa mimo limitu', tag: '4087 ms', tone: 'host' }, { name: 'proxy wyłączone', desc: 'ConnectException', tag: '36 ms', tone: 'no' }],
+      note: 'Każda awaria ma inny czas i inny wyjątek.' }] },
+    { plik: 'pula', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Dlaczego błąd przychodzi po awarii?',
+      alt: 'Partner już działa.',
+      steps: [{ code: 'awaria', lines: ['połączenia', 'zerwane'], tone: 'no' }, { code: 'pula', lines: ['trzyma je', 'dalej'], tone: 'host' }, { code: 'pierwsze żądanie', lines: ['bierze', 'martwe: błąd'], tone: 'no' }, { code: 'następne', lines: ['nowe połączenie:', 'działa'], tone: 'ok' }],
+      note: 'Test bez powrotu do normy tego nie pokaże.' }] },
+    { plik: 'straty', pytania: [10, 11, 12, 81, 82], svg: ['warstwy', {
+      title: 'Ile kosztują straty?',
+      alt: '500 KB, dane z laboratorium.',
+      rows: [{ name: 'bez zakłóceń', desc: 'sieć lokalna', tag: '0,0019 s', tone: 'ok' }, { name: '20 ms', desc: 'samo opóźnienie', tag: '0,143 s', tone: 'host' }, { name: '20 ms i 5% strat', desc: '33 powtórki', tag: '3,008 s', tone: 'no' }],
+      note: 'Po stracie TCP zwalnia: razem 21 razy dłużej.' }] },
+    { plik: 'sprzatanie', pytania: [13, 14, 15, 64, 65, 99, 100], svg: ['warstwy', {
+      title: 'Czy ktoś zostawił netem?',
+      alt: 'tc qdisc show.',
+      rows: [{ name: 'fq_codel', desc: 'zwykła kolejka', tag: 'w porządku', tone: 'ok' }, { name: 'noqueue', desc: 'bez kolejki', tag: 'w porządku', tone: 'ok' }, { name: 'netem delay 100ms', desc: 'resztka po teście', tag: 'usuń', tone: 'no' }],
+      note: 'tc qdisc del dev eth0 root przywraca domyślną.' }] },
+    { plik: 'ssh', pytania: [16, 17, 18], svg: ['przeplyw', {
+      title: 'Jak psuć sieć bezpiecznie?',
+      alt: 'Praca przez SSH.',
+      steps: [{ code: 'zegar', lines: ['tc qdisc del', 'za 5 minut'], tone: 'host' }, { code: 'netem', lines: ['psuj', 'i mierz'], tone: 'net' }, { code: 'odcięło Cię?', lines: ['czekaj,', 'zegar naprawi'], tone: 'ok' }, { code: 'koniec', lines: ['usuń netem', 'i zegar'], tone: 'ok' }],
+      note: 'Najbezpieczniej w kontenerze.' }] },
+    { plik: 'kierunek', pytania: [19, 20, 21, 61, 78], svg: ['przeplyw', {
+      title: 'Dlaczego 100, a nie 200 ms?',
+      alt: 'netem tylko na serwerze.',
+      steps: [{ code: 'klient', lines: ['pytanie', 'wychodzi'], tone: 'net' }, { code: 'droga tam', lines: ['0 ms', 'bez netem'], tone: 'ok' }, { code: 'serwer, wyjście', lines: ['netem', 'czeka 100 ms'], tone: 'no' }, { code: 'klient', lines: ['razem', '100,3 ms'], tone: 'ok' }],
+      note: 'netem po obu stronach dałby 200 ms.' }] },
+    { plik: 'jitter', pytania: [22, 23, 24, 66, 85, 86], svg: ['warstwy', {
+      title: 'Jak wahanie miesza kolejność?',
+      alt: '100 ms ± 30 ms, przykład.',
+      rows: [{ name: 'pakiet 1', desc: 'wysłany 0, w drodze 125 ms', tag: 'jest po 125', tone: 'no' }, { name: 'pakiet 2', desc: 'wysłany 20, w drodze 75 ms', tag: 'jest po 95', tone: 'ok' }, { name: 'bufor', desc: 'czeka i układa', tag: '1, 2', tone: 'ok' }],
+      note: 'Drugi wyprzedził pierwszego, nic nie zginęło.' }] },
+    { plik: 'duplikat', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Kto usunie powtórkę?',
+      alt: 'Pakiet przyszedł dwa razy.',
+      rows: [{ name: 'TCP', desc: 'jądro usuwa samo', tag: 'liczone raz', tone: 'ok' }, { name: 'UDP', desc: 'oddaje oba', tag: 'liczone dwa razy', tone: 'no' }, { name: 'UDP z numerem', desc: 'program pamięta', tag: 'liczone raz', tone: 'ok' }],
+      note: 'Bez numeru program nie odróżni powtórki.' }] },
+    { plik: 'bezpiecznik', pytania: [28, 30], svg: ['przeplyw', {
+      title: 'Co robi bezpiecznik?',
+      alt: 'Partner nie odpowiada.',
+      steps: [{ code: 'zamknięty', lines: ['próbuje,', 'liczy błędy'], tone: 'ok' }, { code: 'otwarty', lines: ['nie dzwoni,', 'błąd od razu'], tone: 'no' }, { code: 'półotwarty', lines: ['kilka prób', 'na sprawdzenie'], tone: 'host' }, { code: 'zamknięty', lines: ['partner', 'wrócił'], tone: 'ok' }],
+      note: 'Zła konfiguracja: nigdy się nie otwiera.' }] },
+    { plik: 'sql', pytania: [31, 32, 33, 58, 59, 60, 97, 98], svg: ['warstwy', {
+      title: 'Kto pilnuje czasu przy bazie?',
+      alt: 'Trzy różne czekania.',
+      rows: [{ name: 'connectionTimeout', desc: 'kolejka po połączenie', tag: 'pula, 30 s', tone: 'host' }, { name: 'statement timeout', desc: 'długie zapytanie', tag: 'baza', tone: 'ok' }, { name: 'socketTimeout', desc: 'cisza w sieci', tag: 'domyślnie brak', tone: 'no' }],
+      note: 'Suma ma zmieścić się w limicie użytkownika.' }] },
+    { plik: 'platnosc', pytania: [34, 35, 36, 93, 94], svg: ['przeplyw', {
+      title: 'Skąd dwie płatności?',
+      alt: 'Zerwane połączenie.',
+      steps: [{ code: 'POST', lines: ['serwer', 'zapisał'], tone: 'ok' }, { code: 'RST', lines: ['odpowiedź', 'przepadła'], tone: 'no' }, { code: 'POST znowu', lines: ['ten sam', 'klucz'], tone: 'host' }, { code: 'serwer', lines: ['zna klucz:', 'stary wynik'], tone: 'ok' }],
+      note: 'Bez klucza pobrałby pieniądze drugi raz.' }] },
+    { plik: 'chaos', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Eksperyment z hamulcem',
+      alt: 'Najpierw plan.',
+      steps: [{ code: 'hipoteza', lines: ['co ma się', 'stać?'], tone: 'net' }, { code: '1% ruchu', lines: ['mały', 'zasięg'], tone: 'ok' }, { code: 'próg', lines: ['błędów za dużo?', 'stop'], tone: 'no' }, { code: 'wniosek', lines: ['popraw', 'i powtórz'], tone: 'ok' }],
+      note: 'Bez progu nie ma kiedy przerwać.' }] },
+    { plik: 'pasmo', pytania: [40, 41, 42, 67, 83, 84], svg: ['warstwy', {
+      title: 'Ile potrwa pobieranie?',
+      alt: 'Łącze 1 Mbit/s, bajty razy 8.',
+      rows: [{ name: '500 KB', desc: '4 000 000 bitów', tag: '4 s', tone: 'ok' }, { name: '5 MB', desc: '40 000 000 bitów', tag: '40 s', tone: 'host' }, { name: '5 MB, limit 30 s', desc: 'przerwane', tag: 'błąd', tone: 'no' }],
+      note: 'Zmierzone 4,19 s zawiera nagłówki pakietów.' }] },
+    { plik: 'narzedzie', pytania: [49, 50, 51, 52, 53, 54, 77, 95, 96], svg: ['warstwy', {
+      title: 'netem czy Toxiproxy?',
+      alt: 'Zależy, co chcesz zepsuć.',
+      rows: [{ name: 'wolna odpowiedź API', desc: 'Toxiproxy', tag: 'bez uprawnień', tone: 'ok' }, { name: 'zerwane połączenie', desc: 'Toxiproxy', tag: 'bez uprawnień', tone: 'ok' }, { name: 'straty, MTU', desc: 'netem', tag: 'NET_ADMIN', tone: 'host' }, { name: 'DNS przez UDP', desc: 'netem lub atrapa', tag: 'NET_ADMIN', tone: 'host' }],
+      note: 'Toxiproxy widzi dane TCP, nie pakiety.' }] },
+    { plik: 'asercja', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Co sprawdza ten test?',
+      alt: 'Limit w kodzie: 2 s.',
+      rows: [{ name: 'jakiś wyjątek', desc: 'klient czekał 60 s', tag: 'zielony', tone: 'no' }, { name: 'typ wyjątku', desc: 'klient czekał 60 s', tag: 'zielony', tone: 'no' }, { name: 'typ i 1,9–2,6 s', desc: 'klient czekał 60 s', tag: 'czerwony', tone: 'ok' }],
+      note: 'Dopiero czas ujawnia zły limit.' }] },
+    { plik: 'broker', pytania: [55, 56, 57], svg: ['przeplyw', {
+      title: 'Czy konsument wrócił?',
+      alt: 'Test z Toxiproxy.',
+      steps: [{ code: 'wyłącz', lines: ['proxy', 'przed brokerem'], tone: 'no' }, { code: 'włącz', lines: ['po', 'minucie'], tone: 'ok' }, { code: 'wyślij', lines: ['nową', 'wiadomość'], tone: 'net' }, { code: 'odebrana?', lines: ['dopiero to', 'jest dowód'], tone: 'ok' }],
+      note: 'Samo połączenie to za mało.' }] },
+    { plik: 'budzet', pytania: [89], svg: ['warstwy', {
+      title: 'Jak rozdać 3 sekundy?',
+      alt: 'Kroki idą po kolei.',
+      rows: [{ name: 'pula', desc: 'połączenie z bazą', tag: '0,25 s', tone: 'ok' }, { name: 'zapytanie', desc: 'baza', tag: '0,5 s', tone: 'ok' }, { name: 'partner', desc: 'całe wywołanie', tag: '1,8 s', tone: 'ok' }, { name: 'zapas', desc: 'własna praca', tag: '0,45 s', tone: 'host' }],
+      note: '0,25 + 0,5 + 1,8 + 0,45 = 3 s' }] },
+    { plik: 'prio', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Opóźnij tylko jeden host',
+      alt: 'Zmierzone na prio i netem.',
+      rows: [{ name: '10.0.0.5', desc: 'filtr, klasa 1:3', tag: '200 ms', tone: 'host' }, { name: 'inny host, sam prio', desc: 'ruch masowy też do 1:3', tag: '200 ms', tone: 'no' }, { name: 'inny host, priomap 0', desc: 'zawsze 1:1', tag: 'poniżej 1 ms', tone: 'ok' }],
+      note: 'priomap z zer trzyma resztę z dala od netem.' }] },
+    { plik: 'kierunki', pytania: [72], svg: ['warstwy', {
+      title: 'W którą stronę?',
+      alt: 'Nazwy w Toxiproxy.',
+      rows: [{ name: 'upstream', desc: 'klient do serwera', tag: 'pytanie', tone: 'net' }, { name: 'downstream', desc: 'serwer do klienta', tag: 'odpowiedź', tone: 'ok' }],
+      note: 'Wolny partner to downstream.' }] },
+    { plik: 'polecenie', pytania: [62, 63], svg: ['warstwy', {
+      title: 'Jak czytać polecenie tc?',
+      alt: 'tc qdisc add dev eth0 root netem',
+      rows: [{ name: 'dev eth0', desc: 'który interfejs', tag: 'gdzie', tone: 'net' }, { name: 'delay 100ms', desc: 'opóźnienie', tag: 'zawsze', tone: 'ok' }, { name: 'delay 100ms 30ms', desc: 'drugie to wahanie', tag: '70–130 ms', tone: 'host' }],
+      note: 'Słowa jitter w poleceniu nie ma.' }] },
+  ],
 };
