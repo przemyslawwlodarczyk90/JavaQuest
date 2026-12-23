@@ -945,4 +945,121 @@ module.exports = {
       rows: [{ name: 'zapisz', desc: 'czas, konto, adres, wynik, powód', tag: 'potrzebne', tone: 'ok' }, { name: 'zapisz', desc: 'user-agent i numer korelacji', tag: 'potrzebne', tone: 'ok' }, { name: 'nigdy', desc: 'hasło, także błędne, i token', tag: 'wyciek', tone: 'no' }],
       note: 'Błędne hasło to często dobre z literówką.' }] },
   ],
+  '09': [
+    { plik: 'historia', pytania: [1, 2, 3, 78], svg: ['przeplyw', {
+      title: 'Plik zniknął, klucz działa',
+      alt: 'AKIA… sprzed dwóch lat.',
+      steps: [{ code: '1', lines: ['wyłącz', 'klucz'], tone: 'no' }, { code: '2', lines: ['logi od dnia', 'commita'], tone: 'host' }, { code: '3', lines: ['posprzątaj', 'po włamaniu'], tone: 'host' }, { code: '4', lines: ['wyczyść', 'historię'], tone: 'net' }],
+      note: 'Kopie u innych i tak zostaną.' }] },
+    { plik: 'gwiazdka', pytania: [4, 5, 6, 67, 69, 82, 84, 86, 88, 90], svg: ['warstwy', {
+      title: 'repo:atlas-org/*',
+      alt: 'Kto może wdrażać na produkcję?',
+      rows: [{ name: 'production', desc: 'po zatwierdzeniu', tag: 'ALLOW', tone: 'ok' }, { name: 'main', desc: 'bez zatwierdzenia', tag: 'ALLOW', tone: 'no' }, { name: 'feature/x', desc: 'nikt nie sprawdził', tag: 'ALLOW', tone: 'no' }, { name: 'pull_request', desc: 'nikt nie sprawdził', tag: 'ALLOW', tone: 'no' }, { name: 'hackathon-2026', desc: 'pisze tam każdy', tag: 'ALLOW', tone: 'no' }],
+      note: 'Miał wejść tylko pierwszy.' }] },
+    { plik: 'dokladny', pytania: [81, 83, 85, 87, 89], svg: ['warstwy', {
+      title: 'Dokładny sub',
+      alt: '…atlas-api:environment:production',
+      rows: [{ name: '…:production', desc: 'co do znaku', tag: 'ALLOW', tone: 'ok' }, { name: '…:ref:refs/heads/main', desc: 'to samo repozytorium', tag: 'DENY: sub', tone: 'no' }, { name: '…:pull_request', desc: 'to samo repozytorium', tag: 'DENY: sub', tone: 'no' }, { name: 'hackathon-2026:…', desc: 'ta sama firma', tag: 'DENY: sub', tone: 'no' }],
+      note: '„Prawie” się nie liczy.' }] },
+    { plik: 'bezsub', pytania: [7, 8, 9, 68, 93, 94], svg: ['warstwy', {
+      title: 'evil-user/anything',
+      alt: 'To samo obce repozytorium, trzy polityki.',
+      rows: [{ name: 'dokładny sub', desc: 'inny napis', tag: 'DENY', tone: 'ok' }, { name: 'repo:atlas-org/*', desc: 'nie zaczyna się tak', tag: 'DENY', tone: 'ok' }, { name: 'tylko aud', desc: 'aud ma każdy na GitHubie', tag: 'ALLOW', tone: 'no' }],
+      note: 'aud mówi, dla kogo token. sub mówi, czyj.' }] },
+    { plik: 'ukosnik', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Jeden ukośnik',
+      alt: 'Token z atlas-org-fork.',
+      rows: [{ name: 'repo:atlas-org/*', desc: 'po nazwie musi być /', tag: 'DENY', tone: 'ok' }, { name: 'repo:atlas-org*', desc: '-fork też pasuje', tag: 'ALLOW', tone: 'no' }],
+      note: 'Obcą organizację o podobnej nazwie założy każdy.' }] },
+    { plik: 'kolejnosc', pytania: [95, 96, 97, 98, 99, 100], svg: ['przeplyw', {
+      title: 'Cztery pytania po kolei',
+      alt: 'Pierwsze „nie” kończy sprawę.',
+      steps: [{ code: 'kto podpisał?', lines: ['GitLab:', 'stop'], tone: 'net' }, { code: 'ważny?', lines: ['po czasie:', 'stop'], tone: 'net' }, { code: 'dla kogo?', lines: ['inny aud:', 'stop'], tone: 'net' }, { code: 'czyj?', lines: ['dopiero teraz', 'sub'], tone: 'ok' }],
+      note: 'Gwiazdka jest tylko przy ostatnim.' }] },
+    { plik: 'pr', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Niesprawdzony kod ma token',
+      alt: 'Workflow dla pull requestów.',
+      rows: [{ name: 'gałąź w repozytorium', desc: 'id-token: write działa', tag: 'ma token', tone: 'no' }, { name: 'fork', desc: 'domyślnie bez id-token', tag: 'nie ma', tone: 'ok' }, { name: 'po poprawce', desc: 'token tylko w zadaniu deploy', tag: 'nie ma', tone: 'ok' }],
+      note: 'Testy potrzebują kodu, a nie chmury.' }] },
+    { plik: 'stary', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Nowa droga i stara droga',
+      alt: 'Po przejściu na OIDC.',
+      rows: [{ name: 'OIDC', desc: 'AssumeRoleWithWebIdentity', tag: 'godzina', tone: 'ok' }, { name: 'stary AKIA…', desc: 'ktoś go nadal używa. Kto?', tag: 'bez końca', tone: 'no' }],
+      note: 'Najpierw wyłącz, potem usuń.' }] },
+    { plik: 'wlasciciel', pytania: [16, 17, 18, 61], svg: ['warstwy', {
+      title: 'Kto odpowiada za to konto?',
+      alt: 'Inwentarz.',
+      rows: [{ name: 'Jan', desc: 'odszedł rok temu', tag: 'konto wyłączone', tone: 'ok' }, { name: 'svc-billing', desc: 'założył Jan', tag: 'nadal admin', tone: 'no' }, { name: 'svc-billing', desc: 'właściciel: zespół płatności', tag: 'małe prawa', tone: 'ok' }],
+      note: 'Kadry wiedzą o ludziach, o programach nie.' }] },
+    { plik: 'zakres', pytania: [19, 20, 21, 31, 32, 33], svg: ['warstwy', {
+      title: 'Ile wolno, a ile trzeba?',
+      alt: 'Różnicę można zabrać od razu.',
+      rows: [{ name: 'token paczek', desc: 'wszystkie repozytoria', tag: '1 potrzebne', tone: 'no' }, { name: 'rola deploy', desc: 'AdministratorAccess', tag: 'kilka akcji', tone: 'no' }, { name: 'po poprawce', desc: 'tylko to, co jest w CloudTrail', tag: 'tyle, ile trzeba', tone: 'ok' }],
+      note: 'Brakujące prawo zgłosi samo wdrożenie.' }] },
+    { plik: 'manifest', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Skąd pod ma hasło?',
+      alt: 'Trzy sposoby.',
+      rows: [{ name: 'env w manifeście', desc: 'czyta każdy z repozytorium', tag: 'w gicie', tone: 'no' }, { name: 'menedżer sekretów', desc: 'pod pobiera przy starcie', tag: 'poza gitem', tone: 'ok' }, { name: 'tożsamość poda', desc: 'dostęp na chwilę', tag: 'bez hasła', tone: 'ok' }],
+      note: 'Czego nie ma w gicie, tego nie ukradną z gita.' }] },
+    { plik: 'skaner', pytania: [25, 26, 27, 28, 29, 30, 76, 77], svg: ['warstwy', {
+      title: 'Co widzi skaner?',
+      alt: 'Plik z labu.',
+      rows: [{ name: 'AKIAIOSFODNN7EXAMPLE', desc: 'wzór, ale z dokumentacji', tag: 'pomiń', tone: 'net' }, { name: 'losowy sekret', desc: '5,00 bit na znak', tag: 'sprawdź', tone: 'host' }, { name: 'ghp_…', desc: 'znany początek', tag: 'sekret', tone: 'no' }, { name: 'changeit', desc: 'zwykłe słowo', tag: 'cisza!', tone: 'no' }],
+      note: 'Najgorsze hasło wygląda niewinnie.' }] },
+    { plik: 'nieuzywany', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: '14 miesięcy ciszy',
+      alt: 'Jak bezpiecznie usunąć klucz?',
+      steps: [{ code: 'czyj?', lines: ['zapytaj', 'właściciela'], tone: 'net' }, { code: 'wyłącz', lines: ['da się', 'cofnąć'], tone: 'ok' }, { code: 'czekaj', lines: ['może działa', 'raz w roku'], tone: 'host' }, { code: 'usuń', lines: ['na', 'zawsze'], tone: 'ok' }],
+      note: 'Wyłączony klucz już nie zagraża.' }] },
+    { plik: 'waznosc', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Jak długo działa kradzież?',
+      alt: 'Aplikacja w Entra ID.',
+      rows: [{ name: 'sekret', desc: '24 miesiące', tag: '2 lata', tone: 'no' }, { name: 'certyfikat', desc: 'klucz trudniej skopiować', tag: 'miesiące', tone: 'host' }, { name: 'federacja', desc: 'nie ma czego skopiować', tag: 'godzina', tone: 'ok' }],
+      note: 'Najlepsza rotacja to brak sekretu.' }] },
+    { plik: 'irsa', pytania: [40, 41, 42, 70, 71], svg: ['przeplyw', {
+      title: 'Dwie strony IRSA',
+      alt: 'Zła rola w podzie.',
+      steps: [{ code: 'pod', lines: ['konto', 'reports'], tone: 'net' }, { code: 'adnotacja', lines: ['proszę o rolę', 'billing'], tone: 'no' }, { code: 'szeroka rola', lines: ['wpuszcza', 'każdego'], tone: 'no' }, { code: 'dokładna rola', lines: ['tylko prod,', 'billing: nie'], tone: 'ok' }],
+      note: 'Popraw obie strony.' }] },
+    { plik: 'imds', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Aplikacja pyta, napastnik czyta',
+      alt: 'SSRF i metadane.',
+      steps: [{ code: 'napastnik', lines: ['pobierz adres', '169.254…'], tone: 'no' }, { code: 'aplikacja', lines: ['wysyła', 'GET'], tone: 'host' }, { code: 'IMDSv1', lines: ['proszę,', 'oto klucze'], tone: 'no' }, { code: 'IMDSv2', lines: ['najpierw PUT', 'i nagłówek'], tone: 'ok' }],
+      note: 'Błąd w aplikacji i tak trzeba poprawić.' }] },
+    { plik: 'nowyklucz', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Drugie wejście',
+      alt: 'CreateAccessKey.',
+      steps: [{ code: 'przejęte', lines: ['konto', 'admina'], tone: 'no' }, { code: 'nowy klucz', lines: ['dla konta', 'technicznego'], tone: 'host' }, { code: 'nowe hasło', lines: ['admina,', 'klucz działa'], tone: 'no' }, { code: 'zakaz', lines: ['i alarm', 'przy próbie'], tone: 'ok' }],
+      note: 'Klucz przetrwa zmianę hasła.' }] },
+    { plik: 'spiffe', pytania: [49, 50, 51, 72, 73], svg: ['warstwy', {
+      title: 'Kto dzwoni?',
+      alt: 'Reguła: postępy czyta tylko reports.',
+      rows: [{ name: 'spiffe://…/app', desc: 'reports', tag: 'może to on', tone: 'no' }, { name: 'spiffe://…/app', desc: 'notifications', tag: 'może to on', tone: 'no' }, { name: '…/sa/reports', desc: 'osobna nazwa', tag: 'wchodzi', tone: 'ok' }, { name: '…/sa/notifications', desc: 'osobna nazwa', tag: 'odmowa', tone: 'ok' }],
+      note: 'Szyfrowanie działało cały czas.' }] },
+    { plik: 'akcja', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co uruchomi się jutro?',
+      alt: 'Akcja z zewnątrz.',
+      rows: [{ name: '@main', desc: 'to, co autor wgra jutro', tag: 'nie wiadomo', tone: 'no' }, { name: '@v4', desc: 'tag można przesunąć', tag: 'raczej to samo', tone: 'host' }, { name: '@a1b2c3… (SHA)', desc: 'jeden commit na zawsze', tag: 'to samo', tone: 'ok' }],
+      note: 'Sekret daj tylko krokowi, który go potrzebuje.' }] },
+    { plik: 'push', pytania: [55, 56, 57, 79], svg: ['przeplyw', {
+      title: 'Gdzie zatrzymać sekret?',
+      alt: 'Im wcześniej, tym taniej.',
+      steps: [{ code: 'laptop', lines: ['token', 'w pliku'], tone: 'net' }, { code: 'push protection', lines: ['odmowa,', 'popraw'], tone: 'ok' }, { code: 'GitHub', lines: ['publicznie', 'widoczny'], tone: 'no' }, { code: 'boty', lines: ['kilka', 'minut'], tone: 'no' }],
+      note: 'Po trzecim kroku zostaje wymiana sekretu.' }] },
+    { plik: 'czas', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Pięć minut pracy',
+      alt: 'Ile czasu ma złodziej?',
+      rows: [{ name: 'sesja 12 godzin', desc: 'zostaje 11 h 55 min', tag: 'dużo', tone: 'no' }, { name: 'sesja 1 godzina', desc: 'zostaje 55 min', tag: 'mniej', tone: 'host' }, { name: 'sesja 15 minut', desc: 'zostaje 10 min', tag: 'najmniej', tone: 'ok' }],
+      note: 'Ustaw też górną granicę roli.' }] },
+    { plik: 'oidc', pytania: [62, 63, 64, 65, 66], svg: ['przeplyw', {
+      title: 'Pipeline bez klucza',
+      alt: 'Skąd bierze się dostęp?',
+      steps: [{ code: 'GitHub', lines: ['podpisuje', 'token'], tone: 'net' }, { code: 'iss, aud, sub', lines: ['kto, dla kogo,', 'czyj'], tone: 'host' }, { code: 'STS', lines: ['sprawdza', 'warunki roli'], tone: 'ok' }, { code: 'poświadczenia', lines: ['na', 'godzinę'], tone: 'ok' }],
+      note: 'Potrzebne jest id-token: write.' }] },
+    { plik: 'prefiksy', pytania: [74, 75], svg: ['warstwy', {
+      title: 'Skąd ten klucz?',
+      alt: 'Pierwsze znaki.',
+      rows: [{ name: 'AKIA', desc: 'AWS', tag: 'na stałe', tone: 'no' }, { name: 'ASIA', desc: 'AWS, z STS', tag: 'na chwilę', tone: 'ok' }, { name: 'ghp_', desc: 'GitHub', tag: 'osobisty', tone: 'host' }, { name: 'glpat-', desc: 'GitLab', tag: 'osobisty', tone: 'host' }, { name: 'xoxb-, xoxp-', desc: 'Slack', tag: 'bot, użytkownik', tone: 'net' }],
+      note: 'Skaner zna te początki na pamięć.' }] },
+  ],
 };
