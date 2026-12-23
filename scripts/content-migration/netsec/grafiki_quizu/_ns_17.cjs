@@ -549,4 +549,111 @@ module.exports = {
       rows: [{ name: 'sslmode=verify-full', desc: 'TLSv1.3', tag: 'połączono', tone: 'ok' }, { name: 'sslmode=disable', desc: 'hostssl tego nie wpuści', tag: 'odmowa', tone: 'ok' }, { name: 'sslmode=disable', desc: 'a jednak działa', tag: 'błąd serwera', tone: 'no' }],
       note: 'Udane połączenie z TLS nie dowodzi, że jest wymagany.' }] },
   ],
+  '06': [
+    { plik: 'logi', pytania: [1, 2, 3, 79, 92], svg: ['warstwy', {
+      title: 'Zapisano klienta…',
+      alt: 'Trzy sposoby.',
+      rows: [{ name: 'log.info(„{}”, klient)', desc: 'toString() z PESEL-em', tag: 'wyciek', tone: 'no' }, { name: 'z maską', desc: 'klient *******234*', tag: 'druga linia', tone: 'host' }, { name: 'klient.id()', desc: 'klient id=1001', tag: 'nic do ukrycia', tone: 'ok' }],
+      note: 'Czego nie zapisano, to nie wycieknie.' }] },
+    { plik: 'suma', pytania: [4, 5, 6, 67, 68, 72, 81, 97], svg: ['warstwy', {
+      title: 'Które liczby ukryć?',
+      alt: 'Długość nie wystarczy.',
+      rows: [{ name: '85010112345', desc: 'suma się zgadza: PESEL', tag: 'ukryj', tone: 'no' }, { name: '12345678901', desc: 'suma się nie zgadza', tag: 'zostaw', tone: 'ok' }, { name: '4111 1111 1111 1111', desc: 'Luhn się zgadza: karta', tag: 'ukryj', tone: 'no' }, { name: '6123456789012345', desc: 'Luhn się nie zgadza', tag: 'zostaw', tone: 'ok' }],
+      note: 'Sprawdzaj też to, czego maska ma nie ruszać.' }] },
+    { plik: 'proxy', pytania: [7, 8, 9, 82], svg: ['warstwy', {
+      title: 'Kto zapisał token?',
+      alt: 'GET /api i access log.',
+      rows: [{ name: '/api?token=eyJ…', desc: 'proxy zapisuje pełny adres', tag: 'w logu', tone: 'no' }, { name: 'Authorization', desc: 'nagłówka zwykle nie zapisuje', tag: 'poza logiem', tone: 'ok' }],
+      note: 'Aplikacja nic nie zapisała, a token i tak wyciekł.' }] },
+    { plik: 'skrot', pytania: [10, 11, 12, 64, 65, 66, 83, 84], svg: ['warstwy', {
+      title: 'Policzę wszystkie PESEL-e',
+      alt: 'Lat 1950–2009 jest 219 milionów numerów.',
+      rows: [{ name: 'SHA-256, znany rok', desc: '3,2 mln prób', tag: '1,67 s', tone: 'no' }, { name: 'SHA-256, wszystkie', desc: '219 mln prób', tag: '114 s', tone: 'no' }, { name: 'HMAC', desc: 'nie ma klucza', tag: 'ani jednej próby', tone: 'ok' }],
+      note: 'SHA-256 nie jest złamany. To PESEL-i jest mało.' }] },
+    { plik: 'testy', pytania: [13, 14, 15, 89, 90], svg: ['przeplyw', {
+      title: 'Kopia do testów',
+      alt: 'Klient 1001 w dwóch tabelach.',
+      steps: [{ code: 'klient', lines: ['Anna Nowak', '→ Ewa Lis'], tone: 'net' }, { code: 'zamówienie', lines: ['Anna Nowak', '→ Ewa Lis'], tone: 'ok' }, { code: 'losowo', lines: ['Anna Nowak', '→ Jan Kot'], tone: 'no' }, { code: 'skutek', lines: ['zamówienie', 'bez klienta'], tone: 'no' }],
+      note: 'Zamieniaj zawsze tak samo.' }] },
+    { plik: 'pci', pytania: [16, 17, 18, 71, 85, 86, 99], svg: ['przeplyw', {
+      title: 'Którędy idzie numer karty?',
+      alt: 'Formularz operatora.',
+      steps: [{ code: 'klient', lines: ['wpisuje', '4111…'], tone: 'net' }, { code: 'operator', lines: ['dostaje', 'numer'], tone: 'ok' }, { code: 'sklep', lines: ['dostaje', 'token'], tone: 'ok' }, { code: 'baza', lines: ['token', 'i 1111'], tone: 'ok' }],
+      note: 'Czego nie masz, tego audytor nie sprawdza.' }] },
+    { plik: 'cvv', pytania: [19, 20, 21, 69, 70], svg: ['warstwy', {
+      title: 'Co wolno zachować?',
+      alt: 'Po autoryzacji.',
+      rows: [{ name: 'PAN na ekranie', desc: '411111******1111', tag: 'początek, koniec', tone: 'ok' }, { name: 'PAN w bazie', desc: 'nieczytelny: token lub szyfr', tag: 'wolno', tone: 'host' }, { name: 'CVV', desc: 'nawet zaszyfrowany', tag: 'nie wolno', tone: 'no' }],
+      note: 'Do następnej płatności służy token.' }] },
+    { plik: 'token', pytania: [22, 23, 24, 88], svg: ['warstwy', {
+      title: 'Karta czy token?',
+      alt: '16 cyfr i te same cztery na końcu.',
+      rows: [{ name: '4111111111111111', desc: 'Luhn się zgadza', tag: 'karta', tone: 'no' }, { name: '9520980103121111', desc: 'Luhn celowo zepsuty', tag: 'token', tone: 'ok' }],
+      note: 'Skaner odróżni je bez pytania.' }] },
+    { plik: 'maska', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Co zostało po masce?',
+      alt: 'PESEL 85010112345.',
+      rows: [{ name: '8501011****', desc: 'urodziny: 1 stycznia 1985', tag: 'zdradza', tone: 'no' }, { name: '*******234*', desc: 'kawałek środka', tag: 'mało mówi', tone: 'ok' }],
+      note: 'Patrz na to, co widać, a nie ile jest gwiazdek.' }] },
+    { plik: 'telemetria', pytania: [28, 29, 30, 55, 56, 57], svg: ['warstwy', {
+      title: 'Gdzie jeszcze jest e-mail?',
+      alt: 'Nie tylko w logach.',
+      rows: [{ name: 'ślad', desc: 'user.email=jan@…', tag: 'usuń', tone: 'no' }, { name: 'metryka', desc: 'logins{email=jan@…}', tag: 'usuń', tone: 'no' }, { name: 'metryka', desc: 'logins{plan=pro}', tag: 'zostaw', tone: 'ok' }],
+      note: 'Każdy e-mail to też nowa seria w Prometheusie.' }] },
+    { plik: 'wyjatek', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: 'Jak hasło trafia do błędu?',
+      alt: 'Jeden brakujący cudzysłów.',
+      steps: [{ code: 'żądanie', lines: ['zepsuty', 'JSON'], tone: 'net' }, { code: 'parser', lines: ['nie umiem', 'przeczytać:'], tone: 'host' }, { code: 'log błędów', lines: ['cała treść', 'z hasłem'], tone: 'no' }, { code: 'dobrze', lines: ['„błąd JSON,', 'znak 41”'], tone: 'ok' }],
+      note: 'Zapisz miejsce, a nie treść.' }] },
+    { plik: 'klucz', pytania: [34, 35, 36, 100], svg: ['przeplyw', {
+      title: 'Kto ma klucz do pseudonimów?',
+      alt: 'Dwa zespoły.',
+      steps: [{ code: 'PESEL', lines: ['zespół', 'danych'], tone: 'net' }, { code: 'HMAC', lines: ['klucz', 'w KMS'], tone: 'host' }, { code: '0f1f…', lines: ['trafia', 'do hurtowni'], tone: 'ok' }, { code: 'analityk', lines: ['liczy ludzi,', 'nie zna ich'], tone: 'ok' }],
+      note: 'Z kluczem policzyłby każdy PESEL.' }] },
+    { plik: 'trojka', pytania: [37, 38, 39, 80, 95], svg: ['warstwy', {
+      title: 'Bez nazwiska, a wiadomo kto',
+      alt: 'Trzy zwykłe kolumny.',
+      rows: [{ name: 'płeć', desc: 'połowa kraju', tag: 'miliony osób', tone: 'ok' }, { name: 'i data urodzenia', desc: 'ten sam dzień', tag: 'setki osób', tone: 'host' }, { name: 'i kod pocztowy', desc: 'ta sama okolica', tag: 'często jedna', tone: 'no' }, { name: 'po uogólnieniu', desc: 'kobieta, 40–49, region', tag: 'tysiące osób', tone: 'ok' }],
+      note: 'Policz, ile osób ma tę samą trójkę.' }] },
+    { plik: 'lsb', pytania: [40, 41, 42, 74, 75, 76, 78], svg: ['warstwy', {
+      title: 'Ostatni bit niebieskiego',
+      alt: 'Jeden piksel niesie jeden bit.',
+      rows: [{ name: 'przed', desc: '1010011|0', tag: '166', tone: 'net' }, { name: 'po schowaniu 1', desc: '1010011|1', tag: '167', tone: 'no' }, { name: 'zapis na nowo', desc: 'ostatni bit znowu inny', tag: 'dane przepadły', tone: 'ok' }],
+      note: 'Odcienia innego o 1 na 256 oko nie zauważy.' }] },
+    { plik: 'ikona', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Kod w ikonie',
+      alt: 'Obrazek sam nic nie zrobi.',
+      steps: [{ code: 'program', lines: ['już', 'działa'], tone: 'no' }, { code: 'ikona', lines: ['czyta', 'piksele'], tone: 'host' }, { code: 'kod', lines: ['składa', 'z bitów'], tone: 'no' }, { code: 'EDR', lines: ['widzi, że', 'uruchamia'], tone: 'ok' }],
+      note: 'Patrz na zachowanie, a nie na sam plik.' }] },
+    { plik: 'koszt', pytania: [46, 47, 48, 73, 91, 98], svg: ['warstwy', {
+      title: 'Ile kosztuje maska?',
+      alt: '8,15 µs na linię.',
+      rows: [{ name: '1 000 linii na s', desc: '1000 · 8,15 µs', tag: '0,8% rdzenia', tone: 'ok' }, { name: '20 000 linii na s', desc: '20 000 · 8,15 µs', tag: '16% rdzenia', tone: 'host' }, { name: 'zły wzorzec', desc: 'jedna bardzo długa linia', tag: 'wątek stoi', tone: 'no' }],
+      note: 'Wzorzec kompiluj raz.' }] },
+    { plik: 'rotacja', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Ten sam człowiek, nowy pseudonim',
+      alt: 'Klucz zmieniono w lipcu.',
+      rows: [{ name: 'czerwiec', desc: '0f1f…', tag: 'klucz 1', tone: 'net' }, { name: 'lipiec', desc: '83b2…', tag: 'klucz 2', tone: 'no' }, { name: 'tabela', desc: '0f1f… to 83b2…', tag: 'łączy', tone: 'ok' }],
+      note: 'Tabelę pilnuj tak jak klucza.' }] },
+    { plik: 'skarbiec', pytania: [52, 53, 54, 61, 87], svg: ['warstwy', {
+      title: 'Wszystko w jednym miejscu',
+      alt: 'Gdzie jest ryzyko?',
+      rows: [{ name: 'skradzione tokeny', desc: 'wylosowane, nic nie znaczą', tag: 'spokój', tone: 'ok' }, { name: 'awaria skarbca', desc: 'nikt nie zamieni tokenu', tag: 'płatności stoją', tone: 'no' }, { name: 'włamanie do skarbca', desc: 'są tam numery kart', tag: 'najgorzej', tone: 'no' }],
+      note: 'Dlatego potrzebne są kopie i mocna ochrona.' }] },
+    { plik: 'rodo', pytania: [58, 59, 60, 62, 63, 96], svg: ['warstwy', {
+      title: 'Czy da się wrócić do osoby?',
+      alt: 'Pytanie z RODO.',
+      rows: [{ name: 'szyfrogram', desc: 'kluczem', tag: 'tak', tone: 'no' }, { name: 'token', desc: 'w skarbcu', tag: 'tak', tone: 'no' }, { name: 'HMAC', desc: 'kluczem', tag: 'tak', tone: 'no' }, { name: '„312 osób w regionie”', desc: 'nie ma czego cofnąć', tag: 'nie', tone: 'ok' }],
+      note: 'Trzy razy „tak” to nadal dane osobowe.' }] },
+    { plik: 'chi', pytania: [77, 94], svg: ['warstwy', {
+      title: 'Równo znaczy podejrzanie',
+      alt: 'Ile pikseli ma sąsiednie odcienie?',
+      rows: [{ name: 'zwykłe zdjęcie', desc: '166: 120, 167: 85', tag: 'chi² 1,07', tone: 'ok' }, { name: 'schowane dane', desc: '166: 103, 167: 102', tag: 'chi² 0,12', tone: 'no' }],
+      note: 'Schowane bity wyrównują każdą parę.' }] },
+    { plik: 'pojemnosc', pytania: [93], svg: ['przeplyw', {
+      title: 'Ile się zmieści?',
+      alt: 'Zdjęcie 4000 na 3000.',
+      steps: [{ code: 'piksele', lines: ['12', 'milionów'], tone: 'net' }, { code: 'razy 3', lines: ['36 mln', 'bitów'], tone: 'net' }, { code: 'przez 8', lines: ['4,5 mln', 'bajtów'], tone: 'host' }, { code: '4,5 MB', lines: ['w jednym', 'zdjęciu'], tone: 'no' }],
+      note: 'Bity na bajty: podziel przez 8.' }] },
+  ],
 };
