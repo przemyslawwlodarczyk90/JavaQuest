@@ -212,4 +212,136 @@ module.exports = {
       steps: [{ code: 'DNS', lines: ['błąd nazwy:', 'brak kodu'], tone: 'no' }, { code: 'TCP i TLS', lines: ['brak połączenia:', 'brak kodu'], tone: 'no' }, { code: 'HTTP', lines: ['odpowiedź 404', 'też ma treść'], tone: 'ok' }, { code: '5xx po POST', lines: ['zapis mógł', 'się udać'], tone: 'host' }],
       note: 'Wyjątek w programie nie zawsze znaczy brak odpowiedzi.' }] },
   ],
+  '04': [
+    { plik: 'pola', pytania: [1, 2, 3, 4, 10, 14, 19, 22, 28, 38, 39], svg: ['warstwy', {
+      title: 'O czym mówi to pole?',
+      alt: 'Jedne pola wyrażają życzenie klienta, a inne opisują to, co naprawdę wysłano.',
+      rows: [{ name: 'Accept', desc: 'chcę JSON', tag: 'życzenie', tone: 'net' }, { name: 'Accept-Encoding', desc: 'umiem rozpakować gzip', tag: 'życzenie', tone: 'net' }, { name: 'Content-Type', desc: 'to jest JSON, znaki UTF-8', tag: 'fakt', tone: 'ok' }, { name: 'Content-Encoding', desc: 'spakowano gzip', tag: 'fakt', tone: 'ok' }, { name: 'Vary', desc: 'od czego zależy wersja', tag: 'dla pamięci', tone: 'host' }],
+      note: 'Transfer-Encoding dotyczy tylko przesyłania w kawałkach.' }] },
+    { plik: 'droga', pytania: [9, 12, 21, 23, 24, 27, 32, 37], svg: ['przeplyw', {
+      title: 'Gdzie mierzysz rozmiar?',
+      alt: 'Ta sama odpowiedź ma różny rozmiar przed i po rozpakowaniu.',
+      steps: [{ code: 'tekst', lines: ['przed kompresją', '1100 B'], tone: 'ok' }, { code: 'gzip', lines: ['Content-Length:', '42'], tone: 'net' }, { code: 'sieć', lines: ['płyną', '42 B'], tone: 'net' }, { code: 'po rozpakowaniu', lines: ['znowu', '1100 B'], tone: 'ok' }],
+      note: 'Biblioteka mogła już rozpakować dane za ciebie.' }] },
+    { plik: 'wagi', pytania: [5, 6, 7, 8, 25, 26, 36], svg: ['warstwy', {
+      title: 'Jak czytać q?',
+      alt: 'Waga 0 to zakaz, a każda większa to zgoda.',
+      rows: [{ name: 'brak q', desc: 'to samo co 1', tag: 'pełna zgoda', tone: 'ok' }, { name: 'q=0.5', desc: 'może być, wolę coś innego', tag: 'drugi wybór', tone: 'net' }, { name: 'q=0', desc: 'tego nie przyjmę', tag: 'zakaz', tone: 'no' }, { name: 'q=1.2', desc: 'poza zakresem od 0 do 1', tag: 'błąd', tone: 'host' }],
+      note: 'Kolejność na liście nie decyduje. Remis rozstrzyga serwer.' }] },
+    { plik: 'neg1', pytania: [41, 42], svg: ['warstwy', {
+      title: 'Negocjacja 1: co wybierze serwer?',
+      alt: 'JSON ma wagę 1, a tekst 0,5.',
+      rows: [{ name: 'JSON, q = 1', desc: 'wyższa waga', tag: 'wybrany', tone: 'ok' }, { name: 'tekst, q = 0,5', desc: 'dozwolony, niższa waga', tag: 'w odwodzie', tone: 'brak' }],
+      note: 'Dozwolonych typów: 2.' }] },
+    { plik: 'neg2', pytania: [43, 44], svg: ['warstwy', {
+      title: 'Negocjacja 2: co wybierze serwer?',
+      alt: 'JSON ma wagę 0,4, a tekst 0,8.',
+      rows: [{ name: 'JSON, q = 0,4', desc: 'dozwolony, niższa waga', tag: 'w odwodzie', tone: 'brak' }, { name: 'tekst, q = 0,8', desc: 'wyższa waga', tag: 'wybrany', tone: 'ok' }],
+      note: 'Dozwolonych typów: 2.' }] },
+    { plik: 'neg3', pytania: [45, 46], svg: ['warstwy', {
+      title: 'Negocjacja 3: co wybierze serwer?',
+      alt: 'JSON ma wagę 0, a tekst 1.',
+      rows: [{ name: 'JSON, q = 0', desc: 'zakaz', tag: 'nie', tone: 'no' }, { name: 'tekst, q = 1', desc: 'jedyny dozwolony', tag: 'wybrany', tone: 'ok' }],
+      note: 'Dozwolonych typów: 1.' }] },
+    { plik: 'neg4', pytania: [47, 48], svg: ['warstwy', {
+      title: 'Negocjacja 4: co wybierze serwer?',
+      alt: 'JSON ma wagę 1, a tekst 0.',
+      rows: [{ name: 'JSON, q = 1', desc: 'jedyny dozwolony', tag: 'wybrany', tone: 'ok' }, { name: 'tekst, q = 0', desc: 'zakaz', tag: 'nie', tone: 'no' }],
+      note: 'Dozwolonych typów: 1.' }] },
+    { plik: 'neg5', pytania: [49, 50], svg: ['warstwy', {
+      title: 'Negocjacja 5: co wybierze serwer?',
+      alt: 'JSON ma wagę 0,7, a tekst 0,7.',
+      rows: [{ name: 'JSON, q = 0,7', desc: 'remis, JSON wygrywa', tag: 'wybrany', tone: 'ok' }, { name: 'tekst, q = 0,7', desc: 'remis, JSON wygrywa', tag: 'w odwodzie', tone: 'brak' }],
+      note: 'Dozwolonych typów: 2.' }] },
+    { plik: 'neg6', pytania: [51, 52], svg: ['warstwy', {
+      title: 'Negocjacja 6: co wybierze serwer?',
+      alt: 'JSON ma wagę 0, a tekst 0.',
+      rows: [{ name: 'JSON, q = 0', desc: 'zakaz', tag: 'nie', tone: 'no' }, { name: 'tekst, q = 0', desc: 'zakaz', tag: 'nie', tone: 'no' }],
+      note: 'Dozwolonych typów: 0. Typowa odpowiedź: 406.' }] },
+    { plik: 'neg7', pytania: [53, 54], svg: ['warstwy', {
+      title: 'Negocjacja 7: co wybierze serwer?',
+      alt: 'JSON ma wagę 0,2, a tekst 0,9.',
+      rows: [{ name: 'JSON, q = 0,2', desc: 'dozwolony, niższa waga', tag: 'w odwodzie', tone: 'brak' }, { name: 'tekst, q = 0,9', desc: 'wyższa waga', tag: 'wybrany', tone: 'ok' }],
+      note: 'Dozwolonych typów: 2.' }] },
+    { plik: 'neg8', pytania: [55, 56], svg: ['warstwy', {
+      title: 'Negocjacja 8: co wybierze serwer?',
+      alt: 'JSON ma wagę 0,9, a tekst 0,2.',
+      rows: [{ name: 'JSON, q = 0,9', desc: 'wyższa waga', tag: 'wybrany', tone: 'ok' }, { name: 'tekst, q = 0,2', desc: 'dozwolony, niższa waga', tag: 'w odwodzie', tone: 'brak' }],
+      note: 'Dozwolonych typów: 2.' }] },
+    { plik: 'neg9', pytania: [57, 58], svg: ['warstwy', {
+      title: 'Negocjacja 9: co wybierze serwer?',
+      alt: 'JSON ma wagę 0,1, a tekst 0.',
+      rows: [{ name: 'JSON, q = 0,1', desc: 'jedyny dozwolony', tag: 'wybrany', tone: 'ok' }, { name: 'tekst, q = 0', desc: 'zakaz', tag: 'nie', tone: 'no' }],
+      note: 'Dozwolonych typów: 1.' }] },
+    { plik: 'neg10', pytania: [59, 60], svg: ['warstwy', {
+      title: 'Negocjacja 10: co wybierze serwer?',
+      alt: 'JSON ma wagę 0, a tekst 0,1.',
+      rows: [{ name: 'JSON, q = 0', desc: 'zakaz', tag: 'nie', tone: 'no' }, { name: 'tekst, q = 0,1', desc: 'jedyny dozwolony', tag: 'wybrany', tone: 'ok' }],
+      note: 'Dozwolonych typów: 1.' }] },
+    { plik: 'rozm1', pytania: [61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Rozmiar 1: co jest czym?',
+      alt: 'Przed kompresją 1100 B, po kompresji 42 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '1100 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '42 B', tone: 'net' }, { name: 'ubyło', desc: '1100 − 42', tag: '1058 B', tone: 'ok' }],
+      note: 'Redukcja: 1 − 42 / 1100 = 96,18%.' }] },
+    { plik: 'rozm2', pytania: [65, 66, 67, 68], svg: ['warstwy', {
+      title: 'Rozmiar 2: co jest czym?',
+      alt: 'Przed kompresją 1000 B, po kompresji 500 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '1000 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '500 B', tone: 'net' }, { name: 'ubyło', desc: '1000 − 500', tag: '500 B', tone: 'ok' }],
+      note: 'Redukcja: 1 − 500 / 1000 = 50%.' }] },
+    { plik: 'rozm3', pytania: [69, 70, 71, 72], svg: ['warstwy', {
+      title: 'Rozmiar 3: co jest czym?',
+      alt: 'Przed kompresją 2000 B, po kompresji 300 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '2000 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '300 B', tone: 'net' }, { name: 'ubyło', desc: '2000 − 300', tag: '1700 B', tone: 'ok' }],
+      note: 'Redukcja: 1 − 300 / 2000 = 85%.' }] },
+    { plik: 'rozm4', pytania: [73, 74, 75, 76], svg: ['warstwy', {
+      title: 'Rozmiar 4: co jest czym?',
+      alt: 'Przed kompresją 100 B, po kompresji 120 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '100 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '120 B', tone: 'net' }, { name: 'przybyło', desc: '100 − 120', tag: '−20 B', tone: 'no' }],
+      note: 'Redukcja: 1 − 120 / 100 = −20% (dane urosły).' }] },
+    { plik: 'rozm5', pytania: [77, 78, 79, 80], svg: ['warstwy', {
+      title: 'Rozmiar 5: co jest czym?',
+      alt: 'Przed kompresją 64 B, po kompresji 80 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '64 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '80 B', tone: 'net' }, { name: 'przybyło', desc: '64 − 80', tag: '−16 B', tone: 'no' }],
+      note: 'Redukcja: 1 − 80 / 64 = −25% (dane urosły).' }] },
+    { plik: 'rozm6', pytania: [81, 82, 83, 84], svg: ['warstwy', {
+      title: 'Rozmiar 6: co jest czym?',
+      alt: 'Przed kompresją 4096 B, po kompresji 1024 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '4096 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '1024 B', tone: 'net' }, { name: 'ubyło', desc: '4096 − 1024', tag: '3072 B', tone: 'ok' }],
+      note: 'Redukcja: 1 − 1024 / 4096 = 75%.' }] },
+    { plik: 'rozm7', pytania: [85, 86, 87, 88], svg: ['warstwy', {
+      title: 'Rozmiar 7: co jest czym?',
+      alt: 'Przed kompresją 8000 B, po kompresji 1000 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '8000 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '1000 B', tone: 'net' }, { name: 'ubyło', desc: '8000 − 1000', tag: '7000 B', tone: 'ok' }],
+      note: 'Redukcja: 1 − 1000 / 8000 = 87,5%.' }] },
+    { plik: 'rozm8', pytania: [89, 90, 91, 92], svg: ['warstwy', {
+      title: 'Rozmiar 8: co jest czym?',
+      alt: 'Przed kompresją 1500 B, po kompresji 600 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '1500 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '600 B', tone: 'net' }, { name: 'ubyło', desc: '1500 − 600', tag: '900 B', tone: 'ok' }],
+      note: 'Redukcja: 1 − 600 / 1500 = 60%.' }] },
+    { plik: 'rozm9', pytania: [93, 94, 95, 96], svg: ['warstwy', {
+      title: 'Rozmiar 9: co jest czym?',
+      alt: 'Przed kompresją 500 B, po kompresji 100 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '500 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '100 B', tone: 'net' }, { name: 'ubyło', desc: '500 − 100', tag: '400 B', tone: 'ok' }],
+      note: 'Redukcja: 1 − 100 / 500 = 80%.' }] },
+    { plik: 'rozm10', pytania: [97, 98, 99, 100], svg: ['warstwy', {
+      title: 'Rozmiar 10: co jest czym?',
+      alt: 'Przed kompresją 12000 B, po kompresji 9000 B.',
+      rows: [{ name: 'przed', desc: 'tyle wróci po rozpakowaniu', tag: '12000 B', tone: 'ok' }, { name: 'w sieci', desc: 'to wpisz w Content-Length', tag: '9000 B', tone: 'net' }, { name: 'ubyło', desc: '12000 − 9000', tag: '3000 B', tone: 'ok' }],
+      note: 'Redukcja: 1 − 9000 / 12000 = 25%.' }] },
+    { plik: 'kody', pytania: [17, 18, 20], svg: ['warstwy', {
+      title: '406 czy 415?',
+      alt: 'Rozstrzyga, której wiadomości dotyczy problem.',
+      rows: [{ name: '415', desc: 'nie rozumiem tego, co przysłałeś', tag: 'Content-Type', tone: 'host' }, { name: '406', desc: 'nie mam tego, co chcesz', tag: 'Accept', tone: 'net' }, { name: '200, zła treść', desc: 'typ JSON, a w środku HTML', tag: 'sprawdź treść', tone: 'no' }],
+      note: 'Nagłówek jest tylko deklaracją.' }] },
+    { plik: 'vary', pytania: [15, 16, 35, 40], svg: ['przeplyw', {
+      title: 'Czemu pamięć oddała zły format?',
+      alt: 'Bez Vary pośrednik uważa wszystkie wersje adresu za jedną.',
+      steps: [{ code: 'klient A', lines: ['/report', 'chce JSON'], tone: 'net' }, { code: 'pamięć', lines: ['zapisuje JSON', 'bez Vary'], tone: 'host' }, { code: 'klient B', lines: ['/report', 'chce tekst'], tone: 'net' }, { code: 'błąd', lines: ['dostaje', 'JSON'], tone: 'no' }],
+      note: 'Pomaga Vary: Accept. O prywatności decyduje Cache-Control.' }] },
+    { plik: 'koszt', pytania: [11, 13, 29, 30, 31, 33, 34], svg: ['warstwy', {
+      title: 'Czy kompresja się opłaca?',
+      alt: 'Zysk zależy od danych, a rozpakowanie potrzebuje limitu.',
+      rows: [{ name: 'długi tekst, JSON', desc: 'dużo powtórzeń', tag: 'tak', tone: 'ok' }, { name: 'kilkadziesiąt bajtów', desc: 'dodatek większy od zysku', tag: 'nie', tone: 'brak' }, { name: 'zdjęcie JPEG', desc: 'już skompresowane', tag: 'nie', tone: 'brak' }, { name: 'paczka od obcego', desc: '1 MB może dać 1 GB', tag: 'ustaw limit', tone: 'no' }],
+      note: 'Kompresja nie szyfruje, a rozmiar może zdradzić sekret.' }] },
+  ],
 };

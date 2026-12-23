@@ -115,11 +115,13 @@ const sizes=[[1100,42],[1000,500],[2000,300],[100,120],[64,80],[4096,1024],[8000
 sizes.forEach(([raw,encoded],i)=>{
  const delta=raw-encoded, percent=Math.round((1-encoded/raw)*10000)/100;
  const context='Kontrolowane dane liczbowe, nie pomiar konkretnej biblioteki.\nPrzed kodowaniem '+raw+' B. Zakodowane body '+encoded+' B. Brak chunked.';
- const numeric=(suffix,value,why)=>add('Rozmiar '+(i+1)+' — '+suffix,value,[value+1,value+5,value+10],why,context);
- numeric('jaką wartość Content-Length wybrać?',encoded,'Liczy się przesyłane zakodowane body.');
- numeric('ile bajtów oszczędzono?',delta,'raw − encoded. Wynik ujemny oznacza wzrost.');
- numeric('ile bajtów powinien odtworzyć poprawny dekoder?',raw,'Round-trip powinien odtworzyć dokładne wejście.');
- numeric('jaka redukcja procentowa po zaokrągleniu do dwóch miejsc?',percent,'(1 − encoded/raw) × 100. Ujemny wynik oznacza zwiększenie.');
+ // Bledne odpowiedzi to wyniki typowych pomylek, np. rozmiar przed kompresja.
+ const numeric=(suffix,value,pomylki,why)=>add('Rozmiar '+(i+1)+' — '+suffix,value,[...new Set(pomylki)].filter(x=>x!==value).slice(0,3),why,context);
+ const zostalo=Math.round(encoded/raw*10000)/100;
+ numeric('jaką wartość Content-Length wybrać?',encoded,[raw,Math.abs(delta),raw+encoded,encoded+20],'Liczy się przesyłane zakodowane body.');
+ numeric('ile bajtów oszczędzono?',delta,[encoded,-delta,raw+encoded,raw],'raw − encoded. Wynik ujemny oznacza wzrost.');
+ numeric('ile bajtów powinien odtworzyć poprawny dekoder?',raw,[encoded,Math.abs(delta),raw+encoded,raw+20],'Round-trip powinien odtworzyć dokładne wejście.');
+ numeric('jaka redukcja procentowa po zaokrągleniu do dwóch miejsc?',percent,[zostalo,-percent,Math.round(percent/2),percent+10],'(1 − encoded/raw) × 100. Ujemny wynik oznacza zwiększenie.');
  ex('Rozmiar '+(i+1)+' — oblicz długość w polu, różnicę i redukcję.\n'+context,'Rozróżnij raw i encoded.','Content-Length '+encoded+'. Oszczędność '+delta+' B. Redukcja '+percent+'%.');
 });
 [
