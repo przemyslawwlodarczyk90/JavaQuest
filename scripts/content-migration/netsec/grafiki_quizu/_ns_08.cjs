@@ -509,4 +509,111 @@ module.exports = {
       rows: [{ name: '1', desc: 'przy GPS lub atomowym', tag: 'blisko', tone: 'ok' }, { name: '2', desc: 'pyta serwer 1', tag: 'krok dalej', tone: 'ok' }, { name: '16', desc: 'nie ma pewnego czasu', tag: 'nie używaj', tone: 'no' }],
       note: 'To odległość, a nie ocena jakości.' }] },
   ],
+  '06': [
+    { plik: 'drut', pytania: [1, 2, 3, 65, 85, 86, 100], svg: ['warstwy', {
+      title: 'Co widać w podsłuchu LDAP?',
+      alt: 'Te same operacje, dwa nagrania.',
+      rows: [{ name: 'ldap://', desc: 'login, hasło, pytania, wyniki', tag: '1851 B', tone: 'no' }, { name: 'ldaps://', desc: 'tylko szyfr', tag: '13121 B', tone: 'ok' }],
+      note: 'Większy ruch to ustalanie szyfru.' }] },
+    { plik: 'filtr', pytania: [4, 5, 6, 66, 67, 69, 79, 81, 82, 99], svg: ['warstwy', {
+      title: 'Co znaczy gwiazdka?',
+      alt: 'Pole „nazwisko” w wyszukiwarce.',
+      rows: [{ name: 'sklejone *', desc: 'każdy, kto ma uid', tag: '4 osoby', tone: 'no' }, { name: 'sklejone e*', desc: 'uid na „e”', tag: 'ewa', tone: 'no' }, { name: '{0} i *', desc: 'szuka gwiazdki, \\2a', tag: 'nikt', tone: 'ok' }],
+      note: 'To samo, co PreparedStatement w SQL.' }] },
+    { plik: 'puste', pytania: [7, 8, 9, 68, 83, 84], svg: ['przeplyw', {
+      title: 'Jak wejść bez hasła?',
+      alt: 'Aplikacja pyta serwer LDAP.',
+      steps: [{ code: 'formularz', lines: ['login: ola', 'hasło: puste'], tone: 'net' }, { code: 'serwer', lines: ['„wejście', 'anonimowe, OK”'], tone: 'host' }, { code: 'aplikacja', lines: ['„OK, więc', 'dobre hasło”'], tone: 'no' }, { code: 'naprawa', lines: ['puste odrzuć', 'przed pytaniem'], tone: 'ok' }],
+      note: 'Złe hasło działa jak trzeba, puste nie.' }] },
+    { plik: 'konto', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Co da znalezione hasło svc-app?',
+      alt: 'Leżało w repozytorium.',
+      rows: [{ name: 'konto z zapisem', desc: 'zmieni grupy i ludzi', tag: 'cała domena', tone: 'no' }, { name: 'konto do odczytu', desc: 'przeczyta część katalogu', tag: 'mniej', tone: 'host' }, { name: 'po zmianie hasła', desc: 'nie wejdzie', tag: 'nic', tone: 'ok' }],
+      note: 'Z historii git hasło nie znika.' }] },
+    { plik: 'mapa', pytania: [13, 14, 15, 16, 17, 18], svg: ['warstwy', {
+      title: 'Kto czyta katalog?',
+      alt: 'Lista ludzi i grup to mapa dla atakującego.',
+      rows: [{ name: 'bez logowania', desc: 'każdy w sieci', tag: 'wyłącz', tone: 'no' }, { name: 'tysiące pytań', desc: 'narzędzie zbiera mapę', tag: 'alarm', tone: 'no' }, { name: 'kilka pytań', desc: 'zwykła praca', tag: 'dobrze', tone: 'ok' }],
+      note: 'Szyfr nie pomoże, gdy ktoś jest zalogowany.' }] },
+    { plik: 'log4', pytania: [19, 20, 21, 95, 96], svg: ['przeplyw', {
+      title: 'Log4Shell krok po kroku',
+      alt: 'Zatrzymaj go w dwóch miejscach.',
+      steps: [{ code: 'żądanie', lines: ['${jndi:', 'ldap://…}'], tone: 'no' }, { code: 'stary Log4j', lines: ['wykonuje', 'ten tekst'], tone: 'no' }, { code: 'sieć', lines: ['wyjście', 'zablokowane'], tone: 'ok' }, { code: 'nowy Log4j', lines: ['tylko zapisuje', 'tekst'], tone: 'ok' }],
+      note: 'Sam wpis w logu to dopiero próba.' }] },
+    { plik: 'smb', pytania: [22, 23, 24, 55, 56, 57, 71, 72, 78, 80, 87, 97, 98], svg: ['warstwy', {
+      title: 'Która wersja SMB?',
+      alt: 'Obie strony biorą najwyższą wspólną.',
+      rows: [{ name: 'SMBv1', desc: 'WannaCry, stary jcifs', tag: 'wyłącz', tone: 'no' }, { name: 'SMB 2.0.2', desc: 'bez szyfrowania', tag: 'zgodność', tone: 'host' }, { name: 'SMB 3.1.1', desc: 'podpis i AES-256-GCM', tag: 'używaj', tone: 'ok' }],
+      note: 'Jedna drukarka nie może decydować.' }] },
+    { plik: 'port445', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Kto widzi port 445?',
+      alt: 'Serwer plików firmy.',
+      rows: [{ name: 'cały Internet', desc: 'boty próbują bez przerwy', tag: 'źle', tone: 'no' }, { name: 'VPN', desc: 'tylko pracownicy', tag: 'dobrze', tone: 'ok' }, { name: 'biuro', desc: 'swoje działy', tag: 'dobrze', tone: 'ok' }],
+      note: 'Luka w SMB działa przed hasłem.' }] },
+    { plik: 'relay', pytania: [28, 29, 30, 73, 88], svg: ['przeplyw', {
+      title: 'Cudze logowanie przekazane dalej',
+      alt: 'NTLM relay.',
+      steps: [{ code: 'ofiara', lines: ['loguje się', 'do złego'], tone: 'net' }, { code: 'atakujący', lines: ['przekazuje', 'dalej'], tone: 'no' }, { code: 'bez podpisu', lines: ['serwer', 'wpuszcza'], tone: 'no' }, { code: 'z podpisem', lines: ['serwer', 'odmawia'], tone: 'ok' }],
+      note: 'Atakujący nie musi znać hasła.' }] },
+    { plik: 'ransom', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Co zaszyfruje wirus?',
+      alt: 'Działa z prawami użytkownika.',
+      rows: [{ name: 'zapis wszędzie', desc: 'wszystkie udziały', tag: 'całość', tone: 'no' }, { name: 'zapis u siebie', desc: 'jeden katalog', tag: 'część', tone: 'host' }, { name: 'kopia niezmienialna', desc: 'nie da się nadpisać', tag: 'wrócisz', tone: 'ok' }],
+      note: 'Kopia na mapowanym dysku też przepadnie.' }] },
+    { plik: 'squash', pytania: [34, 35, 36, 75, 76, 89, 90], svg: ['warstwy', {
+      title: '„Jestem użytkownikiem numer…”',
+      alt: 'NFS z AUTH_SYS wierzy klientowi.',
+      rows: [{ name: '0, no_root_squash', desc: 'root na serwerze', tag: 'wszystko', tone: 'no' }, { name: '0, root_squash', desc: '65534, czyli nikt', tag: 'prawie nic', tone: 'ok' }, { name: '1001', desc: 'ten użytkownik', tag: 'jego pliki', tone: 'no' }, { name: 'Kerberos', desc: 'trzeba mieć bilet', tag: 'sprawdzone', tone: 'ok' }],
+      note: 'root_squash zmienia tylko numer 0.' }] },
+    { plik: 'krb5', pytania: [37, 38, 39, 77], svg: ['warstwy', {
+      title: 'Co chroni NFS w drodze?',
+      alt: 'Opcja sec w pliku exports.',
+      rows: [{ name: 'sys', desc: 'nic', tag: 'jawne', tone: 'no' }, { name: 'krb5', desc: 'wiadomo, kto pyta', tag: 'jawne', tone: 'host' }, { name: 'krb5i', desc: 'i nikt nie zmieni', tag: 'jawne', tone: 'host' }, { name: 'krb5p', desc: 'i nikt nie przeczyta', tag: 'szyfr', tone: 'ok' }],
+      note: 'Tunel VPN też ukryje dane.' }] },
+    { plik: 'uid', pytania: [40, 41, 42, 93, 94], svg: ['warstwy', {
+      title: 'Dlaczego pod nie może pisać?',
+      alt: 'Katalog należy do numeru 2001.',
+      rows: [{ name: 'runAsUser 1000', desc: '1000 to nie 2001', tag: 'odmowa', tone: 'no' }, { name: 'runAsUser 2001', desc: 'numery zgodne', tag: 'zapis', tone: 'ok' }, { name: 'chmod 777', desc: 'zapis ma każdy', tag: 'niebezpieczne', tone: 'no' }],
+      note: 'NFS patrzy na numery, nie na nazwy.' }] },
+    { plik: 'starttls', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'StartTLS, który znika',
+      alt: 'Ten sam trik, co w poczcie.',
+      steps: [{ code: 'klient', lines: ['prosi', 'o StartTLS'], tone: 'net' }, { code: 'pośrednik', lines: ['odpowiada', '„nie umiem”'], tone: 'no' }, { code: '„jeśli się da”', lines: ['hasło', 'jawnie'], tone: 'no' }, { code: 'wymagany', lines: ['przerywa', 'połączenie'], tone: 'ok' }],
+      note: 'LDAPS nie ma jawnego początku.' }] },
+    { plik: 'trust', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Z kim rozmawia klient LDAPS?',
+      alt: 'Szyfr działa w obu wierszach.',
+      rows: [{ name: 'ufam wszystkim', desc: 'także pośrednikowi', tag: 'hasła wyciekną', tone: 'no' }, { name: 'truststore z CA', desc: 'tylko katalogowi firmy', tag: 'dobrze', tone: 'ok' }],
+      note: 'Udany test połączenia niczego nie dowodzi.' }] },
+    { plik: 'limit', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Ile wpisów wróci?',
+      alt: 'W katalogu jest 80 000 osób.',
+      rows: [{ name: 'bez limitu', desc: 'wszystkie naraz', tag: 'brak pamięci', tone: 'no' }, { name: 'setCountLimit(100)', desc: 'pierwsze 100', tag: 'działa', tone: 'ok' }, { name: 'Paged Results', desc: 'po kawałku', tag: 'działa', tone: 'ok' }],
+      note: 'Domyślne 0 znaczy bez limitu.' }] },
+    { plik: 'byli', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Ktoś odszedł z firmy',
+      alt: 'Konto w katalogu wyłączono rano.',
+      rows: [{ name: 'kopia w aplikacji', desc: 'nie wie o tym', tag: 'wejdzie', tone: 'no' }, { name: 'bind przy logowaniu', desc: 'katalog odmawia', tag: 'nie wejdzie', tone: 'ok' }, { name: 'OIDC', desc: 'strona firmy odmawia', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Zakończ też trwające sesje.' }] },
+    { plik: 'sign', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Co mówi zdarzenie na kontrolerze?',
+      alt: 'Klienci bez podpisu LDAP.',
+      rows: [{ name: '2887', desc: 'ile takich logowań', tag: 'liczba', tone: 'net' }, { name: '2889', desc: 'który komputer i konto', tag: 'kto', tone: 'ok' }, { name: 'potem', desc: 'LDAPS lub podpis', tag: 'wymagaj', tone: 'ok' }],
+      note: 'Najpierw lista, dopiero potem blokada.' }] },
+    { plik: 'porty', pytania: [61, 62, 70, 74], svg: ['warstwy', {
+      title: 'Który port do czego?',
+      alt: 'Cztery numery z lekcji.',
+      rows: [{ name: '389', desc: 'LDAP, także StartTLS', tag: 'katalog', tone: 'net' }, { name: '636', desc: 'LDAPS', tag: 'katalog, szyfr', tone: 'ok' }, { name: '445', desc: 'SMB', tag: 'pliki Windows', tone: 'net' }, { name: '2049', desc: 'NFS', tag: 'pliki Linux', tone: 'net' }],
+      note: '139 i 111 to starsze dodatki.' }] },
+    { plik: 'dn', pytania: [63, 64], svg: ['przeplyw', {
+      title: 'Jak czytać DN?',
+      alt: 'uid=ola,ou=people,dc=atlas,dc=test',
+      steps: [{ code: 'uid=ola', lines: ['ta', 'osoba'], tone: 'ok' }, { code: 'ou=people', lines: ['dział', 'w drzewie'], tone: 'net' }, { code: 'dc=atlas', lines: ['firma', 'atlas'], tone: 'net' }, { code: 'dc=test', lines: ['szczyt', 'drzewa'], tone: 'net' }],
+      note: 'Od osoby w górę, jak adres na kopercie.' }] },
+    { plik: 'oidc', pytania: [91, 92], svg: ['warstwy', {
+      title: 'Kto widzi hasło pracownika?',
+      alt: 'Dwa sposoby logowania firmowego.',
+      rows: [{ name: 'LDAP bind', desc: 'każda aplikacja', tag: 'bez MFA', tone: 'host' }, { name: 'OIDC', desc: 'tylko strona firmy', tag: 'MFA i SSO', tone: 'ok' }],
+      note: 'W OIDC aplikacja dostaje token.' }] },
+  ],
 };
