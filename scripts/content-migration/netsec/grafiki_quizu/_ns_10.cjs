@@ -1031,4 +1031,86 @@ module.exports = {
       rows: [{ name: '1. zmienne', desc: 'środowiskowe', tag: 'najpierw', tone: 'host' }, { name: '2. profil', desc: 'plik', tag: 'potem', tone: 'host' }, { name: '3. rola zadania', desc: 'ECS, EKS', tag: 'potem', tone: 'ok' }, { name: '4. IMDS', desc: '169.254.169.254', tag: 'na końcu', tone: 'net' }],
       note: 'Stara zmienna zasłoni dobrą rolę.' }] },
   ],
+  '12': [
+    { plik: 'etapy', pytania: [58, 59, 71, 72, 80, 91], svg: ['warstwy', {
+      title: 'Cztery naprawy, cztery przyczyny',
+      alt: 'Co działa po każdej naprawie.',
+      rows: [{ name: 'stan zastany', desc: 'działa tylko ALB', tag: 'baza −, świat −', tone: 'no' }, { name: '1. trasa do NAT', desc: 'bez zmiany objawu', tag: 'baza −, świat −', tone: 'host' }, { name: '2. NAT publiczny', desc: 'wraca Internet', tag: 'baza −, świat +', tone: 'net' }, { name: '3. SG bazy', desc: 'bez zmiany objawu', tag: 'baza −, świat +', tone: 'host' }, { name: '4. NACL bazy', desc: 'wraca baza', tag: 'baza +, świat +', tone: 'ok' }],
+      note: 'Dwie naprawy nic nie zmieniły, a były potrzebne.' }] },
+    { plik: 'igw', pytania: [1, 2, 3, 62, 66, 78, 83, 84], svg: ['warstwy', {
+      title: 'Którędy z podsieci prywatnej?',
+      alt: '0.0.0.0/0 w tablicy aplikacji.',
+      rows: [{ name: 'do IGW', desc: 'brak publicznego IP', tag: 'przepada', tone: 'no' }, { name: 'do NAT z EIP', desc: 'NAT użycza adresu', tag: 'działa', tone: 'ok' }, { name: 'IGW i EIP instancji', desc: 'aplikacja widoczna', tag: 'obejście', tone: 'host' }],
+      note: 'Świat widzi EIP NAT.' }] },
+    { plik: 'petla', pytania: [4, 5, 6, 63, 64, 65, 85, 86], svg: ['przeplyw', {
+      title: 'NAT w złej podsieci',
+      alt: 'Po pierwszej poprawce.',
+      steps: [{ code: 'EC2', lines: ['wysyła', 'do NAT'], tone: 'net' }, { code: 'NAT', lines: ['stoi w podsieci', 'aplikacji'], tone: 'host' }, { code: 'tablica app', lines: ['0.0.0.0/0', 'do NAT'], tone: 'no' }, { code: 'znów NAT', lines: ['ruch wraca', 'do siebie'], tone: 'no' }],
+      note: 'Stan „available” o tym nie powie.' }] },
+    { plik: 'baza', pytania: [7, 8, 9, 10, 11, 12, 16, 17, 18, 67, 68, 69, 87, 88, 89, 90, 95, 96], svg: ['warstwy', {
+      title: 'Ten sam timeout, inny dowód',
+      alt: 'Flow Logs karty bazy.',
+      rows: [{ name: 'przed poprawką SG', desc: 'wejście REJECT', tag: 'winna SG', tone: 'no' }, { name: 'po poprawce SG', desc: 'wejście ACCEPT, wyjście REJECT', tag: 'winna NACL', tone: 'host' }, { name: 'po poprawce NACL', desc: 'ACCEPT i ACCEPT', tag: 'działa', tone: 'ok' }],
+      note: 'Zmieniony dowód to krok naprzód.' }] },
+    { plik: 'port', pytania: [46, 47, 48, 77, 79], svg: ['przeplyw', {
+      title: 'Na jaki port wraca odpowiedź?',
+      alt: 'Port klienta 40000.',
+      steps: [{ code: 'EC2', lines: ['z portu 40000', 'na 5432'], tone: 'net' }, { code: 'baza', lines: ['z portu 5432', 'na 40000'], tone: 'ok' }, { code: 'NACL', lines: ['wypuszcza tylko', 'na 5432'], tone: 'no' }, { code: 'odpowiedź', lines: ['nie pasuje', 'odrzucona'], tone: 'no' }],
+      note: 'Na wyjściu otwórz 1024–65535.' }] },
+    { plik: 'czas', pytania: [13, 14, 15, 75, 97], svg: ['warstwy', {
+      title: 'Ile czeka użytkownik?',
+      alt: 'Sieć milczy.',
+      rows: [{ name: 'connectionTimeout 30 s', desc: 'domyślnie', tag: '30 s', tone: 'no' }, { name: 'connectionTimeout 3 s', desc: 'szybki błąd', tag: '3 s', tone: 'ok' }, { name: 'większa pula', desc: 'więcej czekających', tag: '30 s', tone: 'host' }],
+      note: 'Krótki limit nie naprawia sieci.' }] },
+    { plik: 'drift', pytania: [19, 20, 21, 74], svg: ['przeplyw', {
+      title: 'Dlaczego błąd wrócił?',
+      alt: 'Naprawa tylko w konsoli.',
+      steps: [{ code: 'konsola', lines: ['reguła', 'poprawiona'], tone: 'ok' }, { code: 'kod', lines: ['nadal', 'z błędem'], tone: 'host' }, { code: 'apply', lines: ['robi tak,', 'jak w kodzie'], tone: 'net' }, { code: 'sieć', lines: ['znów', 'z błędem'], tone: 'no' }],
+      note: 'terraform plan pokaże to wcześniej.' }] },
+    { plik: 'otwarte', pytania: [22, 23, 24, 28, 29, 30, 76], svg: ['warstwy', {
+      title: 'Działa. Ale jakim kosztem?',
+      alt: 'Naprawy po omacku.',
+      rows: [{ name: '0.0.0.0/0 do bazy', desc: 'łączy się każdy', tag: 'dziura', tone: 'no' }, { name: 'EIP na instancji', desc: 'ominięty ALB', tag: 'dziura', tone: 'no' }, { name: '5432 od sg-app', desc: 'tylko aplikacja', tag: 'dobrze', tone: 'ok' }],
+      note: 'Działa to nie to samo co naprawione.' }] },
+    { plik: 'izolacja', pytania: [25, 26, 27, 70, 93, 94], svg: ['warstwy', {
+      title: 'Kiedy „brak drogi” to sukces?',
+      alt: 'Testy po wdrożeniu.',
+      rows: [{ name: 'ALB do aplikacji', desc: 'ma być', tag: 'droga jest', tone: 'ok' }, { name: 'aplikacja do bazy', desc: 'ma być', tag: 'droga jest', tone: 'ok' }, { name: 'baza do Internetu', desc: 'ma nie być', tag: 'brak drogi', tone: 'host' }, { name: 'Internet do aplikacji', desc: 'z pominięciem ALB', tag: 'brak drogi', tone: 'host' }],
+      note: 'Dwa ostatnie mają się nie udać.' }] },
+    { plik: 'testy', pytania: [34, 35, 36, 37, 38, 39, 73, 92, 98], svg: ['warstwy', {
+      title: 'Który test to złapie?',
+      alt: 'Zepsuta droga do bazy.',
+      rows: [{ name: '/health przez ALB', desc: 'aplikacja żyje', tag: 'zielony', tone: 'no' }, { name: 'Reachability Analyzer', desc: 'ustawienia sieci', tag: 'czerwony', tone: 'ok' }, { name: 'readiness z bazą', desc: 'prawdziwe połączenie', tag: 'czerwony', tone: 'ok' }],
+      note: 'Readiness z bazą stosuj z rozwagą.' }] },
+    { plik: 'strefy', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Działa w AZ-a, w AZ-b nie',
+      alt: 'Tablice obu stref.',
+      rows: [{ name: 'AZ-a', desc: '0.0.0.0/0 do swojego NAT', tag: 'działa', tone: 'ok' }, { name: 'AZ-b', desc: 'trasy brak lub zła', tag: 'cisza', tone: 'no' }, { name: 'po zmianie', desc: 'każda strefa ma swój NAT', tag: 'działają obie', tone: 'ok' }],
+      note: 'Porównaj tablice obok siebie.' }] },
+    { plik: 'macierz', pytania: [61, 81, 82], svg: ['warstwy', {
+      title: 'Co mówi działający ALB?',
+      alt: 'ALB OK, baza i Internet nie.',
+      rows: [{ name: 'IGW, ALB, aplikacja', desc: 'leżą na dobrej drodze', tag: 'wykluczone', tone: 'ok' }, { name: 'droga do bazy', desc: 'SG, NACL', tag: 'sprawdź', tone: 'no' }, { name: 'droga do Internetu', desc: 'trasa, NAT', tag: 'sprawdź', tone: 'no' }],
+      note: 'Dwie drogi badaj osobno.' }] },
+    { plik: 'dns', pytania: [49, 50, 51, 52, 53, 54], svg: ['warstwy', {
+      title: 'Nazwa działa, połączenie nie',
+      alt: 'Sprawdzaj po kolei.',
+      rows: [{ name: 'getent hosts', desc: 'jest adres', tag: 'DNS dobry', tone: 'ok' }, { name: 'nc na 5432', desc: 'cisza', tag: 'zapora lub trasa', tone: 'no' }, { name: 'wyjście aplikacji', desc: 'SG, NACL', tag: 'sprawdź', tone: 'host' }, { name: 'wejście do bazy', desc: 'SG, NACL', tag: 'sprawdź', tone: 'host' }],
+      note: 'Potem to samo dla drogi powrotnej.' }] },
+    { plik: 'slady', pytania: [31, 32, 33, 55, 56, 57], svg: ['warstwy', {
+      title: 'Co zostanie po restarcie?',
+      alt: 'Instancja aplikacji.',
+      rows: [{ name: 'zła reguła i trasa', desc: 'są poza instancją', tag: 'zostają', tone: 'no' }, { name: 'logi na instancji', desc: 'mogą zniknąć', tag: 'zabierz przed', tone: 'host' }, { name: 'Flow Logs', desc: 'zapisane w AWS', tag: 'zostają', tone: 'ok' }],
+      note: 'Flow Logs trzeba włączyć wcześniej.' }] },
+    { plik: 'partner', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Partner odrzuca, sieć działa',
+      alt: 'Lista dozwolonych adresów.',
+      rows: [{ name: 'stary EIP NAT', desc: 'jest na liście', tag: 'już nieużywany', tone: 'host' }, { name: 'nowy EIP NAT', desc: 'nie ma go na liście', tag: 'odmowa', tone: 'no' }, { name: 'po zgłoszeniu', desc: 'jest na liście', tag: 'działa', tone: 'ok' }],
+      note: 'Najlepiej zachowaj EIP przy migracji.' }] },
+    { plik: 'narzedzia', pytania: [99, 100], svg: ['warstwy', {
+      title: 'To samo w AWS',
+      alt: 'Symulator i prawdziwa chmura.',
+      rows: [{ name: 'liczniki reguł', desc: 'VPC Flow Logs', tag: 'co odrzucono', tone: 'ok' }, { name: 'ip route get', desc: 'Reachability Analyzer', tag: 'którędy', tone: 'ok' }, { name: 'tcpdump', desc: 'Traffic Mirroring', tag: 'kopia pakietów', tone: 'net' }],
+      note: 'Na EC2 tcpdump działa zwyczajnie.' }] },
+  ],
 };
