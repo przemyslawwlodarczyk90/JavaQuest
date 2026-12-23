@@ -985,4 +985,126 @@ module.exports = {
       steps: [{ code: 'wersja 1', lines: ['stara', 'kolumna'], tone: 'net' }, { code: 'wersja 2', lines: ['dodana', 'nowa'], tone: 'ok' }, { code: 'wersja 3', lines: ['czyta', 'tylko nową'], tone: 'ok' }, { code: 'wersja 4', lines: ['usuń', 'starą'], tone: 'host' }],
       note: 'Helm cofa aplikację, a bazy nie.' }] },
   ],
+  '09': [
+    { plik: 'sluza', pytania: [1, 2, 3, 61, 62, 77, 89, 90], svg: ['przeplyw', {
+      title: 'Jedna karta, trzy osoby',
+      alt: 'Zwykłe drzwi i śluza.',
+      steps: [{ code: 'karta', lines: ['odbicie', 'jedno'], tone: 'ok' }, { code: 'drzwi', lines: ['weszły', '3 osoby'], tone: 'no' }, { code: 'śluza', lines: ['drzwi 1', 'zamknięte'], tone: 'net' }, { code: 'drzwi 2', lines: ['wchodzi', 'jedna osoba'], tone: 'ok' }],
+      note: 'Drugie drzwi czekają na pierwsze.' }] },
+    { plik: 'odejscie', pytania: [4, 5, 6, 76, 85, 86, 93], svg: ['przeplyw', {
+      title: 'Marek odszedł tydzień temu',
+      alt: 'Co się wyłączyło?',
+      steps: [{ code: 'kadry', lines: ['ostatni', 'dzień'], tone: 'net' }, { code: 'konto', lines: ['wyłączone', 'od razu'], tone: 'ok' }, { code: 'VPN', lines: ['wyłączony', 'od razu'], tone: 'ok' }, { code: 'karta', lines: ['nadal', 'otwiera drzwi'], tone: 'no' }],
+      note: 'Jeden przycisk powinien gasić wszystkie trzy.' }] },
+    { plik: 'podroz', pytania: [7, 8, 9, 78, 87, 88], svg: ['przeplyw', {
+      title: 'Warszawa i Kraków w 30 minut',
+      alt: 'Karta Anny.',
+      steps: [{ code: '11:30', lines: ['Warszawa', 'wyjście'], tone: 'net' }, { code: '12:00', lines: ['Kraków', 'wejście'], tone: 'no' }, { code: '14:00', lines: ['najszybszy', 'możliwy przyjazd'], tone: 'host' }, { code: 'wniosek', lines: ['dwie karty', 'lub dwie osoby'], tone: 'no' }],
+      note: 'Sprawdź oba nagrania i zegary drzwi.' }] },
+    { plik: 'passback', pytania: [10, 11, 12, 64, 83, 84], svg: ['przeplyw', {
+      title: 'Wejście, wejście',
+      alt: 'Karta Oli.',
+      steps: [{ code: '9:00', lines: ['wejście', 'do biura'], tone: 'ok' }, { code: '…', lines: ['wyjścia', 'nie ma'], tone: 'host' }, { code: '9:40', lines: ['wejście', 'do biura'], tone: 'no' }, { code: 'drzwi', lines: ['odmowa', 'i pytanie'], tone: 'ok' }],
+      note: 'Kto był w środku, a kto przyłożył kartę?' }] },
+    { plik: 'jan', pytania: [13, 14, 15, 81, 82], svg: ['warstwy', {
+      title: 'Jan przy serwerowni',
+      alt: 'Gdzie jest błąd?',
+      rows: [{ name: 'lista uprawnień', desc: 'biuro, recepcja', tag: 'bez serwerowni', tone: 'ok' }, { name: 'czytnik', desc: 'powinien odmówić', tag: 'wpuścił', tone: 'no' }, { name: 'dziennik', desc: 'zapisał wejście', tag: 'widać błąd', tone: 'net' }],
+      note: 'Dziennik zauważył, ale nikogo nie zatrzymał.' }] },
+    { plik: 'noc', pytania: [16, 17, 18, 79, 91, 92], svg: ['warstwy', {
+      title: 'Dwie nocne wizyty',
+      alt: 'Kto miał zgłoszenie?',
+      rows: [{ name: 'Piotr, 22:40', desc: 'zgłoszenie jest', tag: 'cisza', tone: 'ok' }, { name: 'Anna, 23:55', desc: 'brak zgłoszenia', tag: 'alarm', tone: 'no' }],
+      note: 'Uprawnienie mieli oboje.' }] },
+    { plik: 'klon', pytania: [19, 20, 21, 67, 94], svg: ['warstwy', {
+      title: 'O co pyta czytnik?',
+      alt: 'I co usłyszy złodziej?',
+      rows: [{ name: 'karta 125 kHz', desc: '„numer 4711”', tag: 'zawsze to samo', tone: 'no' }, { name: 'karta z kluczem', desc: 'odpowiedź na nowe pytanie', tag: 'za każdym inna', tone: 'ok' }, { name: 'i PIN', desc: 'trzeba go znać', tag: 'masz go w głowie', tone: 'ok' }],
+      note: 'Stary czytnik psuje nawet nową kartę.' }] },
+    { plik: 'ewak', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Drzwi na papierosa',
+      alt: 'Co wolno zrobić?',
+      rows: [{ name: 'podpórka', desc: 'wejdzie każdy z ulicy', tag: 'źle', tone: 'no' }, { name: 'kłódka', desc: 'w pożarze nikt nie wyjdzie', tag: 'zabronione', tone: 'no' }, { name: 'alarm i kamera', desc: 'otwiera się, ale głośno', tag: 'dobrze', tone: 'ok' }],
+      note: 'I wskaż inne miejsce dla palących.' }] },
+    { plik: 'nagrania', pytania: [25, 26, 27, 70], svg: ['przeplyw', {
+      title: 'Kiedy znika film?',
+      alt: 'Incydent wykryto po 5 dniach.',
+      steps: [{ code: 'dzień 0', lines: ['włamanie', 'nagrane'], tone: 'net' }, { code: 'dzień 1', lines: ['film', 'skasowany'], tone: 'no' }, { code: 'dzień 5', lines: ['ktoś', 'zauważył'], tone: 'host' }, { code: 'dzień 30', lines: ['tyle wystarczy', 'prawo: 3 mies.'], tone: 'ok' }],
+      note: 'Film musi żyć dłużej niż niewiedza.' }] },
+    { plik: 'pudelko', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Małe pudełko w szafie',
+      alt: 'Skąd się wzięło?',
+      steps: [{ code: 'człowiek', lines: ['wszedł', 'do szafy'], tone: 'no' }, { code: 'pudełko', lines: ['wpięte', 'w port 14'], tone: 'no' }, { code: 'modem', lines: ['łączy się', 'z domem'], tone: 'no' }, { code: '802.1X', lines: ['port pyta:', 'kim jesteś?'], tone: 'ok' }],
+      note: 'Port wyłącz, a pudełko zachowaj.' }] },
+    { plik: 'goscie', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kto jest teraz w budynku?',
+      alt: 'Pytanie strażaka.',
+      rows: [{ name: 'bez rejestru', desc: '„chyba ktoś był”', tag: 'nie wiadomo', tone: 'no' }, { name: 'z rejestrem', desc: '3 gości, sala 2', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Rejestr przydaje się nie tylko ochronie.' }] },
+    { plik: 'laptop', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Laptop zniknął z auta',
+      alt: 'Co zobaczy złodziej?',
+      rows: [{ name: 'bez szyfrowania', desc: 'wyjmie dysk i czyta', tag: 'wyciek danych', tone: 'no' }, { name: 'z szyfrowaniem', desc: 'ciąg losowych bajtów', tag: 'strata sprzętu', tone: 'ok' }, { name: 'zdalne wymazanie', desc: 'gdy wejdzie do sieci', tag: 'może nigdy', tone: 'host' }],
+      note: 'O szyfrowaniu decydujesz przed kradzieżą.' }] },
+    { plik: 'woda', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Woda pod podłogą',
+      alt: 'Trzy linie obrony.',
+      rows: [{ name: 'rury', desc: 'nie nad serwerami', tag: 'nie zaleje', tone: 'ok' }, { name: 'czujnik', desc: 'pierwsze krople', tag: 'zdążysz', tone: 'ok' }, { name: 'kopia', desc: 'w innym budynku', tag: 'odtworzysz', tone: 'ok' }],
+      note: 'Kopia w tym samym pokoju też zmoknie.' }] },
+    { plik: 'gaz', pytania: [40, 41, 42, 68], svg: ['warstwy', {
+      title: 'Co wyleci z sufitu?',
+      alt: 'Pożar jednej szafy.',
+      rows: [{ name: 'woda', desc: 'zalewa wszystkie szafy', tag: 'sprzęt stracony', tone: 'no' }, { name: 'gaz', desc: 'gasi i znika', tag: 'sprzęt działa', tone: 'ok' }, { name: 'alarm przed gazem', desc: 'ludzie wychodzą', tag: 'musi być', tone: 'host' }],
+      note: 'Wczesny czujnik poczuje dym przed płomieniem.' }] },
+    { plik: 'cieplo', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Noc bez klimatyzacji',
+      alt: 'Kiedy ktoś się dowie?',
+      steps: [{ code: '1:00', lines: ['klimatyzacja', 'staje'], tone: 'no' }, { code: '1:20', lines: ['28 stopni', 'alarm'], tone: 'host' }, { code: '1:21', lines: ['druga', 'przejmuje'], tone: 'ok' }, { code: '3:00', lines: ['bez alarmu:', 'serwery gasną'], tone: 'no' }],
+      note: 'Alarm daje czas, a drugi klimatyzator spokój.' }] },
+    { plik: 'auto', pytania: [46, 47, 48, 63], svg: ['warstwy', {
+      title: 'Kto przejdzie?',
+      alt: 'Przed głównym wejściem.',
+      rows: [{ name: 'nic', desc: 'ludzie i auta', tag: 'wjedzie', tone: 'no' }, { name: 'szlaban', desc: 'rozpędzone auto go złamie', tag: 'może wjedzie', tone: 'host' }, { name: 'bollardy', desc: 'ludzie między słupkami', tag: 'nie wjedzie', tone: 'ok' }],
+      note: 'Kamera tylko by to nagrała.' }] },
+    { plik: 'szafa', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Szafa obok ekspresu',
+      alt: 'Kto może wpiąć kabel?',
+      rows: [{ name: 'otwarta', desc: 'każdy, kto robi kawę', tag: 'port wolny', tone: 'no' }, { name: 'na kluczyk', desc: 'klucz pasuje do wielu', tag: 'trochę lepiej', tone: 'host' }, { name: 'na kartę', desc: 'lista osób i zapis', tag: 'wiadomo kto', tone: 'ok' }],
+      note: 'Zacznij od spisania, gdzie takie stoją.' }] },
+    { plik: 'kosz', pytania: [52, 53, 54, 74], svg: ['przeplyw', {
+      title: 'Droga wydruku',
+      alt: 'Dane klientów na papierze.',
+      steps: [{ code: 'biurko', lines: ['kartka', 'niepotrzebna'], tone: 'net' }, { code: 'kosz', lines: ['ktoś obcy', 'opróżnia'], tone: 'host' }, { code: 'kontener', lines: ['stoi', 'na ulicy'], tone: 'no' }, { code: 'niszczarka', lines: ['obok', 'drukarki'], tone: 'ok' }],
+      note: 'Wygra to, co stoi bliżej.' }] },
+    { plik: 'biurko', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Karta na biurku',
+      alt: 'Dziesięć minut nieuwagi.',
+      rows: [{ name: 'ktoś ją bierze', desc: 'wchodzi jako Ty', tag: 'dziennik: Ty', tone: 'no' }, { name: 'odkłada', desc: 'niczego nie zauważysz', tag: 'cisza', tone: 'no' }, { name: 'karta i PIN', desc: 'PIN masz w głowie', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Dziennik zna kartę, a nie człowieka.' }] },
+    { plik: 'dwa', pytania: [58, 59, 60, 80], svg: ['warstwy', {
+      title: 'Dwa zwyczajne dzienniki',
+      alt: 'Obok siebie już nie.',
+      rows: [{ name: 'karta, 9:00', desc: 'jan, biuro w Warszawie', tag: 'zwyczajne', tone: 'ok' }, { name: 'VPN, 9:12', desc: 'jan, z innego kraju', tag: 'zwyczajne', tone: 'ok' }, { name: 'razem', desc: 'jeden Jan, dwa miejsca', tag: 'alarm', tone: 'no' }],
+      note: 'Nazwy użytkowników muszą się zgadzać.' }] },
+    { plik: 'fail', pytania: [65, 66, 95, 96], svg: ['warstwy', {
+      title: 'Nie ma prądu',
+      alt: 'Co zrobią drzwi?',
+      rows: [{ name: 'droga ewakuacyjna', desc: 'fail-safe, chroni ludzi', tag: 'otwarte', tone: 'ok' }, { name: 'sejf z kopiami', desc: 'fail-secure, chroni dane', tag: 'zamknięte', tone: 'net' }, { name: 'serwerownia', desc: 'wyjdziesz zawsze', tag: 'nie wejdziesz', tone: 'host' }],
+      note: 'Gdzie jest człowiek, tam wygrywa fail-safe.' }] },
+    { plik: 'prad', pytania: [72], svg: ['przeplyw', {
+      title: 'Co działa bez prądu?',
+      alt: 'Zanik o 14:00.',
+      steps: [{ code: '14:00:00', lines: ['UPS', 'od razu'], tone: 'ok' }, { code: '14:00:30', lines: ['generator', 'startuje'], tone: 'net' }, { code: '14:01', lines: ['generator', 'przejmuje'], tone: 'ok' }, { code: 'jutro', lines: ['paliwo', 'trzeba dowieźć'], tone: 'host' }],
+      note: 'Bez UPS serwery zgasłyby w pierwszej sekundzie.' }] },
+    { plik: 'chmura', pytania: [71, 99, 100], svg: ['warstwy', {
+      title: 'Czyj to budynek?',
+      alt: 'Aplikacja w chmurze.',
+      rows: [{ name: 'centrum danych', desc: 'płot, ochrona, gaszenie', tag: 'dostawca', tone: 'net' }, { name: 'biuro i szafy', desc: 'karty, goście', tag: 'Atlas', tone: 'host' }, { name: 'laptopy i kopie', desc: 'szyfrowanie, sejf', tag: 'Atlas', tone: 'host' }],
+      note: 'Dowód od dostawcy: SOC 2 typ II, ISO 27001.' }] },
+    { plik: 'alerty', pytania: [75, 97, 98], svg: ['warstwy', {
+      title: '13 zdarzeń, 6 pytań',
+      alt: 'Policz sam.',
+      rows: [{ name: 'w laboratorium', desc: '6 z 13', tag: '46,2%', tone: 'no' }, { name: 'w prawdziwym biurze', desc: 'kilka z tysięcy', tag: 'ułamek', tone: 'host' }],
+      note: 'Tysięcy wierszy nikt nie przeczyta, a reguła tak.' }] },
+  ],
 };
