@@ -703,4 +703,96 @@ module.exports = {
       rows: [{ name: 'm', desc: 'wczytaj bibliotekę jako kod', tag: '.so', tone: 'net' }, { name: 'ix', desc: 'uruchom z tym samym profilem', tag: 'dziedziczy', tone: 'host' }, { name: 'Px', desc: 'uruchom z osobnym profilem', tag: 'ciaśniej', tone: 'ok' }],
       note: 'Program uruchamiaj wprost, bez sh -c.' }] },
   ],
+  '08': [
+    { plik: 'klamki', pytania: [1, 2, 3, 62, 97, 98], svg: ['przeplyw', {
+      title: 'Kiedy się zaniepokoić?',
+      alt: '127.0.0.66.',
+      steps: [{ code: '6 razy 404', lines: ['szuka', 'drzwi'], tone: 'host' }, { code: '200', lines: ['/debug', 'otwarte'], tone: 'no' }, { code: 'id', lines: ['działa', 'jako root'], tone: 'no' }, { code: 'alarm', lines: ['krytyczny', 'właśnie teraz'], tone: 'ok' }],
+      note: 'Samo pukanie w internecie słychać cały dzień.' }] },
+    { plik: 'calosc', pytania: [4, 5, 6, 61, 81, 82], svg: ['przeplyw', {
+      title: 'Cały atak w dwie sekundy',
+      alt: 'Od wejścia do wycieku.',
+      steps: [{ code: 'T1190', lines: ['/debug', '?cmd=id'], tone: 'no' }, { code: 'T1105', lines: ['ściąga', 's.sh'], tone: 'no' }, { code: 'furtki', lines: ['cron, klucz,', 'port 31337'], tone: 'no' }, { code: 'T1041', lines: ['wysyła', '508 bajtów'], tone: 'no' }],
+      note: 'Każdy krok ma swój numer w MITRE.' }] },
+    { plik: 'logi', pytania: [7, 8, 9, 63, 64, 83, 84, 99], svg: ['warstwy', {
+      title: 'Komu wierzyć?',
+      alt: 'Ten sam dzień, dwa logi.',
+      rows: [{ name: 'kolektor', desc: 'stoi gdzie indziej', tag: '65', tone: 'ok' }, { name: 'serwer', desc: 'włamywacz go czyścił', tag: '57', tone: 'no' }, { name: 'różnica', desc: 'to właśnie chciał ukryć', tag: '8', tone: 'host' }],
+      note: 'Tego, co już wysłano, nie da się wykreślić.' }] },
+    { plik: 'ostatni', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Dlaczego jeden wpis przetrwał?',
+      alt: 'Zapis po obsłudze.',
+      steps: [{ code: 'żądanie 9', lines: ['aplikacja', 'zaczyna'], tone: 'host' }, { code: 'skrypt', lines: ['czyści', 'log'], tone: 'no' }, { code: 'koniec', lines: ['żądanie 9', 'skończone'], tone: 'host' }, { code: 'zapis', lines: ['wiersz', 'już po czyszczeniu'], tone: 'ok' }],
+      note: 'Zdradza adres i polecenie.' }] },
+    { plik: 'kworker', pytania: [10, 11, 12, 68, 75, 85, 86], svg: ['warstwy', {
+      title: 'Prawdziwy czy udawany?',
+      alt: '[kworker/u8:2-events].',
+      rows: [{ name: 'wątek jądra', desc: '/proc/PID/exe jest puste', tag: 'prawdziwy', tone: 'ok' }, { name: 'pid 4448', desc: '/proc/4448/exe to /var/tmp/.kw', tag: 'udawany', tone: 'no' }],
+      note: 'Nawiasy w nazwie może dopisać każdy.' }] },
+    { plik: 'port', pytania: [13, 14, 15, 66], svg: ['warstwy', {
+      title: 'Czy ktoś przez nie wejdzie?',
+      alt: '0.0.0.0:31337.',
+      rows: [{ name: 'zapora otwarta', desc: 'słucha i wpuszcza każdego', tag: 'wejdzie', tone: 'no' }, { name: 'tylko porty usługi', desc: 'słucha, ale nikt nie dojdzie', tag: 'nie wejdzie', tone: 'ok' }],
+      note: 'Sam program i tak trzeba usunąć.' }] },
+    { plik: 'cron', pytania: [16, 17, 18, 77], svg: ['warstwy', {
+      title: 'Ile lat ma ten plik?',
+      alt: 'php-sessionclean.',
+      rows: [{ name: 'mtime', desc: '2025-06-02, cofnięty', tag: 'podrobiony', tone: 'no' }, { name: 'ctime', desc: 'dzień ataku', tag: 'prawdziwy', tone: 'ok' }, { name: 'baza FIM', desc: 'wcześniej go nie było', tag: 'nowy', tone: 'ok' }],
+      note: 'Co kwadrans pobierał nowe polecenia.' }] },
+    { plik: 'klucz', pytania: [19, 20, 21, 58, 59, 60, 96], svg: ['przeplyw', {
+      title: 'Czy to tylko jeden serwer?',
+      alt: 'root@kali.',
+      steps: [{ code: 'srv-app01', lines: ['klucz', 'znaleziony'], tone: 'no' }, { code: 'wszystkie', lines: ['pytanie', 'do osquery'], tone: 'net' }, { code: 'gdzie jest?', lines: ['kto nim', 'wchodził'], tone: 'host' }, { code: 'usuń', lines: ['wszędzie', 'tego dnia'], tone: 'ok' }],
+      note: 'Jeden zostawiony klucz wystarczy do powrotu.' }] },
+    { plik: 'paczka', pytania: [22, 23, 24, 40, 41, 42, 74, 91], svg: ['warstwy', {
+      title: 'Co trzeba zmienić?',
+      alt: '508 bajtów u obcego.',
+      rows: [{ name: 'application.properties', desc: 'hasło bazy', tag: 'w bazie i pliku', tone: 'no' }, { name: '/etc/shadow', desc: 'skróty haseł ludzi', tag: 'nowe hasła', tone: 'no' }, { name: '/root/.ssh', desc: 'klucze', tag: 'nowe klucze', tone: 'no' }],
+      note: 'Wycieku nie cofniesz, możesz go tylko unieważnić.' }] },
+    { plik: 'bajty', pytania: [65, 92], svg: ['warstwy', {
+      title: 'Skąd różnica?',
+      alt: 'Zapis ruchu i serwer włamywacza.',
+      rows: [{ name: 'paczka', desc: 'tar z trzema rzeczami', tag: '508 B', tone: 'no' }, { name: 'nagłówki i GET', desc: 'reszta ruchu', tag: '239 B', tone: 'host' }, { name: 'razem', desc: 'to, co widać w pcap', tag: '747 B', tone: 'net' }],
+      note: 'Obie liczby są dobre, tylko liczą co innego.' }] },
+    { plik: 'noexec', pytania: [28, 29, 30, 67, 76], svg: ['warstwy', {
+      title: 'Co zatrzyma noexec?',
+      alt: '/dev/shm.',
+      rows: [{ name: '/dev/shm/.kw', desc: 'program uruchamiany wprost', tag: 'zatrzyma', tone: 'ok' }, { name: 'bash /dev/shm/.s', desc: 'rusza bash, a plik tylko czyta', tag: 'nie zatrzyma', tone: 'no' }, { name: '/var/tmp/.kw', desc: 'tam noexec nie było', tag: 'nie zatrzyma', tone: 'no' }],
+      note: 'Ustaw go też na /tmp i /var/tmp.' }] },
+    { plik: 'kolejnosc', pytania: [31, 32, 33, 69, 70, 71, 95], svg: ['przeplyw', {
+      title: 'Co zebrać najpierw?',
+      alt: 'RFC 3227.',
+      steps: [{ code: 'procesy', lines: ['i połączenia', 'znikną pierwsze'], tone: 'no' }, { code: 'pliki', lines: ['i ich', 'daty'], tone: 'host' }, { code: 'logi', lines: ['i zapis', 'ruchu'], tone: 'net' }, { code: 'teraz', lines: ['zabij', 'i sprzątaj'], tone: 'ok' }],
+      note: 'Restart kasuje to, co najcenniejsze.' }] },
+    { plik: 'd1', pytania: [34, 35, 36, 73, 87, 88], svg: ['warstwy', {
+      title: 'Czy reguła jest dobra?',
+      alt: 'D1, dwa testy.',
+      rows: [{ name: 'atak', desc: 'trzy razy /debug?cmd=', tag: 'ma krzyczeć: 3', tone: 'ok' }, { name: 'zwykły ruch', desc: 'sześć źródeł', tag: 'ma milczeć: 0', tone: 'ok' }, { name: 'sort=a;b', desc: 'sam średnik to za mało', tag: 'poprawka', tone: 'host' }],
+      note: 'Reguła bez drugiego testu zaleje Cię alarmami.' }] },
+    { plik: 'stare', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Czy atak wrócił?',
+      alt: 'D1 nadal pokazuje 3.',
+      rows: [{ name: '10:38', desc: 'sprzed sprzątania', tag: 'stare', tone: 'ok' }, { name: 'po sprzątaniu', desc: 'ani jednego', tag: 'spokój', tone: 'ok' }],
+      note: 'Oznacz je numerem incydentu, ale nie kasuj.' }] },
+    { plik: 'przyczyna', pytania: [43, 44, 45, 78], svg: ['warstwy', {
+      title: 'Czy to już koniec?',
+      alt: 'Po sprzątaniu.',
+      rows: [{ name: 'restart', desc: 'ta sama wersja, /debug działa', tag: 'nie', tone: 'no' }, { name: 'nowa wersja', desc: '/debug daje 404', tag: 'tak', tone: 'ok' }, { name: 'drugi triage', desc: 'D2 = 0, D3 = 0', tag: 'dowód', tone: 'ok' }],
+      note: 'Restart czyści pamięć, a nie błędy.' }] },
+    { plik: 'root', pytania: [46, 47, 48, 100], svg: ['warstwy', {
+      title: 'Ile dałaby ta sama dziura?',
+      alt: 'Java na dwóch kontach.',
+      rows: [{ name: 'root', desc: 'cron, shadow, klucze roota', tag: 'cały serwer', tone: 'no' }, { name: 'orders', desc: 'tylko pliki aplikacji', tag: 'dużo mniej', tone: 'ok' }],
+      note: 'Port 443 da się dać bez roota.' }] },
+    { plik: 'gdzie', pytania: [49, 50, 51, 52, 53, 54, 79, 80, 93, 94], svg: ['warstwy', {
+      title: 'Kto przerwałby atak i kiedy?',
+      alt: 'Warstwy z rozdziału 19.',
+      rows: [{ name: 'bez /debug', desc: 'nie ma od czego zacząć', tag: 'krok 1', tone: 'ok' }, { name: 'MAC, Falco', desc: 'powłoka z Javy', tag: 'krok 2', tone: 'ok' }, { name: 'zakaz wyjścia', desc: 'ani s.sh, ani wycieku', tag: 'krok 3', tone: 'ok' }, { name: 'FIM, logi', desc: 'powiedzą, co się stało', tag: 'po fakcie', tone: 'host' }],
+      note: 'Wystarczyłaby jedna z trzech pierwszych.' }] },
+    { plik: 'dowod', pytania: [55, 56, 57, 72, 89, 90], svg: ['przeplyw', {
+      title: 'Jak nie zepsuć dowodu?',
+      alt: 'Paczka z triage.',
+      steps: [{ code: 'zbierz', lines: ['policz', 'sumy'], tone: 'net' }, { code: 'wynieś', lines: ['poza', 'serwer'], tone: 'ok' }, { code: 'pracuj', lines: ['tylko', 'na kopii'], tone: 'ok' }, { code: 'raport', lines: ['sumy nadal', 'te same'], tone: 'ok' }],
+      note: 'Zapisuj, kto i kiedy brał paczkę.' }] },
+  ],
 };
