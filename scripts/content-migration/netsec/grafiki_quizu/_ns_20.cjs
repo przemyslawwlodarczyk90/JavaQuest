@@ -290,4 +290,106 @@ module.exports = {
       rows: [{ name: 'DTP TRUNKPORTON', desc: 'port został trunkiem', tag: 'alarm', tone: 'no' }, { name: 'PSECURE_VIOLATION', desc: 'za dużo kart na porcie', tag: 'alarm', tone: 'no' }, { name: 'LINK UPDOWN', desc: 'podłączono kabel', tag: 'zależy gdzie', tone: 'host' }, { name: 'SYS CONFIG_I', desc: 'ktoś zmienił ustawienia', tag: 'kto?', tone: 'host' }],
       note: 'Na porcie, który miał być pusty, każdy jest alarmem.' }] },
   ],
+  '04': [
+    { plik: 'tunel', pytania: [1, 3, 61, 62, 63, 64, 81], svg: ['przeplyw', {
+      title: 'Jak plik wychodzi w pytaniach?',
+      alt: '3600 bajtów, 120 pytań.',
+      steps: [{ code: '30 bajtów', lines: ['kawałek', 'pliku'], tone: 'no' }, { code: '48 znaków', lines: ['część', 'nazwy'], tone: 'no' }, { code: 'resolver', lines: ['pyta dalej,', 'jak zawsze'], tone: 'host' }, { code: 'obcy', lines: ['zapisuje', 'nazwę'], tone: 'no' }],
+      note: 'Odpowiedź jest nieważna, bo treść była w pytaniu.' }] },
+    { plik: 'cechy', pytania: [2, 65, 79, 85, 91, 92], svg: ['warstwy', {
+      title: 'Po czym poznać tunel?',
+      alt: 'Dwie domeny z labu.',
+      rows: [{ name: 'corp.lab', desc: '160 pytań, 4 nazwy, krótkie', tag: 'zwykłe', tone: 'ok' }, { name: 'exfil-cdn.lab', desc: '120 pytań, 120 nazw po 48 znaków', tag: 'tunel', tone: 'no' }],
+      note: 'Sama liczba pytań wskazałaby niewłaściwą.' }] },
+    { plik: 'dga', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Skąd tyle nieistniejących domen?',
+      alt: 'NXDOMAIN.',
+      rows: [{ name: 'literówka', desc: 'ta sama nazwa kilka razy', tag: '1 domena', tone: 'ok' }, { name: 'DGA', desc: 'program zgaduje adres szefa', tag: '400 domen', tone: 'no' }],
+      note: 'Licz różne domeny, a nie błędy.' }] },
+    { plik: 'obejscie', pytania: [7, 8, 9, 71], svg: ['przeplyw', {
+      title: 'Jak ominąć RPZ?',
+      alt: 'Wystarczy zapytać kogoś innego.',
+      steps: [{ code: 'klient', lines: ['pyta wprost', '10.30.0.66'], tone: 'no' }, { code: 'RPZ', lines: ['nic o tym', 'nie wie'], tone: 'host' }, { code: 'zapora', lines: ['port 53 tylko', 'do resolvera'], tone: 'ok' }, { code: 'klient', lines: ['bez', 'odpowiedzi'], tone: 'ok' }],
+      note: 'RPZ i zapora działają tylko razem.' }] },
+    { plik: 'sierota', pytania: [10, 11, 12, 73, 74, 89, 90], svg: ['przeplyw', {
+      title: 'Jak oddać komuś subdomenę?',
+      alt: 'promo.firma.pl.',
+      steps: [{ code: 'CNAME', lines: ['promo', 'wskazuje chmurę'], tone: 'ok' }, { code: 'zasobnik', lines: ['usunięty', 'rekord został'], tone: 'host' }, { code: 'obcy', lines: ['zakłada', 'o tej nazwie'], tone: 'no' }, { code: 'promo', lines: ['działa,', 'ale jest cudze'], tone: 'no' }],
+      note: 'Najpierw usuń rekord, potem zasobnik.' }] },
+    { plik: 'rejestr', pytania: [13, 14, 15, 55, 56, 57, 75], svg: ['warstwy', {
+      title: 'Kto pilnuje Twojej nazwy?',
+      alt: 'Trzy zabezpieczenia.',
+      rows: [{ name: 'registry lock', desc: 'zmiana NS po potwierdzeniu', tag: 'delegacja', tone: 'ok' }, { name: 'CAA', desc: 'certyfikat tylko na Wasze konto', tag: 'certyfikaty', tone: 'ok' }, { name: 'alarm z CT', desc: 'ktoś dostał certyfikat', tag: 'wykrycie', tone: 'net' }],
+      note: 'Kto rządzi domeną, ten dostanie certyfikat.' }] },
+    { plik: 'cache', pytania: [16, 17, 18, 72, 83, 84, 100], svg: ['przeplyw', {
+      title: 'Jak okłamać resolver?',
+      alt: 'Kto pierwszy odpowie.',
+      steps: [{ code: 'resolver', lines: ['pyta', 'o bank'], tone: 'net' }, { code: 'obcy', lines: ['odpowiada', 'szybciej'], tone: 'no' }, { code: 'cache', lines: ['kłamstwo', 'aż do TTL'], tone: 'no' }, { code: 'DNSSEC', lines: ['zły podpis,', 'do kosza'], tone: 'ok' }],
+      note: 'Losowy port każe zgadywać 64 000 razy dłużej.' }] },
+    { plik: 'podpis', pytania: [19, 20, 21, 76, 93, 94], svg: ['warstwy', {
+      title: 'Czy winny jest podpis?',
+      alt: 'dig i dig +cd.',
+      rows: [{ name: 'dig', desc: 'SERVFAIL', tag: 'sprawdza', tone: 'no' }, { name: 'dig +cd', desc: 'adres przychodzi', tag: 'nie sprawdza', tone: 'host' }, { name: 'wniosek', desc: 'dane są, podpis zły', tag: 'DNSSEC', tone: 'net' }],
+      note: 'Wyjątek rób dla jednej domeny, nie dla wszystkich.' }] },
+    { plik: 'ampl', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Jak resolver atakuje obcego?',
+      alt: 'Otwarty resolver.',
+      steps: [{ code: 'obcy', lines: ['podaje adres', 'ofiary'], tone: 'no' }, { code: 'pytanie', lines: ['kilkadziesiąt', 'bajtów'], tone: 'host' }, { code: 'odpowiedź', lines: ['tysiące', 'bajtów'], tone: 'no' }, { code: 'ofiara', lines: ['dostaje', 'to wszystko'], tone: 'no' }],
+      note: 'Odpowiadaj tylko swoim, reszcie REFUSED.' }] },
+    { plik: 'szyfr', pytania: [25, 26, 27, 66, 67, 96, 99], svg: ['warstwy', {
+      title: 'Przed kim to chroni?',
+      alt: 'Trzy mechanizmy.',
+      rows: [{ name: 'DoH, DoT', desc: 'kto podsłuchuje po drodze', tag: 'poufność', tone: 'net' }, { name: 'DNSSEC', desc: 'kto podmienia odpowiedź', tag: 'prawdziwość', tone: 'net' }, { name: 'RPZ', desc: 'kto ma złą domenę', tag: 'lista', tone: 'ok' }],
+      note: 'Oszust też może mieć poprawny podpis.' }] },
+    { plik: 'gwiazdka', pytania: [28, 29, 30, 68, 69, 70, 87, 88], svg: ['warstwy', {
+      title: 'Co zatrzyma ten wpis?',
+      alt: 'Strefa RPZ.',
+      rows: [{ name: 'exfil-cdn.lab', desc: 'tylko sama domena', tag: 'tunel działa', tone: 'no' }, { name: '*.exfil-cdn.lab', desc: 'wszystko pod nią', tag: 'tunel stoi', tone: 'ok' }, { name: 'CNAME .', desc: 'nie ma takiej nazwy', tag: 'NXDOMAIN', tone: 'net' }, { name: 'CNAME *.', desc: 'nazwa jest, danych brak', tag: 'NODATA', tone: 'net' }],
+      note: 'Wpisz oba i sprawdź oba.' }] },
+    { plik: 'falsz', pytania: [31, 32, 33, 80], svg: ['warstwy', {
+      title: 'Tunel czy antywirus?',
+      alt: 'Obie nazwy wyglądają losowo.',
+      rows: [{ name: 'tunel', desc: 'jeden komputer, nieznany program', tag: 'szukaj', tone: 'no' }, { name: 'antywirus', desc: 'wszystkie, podpisany program', tag: 'wyjątek', tone: 'ok' }],
+      note: 'Po dodaniu wyjątku sprawdź, czy tunel dalej łapie.' }] },
+    { plik: 'forward', pytania: [34, 35, 36, 37, 38, 39], svg: ['przeplyw', {
+      title: 'Kto naprawdę pytał?',
+      alt: 'Pośrednik zasłania.',
+      steps: [{ code: 'laptop', lines: ['pyta', 'kontroler'], tone: 'no' }, { code: 'kontroler', lines: ['pyta w swoim', 'imieniu'], tone: 'host' }, { code: 'resolver', lines: ['zapisuje', 'kontroler'], tone: 'no' }, { code: 'log tutaj', lines: ['na kontrolerze', 'widać laptop'], tone: 'ok' }],
+      note: 'Tak samo CoreDNS wie, który to pod.' }] },
+    { plik: 'rebind', pytania: [40, 41, 42, 78], svg: ['przeplyw', {
+      title: 'Ta sama nazwa, dwa adresy',
+      alt: 'DNS rebinding.',
+      steps: [{ code: 'pytanie 1', lines: ['adres', 'publiczny'], tone: 'ok' }, { code: 'kontrola', lines: ['wszystko', 'w porządku'], tone: 'ok' }, { code: 'pytanie 2', lines: ['169.254.', '169.254'], tone: 'no' }, { code: 'połączenie', lines: ['idzie', 'do środka'], tone: 'no' }],
+      note: 'Łącz się z adresem, który sprawdziłeś.' }] },
+    { plik: 'log4', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Jak sekret trafił do DNS?',
+      alt: 'Wyrażenie w logu.',
+      steps: [{ code: 'żądanie', lines: ['ktoś wpisał', 'wyrażenie'], tone: 'no' }, { code: 'biblioteka', lines: ['wstawiła', 'sekret'], tone: 'host' }, { code: 'DNS', lines: ['pyta o', 'sekret.x7…'], tone: 'no' }, { code: 'naprawa', lines: ['aktualizacja,', 'nowy sekret'], tone: 'ok' }],
+      note: 'Stary sekret już ktoś ma.' }] },
+    { plik: 'cichy', pytania: [46, 47, 48, 82, 86], svg: ['warstwy', {
+      title: 'Co wykryje którą domenę?',
+      alt: 'Jedna reguła to za mało.',
+      rows: [{ name: 'exfil-cdn.lab', desc: 'długie, ciągle nowe nazwy', tag: 'reguła tunelu', tone: 'ok' }, { name: 'malware-c2.lab', desc: '6 krótkich pytań', tag: 'lista, rytm', tone: 'net' }, { name: 'powolny tunel', desc: 'mało na minutę, dużo na dobę', tag: 'suma doby', tone: 'net' }],
+      note: 'Każda reguła szuka jednego zachowania.' }] },
+    { plik: 'psl', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Co jest nazwą firmy?',
+      alt: 'Dwie ostatnie części.',
+      rows: [{ name: 'app.corp.lab', desc: 'corp.lab', tag: 'dobrze', tone: 'ok' }, { name: 'www.firma.com.pl', desc: 'com.pl', tag: 'źle', tone: 'no' }, { name: 'lista PSL', desc: 'firma.com.pl', tag: 'dobrze', tone: 'ok' }],
+      note: 'Testuj na com.pl i co.uk.' }] },
+    { plik: 'txt', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kto używa TXT?',
+      alt: 'Zakaz całego typu.',
+      rows: [{ name: 'SPF, DKIM, DMARC', desc: 'czy nadawca jest prawdziwy', tag: 'potrzebne', tone: 'ok' }, { name: 'ACME', desc: 'odnowienie certyfikatu', tag: 'potrzebne', tone: 'ok' }, { name: 'tunel', desc: 'umie użyć też innych', tag: 'nic nie da', tone: 'no' }],
+      note: 'Blokuj domenę, a nie typ.' }] },
+    { plik: 'trafienie', pytania: [58, 59, 60, 77, 97, 98], svg: ['przeplyw', {
+      title: 'RPZ trafiło. Co dalej?',
+      alt: 'To dopiero początek.',
+      steps: [{ code: 'komputer', lines: ['który', 'pytał?'], tone: 'net' }, { code: 'program', lines: ['Sysmon 22,', 'eBPF'], tone: 'net' }, { code: 'przed wpisem', lines: ['co już', 'wyszło?'], tone: 'host' }, { code: 'czyszczenie', lines: ['i kilka dni', 'ciszy'], tone: 'ok' }],
+      note: 'Zablokowane pytanie to nie wyleczony komputer.' }] },
+    { plik: 'porty', pytania: [95], svg: ['warstwy', {
+      title: 'Które porty DNS otworzyć?',
+      alt: 'Klienci, tylko do resolvera.',
+      rows: [{ name: 'UDP 53', desc: 'większość pytań', tag: 'tak', tone: 'ok' }, { name: 'TCP 53', desc: 'gdy odpowiedź jest za duża', tag: 'tak', tone: 'ok' }, { name: '853 na zewnątrz', desc: 'DoT i DoQ do obcych', tag: 'nie', tone: 'no' }],
+      note: 'Bez TCP psują się tylko niektóre nazwy.' }] },
+  ],
 };
