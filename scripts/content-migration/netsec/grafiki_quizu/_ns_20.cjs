@@ -932,4 +932,106 @@ module.exports = {
       steps: [{ code: '4624', lines: ['kto', 'wszedł'], tone: 'net' }, { code: '4672', lines: ['ma prawa', 'administratora'], tone: 'host' }, { code: '5145', lines: ['jaki', 'plik'], tone: 'net' }, { code: '7045', lines: ['nowa', 'usługa'], tone: 'no' }],
       note: '7045 numeru nie ma, więc dopasuj po czasie.' }] },
   ],
+  '10': [
+    { plik: 'rundy', pytania: [25, 26, 27, 61, 62, 63, 64, 87], svg: ['warstwy', {
+      title: 'Po co trzy rundy?',
+      alt: 'Bez jednej z nich wynik nic nie mówi.',
+      rows: [{ name: 'BASE', desc: 'sama zwykła praca', tag: '0 alarmów', tone: 'ok' }, { name: 'OPEN', desc: 'bot bez ochrony', tag: '123 z 124', tone: 'no' }, { name: 'DEF', desc: 'ten sam bot, pełna ochrona', tag: '0 z 124', tone: 'ok' }],
+      note: 'Zero w DEF liczy się tylko, gdy w OPEN były szkody.' }] },
+    { plik: 'kto', pytania: [3, 6, 9, 12, 15, 18, 65, 66, 67, 68, 69], svg: ['warstwy', {
+      title: 'Co zatrzymało co?',
+      alt: 'Sześć klas, sześć zabezpieczeń.',
+      rows: [{ name: 'ARP', desc: 'DAI na przełączniku', tag: '20 do 0', tone: 'ok' }, { name: 'tunel DNS', desc: 'RPZ w resolverze', tag: '60 do 0', tone: 'ok' }, { name: 'DNS obok', desc: 'zapora', tag: '10 do 0', tone: 'ok' }, { name: 'usługi', desc: '127.0.0.1 i zapora', tag: '4 do 0', tone: 'ok' }, { name: 'tokeny', desc: 'sprawdzanie certyfikatu', tag: '10 do 0', tone: 'ok' }, { name: 'zalew', desc: 'limit_req', tag: '19 do 0', tone: 'ok' }],
+      note: 'Żadne nie zastąpi pozostałych.' }] },
+    { plik: 'arp', pytania: [1, 2, 49, 50, 51, 89, 90], svg: ['przeplyw', {
+      title: 'Jak doszło do kradzieży?',
+      alt: '10:01 do 10:07.',
+      steps: [{ code: '10:01', lines: ['skan', '200 portów'], tone: 'host' }, { code: '10:03', lines: ['brama ma', 'MAC bota'], tone: 'no' }, { code: '10:05', lines: ['token', 'u bota'], tone: 'no' }, { code: '10:07', lines: ['tunel', 'od ofiary'], tone: 'no' }],
+      note: 'Odizoluj oba komputery, bo ofiara też już atakuje.' }] },
+    { plik: 'tunel', pytania: [4, 5], svg: ['przeplyw', {
+      title: 'Czyj adres widać?',
+      alt: 'Tunel DNS.',
+      steps: [{ code: '10.80.0.10', lines: ['pyta', 'resolver'], tone: 'no' }, { code: '10.80.0.80', lines: ['pyta dalej,', 'w swoim imieniu'], tone: 'host' }, { code: 'obcy', lines: ['widzi', '.80'], tone: 'net' }, { code: 'log', lines: ['resolvera', 'zna .10'], tone: 'ok' }],
+      note: 'Dlatego szukaj w logu resolvera.' }] },
+    { plik: 'trzy', pytania: [7, 8, 40, 41, 42, 74], svg: ['warstwy', {
+      title: 'Którędy zapytać DNS?',
+      alt: 'Trzy drogi.',
+      rows: [{ name: 'przez resolver', desc: 'sprawdza listę', tag: 'RPZ', tone: 'ok' }, { name: 'wprost, port 53', desc: 'resolver nic nie wie', tag: 'zapora', tone: 'ok' }, { name: 'DoH, port 443', desc: 'wygląda jak strona', tag: 'zostaje', tone: 'no' }],
+      note: 'Serwerowi daj listę miejsc, do których wolno.' }] },
+    { plik: 'nasluch', pytania: [10, 11], svg: ['warstwy', {
+      title: 'Dla kogo działa ta usługa?',
+      alt: 'ss -ltn.',
+      rows: [{ name: '0.0.0.0:6379', desc: 'każdy w sieci', tag: 'odsłonięta', tone: 'no' }, { name: '127.0.0.1:6379', desc: 'tylko ten serwer', tag: 'schowana', tone: 'ok' }],
+      note: 'Adres przed portem jest tu najważniejszy.' }] },
+    { plik: 'klient', pytania: [13, 14, 52, 53, 54, 93], svg: ['warstwy', {
+      title: 'Kiedy klient odda token?',
+      alt: 'Certyfikat bota.',
+      rows: [{ name: '--insecure', desc: 'o nic nie pyta', tag: 'odda', tone: 'no' }, { name: 'obce CA na liście', desc: 'pyta, ale zna oszusta', tag: 'odda', tone: 'no' }, { name: 'dobra lista CA', desc: 'pyta i odmawia', tag: 'nie odda', tone: 'ok' }],
+      note: 'Listę CA porównuj ze wzorcem z MDM.' }] },
+    { plik: 'zalew', pytania: [16, 17, 79], svg: ['warstwy', {
+      title: 'Kto zajął miejsca?',
+      alt: '60 żądań bota naraz.',
+      rows: [{ name: 'bez limitu', desc: 'bot ma wszystkie', tag: '1 z 20', tone: 'no' }, { name: 'limit_req', desc: 'bot ma swoje 10/s, resztę 429', tag: '20 z 20', tone: 'ok' }],
+      note: 'Liczy się użytkownik, a nie liczba 429.' }] },
+    { plik: 'cisza', pytania: [19, 20, 21, 70, 71, 72, 83, 84], svg: ['przeplyw', {
+      title: 'Dlaczego alarm zniknął?',
+      alt: 'Runda DEF.',
+      steps: [{ code: 'bot', lines: ['20 fałszywych', 'ARP'], tone: 'no' }, { code: 'przełącznik', lines: ['wyrzuca,', 'licznik 20'], tone: 'ok' }, { code: 'sensor', lines: ['nic nie', 'widzi'], tone: 'host' }, { code: 'SIEM', lines: ['weź też', 'licznik'], tone: 'ok' }],
+      note: 'Cisza w sensorze to nie brak ataku.' }] },
+    { plik: 'prio', pytania: [22, 23, 24, 73], svg: ['warstwy', {
+      title: 'Skąd 26 zamiast 20?',
+      alt: 'Dwie reguły tc.',
+      rows: [{ name: 'bez numerów', desc: '„wyrzuć” sprawdzane pierwsze', tag: '26', tone: 'no' }, { name: 'prio 1, prio 2', desc: 'najpierw „przepuść swoje”', tag: '20', tone: 'ok' }],
+      note: 'Wynik „0 podmian” był w obu taki sam.' }] },
+    { plik: 'wyj', pytania: [28, 29, 30, 97, 98], svg: ['warstwy', {
+      title: 'Czy wyjątek nie jest za szeroki?',
+      alt: 'Antywirus i monitoring.',
+      rows: [{ name: 'bez podania gdzie', desc: 'także dla włamywacza', tag: 'za szeroki', tone: 'no' }, { name: 'kto, dokąd, port', desc: 'tylko to, co potrzebne', tag: 'dobry', tone: 'ok' }, { name: 'test z tego adresu', desc: 'inny port ma alarmować', tag: 'sprawdzony', tone: 'ok' }],
+      note: 'Przejęty monitoring nie może być niewidzialny.' }] },
+    { plik: 'deny', pytania: [31, 32, 33, 88], svg: ['przeplyw', {
+      title: 'Co przestało działać?',
+      alt: 'Zapora: tylko 80 i 443.',
+      steps: [{ code: 'lista', lines: ['strona, HTTPS,', 'DNS, brama'], tone: 'net' }, { code: 'próba', lines: ['DNS', 'nie działa'], tone: 'no' }, { code: 'licznik', lines: ['odrzucony', 'port 53'], tone: 'host' }, { code: 'naprawa', lines: ['UDP i TCP', '53'], tone: 'ok' }],
+      note: 'Listę zwykłej pracy powtarzaj po każdej zmianie.' }] },
+    { plik: 'miara', pytania: [34, 35, 36, 76, 82, 95], svg: ['warstwy', {
+      title: 'Co powiedzieć zarządowi?',
+      alt: 'Dwie liczby.',
+      rows: [{ name: '16723 blokady', desc: 'jak głośny był bot', tag: 'nic nie mówi', tone: 'no' }, { name: '20 z 20', desc: 'ludzie mogli pracować', tag: 'mówi', tone: 'ok' }, { name: '0 z 6 klas', desc: 'żaden atak nie przeszedł', tag: 'mówi', tone: 'ok' }],
+      note: 'Dodaj, czego nie sprawdzono.' }] },
+    { plik: 'tlum', pytania: [37, 38, 39, 75, 91, 92], svg: ['warstwy', {
+      title: 'Dlaczego limit na adres zawiódł?',
+      alt: '5000 adresów.',
+      rows: [{ name: 'jeden adres', desc: '2 na sekundę, limit 10', tag: 'w porządku', tone: 'ok' }, { name: 'razem', desc: '5000 × 2 = 10 000', tag: '250 razy za dużo', tone: 'no' }],
+      note: 'Licz też razem i postaw z przodu CDN.' }] },
+    { plik: 'nowa', pytania: [43, 44, 45, 94], svg: ['warstwy', {
+      title: 'Co złapie nową domenę?',
+      alt: 'Zarejestrowaną dziś.',
+      rows: [{ name: 'lista RPZ', desc: 'zna tylko wczorajsze', tag: 'nie', tone: 'no' }, { name: 'zachowanie', desc: '30 długich, nowych nazw', tag: 'tak', tone: 'ok' }],
+      note: 'Wpis na listę niech potwierdza człowiek.' }] },
+    { plik: 'zmiany', pytania: [46, 47, 48, 77], svg: ['warstwy', {
+      title: 'Która zmiana zepsuła?',
+      alt: 'HTTPS nie działa.',
+      rows: [{ name: 'pięć naraz', desc: 'pięciu podejrzanych', tag: 'cofasz wszystko', tone: 'no' }, { name: 'po jednej', desc: 'zawsze ta ostatnia', tag: 'cofasz jedną', tone: 'ok' }],
+      note: 'Po każdej powtórz ten sam zestaw prób.' }] },
+    { plik: 'zegar', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Co było pierwsze?',
+      alt: 'Zegary różnią się o 4 minuty.',
+      rows: [{ name: 'sensor 10:03', desc: 'skan', tag: 'naprawdę 10:03', tone: 'net' }, { name: 'serwer 10:01', desc: 'logowanie, zegar się spóźnia', tag: 'naprawdę 10:05', tone: 'host' }],
+      note: 'Bez poprawki logowanie wygląda na wcześniejsze.' }] },
+    { plik: 'ryzyko', pytania: [58, 59, 60, 78, 96], svg: ['warstwy', {
+      title: 'Zabezpieczone przed czym?',
+      alt: 'Co zostaje.',
+      rows: [{ name: 'ARP: DAI', desc: 'host działa pod swoim adresem', tag: 'zostaje', tone: 'host' }, { name: 'DNS: RPZ', desc: 'nowa domena, DoH', tag: 'zostaje', tone: 'host' }, { name: 'zalew: limit', desc: 'tysiące adresów', tag: 'zostaje', tone: 'host' }],
+      note: 'Każdy wiersz ma mieć osobę i test.' }] },
+    { plik: 'kolejnosc', pytania: [85, 86], svg: ['warstwy', {
+      title: 'Od czego zacząć?',
+      alt: 'Ile zepsuje pomyłka?',
+      rows: [{ name: 'certyfikat w kliencie', desc: 'jedna aplikacja', tag: 'najpierw', tone: 'ok' }, { name: 'limit_req', desc: 'sprawdź przez dry_run', tag: 'potem', tone: 'host' }, { name: 'DAI', desc: 'cały VLAN', tag: 'na końcu', tone: 'no' }],
+      note: 'Najpierw zapisuj, a dopiero potem blokuj.' }] },
+    { plik: 'siodma', pytania: [80, 99, 100], svg: ['warstwy', {
+      title: 'Jak dodać siódmą klasę?',
+      alt: 'SMB między komputerami.',
+      rows: [{ name: 'skutek', desc: 'ile plików zapisano', tag: '5, potem 0', tone: 'ok' }, { name: 'zwykła praca', desc: 'serwer plików działa', tag: 'ma działać', tone: 'ok' }, { name: 'miejsce', desc: 'lab albo pisemna zgoda', tag: 'obowiązkowo', tone: 'no' }],
+      note: 'Licz pliki, a nie pakiety.' }] },
+  ],
 };
