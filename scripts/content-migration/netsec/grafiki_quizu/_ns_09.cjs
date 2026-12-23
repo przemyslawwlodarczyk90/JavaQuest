@@ -243,4 +243,131 @@ module.exports = {
       rows: [{ name: 'lsof -iTCP:8080', desc: 'port 8080', tag: 'dobrze', tone: 'ok' }, { name: 'lsof -p 8080', desc: 'proces numer 8080', tag: 'co innego', tone: 'no' }, { name: 'ss dport = :5432', desc: 'port zdalny', tag: 'baza', tone: 'net' }, { name: 'ss sport = :8080', desc: 'port lokalny', tag: 'my', tone: 'net' }],
       note: 'd jak cel, s jak źródło.' }] },
   ],
+  '03': [
+    { plik: 'wzorce', pytania: [1, 4, 5, 40, 71, 72], svg: ['warstwy', {
+      title: 'Co znaczą flagi w tcpdump?',
+      alt: 'Rozmowa klienta z bazą.',
+      rows: [{ name: '[S], [S], [S]', desc: 'cisza, klient ponawia', tag: 'timeout', tone: 'no' }, { name: '[S] potem [R.]', desc: 'nikt nie słucha', tag: 'odmowa', tone: 'host' }, { name: '[S] [S.] [.] [P.]', desc: 'rozmowa trwa', tag: 'działa', tone: 'ok' }, { name: '[S] [S.] [.] [R.]', desc: 'klient zrywa', tag: 'reset', tone: 'no' }],
+      note: 'S to SYN, R to reset, kropka to ACK.' }] },
+    { plik: 'gdzie', pytania: [2, 3, 43, 44, 45, 85, 86], svg: ['warstwy', {
+      title: 'Gdzie zginął pakiet?',
+      alt: 'Nagranie po stronie bazy.',
+      rows: [{ name: 'brak [S]', desc: 'zginął przed bazą', tag: 'sieć', tone: 'no' }, { name: '[S] bez [S.]', desc: 'doszedł, nikt nie odpowiada', tag: 'serwer', tone: 'host' }, { name: '[S] i [S.]', desc: 'odpowiedź była', tag: 'droga powrotna', tone: 'no' }],
+      note: 'Drugie nagranie u klienta to potwierdzi.' }] },
+    { plik: 'zapora', pytania: [7, 8, 9, 95, 96], svg: ['przeplyw', {
+      title: 'Skąd reset po 30 minutach?',
+      alt: 'Połączenie z puli.',
+      steps: [{ code: 'cisza', lines: ['30 minut', 'bez ruchu'], tone: 'net' }, { code: 'zapora', lines: ['zapomina', 'połączenie'], tone: 'host' }, { code: 'zapytanie', lines: ['reset', 'albo cisza'], tone: 'no' }, { code: 'maxLifetime', lines: ['25 minut:', 'pula wymienia'], tone: 'ok' }],
+      note: 'Zegar puli krótszy niż zegar zapory.' }] },
+    { plik: 'pula', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Ile nowych [S] na minutę?',
+      alt: 'Port 5432, liczby przykładowe.',
+      rows: [{ name: '5', desc: 'połączenia używane ponownie', tag: 'pula działa', tone: 'ok' }, { name: '500', desc: 'nowe na każde zapytanie', tag: 'brak puli', tone: 'no' }],
+      note: 'Każde [S] to nowe połączenie.' }] },
+    { plik: 'okno', pytania: [13, 14, 15, 73, 74], svg: ['warstwy', {
+      title: 'Skąd widać ruch kontenera?',
+      alt: 'Trzy miejsca nasłuchu.',
+      rows: [{ name: 'eth0 hosta', desc: 'nie zawsze widać', tag: 'złe okno', tone: 'no' }, { name: 'docker0 na hoście', desc: 'eth0 kontenera, bez lo', tag: 'część', tone: 'host' }, { name: '--net container:db', desc: 'eth0 i lo kontenera', tag: 'wszystko', tone: 'ok' }],
+      note: 'nsenter -n daje to samo.' }] },
+    { plik: 'dropped', pytania: [16, 17, 18, 76], svg: ['przeplyw', {
+      title: 'Kto zgubił pakiet?',
+      alt: 'packets dropped by kernel.',
+      steps: [{ code: 'sieć', lines: ['pakiet', 'doszedł'], tone: 'ok' }, { code: 'aplikacja', lines: ['dostała', 'go'], tone: 'ok' }, { code: 'bufor', lines: ['brak', 'miejsca'], tone: 'no' }, { code: 'plik', lines: ['nie ma', 'pakietu'], tone: 'host' }],
+      note: 'Dziurawy jest plik, a nie sieć.' }] },
+    { plik: 'rotacja', pytania: [19, 20, 21, 46, 47, 48, 65, 66, 88], svg: ['warstwy', {
+      title: 'Dwa rodzaje rotacji',
+      alt: 'Sprawdzone na tcpdump.',
+      rows: [{ name: 'bez limitu', desc: 'plik rośnie', tag: 'pełny dysk', tone: 'no' }, { name: '-C 100 -W 24', desc: '24 pliki, najstarszy znika', tag: 'w kółko', tone: 'ok' }, { name: '-G 3600 -W 24', desc: '24 pliki, po godzinie', tag: 'potem koniec', tone: 'host' }],
+      note: 'Na rzadki błąd wybierz pętlę z -C.' }] },
+    { plik: 'snap', pytania: [22, 23, 24, 64, 80, 97, 98], svg: ['warstwy', {
+      title: 'Co zostaje z pakietu?',
+      alt: 'Nagranie z -i any.',
+      rows: [{ name: '-s 96', desc: '72 nagłówki i 24 treści', tag: 'flagi', tone: 'host' }, { name: '-s 0', desc: 'cały pakiet', tag: 'także treść', tone: 'ok' }],
+      note: 'Uciętych bajtów nie da się odzyskać.' }] },
+    { plik: 'snapsni', pytania: [87], svg: ['warstwy', {
+      title: 'Czy zmieści się nazwa serwera?',
+      alt: 'ClientHello, pomiar z OpenSSL.',
+      rows: [{ name: '0–71', desc: 'nagłówki i flagi', tag: '-s 128 ma', tone: 'ok' }, { name: '72–127', desc: 'początek TLS', tag: '-s 128 ma', tone: 'ok' }, { name: '228–250', desc: 'nazwa serwera', tag: 'ucięta', tone: 'no' }],
+      note: 'Po nazwę weź -s 0.' }] },
+    { plik: 'nn', pytania: [25, 26, 27, 62], svg: ['warstwy', {
+      title: 'Skąd pytania PTR?',
+      alt: 'tcpdump bez -n.',
+      rows: [{ name: 'bez -n', desc: 'pyta DNS o każdy adres', tag: 'śmieci', tone: 'no' }, { name: '-n', desc: 'adresy jako liczby', tag: 'lepiej', tone: 'host' }, { name: '-nn', desc: 'także porty jako liczby', tag: 'najlepiej', tone: 'ok' }],
+      note: 'To ruch tcpdump, nie aplikacji.' }] },
+    { plik: 'jezyki', pytania: [28, 29, 30, 61, 82, 90], svg: ['warstwy', {
+      title: 'Dwa języki filtrów',
+      alt: 'Ruch na porcie 443.',
+      rows: [{ name: 'tcp port 443', desc: 'tcpdump, w jądrze', tag: 'przed zapisem', tone: 'ok' }, { name: 'tcp.port == 443', desc: 'Wireshark', tag: 'po zapisie', tone: 'net' }],
+      note: 'Kropki i == to Wireshark.' }] },
+    { plik: 'obraz', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Gdzie trzymać tcpdump?',
+      alt: 'Obraz aplikacji czy osobny.',
+      rows: [{ name: 'w obrazie aplikacji', desc: 'gotowy podsłuch dla włamywacza', tag: 'stale', tone: 'no' }, { name: 'w sidecarze', desc: 'znika po badaniu', tag: 'na chwilę', tone: 'ok' }],
+      note: 'Obraz aplikacji zostaje mały.' }] },
+    { plik: 'cap', pytania: [34, 35, 36, 75], svg: ['warstwy', {
+      title: 'Kto może podsłuchiwać?',
+      alt: 'Sprawdzone w Dockerze.',
+      rows: [{ name: 'root', desc: 'NET_RAW domyślnie', tag: 'działa', tone: 'ok' }, { name: '--cap-drop ALL', desc: 'brak prawa', tag: 'odmowa', tone: 'no' }, { name: 'użytkownik 1000', desc: 'brak prawa', tag: 'odmowa', tone: 'no' }],
+      note: 'Prawo daj sidecarowi, nie aplikacji.' }] },
+    { plik: 'skan', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Klient czy skaner?',
+      alt: 'Same [S] z jednego adresu.',
+      rows: [{ name: '5432, 5432, 5432', desc: 'jeden port', tag: 'klient', tone: 'ok' }, { name: '22, 80, 443, 5432', desc: 'port po porcie', tag: 'skaner', tone: 'no' }],
+      note: 'Zapytaj, czy to nie dział bezpieczeństwa.' }] },
+    { plik: 'czasrst', pytania: [41, 42], svg: ['warstwy', {
+      title: 'Ile minęło do [R.]?',
+      alt: 'Czas od [S.].',
+      rows: [{ name: 'kilka ms', desc: 'test portu albo kod', tag: 'celowo', tone: 'host' }, { name: 'równo 5 s', desc: 'limit czasu klienta', tag: 'ustawienie', tone: 'no' }],
+      note: 'Okrągła liczba to zwykle limit.' }] },
+    { plik: 'k8s', pytania: [49, 50, 51, 91, 92], svg: ['przeplyw', {
+      title: 'Nagranie z poda bez wejścia na węzeł',
+      alt: 'Pod działa dalej.',
+      steps: [{ code: 'kubectl debug', lines: ['nowy', 'kontener'], tone: 'net' }, { code: 'wspólna sieć', lines: ['tcpdump', '-w plik'], tone: 'ok' }, { code: 'kubectl cp', lines: ['kopiuj,', 'póki działa'], tone: 'host' }, { code: 'koniec', lines: ['kontener', 'się kończy'], tone: 'brak' }],
+      note: 'Po tcpdump dopisz sleep, by zdążyć.' }] },
+    { plik: 'tls', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co widać w nagraniu TLS?',
+      alt: 'Ten sam plik.',
+      rows: [{ name: 'bez kluczy', desc: 'Application Data', tag: 'koperty', tone: 'no' }, { name: 'z keys.log', desc: 'żądania i odpowiedzi', tag: 'treść', tone: 'ok' }],
+      note: 'Klucze zbieraj przed nagraniem.' }] },
+    { plik: 'dostawca', pytania: [55, 56, 57, 99, 100], svg: ['przeplyw', {
+      title: 'Zanim wyślesz pcap',
+      alt: 'W środku są cudze dane.',
+      steps: [{ code: 'zbierz mniej', lines: ['wąski', 'filtr'], tone: 'net' }, { code: 'obejrzyj', lines: ['tokeny,', 'hasła, adresy'], tone: 'host' }, { code: 'zamaskuj', lines: ['wytnij', 'resztę'], tone: 'host' }, { code: 'wyślij', lines: ['w szyfrze,', 'z umową'], tone: 'ok' }],
+      note: 'Na serwerze plik ma prawa 600.' }] },
+    { plik: 'pktmon', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Nagranie w Windows bez instalacji',
+      alt: 'Jako administrator.',
+      steps: [{ code: 'pktmon start', lines: ['--capture', '--pkt-size 0'], tone: 'net' }, { code: 'błąd', lines: ['powtórz', 'problem'], tone: 'host' }, { code: 'pktmon stop', lines: ['powstaje', 'PktMon.etl'], tone: 'net' }, { code: 'etl2pcap', lines: ['plik dla', 'Wiresharka'], tone: 'ok' }],
+      note: 'Bez --pkt-size 0 dostaniesz 128 bajtów.' }] },
+    { plik: 'opcje', pytania: [63, 69, 70], svg: ['warstwy', {
+      title: 'Małe i duże litery',
+      alt: 'Łatwo je pomylić.',
+      rows: [{ name: '-d', desc: 'kod filtra', tag: 'dump', tone: 'net' }, { name: '-D', desc: 'lista kart', tag: 'devices', tone: 'net' }, { name: '-w', desc: 'zapisz plik', tag: 'write', tone: 'ok' }, { name: '-r', desc: 'czytaj plik', tag: 'read', tone: 'ok' }],
+      note: 'Liczba pakietów to -c.' }] },
+    { plik: 'maska', pytania: [67, 68], svg: ['warstwy', {
+      title: '& czy == ?',
+      alt: 'Flagi SYN i ACK.',
+      rows: [{ name: '& tcp-syn', desc: '[S] i [S.]', tag: 'oba', tone: 'host' }, { name: '== tcp-syn', desc: 'tylko [S]', tag: 'jeden', tone: 'ok' }],
+      note: '& pyta „czy jest”, == „czy tylko”.' }] },
+    { plik: 'licz', pytania: [77, 78, 83, 84, 89], svg: ['przeplyw', {
+      title: 'Skąd 19 pakietów?',
+      alt: 'Pełne nagranie ma 96.',
+      steps: [{ code: '[S]', lines: ['9', 'prób'], tone: 'net' }, { code: '[S.]', lines: ['9', 'odpowiedzi'], tone: 'ok' }, { code: '[R.]', lines: ['1', 'od klienta'], tone: 'no' }, { code: '19 z 96', lines: ['zostaje 20%,', 'odpada 80%'], tone: 'host' }],
+      note: '9 + 9 + 1 = 19.' }] },
+    { plik: 'bpf', pytania: [79], svg: ['przeplyw', {
+      title: 'Co jądro sprawdza w pakiecie?',
+      alt: 'Filtr ma 16 kroków.',
+      steps: [{ code: 'IP?', lines: ['typ', 'ramki'], tone: 'net' }, { code: 'TCP?', lines: ['protokół', '6'], tone: 'net' }, { code: '5432?', lines: ['port', 'z obu stron'], tone: 'net' }, { code: 'SYN lub RST?', lines: ['tak:', 'do pliku'], tone: 'ok' }],
+      note: 'Jedno „nie” i pakiet odpada.' }] },
+    { plik: 'linia', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Jak czytać linię tcpdump?',
+      alt: 'Oczami bazy.',
+      rows: [{ name: 'eth0 In', desc: 'przyszedł do bazy', tag: 'kierunek', tone: 'net' }, { name: '172.27.0.3.55386', desc: 'adres i port klienta', tag: 'kto', tone: 'net' }, { name: 'seq 1', desc: 'zaraz po powitaniu', tag: 'numer', tone: 'host' }, { name: 'length 0', desc: 'bez danych', tag: 'treść', tone: 'brak' }],
+      note: 'Klient zerwał, nim coś wysłał.' }] },
+    { plik: 'cudz', pytania: [81], svg: ['warstwy', {
+      title: 'Po co cudzysłów?',
+      alt: 'Filtr z nawiasem.',
+      rows: [{ name: 'bez', desc: 'powłoka bierze ( i | dla siebie', tag: 'błąd', tone: 'no' }, { name: 'w cudzysłowie', desc: 'cały filtr trafia do tcpdump', tag: 'działa', tone: 'ok' }],
+      note: 'BPF sam cudzysłowu nie potrzebuje.' }] },
+  ],
 };
