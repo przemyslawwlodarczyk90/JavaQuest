@@ -472,4 +472,121 @@ module.exports = {
       rows: [{ name: 'cały plik do pamięci', desc: '20 GB obiektów', tag: 'brak pamięci', tone: 'no' }, { name: 'wiersz po wierszu', desc: 'zostają tylko liczniki', tag: 'kilka MB', tone: 'ok' }],
       note: 'Ostatni wiersz bywa niepełny, więc go pomiń.' }] },
   ],
+  '05': [
+    { plik: 'tabela', pytania: [62, 63, 64, 70, 81, 82], svg: ['warstwy', {
+      title: 'Ilu klientów odprawi WAF?',
+      alt: '10 ataków i 8 zwykłych żądań.',
+      rows: [{ name: 'PL1', desc: '7 ataków', tag: '4 klientów', tone: 'host' }, { name: 'PL3', desc: '8 ataków', tag: '6 klientów', tone: 'no' }, { name: 'PL4', desc: '9 ataków', tag: '7 klientów', tone: 'no' }, { name: 'PL1 po strojeniu', desc: '7 ataków', tag: '0 klientów', tone: 'ok' }],
+      note: 'Dwa dodatkowe ataki PL4 stanęły przypadkiem.' }] },
+    { plik: 'metoda', pytania: [1, 2, 3, 67], svg: ['przeplyw', {
+      title: 'Dlaczego PUT nie działa?',
+      alt: 'Reguła 911100.',
+      steps: [{ code: 'PUT', lines: ['zmień', 'adres'], tone: 'net' }, { code: 'WAF', lines: ['lista: GET HEAD', 'POST OPTIONS'], tone: 'host' }, { code: 'wynik', lines: ['nie ma PUT,', 'więc 403'], tone: 'no' }, { code: 'naprawa', lines: ['dopisz PUT', 'i DELETE'], tone: 'ok' }],
+      note: 'Potem wyślij SQLi, ma dalej dostać 403.' }] },
+    { plik: 'litery', pytania: [4, 5, 6, 66], svg: ['warstwy', {
+      title: 'Czy „ż” to atak?',
+      alt: 'Reguła 920272.',
+      rows: [{ name: 'PL3 blokuje', desc: 'każdy znak spoza ASCII', tag: 'brak logowania', tone: 'no' }, { name: 'PL1 blokuje, PL3 pisze', desc: 'logowanie działa', tag: 'dobrze', tone: 'ok' }],
+      note: 'Hasło było dobre, tylko nie dotarło do aplikacji.' }] },
+    { plik: 'wyjatek', pytania: [7, 8, 9, 31, 32, 33, 34, 35, 36, 75, 76], svg: ['warstwy', {
+      title: 'Jak szeroki wyjątek?',
+      alt: 'Artykuł z kodem.',
+      rows: [{ name: 'cała kategoria XSS', desc: 'wszystkie strony bez ochrony', tag: 'za szeroko', tone: 'no' }, { name: 'całe /api', desc: 'wszystkie pola bez ochrony', tag: 'za szeroko', tone: 'no' }, { name: 'reguła, ścieżka, pole', desc: 'tylko treść artykułu', tag: 'dobrze', tone: 'ok' }],
+      note: 'Po zmianie wyślij atak w innym polu.' }] },
+    { plik: 'bola', pytania: [10, 11, 12, 65, 74, 92], svg: ['warstwy', {
+      title: 'Czyje to zamówienie?',
+      alt: 'GET /api/orders/1002.',
+      rows: [{ name: 'WAF', desc: 'znaki są w porządku', tag: 'przepuści', tone: 'no' }, { name: 'schemat', desc: 'numer jest liczbą', tag: 'przepuści', tone: 'no' }, { name: 'aplikacja', desc: 'numer i właściciel razem', tag: '404', tone: 'ok' }],
+      note: 'Sprawdź dwoma kontami.' }] },
+    { plik: 'role', pytania: [13, 14, 15, 16, 17, 18], svg: ['warstwy', {
+      title: 'Kto zatrzyma role=ADMIN?',
+      alt: 'Dodatkowe pole w JSON.',
+      rows: [{ name: 'PL3, hasło z „ż”', desc: 'zatrzymał przez „ż”', tag: 'przypadek', tone: 'no' }, { name: 'PL3, hasło ASCII', desc: 'nic nie znalazł', tag: 'przeszło', tone: 'no' }, { name: 'schemat albo DTO', desc: 'takiego pola nie zna', tag: 'odrzucone', tone: 'ok' }],
+      note: 'Zawsze sprawdzaj, która reguła zadziałała.' }] },
+    { plik: 'minus', pytania: [19, 20, 21, 71, 97, 98], svg: ['warstwy', {
+      title: 'Kto pilnuje ilości?',
+      alt: 'quantity = −5.',
+      rows: [{ name: 'WAF', desc: 'minus nie jest atakiem', tag: 'przepuści', tone: 'no' }, { name: 'schemat', desc: 'minimum: 1, maximum: 99', tag: '400', tone: 'ok' }, { name: 'kod', desc: '@Min(1) @Max(99)', tag: '400', tone: 'ok' }],
+      note: 'Kod też, bo nie każdy ruch idzie przez bramę.' }] },
+    { plik: 'latka', pytania: [22, 23, 24, 43, 44, 45, 68], svg: ['przeplyw', {
+      title: 'Życie wirtualnej łatki',
+      alt: 'Parametr sort.',
+      steps: [{ code: 'dziś', lines: ['wpuść tylko', 'trzy nazwy'], tone: 'host' }, { code: '4 dni', lines: ['mapa', 'w kodzie'], tone: 'ok' }, { code: 'test', lines: ['bez łatki', 'też 400'], tone: 'net' }, { code: 'koniec', lines: ['zdejmij', 'łatkę'], tone: 'ok' }],
+      note: 'Bez daty zostanie na lata, a kod dalej dziurawy.' }] },
+    { plik: 'lista', pytania: [69, 85, 86], svg: ['warstwy', {
+      title: 'Co wpisać w łatce?',
+      alt: 'sort=name.',
+      rows: [{ name: 'zakaz „case when”', desc: 'napastnik użyje innego słowa', tag: 'obejdzie', tone: 'no' }, { name: 'name|price|date', desc: 'bez ^ i $ zmieści się więcej', tag: 'obejdzie', tone: 'no' }, { name: '^(name|price|date)$', desc: 'cała wartość musi pasować', tag: 'nie obejdzie', tone: 'ok' }],
+      note: 'Gdy parametru brak, decyduje aplikacja.' }] },
+    { plik: 'origin', pytania: [25, 26, 27, 77], svg: ['przeplyw', {
+      title: 'Czemu WAF nic nie widzi?',
+      alt: 'Drugie wejście.',
+      steps: [{ code: 'klienci', lines: ['idą', 'przez WAF'], tone: 'ok' }, { code: 'stary DNS', lines: ['zdradza adres', 'serwera'], tone: 'host' }, { code: 'obcy', lines: ['idzie', 'prosto'], tone: 'no' }, { code: 'serwer', lines: ['wpuszczaj', 'tylko WAF'], tone: 'ok' }],
+      note: 'Sprawdź, łącząc się z serwerem wprost.' }] },
+    { plik: 'skok', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: '403 wzrosły dziesięć razy',
+      alt: 'Atak czy my?',
+      steps: [{ code: '12:00', lines: ['wdrożenie,', 'nowe pole'], tone: 'net' }, { code: '12:01', lines: ['403', 'rosną'], tone: 'no' }, { code: 'porównaj', lines: ['reguły przed', 'i po'], tone: 'host' }, { code: 'naprawa', lines: ['wyjątek', 'razem z polem'], tone: 'ok' }],
+      note: 'Markdown wygląda dla WAF podejrzanie.' }] },
+    { plik: 'duze', pytania: [37, 38, 39, 99, 100], svg: ['warstwy', {
+      title: 'Gdzie kończy się czytanie?',
+      alt: 'Duży plik.',
+      rows: [{ name: 'do limitu', desc: 'WAF czyta', tag: 'sprawdzone', tone: 'ok' }, { name: 'ponad limit', desc: 'zależy od ustawienia', tag: 'przepuszczone?', tone: 'no' }, { name: 'podpisany adres', desc: 'plik omija API', tag: 'osobna droga', tone: 'ok' }],
+      note: 'Adres, nagłówki i metodę sprawdzaj zawsze.' }] },
+    { plik: 'hasla', pytania: [40, 41, 42, 79], svg: ['warstwy', {
+      title: 'Co trafia do dziennika?',
+      alt: 'Żądanie logowania.',
+      rows: [{ name: 'bez maskowania', desc: 'password=Zażółć7', tag: 'hasło w logu', tone: 'no' }, { name: 'z maskowaniem', desc: 'password=***', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Usuń też stare logi.' }] },
+    { plik: 'dwa', pytania: [46, 47, 48], svg: ['przeplyw', {
+      title: 'Jak złożyć atak z kawałków?',
+      alt: '?id=1&id=1 UNION…',
+      steps: [{ code: 'WAF', lines: ['czyta każdy', 'osobno'], tone: 'host' }, { code: 'aplikacja', lines: ['skleja', 'oba'], tone: 'no' }, { code: 'baza', lines: ['dostaje', 'UNION'], tone: 'no' }, { code: 'naprawa', lines: ['tylko jeden', 'parametr'], tone: 'ok' }],
+      note: 'Zapytanie sparametryzowane chroni w obu przypadkach.' }] },
+    { plik: 'graphql', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Ile kosztuje to żądanie?',
+      alt: 'Jeden POST do GraphQL.',
+      rows: [{ name: 'WAF', desc: '300 bajtów, zwykłe znaki', tag: 'tanie', tone: 'no' }, { name: 'baza', desc: '3 poziomy po 100 obiektów', tag: '1 000 000', tone: 'no' }, { name: 'limit kosztu', desc: 'liczy, zanim ruszy', tag: 'odmowa', tone: 'ok' }],
+      note: 'Limit liczby żądań nie pomoże, bo wystarczy jedno.' }] },
+    { plik: 'proby', pytania: [52, 53, 54, 95, 96], svg: ['warstwy', {
+      title: 'Co z tego się udało?',
+      alt: 'Jedno źródło, 10 minut.',
+      rows: [{ name: '40 razy 403', desc: 'przymierzał klucze', tag: 'stanęło', tone: 'ok' }, { name: '200, 4 kB', desc: 'zwykła odpowiedź', tag: 'sprawdź', tone: 'host' }, { name: '200, 1,8 MB', desc: '450 razy więcej', tag: 'wyciek', tone: 'no' }],
+      note: 'Szukaj tego, co dostało 200.' }] },
+    { plik: 'jndi', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Ile zapisów ma jeden atak?',
+      alt: 'Log4j.',
+      rows: [{ name: '${jndi:…}', desc: 'reguła go zna', tag: 'stanie', tone: 'ok' }, { name: 'złożony z kawałków', desc: 'reguła go nie zna', tag: 'przejdzie', tone: 'no' }, { name: 'nowa biblioteka', desc: 'nie wykonuje żadnego', tag: 'nieważne', tone: 'ok' }],
+      note: 'Sprawdź wersję, zanim zaczniesz spór o reguły.' }] },
+    { plik: 'test', pytania: [58, 59, 60, 91], svg: ['warstwy', {
+      title: 'Który WAF jest lepszy?',
+      alt: 'Jedna liczba nie wystarczy.',
+      rows: [{ name: 'blokuj wszystko', desc: '10 z 10 ataków', tag: '0 klientów', tone: 'no' }, { name: 'po strojeniu', desc: '7 z 10 ataków', tag: '8 z 8 klientów', tone: 'ok' }],
+      note: 'Przypnij wersję, bo nowe reguły zmienią wynik.' }] },
+    { plik: 'punkty', pytania: [61, 83, 84], svg: ['warstwy', {
+      title: 'Kiedy WAF powie „nie”?',
+      alt: 'Próg 5 punktów.',
+      rows: [{ name: 'critical', desc: '5', tag: '403', tone: 'no' }, { name: 'error i notice', desc: '4 + 2 = 6', tag: '403', tone: 'no' }, { name: 'dwie warning', desc: '3 + 3 = 6', tag: '403', tone: 'no' }, { name: 'jedna error', desc: '4', tag: 'przejdzie', tone: 'ok' }],
+      note: 'Sumę sprawdza 949110. Przy progu 10 przejdą wszystkie.' }] },
+    { plik: 'razem', pytania: [72, 73, 87], svg: ['warstwy', {
+      title: 'Kto zatrzyma który atak?',
+      alt: 'Razem 9 z 10.',
+      rows: [{ name: 'tylko WAF', desc: 'XSS w szukaniu, JNDI', tag: '2', tone: 'net' }, { name: 'tylko schemat', desc: 'minus, dodatkowe pole', tag: '2', tone: 'net' }, { name: 'oba', desc: 'SQLi, pliki, polecenia', tag: '5', tone: 'ok' }, { name: 'nikt', desc: 'cudze zamówienie', tag: '1', tone: 'no' }],
+      note: 'Ostatnie zatrzyma tylko aplikacja.' }] },
+    { plik: 'java', pytania: [78, 80, 88], svg: ['warstwy', {
+      title: 'Jak naprawić to w kodzie?',
+      alt: 'Java.',
+      rows: [{ name: 'ORDER BY', desc: 'mapa: nazwa na kolumnę', tag: 'z Twojej listy', tone: 'ok' }, { name: 'ping', desc: 'ProcessBuilder, bez sh -c', tag: '&& to tekst', tone: 'ok' }, { name: 'Coraza, CRS', desc: 'dodatkowa warstwa', tag: 'nie zamiast', tone: 'host' }],
+      note: 'PreparedStatement nie wstawi nazwy kolumny.' }] },
+    { plik: 'koszt', pytania: [89, 90], svg: ['przeplyw', {
+      title: 'Ile kosztuje 0,05%?',
+      alt: '2 mln żądań dziennie.',
+      steps: [{ code: 'blokady', lines: ['1000', 'dziennie'], tone: 'host' }, { code: 'koszyk', lines: ['4%', '= 40'], tone: 'host' }, { code: 'rezygnuje', lines: ['30%', '= 12'], tone: 'no' }, { code: 'miesiąc', lines: ['12 × 30', '= 360'], tone: 'no' }],
+      note: 'Zacznij strojenie od koszyka i płatności.' }] },
+    { plik: 'gdzie', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Gdzie postawić WAF?',
+      alt: 'Sklep i panel.',
+      rows: [{ name: 'CDN', desc: 'przed Twoim łączem', tag: 'zalew', tone: 'ok' }, { name: 'ingress', desc: 'przed aplikacją', tag: 'własne reguły', tone: 'ok' }, { name: 'panel firmowy', desc: 'proxy, które pyta „kto to?”', tag: 'bez internetu', tone: 'net' }],
+      note: 'Panelu nie wystawiaj publicznie wcale.' }] },
+  ],
 };
