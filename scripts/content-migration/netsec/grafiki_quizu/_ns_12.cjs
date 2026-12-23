@@ -964,4 +964,101 @@ module.exports = {
       rows: [{ name: 'potrzeba', desc: '500 × 0,92', tag: '460', tone: 'net' }, { name: 'Tomcat domyślnie', desc: 'zwykłe wątki', tag: '200', tone: 'no' }, { name: 'wirtualne', desc: 'bez limitu wątków', tag: '460', tone: 'ok' }],
       note: 'Każdy partner dostanie około 150 naraz.' }] },
   ],
+  '11': [
+    { plik: 'pula', pytania: [1, 2, 3, 67, 68, 69, 70, 80, 81, 82, 98, 99], svg: ['przeplyw', {
+      title: 'Pula pełna, a baza nic nie robi',
+      alt: 'Kto trzyma połączenia?',
+      steps: [{ code: 'BEGIN', lines: ['bierze', 'połączenie'], tone: 'net' }, { code: 'POST /pay', lines: ['8 s czeka', 'na partnera'], tone: 'no' }, { code: 'następny', lines: ['nie ma wolnych', 'błąd po 1 s'], tone: 'no' }, { code: 'poprawka', lines: ['HTTP przed', 'transakcją'], tone: 'ok' }],
+      note: 'Ta sama pula 5: było 5 z 10, jest 10 z 10.' }] },
+    { plik: 'osiv', pytania: [4, 5, 6], svg: ['warstwy', {
+      title: 'Jak długo trzymasz połączenie?',
+      alt: 'open-in-view.',
+      rows: [{ name: 'true (domyślnie)', desc: 'aż do końca odpowiedzi', tag: 'długo', tone: 'no' }, { name: 'false', desc: 'tylko transakcja', tag: 'krótko', tone: 'ok' }],
+      note: 'Po wyłączeniu wczytaj dane w serwisie.' }] },
+    { plik: 'suma', pytania: [7, 8, 9, 85], svg: ['warstwy', {
+      title: 'Ile połączeń na instancję?',
+      alt: 'max_connections = 200.',
+      rows: [{ name: 'dla innych', desc: 'administracja i zapas', tag: '20', tone: 'net' }, { name: 'na 8 instancji', desc: '180 / 8', tag: '22', tone: 'net' }, { name: 'z zapasem na wdrożenie', desc: 'na chwilę jest ich więcej', tag: '16 do 20', tone: 'ok' }],
+      note: 'Liczy się suma ze wszystkich podów.' }] },
+    { plik: 'cisza', pytania: [10, 11, 12, 74, 86, 95, 96], svg: ['przeplyw', {
+      title: 'Błąd przy pierwszym zapytaniu rano',
+      alt: 'NLB pamięta 350 s.',
+      steps: [{ code: 'wieczór', lines: ['ostatnie', 'zapytanie'], tone: 'net' }, { code: 'po 350 s', lines: ['NLB', 'zapomina'], tone: 'host' }, { code: 'rano', lines: ['zapytanie', 'RST'], tone: 'no' }, { code: 'co 120 s', lines: ['keepalive', 'NLB pamięta'], tone: 'ok' }],
+      note: 'Odzywaj się częściej, niż trwa jego cierpliwość.' }] },
+    { plik: 'wyciek', pytania: [13, 14, 15, 71], svg: ['warstwy', {
+      title: 'leakDetectionThreshold',
+      alt: 'Od kiedy działa?',
+      rows: [{ name: '1000 ms', desc: 'Hikari ostrzega raz przy starcie', tag: 'wyłączone', tone: 'no' }, { name: '2000 ms', desc: 'najmniej, ile wolno', tag: 'działa', tone: 'ok' }, { name: '5000 ms', desc: 'mniej fałszywych alarmów', tag: 'wygodnie', tone: 'ok' }],
+      note: 'Cisza w logach nie znaczy, że wycieku nie ma.' }] },
+    { plik: 'limity', pytania: [16, 17, 18, 19, 20, 21, 22, 24, 76, 77, 78, 87, 88], svg: ['warstwy', {
+      title: 'Kto przerwał zapytanie?',
+      alt: 'pg_sleep(5).',
+      rows: [{ name: 'statement_timeout 1 s', desc: 'baza przestaje', tag: 'połączenie dobre', tone: 'ok' }, { name: 'socketTimeout 3 s', desc: 'baza pracuje dalej', tag: 'do wyrzucenia', tone: 'no' }],
+      note: 'Baza ma przerywać pierwsza, sterownik na końcu.' }] },
+    { plik: 'blokady', pytania: [23], svg: ['warstwy', {
+      title: 'Klient poszedł, blokada została',
+      alt: 'Gdzie szukać?',
+      rows: [{ name: 'pg_locks', desc: 'kto trzyma', tag: 'sesja 101', tone: 'no' }, { name: 'pg_blocking_pids', desc: 'kto na kogo czeka', tag: '102 na 101', tone: 'host' }],
+      note: 'Sesja 101 może nie mieć już klienta.' }] },
+    { plik: 'tls', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Co daje sslmode?',
+      alt: 'Połączenie z bazą.',
+      rows: [{ name: 'disable', desc: 'nic', tag: 'widać dane', tone: 'no' }, { name: 'require', desc: 'szyfruje', tag: 'nie wie z kim', tone: 'host' }, { name: 'verify-full', desc: 'szyfruje, wystawca, nazwa', tag: 'pewność', tone: 'ok' }],
+      note: 'SCRAM chroni hasło, ale nie dane.' }] },
+    { plik: 'pgbouncer', pytania: [28, 29, 30, 31, 32, 33, 79, 93, 94], svg: ['przeplyw', {
+      title: 'PgBouncer w trybie transaction',
+      alt: 'Dwa połączenia z bazą.',
+      steps: [{ code: 'transakcja 1', lines: ['połączenie A', 'SET, S_1'], tone: 'net' }, { code: 'koniec', lines: ['A dostaje', 'ktoś inny'], tone: 'host' }, { code: 'transakcja 2', lines: ['połączenie B', 'nie zna S_1'], tone: 'no' }, { code: 'wyjście', lines: ['ustawienia', 'w roli'], tone: 'ok' }],
+      note: 'Nic, co trwa dłużej niż transakcja, nie zostaje.' }] },
+    { plik: 'czekanie', pytania: [34, 35, 36, 72], svg: ['warstwy', {
+      title: 'Ile czekać na wolne połączenie?',
+      alt: 'connectionTimeout.',
+      rows: [{ name: '30 s (domyślnie)', desc: 'proxy dawno odpuściło', tag: '504', tone: 'no' }, { name: '1 s', desc: 'jasna odpowiedź', tag: '503 od razu', tone: 'ok' }],
+      note: 'Wątek nie stoi wtedy na darmo.' }] },
+    { plik: 'token', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Token IAM w puli',
+      alt: 'Ważny 15 minut.',
+      steps: [{ code: '0:00', lines: ['logowanie', 'działa'], tone: 'ok' }, { code: '0:16', lines: ['stare połączenia', 'działają'], tone: 'ok' }, { code: '0:16', lines: ['nowe, stary token', 'odmowa'], tone: 'no' }, { code: '0:16', lines: ['nowe, świeży token', 'działa'], tone: 'ok' }],
+      note: 'Token jest potrzebny tylko przy logowaniu.' }] },
+    { plik: 'failover', pytania: [40, 41, 42], svg: ['przeplyw', {
+      title: 'Baza zmieniła serwer',
+      alt: 'DNS już wskazuje nowy.',
+      steps: [{ code: 'połączenia', lines: ['zostały', 'przy starym'], tone: 'no' }, { code: 'JVM', lines: ['chwilę pamięta', 'stary adres'], tone: 'host' }, { code: 'maxLifetime', lines: ['wymienia', 'połączenia'], tone: 'net' }, { code: 'nowe', lines: ['trafiają', 'dobrze'], tone: 'ok' }],
+      note: 'targetServerType=primary znajdzie główny serwer.' }] },
+    { plik: 'podpis', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Kto zajął 60 połączeń?',
+      alt: 'application_name.',
+      rows: [{ name: 'PostgreSQL JDBC Driver', desc: 'wszyscy tacy sami', tag: 'nie wiadomo', tone: 'no' }, { name: 'order-service', desc: 'ApplicationName w adresie', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Jeden dopisek w adresie bazy.' }] },
+    { plik: 'rozmiar', pytania: [46, 47, 48, 49, 50, 51, 97], svg: ['warstwy', {
+      title: 'Czy większa pula pomoże?',
+      alt: 'Transakcja trzyma 8 s.',
+      rows: [{ name: 'pula 5', desc: '5 / 8', tag: '0,6 na sekundę', tone: 'no' }, { name: 'pula 50', desc: '50 / 8', tag: '6 na sekundę', tone: 'host' }, { name: 'pula 5, 10 ms', desc: '5 / 0,01', tag: 'do 500', tone: 'ok' }],
+      note: 'Skróć trzymanie, a nie powiększaj pulę.' }] },
+    { plik: 'status', pytania: [52, 53, 54, 64, 65], svg: ['warstwy', {
+      title: 'Litera w ReadyForQuery',
+      alt: 'Co się dzieje w sesji?',
+      rows: [{ name: 'I', desc: 'nic nie trwa', tag: 'wolna', tone: 'ok' }, { name: 'T', desc: 'transakcja otwarta', tag: 'trwa', tone: 'net' }, { name: 'E', desc: 'był błąd', tag: 'tylko rollback', tone: 'no' }],
+      note: 'Zignorowany wyjątek zostawia E.' }] },
+    { plik: 'stany', pytania: [55, 56, 57, 91, 100], svg: ['warstwy', {
+      title: 'Która sesja jest zła?',
+      alt: 'pg_stat_activity.',
+      rows: [{ name: 'active', desc: 'pracuje', tag: 'dobrze', tone: 'ok' }, { name: 'idle', desc: 'wolne połączenie', tag: 'dobrze', tone: 'ok' }, { name: 'idle in transaction', desc: 'trzyma i nic nie robi', tag: 'problem', tone: 'no' }],
+      note: 'Bezpiecznik zakończy ją za Ciebie.' }] },
+    { plik: 'logowanie', pytania: [58, 59, 60, 61, 62, 83, 84], svg: ['przeplyw', {
+      title: 'Ile kosztuje nowe połączenie?',
+      alt: 'Każdy krok to podróż przez sieć.',
+      steps: [{ code: 'TCP', lines: ['połączenie', '1'], tone: 'net' }, { code: 'Startup', lines: ['odpowiedź: 10', '2'], tone: 'net' }, { code: 'dowód hasła 1', lines: ['odpowiedź: 11', '3'], tone: 'host' }, { code: 'dowód hasła 2', lines: ['wchodzisz', '4'], tone: 'ok' }],
+      note: 'Po 20 ms każda to 80 ms, dlatego jest pula.' }] },
+    { plik: 'jednostki', pytania: [75], svg: ['warstwy', {
+      title: 'Co znaczy 30?',
+      alt: 'Ten sam plik ustawień.',
+      rows: [{ name: 'Hikari', desc: 'milisekundy', tag: '0,03 s', tone: 'no' }, { name: 'pgjdbc', desc: 'sekundy', tag: '30 s', tone: 'ok' }],
+      note: '30000 w pgjdbc to ponad osiem godzin.' }] },
+    { plik: 'outbox', pytania: [89, 90], svg: ['przeplyw', {
+      title: 'Zamówienie i płatność bez luki',
+      alt: 'Transakcje krótkie.',
+      steps: [{ code: 'jedna transakcja', lines: ['zamówienie', 'i zadanie'], tone: 'net' }, { code: 'awaria', lines: ['zadanie', 'czeka w bazie'], tone: 'host' }, { code: 'po starcie', lines: ['płatność', 'z kluczem'], tone: 'net' }, { code: 'potem', lines: ['stan', 'PAID'], tone: 'ok' }],
+      note: 'Zadanie może ruszyć dwa razy, klucz to wyłapie.' }] },
+  ],
 };
