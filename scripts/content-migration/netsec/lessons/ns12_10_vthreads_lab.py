@@ -60,7 +60,7 @@ def main():
             time.sleep(2)
         out["thread"] = {h: json.loads(cli(f"curl -s http://{h}:8080/thread")) for h in ("pt", "vt")}
         for h in ("pt", "vt"):          # rozgrzewka
-            load(h, "/io", 200, 100); load(h, "/db", 40, 20); load(h, "/cpu", 10, 5)
+            load(h, "/io", 200, 100); load(h, "/db", 40, 20); load(h, "/cpu", 80, 80)  # bez pełnej rozgrzewki JIT wynik /cpu jest przypadkowy
         for h in ("pt", "vt"):
             out[f"io_{h}"] = load(h, "/io", 400, 400)
             out[f"db_{h}"] = load(h, "/db", 200, 200)

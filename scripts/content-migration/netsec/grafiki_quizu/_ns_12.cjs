@@ -867,4 +867,101 @@ module.exports = {
       steps: [{ code: '503', lines: ['sprawdź:', 'OPEN'], tone: 'no' }, { code: 'po 3 s', lines: ['sprawdź:', 'HALF_OPEN'], tone: 'host' }, { code: '200', lines: ['partner', 'wrócił'], tone: 'net' }, { code: 'sprawdź:', lines: ['znowu', 'CLOSED'], tone: 'ok' }],
       note: 'Powrót psuje się równie często jak otwarcie.' }] },
   ],
+  '10': [
+    { plik: 'trzy', pytania: [1, 2, 3, 55, 56, 57, 65, 66, 67, 97], svg: ['warstwy', {
+      title: 'Kiedy wątki wirtualne pomogą?',
+      alt: 'Pomiar z laboratorium.',
+      rows: [{ name: 'czekanie na partnera', desc: '400 żądań po 1 s', tag: '8,8 → 2,6 s', tone: 'ok' }, { name: 'baza, pula 10', desc: '200 żądań po 0,2 s', tag: '4,3 → 4,3 s', tone: 'no' }],
+      note: 'Pomagają w czekaniu, a nie w kolejce do bazy.' }] },
+    { plik: 'cpu', pytania: [4, 5, 6, 58, 59, 60, 68, 99, 100], svg: ['warstwy', {
+      title: '80 obliczeń na 2 rdzeniach',
+      alt: 'Pomiar po rozgrzewce.',
+      rows: [{ name: '50 zwykłych wątków', desc: 'przepychają się', tag: '4,3 do 8 s', tone: 'no' }, { name: 'wątki wirtualne', desc: '2 nośniki', tag: '2,5 s', tone: 'ok' }, { name: '2 zwykłe wątki', desc: 'tyle co rdzeni', tag: '2,5 s', tone: 'ok' }],
+      note: 'Liczy się liczba wątków, a nie ich rodzaj.' }] },
+    { plik: 'limit', pytania: [7, 8, 9, 76, 88], svg: ['warstwy', {
+      title: 'Ile wywołań naraz do partnera?',
+      alt: 'Ten sam ruch.',
+      rows: [{ name: 'dawna pula Tomcata', desc: 'przypadkiem najwyżej 200', tag: 'spokój', tone: 'host' }, { name: 'wirtualne bez limitu', desc: 'ile przyjdzie', tag: '429, 503', tone: 'no' }, { name: 'semafor 50', desc: 'napisane wprost', tag: 'spokój', tone: 'ok' }],
+      note: 'Limit zniknął razem z pulą.' }] },
+    { plik: 'kolejka', pytania: [10, 11, 12, 83, 84], svg: ['warstwy', {
+      title: 'Gdzie stoją klienci?',
+      alt: 'Pula 10 połączeń, 50 zapytań na sekundę.',
+      rows: [{ name: 'zwykłe wątki', desc: 'przed Tomcatem', tag: 'czekają', tone: 'host' }, { name: 'wirtualne', desc: 'przed pulą do bazy', tag: 'czekają', tone: 'host' }, { name: 'krótkie czekanie', desc: 'szybka odmowa', tag: 'wolne miejsce', tone: 'ok' }],
+      note: 'Kolejka się nie skraca, tylko przenosi.' }] },
+    { plik: 'pinning', pytania: [13, 14, 15, 69, 70, 71, 72, 73, 74, 85, 86, 98], svg: ['warstwy', {
+      title: '100 wątków śpi po 100 ms',
+      alt: 'synchronized, 4 nośniki.',
+      rows: [{ name: 'JDK 21', desc: 'śpiący trzyma nośnik', tag: '2545 ms', tone: 'no' }, { name: 'JDK 21, ReentrantLock', desc: 'oddaje nośnik', tag: '133 ms', tone: 'ok' }, { name: 'JDK 25', desc: 'oddaje nośnik', tag: '150 ms', tone: 'ok' }],
+      note: 'Winnego wskaże jdk.VirtualThreadPinned.' }] },
+    { plik: 'tlocal', pytania: [16, 17, 18, 77, 93, 94], svg: ['warstwy', {
+      title: 'Bufor 1 MB w ThreadLocal',
+      alt: 'Ile pamięci?',
+      rows: [{ name: '200 zwykłych wątków', desc: '200 × 1 MB', tag: '200 MB', tone: 'host' }, { name: '5000 wirtualnych', desc: '5000 × 1 MB', tag: '5 GB', tone: 'no' }, { name: 'ScopedValue', desc: 'tylko mały kontekst', tag: 'prawie nic', tone: 'ok' }],
+      note: 'Wątek na jedno żądanie nic nie użyje drugi raz.' }] },
+    { plik: 'zrzut', pytania: [19, 20, 21, 78], svg: ['warstwy', {
+      title: 'Kto pokaże wątki wirtualne?',
+      alt: 'Zrzut wątków.',
+      rows: [{ name: 'jstack, kill -3', desc: 'tylko zwykłe', tag: 'puste', tone: 'no' }, { name: 'Thread.dump_to_file', desc: 'wszystkie', tag: 'plik JSON', tone: 'ok' }],
+      note: 'JSON da się policzyć i pogrupować.' }] },
+    { plik: 'alarm', pytania: [22, 23, 24, 89, 90], svg: ['warstwy', {
+      title: 'Na co ustawić alarm?',
+      alt: 'Po przejściu na wirtualne.',
+      rows: [{ name: 'liczba wątków', desc: 'nie ma końca', tag: 'nic nie mówi', tone: 'no' }, { name: 'czekający na pulę', desc: 'połączeń jest 10', tag: 'mówi wszystko', tone: 'ok' }, { name: 'wątków przybywa', desc: 'a ruch ten sam', tag: 'brak limitu', tone: 'host' }],
+      note: 'Pilnuj tego, co może się skończyć.' }] },
+    { plik: 'poczekalnia', pytania: [25, 26, 27, 79], svg: ['przeplyw', {
+      title: '400 klientów w jednej chwili',
+      alt: 'accept-count = 100.',
+      steps: [{ code: 'SYN', lines: ['400', 'przychodzi'], tone: 'net' }, { code: 'poczekalnia', lines: ['100', 'miejsc'], tone: 'host' }, { code: 'pozostali', lines: ['cisza', 'timeout'], tone: 'no' }, { code: 'accept-count', lines: ['1000', 'wystarczy'], tone: 'ok' }],
+      note: 'Sprawdź też net.core.somaxconn.' }] },
+    { plik: 'polaczenia', pytania: [28, 29, 30, 81, 82], svg: ['warstwy', {
+      title: 'Skąd 2,6 s zamiast 1 s?',
+      alt: '400 wywołań partnera naraz.',
+      rows: [{ name: 'czekanie na partnera', desc: 'wszyscy razem', tag: '1 s', tone: 'ok' }, { name: '400 nowych połączeń', desc: 'i jeden klient HTTP', tag: 'reszta', tone: 'no' }, { name: 'otwarte połączenia', desc: 'gotowe od razu', tag: 'oszczędność', tone: 'ok' }],
+      note: 'Znikło jedno wąskie miejsce, widać następne.' }] },
+    { plik: 'pula', pytania: [31, 32, 33, 75], svg: ['warstwy', {
+      title: 'Czy robić pulę?',
+      alt: 'Koszt wątku.',
+      rows: [{ name: 'zwykły wątek', desc: 'drogi', tag: 'pula ma sens', tone: 'net' }, { name: 'wirtualny', desc: 'prawie darmowy', tag: 'nowy na zadanie', tone: 'ok' }],
+      note: 'Liczbę ogranicza semafor, a nie pula.' }] },
+    { plik: 'nosnik', pytania: [62, 63], svg: ['przeplyw', {
+      title: 'Dwa nośniki, tysiące wątków',
+      alt: 'Co się dzieje przy czekaniu.',
+      steps: [{ code: 'wątek A', lines: ['pracuje', 'na nośniku'], tone: 'net' }, { code: 'wątek A', lines: ['czeka na dane,', 'schodzi'], tone: 'host' }, { code: 'wątek B', lines: ['wchodzi', 'na ten nośnik'], tone: 'ok' }, { code: 'dane są', lines: ['A wraca', 'na dowolny'], tone: 'net' }],
+      note: 'Obliczenia nośnika nie oddają.' }] },
+    { plik: 'blokuje', pytania: [34, 35, 36, 40, 41, 42], svg: ['warstwy', {
+      title: 'Kto nie odda nośnika?',
+      alt: 'JDK 25.',
+      rows: [{ name: 'czekanie na sieć', desc: 'schodzi', tag: 'oddaje', tone: 'ok' }, { name: 'długie liczenie', desc: 'pracuje', tag: 'trzyma', tone: 'no' }, { name: 'kod w C (JNI)', desc: 'JVM go nie odłoży', tag: 'trzyma', tone: 'no' }],
+      note: 'Takie zadania daj osobnym zwykłym wątkom.' }] },
+    { plik: 'narasta', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Połączenie na wątek',
+      alt: 'Stara biblioteka.',
+      rows: [{ name: '200 zwykłych wątków', desc: 'używane w kółko', tag: '200 połączeń', tone: 'host' }, { name: 'wirtualne', desc: 'każdy nowy', tag: 'tysiące', tone: 'no' }],
+      note: 'Szukaj nowszej wersji biblioteki.' }] },
+    { plik: 'model', pytania: [43, 44, 45, 95, 96], svg: ['warstwy', {
+      title: 'Który model wybrać?',
+      alt: 'Nowy serwis.',
+      rows: [{ name: '5 pytań do API', desc: 'MVC, wątki wirtualne', tag: 'zwykły kod', tone: 'ok' }, { name: 'strumień bez końca', desc: 'WebFlux', tag: 'umie „wolniej”', tone: 'ok' }, { name: '1000 zwykłych wątków', desc: 'działa', tag: 'dużo pamięci', tone: 'host' }],
+      note: 'Dla zwykłego I/O zysk jest podobny.' }] },
+    { plik: 'fanout', pytania: [46, 47, 48, 91, 92], svg: ['przeplyw', {
+      title: 'Jedno z pięciu wywołań padło',
+      alt: 'Co z resztą?',
+      steps: [{ code: 'ceny', lines: ['błąd', 'po 50 ms'], tone: 'no' }, { code: 'CompletableFuture', lines: ['reszta pracuje', 'na darmo'], tone: 'host' }, { code: 'wspólny zakres', lines: ['reszta', 'anulowana'], tone: 'ok' }, { code: 'polecenia', lines: ['po terminie', 'pusta lista'], tone: 'net' }],
+      note: 'Zadania mają zaczynać się i kończyć razem.' }] },
+    { plik: 'kontekst', pytania: [49, 50, 51], svg: ['przeplyw', {
+      title: 'Gdzie zginął traceId?',
+      alt: 'Nowe zadanie, nowy wątek.',
+      steps: [{ code: 'żądanie', lines: ['wątek 1', 'traceId = 7'], tone: 'net' }, { code: 'submit()', lines: ['nowy', 'wątek 2'], tone: 'net' }, { code: 'log', lines: ['wątek 2', 'traceId pusty'], tone: 'no' }, { code: 'przeniesiony', lines: ['kontekst', 'traceId = 7'], tone: 'ok' }],
+      note: 'Micrometer umie to przenieść sam.' }] },
+    { plik: 'async', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: '1000 zadań @Async',
+      alt: 'Ile rusza naraz?',
+      rows: [{ name: 'dawna pula 8', desc: 'reszta w kolejce', tag: '8', tone: 'host' }, { name: 'wirtualne', desc: 'nikt nie czeka', tag: '1000', tone: 'no' }, { name: 'concurrency-limit 20', desc: 'ustawione wprost', tag: '20', tone: 'ok' }],
+      note: 'Boot przełącza @Async razem z Tomcatem.' }] },
+    { plik: 'little', pytania: [87], svg: ['warstwy', {
+      title: 'Ile żądań trwa naraz?',
+      alt: '500 na sekundę, każde 0,92 s.',
+      rows: [{ name: 'potrzeba', desc: '500 × 0,92', tag: '460', tone: 'net' }, { name: 'Tomcat domyślnie', desc: 'zwykłe wątki', tag: '200', tone: 'no' }, { name: 'wirtualne', desc: 'bez limitu wątków', tag: '460', tone: 'ok' }],
+      note: 'Każdy partner dostanie około 150 naraz.' }] },
+  ],
 };
