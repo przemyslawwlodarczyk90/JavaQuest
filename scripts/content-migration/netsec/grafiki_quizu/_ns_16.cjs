@@ -1276,4 +1276,111 @@ module.exports = {
       rows: [{ name: 'osierocone', desc: 'darek, jan.kontraktor', tag: '2', tone: 'no' }, { name: 'SoD bez wyjątku', desc: 'celina, ewa', tag: '2', tone: 'no' }, { name: 'uśpione', desc: 'filip, henryk', tag: '2', tone: 'host' }, { name: 'inne', desc: 'bartek, gosia, svc-reports', tag: '3', tone: 'net' }, { name: 'bez zmian', desc: 'ala', tag: '1', tone: 'ok' }],
       note: 'Razem dziesięć.' }] },
   ],
+  '12': [
+    { plik: 'telefon', pytania: [1, 2, 3, 61, 82, 83, 84], svg: ['przeplyw', {
+      title: 'Trzy minuty',
+      alt: 'Pierwsze zdarzenia.',
+      steps: [{ code: '08:02', lines: ['logowanie,', '192.0.2.77'], tone: 'no' }, { code: '08:05', lines: ['+31 telefon,', '192.0.2.77'], tone: 'no' }, { code: 'reset', lines: ['nowe', 'hasło'], tone: 'ok' }, { code: 'powrót', lines: ['MFA na jego', 'telefon'], tone: 'no' }],
+      note: 'Ten sam adres: to ta sama osoba.' }] },
+    { plik: 'eksport', pytania: [4, 5, 6, 89, 90], svg: ['warstwy', {
+      title: 'Wszystko, co wolno',
+      alt: 'GET /api/reports/export?all=true',
+      rows: [{ name: 'dziś', desc: '48 MB, 200 OK', tag: 'nikt nie widzi', tone: 'no' }, { name: 'po poprawce', desc: 'potwierdź MFA i podaj powód', tag: 'widać', tone: 'ok' }],
+      note: 'Nic się nie zepsuło, dlatego było cicho.' }] },
+    { plik: 'odmowy', pytania: [7, 8, 9, 91, 92], svg: ['warstwy', {
+      title: 'Dwanaście razy nie wolno',
+      alt: 'POST /api/admin/** w ciągu minuty.',
+      rows: [{ name: '1 odmowa', desc: 'zły link, pomyłka', tag: 'spokój', tone: 'ok' }, { name: '12 odmów', desc: 'ktoś sprawdza po kolei', tag: 'alarm', tone: 'no' }],
+      note: 'Nie udało się, ale ktoś jest w środku.' }] },
+    { plik: 'sejf', pytania: [10, 11, 12, 49, 50, 51, 79, 93, 94], svg: ['przeplyw', {
+      title: 'Z raportów do sejfu',
+      alt: 'Rola atlas-support.',
+      steps: [{ code: 'user05', lines: ['dział', 'raportów'], tone: 'net' }, { code: 'rola', lines: ['40 osób,', 'bez pytania'], tone: 'no' }, { code: 'sekret', lines: ['hasło do', 'bazy'], tone: 'no' }, { code: 'z JIT', lines: ['wniosek', 'i zgoda'], tone: 'ok' }],
+      note: 'Bez roli nie ma sekretu.' }] },
+    { plik: 'drogi', pytania: [13, 14, 15, 19, 20, 21, 67, 95, 96], svg: ['warstwy', {
+      title: 'Co działa po resecie hasła?',
+      alt: 'Sześć dróg napastnika.',
+      rows: [{ name: 'hasło', desc: 'zmienione', tag: 'zamknięte', tone: 'ok' }, { name: 'sesja i token', desc: 'IdP', tag: 'otwarte', tone: 'no' }, { name: 'telefon +31', desc: 'IdP', tag: 'otwarte', tone: 'no' }, { name: 'zgoda OAuth', desc: 'czyta pocztę', tag: 'otwarte', tone: 'no' }, { name: 'klucz ci-legacy', desc: 'AWS, nie zna IdP', tag: 'otwarte', tone: 'no' }, { name: 'hasło do bazy', desc: 'zna je na pamięć', tag: 'otwarte', tone: 'no' }],
+      note: 'Każdą trzeba zamknąć osobno.' }] },
+    { plik: 'sesja', pytania: [16, 17, 18, 69, 74, 97, 98], svg: ['warstwy', {
+      title: 'Jedna sesja, dwa kraje',
+      alt: 's-77',
+      rows: [{ name: '08:02', desc: '192.0.2.77', tag: 'pierwszy', tone: 'net' }, { name: '09:10', desc: '203.0.113.50, inny kraj', tag: 'drugi', tone: 'no' }],
+      note: 'Do 68. minuty nie było czego porównać.' }] },
+    { plik: 'logi', pytania: [22, 23, 24, 65], svg: ['przeplyw', {
+      title: 'Logi znikają same',
+      alt: 'Aplikacja trzyma je 3 dni.',
+      steps: [{ code: 'dzień 0', lines: ['włamanie,', 'log jest'], tone: 'host' }, { code: 'dzień 3', lines: ['log', 'nadpisany'], tone: 'no' }, { code: 'dzień 7', lines: ['analiza', 'bez logów'], tone: 'no' }, { code: 'dobrze', lines: ['kopia', 'w dniu 0'], tone: 'ok' }],
+      note: 'Najkrótsza retencja wyznacza Twój czas.' }] },
+    { plik: 'zegary', pytania: [25, 26, 27, 70], svg: ['warstwy', {
+      title: 'Skutek przed przyczyną?',
+      alt: 'Ta sama chwila w dwóch logach.',
+      rows: [{ name: 'IdP', desc: '08:02 UTC', tag: 'logowanie', tone: 'net' }, { name: 'aplikacja', desc: '09:15 czasu lokalnego', tag: 'raport', tone: 'host' }, { name: 'po poprawce', desc: '08:15 UTC', tag: '13 minut później', tone: 'ok' }],
+      note: 'Równa godzina różnicy to strefa czasowa.' }] },
+    { plik: 'numer', pytania: [28, 29, 30, 71], svg: ['warstwy', {
+      title: 'Która sesja pobrała raport?',
+      alt: 'Właściciel i napastnik mają ten sam login.',
+      rows: [{ name: 'user05, eksport', desc: 'bez sesji', tag: 'nie wiadomo', tone: 'no' }, { name: 'user05, s-77, eksport', desc: 'ta z 192.0.2.77', tag: 'napastnik', tone: 'ok' }],
+      note: 'Brakującego pola nie dopisze żadne zapytanie.' }] },
+    { plik: 'poziomo', pytania: [31, 32, 33, 76], svg: ['warstwy', {
+      title: 'Kto jeszcze?',
+      alt: 'Logowania z 192.0.2.77.',
+      rows: [{ name: 'user05', desc: 'zgłosił się sam', tag: 'sprawdzone', tone: 'ok' }, { name: 'drugie konto', desc: 'nic nie zauważyło', tag: 'pominięte', tone: 'no' }, { name: 'trzecie konto', desc: 'nic nie zauważyło', tag: 'pominięte', tone: 'no' }],
+      note: 'Pytaj o adres, a nie o osobę.' }] },
+    { plik: 'naraz', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Kiedy zamknięto drzwi?',
+      alt: 'Trzy drogi i dwa sposoby.',
+      rows: [{ name: 'po kolei', desc: 'rano, po południu, jutro', tag: 'cały dzień', tone: 'no' }, { name: 'naraz', desc: 'lista gotowa, jedna godzina', tag: 'bez czasu', tone: 'ok' }],
+      note: 'Pierwsza zmiana go ostrzega.' }] },
+    { plik: 'poczta', pytania: [37, 38, 39, 73], svg: ['przeplyw', {
+      title: 'Kto czyta tę skrzynkę?',
+      alt: 'Nowe hasło e-mailem.',
+      steps: [{ code: 'zespół', lines: ['wysyła', 'hasło'], tone: 'net' }, { code: 'skrzynka', lines: ['czyta ją', 'aplikacja'], tone: 'no' }, { code: 'napastnik', lines: ['ma nowe', 'hasło'], tone: 'no' }, { code: 'dobrze', lines: ['telefon,', 'numer z kadr'], tone: 'ok' }],
+      note: 'Najpierw sprawdź zgody, potem pisz.' }] },
+    { plik: 'kontekst', pytania: [40, 41, 42, 68], svg: ['warstwy', {
+      title: '300 alarmów tygodniowo',
+      alt: 'Reguła na nowe MFA.',
+      rows: [{ name: 'każda zmiana', desc: '300 alarmów', tag: 'nikt nie czyta', tone: 'no' }, { name: 'bez biura i zgłoszeń', desc: 'zostaje to, czego nie znamy', tag: 'da się czytać', tone: 'ok' }],
+      note: 'Test: atak wykryty, zwykły ruch cichy.' }] },
+    { plik: 'raport', pytania: [43, 44, 45, 77], svg: ['warstwy', {
+      title: 'Co zapisać w raporcie?',
+      alt: 'Które zdanie coś zmieni?',
+      rows: [{ name: '„należy uważać”', desc: 'ani osoby, ani daty', tag: 'nic', tone: 'no' }, { name: '„pracownik kliknął”', desc: 'następny nie zadzwoni', tag: 'gorzej', tone: 'no' }, { name: '„passkey do 31 marca”', desc: 'kto, co, kiedy', tag: 'zmiana', tone: 'ok' }],
+      note: 'Ktoś zawsze kliknie.' }] },
+    { plik: 'rodo', pytania: [46, 47, 48, 72], svg: ['przeplyw', {
+      title: '72 godziny',
+      alt: 'RODO.',
+      steps: [{ code: 'stwierdzenie', lines: ['zegar', 'rusza'], tone: 'net' }, { code: 'ocena', lines: ['co grozi', 'tym osobom?'], tone: 'host' }, { code: 'decyzja', lines: ['razem', 'z inspektorem'], tone: 'ok' }, { code: 'do 72 godzin', lines: ['zgłoś albo', 'zapisz powód'], tone: 'ok' }],
+      note: 'Weekend też się liczy.' }] },
+    { plik: 'zgoda', pytania: [52, 53, 54, 85, 86], svg: ['warstwy', {
+      title: 'Mail.Read jednym kliknięciem',
+      alt: 'Atlas Report Sync.',
+      rows: [{ name: 'czy wolno?', desc: 'tak, każdemu', tag: 'brak zakazu', tone: 'no' }, { name: 'czy ktoś wie?', desc: 'nie', tag: 'brak alarmu', tone: 'no' }, { name: 'po poprawce', desc: 'zgadza się administrator', tag: 'i jest ślad', tone: 'ok' }],
+      note: 'Alarm byłby w siódmej minucie.' }] },
+    { plik: 'zapis', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Gdzie jest oś czasu?',
+      alt: 'Za miesiąc ktoś o nią zapyta.',
+      rows: [{ name: 'w głowach', desc: 'każdy pamięta co innego', tag: 'zniknie', tone: 'no' }, { name: 'na czacie', desc: 'między żartami', tag: 'trudno znaleźć', tone: 'no' }, { name: 'w systemie', desc: 'zdarzenie, decyzja, godzina', tag: 'zostanie', tone: 'ok' }],
+      note: 'Pisz na bieżąco.' }] },
+    { plik: 'dostep', pytania: [58, 59, 60, 78], svg: ['warstwy', {
+      title: 'Kto dostaje passkey?',
+      alt: 'Dostęp, a nie stanowisko.',
+      rows: [{ name: 'admin', desc: 'ważne prawa, passkey', tag: 'dobrze', tone: 'ok' }, { name: 'user05', desc: 'dane uczniów, sejf, push', tag: 'luka', tone: 'no' }],
+      note: 'Na podrobionej stronie passkey nie zadziała.' }] },
+    { plik: 'reguly', pytania: [62, 99, 100], svg: ['warstwy', {
+      title: 'Kiedy mógł zadzwonić alarm?',
+      alt: 'Minuty od wejścia.',
+      rows: [{ name: 'nowe MFA', desc: 'nieznany adres', tag: '+3', tone: 'ok' }, { name: 'eksport wszystkiego', desc: 'all=true', tag: '+19', tone: 'ok' }, { name: 'seria odmów', desc: '/api/admin', tag: '+28', tone: 'host' }, { name: 'CreateAccessKey', desc: 'chmura', tag: '+50', tone: 'host' }, { name: 'dwa adresy', desc: 'jedna sesja', tag: '+68', tone: 'no' }, { name: 'człowiek', desc: 'dzwoni user05', tag: '+88', tone: 'no' }],
+      note: '09:30 minus 08:02 to 88 minut.' }] },
+    { plik: 'fazy', pytania: [63, 64, 87, 88], svg: ['warstwy', {
+      title: 'Po co to zrobił?',
+      alt: 'Pytanie o cel wskazuje fazę.',
+      rows: [{ name: 'telefon, zgoda, klucz', desc: 'żeby wrócić', tag: 'Persistence', tone: 'no' }, { name: 'lista raportów', desc: 'żeby się rozejrzeć', tag: 'Discovery', tone: 'net' }, { name: 'sekret', desc: 'żeby wejść dalej', tag: 'Credential Acc.', tone: 'host' }, { name: 'eksport', desc: 'żeby zabrać', tag: 'Exfiltration', tone: 'no' }],
+      note: 'Trzy razy zadbał o powrót.' }] },
+    { plik: 'kroki', pytania: [66, 80], svg: ['warstwy', {
+      title: 'Siedem działań',
+      alt: 'Połowa jest poza kontem.',
+      rows: [{ name: '1', desc: 'sesje i tokeny: revokeSignInSessions', tag: 'IdP', tone: 'ok' }, { name: '2, 3', desc: 'telefon i hasło, zgoda aplikacji', tag: 'IdP', tone: 'ok' }, { name: '4, 5', desc: 'klucz ci-legacy, hasło do bazy', tag: 'chmura', tone: 'host' }, { name: '6', desc: 'inne konta z tych adresów', tag: 'wszędzie', tone: 'net' }, { name: '7', desc: '48 MB: co wyciekło?', tag: 'ludzie', tone: 'no' }],
+      note: 'Przed nimi: kopia logów.' }] },
+  ],
 };
