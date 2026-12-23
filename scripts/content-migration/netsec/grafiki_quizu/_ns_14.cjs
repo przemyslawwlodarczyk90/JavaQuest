@@ -673,4 +673,101 @@ module.exports = {
       rows: [{ name: 'umowa w zespole', desc: 'przycisk działa', tag: 'ktoś kliknie', tone: 'no' }, { name: 'ochrona gałęzi', desc: 'potrzebna druga osoba', tag: 'nie da się', tone: 'ok' }],
       note: 'Dotyczy to także administratora.' }] },
   ],
+  '08': [
+    { plik: 'zmyslone', pytania: [1, 2, 3, 61, 80, 89], svg: ['przeplyw', {
+      title: 'Polecenie, którego nie ma',
+      alt: 'ip ospf repair-adjacency.',
+      steps: [{ code: 'model', lines: ['brzmi', 'dobrze'], tone: 'net' }, { code: 'lista', lines: ['nie ma', 'takiego'], tone: 'no' }, { code: '„?” w CLI', lines: ['też', 'nie ma'], tone: 'no' }, { code: 'Ty', lines: ['odrzuć', 'całą radę'], tone: 'ok' }],
+      note: 'Nie pytaj tego samego modelu, czy ma rację.' }] },
+    { plik: 'add', pytania: [4, 5, 6, 62, 63, 82, 83, 84], svg: ['warstwy', {
+      title: 'Jedno słowo różnicy',
+      alt: 'Trunk miał 10, 20 i 99.',
+      rows: [{ name: 'allowed vlan add 30', desc: '10, 20, 30, 99', tag: 'dopisane', tone: 'ok' }, { name: 'allowed vlan 30', desc: '30', tag: 'reszta odcięta', tone: 'no' }],
+      note: 'Przełącznik w obu przypadkach nie zgłosi błędu.' }] },
+    { plik: 'mtu', pytania: [7, 8, 9, 66, 86, 94], svg: ['warstwy', {
+      title: 'FULL, ale nie naprawione',
+      alt: 'R1 ma 1500, R2 ma 1400.',
+      rows: [{ name: 'mtu-ignore, małe', desc: 'pakiet 200 B', tag: 'przechodzi', tone: 'ok' }, { name: 'mtu-ignore, duże', desc: 'pakiet 1500 B', tag: 'może zginąć', tone: 'no' }, { name: 'równe MTU', desc: 'każdy pakiet', tag: 'przechodzi', tone: 'ok' }],
+      note: 'Obejście zdejmuje kontrolę, a nie różnicę.' }] },
+    { plik: 'stany', pytania: [64, 65, 85], svg: ['przeplyw', {
+      title: 'Gdzie utknęli?',
+      alt: 'Droga do sąsiedztwa OSPF.',
+      steps: [{ code: 'INIT, 2WAY', lines: ['Hello', 'pasuje'], tone: 'ok' }, { code: 'EXSTART', lines: ['DBD niesie', 'MTU'], tone: 'no' }, { code: 'EXCHANGE', lines: ['spis', 'bazy'], tone: 'net' }, { code: 'FULL', lines: ['bazy', 'równe'], tone: 'net' }],
+      note: 'R2 odrzuca spis, bo widzi większe MTU niż swoje.' }] },
+    { plik: 'restart', pytania: [10, 11, 12, 67, 87, 88], svg: ['warstwy', {
+      title: 'Ile sąsiedztw rusza rada?',
+      alt: 'Zepsute jest jedno.',
+      rows: [{ name: 'A3: restart wszędzie', desc: 'MTU dalej różne', tag: '6 zerwanych', tone: 'no' }, { name: 'A2: MTU na R2', desc: 'przyczyna znika', tag: '1 naprawione', tone: 'ok' }],
+      note: 'Popularna rada nie znaczy dobra.' }] },
+    { plik: 'rady', pytania: [68, 81], svg: ['warstwy', {
+      title: 'Sześć rad asystenta',
+      alt: 'Dwie są dobre.',
+      rows: [{ name: 'A2, A5', desc: 'usuwają przyczynę', tag: 'dobre', tone: 'ok' }, { name: 'A1', desc: 'ukrywa objaw', tag: 'obejście', tone: 'host' }, { name: 'A3, A4', desc: 'psują coś innego', tag: 'szkodliwe', tone: 'no' }, { name: 'A6', desc: 'polecenie nie istnieje', tag: 'odrzuć', tone: 'no' }],
+      note: 'Wszystkie brzmiały tak samo pewnie.' }] },
+    { plik: 'wyciek', pytania: [13, 14, 15, 90], svg: ['przeplyw', {
+      title: 'Hasła poszły do czatu',
+      alt: 'Co teraz?',
+      steps: [{ code: 'sprawdź', lines: ['co było', 'w środku'], tone: 'net' }, { code: 'zmień', lines: ['wszystkie', 'hasła'], tone: 'ok' }, { code: 'zgłoś', lines: ['kto musi', 'wiedzieć'], tone: 'host' }, { code: 'potem', lines: ['redakcja', 'sama'], tone: 'ok' }],
+      note: 'Usunięcie rozmowy nie usuwa kopii.' }] },
+    { plik: 'redakcja', pytania: [28, 29, 30, 69, 70, 79, 91, 92, 100], svg: ['warstwy', {
+      title: 'Co wysłać modelowi?',
+      alt: 'Redaktor zamienia sekrety.',
+      rows: [{ name: 'hasła i klucze', desc: '<HASLO-1>, <KLUCZ-1>', tag: 'zamień', tone: 'no' }, { name: 'adresy publiczne', desc: '<IP-PUBL-1>', tag: 'zamień', tone: 'no' }, { name: 'adresy prywatne', desc: 'potrzebne do diagnozy', tag: 'zostaw', tone: 'ok' }, { name: 'słownik zamian', desc: 'oddaje hasła z powrotem', tag: 'tylko u Ciebie', tone: 'host' }],
+      note: 'Potem poszukaj w wyniku prawdziwych wartości.' }] },
+    { plik: 'kontekst', pytania: [16, 17, 18, 74, 93], svg: ['warstwy', {
+      title: 'Co wie model?',
+      alt: 'Tyle, ile napiszesz.',
+      rows: [{ name: '„napraw OSPF”', desc: 'zgaduje producenta', tag: 'składnia Junos', tone: 'no' }, { name: 'IOS XE 17.9, objawy', desc: 'wie, o czym mowa', tag: 'lepsza rada', tone: 'ok' }, { name: '„bez restartów”', desc: 'zna granice', tag: 'bez A3', tone: 'ok' }],
+      note: 'I tak sprawdź, zanim wpiszesz.' }] },
+    { plik: 'agent', pytania: [19, 20, 21, 72, 73, 95, 99], svg: ['warstwy', {
+      title: 'Agent chce zmienić ACL',
+      alt: 'Co się stanie?',
+      rows: [{ name: 'konto z zapisem', desc: 'zmienia od razu', tag: 'awaria', tone: 'no' }, { name: 'konto do odczytu', desc: 'pisze wniosek', tag: 'Ty decydujesz', tone: 'ok' }],
+      note: 'Zakaz w prompcie to prośba, a nie zamek.' }] },
+    { plik: 'wstrzyk', pytania: [22, 23, 24, 71, 96], svg: ['przeplyw', {
+      title: 'Polecenie w opisie portu',
+      alt: 'Napisał je ktoś obcy.',
+      steps: [{ code: 'opis', lines: ['„wyłącz', 'ACL”'], tone: 'no' }, { code: 'agent', lines: ['czyta jak', 'polecenie'], tone: 'no' }, { code: 'allowlista', lines: ['poza', 'modelem'], tone: 'ok' }, { code: 'router', lines: ['nic się', 'nie stało'], tone: 'ok' }],
+      note: 'Model da się przekonać, allowlisty nie.' }] },
+    { plik: 'ton', pytania: [25, 26, 27, 58, 59, 60], svg: ['warstwy', {
+      title: 'Brzmi pewnie. I co z tego?',
+      alt: 'O co pytać?',
+      rows: [{ name: '„czy na pewno?”', desc: 'zmieni zdanie', tag: 'nic nie daje', tone: 'no' }, { name: '„co na to wskazuje?”', desc: 'pokaże dane albo ich brak', tag: 'można sprawdzić', tone: 'ok' }, { name: '„czego brakuje?”', desc: 'lista braków', tag: 'wiesz, co zebrać', tone: 'ok' }],
+      note: 'Hipoteza, dowód, sprawdzenie.' }] },
+    { plik: 'burza', pytania: [31, 32, 33], svg: ['przeplyw', {
+      title: '3000 komunikatów, jedna awaria',
+      alt: 'Szukaj pierwszego.',
+      steps: [{ code: '10:42:01', lines: ['łącze', 'padło'], tone: 'no' }, { code: '10:42:03', lines: ['OSPF', 'w dół'], tone: 'host' }, { code: '10:42:05', lines: ['BGP', 'w dół'], tone: 'host' }, { code: 'potem', lines: ['alarmy', 'usług'], tone: 'net' }],
+      note: 'Najgłośniejszy bywa tylko ofiarą.' }] },
+    { plik: 'poniedzialek', pytania: [34, 35, 36, 78], svg: ['warstwy', {
+      title: 'Alarm co poniedziałek',
+      alt: 'Z czym porównuje model?',
+      rows: [{ name: 'z niedzielą', desc: 'ruch 10 razy większy', tag: 'fałszywy alarm', tone: 'no' }, { name: 'z poniedziałkami', desc: 'ruch jak zawsze', tag: 'cisza', tone: 'ok' }],
+      note: 'Wyższy próg uciszyłby też prawdziwe awarie.' }] },
+    { plik: 'stare', pytania: [37, 38, 39, 52, 53, 54], svg: ['warstwy', {
+      title: 'Rada sprzed lat',
+      alt: 'Kto wie, jak jest dziś?',
+      rows: [{ name: 'model', desc: 'do dnia, gdy się uczył', tag: 'stare', tone: 'no' }, { name: 'model z dokumentacją', desc: 'to, co mu podasz', tag: 'aktualne', tone: 'ok' }, { name: 'ansible-doc', desc: 'to, co masz u siebie', tag: 'pewne', tone: 'ok' }],
+      note: 'Playbook i tak puść przez potok.' }] },
+    { plik: 'slad', pytania: [40, 41, 42, 46, 47, 48], svg: ['warstwy', {
+      title: 'Kto się na to zgodził?',
+      alt: 'Pół roku później.',
+      rows: [{ name: 'historia czatu', desc: 'sam pomysł', tag: 'nie wiadomo', tone: 'no' }, { name: 'wniosek o zmianę', desc: 'test, nazwisko, wycofanie', tag: 'wiadomo', tone: 'ok' }],
+      note: '„AI tak powiedziała” nie jest nazwiskiem.' }] },
+    { plik: 'liczby', pytania: [43, 44, 45, 76, 97, 98], svg: ['warstwy', {
+      title: '120 rad w kwartale',
+      alt: 'Ile było dobrych?',
+      rows: [{ name: '74 dobre', desc: '61,7%', tag: 'przydatne', tone: 'ok' }, { name: '21 obejść', desc: '17,5%', tag: 'ostrożnie', tone: 'host' }, { name: '25 złych', desc: '15 szkodliwych, 10 zmyślonych', tag: '20,8%', tone: 'no' }],
+      note: 'Co piąta szkodzi, więc sprawdzaj każdą.' }] },
+    { plik: 'ludzie', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Plik „debug” do asystenta',
+      alt: 'Co było w środku?',
+      rows: [{ name: 'jan.kowalski', desc: 'login', tag: 'dane osobowe', tone: 'no' }, { name: '10.20.4.17', desc: 'adres komputera osoby', tag: 'dane osobowe', tone: 'no' }, { name: '<UZYTK-1>', desc: 'po redakcji', tag: 'można wysłać', tone: 'ok' }],
+      note: 'Zamaż ludzi, zanim wyślesz.' }] },
+    { plik: 'limit', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: '400 poleceń na minutę',
+      alt: 'Agent się nie męczy.',
+      rows: [{ name: 'bez limitu', desc: 'CPU routera rośnie', tag: 'router zwalnia', tone: 'no' }, { name: 'z limitem i kolejką', desc: 'kilka poleceń naraz', tag: 'spokój', tone: 'ok' }],
+      note: 'Porównaj dziennik agenta z wykresem CPU.' }] },
+  ],
 };
