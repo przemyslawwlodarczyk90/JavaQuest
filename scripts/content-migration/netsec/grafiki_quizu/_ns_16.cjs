@@ -1062,4 +1062,116 @@ module.exports = {
       rows: [{ name: 'AKIA', desc: 'AWS', tag: 'na stałe', tone: 'no' }, { name: 'ASIA', desc: 'AWS, z STS', tag: 'na chwilę', tone: 'ok' }, { name: 'ghp_', desc: 'GitHub', tag: 'osobisty', tone: 'host' }, { name: 'glpat-', desc: 'GitLab', tag: 'osobisty', tone: 'host' }, { name: 'xoxb-, xoxp-', desc: 'Slack', tag: 'bot, użytkownik', tone: 'net' }],
       note: 'Skaner zna te początki na pamięć.' }] },
   ],
+  '10': [
+    { plik: 'historia', pytania: [1, 2, 3, 74], svg: ['przeplyw', {
+      title: 'Hasło sprzed trzech lat',
+      alt: 'Co je unieważnia?',
+      steps: [{ code: 'usuń plik', lines: ['kopie', 'zostają'], tone: 'no' }, { code: 'wyczyść git', lines: ['kopie', 'zostają'], tone: 'no' }, { code: '.gitignore', lines: ['nic nie', 'zmienia'], tone: 'no' }, { code: 'nowe hasło', lines: ['stare', 'nie działa'], tone: 'ok' }],
+      note: 'Tylko ostatni krok zamyka drzwi.' }] },
+    { plik: 'rotacja', pytania: [4, 5, 6, 7, 8, 9, 69, 78], svg: ['warstwy', {
+      title: 'Aplikacja zapamiętała hasło',
+      alt: 'Wyniki labu.',
+      rows: [{ name: '1 konto, 1. rotacja', desc: 'stare hasło zniknęło', tag: 'błąd', tone: 'no' }, { name: '2 konta, 1. rotacja', desc: 'stare jeszcze działa', tag: 'OK, pozornie', tone: 'host' }, { name: '2 konta, 2. rotacja', desc: 'teraz zniknęło', tag: 'błąd', tone: 'no' }, { name: 'pobiera po błędzie', desc: 'zawsze ma aktualne', tag: 'OK', tone: 'ok' }],
+      note: 'Testuj dwie rotacje pod rząd.' }] },
+    { plik: 'pula', pytania: [10, 11, 12, 71], svg: ['przeplyw', {
+      title: 'Konto znikło, pula nie wie',
+      alt: 'Dzierżawa: 8 godzin.',
+      steps: [{ code: '0:00', lines: ['konto v-1', 'i pula'], tone: 'ok' }, { code: '8:00', lines: ['v-1', 'usunięte'], tone: 'no' }, { code: '8:01', lines: ['pula: login', 'v-1'], tone: 'no' }, { code: 'dobrze', lines: ['przed 8:00', 'nowe dane'], tone: 'ok' }],
+      note: 'Krótkie połączenia to za mało: potrzebne nowe hasło.' }] },
+    { plik: 'sejf', pytania: [13, 14, 15, 72], svg: ['warstwy', {
+      title: 'Klucz do sejfu na biurku',
+      alt: 'Czym aplikacja przedstawia się w Vault?',
+      rows: [{ name: 'token w manifeście', desc: 'kopiuje go każdy z repozytorium', tag: 'na lata', tone: 'no' }, { name: 'tożsamość poda', desc: 'potwierdza ją Kubernetes', tag: 'na chwilę', tone: 'ok' }],
+      note: 'W pliku zostaje tylko vault://.' }] },
+    { plik: 'polityka', pytania: [16, 17, 18, 80], svg: ['warstwy', {
+      title: 'Kto czyta hasło do płatności?',
+      alt: 'Polityka Vault dla raportów.',
+      rows: [{ name: 'secret/*', desc: 'raporty, płatności, kadry', tag: 'wszystko', tone: 'no' }, { name: 'secret/data/raporty/*', desc: 'raporty', tag: 'swoje', tone: 'ok' }],
+      note: 'Sprawdź też, czy cudza ścieżka daje odmowę.' }] },
+    { plik: 'jit', pytania: [19, 20, 21, 61], svg: ['warstwy', {
+      title: 'Raz w miesiącu',
+      alt: 'Ile godzin rola jest dostępna?',
+      rows: [{ name: 'stała rola', desc: 'cały miesiąc', tag: '720 godzin', tone: 'no' }, { name: 'na czas zadania', desc: 'jedno zadanie', tag: '2 godziny', tone: 'ok' }],
+      note: 'Resztę czasu wykorzysta najwyżej złodziej.' }] },
+    { plik: 'wygasla', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Odmowa zgodna z planem',
+      alt: 'Adam z labu.',
+      steps: [{ code: 't=100', lines: ['aktywna:', 'działa'], tone: 'ok' }, { code: 't=180', lines: ['koniec', 'aktywacji'], tone: 'net' }, { code: 't=200', lines: ['po czasie:', 'odmowa'], tone: 'no' }, { code: 'wniosek', lines: ['nowy powód,', 'nowy czas'], tone: 'ok' }],
+      note: 'Limit działa, więc nic nie jest zepsute.' }] },
+    { plik: 'koperta', pytania: [25, 26, 27, 62], svg: ['przeplyw', {
+      title: 'Zalakowana koperta',
+      alt: 'Konto break-glass.',
+      steps: [{ code: 'sobota, noc', lines: ['ktoś się', 'loguje'], tone: 'no' }, { code: 'alarm', lines: ['od razu', 'dzwoni'], tone: 'host' }, { code: 'zgłoszenie?', lines: ['nie ma:', 'incydent'], tone: 'no' }, { code: 'potem', lines: ['nowe hasło,', 'nowa koperta'], tone: 'ok' }],
+      note: 'Każde użycie trzeba wyjaśnić.' }] },
+    { plik: 'bastion', pytania: [28, 29, 30, 63], svg: ['warstwy', {
+      title: 'Kto puka do środka?',
+      alt: 'Trzy drogi do serwera.',
+      rows: [{ name: 'port 22 i hasło', desc: 'cały Internet zgaduje', tag: 'zły pomysł', tone: 'no' }, { name: 'bastion', desc: 'konto firmowe, MFA, zapis', tag: 'port otwarty', tone: 'host' }, { name: 'Session Manager', desc: 'agent sam dzwoni na zewnątrz', tag: 'bez portu', tone: 'ok' }],
+      note: 'Agent i uprawnienia IAM są potrzebne.' }] },
+    { plik: 'klucz', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Kto usunął plik?',
+      alt: 'Sześć osób, serwer produkcyjny.',
+      rows: [{ name: 'wspólny klucz', desc: 'log: zalogował się „admin”', tag: 'nie wiadomo', tone: 'no' }, { name: 'własny certyfikat', desc: 'log: zalogowała się ola', tag: 'wiadomo', tone: 'ok' }],
+      note: 'Certyfikat na kilka godzin wygasa sam.' }] },
+    { plik: 'wycieki', pytania: [34, 35, 36, 55, 56, 57], svg: ['warstwy', {
+      title: 'Gdzie jeszcze leży hasło?',
+      alt: 'Szukaj wartości, a nie słowa password.',
+      rows: [{ name: 'logi startowe', desc: 'ktoś wypisał konfigurację', tag: 'czytają wszyscy', tone: 'no' }, { name: '.bash_history', desc: 'psql z hasłem w poleceniu', tag: 'zostaje', tone: 'no' }, { name: 'ps', desc: 'argumenty procesu', tag: 'przez chwilę', tone: 'no' }, { name: '.pgpass, menedżer', desc: 'czyta tylko właściciel', tag: 'dobrze', tone: 'ok' }],
+      note: 'Znalezione hasło trzeba zmienić.' }] },
+    { plik: 'actuator', pytania: [37, 38, 39, 79], svg: ['warstwy', {
+      title: '/actuator/env',
+      alt: 'show-values decyduje.',
+      rows: [{ name: 'ALWAYS', desc: 'DB_PASSWORD = Atlas2023!prod', tag: 'wyciek', tone: 'no' }, { name: 'NEVER (domyślnie)', desc: 'DB_PASSWORD = ******', tag: 'maska', tone: 'ok' }, { name: '/health', desc: 'żyje czy nie', tag: 'bez haseł', tone: 'net' }],
+      note: 'Zamknij endpoint i zostaw maskę.' }] },
+    { plik: 'warstwa', pytania: [40, 41, 42, 75], svg: ['przeplyw', {
+      title: 'Zaklejona kartka',
+      alt: 'Dockerfile, warstwa po warstwie.',
+      steps: [{ code: 'COPY', lines: ['plik z', 'hasłem'], tone: 'no' }, { code: 'RUN rm', lines: ['znika', 'z widoku'], tone: 'host' }, { code: 'docker pull', lines: ['obie warstwy', 'jadą dalej'], tone: 'no' }, { code: 'mount=secret', lines: ['tylko na czas', 'RUN'], tone: 'ok' }],
+      note: 'Usunięcie to tylko nowa warstwa.' }] },
+    { plik: 'wylaczona', pytania: [43, 44, 45], svg: ['przeplyw', {
+      title: 'Alarm przeszkadzał',
+      alt: 'Rotacja wyłączona od roku.',
+      steps: [{ code: 'nie udała się', lines: ['aplikacja', 'nie odświeża'], tone: 'no' }, { code: 'wyłączona', lines: ['problem', 'ukryty'], tone: 'no' }, { code: 'naprawa', lines: ['pobierz hasło', 'po błędzie'], tone: 'ok' }, { code: 'co miesiąc', lines: ['sama,', 'z alarmem'], tone: 'ok' }],
+      note: 'To, co robisz często, przestaje straszyć.' }] },
+    { plik: 'ci', pytania: [46, 47, 48, 73], svg: ['warstwy', {
+      title: 'Co omija --no-verify?',
+      alt: 'Dwa miejsca kontroli.',
+      rows: [{ name: 'hook na laptopie', desc: 'git commit --no-verify', tag: 'ominięty', tone: 'no' }, { name: 'skan w CI', desc: 'flaga nic tu nie znaczy', tag: 'blokuje', tone: 'ok' }],
+      note: 'Hook to wygoda, CI to kontrola.' }] },
+    { plik: 'wyjatek', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Jeden fałszywy alarm',
+      alt: 'Ile przestaliśmy widzieć?',
+      rows: [{ name: 'reguła wyłączona', desc: 'prawdziwe klucze też przejdą', tag: 'wszystko', tone: 'no' }, { name: 'jeden wpis', desc: 'z powodem, w .gitleaksignore', tag: 'jeden wpis', tone: 'ok' }],
+      note: 'Po włączeniu reguły przeskanuj wszystko od nowa.' }] },
+    { plik: 'zapis', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Co robił w środku?',
+      alt: 'Sesja administratora.',
+      rows: [{ name: 'bez zapisu', desc: 'zalogował się o 2:14', tag: 'i tyle', tone: 'no' }, { name: 'zapis na serwerze', desc: 'można skasować', tag: 'niepewne', tone: 'host' }, { name: 'zapis w S3', desc: 'administrator go nie zmieni', tag: 'dowód', tone: 'ok' }],
+      note: 'Session Manager: zapis trzeba włączyć.' }] },
+    { plik: 'kopie', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Ile miejsc do zmiany?',
+      alt: 'Klucz partnera.',
+      rows: [{ name: 'kopie', desc: '5 repozytoriów i 2 systemy CI', tag: 'tydzień', tone: 'no' }, { name: 'jedno źródło', desc: 'wszyscy pobierają z menedżera', tag: 'minuty', tone: 'ok' }],
+      note: 'Przy wycieku ten tydzień ma napastnik.' }] },
+    { plik: 'kroki', pytania: [67, 68], svg: ['przeplyw', {
+      title: 'Cztery kroki rotacji',
+      alt: 'Aplikacja widzi tylko CURRENT.',
+      steps: [{ code: 'create', lines: ['nowe hasło:', 'PENDING'], tone: 'net' }, { code: 'set', lines: ['ustaw', 'w bazie'], tone: 'net' }, { code: 'test', lines: ['czy da się', 'zalogować?'], tone: 'host' }, { code: 'finish', lines: ['PENDING staje', 'się CURRENT'], tone: 'ok' }],
+      note: 'Test jest przed przełączeniem.' }] },
+    { plik: 'dynamiczny', pytania: [64, 66, 70], svg: ['przeplyw', {
+      title: 'Sekret na wynajem',
+      alt: 'Vault i baza.',
+      steps: [{ code: 'prośba', lines: ['aplikacja', 'nr 2'], tone: 'net' }, { code: 'v-app-2', lines: ['nowe konto', 'w bazie'], tone: 'ok' }, { code: 'odnowienie', lines: ['przed', 'terminem'], tone: 'ok' }, { code: 'po terminie', lines: ['konto', 'znika'], tone: 'no' }],
+      note: 'W logach bazy widać, która aplikacja.' }] },
+    { plik: 'odnowienia', pytania: [76, 81, 82, 83, 84, 85, 86, 87, 88, 95, 96], svg: ['warstwy', {
+      title: 'Od kiedy liczyć?',
+      alt: 'Odnowienie liczy się od teraz.',
+      rows: [{ name: 'bez odnowień', desc: '0 + 60', tag: '60', tone: 'net' }, { name: 'odnowienie w 50', desc: '50 + 60', tag: '110, nie 120', tone: 'ok' }, { name: 'odnowienie w 65', desc: 'po terminie, nic nie robi', tag: '60', tone: 'no' }, { name: 'w 100, o 30', desc: '100 + 30 (było 120)', tag: '130', tone: 'ok' }],
+      note: 'Spóźnione odnowienie nie wskrzesza.' }] },
+    { plik: 'granica', pytania: [65, 77, 89, 90, 91, 92, 93, 94, 97, 98, 99, 100], svg: ['warstwy', {
+      title: 'Bierz mniejszą liczbę',
+      alt: 'Odnowienie kontra max_ttl.',
+      rows: [{ name: '55 + 60 = 115', desc: '0 + 90 = 90', tag: '90', tone: 'no' }, { name: '180 + 60 = 240', desc: '0 + 240 = 240', tag: '240', tone: 'net' }, { name: '225 + 60 = 285', desc: '0 + 240 = 240', tag: '240', tone: 'no' }, { name: '20 + 15 = 35', desc: '10 + 30 = 40', tag: '35', tone: 'ok' }, { name: '345 + 30 = 375', desc: '300 + 60 = 360', tag: '360', tone: 'no' }],
+      note: 'Granica liczy się od utworzenia, nie od zera.' }] },
+  ],
 };
