@@ -116,4 +116,126 @@ module.exports = {
       rows: [{ name: 'app_db', desc: '10.231.2.13', tag: 'sprawdź', tone: 'net' }, { name: 'mgmt_db', desc: '10.231.6.13', tag: 'też sprawdź', tone: 'net' }, { name: 'internet', desc: 'internal: true', tag: 'brak drogi', tone: 'ok' }],
       note: 'Adresy wypisze docker inspect.' }] },
   ],
+  '02': [
+    { plik: 'polityki', pytania: [61, 62, 63, 64, 65, 81], svg: ['warstwy', {
+      title: 'Co przepuści każda zapora?',
+      alt: 'Pięć niepożądanych przepływów.',
+      rows: [{ name: 'brak', desc: 'niczego nie sprawdza', tag: '5', tone: 'no' }, { name: 'bezstanowa', desc: 'porty w każdym pakiecie', tag: '3', tone: 'no' }, { name: 'stanowa, 443', desc: 'kto zaczął rozmowę', tag: '2', tone: 'host' }, { name: 'lista adresów', desc: 'dokąd', tag: '1', tone: 'host' }, { name: 'proxy', desc: 'do kogo, po nazwie', tag: '0', tone: 'ok' }],
+      note: 'Zwykła praca działała za każdym razem.' }] },
+    { plik: 'sport', pytania: [1, 2, 3], svg: ['przeplyw', {
+      title: 'Jak wejść przez „odpowiedź”?',
+      alt: 'Reguła: sport 443 accept.',
+      steps: [{ code: 'obcy', lines: ['ustawia port', 'źródłowy 443'], tone: 'no' }, { code: 'zapora', lines: ['„to chyba', 'odpowiedź”'], tone: 'no' }, { code: 'serwer', lines: ['otwiera', 'port 22'], tone: 'no' }, { code: 'stanowa', lines: ['„nikt stąd', 'nie dzwonił”'], tone: 'ok' }],
+      note: 'Port źródłowy wybiera ten, kto dzwoni.' }] },
+    { plik: 'c2', pytania: [4, 5, 6, 46, 47, 48], svg: ['warstwy', {
+      title: 'Co znaczy port 443?',
+      alt: 'Serwer dzwoni do obcego.',
+      rows: [{ name: '4444, filtr portów', desc: 'numer nie jest dozwolony', tag: 'stop', tone: 'ok' }, { name: '443, filtr portów', desc: 'numer się zgadza', tag: 'przechodzi', tone: 'no' }, { name: '443, lista celów', desc: 'celu nie ma na liście', tag: 'stop', tone: 'ok' }],
+      note: 'Regularny rytm zdradza automat.' }] },
+    { plik: 'cdn', pytania: [7, 8, 9, 82], svg: ['przeplyw', {
+      title: 'Jeden adres, wiele firm',
+      alt: '10.21.9.10.',
+      steps: [{ code: 'repo.lab', lines: ['nasze', 'repozytorium'], tone: 'ok' }, { code: 'evil.lab', lines: ['obca', 'strona'], tone: 'no' }, { code: 'lista IP', lines: ['widzi ten', 'sam adres'], tone: 'no' }, { code: 'proxy', lines: ['widzi', 'nazwę'], tone: 'ok' }],
+      note: 'Lista adresów starczy, gdy adres jest stały i niczyj inny.' }] },
+    { plik: 'obejscie', pytania: [10, 11, 12, 74], svg: ['warstwy', {
+      title: 'Jak wymusić proxy?',
+      alt: 'Serwer aplikacji.',
+      rows: [{ name: 'HTTPS_PROXY', desc: 'program może nie czytać', tag: 'prośba', tone: 'no' }, { name: 'zapora: tylko proxy', desc: 'innej drogi nie ma', tag: 'przymus', tone: 'ok' }],
+      note: 'HttpClient z Javy tej zmiennej nie czyta.' }] },
+    { plik: 'conntrack', pytania: [13, 14, 15, 67, 76, 97], svg: ['przeplyw', {
+      title: 'Dlaczego zakaz nie działa?',
+      alt: 'Połączenie trwa od wczoraj.',
+      steps: [{ code: 'wczoraj', lines: ['połączenie', 'wolno'], tone: 'net' }, { code: 'dziś', lines: ['nowa reguła:', 'nie wolno'], tone: 'host' }, { code: 'stare', lines: ['established,', 'więc idzie'], tone: 'no' }, { code: 'usuń', lines: ['wpis', 'w conntrack'], tone: 'ok' }],
+      note: 'Nową regułę sprawdzaj nowym połączeniem.' }] },
+    { plik: 'flush', pytania: [16, 17, 18, 78, 98], svg: ['warstwy', {
+      title: 'Co zostaje po flush?',
+      alt: 'Zdalny serwer, polityka drop.',
+      rows: [{ name: 'flush chain', desc: 'reguły znikają, drop zostaje', tag: 'odcięty', tone: 'no' }, { name: 'flush ruleset', desc: 'znika wszystko, także drop', tag: 'bez ochrony', tone: 'no' }, { name: 'nft -f plik', desc: 'cały plik naraz', tag: 'bezpiecznie', tone: 'ok' }],
+      note: 'Zaplanuj powrót starych reguł za 2 minuty.' }] },
+    { plik: 'pmtud', pytania: [19, 20, 21], svg: ['przeplyw', {
+      title: 'Czemu duże strony stoją?',
+      alt: 'Reguła: icmp drop.',
+      steps: [{ code: 'serwer', lines: ['wysyła', '1500 B'], tone: 'net' }, { code: 'router', lines: ['„za duże,', 'zmniejsz”'], tone: 'host' }, { code: 'zapora', lines: ['wyrzuca', 'tę wiadomość'], tone: 'no' }, { code: 'serwer', lines: ['wysyła znów', '1500 B'], tone: 'no' }],
+      note: 'Małe strony mieszczą się od razu.' }] },
+    { plik: 'zaslonieta', pytania: [22, 23, 24, 71, 85, 86], svg: ['przeplyw', {
+      title: 'Kto pierwszy, ten lepszy',
+      alt: 'Reguły czyta się od góry.',
+      steps: [{ code: 'reguła 6', lines: ['szeroka,', 'bierze wszystko'], tone: 'no' }, { code: 'reguła 14', lines: ['nic do niej', 'nie dochodzi'], tone: 'host' }, { code: 'licznik', lines: ['0', 'od roku'], tone: 'host' }, { code: 'kolejność', lines: ['wąska przed', 'szeroką'], tone: 'ok' }],
+      note: 'Wyjątek, zakaz, a na końcu reguła ogólna.' }] },
+    { plik: 'nazwa', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Skąd zapora zna adres partnera?',
+      alt: 'Nazwa wpisana w regule.',
+      steps: [{ code: 'start', lines: ['DNS mówi', '.10'], tone: 'net' }, { code: 'reguła', lines: ['zapisuje', '.10'], tone: 'host' }, { code: 'partner', lines: ['przenosi się', 'na .20'], tone: 'no' }, { code: 'reguła', lines: ['dalej', '.10'], tone: 'no' }],
+      note: 'Proxy pyta DNS przy każdym połączeniu.' }] },
+    { plik: 'ipv6', pytania: [28, 29, 30, 84], svg: ['warstwy', {
+      title: 'Która tabela pilnuje?',
+      alt: 'nftables.',
+      rows: [{ name: 'ip', desc: 'tylko IPv4', tag: 'IPv6 otwarte', tone: 'no' }, { name: 'inet', desc: 'oba', tag: 'oba zamknięte', tone: 'ok' }],
+      note: 'Przepuść nd-neighbor, bo to ARP w IPv6.' }] },
+    { plik: 'log', pytania: [31, 32, 33, 77], svg: ['warstwy', {
+      title: 'Kto decyduje o wielkości logu?',
+      alt: 'Skan zapory.',
+      rows: [{ name: 'każdy pakiet', desc: 'napastnik', tag: 'pełny dysk', tone: 'no' }, { name: 'limit rate i licznik', desc: 'Ty, a licznik liczy wszystko', tag: 'mały plik', tone: 'ok' }],
+      note: 'Wyłączenie logu zabrałoby też dowody.' }] },
+    { plik: 'asym', pytania: [34, 35, 36], svg: ['przeplyw', {
+      title: 'Dlaczego zapora zrywa rozmowę?',
+      alt: 'Dwie zapory, dwie drogi.',
+      steps: [{ code: 'klient', lines: ['wychodzi', 'przez A'], tone: 'net' }, { code: 'A', lines: ['pamięta', 'rozmowę'], tone: 'ok' }, { code: 'odpowiedź', lines: ['wraca', 'przez B'], tone: 'no' }, { code: 'B', lines: ['nie zna jej:', 'invalid'], tone: 'no' }],
+      note: 'Jedna droga albo wspólna pamięć.' }] },
+    { plik: 'lista', pytania: [37, 38, 39, 80, 91, 92, 95, 96], svg: ['warstwy', {
+      title: 'Dokąd wolno serwerowi?',
+      alt: 'Lista dla każdej roli.',
+      rows: [{ name: 'baza', desc: 'nigdzie', tag: 'brak wyjścia', tone: 'ok' }, { name: 'aplikacja', desc: 'pięć nazw, każda z właścicielem', tag: 'przez proxy', tone: 'ok' }, { name: 'CI', desc: 'własny magazyn paczek', tag: 'jeden cel', tone: 'ok' }, { name: 'wspólna lista', desc: 'baza też dostaje GitHuba', tag: 'za dużo', tone: 'no' }],
+      note: 'CI jest groźne: cudzy kod i hasła do wdrożeń.' }] },
+    { plik: 'chmura', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Czyj to zasobnik?',
+      alt: 'Domena dostawcy jest na liście.',
+      rows: [{ name: 'nasz zasobnik', desc: 'ta sama domena', tag: 'wolno', tone: 'ok' }, { name: 'zasobnik obcego', desc: 'ta sama domena', tag: 'wyciek', tone: 'no' }, { name: 'prywatny endpoint', desc: 'polityka: tylko nasze', tag: 'rozróżnia', tone: 'ok' }],
+      note: 'Dostawca zaufany, ale klientem może być każdy.' }] },
+    { plik: 'aws', pytania: [43, 44, 45, 73], svg: ['warstwy', {
+      title: 'Co AWS ustawia sam?',
+      alt: 'Nowa Security Group.',
+      rows: [{ name: 'wejście', desc: 'nic nie wchodzi', tag: 'zamknięte', tone: 'ok' }, { name: 'wyjście', desc: '0.0.0.0/0', tag: 'otwarte', tone: 'no' }],
+      note: 'Spisz potrzebne cele i usuń domyślną regułę.' }] },
+    { plik: 'java', pytania: [49, 50, 51, 75, 93, 94], svg: ['warstwy', {
+      title: 'Co mówi wyjątek w Javie?',
+      alt: 'Trzy różne błędy.',
+      rows: [{ name: 'connect timed out', desc: 'nikt nie odpowiada', tag: 'ponów z limitem', tone: 'host' }, { name: 'Connection refused', desc: 'jest host, nie ma usługi', tag: 'ponów z limitem', tone: 'host' }, { name: 'Tunnel failed 403', desc: 'proxy mówi „nie”', tag: 'nie ponawiaj', tone: 'no' }],
+      note: 'Przy 403 poszukaj nazwy w logu proxy.' }] },
+    { plik: 'ftp', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Ile portów dla jednego partnera?',
+      alt: 'Przesyłanie plików.',
+      rows: [{ name: 'aktywny FTP', desc: 'nowy port na każdy plik', tag: '64 512 portów', tone: 'no' }, { name: 'FTP z helperem', desc: 'otwiera ten jeden, na chwilę', tag: 'port 21', tone: 'host' }, { name: 'SFTP', desc: 'wszystko przez jeden', tag: 'port 22', tone: 'ok' }],
+      note: 'Najpierw zapytaj partnera o SFTP.' }] },
+    { plik: 'wzrost', pytania: [55, 56, 57, 72, 99, 100], svg: ['przeplyw', {
+      title: '600 odrzuceń na godzinę',
+      alt: 'Wczoraj było 0.',
+      steps: [{ code: 'rytm', lines: ['3600 : 600', '= co 6 s'], tone: 'no' }, { code: 'program', lines: ['który', 'proces?'], tone: 'net' }, { code: 'zmiana', lines: ['było', 'wdrożenie?'], tone: 'net' }, { code: 'host', lines: ['odizoluj', 'i zbadaj'], tone: 'ok' }],
+      note: 'Blokada go zatrzymała, ale nie usunęła.' }] },
+    { plik: 'test', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Kto zauważy /16 zamiast /24?',
+      alt: '65 536 adresów zamiast 256.',
+      rows: [{ name: 'próby tego, co wolno', desc: 'wszystko dalej działa', tag: 'nie zauważy', tone: 'no' }, { name: 'próby tego, czego nie', desc: 'coś przeszło', tag: 'zauważy', tone: 'ok' }],
+      note: 'Niech CI zatrzyma zmianę przed wdrożeniem.' }] },
+    { plik: 'drop', pytania: [66, 68], svg: ['warstwy', {
+      title: 'Co usłyszy klient?',
+      alt: 'Odrzucony pakiet.',
+      rows: [{ name: 'drop', desc: 'cisza', tag: 'czeka', tone: 'host' }, { name: 'reject', desc: '„nie wolno”', tag: 'wie od razu', tone: 'net' }, { name: 'brak reguły', desc: 'default deny', tag: 'też odrzucone', tone: 'ok' }],
+      note: 'Drop na brzegu, reject wewnątrz firmy.' }] },
+    { plik: 'typy', pytania: [69, 70, 79, 83], svg: ['warstwy', {
+      title: 'Kto na co patrzy?',
+      alt: 'Od pakietu do treści.',
+      rows: [{ name: 'zapora stanowa', desc: 'kto, z kim, port', tag: 'rozmowa', tone: 'net' }, { name: 'NGFW', desc: 'także aplikacja i ataki', tag: 'aplikacja', tone: 'net' }, { name: 'WAF', desc: 'treść żądań HTTP', tag: 'strona WWW', tone: 'net' }, { name: 'filtr SNI', desc: 'nazwa podana przez klienta', tag: 'można skłamać', tone: 'no' }],
+      note: 'Żadna nie zastąpi pozostałych.' }] },
+    { plik: 'przeglad', pytania: [87, 88], svg: ['przeplyw', {
+      title: '400 reguł. Od czego zacząć?',
+      alt: 'Kolejność przeglądu.',
+      steps: [{ code: '25 z any', lines: ['wpuszczają', 'najwięcej'], tone: 'no' }, { code: '90 z zerem', lines: ['wyłącz,', 'nie usuwaj'], tone: 'host' }, { code: '60 niczyich', lines: ['znajdź', 'właściciela'], tone: 'host' }, { code: 'po miesiącu', lines: ['usuń', 'zbędne'], tone: 'ok' }],
+      note: 'Wyłączoną przywrócisz jednym poleceniem.' }] },
+    { plik: 'tablica', pytania: [89, 90], svg: ['przeplyw', {
+      title: 'Kiedy zapełni się tablica?',
+      alt: '500 000 połączeń.',
+      steps: [{ code: 'wpis', lines: ['320', 'bajtów'], tone: 'net' }, { code: 'pamięć', lines: ['160', 'MB'], tone: 'ok' }, { code: 'atak', lines: ['25 000', 'na sekundę'], tone: 'no' }, { code: 'pełna', lines: ['po', '20 s'], tone: 'no' }],
+      note: 'Brakuje czasu, a nie pamięci.' }] },
+  ],
 };
