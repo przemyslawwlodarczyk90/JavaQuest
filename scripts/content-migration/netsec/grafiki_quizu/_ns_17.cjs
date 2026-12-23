@@ -218,4 +218,111 @@ module.exports = {
       rows: [{ name: 'stały klucz', desc: 'a1f0…, potem a1f0…', tag: 'takie same', tone: 'no' }, { name: 'jednorazowy', desc: 'a1f0…, potem 5d92…', tag: 'różne', tone: 'ok' }],
       note: 'Wyniki do porównania weź z RFC i Wycheproof.' }] },
   ],
+  '03': [
+    { plik: 'random', pytania: [1, 2, 3, 61, 62, 64, 83], svg: ['przeplyw', {
+      title: 'Z mojego tokenu mam Twój',
+      alt: 'java.util.Random',
+      steps: [{ code: 'mój token', lines: ['cf29…,', 'zwykły reset'], tone: 'net' }, { code: 'stan', lines: ['48 bitów,', '0,9 ms'], tone: 'no' }, { code: 'następny', lines: ['9c18…', 'policzony'], tone: 'no' }, { code: 'SecureRandom', lines: ['nic z tego', 'nie wynika'], tone: 'ok' }],
+      note: 'Oba tokeny wyglądają na losowe.' }] },
+    { plik: 'kod', pytania: [4, 5, 6, 81, 82, 93, 94], svg: ['warstwy', {
+      title: 'Sześć cyfr: mało czy dużo?',
+      alt: 'Milion możliwości.',
+      rows: [{ name: 'bez limitu', desc: '50 prób na sekundę, 10 minut', tag: '3% na kod', tone: 'no' }, { name: '5 prób', desc: 'potem nowy kod', tag: '5 na milion', tone: 'ok' }],
+      note: 'SecureRandom broni przed liczeniem, limit przed próbowaniem.' }] },
+    { plik: 'baza', pytania: [7, 8, 9, 78, 84], svg: ['przeplyw', {
+      title: 'Co leży w kolumnie token?',
+      alt: 'Baza wyciekła.',
+      steps: [{ code: 'link', lines: ['token', 'jHwS…'], tone: 'net' }, { code: 'SHA-256', lines: ['w jedną', 'stronę'], tone: 'ok' }, { code: 'baza', lines: ['d242…,', '15 minut'], tone: 'ok' }, { code: 'napastnik', lines: ['linku z tego', 'nie zrobi'], tone: 'ok' }],
+      note: 'Do sprawdzenia wystarczy skrót.' }] },
+    { plik: 'webhook', pytania: [10, 11, 12, 40, 41, 42, 100], svg: ['przeplyw', {
+      title: 'Trzy bramki dla webhooka',
+      alt: 'Płatność przyszła drugi raz.',
+      steps: [{ code: 'podpis', lines: ['HMAC', 'się zgadza?'], tone: 'net' }, { code: 'czas', lines: ['młodsze niż', '5 minut?'], tone: 'host' }, { code: 'numer', lines: ['był już', 'w bazie?'], tone: 'host' }, { code: 'dopiero', lines: ['teraz', 'płatność'], tone: 'ok' }],
+      note: 'Powtórka ma prawdziwy podpis.' }] },
+    { plik: 'dopisz', pytania: [13, 14, 15, 70, 87, 88], svg: ['przeplyw', {
+      title: 'Liczę skrót dalej',
+      alt: 'md5(SEKRET + dane)',
+      steps: [{ code: 'dane', lines: ['user=5,', 'skrót znany'], tone: 'net' }, { code: 'liczę dalej', lines: ['od tego', 'miejsca'], tone: 'no' }, { code: 'dopisek', lines: ['admin=1', 'i dobry skrót'], tone: 'no' }, { code: 'HMAC', lines: ['na końcu znowu', 'sekret'], tone: 'ok' }],
+      note: 'Sekretu nikt nie musiał znać.' }] },
+    { plik: 'czas', pytania: [16, 17, 18, 68, 69, 85, 86], svg: ['warstwy', {
+      title: 'Zegar zdradza',
+      alt: 'Porównanie 64 KB, lab.',
+      rows: [{ name: 'equals, zły początek', desc: 'kończy od razu', tag: '32 ns', tone: 'no' }, { name: 'equals, zły koniec', desc: 'dochodzi do końca', tag: '1 660 ns', tone: 'no' }, { name: 'isEqual, początek', desc: 'zawsze całość', tag: '32 361 ns', tone: 'ok' }, { name: 'isEqual, koniec', desc: 'zawsze całość', tag: '32 417 ns', tone: 'ok' }],
+      note: 'Wolniej, ale zawsze tak samo.' }] },
+    { plik: 'sol', pytania: [19, 20, 21, 76, 89, 95], svg: ['warstwy', {
+      title: 'Dwie osoby, jedno hasło',
+      alt: 'Hasło „lato2026”.',
+      rows: [{ name: 'sól wspólna', desc: 'a91f…, a91f…', tag: 'takie same', tone: 'no' }, { name: 'sól losowa', desc: 'a91f…, 3c07…', tag: 'różne', tone: 'ok' }],
+      note: 'Sól jest jawna i leży obok skrótu.' }] },
+    { plik: 'koszt', pytania: [22, 23, 24, 74, 75, 90], svg: ['warstwy', {
+      title: 'Ile trwa jedna próba?',
+      alt: 'PBKDF2, lab.',
+      rows: [{ name: '1 000', desc: 'ponad 500 prób na sekundę', tag: '1,9 ms', tone: 'no' }, { name: '100 000', desc: 'około 22 próby', tag: '45,6 ms', tone: 'host' }, { name: '600 000', desc: 'około 5 prób', tag: '184,4 ms', tone: 'ok' }],
+      note: 'Użytkownik czeka raz, napastnik miliardy razy.' }] },
+    { plik: 'sesja', pytania: [25, 26, 27, 91, 92], svg: ['warstwy', {
+      title: 'Zaloguj się dwa razy',
+      alt: 'Identyfikator sesji.',
+      rows: [{ name: 'id + czas', desc: '42-1766500000123, 42-1766500004870', tag: 'do zgadnięcia', tone: 'no' }, { name: 'SecureRandom', desc: 'q8Zt…, Vn3x…', tag: '128 bitów', tone: 'ok' }],
+      note: 'Długi zapis to jeszcze nie losowość.' }] },
+    { plik: 'start', pytania: [28, 29, 30, 63, 79], svg: ['warstwy', {
+      title: 'Kto czeka na losowość?',
+      alt: 'Świeża maszyna.',
+      rows: [{ name: 'getInstanceStrong()', desc: 'Linux: może czekać', tag: 'stoi', tone: 'no' }, { name: 'new SecureRandom()', desc: 'bierze to, co jest', tag: 'rusza', tone: 'ok' }, { name: 'new Random()', desc: 'nie czeka, ale do zgadnięcia', tag: 'nie', tone: 'no' }],
+      note: 'Zrzut wątków pokaże, gdzie stoi.' }] },
+    { plik: 'ziarno', pytania: [31, 32, 33, 80], svg: ['warstwy', {
+      title: 'Trzy uruchomienia programu',
+      alt: 'SHA1PRNG i setSeed(42).',
+      rows: [{ name: 'start 1', desc: '7, 91, 15', tag: 'ziarno 42', tone: 'no' }, { name: 'start 2', desc: '7, 91, 15', tag: 'ziarno 42', tone: 'no' }, { name: 'bez setSeed', desc: '63, 8, 40', tag: 'ziarno z systemu', tone: 'ok' }],
+      note: 'To samo ziarno, ten sam ciąg.' }] },
+    { plik: 'hkdf', pytania: [34, 35, 36, 73, 97, 98], svg: ['przeplyw', {
+      title: 'Jeden klucz, trzy zadania',
+      alt: 'HKDF.',
+      steps: [{ code: 'główny', lines: ['leży', 'w KMS'], tone: 'net' }, { code: 'info: pola', lines: ['klucz', 'szyfrujący'], tone: 'ok' }, { code: 'info: indeks', lines: ['klucz', 'do szukania'], tone: 'ok' }, { code: 'info: linki', lines: ['klucz', 'do podpisu'], tone: 'ok' }],
+      note: 'Wyciek jednego nie zdradza reszty.' }] },
+    { plik: 'adres', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Gdzie zostaje token?',
+      alt: 'Link z e-maila.',
+      rows: [{ name: '/reset?token=jHwS…', desc: 'log serwera, proxy, analityka', tag: 'wszędzie', tone: 'no' }, { name: '/reset#token=jHwS…', desc: 'przeglądarka go nie wysyła', tag: 'nigdzie', tone: 'ok' }, { name: 'POST, treść', desc: 'zwykle poza logiem', tag: 'rzadko', tone: 'ok' }],
+      note: 'Kto czyta logi, zmieni cudze hasło.' }] },
+    { plik: 'uuid', pytania: [43, 44, 45, 65], svg: ['warstwy', {
+      title: 'Spójrz na trzecią grupę',
+      alt: 'Dwa UUID.',
+      rows: [{ name: '2c5ea4c0-4067-11e9-…', desc: '1: zegar i karta sieciowa', tag: 'do zgadnięcia', tone: 'no' }, { name: '9b2f61d8-7c3a-4e15-…', desc: '4: losowe', tag: '122 bity', tone: 'ok' }],
+      note: 'Niepowtarzalny to nie to samo co tajny.' }] },
+    { plik: 'json', pytania: [46, 47, 48, 99], svg: ['warstwy', {
+      title: 'Te same dane, inny podpis',
+      alt: 'JSON zapisany na nowo.',
+      rows: [{ name: 'przyszło', desc: '{„id”:7,„kwota”:100}', tag: 'podpis A', tone: 'net' }, { name: 'z obiektu', desc: '{„kwota”:100,„id”:7}', tag: 'podpis B', tone: 'no' }, { name: 'surowe bajty', desc: 'dokładnie to, co przyszło', tag: 'podpis A', tone: 'ok' }],
+      note: 'Sprawdź podpis, zanim zamienisz na obiekt.' }] },
+    { plik: 'pieprz', pytania: [49, 50, 51, 77, 96], svg: ['warstwy', {
+      title: 'Gdzie leży pieprz?',
+      alt: 'Ktoś ukradł kopię bazy.',
+      rows: [{ name: 'ta sama baza', desc: 'ma skróty i pieprz', tag: 'łamie', tone: 'no' }, { name: 'inna tabela', desc: 'nadal ta sama kopia', tag: 'łamie', tone: 'no' }, { name: 'KMS', desc: 'ma same skróty', tag: 'nie ruszy', tone: 'ok' }],
+      note: 'Sól obok, pieprz osobno.' }] },
+    { plik: 'klasy', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Random w nazwie',
+      alt: 'Do czego która?',
+      rows: [{ name: 'Random', desc: 'gry, symulacje', tag: 'nie do tokenów', tone: 'no' }, { name: 'ThreadLocalRandom', desc: 'to samo, wiele wątków', tag: 'nie do tokenów', tone: 'no' }, { name: 'SecureRandom', desc: 'tokeny, klucze', tag: 'tak', tone: 'ok' }],
+      note: 'Na oko ich wyników nie odróżnisz.' }] },
+    { plik: 'bledy', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Co mówi błąd?',
+      alt: 'Trzy złe podpisy.',
+      rows: [{ name: 'za krótki', desc: '„zły format”', tag: 'podpowiedź', tone: 'no' }, { name: 'dobry kształt', desc: '„zły podpis”', tag: 'podpowiedź', tone: 'no' }, { name: 'każdy', desc: '401 i nic więcej', tag: 'cisza', tone: 'ok' }],
+      note: 'Prawdziwy powód zapisz w swoim logu.' }] },
+    { plik: 'hmackey', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'HMAC z kluczem „secret”',
+      alt: 'Napastnik próbuje u siebie.',
+      rows: [{ name: 'słowo', desc: 'jest w każdym słowniku', tag: 'chwila', tone: 'no' }, { name: 'dłuższe słowo', desc: 'też w słowniku', tag: 'chwila', tone: 'no' }, { name: '32 losowe bajty', desc: '2²⁵⁶ możliwości', tag: 'nigdy', tone: 'ok' }],
+      note: 'Klucz ma być z losowania, nie z głowy.' }] },
+    { plik: 'bity', pytania: [66, 67], svg: ['warstwy', {
+      title: 'Ile bitów?',
+      alt: 'Ile możliwości trzeba sprawdzić.',
+      rows: [{ name: '4 cyfry', desc: '10 tysięcy', tag: 'ok. 13', tone: 'no' }, { name: '6 cyfr', desc: 'milion', tag: 'ok. 20', tone: 'host' }, { name: 'UUID v4', desc: '6 bitów jest stałych', tag: '122', tone: 'ok' }, { name: '32 bajty', desc: '32 razy 8', tag: '256', tone: 'ok' }],
+      note: 'Kilkanaście bitów wystarczy tylko z limitem prób.' }] },
+    { plik: 'mac', pytania: [71, 72], svg: ['warstwy', {
+      title: 'Kto umie podrobić?',
+      alt: 'Sprawdzający i podpisujący.',
+      rows: [{ name: 'SHA-256(dane)', desc: 'bez klucza', tag: 'każdy', tone: 'no' }, { name: 'HMAC', desc: 'wspólny klucz', tag: 'obie strony', tone: 'host' }, { name: 'podpis', desc: 'osobny klucz prywatny', tag: 'tylko autor', tone: 'ok' }],
+      note: 'HMAC nie udowodni, która strona to wysłała.' }] },
+  ],
 };
