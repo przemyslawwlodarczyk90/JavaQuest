@@ -718,4 +718,106 @@ module.exports = {
       rows: [{ name: 'nowy nagłówek IP', desc: 'koperta', tag: '20', tone: 'net' }, { name: 'SPI, numer, IV', desc: '8 + 8', tag: '16', tone: 'net' }, { name: 'wyrównanie i podpis', desc: '4 + 16', tag: '20', tone: 'net' }, { name: 'razem', desc: 'z NAT-T jeszcze 8', tag: '1456 B', tone: 'ok' }],
       note: 'Stary pakiet jest w środku w całości.' }] },
   ],
+  '08': [
+    { plik: 'mtu', pytania: [1, 2, 3, 70, 71, 87, 88], svg: ['przeplyw', {
+      title: 'Dlaczego duże odpowiedzi giną?',
+      alt: 'Pod 1500, nakładka 1450.',
+      steps: [{ code: '/health', lines: ['200 B', 'przechodzi'], tone: 'ok' }, { code: 'duży JSON', lines: ['1500 B', 'wychodzi z poda'], tone: 'net' }, { code: 'most', lines: ['mieści', '1450'], tone: 'no' }, { code: 'cisza', lines: ['brak', 'komunikatu'], tone: 'no' }],
+      note: 'Most nie umie napisać „za duże”.' }] },
+    { plik: 'naprawa', pytania: [72, 89, 90], svg: ['warstwy', {
+      title: 'Dwie naprawy MTU',
+      alt: 'Największy ping w nakładce.',
+      rows: [{ name: 'nic nie robisz', desc: 'host 1500, nakładka 1450', tag: '1422', tone: 'no' }, { name: 'mniejsze paczki', desc: 'host 1450', tag: '1422', tone: 'ok' }, { name: 'szersza droga', desc: 'pod spodem 9000', tag: '1472', tone: 'ok' }],
+      note: 'W cudzej chmurze zostaje pierwsza naprawa.' }] },
+    { plik: 'vni', pytania: [4, 5, 6, 63, 64, 83, 84], svg: ['warstwy', {
+      title: 'Ta sama podsieć, inne VNI',
+      alt: '172.16.10.0/24.',
+      rows: [{ name: 'VNI 10010', desc: 'h1 i h2', tag: 'słyszą się', tone: 'ok' }, { name: 'VNI 10020', desc: 'h3 pyta tylko u siebie', tag: 'cisza', tone: 'no' }, { name: 'brama', desc: 'łączy obie sieci', tag: 'z regułami', tone: 'net' }],
+      note: 'VNI: 16,7 mln sieci. VLAN: 4094.' }] },
+    { plik: 'slonie', pytania: [7, 8, 9, 80, 95, 96], svg: ['warstwy', {
+      title: 'Cztery drogi i cztery słonie',
+      alt: 'Kopie bazy po 40 Gb/s.',
+      rows: [{ name: 'droga 1', desc: 'dwa słonie', tag: '82,4 Gb/s', tone: 'no' }, { name: 'droga 2', desc: 'jeden słoń', tag: '42,6 Gb/s', tone: 'host' }, { name: 'droga 3', desc: 'sama drobnica', tag: '2,6 Gb/s', tone: 'ok' }, { name: 'droga 4', desc: 'jeden słoń', tag: '42,4 Gb/s', tone: 'host' }],
+      note: 'Hasz nie wie, że przepływ jest wielki.' }] },
+    { plik: 'nadsub', pytania: [10, 11, 12, 67, 91, 92], svg: ['warstwy', {
+      title: 'Ile wejdzie, a ile wyjdzie?',
+      alt: '48 serwerów po 25 Gb/s.',
+      rows: [{ name: '4 spine', desc: '1200 w dół, 400 w górę', tag: '3:1', tone: 'host' }, { name: '6 spine', desc: '600 w górę', tag: '2:1', tone: 'ok' }, { name: '12 spine', desc: '1200 w górę', tag: '1:1', tone: 'ok' }],
+      note: 'Spark potrafi wysyłać ze wszystkich naraz.' }] },
+    { plik: 'stp', pytania: [13, 14, 15, 68, 99, 100], svg: ['warstwy', {
+      title: 'Dwa łącza w górę. Ile pracuje?',
+      alt: 'Stare i nowe centrum danych.',
+      rows: [{ name: 'STP', desc: 'drugie czeka w rezerwie', tag: '50%', tone: 'no' }, { name: 'ECMP', desc: 'oba naraz', tag: '100%', tone: 'ok' }, { name: 'awaria 1 z 4 spine', desc: 'reszta przejmuje', tag: '75%', tone: 'host' }],
+      note: 'Samo wyłączenie STP zrobi pętlę.' }] },
+    { plik: 'evpn', pytania: [16, 17, 18, 76, 85, 86], svg: ['warstwy', {
+      title: 'Skąd wiadomo, gdzie jest h2?',
+      alt: 'Dwa sposoby.',
+      rows: [{ name: 'flood-and-learn', desc: 'pyta wszystkich', tag: 'hałas', tone: 'no' }, { name: 'EVPN', desc: 'VTEP-y same się informują', tag: 'od razu', tone: 'ok' }],
+      note: 'W laboratorium działał pierwszy sposób.' }] },
+    { plik: 'strefy', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Usługa tu, baza tam',
+      alt: 'Chmura, dwie strefy.',
+      rows: [{ name: 'ta sama strefa', desc: 'blisko', tag: 'zwykle gratis', tone: 'ok' }, { name: 'inna strefa', desc: '1–2 ms na każde pytanie', tag: 'płatne', tone: 'no' }],
+      note: 'Drugą strefę zostaw na awarię.' }] },
+    { plik: 'icmp', pytania: [22, 23, 24], svg: ['przeplyw', {
+      title: 'Wiadomość, której zabroniono',
+      alt: 'ICMP typ 3, kod 4.',
+      steps: [{ code: 'nadawca', lines: ['śle', '1500 B'], tone: 'net' }, { code: 'router', lines: ['„za duże,', 'wyślij 1400”'], tone: 'host' }, { code: 'ACL', lines: ['wyrzuca', 'wiadomość'], tone: 'no' }, { code: 'przepuszczone', lines: ['nadawca', 'zmniejsza'], tone: 'ok' }],
+      note: 'W IPv6 to samo: Packet Too Big.' }] },
+    { plik: 'koperta', pytania: [25, 26, 27, 61, 77, 81, 82], svg: ['warstwy', {
+      title: 'Koperta VXLAN',
+      alt: 'Co widać na spine?',
+      rows: [{ name: 'na wierzchu', desc: 'adresy VTEP', tag: '10.0.1.1', tone: 'net' }, { name: 'w środku', desc: 'prawdziwe adresy', tag: '172.16.10.1', tone: 'ok' }, { name: 'dodatek', desc: '14 + 20 + 8 + 8', tag: '50 B', tone: 'host' }],
+      note: 'Filtr na adres poda szuka na wierzchu.' }] },
+    { plik: 'entropia', pytania: [28, 29, 30, 69, 93, 98], svg: ['warstwy', {
+      title: 'Cztery drogi, a ruch na jednej',
+      alt: 'Port źródłowy koperty.',
+      rows: [{ name: 'stały numer', desc: 'wszystko wygląda tak samo', tag: '1 droga', tone: 'no' }, { name: 'z wnętrza przepływu', desc: 'każdy przepływ inny', tag: '4 drogi', tone: 'ok' }, { name: 'losowy co pakiet', desc: 'miesza kolejność', tag: 'TCP zwalnia', tone: 'no' }],
+      note: 'Jeden przepływ, zawsze jedna droga.' }] },
+    { plik: 'leaf', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Nowy przełącznik bez sieci',
+      alt: 'show bgp summary.',
+      rows: [{ name: 'Active', desc: 'nadal próbuje', tag: 'brak sesji', tone: 'no' }, { name: 'Established', desc: 'zna sąsiadów', tag: 'działa', tone: 'ok' }],
+      note: 'Każdy leaf twórz z tego samego wzoru.' }] },
+    { plik: 'kontroler', pytania: [34, 35, 36, 74, 75], svg: ['warstwy', {
+      title: 'Padł kontroler SDN',
+      alt: 'Co przestaje działać?',
+      rows: [{ name: 'nowe polityki', desc: 'nie ma kto wydać rozkazu', tag: 'stoi', tone: 'no' }, { name: 'ruch pakietów', desc: 'według ostatnich rozkazów', tag: 'płynie', tone: 'ok' }],
+      note: 'Trzy sztuki kontrolera zamiast jednej.' }] },
+    { plik: 'brama', pytania: [37, 38, 39, 46, 47, 48], svg: ['warstwy', {
+      title: 'Dwie osobne sieci i brama',
+      alt: 'Czy VNI to zapora?',
+      rows: [{ name: 'samo VNI', desc: 'bezpośrednio się nie widzą', tag: 'oddziela', tone: 'host' }, { name: 'brama bez reguł', desc: 'łączy je z powrotem', tag: 'wszystko wolno', tone: 'no' }, { name: 'brama z regułami', desc: 'tylko to, co trzeba', tag: 'zapora', tone: 'ok' }],
+      note: 'Dwóch klientów z 10.0.0.0/24: osobne VRF.' }] },
+    { plik: 'podwojnie', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Pod w maszynie w chmurze',
+      alt: 'Ile kopert?',
+      rows: [{ name: 'VXLAN w CNI', desc: 'chmura pakuje drugi raz', tag: 'dwie', tone: 'no' }, { name: 'adresy z VPC', desc: 'pod ma prawdziwy adres', tag: 'jedna', tone: 'ok' }],
+      note: 'Adresów z VPC ubywa wtedy szybciej.' }] },
+    { plik: 'udp', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Datagram większy niż droga',
+      alt: 'UDP nie pilnuje tego za Ciebie.',
+      rows: [{ name: '3000 B', desc: 'trzy kawałki, każdy ważny', tag: 'gubi się całość', tone: 'no' }, { name: '1200 B', desc: 'mieści się wszędzie', tag: 'w całości', tone: 'ok' }],
+      note: 'Na laptopie z 1500 błędu nie widać.' }] },
+    { plik: 'kolejka', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Średnia dobra, p99 zły',
+      alt: 'Zator na jedną sekundę.',
+      rows: [{ name: 'wykres co 5 minut', desc: '40% zajętości', tag: 'nic nie widać', tone: 'no' }, { name: 'liczniki kolejek', desc: 'ile czekało i odpadło', tag: 'widać', tone: 'ok' }],
+      note: 'Większy bufor tylko wydłuża kolejkę.' }] },
+    { plik: 'chmura', pytania: [52, 53, 54, 78, 79], svg: ['warstwy', {
+      title: 'Kto łata system?',
+      alt: 'Trzy modele.',
+      rows: [{ name: 'IaaS', desc: 'dostajesz maszynę', tag: 'Ty', tone: 'no' }, { name: 'PaaS', desc: 'dostajesz bazę', tag: 'dostawca', tone: 'ok' }, { name: 'SaaS', desc: 'dostajesz aplikację', tag: 'dostawca', tone: 'ok' }],
+      note: 'Dane i uprawnienia są zawsze Twoje.' }] },
+    { plik: 'firewall', pytania: [55, 56, 57, 97], svg: ['warstwy', {
+      title: 'Rozmowa dwóch sąsiadów',
+      alt: 'Gdzie stoi kontrola?',
+      rows: [{ name: 'jeden firewall', desc: 'wszyscy przez jedne drzwi', tag: 'zator', tone: 'no' }, { name: 'przy każdym serwerze', desc: 'rośnie razem z siecią', tag: 'bez zatoru', tone: 'ok' }],
+      note: 'Tak działa security group w chmurze.' }] },
+    { plik: 'sciezka', pytania: [65, 66, 73, 94], svg: ['przeplyw', {
+      title: 'Z szafy 1 do szafy 3',
+      alt: 'Zawsze tyle samo.',
+      steps: [{ code: 'serwer', lines: ['szafa 1', 'wysyła'], tone: 'net' }, { code: 'leaf 1', lines: ['w górę', 'skok 1'], tone: 'net' }, { code: 'spine', lines: ['w dół', 'skok 2'], tone: 'net' }, { code: 'leaf 3', lines: ['szafa 3', 'odbiera'], tone: 'ok' }],
+      note: 'Spine nie muszą się łączyć ze sobą.' }] },
+  ],
 };
