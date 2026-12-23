@@ -178,4 +178,101 @@ module.exports = {
       steps: [{ code: 'IDE', lines: ['localhost', '15432'], tone: 'ok' }, { code: 'SSH', lines: ['szyfrowany', 'tunel'], tone: 'net' }, { code: 'serwer', lines: ['127.0.0.1', '15432'], tone: 'ok' }, { code: 'baza', lines: ['kontener', '5432'], tone: 'ok' }],
       note: 'Z sieci widać tylko port SSH.' }] },
   ],
+  '03': [
+    { plik: 'macierz', pytania: [1, 2, 3, 65, 75, 76, 81, 82, 89], svg: ['warstwy', {
+      title: 'Kto dojdzie do bazy?',
+      alt: 'Laboratorium: trzy sieci.',
+      rows: [{ name: 'proxy do api', desc: 'wspólna frontend', tag: 'OK', tone: 'ok' }, { name: 'proxy do db', desc: 'brak wspólnej sieci', tag: 'nie zna nazwy', tone: 'no' }, { name: 'api do db', desc: 'wspólna backend', tag: 'OK', tone: 'ok' }, { name: 'backup do db', desc: 'wspólna dbonly', tag: 'OK', tone: 'ok' }, { name: 'backup do api', desc: 'brak wspólnej sieci', tag: 'nie zna nazwy', tone: 'no' }],
+      note: 'Bez wspólnej sieci nie ma nawet nazwy.' }] },
+    { plik: 'alias', pytania: [4, 5, 6, 63, 83, 84], svg: ['warstwy', {
+      title: 'Gdzie działa alias postgres?',
+      alt: 'Wpisany tylko w backend.',
+      rows: [{ name: 'api w backend', desc: 'postgres', tag: '10.231.2.3', tone: 'ok' }, { name: 'backup w dbonly', desc: 'postgres', tag: 'brak', tone: 'no' }, { name: 'backup w dbonly', desc: 'db', tag: '10.231.3.3', tone: 'ok' }],
+      note: 'Nazwa usługi działa wszędzie, alias tylko u siebie.' }] },
+    { plik: 'internal', pytania: [7, 8, 9, 10, 11, 12, 64, 77, 79, 85, 86], svg: ['warstwy', {
+      title: 'Kto wyjdzie na świat?',
+      alt: 'Wynik ip route.',
+      rows: [{ name: 'api: frontend, backend', desc: 'jest default', tag: 'wyjdzie', tone: 'ok' }, { name: 'db: backend, dbonly', desc: 'brak default', tag: 'unreachable', tone: 'no' }, { name: 'db: nazwa z Internetu', desc: 'DNS nie pyta dalej', tag: 'brak nazwy', tone: 'no' }],
+      note: 'Zmierzone w Dockerze 29.' }] },
+    { plik: 'pool', pytania: [13, 14, 15, 91, 92], svg: ['warstwy', {
+      title: 'Czyje są te adresy?',
+      alt: 'Dwa projekty, jeden host.',
+      rows: [{ name: 'projekt A', desc: '10.231.1.0/24', tag: 'działa', tone: 'ok' }, { name: 'projekt B', desc: '10.231.1.0/24', tag: 'Pool overlaps', tone: 'no' }, { name: 'projekt B', desc: '10.231.2.0/24', tag: 'działa', tone: 'ok' }],
+      note: 'default-address-pools rozda wolne kawałki samo.' }] },
+    { plik: 'vpn', pytania: [16, 17, 18, 66], svg: ['warstwy', {
+      title: 'Dokąd pojedzie ruch do firmy?',
+      alt: 'Cel: 172.20.5.5.',
+      rows: [{ name: 'Compose wziął 172.20.x', desc: 'most br-', tag: 'do kontenerów', tone: 'no' }, { name: 'własna 10.231.1.0/24', desc: 'VPN', tag: 'do firmy', tone: 'ok' }],
+      note: 'ip route get pokaże to w jednej linii.' }] },
+    { plik: 'ports', pytania: [19, 20, 21, 70], svg: ['warstwy', {
+      title: 'Czy ten port się otworzy?',
+      alt: 'ports: 18096:8000',
+      rows: [{ name: 'tylko internal', desc: 'docker port: pusto', tag: 'odmowa', tone: 'no' }, { name: 'zwykła sieć', desc: 'docker port: 18096', tag: 'działa', tone: 'ok' }, { name: 'host do kontenera', desc: 'po IP, sieć internal', tag: 'działa', tone: 'host' }],
+      note: 'internal chroni przed światem, a nie przed hostem.' }] },
+    { plik: 'projekty', pytania: [22, 23, 24, 61, 67, 74], svg: ['warstwy', {
+      title: 'Jak połączyć dwa projekty?',
+      alt: 'Sieć: projekt_nazwa.',
+      rows: [{ name: 'a_default', desc: 'tylko projekt A', tag: 'osobno', tone: 'no' }, { name: 'b_default', desc: 'tylko projekt B', tag: 'osobno', tone: 'no' }, { name: 'edge, external', desc: 'proxy i aplikacje', tag: 'razem', tone: 'ok' }],
+      note: 'Sieć external tworzysz ręcznie, jeden raz.' }] },
+    { plik: 'pghba', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: 'Kogo wpuści pg_hba?',
+      alt: 'API po kolejnym up.',
+      rows: [{ name: 'reguła 10.231.2.4/32', desc: 'API ma teraz .7', tag: 'odrzucone', tone: 'no' }, { name: 'reguła 10.231.2.0/24', desc: 'cała podsieć', tag: 'wpuszczone', tone: 'ok' }],
+      note: 'Podsieć jest stała, adres kontenera nie.' }] },
+    { plik: 'repliki', pytania: [28, 29, 30, 68, 97, 98], svg: ['warstwy', {
+      title: 'Do kogo trafi żądanie?',
+      alt: 'Trzy kopie api.',
+      rows: [{ name: 'DNS', desc: 'podaje 3 adresy', tag: 'także chory', tone: 'no' }, { name: 'proxy ze sprawdzaniem', desc: 'omija chory', tag: '2 zdrowe', tone: 'ok' }],
+      note: 'DNS nie wie, kto jest gotowy.' }] },
+    { plik: 'nazwa', pytania: [31, 32, 33, 43, 44, 45, 62], svg: ['warstwy', {
+      title: 'Jaką nazwę wpisać?',
+      alt: 'Usługa db w projekcie sklep.',
+      rows: [{ name: 'sklep-db-1', desc: 'zmieni się z projektem', tag: 'kruche', tone: 'no' }, { name: 'links: db:baza', desc: 'stary sposób', tag: 'zbędne', tone: 'no' }, { name: 'db', desc: 'nazwa usługi', tag: 'stałe', tone: 'ok' }, { name: 'postgres', desc: 'alias w tej sieci', tag: 'stałe', tone: 'ok' }],
+      note: 'Numer na końcu zdradza nazwę kontenera.' }] },
+    { plik: 'dns', pytania: [34, 35, 36, 55, 56, 57, 73, 95, 96], svg: ['warstwy', {
+      title: 'Kto zna nazwę db?',
+      alt: 'Trzy miejsca, jedno pytanie.',
+      rows: [{ name: 'usługa w Compose', desc: 'pyta 127.0.0.11', tag: 'zna', tone: 'ok' }, { name: 'network_mode: host', desc: 'pyta DNS komputera', tag: 'nie zna', tone: 'no' }, { name: 'IDE na komputerze', desc: 'pyta DNS komputera', tag: 'nie zna', tone: 'no' }, { name: 'IDE', desc: 'localhost i port', tag: 'działa', tone: 'ok' }],
+      note: 'Poza Compose używaj portu, a nie nazwy.' }] },
+    { plik: 'test', pytania: [37, 38, 39, 93, 94], svg: ['warstwy', {
+      title: 'Który wynik jest groźny?',
+      alt: 'Test izolacji w CI.',
+      rows: [{ name: 'proxy do api', desc: 'miało działać: OK', tag: 'dobrze', tone: 'ok' }, { name: 'proxy do db', desc: 'miało nie działać: FAIL', tag: 'dobrze', tone: 'ok' }, { name: 'proxy do db', desc: 'miało nie działać: OK', tag: 'dziura', tone: 'no' }, { name: 'api do db', desc: 'miało działać: FAIL', tag: 'awaria', tone: 'host' }],
+      note: 'Sprawdzaj też to, co ma się nie udać.' }] },
+    { plik: 'v6', pytania: [40, 41, 42, 71, 99, 100], svg: ['warstwy', {
+      title: 'Drugie drzwi: IPv6',
+      alt: 'Po enable_ipv6: true.',
+      rows: [{ name: '0.0.0.0:8080', desc: 'reguły IPv4', tag: 'pilnowane', tone: 'ok' }, { name: '[::]:8080', desc: 'brak reguł IPv6', tag: 'otwarte', tone: 'no' }, { name: '127.0.0.1:8080', desc: 'tylko ten komputer', tag: 'zamknięte', tone: 'ok' }],
+      note: 'Prywatne adresy IPv6 zaczynają się od fd.' }] },
+    { plik: 'admin', pytania: [46, 47, 48, 90], svg: ['warstwy', {
+      title: 'Gdzie postawić pgAdmin?',
+      alt: 'Panel sięga do bazy.',
+      rows: [{ name: 'frontend i ports 80', desc: 'każdy z Internetu', tag: 'za szeroko', tone: 'no' }, { name: 'sieć admin', desc: '127.0.0.1 i tunel', tag: 'administrator', tone: 'ok' }],
+      note: 'Uruchamiaj go tylko wtedy, gdy jest potrzebny.' }] },
+    { plik: 'redis', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Ile warstw chroni Redis?',
+      alt: 'Od najsłabszej.',
+      rows: [{ name: 'ports, bez hasła', desc: 'nic', tag: 'każdy wejdzie', tone: 'no' }, { name: 'ports i hasło', desc: 'jedna warstwa', tag: 'zgadywanie', tone: 'host' }, { name: 'backend i hasło', desc: 'sieć i hasło', tag: 'dobrze', tone: 'ok' }],
+      note: 'Otwarty Redis boty znajdują bardzo szybko.' }] },
+    { plik: 'cache', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kto pamięta stary adres?',
+      alt: 'Baza dostała nowe IP.',
+      rows: [{ name: 'DNS Dockera', desc: 'od razu', tag: 'nowy', tone: 'ok' }, { name: 'Java', desc: 'do 30 s domyślnie', tag: 'stary', tone: 'no' }, { name: 'pula połączeń', desc: 'do zamknięcia', tag: 'stary', tone: 'no' }],
+      note: 'dig pokaże nowy i zmyli.' }] },
+    { plik: 'metryki', pytania: [58, 59, 60], svg: ['przeplyw', {
+      title: 'Jak zebrać metryki z bazy?',
+      alt: 'Bez otwierania jej portu.',
+      steps: [{ code: 'Prometheus', lines: ['sieć', 'monitoring'], tone: 'net' }, { code: 'exporter', lines: ['w obu', 'sieciach'], tone: 'ok' }, { code: 'backend', lines: ['sieć', 'internal'], tone: 'net' }, { code: 'db', lines: ['port', 'schowany'], tone: 'ok' }],
+      note: 'Pośrednik ma nogę w każdej z sieci.' }] },
+    { plik: 'karty', pytania: [72, 78, 80, 87, 88], svg: ['warstwy', {
+      title: 'Skąd dwie karty w api?',
+      alt: 'Jedna na każdą sieć.',
+      rows: [{ name: 'eth0', desc: '10.231.2.2, backend', tag: 'do bazy', tone: 'ok' }, { name: 'eth1', desc: '10.231.1.3, frontend', tag: 'proxy i świat', tone: 'ok' }, { name: 'lo', desc: '127.0.0.1', tag: 'sam do siebie', tone: 'brak' }],
+      note: 'Droga domyślna idzie przez zwykłą sieć.' }] },
+    { plik: 'depends', pytania: [69], svg: ['warstwy', {
+      title: 'Co daje depends_on?',
+      alt: 'A czego nie daje.',
+      rows: [{ name: 'depends_on', desc: 'kolejność startu', tag: 'tak', tone: 'ok' }, { name: 'depends_on', desc: 'wspólna sieć', tag: 'nie', tone: 'no' }, { name: 'networks', desc: 'wspólna sieć', tag: 'tak', tone: 'ok' }],
+      note: 'Można na siebie czekać i się nie widzieć.' }] },
+  ],
 };
