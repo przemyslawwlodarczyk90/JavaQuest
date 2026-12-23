@@ -980,4 +980,142 @@ module.exports = {
       rows: [{ name: '1 i 7', desc: 'brak Allow-Origin', tag: 'ukryta', tone: 'no' }, { name: '2 i 10', desc: 'ciasteczko bez dobrej zgody', tag: 'ukryta', tone: 'no' }, { name: '3 i 4', desc: 'OPTIONS bez zgody', tag: 'nie wysłano', tone: 'no' }, { name: '5, 6 i 9', desc: 'wszystko się zgadza', tag: 'działa', tone: 'ok' }, { name: '8', desc: 'obca strona czyta dane', tag: 'luka!', tone: 'no' }],
       note: 'W 8 brak błędu oznacza dziurę.' }] },
   ],
+  '12': [
+    { plik: 'cisza', pytania: [1, 2, 3, 13, 14, 15, 68, 69, 80], svg: ['przeplyw', {
+      title: 'Zerwanie zawsze po 60 s ciszy',
+      alt: 'Pośrednik zamyka połączenie, które zbyt długo milczy.',
+      steps: [{ code: 'zdarzenie', lines: ['odlicza się', 'od zera'], tone: 'ok' }, { code: 'cisza', lines: ['20, 40, 59 s', 'nic nie płynie'], tone: 'host' }, { code: '60 s', lines: ['proxy', 'zamyka'], tone: 'no' }, { code: 'z sygnałem', lines: ['co 20 s', 'odlicza od nowa'], tone: 'ok' }],
+      note: 'Przeglądarka pokaże 1006, a serwer nic nie wysłał.' }] },
+    { plik: 'odstep', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Jaki odstęp przy limicie 60 s?',
+      alt: 'Sygnał musi przyjść wyraźnie przed końcem limitu.',
+      rows: [{ name: 'co 90 s', desc: 'połączenia już nie ma', tag: 'za późno', tone: 'no' }, { name: 'co 59 s', desc: 'małe opóźnienie i koniec', tag: 'ryzyko', tone: 'host' }, { name: 'co 20 s', desc: 'jeden zgubiony nie szkodzi', tag: 'dobrze', tone: 'ok' }],
+      note: 'Liczy się najkrótszy limit na całej drodze.' }] },
+    { plik: 'bufor', pytania: [4, 5, 6, 58, 59, 60, 78], svg: ['warstwy', {
+      title: 'Zdarzenia przychodzą paczkami',
+      alt: 'Proxy czeka, aż uzbiera większą porcję.',
+      rows: [{ name: '10:00:01', desc: 'serwer wysyła zdarzenie 1', tag: 'czeka w proxy', tone: 'host' }, { name: '10:00:04', desc: 'serwer wysyła zdarzenie 2', tag: 'oba naraz', tone: 'no' }, { name: 'bez bufora', desc: 'każde przechodzi od razu', tag: 'płynnie', tone: 'ok' }],
+      note: 'proxy_buffering off tylko dla adresu strumienia.' }] },
+    { plik: 'wznow', pytania: [7, 8, 9, 65], svg: ['przeplyw', {
+      title: 'Co przegapiłem?',
+      alt: 'Numer ostatniego zdarzenia pozwala dosłać brakujące.',
+      steps: [{ code: 'id: 1', lines: ['klient', 'zapamiętuje'], tone: 'ok' }, { code: 'przerwa', lines: ['powstają', '2 i 3'], tone: 'no' }, { code: 'powrót', lines: ['Last-Event-ID:', '1'], tone: 'net' }, { code: 'serwer', lines: ['dosyła', '2 i 3'], tone: 'ok' }],
+      note: 'Bez id serwer nie wie, co wysłać.' }] },
+    { plik: 'upgrade', pytania: [10, 11, 12, 61, 70, 79], svg: ['przeplyw', {
+      title: 'Dlaczego 400 za nginx?',
+      alt: 'Upgrade dotyczy jednego odcinka i proxy samo go nie przekaże.',
+      steps: [{ code: 'klient', lines: ['Upgrade:', 'websocket'], tone: 'net' }, { code: 'nginx', lines: ['bez ustawień', 'usuwa'], tone: 'host' }, { code: 'aplikacja', lines: ['zwykły GET:', '400'], tone: 'no' }, { code: 'po naprawie', lines: ['Upgrade dochodzi:', '101'], tone: 'ok' }],
+      note: 'Ustaw proxy_set_header Upgrade i Connection.' }] },
+    { plik: 'origin', pytania: [16, 17, 18, 73], svg: ['przeplyw', {
+      title: 'Obca strona czyta czat',
+      alt: 'Ciasteczko dołącza się samo, więc serwer musi sprawdzić Origin.',
+      steps: [{ code: 'ofiara', lines: ['zalogowana,', 'wchodzi na evil'], tone: 'net' }, { code: 'evil.example', lines: ['new WebSocket', 'do Atlasu'], tone: 'no' }, { code: 'przeglądarka', lines: ['dołącza', 'ciasteczko'], tone: 'host' }, { code: 'serwer', lines: ['obcy Origin:', '403'], tone: 'ok' }],
+      note: 'Bez tej kontroli evil czytałby wiadomości.' }] },
+    { plik: 'prawa', pytania: [19, 20, 21, 55, 56, 57], svg: ['warstwy', {
+      title: 'Kiedy sprawdzać uprawnienia?',
+      alt: 'Jedno sprawdzenie przy wejściu nie wystarcza.',
+      rows: [{ name: 'przy wejściu', desc: 'kim jesteś?', tag: 'potrzebne', tone: 'ok' }, { name: 'przy subskrypcji', desc: 'czy wolno ci słuchać g2?', tag: 'potrzebne', tone: 'ok' }, { name: 'w trakcie', desc: 'czy konto nadal jest aktywne?', tag: 'potrzebne', tone: 'ok' }],
+      note: 'Połączenie może trwać wiele godzin.' }] },
+    { plik: 'instancje', pytania: [22, 23, 24, 76], svg: ['przeplyw', {
+      title: 'Dlaczego część nic nie dostaje?',
+      alt: 'Każda kopia aplikacji zna tylko własnych klientów.',
+      steps: [{ code: 'kopia A', lines: ['ocena quizu', 'zdarzenie'], tone: 'net' }, { code: 'klient A', lines: ['połączony z A', 'dostaje'], tone: 'ok' }, { code: 'klient B', lines: ['połączony z B', 'nic'], tone: 'no' }, { code: 'RabbitMQ', lines: ['przekazuje', 'do A i B'], tone: 'ok' }],
+      note: 'Przy jednej kopii tego błędu nie widać.' }] },
+    { plik: 'limit6', pytania: [25, 26, 27, 74], svg: ['warstwy', {
+      title: 'Sześć kart i koniec',
+      alt: 'W HTTP/1.1 przeglądarka otwiera zwykle 6 połączeń do hosta.',
+      rows: [{ name: 'karty 1–6', desc: 'każda trzyma strumień SSE', tag: '6 z 6 zajęte', tone: 'host' }, { name: 'zwykłe żądanie', desc: 'czeka w przeglądarce', tag: 'nie wychodzi', tone: 'no' }, { name: 'HTTP/2', desc: 'wszystko jednym połączeniem', tag: 'działa', tone: 'ok' }],
+      note: 'Serwer nie widzi tego problemu w logach.' }] },
+    { plik: 'token', pytania: [28, 29, 30, 52, 53, 54], svg: ['warstwy', {
+      title: 'Gdzie włożyć token?',
+      alt: 'Adres trafia do logów, a HTTPS chroni tylko drogę.',
+      rows: [{ name: '/ws?token=…', desc: 'zostaje w logach i historii', tag: 'źle', tone: 'no' }, { name: 'ciasteczko', desc: 'nie ma go w adresie', tag: 'sprawdź Origin', tone: 'ok' }, { name: 'pierwsza wiadomość', desc: 'nie trafia do logu dostępu', tag: 'dobrze', tone: 'ok' }],
+      note: 'Zawsze przez wss://, nigdy przez ws://.' }] },
+    { plik: 'lawina', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: 'Wszyscy wracają naraz',
+      alt: 'Losowe opóźnienie rozkłada ponowne połączenia w czasie.',
+      rows: [{ name: 'bez opóźnienia', desc: '3000 klientów w 1 s', tag: '3000/s', tone: 'no' }, { name: 'stałe 10 s', desc: 'ten sam tłum, tylko później', tag: '3000/s', tone: 'no' }, { name: 'losowo 0–30 s', desc: 'tłum się rozkłada', tag: 'około 100/s', tone: 'ok' }],
+      note: 'Przy wdrożeniu zamykaj połączenia partiami.' }] },
+    { plik: 'kody', pytania: [34, 35, 36, 66, 77], svg: ['warstwy', {
+      title: 'Co znaczy ta liczba?',
+      alt: 'Numery ramek i kody zamknięcia to dwie różne listy.',
+      rows: [{ name: '0x9 i 0xA', desc: 'ping i pong z tymi samymi danymi', tag: 'ramki', tone: 'net' }, { name: '0x8', desc: 'pożegnanie', tag: 'ramka', tone: 'net' }, { name: '1000, 1001', desc: 'zwykły koniec, odejście', tag: 'kody', tone: 'ok' }, { name: '1009', desc: 'za duża wiadomość', tag: 'kod', tone: 'no' }, { name: '1006', desc: 'wpisuje sama przeglądarka', tag: 'kod', tone: 'host' }],
+      note: 'Na każdy ping musi przyjść pong.' }] },
+    { plik: 'ramka', pytania: [37, 38, 39, 67, 72], svg: ['skala', {
+      title: 'Ramka „hi” od klienta',
+      alt: 'Klient maskuje każdą ramkę, a serwer żadnej.',
+      parts: [{ label: '81', sub: 'tekst, koniec', tone: 'net' }, { label: '82', sub: 'maska + 2 B', tone: 'host' }, { label: '37 fa 21 3d', sub: 'klucz maski', tone: 'host' }, { label: '5f 93', sub: 'ukryte „hi”', tone: 'ok' }],
+      marks: [],
+      note: 'Bez maski drugi bajt to 02 i serwer kończy połączenie.' }] },
+    { plik: 'zasoby', pytania: [40, 41, 42, 43, 44, 45], svg: ['warstwy', {
+      title: 'Jak jeden klient zatrzyma serwer?',
+      alt: 'Brak limitów pozwala zużyć pamięć albo wszystkie wątki.',
+      rows: [{ name: 'wiadomość 200 MB', desc: 'serwer zbiera ją w pamięci', tag: 'limit i 1009', tone: 'no' }, { name: 'wieczne czekanie', desc: 'każde trzyma wątek', tag: 'limit 30 s', tone: 'no' }],
+      note: 'Limit sprawdzaj tuż poniżej i tuż powyżej.' }] },
+    { plik: 'sse', pytania: [49, 50, 51, 62, 64], svg: ['warstwy', {
+      title: 'Co zobaczy skrypt strony?',
+      alt: 'Komentarz podtrzymuje połączenie, a skrypt go nie widzi.',
+      rows: [{ name: ': keepalive', desc: 'linia od dwukropka', tag: 'nic', tone: 'ok' }, { name: 'data:', desc: 'puste zdarzenie', tag: 'puste okienko', tone: 'no' }, { name: 'data: ocena 5', desc: 'prawdziwe zdarzenie', tag: 'powiadomienie', tone: 'ok' }],
+      note: 'Typ odpowiedzi: text/event-stream.' }] },
+    { plik: 'wybor', pytania: [63, 75], svg: ['warstwy', {
+      title: 'Który kanał wybrać?',
+      alt: 'Liczy się to, kto dużo mówi.',
+      rows: [{ name: 'SSE', desc: 'serwer mówi, klient słucha', tag: 'powiadomienia', tone: 'ok' }, { name: 'WebSocket', desc: 'mówią obie strony', tag: 'czat, gra', tone: 'net' }, { name: 'long polling', desc: 'klient pyta w kółko', tag: 'awaryjnie', tone: 'host' }],
+      note: 'W Spring MVC strumień SSE to SseEmitter.' }] },
+    { plik: 'accept', pytania: [71, 81, 83, 85, 87, 89, 91, 93, 95, 97, 99], svg: ['przeplyw', {
+      title: 'Jak powstaje Accept?',
+      alt: 'Serwer skleja klucz z GUID, liczy SHA-1 i koduje wynik.',
+      steps: [{ code: 'klucz', lines: ['od klienta,', 'bez dekodowania'], tone: 'net' }, { code: '+ GUID', lines: ['258EAFA5-…', 'bez spacji'], tone: 'host' }, { code: 'SHA-1', lines: ['wynik ma', '20 bajtów'], tone: 'net' }, { code: 'Base64', lines: ['28 znaków,', 'ostatni to ='], tone: 'ok' }],
+      note: 'To nie hasło, tylko dowód, że serwer zna WebSocket.' }] },
+    { plik: 'nagl1', pytania: [82], svg: ['warstwy', {
+      title: 'Ramka 1: nagłówek dla 5 B',
+      alt: 'Razem 2 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: '5 ≤ 125, mieści się w podstawie', tag: '0 B', tone: 'brak' }, { name: 'maska', desc: 'serwer nie maskuje', tag: '0 B', tone: 'brak' }],
+      note: '2 + 0 + 0 = 2 B' }] },
+    { plik: 'nagl2', pytania: [84], svg: ['warstwy', {
+      title: 'Ramka 2: nagłówek dla 125 B',
+      alt: 'Razem 2 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: '125 ≤ 125, mieści się w podstawie', tag: '0 B', tone: 'brak' }, { name: 'maska', desc: 'serwer nie maskuje', tag: '0 B', tone: 'brak' }],
+      note: '2 + 0 + 0 = 2 B' }] },
+    { plik: 'nagl3', pytania: [86], svg: ['warstwy', {
+      title: 'Ramka 3: nagłówek dla 126 B',
+      alt: 'Razem 4 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: '126–65535', tag: '2 B', tone: 'host' }, { name: 'maska', desc: 'serwer nie maskuje', tag: '0 B', tone: 'brak' }],
+      note: '2 + 2 + 0 = 4 B' }] },
+    { plik: 'nagl4', pytania: [88], svg: ['warstwy', {
+      title: 'Ramka 4: nagłówek dla 1000 B',
+      alt: 'Razem 8 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: '126–65535', tag: '2 B', tone: 'host' }, { name: 'maska', desc: 'wysyła klient', tag: '4 B', tone: 'host' }],
+      note: '2 + 2 + 4 = 8 B' }] },
+    { plik: 'nagl5', pytania: [90], svg: ['warstwy', {
+      title: 'Ramka 5: nagłówek dla 65535 B',
+      alt: 'Razem 4 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: '126–65535', tag: '2 B', tone: 'host' }, { name: 'maska', desc: 'serwer nie maskuje', tag: '0 B', tone: 'brak' }],
+      note: '2 + 2 + 0 = 4 B' }] },
+    { plik: 'nagl6', pytania: [92], svg: ['warstwy', {
+      title: 'Ramka 6: nagłówek dla 65536 B',
+      alt: 'Razem 10 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: 'od 65536 w górę', tag: '8 B', tone: 'host' }, { name: 'maska', desc: 'serwer nie maskuje', tag: '0 B', tone: 'brak' }],
+      note: '2 + 8 + 0 = 10 B' }] },
+    { plik: 'nagl7', pytania: [94], svg: ['warstwy', {
+      title: 'Ramka 7: nagłówek dla 0 B',
+      alt: 'Razem 6 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: '0 ≤ 125, mieści się w podstawie', tag: '0 B', tone: 'brak' }, { name: 'maska', desc: 'wysyła klient', tag: '4 B', tone: 'host' }],
+      note: '2 + 0 + 4 = 6 B' }] },
+    { plik: 'nagl8', pytania: [96], svg: ['warstwy', {
+      title: 'Ramka 8: nagłówek dla 200 B',
+      alt: 'Razem 8 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: '126–65535', tag: '2 B', tone: 'host' }, { name: 'maska', desc: 'wysyła klient', tag: '4 B', tone: 'host' }],
+      note: '2 + 2 + 4 = 8 B' }] },
+    { plik: 'nagl9', pytania: [98], svg: ['warstwy', {
+      title: 'Ramka 9: nagłówek dla 70000 B',
+      alt: 'Razem 14 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: 'od 65536 w górę', tag: '8 B', tone: 'host' }, { name: 'maska', desc: 'wysyła klient', tag: '4 B', tone: 'host' }],
+      note: '2 + 8 + 4 = 14 B' }] },
+    { plik: 'nagl10', pytania: [100], svg: ['warstwy', {
+      title: 'Ramka 10: nagłówek dla 30 B',
+      alt: 'Razem 6 bajtów nagłówka.',
+      rows: [{ name: 'podstawa', desc: 'rodzaj ramki, maska, krótka długość', tag: '2 B', tone: 'net' }, { name: 'dodatkowa długość', desc: '30 ≤ 125, mieści się w podstawie', tag: '0 B', tone: 'brak' }, { name: 'maska', desc: 'wysyła klient', tag: '4 B', tone: 'host' }],
+      note: '2 + 0 + 4 = 6 B' }] },
+  ],
 };
