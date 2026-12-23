@@ -43,7 +43,7 @@
     {
       "type": "STEP_BY_STEP",
       "heading": "Rozwiązanie krok po kroku",
-      "body": "1. Zablokuj „szybką naprawę”: żadnego trust all ani verify-ca zamiast verify-full — to otwarcie drogi do przechwycenia danych płatności.\n2. Rozdziel objawy: baza i partner to osobne połączenia, osobne PKI — diagnozuj osobno.\n3. Baza: openssl s_client -starttls postgres pokazuje łańcuch z nowym pośrednim „Atlas DB Issuing 2”; truststore ma „Issuing 1”. Przyczyna nr 1: truststore z pośrednim zamiast roota + rotacja pośredniego. Naprawa po stronie aplikacji: truststore/sslrootcert z „Atlas DB Root”.\n4. Partner: s_client pokazuje sam liść. Przyczyna nr 2: wdrożenie bez łańcucha. Naprawa po stronie partnera (zgłoszenie z dowodem).\n5. Po naprawie partnera: certificate_expired od serwera. Przyczyna nr 3: certyfikat klienta mTLS wygasł 26.11, job rotacji nie zadziałał. Naprawa: odnowienie, przeładowanie (SSL bundle), alert.\n6. Weryfikacja: wszystkie połączenia OK, metryki błędów TLS spadają do zera.\n7. Wnioski: testy łańcucha w CI i monitoring dat certyfikatów (krok 11–12).",
+      "body": "1. Zablokuj „szybką naprawę”: żadnego trust all ani verify-ca zamiast verify-full — to otwarcie drogi do przechwycenia danych płatności.\n2. Rozdziel objawy: baza i partner to osobne połączenia, osobne PKI — diagnozuj osobno.\n3. Baza: openssl s_client -starttls postgres pokazuje łańcuch z nowym pośrednim „Atlas DB Issuing 2”; truststore ma „Issuing 1”. Przyczyna nr 1: truststore z pośrednim zamiast roota + rotacja pośredniego. Naprawa po stronie aplikacji: truststore/sslrootcert z „Atlas DB Root”.\n4. Partner: s_client pokazuje sam liść. Przyczyna nr 2: wdrożenie bez łańcucha. Naprawa po stronie partnera (zgłoszenie z dowodem).\n5. Po naprawie partnera: certificate_expired od serwera. Przyczyna nr 3: certyfikat klienta mTLS wygasł 26.11, job rotacji nie zadziałał. Naprawa: odnowienie, wczytanie nowego certyfikatu przez klienta HTTP (przy SSL bundle trzeba zbudować go od nowa, bo reload-on-update sam odświeża tylko serwer Tomcat lub Netty), alert.\n6. Weryfikacja: wszystkie połączenia OK, metryki błędów TLS spadają do zera.\n7. Wnioski: testy łańcucha w CI i monitoring dat certyfikatów (krok 11–12).",
       "code": null
     },
     {
@@ -83,7 +83,7 @@
     {
       "type": "CODE_RIGHT",
       "heading": "Naprawy po właściwej stronie i test, który to wykryje",
-      "body": "Truststore z rootami, sterownik z verify-full, SSL bundle z przeładowaniem, zgłoszenie do partnera i test w CI.",
+      "body": "Truststore z rootami, sterownik z verify-full, SSL bundle z przeładowaniem, zgłoszenie do partnera i test w CI. Samo reload-on-update nie zmieni gotowego klienta HTTP: kod musi zareagować na zmianę (addBundleUpdateHandler) i zbudować RestClient od nowa.",
       "code": "spring:\n  datasource:\n    url: jdbc:postgresql://db.atlas.internal:5432/payouts?sslmode=verify-full&sslrootcert=/etc/atlas/tls/db-root.pem\n  ssl:\n    bundle:\n      pem:\n        partner-pay:\n          reload-on-update: true\n          truststore: { certificate: file:/etc/atlas/tls/partner-root.pem }\n          keystore:   { certificate: file:/etc/atlas/tls/client.crt, private-key: file:/etc/atlas/tls/client.key }\n\n// test integracyjny (np. w smoke testach przed wdrożeniem)\n@Test void tlsChainsAreValid() {\n  for (var dep : List.of(\"db.atlas.internal:5432\", \"pay.partner.test:443\"))\n    assertThat(TlsProbe.handshake(dep, trustFromBundles)).isEqualTo(\"OK\");\n  assertThat(clientCert.getNotAfter()).isAfter(Instant.now().plus(14, DAYS));\n}"
     },
     {
@@ -157,12 +157,12 @@
     {
       "prompt": "Klucz klienta w PKCS#1 — przygotuj analizę i test poprawki.\nSterownik PostgreSQL nie ładuje klucza klienta.",
       "hint": "Szczegóły sterownika. Zacznij od tego: Sprawdzić format klucza. Jaki wynik potwierdzi Twoje przypuszczenie, a jaki je obali?",
-      "solution": "Wniosek: Sterownik JDBC wymaga klucza w PKCS#8 DER (lub PKCS12).\nSprawdzenie: Sprawdzić format klucza.\nOdbiór: Konwersja openssl pkcs8 -topk8 -outform DER.\nNie zastępuj dowodu samym brakiem błędu w logu."
+      "solution": "Wniosek: Sterownik JDBC nie czyta PKCS#1, potrzebuje PKCS#8 (lub PKCS12).\nSprawdzenie: Sprawdzić format klucza.\nOdbiór: Konwersja openssl pkcs8 -topk8 -outform DER.\nNie zastępuj dowodu samym brakiem błędu w logu."
     },
     {
       "prompt": "Restart po odnowieniu — przygotuj analizę i test poprawki.\nOdnowiony certyfikat klienta zaczął działać dopiero po restarcie.",
       "hint": "Spring Boot 3.2+. Zacznij od tego: Sprawdzić konfigurację SSL bundle. Jaki wynik potwierdzi Twoje przypuszczenie, a jaki je obali?",
-      "solution": "Wniosek: Keystore ładowany tylko przy starcie.\nSprawdzenie: Sprawdzić konfigurację SSL bundle.\nOdbiór: reload-on-update.\nNie zastępuj dowodu samym brakiem błędu w logu."
+      "solution": "Wniosek: Keystore ładowany tylko przy starcie.\nSprawdzenie: Sprawdzić konfigurację SSL bundle.\nOdbiór: reload-on-update i klient HTTP budowany od nowa.\nNie zastępuj dowodu samym brakiem błędu w logu."
     },
     {
       "prompt": "Wypłaty stały 3 godziny — przygotuj analizę i test poprawki.\nWpływ incydentu: wstrzymane wypłaty przez 3 godziny.",
@@ -252,11 +252,13 @@
         "A": "Brak weryfikacji serwera bazy — możliwe przechwycenie haseł i danych",
         "B": "Tożsamość w nowym certyfikacie nie pasuje do konfiguracji partnera",
         "C": "Truststore aplikacji zawiera stary certyfikat pośredni zamiast roota",
-        "D": "Sterownik JDBC wymaga klucza w PKCS#8 DER (lub PKCS12)"
+        "D": "Sterownik JDBC nie czyta PKCS#1, potrzebuje PKCS#8 (lub PKCS12)"
       },
       "correct": "C",
-      "explanation": "Laboratorium: przyczyna 1. Wniosek potwierdza to sprawdzenie: openssl s_client -starttls postgres -showcerts i lista truststore. Inne odpowiedzi pasują do innych sytuacji: A — „Hotfix sslmode=require”; B — „SPIFFE klienta po rotacji”; D — „Klucz klienta w PKCS#1”.",
-      "code": "Po wymianie certyfikatu PostgreSQL aplikacja zgłasza PKIX, inne zespoły nie mają problemu."
+      "explanation": "Aplikacja ufała tylko pośredniemu Issuing 1, a baza ma teraz podpis Issuing 2. Inne zespoły ufają rootowi, więc niczego nie zauważyły. To mówi, że wina jest po Twojej stronie.",
+      "code": "Po wymianie certyfikatu PostgreSQL aplikacja zgłasza PKIX, inne zespoły nie mają problemu.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "PKIX do bazy po rotacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -267,20 +269,24 @@
         "D": "Przejrzeć zmiany konfiguracji z dnia incydentu"
       },
       "correct": "B",
-      "explanation": "Laboratorium: przyczyna 1. Przypuszczenie do potwierdzenia lub odrzucenia: Truststore aplikacji zawiera stary certyfikat pośredni zamiast roota. Inne odpowiedzi pasują do innych sytuacji: A — „Przegląd innych truststore’ów”; C — „Trust all dla partnera”; D — „Hotfix sslmode=require”.",
-      "code": "Po wymianie certyfikatu PostgreSQL aplikacja zgłasza PKIX, inne zespoły nie mają problemu."
+      "explanation": "Zestaw dwie rzeczy: kto podpisał certyfikat bazy i komu ufa aplikacja. PostgreSQL zaczyna rozmowę po swojemu, dlatego potrzebne jest -starttls postgres.",
+      "code": "Po wymianie certyfikatu PostgreSQL aplikacja zgłasza PKIX, inne zespoły nie mają problemu.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "PKIX do bazy po rotacji — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
         "A": "Truststore i sslrootcert z rootem CA bazy",
-        "B": "sslmode=verify-full z poprawnym sslrootcert",
+        "B": "Dłuższy limit czasu połączenia z bazą",
         "C": "Konwersja openssl pkcs8 -topk8 -outform DER",
         "D": "Stała tożsamość w procesie wystawiania"
       },
       "correct": "A",
-      "explanation": "Laboratorium: przyczyna 1. Problem, który ma zniknąć: Truststore aplikacji zawiera stary certyfikat pośredni zamiast roota. Inne odpowiedzi pasują do innych sytuacji: B — „Hotfix sslmode=require”; C — „Klucz klienta w PKCS#1”; D — „SPIFFE klienta po rotacji”.",
-      "code": "Po wymianie certyfikatu PostgreSQL aplikacja zgłasza PKIX, inne zespoły nie mają problemu."
+      "explanation": "Root podpisze też następne pośrednie, więc naprawa zostanie na lata. Popraw oba miejsca: truststore i sslrootcert. Sterownik bazy czyta własny plik, a nie truststore Javy.",
+      "code": "Po wymianie certyfikatu PostgreSQL aplikacja zgłasza PKIX, inne zespoły nie mają problemu.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "PKIX do partnera — jaki wniosek wynika z obserwacji?",
@@ -291,8 +297,10 @@
         "D": "Serwer partnera nie wysyła certyfikatu pośredniego"
       },
       "correct": "D",
-      "explanation": "Laboratorium: przyczyna 2. Wniosek potwierdza to sprawdzenie: s_client -showcerts: jeden certyfikat w łańcuchu. Inne odpowiedzi pasują do innych sytuacji: A — „Prośba o cofnięcie rotacji”; B — „Nowy komunikat po naprawie”; C — „Dodanie nowego pośredniego do truststore”.",
-      "code": "Partner wdrożył nowy certyfikat; JDK zgłasza PKIX, przeglądarka działa."
+      "explanation": "Przeglądarka sama dociąga brakujący certyfikat albo go pamięta, a JDK nie. Stąd różnica. „U mnie w przeglądarce działa” nie dowodzi, że serwer jest dobrze ustawiony.",
+      "code": "Partner wdrożył nowy certyfikat; JDK zgłasza PKIX, przeglądarka działa.",
+      "image": "netsec/ns07-12-q-lancuch.svg",
+      "imageAlt": "openssl s_client -showcerts"
     },
     {
       "question": "PKIX do partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -303,8 +311,10 @@
         "D": "s_client -showcerts: jeden certyfikat w łańcuchu"
       },
       "correct": "D",
-      "explanation": "Laboratorium: przyczyna 2. Przypuszczenie do potwierdzenia lub odrzucenia: Serwer partnera nie wysyła certyfikatu pośredniego. Inne odpowiedzi pasują do innych sytuacji: A — „Nowy komunikat po naprawie”; B — „SPIFFE klienta po rotacji”; C — „Wypłaty stały 3 godziny”.",
-      "code": "Partner wdrożył nowy certyfikat; JDK zgłasza PKIX, przeglądarka działa."
+      "explanation": "Jeden certyfikat na liście to za mało, bo między liściem a rootem jest jeszcze pośredni. Wynik polecenia wklej do zgłoszenia. Partner zobaczy to samo u siebie.",
+      "code": "Partner wdrożył nowy certyfikat; JDK zgłasza PKIX, przeglądarka działa.",
+      "image": "netsec/ns07-12-q-lancuch.svg",
+      "imageAlt": "openssl s_client -showcerts"
     },
     {
       "question": "PKIX do partnera — jakie kryterium odbioru odpowiada problemowi?",
@@ -315,8 +325,10 @@
         "D": "Alert na niepowodzenie i na < 14 dni do wygaśnięcia"
       },
       "correct": "C",
-      "explanation": "Laboratorium: przyczyna 2. Problem, który ma zniknąć: Serwer partnera nie wysyła certyfikatu pośredniego. Inne odpowiedzi pasują do innych sytuacji: A — „Brak testu przed wdrożeniem”; B — „Inny truststore w kontenerze”; D — „Job rotacji bez alertu”.",
-      "code": "Partner wdrożył nowy certyfikat; JDK zgłasza PKIX, przeglądarka działa."
+      "explanation": "Serwer należy do partnera, więc tylko on może dodać brakujący plik. Mógłbyś dopisać pośredni u siebie, ale zapomnisz o nim przy następnej zmianie. Dowód przyspieszy sprawę.",
+      "code": "Partner wdrożył nowy certyfikat; JDK zgłasza PKIX, przeglądarka działa.",
+      "image": "netsec/ns07-12-q-lancuch.svg",
+      "imageAlt": "openssl s_client -showcerts"
     },
     {
       "question": "Nowy komunikat po naprawie — jaki wniosek wynika z obserwacji?",
@@ -327,8 +339,10 @@
         "D": "Ten sam komunikat PKIX ma różne przyczyny"
       },
       "correct": "A",
-      "explanation": "Laboratorium: przyczyna 3. Wniosek potwierdza to sprawdzenie: Sprawdzić daty certyfikatu w keystore klienta. Inne odpowiedzi pasują do innych sytuacji: B — „PKIX do partnera”; C — „Certyfikat klienta na 5 lat”; D — „Wspólny objaw”.",
-      "code": "Po naprawie łańcucha u partnera błąd zmienił się na certificate_expired."
+      "explanation": "Nowy błąd to postęp: rozmowa doszła dalej. Alert przysłał serwer, więc chodzi o certyfikat klienta, a nie partnera. Wcześniej nikt nie zdążył go obejrzeć.",
+      "code": "Po naprawie łańcucha u partnera błąd zmienił się na certificate_expired.",
+      "image": "netsec/ns07-12-q-ukryta.svg",
+      "imageAlt": "Drugi próg widać dopiero po pierwszym."
     },
     {
       "question": "Nowy komunikat po naprawie — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -339,20 +353,24 @@
         "D": "Sprawdzić umowę i kontakty techniczne"
       },
       "correct": "B",
-      "explanation": "Laboratorium: przyczyna 3. Przypuszczenie do potwierdzenia lub odrzucenia: Certyfikat klienta mTLS wygasł — wcześniej ukryty. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX do partnera”; C — „Raport bez przyczyn”; D — „Brak zapowiedzi rotacji”.",
-      "code": "Po naprawie łańcucha u partnera błąd zmienił się na certificate_expired."
+      "explanation": "Odczytaj notAfter w keystore. Słowo Received mówi, że narzekała druga strona, czyli na Twój certyfikat. Gdyby wygasł certyfikat partnera, to Java zgłosiłaby błąd sama.",
+      "code": "Po naprawie łańcucha u partnera błąd zmienił się na certificate_expired.",
+      "image": "netsec/ns07-12-q-ukryta.svg",
+      "imageAlt": "Drugi próg widać dopiero po pierwszym."
     },
     {
       "question": "Nowy komunikat po naprawie — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
         "A": "Odnowienie, przeładowanie, alert na wygasanie",
-        "B": "Krótkie certyfikaty z działającą automatyzacją",
+        "B": "Dodanie certyfikatu partnera do keystore",
         "C": "Truststore i sslrootcert z rootem CA bazy",
         "D": "Alert na wzrost błędów TLS i monitoring syntetyczny"
       },
       "correct": "A",
-      "explanation": "Laboratorium: przyczyna 3. Problem, który ma zniknąć: Certyfikat klienta mTLS wygasł — wcześniej ukryty. Inne odpowiedzi pasują do innych sytuacji: B — „Certyfikat klienta na 5 lat”; C — „PKIX do bazy po rotacji”; D — „Wypłaty stały 3 godziny”.",
-      "code": "Po naprawie łańcucha u partnera błąd zmienił się na certificate_expired."
+      "explanation": "Trzy kroki: nowy certyfikat, wczytanie go przez działającego klienta i alert na przyszłość. Sam nowy plik nie wystarczy, jeśli klient HTTP pamięta stary.",
+      "code": "Po naprawie łańcucha u partnera błąd zmienił się na certificate_expired.",
+      "image": "netsec/ns07-12-q-przeladuj.svg",
+      "imageAlt": "Klient HTTP pamięta certyfikat ze startu."
     },
     {
       "question": "Hotfix sslmode=require — jaki wniosek wynika z obserwacji?",
@@ -363,8 +381,10 @@
         "D": "Brak kanału komunikacji o zmianach PKI"
       },
       "correct": "B",
-      "explanation": "verify-ca nie sprawdza nazwy. Wniosek potwierdza to sprawdzenie: Przejrzeć zmiany konfiguracji z dnia incydentu. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX do bazy po rotacji”; C — „Inny truststore w kontenerze”; D — „Brak zapowiedzi rotacji”.",
-      "code": "Na produkcji pojawiło się sslmode=require dla bazy."
+      "explanation": "require szyfruje, ale nie pyta, z kim. Podstawiony serwer dostanie hasło i dane w pięknie zaszyfrowanej rozmowie. Szyfrowanie bez sprawdzenia nadawcy to pół ochrony.",
+      "code": "Na produkcji pojawiło się sslmode=require dla bazy.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "Hotfix sslmode=require — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -375,8 +395,10 @@
         "D": "Sprawdzić historię uruchomień joba"
       },
       "correct": "C",
-      "explanation": "verify-ca nie sprawdza nazwy. Przypuszczenie do potwierdzenia lub odrzucenia: Brak weryfikacji serwera bazy — możliwe przechwycenie haseł i danych. Inne odpowiedzi pasują do innych sytuacji: A — „Dodanie nowego pośredniego do truststore”; B — „Wspólny objaw”; D — „Job rotacji bez alertu”.",
-      "code": "Na produkcji pojawiło się sslmode=require dla bazy."
+      "explanation": "W czasie awarii ludzie zmieniają dużo i szybko. Przejrzyj wszystko z tego dnia, a nie tylko to jedno ustawienie. Skróty „na chwilę” lubią zostać na lata.",
+      "code": "Na produkcji pojawiło się sslmode=require dla bazy.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "Hotfix sslmode=require — jakie kryterium odbioru odpowiada problemowi?",
@@ -387,8 +409,10 @@
         "D": "sslmode=verify-full z poprawnym sslrootcert"
       },
       "correct": "D",
-      "explanation": "verify-ca nie sprawdza nazwy. Problem, który ma zniknąć: Brak weryfikacji serwera bazy — możliwe przechwycenie haseł i danych. Inne odpowiedzi pasują do innych sytuacji: A — „Nowy komunikat po naprawie”; B — „Brak zapowiedzi rotacji”; C — „PKIX do partnera”.",
-      "code": "Na produkcji pojawiło się sslmode=require dla bazy."
+      "explanation": "verify-full sprawdza CA i nazwę. sslrootcert mówi, któremu CA wierzyć. Jedno bez drugiego nie zadziała: połączenie padnie na sprawdzaniu.",
+      "code": "Na produkcji pojawiło się sslmode=require dla bazy.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "Trust all dla partnera — jaki wniosek wynika z obserwacji?",
@@ -399,8 +423,10 @@
         "D": "Keystore ładowany tylko przy starcie"
       },
       "correct": "A",
-      "explanation": "Integralność wypłat. Wniosek potwierdza to sprawdzenie: Wyszukać fabryki z TrustManagerem bez weryfikacji. W teorii („Pokusy w trakcie incydentu”): „Wyłączmy weryfikację na chwilę” — trust all lub sslmode=require dla bazy usuwa objaw wszystkich trzech problemów naraz i otwiera drogę do przechwycenia danych płatności i haseł do bazy; „chwila” trwa zwykle miesiące. Inne odpowiedzi pasują do innych sytuacji: B — „Job rotacji bez alertu”; C — „verify-ca zamiast verify-full”; D — „Restart po odnowieniu”.",
-      "code": "Hotfix dodał RestClient z trust all do API płatności."
+      "explanation": "Trust all przyjmuje każdy certyfikat, także napastnika. API płatności to najgorsze miejsce na taki skrót. Błąd zniknął, bo nikt już nie patrzy.",
+      "code": "Hotfix dodał RestClient z trust all do API płatności.",
+      "image": "netsec/ns07-12-q-trustall.svg",
+      "imageAlt": "Naprawa truststore trwała 45 minut."
     },
     {
       "question": "Trust all dla partnera — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -411,8 +437,10 @@
         "D": "Wyszukać fabryki z TrustManagerem bez weryfikacji"
       },
       "correct": "D",
-      "explanation": "Integralność wypłat. Przypuszczenie do potwierdzenia lub odrzucenia: Wyłączona weryfikacja partnera. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX do bazy po rotacji”; B — „Restart po odnowieniu”; C — „Brak testu przed wdrożeniem”.",
-      "code": "Hotfix dodał RestClient z trust all do API płatności."
+      "explanation": "Szukaj pustych metod checkServerTrusted, NoopHostnameVerifier i nazw typu insecure. Jeden taki kawałek kodu bywa używany w kilku miejscach. Dodaj regułę, która go zatrzyma w CI.",
+      "code": "Hotfix dodał RestClient z trust all do API płatności.",
+      "image": "netsec/ns07-12-q-trustall.svg",
+      "imageAlt": "Naprawa truststore trwała 45 minut."
     },
     {
       "question": "Trust all dla partnera — jakie kryterium odbioru odpowiada problemowi?",
@@ -423,8 +451,10 @@
         "D": "Root zamiast pośrednich"
       },
       "correct": "C",
-      "explanation": "Integralność wypłat. Problem, który ma zniknąć: Wyłączona weryfikacja partnera. Inne odpowiedzi pasują do innych sytuacji: A — „Wspólny objaw”; B — „Prośba o cofnięcie rotacji”; D — „Dodanie nowego pośredniego do truststore”.",
-      "code": "Hotfix dodał RestClient z trust all do API płatności."
+      "explanation": "Bundle mówi: ufaj tylko CA partnera i sprawdzaj normalnie. Usuwa skrót bez powrotu awarii, gdy partner poda pełny łańcuch. Dopisz test z obcym certyfikatem.",
+      "code": "Hotfix dodał RestClient z trust all do API płatności.",
+      "image": "netsec/ns07-12-q-trustall.svg",
+      "imageAlt": "Naprawa truststore trwała 45 minut."
     },
     {
       "question": "Job rotacji bez alertu — jaki wniosek wynika z obserwacji?",
@@ -435,8 +465,10 @@
         "D": "Ryzyko powtórzenia w innych usługach"
       },
       "correct": "B",
-      "explanation": "Automatyzacja też zawodzi. Wniosek potwierdza to sprawdzenie: Sprawdzić historię uruchomień joba. W teorii („Raport i zapobieganie”): monitoring jobów rotacji (alert na nieudane odnowienie);. Inne odpowiedzi pasują do innych sytuacji: A — „Trust all dla partnera”; C — „Raport bez przyczyn”; D — „Przegląd innych truststore’ów”.",
-      "code": "Certyfikat klienta wygasł, bo job odnowienia zawodził od tygodnia."
+      "explanation": "Job padał od tygodnia i nikt o tym nie wiedział. Stary certyfikat jeszcze działał, więc wszystko wyglądało dobrze. Automat bez alertu psuje się po cichu.",
+      "code": "Certyfikat klienta wygasł, bo job odnowienia zawodził od tygodnia.",
+      "image": "netsec/ns07-12-q-job.svg",
+      "imageAlt": "Certyfikat klienta, listopad."
     },
     {
       "question": "Job rotacji bez alertu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -447,8 +479,10 @@
         "D": "Sprawdzić historię uruchomień joba"
       },
       "correct": "D",
-      "explanation": "Automatyzacja też zawodzi. Przypuszczenie do potwierdzenia lub odrzucenia: Brak monitoringu jobów rotacji. Inne odpowiedzi pasują do innych sytuacji: A — „Certyfikat klienta na 5 lat”; B — „verify-ca zamiast verify-full”; C — „Inny truststore w kontenerze”.",
-      "code": "Certyfikat klienta wygasł, bo job odnowienia zawodził od tygodnia."
+      "explanation": "Zobacz ostatnie udane uruchomienie i pierwszy błąd. Dowiesz się, ile czasu było na naprawę. Sam ostatni wpis pokaże błąd, ale nie to, jak długo trwał.",
+      "code": "Certyfikat klienta wygasł, bo job odnowienia zawodził od tygodnia.",
+      "image": "netsec/ns07-12-q-job.svg",
+      "imageAlt": "Certyfikat klienta, listopad."
     },
     {
       "question": "Job rotacji bez alertu — jakie kryterium odbioru odpowiada problemowi?",
@@ -459,8 +493,10 @@
         "D": "Lista i plan poprawek"
       },
       "correct": "B",
-      "explanation": "Automatyzacja też zawodzi. Problem, który ma zniknąć: Brak monitoringu jobów rotacji. Inne odpowiedzi pasują do innych sytuacji: A — „Raport bez przyczyn”; C — „Trust all dla partnera”; D — „Przegląd innych truststore’ów”.",
-      "code": "Certyfikat klienta wygasł, bo job odnowienia zawodził od tygodnia."
+      "explanation": "Pierwszy alert mówi „job padł”, a drugi „czas ucieka”. Drugi zadziała także wtedy, gdy job w ogóle nie ruszył. Dlatego warto mieć oba.",
+      "code": "Certyfikat klienta wygasł, bo job odnowienia zawodził od tygodnia.",
+      "image": "netsec/ns07-12-q-job.svg",
+      "imageAlt": "Certyfikat klienta, listopad."
     },
     {
       "question": "Dodanie nowego pośredniego do truststore — jaki wniosek wynika z obserwacji?",
@@ -471,32 +507,38 @@
         "D": "Certyfikat klienta mTLS wygasł — wcześniej ukryty"
       },
       "correct": "C",
-      "explanation": "Pinning przez przypadek. Wniosek potwierdza to sprawdzenie: Porównać truststore z hierarchią CA. Inne odpowiedzi pasują do innych sytuacji: A — „Brak testu przed wdrożeniem”; B — „Wypłaty stały 3 godziny”; D — „Nowy komunikat po naprawie”.",
-      "code": "Zespół „naprawił” bazę, dodając Issuing 2 do truststore."
+      "explanation": "Issuing 2 działa do następnej zmiany, a wtedy będzie Issuing 3. To ta sama pułapka z nową datą. Root kończy ten ciąg.",
+      "code": "Zespół „naprawił” bazę, dodając Issuing 2 do truststore.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "Dodanie nowego pośredniego do truststore — jakie sprawdzenie najlepiej rozróżni przyczyny?",
       "options": {
         "A": "Porównać truststore z hierarchią CA",
         "B": "Sprawdzić format klucza",
-        "C": "Ustalić, kto ufa czemu",
+        "C": "Zmierzyć czas odpowiedzi bazy",
         "D": "Diagnozować każde połączenie osobno"
       },
       "correct": "A",
-      "explanation": "Pinning przez przypadek. Przypuszczenie do potwierdzenia lub odrzucenia: Powtórzenie błędu — kolejna rotacja znów zepsuje. Inne odpowiedzi pasują do innych sytuacji: B — „Klucz klienta w PKCS#1”; C — „Prośba o cofnięcie rotacji”; D — „Wspólny objaw”.",
-      "code": "Zespół „naprawił” bazę, dodając Issuing 2 do truststore."
+      "explanation": "Narysuj drzewo: root, pośredni, liść. Zaznacz, co masz w truststore. Jeśli zaznaczony jest środek, a nie góra, masz powód awarii i ryzyko następnej.",
+      "code": "Zespół „naprawił” bazę, dodając Issuing 2 do truststore.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "Dodanie nowego pośredniego do truststore — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
         "A": "Root zamiast pośrednich",
-        "B": "reload-on-update",
+        "B": "reload-on-update i klient HTTP budowany od nowa",
         "C": "verify-full",
         "D": "Lista i plan poprawek"
       },
       "correct": "A",
-      "explanation": "Pinning przez przypadek. Problem, który ma zniknąć: Powtórzenie błędu — kolejna rotacja znów zepsuje. Inne odpowiedzi pasują do innych sytuacji: B — „Restart po odnowieniu”; C — „verify-ca zamiast verify-full”; D — „Przegląd innych truststore’ów”.",
-      "code": "Zespół „naprawił” bazę, dodając Issuing 2 do truststore."
+      "explanation": "Root zostaje na lata, a pośrednie się zmieniają. Pośredni ma przysłać serwer, bo to jego zadanie. Truststore z samymi rootami jest krótszy i trwalszy.",
+      "code": "Zespół „naprawił” bazę, dodając Issuing 2 do truststore.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "Prośba o cofnięcie rotacji — jaki wniosek wynika z obserwacji?",
@@ -507,8 +549,10 @@
         "D": "Długi certyfikat zwiększa skutki wycieku klucza"
       },
       "correct": "B",
-      "explanation": "Właściwa strona. Wniosek potwierdza to sprawdzenie: Ustalić, kto ufa czemu. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX do partnera”; C — „Dodanie nowego pośredniego do truststore”; D — „Certyfikat klienta na 5 lat”.",
-      "code": "Zespół prosi zespół baz o powrót do starego certyfikatu."
+      "explanation": "Baza zrobiła wszystko dobrze. Cofnięcie ukryłoby błąd do następnego razu i zatrzymało innych. Naprawia się to, co jest zepsute, a nie to, co się zmieniło.",
+      "code": "Zespół prosi zespół baz o powrót do starego certyfikatu.",
+      "image": "netsec/ns07-12-q-cofnac.svg",
+      "imageAlt": "Zmiana była ta sama dla wszystkich."
     },
     {
       "question": "Prośba o cofnięcie rotacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -516,23 +560,27 @@
         "A": "Sprawdzić format klucza",
         "B": "Sprawdzić parametr sslmode",
         "C": "Ustalić, kto ufa czemu",
-        "D": "Porównać zamontowane pliki"
+        "D": "Zmierzyć ruch do bazy"
       },
       "correct": "C",
-      "explanation": "Właściwa strona. Przypuszczenie do potwierdzenia lub odrzucenia: Cofnięcie poprawnej zmiany zamiast naprawy klienta. Inne odpowiedzi pasują do innych sytuacji: A — „Klucz klienta w PKCS#1”; B — „verify-ca zamiast verify-full”; D — „Inny truststore w kontenerze”.",
-      "code": "Zespół prosi zespół baz o powrót do starego certyfikatu."
+      "explanation": "Spisz: który klient ma root, a który pośredni. Od razu widać, że tylko Twoja usługa odstaje. To lepsze niż spór, kto pierwszy coś zmienił.",
+      "code": "Zespół prosi zespół baz o powrót do starego certyfikatu.",
+      "image": "netsec/ns07-12-q-cofnac.svg",
+      "imageAlt": "Zmiana była ta sama dla wszystkich."
     },
     {
       "question": "Prośba o cofnięcie rotacji — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
         "A": "Osobne zgłoszenia i naprawy",
         "B": "SSL bundle z rootem partnera",
-        "C": "Root zamiast pośrednich",
+        "C": "Powrót do certyfikatu z Issuing 1",
         "D": "Naprawa truststore klienta"
       },
       "correct": "D",
-      "explanation": "Właściwa strona. Problem, który ma zniknąć: Cofnięcie poprawnej zmiany zamiast naprawy klienta. Inne odpowiedzi pasują do innych sytuacji: A — „Wspólny objaw”; B — „Trust all dla partnera”; C — „Dodanie nowego pośredniego do truststore”.",
-      "code": "Zespół prosi zespół baz o powrót do starego certyfikatu."
+      "explanation": "Wymień pośredni na root i po sprawie. Zespół baz nie musi nic robić. Powrót do starego certyfikatu odsunąłby tylko tę samą awarię.",
+      "code": "Zespół prosi zespół baz o powrót do starego certyfikatu.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "Wspólny objaw — jaki wniosek wynika z obserwacji?",
@@ -543,8 +591,10 @@
         "D": "Brak testów łańcucha i dat w CI/smoke"
       },
       "correct": "C",
-      "explanation": "Laboratorium: dwa PKIX. Wniosek potwierdza to sprawdzenie: Diagnozować każde połączenie osobno. W teorii („Pokusy w trakcie incydentu”): Wspólny komunikat PKIX miał dwie różne przyczyny, a trzecia ujawniła się dopiero po naprawie drugiej. Inne odpowiedzi pasują do innych sytuacji: A — „Inny truststore w kontenerze”; B — „Brak zapowiedzi rotacji”; D — „Brak testu przed wdrożeniem”.",
-      "code": "Zespół szuka jednej przyczyny dla błędów do bazy i partnera."
+      "explanation": "PKIX znaczy tylko: „nie umiem dojść do zaufanego CA”. Do bazy zabrakło zaufania, u partnera brakło certyfikatu w środku. Ten sam objaw, dwie różne naprawy.",
+      "code": "Zespół szuka jednej przyczyny dla błędów do bazy i partnera.",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Wspólny objaw — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -555,20 +605,24 @@
         "D": "Sprawdzić umowę i kontakty techniczne"
       },
       "correct": "A",
-      "explanation": "Laboratorium: dwa PKIX. Przypuszczenie do potwierdzenia lub odrzucenia: Ten sam komunikat PKIX ma różne przyczyny. Inne odpowiedzi pasują do innych sytuacji: B — „Dodanie nowego pośredniego do truststore”; C — „Job rotacji bez alertu”; D — „Brak zapowiedzi rotacji”.",
-      "code": "Zespół szuka jednej przyczyny dla błędów do bazy i partnera."
+      "explanation": "Baza i partner mają inne certyfikaty i inne CA. Zbadaj każde osobno, tym samym poleceniem. Inaczej jedna naprawa „nie zadziała”, bo druga awaria dalej zgłasza to samo.",
+      "code": "Zespół szuka jednej przyczyny dla błędów do bazy i partnera.",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Wspólny objaw — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
         "A": "Naprawa truststore klienta",
         "B": "Kanał zapowiedzi rotacji z partnerem",
-        "C": "reload-on-update",
+        "C": "reload-on-update i klient HTTP budowany od nowa",
         "D": "Osobne zgłoszenia i naprawy"
       },
       "correct": "D",
-      "explanation": "Laboratorium: dwa PKIX. Problem, który ma zniknąć: Ten sam komunikat PKIX ma różne przyczyny. Inne odpowiedzi pasują do innych sytuacji: A — „Prośba o cofnięcie rotacji”; B — „Brak zapowiedzi rotacji”; C — „Restart po odnowieniu”.",
-      "code": "Zespół szuka jednej przyczyny dla błędów do bazy i partnera."
+      "explanation": "Jedno naprawiasz Ty, a drugie partner. Wspólne zgłoszenie utknie, bo każdy uzna, że to nie jego. Osobne mają właściciela i osobny koniec.",
+      "code": "Zespół szuka jednej przyczyny dla błędów do bazy i partnera.",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Brak testu przed wdrożeniem — jaki wniosek wynika z obserwacji?",
@@ -579,8 +633,10 @@
         "D": "Ryzyko powtórzenia w innych usługach"
       },
       "correct": "B",
-      "explanation": "Wniosek potwierdza to sprawdzenie: Przejrzeć pipeline wdrożeniowy. Inne odpowiedzi pasują do innych sytuacji: A — „Restart po odnowieniu”; C — „Raport bez przyczyn”; D — „Przegląd innych truststore’ów”.",
-      "code": "Problem wykryto dopiero w ruchu produkcyjnym."
+      "explanation": "Nikt nie sprawdził połączeń, zanim ruszyły wypłaty. Zwykłe testy tego nie widzą, bo używają atrap. Pierwszym testem byli klienci.",
+      "code": "Problem wykryto dopiero w ruchu produkcyjnym.",
+      "image": "netsec/ns07-12-q-test.svg",
+      "imageAlt": "Prawdziwe połączenie, prawdziwy truststore."
     },
     {
       "question": "Brak testu przed wdrożeniem — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -591,8 +647,10 @@
         "D": "Ustalić, kto ufa czemu"
       },
       "correct": "C",
-      "explanation": "Przypuszczenie do potwierdzenia lub odrzucenia: Brak testów łańcucha i dat w CI/smoke. Inne odpowiedzi pasują do innych sytuacji: A — „Certyfikat klienta na 5 lat”; B — „Restart po odnowieniu”; D — „Prośba o cofnięcie rotacji”.",
-      "code": "Problem wykryto dopiero w ruchu produkcyjnym."
+      "explanation": "Zobacz, czy jakiś krok łączy się naprawdę z bazą i partnerem. Same testy jednostkowe to za mało. Sprawdź też, czy używa tego samego truststore co produkcja.",
+      "code": "Problem wykryto dopiero w ruchu produkcyjnym.",
+      "image": "netsec/ns07-12-q-test.svg",
+      "imageAlt": "Prawdziwe połączenie, prawdziwy truststore."
     },
     {
       "question": "Brak testu przed wdrożeniem — jakie kryterium odbioru odpowiada problemowi?",
@@ -603,8 +661,10 @@
         "D": "Raport z osią czasu, przyczynami i właścicielami działań"
       },
       "correct": "B",
-      "explanation": "Problem, który ma zniknąć: Brak testów łańcucha i dat w CI/smoke. Inne odpowiedzi pasują do innych sytuacji: A — „Inny truststore w kontenerze”; C — „PKIX do partnera”; D — „Raport bez przyczyn”.",
-      "code": "Problem wykryto dopiero w ruchu produkcyjnym."
+      "explanation": "Połącz się naprawdę z każdą usługą i tym samym truststore. Krok trwa sekundy. Uruchamiaj go też co kilka minut, bo partner zmienia certyfikaty bez pytania.",
+      "code": "Problem wykryto dopiero w ruchu produkcyjnym.",
+      "image": "netsec/ns07-12-q-test.svg",
+      "imageAlt": "Prawdziwe połączenie, prawdziwy truststore."
     },
     {
       "question": "Brak zapowiedzi rotacji — jaki wniosek wynika z obserwacji?",
@@ -615,8 +675,10 @@
         "D": "Wyłączona weryfikacja partnera"
       },
       "correct": "A",
-      "explanation": "Zarządzanie zmianą. Wniosek potwierdza to sprawdzenie: Sprawdzić umowę i kontakty techniczne. Inne odpowiedzi pasują do innych sytuacji: B — „Wspólny objaw”; C — „verify-ca zamiast verify-full”; D — „Trust all dla partnera”.",
-      "code": "Partner nie poinformował o wdrożeniu nowego certyfikatu."
+      "explanation": "Partner zmienił certyfikat i nikt nie wiedział. Techniczny błąd był jego, ale brak rozmowy jest wspólny. Z zapowiedzią ktoś by czuwał w piątek wieczorem.",
+      "code": "Partner nie poinformował o wdrożeniu nowego certyfikatu.",
+      "image": "netsec/ns07-12-q-procesy.svg",
+      "imageAlt": "Każda przyczyna ma własne lekarstwo."
     },
     {
       "question": "Brak zapowiedzi rotacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -627,8 +689,10 @@
         "D": "Sprawdzić umowę i kontakty techniczne"
       },
       "correct": "D",
-      "explanation": "Zarządzanie zmianą. Przypuszczenie do potwierdzenia lub odrzucenia: Brak kanału komunikacji o zmianach PKI. Inne odpowiedzi pasują do innych sytuacji: A — „Raport bez przyczyn”; B — „Wypłaty stały 3 godziny”; C — „Brak testu przed wdrożeniem”.",
-      "code": "Partner nie poinformował o wdrożeniu nowego certyfikatu."
+      "explanation": "Zobacz, czy umowa mówi o zapowiadaniu zmian i kto odbiera taki e-mail. Często to adres osoby, która już nie pracuje. To da się naprawić w jeden dzień.",
+      "code": "Partner nie poinformował o wdrożeniu nowego certyfikatu.",
+      "image": "netsec/ns07-12-q-procesy.svg",
+      "imageAlt": "Każda przyczyna ma własne lekarstwo."
     },
     {
       "question": "Brak zapowiedzi rotacji — jakie kryterium odbioru odpowiada problemowi?",
@@ -639,8 +703,10 @@
         "D": "Kanał zapowiedzi rotacji z partnerem"
       },
       "correct": "D",
-      "explanation": "Zarządzanie zmianą. Problem, który ma zniknąć: Brak kanału komunikacji o zmianach PKI. Inne odpowiedzi pasują do innych sytuacji: A — „SPIFFE klienta po rotacji”; B — „PKIX do bazy po rotacji”; C — „Hotfix sslmode=require”.",
-      "code": "Partner nie poinformował o wdrożeniu nowego certyfikatu."
+      "explanation": "Ustal wspólny adres i termin, na przykład 7 dni wcześniej. Pisz na skrzynkę zespołu, a nie jednej osoby. Zapowiedź nie zastąpi testu, ale skróci szukanie.",
+      "code": "Partner nie poinformował o wdrożeniu nowego certyfikatu.",
+      "image": "netsec/ns07-12-q-procesy.svg",
+      "imageAlt": "Każda przyczyna ma własne lekarstwo."
     },
     {
       "question": "verify-ca zamiast verify-full — jaki wniosek wynika z obserwacji?",
@@ -651,8 +717,10 @@
         "D": "Cofnięcie poprawnej zmiany zamiast naprawy klienta"
       },
       "correct": "C",
-      "explanation": "Pełna weryfikacja. Wniosek potwierdza to sprawdzenie: Sprawdzić parametr sslmode. Inne odpowiedzi pasują do innych sytuacji: A — „Job rotacji bez alertu”; B — „Wypłaty stały 3 godziny”; D — „Prośba o cofnięcie rotacji”.",
-      "code": "Konfiguracja bazy używa sslmode=verify-ca."
+      "explanation": "verify-ca sprawdza tylko podpis. Każdy, kto ma certyfikat z tego CA, może udawać bazę, choćby inna usługa w firmie. Nazwa mówi, czy to na pewno ta baza.",
+      "code": "Konfiguracja bazy używa sslmode=verify-ca.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "verify-ca zamiast verify-full — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -663,8 +731,10 @@
         "D": "Przejrzeć zmiany konfiguracji z dnia incydentu"
       },
       "correct": "B",
-      "explanation": "Pełna weryfikacja. Przypuszczenie do potwierdzenia lub odrzucenia: Brak weryfikacji nazwy serwera bazy. Inne odpowiedzi pasują do innych sytuacji: A — „Nowy komunikat po naprawie”; C — „SPIFFE klienta po rotacji”; D — „Hotfix sslmode=require”.",
-      "code": "Konfiguracja bazy używa sslmode=verify-ca."
+      "explanation": "Jeden wyraz w adresie JDBC mówi wszystko. Sprawdź też zmienne środowiska, bo mogą go zmienić. Udane połączenie nic nie powie, bo słabszy tryb też się łączy.",
+      "code": "Konfiguracja bazy używa sslmode=verify-ca.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "verify-ca zamiast verify-full — jakie kryterium odbioru odpowiada problemowi?",
@@ -675,8 +745,10 @@
         "D": "Krótkie certyfikaty z działającą automatyzacją"
       },
       "correct": "A",
-      "explanation": "Pełna weryfikacja. Problem, który ma zniknąć: Brak weryfikacji nazwy serwera bazy. Inne odpowiedzi pasują do innych sytuacji: B — „Klucz klienta w PKCS#1”; C — „Nowy komunikat po naprawie”; D — „Certyfikat klienta na 5 lat”.",
-      "code": "Konfiguracja bazy używa sslmode=verify-ca."
+      "explanation": "verify-full to jedyny tryb, który sprawdza i CA, i nazwę. Certyfikat bazy musi mieć w SAN nazwę z adresu JDBC. Dlatego łączenie po adresie IP często wtedy pada.",
+      "code": "Konfiguracja bazy używa sslmode=verify-ca.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "Klucz klienta w PKCS#1 — jaki wniosek wynika z obserwacji?",
@@ -684,11 +756,13 @@
         "A": "Tożsamość w nowym certyfikacie nie pasuje do konfiguracji partnera",
         "B": "Truststore aplikacji zawiera stary certyfikat pośredni zamiast roota",
         "C": "Brak weryfikacji serwera bazy — możliwe przechwycenie haseł i danych",
-        "D": "Sterownik JDBC wymaga klucza w PKCS#8 DER (lub PKCS12)"
+        "D": "Sterownik JDBC nie czyta PKCS#1, potrzebuje PKCS#8 (lub PKCS12)"
       },
       "correct": "D",
-      "explanation": "Szczegóły sterownika. Wniosek potwierdza to sprawdzenie: Sprawdzić format klucza. Inne odpowiedzi pasują do innych sytuacji: A — „SPIFFE klienta po rotacji”; B — „PKIX do bazy po rotacji”; C — „Hotfix sslmode=require”.",
-      "code": "Sterownik PostgreSQL nie ładuje klucza klienta."
+      "explanation": "PKCS#1 zaczyna się od BEGIN RSA PRIVATE KEY i sterownik go nie zna. PEM w PKCS#8 czyta dopiero od wersji 42.7.9, starsze chcą pliku DER. Klucz sam w sobie jest dobry.",
+      "code": "Sterownik PostgreSQL nie ładuje klucza klienta.",
+      "image": "netsec/ns07-12-q-klucz.svg",
+      "imageAlt": "Czy sterownik PostgreSQL go przeczyta?"
     },
     {
       "question": "Klucz klienta w PKCS#1 — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -699,8 +773,10 @@
         "D": "Przeskanować wszystkie truststore’y pod kątem CA:TRUE bez roota"
       },
       "correct": "A",
-      "explanation": "Szczegóły sterownika. Przypuszczenie do potwierdzenia lub odrzucenia: Sterownik JDBC wymaga klucza w PKCS#8 DER (lub PKCS12). Inne odpowiedzi pasują do innych sytuacji: B — „PKIX do partnera”; C — „Trust all dla partnera”; D — „Przegląd innych truststore’ów”.",
-      "code": "Sterownik PostgreSQL nie ładuje klucza klienta."
+      "explanation": "Zobacz pierwszą linię pliku. BEGIN RSA PRIVATE KEY to PKCS#1, a BEGIN PRIVATE KEY to PKCS#8. Dziwne znaki to zwykle DER, którego nie czyta się oczami.",
+      "code": "Sterownik PostgreSQL nie ładuje klucza klienta.",
+      "image": "netsec/ns07-12-q-klucz.svg",
+      "imageAlt": "Czy sterownik PostgreSQL go przeczyta?"
     },
     {
       "question": "Klucz klienta w PKCS#1 — jakie kryterium odbioru odpowiada problemowi?",
@@ -711,20 +787,24 @@
         "D": "Test handshake’u do każdej zależności przed wdrożeniem"
       },
       "correct": "C",
-      "explanation": "Szczegóły sterownika. Problem, który ma zniknąć: Sterownik JDBC wymaga klucza w PKCS#8 DER (lub PKCS12). Inne odpowiedzi pasują do innych sytuacji: A — „Job rotacji bez alertu”; B — „Wypłaty stały 3 godziny”; D — „Brak testu przed wdrożeniem”.",
-      "code": "Sterownik PostgreSQL nie ładuje klucza klienta."
+      "explanation": "Polecenie zmienia tylko opakowanie, klucz zostaje ten sam. Certyfikatu nie trzeba wymieniać. Dodaj -nocrypt, jeśli plik nie ma mieć hasła, i ogranicz do niego dostęp.",
+      "code": "Sterownik PostgreSQL nie ładuje klucza klienta.",
+      "image": "netsec/ns07-12-q-klucz.svg",
+      "imageAlt": "Czy sterownik PostgreSQL go przeczyta?"
     },
     {
       "question": "Restart po odnowieniu — jaki wniosek wynika z obserwacji?",
       "options": {
-        "A": "Sterownik JDBC wymaga klucza w PKCS#8 DER (lub PKCS12)",
+        "A": "Sterownik JDBC nie czyta PKCS#1, potrzebuje PKCS#8 (lub PKCS12)",
         "B": "Keystore ładowany tylko przy starcie",
         "C": "Brak rozdzielenia przyczyn i działań",
         "D": "Ryzyko powtórzenia w innych usługach"
       },
       "correct": "B",
-      "explanation": "Spring Boot 3.2+. Wniosek potwierdza to sprawdzenie: Sprawdzić konfigurację SSL bundle. Inne odpowiedzi pasują do innych sytuacji: A — „Klucz klienta w PKCS#1”; C — „Raport bez przyczyn”; D — „Przegląd innych truststore’ów”.",
-      "code": "Odnowiony certyfikat klienta zaczął działać dopiero po restarcie."
+      "explanation": "Klient wczytał certyfikat przy starcie i więcej nie zajrzał do pliku. Restart pomógł, bo czytał od nowa. Przy krótkich certyfikatach zdarzy się to znowu.",
+      "code": "Odnowiony certyfikat klienta zaczął działać dopiero po restarcie.",
+      "image": "netsec/ns07-12-q-przeladuj.svg",
+      "imageAlt": "Klient HTTP pamięta certyfikat ze startu."
     },
     {
       "question": "Restart po odnowieniu — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -735,8 +815,10 @@
         "D": "Porównać truststore z hierarchią CA"
       },
       "correct": "A",
-      "explanation": "Spring Boot 3.2+. Przypuszczenie do potwierdzenia lub odrzucenia: Keystore ładowany tylko przy starcie. Inne odpowiedzi pasują do innych sytuacji: B — „PKIX do bazy po rotacji”; C — „Job rotacji bez alertu”; D — „Dodanie nowego pośredniego do truststore”.",
-      "code": "Odnowiony certyfikat klienta zaczął działać dopiero po restarcie."
+      "explanation": "Zobacz, czy bundle ma przeładowanie i czy kod coś robi po zmianie. Samo ustawienie odświeża serwer Tomcat lub Netty. Klient HTTP wymaga jeszcze paru linii kodu.",
+      "code": "Odnowiony certyfikat klienta zaczął działać dopiero po restarcie.",
+      "image": "netsec/ns07-12-q-przeladuj.svg",
+      "imageAlt": "Klient HTTP pamięta certyfikat ze startu."
     },
     {
       "question": "Restart po odnowieniu — jakie kryterium odbioru odpowiada problemowi?",
@@ -744,23 +826,27 @@
         "A": "verify-full",
         "B": "Lista i plan poprawek",
         "C": "Root zamiast pośrednich",
-        "D": "reload-on-update"
+        "D": "reload-on-update i klient HTTP budowany od nowa"
       },
       "correct": "D",
-      "explanation": "Spring Boot 3.2+. Problem, który ma zniknąć: Keystore ładowany tylko przy starcie. Inne odpowiedzi pasują do innych sytuacji: A — „verify-ca zamiast verify-full”; B — „Przegląd innych truststore’ów”; C — „Dodanie nowego pośredniego do truststore”.",
-      "code": "Odnowiony certyfikat klienta zaczął działać dopiero po restarcie."
+      "explanation": "Spring zauważa nowy plik, a kod buduje nowego klienta z nowym certyfikatem. Bez drugiej części stary klient dalej pokazuje stary. verify-full to sprawa bazy.",
+      "code": "Odnowiony certyfikat klienta zaczął działać dopiero po restarcie.",
+      "image": "netsec/ns07-12-q-przeladuj.svg",
+      "imageAlt": "Klient HTTP pamięta certyfikat ze startu."
     },
     {
       "question": "Wypłaty stały 3 godziny — jaki wniosek wynika z obserwacji?",
       "options": {
         "A": "Wyłączona weryfikacja partnera",
-        "B": "Brak monitoringu jobów rotacji",
+        "B": "Zbyt długi certyfikat klienta",
         "C": "Brak wczesnego wykrycia",
         "D": "Brak weryfikacji nazwy serwera bazy"
       },
       "correct": "C",
-      "explanation": "Wpływ biznesowy. Wniosek potwierdza to sprawdzenie: Policzyć czas od pierwszego błędu do alertu. Inne odpowiedzi pasują do innych sytuacji: A — „Trust all dla partnera”; B — „Job rotacji bez alertu”; D — „verify-ca zamiast verify-full”.",
-      "code": "Wpływ incydentu: wstrzymane wypłaty przez 3 godziny."
+      "explanation": "Awaria trwała, zanim ktoś ją zobaczył. Naprawa liczy się od alertu, a straty od pierwszego błędu. Skróć więc najpierw ten pierwszy odcinek.",
+      "code": "Wpływ incydentu: wstrzymane wypłaty przez 3 godziny.",
+      "image": "netsec/ns07-12-q-czas.svg",
+      "imageAlt": "Od pierwszego błędu do końca naprawy."
     },
     {
       "question": "Wypłaty stały 3 godziny — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -771,20 +857,24 @@
         "D": "Porównać SAN URI starego i nowego certyfikatu"
       },
       "correct": "B",
-      "explanation": "Wpływ biznesowy. Przypuszczenie do potwierdzenia lub odrzucenia: Brak wczesnego wykrycia. Inne odpowiedzi pasują do innych sytuacji: A — „Raport bez przyczyn”; C — „Nowy komunikat po naprawie”; D — „SPIFFE klienta po rotacji”.",
-      "code": "Wpływ incydentu: wstrzymane wypłaty przez 3 godziny."
+      "explanation": "Znajdź w logach pierwszy błąd i porównaj z godziną alertu. Ta różnica to ślepy czas. Czas naprawy to osobna liczba i poprawia się ją inaczej.",
+      "code": "Wpływ incydentu: wstrzymane wypłaty przez 3 godziny.",
+      "image": "netsec/ns07-12-q-czas.svg",
+      "imageAlt": "Od pierwszego błędu do końca naprawy."
     },
     {
       "question": "Wypłaty stały 3 godziny — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
-        "A": "Alert na niepowodzenie i na < 14 dni do wygaśnięcia",
+        "A": "Codzienny raport wypłat pocztą",
         "B": "Zgłoszenie do partnera z dowodem, wdrożenie fullchain",
         "C": "Alert na wzrost błędów TLS i monitoring syntetyczny",
-        "D": "Test handshake’u do każdej zależności przed wdrożeniem"
+        "D": "Więcej instancji usługi wypłat"
       },
       "correct": "C",
-      "explanation": "Wpływ biznesowy. Problem, który ma zniknąć: Brak wczesnego wykrycia. Inne odpowiedzi pasują do innych sytuacji: A — „Job rotacji bez alertu”; B — „PKIX do partnera”; D — „Brak testu przed wdrożeniem”.",
-      "code": "Wpływ incydentu: wstrzymane wypłaty przez 3 godziny."
+      "explanation": "Alert na skok błędów mówi, że coś padło, a próbne połączenie co kilka minut wykryje to nawet bez ruchu. Więcej instancji padłoby tak samo, bo mają ten sam truststore.",
+      "code": "Wpływ incydentu: wstrzymane wypłaty przez 3 godziny.",
+      "image": "netsec/ns07-12-q-czas.svg",
+      "imageAlt": "Od pierwszego błędu do końca naprawy."
     },
     {
       "question": "Certyfikat klienta na 5 lat — jaki wniosek wynika z obserwacji?",
@@ -795,8 +885,10 @@
         "D": "Długi certyfikat zwiększa skutki wycieku klucza"
       },
       "correct": "D",
-      "explanation": "Kierunek: krótko. Wniosek potwierdza to sprawdzenie: Sprawdzić politykę wystawiania. Inne odpowiedzi pasują do innych sytuacji: A — „Dodanie nowego pośredniego do truststore”; B — „Nowy komunikat po naprawie”; C — „PKIX do partnera”.",
-      "code": "Po incydencie ktoś wystawił certyfikat klienta na 5 lat."
+      "explanation": "Skradziony klucz działałby 5 lat. Wygoda jest dziś, a rachunek później. Przez 5 lat wszyscy też zapomną, jak się go wymienia.",
+      "code": "Po incydencie ktoś wystawił certyfikat klienta na 5 lat.",
+      "image": "netsec/ns07-12-q-dlugosc.svg",
+      "imageAlt": "Do końca ważności certyfikatu."
     },
     {
       "question": "Certyfikat klienta na 5 lat — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -807,20 +899,24 @@
         "D": "Sprawdzić parametr sslmode"
       },
       "correct": "B",
-      "explanation": "Kierunek: krótko. Przypuszczenie do potwierdzenia lub odrzucenia: Długi certyfikat zwiększa skutki wycieku klucza. Inne odpowiedzi pasują do innych sytuacji: A — „Brak testu przed wdrożeniem”; C — „Restart po odnowieniu”; D — „verify-ca zamiast verify-full”.",
-      "code": "Po incydencie ktoś wystawił certyfikat klienta na 5 lat."
+      "explanation": "Zobacz, kto mógł wystawić certyfikat na 5 lat i czy coś tego pilnuje. CA powinno samo odmówić. Zakaz tylko w dokumencie nie zatrzyma nikogo w nocy.",
+      "code": "Po incydencie ktoś wystawił certyfikat klienta na 5 lat.",
+      "image": "netsec/ns07-12-q-dlugosc.svg",
+      "imageAlt": "Do końca ważności certyfikatu."
     },
     {
       "question": "Certyfikat klienta na 5 lat — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
         "A": "Krótkie certyfikaty z działającą automatyzacją",
-        "B": "Odnowienie, przeładowanie, alert na wygasanie",
+        "B": "Certyfikat na 10 lat w sejfie",
         "C": "sslmode=verify-full z poprawnym sslrootcert",
         "D": "Konwersja openssl pkcs8 -topk8 -outform DER"
       },
       "correct": "A",
-      "explanation": "Kierunek: krótko. Problem, który ma zniknąć: Długi certyfikat zwiększa skutki wycieku klucza. Inne odpowiedzi pasują do innych sytuacji: B — „Nowy komunikat po naprawie”; C — „Hotfix sslmode=require”; D — „Klucz klienta w PKCS#1”.",
-      "code": "Po incydencie ktoś wystawił certyfikat klienta na 5 lat."
+      "explanation": "Krótki certyfikat ogranicza szkody, a automat zdejmuje pracę. Potrzebny jest też alert, bo bez niego wróci ta sama awaria. Długi certyfikat w sejfie to tylko odłożony kłopot.",
+      "code": "Po incydencie ktoś wystawił certyfikat klienta na 5 lat.",
+      "image": "netsec/ns07-12-q-dlugosc.svg",
+      "imageAlt": "Do końca ważności certyfikatu."
     },
     {
       "question": "Inny truststore w kontenerze — jaki wniosek wynika z obserwacji?",
@@ -831,8 +927,10 @@
         "D": "Rozjazd konfiguracji między środowiskami"
       },
       "correct": "D",
-      "explanation": "Konfiguracja jako kod. Wniosek potwierdza to sprawdzenie: Porównać zamontowane pliki. Inne odpowiedzi pasują do innych sytuacji: A — „Wspólny objaw”; B — „Brak zapowiedzi rotacji”; C — „Brak testu przed wdrożeniem”.",
-      "code": "Na stagingu działa, na produkcji nie — inny plik truststore."
+      "explanation": "Kod jest ten sam, a plik inny. Staging sprawdził więc coś innego niż produkcja. Ktoś zapewne poprawił go tam ręcznie i nie powiedział.",
+      "code": "Na stagingu działa, na produkcji nie — inny plik truststore.",
+      "image": "netsec/ns07-12-q-srodowiska.svg",
+      "imageAlt": "Staging działa, produkcja nie."
     },
     {
       "question": "Inny truststore w kontenerze — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -843,8 +941,10 @@
         "D": "Sprawdzić politykę wystawiania"
       },
       "correct": "C",
-      "explanation": "Konfiguracja jako kod. Przypuszczenie do potwierdzenia lub odrzucenia: Rozjazd konfiguracji między środowiskami. Inne odpowiedzi pasują do innych sytuacji: A — „Klucz klienta w PKCS#1”; B — „Prośba o cofnięcie rotacji”; D — „Certyfikat klienta na 5 lat”.",
-      "code": "Na stagingu działa, na produkcji nie — inny plik truststore."
+      "explanation": "Porównaj sumy kontrolne plików z obu środowisk albo listę certyfikatów. Zajrzyj do działającego kontenera, a nie do repozytorium. Ta sama nazwa nie znaczy tej samej treści.",
+      "code": "Na stagingu działa, na produkcji nie — inny plik truststore.",
+      "image": "netsec/ns07-12-q-srodowiska.svg",
+      "imageAlt": "Staging działa, produkcja nie."
     },
     {
       "question": "Inny truststore w kontenerze — jakie kryterium odbioru odpowiada problemowi?",
@@ -855,8 +955,10 @@
         "D": "Krótkie certyfikaty z działającą automatyzacją"
       },
       "correct": "A",
-      "explanation": "Konfiguracja jako kod. Problem, który ma zniknąć: Rozjazd konfiguracji między środowiskami. Inne odpowiedzi pasują do innych sytuacji: B — „Raport bez przyczyn”; C — „Wypłaty stały 3 godziny”; D — „Certyfikat klienta na 5 lat”.",
-      "code": "Na stagingu działa, na produkcji nie — inny plik truststore."
+      "explanation": "Jedno źródło i jedna droga do obu środowisk. Certyfikaty mogą się różnić, ale mają trafiać tak samo. Truststore nie jest tajny, więc może leżeć w repozytorium.",
+      "code": "Na stagingu działa, na produkcji nie — inny plik truststore.",
+      "image": "netsec/ns07-12-q-srodowiska.svg",
+      "imageAlt": "Staging działa, produkcja nie."
     },
     {
       "question": "Raport bez przyczyn — jaki wniosek wynika z obserwacji?",
@@ -867,8 +969,10 @@
         "D": "Długi certyfikat zwiększa skutki wycieku klucza"
       },
       "correct": "B",
-      "explanation": "Bez szukania winnych. Wniosek potwierdza to sprawdzenie: Uzupełnić raport o trzy przyczyny i dowody. Inne odpowiedzi pasują do innych sytuacji: A — „Restart po odnowieniu”; C — „Inny truststore w kontenerze”; D — „Certyfikat klienta na 5 lat”.",
-      "code": "Raport po incydencie mówi „problem z certyfikatami”."
+      "explanation": "Z takiego zdania nic nie wynika i nikt nic nie zrobi. Były trzy przyczyny i trzech właścicieli. Za pół roku ktoś przeczyta raport i nie będzie wiedział, co się stało.",
+      "code": "Raport po incydencie mówi „problem z certyfikatami”.",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Raport bez przyczyn — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -879,8 +983,10 @@
         "D": "Sprawdzić umowę i kontakty techniczne"
       },
       "correct": "C",
-      "explanation": "Bez szukania winnych. Przypuszczenie do potwierdzenia lub odrzucenia: Brak rozdzielenia przyczyn i działań. Inne odpowiedzi pasują do innych sytuacji: A — „Wypłaty stały 3 godziny”; B — „Hotfix sslmode=require”; D — „Brak zapowiedzi rotacji”.",
-      "code": "Raport po incydencie mówi „problem z certyfikatami”."
+      "explanation": "Do każdej przyczyny dopisz dowód, choćby wynik jednego polecenia. Dowód pozwala innym to sprawdzić. Bez niego raport jest opinią.",
+      "code": "Raport po incydencie mówi „problem z certyfikatami”.",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Raport bez przyczyn — jakie kryterium odbioru odpowiada problemowi?",
@@ -891,8 +997,10 @@
         "D": "Stała tożsamość w procesie wystawiania"
       },
       "correct": "A",
-      "explanation": "Bez szukania winnych. Problem, który ma zniknąć: Brak rozdzielenia przyczyn i działań. Inne odpowiedzi pasują do innych sytuacji: B — „Inny truststore w kontenerze”; C — „PKIX do bazy po rotacji”; D — „SPIFFE klienta po rotacji”.",
-      "code": "Raport po incydencie mówi „problem z certyfikatami”."
+      "explanation": "Czas pokazuje, co było po czym, a właściciel sprawia, że zadanie nie umrze. Właściciel to nie winny, tylko ktoś, kto dopilnuje. Dodaj też termin.",
+      "code": "Raport po incydencie mówi „problem z certyfikatami”.",
+      "image": "netsec/ns07-12-q-procesy.svg",
+      "imageAlt": "Każda przyczyna ma własne lekarstwo."
     },
     {
       "question": "Przegląd innych truststore’ów — jaki wniosek wynika z obserwacji?",
@@ -900,11 +1008,13 @@
         "A": "Brak wczesnego wykrycia",
         "B": "Ryzyko powtórzenia w innych usługach",
         "C": "Cofnięcie poprawnej zmiany zamiast naprawy klienta",
-        "D": "Sterownik JDBC wymaga klucza w PKCS#8 DER (lub PKCS12)"
+        "D": "Sterownik JDBC nie czyta PKCS#1, potrzebuje PKCS#8 (lub PKCS12)"
       },
       "correct": "B",
-      "explanation": "Zapobieganie poziome. Wniosek potwierdza to sprawdzenie: Przeskanować wszystkie truststore’y pod kątem CA:TRUE bez roota. Inne odpowiedzi pasują do innych sytuacji: A — „Wypłaty stały 3 godziny”; C — „Prośba o cofnięcie rotacji”; D — „Klucz klienta w PKCS#1”.",
-      "code": "Czy inne usługi też ufają pośrednim?"
+      "explanation": "Ten sam błąd kopiuje się razem z projektem. Jeśli jedna usługa ma pośredni w truststore, inne pewnie też. Padną przy następnej rotacji.",
+      "code": "Czy inne usługi też ufają pośrednim?",
+      "image": "netsec/ns07-12-q-przeglad.svg",
+      "imageAlt": "Porównaj wystawcę z właścicielem."
     },
     {
       "question": "Przegląd innych truststore’ów — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -915,20 +1025,24 @@
         "D": "Przeskanować wszystkie truststore’y pod kątem CA:TRUE bez roota"
       },
       "correct": "D",
-      "explanation": "Zapobieganie poziome. Przypuszczenie do potwierdzenia lub odrzucenia: Ryzyko powtórzenia w innych usługach. Inne odpowiedzi pasują do innych sytuacji: A — „PKIX do bazy po rotacji”; B — „Trust all dla partnera”; C — „PKIX do partnera”.",
-      "code": "Czy inne usługi też ufają pośrednim?"
+      "explanation": "Szukasz certyfikatów, które mogą podpisywać, ale nie są rootem. Rozpoznasz je po tym, że issuer i subject są różne. Da się to sprawdzić skryptem dla wszystkich usług.",
+      "code": "Czy inne usługi też ufają pośrednim?",
+      "image": "netsec/ns07-12-q-przeglad.svg",
+      "imageAlt": "Porównaj wystawcę z właścicielem."
     },
     {
       "question": "Przegląd innych truststore’ów — jakie kryterium odbioru odpowiada problemowi?",
       "options": {
-        "A": "reload-on-update",
+        "A": "reload-on-update i klient HTTP budowany od nowa",
         "B": "Lista i plan poprawek",
         "C": "Naprawa truststore klienta",
         "D": "Osobne zgłoszenia i naprawy"
       },
       "correct": "B",
-      "explanation": "Zapobieganie poziome. Problem, który ma zniknąć: Ryzyko powtórzenia w innych usługach. Inne odpowiedzi pasują do innych sytuacji: A — „Restart po odnowieniu”; C — „Prośba o cofnięcie rotacji”; D — „Wspólny objaw”.",
-      "code": "Czy inne usługi też ufają pośrednim?"
+      "explanation": "Lista mówi, gdzie i kto poprawi, plan mówi kiedy. Zacznij od usług, których CA niedługo się zmieni. Naprawa jednej usługi nie zamyka sprawy.",
+      "code": "Czy inne usługi też ufają pośrednim?",
+      "image": "netsec/ns07-12-q-przeglad.svg",
+      "imageAlt": "Porównaj wystawcę z właścicielem."
     },
     {
       "question": "SPIFFE klienta po rotacji — jaki wniosek wynika z obserwacji?",
@@ -936,11 +1050,13 @@
         "A": "Tożsamość w nowym certyfikacie nie pasuje do konfiguracji partnera",
         "B": "Truststore aplikacji zawiera stary certyfikat pośredni zamiast roota",
         "C": "Brak weryfikacji serwera bazy — możliwe przechwycenie haseł i danych",
-        "D": "Sterownik JDBC wymaga klucza w PKCS#8 DER (lub PKCS12)"
+        "D": "Sterownik JDBC nie czyta PKCS#1, potrzebuje PKCS#8 (lub PKCS12)"
       },
       "correct": "A",
-      "explanation": "Lekcja 07/09. Wniosek potwierdza to sprawdzenie: Porównać SAN URI starego i nowego certyfikatu. Inne odpowiedzi pasują do innych sytuacji: B — „PKIX do bazy po rotacji”; C — „Hotfix sslmode=require”; D — „Klucz klienta w PKCS#1”.",
-      "code": "Nowy certyfikat klienta ma inny SAN URI i partner odmawia autoryzacji."
+      "explanation": "Certyfikat jest ważny, ale przedstawia kogoś innego. Partner zna starą nazwę, więc odmawia. TLS przeszedł, a padła dopiero zgoda na działanie.",
+      "code": "Nowy certyfikat klienta ma inny SAN URI i partner odmawia autoryzacji.",
+      "image": "netsec/ns07-12-q-nazwa.svg",
+      "imageAlt": "Partner zna usługę po SAN URI."
     },
     {
       "question": "SPIFFE klienta po rotacji — jakie sprawdzenie najlepiej rozróżni przyczyny?",
@@ -951,8 +1067,10 @@
         "D": "Porównać SAN URI starego i nowego certyfikatu"
       },
       "correct": "D",
-      "explanation": "Lekcja 07/09. Przypuszczenie do potwierdzenia lub odrzucenia: Tożsamość w nowym certyfikacie nie pasuje do konfiguracji partnera. Inne odpowiedzi pasują do innych sytuacji: A — „Wspólny objaw”; B — „Przegląd innych truststore’ów”; C — „Inny truststore w kontenerze”.",
-      "code": "Nowy certyfikat klienta ma inny SAN URI i partner odmawia autoryzacji."
+      "explanation": "Wypisz SAN obu certyfikatów i zobacz różnicę. Czasem to jedna litera albo inna przestrzeń. Daty i wystawca będą dobre i nic nie wyjaśnią.",
+      "code": "Nowy certyfikat klienta ma inny SAN URI i partner odmawia autoryzacji.",
+      "image": "netsec/ns07-12-q-nazwa.svg",
+      "imageAlt": "Partner zna usługę po SAN URI."
     },
     {
       "question": "SPIFFE klienta po rotacji — jakie kryterium odbioru odpowiada problemowi?",
@@ -963,8 +1081,10 @@
         "D": "verify-full"
       },
       "correct": "C",
-      "explanation": "Lekcja 07/09. Problem, który ma zniknąć: Tożsamość w nowym certyfikacie nie pasuje do konfiguracji partnera. Inne odpowiedzi pasują do innych sytuacji: A — „Brak zapowiedzi rotacji”; B — „Trust all dla partnera”; D — „verify-ca zamiast verify-full”.",
-      "code": "Nowy certyfikat klienta ma inny SAN URI i partner odmawia autoryzacji."
+      "explanation": "Nazwa ma być częścią szablonu, a nie wpisywana ręcznie. Zmieniać się mają klucz i daty. Jeśli nazwa musi się zmienić, partner najpierw dodaje nową.",
+      "code": "Nowy certyfikat klienta ma inny SAN URI i partner odmawia autoryzacji.",
+      "image": "netsec/ns07-12-q-nazwa.svg",
+      "imageAlt": "Partner zna usługę po SAN URI."
     },
     {
       "question": "Jaki komunikat dawały oba połączenia po rotacji w laboratorium?",
@@ -975,7 +1095,9 @@
         "D": "certificate_expired"
       },
       "correct": "A",
-      "explanation": "Wspólny objaw, różne przyczyny. Powtórz w teorii: „Trzy fazy z laboratorium”."
+      "explanation": "Oba powiedziały to samo, choć powody były inne. certificate_expired przyszło później, po naprawie łańcucha. Dlatego treść błędu to początek szukania, a nie wynik.",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Co było w truststore aplikacji zamiast roota bazy?",
@@ -986,7 +1108,9 @@
         "D": "Certyfikat liścia bazy"
       },
       "correct": "C",
-      "explanation": "Pinning przez przypadek. W teorii („Architektura i zaufanie”): Truststore aplikacji (trust-old.pem) zawiera: certyfikat pośredni bazy „Atlas DB Issuing 1” i root partnera."
+      "explanation": "Był tam Issuing 1, czyli środek łańcucha. Root partnera też był, ale on dotyczy innego połączenia. Liścia nikt nie dodał.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "Co zmieniło CA bazy podczas rotacji?",
@@ -997,7 +1121,9 @@
         "D": "Certyfikat pośredni (Issuing 1 → Issuing 2)"
       },
       "correct": "D",
-      "explanation": "Normalna operacja CA. Powtórz w teorii: „Przyczyna 1: zaufanie do pośredniego”."
+      "explanation": "CA zaczęło podpisywać certyfikatem Issuing 2. Root został ten sam i dlatego inni nic nie zauważyli. Nazwa i port bazy też się nie zmieniły.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "Co zrobił partner źle?",
@@ -1008,7 +1134,9 @@
         "D": "Zmienił port"
       },
       "correct": "B",
-      "explanation": "Serwer partnera wysyłał sam certyfikat strony, więc Java nie miała jak dojść do znanego urzędu. Naprawa należy do partnera: wdrożyć fullchain. Dodanie brakującego ogniwa u siebie tylko ukryłoby jego błąd."
+      "explanation": "Wysłał sam liść, bez pośredniego. Zamiast fullchain trafił na serwer pojedynczy plik. Root partnera się nie zmienił i był w Twoim truststore.",
+      "image": "netsec/ns07-12-q-lancuch.svg",
+      "imageAlt": "openssl s_client -showcerts"
     },
     {
       "question": "Jaki komunikat pojawił się po naprawie łańcucha partnera?",
@@ -1019,7 +1147,9 @@
         "D": "unknown_ca"
       },
       "correct": "A",
-      "explanation": "Ukryta przyczyna. W teorii („Trzy fazy z laboratorium”): Po dodaniu łańcucha u partnera (bez innych zmian) komunikat zmienia się: „FAIL (certificate_expired) Received fatal alert: certificate_expired” — pod pierwszą awarią była druga."
+      "explanation": "Serwer partnera obejrzał Twój certyfikat i zobaczył starą datę. unknown_ca znaczyłoby nieznane CA. PKIX zniknęło, bo łańcuch był już pełny.",
+      "image": "netsec/ns07-12-q-ukryta.svg",
+      "imageAlt": "Drugi próg widać dopiero po pierwszym."
     },
     {
       "question": "Czyj certyfikat wygasł?",
@@ -1030,7 +1160,9 @@
         "D": "Certyfikat klienta mTLS usługi wypłat"
       },
       "correct": "D",
-      "explanation": "To był własny certyfikat usługi wypłat, którym przedstawia się partnerowi w mTLS. Zadanie odnawiające nie zadziałało, a nikt nie dostał alertu. Monitoruj więc także certyfikaty klienckie, nie tylko te z serwerów."
+      "explanation": "To Twój własny dokument, którym przedstawiasz się partnerowi. Łatwo pomylić go z certyfikatem partnera. Pomaga słowo Received: narzekała druga strona.",
+      "image": "netsec/ns07-12-q-ukryta.svg",
+      "imageAlt": "Drugi próg widać dopiero po pierwszym."
     },
     {
       "question": "Który sslmode PostgreSQL weryfikuje łańcuch i nazwę?",
@@ -1041,7 +1173,9 @@
         "D": "require"
       },
       "correct": "C",
-      "explanation": "Pełna weryfikacja. W teorii („Architektura i zaufanie”): Usługa wypłat (Spring Boot, JDK 25) łączy się z: PostgreSQL db.atlas.internal z sslmode=verify-full (sterownik weryfikuje łańcuch i nazwę względem sslrootcert) oraz z API pay.partner.test przez mTLS (klient przedstawia certyfikat od CA usług Atlas, serwer partnera ma certyfikat od Partner Root przez Partner Issuing)."
+      "explanation": "full znaczy „w pełni”: CA i nazwa. verify-ca zatrzymuje się w połowie. require i prefer nie sprawdzają nikogo.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "Co sprawdza sslmode=verify-ca?",
@@ -1052,7 +1186,9 @@
         "D": "Tylko szyfrowanie"
       },
       "correct": "B",
-      "explanation": "Bez nazwy. W teorii („Architektura i zaufanie”): Usługa wypłat (Spring Boot, JDK 25) łączy się z: PostgreSQL db.atlas.internal z sslmode=verify-full (sterownik weryfikuje łańcuch i nazwę względem sslrootcert) oraz z API pay.partner.test przez mTLS (klient przedstawia certyfikat od CA usług Atlas, serwer partnera ma certyfikat od Partner Root przez Partner Issuing)."
+      "explanation": "Sprawdza podpis, a nazwę pomija. Inna usługa z certyfikatem tego samego CA mogłaby udawać bazę. Różnica do verify-full to właśnie nazwa.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "Co sprawdza sslmode=require?",
@@ -1063,7 +1199,9 @@
         "D": "Certyfikat klienta"
       },
       "correct": "A",
-      "explanation": "require szyfruje, ale nie sprawdza, z kim, więc podstawiony serwer dostanie hasło do bazy. verify-ca dodaje kontrolę urzędu, a dopiero verify-full także nazwę. „Szyfrowane” nie oznacza więc „bezpieczne”."
+      "explanation": "Mówi tylko: „ma być szyfrowane”. Kto jest po drugiej stronie, nie pyta. Nazwa myli, bo brzmi jak mocny wymóg.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "Jak sprawdzić łańcuch PostgreSQL openssl-em?",
@@ -1074,7 +1212,9 @@
         "D": "psql --tls"
       },
       "correct": "B",
-      "explanation": "PostgreSQL zaczyna od własnego, krótkiego komunikatu z prośbą o TLS, więc zwykły s_client się nie dogada. -starttls postgres wysyła go za Ciebie. Dalej wynik czyta się jak dla HTTPS."
+      "explanation": "PostgreSQL najpierw wymienia parę zwykłych bajtów, a TLS zaczyna potem. -starttls postgres robi ten wstęp. Bez niego zwykle dostaniesz błąd, a nie certyfikat.",
+      "image": "netsec/ns07-12-q-minuty.svg",
+      "imageAlt": "Najpierw zobacz, potem zmieniaj."
     },
     {
       "question": "Ile przyczyn miał incydent?",
@@ -1085,7 +1225,9 @@
         "D": "1"
       },
       "correct": "C",
-      "explanation": "Truststore, łańcuch partnera, wygasły klient. Powtórz w teorii: „Pokusy w trakcie incydentu”."
+      "explanation": "Truststore z pośrednim, brak łańcucha u partnera i wygasły certyfikat klienta. Widać było dwa błędy, trzeci chował się pod drugim. Dlatego łatwo powiedzieć „dwie”.",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Która przyczyna była po stronie aplikacji (truststore)?",
@@ -1096,7 +1238,9 @@
         "D": "Zaufanie do pośredniego bazy zamiast roota"
       },
       "correct": "D",
-      "explanation": "Naprawa w aplikacji. Powtórz w teorii: „Architektura i zaufanie”."
+      "explanation": "Zmiana pośredniego tylko pokazała błąd, który był tam od lat. Dobrze ustawiony klient by jej nie zauważył. Łańcuch partnera to osobna sprawa.",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Która przyczyna była po stronie partnera?",
@@ -1107,7 +1251,9 @@
         "D": "Wygasły certyfikat klienta"
       },
       "correct": "C",
-      "explanation": "Zgłoszenie z dowodem. Powtórz w teorii: „Przyczyny 2 i 3: łańcuch partnera i wygasły certyfikat klienta”."
+      "explanation": "Partner odpowiada za to, co wysyła jego serwer. Truststore, sslmode i certyfikat klienta są Twoje. Podział jest prosty: czyj plik, tego naprawa.",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Dlaczego trzecia przyczyna była ukryta?",
@@ -1118,7 +1264,9 @@
         "D": "Bo logi były wyłączone"
       },
       "correct": "A",
-      "explanation": "Kolejność weryfikacji. W teorii („Przyczyny 2 i 3: łańcuch partnera i wygasły certyfikat klienta”): Ta awaria była ukryta: handshake kończył się wcześniej na weryfikacji serwera przez klienta."
+      "explanation": "Java najpierw sprawdza serwer. Skoro nie przeszedł, rozmowa się skończyła i certyfikatu klienta nikt nie obejrzał. Logi nic nie ukryły, tego kroku po prostu nie było.",
+      "image": "netsec/ns07-12-q-ukryta.svg",
+      "imageAlt": "Drugi próg widać dopiero po pierwszym."
     },
     {
       "question": "Jaki test zapobiegnie powtórce?",
@@ -1129,7 +1277,9 @@
         "D": "Handshake do każdej zależności z truststore aplikacji w CI/smoke + kontrola dat"
       },
       "correct": "D",
-      "explanation": "W teorii („Raport i zapobieganie”): test integracyjny w CI i kontrola przed wdrożeniem: openssl s_client -verify_return_error do każdej zależności, z truststore aplikacji;."
+      "explanation": "Prawdziwe połączenie z tym samym truststore pokaże brak zaufania i brak łańcucha. Sprawdzenie dat złapie resztę. Test z atrapą nie dotyka TLS.",
+      "image": "netsec/ns07-12-q-test.svg",
+      "imageAlt": "Prawdziwe połączenie, prawdziwy truststore."
     },
     {
       "question": "Jaki alert dodać dla certyfikatów klienta?",
@@ -1140,7 +1290,9 @@
         "D": "Nie trzeba"
       },
       "correct": "B",
-      "explanation": "Powtórz w teorii: „Raport i zapobieganie”."
+      "explanation": "Dwa alerty: „zostało mało dni” i „odnowienie padło”. Drugi daje więcej czasu, pierwszy łapie przypadek, gdy job nie ruszył. Alert na restart nic tu nie powie.",
+      "image": "netsec/ns07-12-q-job.svg",
+      "imageAlt": "Certyfikat klienta, listopad."
     },
     {
       "question": "Dlaczego nie dodać po prostu Issuing 2 do truststore?",
@@ -1151,7 +1303,9 @@
         "D": "Bo jest niezaufany"
       },
       "correct": "C",
-      "explanation": "Certyfikat pośredni zmienia się częściej niż główny, więc za jakiś czas pojawi się Issuing 3 i awaria wróci. Ufając urzędowi głównemu, przyjmujesz wszystkie jego kolejne pośrednie bez zmian w aplikacji."
+      "explanation": "Dziś pomoże, przy następnej zmianie znów padnie. Wtedy nikt nie będzie pamiętał, czemu. Issuing 2 jest dobry, ale ma go przysyłać serwer.",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "Co mówi zespół baz o swojej zmianie?",
@@ -1162,7 +1316,9 @@
         "D": "Zmienili root"
       },
       "correct": "B",
-      "explanation": "Nowy pośredni pochodzi od tego samego urzędu głównego, więc klienci, którzy ufają głównemu, nic nie zauważyli. Zawiódł truststore usługi wypłat, który znał tylko stary pośredni. Cofanie rotacji naprawiałoby niewłaściwą stronę."
+      "explanation": "Wymienili pośredni i wysyłają pełny łańcuch, czyli dokładnie to, co powinni. Klienci z rootem nic nie poczuli. „Zmienili, więc zawinili” to częsty, ale zły wniosek.",
+      "image": "netsec/ns07-12-q-cofnac.svg",
+      "imageAlt": "Zmiana była ta sama dla wszystkich."
     },
     {
       "question": "Co należy zrobić w pierwszych minutach incydentu?",
@@ -1173,7 +1329,9 @@
         "D": "Zebrać dowody (s_client, truststore, keystore) z hosta usługi"
       },
       "correct": "D",
-      "explanation": "Dowody przed zmianami. Powtórz w teorii: „Pierwsze pięć minut: zebranie dowodów”."
+      "explanation": "Najpierw zobacz, potem zmieniaj. Restart i cofanie zacierają ślady i mogą dodać nową awarię. Sprawdzaj z tego samego hosta, bo inny ma inny truststore.",
+      "image": "netsec/ns07-12-q-minuty.svg",
+      "imageAlt": "Najpierw zobacz, potem zmieniaj."
     },
     {
       "question": "Ile faz porównuje laboratorium?",
@@ -1184,7 +1342,7 @@
         "D": "2"
       },
       "correct": "A",
-      "explanation": "Fazy to stan przed zmianami, po rotacji i po naprawach. Środkowa odtwarza awarię, a ostatnia dowodzi, że poprawka działa. Bez pierwszej nie byłoby wiadomo, czy test w ogóle potrafi przejść."
+      "explanation": "Przed rotacją, po rotacji i po naprawach. Pierwsza jest po to, by wiedzieć, że wcześniej działało. Partner z łańcuchem i starym certyfikatem to dodatkowa próba."
     },
     {
       "question": "Co pokazuje s_client dla bazy po rotacji?",
@@ -1195,8 +1353,10 @@
         "D": "Wygasły certyfikat"
       },
       "correct": "C",
-      "explanation": "Rotacja pośredniego. Z rozwiązania zadania: Baza: openssl s_client -starttls postgres -showcerts (łańcuch z Issuing 2), zawartość truststore (Issuing 1, brak roota).",
-      "code": "Faza „po rotacji”: oba połączenia zwracają PKIX. Wymień, jakie dowody zbierzesz dla każdego połączenia osobno."
+      "explanation": "Baza wysyła wszystko: liść i Issuing 2. Łańcuch jest dobry, więc winy szukaj w truststore. To odróżnia ją od partnera, u którego brakuje pośredniego.",
+      "code": "Faza „po rotacji”: oba połączenia zwracają PKIX. Wymień, jakie dowody zbierzesz dla każdego połączenia osobno.",
+      "image": "netsec/ns07-12-q-lancuch.svg",
+      "imageAlt": "openssl s_client -showcerts"
     },
     {
       "question": "Co pokazuje s_client dla partnera po rotacji?",
@@ -1207,8 +1367,10 @@
         "D": "Certyfikat klienta"
       },
       "correct": "A",
-      "explanation": "Brak fullchain. Rozwiązanie zadania: Baza: openssl s_client -starttls postgres -showcerts (łańcuch z Issuing 2), zawartość truststore (Issuing 1, brak roota). Partner: s_client -showcerts -servername (sam liść), truststore (Partner Root jest). Dodatkowo daty certyfikatu klienta w keystore.",
-      "code": "Faza „po rotacji”: oba połączenia zwracają PKIX. Wymień, jakie dowody zbierzesz dla każdego połączenia osobno."
+      "explanation": "Jest tylko wpis 0, a wpisu 1 brakuje. Java nie ma jak przejść od liścia do roota. Certyfikat klienta wysyła klient, więc tu go nie zobaczysz.",
+      "code": "Faza „po rotacji”: oba połączenia zwracają PKIX. Wymień, jakie dowody zbierzesz dla każdego połączenia osobno.",
+      "image": "netsec/ns07-12-q-lancuch.svg",
+      "imageAlt": "openssl s_client -showcerts"
     },
     {
       "question": "Co dodać do truststore?",
@@ -1219,8 +1381,10 @@
         "D": "Atlas DB Issuing 2"
       },
       "correct": "B",
-      "explanation": "Ufaj rootom. Z rozwiązania zadania: Poprawka: Atlas DB Root w truststore i sslrootcert; usunąć Issuing 1.",
-      "code": "Truststore aplikacji zawiera „Atlas DB Issuing 1” i „Partner Root”. Baza przeszła na certyfikat z „Atlas DB Issuing 2” (ten sam root). Dlaczego PKIX i co poprawić?"
+      "explanation": "Root podpisał i Issuing 1, i Issuing 2, i podpisze następny. Issuing 2 naprawiłby tylko dziś. Partner Issuing dotyczy zupełnie innego połączenia.",
+      "code": "Truststore aplikacji zawiera „Atlas DB Issuing 1” i „Partner Root”. Baza przeszła na certyfikat z „Atlas DB Issuing 2” (ten sam root). Dlaczego PKIX i co poprawić?",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "Czy zespół baz zrobił błąd?",
@@ -1231,8 +1395,10 @@
         "D": "Nie — rotacja pośredniego była poprawna"
       },
       "correct": "D",
-      "explanation": "Błąd po stronie klienta. Rozwiązanie zadania: Ścieżka liść → Issuing 2 → Atlas DB Root nie dochodzi do żadnego zaufanego certyfikatu (Issuing 1 nie jest w łańcuchu, root nie jest w truststore). Poprawka: Atlas DB Root w truststore i sslrootcert; usunąć Issuing 1.",
-      "code": "Truststore aplikacji zawiera „Atlas DB Issuing 1” i „Partner Root”. Baza przeszła na certyfikat z „Atlas DB Issuing 2” (ten sam root). Dlaczego PKIX i co poprawić?"
+      "explanation": "Root i nazwa zostały, a łańcuch jest pełny. CA powinno od czasu do czasu wymieniać pośrednie. Błąd siedział w kliencie i czekał na taki dzień.",
+      "code": "Truststore aplikacji zawiera „Atlas DB Issuing 1” i „Partner Root”. Baza przeszła na certyfikat z „Atlas DB Issuing 2” (ten sam root). Dlaczego PKIX i co poprawić?",
+      "image": "netsec/ns07-12-q-zaufanie.svg",
+      "imageAlt": "Baza zmieniła Issuing 1 na Issuing 2."
     },
     {
       "question": "Jaki kod weryfikacji pokaże s_client bez pośredniego?",
@@ -1243,8 +1409,10 @@
         "D": "10"
       },
       "correct": "B",
-      "explanation": "Brak issuera. Rozwiązanie zadania: Dowód: openssl s_client -connect pay.partner.test:443 -servername pay.partner.test -showcerts → tylko „0 s:CN=pay i:CN=Partner Issuing”, Verify return code: 20. Zgłoszenie: komunikat PKIX z JDK 25, wynik s_client, prośba o wdrożenie fullchain (liść + Partner Issuing), czas od kiedy.",
-      "code": "Partner wdrożył pay2.pem zamiast pełnego łańcucha. Jak to udowodnisz i co napiszesz w zgłoszeniu?"
+      "explanation": "20 znaczy: nie mam certyfikatu wystawcy. Tu brakuje pośredniego. 0 to sukces, 10 to wygasły, a 62 zła nazwa.",
+      "code": "Partner wdrożył pay2.pem zamiast pełnego łańcucha. Jak to udowodnisz i co napiszesz w zgłoszeniu?",
+      "image": "netsec/ns07-12-q-lancuch.svg",
+      "imageAlt": "openssl s_client -showcerts"
     },
     {
       "question": "Kto naprawia brak łańcucha?",
@@ -1255,8 +1423,10 @@
         "D": "Partner (fullchain na serwerze)"
       },
       "correct": "D",
-      "explanation": "Właściwa strona. Rozwiązanie zadania: Dowód: openssl s_client -connect pay.partner.test:443 -servername pay.partner.test -showcerts → tylko „0 s:CN=pay i:CN=Partner Issuing”, Verify return code: 20. Zgłoszenie: komunikat PKIX z JDK 25, wynik s_client, prośba o wdrożenie fullchain (liść + Partner Issuing), czas od kiedy.",
-      "code": "Partner wdrożył pay2.pem zamiast pełnego łańcucha. Jak to udowodnisz i co napiszesz w zgłoszeniu?"
+      "explanation": "To jego serwer wysyła za mało. Dodanie pośredniego u Ciebie pomogłoby tylko Tobie i tylko do następnej zmiany. CA swoje zrobiło, bo wydało oba certyfikaty.",
+      "code": "Partner wdrożył pay2.pem zamiast pełnego łańcucha. Jak to udowodnisz i co napiszesz w zgłoszeniu?",
+      "image": "netsec/ns07-12-q-przyczyny.svg",
+      "imageAlt": "Co, u kogo i kto naprawia?"
     },
     {
       "question": "Czyj certyfikat odrzucono?",
@@ -1267,8 +1437,10 @@
         "D": "Certyfikat partnera"
       },
       "correct": "A",
-      "explanation": "Alert od serwera. Rozwiązanie zadania: Serwer partnera odrzucił certyfikat klienta jako wygasły. Sprawdzić keystore klienta (notAfter 26.11) i logi joba odnowienia; odnowić certyfikat, przeładować bundle, dodać alert.",
-      "code": "Po naprawie łańcucha partnera komunikat zmienia się na „FAIL (certificate_expired) Received fatal alert: certificate_expired”. Co to oznacza i co sprawdzisz?"
+      "explanation": "Received fatal alert: skargę przysłał serwer partnera. A serwer ogląda certyfikat klienta. Certyfikat partnera sprawdza Twoja Java i wtedy błąd wyglądałby inaczej.",
+      "code": "Po naprawie łańcucha partnera komunikat zmienia się na „FAIL (certificate_expired) Received fatal alert: certificate_expired”. Co to oznacza i co sprawdzisz?",
+      "image": "netsec/ns07-12-q-ukryta.svg",
+      "imageAlt": "Drugi próg widać dopiero po pierwszym."
     },
     {
       "question": "Dlaczego tego błędu nie było widać wcześniej?",
@@ -1279,8 +1451,10 @@
         "D": "Bo logi były wyłączone"
       },
       "correct": "C",
-      "explanation": "Ukryta przyczyna. Rozwiązanie zadania: Serwer partnera odrzucił certyfikat klienta jako wygasły. Sprawdzić keystore klienta (notAfter 26.11) i logi joba odnowienia; odnowić certyfikat, przeładować bundle, dodać alert.",
-      "code": "Po naprawie łańcucha partnera komunikat zmienia się na „FAIL (certificate_expired) Received fatal alert: certificate_expired”. Co to oznacza i co sprawdzisz?"
+      "explanation": "To dwa progi, jeden za drugim. Dopóki nie przeszedłeś pierwszego, drugiego nie widać. Po każdej naprawie sprawdź więc całość jeszcze raz.",
+      "code": "Po naprawie łańcucha partnera komunikat zmienia się na „FAIL (certificate_expired) Received fatal alert: certificate_expired”. Co to oznacza i co sprawdzisz?",
+      "image": "netsec/ns07-12-q-ukryta.svg",
+      "imageAlt": "Drugi próg widać dopiero po pierwszym."
     },
     {
       "question": "Ile dni certyfikat był nieważny w chwili wykrycia?",
@@ -1291,8 +1465,10 @@
         "D": "0"
       },
       "correct": "B",
-      "explanation": "26.11 → 30.11. Rozwiązanie zadania: Nieważny od 4 dni (26.11 → 30.11). Alert < 14 dni zadziałałby 12.11 — 18 dni przed incydentem.",
-      "code": "Certyfikat klienta był ważny od 2026-11-01 do 2026-11-26, a incydent wykryto 2026-11-30 o 8:00. Ile dni certyfikat był nieważny w chwili wykrycia i ile dni przed wygaśnięciem alert „< 14 dni” by zadziałał?"
+      "explanation": "Od 26 do 30 listopada mijają 4 dni. Przez weekend nikt tego nie widział, bo wcześniej padało co innego. 26 to dzień miesiąca, a nie liczba dni.",
+      "code": "Certyfikat klienta był ważny od 2026-11-01 do 2026-11-26, a incydent wykryto 2026-11-30 o 8:00. Ile dni certyfikat był nieważny w chwili wykrycia i ile dni przed wygaśnięciem alert „< 14 dni” by zadziałał?",
+      "image": "netsec/ns07-12-q-job.svg",
+      "imageAlt": "Certyfikat klienta, listopad."
     },
     {
       "question": "Kiedy zadziałałby alert „< 14 dni”?",
@@ -1303,8 +1479,10 @@
         "D": "26 listopada"
       },
       "correct": "C",
-      "explanation": "26 − 14. Rozwiązanie zadania: Nieważny od 4 dni (26.11 → 30.11). Alert < 14 dni zadziałałby 12.11 — 18 dni przed incydentem.",
-      "code": "Certyfikat klienta był ważny od 2026-11-01 do 2026-11-26, a incydent wykryto 2026-11-30 o 8:00. Ile dni certyfikat był nieważny w chwili wykrycia i ile dni przed wygaśnięciem alert „< 14 dni” by zadziałał?"
+      "explanation": "26 − 14 = 12. Do awarii byłoby jeszcze ponad dwa tygodnie. Uwaga: certyfikat żył tylko 25 dni, więc przy krótszych próg 14 dni byłby za duży.",
+      "code": "Certyfikat klienta był ważny od 2026-11-01 do 2026-11-26, a incydent wykryto 2026-11-30 o 8:00. Ile dni certyfikat był nieważny w chwili wykrycia i ile dni przed wygaśnięciem alert „< 14 dni” by zadziałał?",
+      "image": "netsec/ns07-12-q-job.svg",
+      "imageAlt": "Certyfikat klienta, listopad."
     },
     {
       "question": "Co tracisz przy sslmode=require?",
@@ -1315,8 +1493,10 @@
         "D": "Szyfrowanie"
       },
       "correct": "A",
-      "explanation": "Połączenie nadal jest szyfrowane, ale może prowadzić do podstawionej bazy, która zbierze hasło i dane płatności. Szyfrowanie bez sprawdzenia drugiej strony chroni tylko przed biernym podsłuchem.",
-      "code": "Ocena hotfixu: sslmode=require dla bazy i trust all dla partnera. Opisz ryzyko dla danych płatności i dlaczego nie jest to akceptowalne nawet „na chwilę”."
+      "explanation": "Szyfr zostaje, znika pytanie „czy to na pewno moja baza?”. Hasło możesz więc wysłać komuś obcemu. Kłódka bez sprawdzenia nadawcy myli najbardziej.",
+      "code": "Ocena hotfixu: sslmode=require dla bazy i trust all dla partnera. Opisz ryzyko dla danych płatności i dlaczego nie jest to akceptowalne nawet „na chwilę”.",
+      "image": "netsec/ns07-12-q-sslmode.svg",
+      "imageAlt": "Sterownik PostgreSQL."
     },
     {
       "question": "Co jest lepsze niż wyłączenie weryfikacji?",
@@ -1327,8 +1507,10 @@
         "D": "Wstrzymanie wypłat do naprawy"
       },
       "correct": "D",
-      "explanation": "Integralność ważniejsza. Z rozwiązania zadania: Lepsze: wstrzymać wypłaty do naprawy.",
-      "code": "Ocena hotfixu: sslmode=require dla bazy i trust all dla partnera. Opisz ryzyko dla danych płatności i dlaczego nie jest to akceptowalne nawet „na chwilę”."
+      "explanation": "Wstrzymane wypłaty można dokończyć po naprawie. Wykradzionych danych i pieniędzy nie da się cofnąć. Naprawa truststore trwała tu 45 minut, więc skrót niewiele by dał.",
+      "code": "Ocena hotfixu: sslmode=require dla bazy i trust all dla partnera. Opisz ryzyko dla danych płatności i dlaczego nie jest to akceptowalne nawet „na chwilę”.",
+      "image": "netsec/ns07-12-q-trustall.svg",
+      "imageAlt": "Naprawa truststore trwała 45 minut."
     },
     {
       "question": "Dlaczego test uruchamiać także cyklicznie, nie tylko przy wdrożeniu?",
@@ -1339,8 +1521,10 @@
         "D": "Nie trzeba"
       },
       "correct": "A",
-      "explanation": "Certyfikat partnera lub bazy zmieni się w dniu, w którym Ty niczego nie wdrażasz. Test uruchamiany tylko przy wdrożeniu dowie się o tym za późno. Codzienne sprawdzenie wykryje też zbliżający się termin wygaśnięcia.",
-      "code": "Zaprojektuj test integracyjny uruchamiany przed każdym wdrożeniem usługi wypłat, który wykryłby wszystkie trzy przyczyny."
+      "explanation": "Partner zmienił certyfikat w piątek wieczorem, a Ty nic wtedy nie wdrażałeś. Test tylko przy wdrożeniu by milczał. Certyfikaty wygasają też same, bez niczyjej zmiany.",
+      "code": "Zaprojektuj test integracyjny uruchamiany przed każdym wdrożeniem usługi wypłat, który wykryłby wszystkie trzy przyczyny.",
+      "image": "netsec/ns07-12-q-test.svg",
+      "imageAlt": "Prawdziwe połączenie, prawdziwy truststore."
     },
     {
       "question": "Którą przyczynę wykryje asercja dat certyfikatu klienta?",
@@ -1351,8 +1535,10 @@
         "D": "Brak łańcucha partnera"
       },
       "correct": "B",
-      "explanation": "Przyczyna 3. W teorii („Rozwiązanie krok po kroku”): Przyczyna nr 3: certyfikat klienta mTLS wygasł 26.11, job rotacji nie zadziałał.",
-      "code": "Zaprojektuj test integracyjny uruchamiany przed każdym wdrożeniem usługi wypłat, który wykryłby wszystkie trzy przyczyny."
+      "explanation": "Sprawdza datę Twojego certyfikatu i nic więcej. Łańcuch partnera i truststore pokaże dopiero prawdziwe połączenie. Dlatego w teście potrzebne są obie części.",
+      "code": "Zaprojektuj test integracyjny uruchamiany przed każdym wdrożeniem usługi wypłat, który wykryłby wszystkie trzy przyczyny.",
+      "image": "netsec/ns07-12-q-test.svg",
+      "imageAlt": "Prawdziwe połączenie, prawdziwy truststore."
     },
     {
       "question": "Jak rozpoznać root w truststore?",
@@ -1363,8 +1549,10 @@
         "D": "issuer = subject (samopodpisany) i CA:TRUE"
       },
       "correct": "D",
-      "explanation": "Root jest samopodpisany. Rozwiązanie zadania: Dla każdego certyfikatu w truststore: jeśli issuer ≠ subject (nie samopodpisany) → pośredni lub liść; jeśli CA:FALSE → liść. Skrypt: keytool -list -rfc lub PEM → openssl x509 -noout -subject -issuer -ext basicConstraints; raport z listą do poprawy.",
-      "code": "Przejrzyj inne usługi: jak automatycznie znaleźć truststore’y, które zawierają certyfikaty pośrednie lub liście zamiast rootów?"
+      "explanation": "Root podpisał sam siebie, więc wystawca i właściciel to ta sama nazwa. CA:TRUE mają też pośrednie, dlatego sam ten znak nie wystarczy. CA:FALSE ma liść.",
+      "code": "Przejrzyj inne usługi: jak automatycznie znaleźć truststore’y, które zawierają certyfikaty pośrednie lub liście zamiast rootów?",
+      "image": "netsec/ns07-12-q-przeglad.svg",
+      "imageAlt": "Porównaj wystawcę z właścicielem."
     },
     {
       "question": "Co oznacza CA:FALSE w truststore?",
@@ -1375,8 +1563,10 @@
         "D": "Błąd pliku"
       },
       "correct": "C",
-      "explanation": "Do poprawy. Rozwiązanie zadania: Dla każdego certyfikatu w truststore: jeśli issuer ≠ subject (nie samopodpisany) → pośredni lub liść; jeśli CA:FALSE → liść. Skrypt: keytool -list -rfc lub PEM → openssl x509 -noout -subject -issuer -ext basicConstraints; raport z listą do poprawy.",
-      "code": "Przejrzyj inne usługi: jak automatycznie znaleźć truststore’y, które zawierają certyfikaty pośrednie lub liście zamiast rootów?"
+      "explanation": "CA:FALSE znaczy: nie może podpisywać innych. To zwykły certyfikat jednego serwera. Zaufanie do niego zniknie przy pierwszym odnowieniu, jak w pinningu bez zapasu.",
+      "code": "Przejrzyj inne usługi: jak automatycznie znaleźć truststore’y, które zawierają certyfikaty pośrednie lub liście zamiast rootów?",
+      "image": "netsec/ns07-12-q-przeglad.svg",
+      "imageAlt": "Porównaj wystawcę z właścicielem."
     },
     {
       "question": "Ile godzin trwała awaria od pierwszego błędu do pełnej naprawy?",
@@ -1387,8 +1577,10 @@
         "D": "60 h"
       },
       "correct": "C",
-      "explanation": "Pt 20:00 → pn 10:50. Rozwiązanie zadania: Pierwszy błąd do bazy: pt 27.11 20:00 (pierwsze żądanie po rotacji); pełna naprawa: pn 30.11 10:50 → 2 dni 14 h 50 min = 62 h 50 min. Wykrycie po 60 h — brak monitoringu weekendowego.",
-      "code": "Ułóż oś czasu incydentu dla raportu: rotacja bazy pt 20:00, wdrożenie partnera pt 22:00, wygaśnięcie certyfikatu klienta 26.11 00:00, job rotacji nieudany 25.11, wykrycie pn 30.11 08:00, naprawy 08:45 (truststore), 10:30 (partner), 10:50 (certyfikat klienta). Ile trwało wstrzymanie wypłat od pierwszego błędu (pt 20:00)?"
+      "explanation": "Od piątku 20:00 do poniedziałku 20:00 są 72 h. Odejmij 9 h 10 min, bo skończyło się o 10:50. Zostaje 62 h 50 min. Od wykrycia minęło tylko 2 h 50 min.",
+      "code": "Ułóż oś czasu incydentu dla raportu: rotacja bazy pt 20:00, wdrożenie partnera pt 22:00, wygaśnięcie certyfikatu klienta 26.11 00:00, job rotacji nieudany 25.11, wykrycie pn 30.11 08:00, naprawy 08:45 (truststore), 10:30 (partner), 10:50 (certyfikat klienta). Ile trwało wstrzymanie wypłat od pierwszego błędu (pt 20:00)?",
+      "image": "netsec/ns07-12-q-czas.svg",
+      "imageAlt": "Od pierwszego błędu do końca naprawy."
     },
     {
       "question": "Co najbardziej skróciłoby czas wykrycia?",
@@ -1399,8 +1591,10 @@
         "D": "Szybszy restart"
       },
       "correct": "B",
-      "explanation": "Wykrycie po 60 h. Rozwiązanie zadania: Pierwszy błąd do bazy: pt 27.11 20:00 (pierwsze żądanie po rotacji); pełna naprawa: pn 30.11 10:50 → 2 dni 14 h 50 min = 62 h 50 min. Wykrycie po 60 h — brak monitoringu weekendowego.",
-      "code": "Ułóż oś czasu incydentu dla raportu: rotacja bazy pt 20:00, wdrożenie partnera pt 22:00, wygaśnięcie certyfikatu klienta 26.11 00:00, job rotacji nieudany 25.11, wykrycie pn 30.11 08:00, naprawy 08:45 (truststore), 10:30 (partner), 10:50 (certyfikat klienta). Ile trwało wstrzymanie wypłat od pierwszego błędu (pt 20:00)?"
+      "explanation": "Przez 60 godzin nikt nie patrzył, a sama naprawa trwała niecałe 3. Próbne połączenie zgłosiłoby błąd w piątek po 20:00. Więcej logów nie pomoże, gdy nikt ich nie czyta.",
+      "code": "Ułóż oś czasu incydentu dla raportu: rotacja bazy pt 20:00, wdrożenie partnera pt 22:00, wygaśnięcie certyfikatu klienta 26.11 00:00, job rotacji nieudany 25.11, wykrycie pn 30.11 08:00, naprawy 08:45 (truststore), 10:30 (partner), 10:50 (certyfikat klienta). Ile trwało wstrzymanie wypłat od pierwszego błędu (pt 20:00)?",
+      "image": "netsec/ns07-12-q-czas.svg",
+      "imageAlt": "Od pierwszego błędu do końca naprawy."
     },
     {
       "question": "Która zmiana procesowa zapobiega przyczynie 2 (partner)?",
@@ -1411,8 +1605,10 @@
         "D": "Kanał zapowiedzi rotacji z partnerem i test po ich wdrożeniu"
       },
       "correct": "D",
-      "explanation": "Powtórz w teorii: „Raport i zapobieganie”.",
-      "code": "Zaproponuj trzy zmiany procesowe po incydencie (poza poprawkami technicznymi) z właścicielami."
+      "explanation": "Zapowiedź mówi, kiedy patrzeć, a test, czy jest dobrze. Alert dat dotyczy trzeciej przyczyny, a przegląd truststore pierwszej. Każda przyczyna ma własne lekarstwo.",
+      "code": "Zaproponuj trzy zmiany procesowe po incydencie (poza poprawkami technicznymi) z właścicielami.",
+      "image": "netsec/ns07-12-q-procesy.svg",
+      "imageAlt": "Każda przyczyna ma własne lekarstwo."
     },
     {
       "question": "Jaki charakter powinien mieć raport?",
@@ -1423,8 +1619,10 @@
         "D": "Tylko techniczny"
       },
       "correct": "A",
-      "explanation": "Kultura uczenia się. Z rozwiązania zadania: Raport bez szukania winnych.",
-      "code": "Zaproponuj trzy zmiany procesowe po incydencie (poza poprawkami technicznymi) z właścicielami."
+      "explanation": "Gdy szuka się winnych, ludzie ukrywają szczegóły i nikt się nie uczy. Pytaj „dlaczego to było możliwe?”, a nie „kto?”. Działania mają mieć właściciela i termin.",
+      "code": "Zaproponuj trzy zmiany procesowe po incydencie (poza poprawkami technicznymi) z właścicielami.",
+      "image": "netsec/ns07-12-q-procesy.svg",
+      "imageAlt": "Każda przyczyna ma własne lekarstwo."
     }
   ]
 }

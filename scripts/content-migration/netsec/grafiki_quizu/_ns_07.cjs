@@ -1115,4 +1115,96 @@ module.exports = {
       rows: [{ name: 'piny na stałe', desc: 'test ma inne CA', tag: 'test nie działa', tone: 'no' }, { name: 'pinning wyłączony', desc: 'test działa', tag: 'brak ochrony', tone: 'no' }, { name: 'piny z konfiguracji', desc: 'osobna lista, podpisana', tag: 'działa', tone: 'ok' }],
       note: 'Kto zmieni listę, ten decyduje o zaufaniu.' }] },
   ],
+  '12': [
+    { plik: 'przyczyny', pytania: [25, 26, 27, 52, 53, 61, 71, 72, 73, 86], svg: ['warstwy', {
+      title: 'Dwa takie same błędy, trzy przyczyny',
+      alt: 'Co, u kogo i kto naprawia?',
+      rows: [{ name: 'baza: PKIX', desc: 'truststore ma pośredni zamiast roota', tag: 'Ty', tone: 'no' }, { name: 'partner: PKIX', desc: 'serwer nie wysyła pośredniego', tag: 'partner', tone: 'no' }, { name: 'partner, później', desc: 'certyfikat klienta wygasł', tag: 'Ty', tone: 'no' }],
+      note: 'Ten sam komunikat, różne naprawy.' }] },
+    { plik: 'ukryta', pytania: [7, 8, 65, 66, 74, 87, 88], svg: ['przeplyw', {
+      title: 'Awaria schowana pod awarią',
+      alt: 'Drugi próg widać dopiero po pierwszym.',
+      steps: [{ code: '1. próg', lines: ['Java sprawdza', 'partnera: PKIX'], tone: 'no' }, { code: 'naprawa', lines: ['partner dodaje', 'pośredni'], tone: 'ok' }, { code: '2. próg', lines: ['partner sprawdza', 'Ciebie: expired'], tone: 'no' }, { code: 'naprawa', lines: ['nowy certyfikat', 'klienta'], tone: 'ok' }],
+      note: 'Po każdej naprawie sprawdź całość jeszcze raz.' }] },
+    { plik: 'zaufanie', pytania: [1, 2, 3, 19, 20, 21, 24, 62, 63, 77, 83, 84], svg: ['warstwy', {
+      title: 'Komu ufać: pośredniemu czy rootowi?',
+      alt: 'Baza zmieniła Issuing 1 na Issuing 2.',
+      rows: [{ name: 'Issuing 1', desc: 'działał do piątku', tag: 'pada dziś', tone: 'no' }, { name: 'Issuing 2', desc: 'do następnej zmiany', tag: 'pada później', tone: 'host' }, { name: 'Atlas DB Root', desc: 'podpisuje wszystkie', tag: 'działa', tone: 'ok' }],
+      note: 'Pośredni ma przysłać serwer.' }] },
+    { plik: 'lancuch', pytania: [4, 5, 6, 64, 81, 82, 85], svg: ['warstwy', {
+      title: 'Co wysłał serwer?',
+      alt: 'openssl s_client -showcerts',
+      rows: [{ name: 'baza', desc: '0: liść, 1: Issuing 2', tag: 'pełny', tone: 'ok' }, { name: 'partner', desc: '0: liść, dalej nic', tag: 'brak 1', tone: 'no' }],
+      note: 'Partnera naprawia łańcuch, bazę truststore.' }] },
+    { plik: 'sslmode', pytania: [10, 11, 12, 34, 35, 36, 67, 68, 69, 91], svg: ['warstwy', {
+      title: 'Co sprawdza sslmode?',
+      alt: 'Sterownik PostgreSQL.',
+      rows: [{ name: 'require', desc: 'szyfr', tag: 'nikogo', tone: 'no' }, { name: 'verify-ca', desc: 'szyfr, CA', tag: 'połowa', tone: 'host' }, { name: 'verify-full', desc: 'szyfr, CA, nazwa', tag: 'wszystko', tone: 'ok' }],
+      note: 'Przy require hasło może dostać obcy.' }] },
+    { plik: 'trustall', pytania: [13, 14, 15, 92], svg: ['warstwy', {
+      title: 'Trzy wyjścia w poniedziałek rano',
+      alt: 'Naprawa truststore trwała 45 minut.',
+      rows: [{ name: 'wyłączyć sprawdzanie', desc: 'działa, także dla napastnika', tag: 'groźne', tone: 'no' }, { name: 'wstrzymać wypłaty', desc: 'dokończysz je po naprawie', tag: 'bezpieczne', tone: 'host' }, { name: 'naprawić przyczynę', desc: 'Issuing 1 → Atlas DB Root', tag: 'trwałe', tone: 'ok' }],
+      note: 'Wykradzionych danych nie da się cofnąć.' }] },
+    { plik: 'job', pytania: [16, 17, 18, 76, 89, 90], svg: ['przeplyw', {
+      title: 'Kiedy powinien zadzwonić alert?',
+      alt: 'Certyfikat klienta, listopad.',
+      steps: [{ code: '12.11', lines: ['zostało', '14 dni'], tone: 'ok' }, { code: '25.11', lines: ['job odnowienia', 'padł'], tone: 'host' }, { code: '26.11', lines: ['certyfikat', 'wygasł'], tone: 'no' }, { code: '30.11', lines: ['ktoś zauważył,', '4 dni później'], tone: 'no' }],
+      note: 'Dwa alerty: mało dni i nieudany job.' }] },
+    { plik: 'cofnac', pytania: [22, 23, 78], svg: ['warstwy', {
+      title: 'Kto odczuł rotację bazy?',
+      alt: 'Zmiana była ta sama dla wszystkich.',
+      rows: [{ name: 'inne zespoły', desc: 'ufają rootowi', tag: 'działa', tone: 'ok' }, { name: 'usługa wypłat', desc: 'ufa Issuing 1', tag: 'PKIX', tone: 'no' }],
+      note: 'Naprawia się klienta, a nie cofa bazę.' }] },
+    { plik: 'test', pytania: [28, 29, 30, 75, 93, 94], svg: ['warstwy', {
+      title: 'Który test złapie którą przyczynę?',
+      alt: 'Prawdziwe połączenie, prawdziwy truststore.',
+      rows: [{ name: 'połącz z bazą', desc: 'pośredni w truststore', tag: '1. przyczyna', tone: 'ok' }, { name: 'połącz z partnerem', desc: 'brak łańcucha', tag: '2. przyczyna', tone: 'ok' }, { name: 'sprawdź datę', desc: 'wygasły certyfikat klienta', tag: '3. przyczyna', tone: 'ok' }, { name: 'test z atrapą', desc: 'nie dotyka TLS', tag: 'żadnej', tone: 'no' }],
+      note: 'Uruchamiaj też co kilka minut, nie tylko przy wdrożeniu.' }] },
+    { plik: 'klucz', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Pierwsza linia klucza',
+      alt: 'Czy sterownik PostgreSQL go przeczyta?',
+      rows: [{ name: 'BEGIN RSA PRIVATE KEY', desc: 'PKCS#1', tag: 'nie', tone: 'no' }, { name: 'BEGIN PRIVATE KEY', desc: 'PKCS#8 w PEM', tag: 'od 42.7.9', tone: 'host' }, { name: 'nieczytelne znaki', desc: 'PKCS#8 w DER', tag: 'tak', tone: 'ok' }],
+      note: 'Zmieniasz opakowanie, klucz zostaje ten sam.' }] },
+    { plik: 'przeladuj', pytania: [9, 40, 41, 42], svg: ['przeplyw', {
+      title: 'Nowy plik to nie koniec',
+      alt: 'Klient HTTP pamięta certyfikat ze startu.',
+      steps: [{ code: 'plik', lines: ['nowy', 'certyfikat'], tone: 'ok' }, { code: 'Spring', lines: ['zauważa', 'zmianę'], tone: 'net' }, { code: 'kod', lines: ['buduje klienta', 'od nowa'], tone: 'ok' }, { code: 'bez tego', lines: ['klient pokazuje', 'stary'], tone: 'no' }],
+      note: 'Serwer Tomcat lub Netty odświeża się sam.' }] },
+    { plik: 'czas', pytania: [43, 44, 45, 97, 98], svg: ['przeplyw', {
+      title: 'Gdzie uciekły 62 h 50 min?',
+      alt: 'Od pierwszego błędu do końca naprawy.',
+      steps: [{ code: 'pt 20:00', lines: ['pierwszy', 'błąd'], tone: 'no' }, { code: '60 h', lines: ['nikt nie', 'patrzy'], tone: 'no' }, { code: 'pn 8:00', lines: ['ktoś', 'zauważył'], tone: 'host' }, { code: 'pn 10:50', lines: ['naprawione', 'po 2 h 50 min'], tone: 'ok' }],
+      note: 'Skracaj najpierw czas do alertu.' }] },
+    { plik: 'dlugosc', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'Jak długo działa wykradziony klucz?',
+      alt: 'Do końca ważności certyfikatu.',
+      rows: [{ name: '5 lat', desc: 'nikt nie pamięta wymiany', tag: '5 lat', tone: 'no' }, { name: 'krótki, ręcznie', desc: 'ktoś zapomni', tag: 'awaria', tone: 'host' }, { name: 'krótki, automat, alert', desc: 'wymienia się sam', tag: 'krótko', tone: 'ok' }],
+      note: 'Długi certyfikat tylko odkłada kłopot.' }] },
+    { plik: 'srodowiska', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Ten sam kod, inny plik',
+      alt: 'Staging działa, produkcja nie.',
+      rows: [{ name: 'trust.p12, staging', desc: 'zawiera root', tag: 'działa', tone: 'ok' }, { name: 'trust.p12, produkcja', desc: 'zawiera pośredni', tag: 'PKIX', tone: 'no' }],
+      note: 'Porównaj treść plików, a nie ich nazwy.' }] },
+    { plik: 'przeglad', pytania: [55, 56, 57, 95, 96], svg: ['warstwy', {
+      title: 'Co leży w truststore?',
+      alt: 'Porównaj wystawcę z właścicielem.',
+      rows: [{ name: 'root', desc: 'issuer = subject, CA:TRUE', tag: 'zostaw', tone: 'ok' }, { name: 'pośredni', desc: 'issuer inny, CA:TRUE', tag: 'zamień na root', tone: 'host' }, { name: 'liść', desc: 'CA:FALSE', tag: 'zamień na root', tone: 'no' }],
+      note: 'Skrypt sprawdzi tak wszystkie usługi.' }] },
+    { plik: 'nazwa', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Nowy certyfikat, inna nazwa',
+      alt: 'Partner zna usługę po SAN URI.',
+      rows: [{ name: 'klucz', desc: 'ma być nowy', tag: 'dobrze', tone: 'ok' }, { name: 'daty', desc: 'mają być nowe', tag: 'dobrze', tone: 'ok' }, { name: 'SAN URI', desc: 'zmienił się przy okazji', tag: 'odmowa', tone: 'no' }],
+      note: 'TLS przechodzi, pada zgoda na działanie.' }] },
+    { plik: 'procesy', pytania: [31, 32, 33, 54, 99, 100], svg: ['warstwy', {
+      title: 'Co zmienić, żeby nie wróciło?',
+      alt: 'Każda przyczyna ma własne lekarstwo.',
+      rows: [{ name: 'truststore', desc: 'przegląd: same rooty', tag: '1. przyczyna', tone: 'ok' }, { name: 'zmiany u partnera', desc: 'zapowiedź i test po zmianie', tag: '2. przyczyna', tone: 'ok' }, { name: 'certyfikat klienta', desc: 'alert dat i joba', tag: '3. przyczyna', tone: 'ok' }],
+      note: 'Każde zadanie ma właściciela i termin.' }] },
+    { plik: 'minuty', pytania: [70, 79], svg: ['przeplyw', {
+      title: 'Pierwsze pięć minut',
+      alt: 'Najpierw zobacz, potem zmieniaj.',
+      steps: [{ code: 'baza', lines: ['s_client', '-starttls postgres'], tone: 'net' }, { code: 'partner', lines: ['s_client', '-showcerts'], tone: 'net' }, { code: 'truststore', lines: ['komu ufa', 'aplikacja?'], tone: 'net' }, { code: 'keystore', lines: ['do kiedy', 'ważny?'], tone: 'net' }],
+      note: 'Restart i cofanie zacierają ślady.' }] },
+  ],
 };
