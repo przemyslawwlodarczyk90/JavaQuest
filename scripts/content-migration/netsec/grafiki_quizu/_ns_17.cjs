@@ -437,4 +437,116 @@ module.exports = {
       rows: [{ name: 'SHA-256', desc: 'przed migracją', tag: '0,05 s', tone: 'no' }, { name: 'Argon2id', desc: 'po migracji', tag: 'ok. 11 minut', tone: 'host' }, { name: 'z MFA', desc: 'hasło to za mało', tag: 'nie wejdzie', tone: 'ok' }],
       note: 'Słabe hasło zostaje słabe.' }] },
   ],
+  '05': [
+    { plik: 'kto', pytania: [4, 5, 6, 40, 41, 42, 61, 62, 63, 81, 82], svg: ['warstwy', {
+      title: 'Kto co zobaczy?',
+      alt: 'PESEL w bazie.',
+      rows: [{ name: 'złodziej dysku', desc: 'szyfrowany dysk wystarczy', tag: 'krzaczki', tone: 'ok' }, { name: 'złodziej kopii', desc: 'TDE albo szyfrowana kopia', tag: 'krzaczki', tone: 'ok' }, { name: 'administrator', desc: 'dysk i TDE otwarte', tag: 'PESEL', tone: 'no' }, { name: 'administrator', desc: 'szyfruje aplikacja', tag: 'krzaczki', tone: 'ok' }, { name: 'SQL injection', desc: 'aplikacja odszyfruje za niego', tag: 'PESEL', tone: 'no' }],
+      note: 'SQLi zatrzymują zapytania z parametrami.' }] },
+    { plik: 'kopia', pytania: [1, 2, 3], svg: ['warstwy', {
+      title: 'Kopia w publicznym zasobniku',
+      alt: 'Dwa zamki.',
+      rows: [{ name: 'bez zamków', desc: 'pobierasz i czytasz', tag: 'PESEL', tone: 'no' }, { name: 'zamknięta kopia', desc: 'potrzebny klucz KMS', tag: 'krzaczki', tone: 'ok' }, { name: 'zamknięta kolumna', desc: 'nawet gdy kopia otwarta', tag: 'krzaczki', tone: 'ok' }],
+      note: 'Jeden zamek może zawieść.' }] },
+    { plik: 'log', pytania: [7, 8, 9, 71, 85, 86], svg: ['przeplyw', {
+      title: 'Jak klucz trafił do logu?',
+      alt: 'pgcrypto i log_statement=all.',
+      steps: [{ code: 'aplikacja', lines: ['PESEL i klucz', 'w zapytaniu'], tone: 'no' }, { code: 'baza', lines: ['szyfruje', 'i loguje'], tone: 'no' }, { code: 'log', lines: ['PESEL i klucz', 'jawnie'], tone: 'no' }, { code: 'dobrze', lines: ['zaszyfruj', 'przed wysłaniem'], tone: 'ok' }],
+      note: 'Czego baza nie dostanie, tego nie zapisze.' }] },
+    { plik: 'sslmode', pytania: [10, 11, 12, 72, 73, 83, 84], svg: ['warstwy', {
+      title: 'O co pyta każdy tryb?',
+      alt: 'JDBC do PostgreSQL.',
+      rows: [{ name: 'disable', desc: 'o nic', tag: 'jawnie', tone: 'no' }, { name: 'require', desc: 'czy szyfrujemy?', tag: 'każdy serwer', tone: 'no' }, { name: 'verify-ca', desc: 'czy zna go nasz urząd?', tag: 'każdy z urzędu', tone: 'host' }, { name: 'verify-full', desc: 'urząd i nazwa', tag: 'tylko ten', tone: 'ok' }],
+      note: 'require szyfruje także rozmowę z oszustem.' }] },
+    { plik: 'san', pytania: [13, 14, 15, 74], svg: ['warstwy', {
+      title: 'Ta sama maszyna, inny adres',
+      alt: 'W certyfikacie: localhost.',
+      rows: [{ name: 'localhost', desc: 'jest w certyfikacie', tag: 'połączono', tone: 'ok' }, { name: '127.0.0.1', desc: 'nie ma go w certyfikacie', tag: 'odrzucono', tone: 'no' }],
+      note: 'Łącz się po nazwie, zamiast wyłączać sprawdzanie.' }] },
+    { plik: 'kafka', pytania: [16, 17, 18, 77, 97], svg: ['warstwy', {
+      title: 'Gdzie dane są jawne?',
+      alt: 'Zdarzenie z PESEL.',
+      rows: [{ name: 'PLAINTEXT', desc: 'w sieci i na brokerze', tag: 'wszędzie', tone: 'no' }, { name: 'SSL', desc: 'na dysku brokera', tag: 'na brokerze', tone: 'host' }, { name: 'szyfr aplikacji', desc: 'tylko u odbiorcy', tag: 'nigdzie', tone: 'ok' }],
+      note: 'TLS kończy się na brokerze.' }] },
+    { plik: 'kontekst', pytania: [19, 20, 21, 66, 67, 89, 90], svg: ['warstwy', {
+      title: 'Do czego jest ten klucz?',
+      alt: 'Blob z kontekstem: klient, pesel.',
+      rows: [{ name: 'klient, pesel', desc: 'ten sam kontekst', tag: 'klucz', tone: 'ok' }, { name: 'inna tabela', desc: 'InvalidCiphertext', tag: 'odmowa', tone: 'no' }, { name: 'rola raportów', desc: 'nie ma prawa do Decrypt', tag: 'odmowa', tone: 'ok' }],
+      note: 'Kontekst widać potem w CloudTrail.' }] },
+    { plik: 'zapomnij', pytania: [22, 23, 24, 68, 88, 93, 94], svg: ['warstwy', {
+      title: 'Usuń Annę z trzydziestu kopii',
+      alt: 'Każdy klient ma swój klucz.',
+      rows: [{ name: 'baza', desc: 'klucz Anny zniszczony', tag: 'krzaczki', tone: 'ok' }, { name: '30 kopii', desc: 'klucz Anny zniszczony', tag: 'krzaczki', tone: 'ok' }, { name: 'hurtownia, CSV', desc: 'jawna kopia', tag: 'nadal jest', tone: 'no' }],
+      note: 'Klucz nie działa na to, czego nim nie zamknięto.' }] },
+    { plik: 'wylaczony', pytania: [25, 26, 27, 69], svg: ['warstwy', {
+      title: 'Wyłączony czy usunięty?',
+      alt: 'DisabledException.',
+      rows: [{ name: 'wyłączony', desc: 'włączysz z powrotem', tag: 'chwila', tone: 'host' }, { name: 'czeka na usunięcie', desc: 'od 7 do 30 dni', tag: 'da się cofnąć', tone: 'host' }, { name: 'usunięty', desc: 'dane i kopie przepadły', tag: 'bez odwrotu', tone: 'no' }],
+      note: 'Dlatego potrzebne są dwie osoby i alarm.' }] },
+    { plik: 'koperta', pytania: [28, 29, 30, 64, 65, 70, 91], svg: ['przeplyw', {
+      title: 'Co zmienia rotacja?',
+      alt: 'Dwa klucze.',
+      steps: [{ code: '2 TB danych', lines: ['zamyka', 'DEK'], tone: 'ok' }, { code: 'DEK', lines: ['zamyka', 'KEK w KMS'], tone: 'net' }, { code: 'nowy KEK', lines: ['nowy blob:', '116 bajtów'], tone: 'ok' }, { code: 'dane', lines: ['nikt ich', 'nie ruszał'], tone: 'ok' }],
+      note: 'Zmieniasz zamek w sejfiku, a nie koperty.' }] },
+    { plik: 'cache', pytania: [31, 32, 33, 76, 80, 95, 96], svg: ['warstwy', {
+      title: 'Ile pytań do KMS?',
+      alt: '2000 wierszy na sekundę, 20 kluczy.',
+      rows: [{ name: 'bez pamiętania', desc: 'jedno na wiersz', tag: '2000 na s', tone: 'no' }, { name: 'pamięć 5 minut', desc: '20 na 300 sekund', tag: '0,07 na s', tone: 'ok' }],
+      note: 'Nie pamiętaj dłużej, bo klucz leży jawnie.' }] },
+    { plik: 'przeplyw', pytania: [34, 35, 36, 98], svg: ['przeplyw', {
+      title: 'Dokąd idzie PESEL?',
+      alt: 'Baza zamknięta, a co dalej?',
+      steps: [{ code: 'baza', lines: ['same', 'krzaczki'], tone: 'ok' }, { code: 'nocny CSV', lines: ['jawny', 'PESEL'], tone: 'no' }, { code: 'udział', lines: ['kto ma', 'dostęp?'], tone: 'no' }, { code: 'lepiej', lines: ['końcówka', 'albo token'], tone: 'ok' }],
+      note: 'Dla biura zamknij plik jego kluczem publicznym.' }] },
+    { plik: 'repo', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Kto ma klucz?',
+      alt: 'Klucz do kolumny PESEL.',
+      rows: [{ name: 'plik w repozytorium', desc: 'każdy, kto pobrał kod', tag: 'za wielu', tone: 'no' }, { name: 'historia repozytorium', desc: 'usunięty rok temu', tag: 'nadal jest', tone: 'no' }, { name: 'KMS', desc: 'tylko rola aplikacji', tag: 'jeden', tone: 'ok' }],
+      note: 'Klucz, który był w kodzie, wymień.' }] },
+    { plik: 'szukaj', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'WHERE pesel = ?',
+      alt: 'Dwie kolumny.',
+      rows: [{ name: 'pesel_ct', desc: 'co wiersz inaczej', tag: 'nie znajdzie', tone: 'no' }, { name: 'pesel_idx', desc: 'HMAC, zawsze tak samo', tag: 'znajdzie', tone: 'ok' }],
+      note: 'Działa tylko dla całego numeru.' }] },
+    { plik: 'mesh', pytania: [46, 47, 48], svg: ['warstwy', {
+      title: 'PERMISSIVE czy STRICT?',
+      alt: 'Połączenie bez mTLS.',
+      rows: [{ name: 'PERMISSIVE', desc: 'przyjmie jedno i drugie', tag: 'wpuszcza', tone: 'no' }, { name: 'STRICT', desc: 'przyjmie tylko mTLS', tag: 'odrzuca', tone: 'ok' }],
+      note: 'Pierwszy jest tylko na czas wdrażania.' }] },
+    { plik: 'czyj', pytania: [49, 50, 51, 78], svg: ['warstwy', {
+      title: 'Czyj jest klucz?',
+      alt: 'Oba napisy: Encryption enabled.',
+      rows: [{ name: 'dostawcy', desc: 'nie wyłączysz, nie zobaczysz użyć', tag: 'bez kontroli', tone: 'host' }, { name: 'Twój (CMK)', desc: 'zasady, dziennik, wyłącznik', tag: 'rządzisz Ty', tone: 'ok' }],
+      note: 'Oba chronią przed kradzieżą dysku.' }] },
+    { plik: 'plaintext', pytania: [52, 53, 54, 100], svg: ['warstwy', {
+      title: 'Co wpadło do logu?',
+      alt: 'Odpowiedź GenerateDataKey.',
+      rows: [{ name: 'Plaintext', desc: 'jawny klucz do danych', tag: 'wymień klucz', tone: 'no' }, { name: 'CiphertextBlob', desc: 'zamknięty, bez KMS nic', tag: 'może być', tone: 'ok' }, { name: 'KeyId', desc: 'tylko nazwa', tag: 'wystarczy', tone: 'ok' }],
+      note: 'Tej odpowiedzi nie loguj wcale.' }] },
+    { plik: 'replika', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Drugie połączenie',
+      alt: 'Każde ma swoje ustawienie.',
+      rows: [{ name: 'aplikacja i baza', desc: 'sslmode=verify-full', tag: 'zamknięte', tone: 'ok' }, { name: 'baza i replika', desc: 'primary_conninfo bez sslmode', tag: 'otwarte', tone: 'no' }],
+      note: 'Tą drugą drogą idą wszystkie dane.' }] },
+    { plik: 'wersje', pytania: [58, 59, 60, 92], svg: ['warstwy', {
+      title: 'Kopia z marca, klucz z marca',
+      alt: 'Rotacja co rok.',
+      rows: [{ name: 'klucz v1', desc: 'już nie szyfruje, ale otwiera', tag: 'zostaje', tone: 'ok' }, { name: 'klucz v2', desc: 'szyfruje nowe', tag: 'używany', tone: 'ok' }, { name: 'v1 usunięty', desc: 'kopia z marca', tag: 'nie do otwarcia', tone: 'no' }],
+      note: 'Stary klucz żyje tak długo, jak ostatnia kopia.' }] },
+    { plik: 'stany', pytania: [79], svg: ['warstwy', {
+      title: 'Gdzie są dane?',
+      alt: 'Trzy stany.',
+      rows: [{ name: 'w spoczynku', desc: 'dysk, kopia, archiwum', tag: 'szyfr na dysku', tone: 'net' }, { name: 'w tranzycie', desc: 'sieć, kolejka', tag: 'TLS', tone: 'net' }, { name: 'w użyciu', desc: 'pamięć podczas liczenia', tag: 'enklawa', tone: 'host' }],
+      note: 'Trzeci chroni się najtrudniej.' }] },
+    { plik: 'limit', pytania: [87], svg: ['warstwy', {
+      title: '50 milionów wierszy, jeden klucz',
+      alt: 'AES-GCM, losowy nonce.',
+      rows: [{ name: 'jest', desc: '50 000 000', tag: 'ok. 1%', tone: 'ok' }, { name: 'limit', desc: '2³² = 4 294 967 296', tag: '100%', tone: 'host' }],
+      note: 'Osobne klucze robi się dla usuwania, nie dla limitu.' }] },
+    { plik: 'test', pytania: [75, 99], svg: ['warstwy', {
+      title: 'Co ma się nie udać?',
+      alt: 'Test serwera.',
+      rows: [{ name: 'sslmode=verify-full', desc: 'TLSv1.3', tag: 'połączono', tone: 'ok' }, { name: 'sslmode=disable', desc: 'hostssl tego nie wpuści', tag: 'odmowa', tone: 'ok' }, { name: 'sslmode=disable', desc: 'a jednak działa', tag: 'błąd serwera', tone: 'no' }],
+      note: 'Udane połączenie z TLS nie dowodzi, że jest wymagany.' }] },
+  ],
 };
