@@ -551,4 +551,91 @@ module.exports = {
       rows: [{ name: 'pierwszy wpis', desc: 'wpisał go klient', tag: 'może kłamać', tone: 'no' }, { name: 'ostatni wpis', desc: 'dopisało Twoje proxy', tag: 'pewny', tone: 'ok' }, { name: 'getRemoteAddress', desc: 'samo proxy', tag: 'to nie klient', tone: 'host' }],
       note: 'Dla jednego proxy: maxTrustedIndex(1).' }] },
   ],
+  '07': [
+    { plik: 'czas', pytania: [1, 4, 62, 64, 66, 81, 85], svg: ['warstwy', {
+      title: 'Co mówi czas odpowiedzi?',
+      alt: 'Pomiar z laboratorium.',
+      rows: [{ name: '0,005 s', desc: 'ktoś odmówił', tag: 'zamknięty port', tone: 'no' }, { name: '1,00 s', desc: 'ktoś przerwał', tag: 'timeout proxy', tone: 'host' }, { name: 'około 3 s', desc: 'ktoś szukał nazwy', tag: 'DNS', tone: 'net' }, { name: '4 do 5 s', desc: 'ktoś szukał drogi', tag: 'zła trasa', tone: 'no' }],
+      note: 'Równy czas zdradza zegar, a nie pracę.' }] },
+    { plik: 'nazwa', pytania: [2, 3, 63, 82], svg: ['warstwy', {
+      title: 'Kogo zapytać o nazwę?',
+      alt: 'shop-api.',
+      rows: [{ name: 'nslookup z laptopa', desc: 'inny DNS', tag: 'myli', tone: 'no' }, { name: 'nslookup z proxy', desc: 'ten sam DNS', tag: 'NXDOMAIN', tone: 'ok' }],
+      note: 'Pytaj stamtąd, skąd wychodzi żądanie.' }] },
+    { plik: 'port', pytania: [5, 6, 65, 83, 84, 99], svg: ['warstwy', {
+      title: 'Dwa numery, które się nie spotkały',
+      alt: '502 w kilka milisekund.',
+      rows: [{ name: 'proxy puka', desc: '8080', tag: 'odmowa', tone: 'no' }, { name: 'aplikacja słucha', desc: '8081', tag: 'cisza w logu', tone: 'host' }, { name: 'jedna zmienna', desc: '8080 i 8080', tag: '200', tone: 'ok' }],
+      note: 'W Kubernetes to targetPort i port aplikacji.' }] },
+    { plik: 'ucina', pytania: [7, 8, 9, 10, 11, 12, 67, 86], svg: ['przeplyw', {
+      title: 'Czemu log aplikacji jest pusty?',
+      alt: 'Limit w proxy 1 s.',
+      steps: [{ code: '0 s', lines: ['żądanie', 'trafia do aplikacji'], tone: 'net' }, { code: '1 s', lines: ['proxy ucina', '504'], tone: 'no' }, { code: 'do 4 s', lines: ['aplikacja dalej', 'szuka bazy'], tone: 'host' }, { code: 'ponad 4 s', lines: ['dopiero teraz', 'pisze błąd'], tone: 'no' }],
+      note: 'Podnieś limit, a zobaczysz prawdziwy błąd.' }] },
+    { plik: 'trasa', pytania: [13, 14, 15, 43, 44, 45, 68, 69, 70, 87, 88], svg: ['warstwy', {
+      title: 'Która trasa wygra?',
+      alt: 'Droga do 10.117.3.10.',
+      rows: [{ name: '10.117.3.10/32', desc: 'przez bramę, której nie ma', tag: 'wygrywa', tone: 'no' }, { name: '10.117.3.0/24', desc: 'wprost', tag: 'przegrywa', tone: 'host' }, { name: 'po usunięciu /32', desc: 'zostaje /24', tag: 'baza działa', tone: 'ok' }],
+      note: 'Wygrywa dłuższy prefiks, nie nowszy wpis.' }] },
+    { plik: 'cert', pytania: [16, 17, 18, 46, 47, 48, 71, 72], svg: ['warstwy', {
+      title: 'Dlaczego baza nie przeszła?',
+      alt: 'Aplikacja łączy się z db.',
+      rows: [{ name: 'SAN: db-legacy.lab', desc: 'inna nazwa', tag: 'kod 62', tone: 'no' }, { name: 'SAN: db', desc: 'ta sama nazwa', tag: 'kod 0', tone: 'ok' }, { name: 'SAN: obie', desc: 'na czas zmiany nazwy', tag: 'kod 0', tone: 'ok' }],
+      note: 'Ważna data i dobre CA nie wystarczą.' }] },
+    { plik: 'sslmode', pytania: [19, 20, 21, 73, 89, 90], svg: ['warstwy', {
+      title: 'Co sprawdza sslmode?',
+      alt: 'pgjdbc.',
+      rows: [{ name: 'require', desc: 'szyfruje', tag: 'nie wie z kim', tone: 'no' }, { name: 'verify-ca', desc: 'i podpis CA', tag: 'nie zna nazwy', tone: 'host' }, { name: 'verify-full', desc: 'i nazwę', tag: 'wszystko', tone: 'ok' }],
+      note: 'Popraw certyfikat, a nie sprawdzanie.' }] },
+    { plik: 'pula', pytania: [22, 23, 24, 49, 50, 51, 74, 75, 92, 98], svg: ['warstwy', {
+      title: 'Lista czeka za raportami',
+      alt: 'Pula 2 połączeń, 4 raporty naraz.',
+      rows: [{ name: 'raport 1 i 2', desc: 'trzymają po 1,5 s', tag: '2 zajęte', tone: 'host' }, { name: 'raport 3 i 4', desc: 'stoją w kolejce', tag: 'czekają', tone: 'net' }, { name: 'lista zamówień', desc: 'czeka 1 s', tag: '500', tone: 'no' }],
+      note: 'Raportom daj osobny limit.' }] },
+    { plik: 'zmienna', pytania: [25, 26, 27, 76, 93, 94], svg: ['warstwy', {
+      title: 'Jak Spring czyta nazwę zmiennej?',
+      alt: 'Końcówka po HIKARI_.',
+      rows: [{ name: 'MAXIMUM_POOL_SIZE', desc: 'maximum.pool.size', tag: 'pominięta', tone: 'no' }, { name: 'MAXIMUMPOOLSIZE', desc: 'maximumpoolsize', tag: 'działa', tone: 'ok' }],
+      note: 'Podkreślnik zamienia się w kropkę.' }] },
+    { plik: 'start', pytania: [28, 29, 30, 77], svg: ['przeplyw', {
+      title: 'Zła nazwa budzi bazę przy starcie',
+      alt: 'CONNECTION_TIMEOUT.',
+      steps: [{ code: 'Spring', lines: ['czyta jako', 'connection.timeout'], tone: 'host' }, { code: 'szuka', lines: ['właściwości', 'connection'], tone: 'net' }, { code: 'woła', lines: ['getConnection()', 'przy starcie'], tone: 'no' }, { code: 'baza leży', lines: ['aplikacja', 'nie wstaje'], tone: 'no' }],
+      note: 'Dobrze: CONNECTIONTIMEOUT.' }] },
+    { plik: 'sondy', pytania: [31, 32, 33, 78, 79, 97], svg: ['warstwy', {
+      title: 'Kto zauważy awarię?',
+      alt: '502 dla wszystkich.',
+      rows: [{ name: 'liveness', desc: 'proces żyje', tag: 'zielona', tone: 'host' }, { name: 'test na :8080', desc: 'omija proxy', tag: 'może być zielony', tone: 'host' }, { name: 'test drogą klienta', desc: 'DNS, TLS, proxy, baza', tag: 'czerwony', tone: 'ok' }],
+      note: 'Liveness mówi prawdę, tylko o czym innym.' }] },
+    { plik: 'naraz', pytania: [34, 35, 36, 55, 56, 57, 95], svg: ['warstwy', {
+      title: 'Co właściwie pomogło?',
+      alt: 'Dwa sposoby naprawiania.',
+      rows: [{ name: 'pięć zmian naraz', desc: 'działa, nie wiadomo czemu', tag: 'wróci', tone: 'no' }, { name: 'jedna zmiana, pomiar', desc: 'wiadomo, co pomogło', tag: 'zapisane', tone: 'ok' }],
+      note: 'Notuj godzinę, zmianę i wynik.' }] },
+    { plik: 'limity', pytania: [37, 38, 39], svg: ['warstwy', {
+      title: 'Limit 300 s w każdej warstwie',
+      alt: 'Baza nie odpowiada.',
+      rows: [{ name: '300 s wszędzie', desc: 'wątki stoją', tag: 'wszystko wisi', tone: 'no' }, { name: 'coraz krócej w głąb', desc: 'błąd z właściwej warstwy', tag: 'wiadomo kto', tone: 'ok' }],
+      note: 'Długi limit nie naprawia, tylko ukrywa.' }] },
+    { plik: 'wglab', pytania: [40, 41, 42, 61], svg: ['przeplyw', {
+      title: 'Idź tą drogą co żądanie',
+      alt: 'Sześć usterek po kolei.',
+      steps: [{ code: 'proxy', lines: ['nazwa', 'port, timeout'], tone: 'net' }, { code: 'system', lines: ['trasa', 'do bazy'], tone: 'net' }, { code: 'TLS', lines: ['nazwa', 'w certyfikacie'], tone: 'net' }, { code: 'pula', lines: ['dopiero', 'pod obciążeniem'], tone: 'net' }],
+      note: 'Zmiana objawu to postęp, nie koniec.' }] },
+    { plik: 'smoke', pytania: [52, 53, 54, 80], svg: ['warstwy', {
+      title: 'Zielony test, a klient ma 502',
+      alt: 'Pod jaki adres puka test?',
+      rows: [{ name: 'localhost:8080', desc: 'tylko aplikacja', tag: '200', tone: 'no' }, { name: 'https://sklep', desc: 'DNS, TLS, proxy', tag: '502', tone: 'ok' }],
+      note: 'Drugi test mówi prawdę o kliencie.' }] },
+    { plik: 'proces', pytania: [58, 59, 60, 96], svg: ['warstwy', {
+      title: 'Gdzie zatrzymać złą zmianę?',
+      alt: 'Porządki w konfiguracji.',
+      rows: [{ name: 'przegląd', desc: 'druga osoba', tag: 'zła nazwa', tone: 'ok' }, { name: 'automat', desc: 'porty i klucze', tag: 'zły port', tone: 'ok' }, { name: 'wdrożenie po kawałku', desc: 'mała część ruchu', tag: 'mało szkód', tone: 'host' }, { name: 'nikt nie patrzy', desc: 'wszyscy klienci', tag: 'awaria', tone: 'no' }],
+      note: 'Szukaj luki w procesie, nie winnego.' }] },
+    { plik: 'rachunek', pytania: [91], svg: ['warstwy', {
+      title: 'Ile połączeń naprawdę potrzeba?',
+      alt: 'Liczba na sekundę × czas trwania.',
+      rows: [{ name: 'lista', desc: '20 × 0,01 s', tag: '0,2', tone: 'ok' }, { name: 'raporty', desc: '4 naraz', tag: '4', tone: 'host' }, { name: 'z zapasem', desc: 'na skoki ruchu', tag: '10', tone: 'net' }],
+      note: '20 żądań na sekundę to nie 20 połączeń.' }] },
+  ],
 };

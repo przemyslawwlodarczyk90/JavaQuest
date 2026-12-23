@@ -158,6 +158,11 @@ def main():
 
         def step(name, probe, evidence, fix):
             r = e2e()
+            # błąd trasy przychodzi po 4–5 s, a proxy czeka 5 s: czasem wygrywa proxy i widać 504 zamiast 500
+            for _ in range(3):
+                if name != "route" or r.get("orders", "").startswith("500"):
+                    break
+                r = e2e()
             ev = evidence()
             steps.append(dict(fault=name, before=r, evidence=ev))
             note(f"objaw ({name})", f"{r}")
