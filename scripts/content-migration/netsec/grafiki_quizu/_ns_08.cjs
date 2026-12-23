@@ -106,4 +106,91 @@ module.exports = {
       rows: [{ name: '6379, 8080, 21, 23', desc: 'jawne i widoczne z sieci', tag: '4', tone: 'no' }, { name: '5005', desc: 'port debugera', tag: '1', tone: 'no' }, { name: '9090', desc: 'skrypt go nie zna', tag: 'sprawdź sam', tone: 'host' }],
       note: 'Brak flagi nie znaczy, że jest dobrze.' }] },
   ],
+  '02': [
+    { plik: 'podsluch', pytania: [1, 2, 3, 61, 78, 81, 82], svg: ['warstwy', {
+      title: 'Co widać w podsłuchu?',
+      alt: 'To samo polecenie, wynik z laboratorium.',
+      rows: [{ name: 'Telnet', desc: 'login, hasło hunter2, polecenie', tag: '72 B', tone: 'no' }, { name: 'SSH, początek', desc: 'baner SSH-2.0-OpenSSH_9.7', tag: 'jawny', tone: 'host' }, { name: 'SSH, reszta', desc: 'klucze, logowanie, polecenie', tag: 'szyfr, 7502 B', tone: 'ok' }],
+      note: 'Większy ruch to cena ustalenia kluczy.' }] },
+    { plik: 'zmiana', pytania: [4, 5, 6, 72, 73, 79, 85, 86], svg: ['przeplyw', {
+      title: 'Klucz serwera się zmienił',
+      alt: 'Reinstalacja albo ktoś pośrodku.',
+      steps: [{ code: 'stop', lines: ['nie łącz', 'się dalej'], tone: 'no' }, { code: 'zapytaj', lines: ['inną drogą', 'o nowy odcisk'], tone: 'net' }, { code: 'porównaj', lines: ['z tym', 'na ekranie'], tone: 'net' }, { code: 'dopiero teraz', lines: ['ssh-keygen -R', 'i połącz'], tone: 'ok' }],
+      note: 'Fałszywy serwer sam poda fałszywy odcisk.' }] },
+    { plik: 'strict', pytania: [7, 8, 9, 25, 26, 27, 91, 95], svg: ['warstwy', {
+      title: 'Co zrobi klient z kluczem serwera?',
+      alt: 'StrictHostKeyChecking',
+      rows: [{ name: 'no', desc: 'nieznany: tak, zmieniony: tak', tag: 'każdy wejdzie', tone: 'no' }, { name: 'accept-new', desc: 'nieznany: tak, zmieniony: nie', tag: 'pół ochrony', tone: 'host' }, { name: 'yes', desc: 'nieznany: nie, zmieniony: nie', tag: 'pewnie', tone: 'ok' }],
+      note: 'AcceptAll w kodzie Javy działa jak „no”.' }] },
+    { plik: 'hasla', pytania: [10, 11, 12, 75, 93, 94], svg: ['warstwy', {
+      title: 'Co zatrzyma zgadywanie haseł?',
+      alt: '4200 prób w godzinę.',
+      rows: [{ name: 'port 2222', desc: 'mniej szumu w logach', tag: 'nie', tone: 'no' }, { name: 'krótszy czas', desc: 'próby idą wolniej', tag: 'nie', tone: 'no' }, { name: 'hasła wyłączone', desc: 'nie ma czego zgadywać', tag: 'tak', tone: 'ok' }, { name: 'bastion lub VPN', desc: 'portu nie widać z Internetu', tag: 'tak', tone: 'ok' }],
+      note: 'Najpierw sprawdź, że Twój klucz działa.' }] },
+    { plik: 'odejscie', pytania: [13, 14, 15, 43, 44, 45], svg: ['warstwy', {
+      title: 'Ktoś odchodzi z firmy',
+      alt: 'Kiedy traci dostęp przez SSH?',
+      rows: [{ name: 'klucz na serwerze', desc: 'gdy ktoś go usunie', tag: 'może nigdy', tone: 'no' }, { name: 'certyfikat na 8 h', desc: 'sam wygaśnie', tag: 'tego dnia', tone: 'ok' }, { name: 'certyfikat na tydzień', desc: 'sam wygaśnie', tag: 'po tygodniu', tone: 'ok' }],
+      note: 'Blokada konta w firmie nie usuwa klucza.' }] },
+    { plik: 'agent', pytania: [16, 17, 18, 66, 67, 90], svg: ['warstwy', {
+      title: 'Gdzie jest Twój klucz?',
+      alt: 'Przesiadka przez bastion.',
+      rows: [{ name: 'klucz na bastionie', desc: 'admin bastionu ma klucz', tag: 'źle', tone: 'no' }, { name: 'ForwardAgent', desc: 'admin może go używać', tag: 'ryzyko', tone: 'host' }, { name: 'ProxyJump', desc: 'zostaje u Ciebie', tag: 'dobrze', tone: 'ok' }],
+      note: 'Bastion przy ProxyJump widzi tylko szyfr.' }] },
+    { plik: 'tunele', pytania: [19, 20, 21, 22, 23, 24, 68, 69, 89], svg: ['warstwy', {
+      title: 'Trzy rodzaje tuneli',
+      alt: 'Gdzie otwiera się port i dokąd prowadzi?',
+      rows: [{ name: '-L 15432:…:5432', desc: 'u Ciebie → baza za serwerem', tag: 'jeden cel', tone: 'ok' }, { name: '-R', desc: 'na serwerze → do Ciebie', tag: 'jeden cel', tone: 'host' }, { name: '-D 1080', desc: 'u Ciebie → dowolny adres', tag: 'omija zaporę', tone: 'no' }],
+      note: 'Tunel jest do pracy, nie do produkcji.' }] },
+    { plik: 'wyciek', pytania: [28, 29, 30], svg: ['przeplyw', {
+      title: 'Klucz trafił do repozytorium',
+      alt: 'Skasowanie pliku nie wystarczy.',
+      steps: [{ code: 'historia git', lines: ['klucz', 'zostaje'], tone: 'no' }, { code: 'szukaj', lines: ['które serwery', 'go znają?'], tone: 'net' }, { code: 'serwery', lines: ['usuń', 'z authorized_keys'], tone: 'ok' }, { code: 'logi', lines: ['czy ktoś', 'już wszedł?'], tone: 'host' }],
+      note: 'Klucz przestaje działać dopiero na serwerze.' }] },
+    { plik: 'root', pytania: [31, 32, 33, 49, 50, 51], svg: ['warstwy', {
+      title: 'Kto usunął plik?',
+      alt: 'Co zostaje w logu?',
+      rows: [{ name: 'logowanie jako root', desc: '„root wszedł”', tag: 'nie wiadomo', tone: 'no' }, { name: 'własne konto i sudo', desc: 'nazwisko i polecenie', tag: 'wiadomo', tone: 'ok' }, { name: 'bastion z nagraniem', desc: 'cały przebieg sesji', tag: 'widać', tone: 'ok' }],
+      note: 'Log trzymaj poza serwerem.' }] },
+    { plik: 'regresshion', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Czy OpenSSH 9.2 jest dziurawy?',
+      alt: 'Luka: od 8.5p1 do 9.7p1.',
+      rows: [{ name: 'numer 9.2', desc: 'mieści się w zakresie', tag: 'może', tone: 'host' }, { name: 'pakiet bez łatki', desc: 'sprawdź w biuletynie', tag: 'tak', tone: 'no' }, { name: 'pakiet z łatką', desc: 'numer 9.2 ten sam', tag: 'nie', tone: 'ok' }],
+      note: 'Po aktualizacji uruchom sshd ponownie.' }] },
+    { plik: 'algorytmy', pytania: [37, 38, 39, 74, 76, 77, 83, 84], svg: ['warstwy', {
+      title: 'Co wynegocjował klient?',
+      alt: 'Wynik ssh -vv z laboratorium.',
+      rows: [{ name: 'wymiana kluczy', desc: 'sntrup761x25519-sha512', tag: 'hybryda', tone: 'ok' }, { name: 'klucz hosta', desc: 'ssh-ed25519', tag: 'kto to', tone: 'ok' }, { name: 'szyfr', desc: 'chacha20-poly1305', tag: 'treść', tone: 'ok' }, { name: 'MAC <implicit>', desc: 'jest wbudowany w szyfr', tag: 'nic nie brakuje', tone: 'net' }],
+      note: 'Nie wpisuj listy szyfrów na stałe.' }] },
+    { plik: 'hostca', pytania: [40, 41, 42, 92], svg: ['warstwy', {
+      title: 'Nowa maszyna co godzinę',
+      alt: 'Co zobaczy klient?',
+      rows: [{ name: 'losowy klucz', desc: 'ostrzeżenie za każdym razem', tag: 'męczy', tone: 'no' }, { name: 'jeden klucz w obrazie', desc: 'wspólny dla wszystkich', tag: 'groźne', tone: 'no' }, { name: 'certyfikat hosta', desc: 'klient zna tylko CA', tag: 'cisza', tone: 'ok' }],
+      note: 'Jeden wpis @cert-authority wystarczy.' }] },
+    { plik: 'cert', pytania: [46, 47, 48, 70, 71, 87, 88], svg: ['warstwy', {
+      title: 'Co jest w certyfikacie SSH?',
+      alt: 'ssh-keygen -s user_ca …',
+      rows: [{ name: '-I kontraktor-jan', desc: 'kto to, do logów', tag: 'opis', tone: 'net' }, { name: '-n deploy', desc: 'na jakie konto', tag: 'prawo', tone: 'ok' }, { name: '-V +7d', desc: 'do kiedy', tag: 'ważność', tone: 'ok' }, { name: '-s user_ca', desc: 'kto podpisał', tag: 'zaufanie', tone: 'host' }],
+      note: 'Principal root nie powinien być podpisany.' }] },
+    { plik: 'ftps', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: '„Bezpieczne FTP”, czyli co?',
+      alt: 'Zapytaj o port.',
+      rows: [{ name: 'SFTP', desc: 'część SSH', tag: '22', tone: 'ok' }, { name: 'FTPS explicit', desc: 'FTP, potem TLS', tag: '21', tone: 'net' }, { name: 'FTPS implicit', desc: 'TLS od początku', tag: '990', tone: 'net' }],
+      note: 'Klient jednego nie połączy się z drugim.' }] },
+    { plik: 'ansible', pytania: [55, 56, 57, 97, 98], svg: ['warstwy', {
+      title: '200 serwerów, 30 zadań',
+      alt: 'Ile razy trzeba się logować?',
+      rows: [{ name: 'bez ControlMaster', desc: '200 × 30', tag: '6000', tone: 'no' }, { name: 'z ControlPersist', desc: '200 × 1', tag: '200', tone: 'ok' }],
+      note: '30 razy mniej powitań.' }] },
+    { plik: 'tofu', pytania: [58, 59, 60, 64, 65, 96, 99, 100], svg: ['przeplyw', {
+      title: 'Pierwsze połączenie',
+      alt: 'Klient jeszcze nie zna serwera.',
+      steps: [{ code: 'pytanie', lines: ['Are you', 'sure?'], tone: 'net' }, { code: '„yes” od razu', lines: ['zapisze', 'cokolwiek'], tone: 'no' }, { code: 'porównaj', lines: ['ze stroną', 'lub partnerem'], tone: 'ok' }, { code: 'potem', lines: ['klucz musi się', 'zgadzać'], tone: 'ok' }],
+      note: 'known_hosts jest u Ciebie, authorized_keys na serwerze.' }] },
+    { plik: 'warstwy3', pytania: [62, 63, 80], svg: ['przeplyw', {
+      title: 'Trzy warstwy SSH',
+      alt: 'Kolejność chroni hasło.',
+      steps: [{ code: 'połączenie', lines: ['port 22,', 'ustalenie szyfru'], tone: 'net' }, { code: 'serwer', lines: ['pokazuje', 'klucz hosta'], tone: 'net' }, { code: 'Ty', lines: ['hasło, klucz', 'lub certyfikat'], tone: 'ok' }, { code: 'kanały', lines: ['powłoka, SFTP,', 'tunel'], tone: 'ok' }],
+      note: 'Logujesz się już w szyfrze.' }] },
+  ],
 };
