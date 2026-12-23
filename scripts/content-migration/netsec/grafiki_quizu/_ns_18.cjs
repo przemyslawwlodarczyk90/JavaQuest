@@ -427,4 +427,111 @@ module.exports = {
       rows: [{ name: 'Add-Type', desc: 'własny kod C#', tag: 'zablokowane', tone: 'ok' }, { name: 'New-Object', desc: 'Net.WebClient, COM', tag: 'zablokowane', tone: 'ok' }, { name: 'metody .NET', desc: 'FromBase64String', tag: 'zablokowane', tone: 'ok' }, { name: 'cmdlety', desc: 'Get-Date, Invoke-WebRequest', tag: 'działają', tone: 'host' }],
       note: 'Dlatego potrzebny jest WDAC: narzuca tryb i pilnuje programów.' }] },
   ],
+  '05': [
+    { plik: 'helpdesk', pytania: [1, 2, 3, 75], svg: ['przeplyw', {
+      title: 'Trzy kroki do administratora domeny',
+      alt: 'Lab: k.wojcik.',
+      steps: [{ code: 'k.wojcik', lines: ['członek', 'Helpdesk'], tone: 'net' }, { code: 'Helpdesk', lines: ['zmienia hasło', '(4724)'], tone: 'no' }, { code: 'adm.kowalski', lines: ['logowanie', 'nowym hasłem'], tone: 'no' }, { code: 'Domain Admins', lines: ['cała', 'domena'], tone: 'no' }],
+      note: 'Wystarczy zabrać Helpdeskowi prawo na OU Tier0.' }] },
+    { plik: 'addmember', pytania: [4, 5, 6, 55, 56, 57], svg: ['warstwy', {
+      title: 'Kto rządzi grupą?',
+      alt: 'Grupa IT-Admins.',
+      rows: [{ name: 'lista członków', desc: 'kto jest teraz', tag: 'za mało', tone: 'host' }, { name: 'uprawnienia grupy', desc: 'kto może dopisać siebie', tag: 'tu szukaj', tone: 'ok' }],
+      note: 'Porównuj dzisiejszy skan z wczorajszym, bo to wraca.' }] },
+    { plik: 'dcsync', pytania: [7, 8, 9, 65, 87, 88, 99], svg: ['przeplyw', {
+      title: 'Od WriteDacl do wszystkich haseł',
+      alt: 'e.lewandowska.',
+      steps: [{ code: 'WriteDacl', lines: ['wolno zmieniać', 'uprawnienia'], tone: 'no' }, { code: '5136', lines: ['daje sobie', 'prawo kopii'], tone: 'no' }, { code: '4662', lines: ['prosi jak', 'kontroler'], tone: 'no' }, { code: 'krbtgt', lines: ['zmień', 'dwa razy'], tone: 'ok' }],
+      note: '5136 to ostatnia chwila, żeby zdążyć.' }] },
+    { plik: 'gpo', pytania: [10, 11, 12, 78, 90], svg: ['przeplyw', {
+      title: 'Kto zmienia zasady, ten uruchamia kod',
+      alt: 'GPO Tier0-Bazowa.',
+      steps: [{ code: 'IT-Admins', lines: ['edytuje', 'GPO'], tone: 'no' }, { code: 'SYSVOL', lines: ['nowy', 'skrypt'], tone: 'no' }, { code: 'adm.kowalski', lines: ['loguje', 'się'], tone: 'host' }, { code: 'skrypt', lines: ['działa', 'jako admin'], tone: 'no' }],
+      note: 'GPO dla administratorów zmieniają tylko administratorzy.' }] },
+    { plik: 'roast', pytania: [13, 14, 15, 16, 17, 18, 52, 53, 54, 68, 83, 84], svg: ['warstwy', {
+      title: 'Czyje hasło można zgadywać w domu?',
+      alt: 'Dwie flagi.',
+      rows: [{ name: 'SPN na koncie', desc: 'wystarczy dowolne konto w domenie', tag: 'svc-sql, svc-web', tone: 'no' }, { name: 'bez preauth', desc: 'wystarczy znać nazwę', tag: 'z.praktykant', tone: 'no' }, { name: 'gMSA', desc: 'długie, losowe hasło', tag: 'nikt nie zgadnie', tone: 'ok' }],
+      note: 'Od praw konta zależy, ile da zgadnięte hasło.' }] },
+    { plik: 'deleg', pytania: [19, 20, 21, 69, 98], svg: ['przeplyw', {
+      title: 'Bilety, które zostają na serwerze',
+      alt: 'SRV-APP01, delegacja nieograniczona.',
+      steps: [{ code: 'namowa', lines: ['przez Print', 'Spooler'], tone: 'no' }, { code: 'DC01$', lines: ['łączy się', 'z serwerem'], tone: 'host' }, { code: 'SRV-APP01', lines: ['bilet DC', 'zostaje'], tone: 'no' }, { code: 'napastnik', lines: ['bierze', 'bilet DC'], tone: 'no' }],
+      note: 'Delegacja do jednej usługi nie zostawia takich biletów.' }] },
+    { plik: 'rbcd', pytania: [22, 23, 24, 72, 95, 96], svg: ['przeplyw', {
+      title: 'Po co komu własny komputer w domenie?',
+      alt: 'Limit 10.',
+      steps: [{ code: 'konto', lines: ['nowy komputer,', 'znane hasło'], tone: 'no' }, { code: 'atrybut', lines: ['wpis na', 'serwerze X'], tone: 'no' }, { code: 'bilet', lines: ['jako', 'administrator'], tone: 'no' }, { code: 'limit 0', lines: ['pierwszy krok', 'niemożliwy'], tone: 'ok' }],
+      note: 'Atrybut: msDS-AllowedToActOnBehalfOfOtherIdentity.' }] },
+    { plik: 'kopia', pytania: [25, 26, 27, 62, 77], svg: ['warstwy', {
+      title: 'Co jest w kopii kontrolera?',
+      alt: 'NTDS.dit.',
+      rows: [{ name: 'kopia serwera plików', desc: 'dokumenty', tag: 'część firmy', tone: 'host' }, { name: 'kopia kontrolera', desc: 'hasła wszystkich kont', tag: 'cała firma', tone: 'no' }],
+      note: 'Konto, które robi tę kopię, chroń jak administratora.' }] },
+    { plik: 'sdprop', pytania: [28, 29, 30, 73, 74, 91, 92], svg: ['przeplyw', {
+      title: 'Wzór, który sam się powiela',
+      alt: 'AdminSDHolder.',
+      steps: [{ code: 'wzór', lines: ['dopisany', 'napastnik'], tone: 'no' }, { code: 'co 60 min', lines: ['kopia na', 'konta'], tone: 'host' }, { code: 'usuwasz', lines: ['z jednego', 'konta'], tone: 'net' }, { code: 'za godzinę', lines: ['wpis', 'wraca'], tone: 'no' }],
+      note: 'Popraw wzór, a nie konta. Samba tego nie robi.' }] },
+    { plik: 'rozpoznanie', pytania: [31, 32, 33, 80], svg: ['warstwy', {
+      title: 'Kto może przeczytać katalog?',
+      alt: 'Tysiące pytań w minutę.',
+      rows: [{ name: 'zwykłe konto', desc: 'konta, grupy, uprawnienia', tag: 'wystarczy', tone: 'no' }, { name: 'stacja z tym ruchem', desc: 'spisuje całą domenę', tag: 'odetnij', tone: 'no' }, { name: 'Ty', desc: 'te same pytania', tag: 'uprzedź go', tone: 'ok' }],
+      note: 'Domyślne dzienniki DC tych pytań nie pokażą.' }] },
+    { plik: 'grupy', pytania: [34, 35, 36, 86], svg: ['przeplyw', {
+      title: 'Kto naprawdę jest administratorem?',
+      alt: 'Członkowie członków.',
+      steps: [{ code: 'Administrators', lines: ['widać', 'SQL-Admins'], tone: 'net' }, { code: 'SQL-Admins', lines: ['w środku', 'svc-sql'], tone: 'host' }, { code: 'svc-sql', lines: ['ma SPN,', 'zgadywalne'], tone: 'no' }, { code: 'wynik', lines: ['administrator', 'z biletu'], tone: 'no' }],
+      note: 'Zwykła lista pokazuje tylko pierwszy poziom.' }] },
+    { plik: 'gpp', pytania: [37, 38, 39, 79], svg: ['warstwy', {
+      title: 'Szyfr z kluczem dla każdego',
+      alt: 'Groups.xml w SYSVOL.',
+      rows: [{ name: 'cpassword', desc: 'hasło zaszyfrowane', tag: 'wygląda dobrze', tone: 'host' }, { name: 'klucz', desc: 'opublikował go Microsoft', tag: 'ma go każdy', tone: 'no' }, { name: 'SYSVOL', desc: 'czyta każdy w domenie', tag: 'ma go każdy', tone: 'no' }],
+      note: 'Łatka z 2014 nie skasowała starych plików.' }] },
+    { plik: 'stare', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Konto bez człowieka',
+      alt: 'b.stary.',
+      rows: [{ name: 'kadry', desc: 'odejście dwa lata temu', tag: 'nie pracuje', tone: 'net' }, { name: 'katalog', desc: 'konto aktywne', tag: 'działa', tone: 'no' }, { name: 'VPN', desc: 'ktoś się loguje', tag: 'kto to?', tone: 'no' }],
+      note: 'Konta ma wyłączać proces, a nie czyjaś pamięć.' }] },
+    { plik: 'las', pytania: [43, 44, 45, 58, 59, 60, 61], svg: ['warstwy', {
+      title: 'Co naprawdę oddziela?',
+      alt: 'Granica w AD.',
+      rows: [{ name: 'OU', desc: 'porządek i zasady', tag: 'nie oddziela', tone: 'no' }, { name: 'domena', desc: 'zarządzanie', tag: 'nie oddziela', tone: 'no' }, { name: 'las', desc: 'osobny schemat i administratorzy', tag: 'oddziela', tone: 'ok' }, { name: 'zaufanie bez filtra', desc: 'obcy SID w bilecie', tag: 'otwarte drzwi', tone: 'no' }],
+      note: 'Policz lasy, a nie domeny.' }] },
+    { plik: 'sacl', pytania: [46, 47, 48, 66, 67], svg: ['warstwy', {
+      title: 'Dwie zgody na jedno zdarzenie',
+      alt: '5136.',
+      rows: [{ name: 'zasady i SACL', desc: 'oba włączone', tag: '5136', tone: 'ok' }, { name: 'same zasady', desc: 'obiekt bez SACL', tag: 'cisza', tone: 'no' }, { name: 'sam SACL', desc: 'zasady wyłączone', tag: 'cisza', tone: 'no' }],
+      note: 'SACL na domenie, AdminSDHolder i OU Tier 0.' }] },
+    { plik: 'java', pytania: [49, 50, 51, 97], svg: ['warstwy', {
+      title: 'Czym aplikacja łączy się z AD?',
+      alt: 'application.properties.',
+      rows: [{ name: 'adm.kowalski', desc: 'dziura w aplikacji', tag: 'cała domena', tone: 'no' }, { name: 'konto do czytania', desc: 'dziura w aplikacji', tag: 'lista osób', tone: 'ok' }, { name: 'konto do resetu', desc: 'tylko OU pracowników', tag: 'jeden dział', tone: 'ok' }],
+      note: 'Stare hasło zmień, bo leżało w pliku.' }] },
+    { plik: 'dlawienie', pytania: [70, 71, 81, 82], svg: ['warstwy', {
+      title: 'Którą krawędź przeciąć najpierw?',
+      alt: '9 ścieżek w labie.',
+      rows: [{ name: 'IT-Admins', desc: 'GenericAll na Server-Admins', tag: '6 ścieżek', tone: 'ok' }, { name: 'Helpdesk', desc: 'zmiana hasła adm.kowalski', tag: '2 ścieżki', tone: 'host' }, { name: 'GPO-Editors', desc: 'WriteDacl na domenie', tag: '1, najkrótsza', tone: 'no' }],
+      note: 'Po ośmiu zmianach nie została żadna.' }] },
+    { plik: 'wartwy', pytania: [93, 94, 85], svg: ['warstwy', {
+      title: 'Która strzałka jest zła?',
+      alt: 'Po naprawie zostało 14.',
+      rows: [{ name: 'góra → dół', desc: 'administrator zmienia stację', tag: 'zwykła praca', tone: 'ok' }, { name: 'ta sama warstwa', desc: 'helpdesk i zwykłe konta', tag: 'zwykła praca', tone: 'ok' }, { name: 'dół → góra', desc: 'helpdesk i administrator', tag: 'błąd', tone: 'no' }],
+      note: 'Zero strzałek znaczyłoby, że nikt nic nie może.' }] },
+    { plik: 'lsdou', pytania: [64, 89], svg: ['przeplyw', {
+      title: 'Kto mówi ostatni?',
+      alt: 'Kolejność GPO.',
+      steps: [{ code: 'L', lines: ['lokalne', 'na stacji'], tone: 'net' }, { code: 'S', lines: ['lokacja', 'site'], tone: 'net' }, { code: 'D', lines: ['domena', 'cała'], tone: 'net' }, { code: 'OU', lines: ['najbliższa,', 'wygrywa'], tone: 'ok' }],
+      note: 'Wyjątek: Enforced na wyższym poziomie.' }] },
+    { plik: 'nrgrup', pytania: [76, 100], svg: ['warstwy', {
+      title: 'Dodanie do grupy: który numer?',
+      alt: 'Zależy od rodzaju grupy.',
+      rows: [{ name: '4728', desc: 'globalna, Domain Admins', tag: 'cała domena', tone: 'no' }, { name: '4732', desc: 'lokalna, Administrators', tag: 'kontrolery', tone: 'no' }, { name: '4756', desc: 'uniwersalna, Enterprise Admins', tag: 'cały las', tone: 'no' }],
+      note: 'W regule wpisz wszystkie trzy.' }] },
+    { plik: 'pdc', pytania: [63], svg: ['warstwy', {
+      title: 'Po co jest PDC Emulator?',
+      alt: 'Jeden kontroler w domenie.',
+      rows: [{ name: 'czas', desc: 'od niego biorą inne DC', tag: 'Kerberos', tone: 'net' }, { name: 'nowe hasło', desc: 'wie o nim pierwszy', tag: 'logowanie', tone: 'net' }, { name: 'blokada konta', desc: 'liczy pomyłki', tag: 'bezpieczeństwo', tone: 'net' }],
+      note: 'Gdy padnie, najpierw rozjeżdżają się hasła i czas.' }] },
+  ],
 };
