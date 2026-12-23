@@ -897,4 +897,101 @@ module.exports = {
       rows: [{ name: 'hayabusa', desc: 'pliki EVTX z jednej maszyny', tag: 'po włamaniu', tone: 'net' }, { name: 'SIEM', desc: 'wszystkie maszyny, cały czas', tag: 'na co dzień', tone: 'ok' }, { name: 'testy w CI', desc: 'łapie atak i milczy przy pracy', tag: 'przed zmianą', tone: 'ok' }],
       note: 'Po każdej sprawie dopisz regułę i test.' }] },
   ],
+  '10': [
+    { plik: 'kerb', pytania: [1, 2, 3, 66, 68, 81, 82], svg: ['warstwy', {
+      title: 'Które bilety liczyć?',
+      alt: 'Zdarzenie 4769.',
+      rows: [{ name: 'SRV-01$, AES', desc: 'konto komputera', tag: 'pomiń', tone: 'ok' }, { name: 'jedna usługa, AES', desc: 'ktoś otwiera aplikację', tag: 'zwykłe', tone: 'ok' }, { name: '6 usług, RC4 0x17', desc: 'jeden adres, jedna minuta', tag: 'alarm', tone: 'no' }],
+      note: 'Licz różne usługi, a nie bilety.' }] },
+    { plik: 'ktory', pytania: [4, 5, 6, 7, 8, 9, 69, 83, 84], svg: ['warstwy', {
+      title: 'Dużo kont czy dużo prób?',
+      alt: 'Dwa ataki, dwa sposoby liczenia.',
+      rows: [{ name: 'spray', desc: '14 kont, po 1 próbie', tag: 'dcount kont', tone: 'no' }, { name: 'brute force', desc: '1 konto, 8 prób', tag: 'count prób', tone: 'no' }, { name: 'ktoś po urlopie', desc: '1 konto, 2 próby', tag: 'nic', tone: 'ok' }],
+      note: 'Jedna reguła nie złapie obu.' }] },
+    { plik: 'rdp', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Trzy logowania to nie zawsze to samo',
+      alt: 'RDP, adm.kowalski.',
+      rows: [{ name: '3 razy SRV-01', desc: 'różnych komputerów: 1', tag: 'praca', tone: 'ok' }, { name: 'SRV-01, 02, 03', desc: 'różnych komputerów: 3', tag: 'sprawdź', tone: 'no' }, { name: 'to samo z PAW', desc: 'stacja administratora', tag: 'zwykłe', tone: 'ok' }],
+      note: 'dcount(Computer) po koncie i adresie.' }] },
+    { plik: 'uslugi', pytania: [13, 14, 15, 16, 17, 18], svg: ['warstwy', {
+      title: 'Co mówi 7045?',
+      alt: 'Nowa usługa.',
+      rows: [{ name: 'PSEXESVC', desc: 'ktoś wszedł z innego komputera', tag: 'skąd? 4624', tone: 'no' }, { name: 'plik w Temp', desc: 'ktoś chce wrócić po restarcie', tag: 'zabezpiecz', tone: 'no' }, { name: 'plik w Program Files', desc: 'instalacja', tag: 'zwykłe', tone: 'ok' }],
+      note: 'Nazwę łatwo zmienić, dlatego patrz też na ścieżkę.' }] },
+    { plik: 'java', pytania: [19, 20, 21, 43, 44, 45], svg: ['przeplyw', {
+      title: 'Dwa dzienniki, jedna historia',
+      alt: 'SRV-APP01.',
+      steps: [{ code: '10:00:00', lines: ['wyjątek', 'w aplikacji'], tone: 'host' }, { code: '10:01:00', lines: ['java.exe', '→ powershell'], tone: 'no' }, { code: 'join', lines: ['po komputerze', 'i czasie'], tone: 'net' }, { code: 'reakcja', lines: ['odetnij,', 'załataj'], tone: 'ok' }],
+      note: 'Osobno to usterka i ciekawostka.' }] },
+    { plik: 'szum', pytania: [22, 23, 24, 70, 89, 90, 100], svg: ['warstwy', {
+      title: 'Ile alarmów w tygodniu?',
+      alt: 'Te same dane.',
+      rows: [{ name: 'każde 4625', desc: 'ludzie się mylą', tag: '68', tone: 'no' }, { name: '8 dostrojonych reguł', desc: 'liczy, ma próg i okno', tag: '9', tone: 'ok' }],
+      note: 'Reguł jest 8, a wierszy 9, bo PsExec trafił na dwa serwery.' }] },
+    { plik: 'lookback', pytania: [25, 26, 27, 75, 85], svg: ['przeplyw', {
+      title: 'Zdarzenie, które się spóźniło',
+      alt: 'Reguła co 5 minut.',
+      steps: [{ code: '10:04', lines: ['atak', 'na serwerze'], tone: 'no' }, { code: '10:05', lines: ['reguła patrzy,', 'nic nie ma'], tone: 'host' }, { code: '10:07', lines: ['zdarzenie', 'dociera'], tone: 'net' }, { code: '10:10', lines: ['patrzy od 10:05,', 'pomija 10:04'], tone: 'no' }],
+      note: 'Okno 20 minut wstecz by je znalazło.' }] },
+    { plik: 'szybko', pytania: [28, 29, 30, 71], svg: ['warstwy', {
+      title: 'Co najpierw skraca pracę?',
+      alt: 'SecurityEvent, 90 dni.',
+      rows: [{ name: 'contains', desc: 'każdy kawałek każdego wiersza', tag: 'wolno', tone: 'no' }, { name: 'has', desc: 'całe słowo, z indeksu', tag: 'szybko', tone: 'ok' }, { name: 'najpierw czas', desc: '1 dzień zamiast 90', tag: 'najszybciej', tone: 'ok' }],
+      note: 'has nie znajdzie środka słowa.' }] },
+    { plik: 'cisza', pytania: [31, 32, 33, 93, 94], svg: ['przeplyw', {
+      title: 'Cisza czy spokój?',
+      alt: 'Reguła milczy od miesiąca.',
+      steps: [{ code: 'tabela', lines: ['czy jest', '4769?'], tone: 'net' }, { code: 'audyt', lines: ['czy DC', 'to zapisuje?'], tone: 'host' }, { code: 'DCR', lines: ['czy to', 'wysyła?'], tone: 'host' }, { code: 'nagranie', lines: ['czy reguła', 'je złapie?'], tone: 'ok' }],
+      note: 'Dodaj alarm, gdy z kontrolera nic nie przychodzi.' }] },
+    { plik: 'encje', pytania: [34, 35, 36, 46, 47, 48, 74, 87, 88], svg: ['warstwy', {
+      title: 'Ile to spraw?',
+      alt: '10.18.0.201.',
+      rows: [{ name: 'Kerberoasting', desc: '4769', tag: '6', tone: 'host' }, { name: 'spray', desc: '4771', tag: '14', tone: 'host' }, { name: 'brute force', desc: '4625', tag: '8', tone: 'host' }, { name: 'ruch boczny', desc: '4624', tag: '5', tone: 'no' }, { name: 'razem', desc: 'ten sam adres', tag: '1 sprawa', tone: 'ok' }],
+      note: 'Sentinel połączy je, jeśli reguły wskazują adres.' }] },
+    { plik: 'koszt', pytania: [37, 38, 39, 76, 95, 96], svg: ['warstwy', {
+      title: 'Co wysyłać i gdzie trzymać?',
+      alt: '300 serwerów.',
+      rows: [{ name: '4769, 4625, 7045', desc: 'czytają je reguły', tag: 'Analytics', tone: 'ok' }, { name: 'rzadko czytane', desc: 'przydadzą się po włamaniu', tag: 'taniej', tone: 'host' }, { name: '5156', desc: 'ruch przez zaporę, ogromny', tag: 'odrzuć w DCR', tone: 'no' }],
+      note: 'Najpierw policz, który numer zajmuje najwięcej.' }] },
+    { plik: 'dcsync', pytania: [40, 41, 42, 63], svg: ['warstwy', {
+      title: 'Kto prosi o kopię haseł?',
+      alt: 'Alarm z MDI.',
+      rows: [{ name: 'DC02', desc: 'kontroler, robi to stale', tag: 'zwykłe', tone: 'ok' }, { name: 'WS-FIN', desc: 'zwykła stacja', tag: 'DCSync', tone: 'no' }],
+      note: 'Zabierz prawo i zmień krbtgt dwa razy.' }] },
+    { plik: 'rowno', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Człowiek, atak czy stare hasło?',
+      alt: '4625 na jednym koncie.',
+      rows: [{ name: '8 w minutę', desc: 'potem przerwa albo blokada', tag: 'atak', tone: 'no' }, { name: '1 co minutę', desc: 'także w nocy i w święta', tag: 'stare hasło', tone: 'host' }, { name: '2 rano', desc: 'potem udane', tag: 'pomyłka', tone: 'ok' }],
+      note: 'Popraw hasło, zamiast na stałe wykluczać konto.' }] },
+    { plik: 'czysc', pytania: [52, 53, 54, 77], svg: ['przeplyw', {
+      title: 'Co zostaje po czyszczeniu?',
+      alt: 'Zdarzenie 1102.',
+      steps: [{ code: '09:58', lines: ['zdarzenia', 'lecą do SIEM'], tone: 'ok' }, { code: '10:00', lines: ['czyszczenie', 'dziennika'], tone: 'no' }, { code: 'serwer', lines: ['został', 'tylko 1102'], tone: 'no' }, { code: 'SIEM', lines: ['wszystko', 'sprzed 10:00'], tone: 'ok' }],
+      note: 'Dlatego dzienniki wysyła się od razu.' }] },
+    { plik: 'litery', pytania: [55, 56, 57, 72, 92], svg: ['warstwy', {
+      title: 'Czy złapie powershell.exe?',
+      alt: 'Reguła ma wpisane PowerShell.exe.',
+      rows: [{ name: '==', desc: 'musi pasować co do litery', tag: 'nie', tone: 'no' }, { name: 'endswith_cs', desc: 'cs, czyli rozróżnia', tag: 'nie', tone: 'no' }, { name: '=~', desc: 'ignoruje wielkość liter', tag: 'tak', tone: 'ok' }, { name: 'in~', desc: 'to samo dla listy', tag: 'tak', tone: 'ok' }],
+      note: 'Windows wielkości liter nie rozróżnia.' }] },
+    { plik: 'wolno', pytania: [58, 59, 60, 97, 98], svg: ['warstwy', {
+      title: 'Ile kont zobaczy reguła?',
+      alt: 'Jedna próba co 30 minut, próg 8.',
+      rows: [{ name: 'okno 15 minut', desc: 'najwyżej 1', tag: 'cisza', tone: 'no' }, { name: 'okno 24 godziny', desc: '48', tag: 'alarm', tone: 'ok' }, { name: '24 godziny, NAT', desc: 'kilkanaście osób się pomyli', tag: 'fałszywy', tone: 'host' }],
+      note: 'Adresy bram dopisz do listy wykluczeń.' }] },
+    { plik: 'potok', pytania: [61, 64, 65, 79], svg: ['przeplyw', {
+      title: 'Jak czytać KQL?',
+      alt: 'Każda kreska podaje wynik dalej.',
+      steps: [{ code: 'where', lines: ['tylko 4771,', 'ostatnia doba'], tone: 'net' }, { code: 'summarize', lines: ['ile kont', 'na adres'], tone: 'net' }, { code: 'bin', lines: ['w oknach', 'po 15 minut'], tone: 'net' }, { code: 'where', lines: ['tylko', '8 i więcej'], tone: 'ok' }],
+      note: 'Jak Stream API w Javie.' }] },
+    { plik: 'tabele', pytania: [62, 73, 78, 91], svg: ['warstwy', {
+      title: 'Gdzie szukać procesu?',
+      alt: 'DeviceProcessEvents.',
+      rows: [{ name: 'FileName', desc: 'co uruchomiono', tag: 'powershell.exe', tone: 'no' }, { name: 'InitiatingProcess...', desc: 'kto uruchomił', tag: 'java.exe', tone: 'host' }, { name: 'DeviceName', desc: 'gdzie', tag: 'SRV-APP01', tone: 'net' }],
+      note: 'W Defender XDR to odpowiednik Sysmon 1.' }] },
+    { plik: 'testy', pytania: [67, 80, 86, 99], svg: ['warstwy', {
+      title: 'Test reguły jak test w Javie',
+      alt: 'Kustainer w kontenerze.',
+      rows: [{ name: 'nagranie z atakiem', desc: 'reguła musi krzyknąć', tag: '1 lub więcej', tone: 'ok' }, { name: 'zwykły dzień', desc: 'reguła musi milczeć', tag: '0', tone: 'ok' }, { name: 'krzyczy zawsze', desc: 'pierwszy test przejdzie', tag: 'drugi obleje', tone: 'no' }],
+      note: 'Bez drugiego testu nie widać złej reguły.' }] },
+  ],
 };
