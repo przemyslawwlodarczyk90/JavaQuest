@@ -1119,4 +1119,121 @@ module.exports = {
       rows: [{ name: 'Lucky13', desc: 'wystarczył czas odpowiedzi', tag: 'łatka', tone: 'no' }, { name: 'POODLE', desc: 'wystarczyło SSL 3.0', tag: 'łatka', tone: 'no' }, { name: 'TLS 1.3', desc: 'CBC nie ma', tag: 'spokój', tone: 'ok' }],
       note: 'Został tylko AEAD.' }] },
   ],
+  '11': [
+    { plik: 'nagraj', pytania: [1, 2, 3, 71, 82], svg: ['przeplyw', {
+      title: 'Nagraj dziś, otwórz kiedyś',
+      alt: 'Ruch VPN z X25519.',
+      steps: [{ code: '2026', lines: ['nagranie', 'na dysku'], tone: 'no' }, { code: '2030', lines: ['nadal', 'zamknięte'], tone: 'host' }, { code: 'kiedyś', lines: ['komputer', 'kwantowy'], tone: 'no' }, { code: 'potem', lines: ['treść', 'jest jawna'], tone: 'no' }],
+      note: 'Podpisu nie da się podrobić wstecz, a nagranie da się otworzyć.' }] },
+    { plik: 'hello', pytania: [4, 5, 6, 67, 68, 83, 100], svg: ['warstwy', {
+      title: 'Czemu to się nie mieści?',
+      alt: 'ClientHello, lab. Pakiet: ok. 1460 B.',
+      rows: [{ name: 'x25519', desc: '32 B klucza', tag: '323 B', tone: 'ok' }, { name: 'hybryda', desc: '1184 + 32 = 1216 B klucza', tag: '1563 B', tone: 'host' }, { name: 'stary pośrednik', desc: 'czeka na jeden pakiet', tag: 'zrywa', tone: 'no' }],
+      note: 'Napraw urządzenie, zamiast wyłączać hybrydę wszystkim.' }] },
+    { plik: 'hrr', pytania: [7, 8, 9, 69, 84], svg: ['przeplyw', {
+      title: 'Nie ten klucz przysłałeś',
+      alt: 'Serwer umie tylko secp256r1.',
+      steps: [{ code: 'klient', lines: ['hybryda', 'i x25519'], tone: 'net' }, { code: 'serwer', lines: ['poproszę', 'secp256r1'], tone: 'no' }, { code: 'klient', lines: ['secp256r1,', 'druga próba'], tone: 'host' }, { code: 'serwer', lines: ['połączono,', 'ale później'], tone: 'ok' }],
+      note: 'Dopisz na serwerze to, co klient wysyła od razu.' }] },
+    { plik: 'spis', pytania: [10, 11, 12, 76], svg: ['warstwy', {
+      title: 'Gdzie mamy RSA?',
+      alt: 'Skan 51 plików, lab.',
+      rows: [{ name: 'do wymiany', desc: 'RSA, ECDSA, X25519', tag: '25', tone: 'no' }, { name: 'zostaje', desc: 'AES, SHA-256', tag: '43', tone: 'ok' }, { name: 'zależy od TLS', desc: 'sprawdź ustawienia', tag: '10', tone: 'host' }, { name: 'słabe już dziś', desc: 'DES, MD5', tag: '6', tone: 'no' }, { name: 'gotowe', desc: 'ML-KEM, ML-DSA', tag: '2', tone: 'ok' }],
+      note: 'Poza kodem są jeszcze SSH, VPN, sprzęt i partnerzy.' }] },
+    { plik: 'rozmiar', pytania: [13, 14, 15, 16, 17, 18, 75, 91, 92], svg: ['warstwy', {
+      title: 'Czy podpis się zmieści?',
+      alt: 'Zapisany w Base64.',
+      rows: [{ name: 'Ed25519', desc: '64 B', tag: '88 znaków', tone: 'ok' }, { name: 'ML-DSA-65', desc: '3309 : 3 · 4', tag: '4412 znaków', tone: 'host' }, { name: 'VARCHAR(128)', desc: 'na 4412 znaków', tag: 'za mała', tone: 'no' }, { name: 'limit proxy 8 KB', desc: 'token i ciasteczka', tag: 'blisko', tone: 'host' }],
+      note: 'Podpisu nie da się skompresować.' }] },
+    { plik: 'dlugo', pytania: [19, 20, 21, 49, 50, 51], svg: ['warstwy', {
+      title: 'Do kiedy ma działać?',
+      alt: 'Kupione w 2026.',
+      rows: [{ name: 'token', desc: '15 minut', tag: 'spokojnie', tone: 'ok' }, { name: 'urządzenie, 15 lat', desc: 'do 2041, klucz w ROM', tag: 'po 2035', tone: 'no' }, { name: 'root CA, 20 lat', desc: 'do 2046, P-256', tag: 'po 2035', tone: 'no' }],
+      note: 'Klucza w ROM nie wymienisz.' }] },
+    { plik: 'wlasny', pytania: [22, 23, 24], svg: ['warstwy', {
+      title: 'Skąd wziąć ML-KEM?',
+      alt: 'Kto to poprawi?',
+      rows: [{ name: 'plik z GitHuba', desc: 'wynik dobry, czas zdradza', tag: 'nikt', tone: 'no' }, { name: 'JDK 24 i nowsze', desc: 'jest w środku', tag: 'ktoś łata', tone: 'ok' }, { name: 'OpenSSL 3.5', desc: 'jest w środku', tag: 'ktoś łata', tone: 'ok' }],
+      note: 'KyberSlash znaleziono w wielu bibliotekach.' }] },
+    { plik: 'hybryda', pytania: [25, 26, 27, 80, 97, 98], svg: ['warstwy', {
+      title: 'Dwa zamki',
+      alt: 'Co trzeba złamać?',
+      rows: [{ name: 'tylko X25519', desc: 'komputer kwantowy', tag: 'otwarte', tone: 'no' }, { name: 'tylko ML-KEM', desc: 'gdyby padł jak SIKE', tag: 'otwarte', tone: 'no' }, { name: 'oba, jeden padł', desc: 'drugi trzyma', tag: 'zamknięte', tone: 'ok' }],
+      note: 'SIKE i Rainbow padły na zwykłych komputerach.' }] },
+    { plik: 'dostawca', pytania: [28, 29, 30, 55, 57, 95], svg: ['warstwy', {
+      title: 'A druga strona?',
+      alt: 'Połączenie jest tak dobre jak słabszy.',
+      rows: [{ name: 'my: hybryda', desc: 'partner: hybryda', tag: 'hybryda', tone: 'ok' }, { name: 'my: hybryda', desc: 'partner: x25519', tag: 'x25519', tone: 'host' }, { name: 'sprzęt bez aktualizacji', desc: 'nigdy się nie nauczy', tag: 'x25519', tone: 'no' }],
+      note: 'Datę wpisz do umowy, najlepiej przy odnowieniu.' }] },
+    { plik: 'archiwum', pytania: [31, 32, 33, 88], svg: ['przeplyw', {
+      title: 'AES dobry, klucz pod RSA',
+      alt: 'Kopia zapasowa.',
+      steps: [{ code: 'dane', lines: ['AES-256,', 'zostają'], tone: 'ok' }, { code: 'klucz', lines: ['zamknięty', 'przez RSA'], tone: 'no' }, { code: 'nowy zamek', lines: ['AES-256', 'lub ML-KEM'], tone: 'ok' }, { code: 'stary', lines: ['zniszcz', 'kopię'], tone: 'host' }],
+      note: 'Terabajtów danych nie trzeba ruszać.' }] },
+    { plik: 'ssh', pytania: [34, 35, 36, 79], svg: ['warstwy', {
+      title: 'Co wybiera SSH?',
+      alt: 'sshd -T, linia kexalgorithms.',
+      rows: [{ name: 'curve25519-sha256', desc: 'tylko klasyczne', tag: 'da się nagrać', tone: 'no' }, { name: 'mlkem768x25519-sha256', desc: 'klasyczne i nowe', tag: 'hybryda', tone: 'ok' }],
+      note: 'OpenSSH 10 używa go bez ustawień, gdy umieją obie strony.' }] },
+    { plik: 'jvm', pytania: [37, 38, 39, 66, 70, 86], svg: ['warstwy', {
+      title: 'Która lista grup obowiązuje?',
+      alt: 'Zmierzone na dwóch poprawkach.',
+      rows: [{ name: 'JDK 25.0.2', desc: 'x25519, secp256r1…', tag: 'bez hybrydy', tone: 'host' }, { name: 'JDK 25.0.5', desc: 'X25519MLKEM768, x25519…', tag: 'hybryda', tone: 'ok' }, { name: '=secp256r1', desc: '-Djdk.tls.namedGroups', tag: 'tylko ta jedna', tone: 'no' }],
+      note: 'Parametr zastępuje całą listę.' }] },
+    { plik: 'plan', pytania: [40, 41, 42, 78], svg: ['przeplyw', {
+      title: 'Plan z datami',
+      alt: 'Czego chcą UE i NIST.',
+      steps: [{ code: '2026', lines: ['spis', 'i pierwsze kroki'], tone: 'net' }, { code: '2030', lines: ['najważniejsze', 'systemy'], tone: 'host' }, { code: 'po 2030', lines: ['bez', 'RSA-2048'], tone: 'host' }, { code: 'po 2035', lines: ['bez RSA', 'i krzywych'], tone: 'no' }],
+      note: 'Audytor pyta, czy wiesz co i kiedy.' }] },
+    { plik: 'milczy', pytania: [43, 44, 45, 74], svg: ['warstwy', {
+      title: 'Zepsuta paczka i cisza',
+      alt: 'ML-KEM, zmieniony bajt.',
+      rows: [{ name: 'decapsulate()', desc: 'inny klucz, bez wyjątku', tag: 'cisza', tone: 'host' }, { name: 'AES-GCM', desc: 'zły klucz', tag: 'odrzuca', tone: 'ok' }, { name: 'test', desc: 'porównaj klucze', tag: 'mają być różne', tone: 'ok' }],
+      note: 'Wyjątek byłby podpowiedzią dla napastnika.' }] },
+    { plik: 'grover', pytania: [46, 47, 48, 61, 62, 87], svg: ['warstwy', {
+      title: 'Co robi komputer kwantowy?',
+      alt: 'Dwa algorytmy.',
+      rows: [{ name: 'RSA, krzywe', desc: 'Shor', tag: 'łamie', tone: 'no' }, { name: 'AES-128', desc: 'Grover, w teorii 64 bity', tag: 'mniejszy zapas', tone: 'host' }, { name: 'AES-256', desc: 'Grover, w teorii 128 bitów', tag: 'zostaje', tone: 'ok' }],
+      note: 'ML-KEM ustala klucz, a dane nadal szyfruje AES.' }] },
+    { plik: 'postep', pytania: [52, 53, 54, 56, 96], svg: ['warstwy', {
+      title: 'Ile już zrobiono?',
+      alt: 'Dwie liczby co tydzień.',
+      rows: [{ name: 'połączenia z hybrydą', desc: 'ServerHello mówi, co wybrano', tag: 'ma rosnąć', tone: 'ok' }, { name: 'RSA w spisie', desc: 'CBOM z buildu', tag: 'ma maleć', tone: 'ok' }, { name: 'liczba serwerów', desc: 'nie mówi, co na nich działa', tag: 'nic nie mówi', tone: 'no' }],
+      note: 'ClientHello pokaże tylko to, co proponował klient.' }] },
+    { plik: 'dns', pytania: [58, 59, 60], svg: ['warstwy', {
+      title: 'Podpis większy niż pakiet',
+      alt: 'Odpowiedź DNS, zwykle do 1232 B.',
+      rows: [{ name: 'ECDSA P-256', desc: '64 B', tag: 'mieści się', tone: 'ok' }, { name: 'ML-DSA-44', desc: '2420 B', tag: 'przejście na TCP', tone: 'no' }],
+      note: 'Część sieci blokuje TCP dla DNS.' }] },
+    { plik: 'fips', pytania: [63, 64, 65, 73], svg: ['warstwy', {
+      title: '203, 204, 205',
+      alt: 'Ustalić klucz czy podpisać?',
+      rows: [{ name: 'FIPS 203', desc: 'ML-KEM, 1088 B', tag: 'ustala klucz', tone: 'net' }, { name: 'FIPS 204', desc: 'ML-DSA, 3309 B', tag: 'podpis', tone: 'ok' }, { name: 'FIPS 205', desc: 'SLH-DSA, od 8 KB', tag: 'podpis', tone: 'ok' }],
+      note: '205 stoi tylko na skrótach, dlatego jest duży i ostrożny.' }] },
+    { plik: 'mosca', pytania: [72, 81], svg: ['warstwy', {
+      title: 'x + y i 9 lat',
+      alt: 'Ile tajne, ile trwa zmiana.',
+      rows: [{ name: 'token', desc: '0 + 2 = 2', tag: 'zdążysz', tone: 'ok' }, { name: 'plany handlowe', desc: '5 + 3 = 8', tag: 'zdążysz', tone: 'host' }, { name: 'PESEL', desc: '15 + 3 = 18', tag: 'już za późno', tone: 'no' }, { name: 'medyczne', desc: '30 + 4 = 34', tag: 'już za późno', tone: 'no' }],
+      note: 'Za późno znaczy: zacznij od tych.' }] },
+    { plik: 'wersja', pytania: [77, 89, 90], svg: ['warstwy', {
+      title: 'Format, który da się zmienić',
+      alt: 'Własny protokół.',
+      rows: [{ name: '{ct}', desc: 'jaki to algorytm?', tag: 'nikt nie wie', tone: 'no' }, { name: '{v:1, ct}', desc: 'X25519', tag: 'stare urządzenia', tone: 'host' }, { name: '{v:2, ct}', desc: 'HKDF z obu sekretów', tag: 'nowe urządzenia', tone: 'ok' }],
+      note: 'Obie wersje działają obok siebie.' }] },
+    { plik: 'wspolne', pytania: [85], svg: ['warstwy', {
+      title: 'Czy mają coś wspólnego?',
+      alt: 'Klient i serwer.',
+      rows: [{ name: 'tylko hybryda', desc: 'serwer: tylko x25519', tag: 'alert 40', tone: 'no' }, { name: 'hybryda i x25519', desc: 'serwer: tylko x25519', tag: 'x25519', tone: 'ok' }],
+      note: 'Powtórka pomaga tylko wtedy, gdy klient zna też inną grupę.' }] },
+    { plik: 'gotowi', pytania: [93, 94], svg: ['przeplyw', {
+      title: 'JDK gotowy, a reszta?',
+      alt: 'Droga od klienta do usługi.',
+      steps: [{ code: 'przeglądarka', lines: ['umie', 'hybrydę'], tone: 'ok' }, { code: 'stary LB', lines: ['umie tylko', 'x25519'], tone: 'no' }, { code: 'usługa', lines: ['JDK 25.0.5,', 'hybryda'], tone: 'ok' }, { code: 'kopie, SSH', lines: ['osobne', 'zadanie'], tone: 'host' }],
+      note: 'Hybryda kończy się tam, gdzie kończy się TLS.' }] },
+    { plik: 'koszt', pytania: [99], svg: ['warstwy', {
+      title: '3000 połączeń na sekundę',
+      alt: 'Ile rdzenia zajmą?',
+      rows: [{ name: 'ML-KEM-768', desc: '3000 : 43 675', tag: '7%', tone: 'ok' }, { name: 'X25519', desc: '3000 : 2 775', tag: '108%', tone: 'host' }],
+      note: 'Nowa część jest w tym pomiarze tańsza od starej.' }] },
+  ],
 };
