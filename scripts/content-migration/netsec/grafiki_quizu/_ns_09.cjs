@@ -965,4 +965,126 @@ module.exports = {
       rows: [{ name: 'dev eth0', desc: 'który interfejs', tag: 'gdzie', tone: 'net' }, { name: 'delay 100ms', desc: 'opóźnienie', tag: 'zawsze', tone: 'ok' }, { name: 'delay 100ms 30ms', desc: 'drugie to wahanie', tag: '70–130 ms', tone: 'host' }],
       note: 'Słowa jitter w poleceniu nie ma.' }] },
   ],
+  '09': [
+    { plik: 'warstwy', pytania: [61, 62, 65, 81, 82], svg: ['warstwy', {
+      title: 'Na którym piętrze stoi błąd?',
+      alt: 'Od dołu do góry, jak prawdziwe połączenie.',
+      rows: [{ name: 'DNS', desc: 'UnknownHost, NXDOMAIN', tag: 'nazwa', tone: 'net' }, { name: 'TCP', desc: 'refused, timed out', tag: 'port', tone: 'host' }, { name: 'TLS', desc: 'PKIX, hostname mismatch', tag: 'certyfikat', tone: 'no' }, { name: 'HTTP', desc: '4xx, 5xx albo cisza', tag: 'rozmowa', tone: 'ok' }, { name: 'aplikacja i baza', desc: 'wolno, PSQLException', tag: 'program', tone: 'ok' }],
+      note: 'Pierwszy zły krok kończy szukanie niżej.' }] },
+    { plik: 'sonda', pytania: [13, 68, 76, 77, 78, 83, 84], svg: ['warstwy', {
+      title: 'Co zmierzyła sonda?',
+      alt: 'Czas do wyniku.',
+      rows: [{ name: 'refused', desc: 'TCP, ktoś odmówił', tag: '11 ms', tone: 'host' }, { name: 'drop', desc: 'TCP, cisza', tag: '2003 ms', tone: 'no' }, { name: 'zawieszony', desc: 'HTTP, cisza po TLS', tag: '2004 ms', tone: 'no' }, { name: 'wolny', desc: 'odpowiedź 200', tag: '1533 ms', tone: 'ok' }, { name: 'baza', desc: 'odpowiedź 500', tag: '76 ms', tone: 'ok' }, { name: 'konserwacja', desc: 'odpowiedź 503', tag: '74 ms', tone: 'ok' }],
+      note: 'Zielone: sieć działa, problem jest wyżej.' }] },
+    { plik: 'nazwa', pytania: [1, 2, 3, 79, 85, 86], svg: ['warstwy', {
+      title: 'Kto zna tę nazwę?',
+      alt: 'db.prod.atlas',
+      rows: [{ name: 'laptop z VPN', desc: 'firmowy DNS', tag: 'zna', tone: 'ok' }, { name: 'stary klaster', desc: 'przekazuje do firmy', tag: 'zna', tone: 'ok' }, { name: 'nowy klaster', desc: 'nikt nie ustawił', tag: 'NXDOMAIN', tone: 'no' }],
+      note: 'Dlatego dig rób w podzie.' }] },
+    { plik: 'refused', pytania: [4, 5, 6, 7, 8, 9, 63, 64], svg: ['warstwy', {
+      title: 'Odmowa czy cisza?',
+      alt: 'Czas zdradza przyczynę.',
+      rows: [{ name: 'kilka ms', desc: 'Connection refused', tag: 'port, usługa', tone: 'host' }, { name: 'cały limit', desc: 'Connect timed out', tag: 'zapora, trasa', tone: 'no' }],
+      note: 'Przy odmowie idź do serwera, przy ciszy na drogę.' }] },
+    { plik: 'san', pytania: [10, 11, 12], svg: ['warstwy', {
+      title: 'Czy nazwa jest na liście?',
+      alt: 'Klient woła new.atlas.test.',
+      rows: [{ name: 'SAN: old', desc: 'nie ma', tag: 'mismatch', tone: 'no' }, { name: 'SAN: old, new', desc: 'jest', tag: 'działa', tone: 'ok' }],
+      note: 'Trzymaj obie nazwy, dopóki stara jest w użyciu.' }] },
+    { plik: 'curlw', pytania: [14, 15, 75], svg: ['warstwy', {
+      title: 'Gdzie zginęło 1,5 sekundy?',
+      alt: 'Przykład curl -w.',
+      rows: [{ name: 'DNS, TCP, TLS', desc: 'do 0,04 s', tag: 'sieć', tone: 'ok' }, { name: 'do pierwszego bajtu', desc: 'od 0,04 do 1,53 s', tag: 'serwer', tone: 'no' }, { name: 'treść', desc: 'od 1,53 do 1,54 s', tag: 'sieć', tone: 'ok' }],
+      note: 'Szukaj w programie, nie w łączu.' }] },
+    { plik: 'zaleznosc', pytania: [16, 17, 18, 67], svg: ['przeplyw', {
+      title: 'Kto tu nie działa?',
+      alt: 'API oddaje 500.',
+      steps: [{ code: 'Ty', lines: ['pytasz', 'API'], tone: 'ok' }, { code: 'API', lines: ['odpowiada', '500'], tone: 'host' }, { code: 'baza', lines: ['nie odpowiada', 'API'], tone: 'no' }, { code: 'test', lines: ['z poda', 'API'], tone: 'ok' }],
+      note: 'Teraz klientem jest API: zacznij od nowa.' }] },
+    { plik: 'kody', pytania: [19, 20, 21, 66], svg: ['warstwy', {
+      title: 'Co mówi serwer?',
+      alt: 'Kod i nagłówek.',
+      rows: [{ name: '503, Retry-After: 120', desc: 'wróć za 2 minuty', tag: 'planowane', tone: 'ok' }, { name: '503 bez nagłówka', desc: 'przeciążenie, awaria?', tag: 'sprawdź', tone: 'host' }, { name: '500', desc: 'błąd w programie', tag: 'szukaj w logach', tone: 'no' }],
+      note: 'Dodaj losowość, żeby nie wrócić razem.' }] },
+    { plik: 'hang', pytania: [22, 23, 24, 73], svg: ['przeplyw', {
+      title: 'Najpierw ślady, potem restart',
+      alt: 'Aplikacja milczy.',
+      steps: [{ code: 'zrzut 1', lines: ['wątki czekają', 'na pulę'], tone: 'host' }, { code: 'zrzut 2', lines: ['po 5 s', 'to samo'], tone: 'host' }, { code: 'zrzut 3', lines: ['po 10 s', 'to samo'], tone: 'no' }, { code: 'restart', lines: ['teraz', 'można'], tone: 'ok' }],
+      note: 'Po restarcie nie byłoby czego badać.' }] },
+    { plik: 'miejsce', pytania: [25, 26, 27, 69, 95], svg: ['warstwy', {
+      title: 'Skąd testować?',
+      alt: 'Tam, gdzie jest kłopot.',
+      rows: [{ name: 'laptop', desc: 'inny DNS, inna zapora', tag: 'myli', tone: 'no' }, { name: 'pod aplikacji', desc: 'te same warunki', tag: 'prawda', tone: 'ok' }, { name: 'Internet', desc: 'gdy puka partner', tag: 'prawda', tone: 'ok' }],
+      note: 'kubectl debug dołoży narzędzia do poda.' }] },
+    { plik: 'ip', pytania: [28, 29, 30, 70], svg: ['warstwy', {
+      title: 'Co omija test po adresie?',
+      alt: 'curl -k https://10.0.8.21',
+      rows: [{ name: 'adres zamiast nazwy', desc: 'omija DNS', tag: 'podejrzany 1', tone: 'host' }, { name: '-k', desc: 'omija certyfikat', tag: 'podejrzany 2', tone: 'host' }, { name: 'TCP', desc: 'sprawdzone', tag: 'niewinny', tone: 'ok' }],
+      note: 'dig zbada pierwszego, s_client drugiego.' }] },
+    { plik: 'zaufanie', pytania: [31, 32, 33, 99, 100], svg: ['warstwy', {
+      title: 'Kto komu ufa?',
+      alt: 'Ten sam serwer partnera.',
+      rows: [{ name: 'curl', desc: 'lista systemu', tag: 'urząd jest', tone: 'ok' }, { name: 'Java', desc: 'własny truststore', tag: 'brak: PKIX', tone: 'no' }],
+      note: 'Dodaj urząd, a nie certyfikat serwera.' }] },
+    { plik: 'wezly', pytania: [34, 35, 36], svg: ['warstwy', {
+      title: 'Dlaczego tylko 30%?',
+      alt: 'Trzy węzły za load balancerem.',
+      rows: [{ name: 'węzeł 1', desc: 'odpowiada', tag: '200', tone: 'ok' }, { name: 'węzeł 2', desc: 'odpowiada', tag: '200', tone: 'ok' }, { name: 'węzeł 3', desc: 'jedna trzecia ruchu', tag: '500', tone: 'no' }],
+      note: 'curl --resolve sprawdzi każdy z osobna.' }] },
+    { plik: 'wdrozenie', pytania: [37, 38, 39], svg: ['przeplyw', {
+      title: 'Czy to przez wdrożenie?',
+      alt: 'Błędy od 5 minut.',
+      steps: [{ code: 'diff', lines: ['co się', 'zmieniło?'], tone: 'net' }, { code: 'rollback', lines: ['ludzie', 'pracują'], tone: 'ok' }, { code: 'błąd zniknął?', lines: ['to jest', 'dowód'], tone: 'host' }, { code: 'analiza', lines: ['spokojnie,', 'poza produkcją'], tone: 'ok' }],
+      note: 'Zbieżność czasu to trop, nie dowód.' }] },
+    { plik: 'restart', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Dlaczego restart pomaga na 20 minut?',
+      alt: 'Pula 10 połączeń, przykład.',
+      rows: [{ name: '0 min', desc: 'zajęte 0', tag: 'działa', tone: 'ok' }, { name: '10 min', desc: 'nieoddane 5', tag: 'działa', tone: 'host' }, { name: '20 min', desc: 'nieoddane 10', tag: 'błędy', tone: 'no' }, { name: 'restart', desc: 'zajęte 0', tag: 'od nowa', tone: 'brak' }],
+      note: 'Zbierz metryki przed restartem.' }] },
+    { plik: 'ping', pytania: [43, 44, 45, 46, 47, 48, 71], svg: ['warstwy', {
+      title: 'Co naprawdę mówi ping?',
+      alt: 'Dwa różne rodzaje ruchu.',
+      rows: [{ name: 'ping tak, port nie', desc: 'zapora zatrzymuje port', tag: 'awaria', tone: 'no' }, { name: 'ping nie, port tak', desc: 'zapora zatrzymuje ICMP', tag: 'działa', tone: 'ok' }],
+      note: 'Sprawdzaj ten port, którego używa klient.' }] },
+    { plik: 'zgloszenie', pytania: [49, 50, 51, 74, 92, 97, 98], svg: ['warstwy', {
+      title: 'Zgłoszenie, które ktoś rozwiąże',
+      alt: 'Przypadek drop.',
+      rows: [{ name: 'objaw', desc: 'TCP timeout, 2003 ms', tag: 'co', tone: 'ok' }, { name: 'droga', desc: '10.60.1.2 do 10.60.1.1:8002', tag: 'gdzie', tone: 'ok' }, { name: 'od kiedy, zmiana', desc: 'godzina UTC, numer', tag: 'kiedy', tone: 'ok' }, { name: 'wykluczone', desc: 'DNS działa, 8443 działa', tag: 'czego nie', tone: 'ok' }, { name: '„sieć nie działa!!!”', desc: 'nie ma czego szukać', tag: 'odbite', tone: 'no' }],
+      note: 'Hasła nie są potrzebne nigdy.' }] },
+    { plik: 'limit', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kto ma rację?',
+      alt: 'Log mówi timeout, pcap pokazuje odpowiedź.',
+      rows: [{ name: '0,0 s', desc: 'klient pyta', tag: 'start', tone: 'net' }, { name: '2,0 s', desc: 'klient rezygnuje', tag: 'log: timeout', tone: 'no' }, { name: '2,1 s', desc: 'odpowiedź dociera', tag: 'pcap: jest', tone: 'ok' }],
+      note: 'Obie strony. Zabrakło 0,1 s.' }] },
+    { plik: 'cache', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Kto pamięta stary adres?',
+      alt: '10 minut po zmianie.',
+      rows: [{ name: 'dig', desc: 'pyta teraz', tag: 'nowy', tone: 'ok' }, { name: 'cache Javy', desc: 'domyślnie 30 s', tag: 'nowy', tone: 'ok' }, { name: 'połączenie w puli', desc: 'otwarte wcześniej', tag: 'stary', tone: 'no' }],
+      note: 'Skróć życie połączeń w puli.' }] },
+    { plik: 'trace', pytania: [58, 59, 60, 72], svg: ['przeplyw', {
+      title: 'Jeden numer przez wszystkie usługi',
+      alt: 'traceparent',
+      steps: [{ code: 'brama', lines: ['abc123', 'w logu'], tone: 'ok' }, { code: 'api', lines: ['abc123', 'w logu'], tone: 'ok' }, { code: 'kolejka', lines: ['nie przekazała', 'numeru'], tone: 'no' }, { code: 'worker', lines: ['nowy numer', 'ślad urwany'], tone: 'brak' }],
+      note: 'Wystarczy jedna usługa, by zgubić ślad.' }] },
+    { plik: 'rst', pytania: [87, 88], svg: ['przeplyw', {
+      title: 'Kto wysłał RST?',
+      alt: 'Tylko o 2:00.',
+      steps: [{ code: 'klient', lines: ['dostaje', 'RST'], tone: 'no' }, { code: 'baza', lines: ['niczego', 'nie wysłała'], tone: 'ok' }, { code: 'w środku', lines: ['zapora', 'lub NAT'], tone: 'host' }, { code: 'o 2:00', lines: ['co się', 'wtedy dzieje?'], tone: 'net' }],
+      note: 'Potrzebne są nagrania z obu stron.' }] },
+    { plik: 'mtr', pytania: [89, 90], svg: ['warstwy', {
+      title: 'Który skok jest winny?',
+      alt: 'Przykład mtr.',
+      rows: [{ name: 'skok 3', desc: '40% strat, dalej 0%', tag: 'nic nie znaczy', tone: 'ok' }, { name: 'skok 5', desc: '20% strat', tag: 'tu się zaczyna', tone: 'no' }, { name: 'skok 6 i cel', desc: 'też 20% strat', tag: 'potwierdza', tone: 'no' }],
+      note: 'Liczy się strata, która trwa do celu.' }] },
+    { plik: 'sonda-k8s', pytania: [93, 94], svg: ['warstwy', {
+      title: 'Dlaczego pod bywa niegotowy?',
+      alt: 'timeoutSeconds: 1',
+      rows: [{ name: 'zwykle', desc: 'odpowiedź 0,2 s', tag: 'gotowy', tone: 'ok' }, { name: 'sprzątanie pamięci', desc: 'odpowiedź 1,3 s', tag: 'niegotowy', tone: 'no' }],
+      note: 'Zła ścieżka psułaby sondę zawsze.' }] },
+    { plik: 'webhook', pytania: [96], svg: ['warstwy', {
+      title: 'Czy partner do nas dotarł?',
+      alt: 'Logi LB i WAF.',
+      rows: [{ name: 'brak wpisu', desc: 'zatrzymane wcześniej', tag: 'DNS, zapora', tone: 'no' }, { name: 'wpis: odrzucone', desc: 'reguła WAF', tag: 'popraw regułę', tone: 'host' }, { name: 'wpis: przyjęte', desc: 'szukaj w aplikacji', tag: 'logi', tone: 'ok' }],
+      note: 'Jedno pytanie dzieli sprawę na pół.' }] },
+  ],
 };
