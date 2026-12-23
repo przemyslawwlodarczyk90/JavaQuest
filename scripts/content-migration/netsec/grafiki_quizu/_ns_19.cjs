@@ -596,4 +596,111 @@ module.exports = {
       rows: [{ name: 'raport: 0 zmian', desc: 'sprawdzono', tag: 'spokój', tone: 'ok' }, { name: 'brak raportu', desc: 'cron wyłączony albo pełny dysk', tag: 'zajrzyj', tone: 'no' }],
       note: 'Ustaw alarm na brak raportu.' }] },
   ],
+  '07': [
+    { plik: 'szesc', pytania: [1, 3, 4, 61, 68, 69, 81, 82], svg: ['warstwy', {
+      title: 'Co wolno rootowi pod Landlockiem?',
+      alt: 'Ta sama aplikacja, uid 0.',
+      rows: [{ name: 'ustawienia, dane', desc: 'jej zwykła praca', tag: 'wolno', tone: 'ok' }, { name: '/etc/shadow', desc: 'nie ma na liście', tag: 'odmowa', tone: 'no' }, { name: '/etc/cron.d', desc: 'nie ma na liście', tag: 'odmowa', tone: 'no' }, { name: 'evil.jar w /opt/app', desc: 'katalog tylko do czytania', tag: 'odmowa', tone: 'no' }, { name: '/bin/sh', desc: 'nie ma na liście', tag: 'odmowa', tone: 'no' }],
+      note: 'Bez Landlocka udało się wszystkie 6.' }] },
+    { plik: 'dwie', pytania: [2, 5, 6, 62], svg: ['przeplyw', {
+      title: 'Dwa pytania przy każdym pliku',
+      alt: 'Root otwiera /etc/shadow.',
+      steps: [{ code: 'open', lines: ['aplikacja', 'prosi'], tone: 'net' }, { code: 'prawa', lines: ['root?', 'proszę'], tone: 'ok' }, { code: 'MAC', lines: ['jest na', 'liście?'], tone: 'net' }, { code: 'nie ma', lines: ['odmowa,', 'choć to root'], tone: 'no' }],
+      note: 'Trzeba dwóch zgód.' }] },
+    { plik: 'blad', pytania: [7, 8, 9, 71], svg: ['warstwy', {
+      title: 'Co mówi numer błędu?',
+      alt: 'ProcessBuilder i /bin/sh.',
+      rows: [{ name: 'error=2', desc: 'nie ma takiego pliku', tag: 'brak', tone: 'host' }, { name: 'error=13', desc: 'plik jest, ale nie wolno', tag: 'odmowa', tone: 'no' }],
+      note: 'Usługa bez programów niech tak zostanie.' }] },
+    { plik: 'ld', pytania: [10, 11, 12, 78, 89, 90], svg: ['przeplyw', {
+      title: 'Kto naprawdę startuje pierwszy?',
+      alt: 'execve pod Landlockiem.',
+      steps: [{ code: 'java', lines: ['ma', 'pozwolenie'], tone: 'ok' }, { code: 'ld-linux', lines: ['wczytuje', 'biblioteki'], tone: 'host' }, { code: 'brak zgody', lines: ['Permission', 'denied'], tone: 'no' }, { code: '--exec', lines: ['dopisz', 'ld-linux'], tone: 'ok' }],
+      note: 'readelf -l pokaże, kogo program potrzebuje.' }] },
+    { plik: 'katalogi', pytania: [13, 14, 15], svg: ['warstwy', {
+      title: 'Co wolno w którym katalogu?',
+      alt: 'Sandbox usługi.',
+      rows: [{ name: '/opt/app', desc: '--ro', tag: 'czytać', tone: 'net' }, { name: '/var/lib/app', desc: '--rw', tag: 'czytać, pisać', tone: 'ok' }, { name: 'JDK i ld-linux', desc: '--exec', tag: 'uruchamiać', tone: 'host' }],
+      note: 'Gdzie można pisać, tam nic nie uruchomisz.' }] },
+    { plik: 'etapy', pytania: [16, 17, 18, 58, 59, 60, 66, 99, 100], svg: ['przeplyw', {
+      title: 'Jak wdrożyć profil bez awarii?',
+      alt: 'AppArmor.',
+      steps: [{ code: 'complain', lines: ['zapisuje,', 'przepuszcza'], tone: 'net' }, { code: 'aa-logprof', lines: ['czego', 'brakuje'], tone: 'net' }, { code: 'przeczytaj', lines: ['każdą', 'regułę'], tone: 'host' }, { code: 'enforce', lines: ['teraz', 'blokuje'], tone: 'ok' }],
+      note: 'Jawne deny blokują już w complain.' }] },
+    { plik: 'ci', pytania: [19, 20, 21, 77], svg: ['przeplyw', {
+      title: 'Kiedy wyjdzie brak przecinka?',
+      alt: 'apparmor_parser -Q.',
+      steps: [{ code: 'zmiana', lines: ['ktoś poprawia', 'profil'], tone: 'host' }, { code: 'CI', lines: ['parser -Q', 'sprawdza'], tone: 'net' }, { code: 'błąd', lines: ['linia 28', 'bez wdrożenia'], tone: 'no' }, { code: 'poprawka', lines: ['dopiero', 'potem serwer'], tone: 'ok' }],
+      note: '-Q czyta, ale niczego nie włącza.' }] },
+    { plik: 'avc', pytania: [22, 23, 24, 25, 26, 27, 83, 86, 95, 96], svg: ['warstwy', {
+      title: 'Zgodzić się czy szukać włamywacza?',
+      alt: 'Odmowy domeny httpd_t.',
+      rows: [{ name: 'bash', desc: 'aplikacja go nie używa', tag: 'włamanie', tone: 'no' }, { name: 'port 4444', desc: 'zna tylko bazę', tag: 'włamanie', tone: 'no' }, { name: 'shadow_t', desc: 'po co jej skróty haseł?', tag: 'włamanie', tone: 'no' }, { name: 'własny katalog', desc: 'zła etykieta', tag: 'popraw', tone: 'ok' }],
+      note: 'Najpierw pytanie, czy aplikacja tego potrzebuje.' }] },
+    { plik: 'allow', pytania: [28, 29, 30, 74, 80, 85], svg: ['przeplyw', {
+      title: 'Jak wpuścić włamywacza?',
+      alt: 'audit2allow bez czytania.',
+      steps: [{ code: 'atak', lines: ['4', 'odmowy'], tone: 'ok' }, { code: 'audit2allow', lines: ['4', 'zgody'], tone: 'host' }, { code: 'semodule -i', lines: ['wgrane', 'bez czytania'], tone: 'no' }, { code: 'atak', lines: ['teraz', 'się udaje'], tone: 'no' }],
+      note: 'Najpierw audit2why, a potem decyzja.' }] },
+    { plik: 'bool', pytania: [73, 84], svg: ['warstwy', {
+      title: 'Ile otwiera ten przełącznik?',
+      alt: 'httpd_can_network_connect.',
+      rows: [{ name: 'potrzeba', desc: 'jeden port bazy', tag: '1', tone: 'ok' }, { name: 'przełącznik', desc: 'wszystkie porty', tag: '65535', tone: 'no' }],
+      note: 'Podpowiedź narzędzia to nie decyzja.' }] },
+    { plik: 'tryby', pytania: [31, 32, 33, 67, 91], svg: ['warstwy', {
+      title: 'Co robi który tryb?',
+      alt: 'SELinux.',
+      rows: [{ name: 'enforcing', desc: 'blokuje i zapisuje', tag: 'broni', tone: 'ok' }, { name: 'permissive', desc: 'tylko zapisuje', tag: 'nie broni', tone: 'host' }, { name: 'disabled', desc: 'nic', tag: 'nie broni', tone: 'no' }],
+      note: 'Permissive włączaj dla jednej domeny, a nie dla serwera.' }] },
+    { plik: 'mv', pytania: [34, 35, 36, 76], svg: ['przeplyw', {
+      title: 'Dlaczego plik nie działa po mv?',
+      alt: 'Etykieta SELinux.',
+      steps: [{ code: '/home', lines: ['etykieta:', 'plik domowy'], tone: 'host' }, { code: 'mv', lines: ['etykieta', 'jedzie z nim'], tone: 'no' }, { code: 'ls -Z', lines: ['widać', 'starą'], tone: 'net' }, { code: 'restorecon', lines: ['etykieta', 'z tego miejsca'], tone: 'ok' }],
+      note: 'cp nadaje nową, mv zostawia starą.' }] },
+    { plik: 'domena', pytania: [37, 38, 39, 75, 92], svg: ['warstwy', {
+      title: 'Czy SELinux pilnuje tej usługi?',
+      alt: 'ps -Z w RHEL.',
+      rows: [{ name: 'tomcat_t', desc: 'Tomcat z pakietu', tag: 'pilnuje', tone: 'ok' }, { name: 'unconfined_service_t', desc: 'Twój Spring Boot', tag: 'prawie nie', tone: 'no' }, { name: 'orders_t', desc: 'po sepolicy generate', tag: 'pilnuje', tone: 'ok' }],
+      note: 'Usługa bez własnej polityki ma wolną rękę.' }] },
+    { plik: 'port', pytania: [40, 41, 42], svg: ['warstwy', {
+      title: 'Kto może zająć port?',
+      alt: 'semanage port.',
+      rows: [{ name: '8443', desc: 'http_port_t', tag: 'od razu', tone: 'ok' }, { name: '8085', desc: 'bez etykiety WWW', tag: 'dopisz: -a', tone: 'host' }, { name: '8080', desc: 'http_cache_port_t', tag: 'zmień: -m', tone: 'host' }],
+      note: 'Porty też mają etykiety.' }] },
+    { plik: 'sciezka', pytania: [43, 44, 45], svg: ['warstwy', {
+      title: 'Dlaczego profil milczy?',
+      alt: 'Zapisany dla /usr/bin/java.',
+      rows: [{ name: '/usr/bin/java', desc: 'to tylko dowiązanie', tag: 'nie trafi', tone: 'no' }, { name: '/opt/jdk/bin/java', desc: 'stąd rusza usługa', tag: 'bez profilu', tone: 'no' }, { name: 'nazwa w systemd', desc: 'AppArmorProfile=orders-app', tag: 'trafi zawsze', tone: 'ok' }],
+      note: 'aa-status pokaże, kogo naprawdę pilnuje.' }] },
+    { plik: 'abi', pytania: [46, 47, 48, 70], svg: ['warstwy', {
+      title: 'Co umie to jądro?',
+      alt: 'Landlock.',
+      rows: [{ name: 'jądro 6.6', desc: 'ABI 3: tylko pliki', tag: 'sieć otwarta', tone: 'no' }, { name: 'jądro 6.7+', desc: 'ABI 4: pliki i porty TCP', tag: 'sieć też', tone: 'ok' }, { name: 'zapora', desc: 'działa na każdym', tag: 'już dziś', tone: 'ok' }],
+      note: 'O tym decyduje jądro, a nie program.' }] },
+    { plik: 'docker', pytania: [49, 50, 51, 79], svg: ['warstwy', {
+      title: 'Kogo chroni który profil?',
+      alt: 'Kontener z aplikacją.',
+      rows: [{ name: 'docker-default', desc: 'ucieczka z kontenera', tag: 'hosta', tone: 'host' }, { name: 'własny profil', desc: 'powłoka, sekrety, zapis', tag: 'aplikację', tone: 'ok' }],
+      note: 'Jeden profil dla wszystkich musi być luźny.' }] },
+    { plik: 'log', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Czy ktoś się o tym dowie?',
+      alt: 'AppArmor blokuje sh.',
+      rows: [{ name: 'deny', desc: 'blokuje po cichu', tag: 'brak wpisu', tone: 'no' }, { name: 'audit deny', desc: 'blokuje i zapisuje', tag: 'jest wpis', tone: 'ok' }, { name: 'SIEM', desc: 'ktoś to czyta', tag: 'alarm', tone: 'ok' }],
+      note: 'Nieudana próba też jest wiadomością.' }] },
+    { plik: 'gwiazdki', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Czy ten profil coś daje?',
+      alt: 'Oba są na liście aa-status.',
+      rows: [{ name: '/** rwix', desc: 'wszystko wolno wszędzie', tag: 'nic', tone: 'no' }, { name: '/opt/app/** r', desc: 'tylko to, czego używa', tag: 'chroni', tone: 'ok' }],
+      note: 'Czytaj reguły, a nie samą nazwę.' }] },
+    { plik: 'trzy', pytania: [63, 64, 65, 72, 93, 94], svg: ['warstwy', {
+      title: 'Po czym poznają plik?',
+      alt: 'Trzy moduły jądra.',
+      rows: [{ name: 'SELinux', desc: 'po etykiecie', tag: 'RHEL', tone: 'net' }, { name: 'AppArmor', desc: 'po ścieżce', tag: 'Ubuntu', tone: 'net' }, { name: 'Landlock', desc: 'po ścieżce, program sam sobie', tag: 'bez admina', tone: 'ok' }],
+      note: 'Landlocka nie da się już zdjąć.' }] },
+    { plik: 'prawa', pytania: [87, 88, 97, 98], svg: ['warstwy', {
+      title: 'Litery w profilu AppArmor',
+      alt: 'Usługa i wkhtmltopdf.',
+      rows: [{ name: 'm', desc: 'wczytaj bibliotekę jako kod', tag: '.so', tone: 'net' }, { name: 'ix', desc: 'uruchom z tym samym profilem', tag: 'dziedziczy', tone: 'host' }, { name: 'Px', desc: 'uruchom z osobnym profilem', tag: 'ciaśniej', tone: 'ok' }],
+      note: 'Program uruchamiaj wprost, bez sh -c.' }] },
+  ],
 };
