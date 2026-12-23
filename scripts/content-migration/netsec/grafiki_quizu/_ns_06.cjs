@@ -411,4 +411,96 @@ module.exports = {
       rows: [{ name: 'sid=9f3a…', desc: 'kto przeczyta, wejdzie na konto', tag: 'nigdy', tone: 'no' }, { name: 'numer żądania', desc: 'łączy wpisy, nie loguje', tag: 'dobrze', tone: 'ok' }, { name: 'skrót sid', desc: 'rozpoznaje sesję, nie otwiera jej', tag: 'dobrze', tone: 'ok' }],
       note: 'Ujawnione sesje od razu unieważnij.' }] },
   ],
+  '06': [
+    { plik: 'cykl', pytania: [1, 2, 7, 8, 9, 10, 35, 36, 39, 40, 83, 87, 95, 99], svg: ['przeplyw', {
+      title: 'Skąd bierze się raport przy 304?',
+      alt: 'Przy 304 treść jest z kopii klienta, a przy 200 z serwera.',
+      steps: [{ code: '200, ETag v1', lines: ['treść płynie,', 'klient ją zapisuje'], tone: 'ok' }, { code: 'masz v1?', lines: ['pytanie:', 'If-None-Match'], tone: 'net' }, { code: '304', lines: ['bez treści:', 'weź kopię'], tone: 'host' }, { code: '200, ETag v2', lines: ['raport zmieniony:', 'nowa treść'], tone: 'ok' }],
+      note: 'Puste body przy 304 nie oznacza pustego raportu.' }] },
+    { plik: 'zasady', pytania: [13, 14, 15, 16, 17, 18, 19, 20, 81, 82, 86], svg: ['warstwy', {
+      title: 'Kto może trzymać kopię?',
+      alt: 'no-cache pozwala zapisać, a no-store tego zabrania.',
+      rows: [{ name: 'no-store', desc: 'nikt, nic nie zapisuj', tag: 'zakaz zapisu', tone: 'no' }, { name: 'no-cache', desc: 'zapisz, ale pytaj za każdym razem', tag: 'zawsze pytaj', tone: 'host' }, { name: 'private', desc: 'tylko przeglądarka, bez CDN', tag: 'jeden użytkownik', tone: 'net' }, { name: 's-maxage=10', desc: 'CDN: 10 s, mimo max-age=60', tag: 'tylko wspólna', tone: 'net' }],
+      note: 'Żadne z nich nie szyfruje treści.' }] },
+    { plik: 'uzycie', pytania: [3, 4, 5, 6, 84, 94, 96], svg: ['warstwy', {
+      title: 'Jest kopia. Co dalej?',
+      alt: 'Świeżą kopię oddajesz od razu, a o nieświeżą pytasz serwer.',
+      rows: [{ name: 'wiek < limit', desc: 'świeża (fresh)', tag: 'bez żądania', tone: 'ok' }, { name: 'wiek = limit', desc: 'już nieświeża (stale)', tag: 'zapytaj', tone: 'host' }, { name: 'wiek > limit', desc: 'może być nadal dobra', tag: 'zapytaj', tone: 'host' }],
+      note: 'Nieświeża nie znaczy zmieniona.' }] },
+    { plik: 'brak', pytania: [11, 12, 93], svg: ['przeplyw', {
+      title: 'Dostałem 304, a nie mam kopii',
+      alt: 'Trzeba zapytać ponownie, tym razem bez warunku.',
+      steps: [{ code: 'klient', lines: ['wysyła ETag,', 'kopii już nie ma'], tone: 'host' }, { code: '304', lines: ['„użyj swojej”', 'a jej brak'], tone: 'no' }, { code: 'klient', lines: ['pyta ponownie', 'bez warunku'], tone: 'net' }, { code: '200', lines: ['przychodzi', 'cała treść'], tone: 'ok' }],
+      note: 'Nie zapisuj pustego pliku jako raportu.' }] },
+    { plik: 'wariant', pytania: [21, 22, 23, 24, 91], svg: ['warstwy', {
+      title: 'Jeden adres, kilka kopii',
+      alt: 'Pamięć trzyma osobną kopię dla każdej wersji wymienionej w Vary.',
+      rows: [{ name: '/raport, język pl', desc: 'po polsku', tag: 'kopia 1', tone: 'ok' }, { name: '/raport, język en', desc: 'po angielsku', tag: 'kopia 2', tone: 'net' }, { name: '/raport, pl, gzip', desc: 'te same słowa, inne bajty', tag: 'kopia 3', tone: 'host' }],
+      note: 'Vary: Accept-Language, Accept-Encoding' }] },
+    { plik: 'etag', pytania: [25, 26, 27, 28, 29, 30, 88, 89], svg: ['warstwy', {
+      title: 'Czy W/"v1" pasuje do "v1"?',
+      alt: 'Do odczytu wystarcza słaba zgodność, a do zapisu potrzebna jest dokładna.',
+      rows: [{ name: 'If-None-Match', desc: 'odczyt: czy kopia wystarczy?', tag: 'tak, pasuje', tone: 'ok' }, { name: 'If-Match', desc: 'zapis: czy to dokładnie ta wersja?', tag: 'nie pasuje: 412', tone: 'no' }, { name: 'If-Modified-Since', desc: 'data, tylko do sekundy', tag: 'pomijana', tone: 'brak' }],
+      note: 'Gdy jest If-None-Match, data się nie liczy.' }] },
+    { plik: 'konta', pytania: [31, 32, 33, 34, 85, 90, 92, 98, 100], svg: ['przeplyw', {
+      title: 'Raport A na ekranie B',
+      alt: 'Kopia może być świeża, a mimo to przeznaczona dla kogoś innego.',
+      steps: [{ code: 'konto A', lines: ['GET /raport', '200'], tone: 'net' }, { code: 'CDN', lines: ['zapisuje pod', 'samym adresem'], tone: 'host' }, { code: 'konto B', lines: ['GET /raport', 'ten sam adres'], tone: 'net' }, { code: 'wyciek', lines: ['B widzi', 'raport A'], tone: 'no' }],
+      note: 'Dane konta: no-store albo private. Sprawdź dwoma kontami.' }] },
+    { plik: 'age', pytania: [37, 38], svg: ['warstwy', {
+      title: 'max-age=60, Age: 20. Ile zostało?',
+      alt: 'Czas spędzony u pośrednika też się liczy.',
+      rows: [{ name: 'u pośrednika', desc: 'kopia już tam leżała', tag: '20 s', tone: 'host' }, { name: 'zostało', desc: '60 − 20', tag: '40 s', tone: 'ok' }],
+      note: 'Nie licz od nowa od chwili odebrania.' }] },
+    { plik: 'wiek1', pytania: [41, 42, 43, 44], svg: ['warstwy', {
+      title: 'Świeżość 1: limit 60 s',
+      alt: 'Teraz wiek to 0 s, a po 5 s będzie to 5 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 0 s, zostało: 60 − 0 = 60', tag: 'świeża', tone: 'ok' }, { name: 'po 5 s', desc: 'wiek 5 s, zostało: 60 − 5 = 55', tag: 'świeża', tone: 'ok' }],
+      note: 'Nowy wiek: 0 + 5 = 5 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+    { plik: 'wiek2', pytania: [45, 46, 47, 48], svg: ['warstwy', {
+      title: 'Świeżość 2: limit 60 s',
+      alt: 'Teraz wiek to 10 s, a po 20 s będzie to 30 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 10 s, zostało: 60 − 10 = 50', tag: 'świeża', tone: 'ok' }, { name: 'po 20 s', desc: 'wiek 30 s, zostało: 60 − 30 = 30', tag: 'świeża', tone: 'ok' }],
+      note: 'Nowy wiek: 10 + 20 = 30 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+    { plik: 'wiek3', pytania: [49, 50, 51, 52], svg: ['warstwy', {
+      title: 'Świeżość 3: limit 60 s',
+      alt: 'Teraz wiek to 59 s, a po 1 s będzie to 60 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 59 s, zostało: 60 − 59 = 1', tag: 'świeża', tone: 'ok' }, { name: 'po 1 s', desc: 'wiek 60 s, zostało: 60 − 60 = 0', tag: 'nieświeża', tone: 'host' }],
+      note: 'Nowy wiek: 59 + 1 = 60 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+    { plik: 'wiek4', pytania: [53, 54, 55, 56], svg: ['warstwy', {
+      title: 'Świeżość 4: limit 60 s',
+      alt: 'Teraz wiek to 60 s, a po 1 s będzie to 61 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 60 s, zostało: 60 − 60 = 0', tag: 'nieświeża', tone: 'host' }, { name: 'po 1 s', desc: 'wiek 61 s, zostało: 60 − 61 = −1, czyli 0', tag: 'nieświeża', tone: 'host' }],
+      note: 'Nowy wiek: 60 + 1 = 61 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+    { plik: 'wiek5', pytania: [57, 58, 59, 60], svg: ['warstwy', {
+      title: 'Świeżość 5: limit 60 s',
+      alt: 'Teraz wiek to 61 s, a po 10 s będzie to 71 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 61 s, zostało: 60 − 61 = −1, czyli 0', tag: 'nieświeża', tone: 'host' }, { name: 'po 10 s', desc: 'wiek 71 s, zostało: 60 − 71 = −11, czyli 0', tag: 'nieświeża', tone: 'host' }],
+      note: 'Nowy wiek: 61 + 10 = 71 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+    { plik: 'wiek6', pytania: [61, 62, 63, 64], svg: ['warstwy', {
+      title: 'Świeżość 6: limit 30 s',
+      alt: 'Teraz wiek to 12 s, a po 18 s będzie to 30 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 12 s, zostało: 30 − 12 = 18', tag: 'świeża', tone: 'ok' }, { name: 'po 18 s', desc: 'wiek 30 s, zostało: 30 − 30 = 0', tag: 'nieświeża', tone: 'host' }],
+      note: 'Nowy wiek: 12 + 18 = 30 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+    { plik: 'wiek7', pytania: [65, 66, 67, 68], svg: ['warstwy', {
+      title: 'Świeżość 7: limit 120 s',
+      alt: 'Teraz wiek to 80 s, a po 50 s będzie to 130 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 80 s, zostało: 120 − 80 = 40', tag: 'świeża', tone: 'ok' }, { name: 'po 50 s', desc: 'wiek 130 s, zostało: 120 − 130 = −10, czyli 0', tag: 'nieświeża', tone: 'host' }],
+      note: 'Nowy wiek: 80 + 50 = 130 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+    { plik: 'wiek8', pytania: [69, 70, 71, 72], svg: ['warstwy', {
+      title: 'Świeżość 8: limit 300 s',
+      alt: 'Teraz wiek to 300 s, a po 20 s będzie to 320 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 300 s, zostało: 300 − 300 = 0', tag: 'nieświeża', tone: 'host' }, { name: 'po 20 s', desc: 'wiek 320 s, zostało: 300 − 320 = −20, czyli 0', tag: 'nieświeża', tone: 'host' }],
+      note: 'Nowy wiek: 300 + 20 = 320 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+    { plik: 'wiek9', pytania: [73, 74, 75, 76], svg: ['warstwy', {
+      title: 'Świeżość 9: limit 0 s',
+      alt: 'Teraz wiek to 1 s, a po 5 s będzie to 6 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 1 s, zostało: 0 − 1 = −1, czyli 0', tag: 'nieświeża', tone: 'host' }, { name: 'po 5 s', desc: 'wiek 6 s, zostało: 0 − 6 = −6, czyli 0', tag: 'nieświeża', tone: 'host' }],
+      note: 'Nowy wiek: 1 + 5 = 6 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+    { plik: 'wiek10', pytania: [77, 78, 79, 80], svg: ['warstwy', {
+      title: 'Świeżość 10: limit 90 s',
+      alt: 'Teraz wiek to 20 s, a po 30 s będzie to 50 s.',
+      rows: [{ name: 'teraz', desc: 'wiek 20 s, zostało: 90 − 20 = 70', tag: 'świeża', tone: 'ok' }, { name: 'po 30 s', desc: 'wiek 50 s, zostało: 90 − 50 = 40', tag: 'świeża', tone: 'ok' }],
+      note: 'Nowy wiek: 20 + 30 = 50 s. Świeża tylko wtedy, gdy wiek < limit.' }] },
+  ],
 };

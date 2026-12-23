@@ -81,19 +81,22 @@ const cases=[
  ['Eksperyment','Lokalny lab jawnie wysyła If-None-Match i zmienia stan serwera.','To kontrolowana walidacja, nie pełny cache przeglądarki','Sprawdzić sekwencję 200, 304 i nowego 200 oraz asercje body']
 ];
 cases.forEach(([name,obs,meaning,next],i)=>{
- const other=col=>cases.filter(row=>row[0]!==name).map(row=>row[col]);
+ // Nowy 200 to tez nowa reprezentacja, wiec opcje pierwszego odczytu bylyby tu prawdziwe.
+ const other=col=>cases.filter(row=>row[0]!==name&&!(name==='Nowy 200'&&row[0]==='Pierwszy odczyt')).map(row=>row[col]);
  add('Cache przypadek '+(i+1)+' — '+name+': co wynika z danych?',meaning,other(2),'Właściwość wynika z konkretnego kodu, pola lub stanu.',obs);
  add('Cache przypadek '+(i+1)+' — '+name+': jaki krok jest właściwy?',next,other(3),'Rozdziel możliwość przechowania, dobór wariantu i prawo użycia.',obs);
  ex('Cache przypadek '+(i+1)+' — oceń wynik i przygotuj weryfikację.\n'+obs,'Nie traktuj samego statusu jako całego kontraktu.',meaning+'. '+next+'.');
 });
 const ages=[[0,60,5],[10,60,20],[59,60,1],[60,60,1],[61,60,10],[12,30,18],[80,120,50],[300,300,20],[1,0,5],[20,90,30]];
+// Bledne odpowiedzi to wyniki typowych pomylek, np. pominiete odejmowanie albo wynik ujemny.
+const pomylki=(ok,lista)=>[...new Set(lista)].filter(x=>x!==ok).slice(0,3);
 ages.forEach(([age,lifetime,delay],i)=>{
  const fresh=age<lifetime, remaining=Math.max(0,lifetime-age), nextAge=age+delay, later=Math.max(0,lifetime-nextAge);
  const code='Model z już obliczonym current_age, bez odświeżenia i wyjątków stale.\ncurrent_age='+age+' s; freshness_lifetime='+lifetime+' s; dalszy upływ='+delay+' s.';
  add('Świeżość '+(i+1)+' — jaki stan wynika z porównania wieku?',fresh?'fresh':'stale',['fresh','stale','automatycznie no-store','niepoprawny ETag'],'Fresh wtedy, gdy lifetime > current_age.',code);
- add('Świeżość '+(i+1)+' — ile sekund pozostało do granicy?',remaining,[remaining+1,remaining+5,remaining+10],'remaining=max(0,lifetime-age).',code);
- add('Świeżość '+(i+1)+' — jaki wiek po wskazanym upływie?',nextAge,[nextAge+1,nextAge+5,nextAge+10],'Bez odświeżenia dodaj czas do wieku.',code);
- add('Świeżość '+(i+1)+' — ile świeżości pozostanie potem?',later,[later+1,later+5,later+10],'Ponownie policz maksimum z zera i lifetime minus nowy wiek.',code);
+ add('Świeżość '+(i+1)+' — ile sekund pozostało do granicy?',remaining,pomylki(remaining,[lifetime,age,lifetime-age,lifetime+age,later,delay]),'remaining=max(0,lifetime-age).',code);
+ add('Świeżość '+(i+1)+' — jaki wiek po wskazanym upływie?',nextAge,pomylki(nextAge,[age,delay,Math.abs(age-delay),lifetime,lifetime+delay]),'Bez odświeżenia dodaj czas do wieku.',code);
+ add('Świeżość '+(i+1)+' — ile świeżości pozostanie potem?',later,pomylki(later,[remaining,lifetime-delay,lifetime-nextAge,nextAge,lifetime+nextAge]),'Ponownie policz maksimum z zera i lifetime minus nowy wiek.',code);
  ex('Świeżość '+(i+1)+' — policz oba stany i pozostały czas.\n'+code,'Równość oznacza stale.', 'Początkowo '+(fresh?'fresh':'stale')+', pozostaje '+remaining+' s. Potem age '+nextAge+' s i remaining '+later+' s.');
 });
 [
