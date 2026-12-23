@@ -265,4 +265,91 @@ module.exports = {
       steps: [{ code: 'instancja A', lines: ['zapisała', 'płatność'], tone: 'ok' }, { code: 'A znika', lines: ['odpowiedź', 'ginie'], tone: 'no' }, { code: 'nginx', lines: ['zleca to samo', 'instancji B'], tone: 'host' }, { code: 'klient', lines: ['widzi 200,', 'a są dwie'], tone: 'no' }],
       note: 'Szukaj dwóch adresów w $upstream_addr.' }] },
   ],
+  '04': [
+    { plik: 'trzy', pytania: [61, 63, 64, 70, 81], svg: ['warstwy', {
+      title: 'Trzy kody, trzy historie',
+      alt: 'Co proxy przeżyło z backendem.',
+      rows: [{ name: '502', desc: 'rozmowa się nie udała', tag: 'odmowa, zerwanie', tone: 'no' }, { name: '503', desc: 'nie ma komu przekazać', tag: 'brak, limit', tone: 'host' }, { name: '504', desc: 'nikt nie zdążył', tag: 'czas minął', tone: 'net' }],
+      note: 'Zwykle pisze je proxy, a nie aplikacja.' }] },
+    { plik: 'port', pytania: [1, 2, 3, 62, 82], svg: ['warstwy', {
+      title: 'Aplikacja działa, a jest 502',
+      alt: 'Wdrożenie zmieniło port na 8081.',
+      rows: [{ name: 'test na :8081', desc: 'wprost do aplikacji', tag: '200', tone: 'host' }, { name: 'nginx na :8080', desc: 'nikt nie słucha', tag: '502, uct=-', tone: 'no' }, { name: 'jeden wspólny port', desc: 'ustawiony raz', tag: '200', tone: 'ok' }],
+      note: 'Testuj tą samą drogą, którą idzie klient.' }] },
+    { plik: 'kill', pytania: [4, 5, 6, 65, 83, 84], svg: ['warstwy', {
+      title: 'Co znaczy kod wyjścia?',
+      alt: 'Kontener się zatrzymał.',
+      rows: [{ name: '137, OOMKilled=true', desc: 'zabrakło pamięci', tag: 'SIGKILL', tone: 'no' }, { name: '137, OOMKilled=false', desc: 'ktoś go zabił', tag: 'SIGKILL', tone: 'host' }, { name: '143', desc: 'grzeczna prośba', tag: 'SIGTERM', tone: 'ok' }, { name: '1', desc: 'błąd programu', tag: 'jest w logu', tone: 'net' }],
+      note: 'Po SIGKILL w logu nie ma nic.' }] },
+    { plik: 'keepalive', pytania: [7, 8, 9, 99, 100], svg: ['warstwy', {
+      title: 'Kto zamknie ciche połączenie?',
+      alt: 'ALB czeka 60 s.',
+      rows: [{ name: 'Tomcat 20 s', desc: 'zamyka pierwszy', tag: 'czasem 502', tone: 'no' }, { name: 'Tomcat 60 s', desc: 'rzut monetą', tag: 'czasem 502', tone: 'host' }, { name: 'Tomcat 75 s', desc: 'pierwszy jest ALB', tag: 'spokój', tone: 'ok' }],
+      note: 'Kończyć ma ten, kto wysyła żądania.' }] },
+    { plik: 'nagl', pytania: [10, 11, 12, 13, 14, 15], svg: ['warstwy', {
+      title: '502, choć backend odpowiada',
+      alt: 'Co napisze log błędów proxy.',
+      rows: [{ name: 'too big header', desc: 'za duże ciasteczka', tag: 'większy bufor', tone: 'no' }, { name: 'błąd TLS lub 400', desc: 'http do portu https', tag: 'https://', tone: 'no' }, { name: 'wszystko pasuje', desc: '200', tag: 'działa', tone: 'ok' }],
+      note: 'Log aplikacji tego nie pokaże.' }] },
+    { plik: 'limit', pytania: [16, 17, 18, 68, 69, 80, 85, 86, 98], svg: ['warstwy', {
+      title: '10 żądań naraz, limit 2 na sekundę',
+      alt: 'Pomiar w nginx.',
+      rows: [{ name: 'domyślnie', desc: '1 × 200, 9 × 503', tag: 'udaje awarię', tone: 'no' }, { name: 'limit_req_status 429', desc: '1 × 200, 9 × 429', tag: 'mówi prawdę', tone: 'ok' }],
+      note: 'Zapas na skok ruchu daje burst.' }] },
+    { plik: 'pusto', pytania: [19, 20, 21, 22, 23, 24, 66, 67, 91, 92], svg: ['warstwy', {
+      title: 'Nie ma zdrowych backendów',
+      alt: 'Kto jaki kod zwróci?',
+      rows: [{ name: 'nginx', desc: 'no live upstreams', tag: '502', tone: 'no' }, { name: 'Caddy, Envoy, Ingress', desc: 'nie ma komu dać', tag: '503', tone: 'host' }, { name: 'ALB, same chore', desc: 'próbuje wszystkich', tag: 'fail open', tone: 'net' }, { name: 'ALB, pusta grupa', desc: 'nie ma kogo pytać', tag: '503', tone: 'host' }],
+      note: 'Ten sam kłopot, różne kody.' }] },
+    { plik: 'envoy', pytania: [25, 26, 27], svg: ['warstwy', {
+      title: '503 z Envoy: które?',
+      alt: 'Flaga w access logu.',
+      rows: [{ name: 'UO', desc: 'za dużo naraz', tag: 'limit', tone: 'host' }, { name: 'UH', desc: 'brak zdrowych', tag: 'sprawdzanie', tone: 'no' }, { name: 'UF', desc: 'nie da się połączyć', tag: 'port, sieć', tone: 'no' }],
+      note: 'Bez flagi sam kod nic nie wyjaśnia.' }] },
+    { plik: 'watki', pytania: [28, 29, 30, 71, 75, 87, 89, 90, 97], svg: ['przeplyw', {
+      title: 'Czemu /ping dostaje 504?',
+      alt: '4 wątki, limit nginx 3 s.',
+      steps: [{ code: '4 wolne', lines: ['zajęły', 'wszystkie wątki'], tone: 'no' }, { code: '/ping', lines: ['staje', 'w kolejce'], tone: 'host' }, { code: 'nginx', lines: ['czeka 3 s', 'i kończy'], tone: 'net' }, { code: 'klient', lines: ['504, choć praca', 'trwa 0 ms'], tone: 'no' }],
+      note: 'Liczy się czekanie, a nie sama praca.' }] },
+    { plik: 'hikari', pytania: [31, 32, 33], svg: ['warstwy', {
+      title: '504, a baza się nudzi',
+      alt: 'Pula 10 połączeń, 50 chętnych.',
+      rows: [{ name: '10 wątków', desc: 'ma połączenie', tag: 'pracuje', tone: 'ok' }, { name: '40 wątków', desc: 'czeka na połączenie', tag: 'pending = 40', tone: 'no' }, { name: 'baza', desc: 'widzi tylko 10', tag: 'niskie CPU', tone: 'net' }],
+      note: 'Najwięcej daje krótsza transakcja.' }] },
+    { plik: 'nio', pytania: [34, 35, 36, 72, 73, 88], svg: ['warstwy', {
+      title: 'Zielony test, a klient czeka',
+      alt: 'Wszystkie wątki zajęte.',
+      rows: [{ name: 'test TCP', desc: 'połączenie przyjęte', tag: 'zielony', tone: 'host' }, { name: 'uct', desc: 'łączenie', tag: '0,000 s', tone: 'ok' }, { name: 'urt', desc: 'czekanie na wątek', tag: '3,001 s', tone: 'no' }],
+      note: 'Drzwi otwarte, nikt nie podchodzi.' }] },
+    { plik: 'duch', pytania: [37, 38, 39, 78], svg: ['przeplyw', {
+      title: 'Błąd, a zamówienie jest',
+      alt: '504 nie zatrzymuje aplikacji.',
+      steps: [{ code: 'klient', lines: ['składa', 'zamówienie'], tone: 'net' }, { code: 'proxy', lines: ['po 5 s', 'daje 504'], tone: 'no' }, { code: 'aplikacja', lines: ['po 7 s', 'zapisuje'], tone: 'host' }, { code: 'klient', lines: ['próbuje znowu:', 'są dwa'], tone: 'no' }],
+      note: 'Pomoże klucz idempotencji.' }] },
+    { plik: 'klient', pytania: [40, 41, 42, 43, 44, 45, 77], svg: ['warstwy', {
+      title: 'Klient nie doczekał',
+      alt: 'Kto jak to zapisze?',
+      rows: [{ name: 'nginx', desc: '499', tag: 'tylko w logu', tone: 'host' }, { name: 'ALB', desc: '460', tag: 'tylko w logu', tone: 'host' }, { name: 'aplikacja', desc: 'kończy pracę', tag: 'dla nikogo', tone: 'no' }],
+      note: 'Najpierw porównaj limity czasu.' }] },
+    { plik: 'actuator', pytania: [46, 47, 48, 74, 76], svg: ['warstwy', {
+      title: 'Metryki w czasie zatoru',
+      alt: 'Wątki aplikacji zajęte.',
+      rows: [{ name: 'ten sam port', desc: 'ta sama kolejka', tag: 'cisza', tone: 'no' }, { name: 'osobny port', desc: 'własne wątki', tag: 'działa', tone: 'ok' }],
+      note: 'Nie wystawiaj tego portu na świat.' }] },
+    { plik: 'failover', pytania: [49, 50, 51], svg: ['warstwy', {
+      title: 'Baza zmieniła adres',
+      alt: 'Co zrobią połączenia?',
+      rows: [{ name: 'bez limitu odczytu', desc: 'czekają na stary adres', tag: 'minuty', tone: 'no' }, { name: 'limit odczytu', desc: 'przerywa po kilku s', tag: 'nowa próba', tone: 'ok' }, { name: 'krótki TTL w Javie', desc: 'pyta DNS ponownie', tag: 'nowy adres', tone: 'ok' }],
+      note: 'Potrzebne są oba ustawienia.' }] },
+    { plik: 'budzet', pytania: [52, 53, 54, 93, 94], svg: ['warstwy', {
+      title: 'Kto ma się poddać pierwszy?',
+      alt: 'Od klienta w głąb.',
+      rows: [{ name: 'klient', desc: '30 s', tag: 'czeka najdłużej', tone: 'ok' }, { name: 'ALB', desc: '25 s', tag: 'krócej', tone: 'net' }, { name: 'nginx', desc: '22 s', tag: 'jeszcze krócej', tone: 'net' }, { name: 'zapytanie do bazy', desc: '20 s', tag: 'pierwsze', tone: 'host' }],
+      note: 'Raport 45 s: przyjmij i oddaj później.' }] },
+    { plik: 'kto', pytania: [55, 56, 57, 58, 59, 60, 79, 95, 96], svg: ['warstwy', {
+      title: 'Kto napisał ten kod?',
+      alt: 'status i upstream_status.',
+      rows: [{ name: '503 i −', desc: 'proxy, limit', tag: 'log proxy', tone: 'host' }, { name: '502 i 502', desc: 'rozmowa zerwana', tag: 'log proxy', tone: 'no' }, { name: '503 i 503', desc: 'aplikacja', tag: 'log aplikacji', tone: 'net' }],
+      note: 'Od tego zacznij, potem szukaj przyczyny.' }] },
+  ],
 };
