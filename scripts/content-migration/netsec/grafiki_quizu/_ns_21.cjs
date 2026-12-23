@@ -238,4 +238,121 @@ module.exports = {
       steps: [{ code: 'wpis', lines: ['320', 'bajtów'], tone: 'net' }, { code: 'pamięć', lines: ['160', 'MB'], tone: 'ok' }, { code: 'atak', lines: ['25 000', 'na sekundę'], tone: 'no' }, { code: 'pełna', lines: ['po', '20 s'], tone: 'no' }],
       note: 'Brakuje czasu, a nie pamięci.' }] },
   ],
+  '03': [
+    { plik: 'wildcard', pytania: [1, 2, 3, 65, 70, 83], svg: ['warstwy', {
+      title: 'Które liczby muszą się zgadzać?',
+      alt: 'Wpis dla kamer 10.3.30.0.',
+      rows: [{ name: '0.0.0.255', desc: '10.3.30 pilnuj, reszta dowolna', tag: '10.3.30.7', tone: 'ok' }, { name: '255.255.255.0', desc: 'pilnuj tylko ostatniego zera', tag: '8.8.8.0', tone: 'no' }],
+      note: '0 znaczy „pilnuj”, 255 „dowolnie”.' }] },
+    { plik: 'odejmij', pytania: [62, 63, 64, 81, 82, 84, 87], svg: ['warstwy', {
+      title: 'Jak policzyć wildcard?',
+      alt: '255 minus każda liczba maski.',
+      rows: [{ name: '/12', desc: '255.240.0.0', tag: '0.15.255.255', tone: 'net' }, { name: '/20', desc: '255.255.240.0', tag: '0.0.15.255', tone: 'net' }, { name: '/22', desc: '255.255.252.0', tag: '0.0.3.255', tone: 'net' }, { name: '/26', desc: '255.255.255.192', tag: '0.0.0.63', tone: 'net' }, { name: '/32', desc: '255.255.255.255', tag: '0.0.0.0', tone: 'net' }],
+      note: 'Maska i wildcard razem dają zawsze 255.' }] },
+    { plik: 'kolejnosc', pytania: [4, 5, 6, 89, 90], svg: ['przeplyw', {
+      title: 'Dlaczego zakaz nie działa?',
+      alt: 'SSH od użytkownika.',
+      steps: [{ code: 'pakiet', lines: ['SSH do', 'administratora'], tone: 'net' }, { code: 'wpis 10', lines: ['permit ip:', 'pasuje'], tone: 'no' }, { code: 'koniec', lines: ['dalej nie', 'czyta'], tone: 'no' }, { code: 'wpis 20', lines: ['deny 22:', 'licznik 0'], tone: 'host' }],
+      note: 'Zakaz musi stać przed zezwoleniem.' }] },
+    { plik: 'powrot', pytania: [7, 8, 9, 58, 59, 60, 95], svg: ['przeplyw', {
+      title: 'Która lista sprawdza odpowiedź?',
+      alt: 'Administrator i kamera.',
+      steps: [{ code: 'SYN', lines: ['lista ADMIN:', 'wolno'], tone: 'ok' }, { code: 'kamera', lines: ['odbiera', 'i odpowiada'], tone: 'net' }, { code: 'SYN-ACK', lines: ['lista IOT:', 'nie wolno'], tone: 'no' }, { code: 'admin', lines: ['czeka', 'bez końca'], tone: 'host' }],
+      note: 'Pakiet, który doszedł do celu, nie był zatrzymany.' }] },
+    { plik: 'sport', pytania: [10, 11, 12, 96], svg: ['warstwy', {
+      title: 'Czy to odpowiedź?',
+      alt: 'Pakiet z portu 443 w DMZ.',
+      rows: [{ name: 'tylko port 443', desc: 'każdy może go ustawić', tag: 'wpuści każdego', tone: 'no' }, { name: 'port i established', desc: 'pierwszy pakiet nie ma ACK', tag: 'tylko odpowiedzi', tone: 'ok' }],
+      note: 'Najwęziej: port usługi razem z established.' }] },
+    { plik: 'dns', pytania: [13, 14, 15, 85, 86], svg: ['przeplyw', {
+      title: 'Gdzie ginie odpowiedź DNS?',
+      alt: 'Lista DMZ, z góry na dół.',
+      steps: [{ code: '10 i 20', lines: ['tylko TCP', 'nie pasuje'], tone: 'net' }, { code: '30', lines: ['port celu 53', 'nie pasuje'], tone: 'net' }, { code: '40', lines: ['deny ip', 'any any'], tone: 'no' }, { code: 'brakuje', lines: ['UDP z portu', '53'], tone: 'ok' }],
+      note: 'UDP nie ma flag, więc zostaje port źródłowy.' }] },
+    { plik: 'dhcp', pytania: [16, 17, 18, 79], svg: ['przeplyw', {
+      title: 'Dlaczego padło dopiero w nocy?',
+      alt: 'Lista bez wpisu DHCP.',
+      steps: [{ code: '16:00', lines: ['nowa lista,', 'wszystko działa'], tone: 'ok' }, { code: 'noc', lines: ['stacja chce', 'odnowić adres'], tone: 'host' }, { code: 'lista', lines: ['68 do 67:', 'nie wolno'], tone: 'no' }, { code: 'rano', lines: ['stacje', 'bez adresu'], tone: 'no' }],
+      note: 'Sprawdzaj nową stacją, bo stara ma jeszcze adres.' }] },
+    { plik: 'kasuj', pytania: [19, 20, 21], svg: ['warstwy', {
+      title: 'Co usunie „no”?',
+      alt: 'Miał zniknąć jeden wpis.',
+      rows: [{ name: 'no access-list 110 …', desc: 'cała lista 110', tag: 'bez filtra', tone: 'no' }, { name: 'no 20 w liście z nazwą', desc: 'jeden wiersz', tag: 'reszta zostaje', tone: 'ok' }],
+      note: 'Interfejs dalej wskazuje na listę, której nie ma.' }] },
+    { plik: 'pusta', pytania: [22, 23, 24, 61], svg: ['przeplyw', {
+      title: 'Kiedy lista zaczyna działać?',
+      alt: 'Przypięta pusta lista.',
+      steps: [{ code: 'pusta', lines: ['przepuszcza', 'wszystko'], tone: 'host' }, { code: '1. wpis', lines: ['permit', 'icmp'], tone: 'net' }, { code: 'ukryte', lines: ['reszty', 'nie wolno'], tone: 'no' }, { code: 'SSH', lines: ['właśnie', 'zerwane'], tone: 'no' }],
+      note: 'Najpierw cała lista, potem przypięcie.' }] },
+    { plik: 'nd', pytania: [25, 26, 27, 76], svg: ['warstwy', {
+      title: 'Co stoi na końcu listy IPv6?',
+      alt: 'Dwa ukryte zezwolenia.',
+      rows: [{ name: 'ukryte: nd-na, nd-ns', desc: 'pytania o sąsiadów', tag: 'wolno', tone: 'ok' }, { name: 'ukryte: deny', desc: 'cała reszta', tag: 'nie wolno', tone: 'host' }, { name: 'Twój deny any any', desc: 'stoi przed nimi', tag: 'IPv6 nie działa', tone: 'no' }],
+      note: 'Wpisz nd-na i nd-ns przed własnym zakazem.' }] },
+    { plik: 'nacl', pytania: [28, 29, 30, 73, 92], svg: ['przeplyw', {
+      title: 'Na jaki port wraca odpowiedź?',
+      alt: 'NACL i strona na 443.',
+      steps: [{ code: 'klient', lines: ['port 50123', 'do 443'], tone: 'net' }, { code: 'wejście', lines: ['443', 'ACCEPT'], tone: 'ok' }, { code: 'odpowiedź', lines: ['z 443 do', '50123'], tone: 'net' }, { code: 'wyjście', lines: ['tylko 443:', 'REJECT'], tone: 'no' }],
+      note: 'Otwórz na wyjściu 1024–65535.' }] },
+    { plik: 'modele', pytania: [31, 32, 33, 74, 99, 100], svg: ['warstwy', {
+      title: 'Jak zablokować jeden adres?',
+      alt: '198.51.100.7 na port 22.',
+      rows: [{ name: 'ACL', desc: 'wygrywa pierwszy pasujący wpis', tag: 'da się', tone: 'ok' }, { name: 'Security Group', desc: 'jedno „tak” wystarcza', tag: 'nie da się', tone: 'no' }, { name: 'NetworkPolicy', desc: 'except, gdy inna nie wpuści', tag: 'czasem', tone: 'host' }],
+      note: 'Lepiej wpuścić tylko bastion.' }] },
+    { plik: 'np', pytania: [34, 35, 36, 75], svg: ['warstwy', {
+      title: 'Co zmienia pierwsza polityka?',
+      alt: 'Ruch do poda.',
+      rows: [{ name: 'brak polityk', desc: 'wchodzi każdy', tag: 'otwarte', tone: 'no' }, { name: 'tylko monitoring', desc: 'aplikacja już nie wejdzie', tag: 'za wąsko', tone: 'host' }, { name: 'dwie polityki', desc: 'monitoring i aplikacja', tag: 'suma', tone: 'ok' }],
+      note: 'Polityki się dodają, a nie wykluczają.' }] },
+    { plik: 'miejsce', pytania: [37, 38, 39, 66, 67, 68], svg: ['warstwy', {
+      title: 'Gdzie przypiąć listę?',
+      alt: 'Zależy, co widzi.',
+      rows: [{ name: 'standardowa, 1–99', desc: 'zna tylko nadawcę', tag: 'blisko celu', tone: 'net' }, { name: 'rozszerzona, 100–199', desc: 'zna nadawcę, cel i port', tag: 'blisko źródła', tone: 'ok' }],
+      note: 'Standardowa przy źródle odcina od wszystkiego.' }] },
+    { plik: 'kierunek', pytania: [40, 41, 42, 78], svg: ['warstwy', {
+      title: 'Czyj ruch widzi lista?',
+      alt: 'Oczami routera.',
+      rows: [{ name: 'in', desc: 'od hostów do routera', tag: 'widzi', tone: 'ok' }, { name: 'out', desc: 'to, co przechodzi dalej', tag: 'widzi', tone: 'ok' }, { name: 'ping z routera', desc: 'nie przechodzi, zaczyna się tu', tag: 'out nie widzi', tone: 'no' }],
+      note: 'Dlatego sprawdzaj z hosta.' }] },
+    { plik: 'sprzet', pytania: [43, 44, 45, 46, 47, 48], svg: ['warstwy', {
+      title: 'Kto sprawdza pakiet?',
+      alt: 'Przełącznik.',
+      rows: [{ name: 'układ z TCAM', desc: 'miejsca na wpisy jest niewiele', tag: 'szybko', tone: 'ok' }, { name: 'procesor', desc: 'log albo brak miejsca', tag: '95% zajęty', tone: 'no' }],
+      note: 'log tylko na ostatnim deny, a wpisy łącz.' }] },
+    { plik: 'ack', pytania: [49, 50, 51, 69], svg: ['warstwy', {
+      title: 'Czy to stara rozmowa?',
+      alt: 'Pakiet ACK bez SYN.',
+      rows: [{ name: 'established', desc: '„jest ACK, więc tak”', tag: 'wpuści', tone: 'no' }, { name: 'zapora stanowa', desc: '„nie mam jej na liście”', tag: 'odrzuci', tone: 'ok' }],
+      note: 'established sprawdza flagę, a nie pamięć.' }] },
+    { plik: 'spoof', pytania: [52, 53, 54], svg: ['warstwy', {
+      title: 'Kto może nadawać z VLAN 10?',
+      alt: 'Lista na wejściu.',
+      rows: [{ name: '10.3.10.25', desc: 'mieszka tutaj', tag: 'wolno', tone: 'ok' }, { name: '8.8.8.8', desc: 'podrobiony nadawca', tag: 'odrzuć', tone: 'no' }],
+      note: 'Dalej w sieci nikt już nie wie, kto to był.' }] },
+    { plik: 'vty', pytania: [55, 56, 57, 77], svg: ['warstwy', {
+      title: 'Które drzwi pilnuje lista?',
+      alt: 'Router.',
+      rows: [{ name: 'access-group', desc: 'ruch przez router', tag: 'do innych', tone: 'net' }, { name: 'access-class na vty', desc: 'logowanie na router', tag: 'do niego', tone: 'ok' }],
+      note: 'Sprawdź próbą z sieci gości.' }] },
+    { plik: 'zmiana', pytania: [80, 97, 98], svg: ['przeplyw', {
+      title: 'Zmiana 300 km stąd',
+      alt: 'Kolejność.',
+      steps: [{ code: '1', lines: ['reload', 'in 10'], tone: 'ok' }, { code: '2', lines: ['nowa lista,', 'podmień naraz'], tone: 'net' }, { code: '3', lines: ['nowe', 'połączenie'], tone: 'net' }, { code: '4', lines: ['reload cancel', 'i zapis'], tone: 'ok' }],
+      note: 'Gdy się odetniesz, router sam wróci.' }] },
+    { plik: 'wynik', pytania: [71, 72], svg: ['przeplyw', {
+      title: 'Sześć błędów w listach',
+      alt: '12 wymagań.',
+      steps: [{ code: 'spełnione', lines: ['5', 'z 12'], tone: 'host' }, { code: 'nie działa', lines: ['4', 'potrzebne'], tone: 'no' }, { code: 'dociera', lines: ['3', 'zakazane'], tone: 'no' }, { code: 'zasłonięte', lines: ['2', 'wpisy'], tone: 'host' }],
+      note: 'Analizator widzi tylko zasłonięte, a nie wszystkie błędy.' }] },
+    { plik: 'xor', pytania: [93, 94], svg: ['przeplyw', {
+      title: 'Jak porównać adresy w Javie?',
+      alt: '10.3.11.25 i 10.3.10.0.',
+      steps: [{ code: 'XOR', lines: ['0.0.1.25', 'różnice'], tone: 'net' }, { code: 'wildcard', lines: ['0.0.0.255', 'można pominąć'], tone: 'net' }, { code: 'zostaje', lines: ['0.0.1.0', 'nie zero'], tone: 'no' }, { code: 'wynik', lines: ['nie', 'pasuje'], tone: 'no' }],
+      note: '((ip ^ net) & ~wildcard) == 0' }] },
+    { plik: 'sg', pytania: [88, 91], svg: ['warstwy', {
+      title: 'Co wpisać jako źródło?',
+      alt: 'Reguły dla bazy i resolvera.',
+      rows: [{ name: 'adres aplikacji', desc: 'nowa kopia ma inny', tag: 'zmieniaj ciągle', tone: 'no' }, { name: 'grupa sg-app', desc: 'nowa kopia też w niej jest', tag: 'działa sama', tone: 'ok' }, { name: 'wyjątek dla DNS', desc: 'przed zakazem 10.0.0.0/8', tag: 'kolejność ACL', tone: 'host' }],
+      note: 'W ACL liczy się kolejność, w grupach nie.' }] },
+  ],
 };
