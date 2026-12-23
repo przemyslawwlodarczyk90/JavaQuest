@@ -325,4 +325,106 @@ module.exports = {
       rows: [{ name: 'Swift, exclude', desc: '1 463', tag: '98%', tone: 'ok' }, { name: 'modular, include', desc: '624', tag: '42%', tone: 'host' }],
       note: 'Drugie widzi tylko to, co ktoś przewidział.' }] },
   ],
+  '04': [
+    { plik: 'makro', pytania: [1, 2, 3, 80, 85, 86], svg: ['przeplyw', {
+      title: 'Od załącznika do PowerShella',
+      alt: 'Sysmon 1.',
+      steps: [{ code: 'poczta', lines: ['załącznik', '.xlsm'], tone: 'host' }, { code: 'EXCEL.EXE', lines: ['makro', 'rusza'], tone: 'no' }, { code: 'powershell', lines: ['-w hidden', '-enc JABz…'], tone: 'no' }, { code: 'ASR', lines: ['Office nie', 'uruchomi nic'], tone: 'ok' }],
+      note: 'JABz po rozkodowaniu to $s.' }] },
+    { plik: 'sbl', pytania: [4, 5, 6, 64, 65], svg: ['warstwy', {
+      title: 'Ten sam skrypt, dwa ustawienia',
+      alt: 'Lab, trzy warstwy.',
+      rows: [{ name: 'zapis włączony', desc: 'każda warstwa osobno', tag: '3 bloki', tone: 'ok' }, { name: 'zapis wyłączony', desc: 'skrypt działa tak samo', tag: '0 bloków', tone: 'no' }],
+      note: 'Domyślnie zapis wszystkich bloków jest wyłączony.' }] },
+    { plik: 'warstwy', pytania: [7, 8, 9, 70, 75, 78, 81, 82], svg: ['przeplyw', {
+      title: 'Zaciemnienie musi się rozwinąć',
+      alt: 'Co widzi 4104.',
+      steps: [{ code: 'polecenie', lines: ['-enc', 'JAB4ACAA…'], tone: 'no' }, { code: 'warstwa 1', lines: ['Invoke- +', 'Expression'], tone: 'no' }, { code: 'warstwa 2', lines: ['I`EX', '(Base64)'], tone: 'no' }, { code: 'warstwa 3', lines: ['adres', 'jawny'], tone: 'ok' }],
+      note: 'Kod trzeba rozpakować, żeby go wykonać.' }] },
+    { plik: 'amsi', pytania: [10, 11, 12, 93, 94], svg: ['przeplyw', {
+      title: 'AMSI zgasło, zapis nie',
+      alt: 'Jedna sesja.',
+      steps: [{ code: 'blok 1', lines: ['amsiInitFailed', '= true'], tone: 'no' }, { code: 'AMSI', lines: ['antywirus', 'już nie widzi'], tone: 'no' }, { code: 'blok 2', lines: ['to, po co', 'wyłączano'], tone: 'no' }, { code: '4104', lines: ['oba bloki', 'zapisane'], tone: 'ok' }],
+      note: 'W trybie CLM blok 1 się nie wykona.' }] },
+    { plik: 'dwa', pytania: [13, 14, 15, 52, 53, 54, 66, 95, 96], svg: ['warstwy', {
+      title: 'Czego nie ma w silniku 2.0?',
+      alt: 'powershell -Version 2.',
+      rows: [{ name: '2.0 zainstalowany', desc: 'bez AMSI, 4104 i CLM', tag: 'nikt nie widzi', tone: 'no' }, { name: '2.0 usunięty', desc: 'rusza 5.1', tag: 'wszystko działa', tone: 'ok' }, { name: 'zdarzenie 400', desc: 'EngineVersion', tag: 'co ruszyło', tone: 'host' }],
+      note: 'Z Windows 11 24H2 usunięto go w sierpniu 2025.' }] },
+    { plik: 'dll', pytania: [16, 17, 18, 74], svg: ['warstwy', {
+      title: 'Zablokowano okno, a nie silnik',
+      alt: 'AppLocker blokuje powershell.exe.',
+      rows: [{ name: 'powershell.exe', desc: 'jest na liście', tag: 'zablokowany', tone: 'ok' }, { name: 'pwsh.exe', desc: 'inna nazwa', tag: 'działa', tone: 'no' }, { name: 'inny program', desc: 'wczytuje bibliotekę', tag: 'działa', tone: 'no' }, { name: 'WDAC', desc: 'pyta, czy ufamy kodowi', tag: 'ogranicza', tone: 'ok' }],
+      note: 'Sysmon 7 pokaże, kto wczytał bibliotekę.' }] },
+    { plik: 'haslo', pytania: [19, 20, 21, 79], svg: ['warstwy', {
+      title: 'Gdzie trafia hasło ze skryptu?',
+      alt: 'ConvertTo-SecureString -AsPlainText.',
+      rows: [{ name: 'w skrypcie', desc: 'repozytorium, dziennik, SIEM', tag: 'widzi wielu', tone: 'no' }, { name: 'w Base64', desc: 'odczyta każdy', tag: 'widzi wielu', tone: 'no' }, { name: 'w magazynie', desc: 'skrypt pobiera, gdy trzeba', tag: 'nie widać', tone: 'ok' }],
+      note: 'Stare hasło trzeba zmienić.' }] },
+    { plik: 'transkrypcja', pytania: [22, 23, 24, 97], svg: ['warstwy', {
+      title: 'Czy temu zapisowi można wierzyć?',
+      alt: 'Prawa do katalogu.',
+      rows: [{ name: 'lokalnie, z zapisem', desc: 'użytkownik poprawi', tag: 'nie', tone: 'no' }, { name: 'udział, tylko dopisz', desc: 'nie otworzy, nie zmieni', tag: 'tak', tone: 'ok' }],
+      note: 'Napastnik na koncie użytkownika ma jego prawa.' }] },
+    { plik: 'java', pytania: [25, 26, 27], svg: ['przeplyw', {
+      title: 'Skąd PowerShell na serwerze Javy?',
+      alt: 'java.exe jako rodzic.',
+      steps: [{ code: 'żądanie', lines: ['przez dziurę', 'w aplikacji'], tone: 'no' }, { code: 'java.exe', lines: ['uruchamia', 'PowerShell'], tone: 'no' }, { code: 'Ty: teraz', lines: ['odetnij', 'serwer'], tone: 'host' }, { code: 'Ty: potem', lines: ['łatka', 'w aplikacji'], tone: 'ok' }],
+      note: 'Log aplikacji pokaże żądanie, które to zrobiło.' }] },
+    { plik: 'skrypt', pytania: [28, 29, 30], svg: ['warstwy', {
+      title: 'Pobierz i uruchom',
+      alt: 'Potok CI, deploy.ps1.',
+      rows: [{ name: 'http i iex', desc: 'podmieni każdy po drodze', tag: 'wykona cudze', tone: 'no' }, { name: 'https i iex', desc: 'podmieni ten, kto ma serwer', tag: 'wykona cudze', tone: 'no' }, { name: 'skrót lub podpis', desc: 'różni się', tag: 'zatrzyma', tone: 'ok' }],
+      note: 'Z serwera CI blisko jest na produkcję.' }] },
+    { plik: 'polityka', pytania: [31, 32, 33, 63, 87, 88], svg: ['warstwy', {
+      title: 'Co zatrzymuje Execution Policy?',
+      alt: 'AllSigned na stacji.',
+      rows: [{ name: 'dwuklik w plik .ps1', desc: 'bez podpisu', tag: 'zatrzyma', tone: 'ok' }, { name: '-ep Bypass', desc: 'jeden parametr', tag: 'przejdzie', tone: 'no' }, { name: '-EncodedCommand', desc: 'nie ma pliku', tag: 'przejdzie', tone: 'no' }, { name: 'WDAC', desc: 'nieufany kod', tag: 'ogranicza', tone: 'ok' }],
+      note: 'To pas bezpieczeństwa, a nie zamek.' }] },
+    { plik: 'jea', pytania: [34, 35, 36, 72, 89, 90], svg: ['warstwy', {
+      title: 'Co może operator?',
+      alt: 'Ma tylko restartować AppSvc.',
+      rows: [{ name: 'administrator', desc: 'wszystko na serwerze', tag: 'za dużo', tone: 'no' }, { name: 'JEA bez ValidateSet', desc: 'restart każdej usługi', tag: 'także bazy', tone: 'host' }, { name: 'JEA z ValidateSet', desc: 'Restart-Service AppSvc', tag: 'tyle, ile trzeba', tone: 'ok' }],
+      note: 'Polecenie wykona za niego osobne, tymczasowe konto.' }] },
+    { plik: 'cradle', pytania: [37, 38, 39, 40, 41, 42], svg: ['przeplyw', {
+      title: 'Atak bez pliku na dysku',
+      alt: 'Wszystko w pamięci.',
+      steps: [{ code: 'Download', lines: ['tekst', 'z internetu'], tone: 'no' }, { code: 'IEX', lines: ['wykonaj', 'od razu'], tone: 'no' }, { code: 'VirtualAlloc', lines: ['miejsce', 'na kod'], tone: 'no' }, { code: 'Thread', lines: ['kod', 'rusza'], tone: 'no' }],
+      note: 'Nie wyłączaj stacji: to, co w pamięci, zniknie.' }] },
+    { plik: 'czesci', pytania: [43, 44, 45, 99, 100], svg: ['przeplyw', {
+      title: 'Jeden skrypt, trzy zdarzenia',
+      alt: 'Ten sam ScriptBlock ID.',
+      steps: [{ code: '1 of 3', lines: ['komentarze', 'spokojnie'], tone: 'ok' }, { code: '2 of 3', lines: ['adres', 'i kod'], tone: 'no' }, { code: '3 of 3', lines: ['koniec', 'spokojnie'], tone: 'ok' }, { code: 'SIEM', lines: ['złóż po ID', 'i numerze'], tone: 'net' }],
+      note: 'Reguła na samej części 1 nic nie znajdzie.' }] },
+    { plik: 'linux', pytania: [46, 47, 48, 73, 91], svg: ['warstwy', {
+      title: 'pwsh na Linuksie',
+      alt: 'Co zostaje bez konfiguracji?',
+      rows: [{ name: 'brak pliku', desc: 'powershell.config.json', tag: 'nic', tone: 'no' }, { name: 'plik z ustawieniem', desc: 'bloki idą do syslog', tag: 'jest zapis', tone: 'ok' }, { name: 'SIEM', desc: 'kontener już usunięty', tag: 'zapis został', tone: 'ok' }],
+      note: 'Na Linuksie nikt nie zapisze podejrzanych bloków za Ciebie.' }] },
+    { plik: 'warning', pytania: [49, 50, 51, 76, 92], svg: ['warstwy', {
+      title: 'Czujka czy pełny zapis?',
+      alt: '4104 w Windows.',
+      rows: [{ name: 'Warning', desc: 'znane podejrzane słowa', tag: 'bywa pomyłka', tone: 'host' }, { name: 'Net. + WebClient', desc: 'słów nie widać', tag: 'cisza', tone: 'no' }, { name: 'pełny zapis', desc: 'każdy blok', tag: 'jest wszystko', tone: 'ok' }],
+      note: 'Napastnik zna listę tych słów.' }] },
+    { plik: 'wykluczenie', pytania: [55, 56, 57], svg: ['warstwy', {
+      title: 'Katalog, na który nikt nie patrzy',
+      alt: 'Defender, C:\\Scripts.',
+      rows: [{ name: 'wykluczony katalog', desc: 'także AMSI', tag: 'kryjówka', tone: 'no' }, { name: 'podpisane skrypty', desc: 'bez wykluczenia', tag: 'widać', tone: 'ok' }, { name: 'jeden plik', desc: 'dopuszczony po sprawdzeniu', tag: 'widać resztę', tone: 'ok' }],
+      note: 'Wykluczaj najmniej, jak się da.' }] },
+    { plik: 'remoting', pytania: [58, 59, 60, 98], svg: ['warstwy', {
+      title: 'Skąd wolno zarządzać serwerem?',
+      alt: 'WinRM.',
+      rows: [{ name: 'z każdej stacji', desc: 'jedna przejęta', tag: 'wszystkie', tone: 'no' }, { name: 'ze stacji PAW', desc: 'tylko dla administratorów', tag: 'trudniej', tone: 'ok' }, { name: 'PAW i JEA', desc: 'i tylko kilka poleceń', tag: 'najtrudniej', tone: 'ok' }],
+      note: '4624 typ 3 pokaże, skąd ktoś przyszedł.' }] },
+    { plik: 'numery', pytania: [61, 62, 71], svg: ['warstwy', {
+      title: '4103 czy 4104?',
+      alt: 'PowerShell/Operational.',
+      rows: [{ name: '4103', desc: 'polecenie i parametry', tag: 'kawałek', tone: 'host' }, { name: '4104', desc: 'cała treść skryptu', tag: 'całość', tone: 'ok' }, { name: '400', desc: 'start silnika i wersja', tag: 'początek', tone: 'net' }],
+      note: 'Znak ` w środku słowa zmienia wygląd, a nie działanie.' }] },
+    { plik: 'clm', pytania: [67, 68, 69, 83, 84], svg: ['warstwy', {
+      title: 'Co zostaje w trybie CLM?',
+      alt: 'Wyniki labu.',
+      rows: [{ name: 'Add-Type', desc: 'własny kod C#', tag: 'zablokowane', tone: 'ok' }, { name: 'New-Object', desc: 'Net.WebClient, COM', tag: 'zablokowane', tone: 'ok' }, { name: 'metody .NET', desc: 'FromBase64String', tag: 'zablokowane', tone: 'ok' }, { name: 'cmdlety', desc: 'Get-Date, Invoke-WebRequest', tag: 'działają', tone: 'host' }],
+      note: 'Dlatego potrzebny jest WDAC: narzuca tryb i pilnuje programów.' }] },
+  ],
 };
