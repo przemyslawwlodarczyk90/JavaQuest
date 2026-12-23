@@ -402,4 +402,96 @@ module.exports = {
       steps: [{ code: 'odetnij', lines: ['sieć', 'poda'], tone: 'ok' }, { code: 'zapisz', lines: ['pliki', 'i logi'], tone: 'ok' }, { code: 'nowy pod', lines: ['z załatanego', 'obrazu'], tone: 'ok' }, { code: 'usuń', lines: ['dopiero', 'teraz'], tone: 'host' }],
       note: 'Usunięty pod zabiera wszystko ze sobą.' }] },
   ],
+  '05': [
+    { plik: 'daty', pytania: [1, 2, 28, 29, 30, 67, 83, 84, 94, 99], svg: ['warstwy', {
+      title: 'Której dacie wierzyć?',
+      alt: '/etc/cron.d/apt-compat-check.',
+      rows: [{ name: 'mtime', desc: '2025-03-14, ustawia każdy przez touch', tag: 'podrobiona', tone: 'no' }, { name: 'ctime', desc: '2026-12-05, ustawia jądro', tag: 'prawdziwa', tone: 'ok' }],
+      note: 'Pliki z pakietów też mają stary mtime.' }] },
+    { plik: 'trzy', pytania: [4, 5, 6, 37, 39, 71, 74, 82], svg: ['warstwy', {
+      title: 'Jeden mechanizm, trzy pliki',
+      alt: 'systemd.',
+      rows: [{ name: '.service', desc: 'co uruchomić', tag: 'usuń', tone: 'no' }, { name: '.timer', desc: 'kiedy uruchomić', tag: 'usuń', tone: 'no' }, { name: 'timers.target.wants', desc: 'włącz przy starcie', tag: 'usuń', tone: 'no' }],
+      note: 'Potem restart i jeszcze jedno szukanie.' }] },
+    { plik: 'klucz', pytania: [7, 8, 9], svg: ['przeplyw', {
+      title: 'Czyj to klucz?',
+      alt: 'authorized_keys roota.',
+      steps: [{ code: 'opis', lines: ['backup@prod', 'wpisał, kto chciał'], tone: 'no' }, { code: 'odcisk', lines: ['prawdziwy znak', 'klucza'], tone: 'net' }, { code: 'auth.log', lines: ['kiedy i skąd', 'wchodził'], tone: 'net' }, { code: 'lista', lines: ['nie ma go?', 'usuń'], tone: 'ok' }],
+      note: 'Opis klucza niczego nie dowodzi.' }] },
+    { plik: 'bashrc', pytania: [10, 11, 12], svg: ['przeplyw', {
+      title: 'Kto do kogo dzwoni?',
+      alt: '.bashrc konta deploy.',
+      steps: [{ code: 'deploy', lines: ['loguje się', 'jak co dzień'], tone: 'ok' }, { code: '.bashrc', lines: ['jedna linia', 'więcej'], tone: 'no' }, { code: 'serwer', lines: ['sam łączy się', 'z 203.0.113.50'], tone: 'no' }, { code: 'obcy', lines: ['ma', 'powłokę'], tone: 'no' }],
+      note: 'Zapora często pilnuje tylko wejścia.' }] },
+    { plik: 'preload', pytania: [13, 14, 15, 61, 69, 72, 87], svg: ['przeplyw', {
+      title: 'Co się dzieje po wpisaniu ls?',
+      alt: '/etc/ld.so.preload.',
+      steps: [{ code: 'ls', lines: ['startuje', 'zwykły program'], tone: 'host' }, { code: 'biblioteka', lines: ['obca, wczytana', 'jako pierwsza'], tone: 'no' }, { code: 'main', lines: ['dopiero', 'teraz'], tone: 'host' }, { code: 'wynik', lines: ['może czegoś', 'nie pokazać'], tone: 'no' }],
+      note: 'W labie 82 razy, więc usuń ją najpierw.' }] },
+    { plik: 'pam', pytania: [16, 17, 18, 58, 59, 60, 73, 91, 92], svg: ['przeplyw', {
+      title: 'Gdzie trafia hasło?',
+      alt: 'pam_exec, expose_authtok.',
+      steps: [{ code: 'anna', lines: ['wpisuje', 'hasło'], tone: 'ok' }, { code: '.pwlog', lines: ['dostaje', 'kopię'], tone: 'no' }, { code: 'logowanie', lines: ['działa', 'jak zawsze'], tone: 'host' }, { code: 'naprawa', lines: ['plik i WSZYSTKIE', 'hasła'], tone: 'ok' }],
+      note: 'Sam usunięty wpis nie cofnie wycieku.' }] },
+    { plik: 'kiedy', pytania: [3, 19, 20, 21, 22, 23, 75, 76, 52, 53, 54], svg: ['warstwy', {
+      title: 'Kiedy to się uruchomi?',
+      alt: 'Mechanizmy trwałości.',
+      rows: [{ name: 'cron', desc: 'o ustalonej porze', tag: 'sam', tone: 'no' }, { name: 'MOTD', desc: 'gdy ktoś się zaloguje', tag: 'Ty', tone: 'no' }, { name: 'hak APT', desc: 'przed apt update', tag: 'Ty albo timer', tone: 'no' }, { name: 'udev', desc: 'gdy pojawi się urządzenie', tag: 'przy starcie', tone: 'no' }],
+      note: 'Często uruchamia je sam administrator.' }] },
+    { plik: 'para', pytania: [24, 25, 26, 27], svg: ['warstwy', {
+      title: 'Kto woła, a kto robi?',
+      alt: 'Ukryte pliki w /usr/local/sbin.',
+      rows: [{ name: 'common-auth', desc: 'woła', tag: '.pwlog', tone: 'no' }, { name: '99periodic-check', desc: 'woła', tag: '.upd', tone: 'no' }],
+      note: 'Usuwaj zawsze oba końce.' }] },
+    { plik: 'baza', pytania: [31, 32, 33, 70, 85, 86], svg: ['warstwy', {
+      title: 'Ile trzeba przejrzeć ręcznie?',
+      alt: '54 pliki, 8 mechanizmów.',
+      rows: [{ name: 'bez bazy', desc: 'znalezione 8 z 8, a zwykłych plików', tag: '14', tone: 'host' }, { name: 'z bazą', desc: 'znalezione 8 z 8, a zwykłych plików', tag: '0', tone: 'ok' }],
+      note: 'Zdjęcie zrób, gdy system jest jeszcze czysty.' }] },
+    { plik: 'nasz', pytania: [34, 35, 36, 77, 90], svg: ['warstwy', {
+      title: 'Nasz czy obcy?',
+      alt: 'Plik spoza pakietów.',
+      rows: [{ name: 'backup-db', desc: 'jest numer zgłoszenia', tag: 'nasz', tone: 'ok' }, { name: 'apt-compat-check', desc: 'nikt się nie przyznaje', tag: 'obcy', tone: 'no' }],
+      note: 'Nazwa nic nie znaczy, bo wybiera ją autor.' }] },
+    { plik: 'klamie', pytania: [40, 41, 42, 55, 56, 57, 88], svg: ['warstwy', {
+      title: 'Kto może Cię okłamać?',
+      alt: 'Na przejętym serwerze.',
+      rows: [{ name: 'zwykły ls', desc: 'wczytuje obcą bibliotekę', tag: 'kłamie', tone: 'no' }, { name: 'program statyczny', desc: 'biblioteka go nie dotyczy', tag: 'a jądro?', tone: 'host' }, { name: 'dysk w innym PC', desc: 'nic z tamtego nie działa', tag: 'prawda', tone: 'ok' }],
+      note: 'Obcy moduł jądra oszuka też program statyczny.' }] },
+    { plik: 'java', pytania: [43, 44, 45, 78, 93, 95], svg: ['warstwy', {
+      title: 'Dlaczego JAR wygląda na czysty?',
+      alt: '-javaagent.',
+      rows: [{ name: 'app.jar', desc: 'suma się zgadza', tag: 'bez zmian', tone: 'ok' }, { name: 'JAVA_TOOL_OPTIONS', desc: 'dokleja /tmp/.a.jar', tag: 'tu jest obcy', tone: 'no' }],
+      note: 'Szukaj w zmiennych procesu, a nie w JAR-ze.' }] },
+    { plik: 'gdzie', pytania: [46, 47, 48, 49, 50, 51, 96], svg: ['warstwy', {
+      title: 'Czy nowy obraz to usunie?',
+      alt: 'Miejsca w aplikacji Java.',
+      rows: [{ name: 'nowy .jsp', desc: 'plik w kontenerze', tag: 'znika', tone: 'ok' }, { name: 'podmieniony JAR', desc: 'plik w kontenerze', tag: 'znika', tone: 'ok' }, { name: 'zadanie Quartz', desc: 'wpis w bazie danych', tag: 'zostaje', tone: 'no' }],
+      note: 'Bazę trzeba sprawdzić osobno.' }] },
+    { plik: 'plan', pytania: [38, 68, 81], svg: ['przeplyw', {
+      title: 'W jakiej kolejności?',
+      alt: '12 linii, 8 mechanizmów.',
+      steps: [{ code: 'dowody', lines: ['najpierw', 'kopia'], tone: 'net' }, { code: 'preload', lines: ['żeby narzędzia', 'nie kłamały'], tone: 'ok' }, { code: 'reszta', lines: ['wszystko', 'naraz'], tone: 'ok' }, { code: 'sprawdź', lines: ['0 znalezisk', 'po restarcie'], tone: 'ok' }],
+      note: 'Jeden zostawiony wystarczy, żeby wrócić.' }] },
+    { plik: 'dpkg', pytania: [65, 66], svg: ['warstwy', {
+      title: 'O co zapytać dpkg?',
+      alt: 'Dwa różne pytania.',
+      rows: [{ name: 'dpkg -S', desc: 'plik dorzucony: nikt go nie zna', tag: 'czyj?', tone: 'ok' }, { name: 'dpkg --verify', desc: 'plik z pakietu, ale zmieniony', tag: 'ten sam?', tone: 'ok' }],
+      note: 'Dorzuconego pliku --verify nie zauważy.' }] },
+    { plik: 'odbuduj', pytania: [79, 97, 98], svg: ['warstwy', {
+      title: 'Czyścić czy postawić nowy?',
+      alt: 'Po włamaniu.',
+      rows: [{ name: 'jest baza', desc: 'zmiany znane, jądro czyste', tag: 'czyść', tone: 'ok' }, { name: 'narzędzia kłamią', desc: 'biblioteka albo moduł jądra', tag: 'postaw nowy', tone: 'no' }, { name: 'brak bazy', desc: 'nie wiesz, jak było', tag: 'postaw nowy', tone: 'no' }],
+      note: 'Serwer opisany w kodzie powstaje sam.' }] },
+    { plik: 'ciagle', pytania: [80, 89, 100], svg: ['warstwy', {
+      title: 'Kiedy się dowiesz?',
+      alt: 'Nowy plik w /etc/cron.d.',
+      rows: [{ name: 'ls', desc: 'gdy ktoś przypadkiem zajrzy', tag: 'może nigdy', tone: 'no' }, { name: 'auditd, Falco', desc: 'przy samym zapisie', tag: 'od razu', tone: 'ok' }, { name: 'AIDE', desc: 'przy następnym sprawdzeniu', tag: 'np. rano', tone: 'host' }],
+      note: 'Zmianę preload oznacz osobnym kluczem.' }] },
+    { plik: 'mitre', pytania: [62, 63, 64], svg: ['warstwy', {
+      title: 'Jak czytać numer?',
+      alt: 'MITRE ATT&CK.',
+      rows: [{ name: 'T1053.003', desc: 'zadania na czas', tag: 'cron', tone: 'net' }, { name: 'T1098.004', desc: 'zmiany przy koncie', tag: 'klucz SSH', tone: 'net' }, { name: 'T1556.003', desc: 'zmiana logowania', tag: 'PAM', tone: 'net' }],
+      note: 'Przed kropką rodzina, po kropce odmiana.' }] },
+  ],
 };
